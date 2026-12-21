@@ -157,7 +157,7 @@ impl Workbench {
             }
             return None;
         };
-        let top = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let top = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         let root = servers::root_for(&path, spec, top.as_deref());
         let found = self
             .lsp
@@ -1682,7 +1682,7 @@ impl Workbench {
             return none(self);
         };
         let (folder, name) = vyron_core::paths::split(path);
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         let here = doc
             .path
             .as_ref()
@@ -2272,8 +2272,8 @@ impl Workbench {
                 .first()
                 .and_then(|a| a["label"].as_str())
                 .map_or_else(|| title.clone(), str::to_owned);
-            let folder =
-                folder.filter(|f| Some(f.as_path()) != self.tree.as_ref().map(|t| t.root()));
+            let folder = folder
+                .filter(|f| Some(f.as_path()) != self.explorer.tree.as_ref().map(|t| t.root()));
             self.terminal_task(label, crate::lens::shell_line(folder.as_deref(), &words));
             return;
         }
@@ -3666,7 +3666,7 @@ fn places_window(wb: &mut Workbench, ctx: &egui::Context, t: &Strings, colors: &
     let width = (screen.width() * 0.6).clamp(360.0, 760.0);
     let mut go = None;
     let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
-    let top = wb.tree.as_ref().map(|t| t.root().to_path_buf());
+    let top = wb.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
     egui::Area::new(Id::unique("vyron-places"))
         .order(egui::Order::Foreground)
         .fixed_pos(pos2(screen.center().x - width / 2.0, screen.top() + 80.0))
@@ -4106,7 +4106,7 @@ pub(crate) fn status_item(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: 
 
 /// The problems of the files, in the bottom panel.
 pub(crate) fn problems_view(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
-    let top = wb.tree.as_ref().map(|t| t.root().to_path_buf());
+    let top = wb.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
     let mut files: Vec<(&PathBuf, &Vec<Diagnostic>)> = wb.lsp.diagnostics.iter().collect();
     files.sort_by_key(|(p, list)| {
         (

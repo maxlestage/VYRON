@@ -174,7 +174,7 @@ impl Workbench {
             d.breakpoints.follow(d.buffer.rope(), d.buffer.version());
         }
         let saving = self.docs.iter().any(|d| d.saving.is_some());
-        let top = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let top = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         let repaint = self.repaint.clone();
         let chosen = self.running.debug.adapter.clone();
         let Some(run) = self.running.debug.run.as_mut() else {

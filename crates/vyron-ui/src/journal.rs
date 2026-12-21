@@ -20,7 +20,7 @@ impl Workbench {
         let Some(journal) = self.journal() else {
             return;
         };
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         let (project, file) = match (path, &root) {
             (Some(p), Some(r)) if p.starts_with(r) => (
                 r.to_string_lossy().into_owned(),

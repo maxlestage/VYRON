@@ -244,7 +244,11 @@ impl Workbench {
             .name_in(code(self.settings.locale()))
             .to_owned();
         let writes = installed.manifest.may(Permission::EditorWrite);
-        let project = self.tree.as_ref().map(|tree| tree.root().to_path_buf());
+        let project = self
+            .explorer
+            .tree
+            .as_ref()
+            .map(|tree| tree.root().to_path_buf());
         let mut request = Request {
             command: command.to_owned(),
             locale: code(self.settings.locale()).into(),

@@ -25,7 +25,8 @@ use vyron_terminal::{Notice, Search, Session, Size};
 
 impl Workbench {
     fn terminal_folder(&self) -> Option<PathBuf> {
-        self.tree
+        self.explorer
+            .tree
             .as_ref()
             .map(|t| t.root().to_path_buf())
             .or_else(|| directories::UserDirs::new().map(|u| u.home_dir().to_path_buf()))

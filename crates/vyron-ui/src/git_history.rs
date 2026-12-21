@@ -19,7 +19,7 @@ pub use vyron_panels::git_history::*;
 impl Workbench {
     /// Opens Git History and reads the commits.
     pub(crate) fn show_git_history(&mut self) {
-        let Some(root) = self.tree.as_ref().map(|t| t.root().to_path_buf()) else {
+        let Some(root) = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) else {
             let t = self.strings();
             self.say(Level::Info, t.git_no_folder.to_owned());
             return;
@@ -63,7 +63,7 @@ impl Workbench {
                 self.queue.push(vyron_core::CommandId::ShowGit);
                 return;
             }
-            if let Some(root) = self.tree.as_ref().map(|t| t.root().to_path_buf()) {
+            if let Some(root) = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) {
                 self.git_history_read(root);
             }
             return;
@@ -381,7 +381,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         wb.git_history_rebase();
     }
     if (header.refresh || asked.reread)
-        && let Some(root) = wb.tree.as_ref().map(|t| t.root().to_path_buf())
+        && let Some(root) = wb.explorer.tree.as_ref().map(|t| t.root().to_path_buf())
     {
         wb.git_history_read(root);
     }

@@ -68,7 +68,7 @@ impl ToursState {
 
 impl Workbench {
     fn tours_load(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         let state = &mut self.project.tours;
         // The same tours, by their file, if they are still there.
         let playing = state

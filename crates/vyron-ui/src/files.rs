@@ -235,7 +235,7 @@ pub(crate) fn shown(path: &Path, root: Option<&Path>) -> String {
 
 impl Workbench {
     pub(crate) fn root(&self) -> Option<PathBuf> {
-        self.tree.as_ref().map(|t| t.root().to_path_buf())
+        self.explorer.tree.as_ref().map(|t| t.root().to_path_buf())
     }
 
     /// Does what the menu of the explorer asked.
@@ -245,7 +245,7 @@ impl Workbench {
             FileAction::NewFile(dir) => self.ask_name(Naming::File(dir)),
             FileAction::NewFolder(dir) => self.ask_name(Naming::Folder(dir)),
             FileAction::Rename(path) => self.ask_name(Naming::Rename(path)),
-            FileAction::Trash(path) => self.trashing = Some(path),
+            FileAction::Trash(path) => self.explorer.trashing = Some(path),
             FileAction::CopyPath(path) => ctx.copy_text(path.display().to_string()),
             FileAction::CopyRelativePath(path) => {
                 ctx.copy_text(shown(&path, root.as_deref()).replace('\\', "/"))
@@ -267,15 +267,15 @@ impl Workbench {
             FileAction::CompareWithActive(path) => self.compare_files(None, path),
             FileAction::Hex(path) => self.everyday.hex.open(path),
             FileAction::SearchIn(dir) => self.search_in_folder(&dir),
-            FileAction::Copy(path) => self.file_clip = Some(FileClip { path, cut: false }),
-            FileAction::Cut(path) => self.file_clip = Some(FileClip { path, cut: true }),
+            FileAction::Copy(path) => self.explorer.file_clip = Some(FileClip { path, cut: false }),
+            FileAction::Cut(path) => self.explorer.file_clip = Some(FileClip { path, cut: true }),
             FileAction::Paste(dir) => {
-                if let Some(clip) = self.file_clip.clone()
+                if let Some(clip) = self.explorer.file_clip.clone()
                     && self.put_file(&clip.path, &dir, clip.cut)
                     && clip.cut
                 {
                     // Moved once: the next paste would find nothing there.
-                    self.file_clip = None;
+                    self.explorer.file_clip = None;
                 }
             }
             FileAction::Drop { from, dir, copy } => {
@@ -341,7 +341,7 @@ impl Workbench {
         cancel: Arc<AtomicBool>,
     ) {
         let thread = Job::start(job, self.waker());
-        self.file_jobs.push(FileJob {
+        self.explorer.file_jobs.push(FileJob {
             work,
             thread,
             done,
@@ -351,19 +351,19 @@ impl Workbench {
 
     /// Takes the copies and trashings that are over, and says how they went.
     pub(crate) fn file_jobs_poll(&mut self, ctx: &egui::Context) {
-        if self.file_jobs.is_empty() {
+        if self.explorer.file_jobs.is_empty() {
             return;
         }
         let mut i = 0;
-        while i < self.file_jobs.len() {
-            let Some(result) = self.file_jobs[i].thread.answer() else {
+        while i < self.explorer.file_jobs.len() {
+            let Some(result) = self.explorer.file_jobs[i].thread.answer() else {
                 i += 1;
                 continue;
             };
-            let job = self.file_jobs.remove(i);
+            let job = self.explorer.file_jobs.remove(i);
             self.file_job_over(job.work, result);
         }
-        if !self.file_jobs.is_empty() {
+        if !self.explorer.file_jobs.is_empty() {
             // The number of files copied moves.
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
         }
@@ -421,7 +421,7 @@ impl Workbench {
                 .unwrap_or_default(),
             _ => String::new(),
         };
-        self.naming = Some(NameBox {
+        self.explorer.naming = Some(NameBox {
             what,
             text,
             select: true,
@@ -469,7 +469,7 @@ impl Workbench {
             }
             Naming::Folder(_) => {
                 self.explorer_changed(&to);
-                if let Some(tree) = &mut self.tree
+                if let Some(tree) = &mut self.explorer.tree
                     && !tree.is_open(&to)
                 {
                     let read = tree.toggle(&to);
@@ -508,7 +508,7 @@ impl Workbench {
     /// Reads again the folder where something appeared or went away, and
     /// shows it.
     fn explorer_changed(&mut self, path: &Path) {
-        let Some(tree) = &mut self.tree else {
+        let Some(tree) = &mut self.explorer.tree else {
             return;
         };
         let mut read: Vec<PathBuf> = path
@@ -553,9 +553,9 @@ pub(crate) fn windows(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strin
     trash_window(wb, ctx, t);
     // The frame after the window closes: until then, what is under it
     // cannot take the keyboard.
-    if wb.explorer_keys.back > 0 && wb.naming.is_none() && wb.trashing.is_none() {
-        wb.explorer_keys.back -= 1;
-        if wb.explorer_keys.back == 0 {
+    if wb.explorer.keys.back > 0 && wb.explorer.naming.is_none() && wb.explorer.trashing.is_none() {
+        wb.explorer.keys.back -= 1;
+        if wb.explorer.keys.back == 0 {
             wb.focus_explorer(ctx, None);
         } else {
             ctx.request_repaint();
@@ -564,7 +564,7 @@ pub(crate) fn windows(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strin
 }
 
 fn name_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
-    let Some(mut b) = wb.naming.take() else {
+    let Some(mut b) = wb.explorer.naming.take() else {
         return;
     };
     let root = wb.root();
@@ -654,7 +654,7 @@ fn name_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
     if let Some(to) = done {
         wb.finish_naming(b, to);
     } else if keep {
-        wb.naming = Some(b);
+        wb.explorer.naming = Some(b);
     }
 }
 
@@ -670,7 +670,7 @@ fn shown_dir(dir: &Path, root: Option<&Path>) -> String {
 }
 
 fn trash_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
-    let Some(path) = wb.trashing.clone() else {
+    let Some(path) = wb.explorer.trashing.clone() else {
         return;
     };
     let name = shown(&path, wb.root().as_deref());
@@ -701,7 +701,7 @@ fn trash_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
         answer = Some(false);
     }
     if let Some(yes) = answer {
-        wb.trashing = None;
+        wb.explorer.trashing = None;
         if yes {
             wb.trash(path);
         }
@@ -756,11 +756,11 @@ mod tests {
 
     fn wait_over(wb: &mut Workbench, ctx: &egui::Context) {
         let start = std::time::Instant::now();
-        while !wb.file_jobs.is_empty() && start.elapsed().as_secs() < 10 {
+        while !wb.explorer.file_jobs.is_empty() && start.elapsed().as_secs() < 10 {
             wb.file_jobs_poll(ctx);
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        assert!(wb.file_jobs.is_empty(), "the work is over");
+        assert!(wb.explorer.file_jobs.is_empty(), "the work is over");
     }
 
     #[test]
@@ -792,10 +792,10 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(20));
         wb.file_jobs_poll(&ctx);
         // Still running: the interface goes on, the count shown moves.
-        assert_eq!(wb.file_jobs.len(), 1);
+        assert_eq!(wb.explorer.file_jobs.len(), 1);
         assert!(wb.is_busy());
-        assert_eq!(wb.file_jobs[0].done(), 7);
-        wb.file_jobs[0].stop();
+        assert_eq!(wb.explorer.file_jobs[0].done(), 7);
+        wb.explorer.file_jobs[0].stop();
         wait_over(&mut wb, &ctx);
         let said = wb.message().map(|m| m.text.clone()).unwrap_or_default();
         // No folder open: the whole path is said.
@@ -807,13 +807,13 @@ mod tests {
         // A real duplicate: copied, then its name asked.
         std::fs::write(dir.join("out/a.txt"), "a").unwrap();
         wb.duplicate_file(&dir.join("out"));
-        assert_eq!(wb.file_jobs.len(), 1, "the copy is not waited for");
+        assert_eq!(wb.explorer.file_jobs.len(), 1, "the copy is not waited for");
         wait_over(&mut wb, &ctx);
         assert_eq!(
             std::fs::read_to_string(dir.join("out copy/a.txt")).unwrap(),
             "a"
         );
-        let asked = wb.naming.as_ref().map(|b| b.what.clone());
+        let asked = wb.explorer.naming.as_ref().map(|b| b.what.clone());
         assert_eq!(asked, Some(Naming::Rename(dir.join("out copy"))));
         let _ = std::fs::remove_dir_all(&dir);
     }

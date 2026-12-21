@@ -856,6 +856,7 @@ fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pale
                 if width >= MIN_COMMAND_CENTER {
                     let r = ui.interact(center, Id::unique("vyron-command-center"), Sense::click());
                     let what = wb
+                        .explorer
                         .tree
                         .as_ref()
                         .map(FileTree::name)
@@ -1015,7 +1016,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 16.0;
                 let small = |s: String, c: Color32| RichText::new(s).size(11.5).color(c);
-                let folder = wb.tree.as_ref().map(FileTree::name);
+                let folder = wb.explorer.tree.as_ref().map(FileTree::name);
                 // The left keeps out of the right of the bar (as wide as at
                 // the last frame): long names stop with an ellipsis, and the
                 // least useful items give way in a small window.
@@ -1655,7 +1656,7 @@ fn file_jobs(wb: &Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette)
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(100));
     }
-    for job in &wb.file_jobs {
+    for job in &wb.explorer.file_jobs {
         ui.horizontal(|ui| {
             crate::spinner::spinner(ui);
             let name = |p: &Path| {
@@ -1681,7 +1682,7 @@ fn file_jobs(wb: &Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette)
 }
 
 fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    let has_tree = wb.tree.is_some();
+    let has_tree = wb.explorer.tree.is_some();
     let mut collapse = false;
     sidebar_header(ui, t.explorer, colors, |ui| {
         if has_tree {
@@ -1692,7 +1693,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
             if icon_button(ui, icons::REFRESH, refresh, 24.0, false, colors).clicked() {
                 wb.queue.push(CommandId::RefreshExplorer);
             }
-            let root = wb.tree.as_ref().map(|t| t.root().to_path_buf());
+            let root = wb.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
             if let Some(root) = root {
                 if icon_button(ui, icons::FOLDER, t.ex_new_folder, 24.0, false, colors).clicked() {
                     wb.ask_name(crate::files::Naming::Folder(root.clone()));
@@ -1703,7 +1704,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
             }
         }
     });
-    if collapse && let Some(tree) = &mut wb.tree {
+    if collapse && let Some(tree) = &mut wb.explorer.tree {
         tree.collapse_all();
     }
     if wb.restricted {
@@ -1713,7 +1714,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     if !wb.docs.is_empty() {
         open_editors(wb, ui, t, colors);
     }
-    let Some(tree) = &wb.tree else {
+    let Some(tree) = &wb.explorer.tree else {
         ui.add_space(6.0);
         ui.label(RichText::new(t.no_folder).color(colors.text_muted));
         ui.add_space(8.0);
@@ -1740,7 +1741,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     };
     let mut root_action = None;
     let mut root_drop = Vec::new();
-    let clip = wb.file_clip.as_ref();
+    let clip = wb.explorer.file_clip.as_ref();
     ui.horizontal(|ui| {
         ui.add_space(4.0);
         let r = ui.add(
@@ -1764,8 +1765,8 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     };
     let mut actions = root_drop;
     let keys_here = ui.memory(|m| m.has_focus(crate::explorer_keys::focus_id()));
-    let cursor = wb.explorer_keys.cursor.clone().filter(|_| keys_here);
-    let scroll = std::mem::take(&mut wb.explorer_keys.scroll);
+    let cursor = wb.explorer.keys.cursor.clone().filter(|_| keys_here);
+    let scroll = std::mem::take(&mut wb.explorer.keys.scroll);
     let mut visible = Vec::new();
     let area = ScrollArea::vertical()
         .id_salt("vyron-explorer")
@@ -1781,7 +1782,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 git: &wb.git.state,
                 active: active.as_deref(),
                 picked: wb.compare.picked.as_deref(),
-                clip: wb.file_clip.as_ref(),
+                clip: wb.explorer.file_clip.as_ref(),
                 expand: wb.settings.explorer.file_nesting.expand,
                 compact: wb.settings.explorer.compact_folders,
                 t,
@@ -1790,7 +1791,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
             folder_rows(ui, &cx, &root, 0, &mut actions);
             visible = cx.rows.into_inner();
         });
-    wb.explorer_keys.rows = visible;
+    wb.explorer.keys.rows = visible;
     // The keyboard of the explorer: its arrows are its own.
     let keys = ui.interact(
         area.inner_rect,
@@ -1814,7 +1815,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         match action {
             TreeAction::Toggle(dir) => wb.toggle_folder(&dir),
             TreeAction::ToggleNest(file) => {
-                if let Some(tree) = &mut wb.tree {
+                if let Some(tree) = &mut wb.explorer.tree {
                     tree.toggle_nest(&file);
                 }
             }
@@ -1826,7 +1827,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
             TreeAction::Focus(path, true) => wb.focus_explorer(&ui.ctx().clone(), Some(path)),
             TreeAction::Focus(path, false) => {
                 ui.memory_mut(|m| m.surrender_focus(crate::explorer_keys::focus_id()));
-                wb.explorer_keys.cursor = Some(path);
+                wb.explorer.keys.cursor = Some(path);
             }
             TreeAction::Preview(path) => wb.open_path_preview(path),
             TreeAction::File(action) => wb.file_action(action, &ui.ctx().clone()),
@@ -1872,7 +1873,11 @@ fn open_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &P
         ui.add_space(4.0);
         return;
     }
-    let root = wb.tree.as_ref().map(|tree| tree.root().to_path_buf());
+    let root = wb
+        .explorer
+        .tree
+        .as_ref()
+        .map(|tree| tree.root().to_path_buf());
     let mut activate = None;
     let mut close = None;
     ScrollArea::vertical()
@@ -2695,6 +2700,7 @@ fn inspector(wb: &Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
         Some(p) => {
             let full = p.display().to_string();
             let relative = wb
+                .explorer
                 .tree
                 .as_ref()
                 .and_then(|t| p.strip_prefix(t.root()).ok())
@@ -3733,7 +3739,7 @@ fn breadcrumbs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     let mut parts: Vec<String> = Vec::new();
     // The place of each part, to list it on a click.
     let mut places: Vec<PathBuf> = Vec::new();
-    match (&doc.path, &wb.tree) {
+    match (&doc.path, &wb.explorer.tree) {
         (Some(path), Some(tree)) if path.starts_with(tree.root()) => {
             parts.push(tree.name());
             places.push(tree.root().to_path_buf());
@@ -4026,7 +4032,7 @@ fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
                     ui.set_max_width(width);
                     start_tiles(wb, ui, t, colors, width);
                     ui.add_space(14.0);
-                    if wb.tree.is_some() {
+                    if wb.explorer.tree.is_some() {
                         crate::health::welcome_card(wb, ui, t, colors);
                         ui.add_space(14.0);
                     }
@@ -5284,7 +5290,7 @@ fn palette_items(
             (vec![item], None)
         }
         Mode::Files | Mode::CompareWith => {
-            let Some(root) = wb.tree.as_ref().map(|t| t.root().to_path_buf()) else {
+            let Some(root) = wb.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) else {
                 return (Vec::new(), Some(t.files_no_folder.to_owned()));
             };
             let Some(files) = wb.project_file_names() else {

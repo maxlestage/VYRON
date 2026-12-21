@@ -150,7 +150,7 @@ impl Workbench {
             self.docs[i].view.scroll_to_caret = true;
             self.say(Level::Info, fill(t.md_image_saved, &[&rel]));
         }
-        if let Some(tree) = &mut self.tree {
+        if let Some(tree) = &mut self.explorer.tree {
             let read = tree.reveal(&folder.join(FOLDER));
             self.read_dirs(read);
         }

@@ -50,7 +50,7 @@ impl Workbench {
                 if let Some(dir) = doc.path.as_ref().and_then(|p| p.parent()) {
                     bases.push(dir.to_path_buf());
                 }
-                if let Some(tree) = &self.tree {
+                if let Some(tree) = &self.explorer.tree {
                     bases.push(tree.root().to_path_buf());
                 }
                 let found = if written.is_absolute() {

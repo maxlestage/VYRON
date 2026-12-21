@@ -81,11 +81,12 @@ impl Workbench {
             return;
         }
         let top = self
+            .explorer
             .tree
             .as_ref()
             .map(|t| t.root().to_path_buf())
             .filter(|root| folder.starts_with(root));
-        let entries = list(&folder, &self.exclude);
+        let entries = list(&folder, &self.explorer.exclude);
         self.crumb_menu = Some(Menu {
             folder,
             top,
@@ -98,7 +99,7 @@ impl Workbench {
 
     /// Goes into a folder of the list, or up to the one above.
     pub fn crumb_go(&mut self, folder: PathBuf) {
-        let entries = list(&folder, &self.exclude);
+        let entries = list(&folder, &self.explorer.exclude);
         if let Some(menu) = &mut self.crumb_menu {
             menu.current = None;
             menu.folder = folder;

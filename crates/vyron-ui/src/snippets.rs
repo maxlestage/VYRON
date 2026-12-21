@@ -27,7 +27,7 @@ impl Workbench {
     ) -> Arc<Vec<Snippet>> {
         let scopes = scopes(language, path);
         let mut dirs = Vec::new();
-        if let Some(root) = self.tree.as_ref().map(|t| t.root().to_path_buf()) {
+        if let Some(root) = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) {
             dirs.push(root.join(".vyron").join("snippets"));
             dirs.push(root.join(".vscode"));
         }
@@ -76,7 +76,7 @@ impl Workbench {
 /// Writes a snippet in place of `range` of the active document, and
 /// selects its first place. `body` is in the syntax of snippets.
 pub(crate) fn insert(wb: &mut Workbench, index: usize, range: Range<usize>, body: &str) {
-    let root = wb.tree.as_ref().map(|t| t.root().to_path_buf());
+    let root = wb.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
     let doc = &mut wb.docs[index];
     let e = snippet::expand(body, &|name| variable(doc, root.as_deref(), name));
     let rope = doc.buffer.rope();

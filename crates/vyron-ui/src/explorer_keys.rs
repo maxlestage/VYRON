@@ -111,7 +111,7 @@ pub(crate) fn find_typed(rows: &[Visible], at: Option<usize>, typed: &str) -> Op
 impl Workbench {
     /// The row of the keyboard in the explorer.
     pub fn explorer_cursor(&self) -> Option<PathBuf> {
-        self.explorer_keys.cursor.clone()
+        self.explorer.keys.cursor.clone()
     }
 
     /// Whether the explorer has the keyboard.
@@ -122,9 +122,9 @@ impl Workbench {
     /// Gives the keyboard to the explorer, on this row.
     pub(crate) fn focus_explorer(&mut self, ctx: &egui::Context, row: Option<PathBuf>) {
         if row.is_some() {
-            self.explorer_keys.cursor = row;
+            self.explorer.keys.cursor = row;
         }
-        self.explorer_keys.scroll = true;
+        self.explorer.keys.scroll = true;
         ctx.memory_mut(|m| m.request_focus(focus_id()));
     }
 
@@ -137,12 +137,16 @@ impl Workbench {
     /// The keys of the explorer, when it has the keyboard: before the
     /// shortcuts, which would take some of them (`F2`, `Delete`).
     pub(crate) fn explorer_keys(&mut self, ctx: &egui::Context) {
-        if self.tree.is_none() || !self.explorer_focused(ctx) || self.naming.is_some() {
+        if self.explorer.tree.is_none()
+            || !self.explorer_focused(ctx)
+            || self.explorer.naming.is_some()
+        {
             return;
         }
-        let rows = self.explorer_keys.rows.clone();
+        let rows = self.explorer.keys.rows.clone();
         let at = self
-            .explorer_keys
+            .explorer
+            .keys
             .cursor
             .as_ref()
             .and_then(|c| rows.iter().position(|r| &r.path == c));
@@ -205,12 +209,12 @@ impl Workbench {
             return;
         }
         if key(Key::F2) {
-            self.explorer_keys.back = 2;
+            self.explorer.keys.back = 2;
             self.file_action(FileAction::Rename(row.path), ctx);
             return;
         }
         if delete {
-            self.explorer_keys.back = 2;
+            self.explorer.keys.back = 2;
             self.file_action(FileAction::Trash(row.path), ctx);
             return;
         }
@@ -246,11 +250,11 @@ impl Workbench {
             })
         });
         if let Some(cut) = clip {
-            self.file_clip = Some(FileClip {
+            self.explorer.file_clip = Some(FileClip {
                 path: row.path,
                 cut,
             });
-        } else if paste && self.file_clip.is_some() {
+        } else if paste && self.explorer.file_clip.is_some() {
             self.file_action(FileAction::Paste(dir), ctx);
         } else if !typed.trim().is_empty() {
             self.type_to_row(ctx, &rows, at, &typed);
@@ -259,8 +263,8 @@ impl Workbench {
 
     fn go_row(&mut self, rows: &[Visible], to: Option<usize>) {
         if let Some(r) = to.and_then(|i| rows.get(i)) {
-            self.explorer_keys.cursor = Some(r.path.clone());
-            self.explorer_keys.scroll = true;
+            self.explorer.keys.cursor = Some(r.path.clone());
+            self.explorer.keys.scroll = true;
         }
     }
 
@@ -273,7 +277,7 @@ impl Workbench {
         text: &str,
     ) {
         let now = ctx.input(|i| i.time);
-        let keys = &mut self.explorer_keys;
+        let keys = &mut self.explorer.keys;
         if now - keys.typed_at > 1.0 {
             keys.typed.clear();
         }

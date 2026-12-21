@@ -119,7 +119,7 @@ impl Workbench {
 
     /// Lists the files of the project again, on a thread.
     pub(crate) fn list_project_files(&mut self) {
-        let Some(root) = self.tree.as_ref().map(|t| t.root().to_path_buf()) else {
+        let Some(root) = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) else {
             self.project.files = ProjectFiles::default();
             return;
         };
@@ -129,7 +129,7 @@ impl Workbench {
                 ..ProjectFiles::default()
             };
         }
-        let exclude = self.exclude.clone();
+        let exclude = self.explorer.exclude.clone();
         let wake = self.waker();
         self.project.files.job = Some(Job::start(
             move |stop| names_of(list_files(&root, &exclude, stop).0),
@@ -168,6 +168,7 @@ impl Workbench {
     /// Shows the search of the project, in one folder only.
     pub(crate) fn search_in_folder(&mut self, dir: &std::path::Path) {
         let rel = self
+            .explorer
             .tree
             .as_ref()
             .and_then(|t| dir.strip_prefix(t.root()).ok())
@@ -290,7 +291,7 @@ impl Workbench {
 
     /// Starts the search again if what is looked for changed.
     fn search_if_changed(&mut self) {
-        let Some(root) = self.tree.as_ref().map(|t| t.root().to_path_buf()) else {
+        let Some(root) = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) else {
             return;
         };
         let query = Query {
@@ -322,7 +323,7 @@ impl Workbench {
                 Some((rel, d.buffer.text()))
             })
             .collect();
-        let exclude = self.exclude.clone();
+        let exclude = self.explorer.exclude.clone();
         let wake = self.waker();
         self.project.search.job = Some(Job::start(
             move |stop| {
@@ -364,7 +365,7 @@ impl Workbench {
 
 /// The search of the project, in the left sidebar.
 pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    if wb.tree.is_none() {
+    if wb.explorer.tree.is_none() {
         ui.add_space(8.0);
         ui.label(RichText::new(t.files_no_folder).color(colors.text_muted));
         return;
@@ -873,7 +874,8 @@ fn confirm_card(
 impl Workbench {
     /// The folder of the project, or nothing.
     fn files_root(&self) -> PathBuf {
-        self.tree
+        self.explorer
+            .tree
             .as_ref()
             .map(|t| t.root().to_path_buf())
             .unwrap_or_default()

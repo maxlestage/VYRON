@@ -36,7 +36,7 @@ impl Workbench {
     /// Opens the health of the project, read if it was not yet.
     pub(crate) fn show_health(&mut self) {
         self.understand.health.open = true;
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         if root != self.understand.health.root
             || (self.understand.health.data.is_none() && !self.understand.health.reading())
         {
@@ -48,7 +48,7 @@ impl Workbench {
     pub(crate) fn read_health(&mut self) {
         // The reading before is told to stop.
         self.understand.health.job = None;
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         if root != self.understand.health.root {
             self.understand.health.data = None;
         }
@@ -56,7 +56,7 @@ impl Workbench {
         let Some(root) = root else {
             return;
         };
-        let exclude = self.exclude.clone();
+        let exclude = self.explorer.exclude.clone();
         let findings = self.understand.guardian.findings.clone();
         let history = self.paths.as_ref().map(|p| {
             vyron_insight::test_radar::History::of(&p.state.with_file_name("test-radar"), &root)
@@ -315,10 +315,10 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
 /// The card of the welcome screen: the grade and what to do first. The
 /// project is read the first time the card shows.
 pub fn welcome_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    let Some(root) = wb.tree.as_ref().map(|t| t.root().to_path_buf()) else {
+    let Some(root) = wb.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) else {
         return;
     };
-    let loading = wb.tree.as_ref().is_some_and(|t| t.is_loading());
+    let loading = wb.explorer.tree.as_ref().is_some_and(|t| t.is_loading());
     if !loading
         && !wb.understand.health.reading()
         && wb.understand.health.root.as_ref() != Some(&root)

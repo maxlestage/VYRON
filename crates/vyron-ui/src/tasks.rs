@@ -25,7 +25,7 @@ impl Workbench {
             self.say(Level::Warn, t.trust_first.to_owned());
             return false;
         }
-        let Some(root) = self.tree.as_ref().map(|t| t.root().to_path_buf()) else {
+        let Some(root) = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) else {
             self.say(Level::Info, t.tasks_no_folder.to_owned());
             return false;
         };

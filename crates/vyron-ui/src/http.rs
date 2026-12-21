@@ -109,7 +109,7 @@ impl Workbench {
     /// uses first, if it was not sent yet.
     pub(crate) fn send_http(&mut self, doc: u64, line: usize) {
         let t = self.strings();
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         let Some(d) = self.docs.iter().find(|d| d.id == doc) else {
             return;
         };

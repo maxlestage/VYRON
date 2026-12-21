@@ -174,7 +174,7 @@ impl Workbench {
     /// Each frame: the memory of the project open, read again when its file
     /// changes; the pins of the open documents.
     pub(crate) fn memory_poll(&mut self) {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         if root != self.understand.memory.root {
             self.understand.memory.canonical =
                 root.as_deref().and_then(|r| std::fs::canonicalize(r).ok());

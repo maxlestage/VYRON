@@ -28,7 +28,11 @@ pub(crate) struct Asked {
 impl Workbench {
     /// The rules of the project open, if it has some.
     pub(crate) fn project_rules(&mut self) -> Option<Rules> {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf())?;
+        let root = self
+            .explorer
+            .tree
+            .as_ref()
+            .map(|t| t.root().to_path_buf())?;
         let cache = &mut self.ai.assistant.rules;
         let fresh = cache
             .read
@@ -63,7 +67,11 @@ impl Workbench {
         if facts.is_empty() {
             return None;
         }
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf())?;
+        let root = self
+            .explorer
+            .tree
+            .as_ref()
+            .map(|t| t.root().to_path_buf())?;
         // The file the question is about: the one it names, else the one
         // in view.
         let focus: Option<std::path::PathBuf> = list
@@ -138,7 +146,7 @@ impl Workbench {
         match m {
             Mention::File(path) => {
                 let label = format!("@{path}");
-                let Some(root) = self.tree.as_ref().map(|t| t.root().to_path_buf()) else {
+                let Some(root) = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) else {
                     return nothing(label, t.ai_at_unreadable);
                 };
                 let full = root.join(path);
@@ -231,7 +239,7 @@ impl Workbench {
     /// what.
     fn problems_text(&self) -> String {
         use vyron_lsp::proto::Severity;
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         let mut files: Vec<_> = self.lsp.diagnostics.iter().collect();
         files.sort_by(|a, b| a.0.cmp(b.0));
         let mut lines = Vec::new();
@@ -274,7 +282,11 @@ impl Workbench {
     /// The changes not committed, as Git writes them, with the new files.
     /// None outside a repository.
     fn changes_text(&self) -> Option<String> {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf())?;
+        let root = self
+            .explorer
+            .tree
+            .as_ref()
+            .map(|t| t.root().to_path_buf())?;
         let repo = vyron_git::Repo::discover(&root)?;
         let text = |args: &[&str]| {
             repo.output(args)

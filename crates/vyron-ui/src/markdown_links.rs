@@ -167,7 +167,7 @@ impl Workbench {
                 .unwrap_or_default(),
         };
         let anchor = heading.map(|h| h.anchor);
-        let base = match &self.tree {
+        let base = match &self.explorer.tree {
             Some(tree) if path.starts_with(tree.root()) => tree.root().to_path_buf(),
             _ => path.parent().map(Path::to_path_buf).unwrap_or_default(),
         };

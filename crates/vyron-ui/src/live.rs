@@ -45,7 +45,7 @@ impl Workbench {
     pub(crate) fn live_preview(&mut self) {
         let t = self.strings();
         let file = self.active_document().and_then(|d| d.path.clone());
-        let folder = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let folder = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         let root = match (&file, &folder) {
             (Some(f), Some(dir)) if f.starts_with(dir) => dir.clone(),
             (Some(f), _) => match f.parent() {

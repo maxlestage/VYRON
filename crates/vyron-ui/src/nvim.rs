@@ -139,7 +139,7 @@ impl Workbench {
         let config = vyron_nvim::Config {
             program,
             args: neovim.args.clone(),
-            cwd: self.tree.as_ref().map(|t| t.root().to_path_buf()),
+            cwd: self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()),
             files,
             neovide: neovim.neovide_compatible,
             size: (120, 40),
@@ -214,7 +214,7 @@ impl Workbench {
             }
         }
         if current != self.nvim.followed {
-            if let (Some(tree), Some(file)) = (&mut self.tree, &current)
+            if let (Some(tree), Some(file)) = (&mut self.explorer.tree, &current)
                 && file.starts_with(tree.root())
             {
                 let read = tree.reveal(file);

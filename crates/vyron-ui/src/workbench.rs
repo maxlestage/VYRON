@@ -226,9 +226,9 @@ pub struct Workbench {
     keymap_mac: Option<bool>,
     worker: Worker,
     pub(crate) repaint: Arc<OnceLock<egui::Context>>,
-    pub(crate) tree: Option<FileTree>,
-    pub(crate) exclude: Arc<Exclude>,
-    pub(crate) nesting: Arc<Nesting>,
+    /// The explorer: the tree of the folder, what it hides and nests, the
+    /// files being named, copied or trashed, the keyboard in it.
+    pub(crate) explorer: crate::domains::explorer::Explorer,
     pub(crate) docs: Vec<Document>,
     pub(crate) active: Option<usize>,
     next_id: u64,
@@ -374,18 +374,8 @@ pub struct Workbench {
     pub(crate) split: Option<crate::split::Split>,
     /// The side chosen: 0 the left one, 1 the right one.
     pub(crate) pane: usize,
-    /// The window that asks for the name of a new file, a new folder, a rename.
-    pub(crate) naming: Option<crate::files::NameBox>,
-    /// A file or a folder copied or cut in the explorer.
-    pub(crate) file_clip: Option<crate::files::FileClip>,
-    /// The explorer at the keyboard: its row, its rows.
-    pub(crate) explorer_keys: crate::explorer_keys::ExplorerKeys,
     /// `Ctrl+Tab`: the tabs in the order they were used.
     pub(crate) tab_switcher: crate::tab_switcher::TabSwitcher,
-    /// What is about to go to the trash, once confirmed.
-    pub(crate) trashing: Option<PathBuf>,
-    /// Copies and trashings running on threads of their own.
-    pub(crate) file_jobs: Vec<crate::files::FileJob>,
     /// The language servers.
     pub(crate) lsp: crate::lsp::LspState,
     /// JSON checked and formatted without a server.
@@ -466,9 +456,7 @@ impl Workbench {
             keymap_mac: None,
             worker,
             repaint,
-            tree: None,
-            exclude: Arc::new(Exclude::default()),
-            nesting: Arc::new(Nesting::default()),
+            explorer: Default::default(),
             docs: Vec::new(),
             active: None,
             next_id: 1,
@@ -550,12 +538,7 @@ impl Workbench {
             disk: Default::default(),
             nav: Default::default(),
             preview: Default::default(),
-            naming: None,
-            file_clip: None,
-            explorer_keys: Default::default(),
             tab_switcher: Default::default(),
-            trashing: None,
-            file_jobs: Vec::new(),
             lsp: Default::default(),
             json: Default::default(),
             md_links: Default::default(),
@@ -633,7 +616,7 @@ impl Workbench {
 
     /// The open project.
     pub fn tree(&self) -> Option<&FileTree> {
-        self.tree.as_ref()
+        self.explorer.tree.as_ref()
     }
 
     /// The recent folders.
@@ -730,7 +713,7 @@ impl Workbench {
             || self.security.secret_history.reading()
             || self.security.threat_model.reading()
             || self.lsp.renaming_file()
-            || !self.file_jobs.is_empty()
+            || !self.explorer.file_jobs.is_empty()
             || self.project.workspaces.working()
             || self.md_links.following()
             || self.extensions.compiling()
@@ -740,7 +723,7 @@ impl Workbench {
     fn files_busy(&self) -> bool {
         !self.opening.is_empty()
             || self.docs.iter().any(|d| d.saving.is_some())
-            || self.tree.as_ref().is_some_and(|t| t.is_loading())
+            || self.explorer.tree.as_ref().is_some_and(|t| t.is_loading())
     }
 
     /// The theme in effect.
@@ -762,7 +745,7 @@ impl Workbench {
     // ── Settings ────────────────────────────────────────────────────────
 
     fn load_settings(&mut self, mut problems: Vec<String>) {
-        let project = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let project = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         match &self.paths {
             Some(paths) => {
                 let user = Settings::load(paths, None);
@@ -792,10 +775,11 @@ impl Workbench {
         } else {
             Nesting::default()
         };
-        let explorer_changed = exclude != *self.exclude || nesting != *self.nesting;
-        self.exclude = Arc::new(exclude);
-        self.nesting = Arc::new(nesting);
-        if explorer_changed && self.tree.is_some() {
+        let explorer_changed =
+            exclude != *self.explorer.exclude || nesting != *self.explorer.nesting;
+        self.explorer.exclude = Arc::new(exclude);
+        self.explorer.nesting = Arc::new(nesting);
+        if explorer_changed && self.explorer.tree.is_some() {
             self.refresh_explorer();
         }
         for i in 0..self.docs.len() {
@@ -895,14 +879,14 @@ impl Workbench {
             vyron_git::trust::trust(&folder);
         }
         self.nvim_cd(&folder);
-        if self.tree.is_some() {
+        if self.explorer.tree.is_some() {
             self.remember_session();
         }
         // The tabs closed belong to the folder left.
         self.closed.clear();
         let mut tree = FileTree::new(folder.clone());
         let root = tree.needs_reading(&folder);
-        self.tree = Some(tree);
+        self.explorer.tree = Some(tree);
         self.read_dirs(root.into_iter().collect());
         self.state.remember_folder(&folder);
         self.save_state();
@@ -913,10 +897,10 @@ impl Workbench {
 
     /// Closes the project folder; documents stay open.
     pub fn close_folder(&mut self) {
-        if self.tree.is_some() {
+        if self.explorer.tree.is_some() {
             self.remember_session();
         }
-        self.tree = None;
+        self.explorer.tree = None;
         self.restricted = false;
         self.state.reopen = None;
         self.save_state();
@@ -926,7 +910,7 @@ impl Workbench {
     /// Trusts the folder open: git runs in it, its language servers
     /// start, and it stays trusted.
     pub fn trust_folder(&mut self) {
-        let Some(folder) = self.tree.as_ref().map(|t| t.root().to_path_buf()) else {
+        let Some(folder) = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) else {
             return;
         };
         self.state.trust(&folder);
@@ -960,15 +944,15 @@ impl Workbench {
         for dir in dirs {
             self.worker.send(Request::ReadDir {
                 dir,
-                exclude: self.exclude.clone(),
-                nesting: self.nesting.clone(),
+                exclude: self.explorer.exclude.clone(),
+                nesting: self.explorer.nesting.clone(),
             });
         }
     }
 
     /// Opens or closes a folder of the explorer.
     pub fn toggle_folder(&mut self, dir: &Path) {
-        if let Some(tree) = &mut self.tree {
+        if let Some(tree) = &mut self.explorer.tree {
             let read = if self.settings.explorer.compact_folders {
                 tree.toggle_chain(dir)
             } else {
@@ -980,7 +964,7 @@ impl Workbench {
 
     /// Reads the open folders of the explorer again.
     pub fn refresh_explorer(&mut self) {
-        if let Some(tree) = &mut self.tree {
+        if let Some(tree) = &mut self.explorer.tree {
             let dirs = tree.refresh();
             self.read_dirs(dirs);
         }
@@ -1213,7 +1197,9 @@ impl Workbench {
         if index < self.docs.len() {
             self.active = Some(index);
             self.focus_editor = true;
-            if let (Some(tree), Some(path)) = (&mut self.tree, self.docs[index].path.clone()) {
+            if let (Some(tree), Some(path)) =
+                (&mut self.explorer.tree, self.docs[index].path.clone())
+            {
                 let read = tree.reveal(&path);
                 self.read_dirs(read);
             }
@@ -1321,7 +1307,7 @@ impl Workbench {
             .as_deref()
             .and_then(Path::parent)
             .map(Path::to_path_buf)
-            .or_else(|| self.tree.as_ref().map(|t| t.root().to_path_buf()));
+            .or_else(|| self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()));
         let name = doc.title();
         let Some(path) = self.dialogs.save_file(folder.as_deref(), &name) else {
             return false;
@@ -1788,7 +1774,7 @@ impl Workbench {
         let t = self.strings();
         match response {
             Response::Dir { dir, result } => {
-                if let Some(tree) = &mut self.tree
+                if let Some(tree) = &mut self.explorer.tree
                     && dir.starts_with(tree.root())
                 {
                     if let Err(e) = &result {
@@ -1884,7 +1870,7 @@ impl Workbench {
                         {
                             self.reload_settings();
                         }
-                        let changed = match (&mut self.tree, path.parent()) {
+                        let changed = match (&mut self.explorer.tree, path.parent()) {
                             (Some(tree), Some(parent)) => tree.reload(parent),
                             _ => None,
                         };
@@ -1935,6 +1921,7 @@ impl Workbench {
             || self.run_studios(command)
             || self.run_understand(command)
             || self.run_project(command)
+            || self.run_explorer(command)
             || self.run_everyday(command)
         {
             return;
@@ -1945,13 +1932,13 @@ impl Workbench {
             CommandId::NewFileFromSelection => self.new_file_from_selection(false),
             CommandId::MoveSelectionToNewFile => self.new_file_from_selection(true),
             CommandId::OpenFile => {
-                let folder = self.tree.as_ref().map(|t| t.root().to_path_buf());
+                let folder = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
                 if let Some(path) = self.dialogs.open_file(folder.as_deref()) {
                     self.open_path(path);
                 }
             }
             CommandId::OpenFolder => {
-                let folder = self.tree.as_ref().map(|t| t.root().to_path_buf());
+                let folder = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
                 if let Some(path) = self.dialogs.open_folder(folder.as_deref()) {
                     self.open_folder(path);
                 }
@@ -2413,6 +2400,7 @@ impl Workbench {
             CommandId::PinNote => self.pin_note(),
             CommandId::SendHttpRequest => self.send_http_at_caret(),
             // Run by their domain, before this table.
+            CommandId::ShowExplorer | CommandId::RefreshExplorer => {}
             CommandId::GoToFile
             | CommandId::FindInProject
             | CommandId::ReplaceInProject
@@ -2864,26 +2852,12 @@ impl Workbench {
                 }
             }
             CommandId::ReloadSettings => self.reload_settings(),
-            CommandId::ShowExplorer => {
-                self.left = LeftView::Explorer;
-                if !self.settings.layout.left_sidebar {
-                    self.change_settings(|s| s.layout.left_sidebar = true);
-                }
-                // The keyboard goes there, on the file being edited.
-                if self.tree.is_some()
-                    && let Some(ctx) = self.repaint.get().cloned()
-                {
-                    let here = self.active_document().and_then(|d| d.path.clone());
-                    self.focus_explorer(&ctx, here.or(self.explorer_keys.cursor.clone()));
-                }
-            }
             CommandId::ShowOutline => {
                 self.right = RightView::Outline;
                 if !self.settings.layout.right_sidebar {
                     self.change_settings(|s| s.layout.right_sidebar = true);
                 }
             }
-            CommandId::RefreshExplorer => self.refresh_explorer(),
             CommandId::ToggleFocus => self.focus = !self.focus,
             CommandId::MarkdownPreview => {
                 let markdown = self
@@ -3379,7 +3353,7 @@ impl Workbench {
             let dirty = if doc.is_dirty() { "● " } else { "" };
             parts.push(format!("{dirty}{}", doc.title()));
         }
-        if let Some(tree) = &self.tree {
+        if let Some(tree) = &self.explorer.tree {
             parts.push(tree.name());
         }
         parts.push(vyron_core::NAME.to_owned());

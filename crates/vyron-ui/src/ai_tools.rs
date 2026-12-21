@@ -185,7 +185,11 @@ impl Workbench {
 
     /// The repository of the project.
     fn ai_repo(&self) -> Option<vyron_git::Repo> {
-        let root = self.tree.as_ref().map(|t| t.root().to_path_buf())?;
+        let root = self
+            .explorer
+            .tree
+            .as_ref()
+            .map(|t| t.root().to_path_buf())?;
         vyron_git::Repo::discover(&root)
     }
 
@@ -277,6 +281,7 @@ impl Workbench {
         s.confirmed = false;
         s.read = false;
         let folder = self
+            .explorer
             .tree
             .as_ref()
             .map(|t| t.root().display().to_string())
@@ -827,7 +832,7 @@ fn review_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, c
         && let Some(root) = wb
             .ai_repo()
             .map(|r| r.root().to_path_buf())
-            .or_else(|| wb.tree.as_ref().map(|t| t.root().to_path_buf()))
+            .or_else(|| wb.explorer.tree.as_ref().map(|t| t.root().to_path_buf()))
     {
         wb.ai.tools.review.open = false;
         wb.open_at(root.join(path), line.saturating_sub(1), 0);

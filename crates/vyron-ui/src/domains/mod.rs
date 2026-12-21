@@ -5,6 +5,7 @@
 
 pub mod ai;
 pub mod everyday;
+pub mod explorer;
 pub mod git;
 pub mod project;
 pub mod running;

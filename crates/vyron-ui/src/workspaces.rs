@@ -19,7 +19,7 @@ pub use vyron_panels::workspaces::*;
 impl Workbench {
     /// The folder open, if any.
     fn workspace_root(&self) -> Option<PathBuf> {
-        self.tree.as_ref().map(|t| t.root().to_path_buf())
+        self.explorer.tree.as_ref().map(|t| t.root().to_path_buf())
     }
 
     /// Opens Parallel Workspaces: the worktrees of the repository.
@@ -147,7 +147,7 @@ impl Workbench {
             .collect();
         self.close_many(ids);
         // Already remembered: not again, now that its tabs are closed.
-        self.tree = None;
+        self.explorer.tree = None;
         let name = self
             .project
             .workspaces

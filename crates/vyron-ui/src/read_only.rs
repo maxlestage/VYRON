@@ -25,6 +25,7 @@ impl Workbench {
         }
         let filter = vyron_filesystem::PathFilter::new(&patterns.join(","), "");
         let inside = self
+            .explorer
             .tree
             .as_ref()
             .and_then(|t| path.strip_prefix(t.root()).ok());

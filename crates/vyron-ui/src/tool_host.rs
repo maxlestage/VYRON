@@ -26,7 +26,7 @@ impl Host for Workbench {
     }
 
     fn pick_file(&mut self) -> Option<PathBuf> {
-        let folder = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let folder = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         self.dialogs.open_file(folder.as_deref())
     }
 
@@ -51,7 +51,7 @@ impl Host for Workbench {
     }
 
     fn root(&self) -> Option<PathBuf> {
-        self.tree.as_ref().map(|t| t.root().to_path_buf())
+        self.explorer.tree.as_ref().map(|t| t.root().to_path_buf())
     }
 
     fn active_path(&self) -> Option<PathBuf> {
@@ -141,7 +141,7 @@ impl Host for Workbench {
     }
 
     fn exclude(&self) -> Arc<Exclude> {
-        self.exclude.clone()
+        self.explorer.exclude.clone()
     }
 
     fn open_project(&mut self, folder: PathBuf) {

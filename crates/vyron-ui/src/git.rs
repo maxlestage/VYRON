@@ -31,7 +31,7 @@ impl Workbench {
 
     /// Starts reading the state of the repository, if it is time.
     pub(crate) fn git_tick(&mut self, focused: bool) {
-        let folder = self.tree.as_ref().map(|t| t.root().to_path_buf());
+        let folder = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         if folder != self.git.state.folder {
             // Another folder: start again.
             self.git.state.folder = folder.clone();
@@ -664,7 +664,7 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
     let explain = |ui: &mut Ui, text: &str| {
         ui.label(RichText::new(text).size(12.0).color(muted));
     };
-    if wb.tree.is_none() {
+    if wb.explorer.tree.is_none() {
         explain(ui, t.git_no_folder);
         return;
     }

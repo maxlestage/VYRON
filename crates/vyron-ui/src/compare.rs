@@ -73,7 +73,8 @@ fn read(path: &Path) -> Option<String> {
 impl Workbench {
     /// The name of a file as the user knows it: from the folder of the project.
     fn compare_name(&self, path: &Path) -> String {
-        self.tree
+        self.explorer
+            .tree
             .as_ref()
             .and_then(|t| path.strip_prefix(t.root()).ok())
             .unwrap_or(path)
@@ -183,7 +184,7 @@ impl Workbench {
             self.say(Level::Info, t.cmp_no_document.to_owned());
             return;
         }
-        if self.tree.is_some() {
+        if self.explorer.tree.is_some() {
             self.open_palette(crate::palette::Mode::CompareWith);
             return;
         }

@@ -53,7 +53,7 @@ impl Workbench {
             });
         }
         Session {
-            folder: self.tree.as_ref().map(|t| t.root().to_path_buf()),
+            folder: self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()),
             files,
             active,
             terminals: self.terminal_session(),
