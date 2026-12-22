@@ -3,7 +3,6 @@
 //! - [`assist`]: what the AI tools read in the answers of the model: the
 //!   shell command proposed and what it could break, the findings of a
 //!   review, a commit message (AI Shell, AI Review, AI Translate).
-//! - [`http`]: the requests of its `.http` files (HTTP client).
 //! - [`logs`]: its log files made readable: levels, times, stack traces,
 //!   similar messages grouped, followed as they grow (Log Lens).
 //! - [`data`]: its CSV and JSON files read as tables, with what each
@@ -20,7 +19,6 @@ pub mod assist;
 pub mod bug_report;
 pub mod data;
 pub mod env;
-pub mod http;
 pub mod live;
 pub mod logs;
 pub mod notebook;

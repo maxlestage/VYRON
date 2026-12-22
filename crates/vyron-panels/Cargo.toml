@@ -29,6 +29,8 @@ vyron-markdown.workspace = true
 egui.workspace = true
 jiff.workspace = true
 serde_json.workspace = true
+vyron-net.workspace = true
+ureq.workspace = true
 
 [lints]
 workspace = true

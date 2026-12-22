@@ -1,7 +1,7 @@
 //! The HTTP client: the requests of the `.http` and `.rest` files sent
 //! from the editor (a pill at the end of each request line, or
 //! `Ctrl+Alt+Enter`), their responses in the bottom panel
-//! (`vyron_insight::http`).
+//! (`vyron_panels::http`).
 
 pub use vyron_editor_view::http::DocHttp;
 
@@ -15,8 +15,8 @@ use std::time::SystemTime;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
-use vyron_insight::http::{self, Context, Ready, Response, System, Unready};
 use vyron_panel::task::{self, Task};
+use vyron_panels::http::{self, Context, Ready, Response, System, Unready};
 
 /// The most exchanges kept.
 const KEPT: usize = 30;

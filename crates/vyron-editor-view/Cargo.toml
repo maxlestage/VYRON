@@ -14,7 +14,6 @@ memchr = "2.8.4"
 vyron-core.workspace = true
 vyron-editor.workspace = true
 vyron-settings.workspace = true
-vyron-insight.workspace = true
 vyron-understand.workspace = true
 vyron-highlight.workspace = true
 vyron-panel.workspace = true
