@@ -124,10 +124,7 @@ impl<'a> Layout<'a> {
             version,
             lines: doc.buffer.rope().len_lines(),
             swatches: options.color_swatches,
-            style: doc
-                .path
-                .as_deref()
-                .is_some_and(vyron_insight::colors::is_style),
+            style: doc.path.as_deref().is_some_and(crate::colors::is_style),
         }
     }
 

@@ -1,6 +1,6 @@
 //! Color Studio: the colours written in the code of the project in one
 //! palette, their contrast, those that should be one, and those a CSS
-//! variable names (`vyron-insight`).
+//! variable names (`vyron-editor-view`'s `colors`).
 
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::collections::BTreeMap;
@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::colors::{Color, Grade, Studio, contrast, grade};
+use vyron_editor_view::colors::{Color, Grade, Studio, contrast, grade};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
@@ -88,7 +88,7 @@ impl ColorStudioState {
         };
         let exclude = host.exclude();
         self.job = Some(Task::spawn("vyron-colors", &host.repaint(), move |w| {
-            vyron_insight::colors::scan(&root, &exclude, w.stop_flag())
+            vyron_editor_view::colors::scan(&root, &exclude, w.stop_flag())
         }));
     }
 
@@ -129,7 +129,7 @@ impl ColorStudioState {
             let Ok(text) = std::fs::read_to_string(&path) else {
                 continue;
             };
-            let (new, done) = vyron_insight::colors::replaced(&text, &edits);
+            let (new, done) = vyron_editor_view::colors::replaced(&text, &edits);
             if done == 0 {
                 continue;
             }
@@ -648,8 +648,9 @@ fn detail(
                                     })
                                     .response
                                     .labelled_by(name.id);
-                                if let Some(other) =
-                                    with.as_deref().and_then(vyron_insight::colors::parse_hex)
+                                if let Some(other) = with
+                                    .as_deref()
+                                    .and_then(vyron_editor_view::colors::parse_hex)
                                 {
                                     contrast_chip(ui, contrast(s.color, other), t, colors);
                                 }
@@ -839,7 +840,7 @@ fn contrast_list(ui: &mut Ui, data: &Studio, t: &Strings, colors: &Palette, aske
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vyron_insight::colors::Swatch;
+    use vyron_editor_view::colors::Swatch;
 
     #[test]
     fn exports_the_palette() {

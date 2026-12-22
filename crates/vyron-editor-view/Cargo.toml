@@ -26,6 +26,7 @@ pulldown-cmark.workspace = true
 egui.workspace = true
 arboard.workspace = true
 jiff.workspace = true
+regex.workspace = true
 serde_json.workspace = true
 spellbook.workspace = true
 flate2.workspace = true

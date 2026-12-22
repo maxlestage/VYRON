@@ -2,10 +2,10 @@
 //! click on the square picks another, written back the same way (`#hex`,
 //! `rgb()`, `hsl()`, `Color32::from_rgb()`).
 
+use crate::colors::{self, Color, Form};
 use crate::document::Document;
 use crate::inlay::Hint;
 use egui::{Color32, Pos2};
-use vyron_insight::colors::{self, Color, Form};
 use vyron_panel::look::Palette;
 
 /// The size of the square, against the text.

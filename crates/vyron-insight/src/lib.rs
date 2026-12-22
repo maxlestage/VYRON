@@ -12,16 +12,12 @@
 //!   reads (Env Inspector).
 //! - [`playground`]: a snippet of code run at once, in the language
 //!   chosen (Code Playground).
-//! - [`colors`]: the colours written in its code, those so close they
-//!   should be one, and the text hard to read on its background (Color
-//!   Studio).
 //! - [`ports`]: the ports listening on this computer, the process behind
 //!   each, those of the project, and the ports its files ask for that
 //!   something else holds (Port Monitor).
 
 pub mod assist;
 pub mod bug_report;
-pub mod colors;
 pub mod data;
 pub mod env;
 pub mod http;

@@ -5,6 +5,7 @@
 
 pub mod caret_history;
 pub mod clipboard;
+pub mod colors;
 pub mod conflict;
 pub mod debug;
 pub mod document;
