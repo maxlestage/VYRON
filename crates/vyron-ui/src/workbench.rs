@@ -1857,6 +1857,7 @@ impl Workbench {
             || self.run_editing(command)
             || self.run_navigation(command)
             || self.run_documents(command)
+            || self.run_language(command)
             || self.run_everyday(command)
         {
             return;
@@ -1945,19 +1946,6 @@ impl Workbench {
             | CommandId::MarkdownTableMoveColumnRight
             | CommandId::MarkdownTableSortByColumn
             | CommandId::MarkdownTableOfContents => self.markdown_tool(command),
-            CommandId::TriggerSuggest => {
-                self.lsp.menu = None;
-                self.lsp_complete(None, true);
-            }
-            CommandId::GoToDefinition => self.lsp_definition(None),
-            CommandId::PeekDefinition => self.lsp_peek(),
-            CommandId::GoToSymbolInProject => self.lsp_project_symbols(),
-            CommandId::GoToTypeDefinition => self.lsp_goto(crate::lsp::Goto::TypeDefinition),
-            CommandId::GoToImplementation => self.lsp_goto(crate::lsp::Goto::Implementation),
-            CommandId::ShowIncomingCalls => self.lsp_calls(true),
-            CommandId::ShowOutgoingCalls => self.lsp_calls(false),
-            CommandId::ShowSupertypes => self.lsp_types(true),
-            CommandId::ShowSubtypes => self.lsp_types(false),
             CommandId::OpenLink => {
                 if let Some(index) = self.active {
                     let at = self.docs[index].buffer.selection().head;
@@ -1997,29 +1985,9 @@ impl Workbench {
                 let on = !self.config.settings.editor.word_wrap;
                 self.change_settings(|s| s.editor.word_wrap = on);
             }
-            CommandId::FindReferences => self.lsp_references(),
-            CommandId::RenameSymbol => self.lsp_start_rename(),
-            CommandId::CodeAction => self.lsp_code_actions(),
-            CommandId::FormatDocument => {
-                if !self.json_format() {
-                    self.lsp_format();
-                }
-            }
-            CommandId::FormatSelection => self.lsp_format_selection(),
-            CommandId::OrganizeImports => self.lsp_organize_imports(),
             CommandId::JsonMinify => self.json_minify(),
             CommandId::CopyJsonPath => self.json_copy_path(),
             CommandId::JsonSortKeys => self.json_sort_keys(),
-            CommandId::ShowHover => self.lsp_hover_at_caret(),
-            CommandId::NextProblem => self.lsp_next_problem(true),
-            CommandId::PreviousProblem => self.lsp_next_problem(false),
-            CommandId::ShowProblems => crate::lsp::show_problems(self),
-            CommandId::LanguageServerInfo => {
-                if let Some(d) = self.active_document() {
-                    self.lsp.help = Some(d.language);
-                }
-            }
-            CommandId::RestartLanguageServer => self.lsp_restart(),
             CommandId::ExportSbom => self.with_tool(
                 |w| &mut w.understand.guardian,
                 |g, host| g.export_sbom(host),
@@ -2027,6 +1995,29 @@ impl Workbench {
             CommandId::PinNote => self.pin_note(),
             CommandId::SendHttpRequest => self.send_http_at_caret(),
             // Run by their domain, before this table.
+            CommandId::TriggerSuggest
+            | CommandId::GoToDefinition
+            | CommandId::PeekDefinition
+            | CommandId::GoToSymbolInProject
+            | CommandId::GoToTypeDefinition
+            | CommandId::GoToImplementation
+            | CommandId::ShowIncomingCalls
+            | CommandId::ShowOutgoingCalls
+            | CommandId::ShowSupertypes
+            | CommandId::ShowSubtypes
+            | CommandId::FindReferences
+            | CommandId::RenameSymbol
+            | CommandId::CodeAction
+            | CommandId::FormatDocument
+            | CommandId::FormatSelection
+            | CommandId::OrganizeImports
+            | CommandId::ShowHover
+            | CommandId::NextProblem
+            | CommandId::PreviousProblem
+            | CommandId::ShowProblems
+            | CommandId::LanguageServerInfo
+            | CommandId::RestartLanguageServer
+            | CommandId::GoToSymbol => {}
             CommandId::NewFile
             | CommandId::NewFileFromSelection
             | CommandId::MoveSelectionToNewFile
@@ -2306,7 +2297,6 @@ impl Workbench {
                     self.open_palette(crate::palette::Mode::Line);
                 }
             }
-            CommandId::GoToSymbol => self.lsp_symbols(),
             CommandId::CommandPalette => self.open_palette(crate::palette::Mode::Commands),
             CommandId::MarkdownPreview => {
                 let markdown = self

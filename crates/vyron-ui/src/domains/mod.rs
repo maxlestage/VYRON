@@ -11,6 +11,7 @@ pub mod everyday;
 pub mod explorer;
 pub mod git;
 pub mod guard;
+pub mod language;
 pub mod layout;
 pub mod navigation;
 pub mod project;
