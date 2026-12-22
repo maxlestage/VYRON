@@ -1866,50 +1866,6 @@ impl Workbench {
             CommandId::CloseFolder => self.close_folder(),
             CommandId::TrustFolder => self.trust_folder(),
             CommandId::Quit => self.quit(),
-            CommandId::CopyWithColors => crate::rich_copy::copy(self),
-            CommandId::CopyAsMarkdown => self.copy_as_markdown(),
-            CommandId::CopyLineLink => self.copy_line_link(),
-            CommandId::OpenLineLink => self.open_line_link(),
-            CommandId::EncodeSelection => self.encode_selection_pick(),
-            CommandId::DecodeSelection => self.decode_selection(),
-            CommandId::EscapeString => self.escape_string(true),
-            CommandId::UnescapeString => self.escape_string(false),
-            CommandId::InsertValue => self.insert_value_pick(),
-            CommandId::Rewrap => self.rewrap(),
-            CommandId::Calculate => self.calculate(),
-            CommandId::SumSelection => self.sum_selection(),
-            CommandId::StraightenQuotes => self.straighten_quotes(),
-            CommandId::RemoveBrackets => self.remove_brackets(),
-            CommandId::WrapWithTag => self.wrap_with_tag(),
-            CommandId::RemoveTag => self.remove_tag(),
-            CommandId::GoToMatchingTag => self.go_to_matching_tag(),
-            CommandId::CopyRelativePath => self.copy_path(false),
-            CommandId::CopyPathAndLine => self.copy_path(true),
-            CommandId::AlignLines => self.align_lines(),
-            CommandId::ToggleValue => self.toggle_value(),
-            CommandId::ConvertNumberBase => self.convert_number_base(),
-            CommandId::KeepMatchingLines => self.filter_lines(true),
-            CommandId::DeleteMatchingLines => self.filter_lines(false),
-            CommandId::ToggleQuotes => self.toggle_quotes(),
-            CommandId::CopyAppend => self.copy_append(false),
-            CommandId::CutAppend => self.copy_append(true),
-            CommandId::PasteFromHistory => {
-                if self.active.is_some() {
-                    self.open_palette(crate::palette::Mode::Clipboard);
-                }
-            }
-            CommandId::IncrementNumber | CommandId::DecrementNumber => {
-                let by = if command == CommandId::IncrementNumber {
-                    1
-                } else {
-                    -1
-                };
-                if let Some(d) = self.active_document_mut()
-                    && d.buffer.step_numbers(by)
-                {
-                    d.view.scroll_to_caret = true;
-                }
-            }
             CommandId::ShowGit => {
                 crate::git::show_view(self);
                 if !self.config.settings.layout.left_sidebar {
@@ -1922,7 +1878,57 @@ impl Workbench {
                 self.show_extensions();
                 self.install_extension_from_folder();
             }
-            CommandId::MarkdownBold
+            CommandId::ExportSbom => self.with_tool(
+                |w| &mut w.understand.guardian,
+                |g, host| g.export_sbom(host),
+            ),
+            CommandId::PinNote => self.pin_note(),
+            CommandId::SendHttpRequest => self.send_http_at_caret(),
+            // Run by their domain, before this table.
+            CommandId::ToggleBookmark
+            | CommandId::NextBookmark
+            | CommandId::PreviousBookmark
+            | CommandId::ClearBookmarks
+            | CommandId::SplitEditor
+            | CommandId::SplitEditorDown
+            | CommandId::ToggleSplitOrientation
+            | CommandId::FocusLeftSide
+            | CommandId::FocusRightSide
+            | CommandId::GoBack
+            | CommandId::GoForward
+            | CommandId::GoLastEdit
+            | CommandId::GoToLine => {}
+            CommandId::CopyWithColors
+            | CommandId::CopyAsMarkdown
+            | CommandId::CopyLineLink
+            | CommandId::OpenLineLink
+            | CommandId::EncodeSelection
+            | CommandId::DecodeSelection
+            | CommandId::EscapeString
+            | CommandId::UnescapeString
+            | CommandId::InsertValue
+            | CommandId::Rewrap
+            | CommandId::Calculate
+            | CommandId::SumSelection
+            | CommandId::StraightenQuotes
+            | CommandId::RemoveBrackets
+            | CommandId::WrapWithTag
+            | CommandId::RemoveTag
+            | CommandId::GoToMatchingTag
+            | CommandId::CopyRelativePath
+            | CommandId::CopyPathAndLine
+            | CommandId::AlignLines
+            | CommandId::ToggleValue
+            | CommandId::ConvertNumberBase
+            | CommandId::KeepMatchingLines
+            | CommandId::DeleteMatchingLines
+            | CommandId::ToggleQuotes
+            | CommandId::CopyAppend
+            | CommandId::CutAppend
+            | CommandId::PasteFromHistory
+            | CommandId::IncrementNumber
+            | CommandId::DecrementNumber
+            | CommandId::MarkdownBold
             | CommandId::MarkdownItalic
             | CommandId::MarkdownStrikethrough
             | CommandId::MarkdownCode
@@ -1945,56 +1951,20 @@ impl Workbench {
             | CommandId::MarkdownTableMoveColumnLeft
             | CommandId::MarkdownTableMoveColumnRight
             | CommandId::MarkdownTableSortByColumn
-            | CommandId::MarkdownTableOfContents => self.markdown_tool(command),
-            CommandId::OpenLink => {
-                if let Some(index) = self.active {
-                    let at = self.docs[index].buffer.selection().head;
-                    if !self.follow_link(index, at) {
-                        let t = self.strings();
-                        self.say(Level::Info, t.no_link.to_owned());
-                    }
-                }
-            }
-            CommandId::SnakeCase
+            | CommandId::MarkdownTableOfContents
+            | CommandId::OpenLink
+            | CommandId::SnakeCase
             | CommandId::CamelCase
             | CommandId::PascalCase
             | CommandId::KebabCase
-            | CommandId::ConstantCase => {
-                use vyron_editor::Case;
-                let case = match command {
-                    CommandId::SnakeCase => Case::Snake,
-                    CommandId::CamelCase => Case::Camel,
-                    CommandId::PascalCase => Case::Pascal,
-                    CommandId::KebabCase => Case::Kebab,
-                    _ => Case::Constant,
-                };
-                if let Some(d) = self.active_document_mut() {
-                    d.buffer.code_case(case);
-                    d.view.scroll_to_caret = true;
-                }
-            }
-            CommandId::IndentWithSpaces | CommandId::IndentWithTabs => {
-                let spaces = command == CommandId::IndentWithSpaces;
-                if let Some(d) = self.active_document_mut() {
-                    let n = d.buffer.convert_indentation(spaces);
-                    let t = self.strings();
-                    self.say(Level::Info, fill(t.indent_converted, &[&n.to_string()]));
-                }
-            }
-            CommandId::ToggleWordWrap => {
-                let on = !self.config.settings.editor.word_wrap;
-                self.change_settings(|s| s.editor.word_wrap = on);
-            }
-            CommandId::JsonMinify => self.json_minify(),
-            CommandId::CopyJsonPath => self.json_copy_path(),
-            CommandId::JsonSortKeys => self.json_sort_keys(),
-            CommandId::ExportSbom => self.with_tool(
-                |w| &mut w.understand.guardian,
-                |g, host| g.export_sbom(host),
-            ),
-            CommandId::PinNote => self.pin_note(),
-            CommandId::SendHttpRequest => self.send_http_at_caret(),
-            // Run by their domain, before this table.
+            | CommandId::ConstantCase
+            | CommandId::IndentWithSpaces
+            | CommandId::IndentWithTabs
+            | CommandId::ToggleWordWrap
+            | CommandId::JsonMinify
+            | CommandId::CopyJsonPath
+            | CommandId::JsonSortKeys
+            | CommandId::ToggleSpellCheck => {}
             CommandId::TriggerSuggest
             | CommandId::GoToDefinition
             | CommandId::PeekDefinition
@@ -2279,24 +2249,6 @@ impl Workbench {
             | CommandId::ShowThreatModel
             | CommandId::ShowSecurityLab
             | CommandId::ShowSecurityToolkit => {}
-            CommandId::ToggleSpellCheck => self.toggle_spell_check(),
-            CommandId::ToggleBookmark => self.toggle_bookmark(),
-            CommandId::NextBookmark => self.go_to_bookmark(true),
-            CommandId::PreviousBookmark => self.go_to_bookmark(false),
-            CommandId::ClearBookmarks => self.clear_bookmarks(),
-            CommandId::SplitEditor => self.split_editor(false),
-            CommandId::SplitEditorDown => self.split_editor(true),
-            CommandId::ToggleSplitOrientation => self.turn_split(),
-            CommandId::FocusLeftSide => self.choose_side(0),
-            CommandId::FocusRightSide => self.choose_side(1),
-            CommandId::GoBack => self.navigate(true),
-            CommandId::GoForward => self.navigate(false),
-            CommandId::GoLastEdit => self.go_last_edit(),
-            CommandId::GoToLine => {
-                if self.active.is_some() {
-                    self.open_palette(crate::palette::Mode::Line);
-                }
-            }
             CommandId::CommandPalette => self.open_palette(crate::palette::Mode::Commands),
             CommandId::MarkdownPreview => {
                 let markdown = self

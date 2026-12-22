@@ -217,6 +217,23 @@ impl Workbench {
                     self.say(Level::Info, text);
                 }
             }
+            CommandId::ToggleBookmark => self.toggle_bookmark(),
+            CommandId::NextBookmark => self.go_to_bookmark(true),
+            CommandId::PreviousBookmark => self.go_to_bookmark(false),
+            CommandId::ClearBookmarks => self.clear_bookmarks(),
+            CommandId::SplitEditor => self.split_editor(false),
+            CommandId::SplitEditorDown => self.split_editor(true),
+            CommandId::ToggleSplitOrientation => self.turn_split(),
+            CommandId::FocusLeftSide => self.choose_side(0),
+            CommandId::FocusRightSide => self.choose_side(1),
+            CommandId::GoBack => self.navigate(true),
+            CommandId::GoForward => self.navigate(false),
+            CommandId::GoLastEdit => self.go_last_edit(),
+            CommandId::GoToLine => {
+                if self.active.is_some() {
+                    self.open_palette(crate::palette::Mode::Line);
+                }
+            }
             _ => return false,
         }
         true

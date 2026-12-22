@@ -292,6 +292,117 @@ impl Workbench {
             | CommandId::FoldLevel5
             | CommandId::FoldLevel6
             | CommandId::FoldLevel7 => self.fold_command(command),
+            CommandId::CopyWithColors => crate::rich_copy::copy(self),
+            CommandId::CopyAsMarkdown => self.copy_as_markdown(),
+            CommandId::CopyLineLink => self.copy_line_link(),
+            CommandId::OpenLineLink => self.open_line_link(),
+            CommandId::EncodeSelection => self.encode_selection_pick(),
+            CommandId::DecodeSelection => self.decode_selection(),
+            CommandId::EscapeString => self.escape_string(true),
+            CommandId::UnescapeString => self.escape_string(false),
+            CommandId::InsertValue => self.insert_value_pick(),
+            CommandId::Rewrap => self.rewrap(),
+            CommandId::Calculate => self.calculate(),
+            CommandId::SumSelection => self.sum_selection(),
+            CommandId::StraightenQuotes => self.straighten_quotes(),
+            CommandId::RemoveBrackets => self.remove_brackets(),
+            CommandId::WrapWithTag => self.wrap_with_tag(),
+            CommandId::RemoveTag => self.remove_tag(),
+            CommandId::GoToMatchingTag => self.go_to_matching_tag(),
+            CommandId::CopyRelativePath => self.copy_path(false),
+            CommandId::CopyPathAndLine => self.copy_path(true),
+            CommandId::AlignLines => self.align_lines(),
+            CommandId::ToggleValue => self.toggle_value(),
+            CommandId::ConvertNumberBase => self.convert_number_base(),
+            CommandId::KeepMatchingLines => self.filter_lines(true),
+            CommandId::DeleteMatchingLines => self.filter_lines(false),
+            CommandId::ToggleQuotes => self.toggle_quotes(),
+            CommandId::CopyAppend => self.copy_append(false),
+            CommandId::CutAppend => self.copy_append(true),
+            CommandId::PasteFromHistory => {
+                if self.active.is_some() {
+                    self.open_palette(crate::palette::Mode::Clipboard);
+                }
+            }
+            CommandId::IncrementNumber | CommandId::DecrementNumber => {
+                let by = if command == CommandId::IncrementNumber {
+                    1
+                } else {
+                    -1
+                };
+                if let Some(d) = self.active_document_mut()
+                    && d.buffer.step_numbers(by)
+                {
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::MarkdownBold
+            | CommandId::MarkdownItalic
+            | CommandId::MarkdownStrikethrough
+            | CommandId::MarkdownCode
+            | CommandId::MarkdownLink
+            | CommandId::MarkdownHeading
+            | CommandId::MarkdownBulletList
+            | CommandId::MarkdownNumberedList
+            | CommandId::MarkdownTaskList
+            | CommandId::MarkdownToggleTask
+            | CommandId::MarkdownRenumberList
+            | CommandId::MarkdownPromoteHeading
+            | CommandId::MarkdownDemoteHeading
+            | CommandId::MarkdownInsertFootnote
+            | CommandId::MarkdownQuote
+            | CommandId::MarkdownTable
+            | CommandId::MarkdownTableInsertRow
+            | CommandId::MarkdownTableInsertColumn
+            | CommandId::MarkdownTableDeleteColumn
+            | CommandId::MarkdownTableAlignColumn
+            | CommandId::MarkdownTableMoveColumnLeft
+            | CommandId::MarkdownTableMoveColumnRight
+            | CommandId::MarkdownTableSortByColumn
+            | CommandId::MarkdownTableOfContents => self.markdown_tool(command),
+            CommandId::OpenLink => {
+                if let Some(index) = self.active {
+                    let at = self.docs[index].buffer.selection().head;
+                    if !self.follow_link(index, at) {
+                        let t = self.strings();
+                        self.say(Level::Info, t.no_link.to_owned());
+                    }
+                }
+            }
+            CommandId::SnakeCase
+            | CommandId::CamelCase
+            | CommandId::PascalCase
+            | CommandId::KebabCase
+            | CommandId::ConstantCase => {
+                use vyron_editor::Case;
+                let case = match command {
+                    CommandId::SnakeCase => Case::Snake,
+                    CommandId::CamelCase => Case::Camel,
+                    CommandId::PascalCase => Case::Pascal,
+                    CommandId::KebabCase => Case::Kebab,
+                    _ => Case::Constant,
+                };
+                if let Some(d) = self.active_document_mut() {
+                    d.buffer.code_case(case);
+                    d.view.scroll_to_caret = true;
+                }
+            }
+            CommandId::IndentWithSpaces | CommandId::IndentWithTabs => {
+                let spaces = command == CommandId::IndentWithSpaces;
+                if let Some(d) = self.active_document_mut() {
+                    let n = d.buffer.convert_indentation(spaces);
+                    let t = self.strings();
+                    self.say(Level::Info, fill(t.indent_converted, &[&n.to_string()]));
+                }
+            }
+            CommandId::ToggleWordWrap => {
+                let on = !self.config.settings.editor.word_wrap;
+                self.change_settings(|s| s.editor.word_wrap = on);
+            }
+            CommandId::JsonMinify => self.json_minify(),
+            CommandId::CopyJsonPath => self.json_copy_path(),
+            CommandId::JsonSortKeys => self.json_sort_keys(),
+            CommandId::ToggleSpellCheck => self.toggle_spell_check(),
             _ => return false,
         }
         true
