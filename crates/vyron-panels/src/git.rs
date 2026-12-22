@@ -459,3 +459,193 @@ pub enum FileAction {
     /// Throw its changes away.
     Discard,
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
+
+    /// Runs git in `dir` as Nora Petit, `days` days ago.
+    pub(crate) fn git(dir: &Path, days: i64, args: &[&str]) {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("a clock")
+            .as_secs() as i64;
+        // An hour more: the day does not turn while the test runs.
+        let date = format!("{} +0000", now - days * 86_400 - 3600);
+        let out = std::process::Command::new("git")
+            .args(["-c", "user.name=Nora Petit"])
+            .args(["-c", "user.email=nora@example.com"])
+            .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
+            .args(["-c", "core.autocrlf=false"])
+            .args(args)
+            .env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", &date)
+            .current_dir(dir)
+            .output()
+            .expect("git runs");
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    /// Commits everything in `dir`, `days` days ago.
+    pub(crate) fn commit(dir: &Path, days: i64, message: &str) {
+        git(dir, days, &["add", "-A"]);
+        git(dir, days, &["commit", "-q", "-m", message]);
+    }
+
+    /// Makes `dir` a repository, on the branch `main`.
+    pub(crate) fn repository(dir: &Path) -> Repo {
+        git(dir, 0, &["init", "-q"]);
+        git(dir, 0, &["symbolic-ref", "HEAD", "refs/heads/main"]);
+        // The files stay as they are written, whatever git does here.
+        git(dir, 0, &["config", "core.autocrlf", "false"]);
+        Repo::discover(dir).expect("a repository")
+    }
+
+    /// The texts on the line of `name`, from left to right.
+    fn line_of<T>(stage: &Stage<T>, name: &str) -> Vec<String> {
+        let placed = stage.placed();
+        let (_, at) = placed
+            .iter()
+            .find(|(text, _)| text == name)
+            .unwrap_or_else(|| panic!("{name:?} is not on screen: {placed:#?}"));
+        let y = at.center().y;
+        let mut line: Vec<_> = placed
+            .iter()
+            .filter(|(_, r)| (r.center().y - y).abs() < 6.0)
+            .collect();
+        line.sort_by(|a, b| a.1.left().total_cmp(&b.1.left()));
+        line.into_iter().map(|(text, _)| text.clone()).collect()
+    }
+
+    /// The files changed, as the sidebar lists them.
+    struct Files {
+        repo: Repo,
+        status: Status,
+        opened: Vec<PathBuf>,
+    }
+
+    #[test]
+    fn each_changed_file_says_its_change_and_is_staged_or_put_back_from_its_line() {
+        let folder = Folder::with(&[
+            ("src/main.rs", "fn main() {}\n"),
+            ("src/old.rs", "// The old way.\n"),
+        ]);
+        let repo = repository(&folder.0);
+        commit(&folder.0, 1, "Start");
+        std::fs::write(folder.0.join("src/main.rs"), "fn main() { run() }\n").unwrap();
+        std::fs::remove_file(folder.0.join("src/old.rs")).unwrap();
+        std::fs::write(folder.0.join("todo.md"), "- pay\n").unwrap();
+        let view = Files {
+            status: repo.status().unwrap(),
+            repo,
+            opened: Vec::new(),
+        };
+        let mut stage = Stage::with(Fake::on(&folder.0), view, |ui, v, _, t, colors| {
+            ui.set_max_width(340.0);
+            let mut asked = None;
+            for staged in [true, false] {
+                ui.label(if staged { "STAGED" } else { "CHANGES" });
+                for f in &v.status.files {
+                    let change = if staged { f.staged } else { f.unstaged };
+                    if let Some(change) = change
+                        && let Some(a) = file_line(ui, &f.path, change, staged, t, colors)
+                    {
+                        asked = Some((a, f.path.clone()));
+                    }
+                }
+            }
+            if let Some((action, path)) = asked {
+                let paths = [path.clone()];
+                match action {
+                    FileAction::Open | FileAction::Edit => v.opened.push(path),
+                    FileAction::Stage => v.repo.stage(&paths).unwrap(),
+                    FileAction::Unstage => v.repo.unstage(&paths, false).unwrap(),
+                    FileAction::Discard => v.repo.discard(&paths).unwrap(),
+                }
+                v.status = v.repo.status().unwrap();
+            }
+            false
+        });
+        assert_eq!(line_of(&stage, "main.rs"), ["main.rs", "src", "M"]);
+        assert_eq!(line_of(&stage, "old.rs"), ["old.rs", "src", "D"]);
+        assert_eq!(line_of(&stage, "todo.md"), ["todo.md", "U"]);
+
+        let above = |stage: &Stage<Files>, a: &str, b: &str| {
+            let texts = stage.texts();
+            let at = |x: &str| texts.iter().position(|t| t == x).expect("on screen");
+            at(a) < at(b)
+        };
+        assert!(above(&stage, "CHANGES", "todo.md"));
+        // A click shows its changes, and its buttons are there.
+        stage.click("todo.md");
+        assert_eq!(stage.view().opened, [Path::new("todo.md")]);
+        stage.click(icons::ADD);
+        assert!(above(&stage, "todo.md", "CHANGES"), "it is staged");
+        assert_eq!(line_of(&stage, "todo.md")[0], "todo.md");
+        assert!(line_of(&stage, "todo.md").contains(&"A".to_owned()));
+        assert_eq!(stage.view().status.staged().count(), 1);
+        stage.click("todo.md");
+        stage.click(icons::REMOVE);
+        assert!(above(&stage, "CHANGES", "todo.md"), "it is not staged");
+
+        // The file deleted comes back, and leaves the list.
+        stage.click("old.rs");
+        stage.click(icons::DISCARD);
+        stage.assert_hides(&["old.rs"]);
+        let back = std::fs::read_to_string(folder.0.join("src/old.rs")).unwrap();
+        assert_eq!(back, "// The old way.\n");
+        stage.assert_shows(&["main.rs", "todo.md"]);
+    }
+
+    #[test]
+    fn the_line_of_the_caret_says_who_wrote_it_until_it_changes() {
+        let folder = Folder::with(&[("notes.txt", "one\ntwo\nthree\n")]);
+        let path = folder.0.join("notes.txt");
+        let repo = repository(&folder.0);
+        commit(&folder.0, 40, "Write the notes");
+        std::fs::write(&path, "one\ntwo\nthree\nfour\n").unwrap();
+        commit(&folder.0, 3, "Count to four");
+
+        let text = vyron_filesystem::text::decode(&std::fs::read(&path).unwrap()).unwrap();
+        let head = repo.head_text(&path).expect("its text at the last commit");
+        let mut doc = Document::from_file(1, path.clone(), text);
+        doc.git.base = Base::Head(Arc::new(
+            line_slices(&head).into_iter().map(str::to_owned).collect(),
+        ));
+        doc.git.blame = repo.blame(&path).map(Arc::new);
+        let t = &vyron_core::i18n::EN;
+        let said = |doc: &mut Document, line: usize| {
+            let at = doc.buffer.rope().line_to_char(line);
+            doc.buffer.set_caret(at, false);
+            update_hunks(doc);
+            update_blame(doc, true, t);
+            doc.view.blame.clone().map(|(line, said, _)| (line, said))
+        };
+        let first = "Nora Petit, a month ago · Write the notes".to_owned();
+        let last = "Nora Petit, 3 days ago · Count to four".to_owned();
+        assert_eq!(said(&mut doc, 1), Some((1, first.clone())));
+        assert_eq!(said(&mut doc, 3), Some((3, last.clone())));
+
+        // A line changed, a line added above the last one.
+        let start = doc.buffer.rope().line_to_char(1);
+        doc.buffer.select(start, start + 3);
+        doc.buffer.insert("2\n2 bis");
+        assert_eq!(doc.buffer.text(), "one\n2\n2 bis\nthree\nfour\n");
+        assert_eq!(said(&mut doc, 2), Some((2, t.blame_uncommitted.to_owned())));
+        assert_eq!(said(&mut doc, 3), Some((3, first)), "three, one line lower");
+        assert_eq!(said(&mut doc, 4), Some((4, last)));
+
+        // The block put back: the text of the commit again.
+        assert_eq!(doc.git.hunks.len(), 1);
+        revert_hunk(&mut doc, 0);
+        update_hunks(&mut doc);
+        assert_eq!(doc.buffer.text(), head);
+        assert!(doc.git.hunks.is_empty());
+    }
+}

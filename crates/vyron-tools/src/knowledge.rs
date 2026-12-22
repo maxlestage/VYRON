@@ -692,6 +692,8 @@ fn legend(ui: &mut Ui, t: &Strings, colors: &Palette) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn people_get_colours_apart() {
@@ -711,5 +713,69 @@ mod tests {
         assert_eq!(ink(Color32::WHITE), Color32::from_gray(20));
         assert_eq!(ink(Color32::BLACK), Color32::from_gray(235));
         assert_eq!(percent(0.666), "67 %");
+    }
+
+    /// Commits every file of `root`, as `name` did `days` ago.
+    fn commit(root: &Path, name: &str, days: u64) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        let date = format!("{} +0000", now.unwrap().as_secs() - days * 86_400);
+        let email = format!("{}@example.com", name[..4].to_lowercase());
+        for args in [
+            &["init", "-q"][..],
+            &["add", "-A"],
+            &["commit", "-q", "-m", "Work"],
+        ] {
+            let done = std::process::Command::new("git")
+                .current_dir(root)
+                .args(["-c", &format!("user.name={name}")])
+                .args(["-c", &format!("user.email={email}")])
+                .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+                .args(args)
+                .env("GIT_AUTHOR_DATE", &date)
+                .env("GIT_COMMITTER_DATE", &date)
+                .status();
+            assert!(done.unwrap().success(), "git {args:?}");
+        }
+    }
+
+    #[test]
+    fn a_project_shows_who_knows_what_and_the_knowledge_that_is_gone() {
+        let folder = Folder::with(&[("src/legacy.rs", &"// old\n".repeat(40))]);
+        commit(&folder.0, "Paul Martin", 300);
+        std::fs::write(folder.0.join("src/engine.rs"), "// new\n".repeat(60)).unwrap();
+        commit(&folder.0, "Nora Petit", 10);
+        let mut host = Fake::on(&folder.0);
+        let legacy = folder.0.join("src").join("legacy.rs");
+        host.active = Some(legacy.clone());
+        let mut stage = Stage::<KnowledgeState>::open(host);
+        stage.wait(|p| !p.view.reading());
+
+        stage.assert_shows(&["People: 2 · files: 2", "1 / 2"]);
+        // The value of a tile comes right after its name.
+        let after = |stage: &Stage<KnowledgeState>, label: &str| {
+            let texts = stage.texts();
+            let at = texts.iter().position(|t| t == label);
+            texts[at.expect("the label") + 1].clone()
+        };
+        assert_eq!(after(&stage, "Bus factor"), "2");
+        assert_eq!(after(&stage, "Known by one person alone"), "1");
+        assert_eq!(after(&stage, "Knowledge gone"), "1");
+        // The file in the editor: whom to ask, and that he left.
+        assert_eq!(after(&stage, "Who knows legacy.rs"), "Paul Martin");
+        stage.assert_shows(&["gone", "60 %", "40 %"]);
+        stage.assert_shows(&["Paul Martin 100 %", "Nora Petit 100 %"]);
+
+        // A person is lit up, and no more at the second click.
+        for lit in [Some(0), None] {
+            stage.click("Nora Petit");
+            assert_eq!(stage.view().selected, lit);
+        }
+
+        // The last place its name is written: the list of what is gone.
+        let texts = stage.placed();
+        let (_, link) = texts.iter().rfind(|(t, _)| t == "legacy.rs").unwrap();
+        stage.click_at(link.center());
+        assert_eq!(stage.host().opened, [legacy]);
+        assert!(!stage.view().is_open());
     }
 }

@@ -860,6 +860,8 @@ fn node(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn writes_paths_and_numbers() {
@@ -891,5 +893,91 @@ mod tests {
         state.filter = "b".into();
         assert_eq!(state.rows(), [1]);
         assert_eq!(state.stats(1).unwrap().range, Some((9.0, 100.0)));
+    }
+
+    /// Those of `cells` in the table, row after row.
+    fn in_order(stage: &Stage<DataViewerState>, cells: &[&str]) -> Vec<String> {
+        let texts = stage.texts().into_iter();
+        // What the column holds comes after the table.
+        let table = texts.take_while(|t| !t.starts_with("Cells filled"));
+        table.filter(|t| cells.contains(&t.as_str())).collect()
+    }
+
+    #[test]
+    fn a_csv_file_shows_as_a_table_sorted_filtered_and_described() {
+        let folder = Folder::with(&[
+            (
+                "data/orders.csv",
+                "city;amount\nLyon;12.5\nOslo;9\nLyon;100\nPorto;\n",
+            ),
+            ("package.json", "{}"),
+        ]);
+        let mut stage = Stage::<DataViewerState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.data.is_some());
+        stage.assert_shows(&[
+            "orders.csv",
+            "Rows: 4 · columns: 2",
+            "Separator: ;",
+            "Rows shown: 4 of 4",
+        ]);
+        let amounts = ["12.5", "9", "100"];
+        assert_eq!(in_order(&stage, &amounts), amounts);
+
+        // As numbers, not as text; then from the largest.
+        stage.click("amount");
+        assert_eq!(in_order(&stage, &amounts), ["9", "12.5", "100"]);
+        stage.assert_shows(&[
+            "numbers",
+            "Cells filled: 75 %",
+            "Different values: 3",
+            "From 9 to 100",
+            "Mean: 40.5",
+        ]);
+        stage.click("amount ▲");
+        assert_eq!(in_order(&stage, &["9", "12.5"]), ["12.5", "9"]);
+        stage.assert_shows(&["amount ▼"]);
+
+        stage.click("Oslo");
+        stage.assert_shows(&["Row 2 · city", "Cells filled: 100 %"]);
+        let texts = stage.texts();
+        let top = texts.iter().position(|t| t == "Most frequent").unwrap();
+        assert_eq!(
+            texts[top + 1..top + 7],
+            ["Lyon", "2", "Oslo", "1", "Porto", "1"]
+        );
+
+        stage.write("Filter the rows…", "LYON");
+        stage.assert_shows(&["Rows shown: 2 of 4"]);
+        assert_eq!(in_order(&stage, &["12.5", "9"]), ["12.5"]);
+    }
+
+    #[test]
+    fn json_shows_as_a_tree_and_a_broken_file_says_where() {
+        let folder = Folder::with(&[
+            ("broken.json", "{\n  \"name\": oops\n}\n"),
+            (
+                "shop.json",
+                r#"{"owner": {"name": "Nora Petit", "age": 41}, "open": true, "days": [1, 2, 3]}"#,
+            ),
+        ]);
+        let mut host = Fake::on(&folder.0);
+        host.active = Some(folder.0.join("broken.json"));
+        let mut stage = Stage::<DataViewerState>::open(host);
+        stage.wait(|p| p.view.error.is_some() && p.view.candidates.len() == 2);
+        stage.assert_shows(&["Could not read it: ", "line 2 column 11"]);
+
+        // The other file of the project, chosen in the list.
+        let places = stage.placed();
+        let file = places.iter().rfind(|(t, _)| t == "broken.json").unwrap();
+        stage.click_at(file.1.center());
+        stage.click("shop.json");
+        stage.wait(|p| p.view.data.is_some());
+        stage.assert_hides(&["Could not read it"]);
+        stage.assert_shows(&["$  {3}", "owner  {2}", "\"Nora Petit\"", "41", "true"]);
+        // A branch folds.
+        stage.click("owner  {2}");
+        stage.draw();
+        stage.assert_shows(&["owner  {2}", "days  [3]"]);
+        stage.assert_hides(&["Nora Petit"]);
     }
 }

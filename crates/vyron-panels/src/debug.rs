@@ -498,6 +498,8 @@ pub fn tree_row(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::Stage;
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn the_values_of_the_lines_of_the_function() {
@@ -540,5 +542,68 @@ mod tests {
         b.toggle(0);
         assert_eq!(b.lines(), [0, 1]);
         assert!(b.has(0) && !b.has(6));
+    }
+
+    #[test]
+    fn the_variables_unfold_level_by_level() {
+        let variable = |name: &str, value: &str, reference| Variable {
+            name: name.into(),
+            value: value.into(),
+            kind: String::new(),
+            reference,
+        };
+        let mut run = Run::new(PathBuf::from("main.c"));
+        run.scopes = vec![Scope {
+            name: "Locals".into(),
+            reference: 1,
+            expensive: false,
+        }];
+        run.variables.insert(
+            1,
+            vec![
+                variable("total", "42", 0),
+                // The debugger gives an address: the fields say more.
+                variable("origin", "point @ 0x7ffd1200", 2),
+                variable("names", "vec of 2", 3),
+            ],
+        );
+        run.variables
+            .insert(2, vec![variable("x", "3", 0), variable("y", "4", 0)]);
+        run.variables.insert(3, vec![variable("[0]", "Nora", 0)]);
+        run.phase = Phase::Stopped(1, "exception".into());
+        let mut stage = Stage::with(Fake::default(), run, |ui, run, _, t, colors| {
+            if let Phase::Stopped(_, reason) = &run.phase {
+                ui.label(reason_text(t, reason));
+            }
+            let mut actions = Vec::new();
+            for s in &run.scopes {
+                section(ui, &s.name, colors);
+                let (name, reference) = (&s.name, s.reference);
+                tree_row(ui, run, 0, name, "", "", reference, colors, &mut actions);
+            }
+            for a in actions {
+                match a {
+                    Action::Expand(r) => assert!(run.open.insert(r)),
+                    Action::Collapse(r) => assert!(run.open.remove(&r)),
+                    _ => panic!("only folds"),
+                }
+            }
+            false
+        });
+        stage.assert_shows(&["LOCALS", "exception"]);
+        stage.assert_hides(&["total"]);
+        stage.click("Locals");
+        stage.assert_shows(&["total = 42", "origin = {x = 3, y = 4}", "names = vec of 2"]);
+        stage.assert_hides(&["0x7ffd1200", "[0]"]);
+        stage.click("names = vec of 2");
+        stage.assert_shows(&["[0] = Nora"]);
+        stage.click("origin = {x = 3, y = 4}");
+        let texts = stage.texts();
+        assert!(texts.contains(&"x = 3".into()) && texts.contains(&"y = 4".into()));
+        // A plain value has nothing to unfold.
+        stage.click("total = 42");
+        assert_eq!(stage.view().open.len(), 3);
+        stage.click("Locals");
+        stage.assert_hides(&["total", "x = 3", "Nora"]);
     }
 }

@@ -697,6 +697,9 @@ fn wanted_row(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ports::Process;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn says_how_long() {
@@ -704,5 +707,125 @@ mod tests {
         assert_eq!(uptime(720), "12 min");
         assert_eq!(uptime(3 * 3600 + 5 * 60), "3 h 05");
         assert_eq!(uptime(2 * 86_400 + 10), "2 d");
+    }
+
+    /// A development server of the project, and a database that is not,
+    /// on the port the project asks for.
+    fn two_ports(folder: &Folder) -> Stage<PortMonitorState> {
+        let port = |port: u16, name: &str, mine: bool| Port {
+            port,
+            addresses: vec![if mine { "0.0.0.0" } else { "127.0.0.1" }.to_owned()],
+            process: Some(Process {
+                pid: u32::from(port) + 1_000_000,
+                name: name.to_owned(),
+                // In the middle of a minute: the test may be slow.
+                started: jiff::Timestamp::now().as_second() as u64 - 3 * 3600 - 5 * 60 - 20,
+                memory: 48 * 1024 * 1024,
+                ..Process::default()
+            }),
+            mine,
+            open: mine,
+            usual: crate::ports::usual(port),
+            answer: mine.then(|| Answer {
+                status: 200,
+                server: Some("Vite".into()),
+                title: Some("Nora's shop".into()),
+            }),
+        };
+        let view = PortMonitorState {
+            open: true,
+            root: Some(folder.0.clone()),
+            read: true,
+            live: false,
+            ports: vec![port(5173, "node", true), port(5432, "postgres", false)],
+            wanted: crate::ports::wanted(&folder.0),
+            ..PortMonitorState::default()
+        };
+        Stage::of(Fake::on(&folder.0), view)
+    }
+
+    const COMPOSE: &str = "services:\n  db:\n    ports:\n      - \"5432:5432\"\n";
+
+    #[test]
+    fn a_port_taken_from_the_project_is_told_and_leads_to_the_line_that_asks_for_it() {
+        let folder = Folder::with(&[
+            ("docker-compose.yml", COMPOSE),
+            (".env", "PORT=5173\nMAIL_PORT=8025\n"),
+        ]);
+        let mut stage = two_ports(&folder);
+        stage.assert_shows(&["2 ports open · 1 of the project"]);
+        stage.assert_shows(&[
+            "Port 5432 asked for by docker-compose.yml:4 is already taken by postgres (pid 1005432).",
+            "HTTP 200 · Vite · “Nora's shop” · for 3 h 05 · 48.0 MB · 0.0.0.0",
+            "PostgreSQL",
+        ]);
+        // Each port asked for, and who holds it.
+        stage.assert_shows(&["held by the project", "taken by postgres (pid 1005432)"]);
+        assert!(stage.texts().iter().any(|text| text == "free"), "8025");
+        stage.assert_shows(&[".env:1", ".env:2", "MAIL_PORT=8025"]);
+        // The free port offered is looked for after the one taken.
+        stage.click("Find a free port");
+        let (_, said) = stage.host().said.pop().expect("a port");
+        let free = said.strip_suffix(" is free (copied).").expect("a free one");
+        assert!(free.parse::<u16>().unwrap() > 5432, "{said}");
+        stage.click("docker-compose.yml:4");
+        let file = folder.0.join("docker-compose.yml");
+        assert_eq!(stage.host().places, [(file, 3, 0)]);
+        assert!(!stage.view().open);
+    }
+
+    #[test]
+    fn the_list_is_filtered_and_a_process_is_stopped_only_once_confirmed() {
+        let folder = Folder::with(&[]);
+        let mut stage = two_ports(&folder);
+        stage.assert_shows(&["pid 1005173", "pid 1005432"]);
+        // The filter: drawn after the figure of the same name.
+        let placed = stage.placed();
+        let mine = placed.iter().rfind(|(text, _)| text == "The project's");
+        stage.click_at(mine.expect("the filter").1.center());
+        stage.assert_shows(&["pid 1005173"]);
+        stage.assert_hides(&["postgres"]);
+        stage.click("All");
+        stage.write("Port, process, command…", "postgres");
+        stage.assert_shows(&["pid 1005432"]);
+        stage.assert_hides(&["pid 1005173"]);
+        stage.write("postgres", "nothing like this");
+        stage.assert_shows(&["No port matches."]);
+        stage.write("nothing like this", "5173");
+        stage.click("Copy the address");
+        let said = stage.host().said.pop().map(|(_, text)| text);
+        assert_eq!(said.as_deref(), Some("http://localhost:5173/ copied."));
+        stage.click("Stop");
+        stage.assert_shows(&["Stop node?"]);
+        assert!(stage.host().said.is_empty(), "nothing is stopped yet");
+    }
+
+    // Elsewhere, the list of the ports is asked to a program of the system.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_server_of_the_project_is_found_with_what_it_answers() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let _ = stream.read(&mut [0; 1024]);
+                let page = "<title>Orders of the day</title>";
+                let _ = write!(stream, "HTTP/1.0 200 OK\r\nServer: shop-dev\r\n\r\n{page}");
+            }
+        });
+        let env = format!("# The shop\nPORT={port}\n");
+        let folder = Folder::with(&[(".env", &env)]);
+        let mut stage = Stage::<PortMonitorState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.read);
+        stage.write("Port, process, command…", &port.to_string());
+        stage.assert_shows(&[
+            &format!("pid {}", std::process::id()),
+            "HTTP 200 · shop-dev · “Orders of the day”",
+            "this computer only",
+            "held by the project",
+            ".env:2",
+        ]);
+        stage.assert_hides(&["already taken by"]);
     }
 }

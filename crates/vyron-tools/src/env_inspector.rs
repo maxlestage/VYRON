@@ -607,6 +607,8 @@ fn detail(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn masks_secrets() {
@@ -616,5 +618,106 @@ mod tests {
         assert_eq!(shown_value("API_TOKEN", "", false), "");
         assert_eq!(shown_value("NOTE", "a\nb", false), "a⏎b");
         assert!(shown_value("LONG", &"x".repeat(40), false).ends_with('…'));
+    }
+
+    /// The Env Inspector on a project, read.
+    fn inspecting(folder: &Folder) -> Stage<EnvInspectorState> {
+        let mut stage = Stage::<EnvInspectorState>::open(Fake::on(&folder.0));
+        stage.wait(|p| !p.view.reading());
+        stage
+    }
+
+    #[test]
+    fn a_project_shows_its_missing_and_unread_keys_and_hides_its_secrets() {
+        let folder = Folder::with(&[
+            (
+                ".env",
+                "API_URL=https://api.example.com\nAPI_TOKEN=nora-demo-42\nOLD_FLAG=on\n",
+            ),
+            (".env.example", "API_URL=\nAPI_TOKEN=\nREGION=eu-west\n"),
+            (
+                "src/main.py",
+                "import os\nurl = os.getenv('API_URL')\ntoken = os.getenv('API_TOKEN')\n\
+                 region = os.getenv('REGION')\nsender = os.getenv('MAIL_FROM')\n",
+            ),
+        ]);
+        let mut stage = inspecting(&folder);
+        stage.assert_shows(&[
+            "Files: 2 · variables: 5",
+            ".env lacks these keys of the example: REGION",
+            "Read by the code, defined in no file: MAIL_FROM",
+            "Defined, but read by no code: OLD_FLAG",
+            "https://api.example.com",
+            "••••••",
+        ]);
+        stage.assert_hides(&["nora-demo-42"]);
+        stage.click("Show the values");
+        stage.assert_shows(&["nora-demo-42"]);
+
+        // The missing key is written with the value of the example.
+        stage.click("Add them");
+        stage.wait(|p| !p.view.reading());
+        stage.assert_hides(&["lacks these keys"]);
+        let env = std::fs::read_to_string(folder.0.join(".env")).unwrap();
+        assert!(env.ends_with("OLD_FLAG=on\nREGION=eu-west\n"), "{env}");
+        assert_eq!(
+            stage.host().said,
+            [(Level::Info, ".env updated.".to_owned())]
+        );
+
+        // A key leads to where the code reads it.
+        let main = Path::new("src").join("main.py");
+        stage.click("API_TOKEN");
+        stage.assert_shows(&[".env:2"]);
+        stage.click(&format!("{}:3", main.display()));
+        assert_eq!(stage.host().places, [(folder.0.join(main), 2, 0)]);
+        assert!(!stage.view().is_open());
+    }
+
+    #[test]
+    fn a_file_git_would_commit_is_ignored_and_its_example_made() {
+        let folder = Folder::with(&[(
+            ".env",
+            "HOST=first\nHOST=second\nnot a variable\nDB_PASSWORD=nora-demo-42\n\
+             SITE=http://${DOMAIN}/\n",
+        )]);
+        // What this person ignores everywhere does not count here.
+        let nowhere = folder.0.join(".git").join("none").display().to_string();
+        for args in [
+            vec!["init", "-q"],
+            vec!["config", "core.excludesFile", &nowhere],
+        ] {
+            let made = std::process::Command::new("git")
+                .current_dir(&folder.0)
+                .args(args)
+                .status();
+            assert!(made.unwrap().success());
+        }
+        let mut stage = inspecting(&folder);
+        stage.assert_shows(&[
+            ".env is not ignored by Git",
+            ".env, line 2: HOST is already defined above",
+            ".env, line 3: this is not a KEY=value line.",
+            ".env: SITE refers to DOMAIN, defined nowhere.",
+        ]);
+        // The value that counts is the second.
+        stage.assert_shows(&["second"]);
+        stage.assert_hides(&["first"]);
+
+        stage.click("Add it to .gitignore");
+        stage.wait(|p| !p.view.reading());
+        stage.assert_hides(&["is not ignored by Git"]);
+        let ignored = std::fs::read_to_string(folder.0.join(".gitignore")).unwrap();
+        assert_eq!(ignored, "/.env\n");
+
+        stage.click("Make .env.example");
+        stage.wait(|p| !p.view.reading());
+        stage.assert_shows(&["Files: 2 · variables: 3", ".env.example"]);
+        stage.assert_hides(&["No example file"]);
+        let example = std::fs::read_to_string(folder.0.join(".env.example")).unwrap();
+        assert!(
+            example.ends_with("HOST=\nDB_PASSWORD=\nSITE=\n"),
+            "{example}"
+        );
     }
 }

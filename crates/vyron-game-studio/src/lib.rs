@@ -6,6 +6,10 @@
 
 pub mod game;
 
+#[cfg(test)]
+#[path = "../../vyron-panel/tests/stage/mod.rs"]
+mod stage;
+
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, TextureHandle, Ui};
 use game::{Asset, AssetKind, Engine, Game, TEMPLATES};
 use std::collections::HashMap;
@@ -1334,6 +1338,259 @@ fn designer_tab(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
+    use egui::{Key, Modifiers};
+    use vyron_panel::fake::Fake;
+
+    /// The studio on stage, and what it copied last.
+    #[derive(Default)]
+    struct Bench {
+        studio: GameStudioState,
+        copied: String,
+    }
+
+    /// Opens the studio on a project, and waits until it is read.
+    fn opened(root: &Path) -> Stage<Bench> {
+        let mut host = Fake::on(root);
+        let mut bench = Bench::default();
+        bench.studio.show(&mut host);
+        let mut stage = Stage::with(host, bench, |ui, bench, host, t, colors| {
+            let ctx = ui.ctx().clone();
+            bench.studio.poll(host);
+            let closed = window(&mut bench.studio, host, &ctx, t, colors);
+            ctx.output(|o| {
+                for command in &o.commands {
+                    if let egui::OutputCommand::CopyText(text) = command {
+                        bench.copied.clone_from(text);
+                    }
+                }
+            });
+            closed
+        });
+        stage.wait(|p| !p.view.studio.reading());
+        stage
+    }
+
+    /// A Godot game: two scenes, one an instance in the other, a sprite
+    /// sheet of 8 × 4 pixels, a picture and a sound nothing uses.
+    fn star_hunt() -> Folder {
+        let folder = Folder::with(&[
+            (
+                "project.godot",
+                "[application]\nconfig/name=\"Star Hunt\"\nrun/main_scene=\"res://main.tscn\"\n\n\
+                 [input]\nleap={\n\"events\": []\n}\nshoot={\n\"events\": []\n}\n",
+            ),
+            (
+                "main.tscn",
+                "[ext_resource type=\"Script\" path=\"res://player.gd\" id=\"1\"]\n\
+                 [ext_resource type=\"PackedScene\" path=\"res://enemy.tscn\" id=\"2\"]\n\n\
+                 [node name=\"Level\" type=\"Node2D\"]\n\n\
+                 [node name=\"Player\" type=\"CharacterBody2D\" parent=\".\"]\n\
+                 script = ExtResource(\"1\")\n\n\
+                 [node name=\"Bat\" parent=\".\" instance=ExtResource(\"2\")]\n\n\
+                 [node name=\"Eyes\" type=\"Camera2D\" parent=\"Player\"]\n",
+            ),
+            (
+                "enemy.tscn",
+                "[node name=\"Enemy\" type=\"Area2D\"]\n\n\
+                 [node name=\"Wings\" type=\"Sprite2D\" parent=\".\"]\n",
+            ),
+            (
+                "player.gd",
+                "extends CharacterBody2D\nvar sheet = preload(\"res://hero.png\")\n",
+            ),
+            ("boom.wav", &"R".repeat(1536)),
+        ]);
+        for (name, (w, h)) in [("hero.png", (8, 4)), ("moon.png", (2, 2))] {
+            let mut bytes = Vec::new();
+            let mut encoder = png::Encoder::new(&mut bytes, w, h);
+            encoder.set_color(png::ColorType::Rgba);
+            encoder.set_depth(png::BitDepth::Eight);
+            let mut writer = encoder.write_header().unwrap();
+            let pixels = [200, 80, 40, 255].repeat((w * h) as usize);
+            writer.write_image_data(&pixels).unwrap();
+            writer.finish().unwrap();
+            std::fs::write(folder.0.join(name), bytes).unwrap();
+        }
+        folder
+    }
+
+    /// The text drawn just after `label`, the first time it is.
+    fn after(stage: &Stage<Bench>, label: &str) -> String {
+        let texts = stage.texts();
+        let at = texts.iter().position(|s| s == label).expect(label);
+        texts[at + 1].clone()
+    }
+
+    #[test]
+    fn the_game_is_summed_up_and_played_in_a_click() {
+        let folder = star_hunt();
+        let mut stage = opened(&folder.0);
+        stage.assert_shows(&[
+            "Star Hunt · Godot",
+            "Scenes (2)",
+            "Assets (3)",
+            "2 unused",
+            "Main scene: main.tscn",
+            "leap",
+            "shoot",
+        ]);
+        let weight = |name: &str| std::fs::metadata(folder.0.join(name)).unwrap().len();
+        for (label, value) in [
+            ("Engine", "Godot".to_owned()),
+            ("Language", "GDScript".to_owned()),
+            ("Scripts", "1".to_owned()),
+            ("Images", bytes(weight("hero.png") + weight("moon.png"))),
+            ("Sounds", "1.50 KB".to_owned()),
+            ("Unused", bytes(weight("moon.png") + 1536)),
+        ] {
+            assert_eq!(after(&stage, label), value, "{label}");
+        }
+        stage.click("Play");
+        stage.click("Open in the engine's editor");
+        let ran = |title: &str, command: &str| (title.to_owned(), command.to_owned());
+        assert_eq!(
+            stage.host().terminal,
+            [
+                ran("Play Star Hunt · Godot", "godot --path ."),
+                ran("Editor Star Hunt · Godot", "godot --editor --path ."),
+            ]
+        );
+        // A script opens in the editor, the studio out of the way.
+        stage.click("player.gd");
+        assert_eq!(stage.host().places, [(folder.0.join("player.gd"), 0, 0)]);
+        assert!(!stage.view().studio.open);
+    }
+
+    #[test]
+    fn the_scenes_are_trees_that_lead_to_their_instances_and_scripts() {
+        let folder = star_hunt();
+        let mut stage = opened(&folder.0);
+        stage.click("Scenes (2)");
+        // The first scene has a star: it is where the game starts.
+        let main = format!("{}  main.tscn", icons::STAR);
+        stage.click(&main);
+        stage.assert_shows(&["Level", "Node2D", "CharacterBody2D", "Camera2D"]);
+        stage.assert_hides(&["Wings"]);
+        // Each node under its parent, a step to its right.
+        let node = |name: &str| {
+            let placed = stage.placed();
+            let found = placed.iter().find(|(text, _)| text.ends_with(name));
+            found.expect(name).1.min
+        };
+        let (level, player, eyes, bat) = (node("Level"), node("Player"), node("Eyes"), node("Bat"));
+        assert!(level.y < player.y && player.y < eyes.y && eyes.y < bat.y);
+        assert!(level.x < player.x && player.x < eyes.x && bat.x == player.x);
+        // An instance leads to its scene.
+        stage.click("instance of enemy.tscn");
+        stage.assert_shows(&["Enemy", "Area2D", "Wings", "Sprite2D"]);
+        stage.assert_hides(&["Level", "CharacterBody2D"]);
+        // A script opens in the editor.
+        stage.click(&main);
+        stage.click("player.gd");
+        assert_eq!(stage.host().places, [(folder.0.join("player.gd"), 0, 0)]);
+    }
+
+    #[test]
+    fn the_assets_nothing_uses_are_pointed_out_and_a_sheet_is_cut_in_frames() {
+        let folder = star_hunt();
+        let mut stage = opened(&folder.0);
+        stage.click("Assets (3)");
+        stage.assert_shows(&[
+            "hero.png", "8×4", "moon.png", "2×2", "boom.wav", "1.50 KB", "sound",
+        ]);
+        let unused = stage.texts().iter().filter(|s| *s == "unused").count();
+        assert_eq!(unused, 2);
+        stage.click("Only unused");
+        stage.assert_shows(&["moon.png", "boom.wav"]);
+        stage.assert_hides(&["hero.png"]);
+        stage.click("Only unused");
+        stage.write("Filter assets…", "HERO");
+        stage.assert_shows(&["hero.png"]);
+        stage.assert_hides(&["moon.png", "boom.wav"]);
+        // The sheet picked: its frames, once its columns and rows are said.
+        stage.click("hero.png");
+        stage.assert_shows(&[
+            "Used by the code or a scene.",
+            "Frame of 8 × 4 px · 1 frames",
+        ]);
+        stage.write("1", "4");
+        stage.key(Key::Enter, Modifiers::NONE);
+        stage.write("1", "2");
+        stage.key(Key::Enter, Modifiers::NONE);
+        stage.assert_shows(&["Frame of 2 × 2 px · 8 frames"]);
+        stage.click("Copy path");
+        assert_eq!(stage.view().copied, "hero.png");
+    }
+
+    #[test]
+    fn a_new_game_is_written_where_it_was_said_and_never_over_another() {
+        let folder = Folder::with(&[("notes/readme.md", "# Notes\n")]);
+        let mut stage = opened(&folder.0.join("notes"));
+        // No game here: the studio offers to make one.
+        stage.assert_shows(&["No game engine found in this folder"]);
+        stage.click(&format!("{}  New game", icons::ADD));
+        stage.click("LÖVE");
+        stage.assert_shows(&["conf.lua  ·  main.lua"]);
+        stage.write("Star Hunt", "Moon Run");
+        let dir = folder.0.join("moon-run");
+        stage.assert_shows(&[&format!("Will be created in {}", dir.display())]);
+        stage.click("Create and open the game");
+        let conf = std::fs::read_to_string(dir.join("conf.lua")).unwrap();
+        assert!(conf.contains("Moon Run"), "{conf}");
+        assert!(dir.join("main.lua").is_file());
+        assert_eq!(stage.host().places, [(dir.join("conf.lua"), 0, 0)]);
+        assert_eq!(
+            stage.host().said.pop().unwrap().1,
+            format!("Moon Run (LÖVE) was created in {}", dir.display())
+        );
+        // A second time, the first game is left as it is.
+        std::fs::write(dir.join("conf.lua"), "-- mine").unwrap();
+        stage.click("New game");
+        stage.click("Create and open the game");
+        let (level, said) = stage.host().said.pop().unwrap();
+        assert_eq!(level, Level::Error);
+        assert!(said.contains("is not empty"), "{said}");
+        let conf = std::fs::read_to_string(dir.join("conf.lua")).unwrap();
+        assert_eq!(conf, "-- mine");
+    }
+
+    #[test]
+    fn the_designer_knows_the_game_and_its_mechanic_becomes_a_file() {
+        let folder = star_hunt();
+        let mut stage = opened(&folder.0);
+        stage.click("AI game designer");
+        stage.host().answer = "Let the bats sleep until noon.".into();
+        stage.click("Ideas for the game");
+        let asked = stage.host().asked.pop().unwrap();
+        for part in [
+            "Suggest five ideas",
+            "Engine: Godot (GDScript)",
+            "Input actions: leap, shoot",
+            "  - Bat (instance of enemy.tscn)",
+            "Assets: 2 images, 1 sounds",
+        ] {
+            assert!(asked.contains(part), "{part:?} is not in {asked}");
+        }
+        stage.assert_shows(&["Let the bats sleep until noon."]);
+        stage.assert_hides(&["Save as"]);
+        // A mechanic is asked in words, read, then saved under its name.
+        stage.host().answer =
+            "File: dash.gd\n\n```gdscript\nextends Node\nvar speed = 900\n```".into();
+        stage.write("E.g. a double jump", "a dash with a short pause");
+        stage.click("Write the mechanic");
+        let asked = stage.host().asked.pop().unwrap();
+        assert!(asked.contains("Mechanic wanted: a dash with a short pause"));
+        stage.assert_shows(&["var speed = 900"]);
+        let code = "extends Node\nvar speed = 900";
+        stage.click("Copy the code");
+        assert_eq!(stage.view().copied, code);
+        stage.click("Save as dash.gd");
+        let path = folder.0.join("dash.gd");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("{code}\n"));
+        assert_eq!(stage.host().places, [(path, 0, 0)]);
+        assert!(!stage.view().studio.open);
+    }
 
     #[test]
     fn frames_go_through_the_sheet_row_by_row() {

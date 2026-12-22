@@ -980,6 +980,9 @@ fn detail(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
+    use std::path::Path;
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn a_fix_keeps_the_blank_lines_around() {
@@ -999,5 +1002,91 @@ mod tests {
                 assert!(!name.is_empty() && !advice.is_empty(), "{}", rule.id);
             }
         }
+    }
+
+    const SERVER: &str = "import hashlib\n\ndef load(text):\n    return eval(text)\n\ndef sign(word):\n    return hashlib.md5(word.encode()).hexdigest()\n";
+
+    /// A project with a weakness of each kind: grave, less so, in a test.
+    fn weak_project() -> Folder {
+        Folder::with(&[
+            ("app/server.py", SERVER),
+            (
+                "tests/test_server.py",
+                "import os\nos.system(\"ls \" + name)\n",
+            ),
+        ])
+    }
+
+    #[test]
+    fn the_weaknesses_are_counted_filtered_and_lead_to_their_line() {
+        let folder = weak_project();
+        let mut stage = Stage::<SecurityScannerState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.data.is_some());
+        let server = Path::new("app").join("server.py");
+        let hash = format!("{}:7", server.display());
+        let eval = format!("{}:4", server.display());
+        let test = Path::new("tests").join("test_server.py");
+        let test = format!("{}:2", test.display());
+        stage.assert_shows(&["3 findings in 2 files · 2 files read"]);
+        // 12 for the grave one, 5 for the other, a quarter of 12 in a test.
+        let texts = stage.texts().join("\n");
+        assert!(
+            texts.contains("B\nScore\n80/100\nHigh\n2\nMedium\n1\nLow\n0\nFiles read\n2\n"),
+            "{texts}"
+        );
+        stage.assert_shows(&[&eval, &hash, &test]);
+
+        // A severity alone, then all again, then a category alone.
+        stage.click("Medium");
+        stage.assert_shows(&["Weak hash (MD5, SHA-1)", &hash]);
+        stage.assert_hides(&[&eval, &test]);
+        stage.click("Medium");
+        stage.assert_shows(&[&eval, &hash, &test]);
+        stage.click("A03 Injection · 2");
+        stage.assert_shows(&[&eval, &test]);
+        stage.assert_hides(&[&hash]);
+        stage.click("Hide tests and examples");
+        stage.assert_shows(&[&eval]);
+        stage.assert_hides(&[&hash, &test]);
+
+        stage.click(&eval);
+        stage.assert_shows(&["CWE-95", "OWASP A03 Injection", "return eval(text)"]);
+        stage.click(&format!("{eval}:12"));
+        assert_eq!(stage.host().places, [(folder.0.join(&server), 3, 11)]);
+        assert!(!stage.view().open, "the file is in front");
+    }
+
+    #[test]
+    fn a_fix_is_read_before_it_is_written_and_the_project_read_again() {
+        let folder = weak_project();
+        let mut host = Fake::on(&folder.0);
+        let fixed = SERVER.replace("eval(text)", "json.loads(text)");
+        host.answer = format!("```python\n{fixed}```");
+        let mut stage = Stage::<SecurityScannerState>::open(host);
+        stage.wait(|p| p.view.data.is_some());
+        stage.click("Code run from a string");
+        stage.click("Fix with AI");
+        assert!(stage.host().asked[0].contains("(CWE-95, OWASP A03)"));
+        assert!(stage.host().asked[0].contains("    return eval(text)\n"));
+        stage.assert_shows(&[
+            "Proposed fix (lines 1–7)",
+            "−     return eval(text)",
+            "+     return json.loads(text)",
+        ]);
+        let file = folder.0.join("app").join("server.py");
+        let text = || std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text(), SERVER, "nothing is written before it is asked");
+
+        stage.click("Apply the fix");
+        assert_eq!(text(), fixed);
+        stage.wait(|p| !p.view.reading());
+        stage.assert_shows(&["2 findings in 2 files · 2 files read", "92/100"]);
+        stage.assert_hides(&["Code run from a string", "Proposed fix"]);
+
+        // The report of what is left, for the other tools.
+        stage.click("Save as SARIF");
+        let sarif = std::fs::read_to_string(folder.0.join("security.sarif")).unwrap();
+        assert!(sarif.contains("app/server.py") && sarif.contains("Weak hash (MD5, SHA-1)"));
+        assert!(!sarif.contains("Code run from a string"));
     }
 }

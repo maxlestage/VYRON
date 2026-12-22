@@ -24,3 +24,7 @@ pub mod notebook;
 pub mod ollama;
 pub mod terminal;
 pub mod workspaces;
+
+#[cfg(test)]
+#[path = "../../vyron-panel/tests/stage/mod.rs"]
+mod stage;

@@ -513,6 +513,9 @@ fn legend(ui: &mut Ui, t: &'static Strings, colors: &Palette) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
+    use std::path::Path;
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn the_map_fills_the_rectangle_in_proportion() {
@@ -551,5 +554,68 @@ mod tests {
         let names: Vec<String> = groups(&files).into_iter().map(|g| g.0).collect();
         assert_eq!(names, ["crates/ui", "crates/core", "site", "/"]);
         assert_eq!(squarify(&[0.0], rect), [Rect::NOTHING]);
+    }
+
+    /// Commits every file of `root`, `days` ago.
+    fn commit(root: &Path, days: u64) {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        let date = format!("{} +0000", now.unwrap().as_secs() - days * 86_400);
+        for args in [
+            &["init", "-q"][..],
+            &["add", "-A"],
+            &["commit", "-q", "-m", "Work"],
+        ] {
+            let done = std::process::Command::new("git")
+                .current_dir(root)
+                .args(["-c", "user.name=Nora Petit"])
+                .args(["-c", "user.email=nora@example.com"])
+                .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+                .args(args)
+                .env("GIT_AUTHOR_DATE", &date)
+                .env("GIT_COMMITTER_DATE", &date)
+                .status();
+            assert!(done.unwrap().success(), "git {args:?}");
+        }
+    }
+
+    #[test]
+    fn the_code_that_changes_most_comes_first_over_the_period_chosen() {
+        let folder = Folder::with(&[
+            ("src/parser.rs", &"// one\n".repeat(40)),
+            ("src/tables.rs", &"// data\n".repeat(100)),
+            ("notes.txt", "Not code.\n"),
+        ]);
+        commit(&folder.0, 60);
+        for (word, days) in [("two", 5), ("three", 2)] {
+            let text = format!("// {word}\n").repeat(40);
+            std::fs::write(folder.0.join("src/parser.rs"), text).unwrap();
+            commit(&folder.0, days);
+        }
+        let mut stage = Stage::<HotspotsState>::open(Fake::on(&folder.0));
+        stage.wait(|p| !p.view.reading());
+        // Smaller, but changed three times: before the big one.
+        stage.assert_shows(&["2 code files · 140 lines"]);
+        let top = |stage: &Stage<HotspotsState>| -> Vec<String> {
+            let texts = stage.texts().into_iter();
+            texts.filter(|t| t.contains("commits: ")).collect()
+        };
+        assert_eq!(
+            top(&stage),
+            [
+                "40 lines · commits: 3 · src",
+                "100 lines · commits: 1 · src"
+            ]
+        );
+        stage.assert_hides(&["not in Git", "notes.txt"]);
+
+        stage.click("30 days");
+        stage.wait(|p| !p.view.reading());
+        assert_eq!(top(&stage), ["40 lines · commits: 2 · src"]);
+
+        // Now only the map shows the other file: a click opens it.
+        stage.click("tables.rs");
+        let opened = [folder.0.join("src").join("tables.rs")];
+        assert_eq!(stage.host().opened, opened);
+        assert!(!stage.view().is_open());
     }
 }

@@ -847,3 +847,120 @@ fn detail(
                 });
         });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
+    use vyron_understand::test_radar::TestResult;
+
+    /// A run kept: how each test ended, and how long it took.
+    fn kept(command: &str, results: &[(&str, Outcome, u64)]) -> Run {
+        Run {
+            at: 1_790_000_000,
+            command: command.to_owned(),
+            took_ms: 900,
+            results: results
+                .iter()
+                .map(|(name, outcome, ms)| TestResult {
+                    suite: "tests/test_cart.py".into(),
+                    name: (*name).into(),
+                    outcome: *outcome,
+                    ms: Some(*ms),
+                    message: String::new(),
+                })
+                .collect(),
+            ..Run::default()
+        }
+    }
+
+    #[test]
+    fn a_run_says_what_broke_what_is_flaky_and_where_it_failed() {
+        use Outcome::{Failed, Passed};
+        let folder = Folder::with(&[(
+            "tests/test_cart.py",
+            "def test_total():\n    assert total([1, 2]) == 4\n",
+        )]);
+        let private = Folder::with(&[]);
+        // What pytest writes, by the only command every shell has.
+        let command = [
+            "tests/test_cart.py::test_adds PASSED",
+            "tests/test_cart.py::test_total FAILED",
+            "tests/test_cart.py::test_stock FAILED",
+            "tests/test_cart.py::test_later SKIPPED",
+            "_____ test_total _____",
+            "E assert 3 == 4",
+            "tests/test_cart.py:2: AssertionError",
+            "===== slowest durations =====",
+            "0.25s call tests/test_cart.py::test_total",
+            "0.01s call tests/test_cart.py::test_adds",
+        ]
+        .map(|line| format!("echo {line}"))
+        .join("&&");
+        let history = History::of(&private.0.join("test-radar"), &folder.0);
+        for (stock, total_ms) in [(Passed, 300), (Failed, 200), (Passed, 900)] {
+            let run = kept(
+                &command,
+                &[
+                    ("test_adds", Passed, 10),
+                    ("test_total", Passed, total_ms),
+                    ("test_stock", stock, 40),
+                ],
+            );
+            history.add(&run).unwrap();
+        }
+        let mut host = Fake::on(&folder.0);
+        host.kept = Some(private.0.clone());
+        let mut stage = Stage::<TestRadarState>::open(host);
+        stage.assert_shows(&["3 tests · 3 runs kept"]);
+
+        stage.click("Run the tests");
+        stage.wait(|p| !p.view.running());
+        assert_eq!(history.read().len(), 4, "the run is kept");
+        stage.assert_shows(&["4 tests · 4 runs kept", "just broke", "flaky"]);
+        let texts = stage.texts().join("\n");
+        assert!(
+            texts.contains("Tests\n4\nPassed\n1\nFailed\n2\nSkipped\n1\nFlaky\n1\nTook\n"),
+            "{texts}"
+        );
+        assert_eq!(
+            stage.host().said,
+            [(Level::Info, "Tests done: 1 passed, 2 failed.".to_owned())]
+        );
+
+        let listed = |stage: &Stage<TestRadarState>| {
+            let texts = stage.texts().into_iter();
+            texts
+                .filter(|text| text.starts_with("test_"))
+                .collect::<Vec<_>>()
+        };
+        // What just broke comes first, and of these what is flaky.
+        assert_eq!(
+            listed(&stage),
+            ["test_stock", "test_total", "test_adds", "test_later"]
+        );
+        // The first "Flaky" is a figure, the last one the filter.
+        let placed = stage.placed();
+        let filter = |name: &str| {
+            let found = placed.iter().rfind(|(text, _)| text == name);
+            found.unwrap().1.center()
+        };
+        stage.click_at(filter("Flaky"));
+        assert_eq!(listed(&stage), ["test_stock"]);
+        stage.click_at(filter("Failed"));
+        assert_eq!(listed(&stage), ["test_stock", "test_total"]);
+        stage.click("Slowest");
+        assert_eq!(listed(&stage), ["test_total", "test_stock", "test_adds"]);
+
+        stage.click("test_total");
+        stage.assert_shows(&[
+            "Failed 1 times in 4 runs",
+            "Median time: 300 ms",
+            "E assert 3 == 4",
+        ]);
+        stage.click("tests/test_cart.py:2");
+        let file = folder.0.join("tests/test_cart.py");
+        assert_eq!(stage.host().places, [(file, 1, 0)]);
+    }
+}

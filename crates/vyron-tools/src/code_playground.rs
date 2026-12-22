@@ -635,6 +635,8 @@ fn output(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
 
     fn t() -> &'static Strings {
         vyron_core::i18n::Locale::En.strings()
@@ -680,5 +682,101 @@ mod tests {
             .map(|s| &text[s.byte_range.start.0..s.byte_range.end.0])
             .collect();
         assert_eq!(marked.trim(), "b = a +");
+    }
+
+    /// A run that ended with this code.
+    fn run(language: Language, code: i32, ms: u64, stdout: &str, stderr: &str) -> Run {
+        let outcome = Outcome {
+            stdout: stdout.to_owned(),
+            stderr: stderr.to_owned(),
+            ended: Ended::Exited(Some(code)),
+            took: Duration::from_millis(ms),
+            compiled_in: None,
+        };
+        Run { language, outcome }
+    }
+
+    #[test]
+    fn each_language_keeps_its_try_and_the_code_opens_in_a_tab() {
+        let folder = Folder::with(&[]);
+        let mut host = Fake::on(&folder.0);
+        host.kept = Some(folder.0.clone());
+        host.document = Some(("a.js".into(), Some(Language::JavaScript), String::new()));
+        let mut stage = Stage::<PlaygroundState>::open(host);
+        let example = playground::runner(Language::JavaScript).unwrap().example;
+        stage.assert_shows(&[example]);
+        stage.write(example, "console.log(41 + 1)");
+
+        // Another language, then this one again. The name of the language
+        // may be the subtitle too: the list is the last.
+        let choose = |stage: &mut Stage<PlaygroundState>, from: &str, to: &str| {
+            let placed = stage.placed();
+            let list = placed.iter().rfind(|(text, _)| text == from).unwrap();
+            stage.click_at(list.1.center());
+            stage.click(to);
+        };
+        choose(&mut stage, "JavaScript", "Python");
+        stage.assert_shows(&["for w in sorted(words, key=len):"]);
+        stage.assert_hides(&["console.log"]);
+        choose(&mut stage, "Python", "JavaScript");
+        stage.assert_shows(&["console.log(41 + 1)"]);
+
+        stage.click("Open in a tab");
+        assert_eq!(stage.host().scratch, ["console.log(41 + 1)"]);
+        assert!(!stage.view().is_open(), "it leaves the place to the tab");
+    }
+
+    #[test]
+    fn a_run_shows_what_it_printed_and_the_lines_at_fault() {
+        let trace = "Traceback (most recent call last):\n  File \"main.py\", line 2, in <module>\nNameError: name 'totl' is not defined\n";
+        let view = PlaygroundState {
+            open: true,
+            code: "print('Nora')\nprint(totl)\n".into(),
+            runs: vec![
+                run(Language::Python, 1, 40, "Nora\n", trace),
+                run(Language::Ruby, 0, 120, "", ""),
+            ],
+            ..PlaygroundState::default()
+        };
+        let mut stage = Stage::of(Fake::default(), view);
+        stage.assert_shows(&[
+            "Exit code 1 · 40 ms",
+            "NameError: name 'totl' is not defined",
+            "Lines at fault: 2",
+            "Last runs",
+            "Exit code 0 · 120 ms",
+        ]);
+        assert!(stage.texts().iter().any(|t| t == "Nora"));
+        // The other language has its own run.
+        stage.view().language = Language::Ruby;
+        stage.draw();
+        stage.assert_shows(&["The program printed nothing."]);
+        stage.assert_hides(&["NameError", "Lines at fault"]);
+    }
+
+    /// `sh` is on every Unix.
+    #[cfg(unix)]
+    #[test]
+    fn the_code_runs_with_its_input_from_the_button_and_from_the_keyboard() {
+        let host = Fake {
+            document: Some(("a.sh".into(), Some(Language::Shell), String::new())),
+            ..Fake::default()
+        };
+        let mut stage = Stage::<PlaygroundState>::open(host);
+        stage.assert_shows(&["Enter runs the code."]);
+        let example = playground::runner(Language::Shell).unwrap().example;
+        stage.write(example, "read who; echo \"Hello $who\"");
+        stage.write("What the program will read…", "Nora");
+        stage.click("Run");
+        stage.wait(|p| p.view.runs.len() == 1);
+        stage.assert_shows(&["Exit code 0 · ", "Hello Nora"]);
+
+        stage.write("read who; echo \"Hello $who\"", "echo $((6 * 7)); exit 3");
+        stage.key(Key::Enter, Modifiers::COMMAND);
+        stage.wait(|p| p.view.runs.len() == 2);
+        stage.assert_shows(&["Exit code 3 · "]);
+        // The whole text: a duration could hold the same figures.
+        assert!(stage.texts().iter().any(|t| t == "42"));
+        assert!(!stage.texts().iter().any(|t| t == "Hello Nora"));
     }
 }

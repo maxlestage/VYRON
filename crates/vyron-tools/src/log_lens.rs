@@ -901,6 +901,8 @@ fn detail(ui: &mut Ui, state: &LogLensState, t: &Strings, colors: &Palette, aske
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn writes_clocks() {
@@ -929,5 +931,87 @@ mod tests {
         state.range = None;
         state.pattern = Some("db down".into());
         assert_eq!(state.shown(), [1]);
+    }
+
+    /// Log Lens on a project whose only log is this one.
+    fn reading(folder: &Folder) -> Stage<LogLensState> {
+        let mut stage = Stage::<LogLensState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.log.is_some());
+        stage
+    }
+
+    #[test]
+    fn a_log_is_filtered_by_level_and_by_kind_of_message() {
+        let folder = Folder::with(&[(
+            "server.log",
+            "2024-05-01 12:00:00 INFO listening on port 8080\n\
+             2024-05-01 12:00:01 ERROR user 41 not found\n    at lookup (users.rs:12)\n\
+             2024-05-01 12:00:02 ERROR user 42 not found\n\
+             2024-05-01 12:00:09 WARN disk almost full\n",
+        )]);
+        let mut stage = reading(&folder);
+        stage.assert_shows(&[
+            "server.log",
+            "Entries: 4 · lines: 5",
+            "INFO 1",
+            "WARN 1",
+            "ERROR 2",
+            "12:00:09.000",
+            "user 41 not found",
+            "+1",
+        ]);
+        stage.click("ERROR 2");
+        stage.assert_hides(&["user 41 not found", "user 42 not found"]);
+        stage.assert_shows(&["listening on port 8080", "disk almost full"]);
+        stage.click("ERROR 2");
+
+        // The two errors are one kind of message; it leads back to them.
+        stage.click("Similar messages");
+        let texts = stage.texts();
+        let kind = texts
+            .iter()
+            .position(|t| t == "user <n> not found")
+            .unwrap();
+        assert_eq!(texts[kind - 2..kind], ["2", "ERROR"]);
+        stage.click("user <n> not found");
+        stage.assert_shows(&["Only: user <n> not found ×", "user 41 not found", "user 42"]);
+        stage.assert_hides(&["listening on port 8080", "disk almost full"]);
+
+        // The entry, whole, and its place in the file.
+        stage.click("user 41 not found");
+        stage.assert_shows(&["at lookup (users.rs:12)"]);
+        stage.click("Open at line 2");
+        assert_eq!(stage.host().places, [(folder.0.join("server.log"), 1, 0)]);
+        assert!(!stage.view().is_open());
+    }
+
+    #[test]
+    fn a_followed_log_shows_what_is_added_to_it() {
+        use std::io::Write;
+        let folder = Folder::with(&[("server.log", "2024-05-01 12:00:00 INFO ready\n")]);
+        let mut stage = reading(&folder);
+        stage.assert_shows(&["Entries: 1 · lines: 1"]);
+        stage.click("Follow");
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(folder.0.join("server.log"))
+            .unwrap();
+        let line =
+            r#"{"time":"2024-05-01T12:00:05Z","level":"error","msg":"payment refused","order":77}"#;
+        writeln!(file, "{line}").unwrap();
+        stage.wait(|p| p.view.log.as_ref().is_some_and(|l| l.entries.len() == 2));
+        stage.assert_shows(&[
+            "Entries: 2 · lines: 2",
+            "ERROR 1",
+            "ready",
+            "payment refused",
+        ]);
+
+        stage.write("Filter the messages…", "REFUSED");
+        stage.assert_hides(&["ready"]);
+        stage.click("payment refused");
+        stage.assert_shows(&["order = 77", "Open at line 2"]);
+        stage.write("REFUSED", "nothing like it");
+        stage.assert_shows(&["No entry matches."]);
     }
 }

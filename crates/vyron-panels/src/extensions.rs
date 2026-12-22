@@ -304,3 +304,120 @@ pub fn permissions(ui: &mut Ui, list: &[Permission], colors: &Palette, t: &Strin
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::{Folder, Stage};
+    use std::path::Path;
+    use vyron_extensions::Sandbox;
+    use vyron_panel::fake::Fake;
+
+    #[test]
+    fn a_card_says_what_an_extension_is_may_do_and_logged() {
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/stats");
+        let package = Package::from_folder(&Sandbox::new(), &source).expect("the extension");
+        let data = Folder::with(&[]);
+        let mut view = Extensions::open(Some(&data.0));
+        let library = view.library.as_mut().expect("a library");
+        library.install(&package).expect("installed");
+        let id = package.manifest.id.clone();
+        let lines = ["12 words", "3 lines"].map(str::to_owned);
+        view.logs.insert(id.clone(), lines.into());
+        view.online = Some(Ok(Index::of(&[package])));
+
+        let mut stage = Stage::with(Fake::default(), view, |ui, v, _, t, colors| {
+            let mut act = None;
+            let locale = code(Locale::En);
+            for e in &v.library.as_ref().expect("a library").list {
+                let id = &e.manifest.id;
+                card(ui, colors, id, |ui| {
+                    header(ui, &e.manifest, locale, colors, t);
+                    describe(ui, &e.manifest, locale, colors, t);
+                    let mut on = e.enabled;
+                    if ui.checkbox(&mut on, t.ext_enabled).changed() {
+                        act = Some(Act::Enable(id.clone(), on));
+                    }
+                    if let Some(lines) = v.logs.get(id)
+                        && log(ui, id, lines, colors, t)
+                    {
+                        act = Some(Act::ClearLog(id.clone()));
+                    }
+                });
+            }
+            for c in v.commands(Locale::Fr) {
+                ui.label(format!("> {} · {}", c.name, c.title));
+            }
+            match act {
+                Some(Act::Enable(id, on)) => {
+                    let library = v.library.as_mut().expect("a library");
+                    library.set_enabled(&id, on).expect("kept");
+                }
+                Some(Act::ClearLog(id)) => drop(v.logs.remove(&id)),
+                _ => {}
+            }
+            false
+        });
+        stage.assert_shows(&[
+            "Text statistics",
+            "1.0.0 · API 1.0",
+            "by VYRON",
+            "Counts the words, lines and characters",
+            "Read the text of the editor",
+            "Show messages",
+            "One command in the palette",
+            "Log · 2 lines",
+            "> Statistiques du texte · Compter les mots",
+        ]);
+        // Only what it asks for.
+        stage.assert_hides(&["Change the text of the editor", "No permission", "12 words"]);
+
+        stage.click("Log · 2 lines");
+        stage.assert_shows(&["12 words", "3 lines"]);
+        stage.click("Clear the log");
+        assert!(stage.view().logs.is_empty());
+        stage.assert_hides(&["Log ·", "12 words"]);
+
+        // Turned off, its command leaves the palette, for good.
+        stage.click("Enabled");
+        stage.assert_hides(&["Compter les mots"]);
+        assert!(!Library::open(&data.0).list[0].enabled);
+    }
+
+    #[test]
+    fn the_catalog_online_and_the_failures_are_told_in_words() {
+        let text = r#"{
+            "id": "nora.sort", "version": "2.1.0", "api": "1.0", "name": "Sort",
+            "names": {"es": "Ordenar"}, "description": "Sorts the lines.",
+            "descriptions": {"es": "Ordena las líneas."}, "author": "Nora Petit",
+            "manifest": {"path": "m", "sha256": "", "size": 1},
+            "module": {"path": "w", "sha256": "", "size": 1}
+        }"#;
+        let e: Entry = serde_json::from_str(text).expect("an entry");
+        let mut stage = Stage::with(Fake::default(), Locale::En, move |ui, l, _, _, colors| {
+            let t = l.strings();
+            entry(ui, &e, code(*l), colors, t);
+            permissions(ui, &[], colors, t);
+            for error in [
+                RunError::Refused(Permission::ProjectRead),
+                RunError::Crashed("unreachable".into()),
+            ] {
+                ui.label(reason(&error, t));
+            }
+            false
+        });
+        stage.assert_shows(&[
+            "Sort",
+            "2.1.0 · API 1.0",
+            "by Nora Petit",
+            "Sorts the lines.",
+            "No permission: it sees nothing of your files.",
+            "it has no permission to “Read the files of the project”.",
+            "it stopped on an error (unreachable).",
+        ]);
+        *stage.view() = Locale::Es;
+        stage.draw();
+        stage.assert_shows(&["Ordenar", "Ordena las líneas.", "unreachable"]);
+        stage.assert_hides(&["Sorts", "No permission", "it stopped"]);
+    }
+}

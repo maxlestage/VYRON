@@ -374,3 +374,128 @@ fn secrets(
             }
         });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
+
+    /// Runs Git in the folder, as Nora, `ago` seconds in the past.
+    fn git(root: &Path, ago: i64, args: &[&str]) {
+        let date = format!("{} +0000", now_secs() - ago);
+        let out = std::process::Command::new("git")
+            .current_dir(root)
+            .args(["-c", "user.name=Nora Petit"])
+            .args(["-c", "user.email=nora@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", &date)
+            .output()
+            .expect("git");
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    }
+
+    /// Where `name` of the folder `src` is, as the radar writes it.
+    fn src(name: &str) -> PathBuf {
+        Path::new("src").join(name)
+    }
+
+    /// A project with a note of forty days, one of three days and one that
+    /// is not committed; and the token `secret` in the code.
+    fn project(secret: &str) -> Folder {
+        let day = 86_400;
+        let cart = "fn total() {}\n// TODO: round the total\n";
+        let folder = Folder::with(&[("src/pay.rs", "// FIXME(nora): try the card again\n")]);
+        let root = &folder.0;
+        git(root, 0, &["init", "-q"]);
+        git(root, 0, &["add", "-A"]);
+        git(root, 40 * day + 60, &["commit", "-q", "-m", "Pay"]);
+        std::fs::write(root.join(src("cart.rs")), cart).unwrap();
+        std::fs::write(
+            root.join(src("mail.rs")),
+            format!("fn send() {{}}\n\nconst TOKEN: &str = \"{secret}\";\n"),
+        )
+        .unwrap();
+        git(root, 0, &["add", "-A"]);
+        git(root, 3 * day + 60, &["commit", "-q", "-m", "Cart"]);
+        std::fs::write(
+            root.join(src("cart.rs")),
+            format!("{cart}/* HACK: one currency */\n"),
+        )
+        .unwrap();
+        folder
+    }
+
+    /// Those of `parts` on screen, from the top down.
+    fn in_order(stage: &Stage<RadarState>, parts: &[&str]) -> Vec<String> {
+        let mut placed = stage.placed();
+        placed.sort_by(|a, b| a.1.top().total_cmp(&b.1.top()));
+        let texts = placed.into_iter().map(|(text, _)| text);
+        texts.filter(|t| parts.contains(&t.as_str())).collect()
+    }
+
+    #[test]
+    fn the_notes_of_the_comments_show_their_age_and_lead_to_their_line() {
+        let folder = project("");
+        let mut stage = Stage::<RadarState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.radar.is_some());
+        let (cart, pay) = (src("cart.rs"), src("pay.rs"));
+        stage.assert_shows(&[
+            "3 files read",
+            "Notes (3)",
+            "Secrets (0)",
+            "FIXME 1",
+            "HACK 1",
+            "TODO 1",
+            &cart.display().to_string(),
+            &pay.display().to_string(),
+            "Nora Petit · a month ago",
+            "Nora Petit · 3 days ago",
+            "not committed yet",
+        ]);
+        stage.assert_hides(&["BUG", "XXX"]);
+        let notes = ["round the total", "one currency", "try the card again"];
+        assert_eq!(in_order(&stage, &notes), notes);
+
+        stage.click("Oldest first");
+        assert_eq!(
+            in_order(&stage, &notes),
+            ["try the card again", "round the total", "one currency"]
+        );
+        stage.assert_shows(&[
+            &format!("{}:1", pay.display()),
+            &format!("{}:2", cart.display()),
+            &format!("{}:3", cart.display()),
+        ]);
+        stage.click("FIXME 1");
+        assert_eq!(
+            in_order(&stage, &notes),
+            ["round the total", "one currency"]
+        );
+
+        stage.click("round the total");
+        assert_eq!(stage.host().places, [(folder.0.join(cart), 1, 0)]);
+        assert!(!stage.view().is_open(), "it leaves the place to the file");
+    }
+
+    #[test]
+    fn a_token_in_the_code_shows_masked_and_leads_to_its_line() {
+        // Built here, so that this file holds no real-looking token.
+        let token = format!("ghp_{}", "A1b2C3d4E5".repeat(4));
+        let folder = project(&token);
+        let mut stage = Stage::<RadarState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.radar.is_some());
+        stage.click("Secrets (1)");
+        stage.assert_shows(&[
+            "GitHub token",
+            "ghp_A1b2…",
+            "In Git: it is in the history, revoke it",
+        ]);
+        stage.assert_hides(&[&token, "round the total"]);
+        let mail = src("mail.rs");
+        stage.click(&format!("{}:3", mail.display()));
+        assert_eq!(stage.host().places, [(folder.0.join(mail), 2, 0)]);
+    }
+}

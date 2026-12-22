@@ -109,3 +109,56 @@ pub fn pull_row(
     }
     pull
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::Stage;
+    use egui::{Key, Modifiers};
+    use vyron_panel::fake::Fake;
+
+    #[test]
+    fn a_model_not_installed_is_offered_and_downloaded() {
+        let installed = ["llama3.2:latest", "qwen3:8b"].map(str::to_owned);
+        let mut stage = Stage::with(
+            Fake::default(),
+            Ollama::default(),
+            move |ui, o, host, t, colors| {
+                if let Some(model) = pull_row(o, &installed, ui, t, colors) {
+                    host.asked.push(model);
+                }
+                false
+            },
+        );
+        stage.assert_shows(&["qwen2.5-coder:7b", "gemma3"]);
+        // Those installed are not, with their tag or without.
+        assert!(!stage.shows("llama3.2"));
+        assert!(!stage.texts().contains(&"qwen3:8b".to_owned()));
+        stage.click("Download");
+        assert!(stage.host().asked.is_empty(), "nothing is chosen yet");
+
+        stage.click("gemma3");
+        assert_eq!(stage.view().input, "gemma3");
+        stage.click("Download");
+        assert_eq!(stage.host().asked, ["gemma3"]);
+
+        // Any other model, by its name, from the keyboard.
+        stage.view().input.clear();
+        stage.draw();
+        stage.write("Model to download (qwen3:8b…)", " mistral:7b ");
+        stage.key(Key::Enter, Modifiers::NONE);
+        assert_eq!(stage.host().asked, ["gemma3", "mistral:7b"]);
+
+        // One at a time.
+        stage.view().work = Some(Work {
+            model: "mistral:7b".into(),
+            removing: false,
+            news: Task::spawn("vyron-test-pull", &Default::default(), |_| Ok(())),
+            status: String::new(),
+            fraction: None,
+        });
+        stage.draw();
+        stage.click("Download");
+        assert_eq!(stage.host().asked.len(), 2);
+    }
+}

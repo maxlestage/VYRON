@@ -420,3 +420,82 @@ fn row(ui: &mut Ui, th: &Threat, t: &Strings, colors: &Palette) -> Option<(PathB
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     response.clicked().then_some(place)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
+
+    #[test]
+    fn the_threats_are_sorted_by_family_lead_to_the_code_and_are_saved() {
+        let secret = format!("ghp_{}", "A1b2C3d4E5".repeat(4));
+        let folder = Folder::with(&[
+            (
+                "server.js",
+                "const app = express();\napp.post(\"/login\", (req, res) => {\n  check(req.body.password);\n});\napp.get(\"/health\", ok);\n",
+            ),
+            ("lib/sum.js", "export const sum = (a, b) => a + b;\n"),
+            (
+                "docker-compose.yml",
+                &format!("services:\n  API_TOKEN: {secret}\n"),
+            ),
+        ]);
+        let mut host = Fake::on(&folder.0);
+        host.answer = "Here is the model.\n\
+            - [T] [low] cart — prices are changed in the browser — read them again on the server\n\
+            - [S] [high] login — passwords are tried one after the other — limit the tries (server.js:2)\n\
+            - [S] [medium] session — a cookie is stolen — mark it HttpOnly\n"
+            .to_owned();
+        let mut stage = Stage::<ThreatModelState>::open(host);
+        stage.assert_hides(&["Spoofing", "Save THREAT_MODEL.md"]);
+        stage.click("Build the threat model");
+        stage.wait(|p| !p.view.threats.is_empty());
+        stage.assert_shows(&["2 files · 2 routes · 1 sensitive files"]);
+        let texts = stage.texts().join("\n");
+        assert!(
+            texts.contains("S\n2\nSpoofing\nT\n1\nTampering\nR\n0\nRepudiation\n"),
+            "{texts}"
+        );
+        stage.assert_shows(&["passwords are tried", "limit the tries", "server.js:2"]);
+
+        // What was sent is shown, without the secret.
+        assert!(!stage.host().asked[0].contains(&secret));
+        stage.click("See what was sent");
+        stage.assert_shows(&["- POST /login  (server.js:2)", "  API_TOKEN: ***"]);
+        assert!(!stage.shows(&secret));
+        stage.click("See what was sent");
+
+        // A family alone, then all of them again.
+        stage.click("Tampering");
+        stage.assert_shows(&["prices are changed"]);
+        stage.assert_hides(&["passwords are tried", "a cookie is stolen"]);
+        stage.click("Tampering");
+        stage.assert_shows(&["prices are changed", "a cookie is stolen"]);
+
+        stage.click("server.js:2");
+        assert_eq!(
+            stage.host().places,
+            [(folder.0.join("server.js"), 1, 0)],
+            "the line, from 0"
+        );
+        assert!(!stage.view().open);
+
+        // Opened again, the threats are still there to be saved.
+        stage.wait(|p| {
+            p.view.show(&mut p.host);
+            true
+        });
+        stage.click("Save THREAT_MODEL.md");
+        let file = folder.0.join("THREAT_MODEL.md");
+        let saved = std::fs::read_to_string(&file).unwrap();
+        assert!(
+            saved.contains("| S | Spoofing | 1 | 1 | 0 |\n| T | Tampering | 0 | 0 | 1 |\n"),
+            "{saved}"
+        );
+        assert!(saved.contains(
+            "- [ ] **high** **login** — passwords are tried one after the other (`server.js:2`)\n  - Defence: limit the tries\n"
+        ));
+        assert_eq!(stage.host().opened.last(), Some(&file));
+    }
+}

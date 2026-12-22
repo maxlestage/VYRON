@@ -14,6 +14,10 @@ pub mod ml_data;
 pub mod ml_runs;
 pub mod models;
 
+#[cfg(test)]
+#[path = "../../vyron-panel/tests/stage/mod.rs"]
+mod stage;
+
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 use ml_data::{Fault, Personal};
 use ml_runs::{Finding, Run};

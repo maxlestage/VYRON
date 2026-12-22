@@ -5671,6 +5671,7 @@ name = "vyron-database-studio"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "egui_kittest",
  "vyron-core",
  "vyron-db",
  "vyron-filesystem",
@@ -5773,6 +5774,7 @@ version = "0.1.0"
 dependencies = [
  "directories",
  "egui",
+ "egui_kittest",
  "png",
  "vyron-core",
  "vyron-filesystem",
@@ -5820,6 +5822,7 @@ name = "vyron-model-studio"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "egui_kittest",
  "regex",
  "serde_json",
  "sysinfo",
@@ -5875,6 +5878,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "egui",
+ "egui_kittest",
  "getrandom 0.4.4",
  "jiff",
  "regex",
@@ -5924,6 +5928,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "egui",
+ "egui_kittest",
  "getrandom 0.4.4",
  "jiff",
  "md-5",
@@ -5962,6 +5967,7 @@ name = "vyron-tools"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "egui_kittest",
  "jiff",
  "regex",
  "serde_json",

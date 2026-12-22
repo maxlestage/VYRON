@@ -641,3 +641,64 @@ fn code(ui: &mut Ui, state: &RegexLabState, t: &Strings, colors: &Palette) {
         ui.add_space(8.0);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::Stage;
+    use vyron_core::Language;
+    use vyron_panel::fake::Fake;
+
+    /// Regex Lab opened on a file of these lines.
+    fn lab(text: &str) -> Stage<RegexLabState> {
+        let document = ("notes.txt".to_owned(), None::<Language>, text.to_owned());
+        Stage::open(Fake {
+            document: Some(document),
+            ..Fake::default()
+        })
+    }
+
+    #[test]
+    fn a_pattern_typed_shows_its_matches_its_groups_and_the_text_replaced() {
+        let mut stage = lab("Nora 2024-01-15\nTeam 2026-12-06\n");
+        stage.write("Regular expression…", r"(?P<year>\d{4})-(\d\d)(x)?");
+        stage.assert_shows(&["2 matches", "2024-01", "2026-12"]);
+        stage.assert_shows(&["line 1, column 6", "line 2, column 6"]);
+        stage.assert_shows(&["Group 1 «year»", "Group 2", "took no part"]);
+        let texts = stage.texts();
+        for group in ["2024", "01", "2026", "12"] {
+            assert!(texts.iter().any(|text| text == group), "{group}: {texts:?}");
+        }
+        stage.write("Replacement: $1, ${name}…", "$2/${year}");
+        stage.assert_shows(&["Nora 01/2024-15\nTeam 12/2026-06\n"]);
+        stage.click("Explanation");
+        stage.assert_shows(&["capture group 1 “year”:", "exactly 4 times:", "a digit"]);
+        stage.assert_shows(&["optional:", "the text “x”"]);
+    }
+
+    #[test]
+    fn a_flag_changes_what_matches_and_a_broken_pattern_says_why() {
+        let mut stage = lab("Nora\nteam\nTEAM\n");
+        stage.write("Regular expression…", "^team");
+        stage.assert_shows(&["No match"]);
+        stage.click("m");
+        stage.assert_shows(&["1 match", "line 2, column 1"]);
+        stage.click("i");
+        stage.assert_shows(&["2 matches", "line 3, column 1"]);
+        stage.click("Code");
+        stage.assert_shows(&[
+            r#"Regex::new(r"(?im)^team")"#,
+            "/^team/gim",
+            r#"re.compile(r"^team", re.I | re.M)"#,
+        ]);
+        stage.write("^team", "(team");
+        stage.assert_shows(&["unclosed group"]);
+        stage.assert_hides(&["2 matches"]);
+        // Not a pattern: it is not taken to the search of the file.
+        stage.click("Find in the File");
+        assert!(stage.view().open);
+        stage.write("(team", "(team)");
+        stage.click("Find in the File");
+        assert!(!stage.view().open);
+    }
+}

@@ -46,6 +46,10 @@ pub mod unicode_guard;
 pub mod web_security;
 pub mod work_journal;
 
+#[cfg(test)]
+#[path = "../../vyron-panel/tests/stage/mod.rs"]
+mod stage;
+
 /// The colour of a severity.
 pub fn severity_colour(s: Severity, colors: &Palette) -> Color32 {
     match s {

@@ -26,6 +26,7 @@ jiff.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
+egui_kittest.workspace = true
 vyron-settings.workspace = true
 
 [lints]

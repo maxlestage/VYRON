@@ -509,3 +509,97 @@ fn line(ui: &mut Ui, color: Color32, text: &str, colors: &Palette) {
         ui.add(egui::Label::new(RichText::new(text).color(colors.text)).wrap());
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::Stage;
+    use vyron_panel::fake::Fake;
+
+    /// What the field shows before anything is pasted.
+    const HINT: &str = "A token, a cookie, a URL, an encoded value, a hash…";
+
+    #[test]
+    fn the_layers_come_off_one_by_one_and_one_becomes_the_input() {
+        let mut stage = Stage::<DecoderState>::open(Fake::default());
+        let inner = "name=Nora%20Petit";
+        stage.write(HINT, &decoder::encode(Step::Base64, inner));
+        stage.assert_shows(&[
+            "2 layers taken off",
+            "1. Base64",
+            inner,
+            "2. URL",
+            "name=Nora Petit",
+        ]);
+        // The first layer as the input: the second is alone.
+        stage.click("Use as input");
+        assert_eq!(stage.view().input, inner);
+        stage.assert_shows(&["1 layers taken off", "1. URL"]);
+        stage.assert_hides(&["Base64 ", "2. URL"]);
+
+        stage.write(inner, "abc");
+        stage.assert_shows(&[
+            "No encoding recognised",
+            "900150983cd24fb0d6963f7d28e17f72",
+            "a9993e364706816aba3e25717850c26c9cd0d89d",
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        ]);
+        stage.click("Hex");
+        stage.assert_shows(&["Encoded as Hex", "616263"]);
+        stage.click("Clear");
+        stage.assert_shows(&[HINT]);
+        stage.assert_hides(&["616263", "900150983cd24fb0d6963f7d28e17f72"]);
+    }
+
+    #[test]
+    fn a_hash_and_a_date_are_recognised() {
+        let mut stage = Stage::<DecoderState>::open(Fake::default());
+        stage.write(HINT, "1700000000");
+        stage.assert_shows(&["This number is a date: 2023-11-14 22:13:20 (UTC)"]);
+        stage.assert_hides(&["Looks like a hash:"]);
+        let sha1 = "a9993e364706816aba3e25717850c26c9cd0d89d";
+        stage.write("1700000000", sha1);
+        stage.assert_shows(&["Looks like a hash:", "too fast for passwords"]);
+        assert!(stage.texts().iter().filter(|t| *t == "SHA-1").count() == 2);
+        stage.assert_hides(&["This number is a date"]);
+    }
+
+    #[test]
+    fn a_token_shows_its_claims_and_its_faults_and_the_model_is_asked_about_them() {
+        // Built here, so that this file holds no real-looking token.
+        let part = |json: &str| decoder::encode(Step::Base64Url, json);
+        let token = format!(
+            "{}.{}.{}",
+            part(r#"{"alg":"HS256"}"#),
+            part(r#"{"sub":"nora","iat":1690000000,"exp":1700000000}"#),
+            part("signed")
+        );
+        let host = Fake {
+            answer: "A session that ended in 2023.".to_owned(),
+            ..Fake::default()
+        };
+        let mut stage = Stage::<DecoderState>::open(host);
+        stage.write(HINT, &format!("Cookie: session={token}"));
+        let faults = [
+            "Expired since 2023-11-14 22:13 (UTC).",
+            "Signed with a shared secret (HS256)",
+        ];
+        stage.assert_shows(&faults);
+        stage.assert_shows(&[
+            "Algorithm HS256 · signature of 6 bytes",
+            "2023-07-22 04:26:40",
+            "2023-11-14 22:13:20",
+            "\"sub\": \"nora\"",
+        ]);
+        stage.assert_hides(&["No signature", "No expiry date"]);
+
+        stage.click(Fake::default().strings().sc_explain_ai);
+        stage.assert_shows(&["A session that ended in 2023."]);
+        let asked = stage.host().asked.clone();
+        assert_eq!(asked.len(), 1);
+        assert!(asked[0].contains(r#""sub":"nora""#), "{asked:?}");
+        for fault in faults {
+            assert!(asked[0].contains(fault), "{asked:?}");
+        }
+    }
+}

@@ -494,6 +494,9 @@ fn fix(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::Stage;
+    use std::io::{Read, Write};
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn every_check_has_its_words() {
@@ -504,5 +507,92 @@ mod tests {
                 assert!(!title.is_empty() && !advice.is_empty(), "{id}");
             }
         }
+    }
+
+    /// A site on this computer that sends `/` to `/home`, a page with these
+    /// headers; its address.
+    fn site(headers: &'static str) -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            // As many times as asked: the tests of the ports call it too.
+            for mut stream in listener.incoming().flatten() {
+                let mut buf = [0u8; 2048];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let start = if buf[..n].starts_with(b"GET / ") {
+                    "301 Moved Permanently\r\nLocation: /home\r\n"
+                } else {
+                    headers
+                };
+                let answer =
+                    format!("HTTP/1.1 {start}Content-Length: 0\r\nConnection: close\r\n\r\n");
+                let _ = stream.write_all(answer.as_bytes());
+            }
+        });
+        address
+    }
+
+    #[test]
+    fn a_site_is_checked_scored_and_its_configuration_written() {
+        let address = site(
+            "200 OK\r\nServer: Apache/2.4.1\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nPermissions-Policy: camera=()\r\nSet-Cookie: session=1; Path=/\r\n",
+        );
+        let host = Fake {
+            answer: "Start with the cookie.".into(),
+            ..Fake::default()
+        };
+        let mut stage = Stage::<WebSecurityState>::open(host);
+        stage.write("http://localhost:3000", &address);
+        // Its icon tells the button from the title of the window.
+        stage.click(&format!("{}  Check", vyron_panel::icons::SHIELD));
+        stage.wait(|p| p.view.data.is_some());
+        stage.assert_shows(&[
+            "4 problems · 2 to improve · 4 good",
+            // 20 for HTTPS and for the CSP, 12 for the frames and for the
+            // cookie, 6 for the version, 3 for the isolation.
+            "Score 27/100",
+            &format!("{address}/home · 200"),
+            &format!("{address} (301) → {address}/home (200)"),
+            "Cookie “session”",
+            "without HttpOnly, SameSite",
+            "gives away Server: Apache/2.4.1",
+        ]);
+
+        // Written for the server the page comes from, then for another.
+        stage.assert_shows(&["Header always set X-Frame-Options \"SAMEORIGIN\"\n"]);
+        stage.click("nginx");
+        stage.assert_shows(&["add_header X-Frame-Options \"SAMEORIGIN\" always;\n"]);
+        // What the site already sends is not added.
+        stage.assert_hides(&["Header always set", "add_header X-Content-Type-Options"]);
+        // What goes to the clipboard, seen where the image ends.
+        let copied = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let kept = copied.clone();
+        let look = move |ui: &mut Ui| {
+            ui.ctx().output(|o| {
+                for command in &o.commands {
+                    if let egui::OutputCommand::CopyText(text) = command {
+                        kept.lock().unwrap().clone_from(text);
+                    }
+                }
+            });
+        };
+        stage.ctx().on_end_pass("copied", std::sync::Arc::new(look));
+        stage.click(&format!("{}  Copy", vyron_panel::icons::COPY));
+        let copied = copied.lock().unwrap().clone();
+        assert!(
+            copied.contains("add_header X-Frame-Options \"SAMEORIGIN\" always;\n"),
+            "{copied:?}"
+        );
+        let said = stage.host().said.pop().map(|(_, text)| text);
+        assert_eq!(said.as_deref(), Some("Configuration copied."));
+
+        stage.click("Explain and prioritise (AI)");
+        stage.assert_shows(&["Start with the cookie."]);
+        let asked = &stage.host().asked[0];
+        assert!(
+            asked.contains("27/100 (F)\nServer: nginx\n")
+                && asked.contains("- [Bad] Cookie “session”: without HttpOnly, SameSite\n"),
+            "{asked}"
+        );
     }
 }

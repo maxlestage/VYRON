@@ -702,6 +702,8 @@ fn strip(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn saves_come_between_commits_and_repeats_are_left_out() {
@@ -722,5 +724,75 @@ mod tests {
         assert_eq!(line_count(""), 0);
         assert_eq!(line_count("x"), 1);
         assert_eq!(line_count("x\ny\n"), 2);
+    }
+
+    /// Runs git in a repository of the test, that day; its answer.
+    fn git(folder: &Folder, day: &str, args: &[&str]) -> String {
+        let out = std::process::Command::new("git")
+            .current_dir(&folder.0)
+            .args(["-c", "user.name=Nora Petit"])
+            .args(["-c", "user.email=nora@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .env("GIT_AUTHOR_DATE", format!("{day}T19:15:00 +0100"))
+            .env("GIT_COMMITTER_DATE", format!("{day}T19:15:00 +0100"))
+            .output()
+            .expect("git runs");
+        assert!(out.status.success(), "{out:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_owned()
+    }
+
+    #[test]
+    fn the_versions_of_a_file_are_compared_and_one_is_put_back() {
+        let folder = Folder::with(&[("fruit.txt", "apple 2\npear 3\n")]);
+        let file = folder.0.join("cart.txt");
+        git(&folder, "2026-10-05", &["init", "-q"]);
+        git(&folder, "2026-10-05", &["add", "-A"]);
+        git(&folder, "2026-10-05", &["commit", "-qm", "Start the cart"]);
+        // Its history goes through its other name.
+        git(&folder, "2026-10-07", &["mv", "fruit.txt", "cart.txt"]);
+        std::fs::write(&file, "apple 2\npear 3\nplum 4\n").unwrap();
+        git(&folder, "2026-10-07", &["add", "-A"]);
+        git(&folder, "2026-10-07", &["commit", "-qm", "Add the plums"]);
+        let hash = git(&folder, "2026-10-07", &["rev-parse", "HEAD"]);
+        std::fs::write(&file, "apple 2\npear 5\nplum 4\n").unwrap();
+
+        let mut host = Fake::on(&folder.0);
+        host.git = true;
+        host.active = Some(file.clone());
+        let mut stage = Stage::<TimelineState>::open(host);
+        stage.wait(|p| !p.view.loading());
+        // The last version, and what changed since.
+        stage.assert_shows(&[
+            "Code Timeline · cart.txt",
+            "Add the plums",
+            &format!("{} · Nora Petit · 2026-10-07 19:15 +0100", &hash[..8]),
+        ]);
+        let changes = |stage: &Stage<TimelineState>| {
+            let texts = stage.texts();
+            let signs = |t: &&[String]| t[0] == "+" || t[0] == "−";
+            let lines = texts.windows(2).filter(signs);
+            lines.map(|t| t.concat()).collect::<Vec<_>>()
+        };
+        stage.assert_shows(&["+1", "−1"]);
+        assert_eq!(changes(&stage), ["−pear 3", "+pear 5"]);
+
+        stage.click("Compare with the previous one");
+        stage.assert_shows(&["+1", "−0"]);
+        assert_eq!(changes(&stage), ["+plum 4"]);
+
+        // The version before, by the keyboard: there is none before it.
+        stage.key(egui::Key::ArrowLeft, egui::Modifiers::NONE);
+        stage.assert_shows(&["Start the cart", "2026-10-05 19:15 +0100", "+2", "−1"]);
+        stage.assert_hides(&["Add the plums", "Compare with"]);
+
+        stage.click("Put this version back");
+        assert_eq!(stage.host().opened, [file], "its file is opened first");
+        assert!(stage.closed());
+        let waiting = stage.view().restore.as_ref();
+        assert_eq!(
+            waiting.map(|(_, text, _)| text.as_str()),
+            Some("apple 2\npear 3\n")
+        );
     }
 }

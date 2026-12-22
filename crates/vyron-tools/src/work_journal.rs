@@ -846,7 +846,9 @@ fn detail(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
     use jiff::civil::date;
+    use vyron_panel::fake::Fake;
 
     fn t() -> &'static Strings {
         vyron_core::i18n::Locale::En.strings()
@@ -897,5 +899,126 @@ mod tests {
         );
         assert!(text.contains("### Thu 2026-12-03 — 1 h 05\n- Fix the login (shop)\n"));
         assert!(!text.contains("Review the cart"), "another week");
+    }
+
+    /// Runs git in a repository of the test, at this time.
+    fn git(folder: &Folder, at: i64, args: &[&str]) {
+        let out = std::process::Command::new("git")
+            .current_dir(&folder.0)
+            .args(["-c", "user.name=Nora Petit"])
+            .args(["-c", "user.email=nora@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .env("GIT_AUTHOR_DATE", format!("{at} +0000"))
+            .env("GIT_COMMITTER_DATE", format!("{at} +0000"))
+            .output()
+            .expect("git runs");
+        assert!(out.status.success(), "{out:?}");
+    }
+
+    #[test]
+    fn a_day_shows_its_files_commits_and_tasks_and_opens_a_file() {
+        let folder = Folder::with(&[("src/login.rs", "fn login() {}\n")]);
+        let private = Folder::with(&[]);
+        let tz = TimeZone::system();
+        let yesterday = today(&tz).yesterday().unwrap();
+        let at = |hour: i8, minute: i8| {
+            let time = yesterday.at(hour, minute, 0, 0);
+            let time = time.to_zoned_datetime(tz.clone()).unwrap();
+            time.timestamp().as_second()
+        };
+        let login = Path::new("src").join("login.rs").display().to_string();
+        let journal = Journal::new(private.0.join("journal"));
+        let write = |at: i64, kind: Kind, file: &str, text: &str| {
+            let event = Event {
+                at,
+                kind,
+                project: folder.0.to_string_lossy().into_owned(),
+                file: file.into(),
+                text: text.into(),
+            };
+            journal.append(&event).unwrap();
+        };
+        for minute in 0..65 {
+            write(at(9, 0) + minute * 60, Kind::Edit, &login, "");
+        }
+        write(at(10, 4), Kind::Save, &login, "");
+        write(at(10, 10), Kind::Task, "", "cargo test");
+        write(at(10, 20), Kind::Task, "", "cargo test");
+        git(&folder, at(11, 30), &["init", "-q"]);
+        // The tool looks for the commits of the person the repository knows.
+        git(
+            &folder,
+            at(11, 30),
+            &["config", "user.email", "nora@example.com"],
+        );
+        git(&folder, at(11, 30), &["add", "-A"]);
+        git(&folder, at(11, 30), &["commit", "-qm", "Fix the login"]);
+
+        let mut host = Fake::on(&folder.0);
+        host.kept = Some(private.0.clone());
+        let mut stage = Stage::<WorkJournalState>::open(host);
+        stage.wait(|p| !p.view.reading());
+        // Today is empty; the stand-up tells the day before.
+        stage.assert_shows(&[
+            "Nothing written down that day.",
+            &format!(
+                "**Last time ({})**\n- Fix the login\n- Worked on: login.rs (1 h 05)\n- Ran: cargo test ×2\n\n**Today**\n",
+                day_name(t(), yesterday)
+            ),
+        ]);
+
+        // The day before, by its place in the line of the days.
+        let monday = yesterday.weekday() == jiff::civil::Weekday::Monday;
+        let number = yesterday.day();
+        stage.click(&if monday {
+            format!("Mon {number}")
+        } else {
+            number.to_string()
+        });
+        assert_eq!(stage.view().day(), yesterday);
+        let texts = stage.texts().join("\n");
+        assert!(
+            texts.contains(
+                "Editing\n1 h 05\nStart – end\n09:00 – 11:30\nCommits\n1\nSaves\n1\nDays in a row\n1\n"
+            ),
+            "{texts}"
+        );
+        assert!(
+            texts.contains(&format!("{login}\n1 h 05\n")) && texts.contains("cargo test\n×2\n"),
+            "{texts}"
+        );
+        stage.click(&login);
+        assert_eq!(stage.host().opened, [folder.0.join("src").join("login.rs")]);
+        assert!(!stage.view().open);
+    }
+
+    #[test]
+    fn a_note_is_kept_until_the_journal_is_forgotten() {
+        let private = Folder::with(&[]);
+        let mut host = Fake::on(&private.0);
+        host.kept = Some(private.0.clone());
+        let mut stage = Stage::<WorkJournalState>::open(host);
+        stage.wait(|p| !p.view.reading());
+        stage.assert_shows(&["The journal is empty for now"]);
+        stage.write("A note for today", "Ask about the cart");
+        stage.click("Add the note");
+        stage.wait(|p| !p.view.reading());
+        stage.assert_shows(&["Ask about the cart", "**Today**\n- Ask about the cart\n"]);
+        let texts = stage.texts().join("\n");
+        assert!(texts.contains("Days in a row\n1\n"), "{texts}");
+        let now = jiff::Timestamp::now().as_second();
+        let kept = Journal::new(private.0.join("journal")).read(now - 86_400, now);
+        let kept: Vec<&str> = kept.iter().map(|e| e.text.as_str()).collect();
+        assert_eq!(kept, ["Ask about the cart"]);
+
+        // Asked twice before anything is lost.
+        stage.click("Forget everything");
+        assert!(private.0.join("journal").exists());
+        stage.click("Click again to erase it all");
+        stage.wait(|p| !p.view.reading());
+        assert!(!private.0.join("journal").exists());
+        stage.assert_hides(&["Ask about the cart"]);
+        stage.assert_shows(&["The journal is empty for now"]);
     }
 }

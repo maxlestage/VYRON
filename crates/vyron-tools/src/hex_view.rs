@@ -580,6 +580,8 @@ fn window(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn a_search_is_bytes_or_text() {
@@ -648,5 +650,53 @@ mod tests {
         assert_eq!(s.bytes(1024 * 1024 + 1, 2), [0xBE, 0xEF]);
         assert_eq!(s.bytes(data.len() as u64 - 3, 16).len(), 3);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_binary_file_is_read_byte_by_byte_and_searched() {
+        let folder = Folder::with(&[]);
+        let path = folder.0.join("save.bin");
+        let mut data = vec![0u8; 4096];
+        data[..10].copy_from_slice(b"VYRON\0\xDE\xAD\xBE\xEF");
+        data[0x800..0x804].copy_from_slice(b"Nora");
+        std::fs::write(&path, &data).unwrap();
+        let mut host = Fake::on(&folder.0);
+        host.active = Some(path);
+        let mut stage = Stage::<HexState>::open(host);
+        stage.assert_shows(&["save.bin  ·  4096 bytes", "Click a byte"]);
+        // The first row: its offset, then each byte in hex and as text.
+        let texts = stage.texts();
+        let row = texts.iter().position(|t| t == "00000000").unwrap();
+        assert_eq!(
+            texts[row + 1..row + 15],
+            [
+                "56", "V", "59", "Y", "52", "R", "4F", "O", "4E", "N", "00", "·", "DE", "·"
+            ]
+        );
+        assert!(texts.iter().any(|t| t == "00000010"));
+
+        // What a byte and those after it mean.
+        stage.click("DE");
+        stage.assert_shows(&["0x6  (6)", "11011110", "222", "-34", "44510", "3735928559"]);
+        stage.assert_hides(&["Click a byte"]);
+
+        // Found far below: the bytes scroll to it.
+        stage.assert_hides(&["00000800"]);
+        stage.write("DE AD BE EF or text", "Nora");
+        stage.click("Next");
+        stage.wait(|p| !p.view.searching());
+        stage.assert_shows(&["Found at 0x800", "0x800  (2048)", "00000800", "N  U+004E"]);
+        stage.write("Nora", "Paul");
+        stage.click("Next");
+        stage.wait(|p| !p.view.searching());
+        stage.assert_shows(&["Not found in the file.", "0x800  (2048)"]);
+
+        // To an offset, then along with the arrows.
+        stage.write("0x1F0", "0x1F0");
+        stage.key(Key::Enter, Modifiers::NONE);
+        stage.assert_shows(&["0x1F0  (496)", "000001F0"]);
+        stage.key(Key::ArrowRight, Modifiers::NONE);
+        stage.key(Key::ArrowDown, Modifiers::NONE);
+        stage.assert_shows(&["0x201  (513)"]);
     }
 }

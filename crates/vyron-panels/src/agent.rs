@@ -796,3 +796,219 @@ pub fn review(
     }
     asked
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
+    use vyron_understand::test_radar::TestResult;
+
+    /// A task in `root`, at its second step, and what the person answers.
+    fn task(root: &Path) -> (Run, mpsc::Receiver<Approval>) {
+        let (answers, answered) = mpsc::channel();
+        let run = Run {
+            steps: Vec::new(),
+            thinking: String::new(),
+            step: 2,
+            most: 20,
+            pending: None,
+            touched: Vec::new(),
+            answers,
+            updates: Task::spawn("vyron-test-agent", &Default::default(), |_| ()),
+            outcome: None,
+            files: Vec::new(),
+            root: root.to_path_buf(),
+            lookups: None,
+            tests: Vec::new(),
+        };
+        (run, answered)
+    }
+
+    /// The task on stage, as its answer shows it.
+    fn on_stage(run: Run) -> Stage<Run> {
+        Stage::with(Fake::default(), run, |ui, run, host, t, colors| {
+            ui.set_max_width(560.0);
+            steps(ui, run, 0, t, colors);
+            match review(ui, run, 0, t, colors) {
+                Some(Asked::Open(path)) => host.opened.push(path),
+                Some(Asked::Reload(paths)) => {
+                    let paths = paths.iter().map(|p| p.display().to_string());
+                    host.asked.extend(paths);
+                }
+                None => {}
+            }
+            false
+        })
+    }
+
+    #[test]
+    fn the_steps_are_told_and_a_command_waits_for_a_yes() {
+        let root = std::env::temp_dir();
+        let (mut run, answered) = task(&root);
+        run.steps = vec![
+            Step::Said("I look at the login first.".into()),
+            Step::Act(
+                Act::Read("src/login.rs".into(), Some((3, 9))),
+                Some((true, "fn login() {}".into())),
+                false,
+            ),
+            Step::Act(
+                Act::Project("hotspots".into(), "src".into()),
+                Some((false, "no such tool".into())),
+                false,
+            ),
+            Step::Act(Act::Test("cargo test".into()), None, false),
+        ];
+        run.touched = vec![root.join("src").join("login.rs"), root.join("Cargo.toml")];
+        run.pending = Some(Ask::Command("cargo test --workspace".into()));
+        let mut stage = on_stage(run);
+        stage.assert_shows(&[
+            "I look at the login first.",
+            "Reads src/login.rs (lines 3–9)",
+            "Asks “hotspots” about src",
+            "Runs the tests: cargo test",
+            "The agent wants to run this command in the project:",
+            "cargo test --workspace",
+            "which the command may run: src/login.rs, Cargo.toml",
+        ]);
+        // What came of a step is under it.
+        stage.assert_hides(&["fn login() {}", "Step 2 of 20"]);
+        stage.click("Reads src/login.rs (lines 3–9)");
+        stage.assert_shows(&["fn login() {}"]);
+        stage.assert_hides(&["no such tool"]);
+
+        stage.click("Allow");
+        assert_eq!(answered.try_recv(), Ok(Approval::Once));
+        stage.assert_hides(&["cargo test --workspace", "Allow"]);
+        stage.assert_shows(&["Step 2 of 20"]);
+
+        // A private file: the question is another one, and no is an answer.
+        stage.view().pending = Some(Ask::Read(".env".into()));
+        stage.draw();
+        stage.assert_shows(&["The agent wants to read a private file", ".env"]);
+        stage.assert_hides(&["which the command may run"]);
+        stage.click("Refuse");
+        assert_eq!(answered.try_recv(), Ok(Approval::Refused));
+        stage.assert_hides(&[".env"]);
+    }
+
+    #[test]
+    fn only_the_pieces_accepted_are_written_and_all_can_be_undone() {
+        let before: String = (1..=20).map(|i| format!("line {i}\n")).collect();
+        let after = before
+            .replace("line 2\n", "line two\n")
+            .replace("line 19\n", "line nineteen\n");
+        let folder = Folder::with(&[("src/a.txt", &before)]);
+        let (mut run, _answered) = task(&folder.0);
+        run.outcome = Some(Outcome::Done(String::new()));
+        run.files = [
+            ("src/a.txt", Some(before.clone()), after.as_str()),
+            ("new.md", None, "Hello\n"),
+        ]
+        .map(|(path, before, after)| Change {
+            path: path.into(),
+            before: before.map(String::into_bytes),
+            proposed: Some(Proposed::Bytes(after.into())),
+        })
+        .map(|c| file_change(&folder.0, c))
+        .into();
+        let read = |name: &str| std::fs::read_to_string(folder.0.join(name)).ok();
+        let mut stage = on_stage(run);
+        stage.assert_shows(&[
+            "Changes proposed: 2. Nothing is written before you accept.",
+            "src/a.txt  +2 −2",
+            "new.md  +1 −0  · new",
+        ]);
+        stage.click("src/a.txt  +2 −2");
+        stage.assert_shows(&[
+            "Piece 1 of 2",
+            "− line 2",
+            "+ line two",
+            "Piece 2 of 2",
+            "− line 19",
+            "+ line nineteen",
+        ]);
+        // The lines far from the changes are not shown.
+        stage.assert_hides(&["line 10"]);
+        stage.click("Piece 2 of 2");
+        assert_eq!(read("src/a.txt").as_ref(), Some(&before));
+        assert_eq!(read("new.md"), None);
+
+        stage.click("Write what is accepted");
+        let first = before.replace("line 2\n", "line two\n");
+        assert_eq!(read("src/a.txt"), Some(first));
+        assert_eq!(read("new.md").as_deref(), Some("Hello\n"));
+        let written = ["src/a.txt", "new.md"].map(|p| folder.0.join(p).display().to_string());
+        assert_eq!(stage.host().asked, written);
+        stage.assert_shows(&["Files changed: 2", "src/a.txt  +1 −1"]);
+        stage.assert_hides(&["Changes proposed"]);
+        stage.click(icons::LINK);
+        assert_eq!(stage.host().opened, [folder.0.join("src/a.txt")]);
+
+        stage.click("Undo all");
+        assert_eq!(read("src/a.txt"), Some(before));
+        assert_eq!(read("new.md"), None);
+        let undone = stage.texts().iter().filter(|t| *t == "undone").count();
+        assert_eq!(undone, 2);
+        stage.assert_hides(&["Undo all"]);
+    }
+
+    #[test]
+    fn the_tests_prove_what_was_fixed_and_what_was_broken() {
+        let tests = |results: &[(&str, TestOutcome)]| TestRun {
+            command: "cargo test".into(),
+            results: results
+                .iter()
+                .map(|(name, outcome)| TestResult {
+                    suite: "app".into(),
+                    name: (*name).into(),
+                    outcome: *outcome,
+                    ms: None,
+                    message: String::new(),
+                })
+                .collect(),
+            at: 0,
+            took_ms: 10,
+            exit: Some(1),
+            stopped: false,
+            state: None,
+            tail: String::new(),
+        };
+        use TestOutcome::{Failed, Passed};
+        let (mut run, _answered) = task(&std::env::temp_dir());
+        run.outcome = Some(Outcome::OutOfSteps);
+        run.tests = vec![tests(&[
+            ("adds", Failed),
+            ("divides", Failed),
+            ("prints", Passed),
+            ("sorts", Failed),
+        ])];
+        let mut stage = on_stage(run);
+        stage.assert_shows(&[
+            "no step left",
+            "cargo test",
+            "1 passed, 3 failing",
+            "divides",
+        ]);
+        stage.assert_hides(&["prints"]);
+
+        let after = tests(&[
+            ("adds", Passed),
+            ("divides", Failed),
+            ("prints", Failed),
+            ("rounds", Passed),
+            ("sorts", Passed),
+        ]);
+        stage.view().tests.push(after);
+        stage.draw();
+        stage.assert_shows(&[
+            "Before: 3 failing of 4  →  After: 2 failing of 5",
+            "adds · fixed",
+            "sorts · fixed",
+            "divides · still failing",
+            "prints · failing since the changes",
+        ]);
+        stage.assert_hides(&["rounds", "1 passed"]);
+    }
+}

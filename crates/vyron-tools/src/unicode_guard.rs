@@ -492,6 +492,8 @@ fn context(text: &str, colors: &Palette) -> egui::text::LayoutJob {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn says_what_and_how() {
@@ -505,5 +507,18 @@ mod tests {
         let job = context("  let x⟦U+200B⟧ = 1;", &colors);
         assert_eq!(job.text, "let x⟦U+200B⟧ = 1;");
         assert_eq!(job.sections.len(), 3);
+    }
+
+    #[test]
+    fn a_character_that_deceives_is_shown_and_put_right() {
+        let folder = Folder::with(&[("src/main.rs", "fn main() {\n    let p\u{430}y = 1;\n}\n")]);
+        let mut stage = Stage::<UnicodeGuardState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.data.is_some());
+        stage.assert_shows(&["src/main.rs", "2:10", "U+0430 CYRILLIC LETTER"]);
+        stage.click("Fix");
+        stage.wait(|p| p.view.data.as_ref().is_some_and(|d| d.findings.is_empty()));
+        stage.assert_hides(&["src/main.rs", "U+0430"]);
+        let text = std::fs::read_to_string(folder.0.join("src/main.rs")).unwrap();
+        assert_eq!(text, "fn main() {\n    let pay = 1;\n}\n");
     }
 }

@@ -704,6 +704,9 @@ pub fn plan(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::tests::{commit, git, repository};
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn commits_are_found_by_what_they_say() {
@@ -723,5 +726,279 @@ mod tests {
         assert!(matches(&c, "v1.2"));
         assert!(!matches(&c, "b2c3"), "a hash from its start");
         assert!(!matches(&c, "signup"));
+    }
+
+    /// A repository with a tag, a branch and three commits.
+    fn project(folder: &Folder) -> Repo {
+        let repo = repository(&folder.0);
+        commit(&folder.0, 9, "Start the project");
+        git(&folder.0, 9, &["tag", "v0.1"]);
+        git(&folder.0, 5, &["switch", "-q", "-c", "login"]);
+        std::fs::write(folder.0.join("login.rs"), "fn login() {}\n").unwrap();
+        std::fs::write(folder.0.join("app.rs"), "one\nTWO\nthree\n").unwrap();
+        commit(
+            &folder.0,
+            5,
+            "Add the login page\n\nIt asks for the password twice.",
+        );
+        git(&folder.0, 3, &["switch", "-q", "main"]);
+        std::fs::write(folder.0.join("notes.md"), "Notes\n").unwrap();
+        commit(&folder.0, 3, "Write the notes");
+        repo
+    }
+
+    /// Reads the commits again, as the window does.
+    fn read(h: &mut GitHistoryState) {
+        let repo = h.repo.as_ref().expect("a repository");
+        h.commits = repo.history(LIMIT, true).unwrap();
+        h.rows = vyron_git::history::lay_out(&h.commits);
+    }
+
+    /// The list and the commit chosen side by side; what they ask is done.
+    fn history(folder: &Folder, repo: Repo) -> Stage<GitHistoryState> {
+        let mut view = GitHistoryState {
+            open: true,
+            repo: Some(repo),
+            ..Default::default()
+        };
+        read(&mut view);
+        Stage::with(Fake::on(&folder.0), view, |ui, h, host, t, colors| {
+            let mut asked = Asked::default();
+            ui.columns(2, |sides| {
+                list(&mut sides[0], h, 620.0, t, colors, &mut asked);
+                detail(&mut sides[1], h, t, colors, &mut asked);
+            });
+            let repo = h.repo.clone().expect("a repository");
+            if let Some(hash) = asked.select {
+                let c = h.commits.iter().find(|c| c.hash == hash).expect("known");
+                h.detail = Some(Detail {
+                    message: repo.commit_message(&hash).unwrap(),
+                    files: repo.commit_files(c),
+                    hash: hash.clone(),
+                    diff: None,
+                });
+                h.confirm = None;
+                h.selected = Some(hash);
+            }
+            if let (Some(path), Some(d)) = (asked.diff, &mut h.detail) {
+                let c = h.commits.iter().find(|c| c.hash == d.hash).expect("known");
+                let name = path.to_string_lossy().into_owned();
+                let text = |hash: &String| {
+                    let text = repo.text_at(hash, &name).unwrap_or_default();
+                    vyron_panel::diff_view::split_lines(&text)
+                };
+                let (old, new) = (text(&c.parents[0]), text(&c.hash));
+                let hunks = vyron_git::diff_lines(&old, &new);
+                let lines = vyron_git::unified(&hunks, old.len(), new.len(), 3);
+                d.diff = Some(FileDiff {
+                    path,
+                    old,
+                    new,
+                    lines,
+                });
+            }
+            if let Some(action) = asked.act {
+                if h.confirm == Some(action) {
+                    host.asked.push(format!("{action:?}"));
+                }
+                h.confirm = Some(action);
+            }
+            if asked.branch {
+                let hash = h.selected.as_ref().expect("a commit");
+                repo.branch_at(&h.branch_name, hash).unwrap();
+                h.branch_name.clear();
+                read(h);
+            }
+            false
+        })
+    }
+
+    #[test]
+    fn a_commit_shows_its_message_its_files_and_their_changes() {
+        let folder = Folder::with(&[("app.rs", "one\ntwo\nthree\n")]);
+        let repo = project(&folder);
+        let mut stage = history(&folder, repo);
+        let commits = stage.view().commits.clone();
+        let find = |subject: &str| {
+            let c = commits.iter().find(|c| c.subject == subject);
+            c.expect("the commit").clone()
+        };
+        let (start, login) = (find("Start the project"), find("Add the login page"));
+        // Each commit: the names at it, its message, who, when, its hash.
+        stage.assert_shows(&[
+            "Write the notes",
+            "main",
+            "login",
+            "v0.1",
+            &format!("Nora Petit · 3 days ago  {}", find("Write the notes").short),
+            &format!("Nora Petit · 5 days ago  {}", login.short),
+            &format!("Nora Petit · 9 days ago  {}", start.short),
+            "Pick a commit to see its files and changes.",
+        ]);
+
+        stage.click("Add the login page");
+        stage.assert_shows(&[
+            "It asks for the password twice.",
+            "Nora Petit <nora@example.com>",
+            &login.hash,
+            &start.hash[..7],
+            "Files: 2",
+            "login.rs",
+        ]);
+        stage.click("app.rs");
+        let texts = stage.texts();
+        let at = |x: &str| texts.iter().position(|t| t.trim() == x);
+        assert!(at("two").is_some() && at("two") < at("TWO"), "{texts:#?}");
+        stage.assert_shows(&["−", "+", "three"]);
+
+        // The link of its parent leads to it. It follows other texts on its
+        // line: it is at the end of its place.
+        let placed = stage.placed();
+        let link = placed.iter().find(|(t, _)| *t == start.hash[..7]);
+        let (_, place) = link.expect("the link of the parent");
+        stage.click_at(place.right_center() - vec2(10.0, 0.0));
+        assert_eq!(stage.view().selected.as_ref(), Some(&start.hash));
+        stage.assert_shows(&["Files: 1", &start.hash]);
+        stage.assert_hides(&["login.rs", "It asks for the password twice."]);
+
+        // Only the commits that match.
+        stage.view().find = "NOTES".into();
+        stage.draw();
+        stage.assert_shows(&["Write the notes"]);
+        stage.assert_hides(&["Add the login page", &login.short]);
+        stage.view().find = "signup".into();
+        stage.draw();
+        stage.assert_shows(&["No commit matches this search."]);
+        stage.assert_hides(&["Write the notes"]);
+    }
+
+    #[test]
+    fn a_branch_is_made_at_the_commit_chosen_and_undoing_it_asks_twice() {
+        let folder = Folder::with(&[("app.rs", "one\ntwo\nthree\n")]);
+        let repo = project(&folder);
+        let mut stage = history(&folder, repo);
+        stage.click("Start the project");
+        stage.click("Create branch");
+        assert_eq!(stage.view().commits[0].refs.len(), 1, "no name, no branch");
+        stage.write("Name of a new branch here", "fix/start");
+        stage.click("Create branch");
+        stage.assert_shows(&["fix/start"]);
+        let h = stage.view();
+        let start = h.commits.iter().find(|c| c.subject == "Start the project");
+        let made = Ref::Branch("fix/start".into(), true);
+        assert!(start.expect("the commit").refs.contains(&made));
+        assert!(!folder.0.join("notes.md").exists(), "it is checked out");
+
+        stage.click("Revert this commit");
+        stage.assert_shows(&["Click again to confirm"]);
+        stage.assert_hides(&["Revert this commit"]);
+        assert!(stage.host().asked.is_empty());
+        stage.click("Click again to confirm");
+        assert_eq!(stage.host().asked, ["Revert"]);
+    }
+
+    #[test]
+    fn a_rebase_is_prepared_commit_by_commit_and_says_what_it_cannot_do() {
+        use vyron_git::sequence::Action;
+        let folder = Folder::with(&[("a.txt", "a\n")]);
+        let repo = repository(&folder.0);
+        commit(&folder.0, 9, "Start");
+        for (name, message) in [
+            ("b.txt", "Add the menu\n\nWith its icons."),
+            ("c.txt", "Fix a typo"),
+            ("d.txt", "Add the prices"),
+        ] {
+            std::fs::write(folder.0.join(name), message).unwrap();
+            commit(&folder.0, 2, message);
+        }
+        let commits = repo.history(LIMIT, false).unwrap();
+        let from = commits.iter().find(|c| c.subject == "Add the menu");
+        let (hashes, base) = repo.rebase_range(&from.unwrap().hash).unwrap();
+        let steps = hashes
+            .into_iter()
+            .map(|hash| {
+                let c = commits.iter().find(|c| c.hash == hash).unwrap();
+                PlanStep {
+                    hash,
+                    short: c.short.clone(),
+                    subject: c.subject.clone(),
+                    kind: Kind::Pick,
+                    message: String::new(),
+                }
+            })
+            .collect();
+        let view = GitHistoryState {
+            repo: Some(repo),
+            plan: Some(Plan { base, steps }),
+            ..Default::default()
+        };
+        let mut stage = Stage::with(Fake::on(&folder.0), view, |ui, h, host, t, colors| {
+            let mut asked = Asked::default();
+            plan(ui, h, t, colors, &mut asked);
+            if asked.rebase {
+                host.asked.push("rebase".into());
+            }
+            false
+        });
+        let order = |stage: &Stage<GitHistoryState>| -> Vec<String> {
+            let named = ["Add the menu", "Fix a typo", "Add the prices"];
+            let mut texts = stage.texts();
+            texts.retain(|t| named.contains(&t.as_str()));
+            texts
+        };
+        // What each commit becomes: the menu of a line is opened, a choice
+        // made in it.
+        let choose = |stage: &mut Stage<GitHistoryState>, line: usize, now: &str, kind: &str| {
+            let short = stage.view().plan.as_ref().unwrap().steps[line]
+                .short
+                .clone();
+            let placed = stage.placed();
+            let y = placed
+                .iter()
+                .find(|(t, _)| *t == short)
+                .unwrap()
+                .1
+                .center()
+                .y;
+            let near = |r: &egui::Rect| (r.center().y - y).abs() < 8.0;
+            let menu = placed.iter().find(|(t, r)| t == now && near(r)).unwrap();
+            stage.click_at(menu.1.center());
+            stage.click(kind);
+        };
+        assert_eq!(
+            order(&stage),
+            ["Add the menu", "Fix a typo", "Add the prices"]
+        );
+        stage.assert_shows(&["Rewrite 3 commits"]);
+
+        // The arrow of the first commit that goes down.
+        stage.click(vyron_panel::icons::CHEVRON_DOWN);
+        assert_eq!(
+            order(&stage),
+            ["Fix a typo", "Add the menu", "Add the prices"]
+        );
+
+        // Nothing above the first one to melt it into.
+        choose(&mut stage, 0, "Pick", "Fixup");
+        stage.assert_shows(&["The first commit kept has nothing to melt into"]);
+        stage.click("Rewrite 3 commits");
+        assert!(stage.host().asked.is_empty(), "it cannot run");
+
+        choose(&mut stage, 0, "Fixup", "Drop");
+        choose(&mut stage, 1, "Pick", "Reword");
+        stage.assert_hides(&["The first commit kept has nothing to melt into"]);
+        // Its whole message, ready to be written again.
+        stage.write("With its icons.", "Add the main menu");
+        choose(&mut stage, 2, "Pick", "Squash");
+        stage.click("Rewrite 3 commits");
+        assert_eq!(stage.host().asked, ["rebase"]);
+        let steps = stage.view().plan.as_ref().unwrap().steps().unwrap();
+        let actions: Vec<Action> = steps.into_iter().map(|s| s.action).collect();
+        let reworded = Action::Reword("Add the main menu".into());
+        assert_eq!(actions, [Action::Drop, reworded, Action::Squash]);
+
+        stage.click("Cancel");
+        assert!(stage.view().plan.is_none());
+        stage.assert_hides(&["Add the prices"]);
     }
 }

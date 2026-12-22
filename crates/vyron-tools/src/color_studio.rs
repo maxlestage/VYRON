@@ -840,7 +840,9 @@ fn contrast_list(ui: &mut Ui, data: &Studio, t: &Strings, colors: &Palette, aske
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
     use vyron_editor_view::colors::Swatch;
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn exports_the_palette() {
@@ -863,5 +865,95 @@ mod tests {
             as_css(&studio),
             ":root {\n  --brand: #1e90ff;\n  --color-1: #000000;\n}\n"
         );
+    }
+
+    /// The text drawn right after `label`: the figure of a tile.
+    fn after(stage: &Stage<ColorStudioState>, label: &str) -> String {
+        let texts = stage.texts();
+        let at = texts.iter().position(|t| t == label).expect(label);
+        texts[at + 1].clone()
+    }
+
+    /// Six colours written, four different, two of them almost the same.
+    fn styles() -> Folder {
+        Folder::with(&[
+            (
+                "app.css",
+                ":root { --brand: #1e90ff; }\n\
+                 .buy { color: #ffffff; background: #1e90ff; }\n\
+                 .note { color: #767676; background: #ffffff; }\n",
+            ),
+            ("page.css", ".link { border-color: #1e90fe; }\n"),
+        ])
+    }
+
+    #[test]
+    fn a_colour_picked_takes_the_place_of_its_double_and_goes_through_its_variable() {
+        let folder = styles();
+        let mut stage = Stage::<ColorStudioState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.data.is_some());
+        stage.assert_shows(&["4 colours · 6 uses · 2 files read"]);
+        assert_eq!(after(&stage, "Colours"), "4");
+        assert_eq!(after(&stage, "Uses"), "6");
+        assert_eq!(after(&stage, "Almost the same"), "1");
+        assert_eq!(after(&stage, "Low contrast"), "1");
+        assert_eq!(after(&stage, "Variables"), "1");
+
+        stage.click("#1e90ff");
+        stage.assert_shows(&[
+            "rgb(30, 144, 255)",
+            "hsl(210, 100%, 56%)",
+            "Written 2 times in 1 files",
+            "Named --brand",
+            "3.24:1",
+            "6.49:1",
+            "app.css:1  #1e90ff",
+            "app.css:2  #1e90ff",
+        ]);
+        stage.click("Merge here");
+        stage.wait(|p| !p.view.reading());
+        let page = folder.0.join("page.css");
+        assert_eq!(
+            std::fs::read_to_string(&page).unwrap(),
+            ".link { border-color: #1e90ff; }\n"
+        );
+        stage.assert_shows(&["3 colours · 6 uses", "Written 3 times in 2 files"]);
+        stage.assert_hides(&["#1e90fe", "Merge here"]);
+
+        // The variable itself keeps its value.
+        stage.assert_shows(&["2 uses in style sheets could go through var(--brand)"]);
+        stage.click("Write var(--brand)");
+        stage.wait(|p| !p.view.reading());
+        let app = std::fs::read_to_string(folder.0.join("app.css")).unwrap();
+        assert!(app.starts_with(
+            ":root { --brand: #1e90ff; }\n.buy { color: #ffffff; background: var(--brand); }\n"
+        ));
+        assert_eq!(
+            std::fs::read_to_string(&page).unwrap(),
+            ".link { border-color: var(--brand); }\n"
+        );
+        stage.assert_shows(&["Written 1 times in 1 files"]);
+    }
+
+    #[test]
+    fn the_rules_hard_to_read_come_first_and_lead_to_their_line() {
+        let folder = styles();
+        let mut stage = Stage::<ColorStudioState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.data.is_some());
+        stage.click("Contrast");
+        let rules: Vec<String> = stage
+            .texts()
+            .into_iter()
+            .filter(|t| t.starts_with('.') || t.ends_with(":1") || t.starts_with("AA"))
+            .filter(|t| !t.contains("css"))
+            .collect();
+        assert_eq!(
+            rules,
+            [".buy", "AA large text", "3.24:1", ".note", "AA", "4.54:1"]
+        );
+        stage.assert_shows(&["#ffffff / #1e90ff", "#767676 / #ffffff"]);
+        stage.click("app.css:3");
+        assert_eq!(stage.host().places, [(folder.0.join("app.css"), 2, 0)]);
+        assert!(!stage.view().is_open(), "it leaves the place to the file");
     }
 }

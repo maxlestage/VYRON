@@ -399,3 +399,104 @@ fn row(ui: &mut Ui, l: &Leak, t: &Strings, colors: &Palette) -> Option<(PathBuf,
         .clicked()
         .then(|| (l.secret.file.clone(), l.secret.line))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
+
+    /// The folder as Git takes it: on Windows, its real path starts with a
+    /// mark that Git does not read.
+    fn root(folder: &Folder) -> PathBuf {
+        let path = folder.0.display().to_string();
+        PathBuf::from(path.strip_prefix(r"\\?\").unwrap_or(&path))
+    }
+
+    /// Runs Git in the folder, in the name of Nora Petit.
+    fn git(dir: &std::path::Path, args: &[&str]) {
+        let done = std::process::Command::new("git")
+            .current_dir(dir)
+            .args(["-c", "user.name=Nora Petit"])
+            .args(["-c", "user.email=nora@example.com"])
+            .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+            .args(args)
+            .output()
+            .expect("git");
+        assert!(done.status.success(), "git {args:?}: {done:?}");
+    }
+
+    #[test]
+    fn a_secret_deleted_from_the_code_is_still_shown_and_never_whole() {
+        // Built here, so that this file holds no real-looking key.
+        let aws = format!("{}{}", "AKIA", "Q3EGRTZKXMPN7W2B");
+        let github = format!("ghp_{}", "A1b2C3d4E5".repeat(4));
+        let folder = Folder::with(&[
+            ("config.py", &format!("DEBUG = 1\nAWS = \"{aws}\"\n")),
+            ("deploy.py", &format!("\n\nTOKEN = \"{github}\"\n")),
+        ]);
+        git(&root(&folder), &["init", "-q"]);
+        git(&root(&folder), &["add", "-A"]);
+        git(&root(&folder), &["commit", "-q", "-m", "Add the settings"]);
+        std::fs::write(folder.0.join("config.py"), "DEBUG = 1\n").unwrap();
+        git(&root(&folder), &["commit", "-q", "-am", "Remove the key"]);
+
+        let mut stage = Stage::<SecretHistoryState>::open(Fake {
+            answer: "Revoke the key of AWS first.".into(),
+            ..Fake::on(&root(&folder))
+        });
+        stage.wait(|p| p.view.data.is_some());
+        stage.assert_shows(&["Secrets: 2 in 2 commits"]);
+        stage.assert_shows(&["AWS key", "config.py:2", "deleted, but in the history"]);
+        stage.assert_shows(&["GitHub token", "deploy.py:3", "still in the code"]);
+        stage.assert_shows(&["Nora Petit", "Add the settings"]);
+        // Their beginning tells which they are; never the whole.
+        stage.assert_shows(&[&format!("{}…", &aws[..8]), &format!("{}…", &github[..8])]);
+        stage.assert_hides(&[&aws, &github]);
+
+        // The model is told of both, and of neither value.
+        stage.click("How to revoke them");
+        stage.assert_shows(&["Revoke the key of AWS first."]);
+        let asked = stage.host().asked.pop().expect("a question");
+        assert!(asked.contains("AWS key — config.py:2"), "{asked}");
+        assert!(asked.contains("GitHub token — deploy.py:3"), "{asked}");
+        assert!(!asked.contains(&aws) && !asked.contains(&github));
+
+        // The one only in the history has no line to open; the other has.
+        stage.click("AWS key");
+        assert!(stage.host().places.is_empty());
+        stage.click("GitHub token");
+        let places = std::mem::take(&mut stage.host().places);
+        assert_eq!(places.len(), 1);
+        assert_eq!(places[0].1, 2);
+        // Git may write the root in another way (Windows).
+        let same = |p: &std::path::Path| p.canonicalize().unwrap();
+        assert_eq!(same(&places[0].0), same(&folder.0.join("deploy.py")));
+    }
+
+    #[test]
+    fn the_filter_keeps_the_secrets_only_the_history_holds() {
+        let aws = format!("{}{}", "AKIA", "Q3EGRTZKXMPN7W2B");
+        let folder = Folder::with(&[
+            ("old.py", &format!("AWS = \"{aws}\"\n")),
+            ("new.py", &format!("KEY = \"{aws}\"\n")),
+        ]);
+        git(&root(&folder), &["init", "-q"]);
+        git(&root(&folder), &["add", "-A"]);
+        git(&root(&folder), &["commit", "-q", "-m", "Add the settings"]);
+        git(&root(&folder), &["rm", "-q", "old.py"]);
+        git(
+            &root(&folder),
+            &["commit", "-q", "-m", "Remove the old one"],
+        );
+        let mut stage = Stage::<SecretHistoryState>::open(Fake::on(&root(&folder)));
+        stage.wait(|p| p.view.data.is_some());
+        stage.assert_shows(&["old.py:1", "new.py:1"]);
+        stage.click("Only those deleted from the code");
+        stage.assert_shows(&["old.py:1"]);
+        stage.assert_hides(&["new.py:1"]);
+        stage.click("Copy the cleanup plan");
+        let said = stage.host().said.pop().map(|(_, text)| text);
+        assert_eq!(said.as_deref(), Some("Copied to the clipboard."));
+    }
+}

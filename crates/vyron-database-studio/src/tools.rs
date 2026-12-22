@@ -594,3 +594,133 @@ pub(crate) fn act(
         state.pick(&table);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::Folder;
+    use crate::tests::{SHOP, ask, database, opened, settled};
+
+    #[test]
+    fn two_schemas_are_compared_and_the_migration_makes_them_the_same() {
+        let folder = Folder::with(&[]);
+        let path = database(
+            &folder,
+            "shop.db",
+            &format!("{SHOP} ALTER TABLE orders ADD COLUMN note TEXT;"),
+        );
+        database(
+            &folder,
+            "staging.db",
+            &format!(
+                "{SHOP} CREATE TABLE coupons (code TEXT PRIMARY KEY, percent INTEGER);
+                 CREATE INDEX orders_total ON orders (total);"
+            ),
+        );
+        let mut stage = opened(&folder, false);
+        stage.click("Compare");
+        // The other database of the project, one click away.
+        stage.click("staging.db");
+        stage.wait(|p| p.view.studio.compare.tables.is_some());
+        stage.assert_shows(&[
+            "Bring staging.db up to this one",
+            "1 added · 2 removed · 0 changed · 1 losing data",
+            "ALTER TABLE \"orders\" ADD COLUMN \"note\" TEXT;",
+            "DROP TABLE \"coupons\";",
+            "DROP INDEX \"orders_total\";",
+            "loses data",
+        ]);
+        // The other way round: the opposite.
+        stage.click("Bring this one up to staging.db");
+        stage.assert_shows(&[
+            "2 added · 1 removed · 0 changed · 1 losing data",
+            "ALTER TABLE \"orders\" DROP COLUMN \"note\";",
+            "CREATE TABLE \"coupons\"",
+            "CREATE INDEX \"orders_total\" ON \"orders\" (\"total\");",
+        ]);
+        stage.click("Copy the migration");
+        let copied = stage.view().copied.clone();
+        assert!(copied.contains("DROP COLUMN \"note\""), "{copied}");
+        // Read in the SQL tab, then run: nothing differs any more.
+        stage.click("Into the SQL editor");
+        assert_eq!(stage.view().studio.tab, Tab::Sql);
+        assert_eq!(stage.view().studio.sql, copied);
+        stage.click("Run");
+        settled(&mut stage);
+        if stage.shows("Run anyway") {
+            stage.click("Run anyway");
+            settled(&mut stage);
+        }
+        assert_eq!(ask(&path, "SELECT count(*) FROM coupons"), [["0"]]);
+        stage.click("Compare");
+        stage.assert_shows(&["The two schemas are the same."]);
+        stage.assert_hides(&["DROP COLUMN", "losing data"]);
+    }
+
+    #[test]
+    fn the_audit_shows_what_is_at_risk_masked_and_leads_to_the_table() {
+        let folder = Folder::with(&[]);
+        let token = format!("ghp_{}", "A1b2C3d4E5".repeat(4));
+        let weak = "0123456789abcdef".repeat(2);
+        database(
+            &folder,
+            "shop.db",
+            &format!(
+                "{SHOP} CREATE TABLE accounts (login TEXT, password TEXT, api TEXT);
+                 INSERT INTO accounts VALUES
+                     ('nora', 'tulips by the lake', '{token}'), ('hugo', '{weak}', NULL);"
+            ),
+        );
+        let mut stage = opened(&folder, true);
+        stage.click("Audit");
+        stage.assert_shows(&["The audit reads 200 rows of each table"]);
+        stage.click("Audit the database");
+        stage.wait(|p| p.view.studio.audit.result.is_some());
+        stage.assert_shows(&[
+            "3 tables, 9 rows read",
+            "Passwords in clear",
+            "accounts.password",
+            "1 of 2 read",
+            "tuli•••",
+            "Passwords hashed with MD5 or SHA",
+            "Tokens or keys stored as is",
+            "ghp_•••",
+            "Email addresses",
+            "customers.email",
+            "2 of 2 read",
+            "n•••@example.com",
+            "Table without a primary key",
+            "Foreign key without an index",
+            "orders.customer_id",
+        ]);
+        // Never a value itself.
+        stage.assert_hides(&["tulips", &token, &weak, "nora@"]);
+        // The figures are those of the list.
+        let audit = stage.view().studio.audit.result.clone().unwrap();
+        for (severity, label) in [
+            (Severity::High, "serious"),
+            (Severity::Medium, "to fix"),
+            (Severity::Low, "suggestion"),
+        ] {
+            let texts = stage.texts();
+            // The figure is drawn just before its name, the first time.
+            let at = texts.iter().position(|s| s == label).unwrap();
+            assert_eq!(texts[at - 1], audit.count(severity).to_string(), "{label}");
+            // Then one chip an issue.
+            let chips = texts.iter().filter(|s| *s == label).count() - 1;
+            assert_eq!(chips, audit.count(severity), "{label}");
+        }
+        // The model sees the masked report, and its answer is shown.
+        stage.host().answer = "Hash the passwords with Argon2id first.".into();
+        stage.click("How to protect this data");
+        let asked = stage.host().asked.pop().unwrap();
+        assert!(asked.contains("`accounts.password`"), "{asked}");
+        assert!(!asked.contains("tulips") && !asked.contains(&token));
+        stage.assert_shows(&["Hash the passwords with Argon2id first."]);
+        // A click on an issue shows the rows of its table.
+        stage.click("orders.customer_id");
+        settled(&mut stage);
+        assert_eq!(stage.view().studio.tab, Tab::Data);
+        stage.assert_shows(&["rows 1–4 of 4", "99.75"]);
+    }
+}

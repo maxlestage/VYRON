@@ -526,3 +526,188 @@ fn row(
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::{Folder, Stage};
+    use serde_json::json;
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::{Arc, Mutex};
+    use vyron_panel::fake::Fake;
+
+    /// A server that answers like the registries and OSV, for the packages
+    /// of [`project`]; and what it was asked.
+    fn registries() -> (Sources, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("http://{}", listener.local_addr().unwrap());
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let log = asked.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let log = log.clone();
+                std::thread::spawn(move || answer(stream, &log));
+            }
+        });
+        let sources = Sources {
+            crates: format!("{at}/crates"),
+            npm: format!("{at}/npm"),
+            pypi: format!("{at}/pypi"),
+            go: format!("{at}/go"),
+            osv: format!("{at}/osv"),
+        };
+        (sources, asked)
+    }
+
+    fn answer(mut stream: TcpStream, log: &Mutex<Vec<String>>) {
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        let path = line.split(' ').nth(1).unwrap_or_default().to_owned();
+        let mut length = 0;
+        while line != "\r\n" && !line.is_empty() {
+            line.clear();
+            reader.read_line(&mut line).unwrap();
+            if let Some(n) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                length = n.trim().parse().unwrap();
+            }
+        }
+        let mut body = vec![0; length];
+        reader.read_exact(&mut body).unwrap();
+        log.lock().unwrap().push(path.clone());
+        let json = match path.as_str() {
+            "/crates/serde" => json!({"crate": {"max_stable_version": "1.0.228"}}),
+            "/crates/openssl" => json!({"crate": {"max_stable_version": "0.10.73"}}),
+            "/npm/react/latest" => json!({"version": "19.1.0"}),
+            "/npm/vite/latest" => json!({"version": "6.0.1"}),
+            "/osv/querybatch" => {
+                let asked: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                let of = |q: &serde_json::Value| match q["package"]["name"].as_str() {
+                    Some("openssl") => json!({"vulns": [{"id": "RUSTSEC-0000-0042"}]}),
+                    _ => json!({}),
+                };
+                let queries = asked["queries"].as_array().unwrap();
+                json!({"results": queries.iter().map(of).collect::<Vec<_>>()})
+            }
+            "/osv/vulns/RUSTSEC-0000-0042" => json!({
+                "id": "RUSTSEC-0000-0042",
+                "summary": "A buffer read after it is freed",
+                "database_specific": {"severity": "high"},
+                "affected": [{
+                    "package": {"name": "openssl", "ecosystem": "crates.io"},
+                    "ranges": [{"events": [{"introduced": "0"}, {"fixed": "0.10.66"}]}],
+                }],
+            }),
+            _ => json!({}),
+        };
+        let json = json.to_string();
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+             Connection: close\r\n\r\n{json}",
+            json.len()
+        );
+    }
+
+    /// A crate and its site: two dependencies each, locked.
+    fn project() -> Folder {
+        Folder::with(&[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"shop\"\n\n[dependencies]\nopenssl = \"0.10\"\nserde = \"1\"\n",
+            ),
+            (
+                "Cargo.lock",
+                "[[package]]\nname = \"openssl\"\nversion = \"0.10.55\"\n\n\
+                 [[package]]\nname = \"serde\"\nversion = \"1.0.200\"\n",
+            ),
+            (
+                "package.json",
+                "{\n  \"dependencies\": {\n    \"react\": \"^18.0.0\"\n  },\n  \
+                 \"devDependencies\": {\n    \"vite\": \"^6.0.0\"\n  }\n}\n",
+            ),
+            (
+                "package-lock.json",
+                "{\"packages\": {\"node_modules/react\": {\"version\": \"18.3.1\"}, \
+                 \"node_modules/vite\": {\"version\": \"6.0.1\"}}}",
+            ),
+        ])
+    }
+
+    #[test]
+    fn a_check_tells_the_vulnerable_and_the_outdated_and_leads_to_the_manifest() {
+        let folder = project();
+        let (sources, asked) = registries();
+        let mut stage = Stage::<GuardianState>::open(Fake::on(&folder.0));
+        stage.view().sources = Some(sources);
+        stage.assert_shows(&[
+            "4 dependencies in 2 manifests",
+            "Cargo.toml",
+            "openssl",
+            "0.10.55",
+            "1.0.200",
+            "package.json",
+            "18.3.1",
+        ]);
+        stage.assert_hides(&["Up to date", "RUSTSEC"]);
+        // Nothing goes out before it is asked; the tests of the ports may
+        // read the first page of every local server.
+        let before = asked.lock().unwrap().clone();
+        assert!(before.iter().all(|path| path == "/"), "{before:?}");
+
+        stage.click("Check online");
+        stage.wait(|p| p.view.findings.is_some());
+        stage.assert_shows(&[
+            "1 vulnerable · 2 to update · 1 up to date",
+            "Checked just now",
+            "RUSTSEC-0000-0042",
+            "HIGH",
+            "fixed in 0.10.66",
+            "A buffer read after it is freed",
+            "1.0.228",
+            "New major version",
+        ]);
+        stage.assert_hides(&["did not succeed"]);
+
+        // Each filter keeps its own.
+        stage.click("Vulnerable");
+        stage.assert_shows(&["openssl", "RUSTSEC-0000-0042"]);
+        stage.assert_hides(&["serde", "react", "vite"]);
+        stage.click("To update");
+        stage.assert_shows(&["serde", "1.0.228", "react", "19.1.0"]);
+        stage.assert_hides(&["openssl", "vite"]);
+
+        stage.click("react");
+        assert_eq!(stage.host().places, [(folder.0.join("package.json"), 2, 0)]);
+        assert!(!stage.view().is_open());
+    }
+
+    #[test]
+    fn the_bill_of_materials_holds_the_dependencies_and_what_the_check_found() {
+        let folder = project();
+        let (sources, _) = registries();
+        let mut stage = Stage::<GuardianState>::open(Fake::on(&folder.0));
+        stage.view().sources = Some(sources);
+        stage.click("Export the SBOM");
+        stage.click("Check online");
+        stage.wait(|p| p.view.findings.is_some());
+        stage.click("Export the SBOM");
+        let said: Vec<&str> = stage.host().said.iter().map(|s| s.1.as_str()).collect();
+        assert_eq!(
+            said,
+            [
+                "sbom.cdx.json written: 4 components (check online to add the vulnerabilities).",
+                "sbom.cdx.json written: 4 components, 1 known vulnerabilities.",
+            ]
+        );
+        let text = std::fs::read_to_string(folder.0.join("sbom.cdx.json")).unwrap();
+        for part in [
+            "pkg:cargo/openssl@0.10.55",
+            "pkg:npm/react@18.3.1",
+            "RUSTSEC-0000-0042",
+        ] {
+            assert!(text.contains(part), "{part} is not in {text}");
+        }
+    }
+}

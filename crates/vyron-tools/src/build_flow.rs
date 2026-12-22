@@ -1032,6 +1032,8 @@ fn legend(ui: &mut Ui, t: &Strings, colors: &Palette) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn marks_the_axis_at_round_times() {
@@ -1041,5 +1043,135 @@ mod tests {
         assert_eq!(tick(4.0, 1.0), "4 s");
         assert_eq!(tick(0.4, 0.2), "0.4 s");
         assert_eq!(tick(125.0, 20.0), "2:05");
+    }
+
+    /// The report of a build of six seconds: `app` waited for `render`,
+    /// which waited for the metadata of `geometry`; `parser` was built
+    /// beside them, `serde` was up to date.
+    const REPORT: &str = r#"<html><body><table>
+<tr><td>Profile:</td><td>dev</td></tr>
+<tr><td>Max concurrency:</td><td>3 (jobs=4 ncpu=4)</td></tr>
+<tr><td>rustc:</td><td>rustc 1.97.0</td></tr>
+</table>
+<script>
+DURATION = 6;
+const UNIT_DATA = [
+  {"i": 0, "name": "app", "version": "0.1.0", "target": " app \"bin\"", "start": 5.0, "duration": 1.0},
+  {"i": 1, "name": "geometry", "version": "0.3.1", "features": ["simd"], "start": 0.0, "duration": 2.0, "unblocked_rmeta_units": [3], "rmeta_time": 0.5},
+  {"i": 2, "name": "parser", "version": "0.1.0", "start": 0.0, "duration": 1.0, "unblocked_units": [0]},
+  {"i": 3, "name": "render", "version": "0.2.0", "start": 0.5, "duration": 4.5, "unblocked_units": [0], "rmeta_time": 1.0},
+  {"i": 4, "name": "serde", "version": "1.0.0", "start": 0.0, "duration": 0.0}
+];
+const CONCURRENCY_DATA = [
+  {"t": 0.0, "active": 2, "waiting": 0, "inactive": 2},
+  {"t": 0.5, "active": 3, "waiting": 0, "inactive": 1},
+  {"t": 5.0, "active": 1, "waiting": 0, "inactive": 0}
+];
+</script></body></html>"#;
+
+    /// Build Flow on this report. It is read by its path: where Cargo puts
+    /// its reports depends on `CARGO_TARGET_DIR`.
+    fn on_the_report() -> Stage<BuildFlowState> {
+        let folder = Folder::with(&[("cargo-timing.html", REPORT)]);
+        let report = build_flow::load(&folder.0.join("cargo-timing.html")).unwrap();
+        let mut view = BuildFlowState {
+            open: true,
+            root: Some(folder.0.clone()),
+            ..BuildFlowState::default()
+        };
+        view.show(report);
+        Stage::of(Fake::on(&folder.0), view)
+    }
+
+    /// The text drawn right after `label`: the figure of a tile.
+    fn after(stage: &Stage<BuildFlowState>, label: &str) -> String {
+        let texts = stage.texts();
+        let at = texts.iter().position(|t| t == label).expect(label);
+        texts[at + 1].clone()
+    }
+
+    /// How many times a crate is on screen: in the chart, in the slowest.
+    fn times(stage: &Stage<BuildFlowState>, name: &str) -> usize {
+        stage.texts().iter().filter(|t| *t == name).count()
+    }
+
+    #[test]
+    fn a_build_shows_its_figures_and_what_would_shorten_it() {
+        let stage = on_the_report();
+        stage.assert_shows(&["dev · rustc 1.97.0"]);
+        assert_eq!(after(&stage, "Total time"), "6.0 s");
+        assert_eq!(after(&stage, "Compiled"), "4");
+        assert_eq!(after(&stage, "Critical path"), "3 crates");
+        assert_eq!(after(&stage, "Average parallelism"), "1.4");
+        assert_eq!(after(&stage, "Most at once"), "3");
+        stage.assert_shows(&[
+            "1 up to date",
+            "of 4 jobs",
+            "render takes 75 % of the build, on the critical path (units depending on it: 1)",
+            "geometry takes 33 % of the build, on the critical path (units depending on it: 2)",
+            "Code generation is 83 % of the critical path",
+        ]);
+        // The slowest first.
+        let texts = stage.texts();
+        let slowest = texts.iter().position(|t| t == "The slowest").unwrap();
+        assert_eq!(
+            texts[slowest + 1..slowest + 9],
+            [
+                "4.5 s",
+                "render",
+                "2.0 s",
+                "geometry",
+                "1.0 s",
+                "parser",
+                "1.0 s",
+                "app (app \"bin\")"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_crate_clicked_says_what_it_waited_for_and_the_filters_choose_the_crates() {
+        let mut stage = on_the_report();
+        // The window has a font for `↳` (Hack), the stage has none.
+        stage
+            .ctx()
+            .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+        stage.assert_hides(&["From 500 ms", "↳"]);
+        stage.click("render");
+        stage.assert_shows(&[
+            "0.2.0",
+            "From 500 ms to 5.0 s · 4.5 s",
+            "The chain that leads to it (1):",
+        ]);
+        // Up the chain.
+        stage.click("↳ geometry");
+        stage.assert_shows(&["0.3.1", "From 0 ms to 2.0 s · 2.0 s", "Features: simd"]);
+        stage.assert_hides(&["↳"]);
+
+        assert_eq!(times(&stage, "parser"), 2);
+        stage.click("Critical path only");
+        assert_eq!(times(&stage, "parser"), 1, "it leaves the chart");
+        assert_eq!(times(&stage, "render"), 2);
+        stage.click("Critical path only");
+        stage.assert_hides(&["serde"]);
+        stage.click("Up-to-date units");
+        assert_eq!(times(&stage, "serde"), 1);
+        stage.write("Filter crates", "PARS");
+        assert_eq!(times(&stage, "parser"), 2);
+        assert_eq!(times(&stage, "render"), 1);
+        stage.assert_hides(&["serde", "No crate matches."]);
+        stage.write("PARS", "tokio");
+        assert_eq!(times(&stage, "parser"), 1);
+        stage.assert_shows(&["No crate matches."]);
+    }
+
+    #[test]
+    fn a_folder_that_cargo_does_not_build_is_said_so_until_it_has_a_manifest() {
+        let folder = Folder::with(&[("notes.txt", "")]);
+        let mut stage = Stage::<BuildFlowState>::open(Fake::on(&folder.0));
+        stage.assert_shows(&["this folder has no Cargo.toml"]);
+        std::fs::write(folder.0.join("Cargo.toml"), "[workspace]\n").unwrap();
+        stage.click("Last report");
+        stage.assert_hides(&["this folder has no Cargo.toml"]);
     }
 }

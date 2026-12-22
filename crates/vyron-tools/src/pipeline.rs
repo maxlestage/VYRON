@@ -939,6 +939,8 @@ fn side(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn cards_go_in_columns_without_overlapping() {
@@ -958,5 +960,142 @@ mod tests {
         assert_eq!(duration(45), "45s");
         assert_eq!(duration(150), "2m 30s");
         assert_eq!(duration(3900), "1h 05m");
+    }
+
+    const CI: &str = "\
+name: Shop checks
+on: [push, pull_request]
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the style
+        run: cargo fmt --check
+  test:
+    name: Unit tests
+    needs: lint
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - run: cargo test --workspace
+  release:
+    needs: [lint, test]
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/publish.yml
+";
+
+    const GITLAB: &str = "\
+stages: [build, ship]
+compile:
+  stage: build
+  image: rust:1.90
+  script:
+    - cargo build --release
+deliver:
+  stage: ship
+  script:
+    - ./deliver.sh
+";
+
+    /// A project with a workflow of GitHub and a pipeline of GitLab.
+    fn shop() -> (Folder, Stage<PipelineState>) {
+        let folder = Folder::with(&[(".github/workflows/ci.yml", CI), (".gitlab-ci.yml", GITLAB)]);
+        let stage = Stage::open(Fake::on(&folder.0));
+        (folder, stage)
+    }
+
+    #[test]
+    fn the_jobs_are_drawn_and_a_job_leads_to_its_line() {
+        let (folder, mut stage) = shop();
+        stage.assert_shows(&[
+            "2 workflows · 5 jobs",
+            "Shop checks",
+            "push",
+            "pull_request",
+        ]);
+        // The cards: where each runs, how many times, its steps.
+        stage.assert_shows(&["2 steps", "‹matrix.os›  ×3", "1 step"]);
+        stage.assert_shows(&["→ ./.github/workflows/publi…"]);
+        stage.click("Unit tests");
+        stage.assert_shows(&["3 runs (matrix)", "Waits for", "Steps (1)"]);
+        // On its card, and at the top of the panel.
+        let named = |stage: &Stage<PipelineState>| {
+            let texts = stage.texts().into_iter();
+            texts.filter(|text| text == "Unit tests").count()
+        };
+        assert_eq!(named(&stage), 2);
+        stage.assert_shows(&["cargo test --workspace"]);
+        stage.assert_hides(&["Check the style"]);
+        // The job it waits for, in the panel: drawn after the cards.
+        let placed = stage.placed();
+        let need = placed.iter().rfind(|(text, _)| text == "lint");
+        stage.click_at(need.expect("the job it waits for").1.center());
+        stage.assert_shows(&["Steps (2)", "Check the style", "cargo fmt --check"]);
+        stage.assert_hides(&["3 runs (matrix)"]);
+        stage.click("Open in the file");
+        let file = folder.0.join(".github").join("workflows").join("ci.yml");
+        assert_eq!(stage.host().places, [(file, 3, 0)]);
+        assert!(!stage.view().open);
+    }
+
+    #[test]
+    fn a_pipeline_of_gitlab_shows_its_stages() {
+        let (folder, mut stage) = shop();
+        stage.click("GitLab CI");
+        stage.assert_shows(&["STAGE · BUILD", "STAGE · SHIP", "compile", "rust:1.90"]);
+        stage.assert_hides(&["Unit tests"]);
+        stage.click("deliver");
+        stage.assert_shows(&["./deliver.sh", "Waits for"]);
+        stage.click("Open in the file");
+        let file = folder.0.join(".gitlab-ci.yml");
+        assert_eq!(stage.host().places, [(file, 6, 0)]);
+    }
+
+    #[test]
+    fn the_last_run_tells_the_job_that_failed() {
+        let (_folder, mut stage) = shop();
+        let went = |name: &str, state: State, seconds: i64| RunJob {
+            name: name.to_owned(),
+            state,
+            url: String::new(),
+            seconds: Some(seconds),
+        };
+        let run = Run {
+            id: 1,
+            number: 42,
+            state: State::Failure,
+            url: "https://github.com/nora/shop/actions/runs/1".into(),
+            branch: "main".into(),
+            sha: "0123456789abcdef".into(),
+            event: "push".into(),
+            started: jiff::Timestamp::now().as_second() - 2 * 3600 - 60,
+            jobs: vec![
+                went("lint", State::Success, 12),
+                went("Unit tests (ubuntu-latest)", State::Success, 95),
+                went("Unit tests (macos-latest)", State::Failure, 150),
+            ],
+        };
+        // As once read on GitHub.
+        let view = stage.view();
+        view.github = Some(("nora".into(), "shop".into()));
+        let file = view.workflows[0].file.clone();
+        view.runs.insert(file, (Last::Found(run), Instant::now()));
+        stage.draw();
+        let t = vyron_core::i18n::Locale::En.strings();
+        let ago = vyron_panel::ago(t, 2 * 3600 + 60);
+        stage.assert_shows(&[&format!("Run #42 on main · {ago}"), "failed", "0123456"]);
+        // The matrix is as its worst run, and as long as its longest.
+        stage.assert_shows(&["12s", "2m 30s"]);
+        stage.assert_hides(&["1m 35s"]);
+        let texts = stage.texts();
+        let count = |icon: &str| texts.iter().filter(|text| *text == icon).count();
+        assert_eq!(count(vyron_panel::icons::ERROR), 2, "the run, and one job");
+        assert_eq!(count(vyron_panel::icons::PASS_FILLED), 1, "lint");
+        stage.click("Unit tests");
+        stage.assert_shows(&["Unit tests (ubuntu-latest)", "1m 35s"]);
+        stage.assert_shows(&["Unit tests (macos-latest)"]);
     }
 }

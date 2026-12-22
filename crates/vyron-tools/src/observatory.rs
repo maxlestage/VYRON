@@ -910,3 +910,111 @@ fn history(ui: &mut Ui, state: &mut ObservatoryState, t: &Strings, colors: &Pale
             });
         });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
+
+    /// Whether a line of the output on screen is `line`.
+    fn wrote(stage: &Stage<ObservatoryState>, line: &str) -> bool {
+        stage.texts().iter().any(|t| t.trim() == line)
+    }
+
+    #[test]
+    fn a_task_is_run_and_each_run_tells_how_it_ended() {
+        let folder = Folder::with(&[(
+            ".vyron/tasks.toml",
+            "[[task]]\nname = \"pack\"\ncommand = \"echo packing && exit 3\"\ngroup = \"build\"\n\n\
+             [[task]]\nname = \"greet\"\ncommand = \"echo welcome\"\n",
+        )]);
+        let mut stage = Stage::<ObservatoryState>::open(Fake::on(&folder.0));
+        // The build of the project is offered first.
+        stage.assert_shows(&["echo packing && exit 3", "pack", "greet"]);
+        stage.click("Observe");
+        stage.wait(|p| !p.view.running());
+        stage.assert_shows(&["echo packing && exit 3 · failed (code 3)"]);
+        assert!(wrote(&stage, "packing"), "{:?}", stage.texts());
+
+        stage.click("greet");
+        stage.click("Observe");
+        stage.wait(|p| !p.view.running());
+        stage.assert_shows(&["echo welcome · succeeded"]);
+        assert!(wrote(&stage, "welcome") && !wrote(&stage, "packing"));
+
+        // Back to the first run.
+        stage.click("#1 echo packing");
+        stage.assert_shows(&["echo packing && exit 3 · failed (code 3)"]);
+        assert!(wrote(&stage, "packing") && !wrote(&stage, "welcome"));
+    }
+
+    #[test]
+    fn a_run_shows_what_it_cost_and_how_it_changed_from_the_one_before() {
+        let sample = |at, cpu, mb: u64| Sample {
+            at,
+            cpu,
+            memory: mb << 20,
+            processes: 2,
+            ..Sample::default()
+        };
+        let run = |wall, cpu_time: u64, mb: u64| {
+            let samples = vec![sample(0.5, 90.0, mb / 2), sample(1.0, 150.0, mb)];
+            let process = |name: &str, detail: &str, cpu_time: u64| observatory::Process {
+                name: name.into(),
+                detail: detail.into(),
+                cpu_time,
+                peak_memory: mb << 20,
+                ..Default::default()
+            };
+            let processes = vec![
+                (process("cc", "zlib.c", cpu_time / 4), 0, 2048),
+                (process("rustc", "shop", cpu_time * 3 / 4), 4096, 0),
+            ];
+            let mut summary =
+                observatory::summarize(&samples, processes, Duration::from_millis(wall));
+            summary.code = Some(0);
+            Record {
+                command: "cargo build".into(),
+                samples,
+                output: VecDeque::from(["Finished".to_owned()]),
+                summary,
+            }
+        };
+        let view = ObservatoryState {
+            open: true,
+            runs: vec![run(4_000, 8_000, 100), run(5_000, 4_000, 50)],
+            ..ObservatoryState::default()
+        };
+        let mut stage = Stage::of(Fake::default(), view);
+        // Slower by a quarter, for half the processor and the memory.
+        let after = |stage: &Stage<ObservatoryState>, label: &str| {
+            let texts = stage.texts();
+            let at = texts.iter().position(|t| t == label).expect("the label");
+            texts[at + 1..at + 3].join(" ")
+        };
+        assert_eq!(after(&stage, "Duration"), "5.0 s +25 %");
+        assert_eq!(after(&stage, "Processor time"), "4.0 s −50 %");
+        assert_eq!(after(&stage, "Memory, peak"), "50.0 MB −50 %");
+        stage.assert_shows(&[
+            "150 %",
+            "80 %",
+            "4.00 KB · 2.00 KB",
+            "2 processes started · at most 2 at once",
+            "Finished",
+        ]);
+        // The costliest first.
+        let texts = stage.texts();
+        let place = |name: &str| texts.iter().position(|t| t == name).expect(name);
+        assert!(place("rustc") < place("cc"));
+        assert_eq!(
+            texts[place("rustc") + 1..place("rustc") + 3],
+            ["shop", "3.0 s"]
+        );
+
+        // The first run has none before it to compare with.
+        stage.click("#1 cargo build");
+        stage.assert_shows(&["100 MB", "8.0 s", "200 %"]);
+        stage.assert_hides(&["+25 %", "−50 %"]);
+    }
+}

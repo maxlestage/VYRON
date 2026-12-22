@@ -672,3 +672,162 @@ pub const ARROW_DOWN: &str = "\u{EA9A}";
 
 /// The icon of a search where case counts.
 pub const CASE: &str = "\u{EAB1}";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::tests::{git, repository};
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
+    use vyron_panel::look::MONO_ITALIC_FAMILY;
+    use vyron_terminal::Size;
+    use vyron_terminal::engine::selection::{Selection, SelectionType};
+
+    /// The lines of the terminal on stage.
+    const LINES: u16 = 8;
+
+    /// A terminal, and what the person does with it.
+    struct Screen {
+        tab: Tab,
+        geometry: Option<Geometry>,
+        offset: usize,
+        copied: Option<String>,
+    }
+
+    #[test]
+    fn the_screen_shows_what_a_program_printed_its_history_and_what_is_selected() {
+        // Twenty lines, then one in red: git prints them as they are.
+        let mut log: String = (1..=20).map(|i| format!("step {i}\n")).collect();
+        log.push_str("\u{1b}[31merror\u{1b}[0m: no price\n");
+        let folder = Folder::with(&[("build.txt", &log)]);
+        repository(&folder.0);
+        git(&folder.0, 0, &["add", "-A"]);
+
+        let mut tab = Tab::new(Some(folder.0.clone()));
+        let args = ["--no-pager", "show", ":build.txt"];
+        tab.shell = Some(Shell {
+            name: "git".into(),
+            program: "git".into(),
+            args: args.map(str::to_owned).into(),
+        });
+        let size = Size {
+            columns: 60,
+            lines: LINES,
+            cell_width: 8,
+            cell_height: 18,
+        };
+        tab.session = Some(Session::start(&tab.start(), size, || {}).expect("it starts"));
+        let view = Screen {
+            tab,
+            geometry: None,
+            offset: 0,
+            copied: None,
+        };
+        let mut stage = Stage::with(Fake::default(), view, |ui, v, _, _, colors| {
+            let font = FontId::monospace(14.0);
+            let italic = FontId::new(14.0, egui::FontFamily::Name(MONO_ITALIC_FAMILY.into()));
+            let (row_h, cell_w) =
+                ui.fonts_mut(|f| (f.row_height(&font).ceil(), f.glyph_width(&font, '0')));
+            let g = Geometry {
+                origin: ui.max_rect().min + vec2(6.0, 30.0),
+                cell_w,
+                row_h,
+                columns: 60,
+                lines: LINES,
+            };
+            ui.label(v.tab.name());
+            let palette = ansi_colors(colors, true);
+            let session = v.tab.session.as_mut().expect("a session");
+            session.update(&palette);
+            let events = ui.input(|i| i.events.clone());
+            for e in events {
+                if let egui::Event::Key {
+                    key,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } = e
+                {
+                    key_event(session, key, modifiers, false, LINES.into(), &mut v.copied);
+                }
+            }
+            let painter = ui.painter();
+            v.offset = draw(
+                session,
+                painter,
+                &g,
+                &palette,
+                colors,
+                &font,
+                &italic,
+                true,
+                &[],
+                None,
+            );
+            v.geometry = Some(g);
+            false
+        });
+        stage.wait(|p| {
+            let session = p.view.tab.session.as_ref().expect("a session");
+            session.exited().is_some() && session.all_text().contains("no price")
+        });
+        assert_eq!(stage.view().tab.exited(), Some(Some(0)));
+        // The end of what was printed; the red word is drawn apart.
+        stage.assert_shows(&["git", "step 20"]);
+        stage.assert_hides(&["step 1 ", "step 9", "\u{1b}", "31m"]);
+        assert!(stage.texts().contains(&"error".to_owned()));
+
+        // The word under the mouse is selected, and copied.
+        let (text, place) = {
+            let placed = stage.placed();
+            let found = placed.into_iter().find(|(t, _)| t.contains(": no price"));
+            found.expect("the last line")
+        };
+        assert!(text.starts_with(": no price"), "{text:?}");
+        let g = stage.view().geometry.take().expect("drawn");
+        let (row, column, side) = g.cell(place.min + vec2(6.2 * g.cell_w, 0.5 * g.row_h));
+        let session = stage.view().tab.session.as_ref().expect("a session");
+        let word = Selection::new(SelectionType::Semantic, point(row, column, 0), side);
+        session.lock().selection = Some(word);
+        stage.key(Key::C, Modifiers::CTRL | Modifiers::SHIFT);
+        assert_eq!(stage.view().copied.as_deref(), Some("price"));
+
+        // Up in the history, a screen at a time, then back down.
+        for _ in 0..4 {
+            stage.key(Key::PageUp, Modifiers::SHIFT);
+        }
+        stage.assert_shows(&["step 2", "step 7"]);
+        stage.assert_hides(&["step 20", "error"]);
+        assert!(stage.view().offset > usize::from(LINES));
+        for _ in 0..4 {
+            stage.key(Key::PageDown, Modifiers::SHIFT);
+        }
+        stage.assert_shows(&["step 20", "error"]);
+        assert_eq!(stage.view().offset, 0);
+    }
+
+    #[test]
+    fn the_two_sides_of_a_split_stay_apart() {
+        let mut state = TerminalState::default();
+        for name in ["build", "server", "tests"] {
+            let mut tab = Tab::new(None);
+            tab.title = Some(format!("{name} (sh)"));
+            tab.label = (name == "server").then(|| name.to_owned());
+            state.tabs.push(tab);
+        }
+        let names: Vec<String> = state.tabs.iter().map(Tab::name).collect();
+        assert_eq!(names, ["build (sh)", "server", "tests (sh)"]);
+        state.split = Some(1);
+        state.fix_split();
+        assert_eq!((state.active, state.split), (0, Some(1)));
+        // A click on the tab of the other side: they swap.
+        state.active = 1;
+        state.fix_split();
+        assert_eq!((state.active, state.split), (1, Some(0)));
+        // The other side is closed.
+        state.tabs.truncate(1);
+        state.active = 0;
+        state.fix_split();
+        assert_eq!((state.active, state.split), (0, None));
+    }
+}

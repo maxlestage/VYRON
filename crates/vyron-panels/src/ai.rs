@@ -630,6 +630,8 @@ pub fn level_menu(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::Stage;
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn a_long_conversation_loses_its_oldest_messages() {
@@ -676,5 +678,85 @@ mod tests {
             part.lines().next(),
             Some(format!("line {first:02}").as_str())
         );
+    }
+
+    #[test]
+    fn an_answer_shows_its_reasoning_its_code_and_its_cost() {
+        let context = Context {
+            label: "src/price.rs (lines 3-5)".into(),
+            language: "rust".into(),
+            text: "let tax = 5;".into(),
+            caret: None,
+        };
+        let question = Turn::new(Role::User, "Why is the tax wrong?".into(), Some(context));
+        let text = "The rate is **20 %**:\n\n```rust\nlet tax = 20;\n```\n\n\
+                    [The rates](https://example.com/rates)\n";
+        let mut answer = Turn::new(Role::Assistant, text.into(), None);
+        answer.thinking = "The rate changed in January.".into();
+        answer.model = "gpt-test".into();
+        answer.usage = Some((1000, 500, true));
+        struct Talk {
+            turns: [Turn; 2],
+            writing: bool,
+        }
+        let view = Talk {
+            turns: [question, answer],
+            writing: true,
+        };
+        let mut stage = Stage::with(Fake::default(), view, |ui, v, host, t, colors| {
+            let price = Price {
+                input: 1.0,
+                output: 4.0,
+            };
+            user_turn(ui, &v.turns[0], t, colors);
+            let turn = &mut v.turns[1];
+            match assistant_turn(ui, turn, v.writing, 1, Some(price), t, colors) {
+                Some(Action::Insert(code)) => host.scratch.push(code),
+                Some(Action::Link(link)) => host.asked.push(link),
+                _ => {}
+            }
+            false
+        });
+        stage.assert_shows(&[
+            "Why is the tax wrong?",
+            "src/price.rs (lines 3-5)",
+            "The rate is",
+            "let tax = 20;",
+        ]);
+        // Until it is whole, its cost is not said and its code not inserted.
+        stage.assert_hides(&["tokens", "The rate changed in January.", "```"]);
+        stage.click("Insert at the caret");
+        assert!(stage.host().scratch.is_empty());
+
+        stage.view().writing = false;
+        stage.draw();
+        stage.assert_shows(&["gpt-test · ≈ 1000 → 500 tokens · 0.0030 $"]);
+        stage.click("Insert at the caret");
+        assert_eq!(stage.host().scratch, ["let tax = 20;"]);
+        stage.click("The rates");
+        assert_eq!(stage.host().asked, ["https://example.com/rates"]);
+        stage.click("Reasoning");
+        stage.assert_shows(&["The rate changed in January."]);
+    }
+
+    #[test]
+    fn the_level_is_chosen_in_a_menu_that_explains_each() {
+        let mut stage = Stage::with(Fake::default(), Level::Medium, |ui, level, _, t, colors| {
+            if let Some(l) = level_menu(ui, *level, t, colors) {
+                *level = l;
+            }
+            false
+        });
+        stage.assert_shows(&["Medium"]);
+        stage.assert_hides(&["High"]);
+        stage.click("Medium");
+        stage.assert_shows(&[
+            "Quick, direct answers, for simple questions.",
+            "The model thinks more: code, analysis, hard problems.",
+        ]);
+        stage.click("High");
+        assert_eq!(*stage.view(), Level::High);
+        stage.assert_shows(&["High"]);
+        stage.assert_hides(&["Medium", "Quick, direct answers"]);
     }
 }

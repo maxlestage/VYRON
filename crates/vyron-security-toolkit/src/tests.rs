@@ -3,7 +3,11 @@
 //! and the words shown.
 
 use super::*;
+use crate::stage::{Folder, Stage};
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use vyron_core::Locale;
+use vyron_panel::fake::Fake;
 
 const LOCALES: [Locale; 3] = [Locale::Fr, Locale::En, Locale::Es];
 
@@ -445,4 +449,462 @@ fn a_job_that_stops_unexpectedly_says_so_and_frees_its_tab() {
             fill(t.task_lost, &[&t.tk_tab_ports])
         )]
     );
+}
+
+/// The Security Toolkit, open on what `state` holds.
+fn kit(host: Fake, mut state: ToolkitState) -> Stage<ToolkitState> {
+    state.show("");
+    Stage::with(host, state, |ui, view, host, t, colors| {
+        view.poll(host);
+        window(view, host, &ui.ctx().clone(), t, colors)
+    })
+}
+
+/// Fails unless `parts` are on screen from top to bottom, in this order.
+#[track_caller]
+fn assert_in_order(stage: &Stage<ToolkitState>, parts: &[&str]) {
+    stage.assert_shows(parts);
+    let placed = stage.placed();
+    let top = |part: &str| {
+        let whole = placed.iter().find(|(text, _)| text == part);
+        let found = whole.or_else(|| placed.iter().find(|(text, _)| text.contains(part)));
+        found.unwrap().1.top()
+    };
+    for pair in parts.windows(2) {
+        assert!(top(pair[0]) < top(pair[1]), "{pair:?}");
+    }
+}
+
+#[test]
+fn the_ports_tab_tries_this_computer_and_shows_what_answers() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let greeter = std::thread::spawn(move || {
+        let (mut client, _) = listener.accept().unwrap();
+        client.write_all(b"220 mail.nora.test ready\r\n").unwrap();
+        // Until the other side is done.
+        let _ = client.read(&mut [0; 8]);
+    });
+    let mut stage = kit(Fake::default(), ToolkitState::default());
+    stage.write("machine or address", "127.0.0.1");
+    // Nothing listens on the first port.
+    stage.write("top", &format!("1,{port}"));
+    stage.click("Scan");
+    stage.wait(|p| p.view.tried.0 == 2 && !p.view.scanning());
+    greeter.join().unwrap();
+    let line = format!("{port}/tcp");
+    stage.assert_shows(&[
+        "1 open ports out of 2 tried",
+        &line,
+        "220 mail.nora.test ready",
+    ]);
+    stage.assert_hides(&["No open port among those tried."]);
+    stage.click("Report");
+    let report = stage.host().scratch.pop().unwrap();
+    assert!(
+        report.starts_with("# Ports — 127.0.0.1") && report.contains(&line),
+        "{report}"
+    );
+}
+
+#[test]
+fn a_machine_elsewhere_is_not_tried_without_leave_and_its_risks_are_ranked() {
+    let open = |port| ports::Open {
+        port,
+        service: ports::service(port),
+        banner: None,
+    };
+    let host = Fake {
+        answer: "Close port 23 first.".into(),
+        ..Default::default()
+    };
+    let mut stage = kit(host, ToolkitState::default());
+    stage.write("machine or address", "203.0.113.5");
+    stage.click("Scan");
+    assert!(!stage.view().scanning() && stage.view().tried == (0, 0));
+    stage.click("I have its owner's written permission");
+    assert!(stage.view().may_scan());
+    stage.write("top", "all of them");
+    stage.assert_shows(&["Ports not understood"]);
+    // What a scan of it would have found.
+    stage.view().open_ports = vec![open(22), open(23), open(3389)];
+    stage.view().tried = (100, 100);
+    stage.draw();
+    stage.assert_shows(&["3 open ports out of 100 tried", "23/tcp", "3389 (RDP)"]);
+    assert_in_order(
+        &stage,
+        &[
+            "Telnet open",
+            "Windows remote desktop reachable",
+            "SSH open",
+        ],
+    );
+    stage.click("Explain and fix with AI");
+    let asked = stage.host().asked.join("\n");
+    assert!(asked.contains("- 23/tcp Telnet"), "{asked}");
+    assert!(asked.contains("## To fix — Telnet open"), "{asked}");
+    stage.assert_shows(&["Close port 23 first."]);
+}
+
+#[test]
+fn the_tls_tab_shows_the_certificate_and_checks_the_server_typed() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let report = tls::Report {
+        host: "vyron.test".into(),
+        port: 443,
+        protocol: "TLSv1_2".into(),
+        cipher: "TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256".into(),
+        untrusted: Some("self-signed".into()),
+        chain: vec![certificate()],
+        versions: vec![
+            ("TLS 1.3", Some(false)),
+            ("TLS 1.2", Some(true)),
+            ("TLS 1.0", Some(true)),
+        ],
+    };
+    let state = ToolkitState {
+        tab: Tab::Tls,
+        target: "vyron.test".into(),
+        tls: Some(Ok(report)),
+        ..Default::default()
+    };
+    let mut stage = kit(Fake::default(), state);
+    let sha256 = certificate().sha256;
+    stage.assert_shows(&[
+        "TLSv1_2 · TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256",
+        "TLS 1.3: refused",
+        "TLS 1.2: accepted",
+        "TLS 1.0: accepted",
+        "1. CN=vyron.test",
+        "2036-12-04 · EC 256 · ECDSA with SHA-256",
+        &sha256,
+    ]);
+    assert_in_order(
+        &stage,
+        &["Certificate not trusted", "TLS 1.3 not supported"],
+    );
+    // A server that does not speak TLS, on the port typed.
+    let server = std::thread::spawn(move || {
+        let (mut client, _) = listener.accept().unwrap();
+        let mut hello = [0; 6];
+        client.read_exact(&mut hello).unwrap();
+        client
+            .write_all(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+            .unwrap();
+        while client.read(&mut [0; 512]).is_ok_and(|n| n > 0) {}
+        hello
+    });
+    stage.write("vyron.test", &format!("127.0.0.1:{port}"));
+    stage.click("Check");
+    stage.wait(|p| p.view.tls.is_some());
+    let hello = server.join().unwrap();
+    assert_eq!((hello[0], hello[5]), (0x16, 1), "the greeting of TLS");
+    let Some(Err(why)) = &stage.view().tls else {
+        panic!("not TLS")
+    };
+    let why = why.clone();
+    stage.assert_shows(&[&why]);
+    stage.assert_hides(&["CN=vyron.test", "Certificate not trusted"]);
+}
+
+#[test]
+fn the_dns_tab_shows_the_records_and_who_may_forge_the_mail() {
+    let state = ToolkitState {
+        tab: Tab::Dns,
+        target: "example.com".into(),
+        dns: Some(Ok(dns::Domain {
+            name: "example.com".into(),
+            a: vec!["192.0.2.10".into()],
+            mx: vec!["10 mx1.example.com".into(), "20 mx2.example.com".into()],
+            spf: vec!["v=spf1 include:mail.example.net +all".into()],
+            dmarc: vec!["v=DMARC1; p=reject; rua=mailto:nora@example.com".into()],
+            dkim: vec![("selector1".into(), "p=abc".into())],
+            dnssec: true,
+            ..Default::default()
+        })),
+        ..Default::default()
+    };
+    let mut stage = kit(Fake::default(), state);
+    stage.assert_shows(&[
+        "192.0.2.10",
+        "10 mx1.example.com\n20 mx2.example.com",
+        "selector1._domainkey",
+        "p=reject",
+    ]);
+    // The worst first, what is well set up last.
+    assert_in_order(
+        &stage,
+        &["SPF open to everyone", "No CAA record", "DMARC enforced"],
+    );
+    stage.assert_hides(&["No DMARC", "DNSSEC off", "The domain receives no e-mail"]);
+    // What is not a name is said, and not asked.
+    stage.write("example.com", "not a domain!");
+    stage.assert_shows(&["This is not a host name or an address."]);
+    stage.click("Check");
+    assert!(!stage.view().busy() && stage.view().dns.is_some());
+}
+
+#[test]
+fn the_subdomains_tab_tells_the_names_that_still_answer() {
+    let ip = |text: &str| text.parse::<IpAddr>().unwrap();
+    let state = ToolkitState {
+        tab: Tab::Subdomains,
+        target: "example.com".into(),
+        names: Some(Ok(vec![
+            ("www.example.com".into(), vec![ip("192.0.2.1")]),
+            ("old-admin.example.com".into(), vec![]),
+            (
+                "api.example.com".into(),
+                vec![ip("192.0.2.7"), ip("2001:db8::7")],
+            ),
+        ])),
+        ..Default::default()
+    };
+    let mut stage = kit(Fake::default(), state);
+    stage.assert_shows(&["3 names, 2 still answering", "192.0.2.7, 2001:db8::7"]);
+    // Each name has its state on its line.
+    let placed = stage.placed();
+    let line = |name: &str| {
+        let row = placed.iter().find(|(text, _)| text == name).unwrap().1;
+        let on_it = placed.iter().filter(|(_, r)| {
+            r.left() > row.right() && r.center().y > row.top() && r.center().y < row.bottom()
+        });
+        on_it.map(|(text, _)| text.as_str()).collect::<Vec<_>>()
+    };
+    assert_eq!(line("www.example.com"), ["answers", "192.0.2.1"]);
+    assert_eq!(line("old-admin.example.com"), ["no address"]);
+    stage.click("Report");
+    let report = stage.host().scratch.pop().unwrap();
+    assert!(report.starts_with("# Subdomains — example.com"), "{report}");
+    assert!(report.contains("- old-admin.example.com"), "{report}");
+    assert!(!stage.view().open);
+}
+
+#[test]
+fn the_passwords_tab_measures_what_is_typed_and_what_it_makes() {
+    let mut stage = kit(
+        Fake::default(),
+        ToolkitState {
+            tab: Tab::Passwords,
+            ..Default::default()
+        },
+    );
+    stage.write("password to measure", "Valentin75");
+    // 18 bits for the word, 3.4 for each digit: 2^24.8 / 2 tries.
+    stage.assert_shows(&[
+        "Very weak",
+        "≈ 25 bits of entropy",
+        "graphics card): instantly",
+        "10 tries a second): 17 days",
+        "A word followed by digits",
+        "Too short",
+    ]);
+    stage.assert_hides(&["Valentin75", "A common password"]);
+    stage.click("Show");
+    stage.assert_shows(&["Valentin75"]);
+    let leaked = passwords::sha1_hex("Valentin75");
+    stage.view().pwned = Some((leaked, Ok(1234)));
+    stage.draw();
+    stage.assert_shows(&["Found 1234 times in leaks"]);
+    // One made at random is shown, then measured in its place.
+    stage.click("Password");
+    let made = stage.view().generated.clone();
+    assert_eq!(made.chars().count(), 20);
+    stage.assert_shows(&[&made]);
+    stage.click("Measure");
+    assert_eq!(stage.view().password, made);
+    stage.assert_shows(&["Very strong", "graphics card): centuries"]);
+    // The leaks were those of the other password.
+    stage.assert_hides(&["Valentin75", "Found 1234 times", "Too short"]);
+    // The one measured is not kept once the window is closed.
+    stage.key(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(stage.closed() && stage.view().password.is_empty());
+}
+
+#[test]
+fn the_hashes_tab_names_a_hash_and_compares_the_checksums_of_a_file() {
+    let folder = Folder::with(&[("setup.bin", "abc")]);
+    let host = Fake {
+        picked: Some(folder.0.join("setup.bin")),
+        ..Default::default()
+    };
+    let mut stage = kit(
+        host,
+        ToolkitState {
+            tab: Tab::Hashes,
+            ..Default::default()
+        },
+    );
+    stage.write("paste a hash", "5f4dcc3b5aa765d61d8327deb882cf99");
+    stage.assert_shows(&["MD5", "NTLM", "never for passwords"]);
+    stage.write("5f4dcc3b", &format!("$2b$12${}", "a".repeat(53)));
+    stage.assert_shows(&["bcrypt", "Slow and salted: made to store passwords."]);
+    stage.assert_hides(&["NTLM", "never for passwords"]);
+    // The checksums of "abc", as the standards give them.
+    stage.click("Choose a file…");
+    stage.assert_shows(&[
+        "setup.bin",
+        "900150983cd24fb0d6963f7d28e17f72",
+        "a9993e364706816aba3e25717850c26c9cd0d89d",
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+    ]);
+    stage.write(
+        "expected checksum",
+        "BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD  setup.bin",
+    );
+    stage.assert_shows(&["Matches (SHA-256): the file is intact."]);
+    stage.write("BA7816BF", "ba7816bf");
+    stage.assert_shows(&["No checksum matches"]);
+    // A text typed takes the place of the file.
+    stage.write("or type a text", "nora");
+    let sums = hashes::sums(b"nora");
+    stage.assert_shows(&[&sums.md5]);
+    stage.assert_hides(&["setup.bin", "900150983cd24fb0d6963f7d28e17f72"]);
+}
+
+#[test]
+fn the_mail_tab_follows_the_route_and_tells_a_forged_sender() {
+    let mut stage = kit(
+        Fake::default(),
+        ToolkitState {
+            tab: Tab::Mail,
+            ..Default::default()
+        },
+    );
+    stage.write("Received: from", "Subject: hello");
+    stage.assert_shows(&["No From: field in this text"]);
+    stage.write(
+        "Subject: hello",
+        "Received: from relay.example.org (relay.example.org [192.0.2.20]) by mx.example.com; Mon, 07 Dec 2026 12:00:07 +0000\n\
+Received: from laptop.example.net ([198.51.100.4]) by relay.example.org; Mon, 07 Dec 2026 10:00:05 +0000\n\
+Authentication-Results: mx.example.com; spf=softfail; dkim=pass; dmarc=fail\n\
+From: \"Nora Petit\" <nora@example.com>\n\
+Reply-To: nora.petit@other.example\n\
+Subject: Your invoice\n\
+Date: Mon, 07 Dec 2026 10:00:00 +0000\n",
+    );
+    stage.assert_shows(&[
+        "Nora Petit <nora@example.com>",
+        "nora.petit@other.example",
+        "SPF: softfail",
+        "DKIM: pass",
+        "DMARC: fail",
+        "[198.51.100.4]",
+        "+5 s",
+        "+7202 s",
+        "DMARC did not pass",
+    ]);
+    stage.assert_hides(&["No From: field"]);
+    // The first server first.
+    assert_in_order(&stage, &["laptop.example.net", "[192.0.2.20]"]);
+    // One that is what it says, in its place, then told to the editor.
+    stage.write(
+        "Received: from relay",
+        "Received: from out.example.com ([192.0.2.30]) by mx.example.net; Mon, 07 Dec 2026 10:00:09 +0000\n\
+Authentication-Results: mx.example.net; spf=pass; dkim=pass; dmarc=pass\n\
+From: nora@example.com\n\
+Subject: Lunch\n\
+Date: Mon, 07 Dec 2026 10:00:00 +0000\n",
+    );
+    stage.assert_shows(&["SPF: pass", "the sender really is the domain shown"]);
+    stage.assert_hides(&["DMARC did not pass", "nora.petit@other.example"]);
+    stage.click("Report");
+    let report = stage.host().scratch.pop().unwrap();
+    assert!(
+        report.contains("1. out.example.com [192.0.2.30] → mx.example.net (+9 s)"),
+        "{report}"
+    );
+}
+
+#[test]
+fn the_keys_tab_tells_a_private_key_without_a_passphrase_and_forgets_it() {
+    let folder = Folder::with(&[]);
+    let der = folder.0.join("server.crt");
+    std::fs::write(&der, include_bytes!("toolkit/test_cert.der")).unwrap();
+    let host = Fake {
+        picked: Some(der),
+        ..Default::default()
+    };
+    let mut stage = kit(
+        host,
+        ToolkitState {
+            tab: Tab::Keys,
+            ..Default::default()
+        },
+    );
+    stage.click("Choose a file…");
+    stage.assert_shows(&[
+        "#1 Certificate — CN=vyron.test · EC 256 · ECDSA with SHA-256 · valid until 2036-12-04",
+        "Self-signed certificate",
+    ]);
+    stage.assert_hides(&["A private key without a passphrase"]);
+    // A key pasted in its place; its words are made here, not a real one.
+    let label = format!("RSA {} KEY", "PRIVATE");
+    let pasted = format!("-----BEGIN {label}-----\nbWFkZSB1cA==\n-----END {label}-----\n");
+    stage.write("BEGIN CERTIFICATE", &pasted);
+    let title = format!("#1 Private key — {label}");
+    stage.assert_shows(&[&title, "A private key without a passphrase"]);
+    stage.assert_hides(&["vyron.test"]);
+    stage.key(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(stage.closed());
+    assert!(stage.view().keys.is_empty() && stage.view().key_items.is_empty());
+}
+
+#[test]
+fn the_traces_tab_reads_a_log_and_writes_the_rules_that_block() {
+    let mut log = String::new();
+    for i in 0..12 {
+        log.push_str(&format!(
+            "Dec  7 03:12:{i:02} vps sshd[811]: Failed password for root from 203.0.113.50 port 4{i:03} ssh2\n"
+        ));
+    }
+    log.push_str("Dec  7 03:13:00 vps sshd[812]: Accepted password for nora from 203.0.113.50 port 5000 ssh2\n");
+    log.push_str("198.51.100.7 - - [07/Dec/2026:10:00:00 +0000] \"GET /.env HTTP/1.1\" 200 512 \"-\" \"curl/8\"\n");
+    for _ in 0..6 {
+        log.push_str("Dec  7 04:00:00 vps sshd[813]: Failed password for nora from 192.168.1.20 port 6000 ssh2\n");
+    }
+    let folder = Folder::with(&[("auth.log", &log)]);
+    let host = Fake {
+        picked: Some(folder.0.join("auth.log")),
+        ..Default::default()
+    };
+    let mut stage = kit(
+        host,
+        ToolkitState {
+            tab: Tab::Traces,
+            ..Default::default()
+        },
+    );
+    stage.click("Open a log…");
+    stage.wait(|p| p.view.traces_report.is_some());
+    stage.assert_shows(&[
+        "auth.log",
+        "20 lines read: 19 logins, 1 web requests",
+        "A login succeeded after many failures",
+        "nora ← 203.0.113.50 (12)",
+        "/.env → 200",
+    ]);
+    // Another one, pasted: a robot outside and a colleague who forgot.
+    let tries = |ip: &str| {
+        let line = format!(
+            "Dec  8 01:00:00 vps sshd[9]: Failed password for root from {ip} port 7000 ssh2\n"
+        );
+        line.repeat(12)
+    };
+    stage.write(
+        "Dec  7 03:12:01",
+        &(tries("203.0.113.60") + &tries("192.168.1.20")),
+    );
+    stage.assert_shows(&["24 lines read: 24 logins", "2 × ", "Dec  8 01:00:00"]);
+    stage.assert_hides(&["203.0.113.50", "/.env"]);
+    stage.click("Open in the editor");
+    let rules = stage.host().scratch.pop().unwrap();
+    assert!(
+        rules.contains("sudo ufw insert 1 deny from 203.0.113.60\n"),
+        "{rules}"
+    );
+    assert!(rules.contains("[sshd]"), "{rules}");
+    assert!(!rules.contains("192.168.1.20"), "not the local network");
+    assert!(!stage.view().open);
 }

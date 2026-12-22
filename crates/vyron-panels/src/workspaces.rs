@@ -434,3 +434,174 @@ pub fn card(
         });
     action
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::tests::{commit, git, repository};
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
+
+    /// Reads the workspaces again, as the window does.
+    fn read(state: &mut WorkspacesState) {
+        let repo = state.repo.as_ref().expect("a repository");
+        state.list = repo.worktrees().unwrap();
+        let read = |w: &Worktree| {
+            let state = worktree::state(&w.path).map_err(|e| e.to_string());
+            (w.path.clone(), state)
+        };
+        state.states = state.list.iter().map(read).collect();
+        let branches = repo.branches().unwrap();
+        state.branches = branches.into_iter().map(|b| b.name).collect();
+    }
+
+    #[test]
+    fn each_workspace_says_where_it_stands_and_is_opened_made_and_removed() {
+        let folder = Folder::with(&[("app/main.rs", "fn main() {}\n")]);
+        let root = folder.0.join("app");
+        let repo = repository(&root);
+        commit(&root, 4, "Start the project");
+        git(&root, 0, &["branch", "docs"]);
+        let main = repo.worktrees().unwrap()[0].path.clone();
+        let login = worktree::suggested_path(&main, "feature/login");
+        repo.add_worktree(&login, "feature/login", true, None)
+            .unwrap();
+        commit_in(&login);
+        std::fs::write(login.join("main.rs"), "fn main() { login() }\n").unwrap();
+        let mut view = WorkspacesState {
+            open: true,
+            base: "main".into(),
+            repo: Some(repo),
+            ..Default::default()
+        };
+        read(&mut view);
+
+        let mut stage = Stage::with(Fake::on(&root), view, |ui, state, host, t, colors| {
+            let root = host.root.clone();
+            match contents(ui, state, root.as_deref(), 0, t, colors) {
+                Some(Action::Switch(path)) => host.opened.push(path),
+                Some(Action::AskRemove(path, changed)) => state.removing = Some((path, changed)),
+                Some(Action::Remove(path, changed)) => {
+                    state.removing = None;
+                    let repo = state.repo.as_ref().expect("a repository");
+                    repo.remove_worktree(&path, changed).unwrap();
+                    read(state);
+                }
+                Some(Action::Create) => {
+                    let branch = std::mem::take(&mut state.branch);
+                    let path = worktree::suggested_path(&state.list[0].path, &branch);
+                    let new = !state.branches.contains(&branch);
+                    let repo = state.repo.as_ref().expect("a repository");
+                    repo.add_worktree(&path, &branch, new, Some(&state.base))
+                        .unwrap();
+                    read(state);
+                }
+                _ => {}
+            }
+            false
+        });
+        let login = stage.view().list[1].path.clone();
+        stage.assert_shows(&[
+            "feature/login",
+            &short(&main),
+            &short(&login),
+            "Nothing changed",
+            "· Start the project · 4 days ago",
+            "Files changed: 1",
+            "· Ask for a password · 2 days ago",
+        ]);
+        // Only the other one can be opened.
+        let texts = stage.texts();
+        let count = |what: &str| texts.iter().filter(|t| *t == what).count();
+        assert_eq!((count("open"), count("Open")), (1, 1));
+        stage.click("Open");
+        assert_eq!(stage.host().opened, std::slice::from_ref(&login));
+
+        // Removing it warns that its changes would be lost.
+        let warning = format!("{} has uncommitted changes", short(&login));
+        stage.click(vyron_panel::icons::TRASH);
+        stage.assert_shows(&[&warning]);
+        stage.click("Cancel");
+        stage.assert_hides(&[&warning]);
+        assert!(login.join("main.rs").exists());
+        stage.click(vyron_panel::icons::TRASH);
+        stage.click("Remove");
+        assert!(!login.exists());
+        stage.assert_hides(&[&short(&login), "Files changed", &warning]);
+
+        // The form says what the name written gives.
+        stage.write("Branch, for example feature/login", "main");
+        stage.assert_shows(&["This branch already has its workspace"]);
+        stage.view().branch = "docs".into();
+        stage.draw();
+        let docs = short(&worktree::suggested_path(&main, "docs"));
+        stage.assert_shows(&[&format!("Existing branch, checked out in {docs}")]);
+        stage.view().branch = "feature/pay".into();
+        stage.draw();
+        let pay = worktree::suggested_path(&main, "feature/pay");
+        stage.assert_shows(&[&format!("New branch, checked out in {}", short(&pay))]);
+        stage.click(&format!("{}  Create", vyron_panel::icons::ADD));
+        assert!(pay.join("main.rs").exists());
+        stage.assert_shows(&["feature/pay", &short(&pay)]);
+    }
+
+    /// A commit in the workspace of the login.
+    fn commit_in(path: &Path) {
+        std::fs::write(path.join("login.rs"), "fn login() {}\n").unwrap();
+        commit(path, 2, "Ask for a password");
+    }
+
+    #[test]
+    fn a_workspace_whose_folder_is_gone_or_unread_says_so() {
+        let at = |path: &str| Worktree {
+            path: PathBuf::from(path),
+            head: Some("a1b2c3d4e5f6".into()),
+            branch: None,
+            main: false,
+            bare: false,
+            locked: None,
+            prunable: None,
+        };
+        let gone = Worktree {
+            prunable: Some("no such folder".into()),
+            branch: Some("old".into()),
+            ..at("gone")
+        };
+        let locked = Worktree {
+            locked: Some("on a USB key".into()),
+            ..at("key")
+        };
+        let ahead = State {
+            ahead: 2,
+            behind: 1,
+            upstream: true,
+            ..State::default()
+        };
+        let cards = [
+            (gone, None),
+            (locked, Some(Err("not a repository".to_owned()))),
+            (at("reading"), None),
+            (at("ahead"), Some(Ok(ahead))),
+        ];
+        let stage = Stage::with(Fake::default(), cards, |ui, cards, _, t, colors| {
+            for (w, state) in cards {
+                card(ui, w, state.as_ref(), false, t, colors);
+            }
+            false
+        });
+        stage.assert_shows(&[
+            "Folder not found (no such folder)",
+            "not a repository",
+            "Reading…",
+            "↑2 ↓1",
+            "a1b2c3d4",
+            "locked",
+        ]);
+        let texts = stage.texts();
+        let count = |what: &str| texts.iter().filter(|t| *t == what).count();
+        assert_eq!(count("detached"), 3);
+        // The one gone is not opened; the one locked is not removed.
+        assert_eq!(count("Open"), 3);
+        assert_eq!(count(vyron_panel::icons::TRASH), 2);
+    }
+}

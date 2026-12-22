@@ -712,6 +712,8 @@ fn side_panel(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
     use vyron_understand::graph::Node;
 
     #[test]
@@ -732,5 +734,56 @@ mod tests {
         let d = |a: usize, b: usize| (l.pos[a] - l.pos[b]).length();
         assert!(d(0, 1) < d(0, 3), "linked files are closer");
         assert!(l.pos.iter().all(|p| p.x.is_finite() && p.y.is_finite()));
+    }
+
+    #[test]
+    fn a_file_is_found_with_its_links_and_opened() {
+        let folder = Folder::with(&[
+            (
+                "src/cart.ts",
+                "import { price } from './price';\nimport { tax } from './tax';\nimport { euro } from '../lib/money';\n",
+            ),
+            (
+                "src/price.ts",
+                "import { tax } from './tax';\nexport const price = 2;\n",
+            ),
+            ("src/tax.ts", "import { price } from './price';\n"),
+            ("lib/money.ts", "export const euro = 1;\n"),
+        ]);
+        let mut stage = Stage::<GraphState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.layout.is_some());
+        stage.assert_shows(&["4 files · 5 links", "Cycles (1)", "price.ts", "tax.ts"]);
+        let path = |dir: &str, file: &str| PathBuf::from(dir).join(file).display().to_string();
+        let (cart, price) = (path("src", "cart.ts"), path("src", "price.ts"));
+        let (tax, money) = (path("src", "tax.ts"), path("lib", "money.ts"));
+        stage.write("Find a file…", "cart");
+        stage.assert_shows(&[&cart, "3 lines", "Uses (3)", "Used by (0)"]);
+        stage.assert_shows(&[&price, &tax, &money]);
+        // A file it uses leads to its own links.
+        stage.click(&price);
+        stage.assert_shows(&["2 lines", "Uses (1)", "Used by (2)", &cart, &tax]);
+        stage.assert_hides(&[&money]);
+        stage.click("Open");
+        assert_eq!(stage.host().opened, [folder.0.join("src").join("price.ts")]);
+        assert!(!stage.view().open);
+    }
+
+    #[test]
+    fn the_files_are_gathered_by_folder() {
+        let folder = Folder::with(&[
+            ("app/main.py", "import shop.cart\nimport shop.stock\n"),
+            ("tools/count.py", "import shop.stock\n"),
+            ("shop/cart.py", "import shop.stock\n"),
+            ("shop/stock.py", "LEFT = 3\nSOLD = 4\n"),
+        ]);
+        let mut stage = Stage::<GraphState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.layout.is_some());
+        stage.assert_shows(&["4 files · 4 links", "Cycles (0)", "No cycle: well done."]);
+        stage.click("Folders");
+        stage.assert_shows(&["3 folders · 2 links"]);
+        stage.write("Find a file…", "shop");
+        stage.assert_shows(&["3 lines", "Uses (0)", "Used by (2)", "app", "tools"]);
+        stage.click("Files");
+        stage.assert_shows(&["4 files · 4 links"]);
     }
 }

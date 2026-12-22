@@ -809,6 +809,8 @@ fn advice_tab(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
 
     #[test]
     fn says_each_advice() {
@@ -832,5 +834,118 @@ mod tests {
             t,
         );
         assert_eq!(title, "Git LFS for the .psd files (3)");
+    }
+
+    /// The folder as Git takes it: on Windows, its real path starts with a
+    /// mark that Git does not read.
+    fn root(folder: &Folder) -> PathBuf {
+        let path = folder.0.display().to_string();
+        PathBuf::from(path.strip_prefix(r"\\?\").unwrap_or(&path))
+    }
+
+    /// Runs Git in the folder, in the name of Nora Petit.
+    fn git(dir: &std::path::Path, args: &[&str]) {
+        let done = std::process::Command::new("git")
+            .current_dir(dir)
+            .args(["-c", "user.name=Nora Petit"])
+            .args(["-c", "user.email=nora@example.com"])
+            .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+            .args(args)
+            .output()
+            .expect("git");
+        assert!(done.status.success(), "git {args:?}: {done:?}");
+    }
+
+    /// A repository that carries an archive deleted since.
+    fn heavy() -> Folder {
+        let folder = Folder::with(&[
+            ("src/main.rs", "fn main() {}\n"),
+            ("node_modules/lib/x.js", "let x = 1;\n"),
+        ]);
+        // Not compressible: each byte from a little generator.
+        let mut seed = 7u32;
+        let noise: Vec<u8> = std::iter::repeat_with(|| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            (seed >> 16) as u8
+        })
+        .take(300_000)
+        .collect();
+        std::fs::write(folder.0.join("big.zip"), noise).unwrap();
+        git(&root(&folder), &["init", "-q"]);
+        // What this person ignores everywhere does not count here.
+        let nowhere = folder.0.join(".git").join("none").display().to_string();
+        git(&root(&folder), &["config", "core.excludesFile", &nowhere]);
+        git(&root(&folder), &["add", "-A"]);
+        git(&root(&folder), &["commit", "-q", "-m", "First version"]);
+        git(&root(&folder), &["rm", "-q", "big.zip"]);
+        git(&root(&folder), &["commit", "-q", "-m", "Drop the archive"]);
+        folder
+    }
+
+    #[test]
+    fn a_file_deleted_but_still_heavy_is_shown_with_who_brought_it() {
+        let folder = heavy();
+        let mut stage = Stage::<RepoWeightState>::open(Fake::on(&root(&folder)));
+        stage.wait(|p| p.view.data.is_some());
+        stage.assert_shows(&["· 2 commits", "big.zip", "293 KB", "src/main.rs"]);
+        stage.click("Deleted");
+        stage.assert_shows(&["big.zip", "deleted", "binary"]);
+        stage.assert_hides(&["src/main.rs", "node_modules"]);
+        stage.click("big.zip");
+        stage.assert_shows(&["293 KB unpacked", "1 version"]);
+        stage.assert_shows(&["“First version”", "“Drop the archive”", "by Nora Petit"]);
+        stage.click("Copy the commands");
+        let said = stage.host().said.pop().map(|(_, text)| text);
+        assert_eq!(said.as_deref(), Some("Commands copied."));
+        // A file still there opens.
+        stage.click("All");
+        stage.write("Filter by path", "main");
+        stage.assert_hides(&["node_modules"]);
+        stage.click("src/main.rs");
+        stage.assert_shows(&["today 13 B"]);
+        stage.click("Open");
+        let places = std::mem::take(&mut stage.host().places);
+        assert_eq!(places.len(), 1);
+        // Git may write the root in another way (Windows).
+        let same = |p: &std::path::Path| p.canonicalize().unwrap();
+        assert_eq!(same(&places[0].0), same(&folder.0.join("src/main.rs")));
+    }
+
+    #[test]
+    fn the_advice_gives_the_commands_for_this_repository() {
+        let folder = heavy();
+        let mut stage = Stage::<RepoWeightState>::open(Fake::on(&root(&folder)));
+        stage.wait(|p| p.view.data.is_some());
+        stage.click("Kinds of file");
+        stage.assert_shows(&[".zip", ".rs", ".js", "today 13 B"]);
+        stage.click("Folders");
+        stage.assert_shows(&["(root)", "src/", "node_modules/"]);
+        stage.click("Advice (2)");
+        stage.assert_shows(&[
+            "Files deleted but still in the history (1)",
+            "up to 293 KB lighter",
+            "git filter-repo --invert-paths --path big.zip",
+            "node_modules/ was committed",
+            "git rm -r --cached -- node_modules",
+        ]);
+        // What goes to the clipboard, seen where the image ends.
+        let copied = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let kept = copied.clone();
+        let look = move |ui: &mut Ui| {
+            ui.ctx().output(|o| {
+                for command in &o.commands {
+                    if let egui::OutputCommand::CopyText(text) = command {
+                        kept.lock().unwrap().clone_from(text);
+                    }
+                }
+            });
+        };
+        stage.ctx().on_end_pass("copied", std::sync::Arc::new(look));
+        stage.click("Copy the commands");
+        let copied = copied.lock().unwrap().clone();
+        assert!(
+            copied.contains("git filter-repo --invert-paths --path big.zip"),
+            "{copied:?}"
+        );
     }
 }

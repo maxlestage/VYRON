@@ -5,6 +5,10 @@
 
 pub mod tools;
 
+#[cfg(test)]
+#[path = "../../vyron-panel/tests/stage/mod.rs"]
+mod stage;
+
 use egui::{
     Align2, Color32, FontId, Frame, Margin, Rect, RichText, ScrollArea, Sense, Ui, pos2, vec2,
 };
@@ -1773,6 +1777,366 @@ fn relations_tab(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::stage::{Folder, Stage};
+    use egui::{Key, Modifiers};
+    use vyron_panel::ai_job::Piece;
+    use vyron_panel::fake::Fake;
+
+    /// The studio on stage, and what it copied last.
+    #[derive(Default)]
+    pub(crate) struct Bench {
+        pub(crate) studio: DatabaseStudioState,
+        pub(crate) copied: String,
+    }
+
+    /// Writes a SQLite file of a test.
+    pub(crate) fn database(folder: &Folder, name: &str, sql: &str) -> PathBuf {
+        let path = folder.0.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        ask(&path, sql);
+        path
+    }
+
+    /// Runs SQL on a file, beside the studio; the rows of its last
+    /// statement, as they are shown.
+    pub(crate) fn ask(path: &std::path::Path, sql: &str) -> Vec<Vec<String>> {
+        let mut conn = Conn::open(&Source::Sqlite(path.to_path_buf()), false).unwrap();
+        let (rows, error) = conn.run(sql, 1000);
+        assert_eq!(error, None);
+        let rows = rows.into_iter().next_back().unwrap_or_default().rows;
+        rows.iter()
+            .map(|r| r.iter().map(Value::shown).collect())
+            .collect()
+    }
+
+    /// A shop: its customers and their orders, without a view.
+    pub(crate) const SHOP: &str = "
+        CREATE TABLE customers (
+            id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT, city TEXT DEFAULT 'Lyon');
+        CREATE UNIQUE INDEX customers_email ON customers (email);
+        INSERT INTO customers VALUES
+            (1, 'Nora Petit', 'nora@example.com', 'Lyon'),
+            (2, 'Hugo Blanc', 'hugo@example.com', 'Nantes'),
+            (3, 'Anna Roux', NULL, 'Lyon');
+        CREATE TABLE orders (
+            id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers (id),
+            total REAL);
+        INSERT INTO orders VALUES (10, 1, 42.5), (11, 1, 7.25), (12, 2, 99.75), (13, 3, 15.5);";
+
+    /// Opens the studio on the project, then its `shop.db` in a click, as
+    /// found; to change it, “Read only” is unticked first.
+    pub(crate) fn opened(folder: &Folder, read_only: bool) -> Stage<Bench> {
+        let host = Fake::on(&folder.0);
+        let mut bench = Bench::default();
+        bench.studio.show(&host);
+        let mut stage = Stage::with(host, bench, |ui, bench, host, t, colors| {
+            let ctx = ui.ctx().clone();
+            bench.studio.poll(host);
+            let closed = window(&mut bench.studio, host, &ctx, t, colors);
+            ctx.output(|o| {
+                for command in &o.commands {
+                    if let egui::OutputCommand::CopyText(text) = command {
+                        bench.copied.clone_from(text);
+                    }
+                }
+            });
+            closed
+        });
+        // An image of a stage lasts a quarter of a second, a click seven of
+        // them: two in a row make a double click, three do not.
+        stage
+            .ctx()
+            .options_mut(|o| o.input_options.max_double_click_delay = 2.0);
+        stage.wait(|p| p.view.studio.finding.is_none());
+        stage.assert_shows(&["Databases found in the project"]);
+        if !read_only {
+            stage.click("Read only");
+        }
+        stage.click("shop.db");
+        settled(&mut stage);
+        stage
+    }
+
+    /// Waits until the database has answered everything it was asked.
+    pub(crate) fn settled(stage: &mut Stage<Bench>) {
+        stage.wait(|p| p.view.studio.busy == 0);
+    }
+
+    /// Those of `texts` on screen, in the order they are drawn.
+    fn in_order(stage: &Stage<Bench>, texts: &[&str]) -> Vec<String> {
+        let mut shown = stage.texts();
+        shown.retain(|s| texts.contains(&s.as_str()));
+        shown
+    }
+
+    #[test]
+    fn a_database_found_opens_in_a_click_and_its_rows_are_sorted_and_filtered() {
+        let folder = Folder::with(&[]);
+        database(&folder, "data/shop.db", SHOP);
+        let mut stage = opened(&folder, true);
+        // The first table, its rows, and how many each table has.
+        stage.assert_shows(&[
+            "shop.db · 2 tables",
+            "customers",
+            "Nora Petit",
+            "hugo@example.com",
+            "NULL",
+            "rows 1–3 of 3",
+        ]);
+        let reads = |stage: &Stage<Bench>, text: &str| stage.texts().iter().any(|s| s == text);
+        assert!(reads(&stage, "4"), "the count of the orders, in the list");
+        stage.click("orders");
+        settled(&mut stage);
+        stage.assert_shows(&["customer_id", "rows 1–4 of 4"]);
+        stage.assert_hides(&["Nora Petit"]);
+        // Sorted by a column, up then down.
+        let totals = ["42.5", "7.25", "99.75", "15.5"];
+        assert_eq!(in_order(&stage, &totals), totals);
+        stage.click("total");
+        settled(&mut stage);
+        stage.assert_shows(&["total ▲"]);
+        assert_eq!(in_order(&stage, &totals), ["7.25", "15.5", "42.5", "99.75"]);
+        stage.click("total ▲");
+        settled(&mut stage);
+        assert_eq!(in_order(&stage, &totals), ["99.75", "42.5", "15.5", "7.25"]);
+        // Only the rows of a condition.
+        stage.write("condition, e.g.", "total > 20");
+        stage.key(Key::Enter, Modifiers::NONE);
+        settled(&mut stage);
+        assert_eq!(in_order(&stage, &totals), ["99.75", "42.5"]);
+        // A condition that is wrong is said, with the words of the database.
+        stage.write("total > 20", "price > 20");
+        stage.key(Key::Enter, Modifiers::NONE);
+        settled(&mut stage);
+        stage.assert_shows(&["no such column: price"]);
+    }
+
+    #[test]
+    fn a_long_table_is_read_a_page_at_a_time() {
+        let folder = Folder::with(&[]);
+        let sql = "CREATE TABLE visits (id INTEGER PRIMARY KEY, page TEXT);
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 250)
+            INSERT INTO visits SELECT i, 'page-' || i FROM n;";
+        database(&folder, "shop.db", sql);
+        let mut stage = opened(&folder, true);
+        let reads = |stage: &Stage<Bench>, text: &str| stage.texts().iter().any(|s| s == text);
+        stage.assert_shows(&["rows 1–200 of 250"]);
+        assert!(reads(&stage, "page-1"));
+        stage.click("▶");
+        settled(&mut stage);
+        stage.assert_shows(&["rows 201–250 of 250"]);
+        assert!(reads(&stage, "page-201") && !reads(&stage, "page-1"));
+        stage.click("◀");
+        settled(&mut stage);
+        stage.assert_shows(&["rows 1–200 of 250"]);
+        assert!(reads(&stage, "page-1") && !reads(&stage, "page-201"));
+    }
+
+    /// A double click on a cell, its new text, Enter.
+    fn type_in(stage: &mut Stage<Bench>, cell: &str, text: &str) {
+        // Long enough after the last click not to make one with it.
+        stage.draw();
+        stage.draw();
+        stage.click(cell);
+        stage.click(cell);
+        stage.write(cell, text);
+        stage.key(Key::Enter, Modifiers::NONE);
+    }
+
+    #[test]
+    fn cells_and_rows_changed_wait_then_are_written_in_the_file() {
+        let folder = Folder::with(&[]);
+        let path = database(&folder, "shop.db", SHOP);
+        let rows = |sql: &str| ask(&path, sql);
+        let mut stage = opened(&folder, false);
+        type_in(&mut stage, "Nantes", "Brest");
+        stage.assert_shows(&["Brest", "1 changes waiting"]);
+        // A click on the number of a row deletes it: the row of Anna.
+        let anna = stage.placed();
+        let anna = &anna.iter().find(|(s, _)| s == "Anna Roux").unwrap().1;
+        let number = stage.placed();
+        let number = number
+            .iter()
+            .find(|(s, r)| s == "3" && (r.center().y - anna.center().y).abs() < 4.0)
+            .unwrap();
+        stage.click_at(number.1.center());
+        stage.assert_shows(&["2 changes waiting"]);
+        stage.click("Copy the SQL");
+        assert_eq!(
+            stage.view().copied,
+            "UPDATE \"customers\" SET \"city\" = 'Brest' WHERE \"id\" = 2;\n\
+             DELETE FROM \"customers\" WHERE \"id\" = 3;\n"
+        );
+        // Nothing is written before it is applied; discarded, all is back.
+        assert_eq!(
+            rows("SELECT city FROM customers WHERE id = 2"),
+            [["Nantes"]]
+        );
+        stage.click("Discard");
+        stage.assert_shows(&["Nantes"]);
+        stage.assert_hides(&["Brest", "changes waiting"]);
+        // Again, and applied.
+        type_in(&mut stage, "Nantes", "Brest");
+        stage.click("Apply (in one transaction)");
+        settled(&mut stage);
+        assert_eq!(rows("SELECT city FROM customers WHERE id = 2"), [["Brest"]]);
+        assert_eq!(stage.host().said[1].1, "1 rows changed.");
+        stage.assert_shows(&["Brest"]);
+        stage.assert_hides(&["changes waiting", "Nantes"]);
+    }
+
+    #[test]
+    fn the_structure_tells_the_types_the_defaults_the_keys_and_the_indexes() {
+        let folder = Folder::with(&[]);
+        database(&folder, "shop.db", SHOP);
+        let mut stage = opened(&folder, true);
+        stage.click("Structure");
+        stage.assert_shows(&[
+            "email",
+            "INTEGER",
+            "'Lyon'",
+            "customers_email",
+            "(email)",
+            "unique",
+        ]);
+        // Only the key has its mark, and what may be NULL a tick.
+        let count = |stage: &Stage<Bench>, icon: &str| {
+            let texts = stage.texts();
+            texts.iter().filter(|s| s.as_str() == icon).count()
+        };
+        assert_eq!(count(&stage, icons::KEY), 1);
+        assert_eq!(count(&stage, icons::CHECK), 2);
+        // The table picked on the left is the one described.
+        stage.click("orders");
+        settled(&mut stage);
+        stage.assert_shows(&["customer_id", "REAL", "→ customers.id", "No index."]);
+        stage.assert_hides(&["customers_email", "'Lyon'"]);
+        assert_eq!(count(&stage, icons::CHECK), 1);
+    }
+
+    #[test]
+    fn sql_is_run_its_plan_read_and_its_rows_copied() {
+        let folder = Folder::with(&[]);
+        database(&folder, "shop.db", SHOP);
+        let mut stage = opened(&folder, true);
+        stage.click("SQL");
+        let query = "SELECT c.name, sum(o.total) AS spent FROM orders o \
+             JOIN customers c ON c.id = o.customer_id GROUP BY c.id ORDER BY spent DESC";
+        stage.write("SELECT …", query);
+        stage.key(Key::Enter, Modifiers::COMMAND);
+        settled(&mut stage);
+        stage.assert_shows(&["3 rows · ", "spent"]);
+        assert_eq!(
+            in_order(&stage, &["Nora Petit", "49.75", "Hugo Blanc", "99.75"]),
+            ["Hugo Blanc", "99.75", "Nora Petit", "49.75"]
+        );
+        stage.click("CSV");
+        assert_eq!(
+            stage.view().copied,
+            "name,spent\nHugo Blanc,99.75\nNora Petit,49.75\nAnna Roux,15.5\n"
+        );
+        // The plan says which table is read whole, and which by its key.
+        stage.click("Query plan");
+        settled(&mut stage);
+        let plan = stage.view().studio.plan.clone().unwrap();
+        let whole: Vec<_> = plan.iter().filter_map(|s| s.table.clone()).collect();
+        assert_eq!(whole.len(), 1, "{plan:?}");
+        stage.assert_shows(&["SCAN ", "SEARCH ", &format!("reads all of {}", whole[0])]);
+        // The model is asked with the schema, the query and its plan.
+        stage.host().answer = "An index on customer_id would help.".into();
+        stage.click("Why is it slow? (AI)");
+        let asked = stage.host().asked.pop().unwrap();
+        for part in ["customer_id", "sum(o.total)", "SCAN "] {
+            assert!(asked.contains(part), "{asked}");
+        }
+        stage.assert_shows(&["An index on customer_id would help."]);
+    }
+
+    #[test]
+    fn sql_that_loses_data_is_refused_read_only_then_asked_twice() {
+        let folder = Folder::with(&[]);
+        let path = database(&folder, "shop.db", SHOP);
+        let left = || ask(&path, "SELECT count(*) FROM orders");
+        let mut stage = opened(&folder, true);
+        stage.click("SQL");
+        stage.write("SELECT …", "DELETE FROM orders");
+        stage.assert_shows(&["DELETE without WHERE: every row"]);
+        stage.click("Run");
+        stage.assert_shows(&["The database is open read only"]);
+        assert_eq!(left(), [["4"]]);
+        // Opened again to be changed: asked first, then done.
+        stage.click("Read only");
+        stage.click("Open");
+        settled(&mut stage);
+        stage.click("Run");
+        settled(&mut stage);
+        stage.assert_shows(&["This statement touches every row"]);
+        assert_eq!(left(), [["4"]]);
+        stage.click("Run anyway");
+        settled(&mut stage);
+        stage.assert_shows(&["4 rows changed · "]);
+        stage.assert_hides(&["This statement touches every row"]);
+        assert_eq!(left(), [["0"]]);
+    }
+
+    #[test]
+    fn sql_asked_in_words_goes_in_the_editor_ready_to_run() {
+        let folder = Folder::with(&[]);
+        database(&folder, "shop.db", SHOP);
+        let mut stage = opened(&folder, true);
+        stage.click("SQL");
+        stage.write("Ask in words", "the customers of Lyon");
+        stage.click("Write the SQL");
+        let asked = stage.host().asked.pop().unwrap();
+        for part in ["customers", "city", "the customers of Lyon"] {
+            assert!(asked.contains(part), "{asked}");
+        }
+        // The answer comes piece by piece, as from a real model.
+        let work = Task::spawn("vyron-test-sql", &Default::default(), |w| {
+            for piece in [
+                "```sql\nSELECT name ",
+                "FROM customers WHERE city = 'Lyon'\n```",
+            ] {
+                w.send(Piece::Text(piece.into()));
+            }
+            w.send(Piece::Done);
+        });
+        let job = AiJob::running(work, String::new());
+        stage.view().studio.ai = Some((Purpose::Write, job));
+        stage.wait(|p| !p.view.studio.sql.is_empty());
+        stage.assert_shows(&["SELECT name FROM customers WHERE city = 'Lyon'"]);
+        stage.click("Run");
+        settled(&mut stage);
+        stage.assert_shows(&["2 rows · ", "Nora Petit", "Anna Roux"]);
+        stage.assert_hides(&["Hugo Blanc"]);
+    }
+
+    #[test]
+    fn the_relations_draw_each_table_with_its_columns_and_lead_to_its_rows() {
+        let folder = Folder::with(&[]);
+        let columns: Vec<String> = (1..=13).map(|i| format!("size_{i} INTEGER")).collect();
+        let sql = format!("{SHOP} CREATE TABLE stock ({});", columns.join(", "));
+        database(&folder, "shop.db", &sql);
+        let mut stage = opened(&folder, true);
+        // The key of the drawing is in the fonts of egui, not in the stage's.
+        stage
+            .ctx()
+            .set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
+        stage.click("Relations");
+        stage.assert_shows(&["🔑 id", "→ customer_id", "real", "size_10", "+ 3 columns"]);
+        stage.assert_hides(&["size_11"]);
+        // Each table is in the list on the left, and as a box.
+        let texts = stage.texts();
+        for name in ["customers", "orders", "stock"] {
+            let label = format!("{}  {name}", icons::TABLE);
+            assert_eq!(texts.iter().filter(|s| **s == label).count(), 2, "{name}");
+        }
+        // A click on a box shows the rows of its table.
+        stage.click("→ customer_id");
+        settled(&mut stage);
+        assert_eq!(stage.view().studio.tab, Tab::Data);
+        stage.assert_shows(&["rows 1–4 of 4", "99.75"]);
+    }
 
     /// Polls until `done`, at most ten seconds.
     fn until(mut done: impl FnMut() -> bool) {

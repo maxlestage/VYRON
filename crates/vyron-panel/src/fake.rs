@@ -3,6 +3,7 @@
 
 use crate::ai_job::AiJob;
 use crate::host::{AnswerView, CodeView, Host, MarkdownView};
+use crate::look::Palette;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use vyron_core::log::Level;
@@ -21,6 +22,38 @@ pub struct Fake {
     pub opened: Vec<PathBuf>,
     /// What it ran in the terminal: title and command.
     pub terminal: Vec<(String, String)>,
+    /// Where it opened files: the line and the column of each.
+    pub places: Vec<(PathBuf, usize, usize)>,
+    /// The document of the active tab: its title, its language, its text.
+    pub document: Option<(String, Option<Language>, String)>,
+    /// The new documents it opened: their text.
+    pub scratch: Vec<String>,
+    /// What it asked the model.
+    pub asked: Vec<String>,
+    /// What the model answers.
+    pub answer: String,
+    /// The file the person picks.
+    pub picked: Option<PathBuf>,
+    /// The folder of the files VYRON keeps for itself, if it keeps some.
+    pub kept: Option<PathBuf>,
+    /// Whether the project is looked for in Git.
+    pub git: bool,
+}
+
+impl Fake {
+    /// The window of a project.
+    pub fn on(root: &Path) -> Fake {
+        Fake {
+            root: Some(root.to_path_buf()),
+            ..Fake::default()
+        }
+    }
+
+    /// The colours of the first theme.
+    pub fn colors() -> Palette {
+        let themes = vyron_settings::ThemeSet::built_in();
+        Palette::of(themes.all().first().expect("a theme"))
+    }
 }
 
 impl Host for Fake {
@@ -30,24 +63,34 @@ impl Host for Fake {
     fn say(&mut self, level: Level, text: String) {
         self.said.push((level, text));
     }
-    fn ask_ai(&mut self, _: &str, _: String) -> AiJob {
-        unreachable!("no model in these tests")
+    fn ask_ai(&mut self, _: &str, question: String) -> AiJob {
+        self.asked.push(question);
+        AiJob::answered(&self.answer)
     }
     fn pick_file(&mut self) -> Option<PathBuf> {
-        None
+        self.picked.clone()
     }
-    fn open_scratch(&mut self, _: &str, _: Language) {}
+    fn open_scratch(&mut self, text: &str, _: Language) {
+        self.scratch.push(text.to_owned());
+    }
     fn repaint(&self) -> Arc<OnceLock<egui::Context>> {
         Arc::new(OnceLock::new())
     }
     fn answer_view(&self) -> AnswerView {
-        unreachable!()
+        |ui, job, _, _| {
+            ui.label(&job.answer);
+        }
     }
     fn markdown_view(&self) -> MarkdownView {
-        unreachable!()
+        |ui, text, _, _| {
+            ui.label(text);
+        }
     }
     fn code_view(&self) -> CodeView {
-        unreachable!()
+        |code, _, size, colors| {
+            let font = egui::FontId::monospace(size);
+            egui::text::LayoutJob::simple(code.to_owned(), font, colors.text, f32::INFINITY)
+        }
     }
     fn root(&self) -> Option<PathBuf> {
         self.root.clone()
@@ -55,8 +98,8 @@ impl Host for Fake {
     fn active_path(&self) -> Option<PathBuf> {
         self.active.clone()
     }
-    fn kept_file(&self, _: &str) -> Option<PathBuf> {
-        None
+    fn kept_file(&self, name: &str) -> Option<PathBuf> {
+        Some(self.kept.as_ref()?.join(name))
     }
     fn journal_paused(&self) -> bool {
         false
@@ -66,10 +109,11 @@ impl Host for Fake {
         Vec::new()
     }
     fn exclude(&self) -> Arc<vyron_filesystem::Exclude> {
-        unreachable!()
+        Arc::new(vyron_filesystem::Exclude::default())
     }
     fn open_project(&mut self, _: PathBuf) {}
-    fn open_file(&mut self, path: PathBuf, _: usize, _: usize) {
+    fn open_file(&mut self, path: PathBuf, line: usize, column: usize) {
+        self.places.push((path.clone(), line, column));
         self.opened.push(path);
     }
     fn open_path(&mut self, path: PathBuf) {
@@ -79,13 +123,15 @@ impl Host for Fake {
         None
     }
     fn document_text(&self) -> Option<String> {
-        None
+        self.document.as_ref().map(|(_, _, text)| text.clone())
     }
     fn active_language(&self) -> Option<Language> {
-        None
+        self.document
+            .as_ref()
+            .and_then(|(_, language, _)| *language)
     }
     fn active_title(&self) -> Option<String> {
-        None
+        self.document.as_ref().map(|(title, _, _)| title.clone())
     }
     fn find_in_file(&mut self, _: String, _: bool, _: bool) {}
     fn focus_editor(&mut self) {}
@@ -99,7 +145,8 @@ impl Host for Fake {
         false
     }
     fn git_repo(&self) -> Option<vyron_git::Repo> {
-        None
+        let root = self.root.as_ref().filter(|_| self.git)?;
+        vyron_git::Repo::discover(root)
     }
     fn ignored_folders(&self) -> fn(&Path) -> Vec<PathBuf> {
         |root| vec![root.join("ignored")]

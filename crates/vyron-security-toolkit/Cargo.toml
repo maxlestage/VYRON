@@ -26,5 +26,8 @@ rustls-platform-verifier.workspace = true
 x509-parser.workspace = true
 getrandom.workspace = true
 
+[dev-dependencies]
+egui_kittest.workspace = true
+
 [lints]
 workspace = true

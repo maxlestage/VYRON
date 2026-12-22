@@ -12,6 +12,10 @@
 
 pub mod toolkit;
 
+#[cfg(test)]
+#[path = "../../vyron-panel/tests/stage/mod.rs"]
+mod stage;
+
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
 use std::net::IpAddr;
 use std::time::Duration;

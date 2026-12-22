@@ -345,3 +345,116 @@ pub fn shorten(text: &str) -> String {
     }
     format!("…\n{}", lines[lines.len() - KEEP..].join("\n"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::Stage;
+    use serde_json::json;
+    use std::path::PathBuf;
+    use vyron_panel::fake::Fake;
+
+    /// A picture of one pixel.
+    const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+    #[test]
+    fn a_notebook_shows_what_each_cell_gave() {
+        let code = |source: &str, outputs| {
+            json!({"cell_type": "code", "metadata": {}, "execution_count": 1,
+                   "source": [source], "outputs": outputs})
+        };
+        let long: String = (1..=300).map(|i| format!("row {i}\n")).collect();
+        let text = json!({
+            "nbformat": 4, "nbformat_minor": 4,
+            "metadata": {"language_info": {"name": "python"}},
+            "cells": [
+                code("6 * 7", json!([
+                    {"output_type": "stream", "name": "stdout", "text": ["working\n", "done\n"]},
+                    {"output_type": "execute_result", "execution_count": 1, "metadata": {},
+                     "data": {"text/plain": ["42"]}},
+                ])),
+                code("1 / 0", json!([
+                    {"output_type": "error", "ename": "ZeroDivisionError",
+                     "evalue": "division by zero",
+                     "traceback": ["\u{1b}[31mTraceback\u{1b}[0m", "line 1"]},
+                ])),
+                code("plot()", json!([
+                    {"output_type": "display_data", "metadata": {},
+                     "data": {"image/png": PIXEL, "text/plain": ["<Figure>"]}},
+                ])),
+                code("rows()", json!([
+                    {"output_type": "stream", "name": "stdout", "text": long},
+                ])),
+            ],
+        })
+        .to_string();
+        let decoded = vyron_filesystem::text::decode(text.as_bytes()).unwrap();
+        let doc = Document::from_file(1, PathBuf::from("sums.ipynb"), decoded);
+        assert!(is_notebook(&doc));
+        let view = (NotebookView::default(), doc, 0);
+
+        // The cell chosen, as the page shows it.
+        let mut stage = Stage::with(
+            Fake::default(),
+            view,
+            |ui, (view, doc, chosen), _, _, colors| {
+                view.read(doc);
+                if let Some(e) = &view.error {
+                    ui.label(format!("unreadable: {e}"));
+                }
+                let NotebookView { nb, images, .. } = view;
+                if let Some(cell) = nb.as_ref().and_then(|nb| nb.cells.get(*chosen)) {
+                    egui::ScrollArea::vertical()
+                        .stick_to_bottom(true)
+                        .show(ui, |ui| outputs(ui, cell, *chosen, images, colors, 14.0));
+                }
+                false
+            },
+        );
+        stage.assert_shows(&["working\ndone", "42"]);
+        stage.view().2 = 1;
+        stage.draw();
+        stage.assert_shows(&["ZeroDivisionError: division by zero", "Traceback\nline 1"]);
+        stage.assert_hides(&["42", "\u{1b}"]);
+        // The figure is drawn, and its text is not.
+        stage.view().2 = 2;
+        stage.draw();
+        let sizes: Vec<_> = stage.view().0.images.iter().collect();
+        assert_eq!(sizes.len(), 1);
+        assert_eq!((sizes[0].0, sizes[0].1.resolution()), (&(2, 0), [1, 1]));
+        stage.assert_hides(&["Figure"]);
+        // A long output keeps its end.
+        stage.view().2 = 3;
+        stage.draw();
+        stage.assert_shows(&["…\nrow 101\n", "row 300"]);
+        stage.assert_hides(&["row 100\n"]);
+
+        // A cell cleared is written in the document, the others kept.
+        let (view, doc, chosen) = stage.view();
+        view.nb.as_mut().unwrap().cells[0].outputs.clear();
+        view.changed(0.0);
+        view.write(doc);
+        *chosen = 0;
+        let written = Notebook::parse(&doc.buffer.text()).unwrap();
+        assert!(written.cells[0].outputs.is_empty());
+        assert_eq!(written.cells[1].outputs.len(), 1);
+        stage.draw();
+        stage.assert_hides(&["working"]);
+
+        // The text is broken by hand: it says so, and shows no old cell.
+        let (_, doc, chosen) = stage.view();
+        doc.buffer.set_text("{\"cells\": [");
+        *chosen = 1;
+        stage.draw();
+        stage.assert_shows(&["unreadable: "]);
+        stage.assert_hides(&["ZeroDivisionError"]);
+    }
+
+    #[test]
+    fn the_python_of_the_project_is_told_from_the_one_of_the_computer() {
+        let bin = PathBuf::from("app").join(".venv").join("bin");
+        assert_eq!(short_python(&bin.join("python")), "python (.venv)");
+        let system = PathBuf::from("usr").join("bin").join("python3");
+        assert_eq!(short_python(&system), "python3");
+    }
+}

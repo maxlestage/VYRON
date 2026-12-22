@@ -482,3 +482,131 @@ fn commits(ui: &mut Ui, entries: &mut [Entry], t: &Strings, colors: &Palette) {
             }
         });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::{Folder, Stage};
+    use vyron_panel::fake::Fake;
+
+    /// Runs Git in the folder, as Nora, on this day.
+    fn git(root: &std::path::Path, day: &str, args: &[&str]) {
+        let date = format!("{day}T12:00:00+00:00");
+        let out = std::process::Command::new("git")
+            .current_dir(root)
+            .args(["-c", "user.name=Nora Petit"])
+            .args(["-c", "user.email=nora@example.com"])
+            .args(["-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false"])
+            .args(args)
+            .env("GIT_COMMITTER_DATE", date)
+            .output()
+            .expect("git");
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+    }
+
+    /// A shop released once, then three commits the day after.
+    fn shop() -> Folder {
+        let old = "# Changelog\n\n## [v1.2.0] - 2026-01-10\n\n- The shop opens\n";
+        let folder = Folder::with(&[("CHANGELOG.md", old)]);
+        let root = &folder.0;
+        let (first, then) = ("2026-01-10", "2026-01-11");
+        let remote = "git@github.com:nora/shop.git";
+        git(root, first, &["init", "-q"]);
+        git(root, first, &["remote", "add", "origin", remote]);
+        git(root, first, &["add", "-A"]);
+        git(root, first, &["commit", "-q", "-m", "Open the shop"]);
+        git(root, first, &["tag", "v1.2.0"]);
+        for subject in [
+            "feat(cart): add a coupon field (#12)",
+            "fix: total of an empty cart.",
+            "ci: cache the build",
+        ] {
+            git(
+                root,
+                then,
+                &["commit", "-q", "--allow-empty", "-m", subject],
+            );
+        }
+        folder
+    }
+
+    /// The Markdown shown on the right.
+    fn preview(stage: &Stage<ChangelogState>) -> String {
+        let texts = stage.texts();
+        let shown = texts.into_iter().find(|t| t.starts_with("## ["));
+        shown.expect("a preview")
+    }
+
+    #[test]
+    fn the_commits_since_the_tag_become_the_release_added_to_the_changelog() {
+        let folder = shop();
+        let mut stage = Stage::<ChangelogState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.data.is_some());
+        stage.assert_shows(&[
+            "3 commits since v1.2.0 · next version v1.3.0",
+            "minor: new features",
+            "cart: Add a coupon field",
+            "Total of an empty cart",
+            "Cache the build",
+        ]);
+        let shown = preview(&stage);
+        assert!(shown.starts_with("## [v1.3.0] - 20"), "{shown}");
+        for part in [
+            "### Added\n\n- **cart:** Add a coupon field ([#12](https://github.com/nora/shop/issues/12))",
+            "### Fixed\n\n- Total of an empty cart ([",
+            "### Contributors\n\nNora Petit\n",
+        ] {
+            assert!(shown.contains(part), "{part:?} is not in {shown}");
+        }
+        // What only concerns the project stays out until it is ticked.
+        assert!(!shown.contains("Cache the build"), "{shown}");
+        stage.click("Cache the build");
+        assert!(preview(&stage).contains("### Maintenance\n\n- Cache the build ("));
+        stage.click("Total of an empty cart");
+        stage.click("Commit hashes");
+        let shown = preview(&stage);
+        assert!(shown.contains("- Cache the build\n"), "{shown}");
+        assert!(!shown.contains("Total of an empty cart"), "{shown}");
+
+        stage.click("Add to CHANGELOG.md");
+        let written = std::fs::read_to_string(folder.0.join("CHANGELOG.md")).unwrap();
+        assert_eq!(
+            written,
+            format!(
+                "# Changelog\n\n{}\n\n## [v1.2.0] - 2026-01-10\n\n- The shop opens\n",
+                shown.trim_end()
+            )
+        );
+        let said = (
+            Level::Info,
+            "CHANGELOG.md updated with version v1.3.0.".to_owned(),
+        );
+        assert_eq!(stage.host().said, [said]);
+    }
+
+    #[test]
+    fn the_commits_start_where_the_person_says() {
+        let folder = shop();
+        let mut stage = Stage::<ChangelogState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.data.is_some());
+        stage.assert_hides(&["Open the shop"]);
+        stage.click("v1.2.0");
+        stage.click("the first commit");
+        stage.wait(|p| !p.view.reading());
+        stage.assert_shows(&[
+            "4 commits since the first commit · next version 0.1.0",
+            "Open the shop",
+            "Cache the build",
+        ]);
+    }
+
+    #[test]
+    fn a_release_just_tagged_has_nothing_to_write_yet() {
+        let folder = shop();
+        git(&folder.0, "2026-01-11", &["tag", "v1.3.0"]);
+        let mut stage = Stage::<ChangelogState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.data.is_some());
+        stage.assert_shows(&["0 commits since v1.3.0", "No commit since v1.3.0."]);
+        stage.assert_hides(&["Add to CHANGELOG.md", "coupon"]);
+    }
+}

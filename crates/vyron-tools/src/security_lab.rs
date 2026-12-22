@@ -1125,3 +1125,145 @@ fn tokens_tab(
             }
         });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::stage::Stage;
+    use std::io::{BufRead, BufReader, Write};
+    use vyron_panel::fake::Fake;
+
+    /// A small shop on this computer, with its faults: a cookie anyone can
+    /// guess, a form without a token, its repository left in public.
+    fn shop() -> String {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            let mut visitors = 1000;
+            for mut stream in listener.incoming().flatten() {
+                let mut lines = BufReader::new(&stream).lines().map_while(Result::ok);
+                let first = lines.next().unwrap_or_default();
+                // The rest of the request, up to its empty line.
+                lines.take_while(|line| !line.is_empty()).for_each(drop);
+                let html = "Content-Type: text/html\r\n";
+                let (status, headers, body) = match first.split(' ').nth(1).unwrap_or_default() {
+                    "/" => {
+                        visitors += 1;
+                        let cookie = format!("{html}Set-Cookie: sid={visitors}\r\n");
+                        (200, cookie, "<a href=\"/shop/cart\">Cart</a>")
+                    }
+                    "/shop/cart" => {
+                        let form = "<form method=\"post\" action=\"/pay\"></form>";
+                        (200, html.to_owned(), form)
+                    }
+                    "/.git/HEAD" => (200, String::new(), "ref: refs/heads/main\n"),
+                    _ => (404, String::new(), "not found"),
+                };
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status} X\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        format!("http://{address}")
+    }
+
+    /// The shop, visited.
+    fn visited() -> (String, Stage<SecurityLabState>) {
+        let site = shop();
+        let mut stage = Stage::<SecurityLabState>::open(Fake {
+            answer: "Block the hidden files first.".into(),
+            ..Fake::default()
+        });
+        stage.write("https://your-site.com or localhost:3000", &site);
+        stage.click("Start");
+        stage.wait(|p| !p.view.running() && !p.view.exchanges.is_empty());
+        (site, stage)
+    }
+
+    #[test]
+    fn a_visit_shows_the_faults_of_the_site_and_writes_them_in_a_report() {
+        let (site, mut stage) = visited();
+        // The home, robots.txt, the sitemap, the cart, where its form goes,
+        // then the files that should not be public.
+        let requests = 5 + seclab::PROBES.len();
+        stage.assert_shows(&[
+            &format!("1 high · 3 medium · 2 low · {requests} requests"),
+            "Issues (7)",
+            "Score 45/100",
+            "Git or SVN repository public",
+            "CWE-527",
+            "Badly protected cookie",
+            "Form without a CSRF token",
+            "No security.txt",
+        ]);
+        stage.assert_hides(&["Public .env file"]);
+        stage.click("Badly protected cookie");
+        stage.assert_shows(&["sid: HttpOnly, SameSite"]);
+        stage.click("Explain the fixes with AI");
+        stage.assert_shows(&["Block the hidden files first."]);
+        let asked = stage.host().asked.pop().expect("a question");
+        assert!(asked.contains("Git or SVN repository public"), "{asked}");
+        stage.click("Report");
+        let report = stage.host().scratch.pop().expect("a report");
+        assert!(report.contains("45/100"), "{report}");
+        let place = format!("- {site}/.git/HEAD — `ref: refs/heads/main`");
+        assert!(report.contains(&place), "{report}");
+        assert!(!stage.view().open);
+    }
+
+    #[test]
+    fn a_page_of_the_map_shows_its_answer_compared_and_sent_again() {
+        let (site, mut stage) = visited();
+        stage.click("Site map");
+        stage.assert_shows(&["shop/", "robots.txt"]);
+        stage.click("cart");
+        stage.assert_shows(&[&format!("GET {site}/shop/cart"), "action=\"/pay\""]);
+        stage.click("Compare (A)");
+        stage.write("Filter (address or status)", ".git");
+        stage.assert_hides(&["/robots.txt"]);
+        stage.click("/.git/HEAD");
+        stage.click("With (B)");
+        stage.assert_shows(&["200 /shop/cart", "200 /.git/HEAD"]);
+        stage.assert_shows(&["- content-type: text/html", "+ ref: refs/heads/main"]);
+        stage.click("History");
+        stage.click("Send again");
+        let request = stage.host().scratch.pop().expect("a request");
+        assert!(
+            request.contains(&format!("GET {site}/.git/HEAD\n")),
+            "{request}"
+        );
+        assert!(!stage.view().open);
+    }
+
+    #[test]
+    fn cookies_that_follow_each_other_are_told_guessable() {
+        let (_, mut stage) = visited();
+        stage.click("Tokens");
+        stage.assert_shows(&["sid"]);
+        stage.write("40", "10");
+        stage.key(egui::Key::Enter, egui::Modifiers::NONE);
+        stage.click("Collect");
+        stage.wait(|p| p.view.tokens.is_some());
+        stage.assert_shows(&[
+            "Guessable: they follow each other or repeat.",
+            "10 tokens, 10 different · length 4–4",
+            "The tokens follow each other",
+        ]);
+    }
+
+    #[test]
+    fn a_site_of_someone_else_is_not_visited_without_leave() {
+        let mut stage = Stage::<SecurityLabState>::open(Fake::default());
+        stage.write(
+            "https://your-site.com or localhost:3000",
+            "https://shop.example",
+        );
+        stage.assert_shows(&["I have its owner's written permission"]);
+        stage.click("Start");
+        assert!(!stage.view().running());
+        stage.click("I have its owner's written permission");
+        assert!(stage.view().may_start());
+    }
+}

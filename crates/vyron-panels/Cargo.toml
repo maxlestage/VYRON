@@ -36,5 +36,8 @@ getrandom.workspace = true
 vyron-net.workspace = true
 ureq.workspace = true
 
+[dev-dependencies]
+egui_kittest.workspace = true
+
 [lints]
 workspace = true
