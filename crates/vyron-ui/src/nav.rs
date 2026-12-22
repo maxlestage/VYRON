@@ -63,36 +63,38 @@ impl Workbench {
 
     /// Notices where the caret is, at the end of each frame.
     pub(crate) fn track_navigation(&mut self) {
-        if self.restoring.is_some() || self.goto.is_some() {
+        if self.restoring.is_some() || self.navigation.goto.is_some() {
             return;
         }
         let here = self.here();
-        if std::mem::take(&mut self.nav.stepping) {
-            self.nav.last = here;
+        if std::mem::take(&mut self.navigation.history.stepping) {
+            self.navigation.history.last = here;
             return;
         }
-        if let (Some((before, version)), Some((now, now_version))) = (&self.nav.last, &here) {
+        if let (Some((before, version)), Some((now, now_version))) =
+            (&self.navigation.history.last, &here)
+        {
             let typed = before.doc == now.doc && version != now_version;
             if typed {
-                keep(&mut self.nav.edits, now.clone());
-                self.nav.edit_step = None;
+                keep(&mut self.navigation.history.edits, now.clone());
+                self.navigation.history.edit_step = None;
             }
             if !typed && !before.near(now) {
                 let before = before.clone();
-                keep(&mut self.nav.back, before);
-                self.nav.forward.clear();
+                keep(&mut self.navigation.history.back, before);
+                self.navigation.history.forward.clear();
             }
         }
-        self.nav.last = here;
+        self.navigation.history.last = here;
     }
 
     /// Goes back to where the caret was before the last jump, or forward again.
     pub(crate) fn navigate(&mut self, back: bool) {
         loop {
             let from = if back {
-                &mut self.nav.back
+                &mut self.navigation.history.back
             } else {
-                &mut self.nav.forward
+                &mut self.navigation.history.forward
             };
             let Some(place) = from.pop() else {
                 return;
@@ -104,13 +106,13 @@ impl Workbench {
                 && here != place
             {
                 let to = if back {
-                    &mut self.nav.forward
+                    &mut self.navigation.history.forward
                 } else {
-                    &mut self.nav.back
+                    &mut self.navigation.history.back
                 };
                 keep(to, here);
             }
-            self.nav.stepping = true;
+            self.navigation.history.stepping = true;
             self.reach(place);
             return;
         }
@@ -120,9 +122,13 @@ impl Workbench {
     /// before, and so on.
     pub(crate) fn go_last_edit(&mut self) {
         let here = self.here().map(|(p, _)| p);
-        let start = self.nav.edit_step.unwrap_or(self.nav.edits.len());
+        let start = self
+            .navigation
+            .history
+            .edit_step
+            .unwrap_or(self.navigation.history.edits.len());
         let found = (0..start).rev().find(|&i| {
-            let place = &self.nav.edits[i];
+            let place = &self.navigation.history.edits[i];
             // Already there: the one before.
             !here
                 .as_ref()
@@ -134,8 +140,8 @@ impl Workbench {
             self.say(vyron_core::log::Level::Info, t.no_edit_location.to_owned());
             return;
         };
-        self.nav.edit_step = Some(i);
-        let place = self.nav.edits[i].clone();
+        self.navigation.history.edit_step = Some(i);
+        let place = self.navigation.history.edits[i].clone();
         self.reach(place);
     }
 

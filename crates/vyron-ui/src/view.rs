@@ -1151,7 +1151,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     ))
                     .on_hover_text(t.frame_times_help);
                 }
-                if wb.macros.is_recording() {
+                if wb.navigation.macros.is_recording() {
                     let r = ui
                         .add(
                             Button::new(small(format!("●  {}", t.macro_status), colors.error))
@@ -2865,7 +2865,7 @@ fn editor_options(wb: &Workbench) -> editor::Options {
         match_brackets: settings.editor.match_brackets,
         highlight_occurrences: settings.editor.highlight_occurrences,
         inline_problems: settings.editor.inline_problems,
-        pane: wb.pane,
+        pane: wb.navigation.pane,
         sticky_scroll: settings.editor.sticky_scroll,
         auto_close: settings.editor.auto_close,
         indent_on_paste: settings.editor.indent_on_paste,
@@ -2923,14 +2923,14 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
         && !ui.memory(|m| m.has_focus(crate::explorer_keys::focus_id()))
     {
         // (The explorer keeps the keyboard while it shows files.)
-        let id = editor::id(wb.docs[index].id, wb.pane);
+        let id = editor::id(wb.docs[index].id, wb.navigation.pane);
         ui.memory_mut(|m| m.request_focus(id));
     }
     wb.light_matches();
     let rect = ui.available_rect_before_wrap();
     // The preview of Markdown takes the right half, when there is room.
     let preview = wb.preview.open
-        && wb.split.is_none()
+        && wb.navigation.split.is_none()
         && wb.docs[index].language == Language::Markdown
         && rect.width() > 520.0;
     let editor_rect = if preview {
@@ -2989,17 +2989,18 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
 
 /// The editor split in two: the chosen side, and the other one beside it.
 fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    let Some(other_id) = wb.split.as_ref().map(|s| s.doc) else {
+    let Some(other_id) = wb.navigation.split.as_ref().map(|s| s.doc) else {
         return;
     };
     let Some(other) = wb.index_of(other_id) else {
         // Its document was closed: one side again.
-        wb.split = None;
-        wb.pane = 0;
+        wb.navigation.split = None;
+        wb.navigation.pane = 0;
         return;
     };
     let rect = ui.available_rect_before_wrap();
     let (down, share) = wb
+        .navigation
         .split
         .as_ref()
         .map_or((false, 0.5), |s| (s.down, s.share));
@@ -3060,7 +3061,7 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
             stroke,
         );
     }
-    if let Some(split) = wb.split.as_mut() {
+    if let Some(split) = wb.navigation.split.as_mut() {
         if grip.double_clicked() {
             split.share = 0.5;
         } else if grip.dragged()
@@ -3074,7 +3075,7 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
             split.share = share.clamp(crate::split::SHARE_LEAST, 1.0 - crate::split::SHARE_LEAST);
         }
     }
-    let chosen = wb.pane.min(1);
+    let chosen = wb.navigation.pane.min(1);
 
     // The chosen side: its breadcrumbs, its editor, everything as usual.
     let mut side = ui.new_child(egui::UiBuilder::new().max_rect(halves[chosen]));
@@ -3100,7 +3101,7 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     );
     let mut options = editor_options(wb);
     options.pane = 1 - chosen;
-    if let Some(split) = wb.split.as_mut() {
+    if let Some(split) = wb.navigation.split.as_mut() {
         split.follow(&wb.docs[other]);
         split.trade(&mut wb.docs[other]);
     }
@@ -3135,7 +3136,7 @@ fn split_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     let d = &mut wb.docs[other];
     d.view.carets.note(&d.buffer);
     wb.autocorrect(other, out.typed);
-    if let Some(split) = wb.split.as_mut() {
+    if let Some(split) = wb.navigation.split.as_mut() {
         split.trade(&mut wb.docs[other]);
     }
     // A little in the shade, until it is chosen.
@@ -3308,13 +3309,13 @@ fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
             .show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
                 if wb.docs.is_empty() {
-                    wb.split = None;
-                    wb.pane = 0;
+                    wb.navigation.split = None;
+                    wb.navigation.pane = 0;
                     welcome(wb, ui, t, colors);
                     return;
                 }
                 tabs(wb, ui, colors);
-                if wb.split.is_some() {
+                if wb.navigation.split.is_some() {
                     split_editors(wb, ui, t, colors);
                 } else {
                     breadcrumbs(wb, ui, colors);

@@ -338,23 +338,23 @@ impl Workbench {
     /// Opens a file and puts the caret at a line and a column, from 0.
     pub(crate) fn open_at(&mut self, path: PathBuf, line: usize, column: usize) {
         let path = std::fs::canonicalize(&path).unwrap_or(path);
-        self.goto = Some((path.clone(), line, column));
+        self.navigation.goto = Some((path.clone(), line, column));
         self.open_path(path);
         self.apply_goto();
     }
 
     /// Puts the caret where it was asked, once the file is open.
     pub(crate) fn apply_goto(&mut self) {
-        let Some((path, line, column)) = self.goto.clone() else {
+        let Some((path, line, column)) = self.navigation.goto.clone() else {
             return;
         };
         let Some(i) = self.docs.iter().position(|d| d.is_file(&path)) else {
             if !self.opening.contains(&path) {
-                self.goto = None;
+                self.navigation.goto = None;
             }
             return;
         };
-        self.goto = None;
+        self.navigation.goto = None;
         self.activate(i);
         let d = &mut self.docs[i];
         let at = d.buffer.position_at(line, column);

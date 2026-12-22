@@ -349,7 +349,7 @@ pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize) {
         .as_ref()
         .and_then(|s| s.shown(doc.id, doc.buffer.version(), doc.buffer.selection().head))
         .map(|text| (doc.buffer.selection().head, text.to_owned()));
-    let editor = crate::editor::id(doc.id, wb.pane);
+    let editor = crate::editor::id(doc.id, wb.navigation.pane);
     let focused = ui.memory(|m| m.focused()) == Some(editor);
     let mut take = false;
     let mut leave = false;

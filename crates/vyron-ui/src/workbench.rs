@@ -233,8 +233,6 @@ pub struct Workbench {
     pub(crate) guard: crate::domains::guard::Guard,
     /// The file being opened in a preview tab.
     pub(crate) preview_wanted: Option<PathBuf>,
-    /// The list of a folder open under the breadcrumbs.
-    pub crumb_menu: Option<crate::crumbs::Menu>,
     /// The layout: the side bars, the bottom panel, the focus on the code,
     /// the breaks.
     pub layout: crate::domains::layout::Layout,
@@ -244,10 +242,6 @@ pub struct Workbench {
     pub(crate) palette: Option<PaletteState>,
     /// The last copies made in VYRON, in memory only.
     pub clipboard: crate::clipboard::History,
-    /// The keyboard macro: being recorded, the last one, playing.
-    pub macros: crate::macros::Macros,
-    /// The search bar, while it is open.
-    pub(crate) find: Option<crate::find::FindState>,
     /// The snippets of the user and of the project, read again now and then.
     pub(crate) snippets: crate::snippets::Cache,
     /// The extensions: those installed, the catalog, a command running.
@@ -284,13 +278,9 @@ pub struct Workbench {
     pub understand: crate::domains::understand::Understand,
     /// The studios: Database Studio, Model Studio, Game Studio.
     pub studios: crate::domains::studios::Studios,
-    /// The search bar as it was closed, to open it again as it was.
-    pub(crate) find_last: Option<crate::find::FindState>,
     /// The project-wide tools: Go to File, the search in the project, Code
     /// Tours, Parallel Workspaces.
     pub project: crate::domains::project::Project,
-    /// A file to show at a line and a column, once it is open.
-    pub(crate) goto: Option<(PathBuf, usize, usize)>,
     /// A web address to open in the browser at the next frame.
     pub(crate) open_url: Option<String>,
     /// The files of the session being opened again.
@@ -323,13 +313,11 @@ pub struct Workbench {
     pub git: crate::domains::git::Git,
     /// What runs: the terminals, the tasks of the project, the debugger.
     pub(crate) running: crate::domains::running::Running,
-    pub(crate) nav: crate::nav::NavState,
+    /// Moving about: the search bar, the macros, the places gone to, the
+    /// two sides of the editor.
+    pub navigation: crate::domains::navigation::Navigation,
     /// The preview of Markdown, beside the text.
     pub(crate) preview: crate::markdown::Preview,
-    /// The other side of the editor, when it is split in two.
-    pub(crate) split: Option<crate::split::Split>,
-    /// The side chosen: 0 the left one, 1 the right one.
-    pub(crate) pane: usize,
     /// The language servers.
     pub(crate) lsp: crate::lsp::LspState,
     /// JSON checked and formatted without a server.
@@ -412,7 +400,6 @@ impl Workbench {
             guard: Default::default(),
             opening: HashSet::new(),
             preview_wanted: None,
-            crumb_menu: None,
             layout: Default::default(),
             ai: Default::default(),
             snippets: Default::default(),
@@ -434,11 +421,7 @@ impl Workbench {
             everyday: Default::default(),
             palette: None,
             clipboard: crate::clipboard::History::default(),
-            macros: crate::macros::Macros::default(),
-            find: None,
-            find_last: None,
             project: Default::default(),
-            goto: None,
             open_url: None,
             restoring: None,
             about: false,
@@ -453,15 +436,13 @@ impl Workbench {
             queue: Vec::new(),
             title: String::new(),
             focus_editor: false,
-            split: None,
-            pane: 0,
             now: 0.0,
             wheel_points: 0.0,
             word_stats_cache: None,
             wheel_pass: None,
             git: Default::default(),
             running: Default::default(),
-            nav: Default::default(),
+            navigation: Default::default(),
             preview: Default::default(),
             lsp: Default::default(),
             json: Default::default(),
@@ -1367,7 +1348,7 @@ impl Workbench {
             return;
         }
         self.note_tab_use();
-        let aside = self.split.as_ref().map(|s| s.doc);
+        let aside = self.navigation.split.as_ref().map(|s| s.doc);
         while self.docs.len() > limit {
             let shown = self.active.map(|a| self.docs[a].id);
             let oldest = self
@@ -2140,17 +2121,17 @@ impl Workbench {
     /// Plays the next key of a macro, or records the keys of the frame
     /// while the editor has the keyboard.
     fn macro_tick(&mut self, ctx: &egui::Context) {
-        if let Some(step) = self.macros.next_step() {
+        if let Some(step) = self.navigation.macros.next_step() {
             ctx.input_mut(|i| i.events.extend(step));
             ctx.request_repaint();
             return;
         }
-        if !self.macros.is_recording() {
+        if !self.navigation.macros.is_recording() {
             return;
         }
         let editor = self
             .active_document()
-            .map(|d| crate::editor::id(d.id, self.pane));
+            .map(|d| crate::editor::id(d.id, self.navigation.pane));
         if editor.is_none() || ctx.memory(|m| m.focused()) != editor {
             return;
         }
@@ -2163,7 +2144,7 @@ impl Workbench {
             .map(|(_, s)| *s)
             .collect();
         let events = ctx.input(|i| i.events.clone());
-        self.macros.record(&events, &skip);
+        self.navigation.macros.record(&events, &skip);
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
@@ -2172,7 +2153,7 @@ impl Workbench {
         }
         let editor = self
             .active_document()
-            .map(|d| crate::editor::id(d.id, self.pane));
+            .map(|d| crate::editor::id(d.id, self.navigation.pane));
         let focused = ctx.memory(|m| m.focused());
         let text_field_focused = focused.is_some() && focused != editor;
         let in_terminal = focused == Some(crate::terminal::focus_id());

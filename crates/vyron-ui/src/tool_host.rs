@@ -77,7 +77,7 @@ impl Host for Workbench {
 
     fn find_in_file(&mut self, query: String, regex: bool, case_sensitive: bool) {
         self.open_find(false);
-        if let Some(find) = self.find.as_mut() {
+        if let Some(find) = self.navigation.find.as_mut() {
             find.query = query;
             find.regex = regex;
             find.whole_word = false;

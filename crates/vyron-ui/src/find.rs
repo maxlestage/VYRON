@@ -157,8 +157,11 @@ impl Workbench {
             .active_document()
             .map(|d| d.buffer.selected_text())
             .filter(|s| !s.is_empty() && !s.contains('\n'));
-        let last = self.find_last.take();
-        let find = self.find.get_or_insert_with(|| last.unwrap_or_default());
+        let last = self.navigation.find_last.take();
+        let find = self
+            .navigation
+            .find
+            .get_or_insert_with(|| last.unwrap_or_default());
         if let Some(s) = selected {
             find.query = s;
         }
@@ -170,18 +173,23 @@ impl Workbench {
 
     /// The search bar of the file, when it is open.
     pub fn find_bar(&self) -> Option<&FindState> {
-        self.find.as_ref()
+        self.navigation.find.as_ref()
     }
 
     /// Closes the search bar; the editor takes the keyboard back.
     pub(crate) fn close_find(&mut self) {
-        self.find_last = self.find.take();
+        self.navigation.find_last = self.navigation.find.take();
         self.focus_editor = true;
     }
 
     /// Selects the next match (or the previous one) from the selection.
     pub(crate) fn find_step(&mut self, forward: bool) {
-        if self.find.as_ref().is_none_or(|f| f.query.is_empty()) {
+        if self
+            .navigation
+            .find
+            .as_ref()
+            .is_none_or(|f| f.query.is_empty())
+        {
             // Nothing looked for yet: the selection, or the word at the caret.
             let Some(d) = self.active_document_mut() else {
                 return;
@@ -193,13 +201,13 @@ impl Workbench {
             if word.trim().is_empty() || word.contains('\n') {
                 return;
             }
-            let find = self.find.get_or_insert_with(FindState::default);
+            let find = self.navigation.find.get_or_insert_with(FindState::default);
             find.query = word;
         }
         let Some(index) = self.active else {
             return;
         };
-        let Some(find) = self.find.as_mut() else {
+        let Some(find) = self.navigation.find.as_mut() else {
             return;
         };
         let doc = &mut self.docs[index];
@@ -235,7 +243,7 @@ impl Workbench {
         let Some(index) = self.active else {
             return;
         };
-        let Some(find) = self.find.as_mut() else {
+        let Some(find) = self.navigation.find.as_mut() else {
             return;
         };
         let doc = &mut self.docs[index];
@@ -267,7 +275,7 @@ impl Workbench {
         let Some(index) = self.active else {
             return;
         };
-        let Some(find) = self.find.as_mut() else {
+        let Some(find) = self.navigation.find.as_mut() else {
             return;
         };
         let doc = &mut self.docs[index];
@@ -295,7 +303,7 @@ impl Workbench {
             return;
         };
         let doc = &mut self.docs[index];
-        match self.find.as_mut() {
+        match self.navigation.find.as_mut() {
             Some(find) => {
                 let matches = find.matches(doc);
                 doc.view.found_current = current(&matches, doc);
@@ -343,7 +351,7 @@ pub fn bar(
     let Some(index) = wb.active else {
         return;
     };
-    let Some(mut find) = wb.find.take() else {
+    let Some(mut find) = wb.navigation.find.take() else {
         return;
     };
     let mut asked = Asked::default();
@@ -372,7 +380,7 @@ pub fn bar(
     let now = current(&matches, &wb.docs[index]);
     let width = 430.0_f32.min(editor.width() - 24.0);
     if width < 200.0 {
-        wb.find = Some(find);
+        wb.navigation.find = Some(find);
         return;
     }
     // Left of the minimap, when there is one.
@@ -544,7 +552,7 @@ pub fn bar(
     if asked.replace_one || asked.replace_all {
         wb.remember_replacement(&find.replace);
     }
-    wb.find = Some(find);
+    wb.navigation.find = Some(find);
     if asked.close {
         wb.close_find();
         return;
@@ -581,7 +589,7 @@ mod tests {
         // The two middle lines selected.
         wb.active_document_mut().unwrap().buffer.select(6, 23);
         wb.open_find(true);
-        let find = wb.find.as_mut().unwrap();
+        let find = wb.navigation.find.as_mut().unwrap();
         find.query = "color".into();
         find.replace = "shade".into();
         let doc = &wb.docs[wb.active.unwrap()];
@@ -594,7 +602,7 @@ mod tests {
         let d = wb.active_document_mut().unwrap();
         d.buffer.set_text("color\nColor color\nCOLOR\ncolor");
         d.buffer.select(6, 23);
-        let find = wb.find.as_mut().unwrap();
+        let find = wb.navigation.find.as_mut().unwrap();
         find.scope = None;
         find.preserve_case = true;
         let doc = &wb.docs[wb.active.unwrap()];
@@ -603,9 +611,12 @@ mod tests {
         assert_eq!(text(&wb), "color\nShade shade\nSHADE\ncolor");
         // The selection followed the change of length: still the middle.
         let doc = &wb.docs[wb.active.unwrap()];
-        assert_eq!(wb.find.as_ref().unwrap().scope_in(doc), Some(6..23));
+        assert_eq!(
+            wb.navigation.find.as_ref().unwrap().scope_in(doc),
+            Some(6..23)
+        );
         // Once more: everywhere.
-        let find = wb.find.as_mut().unwrap();
+        let find = wb.navigation.find.as_mut().unwrap();
         find.toggle_scope(doc);
         assert_eq!(find.scope, None);
         find.query = "shade".into();
@@ -618,7 +629,7 @@ mod tests {
     fn replaces_one_in_its_case() {
         let mut wb = bench("let Total = total;");
         wb.open_find(true);
-        let find = wb.find.as_mut().unwrap();
+        let find = wb.navigation.find.as_mut().unwrap();
         find.query = "total".into();
         find.replace = "sum".into();
         find.preserve_case = true;

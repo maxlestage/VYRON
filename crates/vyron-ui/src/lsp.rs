@@ -2871,7 +2871,7 @@ pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize) {
     doc.view.marks_caret = caret;
 
     // The list of completion takes the arrows, Enter, Tab and Escape.
-    let editor = crate::editor::id(wb.docs[index].id, wb.pane);
+    let editor = crate::editor::id(wb.docs[index].id, wb.navigation.pane);
     if ui.memory(|m| m.focused()) != Some(editor) {
         return;
     }

@@ -36,7 +36,10 @@ impl Workbench {
             return;
         };
         // The open search, or the last one when the bar is closed.
-        let find = match (self.find.as_mut(), self.find_last.as_mut()) {
+        let find = match (
+            self.navigation.find.as_mut(),
+            self.navigation.find_last.as_mut(),
+        ) {
             (Some(f), _) | (None, Some(f)) if !f.query.is_empty() => f,
             _ => {
                 self.say(Level::Info, t.filter_no_search.to_owned());

@@ -998,7 +998,7 @@ fn a_keyboard_macro_is_recorded_then_played_again() {
     let macro_keys = Modifiers::COMMAND | Modifiers::SHIFT | Modifiers::ALT;
     h.key_press_modifiers(macro_keys, Key::R);
     h.run();
-    assert!(h.state().macros.is_recording());
+    assert!(h.state().navigation.macros.is_recording());
     // At the end of the line, a `;`, then down to the next line.
     h.key_press(Key::End);
     h.event(Event::Text(";".into()));
@@ -1006,8 +1006,8 @@ fn a_keyboard_macro_is_recorded_then_played_again() {
     h.run();
     h.key_press_modifiers(macro_keys, Key::R);
     h.run();
-    assert!(!h.state().macros.is_recording());
-    assert_eq!(h.state().macros.keys(), 2);
+    assert!(!h.state().navigation.macros.is_recording());
+    assert_eq!(h.state().navigation.macros.keys(), 2);
     assert_eq!(
         h.state().active_document().unwrap().buffer.text(),
         "one;\ntwo\nthree"
@@ -1020,7 +1020,7 @@ fn a_keyboard_macro_is_recorded_then_played_again() {
             h.run();
         }
     }
-    assert!(!h.state().macros.is_playing());
+    assert!(!h.state().navigation.macros.is_playing());
     assert_eq!(
         h.state().active_document().unwrap().buffer.text(),
         "one;\ntwo;\nthree;"

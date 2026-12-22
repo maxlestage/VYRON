@@ -91,7 +91,7 @@ impl Workbench {
 
     /// What the search bar of the editor looks for, while it is open.
     pub fn find_query(&self) -> Option<String> {
-        self.find.as_ref().map(|f| f.query.clone())
+        self.navigation.find.as_ref().map(|f| f.query.clone())
     }
 
     /// Keeps a search for the next times.

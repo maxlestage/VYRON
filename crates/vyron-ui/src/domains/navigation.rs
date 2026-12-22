@@ -3,9 +3,31 @@
 //! search bar, the keyboard macros.
 
 use crate::workbench::Workbench;
+use std::path::PathBuf;
 use vyron_core::CommandId;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+
+/// What moving about keeps.
+#[derive(Default)]
+pub struct Navigation {
+    /// The search bar, while it is open.
+    pub(crate) find: Option<crate::find::FindState>,
+    /// The search bar as it was closed, to open it again as it was.
+    pub(crate) find_last: Option<crate::find::FindState>,
+    /// The keyboard macro: being recorded, the last one, playing.
+    pub macros: crate::macros::Macros,
+    /// The places gone to, to go back and forward.
+    pub(crate) history: crate::nav::NavState,
+    /// The other side of the editor, when it is split in two.
+    pub(crate) split: Option<crate::split::Split>,
+    /// The side chosen: 0 the left one, 1 the right one.
+    pub(crate) pane: usize,
+    /// A file to show at a line and a column, once it is open.
+    pub(crate) goto: Option<(PathBuf, usize, usize)>,
+    /// The list of a folder open under the breadcrumbs.
+    pub crumb_menu: Option<crate::crumbs::Menu>,
+}
 
 impl Workbench {
     /// Runs a command that moves or selects in the document in front; false
@@ -190,8 +212,8 @@ impl Workbench {
             }
             CommandId::ToggleMacroRecording => {
                 let keys = |c| self.config.keymap.label(c).unwrap_or_default().to_owned();
-                if self.macros.is_recording() {
-                    let n = self.macros.stop();
+                if self.navigation.macros.is_recording() {
+                    let n = self.navigation.macros.stop();
                     let text = fill(
                         self.strings().macro_saved,
                         &[&n, &keys(CommandId::PlayMacro)],
@@ -199,14 +221,14 @@ impl Workbench {
                     self.say(Level::Info, text);
                 } else {
                     // The light of the status bar says it, and how to stop.
-                    self.macros.start();
+                    self.navigation.macros.start();
                     self.message = None;
                 }
             }
             CommandId::PlayMacro => {
-                if self.active.is_some() && self.macros.play() {
+                if self.active.is_some() && self.navigation.macros.play() {
                     self.focus_editor = true;
-                } else if !self.macros.is_recording() {
+                } else if !self.navigation.macros.is_recording() {
                     let keys = self
                         .config
                         .keymap

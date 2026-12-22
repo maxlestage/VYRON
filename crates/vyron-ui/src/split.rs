@@ -81,13 +81,13 @@ impl Workbench {
     /// one.
     pub(crate) fn split_editor(&mut self, down: bool) {
         self.focus_editor = true;
-        if let Some(split) = &mut self.split {
+        if let Some(split) = &mut self.navigation.split {
             if split.down != down {
                 split.down = down;
                 return;
             }
-            self.split = None;
-            self.pane = 0;
+            self.navigation.split = None;
+            self.navigation.pane = 0;
             return;
         }
         let Some(index) = self.active else {
@@ -95,7 +95,7 @@ impl Workbench {
         };
         let doc = &self.docs[index];
         let (main, extra) = doc.buffer.carets();
-        self.split = Some(Split {
+        self.navigation.split = Some(Split {
             doc: doc.id,
             view: doc.view.clone(),
             main,
@@ -105,12 +105,12 @@ impl Workbench {
             share: 0.5,
         });
         // The new side, on the right (or below), is chosen.
-        self.pane = 1;
+        self.navigation.pane = 1;
     }
 
     /// Side by side, or one above the other: the split editor turns.
     pub(crate) fn turn_split(&mut self) {
-        match &mut self.split {
+        match &mut self.navigation.split {
             Some(split) => split.down = !split.down,
             None => self.split_editor(true),
         }
@@ -119,16 +119,16 @@ impl Workbench {
 
     /// Chooses a side: 0 the left (top) one, 1 the right (bottom) one.
     pub(crate) fn choose_side(&mut self, side: usize) {
-        if self.split.is_none() || side == self.pane {
+        if self.navigation.split.is_none() || side == self.navigation.pane {
             self.focus_editor = true;
             return;
         }
-        let (Some(current), Some(split)) = (self.active, self.split.as_mut()) else {
+        let (Some(current), Some(split)) = (self.active, self.navigation.split.as_mut()) else {
             return;
         };
         let Some(other) = self.docs.iter().position(|d| d.id == split.doc) else {
-            self.split = None;
-            self.pane = 0;
+            self.navigation.split = None;
+            self.navigation.pane = 0;
             return;
         };
         let current_id = self.docs[current].id;
@@ -146,7 +146,7 @@ impl Workbench {
         }
         split.doc = current_id;
         self.active = Some(other);
-        self.pane = side;
+        self.navigation.pane = side;
         self.focus_editor = true;
     }
 }

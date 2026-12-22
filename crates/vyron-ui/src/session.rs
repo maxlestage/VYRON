@@ -24,7 +24,7 @@ impl Workbench {
     fn current_session(&self) -> Session {
         let mut files = Vec::new();
         let mut active = None;
-        let other = self.split.as_ref().map(|s| s.doc);
+        let other = self.navigation.split.as_ref().map(|s| s.doc);
         let mut split = None;
         for (i, doc) in self.docs.iter().enumerate() {
             let Some(path) = &doc.path else {
@@ -34,13 +34,13 @@ impl Workbench {
                 active = Some(files.len());
             }
             if other == Some(doc.id)
-                && let Some(s) = &self.split
+                && let Some(s) = &self.navigation.split
             {
                 split = Some(vyron_settings::OpenSplit {
                     file: files.len(),
                     down: s.down,
                     share: s.share,
-                    chosen: self.pane.min(1),
+                    chosen: self.navigation.pane.min(1),
                 });
             }
             let (line, column) = doc.buffer.caret_position();
@@ -184,7 +184,7 @@ impl Workbench {
             && let Some(doc) = self.docs.iter().find(|d| d.is_file(&path))
         {
             let (main, extra) = doc.buffer.carets();
-            self.split = Some(crate::split::Split {
+            self.navigation.split = Some(crate::split::Split {
                 doc: doc.id,
                 view: doc.view.clone(),
                 main,
@@ -195,7 +195,7 @@ impl Workbench {
                     .share
                     .clamp(crate::split::SHARE_LEAST, 1.0 - crate::split::SHARE_LEAST),
             });
-            self.pane = how.chosen.min(1);
+            self.navigation.pane = how.chosen.min(1);
         }
         // The limit of tabs, once the tab shown is known.
         self.keep_tab_limit();

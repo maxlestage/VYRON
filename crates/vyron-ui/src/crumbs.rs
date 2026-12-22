@@ -76,8 +76,13 @@ impl Workbench {
     /// Opens the list of a folder under a part of the breadcrumbs; the
     /// same part again closes it.
     pub fn crumb_open(&mut self, folder: PathBuf, current: Option<String>, at: Pos2, frame: u64) {
-        if self.crumb_menu.as_ref().is_some_and(|m| m.folder == folder) {
-            self.crumb_menu = None;
+        if self
+            .navigation
+            .crumb_menu
+            .as_ref()
+            .is_some_and(|m| m.folder == folder)
+        {
+            self.navigation.crumb_menu = None;
             return;
         }
         let top = self
@@ -87,7 +92,7 @@ impl Workbench {
             .map(|t| t.root().to_path_buf())
             .filter(|root| folder.starts_with(root));
         let entries = list(&folder, &self.explorer.exclude);
-        self.crumb_menu = Some(Menu {
+        self.navigation.crumb_menu = Some(Menu {
             folder,
             top,
             current,
@@ -100,7 +105,7 @@ impl Workbench {
     /// Goes into a folder of the list, or up to the one above.
     pub fn crumb_go(&mut self, folder: PathBuf) {
         let entries = list(&folder, &self.explorer.exclude);
-        if let Some(menu) = &mut self.crumb_menu {
+        if let Some(menu) = &mut self.navigation.crumb_menu {
             menu.current = None;
             menu.folder = folder;
             menu.entries = entries;
@@ -117,7 +122,7 @@ enum Pick {
 
 /// Draws the list, when it is open.
 pub fn show(wb: &mut Workbench, ctx: &egui::Context, colors: &Palette) {
-    let Some(menu) = wb.crumb_menu.clone() else {
+    let Some(menu) = wb.navigation.crumb_menu.clone() else {
         return;
     };
     let t = wb.strings();
@@ -211,18 +216,18 @@ pub fn show(wb: &mut Workbench, ctx: &egui::Context, colors: &Palette) {
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned());
                 wb.crumb_go(up.to_path_buf());
-                if let Some(m) = &mut wb.crumb_menu {
+                if let Some(m) = &mut wb.navigation.crumb_menu {
                     m.current = name;
                 }
             }
         }
         Some(Pick::Into(name)) => wb.crumb_go(menu.folder.join(name)),
         Some(Pick::Open(name)) => {
-            wb.crumb_menu = None;
+            wb.navigation.crumb_menu = None;
             wb.open_path(menu.folder.join(name));
         }
         None if escape || (outside && ctx.cumulative_frame_nr() != menu.opened) => {
-            wb.crumb_menu = None;
+            wb.navigation.crumb_menu = None;
         }
         None => {}
     }

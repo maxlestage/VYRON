@@ -672,7 +672,12 @@ fn a_part_of_the_breadcrumbs_lists_its_folder() {
 
     h.get_by_role_and_label(Role::Link, "main.rs").click();
     h.run();
-    let menu = h.state().crumb_menu.clone().expect("the list is open");
+    let menu = h
+        .state()
+        .navigation
+        .crumb_menu
+        .clone()
+        .expect("the list is open");
     assert_eq!(menu.folder, std::fs::canonicalize(dir.join("src")).unwrap());
     assert_eq!(menu.current.as_deref(), Some("main.rs"));
     assert_eq!(menu.entries[0].name, "ui", "folders first");
@@ -681,7 +686,7 @@ fn a_part_of_the_breadcrumbs_lists_its_folder() {
     h.run();
     h.get_by_role_and_label(Role::MenuItem, "view.rs").click();
     settle(&mut h);
-    assert!(h.state().crumb_menu.is_none());
+    assert!(h.state().navigation.crumb_menu.is_none());
     assert_eq!(h.state().active_document().unwrap().title(), "view.rs");
 }
 
