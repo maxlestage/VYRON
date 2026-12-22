@@ -1856,49 +1856,15 @@ impl Workbench {
             || self.run_layout(command)
             || self.run_editing(command)
             || self.run_navigation(command)
+            || self.run_documents(command)
             || self.run_everyday(command)
         {
             return;
         }
-        let active = self.active;
         match command {
-            CommandId::NewFile => self.new_document(),
-            CommandId::NewFileFromSelection => self.new_file_from_selection(false),
-            CommandId::MoveSelectionToNewFile => self.new_file_from_selection(true),
-            CommandId::OpenFile => {
-                let folder = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
-                if let Some(path) = self.dialogs.open_file(folder.as_deref()) {
-                    self.open_path(path);
-                }
-            }
-            CommandId::OpenFolder => {
-                let folder = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
-                if let Some(path) = self.dialogs.open_folder(folder.as_deref()) {
-                    self.open_folder(path);
-                }
-            }
-            CommandId::Save => {
-                if let Some(i) = active {
-                    self.save(i);
-                }
-            }
-            CommandId::SaveAs => {
-                if let Some(i) = active {
-                    self.save_as(i);
-                }
-            }
-            CommandId::SaveAll => {
-                self.save_all();
-            }
-            CommandId::SaveWithoutFormatting => {
-                if let Some(i) = active {
-                    self.save_without_formatting(i);
-                }
-            }
             CommandId::CloseFolder => self.close_folder(),
             CommandId::TrustFolder => self.trust_folder(),
             CommandId::Quit => self.quit(),
-            CommandId::OpenRecent => self.open_palette(crate::palette::Mode::Recent),
             CommandId::CopyWithColors => crate::rich_copy::copy(self),
             CommandId::CopyAsMarkdown => self.copy_as_markdown(),
             CommandId::CopyLineLink => self.copy_line_link(),
@@ -1955,12 +1921,6 @@ impl Workbench {
                 self.show_extensions();
                 self.install_extension_from_folder();
             }
-            CommandId::CompareWithSaved => self.compare_with_saved(),
-            CommandId::CompareWithClipboard => self.compare_with_clipboard(),
-            CommandId::ReopenWithEncoding
-            | CommandId::SaveWithEncoding
-            | CommandId::ChangeLineEnding => self.encoding_command(command),
-            CommandId::CompareWithFile => self.compare_with_file(),
             CommandId::MarkdownBold
             | CommandId::MarkdownItalic
             | CommandId::MarkdownStrikethrough
@@ -2033,7 +1993,6 @@ impl Workbench {
                     self.say(Level::Info, fill(t.indent_converted, &[&n.to_string()]));
                 }
             }
-            CommandId::ToggleReadOnly => self.toggle_read_only(),
             CommandId::ToggleWordWrap => {
                 let on = !self.config.settings.editor.word_wrap;
                 self.change_settings(|s| s.editor.word_wrap = on);
@@ -2068,6 +2027,24 @@ impl Workbench {
             CommandId::PinNote => self.pin_note(),
             CommandId::SendHttpRequest => self.send_http_at_caret(),
             // Run by their domain, before this table.
+            CommandId::NewFile
+            | CommandId::NewFileFromSelection
+            | CommandId::MoveSelectionToNewFile
+            | CommandId::OpenFile
+            | CommandId::OpenFolder
+            | CommandId::Save
+            | CommandId::SaveAs
+            | CommandId::SaveAll
+            | CommandId::SaveWithoutFormatting
+            | CommandId::OpenRecent
+            | CommandId::CompareWithSaved
+            | CommandId::CompareWithClipboard
+            | CommandId::ReopenWithEncoding
+            | CommandId::SaveWithEncoding
+            | CommandId::ChangeLineEnding
+            | CommandId::CompareWithFile
+            | CommandId::ToggleReadOnly
+            | CommandId::RevertFile => {}
             CommandId::RecenterCaret
             | CommandId::CaretInView
             | CommandId::PreviousParagraph
@@ -2329,7 +2306,6 @@ impl Workbench {
                     self.open_palette(crate::palette::Mode::Line);
                 }
             }
-            CommandId::RevertFile => self.revert_document(),
             CommandId::GoToSymbol => self.lsp_symbols(),
             CommandId::CommandPalette => self.open_palette(crate::palette::Mode::Commands),
             CommandId::MarkdownPreview => {
