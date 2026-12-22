@@ -1106,7 +1106,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                     }
                     None => {}
                 }
-                let (errors, warnings) = wb.lsp.counts();
+                let (errors, warnings) = wb.language.lsp.counts();
                 let warnings = warnings + wb.config.problems.len();
                 let color = if errors > 0 {
                     colors.error
@@ -1647,10 +1647,10 @@ fn restricted_banner(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, color
 }
 
 fn file_jobs(wb: &Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    if wb.md_links.following() {
+    if wb.editing.md_links.following() {
         ui.horizontal(|ui| {
             crate::spinner::spinner(ui);
-            let text = fill(t.md_links_following, &[&wb.md_links.looked()]);
+            let text = fill(t.md_links_following, &[&wb.editing.md_links.looked()]);
             ui.label(RichText::new(text).color(colors.text_muted));
         });
         // The number of files looked at moves.
@@ -2772,7 +2772,7 @@ fn bottom_panel(
         ))
         .show_collapsible(ui, open, |ui| {
             ui.horizontal(|ui| {
-                let (e, w) = wb.lsp.counts();
+                let (e, w) = wb.language.lsp.counts();
                 let problems = format!("{} ({})", t.problems, wb.config.problems.len() + e + w);
                 tab_strip(
                     ui,
@@ -3837,7 +3837,12 @@ fn breadcrumbs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     }
     // The symbols the caret is in, from the outline: a click goes there.
     let chain = wb.caret_symbols();
-    let list = wb.lsp.outline.as_ref().and_then(|o| o.list.clone());
+    let list = wb
+        .language
+        .lsp
+        .outline
+        .as_ref()
+        .and_then(|o| o.list.clone());
     let mut go = None;
     if let Some(list) = list {
         for i in chain {
@@ -4835,7 +4840,13 @@ fn palette_items(
         }
         Mode::Symbols => {
             let doc = wb.active_document().map(|d| d.id);
-            let Some(symbols) = wb.lsp.symbols.as_ref().filter(|s| Some(s.doc) == doc) else {
+            let Some(symbols) = wb
+                .language
+                .lsp
+                .symbols
+                .as_ref()
+                .filter(|s| Some(s.doc) == doc)
+            else {
                 return (Vec::new(), None);
             };
             let Some(list) = &symbols.list else {
@@ -4882,7 +4893,7 @@ fn palette_items(
         Mode::ProjectSymbols => {
             let query = state.query.trim().to_owned();
             wb.lsp_project_symbols_ask(&query);
-            let Some(p) = &wb.lsp.project_symbols else {
+            let Some(p) = &wb.language.lsp.project_symbols else {
                 return (Vec::new(), None);
             };
             if query.is_empty() && p.list.is_empty() {
@@ -4933,7 +4944,13 @@ fn palette_items(
         }
         Mode::Actions => {
             let doc = wb.active_document().map(|d| d.id);
-            let Some(actions) = wb.lsp.actions.as_ref().filter(|a| Some(a.doc) == doc) else {
+            let Some(actions) = wb
+                .language
+                .lsp
+                .actions
+                .as_ref()
+                .filter(|a| Some(a.doc) == doc)
+            else {
                 return (Vec::new(), None);
             };
             let Some(list) = &actions.list else {
@@ -5200,10 +5217,11 @@ fn palette_items(
             (items, None)
         }
         Mode::Clipboard => {
-            if wb.clipboard.is_empty() {
+            if wb.editing.clipboard.is_empty() {
                 return (Vec::new(), Some(t.clipboard_empty.to_owned()));
             }
             let shown: Vec<(usize, String, usize)> = wb
+                .editing
                 .clipboard
                 .items()
                 .enumerate()
@@ -5629,14 +5647,14 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
             Choice::Stash(name, untracked) => wb.git_stash_save(name, untracked),
             Choice::StashPop(i) => wb.git_stash_apply(i, true),
             Choice::Clip(i) => {
-                if let Some(text) = wb.clipboard.take(i)
+                if let Some(text) = wb.editing.clipboard.take(i)
                     && let Some(d) = wb.active_document_mut()
                 {
                     d.buffer.paste(&text);
                     d.view.scroll_to_caret = true;
                 }
             }
-            Choice::ClearClipboard => wb.clipboard.clear(),
+            Choice::ClearClipboard => wb.editing.clipboard.clear(),
             Choice::Folder(folder) => wb.open_folder(folder),
             Choice::ForgetRecent => wb.forget_recent(),
             Choice::Closed(path) => wb.reopen_closed_file(&path),
@@ -7506,7 +7524,7 @@ mod tests {
             mode: Mode::Actions,
             ..PaletteState::default()
         };
-        wb.lsp.actions = Some(crate::lsp::Actions {
+        wb.language.lsp.actions = Some(crate::lsp::Actions {
             doc,
             server: 0,
             list: None,
@@ -7521,7 +7539,7 @@ mod tests {
             { "title": "Organize imports", "kind": "source.organizeImports" },
             { "title": "Run", "command": "run" },
         ]));
-        wb.lsp.actions.as_mut().unwrap().list = Some(list);
+        wb.language.lsp.actions.as_mut().unwrap().list = Some(list);
         let (items, _) = palette_items(&mut wb, &mut state, t);
         let shown: Vec<_> = items
             .iter()
@@ -7539,7 +7557,7 @@ mod tests {
         state.query = "extract".into();
         let (items, _) = palette_items(&mut wb, &mut state, t);
         assert_eq!(items[0].choice, Choice::Action(1));
-        wb.lsp.actions.as_mut().unwrap().list = Some(Vec::new());
+        wb.language.lsp.actions.as_mut().unwrap().list = Some(Vec::new());
         assert_eq!(
             palette_items(&mut wb, &mut state, t).1.as_deref(),
             Some(t.actions_none)
@@ -7573,7 +7591,7 @@ mod tests {
             palette_items(&mut wb, &mut state, t).0.is_empty(),
             "none asked"
         );
-        wb.lsp.symbols = Some(crate::lsp::Symbols {
+        wb.language.lsp.symbols = Some(crate::lsp::Symbols {
             doc,
             enc: Encoding::default(),
             list: None,
@@ -7582,7 +7600,7 @@ mod tests {
             palette_items(&mut wb, &mut state, t).1.as_deref(),
             Some(t.symbols_loading)
         );
-        wb.lsp.symbols.as_mut().unwrap().list = Some(vec![
+        wb.language.lsp.symbols.as_mut().unwrap().list = Some(vec![
             symbol("main", 12, "", 0, 0, 3),
             symbol("Workbench", 23, "", 0, 2, 7),
             symbol("new", 6, "Workbench", 1, 3, 7),
@@ -7611,7 +7629,7 @@ mod tests {
         };
         wb.lsp_go_to_symbol(i);
         assert_eq!(wb.docs[0].buffer.caret_position(), (3, 7));
-        wb.lsp.symbols.as_mut().unwrap().list = Some(Vec::new());
+        wb.language.lsp.symbols.as_mut().unwrap().list = Some(Vec::new());
         assert_eq!(
             palette_items(&mut wb, &mut state, t).1.as_deref(),
             Some(t.symbols_none)

@@ -87,7 +87,7 @@ impl Workbench {
         if let Some(ctx) = self.repaint.get() {
             ctx.copy_text(text.clone());
         }
-        self.clipboard.push(&text);
+        self.editing.clipboard.push(&text);
         self.say(
             Level::Info,
             vyron_core::i18n::fill(t.copied_as_markdown, &[&language]),

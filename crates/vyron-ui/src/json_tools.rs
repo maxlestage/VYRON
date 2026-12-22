@@ -96,7 +96,7 @@ impl Workbench {
             && !doc
                 .path
                 .as_deref()
-                .is_some_and(|p| self.lsp.serves(p, formatting))
+                .is_some_and(|p| self.language.lsp.serves(p, formatting))
     }
 
     /// Formats the active document if it is JSON without a server that
@@ -259,14 +259,14 @@ impl Workbench {
             return None;
         }
         let key = (doc.id, doc.buffer.version(), doc.buffer.selection().head);
-        if let Some((k, path)) = &self.json.path
+        if let Some((k, path)) = &self.editing.json.path
             && *k == key
         {
             return Some(path.clone());
         }
         let text = doc.buffer.rope().text();
         let path = json::path_text(&json::path_at(&text, key.2));
-        self.json.path = Some((key, path.clone()));
+        self.editing.json.path = Some((key, path.clone()));
         Some(path)
     }
 
@@ -274,16 +274,16 @@ impl Workbench {
     /// the banner not closed.
     pub(crate) fn json_crammed(&mut self) -> Option<usize> {
         let doc = self.active_document()?;
-        if doc.language != Language::Json || self.json.dismissed.contains(&doc.id) {
+        if doc.language != Language::Json || self.editing.json.dismissed.contains(&doc.id) {
             return None;
         }
         let (id, version) = (doc.id, doc.buffer.version());
         let len = doc.buffer.rope().len_chars();
-        let crammed = match self.json.crammed.get(&id) {
+        let crammed = match self.editing.json.crammed.get(&id) {
             Some(&(v, c)) if v == version => c,
             _ => {
                 let c = len > 400 && crammed_in(doc.buffer.rope());
-                self.json.crammed.insert(id, (version, c));
+                self.editing.json.crammed.insert(id, (version, c));
                 c
             }
         };
@@ -305,15 +305,15 @@ impl Workbench {
             }
             if !self.json_builtin(index, false) {
                 // A server took it: its problems, not these.
-                self.json.owned.remove(&path);
+                self.editing.json.owned.remove(&path);
                 continue;
             }
             open.insert(path.clone());
             let (id, version) = (doc.id, doc.buffer.version());
-            if self.json.checked.get(&id) == Some(&version) {
+            if self.editing.json.checked.get(&id) == Some(&version) {
                 continue;
             }
-            self.json.checked.insert(id, version);
+            self.editing.json.checked.insert(id, version);
             let list = if doc.buffer.rope().len_chars() > MAX_CHECKED {
                 Vec::new()
             } else {
@@ -324,20 +324,20 @@ impl Workbench {
                     .map(|p| diagnostic(doc, t, p))
                     .collect()
             };
-            if list.is_empty() && !self.json.owned.contains(&path) {
+            if list.is_empty() && !self.editing.json.owned.contains(&path) {
                 continue;
             }
-            self.json.owned.insert(path.clone());
-            self.lsp.set_diagnostics(path, list);
+            self.editing.json.owned.insert(path.clone());
+            self.language.lsp.set_diagnostics(path, list);
         }
-        let gone: Vec<PathBuf> = self.json.owned.difference(&open).cloned().collect();
+        let gone: Vec<PathBuf> = self.editing.json.owned.difference(&open).cloned().collect();
         for path in gone {
-            self.json.owned.remove(&path);
-            self.lsp.set_diagnostics(path, Vec::new());
+            self.editing.json.owned.remove(&path);
+            self.language.lsp.set_diagnostics(path, Vec::new());
         }
         let ids: HashSet<u64> = self.docs.iter().map(|d| d.id).collect();
-        self.json.checked.retain(|id, _| ids.contains(id));
-        self.json.crammed.retain(|id, _| ids.contains(id));
+        self.editing.json.checked.retain(|id, _| ids.contains(id));
+        self.editing.json.crammed.retain(|id, _| ids.contains(id));
     }
 }
 
@@ -427,7 +427,7 @@ pub(crate) fn crammed_banner(wb: &mut Workbench, ui: &mut Ui, t: &Strings, color
     }
     if dismiss && let Some(doc) = wb.active_document() {
         let id = doc.id;
-        wb.json.dismissed.insert(id);
+        wb.editing.json.dismissed.insert(id);
     }
 }
 

@@ -495,7 +495,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     );
     if let Some(color) = copied {
         ctx.copy_text(color.clone());
-        wb.clipboard.push(&color);
+        wb.editing.clipboard.push(&color);
         wb.say(Level::Info, fill(t.img_copied, &[&color]));
     }
     if let Some(forward) = step {

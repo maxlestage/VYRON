@@ -402,7 +402,7 @@ impl Workbench {
 
     /// Puts what a program of the terminal copied in the clipboard.
     fn terminal_copy(&mut self, ctx: &egui::Context, text: String) {
-        self.clipboard.push(&text);
+        self.editing.clipboard.push(&text);
         ctx.copy_text(text);
     }
 
@@ -1727,7 +1727,7 @@ mod tests {
     fn a_program_asks_before_it_writes_to_the_clipboard() {
         let mut wb = Workbench::new(crate::Options::default());
         let ctx = egui::Context::default();
-        let copied = |wb: &Workbench| wb.clipboard.items().next().cloned();
+        let copied = |wb: &Workbench| wb.editing.clipboard.items().next().cloned();
 
         // Asked by default, with what it would copy; nothing copied yet.
         running(&mut wb, COPY);
@@ -1748,7 +1748,7 @@ mod tests {
         assert!(wb.running.terminal.clipboard_ask.is_none());
 
         // Never: left, and not asked.
-        wb.clipboard = Default::default();
+        wb.editing.clipboard = Default::default();
         wb.change_settings(|s| s.terminal.clipboard_write = vyron_settings::ClipboardWrite::Never);
         running(&mut wb, COPY);
         let start = std::time::Instant::now();

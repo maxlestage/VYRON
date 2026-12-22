@@ -34,7 +34,7 @@ impl Workbench {
         if let Some(config) = self.paths.as_ref().and_then(|p| p.themes.parent()) {
             dirs.push(config.join("snippets"));
         }
-        if let Some(r) = &self.snippets.read
+        if let Some(r) = &self.editing.snippets.read
             && r.dirs == dirs
             && r.scopes == scopes
             && r.at.elapsed() < FRESH
@@ -63,7 +63,7 @@ impl Workbench {
             }
         }
         let list = Arc::new(list);
-        self.snippets.read = Some(Read {
+        self.editing.snippets.read = Some(Read {
             dirs,
             scopes,
             at: Instant::now(),

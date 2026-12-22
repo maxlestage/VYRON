@@ -45,7 +45,7 @@ impl Workbench {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(PAUSE - rested + 0.02));
             return;
         }
-        let ready = self.lsp.ready;
+        let ready = self.language.lsp.ready;
         let marks = &self.docs[index].view.symbol_marks;
         if let Some((k, at)) = marks.asked
             && k == key

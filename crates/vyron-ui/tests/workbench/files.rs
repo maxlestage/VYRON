@@ -498,7 +498,7 @@ fn a_file_is_compared_with_the_disk_the_copy_and_another_file() {
     h.run();
 
     // With the last copy.
-    h.state_mut().clipboard.push("one\nTWO\nthree\n");
+    h.state_mut().editing.clipboard.push("one\nTWO\nthree\n");
     h.state_mut().run(CommandId::CompareWithClipboard);
     h.run();
     assert_eq!(h.state().compare.left_name, "Last copy");

@@ -6,6 +6,23 @@ use vyron_core::CommandId;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 
+/// What editing the text keeps.
+#[derive(Default)]
+pub struct Editing {
+    /// The last copies made in VYRON, in memory only.
+    pub clipboard: crate::clipboard::History,
+    /// The snippets of the user and of the project, read again now and then.
+    pub(crate) snippets: crate::snippets::Cache,
+    /// The words of the document shown, counted at a version of it.
+    pub(crate) word_stats: Option<((u64, u64), crate::word_count::Stats)>,
+    /// JSON checked and formatted without a server.
+    pub(crate) json: crate::json_tools::JsonState,
+    /// The links of Markdown checked without a server.
+    pub(crate) md_links: crate::markdown_links::LinkCheck,
+    /// The languages the spell checker was last set to.
+    pub(crate) spell_langs: Vec<vyron_insight::spell::Lang>,
+}
+
 impl Workbench {
     /// Runs a command that edits the document in front; false when it is
     /// not one.

@@ -122,7 +122,7 @@ impl Workbench {
     /// is selected in it.
     pub(crate) fn compare_with_clipboard(&mut self) {
         let t = self.strings();
-        let Some(copy) = self.clipboard.items().next().cloned() else {
+        let Some(copy) = self.editing.clipboard.items().next().cloned() else {
             self.say(Level::Info, t.cmp_no_copy.to_owned());
             return;
         };

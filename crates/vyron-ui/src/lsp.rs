@@ -65,7 +65,8 @@ impl NoWords {
 impl Workbench {
     /// The server installed for a language, looked for once.
     fn lsp_find(&mut self, language: Language) -> Option<(&'static Spec, PathBuf)> {
-        self.lsp
+        self.language
+            .lsp
             .found
             .entry(language)
             .or_insert_with(|| {
@@ -83,17 +84,17 @@ impl Workbench {
         doc.path.as_ref()?;
         let language = doc.language;
         if servers::for_language(language).is_empty()
-            || self.lsp.later.contains(&language)
-            || self.lsp.help == Some(language)
+            || self.language.lsp.later.contains(&language)
+            || self.language.lsp.help == Some(language)
             || self.lsp_find(language).is_some()
         {
             return None;
         }
-        if let Some(offer) = self.lsp.offers.get(&language) {
+        if let Some(offer) = self.language.lsp.offers.get(&language) {
             return Some((language, offer.clone()));
         }
         let offer = offer_for(language)?;
-        self.lsp.offers.insert(language, offer.clone());
+        self.language.lsp.offers.insert(language, offer.clone());
         Some((language, offer))
     }
 
@@ -102,18 +103,18 @@ impl Workbench {
     pub(crate) fn lsp_install(&mut self, language: Language, name: &'static str, cmd: String) {
         self.terminal_run(cmd);
         let now = self.repaint.get().map_or(0.0, |c| c.input(|i| i.time));
-        self.lsp.installing = Some(Installing {
+        self.language.lsp.installing = Some(Installing {
             language,
             name,
             since: now,
             looked: now,
         });
-        self.lsp.help = None;
+        self.language.lsp.help = None;
     }
 
     /// While a server installs: is it there yet?
     fn lsp_watch_install(&mut self, ctx: &egui::Context) {
-        let Some(i) = self.lsp.installing.clone() else {
+        let Some(i) = self.language.lsp.installing.clone() else {
             return;
         };
         let now = ctx.input(|x| x.time);
@@ -121,16 +122,16 @@ impl Workbench {
         if now - i.looked < 2.0 {
             return;
         }
-        self.lsp.found.remove(&i.language);
-        self.lsp.told.remove(&i.language);
+        self.language.lsp.found.remove(&i.language);
+        self.language.lsp.told.remove(&i.language);
         if self.lsp_find(i.language).is_some() {
-            self.lsp.installing = None;
-            self.lsp.offers.remove(&i.language);
+            self.language.lsp.installing = None;
+            self.language.lsp.offers.remove(&i.language);
             let t = self.strings();
             self.say(Level::Info, fill(t.lsp_installed, &[&i.name]));
         } else if now - i.since > 30.0 * 60.0 {
-            self.lsp.installing = None;
-        } else if let Some(i) = &mut self.lsp.installing {
+            self.language.lsp.installing = None;
+        } else if let Some(i) = &mut self.language.lsp.installing {
             i.looked = now;
         }
     }
@@ -144,7 +145,7 @@ impl Workbench {
         }
         let doc = &self.docs[index];
         let path = doc.path.clone()?;
-        if let Some(&s) = self.lsp.by_path.get(&path) {
+        if let Some(&s) = self.language.lsp.by_path.get(&path) {
             return Some(s);
         }
         let language = doc.language;
@@ -152,7 +153,7 @@ impl Workbench {
             return None;
         }
         let Some((spec, program)) = self.lsp_find(language) else {
-            if self.lsp.told.insert(language) {
+            if self.language.lsp.told.insert(language) {
                 tracing::info!("no language server for {}", language.name());
             }
             return None;
@@ -160,6 +161,7 @@ impl Workbench {
         let top = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         let root = servers::root_for(&path, spec, top.as_deref());
         let found = self
+            .language
             .lsp
             .servers
             .iter()
@@ -189,11 +191,11 @@ impl Workbench {
                     }
                     Err(e) => server.state = ServerState::Failed(e.to_string()),
                 }
-                self.lsp.servers.push(server);
-                self.lsp.servers.len() - 1
+                self.language.lsp.servers.push(server);
+                self.language.lsp.servers.len() - 1
             }
         };
-        self.lsp.by_path.insert(path, s);
+        self.language.lsp.by_path.insert(path, s);
         Some(s)
     }
 
@@ -205,7 +207,7 @@ impl Workbench {
     fn lsp_sync(&mut self, index: usize, s: usize, now: bool) -> Option<std::time::Duration> {
         let doc = &self.docs[index];
         let path = doc.path.clone()?;
-        let server = &mut self.lsp.servers[s];
+        let server = &mut self.language.lsp.servers[s];
         if server.state != ServerState::Ready {
             return None;
         }
@@ -282,7 +284,7 @@ impl Workbench {
                 self.docs[i]
                     .path
                     .as_ref()
-                    .is_some_and(|p| self.lsp.by_path.get(p) == Some(&s))
+                    .is_some_and(|p| self.language.lsp.by_path.get(p) == Some(&s))
             })
             .collect();
         for i in docs {
@@ -295,15 +297,16 @@ impl Workbench {
         self.lsp_watch_install(ctx);
         // Back in the window: a server may have been installed outside.
         let focused = ctx.input(|i| i.focused);
-        if focused && !self.lsp.was_focused {
-            let chosen = &self.lsp.chosen;
-            self.lsp
+        if focused && !self.language.lsp.was_focused {
+            let chosen = &self.language.lsp.chosen;
+            self.language
+                .lsp
                 .found
                 .retain(|language, s| s.is_some() || chosen.contains(language));
-            self.lsp.offers.clear();
-            self.lsp.told.clear();
+            self.language.lsp.offers.clear();
+            self.language.lsp.told.clear();
         }
-        self.lsp.was_focused = focused;
+        self.language.lsp.was_focused = focused;
         let mut wait: Option<std::time::Duration> = None;
         for i in 0..self.docs.len() {
             if let Some(s) = self.lsp_server_for(i)
@@ -317,7 +320,7 @@ impl Workbench {
         }
         // Files closed.
         let open: HashSet<PathBuf> = self.docs.iter().filter_map(|d| d.path.clone()).collect();
-        for server in &mut self.lsp.servers {
+        for server in &mut self.language.lsp.servers {
             let gone: Vec<PathBuf> = server
                 .open
                 .keys()
@@ -331,9 +334,9 @@ impl Workbench {
                 server.open.remove(&p);
             }
         }
-        self.lsp.by_path.retain(|p, _| open.contains(p));
-        for s in 0..self.lsp.servers.len() {
-            let messages = match &mut self.lsp.servers[s].client {
+        self.language.lsp.by_path.retain(|p, _| open.contains(p));
+        for s in 0..self.language.lsp.servers.len() {
+            let messages = match &mut self.language.lsp.servers[s].client {
                 Some(c) => c.poll(),
                 None => continue,
             };
@@ -341,11 +344,18 @@ impl Workbench {
                 self.lsp_handle(s, m, ctx);
             }
         }
-        if self.lsp.servers.iter().any(|s| !s.progress.is_empty()) {
+        if self
+            .language
+            .lsp
+            .servers
+            .iter()
+            .any(|s| !s.progress.is_empty())
+        {
             ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
         // A request that runs out of time is answered with an error then.
         let deadline = self
+            .language
             .lsp
             .servers
             .iter()
@@ -355,7 +365,7 @@ impl Workbench {
             ctx.request_repaint_after(d.saturating_duration_since(std::time::Instant::now()));
         }
         // A server that does not answer does not keep the file from moving.
-        if let Some(r) = &self.lsp.file_rename {
+        if let Some(r) = &self.language.lsp.file_rename {
             if r.since.elapsed() >= WILL_RENAME_WAIT {
                 self.lsp_finish_file_rename();
             } else {
@@ -367,13 +377,13 @@ impl Workbench {
     fn lsp_handle(&mut self, s: usize, message: Incoming, ctx: &egui::Context) {
         match message {
             Incoming::Response { id, result } => {
-                let server = &mut self.lsp.servers[s];
+                let server = &mut self.language.lsp.servers[s];
                 if id == server.init {
                     match result {
                         Ok(v) => {
                             server.caps = proto::capabilities(&v);
                             server.state = ServerState::Ready;
-                            self.lsp.ready += 1;
+                            self.language.lsp.ready += 1;
                             if let Some(c) = &server.client {
                                 c.notify("initialized", json!({}));
                             }
@@ -388,26 +398,26 @@ impl Workbench {
                     ctx.request_repaint();
                     return;
                 }
-                if let Some(p) = self.lsp.pending.remove(&(s, id)) {
+                if let Some(p) = self.language.lsp.pending.remove(&(s, id)) {
                     if matches!(p, Pending::Agent) {
                         self.lsp_agent_answered(s, id, result.ok());
                         return;
                     }
                     if matches!(p, Pending::Completion { .. })
-                        && self.lsp.last_completion != Some((s, id))
+                        && self.language.lsp.last_completion != Some((s, id))
                     {
                         return;
                     }
                     match result {
                         Ok(v) => self.lsp_answer(s, p, v, ctx),
                         Err(e) => {
-                            tracing::debug!("{}: {e}", self.lsp.servers[s].spec.name);
+                            tracing::debug!("{}: {e}", self.language.lsp.servers[s].spec.name);
                             // Formatting failed: the save goes on all the same.
                             match p {
                                 Pending::FormatThenSave { doc, .. } => self.lsp_save_formatted(doc),
                                 Pending::WillRename => self.lsp_will_rename_answered(None),
                                 Pending::ProjectSymbols { query } => {
-                                    if let Some(p) = &mut self.lsp.project_symbols {
+                                    if let Some(p) = &mut self.language.lsp.project_symbols {
                                         p.list.clear();
                                         p.answered = Some(query);
                                         p.asked = None;
@@ -445,7 +455,7 @@ impl Workbench {
                                 }
                                 // Asked again at the next pause.
                                 Pending::Outline { doc, .. } => {
-                                    if let Some(o) = &mut self.lsp.outline
+                                    if let Some(o) = &mut self.language.lsp.outline
                                         && o.doc == doc
                                     {
                                         o.pending = false;
@@ -453,7 +463,7 @@ impl Workbench {
                                 }
                                 // The palette stops waiting: nothing to offer.
                                 Pending::Actions { doc } => {
-                                    if let Some(actions) = &mut self.lsp.actions
+                                    if let Some(actions) = &mut self.language.lsp.actions
                                         && actions.doc == doc
                                     {
                                         actions.list = Some(Vec::new());
@@ -469,18 +479,21 @@ impl Workbench {
                 "textDocument/publishDiagnostics" => {
                     if let Some((path, list)) = proto::diagnostics(&params) {
                         let path = std::fs::canonicalize(&path).unwrap_or(path);
-                        self.lsp.generation += 1;
-                        self.lsp.changed.insert(path.clone(), self.lsp.generation);
+                        self.language.lsp.generation += 1;
+                        self.language
+                            .lsp
+                            .changed
+                            .insert(path.clone(), self.language.lsp.generation);
                         if list.is_empty() {
-                            self.lsp.diagnostics.remove(&path);
+                            self.language.lsp.diagnostics.remove(&path);
                         } else {
-                            self.lsp.diagnostics.insert(path, list);
+                            self.language.lsp.diagnostics.insert(path, list);
                         }
                     }
                 }
                 "$/progress" => {
                     if let Some(p) = proto::progress(&params) {
-                        let server = &mut self.lsp.servers[s];
+                        let server = &mut self.language.lsp.servers[s];
                         if p.done {
                             server.progress.remove(&p.token);
                         } else {
@@ -500,13 +513,13 @@ impl Workbench {
                         Some(2) => Level::Warn,
                         _ => Level::Info,
                     };
-                    let name = self.lsp.servers[s].spec.name;
+                    let name = self.language.lsp.servers[s].spec.name;
                     self.say(level, format!("{name} : {text}"));
                 }
                 "window/logMessage" => {
                     tracing::debug!(
                         "{}: {}",
-                        self.lsp.servers[s].spec.name,
+                        self.language.lsp.servers[s].spec.name,
                         params["message"].as_str().unwrap_or_default()
                     );
                 }
@@ -544,20 +557,20 @@ impl Workbench {
                         Some(Value::Null)
                     }
                     "workspace/workspaceFolders" => {
-                        let root = &self.lsp.servers[s].root;
+                        let root = &self.language.lsp.servers[s].root;
                         Some(
                             json!([{ "uri": proto::uri(root), "name": root.file_name().map(|n| n.to_string_lossy().into_owned()) }]),
                         )
                     }
                     "workspace/applyEdit" => {
-                        let enc = self.lsp.servers[s].encoding();
+                        let enc = self.language.lsp.servers[s].encoding();
                         let edits = proto::workspace_edit(&params["edit"]);
                         self.lsp_apply_workspace(&edits, enc);
                         Some(json!({ "applied": true }))
                     }
                     _ => None,
                 };
-                if let Some(c) = &self.lsp.servers[s].client {
+                if let Some(c) = &self.language.lsp.servers[s].client {
                     match answer {
                         Some(v) => c.respond(id, v),
                         None => c.respond_error(id, -32601, "not supported by VYRON"),
@@ -584,7 +597,7 @@ impl Workbench {
         let now = std::time::Instant::now();
         let locale = locale(self);
         let waker = self.waker_after();
-        let server = &mut self.lsp.servers[s];
+        let server = &mut self.language.lsp.servers[s];
         let name = server.spec.name;
         tracing::warn!("{name} stopped: {why}");
         server.client = None;
@@ -593,6 +606,7 @@ impl Workbench {
         server.caps = Capabilities::default();
         // Its problems are not true any more.
         let files: Vec<PathBuf> = self
+            .language
             .lsp
             .by_path
             .iter()
@@ -600,12 +614,15 @@ impl Workbench {
             .map(|(p, _)| p.clone())
             .collect();
         for path in files {
-            if self.lsp.diagnostics.remove(&path).is_some() {
-                self.lsp.generation += 1;
-                self.lsp.changed.insert(path, self.lsp.generation);
+            if self.language.lsp.diagnostics.remove(&path).is_some() {
+                self.language.lsp.generation += 1;
+                self.language
+                    .lsp
+                    .changed
+                    .insert(path, self.language.lsp.generation);
             }
         }
-        let server = &mut self.lsp.servers[s];
+        let server = &mut self.language.lsp.servers[s];
         server
             .restarts
             .retain(|t| now.duration_since(*t) < RESTARTS_WITHIN);
@@ -637,8 +654,11 @@ impl Workbench {
     #[doc(hidden)]
     pub fn use_language_server(&mut self, language: Language, program: PathBuf) {
         let spec = servers::for_language(language).first();
-        self.lsp.found.insert(language, spec.map(|s| (s, program)));
-        self.lsp.chosen.insert(language);
+        self.language
+            .lsp
+            .found
+            .insert(language, spec.map(|s| (s, program)));
+        self.language.lsp.chosen.insert(language);
     }
 
     /// Uses no language server for `language`, whatever is installed, for
@@ -646,13 +666,13 @@ impl Workbench {
     /// not come into them.
     #[doc(hidden)]
     pub fn use_no_language_server(&mut self, language: Language) {
-        self.lsp.found.insert(language, None);
-        self.lsp.chosen.insert(language);
+        self.language.lsp.found.insert(language, None);
+        self.language.lsp.chosen.insert(language);
     }
 
     fn lsp_answer(&mut self, s: usize, pending: Pending, v: Value, ctx: &egui::Context) {
         let t = self.strings();
-        let enc = self.lsp.servers[s].encoding();
+        let enc = self.language.lsp.servers[s].encoding();
         match pending {
             Pending::Completion { doc, start } => {
                 let Some(index) = self.active.filter(|&i| self.docs[i].id == doc) else {
@@ -663,31 +683,31 @@ impl Workbench {
                 let d = &self.docs[index];
                 let caret = d.buffer.selection().head;
                 if caret < start {
-                    self.lsp.menu = None;
+                    self.language.lsp.menu = None;
                     return;
                 }
-                let anchor = self.lsp.menu.as_ref().map(|m| m.anchor);
-                self.lsp.menu = Some(Menu {
+                let anchor = self.language.lsp.menu.as_ref().map(|m| m.anchor);
+                self.language.lsp.menu = Some(Menu {
                     doc,
                     server: s,
                     start,
                     items,
                     shown: Vec::new(),
                     selected: 0,
-                    anchor: anchor.unwrap_or(self.lsp_caret_anchor),
+                    anchor: anchor.unwrap_or(self.language.caret_anchor),
                     incomplete,
                 });
                 self.lsp_filter();
             }
             Pending::Hover { doc, range } => {
-                if let Some(card) = &mut self.lsp.card
+                if let Some(card) = &mut self.language.lsp.card
                     && card.doc == doc
                     && card.range == range
                 {
                     card.loading = false;
                     card.help = proto::hover(&v).map(|m| proto::markdown(&m));
                     if card.help.is_none() && card.problems.is_empty() {
-                        self.lsp.card = None;
+                        self.language.lsp.card = None;
                     }
                 }
             }
@@ -737,10 +757,10 @@ impl Workbench {
                 if let Some(from_line) = from_line
                     && !shown.is_empty()
                 {
-                    self.lsp.peek = Some(Peek {
+                    self.language.lsp.peek = Some(Peek {
                         doc,
                         from_line,
-                        at: self.lsp_caret_anchor,
+                        at: self.language.caret_anchor,
                         path: l.path.clone(),
                         position: l.range.start,
                         first,
@@ -764,7 +784,7 @@ impl Workbench {
                 }
             }
             Pending::ProjectSymbols { query } => {
-                if let Some(p) = &mut self.lsp.project_symbols {
+                if let Some(p) = &mut self.language.lsp.project_symbols {
                     p.list = proto::project_symbols(&v);
                     let empty = p.list.is_empty() && !query.is_empty();
                     p.answered = Some(query);
@@ -934,7 +954,7 @@ impl Workbench {
                 ctx.request_repaint();
             }
             Pending::Actions { doc } => {
-                if let Some(actions) = &mut self.lsp.actions
+                if let Some(actions) = &mut self.language.lsp.actions
                     && actions.doc == doc
                 {
                     actions.list = Some(proto::code_actions(&v));
@@ -948,7 +968,7 @@ impl Workbench {
             }
             Pending::Command => {}
             Pending::Symbols { doc } => {
-                if let Some(symbols) = &mut self.lsp.symbols
+                if let Some(symbols) = &mut self.language.lsp.symbols
                     && symbols.doc == doc
                 {
                     symbols.list = Some(proto::symbols(&v));
@@ -1005,7 +1025,7 @@ impl Workbench {
                     .filter(|l| l.range.start.line < lines)
                     .collect();
                 let unresolved = d.view.lens.answered(version, list);
-                if self.lsp.servers[s].caps.code_lens_resolve {
+                if self.language.lsp.servers[s].caps.code_lens_resolve {
                     let lenses = d.view.lens.list.clone();
                     for at in unresolved.into_iter().take(LENSES_RESOLVED) {
                         let pending = Pending::LensResolve { doc, version, at };
@@ -1029,7 +1049,7 @@ impl Workbench {
                 enc,
                 window,
             } => {
-                let Some(legend) = self.lsp.servers[s].caps.semantic_tokens.clone() else {
+                let Some(legend) = self.language.lsp.servers[s].caps.semantic_tokens.clone() else {
                     return;
                 };
                 let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) else {
@@ -1113,7 +1133,7 @@ impl Workbench {
                 ctx.request_repaint();
             }
             Pending::Outline { doc, version } => {
-                if let Some(o) = &mut self.lsp.outline
+                if let Some(o) = &mut self.language.lsp.outline
                     && o.doc == doc
                     && o.version == version
                 {
@@ -1130,14 +1150,15 @@ impl Workbench {
                     .buffer
                     .rope()
                     .char_to_line(self.docs[index].buffer.selection().head);
-                self.lsp.signature = proto::signature(&v).map(|(label, param, help)| Signature {
-                    doc,
-                    label,
-                    param,
-                    help,
-                    at: self.lsp_caret_top,
-                    line,
-                });
+                self.language.lsp.signature =
+                    proto::signature(&v).map(|(label, param, help)| Signature {
+                        doc,
+                        label,
+                        param,
+                        help,
+                        at: self.language.caret_top,
+                        line,
+                    });
             }
         }
         ctx.request_repaint();
@@ -1147,13 +1168,13 @@ impl Workbench {
     /// refers to it (imports, `mod`), to change it with the name. False
     /// when none does: rename at once.
     pub(crate) fn lsp_will_rename(&mut self, from: &Path, to: &Path) -> bool {
-        if self.lsp.file_rename.is_some() {
+        if self.language.lsp.file_rename.is_some() {
             return false;
         }
         let folder = from.is_dir();
-        let asked: Vec<usize> = (0..self.lsp.servers.len())
+        let asked: Vec<usize> = (0..self.language.lsp.servers.len())
             .filter(|&s| {
-                let server = &self.lsp.servers[s];
+                let server = &self.language.lsp.servers[s];
                 matches!(server.state, ServerState::Ready)
                     && server.client.is_some()
                     && proto::filters_match(&server.caps.will_rename, from, folder)
@@ -1171,7 +1192,7 @@ impl Workbench {
                 Pending::WillRename,
             );
         }
-        self.lsp.file_rename = Some(FileRename {
+        self.language.lsp.file_rename = Some(FileRename {
             from: from.to_path_buf(),
             to: to.to_path_buf(),
             waiting: asked.len(),
@@ -1184,7 +1205,7 @@ impl Workbench {
     }
 
     fn lsp_will_rename_answered(&mut self, edits: Option<(Encoding, WorkspaceEdits)>) {
-        let Some(r) = &mut self.lsp.file_rename else {
+        let Some(r) = &mut self.language.lsp.file_rename else {
             return;
         };
         r.edits.extend(edits);
@@ -1197,11 +1218,12 @@ impl Workbench {
     /// The servers answered (or took too long): what refers to the file
     /// changes, then the file is renamed.
     fn lsp_finish_file_rename(&mut self) {
-        let Some(r) = self.lsp.file_rename.take() else {
+        let Some(r) = self.language.lsp.file_rename.take() else {
             return;
         };
         // Answers coming later are too late.
-        self.lsp
+        self.language
+            .lsp
             .pending
             .retain(|_, p| !matches!(p, Pending::WillRename));
         let mut changes = 0;
@@ -1229,7 +1251,7 @@ impl Workbench {
     pub(crate) fn lsp_did_rename(&mut self, from: &Path, to: &Path) {
         let folder = to.is_dir();
         let params = proto::rename_files(&[(from.to_path_buf(), to.to_path_buf())]);
-        for server in &self.lsp.servers {
+        for server in &self.language.lsp.servers {
             if matches!(server.state, ServerState::Ready)
                 && proto::filters_match(&server.caps.did_rename, to, folder)
                 && let Some(c) = &server.client
@@ -1332,7 +1354,7 @@ impl Workbench {
         }
         items.sort_by(|a, b| (&a.0, a.1, a.2).cmp(&(&b.0, b.1, b.2)));
         items.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1 && a.2 == b.2);
-        self.lsp.places = Some(Places { title, items });
+        self.language.lsp.places = Some(Places { title, items });
     }
 
     /// The server of the active document, ready, with its encoding. Says
@@ -1345,7 +1367,7 @@ impl Workbench {
     /// is not woken up for it: the next frame that comes asks again.
     pub(crate) fn lsp_server_starting(&mut self, index: usize) -> bool {
         self.lsp_server_for(index)
-            .is_some_and(|s| self.lsp.servers[s].state == ServerState::Starting)
+            .is_some_and(|s| self.language.lsp.servers[s].state == ServerState::Starting)
     }
 
     fn lsp_active(&mut self, tell: bool) -> Option<(usize, usize)> {
@@ -1357,24 +1379,24 @@ impl Workbench {
                     let t = self.strings();
                     self.say(Level::Info, fill(t.lsp_unsupported, &[&language.name()]));
                 } else {
-                    self.lsp.help = Some(language);
+                    self.language.lsp.help = Some(language);
                 }
             }
             return None;
         };
-        match &self.lsp.servers[s].state {
+        match &self.language.lsp.servers[s].state {
             ServerState::Ready => Some((index, s)),
             ServerState::Starting => {
                 if tell {
                     let t = self.strings();
-                    let name = self.lsp.servers[s].spec.name;
+                    let name = self.language.lsp.servers[s].spec.name;
                     self.say(Level::Info, fill(t.lsp_starting, &[&name]));
                 }
                 None
             }
             ServerState::Failed(_) => {
                 if tell {
-                    self.lsp.help = Some(self.docs[index].language);
+                    self.language.lsp.help = Some(self.docs[index].language);
                 }
                 None
             }
@@ -1390,18 +1412,18 @@ impl Workbench {
     ) -> Option<i64> {
         self.lsp_flush(s);
         let mut asked = None;
-        if let Some(c) = &mut self.lsp.servers[s].client {
+        if let Some(c) = &mut self.language.lsp.servers[s].client {
             let id = c.request(method, params);
             if matches!(pending, Pending::Completion { .. }) {
-                if let Some((old_s, old)) = self.lsp.last_completion
+                if let Some((old_s, old)) = self.language.lsp.last_completion
                     && old_s == s
-                    && self.lsp.pending.remove(&(s, old)).is_some()
+                    && self.language.lsp.pending.remove(&(s, old)).is_some()
                 {
                     c.cancel(old);
                 }
-                self.lsp.last_completion = Some((s, id));
+                self.language.lsp.last_completion = Some((s, id));
             }
-            self.lsp.pending.insert((s, id), pending);
+            self.language.lsp.pending.insert((s, id), pending);
             asked = Some(id);
         }
         asked
@@ -1421,7 +1443,7 @@ impl Workbench {
         };
         let language = path.map(Language::from_path);
         let symbols = path.is_none();
-        let found = self.lsp.servers.iter().position(|server| {
+        let found = self.language.lsp.servers.iter().position(|server| {
             server.client.is_some()
                 && server.state == ServerState::Ready
                 && if symbols {
@@ -1509,14 +1531,14 @@ impl Workbench {
         }
         let ready = self
             .lsp_active(false)
-            .filter(|&(_, s)| self.lsp.servers[s].caps.completion);
+            .filter(|&(_, s)| self.language.lsp.servers[s].caps.completion);
         let Some((index, s)) = ready else {
             if trigger.is_none() && !self.words_complete(tell) && tell {
                 self.lsp_active(true);
             }
             return;
         };
-        let enc = self.lsp.servers[s].encoding();
+        let enc = self.language.lsp.servers[s].encoding();
         let doc = &self.docs[index];
         let caret = doc.buffer.selection().head;
         let start = word_start(doc, caret);
@@ -1554,13 +1576,19 @@ impl Workbench {
             len: doc.buffer.rope().len_chars(),
             version: doc.buffer.version(),
         };
-        if !asked && self.words_none.as_ref().is_some_and(|n| n.still(&now)) {
-            self.words_none = Some(now);
-            self.lsp.menu = None;
+        if !asked
+            && self
+                .language
+                .words_none
+                .as_ref()
+                .is_some_and(|n| n.still(&now))
+        {
+            self.language.words_none = Some(now);
+            self.language.lsp.menu = None;
             return false;
         }
-        self.words_none = None;
-        self.words_read += 1;
+        self.language.words_none = None;
+        self.language.words_read += 1;
         let (current, at) = crate::words::around(doc.buffer.rope(), caret);
         let others: Vec<(String, String)> = self
             .docs
@@ -1577,8 +1605,8 @@ impl Workbench {
             others.iter().map(|(n, t)| (n.as_str(), t.as_str())),
         );
         if words.is_empty() {
-            self.words_none = Some(now);
-            self.lsp.menu = None;
+            self.language.words_none = Some(now);
+            self.language.lsp.menu = None;
             return false;
         }
         let items = words
@@ -1599,19 +1627,19 @@ impl Workbench {
             })
             .collect();
         let doc = self.docs[index].id;
-        let anchor = self.lsp.menu.as_ref().map(|m| m.anchor);
-        self.lsp.menu = Some(Menu {
+        let anchor = self.language.lsp.menu.as_ref().map(|m| m.anchor);
+        self.language.lsp.menu = Some(Menu {
             doc,
             server: usize::MAX,
             start,
             items,
             shown: Vec::new(),
             selected: 0,
-            anchor: anchor.unwrap_or(self.lsp_caret_anchor),
+            anchor: anchor.unwrap_or(self.language.caret_anchor),
             incomplete: false,
         });
         self.lsp_filter();
-        self.lsp.menu.is_some()
+        self.language.lsp.menu.is_some()
     }
 
     /// In a path being typed (`"./assets/lo`), lists the files of its
@@ -1624,10 +1652,10 @@ impl Workbench {
         };
         let doc = &self.docs[index];
         let s = doc.buffer.selection();
-        let in_paths = self.lsp.menu.as_ref().is_some_and(Menu::of_paths);
+        let in_paths = self.language.lsp.menu.as_ref().is_some_and(Menu::of_paths);
         let none = |wb: &mut Workbench| {
             if in_paths {
-                wb.lsp.menu = None;
+                wb.language.lsp.menu = None;
             }
             false
         };
@@ -1664,19 +1692,19 @@ impl Workbench {
                 .collect();
             let start = caret - typed.chars().count();
             let doc = self.docs[index].id;
-            let anchor = self.lsp.menu.as_ref().map(|m| m.anchor);
-            self.lsp.menu = Some(Menu {
+            let anchor = self.language.lsp.menu.as_ref().map(|m| m.anchor);
+            self.language.lsp.menu = Some(Menu {
                 doc,
                 server: PATHS,
                 start,
                 items,
                 shown: Vec::new(),
                 selected: 0,
-                anchor: anchor.unwrap_or(self.lsp_caret_anchor),
+                anchor: anchor.unwrap_or(self.language.caret_anchor),
                 incomplete: false,
             });
             self.lsp_filter();
-            return self.lsp.menu.is_some();
+            return self.language.lsp.menu.is_some();
         }
         let Some(path) = vyron_core::paths::typed(&before) else {
             return none(self);
@@ -1739,15 +1767,15 @@ impl Workbench {
             .collect();
         let start = caret - name.chars().count();
         let doc = self.docs[index].id;
-        let anchor = self.lsp.menu.as_ref().map(|m| m.anchor);
-        self.lsp.menu = Some(Menu {
+        let anchor = self.language.lsp.menu.as_ref().map(|m| m.anchor);
+        self.language.lsp.menu = Some(Menu {
             doc,
             server: PATHS,
             start,
             items,
             shown: Vec::new(),
             selected: 0,
-            anchor: anchor.unwrap_or(self.lsp_caret_anchor),
+            anchor: anchor.unwrap_or(self.language.caret_anchor),
             incomplete: false,
         });
         self.lsp_filter();
@@ -1756,11 +1784,11 @@ impl Workbench {
 
     /// Filters and orders the list for the word typed so far.
     fn lsp_filter(&mut self) {
-        let Some(menu) = &mut self.lsp.menu else {
+        let Some(menu) = &mut self.language.lsp.menu else {
             return;
         };
         let Some(doc) = self.docs.iter().find(|d| d.id == menu.doc) else {
-            self.lsp.menu = None;
+            self.language.lsp.menu = None;
             return;
         };
         let caret = doc.buffer.selection().head;
@@ -1775,13 +1803,13 @@ impl Workbench {
         menu.shown = shown.into_iter().take(300).map(|(_, _, i)| i).collect();
         menu.selected = 0;
         if menu.shown.is_empty() {
-            self.lsp.menu = None;
+            self.language.lsp.menu = None;
         }
     }
 
     /// Puts the chosen completion in the text.
     fn lsp_accept(&mut self) {
-        let Some(menu) = self.lsp.menu.take() else {
+        let Some(menu) = self.language.lsp.menu.take() else {
             return;
         };
         let Some(&i) = menu.shown.get(menu.selected) else {
@@ -1789,6 +1817,7 @@ impl Workbench {
         };
         let item = menu.items[i].clone();
         let enc = self
+            .language
             .lsp
             .servers
             .get(menu.server)
@@ -1871,10 +1900,10 @@ impl Workbench {
         let Some((index, s)) = self.lsp_active(false) else {
             return;
         };
-        if !self.lsp.servers[s].caps.signature {
+        if !self.language.lsp.servers[s].caps.signature {
             return;
         }
-        let enc = self.lsp.servers[s].encoding();
+        let enc = self.language.lsp.servers[s].encoding();
         let doc = &self.docs[index];
         let path = doc.path.clone().unwrap_or_default();
         let params = proto::at(&path, to_lsp(doc, doc.buffer.selection().head, enc));
@@ -1894,7 +1923,7 @@ impl Workbench {
         let Some((index, s)) = self.lsp_active(true) else {
             return;
         };
-        let enc = self.lsp.servers[s].encoding();
+        let enc = self.language.lsp.servers[s].encoding();
         let doc = &self.docs[index];
         let at = at.unwrap_or(doc.buffer.selection().head);
         let path = doc.path.clone().unwrap_or_default();
@@ -1907,7 +1936,7 @@ impl Workbench {
         let Some((index, s)) = self.lsp_active(true) else {
             return;
         };
-        let enc = self.lsp.servers[s].encoding();
+        let enc = self.language.lsp.servers[s].encoding();
         let doc = &self.docs[index];
         let at = doc.buffer.selection().head;
         let path = doc.path.clone().unwrap_or_default();
@@ -1922,18 +1951,18 @@ impl Workbench {
         let Some((index, s)) = self.lsp_active(true) else {
             return;
         };
-        let caps = &self.lsp.servers[s].caps;
+        let caps = &self.language.lsp.servers[s].caps;
         let (offered, method) = match goto {
             Goto::TypeDefinition => (caps.type_definition, "textDocument/typeDefinition"),
             Goto::Implementation => (caps.implementation, "textDocument/implementation"),
         };
         if !offered {
             let t = self.strings();
-            let name = self.lsp.servers[s].spec.name;
+            let name = self.language.lsp.servers[s].spec.name;
             self.say(Level::Info, fill(t.lsp_cannot_go, &[&name]));
             return;
         }
-        let enc = self.lsp.servers[s].encoding();
+        let enc = self.language.lsp.servers[s].encoding();
         let doc = &self.docs[index];
         let at = doc.buffer.selection().head;
         let path = doc.path.clone().unwrap_or_default();
@@ -1947,13 +1976,13 @@ impl Workbench {
         let Some((index, s)) = self.lsp_active(true) else {
             return;
         };
-        if !self.lsp.servers[s].caps.call_hierarchy {
+        if !self.language.lsp.servers[s].caps.call_hierarchy {
             let t = self.strings();
-            let name = self.lsp.servers[s].spec.name;
+            let name = self.language.lsp.servers[s].spec.name;
             self.say(Level::Info, fill(t.lsp_cannot_call, &[&name]));
             return;
         }
-        let enc = self.lsp.servers[s].encoding();
+        let enc = self.language.lsp.servers[s].encoding();
         let doc = &self.docs[index];
         let at = doc.buffer.selection().head;
         let path = doc.path.clone().unwrap_or_default();
@@ -1972,13 +2001,13 @@ impl Workbench {
         let Some((index, s)) = self.lsp_active(true) else {
             return;
         };
-        if !self.lsp.servers[s].caps.type_hierarchy {
+        if !self.language.lsp.servers[s].caps.type_hierarchy {
             let t = self.strings();
-            let name = self.lsp.servers[s].spec.name;
+            let name = self.language.lsp.servers[s].spec.name;
             self.say(Level::Info, fill(t.lsp_cannot_types, &[&name]));
             return;
         }
-        let enc = self.lsp.servers[s].encoding();
+        let enc = self.language.lsp.servers[s].encoding();
         let doc = &self.docs[index];
         let at = doc.buffer.selection().head;
         let path = doc.path.clone().unwrap_or_default();
@@ -2000,7 +2029,7 @@ impl Workbench {
         let Some((index, s)) = self.lsp_active(true) else {
             return;
         };
-        let enc = self.lsp.servers[s].encoding();
+        let enc = self.language.lsp.servers[s].encoding();
         let doc = &self.docs[index];
         let at = doc.buffer.selection().head;
         let word = word_around(doc, at);
@@ -2020,11 +2049,11 @@ impl Workbench {
         // A title of Markdown, without a server: its text, and its links.
         if let Some(text) = self.markdown_title_at_caret() {
             let doc = &self.docs[self.active.unwrap_or_default()];
-            self.lsp.rename = Some(RenameBox {
+            self.language.lsp.rename = Some(RenameBox {
                 doc: doc.id,
                 at: doc.buffer.selection().head,
                 text,
-                pos: self.lsp_caret_anchor,
+                pos: self.language.caret_anchor,
                 focus: true,
             });
             return;
@@ -2039,11 +2068,11 @@ impl Workbench {
             return;
         }
         let text = doc.buffer.rope().slice(word.start, word.end);
-        self.lsp.rename = Some(RenameBox {
+        self.language.lsp.rename = Some(RenameBox {
             doc: doc.id,
             at,
             text,
-            pos: self.lsp_caret_anchor,
+            pos: self.language.caret_anchor,
             focus: true,
         });
     }
@@ -2059,7 +2088,7 @@ impl Workbench {
         if doc.id != doc_id || name.trim().is_empty() {
             return;
         }
-        let enc = self.lsp.servers[s].encoding();
+        let enc = self.language.lsp.servers[s].encoding();
         let path = doc.path.clone().unwrap_or_default();
         let params = proto::rename(&path, to_lsp(doc, at, enc), name.trim());
         self.lsp_request(s, "textDocument/rename", params, Pending::Rename);
@@ -2080,18 +2109,18 @@ impl Workbench {
         let Some((index, s)) = self.lsp_active(true) else {
             return;
         };
-        if !self.lsp.servers[s].caps.symbols {
+        if !self.language.lsp.servers[s].caps.symbols {
             let t = self.strings();
-            let name = self.lsp.servers[s].spec.name;
+            let name = self.language.lsp.servers[s].spec.name;
             self.say(Level::Info, fill(t.lsp_cannot_list_symbols, &[&name]));
             return;
         }
         let doc = &self.docs[index];
         let id = doc.id;
         let params = proto::document(&doc.path.clone().unwrap_or_default());
-        self.lsp.symbols = Some(Symbols {
+        self.language.lsp.symbols = Some(Symbols {
             doc: id,
-            enc: self.lsp.servers[s].encoding(),
+            enc: self.language.lsp.servers[s].encoding(),
             list: None,
         });
         self.lsp_request(
@@ -2117,15 +2146,15 @@ impl Workbench {
         let Some((_, s)) = self.lsp_active(true) else {
             return;
         };
-        if !self.lsp.servers[s].caps.workspace_symbols {
+        if !self.language.lsp.servers[s].caps.workspace_symbols {
             let t = self.strings();
-            let name = self.lsp.servers[s].spec.name;
+            let name = self.language.lsp.servers[s].spec.name;
             self.say(Level::Info, fill(t.lsp_cannot_search_symbols, &[&name]));
             return;
         }
-        self.lsp.project_symbols = Some(ProjectSymbols {
+        self.language.lsp.project_symbols = Some(ProjectSymbols {
             server: s,
-            enc: self.lsp.servers[s].encoding(),
+            enc: self.language.lsp.servers[s].encoding(),
             answered: None,
             asked: None,
             list: Vec::new(),
@@ -2139,7 +2168,7 @@ impl Workbench {
     /// what the list answers already or an answer is awaited (the next
     /// question goes once it comes).
     pub(crate) fn lsp_project_symbols_ask(&mut self, query: &str) {
-        let Some(p) = &self.lsp.project_symbols else {
+        let Some(p) = &self.language.lsp.project_symbols else {
             return;
         };
         let again = p.answered.as_deref() == Some(query)
@@ -2150,10 +2179,10 @@ impl Workbench {
             return;
         }
         let s = p.server;
-        if s >= self.lsp.servers.len() || self.lsp.servers[s].client.is_none() {
+        if s >= self.language.lsp.servers.len() || self.language.lsp.servers[s].client.is_none() {
             return;
         }
-        if let Some(p) = &mut self.lsp.project_symbols {
+        if let Some(p) = &mut self.language.lsp.project_symbols {
             p.asked = Some(query.to_owned());
             p.empty_since = None;
             p.tries = if again { p.tries + 1 } else { 0 };
@@ -2167,7 +2196,7 @@ impl Workbench {
 
     /// Goes to a symbol of the project found in the palette.
     pub(crate) fn lsp_go_to_project_symbol(&mut self, i: usize) {
-        let Some(p) = &self.lsp.project_symbols else {
+        let Some(p) = &self.language.lsp.project_symbols else {
             return;
         };
         let Some(symbol) = p.list.get(i).cloned() else {
@@ -2184,7 +2213,7 @@ impl Workbench {
             return None;
         }
         let (index, s) = self.lsp_active(false)?;
-        if !self.lsp.servers[s].caps.symbols {
+        if !self.language.lsp.servers[s].caps.symbols {
             return None;
         }
         let doc = &self.docs[index];
@@ -2194,7 +2223,7 @@ impl Workbench {
         };
         let params = proto::document(&doc.path.clone().unwrap_or_default());
         self.lsp_request(s, "textDocument/documentSymbol", params, pending);
-        Some(self.lsp.servers[s].encoding())
+        Some(self.language.lsp.servers[s].encoding())
     }
 
     /// Asks the inlay hints of a document, quietly. Returns false if no
@@ -2206,11 +2235,11 @@ impl Workbench {
         let Some((index, s)) = self.lsp_active(false) else {
             return false;
         };
-        if !self.lsp.servers[s].caps.inlay_hints {
+        if !self.language.lsp.servers[s].caps.inlay_hints {
             return false;
         }
         let doc = &self.docs[index];
-        let enc = self.lsp.servers[s].encoding();
+        let enc = self.language.lsp.servers[s].encoding();
         let window = window(doc);
         let lines = window.clone().unwrap_or(0..usize::MAX);
         let params = proto::inlay_hints(
@@ -2236,7 +2265,7 @@ impl Workbench {
         let Some((index, s)) = self.lsp_active(false) else {
             return false;
         };
-        if !self.lsp.servers[s].caps.code_lens {
+        if !self.language.lsp.servers[s].caps.code_lens {
             return false;
         }
         let doc = &self.docs[index];
@@ -2278,7 +2307,7 @@ impl Workbench {
             return;
         }
         let server = self.lsp_server_for(index);
-        let enc = server.map_or(Encoding::Utf16, |s| self.lsp.servers[s].encoding());
+        let enc = server.map_or(Encoding::Utf16, |s| self.language.lsp.servers[s].encoding());
         match command.command.as_str() {
             "rust-analyzer.showReferences" | "editor.action.showReferences" => {
                 let places = proto::lens_locations(&command.arguments);
@@ -2299,7 +2328,13 @@ impl Workbench {
                 }
             }
             name => match server {
-                Some(s) if self.lsp.servers[s].caps.commands.iter().any(|c| c == name) => {
+                Some(s)
+                    if self.language.lsp.servers[s]
+                        .caps
+                        .commands
+                        .iter()
+                        .any(|c| c == name) =>
+                {
                     let params = proto::execute_command(name, &Value::Array(command.arguments));
                     self.lsp_request(s, "workspace/executeCommand", params, Pending::Command);
                 }
@@ -2317,12 +2352,12 @@ impl Workbench {
         let Some((index, s)) = self.lsp_active(false) else {
             return Some(false);
         };
-        let Some(legend) = &self.lsp.servers[s].caps.semantic_tokens else {
+        let Some(legend) = &self.language.lsp.servers[s].caps.semantic_tokens else {
             return Some(false);
         };
         let doc = &self.docs[index];
         let path = doc.path.clone().unwrap_or_default();
-        let enc = self.lsp.servers[s].encoding();
+        let enc = self.language.lsp.servers[s].encoding();
         let window = window(doc);
         let (method, params) = match &window {
             None => ("textDocument/semanticTokens/full", proto::document(&path)),
@@ -2353,10 +2388,10 @@ impl Workbench {
         let Some((index, s)) = self.lsp_active(false) else {
             return false;
         };
-        if !self.lsp.servers[s].caps.document_highlight {
+        if !self.language.lsp.servers[s].caps.document_highlight {
             return false;
         }
-        let enc = self.lsp.servers[s].encoding();
+        let enc = self.language.lsp.servers[s].encoding();
         let doc = &self.docs[index];
         let caret = doc.buffer.selection().head;
         let params = proto::at(
@@ -2393,13 +2428,13 @@ impl Workbench {
         let Some((index, s)) = self.lsp_active(true) else {
             return;
         };
-        if !self.lsp.servers[s].caps.code_actions {
+        if !self.language.lsp.servers[s].caps.code_actions {
             let t = self.strings();
-            let name = self.lsp.servers[s].spec.name;
+            let name = self.language.lsp.servers[s].spec.name;
             self.say(Level::Info, fill(t.lsp_cannot_act, &[&name]));
             return;
         }
-        let enc = self.lsp.servers[s].encoding();
+        let enc = self.language.lsp.servers[s].encoding();
         let doc = &self.docs[index];
         let id = doc.id;
         let path = doc.path.clone().unwrap_or_default();
@@ -2410,6 +2445,7 @@ impl Workbench {
         };
         // The problems on the lines of the selection.
         let problems: Vec<Value> = self
+            .language
             .lsp
             .diagnostics
             .get(&path)
@@ -2421,7 +2457,7 @@ impl Workbench {
             .map(|d| d.raw.clone())
             .collect();
         let params = proto::code_action(&path, range, &problems);
-        self.lsp.actions = Some(Actions {
+        self.language.lsp.actions = Some(Actions {
             doc: id,
             server: s,
             list: None,
@@ -2437,7 +2473,7 @@ impl Workbench {
 
     /// Does an action of the list: its changes, then its command.
     pub(crate) fn lsp_run_action(&mut self, i: usize) {
-        let Some(actions) = &self.lsp.actions else {
+        let Some(actions) = &self.language.lsp.actions else {
             return;
         };
         let s = actions.server;
@@ -2448,7 +2484,7 @@ impl Workbench {
         let Some(action) = actions.list.as_ref().and_then(|l| l.get(i)).cloned() else {
             return;
         };
-        if s < self.lsp.servers.len() {
+        if s < self.language.lsp.servers.len() {
             self.lsp_do_action(s, action, true);
         }
     }
@@ -2456,8 +2492,9 @@ impl Workbench {
     /// Applies the changes of an action and runs its command; asks the
     /// server for its changes first when they are not there yet.
     fn lsp_do_action(&mut self, s: usize, action: proto::CodeAction, may_resolve: bool) {
-        let enc = self.lsp.servers[s].encoding();
-        if action.edit.is_none() && may_resolve && self.lsp.servers[s].caps.resolve_actions {
+        let enc = self.language.lsp.servers[s].encoding();
+        if action.edit.is_none() && may_resolve && self.language.lsp.servers[s].caps.resolve_actions
+        {
             self.lsp_request(s, "codeAction/resolve", action.raw, Pending::Resolve);
             return;
         }
@@ -2474,7 +2511,7 @@ impl Workbench {
     }
 
     pub(crate) fn lsp_go_to_symbol(&mut self, i: usize) {
-        let Some(symbols) = &self.lsp.symbols else {
+        let Some(symbols) = &self.language.lsp.symbols else {
             return;
         };
         let Some(symbol) = symbols.list.as_ref().and_then(|l| l.get(i)) else {
@@ -2499,7 +2536,7 @@ impl Workbench {
             return false;
         };
         self.lsp_sync(index, s, true);
-        let server = &self.lsp.servers[s];
+        let server = &self.language.lsp.servers[s];
         if !matches!(server.state, ServerState::Ready) || !server.caps.formatting {
             return false;
         }
@@ -2509,7 +2546,7 @@ impl Workbench {
         let params = proto::formatting(&path, indent.tab_size, indent.insert_spaces);
         let (id, version) = (doc.id, doc.buffer.version());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        self.lsp.format_saves.insert(id, deadline);
+        self.language.lsp.format_saves.insert(id, deadline);
         let pending = Pending::FormatThenSave { doc: id, version };
         self.lsp_request(s, "textDocument/formatting", params, pending);
         true
@@ -2517,7 +2554,7 @@ impl Workbench {
 
     /// The formatting before a save came (or failed): the save.
     fn lsp_save_formatted(&mut self, doc: u64) {
-        if self.lsp.format_saves.remove(&doc).is_some()
+        if self.language.lsp.format_saves.remove(&doc).is_some()
             && let Some(i) = self.index_of(doc)
         {
             self.write(i, true);
@@ -2526,11 +2563,12 @@ impl Workbench {
 
     /// Saves the documents whose server took too long to format them.
     pub(crate) fn lsp_format_timeouts(&mut self, ctx: &egui::Context) {
-        if self.lsp.format_saves.is_empty() {
+        if self.language.lsp.format_saves.is_empty() {
             return;
         }
         let now = std::time::Instant::now();
         let late: Vec<u64> = self
+            .language
             .lsp
             .format_saves
             .iter()
@@ -2548,9 +2586,9 @@ impl Workbench {
         let Some((index, s)) = self.lsp_active(true) else {
             return;
         };
-        if !self.lsp.servers[s].caps.formatting {
+        if !self.language.lsp.servers[s].caps.formatting {
             let t = self.strings();
-            let name = self.lsp.servers[s].spec.name;
+            let name = self.language.lsp.servers[s].spec.name;
             self.say(Level::Info, fill(t.lsp_cannot_format, &[&name]));
             return;
         }
@@ -2570,13 +2608,13 @@ impl Workbench {
         let Some((index, s)) = self.lsp_active(true) else {
             return;
         };
-        if !self.lsp.servers[s].caps.range_formatting {
+        if !self.language.lsp.servers[s].caps.range_formatting {
             let t = self.strings();
-            let name = self.lsp.servers[s].spec.name;
+            let name = self.language.lsp.servers[s].spec.name;
             self.say(Level::Info, fill(t.lsp_cannot_format_range, &[&name]));
             return;
         }
-        let enc = self.lsp.servers[s].encoding();
+        let enc = self.language.lsp.servers[s].encoding();
         let doc = &self.docs[index];
         let rope = doc.buffer.rope();
         let r = doc.buffer.selection().range();
@@ -2608,13 +2646,13 @@ impl Workbench {
         let Some((index, s)) = self.lsp_active(true) else {
             return;
         };
-        if !self.lsp.servers[s].caps.code_actions {
+        if !self.language.lsp.servers[s].caps.code_actions {
             let t = self.strings();
-            let name = self.lsp.servers[s].spec.name;
+            let name = self.language.lsp.servers[s].spec.name;
             self.say(Level::Info, fill(t.lsp_cannot_act, &[&name]));
             return;
         }
-        let enc = self.lsp.servers[s].encoding();
+        let enc = self.language.lsp.servers[s].encoding();
         let doc = &self.docs[index];
         let rope = doc.buffer.rope();
         let range = proto::Range {
@@ -2638,7 +2676,7 @@ impl Workbench {
         };
         let doc = &self.docs[index];
         let at = doc.buffer.selection().head;
-        let pos = self.lsp_caret_anchor;
+        let pos = self.language.caret_anchor;
         self.lsp_open_card(index, at, pos, true);
     }
 
@@ -2696,7 +2734,7 @@ impl Workbench {
         let mut loading = false;
         // The help to install a server would hide the picture.
         if let Some((index, s)) = self.lsp_active(keyboard && image.is_none() && help.is_none())
-            && self.lsp.servers[s].caps.hover
+            && self.language.lsp.servers[s].caps.hover
             && !self.docs[index]
                 .buffer
                 .rope()
@@ -2704,7 +2742,7 @@ impl Workbench {
                 .trim()
                 .is_empty()
         {
-            let enc = self.lsp.servers[s].encoding();
+            let enc = self.language.lsp.servers[s].encoding();
             let doc = &self.docs[index];
             let path = doc.path.clone().unwrap_or_default();
             let params = proto::at(&path, to_lsp(doc, at, enc));
@@ -2716,10 +2754,10 @@ impl Workbench {
             loading = true;
         }
         if problems.is_empty() && !loading && image.is_none() && help.is_none() {
-            self.lsp.card = None;
+            self.language.lsp.card = None;
             return;
         }
-        self.lsp.card = Some(Card {
+        self.language.lsp.card = Some(Card {
             doc: doc_id,
             range,
             at: pos,
@@ -2769,24 +2807,25 @@ impl Workbench {
         let doc = &mut self.docs[index];
         doc.buffer.set_caret(target, false);
         doc.view.scroll_to_caret = true;
-        self.lsp.pending_card = true;
+        self.language.lsp.pending_card = true;
     }
 
     /// Stops the servers; they start again as files need them.
     pub(crate) fn lsp_restart(&mut self) {
-        self.lsp.servers.clear();
-        self.lsp.by_path.clear();
-        self.lsp.pending.clear();
-        let chosen = &self.lsp.chosen;
-        self.lsp
+        self.language.lsp.servers.clear();
+        self.language.lsp.by_path.clear();
+        self.language.lsp.pending.clear();
+        let chosen = &self.language.lsp.chosen;
+        self.language
+            .lsp
             .found
             .retain(|language, _| chosen.contains(language));
-        self.lsp.told.clear();
-        self.lsp.diagnostics.clear();
-        self.lsp.changed.clear();
-        self.lsp.generation += 1;
-        self.lsp.menu = None;
-        self.lsp.card = None;
+        self.language.lsp.told.clear();
+        self.language.lsp.diagnostics.clear();
+        self.language.lsp.changed.clear();
+        self.language.lsp.generation += 1;
+        self.language.lsp.menu = None;
+        self.language.lsp.card = None;
         let t = self.strings();
         self.say(Level::Info, t.lsp_restarted.to_owned());
     }
@@ -2799,7 +2838,7 @@ pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize) {
     let generation = doc
         .path
         .as_ref()
-        .and_then(|p| wb.lsp.changed.get(p))
+        .and_then(|p| wb.language.lsp.changed.get(p))
         .copied()
         .unwrap_or(0);
     let key = (generation, doc.buffer.version());
@@ -2833,14 +2872,14 @@ pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize) {
         let enc = doc
             .path
             .as_ref()
-            .and_then(|p| wb.lsp.by_path.get(p))
-            .and_then(|&s| wb.lsp.servers.get(s))
+            .and_then(|p| wb.language.lsp.by_path.get(p))
+            .and_then(|&s| wb.language.lsp.servers.get(s))
             .map(Server::encoding)
             .unwrap_or_default();
         let marks: Vec<Mark> = doc
             .path
             .as_ref()
-            .and_then(|p| wb.lsp.diagnostics.get(p))
+            .and_then(|p| wb.language.lsp.diagnostics.get(p))
             .map(|list| {
                 let mut m: Vec<Mark> = list
                     .iter()
@@ -2876,12 +2915,13 @@ pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize) {
         return;
     }
     let menu_open = wb
+        .language
         .lsp
         .menu
         .as_ref()
         .is_some_and(|m| m.doc == wb.docs[index].id);
     // A list of words leaves Enter to the text: one writes on.
-    let of_words = wb.lsp.menu.as_ref().is_some_and(Menu::of_words);
+    let of_words = wb.language.lsp.menu.as_ref().is_some_and(Menu::of_words);
     // In a Markdown table, Tab goes to the next cell, past a list of words.
     let in_table = of_words && crate::markdown_tools::caret_in_table(&wb.docs[index]);
     let mut accept = false;
@@ -2922,25 +2962,27 @@ pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize) {
                 }
                 return false;
             }
-            if *key == Key::Escape && (wb.lsp.card.is_some() || wb.lsp.signature.is_some()) {
+            if *key == Key::Escape
+                && (wb.language.lsp.card.is_some() || wb.language.lsp.signature.is_some())
+            {
                 close_cards = true;
                 return false;
             }
             true
         });
     });
-    if let Some(menu) = &mut wb.lsp.menu {
+    if let Some(menu) = &mut wb.language.lsp.menu {
         let n = menu.shown.len() as i32;
         if n > 0 && step != 0 {
             menu.selected = (menu.selected as i32 + step).rem_euclid(n) as usize;
         }
     }
     if close_menu {
-        wb.lsp.menu = None;
+        wb.language.lsp.menu = None;
     }
     if close_cards {
-        wb.lsp.card = None;
-        wb.lsp.signature = None;
+        wb.language.lsp.card = None;
+        wb.language.lsp.signature = None;
     }
     if accept {
         wb.lsp_accept();
@@ -2957,8 +2999,8 @@ pub(crate) fn after_editor(
 ) {
     let now = ui.input(|i| i.time);
     if let Some(caret) = out.caret {
-        wb.lsp_caret_anchor = caret.left_bottom() + vec2(0.0, 2.0);
-        wb.lsp_caret_top = caret.left_top();
+        wb.language.caret_anchor = caret.left_bottom() + vec2(0.0, 2.0);
+        wb.language.caret_top = caret.left_top();
     }
     let doc_id = wb.docs[index].id;
     let caret = wb.docs[index].buffer.selection().head;
@@ -2969,8 +3011,8 @@ pub(crate) fn after_editor(
         let (triggers, sig_triggers) = wb.docs[index]
             .path
             .as_ref()
-            .and_then(|p| wb.lsp.by_path.get(p))
-            .and_then(|&s| wb.lsp.servers.get(s))
+            .and_then(|p| wb.language.lsp.by_path.get(p))
+            .and_then(|&s| wb.language.lsp.servers.get(s))
             .map(|s| {
                 (
                     s.caps.completion_triggers.clone(),
@@ -2983,30 +3025,38 @@ pub(crate) fn after_editor(
         let path_typed = match typed {
             Some(c) if c.is_whitespace() => false,
             Some(_) => wb.paths_complete(),
-            None => wb.lsp.menu.as_ref().is_some_and(Menu::of_paths) && wb.paths_complete(),
+            None => {
+                wb.language.lsp.menu.as_ref().is_some_and(Menu::of_paths) && wb.paths_complete()
+            }
         };
         match typed {
             _ if path_typed => {}
             Some(c) if triggers.contains(&c) => {
-                wb.lsp.menu = None;
+                wb.language.lsp.menu = None;
                 wb.lsp_complete(Some(c), false);
             }
             Some(c)
-                if word_char(c) && !c.is_ascii_digit() || word_char(c) && wb.lsp.menu.is_some() =>
+                if word_char(c) && !c.is_ascii_digit()
+                    || word_char(c) && wb.language.lsp.menu.is_some() =>
             {
-                let refilter = wb.lsp.menu.as_ref().is_some_and(|m| m.doc == doc_id);
-                if refilter && !wb.lsp.menu.as_ref().is_some_and(|m| m.incomplete) {
+                let refilter = wb
+                    .language
+                    .lsp
+                    .menu
+                    .as_ref()
+                    .is_some_and(|m| m.doc == doc_id);
+                if refilter && !wb.language.lsp.menu.as_ref().is_some_and(|m| m.incomplete) {
                     wb.lsp_filter();
                 } else {
                     wb.lsp_complete(None, false);
                 }
             }
-            Some(_) => wb.lsp.menu = None,
+            Some(_) => wb.language.lsp.menu = None,
             None => {
                 // Erased: the list follows, or closes before its word.
-                if let Some(m) = &wb.lsp.menu {
+                if let Some(m) = &wb.language.lsp.menu {
                     if caret <= m.start {
-                        wb.lsp.menu = None;
+                        wb.language.lsp.menu = None;
                     } else {
                         wb.lsp_filter();
                     }
@@ -3017,53 +3067,53 @@ pub(crate) fn after_editor(
             if sig_triggers.contains(&c) {
                 wb.lsp_signature();
             } else if c == ')' {
-                wb.lsp.signature = None;
+                wb.language.lsp.signature = None;
             }
         }
-        if wb.lsp.card.as_ref().is_some_and(|c| c.keyboard) {
-            wb.lsp.card = None;
+        if wb.language.lsp.card.as_ref().is_some_and(|c| c.keyboard) {
+            wb.language.lsp.card = None;
         }
     }
     // The caret left the word of the list, or the line of the signature.
-    if let Some(m) = &wb.lsp.menu
+    if let Some(m) = &wb.language.lsp.menu
         && (m.doc != doc_id || caret < m.start || {
             let doc = &wb.docs[index];
             let rope = doc.buffer.rope();
             rope.char_to_line(caret) != rope.char_to_line(m.start)
         })
     {
-        wb.lsp.menu = None;
+        wb.language.lsp.menu = None;
     }
-    if let Some(sig) = &wb.lsp.signature {
+    if let Some(sig) = &wb.language.lsp.signature {
         let line = wb.docs[index].buffer.rope().char_to_line(caret);
         if sig.doc != doc_id || line != sig.line {
-            wb.lsp.signature = None;
+            wb.language.lsp.signature = None;
         }
     }
-    if let Some(card) = &wb.lsp.card
+    if let Some(card) = &wb.language.lsp.card
         && card.keyboard
         && (card.doc != doc_id || card.caret != caret)
     {
-        wb.lsp.card = None;
+        wb.language.lsp.card = None;
     }
-    if std::mem::take(&mut wb.lsp.pending_card) {
+    if std::mem::take(&mut wb.language.lsp.pending_card) {
         wb.lsp_hover_at_caret();
     }
 
     // A click puts the card of the pointer away.
     if ui.input(|i| i.pointer.any_pressed()) && !over_card_now(wb, ui) {
-        if wb.lsp.card.as_ref().is_some_and(|c| !c.keyboard) {
-            wb.lsp.card = None;
+        if wb.language.lsp.card.as_ref().is_some_and(|c| !c.keyboard) {
+            wb.language.lsp.card = None;
         }
-        wb.lsp.resting = None;
-        wb.lsp.clicked_at = ui.input(|i| i.pointer.hover_pos());
+        wb.language.lsp.resting = None;
+        wb.language.lsp.clicked_at = ui.input(|i| i.pointer.hover_pos());
     }
-    if let Some(at) = wb.lsp.clicked_at
+    if let Some(at) = wb.language.lsp.clicked_at
         && ui
             .input(|i| i.pointer.hover_pos())
             .is_none_or(|p| p.distance(at) > 4.0)
     {
-        wb.lsp.clicked_at = None;
+        wb.language.lsp.clicked_at = None;
     }
 
     // Control+click: a link is followed, a name leads to its definition.
@@ -3084,31 +3134,33 @@ pub(crate) fn after_editor(
     // The pointer resting on a word.
     let over_card = over_card_now(wb, ui);
     match out.hover {
-        Some((at, pos)) if !ui.input(|i| i.pointer.any_down()) && wb.lsp.clicked_at.is_none() => {
+        Some((at, pos))
+            if !ui.input(|i| i.pointer.any_down()) && wb.language.lsp.clicked_at.is_none() =>
+        {
             let doc = &wb.docs[index];
             let mut range = word_around(doc, at);
             if range.is_empty() {
                 range = at..at + 1;
             }
             let same_card =
-                wb.lsp.card.as_ref().is_some_and(|c| {
+                wb.language.lsp.card.as_ref().is_some_and(|c| {
                     c.doc == doc_id && (c.range == range || c.range.contains(&at))
                 });
             let rested = (doc_id, range.clone(), doc.buffer.version());
             if same_card || over_card {
-                wb.lsp.resting = None;
-            } else if wb.lsp.rested.as_ref() == Some(&rested) {
+                wb.language.lsp.resting = None;
+            } else if wb.language.lsp.rested.as_ref() == Some(&rested) {
                 // Already asked about this word.
-                wb.lsp.resting = None;
+                wb.language.lsp.resting = None;
             } else {
-                if wb.lsp.card.as_ref().is_some_and(|c| !c.keyboard) {
-                    wb.lsp.card = None;
+                if wb.language.lsp.card.as_ref().is_some_and(|c| !c.keyboard) {
+                    wb.language.lsp.card = None;
                 }
-                match &wb.lsp.resting {
+                match &wb.language.lsp.resting {
                     Some((d, r, since)) if *d == doc_id && *r == range => {
                         if now - since > 0.45 {
-                            wb.lsp.resting = None;
-                            wb.lsp.rested = Some(rested);
+                            wb.language.lsp.resting = None;
+                            wb.language.lsp.rested = Some(rested);
                             wb.lsp_open_card(index, at, pos + vec2(0.0, 18.0), false);
                         } else {
                             ui.ctx()
@@ -3116,7 +3168,7 @@ pub(crate) fn after_editor(
                         }
                     }
                     _ => {
-                        wb.lsp.resting = Some((doc_id, range, now));
+                        wb.language.lsp.resting = Some((doc_id, range, now));
                         ui.ctx()
                             .request_repaint_after(std::time::Duration::from_millis(480));
                     }
@@ -3124,19 +3176,20 @@ pub(crate) fn after_editor(
             }
         }
         _ => {
-            wb.lsp.resting = None;
+            wb.language.lsp.resting = None;
             if !over_card {
-                wb.lsp.rested = None;
+                wb.language.lsp.rested = None;
             }
-            if !over_card && wb.lsp.card.as_ref().is_some_and(|c| !c.keyboard) {
-                wb.lsp.card = None;
+            if !over_card && wb.language.lsp.card.as_ref().is_some_and(|c| !c.keyboard) {
+                wb.language.lsp.card = None;
             }
         }
     }
 }
 
 fn over_card_now(wb: &Workbench, ui: &Ui) -> bool {
-    wb.lsp
+    wb.language
+        .lsp
         .card_rect
         .zip(ui.input(|i| i.pointer.hover_pos()))
         .is_some_and(|(r, p)| r.expand(6.0).contains(p))
@@ -3163,7 +3216,7 @@ fn completion_menu(
     font_size: f32,
     screen: Rect,
 ) {
-    let Some(menu) = &wb.lsp.menu else {
+    let Some(menu) = &wb.language.lsp.menu else {
         return;
     };
     let of_words = menu.of_words();
@@ -3320,7 +3373,7 @@ fn completion_menu(
             });
     }
     if let Some(k) = chosen {
-        if let Some(m) = &mut wb.lsp.menu {
+        if let Some(m) = &mut wb.language.lsp.menu {
             m.selected = k;
         }
         wb.lsp_accept();
@@ -3336,23 +3389,23 @@ fn hover_card(
     font_size: f32,
     screen: Rect,
 ) {
-    let Some(card) = &wb.lsp.card else {
-        wb.lsp.card_rect = None;
+    let Some(card) = &wb.language.lsp.card else {
+        wb.language.lsp.card_rect = None;
         return;
     };
-    if wb.lsp.menu.is_some()
-        || wb.lsp.rename.is_some()
-        || wb.lsp.places.is_some()
-        || wb.lsp.help.is_some()
+    if wb.language.lsp.menu.is_some()
+        || wb.language.lsp.rename.is_some()
+        || wb.language.lsp.places.is_some()
+        || wb.language.lsp.help.is_some()
     {
-        wb.lsp.card_rect = None;
+        wb.language.lsp.card_rect = None;
         return;
     }
     let width = 460.0;
     let mut at = card.at;
     at.x = at.x.min(screen.right() - width - 20.0).max(screen.left());
     // The texture of its picture, made once.
-    if let Some(card) = &mut wb.lsp.card
+    if let Some(card) = &mut wb.language.lsp.card
         && let Some(image) = &mut card.image
         && image.texture.is_none()
         && let Ok(read) = &image.read
@@ -3363,7 +3416,7 @@ fn hover_card(
             egui::TextureOptions::LINEAR,
         ));
     }
-    let Some(card) = &wb.lsp.card else {
+    let Some(card) = &wb.language.lsp.card else {
         return;
     };
     let r = egui::Area::new(Id::unique("vyron-hover"))
@@ -3414,19 +3467,19 @@ fn hover_card(
     // Below the bottom of the screen: above the word instead.
     let rect = r.response.rect;
     if rect.bottom() > screen.bottom()
-        && let Some(card) = &mut wb.lsp.card
+        && let Some(card) = &mut wb.language.lsp.card
     {
         card.at.y = (card.at.y - rect.height() - 26.0).max(screen.top());
     }
     // Its size follows its text one frame late: draw again until it settles.
-    if wb.lsp.card_rect.map(|r| r.size()) != Some(rect.size()) {
+    if wb.language.lsp.card_rect.map(|r| r.size()) != Some(rect.size()) {
         ctx.request_repaint();
     }
-    wb.lsp.card_rect = Some(rect);
+    wb.language.lsp.card_rect = Some(rect);
 }
 
 fn signature_card(wb: &mut Workbench, ctx: &egui::Context, colors: &Palette, font_size: f32) {
-    let Some(sig) = &wb.lsp.signature else {
+    let Some(sig) = &wb.language.lsp.signature else {
         return;
     };
     let font = FontId::monospace(font_size * 0.92);
@@ -3479,7 +3532,7 @@ fn peek_card(
     font_size: f32,
     screen: Rect,
 ) {
-    let Some(peek) = &wb.lsp.peek else {
+    let Some(peek) = &wb.language.lsp.peek else {
         return;
     };
     // The card goes with its line: another document or another line, and
@@ -3489,7 +3542,7 @@ fn peek_card(
         .filter(|d| d.id == peek.doc)
         .map(|d| d.buffer.caret_position().0);
     if here != Some(peek.from_line) {
-        wb.lsp.peek = None;
+        wb.language.lsp.peek = None;
         return;
     }
     let (mut open, mut close) = (false, false);
@@ -3592,17 +3645,17 @@ fn peek_card(
         close = true;
     }
     if open {
-        let peek = wb.lsp.peek.take();
+        let peek = wb.language.lsp.peek.take();
         if let Some(p) = peek {
             wb.lsp_open_location(&p.path, p.position, p.encoding);
         }
     } else if close {
-        wb.lsp.peek = None;
+        wb.language.lsp.peek = None;
     }
 }
 
 fn rename_box(wb: &mut Workbench, ctx: &egui::Context, t: &Strings, colors: &Palette) {
-    let Some(rb) = &mut wb.lsp.rename else {
+    let Some(rb) = &mut wb.language.lsp.rename else {
         return;
     };
     let mut done = None;
@@ -3649,17 +3702,17 @@ fn rename_box(wb: &mut Workbench, ctx: &egui::Context, t: &Strings, colors: &Pal
             });
         });
     if let Some((name, doc, at)) = done {
-        wb.lsp.rename = None;
+        wb.language.lsp.rename = None;
         wb.lsp_finish_rename(name, doc, at);
         wb.focus_editor = true;
     } else if cancel {
-        wb.lsp.rename = None;
+        wb.language.lsp.rename = None;
         wb.focus_editor = true;
     }
 }
 
 fn places_window(wb: &mut Workbench, ctx: &egui::Context, t: &Strings, colors: &Palette) {
-    let Some(places) = &wb.lsp.places else {
+    let Some(places) = &wb.language.lsp.places else {
         return;
     };
     let screen = ctx.content_rect();
@@ -3730,15 +3783,15 @@ fn places_window(wb: &mut Workbench, ctx: &egui::Context, t: &Strings, colors: &
         });
     if let Some(k) = go {
         let (path, line, column, _) = places.items[k].clone();
-        wb.lsp.places = None;
+        wb.language.lsp.places = None;
         wb.open_at(path, line, column);
     } else if close {
-        wb.lsp.places = None;
+        wb.language.lsp.places = None;
     }
 }
 
 fn install_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    let Some(language) = wb.lsp.help else {
+    let Some(language) = wb.language.lsp.help else {
         return;
     };
     let screen = ctx.content_rect();
@@ -3750,8 +3803,8 @@ fn install_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, 
     let server = wb
         .active_document()
         .and_then(|d| d.path.as_ref())
-        .and_then(|p| wb.lsp.by_path.get(p))
-        .and_then(|&s| wb.lsp.servers.get(s));
+        .and_then(|p| wb.language.lsp.by_path.get(p))
+        .and_then(|&s| wb.language.lsp.servers.get(s));
     let state = server.map(|s| {
         (
             s.spec.name,
@@ -3903,20 +3956,20 @@ fn install_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, 
         wb.lsp_install(language, name, cmd);
     }
     if retry {
-        wb.lsp.found.remove(&language);
-        wb.lsp.told.remove(&language);
-        wb.lsp.help = None;
+        wb.language.lsp.found.remove(&language);
+        wb.language.lsp.told.remove(&language);
+        wb.language.lsp.help = None;
         if wb.lsp_find(language).is_none() {
             let t = wb.strings();
             wb.say(Level::Warn, fill(t.lsp_still_missing, &[&language.name()]));
         }
     }
     if restart {
-        wb.lsp.help = None;
+        wb.language.lsp.help = None;
         wb.lsp_restart();
     }
     if close {
-        wb.lsp.help = None;
+        wb.language.lsp.help = None;
     }
 }
 
@@ -3925,6 +3978,7 @@ fn install_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, 
 pub(crate) fn install_banner(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
     let language = wb.active_document().map(|d| d.language);
     let installing = wb
+        .language
         .lsp
         .installing
         .as_ref()
@@ -4011,10 +4065,10 @@ pub(crate) fn install_banner(wb: &mut Workbench, ui: &mut Ui, t: &Strings, color
     }
     if let Some(language) = language {
         if how {
-            wb.lsp.help = Some(language);
+            wb.language.lsp.help = Some(language);
         }
         if later {
-            wb.lsp.later.insert(language);
+            wb.language.lsp.later.insert(language);
         }
     }
 }
@@ -4031,8 +4085,8 @@ pub(crate) fn status_item(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: 
     let server = doc
         .path
         .as_ref()
-        .and_then(|p| wb.lsp.by_path.get(p))
-        .and_then(|&s| wb.lsp.servers.get(s));
+        .and_then(|p| wb.language.lsp.by_path.get(p))
+        .and_then(|&s| wb.language.lsp.servers.get(s));
     let served = server.is_some();
     let small = |s: String, c: Color32| RichText::new(s).size(11.5).color(c);
     let (text, color, hint) = match server {
@@ -4100,14 +4154,14 @@ pub(crate) fn status_item(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: 
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(hint);
     if r.clicked() && (served || language != Language::Json) {
-        wb.lsp.help = Some(language);
+        wb.language.lsp.help = Some(language);
     }
 }
 
 /// The problems of the files, in the bottom panel.
 pub(crate) fn problems_view(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
     let top = wb.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
-    let mut files: Vec<(&PathBuf, &Vec<Diagnostic>)> = wb.lsp.diagnostics.iter().collect();
+    let mut files: Vec<(&PathBuf, &Vec<Diagnostic>)> = wb.language.lsp.diagnostics.iter().collect();
     files.sort_by_key(|(p, list)| {
         (
             list.iter()
@@ -4205,10 +4259,11 @@ pub(crate) fn problems_view(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors
         });
     if let Some((path, p)) = go {
         let enc = wb
+            .language
             .lsp
             .by_path
             .get(&path)
-            .and_then(|&s| wb.lsp.servers.get(s))
+            .and_then(|&s| wb.language.lsp.servers.get(s))
             .map(Server::encoding)
             .unwrap_or_default();
         wb.lsp_open_location(&path, p, enc);

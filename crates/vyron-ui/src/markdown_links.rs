@@ -23,7 +23,10 @@ impl Workbench {
     pub(crate) fn markdown_title_at_caret(&self) -> Option<String> {
         let doc = &self.docs[self.active?];
         if doc.language != Language::Markdown
-            || doc.path.as_ref().is_some_and(|p| self.lsp.serves(p, false))
+            || doc
+                .path
+                .as_ref()
+                .is_some_and(|p| self.language.lsp.serves(p, false))
         {
             return None;
         }
@@ -46,7 +49,10 @@ impl Workbench {
         };
         let doc = &self.docs[index];
         if doc.language != Language::Markdown
-            || doc.path.as_ref().is_some_and(|p| self.lsp.serves(p, false))
+            || doc
+                .path
+                .as_ref()
+                .is_some_and(|p| self.language.lsp.serves(p, false))
         {
             return false;
         }
@@ -130,7 +136,7 @@ impl Workbench {
                 }
             }
         }
-        self.md_links.checked.clear();
+        self.editing.md_links.checked.clear();
         let t = self.strings();
         self.say(Level::Info, fill(t.md_title_renamed, &[&changes, &changed]));
         true
@@ -147,7 +153,7 @@ impl Workbench {
         let Some(path) = doc.path.clone() else {
             return false;
         };
-        if doc.language != Language::Markdown || self.lsp.serves(&path, false) {
+        if doc.language != Language::Markdown || self.language.lsp.serves(&path, false) {
             return false;
         }
         let rope = doc.buffer.rope();
@@ -241,18 +247,18 @@ impl Workbench {
             let Some(path) = doc.path.clone() else {
                 continue;
             };
-            if doc.language != Language::Markdown || self.lsp.serves(&path, false) {
+            if doc.language != Language::Markdown || self.language.lsp.serves(&path, false) {
                 continue;
             }
             open.insert(path.clone());
             let (id, version) = (doc.id, doc.buffer.version());
-            if let Some(&(v, when)) = self.md_links.checked.get(&id)
+            if let Some(&(v, when)) = self.editing.md_links.checked.get(&id)
                 && v == version
                 && now.duration_since(when) < AGAIN
             {
                 continue;
             }
-            self.md_links.checked.insert(id, (version, now));
+            self.editing.md_links.checked.insert(id, (version, now));
             let list: Vec<Diagnostic> = match path.parent() {
                 Some(base) if doc.buffer.rope().len_chars() <= MAX_CHECKED => {
                     let text = doc.buffer.rope().text();
@@ -264,27 +270,36 @@ impl Workbench {
                 }
                 _ => Vec::new(),
             };
-            let had = self.md_links.owned.contains(&path);
+            let had = self.editing.md_links.owned.contains(&path);
             if list.is_empty() && !had {
                 continue;
             }
-            let same = had && self.lsp.diagnostics.get(&path) == Some(&list);
+            let same = had && self.language.lsp.diagnostics.get(&path) == Some(&list);
             if list.is_empty() {
-                self.md_links.owned.remove(&path);
+                self.editing.md_links.owned.remove(&path);
             } else {
-                self.md_links.owned.insert(path.clone());
+                self.editing.md_links.owned.insert(path.clone());
             }
             if !same {
-                self.lsp.set_diagnostics(path, list);
+                self.language.lsp.set_diagnostics(path, list);
             }
         }
-        let gone: Vec<PathBuf> = self.md_links.owned.difference(&open).cloned().collect();
+        let gone: Vec<PathBuf> = self
+            .editing
+            .md_links
+            .owned
+            .difference(&open)
+            .cloned()
+            .collect();
         for path in gone {
-            self.md_links.owned.remove(&path);
-            self.lsp.set_diagnostics(path, Vec::new());
+            self.editing.md_links.owned.remove(&path);
+            self.language.lsp.set_diagnostics(path, Vec::new());
         }
         let ids: HashSet<u64> = self.docs.iter().map(|d| d.id).collect();
-        self.md_links.checked.retain(|id, _| ids.contains(id));
+        self.editing
+            .md_links
+            .checked
+            .retain(|id, _| ids.contains(id));
     }
 
     /// `from` was renamed or moved to `to`: the links of the Markdown files
@@ -325,7 +340,7 @@ impl Workbench {
             move |cancel| follow_on_disk(&scope, &open, (&from, &to), &count, cancel),
             self.waker(),
         );
-        self.md_links.following.push(Following {
+        self.editing.md_links.following.push(Following {
             job,
             looked,
             open: (links, files),
@@ -335,18 +350,18 @@ impl Workbench {
     /// Says what the updates of the links that are over changed.
     pub(crate) fn markdown_links_followed(&mut self) {
         let mut i = 0;
-        while i < self.md_links.following.len() {
-            let Some(done) = self.md_links.following[i].job.answer() else {
+        while i < self.editing.md_links.following.len() {
+            let Some(done) = self.editing.md_links.following[i].job.answer() else {
                 i += 1;
                 continue;
             };
-            let f = self.md_links.following.remove(i);
+            let f = self.editing.md_links.following.remove(i);
             let (links, files) = (f.open.0 + done.links, f.open.1 + done.files);
             for e in done.failed {
                 self.say(Level::Error, e);
             }
             if links > 0 {
-                self.md_links.checked.clear();
+                self.editing.md_links.checked.clear();
                 let t = self.strings();
                 self.say(Level::Info, fill(t.md_links_moved, &[&links, &files]));
             }
@@ -364,7 +379,7 @@ impl Workbench {
         let Some(path) = doc.path.clone() else {
             return false;
         };
-        if doc.language != Language::Markdown || self.lsp.serves(&path, false) {
+        if doc.language != Language::Markdown || self.language.lsp.serves(&path, false) {
             return false;
         }
         let Some(base) = path.parent() else {
@@ -402,8 +417,8 @@ impl Workbench {
                 raw: Value::Null,
             })
             .collect();
-        self.md_links.fixes = fixes;
-        self.lsp.actions = Some(crate::lsp::Actions {
+        self.editing.md_links.fixes = fixes;
+        self.language.lsp.actions = Some(crate::lsp::Actions {
             doc: doc.id,
             server: LOCAL,
             list: Some(list),
@@ -415,7 +430,7 @@ impl Workbench {
     /// Does a fix of the palette: the address changed in the text, or the
     /// file made.
     pub(crate) fn markdown_link_fix(&mut self, i: usize) {
-        let Some(fix) = self.md_links.fixes.get(i).cloned() else {
+        let Some(fix) = self.editing.md_links.fixes.get(i).cloned() else {
             return;
         };
         let t = self.strings();
@@ -455,7 +470,7 @@ impl Workbench {
                 match made {
                     Ok(()) => {
                         // Checked again at once: the link is good now.
-                        self.md_links.checked.clear();
+                        self.editing.md_links.checked.clear();
                         self.say(
                             Level::Info,
                             fill(t.md_link_created, &[&file.display().to_string()]),

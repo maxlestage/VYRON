@@ -188,7 +188,7 @@ pub(crate) fn copy(wb: &mut Workbench) {
     };
     let html = html(&text, doc.language, &ranges, &look);
     let done = arboard::Clipboard::new().and_then(|mut c| c.set_html(&html, Some(&plain)));
-    wb.clipboard.push(&plain);
+    wb.editing.clipboard.push(&plain);
     match done {
         Ok(()) => wb.say(Level::Info, t.copied_with_colors.to_owned()),
         Err(e) => wb.say(

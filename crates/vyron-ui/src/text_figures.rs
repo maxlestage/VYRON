@@ -169,7 +169,7 @@ impl Workbench {
         if let Some(ctx) = self.repaint.get() {
             ctx.copy_text(sum.clone());
         }
-        self.clipboard.push(&sum);
+        self.editing.clipboard.push(&sum);
         self.say(
             Level::Info,
             fill(t.sum_done, &[&n, &sum, &mean, &min, &max]),

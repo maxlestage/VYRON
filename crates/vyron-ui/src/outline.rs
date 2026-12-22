@@ -21,7 +21,7 @@ impl Workbench {
             return;
         }
         let (id, version) = (doc.id, doc.buffer.version());
-        if let Some(o) = &self.lsp.outline
+        if let Some(o) = &self.language.lsp.outline
             && o.doc == id
         {
             let since = self.now - o.asked;
@@ -40,6 +40,7 @@ impl Workbench {
             }
         }
         let old = self
+            .language
             .lsp
             .outline
             .take()
@@ -54,13 +55,14 @@ impl Workbench {
             }
             None => outline.unavailable = true,
         }
-        self.lsp.outline = Some(outline);
+        self.language.lsp.outline = Some(outline);
     }
 
     /// The symbols the caret is in, from the outside in, if the outline of
     /// the active document is known.
     pub(crate) fn caret_symbols(&self) -> Vec<usize> {
-        let (Some(doc), Some(o)) = (self.active_document(), self.lsp.outline.as_ref()) else {
+        let (Some(doc), Some(o)) = (self.active_document(), self.language.lsp.outline.as_ref())
+        else {
             return Vec::new();
         };
         let Some(list) = o.list.as_ref().filter(|_| o.doc == doc.id) else {
@@ -72,7 +74,7 @@ impl Workbench {
 
     /// Puts the caret on a symbol of the outline.
     pub(crate) fn outline_go(&mut self, i: usize) {
-        let Some(o) = &self.lsp.outline else {
+        let Some(o) = &self.language.lsp.outline else {
             return;
         };
         let Some(symbol) = o.list.as_ref().and_then(|l| l.get(i)) else {
@@ -100,7 +102,7 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         return;
     };
     let id = doc.id;
-    let Some(outline) = wb.lsp.outline.as_ref().filter(|o| o.doc == id) else {
+    let Some(outline) = wb.language.lsp.outline.as_ref().filter(|o| o.doc == id) else {
         muted(ui, t.outline_unavailable);
         return;
     };
@@ -183,7 +185,7 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 );
             }
         });
-    if let Some(o) = wb.lsp.outline.as_mut() {
+    if let Some(o) = wb.language.lsp.outline.as_mut() {
         o.shown = current;
     }
     if let Some(i) = go {

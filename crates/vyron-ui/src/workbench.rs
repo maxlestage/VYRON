@@ -240,10 +240,9 @@ pub struct Workbench {
     /// AI tools, their commands and windows.
     pub ai: crate::domains::ai::Ai,
     pub(crate) palette: Option<PaletteState>,
-    /// The last copies made in VYRON, in memory only.
-    pub clipboard: crate::clipboard::History,
-    /// The snippets of the user and of the project, read again now and then.
-    pub(crate) snippets: crate::snippets::Cache,
+    /// Editing the text: the copies made, the snippets, what is checked in
+    /// it without a server.
+    pub editing: crate::domains::editing::Editing,
     /// The extensions: those installed, the catalog, a command running.
     pub(crate) extensions: crate::extensions::Extensions,
     /// Neovim as the editor, when the user asks for it.
@@ -269,8 +268,6 @@ pub struct Workbench {
     pub(crate) encoding_guess: Option<vyron_filesystem::Encoding>,
     /// The security tools: their state, their commands, their windows.
     pub security: crate::domains::security::Security,
-    /// The languages the spell checker was last set to.
-    pub(crate) spell_langs: Vec<vyron_insight::spell::Lang>,
     /// The tools of every day: their state, their commands, their windows.
     pub everyday: crate::domains::everyday::Everyday,
     /// The tools that help understand the project: their state, their
@@ -305,8 +302,6 @@ pub struct Workbench {
     /// Control+scroll of a trackpad over the editor, gathered until it
     /// makes one step.
     pub(crate) wheel_points: f32,
-    /// The words of the document shown, counted at a version of it.
-    pub(crate) word_stats_cache: Option<((u64, u64), crate::word_count::Stats)>,
     /// The frame the wheel last zoomed the editor in.
     pub(crate) wheel_pass: Option<u64>,
     /// Git: the repository, its history, their commands and windows.
@@ -318,25 +313,12 @@ pub struct Workbench {
     pub navigation: crate::domains::navigation::Navigation,
     /// The preview of Markdown, beside the text.
     pub(crate) preview: crate::markdown::Preview,
-    /// The language servers.
-    pub(crate) lsp: crate::lsp::LspState,
-    /// JSON checked and formatted without a server.
-    pub(crate) json: crate::json_tools::JsonState,
-    /// The links of Markdown checked without a server.
-    pub(crate) md_links: crate::markdown_links::LinkCheck,
+    /// The language servers and the completion.
+    pub(crate) language: crate::domains::language::Languages,
     /// The guide (F1), while it is open.
     pub(crate) guide: Option<crate::guide::GuideState>,
     /// The first tip shown on the welcome screen.
     pub(crate) tip: usize,
-    /// The word being typed that no open file completes, as it was at
-    /// the last key: letters added to it find nothing either.
-    pub(crate) words_none: Option<crate::lsp::NoWords>,
-    /// How many times the open files were read for words.
-    pub(crate) words_read: usize,
-    /// Below the caret, on the screen, at the last frame.
-    pub(crate) lsp_caret_anchor: egui::Pos2,
-    /// The top of the caret, on the screen, at the last frame.
-    pub(crate) lsp_caret_top: egui::Pos2,
 }
 
 impl Workbench {
@@ -402,7 +384,6 @@ impl Workbench {
             preview_wanted: None,
             layout: Default::default(),
             ai: Default::default(),
-            snippets: Default::default(),
             extensions,
             nvim: Default::default(),
             bug_report: Default::default(),
@@ -415,12 +396,11 @@ impl Workbench {
             image_largest: 2048,
             encoding_guess: None,
             security: Default::default(),
-            spell_langs: Vec::new(),
             studios: Default::default(),
             understand: Default::default(),
             everyday: Default::default(),
             palette: None,
-            clipboard: crate::clipboard::History::default(),
+            editing: Default::default(),
             project: Default::default(),
             open_url: None,
             restoring: None,
@@ -438,21 +418,14 @@ impl Workbench {
             focus_editor: false,
             now: 0.0,
             wheel_points: 0.0,
-            word_stats_cache: None,
             wheel_pass: None,
             git: Default::default(),
             running: Default::default(),
             navigation: Default::default(),
             preview: Default::default(),
-            lsp: Default::default(),
-            json: Default::default(),
-            md_links: Default::default(),
+            language: Default::default(),
             guide: None,
             tip: 0,
-            words_none: None,
-            words_read: 0,
-            lsp_caret_anchor: egui::Pos2::ZERO,
-            lsp_caret_top: egui::Pos2::ZERO,
         };
         if migrated {
             wb.save_state();
@@ -501,7 +474,7 @@ impl Workbench {
 
     /// The errors and warnings the language servers found, in every file.
     pub fn problem_counts(&self) -> (usize, usize) {
-        self.lsp.counts()
+        self.language.lsp.counts()
     }
 
     /// The open documents, in the order of their tabs.
@@ -617,10 +590,10 @@ impl Workbench {
             || self.understand.project_graph.reading()
             || self.security.secret_history.reading()
             || self.security.threat_model.reading()
-            || self.lsp.renaming_file()
+            || self.language.lsp.renaming_file()
             || !self.explorer.file_jobs.is_empty()
             || self.project.workspaces.working()
-            || self.md_links.following()
+            || self.editing.md_links.following()
             || self.extensions.compiling()
     }
 
@@ -942,7 +915,7 @@ impl Workbench {
     /// are gathered this way, to paste them at once.
     pub(crate) fn copy_append(&mut self, cut: bool) {
         let t = self.strings();
-        let before = self.clipboard.items().next().cloned();
+        let before = self.editing.clipboard.items().next().cloned();
         let Some(d) = self.active_document_mut() else {
             return;
         };
@@ -963,7 +936,7 @@ impl Workbench {
         if let Some(ctx) = self.repaint.get() {
             ctx.copy_text(joined.clone());
         }
-        self.clipboard.push(&joined);
+        self.editing.clipboard.push(&joined);
         let lines = joined.lines().count();
         self.say(Level::Info, fill(t.copy_appended, &[&lines]));
     }
@@ -1126,7 +1099,7 @@ impl Workbench {
         self.journal_record(vyron_insight::journal::Kind::Save, path.as_deref(), "");
         let id = self.docs[index].id;
         self.guard.auto_save.quiet.remove(&id);
-        if self.lsp.format_saves.contains_key(&id) {
+        if self.language.lsp.format_saves.contains_key(&id) {
             return true; // Already formatting, then saving.
         }
         if self.config.settings.editor.format_on_save && self.json_format_before_save(index) {
@@ -1570,7 +1543,7 @@ impl Workbench {
 
     /// How many times the open files were read for word completion.
     pub fn words_read(&self) -> usize {
-        self.words_read
+        self.language.words_read
     }
 
     /// The number of documents with changes.
@@ -1632,7 +1605,7 @@ impl Workbench {
         if self.quit_after_save
             && self.dirty_count() == 0
             && !self.docs.iter().any(|d| d.saving.is_some())
-            && self.lsp.format_saves.is_empty()
+            && self.language.lsp.format_saves.is_empty()
         {
             self.forget_unsaved();
             self.closing = true;
@@ -2018,7 +1991,7 @@ impl Workbench {
                 .collect()
         });
         for text in copied {
-            self.clipboard.push(&text);
+            self.editing.clipboard.push(&text);
         }
         if let Some(m) = &mut self.message {
             let now = ctx.input(|i| i.time);

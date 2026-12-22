@@ -170,6 +170,7 @@ impl Workbench {
         let doc = &self.docs[index];
         let line = doc.buffer.caret_position().0;
         let found = self
+            .language
             .lsp
             .diagnostics
             .iter()
@@ -622,7 +623,7 @@ mod tests {
             .buffer
             .insert("fn main() {\n    let x: u8 = \"1\";\n    x\n}\n");
         let at = |line, character| Position { line, character };
-        wb.lsp.diagnostics.insert(
+        wb.language.lsp.diagnostics.insert(
             path,
             vec![
                 Diagnostic {

@@ -5,12 +5,28 @@
 use crate::workbench::Workbench;
 use vyron_core::CommandId;
 
+/// What the language servers and the completion keep.
+#[derive(Default)]
+pub struct Languages {
+    /// The language servers.
+    pub(crate) lsp: crate::lsp::LspState,
+    /// The word being typed that no open file completes, as it was at
+    /// the last key: letters added to it find nothing either.
+    pub(crate) words_none: Option<crate::lsp::NoWords>,
+    /// How many times the open files were read for words.
+    pub(crate) words_read: usize,
+    /// Below the caret, on the screen, at the last frame.
+    pub(crate) caret_anchor: egui::Pos2,
+    /// The top of the caret, on the screen, at the last frame.
+    pub(crate) caret_top: egui::Pos2,
+}
+
 impl Workbench {
     /// Runs a command of the language servers; false when it is not one.
     pub(crate) fn run_language(&mut self, command: CommandId) -> bool {
         match command {
             CommandId::TriggerSuggest => {
-                self.lsp.menu = None;
+                self.language.lsp.menu = None;
                 self.lsp_complete(None, true);
             }
             CommandId::GoToDefinition => self.lsp_definition(None),
@@ -38,7 +54,7 @@ impl Workbench {
             CommandId::ShowProblems => crate::lsp::show_problems(self),
             CommandId::LanguageServerInfo => {
                 if let Some(d) = self.active_document() {
-                    self.lsp.help = Some(d.language);
+                    self.language.lsp.help = Some(d.language);
                 }
             }
             CommandId::RestartLanguageServer => self.lsp_restart(),

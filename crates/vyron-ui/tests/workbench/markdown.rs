@@ -197,7 +197,7 @@ fn the_selection_is_copied_as_a_markdown_code_block() {
     h.state_mut().run(CommandId::CopyAsMarkdown);
     h.run();
     assert_eq!(
-        h.state().clipboard.items().next().unwrap(),
+        h.state().editing.clipboard.items().next().unwrap(),
         "```rust\nfn main() {\n```\n"
     );
     h.key_press(Key::ArrowDown);
@@ -207,7 +207,7 @@ fn the_selection_is_copied_as_a_markdown_code_block() {
     h.state_mut().run(CommandId::CopyAsMarkdown);
     h.run();
     assert_eq!(
-        h.state().clipboard.items().next().unwrap(),
+        h.state().editing.clipboard.items().next().unwrap(),
         "```rust\nlet a = 1;\n```\n"
     );
     // From after the indentation of a line: its lines keep their places.
@@ -219,7 +219,7 @@ fn the_selection_is_copied_as_a_markdown_code_block() {
     h.state_mut().run(CommandId::CopyAsMarkdown);
     h.run();
     assert_eq!(
-        h.state().clipboard.items().next().unwrap(),
+        h.state().editing.clipboard.items().next().unwrap(),
         "```rust\n    let a = 1;\n    println!(\"{a}\");\n}\n```\n"
     );
     let said = h.state().message().unwrap().text.clone();

@@ -113,7 +113,7 @@ impl Workbench {
         if let Some(ctx) = self.repaint.get() {
             ctx.copy_text(found.url.clone());
         }
-        self.clipboard.push(&found.url);
+        self.editing.clipboard.push(&found.url);
         let t = self.strings();
         self.say_link(t.rl_copied, &found);
     }

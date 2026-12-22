@@ -745,7 +745,7 @@ impl Workbench {
         if let Some(ctx) = self.repaint.get() {
             ctx.copy_text(text.clone());
         }
-        self.clipboard.push(&text);
+        self.editing.clipboard.push(&text);
         self.say(Level::Info, fill(t.path_copied, &[&text]));
     }
 }

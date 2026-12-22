@@ -240,7 +240,7 @@ impl Workbench {
     fn problems_text(&self) -> String {
         use vyron_lsp::proto::Severity;
         let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
-        let mut files: Vec<_> = self.lsp.diagnostics.iter().collect();
+        let mut files: Vec<_> = self.language.lsp.diagnostics.iter().collect();
         files.sort_by(|a, b| a.0.cmp(b.0));
         let mut lines = Vec::new();
         for (path, list) in files {

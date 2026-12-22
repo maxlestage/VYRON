@@ -14,11 +14,11 @@ impl Workbench {
     /// read in the background, and one's own words.
     pub(crate) fn spell_sync(&mut self) {
         let langs = languages(&self.config.settings);
-        if self.spell_langs == langs {
+        if self.editing.spell_langs == langs {
             return;
         }
-        let first = self.spell_langs.is_empty();
-        self.spell_langs = langs.clone();
+        let first = self.editing.spell_langs.is_empty();
+        self.editing.spell_langs = langs.clone();
         let mut c = checker();
         c.set_langs(&langs);
         if first && let Some(paths) = &self.paths {

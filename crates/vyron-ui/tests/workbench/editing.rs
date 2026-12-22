@@ -966,7 +966,7 @@ fn an_older_copy_is_pasted_from_the_history() {
     doc.buffer.select(6, 10);
     h.event(Event::Cut);
     h.run();
-    let firsts: Vec<String> = h.state().clipboard.items().cloned().collect();
+    let firsts: Vec<String> = h.state().editing.clipboard.items().cloned().collect();
     assert_eq!(firsts, ["beta", "alpha"]);
     // The list, then the second copy: "alpha", pasted at the caret.
     h.key_press_modifiers(
@@ -984,7 +984,7 @@ fn an_older_copy_is_pasted_from_the_history() {
         "alpha alpha"
     );
     // Used again, it goes back on top.
-    assert_eq!(h.state().clipboard.items().next().unwrap(), "alpha");
+    assert_eq!(h.state().editing.clipboard.items().next().unwrap(), "alpha");
 }
 
 #[test]
@@ -1519,7 +1519,10 @@ fn a_selection_is_summed_and_its_quotes_straightened() {
     h.run();
     let said = h.state().message().unwrap().text.clone();
     assert!(said.starts_with("3 numbers: sum 1165.5"), "{said}");
-    assert_eq!(h.state().clipboard.items().next().unwrap(), "1165.5");
+    assert_eq!(
+        h.state().editing.clipboard.items().next().unwrap(),
+        "1165.5"
+    );
     h.state_mut().run(CommandId::StraightenQuotes);
     h.run();
     assert_eq!(
@@ -1632,7 +1635,13 @@ fn the_path_is_copied_with_its_lines() {
     h.state_mut().open_path(file);
     settle(&mut h);
     let copied = |h: &egui_kittest::Harness<'_, Workbench>| {
-        h.state().clipboard.items().next().unwrap().to_owned()
+        h.state()
+            .editing
+            .clipboard
+            .items()
+            .next()
+            .unwrap()
+            .to_owned()
     };
     h.state_mut().run(CommandId::CopyRelativePath);
     h.run();
@@ -2204,7 +2213,8 @@ fn copies_are_gathered_one_after_the_other() {
     let mut h = harness(Options::default(), vec![]);
     h.state_mut().open_path(file);
     settle(&mut h);
-    let last = |h: &Harness<'static, Workbench>| h.state().clipboard.items().next().cloned();
+    let last =
+        |h: &Harness<'static, Workbench>| h.state().editing.clipboard.items().next().cloned();
     let caret = |h: &mut Harness<'static, Workbench>, at: usize| {
         h.state_mut()
             .active_document_mut()

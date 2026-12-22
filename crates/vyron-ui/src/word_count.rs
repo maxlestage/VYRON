@@ -139,11 +139,11 @@ impl Workbench {
                 .join("\n");
             count(&text)
         });
-        let whole = match self.word_stats_cache {
+        let whole = match self.editing.word_stats {
             Some((k, s)) if k == key => s,
             _ => {
                 let s = count(&b.rope().text());
-                self.word_stats_cache = Some((key, s));
+                self.editing.word_stats = Some((key, s));
                 s
             }
         };
