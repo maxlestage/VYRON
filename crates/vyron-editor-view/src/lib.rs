@@ -27,6 +27,7 @@ pub mod outline;
 pub mod semantic;
 pub mod snippets;
 pub mod spell;
+pub mod spelling;
 pub mod swatch;
 pub mod symbol_marks;
 pub mod words;

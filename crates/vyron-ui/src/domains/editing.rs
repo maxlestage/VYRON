@@ -20,7 +20,7 @@ pub struct Editing {
     /// The links of Markdown checked without a server.
     pub(crate) md_links: crate::markdown_links::LinkCheck,
     /// The languages the spell checker was last set to.
-    pub(crate) spell_langs: Vec<vyron_insight::spell::Lang>,
+    pub(crate) spell_langs: Vec<vyron_editor_view::spelling::Lang>,
 }
 
 impl Workbench {

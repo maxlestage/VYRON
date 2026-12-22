@@ -2,14 +2,14 @@
 //! underlined (the text of Markdown and plain text files, the comments and
 //! sentences of code), their suggestions in the menu of a right click, a
 //! dictionary of one's own, and the obvious typing mistakes fixed as one
-//! types, in French, English and Spanish (`vyron-insight`'s `spell`).
+//! types, in French, English and Spanish ([`crate::spelling`]).
 
+use crate::spelling::{Checker, Lang};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use vyron_core::Language;
 use vyron_highlight::{Kind, Span};
-use vyron_insight::spell::{Checker, Lang};
 use vyron_settings::Settings;
 
 /// The spell checker, shared by every document.

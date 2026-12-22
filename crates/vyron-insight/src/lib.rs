@@ -30,4 +30,3 @@ pub mod logs;
 pub mod notebook;
 pub mod playground;
 pub mod ports;
-pub mod spell;

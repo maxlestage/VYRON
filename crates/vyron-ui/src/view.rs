@@ -6458,7 +6458,7 @@ fn settings_rows(
             // Those in use, chosen or not: a change makes the choice.
             let used = crate::spell::languages(d);
             ui.horizontal(|ui| {
-                for lang in vyron_insight::spell::Lang::ALL {
+                for lang in vyron_editor_view::spelling::Lang::ALL {
                     let mut on = used.contains(&lang);
                     if ui.checkbox(&mut on, lang.native_name()).changed() {
                         let mut chosen: Vec<String> =

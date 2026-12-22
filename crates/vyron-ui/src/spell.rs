@@ -2,7 +2,7 @@
 //! underlined (the text of Markdown and plain text files, the comments and
 //! sentences of code), their suggestions in the menu of a right click, a
 //! dictionary of one's own, and the obvious typing mistakes fixed as one
-//! types, in French, English and Spanish (`vyron-insight`'s `spell`).
+//! types, in French, English and Spanish (`vyron-editor-view`'s `spelling`).
 
 use crate::workbench::Workbench;
 use vyron_core::Language;
@@ -27,7 +27,7 @@ impl Workbench {
         }
         drop(c);
         let repaint = self.repaint.clone();
-        vyron_insight::spell::warm(&langs, move || {
+        vyron_editor_view::spelling::warm(&langs, move || {
             if let Some(ctx) = repaint.get() {
                 ctx.request_repaint();
             }
@@ -113,7 +113,7 @@ impl Workbench {
             return;
         }
         let word: String = chars[from..end].iter().collect();
-        if vyron_insight::spell::words(&word)
+        if vyron_editor_view::spelling::words(&word)
             .first()
             .is_none_or(|w| w.text != word)
         {
@@ -138,7 +138,7 @@ impl Workbench {
         }
         // The other dictionaries, to know a word of another language when
         // there is one: read once, beside the interface.
-        vyron_insight::spell::warm(&vyron_insight::spell::Lang::ALL, || {});
+        vyron_editor_view::spelling::warm(&vyron_editor_view::spelling::Lang::ALL, || {});
         // Only in a text written in the languages of the dictionaries: a
         // word of another language (« vite » among English ones) is not a
         // typo.
@@ -186,7 +186,7 @@ const CONTEXT: usize = 300;
 /// three of its words known at least, and two words or more: the first ones
 /// of a text do not tell yet.
 fn in_known_language(text: &str) -> bool {
-    let found = vyron_insight::spell::words(text);
+    let found = vyron_editor_view::spelling::words(text);
     let mut c = checker();
     let known = found.iter().filter(|w| c.check(&w.text)).count();
     known >= 2 && known * 3 >= found.len() * 2

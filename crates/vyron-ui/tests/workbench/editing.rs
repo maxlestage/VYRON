@@ -436,7 +436,7 @@ fn words_spelled_wrong_are_underlined_fixed_and_learnt() {
     settle(&mut h);
     // The dictionaries are read in the background.
     let start = std::time::Instant::now();
-    while !vyron_insight::spell::is_ready(vyron_insight::spell::Lang::En) {
+    while !vyron_editor_view::spelling::is_ready(vyron_editor_view::spelling::Lang::En) {
         assert!(start.elapsed() < std::time::Duration::from_secs(60));
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
@@ -2392,7 +2392,7 @@ fn a_name_or_a_word_already_written_is_not_corrected_as_one_types() {
     h.state_mut().open_path(file);
     settle(&mut h);
     let start = std::time::Instant::now();
-    while !vyron_insight::spell::is_ready(vyron_insight::spell::Lang::En) {
+    while !vyron_editor_view::spelling::is_ready(vyron_editor_view::spelling::Lang::En) {
         assert!(start.elapsed() < std::time::Duration::from_secs(60));
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
@@ -2438,8 +2438,8 @@ fn a_word_of_another_language_is_not_corrected_as_one_types() {
     // « mercy ».
     let dir = temp("autocorrect-languages");
     let mut h = harness(Options::default(), vec![]);
-    for lang in vyron_insight::spell::Lang::ALL {
-        assert!(vyron_insight::spell::dictionary(lang).is_some());
+    for lang in vyron_editor_view::spelling::Lang::ALL {
+        assert!(vyron_editor_view::spelling::dictionary(lang).is_some());
     }
     let mut typed_in = |name: &str, typed: &str| {
         let file = dir.join(name);

@@ -5758,10 +5758,12 @@ version = "0.1.0"
 dependencies = [
  "arboard",
  "egui",
+ "flate2",
  "jiff",
  "memchr",
  "pulldown-cmark",
  "serde_json",
+ "spellbook",
  "vyron-core",
  "vyron-editor",
  "vyron-filesystem",
@@ -5840,12 +5842,10 @@ name = "vyron-insight"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
- "flate2",
  "getrandom 0.4.4",
  "regex",
  "serde",
  "serde_json",
- "spellbook",
  "sysinfo",
  "ureq",
  "vyron-core",
