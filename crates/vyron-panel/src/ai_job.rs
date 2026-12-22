@@ -1,9 +1,20 @@
 //! A question asked to the model on behalf of a tool (Database Studio,
 //! Security Scanner…): one question, one answer written as it comes,
-//! without the assistant's conversation.
+//! without the assistant's conversation. What speaks to the model is the
+//! window: here come only the pieces of its answer.
 
 use crate::task::{Ended, Task};
-use vyron_ai::Event;
+
+/// What comes of an answer as it is written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Piece {
+    /// Its next words.
+    Text(String),
+    /// It is complete.
+    Done,
+    /// It went wrong: why, in a sentence.
+    Error(String),
+}
 
 /// A question being answered, or answered.
 pub struct AiJob {
@@ -14,7 +25,7 @@ pub struct AiJob {
     /// Whether the answer is complete (or failed).
     pub done: bool,
     /// The work writing the answer; forgetting it stops it.
-    work: Option<Task<(), Event>>,
+    work: Option<Task<(), Piece>>,
     /// What to say if the work stops before the end of the answer.
     lost: String,
 }
@@ -33,7 +44,7 @@ impl AiJob {
 
     /// A job whose answer `work` sends as it comes; `lost` is what to say
     /// if the work stops before the end of the answer.
-    pub fn running(work: Task<(), Event>, lost: String) -> AiJob {
+    pub fn running(work: Task<(), Piece>, lost: String) -> AiJob {
         AiJob {
             answer: String::new(),
             error: None,
@@ -59,25 +70,24 @@ impl AiJob {
         let Some(work) = &mut self.work else {
             return false;
         };
-        let mut events = work.items();
+        let mut pieces = work.items();
         let ended = work.poll();
         if ended.is_some() {
             // What it sent just before it ended.
-            events.extend(work.items());
+            pieces.extend(work.items());
         }
         let mut changed = false;
-        for event in events {
-            match event {
-                Event::Text(piece) => {
-                    self.answer.push_str(&piece);
+        for piece in pieces {
+            match piece {
+                Piece::Text(text) => {
+                    self.answer.push_str(&text);
                     changed = true;
                 }
-                Event::Thinking(_) | Event::Usage(..) => {}
-                Event::Done => {
+                Piece::Done => {
                     self.done = true;
                     changed = true;
                 }
-                Event::Error(e) => {
+                Piece::Error(e) => {
                     self.error = Some(e);
                     self.done = true;
                     changed = true;
@@ -158,9 +168,9 @@ mod tests {
     fn an_answer_comes_whole_even_what_was_sent_as_it_ended() {
         let work = crate::task::Task::spawn("vyron-test-answer", &Default::default(), |w| {
             for piece in ["Bonjour ", "Nora", "."] {
-                w.send(Event::Text(piece.into()));
+                w.send(Piece::Text(piece.into()));
             }
-            w.send(Event::Done);
+            w.send(Piece::Done);
         });
         let mut job = AiJob::running(work, "lost".into());
         wait(&mut job);
@@ -171,7 +181,7 @@ mod tests {
     #[test]
     fn an_answer_whose_work_stops_unexpectedly_is_not_taken_for_whole() {
         let work = crate::task::Task::spawn("vyron-test-lost-answer", &Default::default(), |w| {
-            w.send(Event::Text("Bonjour".into()));
+            w.send(Piece::Text("Bonjour".into()));
             panic!("a bug while writing")
         });
         let mut job = AiJob::running(work, "« Pollinations » stopped".into());

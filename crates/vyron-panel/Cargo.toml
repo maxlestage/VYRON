@@ -15,7 +15,6 @@ vyron-filesystem.workspace = true
 vyron-git.workspace = true
 vyron-highlight.workspace = true
 vyron-settings.workspace = true
-vyron-ai.workspace = true
 egui.workspace = true
 png.workspace = true
 

@@ -5905,7 +5905,6 @@ version = "0.1.0"
 dependencies = [
  "egui",
  "png",
- "vyron-ai",
  "vyron-core",
  "vyron-filesystem",
  "vyron-git",

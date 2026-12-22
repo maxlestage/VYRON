@@ -27,7 +27,13 @@ impl Workbench {
         let lost = fill(t.task_lost, &[&provider_name]);
         let mut provider = provider;
         let work = Task::spawn("vyron-ai-job", &self.repaint, move |w| {
-            let send = |event: Event| w.send(event);
+            // The tools read the answer only: not the reasoning of the model,
+            // nor its count of tokens.
+            let send = |event: Event| {
+                if let Some(piece) = piece(event) {
+                    w.send(piece);
+                }
+            };
             if provider.model.is_empty() {
                 let first = vyron_ai::models(&provider)
                     .ok()
@@ -45,5 +51,35 @@ impl Workbench {
             send(Event::Done);
         });
         AiJob::running(work, lost)
+    }
+}
+
+/// What a tool is told of an event of the answer, if anything.
+fn piece(event: Event) -> Option<Piece> {
+    match event {
+        Event::Text(text) => Some(Piece::Text(text)),
+        Event::Done => Some(Piece::Done),
+        Event::Error(e) => Some(Piece::Error(e)),
+        Event::Thinking(_) | Event::Usage(..) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tool_is_told_the_answer_and_neither_the_reasoning_nor_the_tokens() {
+        assert_eq!(
+            piece(Event::Text("Bonjour".into())),
+            Some(Piece::Text("Bonjour".into()))
+        );
+        assert_eq!(piece(Event::Done), Some(Piece::Done));
+        assert_eq!(
+            piece(Event::Error("no network".into())),
+            Some(Piece::Error("no network".into()))
+        );
+        assert_eq!(piece(Event::Thinking("Nora asks…".into())), None);
+        assert_eq!(piece(Event::Usage(12, 34)), None);
     }
 }
