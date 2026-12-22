@@ -10,6 +10,7 @@ pub mod diff_view;
 pub mod fake;
 pub mod host;
 pub mod icons;
+pub mod image;
 pub mod kind;
 pub mod look;
 pub mod modal;

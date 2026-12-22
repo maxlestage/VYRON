@@ -47,21 +47,11 @@
 //! - [`websec`]: what one of its web sites tells browsers about protecting
 //!   its visitors: HTTPS, security headers, cookies, CORS, and the
 //!   configuration that fixes what is missing (Web Security Check).
-//! - [`game`]: its video game: the engine it runs on, its scenes as
-//!   trees, its sprites and sounds and those nothing uses, and new games
-//!   made from templates (Game Studio).
 //! - [`security`]: the weaknesses of its own code, each with its CWE and
 //!   its category of the OWASP Top 10, and a score (Security Scanner).
 //! - [`seclab`]: one of its web sites visited inside its origin, every
 //!   answer read for what it gives away or forgets, the files that should
 //!   never be public asked for, its session tokens measured (Security Lab).
-//! - [`models`]: its AI model files read without running them, whether
-//!   loading one would run code, the memory a model needs, and new model
-//!   projects made from templates (Model Studio).
-//! - [`ml_data`]: its training datasets checked: shape, faults, personal
-//!   data, examples shared with the validation set (Model Studio).
-//! - [`ml_runs`]: the curves of its training runs and what they say
-//!   (Model Studio).
 //! - [`test_radar`]: its tests run, read as they pass and kept run after
 //!   run: what broke, what is slow, what is flaky (Test Radar).
 
@@ -74,7 +64,6 @@ pub mod colors;
 pub mod data;
 pub mod decoder;
 pub mod env;
-pub mod game;
 pub mod graph;
 pub mod health;
 pub mod hotspots;
@@ -84,9 +73,6 @@ pub mod knowledge;
 pub mod live;
 pub mod logs;
 pub mod memory;
-pub mod ml_data;
-pub mod ml_runs;
-pub mod models;
 pub mod notebook;
 pub mod observatory;
 pub mod pipeline;

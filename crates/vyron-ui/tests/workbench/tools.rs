@@ -2812,7 +2812,10 @@ fn game_studio_makes_a_game_shows_its_assets_and_saves_a_mechanic() {
     wait(&mut h);
     settle(&mut h);
     let data = h.state().studios.game.data.clone().expect("the game read");
-    assert_eq!(data.engine, Some(vyron_insight::game::Engine::Pygame));
+    assert_eq!(
+        data.engine,
+        Some(vyron_ui::game_studio::game::Engine::Pygame)
+    );
     assert_eq!(data.run.as_deref(), Some("python3 main.py"));
     h.get_by_label("Pygame");
     // A sprite sheet nothing uses yet: four frames of one pixel.
@@ -3175,7 +3178,7 @@ fn model_studio_reads_a_model_its_data_and_its_training() {
         assert!(
             report
                 .faults
-                .contains_key(&vyron_insight::ml_data::Fault::Duplicate)
+                .contains_key(&vyron_ui::model_studio::ml_data::Fault::Duplicate)
         );
         assert_eq!(shared.unwrap().1.len(), 1);
     }

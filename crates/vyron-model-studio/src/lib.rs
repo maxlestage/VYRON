@@ -4,16 +4,25 @@
 //! checked before training, the curves of a training run and what they
 //! say, and new model projects (Ollama, LoRA, PyTorch, scikit-learn) from
 //! templates. The model writes the model card and advises on training.
+//!
+//! - [`models`]: a file of weights read without running it, the memory a
+//!   model needs, and the new projects;
+//! - [`ml_data`]: a data set checked before training;
+//! - [`ml_runs`]: the curves of a training run and what they say.
+
+pub mod ml_data;
+pub mod ml_runs;
+pub mod models;
 
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
+use ml_data::{Fault, Personal};
+use ml_runs::{Finding, Run};
+use models::{Kit, Model, Precision, Safety, Shape, Training};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
-use vyron_insight::ml_data::{self, Fault, Personal};
-use vyron_insight::ml_runs::{self, Finding, Run};
-use vyron_insight::models::{self, Kit, Model, Precision, Safety, Shape, Training};
 use vyron_panel::ai_job::AiJob;
 use vyron_panel::host::{AnswerView, Host};
 use vyron_panel::look::{Palette, mix};

@@ -14,10 +14,9 @@ vyron-core.workspace = true
 vyron-insight.workspace = true
 vyron-panel.workspace = true
 egui.workspace = true
-
-[dev-dependencies]
-vyron-filesystem.workspace = true
-vyron-git.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+sysinfo.workspace = true
 
 [lints]
 workspace = true

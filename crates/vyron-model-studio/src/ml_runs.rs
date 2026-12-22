@@ -145,7 +145,7 @@ pub fn parse(text: &str, path: &Path) -> Result<Run, String> {
         .replace(": Infinity", ": \"inf\"")
         .replace(": -Infinity", ": \"-inf\"");
     let rows: Vec<BTreeMap<String, f64>> = if ext == "csv" || ext == "tsv" {
-        let table = crate::data::parse_csv(text, crate::data::separator(text));
+        let table = vyron_insight::data::parse_csv(text, vyron_insight::data::separator(text));
         let Some((head, rows)) = table.split_first() else {
             return Err("empty".to_owned());
         };

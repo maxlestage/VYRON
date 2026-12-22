@@ -2,8 +2,7 @@
 //! (Godot, Bevy, macroquad, LÖVE, Phaser, Pygame, Unity, Unreal) and how
 //! to run the game, the scenes of a Godot project as trees of nodes, its
 //! input actions, its assets with their size and whether anything uses
-//! them, the pictures decoded to be shown, and new games made from
-//! templates.
+//! them, and new games made from templates.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -407,50 +406,6 @@ pub fn godot_scene(text: &str) -> Vec<SceneNode> {
     order.into_iter().map(|i| nodes[i].clone()).collect()
 }
 
-/// The size of a PNG, from its header.
-pub fn png_size(bytes: &[u8]) -> Option<(u32, u32)> {
-    if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" || &bytes[12..16] != b"IHDR" {
-        return None;
-    }
-    let w = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
-    let h = u32::from_be_bytes(bytes[20..24].try_into().ok()?);
-    Some((w, h))
-}
-
-/// A PNG decoded: its width, its height, and its pixels in RGBA, at most
-/// `max` pixels wide and high.
-pub fn decode_png(bytes: &[u8], max: u32) -> Option<(u32, u32, Vec<u8>)> {
-    let (w, h) = png_size(bytes)?;
-    if w == 0 || h == 0 || w > max || h > max {
-        return None;
-    }
-    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
-    decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
-    let mut reader = decoder.read_info().ok()?;
-    let mut buf = vec![0; reader.output_buffer_size()?];
-    let info = reader.next_frame(&mut buf).ok()?;
-    let data = &buf[..info.buffer_size()];
-    let pixels = (info.width * info.height) as usize;
-    let rgba: Vec<u8> = match info.color_type {
-        png::ColorType::Rgba => data.to_vec(),
-        png::ColorType::Rgb => data
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .flat_map(|p| [p[0], p[1], p[2], 255])
-            .collect(),
-        png::ColorType::GrayscaleAlpha => data
-            .as_chunks::<2>()
-            .0
-            .iter()
-            .flat_map(|p| [p[0], p[0], p[0], p[1]])
-            .collect(),
-        png::ColorType::Grayscale => data.iter().flat_map(|&g| [g, g, g, 255]).collect(),
-        png::ColorType::Indexed => return None,
-    };
-    (rgba.len() == pixels * 4).then_some((info.width, info.height, rgba))
-}
-
 /// Files whose text may name an asset.
 fn names_assets(path: &Path) -> bool {
     let ext = path
@@ -549,7 +504,7 @@ pub fn scan(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Game {
                 std::fs::File::open(path)
                     .and_then(|mut f| f.read_exact(&mut head))
                     .ok()
-                    .and_then(|()| png_size(&head))
+                    .and_then(|()| vyron_panel::image::png_size(&head))
             } else {
                 None
             };
@@ -879,7 +834,7 @@ mod tests {
         );
         assert_eq!(game.assets[0].pixels, Some((2, 1)));
         assert_eq!(game.unused().count(), 2);
-        let (w, h, rgba) = decode_png(&png_bytes, 4096).unwrap();
+        let (w, h, rgba) = vyron_panel::image::decode_png(&png_bytes, 4096).unwrap();
         assert_eq!((w, h), (2, 1));
         assert_eq!(rgba, [255, 0, 0, 255, 0, 0, 0, 0]);
         let _ = std::fs::remove_dir_all(&dir);

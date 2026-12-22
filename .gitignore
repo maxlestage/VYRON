@@ -3,3 +3,5 @@ source.tgz
 .DS_Store
 target/
 installers/
+__pycache__/
+*.pyc

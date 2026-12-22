@@ -2,16 +2,18 @@
 //! its scenes as trees, its sprites and sounds, an animator for its
 //! sprite sheets — new games made from templates, and the model as game
 //! designer: mechanics written in the language of the engine, ideas, game
-//! feel and level design (`vyron-insight::game`).
+//! feel and level design. What a game is made of is read in [`game`].
+
+pub mod game;
 
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, TextureHandle, Ui};
+use game::{Asset, AssetKind, Engine, Game, TEMPLATES};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_filesystem::exclude::Exclude;
-use vyron_insight::game::{self, Asset, AssetKind, Engine, Game, TEMPLATES};
 use vyron_insight::observatory::bytes;
 use vyron_panel::ai_job::{AiJob, first_code};
 use vyron_panel::host::{Host, MarkdownView};
@@ -144,7 +146,7 @@ impl GameStudioState {
         }
         let handle = std::fs::read(root.join(path))
             .ok()
-            .and_then(|bytes| game::decode_png(&bytes, 2048))
+            .and_then(|bytes| vyron_panel::image::decode_png(&bytes, 2048))
             .map(|(w, h, rgba)| {
                 let image =
                     egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);

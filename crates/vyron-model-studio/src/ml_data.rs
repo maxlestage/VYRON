@@ -149,13 +149,14 @@ fn size_class(tokens: usize) -> usize {
 }
 
 static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
-    crate::pattern::fixed(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+    vyron_core::pattern::fixed(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 });
 static PHONE: LazyLock<Regex> =
-    LazyLock::new(|| crate::pattern::fixed(r"(?:\+|\b0|\(0)\d[\d .()-]{7,18}\d"));
-static CARD: LazyLock<Regex> = LazyLock::new(|| crate::pattern::fixed(r"\b(?:\d[ -]?){13,19}\b"));
+    LazyLock::new(|| vyron_core::pattern::fixed(r"(?:\+|\b0|\(0)\d[\d .()-]{7,18}\d"));
+static CARD: LazyLock<Regex> =
+    LazyLock::new(|| vyron_core::pattern::fixed(r"\b(?:\d[ -]?){13,19}\b"));
 static IBAN: LazyLock<Regex> = LazyLock::new(|| {
-    crate::pattern::fixed(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b")
+    vyron_core::pattern::fixed(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){3,7}(?: ?[A-Z0-9]{1,3})?\b")
 });
 
 fn luhn(digits: &str) -> bool {
@@ -201,7 +202,10 @@ pub fn personal(text: &str) -> Vec<Personal> {
     if !ibans.is_empty() {
         out.push(Personal::Iban);
     }
-    if text.lines().any(|l| !crate::secrets::find(l).is_empty()) {
+    if text
+        .lines()
+        .any(|l| !vyron_insight::secrets::find(l).is_empty())
+    {
         out.push(Personal::Secret);
     }
     out
@@ -455,7 +459,7 @@ pub fn analyse(text: &str, path: &Path, context: usize) -> Report {
     let mut report = Report::default();
     let mut seen = HashSet::new();
     if matches!(ext.as_str(), "csv" | "tsv") {
-        let rows = crate::data::parse_csv(text, crate::data::separator(text));
+        let rows = vyron_insight::data::parse_csv(text, vyron_insight::data::separator(text));
         let Some((head, rows)) = rows.split_first() else {
             return report;
         };
@@ -555,7 +559,7 @@ pub fn overlap(train: &str, train_path: &Path, other: &str, other_path: &Path) -
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("csv") || e.eq_ignore_ascii_case("tsv"));
         if csv {
-            crate::data::parse_csv(text, crate::data::separator(text))
+            vyron_insight::data::parse_csv(text, vyron_insight::data::separator(text))
                 .iter()
                 .enumerate()
                 .skip(1)

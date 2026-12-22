@@ -282,21 +282,19 @@ pub fn outputs(
                     Shown::Image(bytes) => {
                         let texture = match images.get(&(i, k)) {
                             Some(tex) => Some(tex.clone()),
-                            _ => {
-                                vyron_insight::game::decode_png(bytes, 4096).map(|(w, h, rgba)| {
-                                    let image = egui::ColorImage::from_rgba_unmultiplied(
-                                        [w as usize, h as usize],
-                                        &rgba,
-                                    );
-                                    let tex = ui.ctx().load_texture(
-                                        format!("vyron-nb-{i}-{k}"),
-                                        image,
-                                        egui::TextureOptions::LINEAR,
-                                    );
-                                    images.insert((i, k), tex.clone());
-                                    tex
-                                })
-                            }
+                            _ => vyron_panel::image::decode_png(bytes, 4096).map(|(w, h, rgba)| {
+                                let image = egui::ColorImage::from_rgba_unmultiplied(
+                                    [w as usize, h as usize],
+                                    &rgba,
+                                );
+                                let tex = ui.ctx().load_texture(
+                                    format!("vyron-nb-{i}-{k}"),
+                                    image,
+                                    egui::TextureOptions::LINEAR,
+                                );
+                                images.insert((i, k), tex.clone());
+                                tex
+                            }),
                         };
                         if let Some(tex) = texture {
                             let size = tex.resolution_vec2();

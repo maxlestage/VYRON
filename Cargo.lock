@@ -5814,6 +5814,7 @@ version = "0.1.0"
 dependencies = [
  "directories",
  "egui",
+ "png",
  "vyron-core",
  "vyron-filesystem",
  "vyron-insight",
@@ -5841,7 +5842,6 @@ dependencies = [
  "getrandom 0.4.4",
  "jiff",
  "md-5",
- "png",
  "regex",
  "rustls",
  "rustls-platform-verifier",
@@ -5887,9 +5887,10 @@ name = "vyron-model-studio"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "regex",
+ "serde_json",
+ "sysinfo",
  "vyron-core",
- "vyron-filesystem",
- "vyron-git",
  "vyron-insight",
  "vyron-panel",
 ]
@@ -5927,6 +5928,7 @@ name = "vyron-panel"
 version = "0.1.0"
 dependencies = [
  "egui",
+ "png",
  "vyron-ai",
  "vyron-core",
  "vyron-filesystem",
