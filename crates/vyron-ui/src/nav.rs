@@ -63,7 +63,7 @@ impl Workbench {
 
     /// Notices where the caret is, at the end of each frame.
     pub(crate) fn track_navigation(&mut self) {
-        if self.restoring.is_some() || self.navigation.goto.is_some() {
+        if self.files.restoring.is_some() || self.navigation.goto.is_some() {
             return;
         }
         let here = self.here();

@@ -151,14 +151,14 @@ pub fn zoom_around(center: egui::Pos2, pointer: egui::Pos2, from: f32, to: f32) 
 impl Workbench {
     /// Shows a picture.
     pub fn image_open(&mut self, path: PathBuf) {
-        let largest = self.image_largest;
+        let largest = self.files.image_largest;
         let read = path.clone();
         let loading = Task::spawn("vyron-image", &self.repaint, move |_| {
             decode(&read, largest)
         });
-        let backdrop = self.image.backdrop;
-        let neighbors = self.image.neighbors.take();
-        self.image = ImageState {
+        let backdrop = self.files.image.backdrop;
+        let neighbors = self.files.image.neighbors.take();
+        self.files.image = ImageState {
             path: Some(path),
             loading: Some(loading),
             backdrop,
@@ -169,7 +169,7 @@ impl Workbench {
 
     /// Takes the picture once it is read.
     fn image_poll(&mut self, ctx: &egui::Context) {
-        let Some(loading) = &mut self.image.loading else {
+        let Some(loading) = &mut self.files.image.loading else {
             return;
         };
         let result = match loading.poll() {
@@ -181,7 +181,7 @@ impl Workbench {
             // Its reading stopped before the end.
             Some(Ended::Lost) => Err(fill(self.strings().task_lost, &[&self.image_name()])),
         };
-        self.image.loading = None;
+        self.files.image.loading = None;
         match result {
             Ok(decoded) => {
                 let picture = decoded.texture_image();
@@ -190,20 +190,21 @@ impl Workbench {
                     minification: egui::TextureFilter::Linear,
                     ..Default::default()
                 };
-                self.image.texture = Some(ctx.load_texture("vyron-image", picture, options));
-                self.image.image = Some(decoded);
+                self.files.image.texture = Some(ctx.load_texture("vyron-image", picture, options));
+                self.files.image.image = Some(decoded);
             }
             Err(e) => {
                 let t = self.strings();
                 let name = self.image_name();
-                self.image.error = Some(e.clone());
+                self.files.image.error = Some(e.clone());
                 self.say(Level::Warn, fill(t.img_unreadable, &[&name, &e]));
             }
         }
     }
 
     fn image_name(&self) -> String {
-        self.image
+        self.files
+            .image
             .path
             .as_deref()
             .and_then(Path::file_name)
@@ -213,10 +214,10 @@ impl Workbench {
 
     /// Goes to the next picture of the folder, or the one before.
     pub fn image_step(&mut self, forward: bool) {
-        let Some(path) = self.image.path.clone() else {
+        let Some(path) = self.files.image.path.clone() else {
             return;
         };
-        let all = self.image.neighbors_of(&path);
+        let all = self.files.image.neighbors_of(&path);
         if all.len() < 2 {
             return;
         }
@@ -232,14 +233,14 @@ impl Workbench {
 
 /// The window of the image viewer.
 pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    wb.image_largest = ctx.input(|i| i.max_texture_side);
-    if !wb.image.is_open() {
+    wb.files.image_largest = ctx.input(|i| i.max_texture_side);
+    if !wb.files.image.is_open() {
         return;
     }
     wb.image_poll(ctx);
     let name = wb.image_name();
-    let path = wb.image.path.clone().unwrap_or_default();
-    let all = wb.image.neighbors_of(&path);
+    let path = wb.files.image.path.clone().unwrap_or_default();
+    let all = wb.files.image.neighbors_of(&path);
     let at = all.iter().position(|p| *p == path);
     let (left, right) = ctx.input_mut(|i| {
         (
@@ -255,7 +256,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         step = Some(true);
     }
     let mut copied = None;
-    let s = &mut wb.image;
+    let s = &mut wb.files.image;
     let subtitle = match at {
         Some(k) if all.len() > 1 => format!("{name}  ·  {} / {}", k + 1, all.len()),
         _ => name.clone(),
@@ -502,7 +503,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         wb.image_step(forward);
     }
     if header.close {
-        wb.image.close();
+        wb.files.image.close();
         wb.focus_editor = true;
     }
 }

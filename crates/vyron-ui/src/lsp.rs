@@ -140,7 +140,7 @@ impl Workbench {
     fn lsp_server_for(&mut self, index: usize) -> Option<usize> {
         // A folder not trusted starts no server: one can run its code
         // (build scripts, macros, plugins of the project).
-        if self.restricted {
+        if self.app.restricted {
             return None;
         }
         let doc = &self.docs[index];
@@ -2099,11 +2099,12 @@ impl Workbench {
     pub(crate) fn lsp_symbols(&mut self) {
         use crate::palette::Mode;
         if self
+            .app
             .palette
             .as_ref()
             .is_some_and(|p| p.mode == Mode::Symbols)
         {
-            self.palette = None;
+            self.app.palette = None;
             return;
         }
         let Some((index, s)) = self.lsp_active(true) else {
@@ -2136,11 +2137,12 @@ impl Workbench {
     pub(crate) fn lsp_project_symbols(&mut self) {
         use crate::palette::Mode;
         if self
+            .app
             .palette
             .as_ref()
             .is_some_and(|p| p.mode == Mode::ProjectSymbols)
         {
-            self.palette = None;
+            self.app.palette = None;
             return;
         }
         let Some((_, s)) = self.lsp_active(true) else {
@@ -2414,11 +2416,12 @@ impl Workbench {
     pub(crate) fn lsp_code_actions(&mut self) {
         use crate::palette::Mode;
         if self
+            .app
             .palette
             .as_ref()
             .is_some_and(|p| p.mode == Mode::Actions)
         {
-            self.palette = None;
+            self.app.palette = None;
             return;
         }
         // A broken link of Markdown without a server: its own fixes.

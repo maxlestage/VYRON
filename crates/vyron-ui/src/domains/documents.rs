@@ -3,8 +3,58 @@
 //! read-only.
 
 use crate::workbench::Workbench;
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use vyron_core::CommandId;
 use vyron_core::log::Level;
+
+/// What the documents as files keep.
+pub struct Files {
+    /// The number of the next document.
+    pub(crate) next_id: u64,
+    /// How many documents without a file were made.
+    pub(crate) untitled: usize,
+    /// The files being read.
+    pub(crate) opening: HashSet<PathBuf>,
+    /// The file being opened in a preview tab.
+    pub(crate) preview_wanted: Option<PathBuf>,
+    /// The files of the session being opened again.
+    pub(crate) restoring: Option<crate::session::Restoring>,
+    /// The notebooks open, by document.
+    pub(crate) notebooks: HashMap<u64, crate::notebook::NotebookView>,
+    /// The Live Preview, while it runs.
+    pub(crate) live: Option<crate::live::Live>,
+    /// The preview of Markdown, beside the text.
+    pub(crate) preview: crate::markdown::Preview,
+    /// The Compare window.
+    pub compare: crate::compare::CompareState,
+    /// The image viewer.
+    pub image: crate::image_view::ImageState,
+    /// The largest side of a texture.
+    pub(crate) image_largest: usize,
+    /// The encoding the file of the shown document looks written in, worked
+    /// out when "Reopen with Encoding" opens.
+    pub(crate) encoding_guess: Option<vyron_filesystem::Encoding>,
+}
+
+impl Default for Files {
+    fn default() -> Self {
+        Files {
+            next_id: 1,
+            untitled: 0,
+            opening: HashSet::new(),
+            preview_wanted: None,
+            restoring: None,
+            notebooks: HashMap::new(),
+            live: None,
+            preview: Default::default(),
+            compare: Default::default(),
+            image: Default::default(),
+            image_largest: 2048,
+            encoding_guess: None,
+        }
+    }
+}
 
 impl Workbench {
     /// Runs a command on the documents as files; false when it is not one.
@@ -57,8 +107,8 @@ impl Workbench {
                 let markdown = self
                     .active_document()
                     .is_some_and(|d| d.language == vyron_core::Language::Markdown);
-                if self.preview.open || markdown {
-                    self.preview.open = !self.preview.open;
+                if self.files.preview.open || markdown {
+                    self.files.preview.open = !self.files.preview.open;
                 } else {
                     let t = self.strings();
                     self.say(Level::Info, t.preview_markdown_only.to_owned());

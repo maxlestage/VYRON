@@ -865,7 +865,7 @@ fn http_client_sends_the_request_it_depends_on_first() {
     let start = std::time::Instant::now();
     while start.elapsed() < std::time::Duration::from_secs(10) {
         h.run();
-        let http = &h.state().http;
+        let http = &h.state().running.http;
         if http.history.len() == 2 && !http.sending() {
             break;
         }
@@ -875,7 +875,7 @@ fn http_client_sends_the_request_it_depends_on_first() {
     let seen = seen.join().unwrap();
     assert!(seen[0].starts_with("POST /login"), "{seen:?}");
     assert!(seen[1].starts_with("GET /me"), "{seen:?}");
-    let http = &h.state().http;
+    let http = &h.state().running.http;
     assert_eq!(http.env.as_deref(), Some("local"));
     assert_eq!(http.history[0].name.as_deref(), Some("login"));
     let me = http.history[1].result.as_ref().unwrap().as_ref().unwrap();
@@ -915,8 +915,8 @@ fn a_variable_of_the_system_is_shown_before_it_is_sent() {
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Enter);
     h.run();
     // Nothing went: the request is shown, the variable by its name.
-    assert!(h.state().http.history.is_empty());
-    let asking = h.state().http.asking.clone().unwrap();
+    assert!(h.state().running.http.history.is_empty());
+    let asking = h.state().running.http.asking.clone().unwrap();
     assert_eq!(asking.names, ["HOME"]);
     assert_eq!(asking.host, format!("127.0.0.1:{port}"));
     h.get_by_label_contains("variables of your system (HOME)");
@@ -925,7 +925,7 @@ fn a_variable_of_the_system_is_shown_before_it_is_sent() {
     let start = std::time::Instant::now();
     while start.elapsed() < std::time::Duration::from_secs(10) {
         h.run();
-        let http = &h.state().http;
+        let http = &h.state().running.http;
         if http.history.len() == 1 && !http.sending() {
             break;
         }
@@ -939,7 +939,7 @@ fn a_variable_of_the_system_is_shown_before_it_is_sent() {
         "{seen:?}"
     );
     // Allowed for that host until VYRON closes: nothing left to ask.
-    assert!(h.state().http.asking.is_none());
+    assert!(h.state().running.http.asking.is_none());
 }
 
 #[test]
@@ -3568,10 +3568,10 @@ fn a_picture_opens_in_the_image_viewer() {
 
     // Not a tab: the viewer, with what the picture is.
     assert!(h.state().active_document().is_none());
-    assert!(h.state().image.is_open());
+    assert!(h.state().files.image.is_open());
     h.get_by_label("4 × 3");
     h.get_by_label_contains("a.png  ·  1 / 2");
-    let d = h.state().image.image.as_ref().unwrap();
+    let d = h.state().files.image.image.as_ref().unwrap();
     assert_eq!(d.pixel(1, 1), Some([200, 10, 10, 255]));
 
     // The next picture of the folder, and back with the arrow.
@@ -3585,14 +3585,14 @@ fn a_picture_opens_in_the_image_viewer() {
     // At actual size, then fitted again.
     h.get_by_role_and_label(Role::Button, "1:1").click();
     h.run();
-    assert_eq!(h.state().image.zoom, Some(1.0));
+    assert_eq!(h.state().files.image.zoom, Some(1.0));
     h.get_by_role_and_label(Role::Button, "Fit").click();
     h.run();
-    assert_eq!(h.state().image.zoom, None);
+    assert_eq!(h.state().files.image.zoom, None);
 
     h.get_by_role_and_label(Role::Button, "Close").click();
     h.run();
-    assert!(!h.state().image.is_open());
+    assert!(!h.state().files.image.is_open());
 }
 
 #[test]

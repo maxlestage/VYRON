@@ -23,7 +23,7 @@ impl Workbench {
         let Some(doc) = self.docs.get_mut(index) else {
             return;
         };
-        if let Some(view) = self.notebooks.get_mut(&doc.id) {
+        if let Some(view) = self.files.notebooks.get_mut(&doc.id) {
             view.write(doc);
         }
     }
@@ -31,20 +31,20 @@ impl Workbench {
     /// Each frame: what the Pythons said, and the cells written once they
     /// settle.
     pub(crate) fn notebook_tick(&mut self, ctx: &egui::Context) {
-        if self.notebooks.is_empty() {
+        if self.files.notebooks.is_empty() {
             return;
         }
         let now = ctx.input(|i| i.time);
         let t = self.strings();
         let mut said = None;
-        let ids: Vec<u64> = self.notebooks.keys().copied().collect();
+        let ids: Vec<u64> = self.files.notebooks.keys().copied().collect();
         for id in ids {
             let Some(index) = self.docs.iter().position(|d| d.id == id) else {
                 // Its document is closed: its Python goes with it.
-                self.notebooks.remove(&id);
+                self.files.notebooks.remove(&id);
                 continue;
             };
-            let Some(view) = self.notebooks.get_mut(&id) else {
+            let Some(view) = self.files.notebooks.get_mut(&id) else {
                 continue;
             };
             if view.poll(now).is_some() {
@@ -64,8 +64,9 @@ impl Workbench {
 
     /// Whether the active document is shown as a notebook.
     pub(crate) fn notebook_shown(&self) -> bool {
-        self.active_document()
-            .is_some_and(|d| is_notebook(d) && !self.notebooks.get(&d.id).is_some_and(|v| v.json))
+        self.active_document().is_some_and(|d| {
+            is_notebook(d) && !self.files.notebooks.get(&d.id).is_some_and(|v| v.json)
+        })
     }
 }
 
@@ -78,7 +79,7 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     let now = ui.input(|i| i.time);
     let font_size = wb.settings().appearance.editor_font_size;
     let wake: Wake = std::sync::Arc::new(wb.waker());
-    let view = wb.notebooks.entry(doc_id).or_default();
+    let view = wb.files.notebooks.entry(doc_id).or_default();
     view.read(&wb.docs[index]);
     let mut asks: Vec<Ask> = Vec::new();
 
@@ -400,7 +401,7 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     let busy = view.busy();
     for ask in asks {
         let doc = &wb.docs[index];
-        let Some(view) = wb.notebooks.get_mut(&doc_id) else {
+        let Some(view) = wb.files.notebooks.get_mut(&doc_id) else {
             continue;
         };
         match ask {
@@ -501,7 +502,7 @@ pub(crate) fn json_banner(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: 
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(t.nb_json_shown).size(12.5).color(colors.text));
                 if ui.button(t.nb_cells).clicked() {
-                    let view = wb.notebooks.entry(id).or_default();
+                    let view = wb.files.notebooks.entry(id).or_default();
                     view.json = false;
                     view.version = None;
                 }

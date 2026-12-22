@@ -466,17 +466,17 @@ fn a_file_is_compared_with_the_disk_the_copy_and_another_file() {
     h.state_mut().run(CommandId::CompareWithSaved);
     h.run();
     h.get_by_label_contains("Both are the same.");
-    assert_eq!(h.state().compare.left_name, "a.txt (saved)");
+    assert_eq!(h.state().files.compare.left_name, "a.txt (saved)");
     // Edited, the window follows the document.
     let doc = h.state_mut().active_document_mut().unwrap();
     doc.buffer.select(4, 7);
     doc.buffer.insert("TWO");
     h.run();
-    assert_eq!(h.state().compare.counts, (1, 1));
+    assert_eq!(h.state().files.compare.counts, (1, 1));
     h.get_by_label("+1");
     h.get_by_role_and_label(Role::Button, "Close").click();
     h.run();
-    assert!(!h.state().compare.open);
+    assert!(!h.state().files.compare.open);
 
     // With another file, chosen in the palette.
     h.state_mut().run(CommandId::CompareWithFile);
@@ -486,14 +486,14 @@ fn a_file_is_compared_with_the_disk_the_copy_and_another_file() {
     settle(&mut h);
     h.key_press(Key::Enter);
     h.run();
-    assert!(h.state().compare.open);
-    assert_eq!(h.state().compare.right_name, "b.txt");
+    assert!(h.state().files.compare.open);
+    assert_eq!(h.state().files.compare.right_name, "b.txt");
     // The open document is compared as it is, not as saved.
-    assert_eq!(h.state().compare.counts, (2, 1));
+    assert_eq!(h.state().files.compare.counts, (2, 1));
     h.get_by_role_and_label(Role::Button, "Swap").click();
     h.run();
-    assert_eq!(h.state().compare.left_name, "b.txt");
-    assert_eq!(h.state().compare.counts, (1, 2));
+    assert_eq!(h.state().files.compare.left_name, "b.txt");
+    assert_eq!(h.state().files.compare.counts, (1, 2));
     h.get_by_role_and_label(Role::Button, "Close").click();
     h.run();
 
@@ -501,7 +501,7 @@ fn a_file_is_compared_with_the_disk_the_copy_and_another_file() {
     h.state_mut().editing.clipboard.push("one\nTWO\nthree\n");
     h.state_mut().run(CommandId::CompareWithClipboard);
     h.run();
-    assert_eq!(h.state().compare.left_name, "Last copy");
+    assert_eq!(h.state().files.compare.left_name, "Last copy");
     h.get_by_label_contains("Both are the same.");
     h.get_by_role_and_label(Role::Button, "Close").click();
     h.run();
@@ -512,9 +512,9 @@ fn a_file_is_compared_with_the_disk_the_copy_and_another_file() {
     h.get_by_label_contains("b.txt is chosen");
     h.state_mut().compare_pick(dir.join("a.txt"));
     h.run();
-    assert_eq!(h.state().compare.left_name, "b.txt");
-    assert_eq!(h.state().compare.right_name, "a.txt");
-    assert!(h.state().compare.picked.is_none());
+    assert_eq!(h.state().files.compare.left_name, "b.txt");
+    assert_eq!(h.state().files.compare.right_name, "a.txt");
+    assert!(h.state().files.compare.picked.is_none());
 }
 
 #[test]

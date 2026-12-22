@@ -47,7 +47,7 @@ impl Workbench {
         match command {
             CommandId::ReopenWithEncoding => {
                 // Worked out once, not at each frame of the palette.
-                self.encoding_guess = self.active.and_then(|i| {
+                self.files.encoding_guess = self.active.and_then(|i| {
                     let path = self.docs[i].path.as_deref()?;
                     let limit = self.config.settings.files.large_file_mb * 1024 * 1024;
                     let bytes = vyron_filesystem::read_bytes(path, limit).ok()?;

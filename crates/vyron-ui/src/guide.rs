@@ -653,7 +653,7 @@ pub(crate) fn window(
     t: &'static Strings,
     colors: &Palette,
 ) {
-    let Some(mut state) = wb.guide.take() else {
+    let Some(mut state) = wb.app.guide.take() else {
         return;
     };
     let screen = ctx.content_rect();
@@ -721,7 +721,7 @@ pub(crate) fn window(
         open = false;
     }
     if open {
-        wb.guide = Some(state);
+        wb.app.guide = Some(state);
     } else {
         wb.focus_editor = true;
     }

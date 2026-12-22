@@ -387,7 +387,7 @@ fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
         ] {
             item(ui, wb, t, c);
         }
-        if wb.restricted {
+        if wb.app.restricted {
             item(ui, wb, t, CommandId::TrustFolder);
         }
         ui.separator();
@@ -1038,7 +1038,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                         .truncate(),
                     )
                 });
-                if wb.restricted {
+                if wb.app.restricted {
                     let r = ui
                         .add(
                             Button::new(small(
@@ -1052,7 +1052,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                         wb.queue.push(CommandId::ShowExplorer);
                     }
                 }
-                if let Some(view) = &wb.nvim.view {
+                if let Some(view) = &wb.app.nvim.view {
                     // The mode of Neovim, and its version.
                     let mode = view.nvim.screen().current_mode().name;
                     let shown = mode.split('_').next().unwrap_or_default().to_uppercase();
@@ -1142,7 +1142,7 @@ fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pal
                 crate::lsp::status_item(wb, ui, t, colors);
                 crate::live::status_item(wb, ui, t, colors);
                 if wb.config.settings.layout.frame_times
-                    && let Some(s) = wb.frames.last
+                    && let Some(s) = wb.app.frames.last
                 {
                     let ms = |v: f32| crate::ai::decimal(f64::from(v), 1, t);
                     ui.label(small(
@@ -1708,7 +1708,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     if collapse && let Some(tree) = &mut wb.explorer.tree {
         tree.collapse_all();
     }
-    if wb.restricted {
+    if wb.app.restricted {
         restricted_banner(wb, ui, t, colors);
     }
     file_jobs(wb, ui, t, colors);
@@ -1782,7 +1782,7 @@ fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 tree,
                 git: &wb.git.state,
                 active: active.as_deref(),
-                picked: wb.compare.picked.as_deref(),
+                picked: wb.files.compare.picked.as_deref(),
                 clip: wb.explorer.file_clip.as_ref(),
                 expand: wb.config.settings.explorer.file_nesting.expand,
                 compact: wb.config.settings.explorer.compact_folders,
@@ -2929,7 +2929,7 @@ fn active_editor(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &
     wb.light_matches();
     let rect = ui.available_rect_before_wrap();
     // The preview of Markdown takes the right half, when there is room.
-    let preview = wb.preview.open
+    let preview = wb.files.preview.open
         && wb.navigation.split.is_none()
         && wb.docs[index].language == Language::Markdown
         && rect.width() > 520.0;
@@ -3160,9 +3160,12 @@ fn markdown_preview(
 ) {
     let doc = &wb.docs[index];
     let (id, version) = (doc.id, doc.buffer.version());
-    let blocks = wb.preview.blocks(id, version, || doc.buffer.rope().text());
+    let blocks = wb
+        .files
+        .preview
+        .blocks(id, version, || doc.buffer.rope().text());
     let (line, _) = doc.buffer.caret_position();
-    wb.preview.follow(id, line, &blocks);
+    wb.files.preview.follow(id, line, &blocks);
     // A line between the text and its preview, and a title with a close button.
     ui.painter().vline(
         rect.left(),
@@ -3198,7 +3201,7 @@ fn markdown_preview(
         .on_hover_text(t.command(CommandId::MarkdownPreview))
         .clicked()
     {
-        wb.preview.open = false;
+        wb.files.preview.open = false;
     }
     let body = Rect::from_min_max(pos2(rect.min.x + 1.0, head.max.y), rect.max);
     let base = wb.docs[index]
@@ -3209,7 +3212,7 @@ fn markdown_preview(
     match crate::markdown::show(
         ui,
         body,
-        &mut wb.preview,
+        &mut wb.files.preview,
         &blocks,
         base.as_deref(),
         colors,
@@ -3249,7 +3252,7 @@ fn follow_link(
 ) {
     let t = wb.strings();
     if let Some(anchor) = link.strip_prefix('#') {
-        if !wb.preview.go_to_anchor(anchor, blocks) {
+        if !wb.files.preview.go_to_anchor(anchor, blocks) {
             wb.say(Level::Warn, fill(t.preview_no_link, &[&link]));
         }
         return;
@@ -3284,11 +3287,11 @@ fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
     let panel = egui::CentralPanel::default()
         .frame(Frame::new())
         .show(ui, |ui| {
-            if let Some(view) = &mut wb.nvim.view {
+            if let Some(view) = &mut wb.app.nvim.view {
                 // Neovim draws everything: its windows, tabs and status lines.
                 let bg = view.nvim.screen().background;
                 let fill = Color32::from_rgb((bg >> 16) as u8, (bg >> 8) as u8, bg as u8);
-                let size = wb.nvim.font_size;
+                let size = wb.app.nvim.font_size;
                 island(fill, colors, Margin::same(6)).show(ui, |ui| {
                     ui.set_min_size(ui.available_size());
                     crate::nvim_view::show(ui, view, size);
@@ -3333,7 +3336,7 @@ fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palett
             });
         });
     // A file dragged from the explorer and let go over the editor opens.
-    if wb.nvim.view.is_none()
+    if wb.app.nvim.view.is_none()
         && let Some(path) = dropped_on(ui.ctx(), panel.response.rect, colors)
     {
         wb.open_path_kept(path);
@@ -3936,7 +3939,7 @@ fn breadcrumbs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     // The preview of Markdown, one click away.
     if language == Language::Markdown {
         let t = wb.strings();
-        let open = wb.preview.open;
+        let open = wb.files.preview.open;
         let name = t.command(CommandId::MarkdownPreview);
         let label = match wb.config.keymap.label(CommandId::MarkdownPreview) {
             Some(keys) => format!("{name}  ({keys})"),
@@ -3954,7 +3957,7 @@ fn breadcrumbs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     // A web page: the Live Preview, one click away too.
     if language == Language::Html {
         let t = wb.strings();
-        let on = wb.live.is_some();
+        let on = wb.files.live.is_some();
         let name = t.command(CommandId::LivePreview);
         let spot = Rect::from_center_size(pos2(rect.right() - 20.0, y), vec2(22.0, 22.0));
         let mut b = ui.new_child(egui::UiBuilder::new().max_rect(spot));
@@ -4453,7 +4456,7 @@ fn tips(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) 
         section_title(ui, t.welcome_tips, colors);
         ui.add_space(6.0);
         for k in 0..3 {
-            let tip = all[(wb.tip + k) % all.len()];
+            let tip = all[(wb.app.tip + k) % all.len()];
             ui.horizontal(|ui| {
                 ui.label(RichText::new(icons::LIGHTBULB).color(colors.warning));
                 ui.add(
@@ -4476,7 +4479,7 @@ fn tips(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) 
                 wb.queue.push(CommandId::ShowGuide);
             }
             if ui.button(t.guide_more_tips).clicked() {
-                wb.tip = (wb.tip + 3) % all.len();
+                wb.app.tip = (wb.app.tip + 3) % all.len();
             }
         });
     });
@@ -4754,7 +4757,7 @@ fn palette_items(
         Mode::Commands => {
             // The commands of VYRON and those of the extensions, together,
             // the latter found by the name of their extension too.
-            let added = wb.extensions.commands(wb.config.settings.locale());
+            let added = wb.app.extensions.commands(wb.config.settings.locale());
             let mut all: Vec<(
                 String,
                 Option<&crate::extensions::ExtCommand>,
@@ -5031,7 +5034,7 @@ fn palette_items(
         Mode::ReopenEncoding | Mode::SaveEncoding => {
             let save = state.mode == Mode::SaveEncoding;
             let current = wb.active_document().map(|d| d.encoding);
-            let guess = (!save).then_some(wb.encoding_guess).flatten();
+            let guess = (!save).then_some(wb.files.encoding_guess).flatten();
             let all: Vec<(vyron_filesystem::Encoding, String)> = vyron_filesystem::Encoding::all()
                 .into_iter()
                 .map(|e| (e, e.to_string()))
@@ -5362,7 +5365,7 @@ fn palette_items(
 }
 
 fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    let Some(mut state) = wb.palette.take() else {
+    let Some(mut state) = wb.app.palette.take() else {
         return;
     };
     let (found, note) = palette_items(wb, &mut state, t);
@@ -5671,8 +5674,8 @@ fn palette(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors:
             }
         }
     }
-    if keep && wb.palette.is_none() {
-        wb.palette = Some(state);
+    if keep && wb.app.palette.is_none() {
+        wb.app.palette = Some(state);
     } else if !keep {
         wb.focus_editor = wb.active.is_some() && !elsewhere;
     }
@@ -7349,7 +7352,7 @@ fn settings_rows(
 // ── About and questions ────────────────────────────────────────────────
 
 fn about(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.about {
+    if !wb.app.about {
         return;
     }
     let mut open = true;
@@ -7383,11 +7386,11 @@ fn about(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &
                 ui.label(t.about_text);
             });
         });
-    wb.about = open;
+    wb.app.about = open;
 }
 
 fn confirm(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
-    let Some(question) = wb.confirm else {
+    let Some(question) = wb.app.confirm else {
         return;
     };
     let text = match question {

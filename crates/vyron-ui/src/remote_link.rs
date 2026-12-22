@@ -123,7 +123,7 @@ impl Workbench {
         let Some(found) = self.line_link() else {
             return;
         };
-        self.open_url = Some(found.url.clone());
+        self.app.open_url = Some(found.url.clone());
         let t = self.strings();
         self.say_link(t.rl_opened, &found);
     }

@@ -461,10 +461,10 @@ fn a_bug_report_shows_what_it_sends_and_opens_github() {
     settle(&mut h);
     h.state_mut().run(CommandId::ReportBug);
     h.run();
-    assert!(h.state().bug_report.open);
+    assert!(h.state().app.bug_report.open);
     assert!(h.query_all_by_label_contains("Report a Bug").count() >= 1);
     // Nothing is joined until it is ticked: the version and the system.
-    let r = h.state().bug_report.report();
+    let r = h.state().app.bug_report.report();
     assert!(!r.body.contains("Log:"), "{}", r.body);
     assert!(!r.body.contains("crash"), "{}", r.body);
     assert!(
@@ -483,7 +483,7 @@ fn a_bug_report_shows_what_it_sends_and_opens_github() {
     h.get_by_label_contains("lines of the log").click();
     h.get_by_label("Join the last crash report").click();
     h.run();
-    let r = h.state().bug_report.report();
+    let r = h.state().app.bug_report.report();
     assert_eq!(r.title, "The terminal froze");
     assert!(r.body.starts_with("The terminal froze\n"), "{}", r.body);
     assert!(r.body.contains("Log: the last"), "{}", r.body);
@@ -503,14 +503,14 @@ fn a_bug_report_shows_what_it_sends_and_opens_github() {
     assert!(h.query_by_label_contains("header token = ***").is_some());
     h.get_by_label_contains("Open on GitHub").click();
     h.run();
-    let sent = h.state().bug_report.sent.clone().expect("opened");
+    let sent = h.state().app.bug_report.sent.clone().expect("opened");
     assert!(
         sent.starts_with(
             "https://github.com/maxlestage/VYRON/issues/new?title=The%20terminal%20froze&body=The%20terminal%20froze"
         ),
         "{sent}"
     );
-    assert!(!h.state().bug_report.open);
+    assert!(!h.state().app.bug_report.open);
     let said = &h.state().message().expect("a message").text;
     assert!(said.contains("open in your browser"), "{said}");
 }

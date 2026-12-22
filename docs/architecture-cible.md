@@ -24,7 +24,7 @@ Désormais, les README renvoient à la feuille de route 3.0 et à [la page des c
 **Trois choses gênent encore**, et toutes trois sont des dépendances qui vont dans le mauvais sens ou des crates qui portent ce qui n'est pas à elles :
 
 1. **`vyron-insight` (32 847 lignes, 54 fichiers) sert à tout.** Elle porte le cœur du positionnement (santé, hotspots, Knowledge Map, mémoire du projet), et aussi la logique de la boîte à outils de sécurité (3 990 lignes), des studios de jeu et de modèles (environ 3 700 lignes et 160 Ko de modèles de projets), du laboratoire web, du client HTTP, du correcteur orthographique et de l'aperçu web. Huit crates en dépendent, dont **`vyron-editor-view`**, qui ne s'en sert que pour quatre petites choses (le correcteur, la mémoire, les requêtes `.http`, les couleurs). Résultat : toucher à un outil de sécurité recompile la vue de l'éditeur.
-2. **`vyron-ui` dépend des 27 autres crates** et garde le plan de travail (`Workbench`, 153 champs ; `Workbench::run`, 1 030 lignes), le dessin des menus, des préférences et de la palette (`view.rs`, 7 630 lignes), et les réponses des serveurs de langage (`lsp.rs`, 4 227 lignes). C'est le point B-03.
+2. **`vyron-ui` dépend des 27 autres crates** et garde le plan de travail (`Workbench`, 153 champs ; `Workbench::run`, 1 030 lignes), le dessin des menus, des préférences et de la palette (`view.rs`, 7 630 lignes), et les réponses des serveurs de langage (`lsp.rs`, 4 227 lignes). C'est le point B-03. *Depuis le 22/12/2026, B-03 est fait : `Workbench` a 32 champs, dont 18 domaines, et `run` 30 lignes ; `view.rs` et `lsp.rs` restent à découper.*
 3. **Quelques détours de dépendance** : `vyron-panel` (la brique commune des panneaux) tire le client IA ; `vyron-dap` tire tout le client des serveurs de langage pour une seule fonction (`servers::which`, trouver un programme) ; `vyron-database-studio` tire `vyron-git` pour trouver la racine du projet.
 
 **Ce qu'il manque pour que ça ne revienne pas** : une règle écrite des couches, et un test qui la vérifie à chaque envoi (B-08).
@@ -98,7 +98,7 @@ Une étape par groupe, sans rien changer pour l'utilisateur ; à la fin, `vyron-
 
 ### L'assemblage (couche 4)
 
-**`vyron-ui`** · la fenêtre, le plan de travail, les menus, la palette, les préférences · 45 503 lignes et 16 575 de tests, 364 tests, 27 crates en dépendance. Va bien : les tests de l'interface sont rangés par domaine (A-22). Cible : B-03, `Workbench` en domaines (documents, projet, Git, IA, outils, réglages, langage), chacun avec son état et sa table de commandes ; `view.rs` en morceaux (`settings_rows` 645 lignes, `palette_items` 588) ; `lsp.rs` dans `vyron-editor-view`. Mesure : champs de `Workbench`, lignes de `run`, temps de compilation après une modification de `view.rs`.
+**`vyron-ui`** · la fenêtre, le plan de travail, les menus, la palette, les préférences · 45 503 lignes et 16 575 de tests, 364 tests, 27 crates en dépendance. Va bien : les tests de l'interface sont rangés par domaine (A-22). Cible : B-03, `Workbench` en domaines (documents, projet, Git, IA, outils, réglages, langage), chacun avec son état et sa table de commandes ; `view.rs` en morceaux (`settings_rows` 645 lignes, `palette_items` 588) ; `lsp.rs` dans `vyron-editor-view`. Mesure : champs de `Workbench`, lignes de `run`, temps de compilation après une modification de `view.rs`. *Fait le 22/12/2026 pour les domaines (`src/domains/`, et `Domain::of` pour les commandes) ; reste `view.rs` et `lsp.rs`.*
 
 **`vyron-app`** · le programme · 504 lignes. Cible : inchangée.
 

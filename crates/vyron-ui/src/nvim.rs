@@ -64,52 +64,52 @@ impl Workbench {
     /// Reads Neovide's settings and looks for `nvim`; starts it if asked.
     pub(crate) fn nvim_init(&mut self) {
         if self.paths.is_some() {
-            self.nvim.neovide = vyron_nvim::neovide_config_file()
+            self.app.nvim.neovide = vyron_nvim::neovide_config_file()
                 .map(|p| NeovideConfig::read(&p))
                 .unwrap_or_default();
             self.nvim_find();
         }
-        self.nvim.font_size = self.config.settings.appearance.editor_font_size;
-        self.nvim.pending = self.config.settings.neovim.enabled;
+        self.app.nvim.font_size = self.config.settings.appearance.editor_font_size;
+        self.app.nvim.pending = self.config.settings.neovim.enabled;
     }
 
     /// Looks for `nvim` again, with the settings in effect.
     pub(crate) fn nvim_find(&mut self) {
         if self.paths.is_some() {
-            self.nvim.found =
-                vyron_nvim::find_program(&self.config.settings.neovim.path, &self.nvim.neovide);
+            self.app.nvim.found =
+                vyron_nvim::find_program(&self.config.settings.neovim.path, &self.app.nvim.neovide);
         }
     }
 
     /// Whether the editor is a real Neovim.
     pub fn neovim_running(&self) -> bool {
-        self.nvim.view.is_some()
+        self.app.nvim.view.is_some()
     }
 
     /// Where Neovim is, if it was found.
     pub(crate) fn nvim_program(&self) -> Option<&Path> {
-        self.nvim.found.as_deref()
+        self.app.nvim.found.as_deref()
     }
 
     /// Edits with Neovim, or goes back to the editor of VYRON (Neovim asks
     /// about its buffers not saved, then exits).
     pub(crate) fn toggle_neovim(&mut self) {
-        if let Some(view) = &mut self.nvim.view {
+        if let Some(view) = &mut self.app.nvim.view {
             view.nvim.quit();
             self.change_settings(|s| s.neovim.enabled = false);
         } else {
             self.change_settings(|s| s.neovim.enabled = true);
-            self.nvim.pending = true;
+            self.app.nvim.pending = true;
         }
     }
 
     /// Starts Neovim with the configuration of the user.
     fn start_nvim(&mut self) {
-        self.nvim.pending = false;
+        self.app.nvim.pending = false;
         let t = self.strings();
         let neovim = self.config.settings.neovim.clone();
         let server = Some(neovim.server.trim().to_owned()).filter(|s| !s.is_empty());
-        let wsl = cfg!(windows) && (neovim.wsl || self.nvim.neovide.wsl);
+        let wsl = cfg!(windows) && (neovim.wsl || self.app.nvim.neovide.wsl);
         let program = if server.is_some() {
             PathBuf::from("nvim")
         } else if wsl {
@@ -118,7 +118,7 @@ impl Workbench {
                 .filter(|p| !p.is_empty())
                 .map_or_else(|| PathBuf::from("nvim"), PathBuf::from)
         } else {
-            match vyron_nvim::find_program(&neovim.path, &self.nvim.neovide) {
+            match vyron_nvim::find_program(&neovim.path, &self.app.nvim.neovide) {
                 Some(p) => p,
                 None => {
                     self.say(Level::Error, t.nvim_not_found.to_owned());
@@ -158,10 +158,10 @@ impl Workbench {
             Ok(nvim) => {
                 tracing::info!("neovim: {}", nvim.program().display());
                 let mut view = NvimView::new(nvim);
-                view.no_idle = self.nvim.neovide.no_idle;
-                self.nvim.view = Some(view);
-                self.nvim.announced = false;
-                self.nvim.theme = None;
+                view.no_idle = self.app.nvim.neovide.no_idle;
+                self.app.nvim.view = Some(view);
+                self.app.nvim.announced = false;
+                self.app.nvim.theme = None;
                 if let Some(address) = &server {
                     self.say(Level::Info, fill(t.nvim_remote, &[address]));
                 }
@@ -172,10 +172,10 @@ impl Workbench {
 
     /// Takes what Neovim sent; notices when it exits.
     pub(crate) fn nvim_poll(&mut self) {
-        if self.nvim.pending && self.repaint.get().is_some() {
+        if self.app.nvim.pending && self.repaint.get().is_some() {
             self.start_nvim();
         }
-        let Some(view) = &mut self.nvim.view else {
+        let Some(view) = &mut self.app.nvim.view else {
             return;
         };
         view.nvim.poll();
@@ -184,10 +184,10 @@ impl Workbench {
         let error = view.nvim.error().map(String::from);
         let current = view.nvim.current_file().map(Path::to_path_buf);
         if view.nvim.exited() {
-            self.nvim.view = None;
-            self.nvim.fonts = None;
+            self.app.nvim.view = None;
+            self.app.nvim.fonts = None;
             self.say(Level::Info, self.strings().nvim_exited.to_owned());
-            if std::mem::take(&mut self.nvim.quit_after) {
+            if std::mem::take(&mut self.app.nvim.quit_after) {
                 self.quit();
             }
             return;
@@ -203,24 +203,24 @@ impl Workbench {
             }
         }
         self.nvim_theme();
-        if !self.nvim.announced
+        if !self.app.nvim.announced
             && let Some(version) = version
         {
-            self.nvim.announced = true;
+            self.app.nvim.announced = true;
             let t = self.strings();
             match error {
                 Some(e) => self.say(Level::Error, fill(t.nvim_error, &[&e])),
                 None => self.say(Level::Info, fill(t.nvim_started, &[&version])),
             }
         }
-        if current != self.nvim.followed {
+        if current != self.app.nvim.followed {
             if let (Some(tree), Some(file)) = (&mut self.explorer.tree, &current)
                 && file.starts_with(tree.root())
             {
                 let read = tree.reveal(file);
                 self.read_dirs(read);
             }
-            self.nvim.followed = current;
+            self.app.nvim.followed = current;
         }
     }
 
@@ -228,7 +228,7 @@ impl Workbench {
     /// follows the look of VYRON, `light` and `dark` set `'background'`.
     fn nvim_theme(&mut self) {
         let dark = self.theme().kind == vyron_settings::ThemeKind::Dark;
-        let Some(view) = &mut self.nvim.view else {
+        let Some(view) = &mut self.app.nvim.view else {
             return;
         };
         if view.nvim.version().is_none() {
@@ -239,7 +239,7 @@ impl Workbench {
             .var("neovide_theme")
             .and_then(|v| v.as_str())
             .map(str::to_ascii_lowercase)
-            .or_else(|| self.nvim.neovide.theme.clone());
+            .or_else(|| self.app.nvim.neovide.theme.clone());
         let background = match asked.as_deref() {
             Some("light") => "light",
             Some("dark") => "dark",
@@ -252,15 +252,15 @@ impl Workbench {
             }
             _ => return,
         };
-        if self.nvim.theme != Some(background) {
-            self.nvim.theme = Some(background);
+        if self.app.nvim.theme != Some(background) {
+            self.app.nvim.theme = Some(background);
             view.nvim.command(&format!("set background={background}"));
         }
     }
 
     /// Opens a file in Neovim, when it is the editor.
     pub(crate) fn nvim_open(&mut self, path: &Path) -> bool {
-        match &mut self.nvim.view {
+        match &mut self.app.nvim.view {
             Some(view) => {
                 view.nvim.open(path);
                 view.focused_once = false;
@@ -272,7 +272,7 @@ impl Workbench {
 
     /// Follows the folder of the project in Neovim (`:cd`).
     pub(crate) fn nvim_cd(&self, dir: &Path) {
-        if let Some(view) = &self.nvim.view {
+        if let Some(view) = &self.app.nvim.view {
             view.nvim.cd(dir);
         }
     }
@@ -280,10 +280,10 @@ impl Workbench {
     /// Asks Neovim to quit before VYRON closes, as Neovide does: it asks
     /// about its buffers not saved. Whether it was asked.
     pub(crate) fn nvim_quit_first(&mut self) -> bool {
-        match &mut self.nvim.view {
+        match &mut self.app.nvim.view {
             Some(view) => {
                 view.nvim.quit();
-                self.nvim.quit_after = true;
+                self.app.nvim.quit_after = true;
                 true
             }
             None => false,
@@ -292,12 +292,12 @@ impl Workbench {
 
     /// The fonts of the screen, when `guifont` or the scale changes.
     pub(crate) fn nvim_fonts(&mut self, ctx: &egui::Context, force: bool) {
-        let wanted = self.nvim.view.as_ref().map(|view| {
+        let wanted = self.app.nvim.view.as_ref().map(|view| {
             let (families, size) = view.font(
-                &self.nvim.neovide,
+                &self.app.nvim.neovide,
                 self.config.settings.appearance.editor_font_size,
             );
-            self.nvim.font_size = size.clamp(4.0, 96.0);
+            self.app.nvim.font_size = size.clamp(4.0, 96.0);
             families
         });
         let editor = self
@@ -308,7 +308,7 @@ impl Workbench {
             .trim()
             .to_owned();
         let editor_changed = self.config.editor_font.as_deref() != Some(editor.as_str());
-        if force || editor_changed || (wanted.is_some() && wanted != self.nvim.fonts) {
+        if force || editor_changed || (wanted.is_some() && wanted != self.app.nvim.fonts) {
             let loaded = wanted
                 .as_deref()
                 .map(crate::nvim_view::load_fonts)
@@ -317,7 +317,7 @@ impl Workbench {
                 bold: loaded.first().is_some_and(|f| f.bold.is_some()),
                 italic: loaded.first().is_none_or(|f| f.italic.is_some()),
             };
-            if let Some(view) = &mut self.nvim.view {
+            if let Some(view) = &mut self.app.nvim.view {
                 view.faces = faces;
             }
             let editor_font = if editor.is_empty() {
@@ -333,18 +333,18 @@ impl Workbench {
                 self.say(vyron_core::log::Level::Warn, text);
             }
             ctx.set_fonts(crate::look::fonts_with(loaded, editor_font));
-            self.nvim.fonts = wanted;
+            self.app.nvim.fonts = wanted;
             self.config.editor_font = Some(editor);
         }
     }
 
     /// The screen of Neovim, as text (for tests and scripts).
     pub fn neovim_screen(&self) -> Option<String> {
-        Some(self.nvim.view.as_ref()?.nvim.screen().text())
+        Some(self.app.nvim.view.as_ref()?.nvim.screen().text())
     }
 
     /// The file of the current buffer of Neovim.
     pub(crate) fn nvim_file(&self) -> Option<&Path> {
-        self.nvim.view.as_ref()?.nvim.current_file()
+        self.app.nvim.view.as_ref()?.nvim.current_file()
     }
 }

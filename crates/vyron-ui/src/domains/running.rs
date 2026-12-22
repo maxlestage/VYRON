@@ -14,6 +14,8 @@ pub struct Running {
     pub(crate) tasks: crate::tasks::TasksState,
     /// The debugger.
     pub(crate) debug: crate::debug::Debugger,
+    /// The HTTP client.
+    pub http: crate::http::HttpState,
 }
 
 impl Workbench {

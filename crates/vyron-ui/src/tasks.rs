@@ -21,7 +21,7 @@ impl Workbench {
     /// Reads the tasks of the open folder; says why when there are none.
     fn find_tasks(&mut self) -> bool {
         let t = self.strings();
-        if self.restricted {
+        if self.app.restricted {
             self.say(Level::Warn, t.trust_first.to_owned());
             return false;
         }
@@ -46,8 +46,13 @@ impl Workbench {
 
     /// Lists the tasks in the palette.
     pub(crate) fn open_tasks(&mut self) {
-        if self.palette.as_ref().is_some_and(|p| p.mode == Mode::Tasks) {
-            self.palette = None;
+        if self
+            .app
+            .palette
+            .as_ref()
+            .is_some_and(|p| p.mode == Mode::Tasks)
+        {
+            self.app.palette = None;
             return;
         }
         if self.find_tasks() {
@@ -85,7 +90,7 @@ impl Workbench {
     /// Runs a task in its own terminal.
     pub(crate) fn run_task(&mut self, task: Task) {
         // The tasks of a folder are its programs: not before it is trusted.
-        if self.restricted {
+        if self.app.restricted {
             let t = self.strings();
             self.say(Level::Warn, t.trust_first.to_owned());
             return;

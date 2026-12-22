@@ -328,11 +328,12 @@ impl Workbench {
     pub(crate) fn git_branches(&mut self) {
         use crate::palette::Mode;
         if self
+            .app
             .palette
             .as_ref()
             .is_some_and(|p| p.mode == Mode::Branches)
         {
-            self.palette = None;
+            self.app.palette = None;
             return;
         }
         let Some(repo) = self.git_repo_or_say() else {
@@ -519,11 +520,12 @@ impl Workbench {
     pub(crate) fn git_stash_list(&mut self) {
         use crate::palette::Mode;
         if self
+            .app
             .palette
             .as_ref()
             .is_some_and(|p| p.mode == Mode::Stashes)
         {
-            self.palette = None;
+            self.app.palette = None;
             return;
         }
         let Some(repo) = self.git_repo_or_say() else {

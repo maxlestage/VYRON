@@ -115,13 +115,13 @@ impl Workbench {
         };
         let file = http::parse(&d.buffer.text());
         let path = d.path.clone();
-        self.http.note = None;
-        self.http.asking = None;
+        self.running.http.note = None;
+        self.running.http.asking = None;
         self.layout.bottom = BottomView::Http;
         if !self.config.settings.layout.bottom_panel {
             self.change_settings(|s| s.layout.bottom_panel = true);
         }
-        let state = &mut self.http;
+        let state = &mut self.running.http;
         let Some(request) = file.at(line).cloned() else {
             state.note = Some((t.hc_no_request.to_owned(), true));
             return;
@@ -211,8 +211,8 @@ impl Workbench {
                     Some(first) if state.waiting.len() < 5 && first != request.line => {
                         state.waiting.push((doc, request.line));
                         self.send_http(doc, first);
-                        if self.http.note.is_none() {
-                            self.http.note = Some((fill(t.hc_needs, &[&name]), false));
+                        if self.running.http.note.is_none() {
+                            self.running.http.note = Some((fill(t.hc_needs, &[&name]), false));
                         }
                     }
                     _ => {
@@ -231,11 +231,14 @@ impl Workbench {
     /// Sends the request shown, with the variables of the system it reads,
     /// now allowed for its host.
     pub(crate) fn http_allow_system(&mut self) {
-        let Some(asking) = self.http.asking.take() else {
+        let Some(asking) = self.running.http.asking.take() else {
             return;
         };
         for name in asking.names {
-            self.http.allowed.insert((name, asking.host.clone()));
+            self.running
+                .http
+                .allowed
+                .insert((name, asking.host.clone()));
         }
         self.send_http(asking.doc, asking.line);
     }
@@ -243,7 +246,7 @@ impl Workbench {
     /// Takes the response, when it came; sends what waited for it.
     pub(crate) fn http_poll(&mut self) {
         let t = self.strings();
-        let state = &mut self.http;
+        let state = &mut self.running.http;
         let Some(pending) = &mut state.pending else {
             return;
         };
@@ -275,9 +278,10 @@ impl Workbench {
     /// Opens the body of the response shown in a new tab.
     fn http_open_body(&mut self) {
         let Some(Some(Ok(response))) = self
+            .running
             .http
             .history
-            .get(self.http.shown)
+            .get(self.running.http.shown)
             .map(|e| e.result.clone())
         else {
             return;
@@ -330,7 +334,7 @@ fn mono(ui: &mut Ui, text: &str) {
 
 /// The tab of the HTTP client, in the bottom panel.
 pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    if let Some(asking) = wb.http.asking.clone() {
+    if let Some(asking) = wb.running.http.asking.clone() {
         let mut allow = false;
         let mut cancel = false;
         Frame::new()
@@ -373,13 +377,13 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         if allow {
             wb.http_allow_system();
         } else if cancel {
-            wb.http.asking = None;
+            wb.running.http.asking = None;
         }
         return;
     }
     let mut open_body = false;
     let mut resend = false;
-    let state = &mut wb.http;
+    let state = &mut wb.running.http;
     if state.sending() {
         ui.ctx()
             .request_repaint_after(std::time::Duration::from_millis(100));
@@ -585,7 +589,7 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     }
     if resend {
         let ready = exchange.ready.clone();
-        let state = &mut wb.http;
+        let state = &mut wb.running.http;
         if !state.sending() {
             let sent = ready.clone();
             state.pending = Some(Task::spawn("vyron-http", &wb.repaint, move |_| {

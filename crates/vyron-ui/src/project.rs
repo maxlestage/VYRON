@@ -152,14 +152,14 @@ impl Workbench {
 
     /// Opens the palette for commands, files or a line; again, it closes.
     pub(crate) fn open_palette(&mut self, mode: Mode) {
-        if self.palette.as_ref().is_some_and(|p| p.mode == mode) {
-            self.palette = None;
+        if self.app.palette.as_ref().is_some_and(|p| p.mode == mode) {
+            self.app.palette = None;
             return;
         }
         if matches!(mode, Mode::Files | Mode::CompareWith) {
             self.list_project_files();
         }
-        self.palette = Some(PaletteState {
+        self.app.palette = Some(PaletteState {
             mode,
             ..PaletteState::default()
         });
@@ -349,7 +349,7 @@ impl Workbench {
             return;
         };
         let Some(i) = self.docs.iter().position(|d| d.is_file(&path)) else {
-            if !self.opening.contains(&path) {
+            if !self.files.opening.contains(&path) {
                 self.navigation.goto = None;
             }
             return;

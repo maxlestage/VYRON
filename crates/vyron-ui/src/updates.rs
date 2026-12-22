@@ -155,25 +155,25 @@ fn channel(c: UpdateChannel) -> vyron_update::Channel {
 impl Workbench {
     /// Help › Check for Updates…: looks now, and shows the answer.
     pub(crate) fn check_for_updates(&mut self) {
-        self.updates.open = true;
-        self.updates.asked = true;
+        self.app.updates.open = true;
+        self.app.updates.asked = true;
         self.start_check();
     }
 
     fn start_check(&mut self) {
-        let Some(config) = self.updates.config.clone() else {
-            self.updates.status = Status::Failed(String::new());
+        let Some(config) = self.app.updates.config.clone() else {
+            self.app.updates.status = Status::Failed(String::new());
             return;
         };
         let Some(platform) = config.platform.clone() else {
-            self.updates.status = Status::Failed(String::new());
+            self.app.updates.status = Status::Failed(String::new());
             return;
         };
-        if self.updates.busy() {
+        if self.app.updates.busy() {
             return;
         }
         let channel = channel(self.config.settings.updates.channel);
-        self.updates.news = Some(Task::spawn("vyron-updates", &self.repaint, move |_| {
+        self.app.updates.news = Some(Task::spawn("vyron-updates", &self.repaint, move |_| {
             let keys: Vec<&str> = config.keys.iter().map(String::as_str).collect();
             News::Found(vyron_update::find(
                 &config.current,
@@ -184,21 +184,21 @@ impl Workbench {
                 &keys,
             ))
         }));
-        self.updates.status = Status::Checking;
-        self.updates.next = Some(Instant::now() + EVERY);
+        self.app.updates.status = Status::Checking;
+        self.app.updates.next = Some(Instant::now() + EVERY);
     }
 
     /// Downloads the update offered, checks it and puts it in place.
     pub(crate) fn install_update(&mut self) {
         let (Some(update), Some(config)) = (
-            self.updates.available().cloned(),
-            self.updates.config.clone(),
+            self.app.updates.available().cloned(),
+            self.app.updates.config.clone(),
         ) else {
             return;
         };
         let kind = config.install.kind();
         let Some((file, _)) = update.files.get(&kind).cloned() else {
-            self.updates.status = Status::Failed(UpdateError::NoFile.to_string());
+            self.app.updates.status = Status::Failed(UpdateError::NoFile.to_string());
             return;
         };
         let for_thread = update.clone();
@@ -209,19 +209,19 @@ impl Workbench {
                 ),
             )
         });
-        self.updates.news = Some(download);
+        self.app.updates.news = Some(download);
         let name = update
             .files
             .get(&kind)
             .map(|(f, _)| f.name.clone())
             .unwrap_or_default();
-        self.updates.status = Status::Downloading(Box::new(update), name);
+        self.app.updates.status = Status::Downloading(Box::new(update), name);
     }
 
     /// Starts VYRON again from the program put in place.
     pub(crate) fn restart_after_update(&mut self) {
-        if let Status::Done(_, Applied::Restart(program)) = &self.updates.status {
-            self.updates.restart = Some(program.clone());
+        if let Status::Done(_, Applied::Restart(program)) = &self.app.updates.status {
+            self.app.updates.restart = Some(program.clone());
             self.quit();
         }
     }
@@ -230,11 +230,12 @@ impl Workbench {
     pub(crate) fn updates_poll(&mut self) {
         let t = self.strings();
         if self.config.settings.updates.check
-            && let Some(first) = self.updates.config.as_ref().map(|c| c.first_check)
-            && !self.updates.busy()
-            && matches!(self.updates.status, Status::Idle | Status::UpToDate)
+            && let Some(first) = self.app.updates.config.as_ref().map(|c| c.first_check)
+            && !self.app.updates.busy()
+            && matches!(self.app.updates.status, Status::Idle | Status::UpToDate)
         {
             let next = *self
+                .app
                 .updates
                 .next
                 .get_or_insert_with(|| Instant::now() + first);
@@ -244,7 +245,7 @@ impl Workbench {
                 ctx.request_repaint_after(next - Instant::now());
             }
         }
-        let Some(news) = &mut self.updates.news else {
+        let Some(news) = &mut self.app.updates.news else {
             return;
         };
         let news = match news.poll() {
@@ -252,31 +253,31 @@ impl Workbench {
             None => return,
             // The work stopped before the end.
             Some(Ended::Lost) => {
-                self.updates.news = None;
-                self.updates.status = Status::Failed(fill(t.task_lost, &[&t.up_title]));
+                self.app.updates.news = None;
+                self.app.updates.status = Status::Failed(fill(t.task_lost, &[&t.up_title]));
                 return;
             }
         };
-        self.updates.news = None;
+        self.app.updates.news = None;
         match news {
             News::Found(Ok(Some(update))) => {
                 tracing::info!(target: "updates", "VYRON {} is available", update.version);
-                if !self.updates.asked {
+                if !self.app.updates.asked {
                     self.say(
                         Level::Info,
                         fill(t.up_found, &[&update.version.to_string()]),
                     );
                 }
-                self.updates.status = Status::Available(Box::new(update));
+                self.app.updates.status = Status::Available(Box::new(update));
             }
             News::Found(Ok(None)) => {
                 tracing::info!(target: "updates", "VYRON is up to date");
-                self.updates.status = Status::UpToDate;
+                self.app.updates.status = Status::UpToDate;
             }
             News::Found(Err(e)) => {
                 tracing::warn!(target: "updates", "{e}");
                 // Looked for by itself, a network that fails says nothing.
-                self.updates.status = if self.updates.asked
+                self.app.updates.status = if self.app.updates.asked
                     || matches!(
                         e,
                         UpdateError::BadSignature(_)
@@ -289,11 +290,11 @@ impl Workbench {
                 };
             }
             News::Applied(result) => {
-                let Status::Downloading(update, _) = std::mem::take(&mut self.updates.status)
+                let Status::Downloading(update, _) = std::mem::take(&mut self.app.updates.status)
                 else {
                     return;
                 };
-                self.updates.status = match result {
+                self.app.updates.status = match result {
                     Ok(Applied::Installer(path)) => {
                         if let Err(e) = vyron_update::open_with_system(&path) {
                             tracing::warn!(target: "updates", "{}: {e}", path.display());
@@ -325,7 +326,7 @@ fn describe(e: &UpdateError, t: &Strings) -> String {
 
 /// The item of the status bar, while a version is offered.
 pub(crate) fn status_item(wb: &mut Workbench, ui: &mut egui::Ui, t: &Strings, colors: &Palette) {
-    let Some(update) = wb.updates.available() else {
+    let Some(update) = wb.app.updates.available() else {
         return;
     };
     let text = format!(
@@ -337,28 +338,29 @@ pub(crate) fn status_item(wb: &mut Workbench, ui: &mut egui::Ui, t: &Strings, co
         .add(egui::Button::new(RichText::new(text).size(11.5).color(colors.accent)).frame(false))
         .on_hover_text(t.command(CommandId::CheckForUpdates));
     if r.clicked() {
-        wb.updates.open = true;
+        wb.app.updates.open = true;
     }
 }
 
 /// The window.
 pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.updates.open {
+    if !wb.app.updates.open {
         return;
     }
     let title = t.up_title;
     let current = wb
+        .app
         .updates
         .config
         .as_ref()
         .map_or(vyron_core::VERSION.to_owned(), |c| c.current.clone());
-    let kind = wb.updates.config.as_ref().map(|c| c.install.kind());
+    let kind = wb.app.updates.config.as_ref().map(|c| c.install.kind());
     let mut install = false;
     let mut restart = false;
     let mut later = false;
     let mut page = None;
     let mut clicked = None;
-    let status = wb.updates.status.clone();
+    let status = wb.app.updates.status.clone();
     let muted = |s: String| RichText::new(s).size(12.0).color(colors.text_muted);
     let header = modal::show(
         ctx,
@@ -511,15 +513,15 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         page = Some(url);
     }
     if let Some(url) = page {
-        wb.open_url = Some(url);
+        wb.app.open_url = Some(url);
     }
     if install {
         wb.install_update();
     } else if restart {
         wb.restart_after_update();
     } else if later || header.close {
-        wb.updates.open = false;
-        wb.updates.asked = false;
+        wb.app.updates.open = false;
+        wb.app.updates.asked = false;
         wb.focus_editor = true;
     }
 }

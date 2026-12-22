@@ -73,7 +73,7 @@ impl Workbench {
     pub(crate) fn follow_link(&mut self, index: usize, at: usize) -> bool {
         match self.link_target(index, at) {
             Some((_, _, Target::Url(url))) => {
-                self.open_url = Some(url);
+                self.app.open_url = Some(url);
                 true
             }
             Some((_, _, Target::File(path, line, column))) => {

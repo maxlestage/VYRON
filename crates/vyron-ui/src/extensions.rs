@@ -30,7 +30,7 @@ impl Workbench {
     /// Asks for a folder and offers to install the extension in it.
     pub(crate) fn install_extension_from_folder(&mut self) {
         let t = self.strings();
-        let Some(library) = &self.extensions.library else {
+        let Some(library) = &self.app.extensions.library else {
             self.say(Level::Warn, t.ext_no_place.to_owned());
             return;
         };
@@ -40,7 +40,7 @@ impl Workbench {
         };
         // Compiling a module takes a while: it is done beside the
         // interface, and offered once checked.
-        self.extensions.checking = Some(Job::start(
+        self.app.extensions.checking = Some(Job::start(
             move |_| Package::from_folder(&sandbox, &folder),
             self.waker(),
         ));
@@ -48,14 +48,14 @@ impl Workbench {
 
     /// Reads the catalog beside the interface, the first time it is shown.
     fn read_catalog(&mut self) {
-        if self.extensions.catalog.is_some() || self.extensions.catalog_job.is_some() {
+        if self.app.extensions.catalog.is_some() || self.app.extensions.catalog_job.is_some() {
             return;
         }
-        let Some(library) = &self.extensions.library else {
+        let Some(library) = &self.app.extensions.library else {
             return;
         };
         let sandbox = library.sandbox.clone();
-        self.extensions.catalog_job = Some(Job::start(
+        self.app.extensions.catalog_job = Some(Job::start(
             move |_| {
                 catalog(&sandbox)
                     .into_iter()
@@ -69,11 +69,11 @@ impl Workbench {
     /// Reads the catalog online beside the interface: asked for by a
     /// click, never on its own.
     pub(crate) fn look_online(&mut self) {
-        if self.extensions.online_job.is_some() {
+        if self.app.extensions.online_job.is_some() {
             return;
         }
-        let url = self.extensions.online_url.clone();
-        self.extensions.online_job = Some(Job::start(
+        let url = self.app.extensions.online_url.clone();
+        self.app.extensions.online_job = Some(Job::start(
             move |_| Index::fetch(&url, &online::http_get).map_err(|e| e.to_string()),
             self.waker(),
         ));
@@ -82,14 +82,14 @@ impl Workbench {
     /// Downloads an extension of the catalog online beside the interface,
     /// checks it, then offers it as one of a folder.
     pub(crate) fn download_extension(&mut self, entry: Entry) {
-        if self.extensions.downloading.is_some() {
+        if self.app.extensions.downloading.is_some() {
             return;
         }
-        let Some(library) = &self.extensions.library else {
+        let Some(library) = &self.app.extensions.library else {
             return;
         };
         let sandbox = library.sandbox.clone();
-        let url = self.extensions.online_url.clone();
+        let url = self.app.extensions.online_url.clone();
         let id = entry.id.clone();
         let job = Job::start(
             move |_| {
@@ -99,25 +99,32 @@ impl Workbench {
             },
             self.waker(),
         );
-        self.extensions.downloading = Some((id, job));
+        self.app.extensions.downloading = Some((id, job));
     }
 
     /// Takes the modules compiled beside the interface, if they are.
     fn extensions_compiled(&mut self) {
-        if let Some(index) = self.extensions.online_job.as_ref().and_then(Job::answer) {
-            self.extensions.online_job = None;
+        if let Some(index) = self
+            .app
+            .extensions
+            .online_job
+            .as_ref()
+            .and_then(Job::answer)
+        {
+            self.app.extensions.online_job = None;
             if let Err(e) = &index {
                 tracing::warn!("catalog online: {e}");
             }
-            self.extensions.online = Some(index);
+            self.app.extensions.online = Some(index);
         }
         if let Some(downloaded) = self
+            .app
             .extensions
             .downloading
             .as_ref()
             .and_then(|(_, job)| job.answer())
         {
-            self.extensions.downloading = None;
+            self.app.extensions.downloading = None;
             match downloaded {
                 Ok(package) => self.offer_extension(package),
                 Err(e) => {
@@ -126,12 +133,18 @@ impl Workbench {
                 }
             }
         }
-        if let Some(list) = self.extensions.catalog_job.as_ref().and_then(Job::answer) {
-            self.extensions.catalog = Some(list);
-            self.extensions.catalog_job = None;
+        if let Some(list) = self
+            .app
+            .extensions
+            .catalog_job
+            .as_ref()
+            .and_then(Job::answer)
+        {
+            self.app.extensions.catalog = Some(list);
+            self.app.extensions.catalog_job = None;
         }
-        if let Some(checked) = self.extensions.checking.as_ref().and_then(Job::answer) {
-            self.extensions.checking = None;
+        if let Some(checked) = self.app.extensions.checking.as_ref().and_then(Job::answer) {
+            self.app.extensions.checking = None;
             match checked {
                 Ok(package) => self.offer_extension(package),
                 Err(e) => {
@@ -147,6 +160,7 @@ impl Workbench {
     /// installed was modified.
     pub(crate) fn offer_extension(&mut self, package: Package) {
         let granted = self
+            .app
             .extensions
             .library
             .as_ref()
@@ -161,7 +175,7 @@ impl Workbench {
             .iter()
             .any(|p| !granted.contains(p));
         if asks_more {
-            self.extensions.asking = Some(package);
+            self.app.extensions.asking = Some(package);
         } else {
             self.install_extension(&package);
         }
@@ -170,7 +184,7 @@ impl Workbench {
     /// Installs an extension now.
     pub(crate) fn install_extension(&mut self, package: &Package) {
         let t = self.strings();
-        let Some(library) = &mut self.extensions.library else {
+        let Some(library) = &mut self.app.extensions.library else {
             self.say(Level::Warn, t.ext_no_place.to_owned());
             return;
         };
@@ -195,7 +209,7 @@ impl Workbench {
     /// Removes an extension.
     pub(crate) fn uninstall_extension(&mut self, id: &str) {
         let t = self.strings();
-        let Some(library) = &mut self.extensions.library else {
+        let Some(library) = &mut self.app.extensions.library else {
             return;
         };
         let name = library
@@ -214,7 +228,7 @@ impl Workbench {
 
     /// Turns an extension on or off.
     pub(crate) fn enable_extension(&mut self, id: &str, enabled: bool) {
-        if let Some(library) = &mut self.extensions.library
+        if let Some(library) = &mut self.app.extensions.library
             && let Err(e) = library.set_enabled(id, enabled)
         {
             self.say(Level::Error, e.to_string());
@@ -227,6 +241,7 @@ impl Workbench {
     pub(crate) fn run_extension(&mut self, id: &str, command: &str) {
         let t = self.strings();
         let Some(installed) = self
+            .app
             .extensions
             .library
             .as_ref()
@@ -235,11 +250,11 @@ impl Workbench {
         else {
             return;
         };
-        if let Some(running) = &self.extensions.running {
+        if let Some(running) = &self.app.extensions.running {
             self.say(Level::Info, fill(t.ext_busy, &[&running.name]));
             return;
         }
-        let Some(library) = self.extensions.library.as_ref() else {
+        let Some(library) = self.app.extensions.library.as_ref() else {
             return;
         };
         let runner = installed.runner(&library.sandbox);
@@ -290,7 +305,7 @@ impl Workbench {
         let answer = Task::spawn("vyron-extension", &self.repaint, move |_| {
             runner.run_logged(project.as_deref(), request)
         });
-        self.extensions.running = Some(Running {
+        self.app.extensions.running = Some(Running {
             id: id.to_owned(),
             name,
             target,
@@ -301,7 +316,7 @@ impl Workbench {
     /// Takes the answer of the command running, if it came.
     pub(crate) fn extensions_poll(&mut self) {
         self.extensions_compiled();
-        let Some(running) = &mut self.extensions.running else {
+        let Some(running) = &mut self.app.extensions.running else {
             return;
         };
         let (result, logs) = match running.answer.poll() {
@@ -309,13 +324,18 @@ impl Workbench {
             None => return,
             Some(Ended::Lost) => (Err(RunError::Crashed("panic".into())), Vec::new()),
         };
-        let Some(running) = self.extensions.running.take() else {
+        let Some(running) = self.app.extensions.running.take() else {
             return;
         };
         // What it logged is kept, whatever came of it: when it fails, that
         // is what tells why.
         if !logs.is_empty() {
-            let kept = self.extensions.logs.entry(running.id.clone()).or_default();
+            let kept = self
+                .app
+                .extensions
+                .logs
+                .entry(running.id.clone())
+                .or_default();
             for line in logs {
                 tracing::info!("{}: {line}", running.name);
                 kept.push_back(line);
@@ -381,16 +401,16 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
         });
     });
     let locale = code(wb.config.settings.locale());
-    if wb.extensions.library.is_none() {
+    if wb.app.extensions.library.is_none() {
         ui.label(RichText::new(t.ext_no_place).color(colors.text_muted));
         return;
     }
     wb.read_catalog();
-    let Some(library) = wb.extensions.library.as_ref() else {
+    let Some(library) = wb.app.extensions.library.as_ref() else {
         return;
     };
-    let checking = wb.extensions.checking.is_some();
-    let reading = wb.extensions.catalog_job.is_some();
+    let checking = wb.app.extensions.checking.is_some();
+    let reading = wb.app.extensions.catalog_job.is_some();
     egui::ScrollArea::vertical()
         .id_salt("vyron-extensions")
         .auto_shrink([false, false])
@@ -409,7 +429,7 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                 card(ui, colors, ("vyron-ext", id), |ui| {
                     header(ui, &e.manifest, locale, colors, t);
                     describe(ui, &e.manifest, locale, colors, t);
-                    if let Some(lines) = wb.extensions.logs.get(id).filter(|l| !l.is_empty())
+                    if let Some(lines) = wb.app.extensions.logs.get(id).filter(|l| !l.is_empty())
                         && log(ui, id, lines, colors, t)
                     {
                         act = Some(Act::ClearLog(id.clone()));
@@ -427,6 +447,7 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                             // From the catalog, it is installed again as it
                             // came; from elsewhere, from its folder.
                             let from_catalog = wb
+                                .app
                                 .extensions
                                 .catalog
                                 .iter()
@@ -479,7 +500,7 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             section_title(ui, t.ext_catalog, colors);
             ui.add_space(4.0);
             let mut offered = 0;
-            for p in wb.extensions.catalog.iter().flatten() {
+            for p in wb.app.extensions.catalog.iter().flatten() {
                 let installed = library.get(&p.manifest.id);
                 if installed.is_some_and(|e| e.manifest.version >= p.manifest.version) {
                     continue;
@@ -524,7 +545,7 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
         Some(Act::Enable(id, on)) => wb.enable_extension(&id, on),
         Some(Act::FromFolder) => wb.install_extension_from_folder(),
         Some(Act::ClearLog(id)) => {
-            wb.extensions.logs.remove(&id);
+            wb.app.extensions.logs.remove(&id);
         }
         Some(Act::LookOnline) => wb.look_online(),
         Some(Act::Download(entry)) => wb.download_extension(*entry),
@@ -547,9 +568,12 @@ fn online_section(
     ui.add_space(4.0);
     let look = |ui: &mut Ui, act: &mut Option<Act>| {
         ui.label(
-            RichText::new(fill(t.ext_online_hint, &[&host(&wb.extensions.online_url)]))
-                .color(colors.text_muted)
-                .small(),
+            RichText::new(fill(
+                t.ext_online_hint,
+                &[&host(&wb.app.extensions.online_url)],
+            ))
+            .color(colors.text_muted)
+            .small(),
         );
         ui.add_space(4.0);
         if ui
@@ -559,11 +583,11 @@ fn online_section(
             *act = Some(Act::LookOnline);
         }
     };
-    if wb.extensions.online_job.is_some() {
+    if wb.app.extensions.online_job.is_some() {
         busy(ui, t.ext_online_reading, colors);
         return None;
     }
-    let index = match &wb.extensions.online {
+    let index = match &wb.app.extensions.online {
         None => {
             look(ui, &mut act);
             return act;
@@ -584,7 +608,7 @@ fn online_section(
         }
         Some(Ok(index)) => index,
     };
-    let library = wb.extensions.library.as_ref();
+    let library = wb.app.extensions.library.as_ref();
     let mut offered = 0;
     for e in &index.extensions {
         let Some(version) = e.semver() else {
@@ -595,6 +619,7 @@ fn online_section(
         // later one, is not offered again.
         let here = installed.is_some_and(|i| i.manifest.version >= version)
             || wb
+                .app
                 .extensions
                 .catalog
                 .iter()
@@ -620,6 +645,7 @@ fn online_section(
                     );
                 }
                 None if wb
+                    .app
                     .extensions
                     .downloading
                     .as_ref()
@@ -637,7 +663,7 @@ fn online_section(
                         colors.accent,
                         0.35,
                     ));
-                    let enabled = wb.extensions.downloading.is_none();
+                    let enabled = wb.app.extensions.downloading.is_none();
                     if ui
                         .add_enabled(enabled, button)
                         .on_hover_text(e.name_in(locale))
@@ -663,10 +689,10 @@ pub(crate) fn windows(
     t: &'static Strings,
     colors: &Palette,
 ) {
-    if wb.extensions.is_running() {
+    if wb.app.extensions.is_running() {
         ctx.request_repaint_after(Duration::from_millis(30));
     }
-    let Some(package) = &wb.extensions.asking else {
+    let Some(package) = &wb.app.extensions.asking else {
         return;
     };
     let m = &package.manifest;
@@ -700,7 +726,7 @@ pub(crate) fn windows(
         answer = Some(false);
     }
     if let Some(yes) = answer {
-        let Some(package) = wb.extensions.asking.take() else {
+        let Some(package) = wb.app.extensions.asking.take() else {
             return;
         };
         if yes {

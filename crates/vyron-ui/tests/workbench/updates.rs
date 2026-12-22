@@ -78,7 +78,7 @@ fn wait_updates(h: &mut Harness<'static, Workbench>) {
     let start = std::time::Instant::now();
     loop {
         h.run_steps(2);
-        if !h.state().updates.busy() || start.elapsed() > Duration::from_secs(20) {
+        if !h.state().app.updates.busy() || start.elapsed() > Duration::from_secs(20) {
             break;
         }
         std::thread::sleep(Duration::from_millis(20));
@@ -143,7 +143,7 @@ fn a_signed_update_is_offered_downloaded_checked_and_put_in_place() {
     assert_eq!(left, ["vyron"]);
     h.get_by_label_contains("VYRON 0.2.0 is installed.");
     h.get_by_label("Restart now");
-    assert!(matches!(h.state().updates.status, Status::Done(..)));
+    assert!(matches!(h.state().app.updates.status, Status::Done(..)));
 }
 
 #[test]
@@ -224,8 +224,8 @@ fn vyron_looks_by_itself_when_it_starts_unless_the_settings_say_no() {
     assert!(h.state().settings().updates.check);
     h.run_steps(2);
     wait_updates(&mut h);
-    assert!(h.state().updates.available().is_some());
-    assert!(!h.state().updates.open);
+    assert!(h.state().app.updates.available().is_some());
+    assert!(!h.state().app.updates.open);
     h.get_by_label_contains("VYRON 0.2.0 available").click();
     h.run();
     h.get_by_label("VYRON 0.2.0 is available. You have version 0.1.0.");

@@ -292,7 +292,7 @@ impl Workbench {
                         put_back(&mut self.docs[i], &b);
                     } else {
                         self.guard.unsaved.insert(path.clone(), b);
-                        if !self.opening.contains(&path) {
+                        if !self.files.opening.contains(&path) {
                             self.open_path(path);
                         }
                     }
@@ -300,10 +300,10 @@ impl Workbench {
                 // A file gone since: its document comes back without it
                 // on the disk, ready to be saved again.
                 path => {
-                    self.untitled += 1;
+                    self.files.untitled += 1;
                     let id = self.new_id();
                     let name = if b.name.is_empty() {
-                        format!("{}-{}", self.strings().untitled, self.untitled)
+                        format!("{}-{}", self.strings().untitled, self.files.untitled)
                     } else {
                         b.name.clone()
                     };

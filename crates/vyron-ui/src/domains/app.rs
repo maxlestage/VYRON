@@ -5,6 +5,77 @@
 use crate::workbench::Workbench;
 use vyron_core::CommandId;
 
+/// What VYRON itself keeps.
+pub struct App {
+    /// The extensions: those installed, the catalog, a command running.
+    pub(crate) extensions: crate::extensions::Extensions,
+    /// Neovim as the editor, when the user asks for it.
+    pub(crate) nvim: crate::nvim::NvimState,
+    /// A bug report for VYRON being written.
+    pub bug_report: crate::bug_report::BugReportState,
+    /// The updates of VYRON.
+    pub updates: crate::updates::UpdatesState,
+    /// The command palette, while it is open.
+    pub(crate) palette: Option<crate::palette::PaletteState>,
+    /// The guide (F1), while it is open.
+    pub(crate) guide: Option<crate::guide::GuideState>,
+    /// The first tip shown on the welcome screen.
+    pub(crate) tip: usize,
+    /// The window about VYRON is open.
+    pub(crate) about: bool,
+    /// What waits for an answer before going on.
+    pub(crate) confirm: Option<crate::workbench::Confirm>,
+    /// A web address to open in the browser at the next frame.
+    pub(crate) open_url: Option<String>,
+    /// The time of the frames, with `layout.frame_times`.
+    pub(crate) frames: crate::frames::FrameTimes,
+    /// The processor time of the frame before, as the window told it.
+    pub(crate) frame_cpu: Option<f32>,
+    /// The title of the window, as last set.
+    pub(crate) title: String,
+    /// VYRON quits once everything is saved.
+    pub(crate) quit_after_save: bool,
+    /// VYRON closes: no more questions.
+    pub(crate) closing: bool,
+    /// The window was asked to close.
+    pub(crate) close_sent: bool,
+    /// Whether a folder must be trusted before git and its language
+    /// servers run.
+    pub(crate) trust_folders: bool,
+    /// The folder open is not trusted: nothing it holds runs.
+    pub(crate) restricted: bool,
+}
+
+impl App {
+    /// VYRON as it starts.
+    pub(crate) fn new(
+        extensions: crate::extensions::Extensions,
+        updates: crate::updates::UpdatesState,
+        trust_folders: bool,
+    ) -> App {
+        App {
+            extensions,
+            nvim: Default::default(),
+            bug_report: Default::default(),
+            updates,
+            palette: None,
+            guide: None,
+            tip: 0,
+            about: false,
+            confirm: None,
+            open_url: None,
+            frames: Default::default(),
+            frame_cpu: None,
+            title: String::new(),
+            quit_after_save: false,
+            closing: false,
+            close_sent: false,
+            trust_folders,
+            restricted: false,
+        }
+    }
+}
+
 impl Workbench {
     /// Runs a command of the application; false when it is not one.
     pub(crate) fn run_app(&mut self, command: CommandId) -> bool {
@@ -19,9 +90,9 @@ impl Workbench {
                 self.install_extension_from_folder();
             }
             CommandId::CommandPalette => self.open_palette(crate::palette::Mode::Commands),
-            CommandId::About => self.about = true,
+            CommandId::About => self.app.about = true,
             CommandId::ShowGuide => {
-                self.guide = match self.guide.take() {
+                self.app.guide = match self.app.guide.take() {
                     // F1 again closes it.
                     Some(_) => None,
                     None => Some(Default::default()),
@@ -30,7 +101,7 @@ impl Workbench {
             CommandId::ReportBug => self.show_bug_report(),
             CommandId::CheckForUpdates => self.check_for_updates(),
             CommandId::ShowShortcuts => {
-                self.guide = Some(crate::guide::GuideState {
+                self.app.guide = Some(crate::guide::GuideState {
                     topic: crate::guide::ALL,
                     focus: true,
                     ..Default::default()

@@ -51,7 +51,7 @@ impl Workbench {
     /// Nothing is joined until the person ticks it.
     pub(crate) fn show_bug_report(&mut self) {
         let lines = self.log.lines();
-        let state = &mut self.bug_report;
+        let state = &mut self.app.bug_report;
         state.log = lines
             .iter()
             .skip(lines.len().saturating_sub(bug_report::LOG_LINES))
@@ -79,13 +79,13 @@ impl Workbench {
 
 /// The window.
 pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.bug_report.open {
+    if !wb.app.bug_report.open {
         return;
     }
     let title = t.command(CommandId::ReportBug).trim_end_matches('…');
     let mut open = false;
     let mut copy = false;
-    let state = &mut wb.bug_report;
+    let state = &mut wb.app.bug_report;
     let mut shown = None;
     let header = modal::show(
         ctx,
@@ -174,15 +174,15 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         return;
     };
     if open {
-        wb.open_url = Some(report.url.clone());
-        wb.bug_report.sent = Some(report.url);
-        wb.bug_report.open = false;
+        wb.app.open_url = Some(report.url.clone());
+        wb.app.bug_report.sent = Some(report.url);
+        wb.app.bug_report.open = false;
         wb.say(Level::Info, t.br_opened.to_owned());
     } else if copy {
         ctx.copy_text(format!("{}\n\n{}", report.title, report.body));
         wb.say(Level::Info, t.br_copied.to_owned());
     } else if header.close {
-        wb.bug_report.open = false;
+        wb.app.bug_report.open = false;
         wb.focus_editor = true;
     }
 }

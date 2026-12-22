@@ -62,15 +62,15 @@ impl Workbench {
             }
         };
         // The one running is kept when it already serves this page.
-        let keep = self.live.as_ref().is_some_and(|l| match &file {
+        let keep = self.files.live.as_ref().is_some_and(|l| match &file {
             Some(f) => l.server.serves(f),
             None => std::fs::canonicalize(&root).is_ok_and(|r| r == l.server.root()),
         });
         if !keep {
-            self.live = None;
+            self.files.live = None;
             match LiveServer::start(&root) {
                 Ok(server) => {
-                    self.live = Some(Live {
+                    self.files.live = Some(Live {
                         server,
                         followed: HashMap::new(),
                     });
@@ -83,21 +83,21 @@ impl Workbench {
         }
         // What is typed and not saved yet is in the page from the start.
         self.live_tick_at(f64::INFINITY);
-        let Some(live) = &self.live else {
+        let Some(live) = &self.files.live else {
             return;
         };
         let url = file
             .filter(|f| is_page(f))
             .and_then(|f| live.server.url_for(&f))
             .unwrap_or_else(|| live.server.url());
-        self.open_url = Some(url.clone());
+        self.app.open_url = Some(url.clone());
         self.say(Level::Info, fill(t.live_started, &[&url]));
     }
 
     /// Stops the Live Preview.
     pub(crate) fn live_stop(&mut self) {
         let t = self.strings();
-        match self.live.take() {
+        match self.files.live.take() {
             Some(_) => self.say(Level::Info, t.live_stopped.to_owned()),
             None => self.say(Level::Info, t.live_not_running.to_owned()),
         }
@@ -105,7 +105,7 @@ impl Workbench {
 
     /// Each frame: the texts that rested go to the pages.
     pub(crate) fn live_tick(&mut self, ctx: &egui::Context) {
-        if self.live.is_none() {
+        if self.files.live.is_none() {
             return;
         }
         let now = ctx.input(|i| i.time);
@@ -117,7 +117,7 @@ impl Workbench {
     /// Sends the texts that rested since `now - SETTLE`; true while some
     /// wait.
     fn live_tick_at(&mut self, now: f64) -> bool {
-        let Some(live) = &mut self.live else {
+        let Some(live) = &mut self.files.live else {
             return false;
         };
         let mut waiting = false;
@@ -176,7 +176,7 @@ impl Workbench {
 
     /// The document `index` is saved: the pages see the file.
     pub(crate) fn live_saved(&mut self, index: usize) {
-        let Some(live) = &mut self.live else {
+        let Some(live) = &mut self.files.live else {
             return;
         };
         let Some(d) = self.docs.get(index) else {
@@ -198,7 +198,7 @@ pub(crate) fn status_item(
     t: &'static vyron_core::i18n::Strings,
     colors: &crate::look::Palette,
 ) {
-    let Some(live) = &wb.live else {
+    let Some(live) = &wb.files.live else {
         return;
     };
     let folder = live.server.root().file_name().map_or_else(
@@ -219,7 +219,7 @@ pub(crate) fn status_item(
         )
         .on_hover_text(help);
     if r.clicked() {
-        wb.open_url = Some(url);
+        wb.app.open_url = Some(url);
     }
     if r.secondary_clicked() {
         wb.queue.push(vyron_core::CommandId::StopLivePreview);

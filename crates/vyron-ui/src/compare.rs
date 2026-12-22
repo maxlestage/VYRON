@@ -111,11 +111,11 @@ impl Workbench {
             return;
         };
         let name = self.compare_name(&path);
-        self.compare.set(
+        self.files.compare.set(
             (fill(t.cmp_saved, &[&name]), &saved),
             (fill(t.cmp_edited, &[&name]), &text),
         );
-        self.compare.live = Some(Live(path, version));
+        self.files.compare.live = Some(Live(path, version));
     }
 
     /// Compares the last copy with the document being edited, or with what
@@ -137,9 +137,10 @@ impl Workbench {
         } else {
             (fill(t.cmp_selection, &[&d.title()]), selected, None)
         };
-        self.compare
+        self.files
+            .compare
             .set((t.cmp_copy.to_owned(), &copy), (name, &text));
-        self.compare.live = live;
+        self.files.compare.live = live;
     }
 
     /// Compares two files: the document being edited (or `left`) with
@@ -169,8 +170,8 @@ impl Workbench {
             return;
         };
         let (left_name, right_name) = (self.compare_name(&left), self.compare_name(&right));
-        self.compare.set((left_name, &a), (right_name, &b));
-        self.compare.live = None;
+        self.files.compare.set((left_name, &a), (right_name, &b));
+        self.files.compare.live = None;
     }
 
     /// Opens the palette to choose the file to compare the document with.
@@ -202,12 +203,12 @@ impl Workbench {
     /// The file chosen in the explorer: kept, or compared with the one
     /// kept before.
     pub fn compare_pick(&mut self, path: PathBuf) {
-        match self.compare.picked.take() {
+        match self.files.compare.picked.take() {
             Some(first) if first != path => self.compare_files(Some(first), path),
             _ => {
                 let t = self.strings();
                 let name = self.compare_name(&path);
-                self.compare.picked = Some(path);
+                self.files.compare.picked = Some(path);
                 self.say(Level::Info, fill(t.cmp_picked, &[&name]));
             }
         }
@@ -215,7 +216,7 @@ impl Workbench {
 
     /// Follows the document compared as it is edited.
     fn compare_follow(&mut self) {
-        let Some(Live(path, version)) = self.compare.live.clone() else {
+        let Some(Live(path, version)) = self.files.compare.live.clone() else {
             return;
         };
         let Some(d) = self.docs.iter().find(|d| d.is_file(&path)) else {
@@ -225,19 +226,19 @@ impl Workbench {
             return;
         }
         let (text, version) = (d.buffer.text(), d.buffer.version());
-        self.compare.right = crate::git::split_lines(&text);
-        self.compare.work_out();
-        self.compare.live = Some(Live(path, version));
+        self.files.compare.right = crate::git::split_lines(&text);
+        self.files.compare.work_out();
+        self.files.compare.live = Some(Live(path, version));
     }
 }
 
 /// The window of Compare.
 pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
-    if !wb.compare.open {
+    if !wb.files.compare.open {
         return;
     }
     wb.compare_follow();
-    let c = &mut wb.compare;
+    let c = &mut wb.files.compare;
     let (added, removed) = c.counts;
     let subtitle = format!("{}  →  {}", c.left_name, c.right_name);
     let mut swap = false;
@@ -301,14 +302,14 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         },
     );
     if swap {
-        let c = &mut wb.compare;
+        let c = &mut wb.files.compare;
         std::mem::swap(&mut c.left, &mut c.right);
         std::mem::swap(&mut c.left_name, &mut c.right_name);
         c.work_out();
     }
     if header.close {
-        wb.compare.open = false;
-        wb.compare.live = None;
+        wb.files.compare.open = false;
+        wb.files.compare.live = None;
         wb.focus_editor = true;
     }
 }

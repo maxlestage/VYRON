@@ -140,7 +140,7 @@ impl Workbench {
         if paths.is_empty() {
             return;
         }
-        self.restoring = Some(restoring);
+        self.files.restoring = Some(restoring);
         for path in paths {
             self.open_path(path);
         }
@@ -150,7 +150,7 @@ impl Workbench {
     /// A file of the session was read (or could not be): puts its caret
     /// back; once they are all there, shows the tab that was shown.
     pub(crate) fn restored(&mut self, path: Option<&Path>) {
-        let Some(restoring) = &mut self.restoring else {
+        let Some(restoring) = &mut self.files.restoring else {
             return;
         };
         if let Some(path) = path
@@ -165,7 +165,7 @@ impl Workbench {
         }
         // Those already open before need no reading.
         let docs = &self.docs;
-        let opening = &self.opening;
+        let opening = &self.files.opening;
         restoring
             .carets
             .retain(|p, _| opening.contains(p) && !docs.iter().any(|d| d.is_file(p)));
@@ -174,7 +174,7 @@ impl Workbench {
         }
         let active = restoring.active.take();
         let split = restoring.split.take();
-        self.restoring = None;
+        self.files.restoring = None;
         if let Some(i) = active.and_then(|p| self.docs.iter().position(|d| d.is_file(&p))) {
             self.activate(i);
         }

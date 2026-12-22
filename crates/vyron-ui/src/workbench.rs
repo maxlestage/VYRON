@@ -5,7 +5,6 @@ use crate::document::Document;
 use crate::domains::Domain;
 use crate::keys::Keymap;
 use crate::look;
-use crate::palette::PaletteState;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -213,11 +212,9 @@ pub struct Workbench {
     /// the preferences window, the fonts in use.
     pub(crate) config: crate::domains::config::Config,
     pub(crate) state: State,
-    /// Whether a folder must be trusted before git and its language
-    /// servers run.
-    pub(crate) trust_folders: bool,
-    /// The folder open is not trusted: nothing it holds runs.
-    pub(crate) restricted: bool,
+    /// VYRON itself: the extensions, the updates, the palette, the windows
+    /// that tell about it, the trust in the folder, its closing.
+    pub app: crate::domains::app::App,
     worker: Worker,
     pub(crate) repaint: Arc<OnceLock<egui::Context>>,
     /// The explorer: the tree of the folder, what it hides and nests, the
@@ -225,47 +222,20 @@ pub struct Workbench {
     pub(crate) explorer: crate::domains::explorer::Explorer,
     pub(crate) docs: Vec<Document>,
     pub(crate) active: Option<usize>,
-    next_id: u64,
-    pub(crate) untitled: usize,
-    pub(crate) opening: HashSet<PathBuf>,
+    /// The documents as files: being opened, compared, previewed.
+    pub files: crate::domains::documents::Files,
     /// What keeps the work safe: the changes kept aside, the saving without
     /// being asked, the files as last seen on the disk.
     pub(crate) guard: crate::domains::guard::Guard,
-    /// The file being opened in a preview tab.
-    pub(crate) preview_wanted: Option<PathBuf>,
     /// The layout: the side bars, the bottom panel, the focus on the code,
     /// the breaks.
     pub layout: crate::domains::layout::Layout,
     /// The AI: the assistant, its changes and suggestions in the editor, the
     /// AI tools, their commands and windows.
     pub ai: crate::domains::ai::Ai,
-    pub(crate) palette: Option<PaletteState>,
     /// Editing the text: the copies made, the snippets, what is checked in
     /// it without a server.
     pub editing: crate::domains::editing::Editing,
-    /// The extensions: those installed, the catalog, a command running.
-    pub(crate) extensions: crate::extensions::Extensions,
-    /// Neovim as the editor, when the user asks for it.
-    pub(crate) nvim: crate::nvim::NvimState,
-    /// A bug report for VYRON being written.
-    pub bug_report: crate::bug_report::BugReportState,
-    /// The updates of VYRON.
-    pub updates: crate::updates::UpdatesState,
-    /// The HTTP client.
-    pub http: crate::http::HttpState,
-    /// The notebooks open, by document.
-    pub(crate) notebooks: std::collections::HashMap<u64, crate::notebook::NotebookView>,
-    /// The Live Preview, while it runs.
-    pub(crate) live: Option<crate::live::Live>,
-    /// The Compare window.
-    pub compare: crate::compare::CompareState,
-    /// The image viewer.
-    pub image: crate::image_view::ImageState,
-    /// The largest side of a texture.
-    pub(crate) image_largest: usize,
-    /// The encoding the file of the shown document looks written in, worked
-    /// out when "Reopen with Encoding" opens.
-    pub(crate) encoding_guess: Option<vyron_filesystem::Encoding>,
     /// The security tools: their state, their commands, their windows.
     pub security: crate::domains::security::Security,
     /// The tools of every day: their state, their commands, their windows.
@@ -278,24 +248,10 @@ pub struct Workbench {
     /// The project-wide tools: Go to File, the search in the project, Code
     /// Tours, Parallel Workspaces.
     pub project: crate::domains::project::Project,
-    /// A web address to open in the browser at the next frame.
-    pub(crate) open_url: Option<String>,
-    /// The files of the session being opened again.
-    pub(crate) restoring: Option<crate::session::Restoring>,
-    pub(crate) about: bool,
-    pub(crate) confirm: Option<Confirm>,
     /// The tabs: closed, reopened, closed one after the other, `Ctrl+Tab`.
     pub(crate) tabs: crate::domains::tabs::Tabs,
-    /// The time of the frames, with `layout.frame_times`.
-    pub(crate) frames: crate::frames::FrameTimes,
-    /// The processor time of the frame before, as the window told it.
-    frame_cpu: Option<f32>,
-    quit_after_save: bool,
-    pub(crate) closing: bool,
-    close_sent: bool,
     pub(crate) message: Option<Message>,
     pub(crate) queue: Vec<CommandId>,
-    title: String,
     pub(crate) focus_editor: bool,
     /// The time of the frame being drawn, on egui's clock.
     pub(crate) now: f64,
@@ -307,18 +263,12 @@ pub struct Workbench {
     /// Git: the repository, its history, their commands and windows.
     pub git: crate::domains::git::Git,
     /// What runs: the terminals, the tasks of the project, the debugger.
-    pub(crate) running: crate::domains::running::Running,
+    pub running: crate::domains::running::Running,
     /// Moving about: the search bar, the macros, the places gone to, the
     /// two sides of the editor.
     pub navigation: crate::domains::navigation::Navigation,
-    /// The preview of Markdown, beside the text.
-    pub(crate) preview: crate::markdown::Preview,
     /// The language servers and the completion.
     pub(crate) language: crate::domains::language::Languages,
-    /// The guide (F1), while it is open.
-    pub(crate) guide: Option<crate::guide::GuideState>,
-    /// The first tip shown on the welcome screen.
-    pub(crate) tip: usize,
 }
 
 impl Workbench {
@@ -369,52 +319,30 @@ impl Workbench {
             dialogs: options.dialogs,
             log: options.log,
             config: crate::domains::config::Config::new(themes, keys),
+            app: crate::domains::app::App::new(
+                extensions,
+                crate::updates::UpdatesState::new(options.updates.clone()),
+                options.trust_folders,
+            ),
             state,
-            trust_folders: options.trust_folders,
-            restricted: false,
             worker,
             repaint,
             explorer: Default::default(),
             docs: Vec::new(),
             active: None,
-            next_id: 1,
-            untitled: 0,
+            files: Default::default(),
             guard: Default::default(),
-            opening: HashSet::new(),
-            preview_wanted: None,
             layout: Default::default(),
             ai: Default::default(),
-            extensions,
-            nvim: Default::default(),
-            bug_report: Default::default(),
-            updates: crate::updates::UpdatesState::new(options.updates.clone()),
-            http: Default::default(),
-            notebooks: Default::default(),
-            live: None,
-            compare: Default::default(),
-            image: Default::default(),
-            image_largest: 2048,
-            encoding_guess: None,
             security: Default::default(),
             studios: Default::default(),
             understand: Default::default(),
             everyday: Default::default(),
-            palette: None,
             editing: Default::default(),
             project: Default::default(),
-            open_url: None,
-            restoring: None,
-            about: false,
-            confirm: None,
             tabs: Default::default(),
-            frames: crate::frames::FrameTimes::default(),
-            frame_cpu: None,
-            quit_after_save: false,
-            closing: false,
-            close_sent: false,
             message: None,
             queue: Vec::new(),
-            title: String::new(),
             focus_editor: false,
             now: 0.0,
             wheel_points: 0.0,
@@ -422,10 +350,7 @@ impl Workbench {
             git: Default::default(),
             running: Default::default(),
             navigation: Default::default(),
-            preview: Default::default(),
             language: Default::default(),
-            guide: None,
-            tip: 0,
         };
         if migrated {
             wb.save_state();
@@ -531,7 +456,7 @@ impl Workbench {
 
     /// The question on screen, if any.
     pub fn confirm(&self) -> Option<Confirm> {
-        self.confirm
+        self.app.confirm
     }
 
     /// The message of the status bar, if any.
@@ -541,7 +466,7 @@ impl Workbench {
 
     /// Whether the command palette is open.
     pub fn palette_is_open(&self) -> bool {
-        self.palette.is_some()
+        self.app.palette.is_some()
     }
 
     /// The names of the terminals, in their order, and the one shown.
@@ -571,7 +496,7 @@ impl Workbench {
 
     /// Whether the window is closing.
     pub fn is_closing(&self) -> bool {
-        self.closing
+        self.app.closing
     }
 
     /// Whether files are still being read or written.
@@ -579,7 +504,7 @@ impl Workbench {
         self.files_busy()
             || self.git.state.is_busy()
             || self.git.history.reading()
-            || self.image.loading()
+            || self.files.image.loading()
             || self.everyday.hex.searching()
             || self.project.search.is_busy()
             || self.understand.timeline.loading()
@@ -594,12 +519,12 @@ impl Workbench {
             || !self.explorer.file_jobs.is_empty()
             || self.project.workspaces.working()
             || self.editing.md_links.following()
-            || self.extensions.compiling()
+            || self.app.extensions.compiling()
     }
 
     /// Files being read or written by the files thread.
     fn files_busy(&self) -> bool {
-        !self.opening.is_empty()
+        !self.files.opening.is_empty()
             || self.docs.iter().any(|d| d.saving.is_some())
             || self.explorer.tree.as_ref().is_some_and(|t| t.is_loading())
     }
@@ -751,8 +676,8 @@ impl Workbench {
         tracing::info!("opening the folder {}", folder.display());
         // Before anything reads the folder: git must not run in it, nor
         // its language servers start, until the person trusts it.
-        self.restricted = self.trust_folders && !self.state.trusts(&folder);
-        if self.restricted {
+        self.app.restricted = self.app.trust_folders && !self.state.trusts(&folder);
+        if self.app.restricted {
             tracing::info!("{} is not trusted: restricted mode", folder.display());
             vyron_git::trust::distrust(&folder);
         } else {
@@ -781,7 +706,7 @@ impl Workbench {
             self.remember_session();
         }
         self.explorer.tree = None;
-        self.restricted = false;
+        self.app.restricted = false;
         self.state.reopen = None;
         self.save_state();
         self.load_settings(Vec::new());
@@ -796,7 +721,7 @@ impl Workbench {
         self.state.trust(&folder);
         self.save_state();
         vyron_git::trust::trust(&folder);
-        self.restricted = false;
+        self.app.restricted = false;
         self.git_refresh();
         let t = self.strings();
         self.say(Level::Info, t.trust_done.to_owned());
@@ -804,7 +729,7 @@ impl Workbench {
 
     /// Whether the folder open is not trusted yet.
     pub fn is_restricted(&self) -> bool {
-        self.restricted
+        self.app.restricted
     }
 
     /// The branch of the repository of the folder, once git read it.
@@ -853,8 +778,8 @@ impl Workbench {
     // ── Documents ───────────────────────────────────────────────────────
 
     pub(crate) fn new_id(&mut self) -> u64 {
-        let id = self.next_id;
-        self.next_id += 1;
+        let id = self.files.next_id;
+        self.files.next_id += 1;
         id
     }
 
@@ -970,9 +895,9 @@ impl Workbench {
 
     /// A new document without a file.
     pub fn new_document(&mut self) {
-        self.untitled += 1;
+        self.files.untitled += 1;
         let id = self.new_id();
-        let name = format!("{}-{}", self.strings().untitled, self.untitled);
+        let name = format!("{}-{}", self.strings().untitled, self.files.untitled);
         let mut doc = Document::untitled(id, name);
         doc.buffer.indent = self.indent();
         self.docs.push(doc);
@@ -993,16 +918,17 @@ impl Workbench {
             self.open_path(path);
             return;
         }
-        self.preview_wanted = Some(path.clone());
+        self.files.preview_wanted = Some(path.clone());
         self.open_path(path);
-        if self.preview_wanted.is_some()
+        if self.files.preview_wanted.is_some()
             && !self
+                .files
                 .opening
                 .iter()
-                .any(|p| Some(p) == self.preview_wanted.as_ref())
+                .any(|p| Some(p) == self.files.preview_wanted.as_ref())
         {
             // Opened elsewhere than in a tab (a picture, Neovim).
-            self.preview_wanted = None;
+            self.files.preview_wanted = None;
         }
     }
 
@@ -1010,8 +936,8 @@ impl Workbench {
     /// even while the click before still opens it as a preview.
     pub fn open_path_kept(&mut self, path: PathBuf) {
         let path = std::fs::canonicalize(&path).unwrap_or(path);
-        if self.preview_wanted.as_ref() == Some(&path) {
-            self.preview_wanted = None;
+        if self.files.preview_wanted.as_ref() == Some(&path) {
+            self.files.preview_wanted = None;
         }
         self.open_path(path);
     }
@@ -1044,9 +970,9 @@ impl Workbench {
     /// Opens a file (or a folder): in its tab if it is open already.
     pub fn open_path(&mut self, path: PathBuf) {
         let path = std::fs::canonicalize(&path).unwrap_or(path);
-        if self.preview_wanted.as_ref() != Some(&path) {
+        if self.files.preview_wanted.as_ref() != Some(&path) {
             // Asked for in earnest (a double click, a search): kept.
-            self.preview_wanted = None;
+            self.files.preview_wanted = None;
             if let Some(i) = self.docs.iter().position(|d| d.is_file(&path)) {
                 self.docs[i].preview = false;
             }
@@ -1066,7 +992,7 @@ impl Workbench {
             self.activate(i);
             return;
         }
-        if self.opening.insert(path.clone()) {
+        if self.files.opening.insert(path.clone()) {
             let limit = self.config.settings.files.large_file_mb * 1024 * 1024;
             self.worker.send(Request::Open { path, limit });
         }
@@ -1210,7 +1136,7 @@ impl Workbench {
             return;
         };
         if doc.is_dirty() {
-            self.confirm = Some(Confirm::Close(doc.id));
+            self.app.confirm = Some(Confirm::Close(doc.id));
         } else {
             self.remove(index);
         }
@@ -1300,7 +1226,7 @@ impl Workbench {
         // The tabs shown while a session comes back, as their files arrive,
         // are not used: which closes under the limit does not depend on the
         // order they arrive in.
-        if self.restoring.is_some() {
+        if self.files.restoring.is_some() {
             return;
         }
         let Some(id) = self.active_document().map(|d| d.id) else {
@@ -1317,7 +1243,7 @@ impl Workbench {
     pub(crate) fn keep_tab_limit(&mut self) {
         let limit = self.config.settings.explorer.tab_limit;
         // While a session comes back, the limit waits for all its tabs.
-        if limit == 0 || self.restoring.is_some() {
+        if limit == 0 || self.files.restoring.is_some() {
             return;
         }
         self.note_tab_use();
@@ -1439,7 +1365,7 @@ impl Workbench {
     fn place_reopened(&mut self) {
         while let Some(tab) = self.tabs.reopen_queue.front() {
             let Some(i) = self.docs.iter().position(|d| d.is_file(&tab.path)) else {
-                if self.opening.contains(&tab.path) {
+                if self.files.opening.contains(&tab.path) {
                     return;
                 }
                 self.tabs.reopen_queue.pop_front();
@@ -1472,14 +1398,14 @@ impl Workbench {
 
     /// Asks about the next document waiting to be closed.
     fn close_next(&mut self) {
-        while self.confirm.is_none()
+        while self.app.confirm.is_none()
             && let Some(id) = self.tabs.close_queue.pop_front()
         {
             if let Some(i) = self.index_of(id) {
                 self.close(i);
             }
         }
-        if self.confirm.is_none() {
+        if self.app.confirm.is_none() {
             self.tabs.many_group = None;
         }
     }
@@ -1556,18 +1482,18 @@ impl Workbench {
         if self.nvim_quit_first() {
             // Neovim asks about its buffers, then VYRON goes on.
         } else if self.dirty_count() > 0 && !self.keep_unsaved() {
-            self.confirm = Some(Confirm::Quit);
+            self.app.confirm = Some(Confirm::Quit);
         } else {
             if self.dirty_count() == 0 {
                 self.forget_unsaved();
             }
-            self.closing = true;
+            self.app.closing = true;
         }
     }
 
     /// Answers the question on screen.
     pub fn answer(&mut self, answer: Answer) {
-        let Some(question) = self.confirm.take() else {
+        let Some(question) = self.app.confirm.take() else {
             return;
         };
         match (question, answer) {
@@ -1589,26 +1515,26 @@ impl Workbench {
             }
             (Confirm::Quit, Answer::Save) => {
                 if self.save_all() {
-                    self.quit_after_save = true;
+                    self.app.quit_after_save = true;
                     self.check_quit();
                 }
             }
             (Confirm::Quit, Answer::DontSave) => {
                 self.forget_unsaved();
-                self.closing = true;
+                self.app.closing = true;
             }
         }
         self.close_next();
     }
 
     fn check_quit(&mut self) {
-        if self.quit_after_save
+        if self.app.quit_after_save
             && self.dirty_count() == 0
             && !self.docs.iter().any(|d| d.saving.is_some())
             && self.language.lsp.format_saves.is_empty()
         {
             self.forget_unsaved();
-            self.closing = true;
+            self.app.closing = true;
         }
     }
 
@@ -1667,7 +1593,7 @@ impl Workbench {
                 }
             }
             Response::Opened { path, result } => {
-                self.opening.remove(&path);
+                self.files.opening.remove(&path);
                 if result.is_err() {
                     self.restored(None);
                     self.place_reopened();
@@ -1684,8 +1610,8 @@ impl Workbench {
                         doc.breakpoints = self.running.debug.restore(&path);
                         self.docs.push(doc);
                         self.set_indent(self.docs.len() - 1);
-                        if self.preview_wanted.as_ref() == Some(&path) {
-                            self.preview_wanted = None;
+                        if self.files.preview_wanted.as_ref() == Some(&path) {
+                            self.files.preview_wanted = None;
                             self.became_preview(self.docs.len() - 1);
                         }
                         self.stamp(id, &path);
@@ -1766,7 +1692,7 @@ impl Workbench {
                     }
                     Err(e) => {
                         self.tabs.closing_after_save.remove(&document);
-                        self.quit_after_save = false;
+                        self.app.quit_after_save = false;
                         self.say(Level::Error, fill(t.save_error, &[&path.display(), &e]));
                     }
                 }
@@ -1929,21 +1855,21 @@ impl Workbench {
     /// The processor time of the frame before, drawing included, as the
     /// window tells it: counted with `layout.frame_times`.
     pub fn frame_took(&mut self, seconds: Option<f32>) {
-        self.frame_cpu = seconds;
+        self.app.frame_cpu = seconds;
     }
 
     /// Counts the frame before (`layout.frame_times`), and writes each
     /// second that had frames in the log.
     fn count_frame(&mut self, ctx: &egui::Context) {
-        let Some(cpu) = self.frame_cpu.take() else {
+        let Some(cpu) = self.app.frame_cpu.take() else {
             return;
         };
         if !self.config.settings.layout.frame_times {
-            self.frames = crate::frames::FrameTimes::default();
+            self.app.frames = crate::frames::FrameTimes::default();
             return;
         }
         let now = ctx.input(|i| i.time);
-        if let Some(s) = self.frames.note(now, cpu) {
+        if let Some(s) = self.app.frames.note(now, cpu) {
             tracing::debug!(
                 target: "vyron::frames",
                 "frames {} p50 {:.1} ms p95 {:.1} ms max {:.1} ms",
@@ -2013,18 +1939,18 @@ impl Workbench {
         self.lens_tick(&ctx);
         self.symbol_marks_tick(&ctx);
         self.semantic_tick(&ctx);
-        if let Some(url) = self.open_url.take() {
+        if let Some(url) = self.app.open_url.take() {
             ctx.open_url(egui::OpenUrl::new_tab(url));
         }
         self.track_navigation();
         self.update_title(&ctx);
-        if self.closing && !self.close_sent {
-            self.close_sent = true;
+        if self.app.closing && !self.app.close_sent {
+            self.app.close_sent = true;
             if self.paths.is_some() {
                 self.remember_session();
             }
             // After an update: the new program, which reopens the session.
-            if let Some(program) = self.updates.restart.take()
+            if let Some(program) = self.app.updates.restart.take()
                 && let Err(e) = std::process::Command::new(&program).spawn()
             {
                 tracing::warn!(target: "updates", "{}: {e}", program.display());
@@ -2062,18 +1988,18 @@ impl Workbench {
     }
 
     fn handle_window(&mut self, ctx: &egui::Context) {
-        if ctx.input(|i| i.viewport().close_requested()) && !self.closing {
+        if ctx.input(|i| i.viewport().close_requested()) && !self.app.closing {
             if self.nvim_quit_first() {
                 // As in Neovide: Neovim asks about its unsaved buffers first.
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             } else if self.dirty_count() > 0 && !self.keep_unsaved() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                self.confirm = Some(Confirm::Quit);
+                self.app.confirm = Some(Confirm::Quit);
             } else {
                 if self.dirty_count() == 0 {
                     self.forget_unsaved();
                 }
-                self.closing = true;
+                self.app.closing = true;
             }
         }
         let dropped: Vec<PathBuf> = ctx.input(|i| {
@@ -2121,7 +2047,7 @@ impl Workbench {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.confirm.is_some() {
+        if self.app.confirm.is_some() {
             return;
         }
         let editor = self
@@ -2130,7 +2056,8 @@ impl Workbench {
         let focused = ctx.memory(|m| m.focused());
         let text_field_focused = focused.is_some() && focused != editor;
         let in_terminal = focused == Some(crate::terminal::focus_id());
-        let in_nvim = self.nvim.view.is_some() && focused == Some(crate::nvim_view::screen_id());
+        let in_nvim =
+            self.app.nvim.view.is_some() && focused == Some(crate::nvim_view::screen_id());
         let mac = ctx.os() == egui::os::OperatingSystem::Mac;
         let bindings = self.config.keymap.bindings().to_vec();
         for (command, shortcut) in bindings {
@@ -2261,16 +2188,16 @@ impl Workbench {
         if forward {
             self.queue.push(CommandId::GoForward);
         }
-        if self.palette.is_some()
+        if self.app.palette.is_some()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
-            self.palette = None;
+            self.app.palette = None;
         }
     }
 
     fn update_title(&mut self, ctx: &egui::Context) {
         let mut parts = Vec::new();
-        if let Some(view) = &self.nvim.view {
+        if let Some(view) = &self.app.nvim.view {
             let title = &view.nvim.screen().title;
             if !title.is_empty() {
                 parts.push(title.clone());
@@ -2286,15 +2213,15 @@ impl Workbench {
         }
         parts.push(vyron_core::NAME.to_owned());
         let title = parts.join(" — ");
-        if title != self.title {
+        if title != self.app.title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
-            self.title = title;
+            self.app.title = title;
         }
     }
 
     /// The title of the window.
     pub fn title(&self) -> &str {
-        &self.title
+        &self.app.title
     }
 }
 
