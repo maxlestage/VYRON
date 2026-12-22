@@ -6,6 +6,9 @@
 use regex::Regex;
 use std::sync::OnceLock;
 
+/// How much a finding of a review matters.
+pub use vyron_core::severity::Severity;
+
 /// What a shell command could break, said before it runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Risk {
@@ -116,17 +119,6 @@ pub fn shell_command(answer: &str) -> String {
         .filter(|l| !l.trim().is_empty())
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-/// How much a finding of a review matters.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Severity {
-    /// Breaks something, or opens a weakness.
-    High,
-    /// Should be fixed before the change goes in.
-    Medium,
-    /// Would make the code better.
-    Low,
 }
 
 /// One thing a review found.

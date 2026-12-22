@@ -5,7 +5,7 @@
 use egui::Color32;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_insight::assist::Severity;
+use vyron_core::severity::Severity;
 use vyron_insight::secrets::Secret;
 use vyron_panel::look::Palette;
 

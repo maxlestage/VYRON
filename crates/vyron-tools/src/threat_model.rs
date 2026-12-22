@@ -11,7 +11,7 @@ use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::assist::Severity;
+use vyron_core::severity::Severity;
 use vyron_insight::threat::{self, Brief, Stride, Threat};
 use vyron_panel::ai_job::AiJob;
 use vyron_panel::ai_job::writing;

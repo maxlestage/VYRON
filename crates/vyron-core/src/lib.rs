@@ -8,6 +8,7 @@
 //! - [`language`]: the programming language of a file, from its name;
 //! - [`log`]: the log of the application, shown in the Output panel;
 //! - [`pattern`]: the regular expressions written in VYRON's code, compiled;
+//! - [`severity`]: how much a finding matters, for all that finds;
 //! - [`crash`]: the report written when VYRON panics.
 
 pub mod command;
@@ -23,6 +24,7 @@ pub mod pattern;
 mod plain;
 pub mod regex_lab;
 pub mod search;
+pub mod severity;
 pub mod shortcut;
 pub mod snippet;
 pub mod tags;
