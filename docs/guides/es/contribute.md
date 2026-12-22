@@ -28,6 +28,8 @@ Cada envío comprueba el formato, las dependencias (`cargo deny`: ningún fallo 
 
 La CI queda en rojo si un programa pesa más de un 3 % por encima del tamaño guardado en `packaging/tailles.txt`: si tiene un motivo para crecer, escribe ahí su nuevo tamaño.
 
+También falla si un crate depende de una capa superior a la suya: las capas están dibujadas en `docs/architecture-cible.md`, donde cada crate nuevo necesita su lugar.
+
 ## Publicar una versión
 
 ```sh

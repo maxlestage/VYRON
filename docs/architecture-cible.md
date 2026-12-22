@@ -114,7 +114,8 @@ Cinq couches. Une crate ne dépend que de crates de sa couche ou des couches en 
 ```
 4  assemblage   vyron-app ─▶ vyron-ui (plan de travail par domaines)
                    │
-3  vues         vyron-tools · vyron-panels · studios (database, game, model, security-toolkit)
+3  vues         vyron-tools · vyron-panels · vyron-database-studio
+                vyron-game-studio · vyron-model-studio · vyron-security-toolkit
                    │
 2  briques      vyron-panel (sans IA) · vyron-editor-view · vyron-markdown · vyron-nvim-view
                    │
@@ -125,7 +126,9 @@ Cinq couches. Une crate ne dépend que de crates de sa couche ou des couches en 
                 vyron-terminal · vyron-nvim · vyron-extension-sdk · vyron-net (B-02)
 ```
 
-Liens acceptés dans une même couche, depuis B-05 : entre services, `vyron-security` → `vyron-filesystem` (lister les fichiers du projet), `vyron-agent` → `vyron-security` (masquer les secrets), `vyron-understand` → `vyron-security` (les secrets que trouve Code Radar), `vyron-understand` → `vyron-deps` et `vyron-filesystem` (la santé lit les dépendances, tout lit les fichiers du projet) et `vyron-agent` → `vyron-understand` (le résumé du projet, la mémoire, Test Radar). Le test des couches (B-08) les inscrira tels quels.
+Liens acceptés dans une même couche, depuis B-05 : entre services, `vyron-security` → `vyron-filesystem` (lister les fichiers du projet), `vyron-agent` → `vyron-security` (masquer les secrets), `vyron-understand` → `vyron-security` (les secrets que trouve Code Radar), `vyron-understand` → `vyron-deps` et `vyron-filesystem` (la santé lit les dépendances, tout lit les fichiers du projet) et `vyron-agent` → `vyron-understand` (le résumé du projet, la mémoire, Test Radar). S'y ajoutent les liens qui existaient sans être écrits ici, relevés le 22/12/2026 par le test des couches : `vyron-agent` → `vyron-filesystem` (les fichiers du projet, là aussi) ; dans le socle, `vyron-ai` et `vyron-update` → `vyron-net` (le seul client HTTP, B-02) ; entre briques, `vyron-markdown` et `vyron-editor-view` → `vyron-panel` (couleurs, icônes, tâches de fond) et `vyron-editor-view` → `vyron-markdown` (l'aperçu) ; à l'assemblage, `vyron-app` → `vyron-ui`.
+
+Le test `crates/vyron-core/tests/layers.rs` lit ce schéma, puis les `Cargo.toml` : une crate absente du schéma, un lien qui monte, ou un lien de même couche qui n'est pas dans sa liste, et la CI échoue.
 
 Trois règles qui vont avec :
 

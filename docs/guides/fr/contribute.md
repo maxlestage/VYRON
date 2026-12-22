@@ -28,6 +28,8 @@ Chaque envoi vérifie la mise en forme, les dépendances (`cargo deny` : aucune 
 
 La CI est rouge si un programme dépasse de plus de 3 % la taille gardée dans `packaging/tailles.txt` : s'il a une raison de grossir, écrivez-y sa nouvelle taille.
 
+Elle l'est aussi si une crate dépend d'une couche au-dessus de la sienne : les couches sont dessinées dans `docs/architecture-cible.md`, et une nouvelle crate doit y avoir sa place.
+
 ## Publier une version
 
 ```sh

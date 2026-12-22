@@ -28,6 +28,8 @@ Every push checks the formatting, the dependencies (`cargo deny`: no known flaw,
 
 The CI is red when a program is more than 3 % bigger than the size kept in `packaging/tailles.txt`: when it has a reason to grow, write its new size there.
 
+It fails too if a crate depends on a layer above its own: the layers are drawn in `docs/architecture-cible.md`, where a new crate needs its place.
+
 ## Make a release
 
 ```sh
