@@ -2,7 +2,7 @@
 //!
 //! The Debug Adapter Protocol (DAP) lets one editor drive the debugger of
 //! every language: lldb-dap or gdb for Rust, C and C++, debugpy for Python,
-//! Delve for Go. A [`Session`] starts an adapter, writes to it and reads
+//! `rythme dap` for Rythme. A [`Session`] starts an adapter, writes to it and reads
 //! from it on threads of their own, and hands what came to the interface,
 //! which asks again each frame. [`adapters`] knows which adapter goes with
 //! which language, how to start it, and how to build the program to debug.

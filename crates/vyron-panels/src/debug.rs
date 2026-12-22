@@ -1,6 +1,6 @@
 //! The debugger: breakpoints in the margin of the editor, a session with
 //! the debugger of the language (lldb-dap or GDB for Rust, C and C++,
-//! debugpy for Python), the line where the program stopped lit in the
+//! debugpy for Python, `rythme dap`), the line where the program stopped lit in the
 //! editor, and a panel with the call stack, the variables and a console
 //! where expressions are evaluated.
 //!
@@ -309,6 +309,7 @@ pub fn problem_text(t: &Strings, problem: &Problem) -> String {
         Problem::Unsupported(language) => fill(t.dbg_unsupported, &[&language.name()]),
         Problem::Missing { adapter, install } => fill(t.dbg_missing, &[adapter, install]),
         Problem::Build(_) => t.dbg_build_failed.to_owned(),
+        Problem::Facile => t.dbg_facile.to_owned(),
         Problem::NoProgram => t.dbg_no_program.to_owned(),
         Problem::Other(e) => e.clone(),
         Problem::Cancelled => t.dbg_ended.to_owned(),

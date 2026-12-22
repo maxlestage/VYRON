@@ -10,7 +10,7 @@ A program that wants to write to your clipboard asks first.
 
 ## Tasks
 
-VYRON finds what the project knows how to do: `Cargo.toml`, the scripts of `package.json`, a `Makefile`, a `justfile`, `go.mod`.
+VYRON finds what the project knows how to do: `Cargo.toml`, the scripts of `package.json`, a `Makefile`, a `justfile`, `go.mod`, `rythme.toml`, a Facile application (`app.ry`).
 
 - `Ctrl+Shift+B` builds; *Run Test Task* runs the tests; *Run Task…* lists everything; *Rerun Last Task* runs the last one again.
 - Your own tasks go in `.vyron/tasks.toml`:
@@ -25,7 +25,7 @@ group = "run"   # build, test, run or other
 ## Debug
 
 1. Click in the margin (or `F9`) to put a breakpoint.
-2. `F5` builds and starts the program under the debugger (lldb-dap or GDB for Rust, C and C++, debugpy for Python, Delve for Go).
+2. `F5` builds and starts the program under the debugger (lldb-dap or GDB for Rust, C and C++, debugpy for Python, Rythme’s own for Rythme).
 3. When it stops, the *Debug* panel shows the variables, the call stack and a console; the values are also written at the end of the lines.
 4. `F10`, `F11`, `Shift+F11` step over, into, out; `F6` pauses, `Shift+F5` stops.
 

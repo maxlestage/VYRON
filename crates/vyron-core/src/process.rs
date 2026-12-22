@@ -24,6 +24,69 @@ pub fn find(program: &str) -> Option<PathBuf> {
     None
 }
 
+/// Folders where programs are often installed but that a window opened
+/// from the desktop does not always have in its `PATH`.
+pub fn usual_folders() -> Vec<PathBuf> {
+    let mut folders = Vec::new();
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from);
+    if let Some(home) = &home {
+        for sub in [
+            ".cargo/bin",
+            ".local/bin",
+            "go/bin",
+            ".npm-global/bin",
+            ".dotnet/tools",
+            ".bun/bin",
+            ".deno/bin",
+        ] {
+            folders.push(home.join(sub));
+        }
+    }
+    // Where the installer of Rythme puts it: the `PATH` it changes is only
+    // that of the programs started later.
+    if cfg!(windows)
+        && let Some(local) = std::env::var_os("LOCALAPPDATA")
+    {
+        folders.push(PathBuf::from(local).join("Programs/Rythme/bin"));
+    }
+    if !cfg!(windows) {
+        for f in [
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "/usr/bin",
+            "/snap/bin",
+        ] {
+            folders.push(PathBuf::from(f));
+        }
+    }
+    folders
+}
+
+/// The `PATH` of the computer, then the usual folders it lacks: for a
+/// command that a person would run from their own terminal.
+pub fn wide_path() -> Option<std::ffi::OsString> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let mut folders: Vec<PathBuf> = std::env::split_paths(&path).collect();
+    for folder in usual_folders() {
+        if !folders.contains(&folder) {
+            folders.push(folder);
+        }
+    }
+    std::env::join_paths(folders).ok()
+}
+
+/// The full path of a program, in `PATH` or else in the usual folders:
+/// opened from the desktop, VYRON may not know those a terminal knows.
+pub fn find_wide(program: &str) -> Option<PathBuf> {
+    find(program).or_else(|| {
+        let name = format!("{program}{}", std::env::consts::EXE_SUFFIX);
+        let mut folders = usual_folders().into_iter();
+        folders.find_map(|d| Some(d.join(&name)).filter(|p| p.is_file()))
+    })
+}
+
 /// Stops a program and every program it started.
 pub fn kill_tree(child: &mut std::process::Child) {
     let pid = child.id().to_string();
@@ -56,6 +119,13 @@ mod tests {
         assert!(sh.is_file());
         assert!(sh.is_absolute());
         assert_eq!(find("no-such-program-of-nora-petit"), None);
+        assert_eq!(find_wide("no-such-program-of-nora-petit"), None);
+        // The folders of `PATH` stay first, in their order.
+        let wide: Vec<_> = std::env::split_paths(&wide_path().unwrap()).collect();
+        let path = std::env::var_os("PATH").unwrap();
+        let own: Vec<_> = std::env::split_paths(&path).collect();
+        assert_eq!(wide[..own.len()], own);
+        assert!(usual_folders().iter().all(|f| wide.contains(f)));
     }
 
     #[cfg(unix)]

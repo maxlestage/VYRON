@@ -243,11 +243,14 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
 }
 
 /// The commands of code lenses the client runs itself.
-pub const CLIENT_COMMANDS: [&str; 4] = [
+pub const CLIENT_COMMANDS: [&str; 7] = [
     "rust-analyzer.runSingle",
     "rust-analyzer.showReferences",
     "rust-analyzer.gotoLocation",
     "editor.action.showReferences",
+    "rythme.runFile",
+    "rythme.testFile",
+    "rythme.runTest",
 ];
 
 /// The kinds of names the client knows, for semantic tokens.
@@ -919,6 +922,24 @@ pub fn resolved_lens(result: &Value) -> Option<CodeLens> {
 /// `[uri, position, [locations]]`, the arguments of `showReferences`.
 pub fn lens_locations(arguments: &[Value]) -> Vec<Location> {
     arguments.get(2).map(locations).unwrap_or_default()
+}
+
+/// What a lens of Rythme runs: the command line for the file it names,
+/// and for its test.
+pub fn rythme_runnable(command: &str, arguments: &[Value]) -> Option<Vec<String>> {
+    let file = path(arguments.first()?.as_str()?)?;
+    let file = file.to_string_lossy().into_owned();
+    let words: Vec<&str> = match command {
+        "rythme.runFile" => vec!["rythme", &file],
+        "rythme.testFile" => vec!["rythme", "test", &file],
+        "rythme.runTest" => match arguments.get(1)?.as_str()? {
+            // A name that would press keys in the terminal: the whole file.
+            name if name.contains(char::is_control) => vec!["rythme", "test", &file],
+            name => vec!["rythme", "test", &file, "--filter", name],
+        },
+        _ => return None,
+    };
+    Some(words.into_iter().map(str::to_owned).collect())
 }
 
 /// A program a lens of rust-analyzer runs (`rust-analyzer.runSingle`):
@@ -2155,6 +2176,38 @@ mod tests {
         assert_eq!(places.len(), 2);
         assert_eq!(places[1].path, PathBuf::from("/a/y.rs"));
         assert!(cargo_runnable(&[json!({ "kind": "shell" })]).is_none());
+    }
+
+    #[test]
+    fn the_lenses_of_rythme_run_a_file_or_one_test() {
+        let file = if cfg!(windows) {
+            "C:\\a\\l.ry"
+        } else {
+            "/a/l.ry"
+        };
+        let at = json!(uri(Path::new(file)));
+        let run = |command: &str, arguments: &[Value]| rythme_runnable(command, arguments);
+        let words = |list: &[&str]| Some(list.iter().map(|w| (*w).to_owned()).collect());
+        assert_eq!(
+            run("rythme.runFile", std::slice::from_ref(&at)),
+            words(&["rythme", file])
+        );
+        assert_eq!(
+            run("rythme.testFile", std::slice::from_ref(&at)),
+            words(&["rythme", "test", file])
+        );
+        assert_eq!(
+            run("rythme.runTest", &[at.clone(), json!("it's $HOME")]),
+            words(&["rythme", "test", file, "--filter", "it's $HOME"])
+        );
+        // Ctrl+C then Enter in a name: it is not typed in the terminal.
+        assert_eq!(
+            run("rythme.runTest", &[at.clone(), json!("a\u{3}\rrm")]),
+            words(&["rythme", "test", file])
+        );
+        assert_eq!(run("rythme.other", &[at]), None);
+        assert_eq!(run("rythme.runFile", &[]), None);
+        assert!(CLIENT_COMMANDS.contains(&"rythme.runTest"));
     }
 
     #[test]

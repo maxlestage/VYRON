@@ -3,7 +3,8 @@
 //! `.vyron/tasks.toml`. VYRON runs them in the terminal.
 //!
 //! Read from: `Cargo.toml`, `package.json` (with npm, pnpm, yarn or bun,
-//! after the lock file), `Makefile`, `justfile`, `go.mod`.
+//! after the lock file), `Makefile`, `justfile`, `go.mod`, `rythme.toml`,
+//! and `app.ry` for a web application written in Rythme with Facile.
 
 use serde::Deserialize;
 use std::path::Path;
@@ -30,6 +31,10 @@ pub enum Source {
     Just,
     /// `go.mod`.
     Go,
+    /// `rythme.toml`.
+    Rythme,
+    /// `app.ry`: a web application of Facile, the framework of Rythme.
+    Facile,
 }
 
 /// The package manager a JavaScript project uses.
@@ -68,6 +73,8 @@ impl Source {
             Source::Make => "make",
             Source::Just => "just",
             Source::Go => "go",
+            Source::Rythme => "rythme",
+            Source::Facile => "facile",
         })
     }
 }
@@ -149,6 +156,12 @@ pub fn detect(root: &Path) -> (Vec<Task>, Option<String>) {
     }
     if root.join("go.mod").is_file() {
         tasks.extend(go());
+    }
+    if root.join("rythme.toml").is_file() {
+        tasks.extend(rythme());
+    }
+    if vyron_core::facile::is_app_folder(root) {
+        tasks.extend(facile());
     }
     (tasks, problem)
 }
@@ -354,6 +367,33 @@ fn go() -> Vec<Task> {
     ]
 }
 
+fn rythme() -> Vec<Task> {
+    let r = |group, name: &str, command: &str| {
+        Task::new(Source::Rythme, group, name, command.to_owned())
+    };
+    vec![
+        r(Group::Build, "check", "rythme check"),
+        r(Group::Test, "test", "rythme test"),
+        r(Group::Run, "run", "rythme run"),
+        r(Group::Other, "fmt", "rythme fmt"),
+        r(Group::Other, "fix", "rythme fix"),
+        r(Group::Other, "install", "rythme install"),
+    ]
+}
+
+fn facile() -> Vec<Task> {
+    let f = |group, name: &str, command: &str| {
+        Task::new(Source::Facile, group, name, command.to_owned())
+    };
+    vec![
+        f(Group::Build, "check", "facile check"),
+        f(Group::Test, "test", "facile test"),
+        f(Group::Run, "dev", "facile dev"),
+        f(Group::Other, "routes", "facile routes"),
+        f(Group::Other, "fix", "facile fix"),
+    ]
+}
+
 /// A word as a shell reads it: quoted when it holds more than letters,
 /// digits and `-_:./`.
 fn quote(word: &str) -> String {
@@ -407,6 +447,35 @@ mod tests {
             default_for(&tasks, Group::Run).unwrap().command,
             "cargo run"
         );
+    }
+
+    #[test]
+    fn a_rythme_project_and_a_facile_application_have_their_tasks() {
+        let dir = project("rythme", &[("rythme.toml", "name = \"a\"\n")]);
+        let (tasks, problem) = detect(&dir);
+        assert!(problem.is_none());
+        let command = |group| default_for(&tasks, group).unwrap().command.as_str();
+        assert_eq!(command(Group::Build), "rythme check");
+        assert_eq!(command(Group::Test), "rythme test");
+        assert_eq!(command(Group::Run), "rythme run");
+        assert!(titles(&tasks).contains(&"rythme: fmt".to_owned()));
+
+        let dir = project(
+            "facile",
+            &[("app.ry", "app(\"a\")\n  |> on_get(\"/\" home)\n")],
+        );
+        let (tasks, _) = detect(&dir);
+        assert_eq!(
+            default_for(&tasks, Group::Run).unwrap().title(),
+            "facile: dev"
+        );
+        assert_eq!(
+            default_for(&tasks, Group::Test).unwrap().command,
+            "facile test"
+        );
+        // A program that is only called so.
+        let dir = project("not-facile", &[("app.ry", "print(\"hi\")\n")]);
+        assert!(detect(&dir).0.is_empty());
     }
 
     #[test]

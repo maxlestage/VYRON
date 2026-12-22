@@ -75,6 +75,23 @@ static PYTHON: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
     ]
 });
 
+static RYTHME: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
+    vec![
+        pattern(
+            r"^\s*(fn|type)\s+([\p{L}_][\p{L}\p{N}_]*)",
+            Kind::Group(1),
+            2,
+        ),
+        pattern(r#"^(test)\s+"([^"]+)""#, Kind::Group(1), 2),
+        // The values of a file, not `==`.
+        pattern(
+            r"^([\p{L}_][\p{L}\p{N}_]*)\s*=(?:[^=]|$)",
+            Kind::Fixed("value"),
+            1,
+        ),
+    ]
+});
+
 static SCRIPT: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
     vec![
         pattern(
@@ -192,6 +209,7 @@ fn patterns(path: &str) -> Option<&'static [Pattern]> {
         "rs" => &RUST,
         "py" | "pyi" => &PYTHON,
         "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" => &SCRIPT,
+        "ry" => &RYTHME,
         "go" => &GO,
         "c" | "h" | "cc" | "cpp" | "cxx" | "hpp" | "hh" | "hxx" => &C_LIKE,
         "java" | "kt" | "kts" | "cs" | "swift" | "scala" | "dart" => &JVM,
@@ -283,6 +301,22 @@ mod tests {
         list.iter()
             .map(|(k, n, l)| ((*k).to_owned(), (*n).to_owned(), *l))
             .collect()
+    }
+
+    #[test]
+    fn rythme_definitions_are_found_and_uses_are_not() {
+        let text = "use geometry\n\nprix = [12 30]\ntype Shape = Circle(r) | Dot\ntype Tree(a) = Leaf | Node(a)\nfn été(x) = x\nfn total(prix)\n  somme = sum(prix)\n  somme\nend\nprix == [1]\ntest \"the total\" = assert(true)\nprint(total(prix))\n";
+        assert_eq!(
+            names("src/main.ry", text),
+            own(&[
+                ("value", "prix", 3),
+                ("type", "Shape", 4),
+                ("type", "Tree", 5),
+                ("fn", "été", 6),
+                ("fn", "total", 7),
+                ("test", "the total", 12),
+            ])
+        );
     }
 
     #[test]

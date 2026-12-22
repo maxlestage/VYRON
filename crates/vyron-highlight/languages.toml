@@ -76,10 +76,10 @@ line_comments = ["#"]
 block_comment = []
 strings_span_lines = true
 keywords = [
-    "fn", "match", "end", "do", "if", "then", "else", "type", "use", "as", "let", "in", "for",
-    "not", "and", "or", "return", "test", "expect", "import", "export",
+    "and", "as", "async", "await", "do", "else", "end", "fn", "for", "if", "in", "match", "not",
+    "or", "return", "test", "then", "type", "use", "while",
 ]
-constants = ["true", "false", "nil"]
+constants = ["true", "false"]
 
 [[language]]
 names = ["JavaScript", "TypeScript"]

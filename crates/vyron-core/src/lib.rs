@@ -19,6 +19,7 @@ pub mod command;
 pub mod crash;
 pub mod csv;
 pub mod emmet;
+pub mod facile;
 pub mod i18n;
 pub mod json;
 pub mod language;

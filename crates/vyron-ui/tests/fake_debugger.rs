@@ -4,6 +4,7 @@
 //!   goes on when what was not answered was only the call stack;
 //! - one that answers the call stack of an older stop after that of the
 //!   newer one: the older answer is dropped;
+//! - when the first scope is empty, the next one opens;
 //! - Pause names a thread of the program, that the debugger gives.
 //!
 //! This test program is also the debugger: it runs without the test
@@ -163,6 +164,16 @@ fn pause_names_a_thread_of_the_program() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A script stopped outside of its functions has no local: its variables
+/// were hidden in a closed scope.
+fn the_next_scope_opens_when_the_first_is_empty() {
+    let (dir, mut h) = project("empty-locals", Duration::from_secs(20));
+    h.state_mut().run(CommandId::StartDebugging);
+    until(&mut h, "the variables", |h| shows(h, "where = stop1"));
+    assert!(shows(&h, "Globals"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// GDB 16 and later start the program at `configurationDone`, and refuse it
 /// before `launch`: GDB 17 never stopped at a breakpoint.
 fn gdb_is_asked_to_launch_before_the_configuration_ends() {
@@ -189,7 +200,11 @@ fn a_refused_configuration_ends_the_session() {
 
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 6] = [
+    let tests: [(&str, fn()); 7] = [
+        (
+            "the_next_scope_opens_when_the_first_is_empty",
+            the_next_scope_opens_when_the_first_is_empty,
+        ),
         (
             "gdb_is_asked_to_launch_before_the_configuration_ends",
             gdb_is_asked_to_launch_before_the_configuration_ends,

@@ -91,6 +91,8 @@ pub enum Kind {
     Go,
     /// Jest or Vitest, which write their results as JSON.
     Js,
+    /// `rythme test`, or `facile test` for a web application of Facile.
+    Rythme,
 }
 
 /// A way to run the tests of a project.
@@ -135,6 +137,13 @@ pub fn suggest(root: &Path) -> Vec<Suggestion> {
                 command: "npx jest --json --outputFile={json}".into(),
             });
         }
+    }
+    let facile = vyron_core::facile::is_app_folder(root);
+    if facile || has("rythme.toml") {
+        out.push(Suggestion {
+            kind: Kind::Rythme,
+            command: if facile { "facile test" } else { "rythme test" }.into(),
+        });
     }
     let python = [
         "pytest.ini",
@@ -187,10 +196,42 @@ static GO_PACKAGE: LazyLock<Regex> = LazyLock::new(|| {
         r"^(?:ok|FAIL|---)?\s*(?:ok|FAIL)?\s+(\S+)\s+(?:\d+(?:\.\d+)?s|\(cached\))",
     )
 });
+// The program of a command, not a folder of that name: `cd rythme && cargo
+// test` is Cargo's. What follows `test` is its last capture.
+static RYTHME_COMMAND: LazyLock<Regex> = LazyLock::new(|| {
+    crate::pattern::fixed(
+        r#"(?:^|[;&|(])\s*(?:\w+=\S*\s+)*(?:\S*[/\\])?(rythme|facile)(?:\.exe)?["']?\s(?:[^;&|]*?\s)?test\b([^;&|]*)"#,
+    )
+});
+// A duration has the decimal sign of the language: `1.25 s` or `1,25 s`.
+static RYTHME_TEST: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"^  ([✓✗]) (.+?)(?: \((\d+(?:[.,]\d+)?) (ms|s)\))?$"));
+// `Running 2 of 3 test(s) of tests/a.ry`, in the eight languages of Rythme.
+static RYTHME_FILE: LazyLock<Regex> = LazyLock::new(|| {
+    crate::pattern::fixed(concat!(
+        r"^(?:Running|Exécution de|Ejecutando|Esecuzione di|Executando) \d+ ",
+        r"(?:(?:of|de) \d+ )?(?:test\(s\)|prueba\(s\)|teste\(s\)|test)",
+        r"(?: (?:sur|su) \d+)? (?:of|de|di) (?<latin>.+\.ry)$",
+        r"|^\d+ (?:von \d+ )?Test\(s\) von (?<de>.+\.ry) werden ausgeführt$",
+        r"|^正在运行 (?<zh>.+\.ry) 的 \d+ ",
+        r"|^(?<ja>.+\.ry) の \d+ ",
+    ))
+});
+static RYTHME_BROKEN: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"^✗ (.+?\.ry)(?:\s?: |：)"));
+// The files of a command: words that end in `.ry`, quoted or not.
+static RYTHME_NAMED: LazyLock<Regex> = LazyLock::new(|| {
+    crate::pattern::fixed(r#""([^"]+\.ry)"|'([^']+\.ry)'|([^\s"']+\.ry)(?:\s|$)"#)
+});
 
 /// Reads the output of a test command, line after line.
 #[derive(Debug, Default)]
 pub struct Reader {
+    /// Whether `rythme test` or `facile test` writes it: other tools draw
+    /// the same marks with another meaning.
+    rythme: Option<Rythme>,
+    /// What Rythme said since its last test: why a file could not run.
+    said: String,
     /// The tests found so far.
     pub results: Vec<TestResult>,
     suite: String,
@@ -202,17 +243,121 @@ pub struct Reader {
     tail: Vec<String>,
 }
 
+/// Which program writes the results of tests written in Rythme.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Rythme {
+    /// `rythme test`, which says the file in a sentence.
+    Rythme,
+    /// `facile test`, which writes the file alone on a line, relative to
+    /// one of these folders.
+    Facile(Vec<PathBuf>),
+}
+
+/// The only `.ry` file with tests of a Rythme project: `rythme test` does
+/// not name a file when it tests one only.
+fn only_rythme_tests(root: &Path) -> Option<String> {
+    fn walk(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        for path in entries.flatten().map(|e| e.path()) {
+            if out.len() > 1 {
+                return;
+            }
+            if path.is_dir() {
+                let hidden = path
+                    .file_name()
+                    .is_some_and(|n| n.as_encoded_bytes().starts_with(b"."));
+                if depth > 0 && !hidden {
+                    walk(root, &path, depth - 1, out);
+                }
+            } else if has_rythme_tests(&path) {
+                let shown = path.strip_prefix(root).unwrap_or(&path);
+                out.push(shown.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for folder in ["src", "tests"] {
+        walk(root, &root.join(folder), 8, &mut out);
+    }
+    (out.len() == 1).then(|| out.remove(0))
+}
+
+/// Whether a file is written in Rythme and has tests.
+pub fn has_rythme_tests(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == "ry")
+        && std::fs::read_to_string(path)
+            .is_ok_and(|text| text.lines().any(|l| l.trim_start().starts_with("test ")))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Section {
     Cargo,
     Pytest,
     Go,
+    /// Whether the place of the failure was read: its message may have
+    /// empty lines before it.
+    Rythme(bool),
 }
 
 /// The most of a failure kept.
 const MOST_MESSAGE: usize = 16 * 1024;
 
 impl Reader {
+    /// A reader for the output of `command`, run in `root`.
+    pub fn of(command: &str, root: &Path) -> Reader {
+        let mut reader = Reader::default();
+        let Some(c) = RYTHME_COMMAND.captures(command) else {
+            return reader;
+        };
+        if &c[1] == "facile" {
+            // The folder of the application may be given: `facile test site`.
+            let given = command.split_whitespace().map(|w| root.join(w));
+            let folders = std::iter::once(root.to_path_buf()).chain(given);
+            reader.rythme = Some(Rythme::Facile(folders.collect()));
+        } else {
+            reader.rythme = Some(Rythme::Rythme);
+            // The file is only said when there are several: a test keeps
+            // its place whether its file runs alone or with the others.
+            let mut named = RYTHME_NAMED
+                .captures_iter(&c[2])
+                .filter_map(|f| f.iter().skip(1).flatten().next())
+                .map(|f| f.as_str().trim_start_matches("./").to_owned());
+            reader.suite = match (named.next(), named.next()) {
+                (Some(file), None) => file,
+                // Not after `cd elsewhere && `.
+                (None, _) if c.get(0).is_some_and(|m| m.start() == 0) => {
+                    only_rythme_tests(root).unwrap_or_default()
+                }
+                _ => String::new(),
+            };
+        }
+        reader
+    }
+
+    /// Whether `command` runs tests written in Rythme.
+    fn is_rythme(command: &str) -> bool {
+        RYTHME_COMMAND.is_match(command)
+    }
+
+    /// The file whose tests come next, when a line says it.
+    fn rythme_file(&self, line: &str) -> Option<String> {
+        match self.rythme.as_ref()? {
+            Rythme::Rythme => RYTHME_FILE.captures(line).and_then(|c| {
+                c.iter()
+                    .skip(1)
+                    .flatten()
+                    .next()
+                    .map(|m| m.as_str().to_owned())
+            }),
+            Rythme::Facile(folders) => (line.ends_with(".ry")
+                && !line.starts_with(char::is_whitespace)
+                && folders.iter().any(|f| f.join(line).is_file()))
+            .then(|| line.to_owned()),
+        }
+    }
+
     /// Reads one line of output.
     pub fn line(&mut self, raw: &str) {
         let line = ANSI.replace_all(raw.trim_end_matches(['\r', '\n']), "");
@@ -235,6 +380,16 @@ impl Reader {
                         || line.trim_start().starts_with("--- ")
                         || line.trim_start().starts_with("=== ")
                 }
+                // The frame of a failure ends with an empty line.
+                Section::Rythme(placed) => {
+                    if line.trim_start().starts_with("--> ") {
+                        self.collecting = Some((i, Section::Rythme(true)));
+                    }
+                    (placed && line.is_empty())
+                        || RYTHME_TEST.is_match(line)
+                        || RYTHME_BROKEN.is_match(line)
+                        || self.rythme_file(line).is_some()
+                }
             };
             if ends {
                 self.collecting = None;
@@ -246,6 +401,10 @@ impl Reader {
                 }
                 return;
             }
+        }
+        if self.rythme.is_some() {
+            self.rythme_line(line);
+            return;
         }
         if let Some(c) = CARGO_RUNNING.captures(line) {
             self.suite = c[2].to_owned();
@@ -347,6 +506,51 @@ impl Reader {
             for i in self.go_pending.drain(..) {
                 self.results[i].suite = c[1].to_owned();
             }
+        }
+    }
+
+    /// A line of `rythme test` or `facile test`: the file, then `✓` or `✗`
+    /// and the name of each test, then why it failed.
+    fn rythme_line(&mut self, line: &str) {
+        if let Some(c) = RYTHME_TEST.captures(line) {
+            // The list at the end names again those that failed, with
+            // their place: `✗ name (tests/a.ry:3:1)`.
+            let again = self.results.iter().any(|r| {
+                r.outcome == Outcome::Failed
+                    && c[2]
+                        .strip_prefix(r.name.as_str())
+                        .is_some_and(|rest| rest.starts_with(" (") && rest.contains(".ry:"))
+            });
+            if again {
+                return;
+            }
+            let ms = c.get(3).and_then(|n| {
+                let n = n.as_str().replace(',', ".").parse::<f64>().ok()?;
+                Some(if &c[4] == "s" { n * 1000.0 } else { n }.round() as u64)
+            });
+            let failed = &c[1] == "✗";
+            let outcome = if failed {
+                Outcome::Failed
+            } else {
+                Outcome::Passed
+            };
+            self.push(self.suite.clone(), c[2].to_owned(), outcome, ms);
+            self.said.clear();
+            if failed {
+                self.collecting = Some((self.results.len() - 1, Section::Rythme(false)));
+            }
+        } else if let Some(c) = RYTHME_BROKEN.captures(line) {
+            // A file with errors: none of its tests ran.
+            self.push(c[1].to_owned(), c[1].to_owned(), Outcome::Failed, None);
+            if let Some(r) = self.results.last_mut() {
+                r.message = std::mem::take(&mut self.said);
+            }
+        } else if let Some(file) = self.rythme_file(line) {
+            self.suite = file;
+            self.said.clear();
+        } else if self.said.len() < MOST_MESSAGE {
+            self.said.push_str(line);
+            self.said.push('\n');
         }
     }
 
@@ -498,6 +702,21 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // Opened from the desktop, VYRON may not know the folders of Cargo or
+    // of Rythme.
+    if let Some(path) = vyron_core::process::wide_path() {
+        shell.env("PATH", path);
+    }
+    // Rythme writes the marks of the tests on one output and why they
+    // failed on the other: only one pipe for both keeps their order.
+    let mut both = None;
+    if Reader::is_rythme(command)
+        && let Ok((read, write)) = std::io::pipe()
+        && let Ok(again) = write.try_clone()
+    {
+        shell.stdout(write).stderr(again);
+        both = Some(read);
+    }
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut shell, 0);
     let start = Instant::now();
@@ -514,6 +733,9 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
             return done;
         }
     };
+    // Its ends of the pipe are closed with it: the output ends when the
+    // tests do.
+    drop(shell);
     let (tx, rx) = std::sync::mpsc::channel::<String>();
     fn lines(
         name: &str,
@@ -535,6 +757,9 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
         Ok(())
     }
     let read = (|| {
+        if let Some(p) = both {
+            return lines("vyron-tests-output", p, tx);
+        }
         if let Some(p) = child.stdout.take() {
             lines("vyron-tests-stdout", p, tx.clone())?;
         }
@@ -551,7 +776,7 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
         done.tail = e.to_string();
         return done;
     }
-    let mut reader = Reader::default();
+    let mut reader = Reader::of(command, root);
     let mut last_sent = Instant::now();
     let mut ended = false;
     loop {
@@ -813,7 +1038,7 @@ pub fn analyse(runs: &[Run]) -> Vec<Stats> {
 
 static PLACE: LazyLock<Regex> = LazyLock::new(|| {
     crate::pattern::fixed(
-        r"([A-Za-z0-9_.\-/\\]+\.(?:rs|py|go|js|ts|jsx|tsx|mjs|cjs|mts|cts|rb|java|kt|cs|cpp|cc|c|h|hpp|swift|dart|php)):(\d+)",
+        r"([A-Za-z0-9_.\-/\\]+\.(?:rs|ry|py|go|js|ts|jsx|tsx|mjs|cjs|mts|cts|rb|java|kt|cs|cpp|cc|c|h|hpp|swift|dart|php)):(\d+)",
     )
 });
 
@@ -1063,6 +1288,250 @@ mod tests {
             assert!(broken.results.is_empty());
             assert!(broken.tail.contains("could not compile"));
         }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn read_rythme(command: &str, text: &str) -> Vec<TestResult> {
+        read_rythme_in(Path::new("no-such-folder"), command, text)
+    }
+
+    fn read_rythme_in(root: &Path, command: &str, text: &str) -> Vec<TestResult> {
+        let mut r = Reader::of(command, root);
+        for l in text.lines() {
+            r.line(l);
+        }
+        r.finish().0
+    }
+
+    #[test]
+    fn reads_rythme_in_any_language() {
+        // What `rythme test` 4.0.0 wrote, in French.
+        let out = read_rythme(
+            "rythme --lang fr test",
+            "Exécution de 2 test(s) de tests/a_test.ry\n\
+             \u{20} ✓ ok é (a)\n\
+             \u{20} ✗ ko (600 ms)\n\
+             erreur[E015]: assertion échouée : les valeurs sont différentes\n\
+             \u{20}--> tests/a_test.ry:5:3\n\
+             \u{20} |\n\
+             5 |   assert_eq(double(3) 7)\n\
+             \u{20} |   ^^^^^^^^^^^^^^^^^^^^^^\n\
+             \u{20} |\n\
+             \u{20} = note: obtenu :  6\n\
+             \u{20}     attendu : 7\n\
+             \n\
+             erreur[E003]: nom inconnu `totl`\n\
+             \u{20}--> tests/bad_test.ry:1:5\n\
+             \n\
+             ✗ tests/bad_test.ry : le fichier a des erreurs, ses tests n'ont pas pu être lancés\n\
+             Exécution de 1 test(s) de tests/greeting_test.ry\n\
+             \u{20} ✓ hello\n\
+             Tests échoués :\n\
+             \u{20} ✗ ko (tests/a_test.ry:3:1)\n\
+             3 fichier(s), 3 test(s) : 2 réussi(s), 1 échoué(s) (601 ms)\n",
+        );
+        let short: Vec<_> = out
+            .iter()
+            .map(|r| (r.suite.as_str(), r.name.as_str(), r.outcome, r.ms))
+            .collect();
+        assert_eq!(
+            short,
+            [
+                ("tests/a_test.ry", "ok é (a)", Outcome::Passed, None),
+                ("tests/a_test.ry", "ko", Outcome::Failed, Some(600)),
+                (
+                    "tests/bad_test.ry",
+                    "tests/bad_test.ry",
+                    Outcome::Failed,
+                    None
+                ),
+                ("tests/greeting_test.ry", "hello", Outcome::Passed, None),
+            ]
+        );
+        assert!(out[1].message.contains("attendu : 7"));
+        assert!(!out[1].message.contains("totl"));
+        assert!(out[2].message.contains("nom inconnu `totl`"));
+    }
+
+    #[test]
+    fn reads_facile_and_leaves_the_marks_of_others() {
+        let text = "tests/site_test.ry\n\
+                    \u{20} ✓ the home page answers\n\
+                    \u{20} ✓ the tools (1.25 s)\n\
+                    1 file(s), 2 test(s): 2 passed, 0 failed (3.86 s)\n";
+        let dir = std::env::temp_dir().join(format!("vyron-test-facile-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("site/tests")).unwrap();
+        std::fs::write(dir.join("site/tests/site_test.ry"), "").unwrap();
+        let out = read_rythme_in(&dir, "facile test site", text);
+        assert_eq!(read_rythme_in(&dir, "cd site && facile test", text), out);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(out.len(), 2);
+        assert_eq!(out[0].suite, "tests/site_test.ry");
+        assert_eq!(out[1].name, "the tools");
+        assert_eq!(out[1].ms, Some(1250));
+        // Jest draws the same marks, and writes its results as JSON.
+        assert!(read_rythme("npx jest --json --outputFile={json}", text).is_empty());
+        assert!(read_rythme("cargo test -p rythme", text).is_empty());
+        // A folder of that name: what Cargo says is read.
+        for command in [
+            "cd rythme && cargo test",
+            "cargo test -p rythme && cargo test -p b",
+        ] {
+            let out = read_rythme(command, "test a ... ok\n");
+            assert_eq!(out.len(), 1, "{command}");
+        }
+    }
+
+    #[test]
+    fn reads_what_a_test_of_rythme_prints_and_long_messages() {
+        // What `rythme test` 4.0.0 wrote, in English then in German.
+        let text = "Running 4 test(s) of src/my dir/g h_test.ry\n\
+             a file x.ry\n\
+             ✓ mark\n\
+             \u{20} ✓ after\n\
+             \u{20} ✗ para\n\
+             error[E021]: boom\n\
+             \n\
+             second para\n\
+             \u{20}--> src/my dir/g h_test.ry:7:15\n\
+             \u{20} |\n\
+             \u{20} = more about this error: `rythme explain E021`\n\
+             \n\
+             \u{20} ✓ slow (1,05 s)\n\
+             2 von 4 Test(s) von tests/a_test.ry werden ausgeführt\n\
+             \u{20} ✗ late (1,10 s)\n\
+             Fehler[E015]: x\n\
+             \u{20}--> tests/a_test.ry:5:3\n\
+             \n\
+             Fehlgeschlagene Tests:\n\
+             \u{20} ✗ para (src/my dir/g h_test.ry:7:1)\n\
+             \u{20} ✗ late (tests/a_test.ry:4:1)\n";
+        let out = read_rythme("rythme test", text);
+        let short: Vec<_> = out
+            .iter()
+            .map(|r| (r.suite.as_str(), r.name.as_str(), r.ms))
+            .collect();
+        assert_eq!(
+            short,
+            [
+                ("src/my dir/g h_test.ry", "after", None),
+                ("src/my dir/g h_test.ry", "para", None),
+                ("src/my dir/g h_test.ry", "slow", Some(1050)),
+                ("tests/a_test.ry", "late", Some(1100)),
+            ]
+        );
+        assert!(out[1].message.contains("second para"));
+        assert!(out[1].message.contains("h_test.ry:7:15"));
+    }
+
+    #[test]
+    fn reads_the_files_of_rythme_in_its_eight_languages() {
+        for header in [
+            "Running 1 test(s) of tests/a b.ry",
+            "Running 1 of 3 test(s) of tests/a b.ry",
+            "Exécution de 1 test(s) de tests/a b.ry",
+            "Exécution de 1 test(s) sur 3 de tests/a b.ry",
+            "Ejecutando 1 prueba(s) de tests/a b.ry",
+            "Ejecutando 1 de 3 prueba(s) de tests/a b.ry",
+            "Executando 1 teste(s) de tests/a b.ry",
+            "Executando 1 de 3 teste(s) de tests/a b.ry",
+            "Esecuzione di 1 test di tests/a b.ry",
+            "Esecuzione di 1 test su 3 di tests/a b.ry",
+            "1 Test(s) von tests/a b.ry werden ausgeführt",
+            "1 von 3 Test(s) von tests/a b.ry werden ausgeführt",
+            "正在运行 tests/a b.ry 的 1 个测试",
+            "正在运行 tests/a b.ry 的 1 个测试（共 3 个）",
+            "tests/a b.ry の 1 個のテストを実行中",
+            "tests/a b.ry の 3 個中 1 個のテストを実行中",
+        ] {
+            let out = read_rythme("rythme test", &format!("{header}\n  ✓ ok\n"));
+            assert_eq!(out[0].suite, "tests/a b.ry", "{header}");
+        }
+        for broken in [
+            "✗ tests/bad.ry: the file has errors",
+            "✗ tests/bad.ry : le fichier a des erreurs",
+            "✗ tests/bad.ry：文件有错误",
+        ] {
+            let out = read_rythme("rythme test", broken);
+            assert_eq!(out.len(), 1, "{broken}");
+            assert_eq!(out[0].outcome, Outcome::Failed);
+        }
+    }
+
+    #[test]
+    fn a_test_of_rythme_keeps_its_file_when_it_runs_alone() {
+        let text = "Running 1 test(s)\n  ✓ works\n";
+        let suite =
+            |root: &Path, command: &str| read_rythme_in(root, command, text)[0].suite.clone();
+        let none = Path::new("no-such-folder");
+        assert_eq!(suite(none, "rythme test tests/a.ry"), "tests/a.ry");
+        assert_eq!(
+            suite(none, "rythme test ./tests/a.ry --filter w"),
+            "tests/a.ry"
+        );
+        assert_eq!(suite(none, "rythme test 'tests/a b.ry'"), "tests/a b.ry");
+        assert_eq!(suite(none, "rythme test a.ry b.ry"), "");
+        // The only file with tests of the project.
+        let dir = std::env::temp_dir().join(format!("vyron-test-only-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("tests")).unwrap();
+        std::fs::write(dir.join("tests/a.ry"), "test \"works\" = assert(true)\n").unwrap();
+        std::fs::write(dir.join("tests/tools.ry"), "fn f(x) = x\n").unwrap();
+        assert_eq!(suite(&dir, "rythme test"), "tests/a.ry");
+        std::fs::write(dir.join("tests/b.ry"), "test \"b\" = assert(true)\n").unwrap();
+        assert_eq!(suite(&dir, "rythme test"), "");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_two_outputs_of_rythme_keep_their_order() {
+        // A program called `rythme` that writes as it does: the marks on
+        // one output, why a test failed on the other.
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("vyron-test-order-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let program = dir.join("rythme");
+        let script = "#!/bin/sh\nfor f in a b; do\n\
+            echo \"Running 40 test(s) of tests/$f.ry\"\n\
+            i=0; while [ $i -lt 20 ]; do i=$((i+1))\n\
+            echo \"  ✗ ko$i\"; printf 'error: no\\n --> tests/a.ry:1:1\\n\\n' >&2\n\
+            echo \"  ✓ ok$i\"; done; done\nexit 1\n";
+        std::fs::write(&program, script).unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let (tx, _rx) = std::sync::mpsc::channel();
+        for _ in 0..5 {
+            let run = run(&dir, "./rythme test", &AtomicBool::new(false), &tx);
+            assert_eq!(run.exit, Some(1));
+            assert_eq!(run.count(Outcome::Passed), 40);
+            assert_eq!(run.count(Outcome::Failed), 40);
+            assert!(
+                run.results
+                    .iter()
+                    .all(|r| { r.message.contains("--> ") == (r.outcome == Outcome::Failed) })
+            );
+        }
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn suggests_the_tests_of_rythme_and_of_facile() {
+        let dir = std::env::temp_dir().join(format!("vyron-test-rythme-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("rythme.toml"), "name = \"a\"\n").unwrap();
+        let s = suggest(&dir);
+        assert_eq!(
+            (s[0].kind, s[0].command.as_str()),
+            (Kind::Rythme, "rythme test")
+        );
+        std::fs::write(dir.join("app.ry"), "fn run_app(x) = x\n").unwrap();
+        assert_eq!(suggest(&dir)[0].command, "rythme test");
+        std::fs::write(dir.join("app.ry"), "app(\"a\")\n").unwrap();
+        assert_eq!(suggest(&dir)[0].command, "facile test");
+        // The place of a failure opens in the editor.
+        assert_eq!(
+            places(" --> app.ry:1:3", &dir),
+            [(PathBuf::from("app.ry"), 1)]
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 

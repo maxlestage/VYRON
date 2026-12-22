@@ -1,6 +1,6 @@
 //! Which debugger goes with which language, how to start it, and how to
 //! get the program it debugs: built with Cargo for Rust, compiled with the
-//! C compiler for a C or C++ file, as it is for Python.
+//! C compiler for a C or C++ file, as it is for Python and Rythme.
 
 use crate::{Value, json};
 use std::io::{BufRead, BufReader};
@@ -21,6 +21,8 @@ pub enum Kind {
     Gdb,
     /// debugpy, for Python.
     Debugpy,
+    /// `rythme dap`, which comes with Rythme.
+    Rythme,
 }
 
 impl Kind {
@@ -30,6 +32,7 @@ impl Kind {
             Kind::Lldb => "lldb-dap",
             Kind::Gdb => "GDB",
             Kind::Debugpy => "debugpy",
+            Kind::Rythme => "Rythme",
         }
     }
 
@@ -58,6 +61,7 @@ impl Kind {
             Kind::Lldb => "lldb-dap",
             Kind::Gdb => "gdb",
             Kind::Debugpy => "debugpy",
+            Kind::Rythme => "rythme",
         }
     }
 }
@@ -85,6 +89,9 @@ pub enum Problem {
         /// The command that installs it.
         install: &'static str,
     },
+    /// A file of an application of Facile, the web framework of Rythme:
+    /// it only runs with `facile`, which has no debugger.
+    Facile,
     /// The program could not be built: the end of what the build said.
     Build(String),
     /// The build made no program to run (a library).
@@ -129,7 +136,7 @@ pub fn initialize_arguments(kind: Kind, locale: &str) -> Value {
 /// The arguments of `launch` for a program.
 pub fn launch_arguments(kind: Kind, program: &Path, cwd: &Path) -> Value {
     match kind {
-        Kind::Lldb => json!({
+        Kind::Lldb | Kind::Rythme => json!({
             "program": program, "args": [], "cwd": cwd, "stopOnEntry": false,
         }),
         Kind::Gdb => json!({ "program": program, "args": [], "cwd": cwd }),
@@ -216,6 +223,33 @@ pub fn debugpy() -> Result<Adapter, Problem> {
     })
 }
 
+/// The debugger of Rythme: the language brings its own.
+pub fn rythme() -> Result<Adapter, Problem> {
+    let Some(program) = which("rythme") else {
+        return Err(Problem::Missing {
+            adapter: "Rythme",
+            install: if cfg!(windows) {
+                "powershell -c \"irm https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.ps1 | iex\""
+            } else {
+                "curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh"
+            },
+        });
+    };
+    Ok(Adapter {
+        kind: Kind::Rythme,
+        program,
+        args: vec!["dap".into()],
+    })
+}
+
+/// Whether a file of Rythme only runs with Facile: the application, or
+/// its tests. Its other files may be programs of their own.
+fn in_facile(file: &Path, top: Option<&Path>) -> bool {
+    vyron_core::facile::app_folder(file, top).is_some_and(|folder| {
+        file == folder.join("app.ry") || file.starts_with(folder.join("tests"))
+    })
+}
+
 /// The nearest folder above a file, inside `top`, that holds `marker`.
 pub fn root_with(file: &Path, marker: &str, top: Option<&Path>) -> Option<PathBuf> {
     let mut at = file.parent();
@@ -264,8 +298,13 @@ pub fn prepare(
                 cwd: folder,
             })
         }
-        Language::Python => {
-            let adapter = debugpy()?;
+        Language::Rythme if in_facile(file, top) => Err(Problem::Facile),
+        Language::Python | Language::Rythme => {
+            let adapter = if language == Language::Python {
+                debugpy()?
+            } else {
+                rythme()?
+            };
             let cwd = top.map(Path::to_path_buf).unwrap_or(folder);
             Ok(Plan {
                 launch: launch_arguments(adapter.kind, file, &cwd),
@@ -600,6 +639,25 @@ mod tests {
         // Asked to stop before it starts: it never starts.
         let result = run_build(Command::new("vyron-no-such-build"), &mut |_| {}, &cancel);
         assert_eq!(result, Err(Problem::Cancelled));
+    }
+
+    #[test]
+    fn an_application_of_facile_is_not_debugged() {
+        let dir = std::env::temp_dir().join(format!("vyron-dap-facile-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("tests")).unwrap();
+        std::fs::write(dir.join("app.ry"), "app(\"Shop\")\n").unwrap();
+        for file in ["app.ry", "tests/a_test.ry"] {
+            let plan = prepare(
+                &dir.join(file),
+                Language::Rythme,
+                Some(&dir),
+                &mut |_| {},
+                &AtomicBool::new(false),
+            );
+            assert_eq!(plan.err(), Some(Problem::Facile), "{file}");
+        }
+        assert!(!in_facile(&dir.join("tool.ry"), Some(&dir)));
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

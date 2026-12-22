@@ -100,6 +100,35 @@ fn debug_c(adapter: Option<adapters::Adapter>, name: &str) {
         plan.launch = adapters::launch_arguments(adapter.kind, Path::new(&program), &plan.cwd);
         plan.adapter = adapter;
     }
+    stops_and_shows_total(plan, &file, 8);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore = "needs Rythme"]
+fn a_rythme_program_stops_at_a_breakpoint_and_shows_its_variables() {
+    let dir = std::env::temp_dir().join(format!("vyron-dap-real-rythme-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("count.ry");
+    std::fs::write(
+        &file,
+        "fn count(xs)\n  total = sum(xs)\n  print(total)\nend\n\ncount([1 2 3 4])\n",
+    )
+    .unwrap();
+    let plan = adapters::prepare(
+        &file,
+        Language::Rythme,
+        Some(&dir),
+        &mut |_| {},
+        &Default::default(),
+    )
+    .unwrap_or_else(|p| panic!("{p:?}"));
+    stops_and_shows_total(plan, &file, 3);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Debugs `file` until its breakpoint, where `total` is 10, then to its end.
+fn stops_and_shows_total(plan: adapters::Plan, file: &Path, line: usize) {
     eprintln!("debugger: {:?}", plan.adapter);
     let mut session =
         Session::start(&plan.adapter.program, &plan.adapter.args, &plan.cwd, || {}).unwrap();
@@ -117,7 +146,7 @@ fn debug_c(adapter: Option<adapters::Adapter>, name: &str) {
         "setBreakpoints",
         json!({
             "source": { "path": file },
-            "breakpoints": [{ "line": 8 }],
+            "breakpoints": [{ "line": line }],
         }),
     );
     let set = answer(&mut session, &mut seen, set);
@@ -139,12 +168,12 @@ fn debug_c(adapter: Option<adapters::Adapter>, name: &str) {
     let trace = session.request("stackTrace", json!({ "threadId": thread, "levels": 20 }));
     let trace = answer(&mut session, &mut seen, trace);
     let top = &trace["stackFrames"][0];
-    assert_eq!(top["line"], 8, "{trace}");
+    assert_eq!(top["line"], line, "{trace}");
     assert!(
         top["source"]["path"]
             .as_str()
             .unwrap_or_default()
-            .ends_with("count.c")
+            .ends_with(file.file_name().unwrap().to_str().unwrap())
     );
     let scopes = session.request("scopes", json!({ "frameId": top["id"] }));
     let scopes = answer(&mut session, &mut seen, scopes);
@@ -172,5 +201,4 @@ fn debug_c(adapter: Option<adapters::Adapter>, name: &str) {
     answer(&mut session, &mut seen, go);
     let exited = event(&mut session, &mut seen, "exited");
     assert_eq!(exited["exitCode"], 0);
-    let _ = std::fs::remove_dir_all(&dir);
 }

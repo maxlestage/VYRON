@@ -6102,6 +6102,8 @@ pub struct Strings {
     pub dbg_build_failed: &'static str,
     /// The debugger.
     pub dbg_no_program: &'static str,
+    /// F5 on a file of an application of Facile.
+    pub dbg_facile: &'static str,
     /// The debugger.
     pub dbg_no_file: &'static str,
     /// The debugger.

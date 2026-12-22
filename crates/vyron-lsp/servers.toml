@@ -207,7 +207,12 @@ name = "Rythme"
 program = "rythme"
 args = ["lsp"]
 markers = ["rythme.toml", "app.ry"]
-url = "https://rythme.dev"
+url = "https://github.com/maxlestage/Rythme"
+
+[server.install]
+linux = "curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh"
+mac = "curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh"
+windows = "powershell -c \"irm https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.ps1 | iex\""
 
 [[server]]
 languages = ["Markdown"]

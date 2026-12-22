@@ -1553,6 +1553,7 @@ impl Workbench {
         self.git_history_poll();
         self.ai_poll();
         self.debug_poll();
+        self.lens_poll();
         self.extensions_poll();
         self.http_poll();
         self.journal_tick();
@@ -1699,6 +1700,7 @@ impl Workbench {
                     Err(e) => {
                         self.tabs.closing_after_save.remove(&document);
                         self.app.quit_after_save = false;
+                        self.language.lsp.lens_run = None;
                         self.say(Level::Error, fill(t.save_error, &[&path.display(), &e]));
                     }
                 }

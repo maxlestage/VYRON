@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use vyron_core::Language;
-use vyron_core::process::{find, kill_tree};
+use vyron_core::process::{find_wide, kill_tree};
 
 /// A way to run a snippet: a program and its arguments, where `{file}` is
 /// the snippet and `{bin}` the program it is compiled to.
@@ -168,7 +168,7 @@ pub const RUNNERS: &[Runner] = &[
         language: Language::Rythme,
         file: "main.ry",
         ways: &[run("rythme", &["{file}"])],
-        example: "print(\"rope\")\nprint(\"caret\")\nprint(\"cursor\")\n",
+        example: "list = [\"rope\" \"caret\" \"cursor\"]\nfor w in sort_by(list len) do\n  print(\"{w} {len(w)}\")\nend\n",
     },
 ];
 
@@ -182,7 +182,7 @@ pub fn available(runner: &Runner) -> Option<(Way, PathBuf)> {
     runner
         .ways
         .iter()
-        .find_map(|w| find(w.program).map(|p| (*w, p)))
+        .find_map(|w| find_wide(w.program).map(|p| (*w, p)))
 }
 
 /// How a run ended.

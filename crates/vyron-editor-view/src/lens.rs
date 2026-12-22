@@ -3,7 +3,7 @@
 //! They are asked when the typing pauses, for the document shown; a click
 //! does what they say.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vyron_lsp::proto::CodeLens;
 
@@ -112,6 +112,44 @@ impl Lenses {
     }
 }
 
+/// What a lens of Rythme runs, from the words of
+/// [`vyron_lsp::proto::rythme_runnable`]: the title of its terminal, and
+/// the command line. The files of an application of Facile run with
+/// `facile`, from its folder; `find` says where `rythme` is when the
+/// terminal would not find it.
+pub fn rythme_line(
+    words: &[String],
+    root: Option<&Path>,
+    find: impl Fn(&str) -> Option<PathBuf>,
+) -> Option<(String, String)> {
+    let testing = words.get(1).is_some_and(|w| w == "test");
+    let file = Path::new(words.get(if testing { 2 } else { 1 })?);
+    let shown = |from: Option<&Path>| {
+        let path = from.and_then(|f| file.strip_prefix(f).ok()).unwrap_or(file);
+        path.to_string_lossy().replace('\\', "/")
+    };
+    let app = vyron_core::facile::app_folder(file, root)
+        .filter(|folder| testing || file == folder.join("app.ry"));
+    let program = if app.is_some() { "facile" } else { "rythme" };
+    // Two files never share a terminal: running one would stop the other.
+    let title = match words.get(4) {
+        Some(test) => format!("{test} ({})", shown(root)),
+        None if testing => format!("{program} test: {}", shown(root)),
+        None => format!("{program}: {}", shown(root)),
+    };
+    let mut line = words.to_vec();
+    line[0] = find(program).map_or_else(
+        || program.to_owned(),
+        |path| path.to_string_lossy().into_owned(),
+    );
+    match &app {
+        Some(folder) if testing => line[2] = shown(Some(folder)),
+        Some(_) => line[1] = "dev".to_owned(),
+        None => {}
+    }
+    Some((title, shell_line(app.as_deref(), &line)))
+}
+
 /// A command line for the terminal: into a folder, then the words, each
 /// quoted when it needs it, for the shell of the terminal.
 pub fn shell_line(folder: Option<&Path>, words: &[String]) -> String {
@@ -128,7 +166,11 @@ pub fn shell_line(folder: Option<&Path>, words: &[String]) -> String {
         }
     };
     let line: Vec<String> = words.iter().map(|w| quote(w)).collect();
-    let line = line.join(" ");
+    let mut line = line.join(" ");
+    // PowerShell only shows a quoted path, unless told to run it.
+    if cfg!(windows) && line.starts_with('\'') {
+        line.insert_str(0, "& ");
+    }
     match folder {
         // `;` goes in every shell the terminal opens.
         Some(folder) => format!("cd {}; {line}", quote(&folder.to_string_lossy())),
@@ -141,6 +183,76 @@ mod tests {
     use super::*;
     use serde_json::json;
     use vyron_lsp::proto;
+
+    #[test]
+    fn a_lens_of_rythme_runs_with_the_right_program() {
+        let top = std::env::temp_dir().join(format!("vyron-lens-ry-{}", std::process::id()));
+        std::fs::create_dir_all(top.join("site/tests")).unwrap();
+        std::fs::write(top.join("site/app.ry"), "app(\"a\")\n").unwrap();
+        let run = |words: &[&str]| {
+            let words: Vec<String> = words.iter().map(|w| (*w).to_owned()).collect();
+            rythme_line(&words, Some(&top), |_| None).unwrap()
+        };
+        let path = |p: &str| top.join(p).to_string_lossy().into_owned();
+        let quoted = |p: &str| {
+            shell_line(None, &[path(p)])
+                .trim_start_matches("& ")
+                .to_owned()
+        };
+
+        let (a, b) = (path("src/a.ry"), path("b.ry"));
+        assert_eq!(
+            run(&["rythme", &a]),
+            (
+                "rythme: src/a.ry".into(),
+                format!("rythme {}", quoted("src/a.ry"))
+            )
+        );
+        assert_eq!(
+            run(&["rythme", "test", &b]),
+            (
+                "rythme test: b.ry".into(),
+                format!("rythme test {}", quoted("b.ry"))
+            )
+        );
+        assert_eq!(
+            run(&["rythme", "test", &b, "--filter", "adds"]).0,
+            "adds (b.ry)"
+        );
+        // An application of Facile, from its folder.
+        let site = quoted("site");
+        assert_eq!(
+            run(&["rythme", &path("site/app.ry")]),
+            (
+                "facile: site/app.ry".into(),
+                format!("cd {site}; facile dev")
+            )
+        );
+        assert_eq!(
+            run(&[
+                "rythme",
+                "test",
+                &path("site/tests/a.ry"),
+                "--filter",
+                "home"
+            ]),
+            (
+                "home (site/tests/a.ry)".into(),
+                format!("cd {site}; facile test tests/a.ry --filter home")
+            )
+        );
+        // A tool next to it is a program of its own.
+        assert_eq!(
+            run(&["rythme", &path("site/tool.ry")]).0,
+            "rythme: site/tool.ry"
+        );
+        // Installed where the terminal does not look.
+        let found = rythme_line(&["rythme".to_owned(), a.clone()], Some(&top), |p| {
+            Some(PathBuf::from(format!("/home/nora/.local/bin/{p}")))
+        });
+        assert!(found.unwrap().1.contains("/home/nora/.local/bin/rythme "));
+        std::fs::remove_dir_all(&top).ok();
+    }
 
     fn lens(line: usize, title: Option<&str>, command: &str) -> CodeLens {
         let pos = proto::Position { line, character: 0 };

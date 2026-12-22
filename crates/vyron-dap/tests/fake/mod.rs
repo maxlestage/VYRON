@@ -13,7 +13,9 @@
 //!   only after that of the second, which comes with `next`;
 //! - `running`: the program runs; `pause` needs its thread, 7;
 //! - `breakpoints`: stops at each breakpoint set, in the order of the
-//!   lines, then the program ends.
+//!   lines, then the program ends;
+//! - `empty-locals`: stops at once, outside of the functions: `Locals` is
+//!   empty, the variables are in `Globals`.
 
 #![allow(dead_code)]
 
@@ -219,6 +221,14 @@ fn serve(scenario: &str) {
             },
             "scopes" => {
                 let frame = request["arguments"]["frameId"].as_i64().unwrap_or(0);
+                if scenario == "empty-locals" {
+                    let scope = |name: &str, add: i64, expensive: bool| json!({ "name": name, "variablesReference": frame * 10 + add, "expensive": expensive });
+                    out.answer(
+                        &request,
+                        json!({ "scopes": [scope("Locals", 1, false), scope("Registers", 2, true), scope("Globals", 0, false)] }),
+                    );
+                    continue;
+                }
                 out.answer(
                     &request,
                     json!({ "scopes": [{ "name": "Locals", "variablesReference": frame * 10, "expensive": false }] }),
@@ -228,6 +238,10 @@ fn serve(scenario: &str) {
                 let reference = request["arguments"]["variablesReference"]
                     .as_i64()
                     .unwrap_or(0);
+                if reference % 10 == 1 {
+                    out.answer(&request, json!({ "variables": [] }));
+                    continue;
+                }
                 out.answer(
                     &request,
                     json!({ "variables": [{ "name": "where", "value": format!("stop{}", reference / 10), "variablesReference": 0 }] }),

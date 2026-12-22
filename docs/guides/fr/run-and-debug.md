@@ -10,7 +10,7 @@ Un programme qui veut écrire dans votre presse-papiers demande d'abord.
 
 ## Les tâches
 
-VYRON trouve ce que le projet sait faire : `Cargo.toml`, les scripts de `package.json`, un `Makefile`, un `justfile`, `go.mod`.
+VYRON trouve ce que le projet sait faire : `Cargo.toml`, les scripts de `package.json`, un `Makefile`, un `justfile`, `go.mod`, `rythme.toml`, une application Facile (`app.ry`).
 
 - `Ctrl+Maj+B` compile ; *Lancer les tests* lance les tests ; *Lancer une tâche…* liste tout ; *Relancer la dernière tâche* relance la dernière.
 - Vos propres tâches vont dans `.vyron/tasks.toml` :
@@ -25,7 +25,7 @@ group = "run"   # build, test, run ou other
 ## Déboguer
 
 1. Cliquez dans la marge (ou `F9`) pour poser un point d'arrêt.
-2. `F5` compile et démarre le programme sous le débogueur (lldb-dap ou GDB pour Rust, C et C++, debugpy pour Python, Delve pour Go).
+2. `F5` compile et démarre le programme sous le débogueur (lldb-dap ou GDB pour Rust, C et C++, debugpy pour Python, celui de Rythme pour Rythme).
 3. Quand il s'arrête, le panneau *Débogage* montre les variables, la pile d'appels et une console ; les valeurs s'écrivent aussi au bout des lignes.
 4. `F10`, `F11`, `Maj+F11` passent par-dessus, entrent, sortent ; `F6` met en pause, `Maj+F5` arrête.
 

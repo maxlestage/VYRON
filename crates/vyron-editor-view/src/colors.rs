@@ -393,9 +393,9 @@ const STYLE: &[&str] = &[
 
 /// Other files where colours are written.
 const OTHER: &[&str] = &[
-    "js", "jsx", "ts", "tsx", "mjs", "cjs", "rs", "py", "go", "swift", "kt", "kts", "dart", "java",
-    "cs", "json", "toml", "yaml", "yml", "xml", "svg", "lua", "rb", "php", "c", "cpp", "h", "hpp",
-    "m", "qml", "xaml", "ini", "conf",
+    "js", "jsx", "ts", "tsx", "mjs", "cjs", "rs", "ry", "py", "go", "swift", "kt", "kts", "dart",
+    "java", "cs", "json", "toml", "yaml", "yml", "xml", "svg", "lua", "rb", "php", "c", "cpp", "h",
+    "hpp", "m", "qml", "xaml", "ini", "conf",
 ];
 
 fn extension(path: &Path) -> String {

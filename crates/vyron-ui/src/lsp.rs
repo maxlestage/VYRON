@@ -2367,7 +2367,20 @@ impl Workbench {
                 .map_or_else(|| title.clone(), str::to_owned);
             let folder = folder
                 .filter(|f| Some(f.as_path()) != self.explorer.tree.as_ref().map(|t| t.root()));
-            self.terminal_task(label, crate::lens::shell_line(folder.as_deref(), &words));
+            self.lens_start(label, crate::lens::shell_line(folder.as_deref(), &words));
+            return;
+        }
+        if let Some(words) = proto::rythme_runnable(&command.command, &command.arguments) {
+            let root = self.explorer.tree.as_ref().map(|t| t.root());
+            // The folders its installer uses may not be in the `PATH` of
+            // the terminal.
+            let hidden = |program: &str| match vyron_core::process::find(program) {
+                Some(_) => None,
+                None => servers::which(program),
+            };
+            if let Some((label, line)) = crate::lens::rythme_line(&words, root, hidden) {
+                self.lens_start(label, line);
+            }
             return;
         }
         let server = self.lsp_server_for(index);
@@ -2404,6 +2417,32 @@ impl Workbench {
                 }
                 _ => self.say(Level::Info, fill(t.lens_unsupported, &[&title])),
             },
+        }
+    }
+
+    /// Runs the command line of a lens once the files are saved: what runs
+    /// is what the person sees.
+    fn lens_start(&mut self, label: String, line: String) {
+        let dirty: Vec<usize> = (0..self.docs.len())
+            .filter(|i| self.docs[*i].is_dirty() && self.docs[*i].path.is_some())
+            .collect();
+        self.language.lsp.lens_run = Some((label, line));
+        if !dirty.into_iter().all(|i| self.save(i)) {
+            self.language.lsp.lens_run = None;
+        }
+        self.lens_poll();
+    }
+
+    /// Starts what a lens runs when nothing is being saved any more.
+    pub(crate) fn lens_poll(&mut self) {
+        if self.language.lsp.lens_run.is_none()
+            || self.docs.iter().any(|d| d.saving.is_some())
+            || !self.language.lsp.format_saves.is_empty()
+        {
+            return;
+        }
+        if let Some((label, line)) = self.language.lsp.lens_run.take() {
+            self.terminal_task(label, line);
         }
     }
 
@@ -4387,5 +4426,50 @@ pub(crate) fn show_problems(wb: &mut Workbench) {
     wb.layout.bottom = BottomView::Problems;
     if !wb.settings().layout.bottom_panel {
         wb.queue.push(vyron_core::CommandId::ToggleBottomPanel);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a lens runs reads the files on the disk: it starts after the
+    /// changes of the editor are there, and not at all if they are not.
+    #[test]
+    fn a_lens_runs_once_the_files_are_saved() {
+        let dir = std::env::temp_dir().join(format!("vyron-lens-save-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let file = dir.join("sub/a_test.ry");
+        std::fs::write(&file, "x = 1\n").unwrap();
+        let mut wb = Workbench::new(crate::Options {
+            folder: Some(dir.clone()),
+            files: vec![file.clone()],
+            ..Default::default()
+        });
+        wb.wait_until_idle();
+        let ran = |wb: &Workbench| {
+            let tabs = wb.running.terminal.tabs.iter();
+            tabs.filter_map(|t| t.task.clone()).collect::<Vec<_>>()
+        };
+        wb.docs[0].buffer.insert("y = 2\n");
+        assert!(wb.docs[0].is_dirty());
+        wb.lens_start("first".into(), "echo first".into());
+        assert!(ran(&wb).is_empty(), "started before the file was saved");
+        wb.wait_until_idle();
+        wb.lens_poll();
+        assert_eq!(ran(&wb), ["first"]);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "y = 2\nx = 1\n");
+        // Nothing to save: at once.
+        wb.lens_start("second".into(), "echo second".into());
+        assert_eq!(ran(&wb), ["first", "second"]);
+        // The folder is a file now: it can't be saved, so nothing runs.
+        std::fs::remove_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub"), "").unwrap();
+        wb.docs[0].buffer.insert("z = 3\n");
+        wb.lens_start("third".into(), "echo third".into());
+        wb.wait_until_idle();
+        wb.lens_poll();
+        assert_eq!(ran(&wb), ["first", "second"]);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

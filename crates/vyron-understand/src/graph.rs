@@ -1,7 +1,7 @@
 //! Project Graph: which file of the project uses which. Read from the
 //! code itself: `mod` and `use` in Rust (from one crate of a workspace to
 //! another too), `import` and `require` in JavaScript and TypeScript,
-//! `import` in Python, the packages of the module in Go, `#include "…"` in
+//! `import` in Python, `use` in Rythme, the packages of the module in Go, `#include "…"` in
 //! C and C++.
 
 use regex::Regex;
@@ -142,8 +142,8 @@ fn tarjan(n: usize, edges: &[(usize, usize)]) -> Vec<Vec<usize>> {
 
 /// The languages read.
 const READ: &[&str] = &[
-    "rs", "js", "jsx", "ts", "tsx", "mjs", "cjs", "vue", "svelte", "py", "go", "c", "h", "cc",
-    "cpp", "hpp", "cxx",
+    "rs", "js", "jsx", "ts", "tsx", "mjs", "cjs", "vue", "svelte", "py", "ry", "go", "c", "h",
+    "cc", "cpp", "hpp", "cxx",
 ];
 
 /// Folders written by tools.
@@ -209,6 +209,7 @@ pub fn build(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Graph {
         let used: Vec<PathBuf> = match ext {
             "rs" => rust_uses(rel, &text, &crates, &set),
             "py" => python_uses(rel, &text, &set),
+            "ry" => rythme_uses(rel, &text, &set),
             "go" => go_uses(rel, &text, go_module.as_deref(), &files),
             "c" | "h" | "cc" | "cpp" | "hpp" | "cxx" => c_uses(rel, &text, &set),
             _ => js_uses(rel, &text, &set),
@@ -491,6 +492,26 @@ fn js_uses(rel: &Path, text: &str, set: &HashSet<&Path>) -> Vec<PathBuf> {
     out
 }
 
+// ── Rythme ──────────────────────────────────────────────────────────────
+
+/// `use shapes/circle as round`, `use "My Tools.ry" as tools`: a path from
+/// the folder of the file.
+static RYTHME_USE: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r##"(?m)^use\s+(?:"([^"\n]+)"|([^\s"#]+))"##));
+
+fn rythme_uses(rel: &Path, text: &str, set: &HashSet<&Path>) -> Vec<PathBuf> {
+    let dir = rel.parent().unwrap_or(Path::new(""));
+    RYTHME_USE
+        .captures_iter(text)
+        .filter_map(|c| {
+            let written = c.get(1).or_else(|| c.get(2))?.as_str();
+            let base = dir.join(written);
+            let named = PathBuf::from(format!("{}.ry", base.display()));
+            first_existing([base, named], set)
+        })
+        .collect()
+}
+
 // ── Python ──────────────────────────────────────────────────────────────
 
 static PY_FROM: LazyLock<Regex> = LazyLock::new(|| {
@@ -734,6 +755,32 @@ mod tests {
         assert!(has(&g, "crates/app/src/main.rs", "crates/core/src/text.rs"));
         // text → util → deep → text: a circle, but in Rust that is fine.
         assert!(g.cycles().is_empty(), "{:?}", edges(&g));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reads_rythme() {
+        let root = project(&[
+            (
+                "src/main.ry",
+                "use shapes/circle as round\nuse ../lib/tools # tools\nuse \"My Tools.ry\" as mine\nuse \"old\"\nprint(\"use nothing\")\n",
+            ),
+            ("src/shapes/circle.ry", "fn area(r) = r\n"),
+            ("src/My Tools.ry", "x = 1\n"),
+            ("src/old.ry", "y = 1\n"),
+            ("src/nothing.ry", "z = 1\n"),
+            ("lib/tools.ry", "t = 1\n"),
+        ]);
+        let g = build(&root, &Exclude::default(), &AtomicBool::new(false));
+        for b in [
+            "src/shapes/circle.ry",
+            "src/My Tools.ry",
+            "src/old.ry",
+            "lib/tools.ry",
+        ] {
+            assert!(has(&g, "src/main.ry", b), "{b}: {:?}", edges(&g));
+        }
+        assert_eq!(g.edges.len(), 4);
         let _ = std::fs::remove_dir_all(&root);
     }
 

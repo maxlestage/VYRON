@@ -49,6 +49,18 @@ pub fn command(root: &Path, path: Option<&str>) -> Option<String> {
             let package = dir.map_or_else(|| ".".to_owned(), |d| format!("./{d}"));
             found.command.replace("./...", &quote(&package))
         }
+        // A file of tests runs alone; the tests of any other file may be
+        // anywhere: all of them run.
+        Kind::Rythme => {
+            let full = root.join(rel);
+            let tests = rel.components().any(|c| c.as_os_str() == "tests")
+                && (full.is_dir() || test_radar::has_rythme_tests(&full));
+            if found.command == "rythme test" && tests {
+                format!("{} {}", found.command, quote(path))
+            } else {
+                found.command
+            }
+        }
         Kind::Js => {
             let name = stem.trim_end_matches(".test").trim_end_matches(".spec");
             format!("{} {}", found.command, quote(name))
@@ -462,6 +474,22 @@ mod tests {
         );
         let c = command(&py, Some("shop/cart.py")).unwrap();
         assert!(c.ends_with("-m pytest -v --durations=0 -k cart"), "{c}");
+
+        let ry = folder("rythme");
+        std::fs::write(ry.join("rythme.toml"), "name = \"shop\"\n").unwrap();
+        std::fs::create_dir_all(ry.join("tests")).unwrap();
+        std::fs::write(
+            ry.join("tests/cart_test.ry"),
+            "test \"empty\" = assert(true)\n",
+        )
+        .unwrap();
+        std::fs::write(ry.join("tests/helpers.ry"), "fn cart() = []\n").unwrap();
+        let c = |p: &str| command(&ry, Some(p)).unwrap();
+        assert_eq!(c("tests/cart_test.ry"), "rythme test tests/cart_test.ry");
+        assert_eq!(c("tests"), "rythme test tests");
+        // No test in it: those that use it are elsewhere.
+        assert_eq!(c("tests/helpers.ry"), "rythme test");
+        assert_eq!(c("src/cart.ry"), "rythme test");
 
         let go = folder("go");
         std::fs::write(go.join("go.mod"), "module shop\n").unwrap();

@@ -164,8 +164,8 @@ const MANIFESTS: &[&str] = &[
 ];
 
 const CODE: &[&str] = &[
-    "rs", "go", "py", "js", "ts", "jsx", "tsx", "mjs", "cjs", "php", "rb", "java", "kt", "cs",
-    "scala", "ex", "exs", "swift", "c", "cc", "cpp", "dart", "lua", "gd", "vue", "svelte",
+    "rs", "ry", "go", "py", "js", "ts", "jsx", "tsx", "mjs", "cjs", "php", "rb", "java", "kt",
+    "cs", "scala", "ex", "exs", "swift", "c", "cc", "cpp", "dart", "lua", "gd", "vue", "svelte",
 ];
 
 /// The files read at most.

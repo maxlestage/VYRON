@@ -1,6 +1,6 @@
 //! The debugger: breakpoints in the margin of the editor, a session with
 //! the debugger of the language (lldb-dap or GDB for Rust, C and C++,
-//! debugpy for Python), the line where the program stopped lit in the
+//! debugpy for Python, `rythme dap`), the line where the program stopped lit in the
 //! editor, and a panel with the call stack, the variables and a console
 //! where expressions are evaluated.
 //!
@@ -25,6 +25,26 @@ use vyron_dap::{Incoming, Session, Value, json};
 pub use vyron_editor_view::debug::{Breakpoints, Mark, Moved, moved_lines};
 use vyron_panel::task::{Ended, Task as Work};
 pub use vyron_panels::debug::*;
+
+/// The scope to open after `reference`, which has no variable: the next one
+/// that costs little to read, if those before it have none either.
+fn next_scope(run: &Run, reference: i64) -> Option<i64> {
+    let mut cheap = run.scopes.iter().filter(|s| !s.expensive);
+    for scope in cheap.by_ref() {
+        if run
+            .variables
+            .get(&scope.reference)
+            .is_none_or(|v| !v.is_empty())
+        {
+            return None;
+        }
+        if scope.reference == reference {
+            break;
+        }
+    }
+    let next = cheap.next()?.reference;
+    (!run.variables.contains_key(&next)).then_some(next)
+}
 
 impl Workbench {
     /// Shows the debugger in the bottom panel.
@@ -698,7 +718,18 @@ impl Workbench {
                             }
                         }
                     }
+                    let empty = variables.is_empty();
                     run.variables.insert(reference, variables);
+                    // Nothing in the scopes open so far (a script stopped
+                    // outside of its functions): the next one opens.
+                    if empty && let Some(next) = next_scope(run, reference) {
+                        run.open.insert(next);
+                        run.ask(
+                            "variables",
+                            json!({ "variablesReference": next }),
+                            Pending::Variables(epoch, next),
+                        );
+                    }
                 }
                 self.running.debug.values_dirty = true;
             }

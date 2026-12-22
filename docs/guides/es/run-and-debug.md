@@ -10,7 +10,7 @@ Un programa que quiere escribir en tu portapapeles pregunta antes.
 
 ## Las tareas
 
-VYRON encuentra lo que el proyecto sabe hacer: `Cargo.toml`, los scripts de `package.json`, un `Makefile`, un `justfile`, `go.mod`.
+VYRON encuentra lo que el proyecto sabe hacer: `Cargo.toml`, los scripts de `package.json`, un `Makefile`, un `justfile`, `go.mod`, `rythme.toml`, una aplicación Facile (`app.ry`).
 
 - `Ctrl+Mayús+B` compila; *Ejecutar las pruebas* lanza los tests; *Ejecutar una tarea…* lo lista todo; *Repetir la última tarea* repite la última.
 - Tus propias tareas van en `.vyron/tasks.toml`:
@@ -25,7 +25,7 @@ group = "run"   # build, test, run u other
 ## Depurar
 
 1. Haz clic en el margen (o `F9`) para poner un punto de interrupción.
-2. `F5` compila e inicia el programa bajo el depurador (lldb-dap o GDB para Rust, C y C++, debugpy para Python, Delve para Go).
+2. `F5` compila e inicia el programa bajo el depurador (lldb-dap o GDB para Rust, C y C++, debugpy para Python, el del propio Rythme para Rythme).
 3. Cuando se detiene, el panel *Depuración* muestra las variables, la pila de llamadas y una consola; los valores también se escriben al final de las líneas.
 4. `F10`, `F11`, `Mayús+F11` pasan por encima, entran, salen; `F6` pausa, `Mayús+F5` detiene.
 

@@ -89,8 +89,11 @@ jobs:
         run: scripts/database-servers.sh "$RUNNER_TEMP/databases" >> "$GITHUB_ENV"
       - name: The tests pass
         run: cargo test --workspace --locked
-      - name: Real language servers and a debugger (clangd 22, pyright, rust-analyzer, gdb)
+      - name: Real language servers and debuggers (clangd 22, pyright, rust-analyzer, gdb, Rythme)
         run: |
+          curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/rythme" --version
           wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc > /dev/null
           # The repository of the system the runner has, whatever its version.
           . /etc/os-release

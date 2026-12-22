@@ -1,6 +1,6 @@
 [package]
 name = "vyron-dap"
-description = "The debugger of VYRON: the Debug Adapter Protocol spoken with lldb-dap, gdb, debugpy or Delve, and what a session needs to start (finding the adapter, building the program)."
+description = "The debugger of VYRON: the Debug Adapter Protocol spoken with lldb-dap, gdb, debugpy or Rythme, and what a session needs to start (finding the adapter, building the program)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

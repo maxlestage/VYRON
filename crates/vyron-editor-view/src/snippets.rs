@@ -112,6 +112,50 @@ pub const BUILTIN: &[(&str, &str, &str, &str)] = &[
         "test module",
     ),
     ("rust", "main", "fn main() {\n\t$0\n}", "main"),
+    ("rythme", "fn", "fn ${1:name}(${2})\n\t$0\nend", "function"),
+    (
+        "rythme",
+        "fnl",
+        "fn ${1:name}(${2:x}) = $0",
+        "function on one line",
+    ),
+    (
+        "rythme",
+        "for",
+        "for ${1:item} in ${2:items} do\n\t$0\nend",
+        "loop",
+    ),
+    (
+        "rythme",
+        "while",
+        "while ${1:condition} do\n\t$0\nend",
+        "while loop",
+    ),
+    ("rythme", "if", "if ${1:condition} then\n\t$0\nend", "if"),
+    (
+        "rythme",
+        "ife",
+        "if ${1:condition} then\n\t$2\nelse\n\t$0\nend",
+        "if and else",
+    ),
+    (
+        "rythme",
+        "match",
+        "match ${1:value}\n\t${2:pattern} -> $3\n\t_ -> $0\nend",
+        "match",
+    ),
+    (
+        "rythme",
+        "type",
+        "type ${1:Shape} = ${2:Circle(radius)} | ${0:Square(side)}",
+        "type",
+    ),
+    (
+        "rythme",
+        "test",
+        "test \"${1:it works}\"\n\tassert_eq(${2:1 + 1} ${0:2})\nend",
+        "test",
+    ),
     (
         "python",
         "def",
@@ -633,6 +677,22 @@ pub fn select(doc: &mut crate::document::Document, active: &mut Active) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rust_and_rythme_have_their_snippets() {
+        for (language, wanted) in [
+            (Language::Rust, &["fn", "match", "test"][..]),
+            (Language::Rythme, &["fn", "for", "match", "type", "test"]),
+        ] {
+            let scope = scopes(language, None)[0];
+            for prefix in wanted {
+                assert!(
+                    BUILTIN.iter().any(|b| b.0 == scope && b.1 == *prefix),
+                    "{scope} {prefix}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn the_files_of_vs_code_are_read() {

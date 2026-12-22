@@ -2023,6 +2023,19 @@ mod tests {
             "{cle}",
             Kind::Interpolation,
         );
+        // Rythme 4.0: `while` and `return` are words of the language; `let`
+        // and `nil` are not, and stay names.
+        let ry = "while n < 3 do n += 1\nreturn n";
+        has(ry, Language::Rythme, "while", Kind::Control);
+        has(ry, Language::Rythme, "return", Kind::Control);
+        for word in ["let", "nil", "expect"] {
+            let kinds = kinds(&format!("x = {word}"), Language::Rythme);
+            assert!(
+                !kinds.iter().any(|(t, k)| t == word
+                    && matches!(k, Kind::Keyword | Kind::Control | Kind::Constant)),
+                "{word}: {kinds:?}"
+            );
+        }
         has("<div class=\"a\">", Language::Html, "div", Kind::Tag);
         has(
             "<div class=\"a\">",

@@ -187,39 +187,6 @@ pub fn language_id(language: Language) -> &'static str {
     }
 }
 
-/// Folders where programs are often installed but that a window opened
-/// from the desktop does not always have in its `PATH`.
-fn usual_folders() -> Vec<PathBuf> {
-    let mut folders = Vec::new();
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from);
-    if let Some(home) = &home {
-        for sub in [
-            ".cargo/bin",
-            ".local/bin",
-            "go/bin",
-            ".npm-global/bin",
-            ".dotnet/tools",
-            ".bun/bin",
-            ".deno/bin",
-        ] {
-            folders.push(home.join(sub));
-        }
-    }
-    if !cfg!(windows) {
-        for f in [
-            "/opt/homebrew/bin",
-            "/usr/local/bin",
-            "/usr/bin",
-            "/snap/bin",
-        ] {
-            folders.push(PathBuf::from(f));
-        }
-    }
-    folders
-}
-
 /// A server the version of Rust of a project does not have.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MissingComponent {
@@ -284,7 +251,7 @@ pub fn which(program: &str) -> Option<PathBuf> {
     };
     let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::split_paths(&path)
-        .chain(usual_folders())
+        .chain(vyron_core::process::usual_folders())
         .flat_map(|dir| {
             extensions
                 .iter()
