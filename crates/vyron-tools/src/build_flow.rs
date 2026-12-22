@@ -1,6 +1,6 @@
 //! Build Flow: a Rust build drawn on a line of time — each crate, when it
 //! waited and when it compiled, what it let start — with its critical path
-//! lit up and what could make it shorter (`vyron_insight::build_flow`).
+//! lit up and what could make it shorter (`vyron_understand::build_flow`).
 
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Rect, RichText,
@@ -11,12 +11,12 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_insight::build_flow::{self, Hint, Kind, Report, Unit};
-use vyron_insight::observatory::{self, Event, Run, duration};
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::tool::Tool;
+use vyron_understand::build_flow::{self, Hint, Kind, Report, Unit};
+use vyron_understand::observatory::{self, Event, Run, duration};
 
 /// The height of a line of the chart.
 const ROW: f32 = 18.0;

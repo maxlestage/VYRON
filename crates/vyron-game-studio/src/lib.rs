@@ -14,13 +14,13 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_filesystem::exclude::Exclude;
-use vyron_insight::observatory::bytes;
 use vyron_panel::ai_job::{AiJob, first_code};
 use vyron_panel::host::{Host, MarkdownView};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::{icons, spinner};
+use vyron_understand::observatory::bytes;
 
 /// The tabs of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

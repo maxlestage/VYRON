@@ -3,7 +3,7 @@
 
 use crate::workbench::Workbench;
 use std::path::Path;
-use vyron_insight::journal::{Event, Journal, Kind};
+use vyron_understand::journal::{Event, Journal, Kind};
 
 impl Workbench {
     /// The journal, when VYRON keeps files.

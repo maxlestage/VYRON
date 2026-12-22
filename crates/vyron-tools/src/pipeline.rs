@@ -1,5 +1,5 @@
 //! Visual Pipeline: the continuous integration of the project, drawn as a
-//! graph of its jobs (`vyron-insight`).
+//! graph of its jobs (`vyron-understand`).
 
 use egui::epaint::CubicBezierShape;
 use egui::{
@@ -11,13 +11,13 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_insight::pipeline::{Job, Provider, Workflow};
-use vyron_insight::runs::{Run, RunJob, State};
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_understand::pipeline::{Job, Provider, Workflow};
+use vyron_understand::runs::{Run, RunJob, State};
 
 /// The width of a card.
 const CARD_W: f32 = 210.0;
@@ -96,7 +96,7 @@ impl PipelineState {
         state.open = true;
         state.workflows = root
             .as_deref()
-            .map(vyron_insight::pipeline::read)
+            .map(vyron_understand::pipeline::read)
             .unwrap_or_default();
         // The same workflow as before, if it is still there.
         state.chosen = before
@@ -115,7 +115,7 @@ impl PipelineState {
         state.github = repo
             .as_ref()
             .and_then(|r| r.remote_url("origin"))
-            .and_then(|u| vyron_insight::runs::github_repo(&u));
+            .and_then(|u| vyron_understand::runs::github_repo(&u));
         state.branch = repo.as_ref().and_then(vyron_git::Repo::current_branch);
         if state.root != root {
             state.runs.clear();
@@ -145,8 +145,13 @@ impl PipelineState {
             .unwrap_or_default();
         let (owner, repo, branch) = (owner.clone(), repo.clone(), state.branch.clone());
         let job = Task::spawn("vyron-pipeline-runs", &host.repaint(), move |_| {
-            let token = vyron_insight::runs::token();
-            vyron_insight::runs::latest((&owner, &repo), &name, branch.as_deref(), token.as_deref())
+            let token = vyron_understand::runs::token();
+            vyron_understand::runs::latest(
+                (&owner, &repo),
+                &name,
+                branch.as_deref(),
+                token.as_deref(),
+            )
         });
         state
             .runs
@@ -248,7 +253,7 @@ fn look_of(
 /// How a job went in a run: the worst of its runs (a matrix), and the
 /// longest of them.
 fn job_state(job: &Job, run: Option<&Run>) -> Option<(State, Option<i64>)> {
-    let runs = vyron_insight::runs::runs_of(job, &run?.jobs);
+    let runs = vyron_understand::runs::runs_of(job, &run?.jobs);
     let first = runs.first()?;
     let state = runs.iter().fold(first.state, |s, r| s.worst(r.state));
     let longest = runs.iter().filter_map(|r| r.seconds).max();
@@ -490,7 +495,7 @@ fn run_line(
                         .size(12.0)
                         .color(colors.error),
                 );
-                if vyron_insight::runs::token().is_none() {
+                if vyron_understand::runs::token().is_none() {
                     ui.label(
                         RichText::new(t.vp_run_token)
                             .size(12.0)
@@ -788,7 +793,7 @@ fn side(
             }
             ui.add_space(6.0);
             let runs: Vec<&RunJob> = run
-                .map(|r| vyron_insight::runs::runs_of(job, &r.jobs))
+                .map(|r| vyron_understand::runs::runs_of(job, &r.jobs))
                 .unwrap_or_default();
             if !runs.is_empty() {
                 ui.label(RichText::new(t.vp_runs).size(11.0).color(colors.text_muted));
@@ -938,7 +943,7 @@ mod tests {
     #[test]
     fn cards_go_in_columns_without_overlapping() {
         let source = "jobs:\n  a:\n    steps: []\n  b:\n    steps: []\n  c:\n    needs: [a, b]\n    steps: []\n";
-        let w = vyron_insight::pipeline::actions(source, PathBuf::from("ci.yml"));
+        let w = vyron_understand::pipeline::actions(source, PathBuf::from("ci.yml"));
         let p = places(&w);
         assert_eq!(p.len(), 3);
         assert_eq!(p[0].min.x, p[1].min.x, "a and b in the first column");

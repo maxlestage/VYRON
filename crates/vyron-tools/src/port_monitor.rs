@@ -9,13 +9,13 @@ use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::observatory::bytes;
 use vyron_insight::ports::{Answer, Port, Wanted};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_understand::observatory::bytes;
 
 /// How often the list is read again when live.
 const EVERY: Duration = Duration::from_millis(2500);

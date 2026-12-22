@@ -1,17 +1,17 @@
 //! Changelog Writer: the notes of the next release written from the
-//! commits since the last tag (`vyron-insight`).
+//! commits since the last tag (`vyron-understand`).
 
 use egui::{Frame, Margin, RichText, ScrollArea, Ui};
 use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::changelog::{Bump, Entry, Options, Section, Web};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_understand::changelog::{Bump, Entry, Options, Section, Web};
 
 /// What was read from Git.
 #[derive(Debug, Clone, Default)]
@@ -55,7 +55,7 @@ impl ChangelogState {
         let Some(data) = &self.data else {
             return String::new();
         };
-        vyron_insight::changelog::markdown(
+        vyron_understand::changelog::markdown(
             &self.version,
             &today(),
             &data.entries,
@@ -112,7 +112,7 @@ pub fn load(root: &std::path::Path, since: Option<Option<String>>) -> Loaded {
     let entries = repo
         .log_since(since.as_deref(), 2000)
         .iter()
-        .map(vyron_insight::changelog::entry)
+        .map(vyron_understand::changelog::entry)
         .collect();
     let web = repo.remote_url("origin").as_deref().and_then(Web::of);
     Loaded {
@@ -150,7 +150,7 @@ impl ChangelogState {
     fn changelog_poll(&mut self, host: &mut dyn Host) {
         if let Some(data) = task::take(&mut self.job, host, |t| t.cw_title) {
             self.version =
-                vyron_insight::changelog::next_version(data.since.as_deref(), &data.entries);
+                vyron_understand::changelog::next_version(data.since.as_deref(), &data.entries);
             self.data = Some(data);
         }
     }
@@ -168,7 +168,7 @@ impl ChangelogState {
             return;
         }
         let old = std::fs::read_to_string(&path).unwrap_or_default();
-        let new = vyron_insight::changelog::insert(&old, &self.markdown(t));
+        let new = vyron_understand::changelog::insert(&old, &self.markdown(t));
         match std::fs::write(&path, new) {
             Ok(()) => {
                 host.reload_from_disk(&real);
@@ -406,12 +406,12 @@ fn settings(
                 .desired_width(110.0),
         )
         .labelled_by(version_label.id);
-        let (why, colour) = match vyron_insight::changelog::bump(&data.entries) {
+        let (why, colour) = match vyron_understand::changelog::bump(&data.entries) {
             Bump::Major
                 if data
                     .since
                     .as_deref()
-                    .and_then(vyron_insight::changelog::Version::parse)
+                    .and_then(vyron_understand::changelog::Version::parse)
                     .is_some_and(|v| v.major == 0) =>
             {
                 (t.cw_major_early, colors.error)

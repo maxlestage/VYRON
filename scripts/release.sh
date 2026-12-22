@@ -35,7 +35,7 @@ current=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Carg
 sed -i.bak '/^\[workspace.package\]/,/^\[/s/^version = ".*"/version = "'"$version"'"/' Cargo.toml
 rm -f Cargo.toml.bak
 cargo update --workspace --offline --quiet
-cargo run --quiet --locked -p vyron-insight --example release_notes -- "$tag" --changelog CHANGELOG.md
+cargo run --quiet --locked -p vyron-understand --example release_notes -- "$tag" --changelog CHANGELOG.md
 
 echo
 echo "VYRON $current -> $version. Read CHANGELOG.md, then publish:"

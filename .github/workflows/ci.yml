@@ -120,7 +120,7 @@ jobs:
       - name: Their WebAssembly is the build of their source
         run: scripts/build-extensions.sh --check
       - name: The notes of a release can be written
-        run: cargo run -q --locked -p vyron-insight --example release_notes -- v0.0.0 --date 2026-01-01
+        run: cargo run -q --locked -p vyron-understand --example release_notes -- v0.0.0 --date 2026-01-01
       # A tag vX.Y.Z makes a release (the release job): its number must be
       # the version of the workspace, which the programs and installers carry.
       - name: The tag is the version of the workspace
@@ -401,7 +401,7 @@ jobs:
           (cd release && sha256sum -- * > SHA256SUMS)
           ls -l release
       - name: The notes, from the commits
-        run: cargo run -q --locked -p vyron-insight --example release_notes -- "$GITHUB_REF_NAME" > notes.md && cat notes.md
+        run: cargo run -q --locked -p vyron-understand --example release_notes -- "$GITHUB_REF_NAME" > notes.md && cat notes.md
       - name: The release
         env:
           GH_TOKEN: ${{ github.token }}

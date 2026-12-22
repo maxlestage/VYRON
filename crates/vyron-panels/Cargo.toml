@@ -18,6 +18,7 @@ vyron-settings.workspace = true
 vyron-filesystem.workspace = true
 vyron-git.workspace = true
 vyron-insight.workspace = true
+vyron-understand.workspace = true
 vyron-terminal.workspace = true
 vyron-dap.workspace = true
 vyron-extensions.workspace = true

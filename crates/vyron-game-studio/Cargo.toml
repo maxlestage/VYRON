@@ -11,7 +11,7 @@ repository.workspace = true
 
 [dependencies]
 vyron-core.workspace = true
-vyron-insight.workspace = true
+vyron-understand.workspace = true
 vyron-panel.workspace = true
 egui.workspace = true
 vyron-filesystem.workspace = true

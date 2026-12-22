@@ -7,16 +7,7 @@
 //!   age, and the secrets forgotten in it (Code Radar).
 //! - [`hotspots`]: the files that are big and change often (Hotspots).
 //! - [`graph`]: which file uses which (Project Graph).
-//! - [`memory`]: the notes, decisions and warnings of the team, pinned to
-//!   the project or to lines of its code (Project Memory).
-//! - [`pipeline`]: the jobs of its continuous integration (Visual Pipeline),
-//!   and [`runs`]: how they went the last time they ran on GitHub.
 //! - [`http`]: the requests of its `.http` files (HTTP client).
-//! - [`tours`]: its guided walks through the code (Code Tours).
-//! - [`build_flow`]: how its Rust build went, crate by crate, and its
-//!   critical path (Build Flow).
-//! - [`observatory`]: what one of its commands costs, every process it
-//!   starts measured (Performance Observatory).
 //! - [`knowledge`]: who knows which part of its code, the files only one
 //!   person knows, those nobody still around knows, and its bus factor
 //!   (Knowledge Map).
@@ -26,28 +17,20 @@
 //!   column holds (Data Viewer).
 //! - [`env`]: its `.env` files side by side and the variables its code
 //!   reads (Env Inspector).
-//! - [`journal`]: what was done each day, kept on this computer (Work
-//!   Journal).
 //! - [`playground`]: a snippet of code run at once, in the language
 //!   chosen (Code Playground).
-//! - [`changelog`]: its commits since the last tag sorted into a
-//!   changelog, and its next version (Changelog Writer).
 //! - [`colors`]: the colours written in its code, those so close they
 //!   should be one, and the text hard to read on its background (Color
 //!   Studio).
 //! - [`ports`]: the ports listening on this computer, the process behind
 //!   each, those of the project, and the ports its files ask for that
 //!   something else holds (Port Monitor).
-//! - [`repo_weight`]: what makes its Git repository heavy, its whole
-//!   history counted, and what to do about it (Repo Weight).
 //! - [`test_radar`]: its tests run, read as they pass and kept run after
 //!   run: what broke, what is slow, what is flaky (Test Radar).
 
 pub mod assist;
 pub mod brief;
 pub mod bug_report;
-pub mod build_flow;
-pub mod changelog;
 pub mod colors;
 pub mod data;
 pub mod env;
@@ -55,23 +38,15 @@ pub mod graph;
 pub mod health;
 pub mod hotspots;
 pub mod http;
-pub mod journal;
 pub mod knowledge;
 pub mod live;
 pub mod logs;
-pub mod memory;
 pub mod notebook;
-pub mod observatory;
-pub mod pipeline;
 pub mod playground;
 pub mod ports;
 pub mod radar;
-pub mod release;
-pub mod repo_weight;
-pub mod runs;
 pub mod spell;
 pub mod test_radar;
-pub mod tours;
 
 use std::path::{Path, PathBuf};
 use vyron_core::pattern;

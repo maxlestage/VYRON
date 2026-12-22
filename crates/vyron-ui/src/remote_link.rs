@@ -5,7 +5,7 @@
 use crate::workbench::Workbench;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::changelog::Web;
+use vyron_understand::changelog::Web;
 
 /// The lines of a selection, from 1: a selection that ends at the start
 /// of a line leaves that line out.

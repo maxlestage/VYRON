@@ -620,7 +620,7 @@ fn project_memory_keeps_notes_pinned_to_lines_that_move() {
     h.state_mut().run(CommandId::Save);
     settle(&mut h);
     h.run();
-    let m = vyron_insight::memory::Memory::load(&dir).unwrap();
+    let m = vyron_understand::memory::Memory::load(&dir).unwrap();
     let line_of = |id: u64| m.get(id).unwrap().pin.as_ref().unwrap().line;
     assert_eq!(line_of(1), 4);
     let note = m
@@ -689,7 +689,7 @@ fn visual_pipeline_draws_the_jobs_of_the_ci_and_what_they_wait_for() {
 
 #[test]
 fn visual_pipeline_shows_how_the_last_run_went() {
-    use vyron_insight::runs::{Run, RunJob, State};
+    use vyron_understand::runs::{Run, RunJob, State};
     let dir = temp("pipeline-run");
     std::fs::create_dir_all(dir.join(".github/workflows")).unwrap();
     std::fs::write(

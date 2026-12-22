@@ -1,7 +1,7 @@
 //! Performance Observatory: a command of the project run under watch — the
 //! processor and the memory it takes moment by moment, drawn, what it read
 //! and wrote, the processes that cost the most — and each run compared
-//! with the one before it (`vyron_insight::observatory`).
+//! with the one before it (`vyron_understand::observatory`).
 
 use egui::{
     Align, Color32, FontId, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense, Shape,
@@ -13,11 +13,11 @@ use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_filesystem::tasks::{self, Task};
-use vyron_insight::observatory::{self, Event, Run, Sample, Summary, bytes, change, duration};
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::tool::Tool;
+use vyron_understand::observatory::{self, Event, Run, Sample, Summary, bytes, change, duration};
 
 /// The lines of output kept.
 const OUTPUT: usize = 400;

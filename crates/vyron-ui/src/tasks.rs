@@ -95,7 +95,7 @@ impl Workbench {
             self.say(Level::Warn, t.trust_first.to_owned());
             return;
         }
-        self.journal_record(vyron_insight::journal::Kind::Task, None, &task.title());
+        self.journal_record(vyron_understand::journal::Kind::Task, None, &task.title());
         self.terminal_task(task.title(), task.command.clone());
         self.running.tasks.last = Some(task);
     }

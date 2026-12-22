@@ -1,5 +1,5 @@
 //! Work Journal: what was done each day, written down as it happens
-//! (`vyron-insight`), with the commits of Git; a day, a week, a stand-up.
+//! (`vyron-understand`), with the commits of Git; a day, a week, a stand-up.
 
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui, vec2};
 use jiff::ToSpan;
@@ -10,12 +10,12 @@ use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::journal::{self, Commit, Day, Event, Journal, Kind};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_understand::journal::{self, Commit, Day, Event, Journal, Kind};
 
 /// How many days the window shows.
 const SHOWN_DAYS: i64 = 28;

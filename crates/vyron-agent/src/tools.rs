@@ -109,7 +109,7 @@ pub struct Workspace {
     /// kept here, the bytes of each file, or none for a file deleted.
     staged: Option<BTreeMap<String, Option<Vec<u8>>>>,
     /// What the team wrote down about the project (Project Memory).
-    memory: Option<vyron_insight::memory::Memory>,
+    memory: Option<vyron_understand::memory::Memory>,
     /// The files whose entries of the memory were told, with their first
     /// reading.
     told: std::cell::RefCell<std::collections::HashSet<String>>,
@@ -144,7 +144,7 @@ impl Workspace {
 
     /// What the team wrote down about the project: the entries pinned to a
     /// file come with its first reading.
-    pub fn set_memory(&mut self, memory: vyron_insight::memory::Memory) {
+    pub fn set_memory(&mut self, memory: vyron_understand::memory::Memory) {
         self.memory = Some(memory);
     }
 
@@ -1387,7 +1387,7 @@ mod tests {
 
     #[test]
     fn the_memory_about_a_file_comes_with_its_first_reading() {
-        use vyron_insight::memory::{Entry, Kind, Memory, Pin};
+        use vyron_understand::memory::{Entry, Kind, Memory, Pin};
         let (dir, mut ws) = project();
         let mut memory = Memory::default();
         memory.entries.push(Entry {

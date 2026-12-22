@@ -1028,7 +1028,7 @@ impl Workbench {
         }
         self.notebook_flush(index);
         let path = self.docs[index].path.clone();
-        self.journal_record(vyron_insight::journal::Kind::Save, path.as_deref(), "");
+        self.journal_record(vyron_understand::journal::Kind::Save, path.as_deref(), "");
         let id = self.docs[index].id;
         self.guard.auto_save.quiet.remove(&id);
         if self.language.lsp.format_saves.contains_key(&id) {
@@ -1054,7 +1054,7 @@ impl Workbench {
         }
         self.notebook_flush(index);
         let path = self.docs[index].path.clone();
-        self.journal_record(vyron_insight::journal::Kind::Save, path.as_deref(), "");
+        self.journal_record(vyron_understand::journal::Kind::Save, path.as_deref(), "");
         let id = self.docs[index].id;
         self.guard.auto_save.quiet.remove(&id);
         self.write(index, false)

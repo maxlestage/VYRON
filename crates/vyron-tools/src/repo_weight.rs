@@ -1,18 +1,18 @@
 //! Repo Weight: what makes the Git repository heavy, its whole history
-//! counted, and what to do about it (`vyron-insight`).
+//! counted, and what to do about it (`vyron-understand`).
 
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::observatory::bytes;
-use vyron_insight::repo_weight::{Advice, File, Share, Weight};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{Ended, Task};
 use vyron_panel::tool::Tool;
+use vyron_understand::observatory::bytes;
+use vyron_understand::repo_weight::{Advice, File, Share, Weight};
 
 /// The tabs of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -141,7 +141,7 @@ impl RepoWeightState {
                     };
                     w.send(Read::Packed(done));
                 }
-                let read = match vyron_insight::repo_weight::scan(&root, w.stop_flag()) {
+                let read = match vyron_understand::repo_weight::scan(&root, w.stop_flag()) {
                     Some(weight) => Read::Weight(Box::new(weight)),
                     None if w.stopped() => return,
                     None => Read::NoRepo,
@@ -556,7 +556,7 @@ fn marks(ui: &mut Ui, f: &File, t: &Strings, colors: &Palette) {
 }
 
 /// When a commit was made, and by whom.
-fn told(template: &str, e: &vyron_insight::repo_weight::Event, t: &Strings) -> String {
+fn told(template: &str, e: &vyron_understand::repo_weight::Event, t: &Strings) -> String {
     let now = jiff::Timestamp::now().as_second();
     fill(
         template,

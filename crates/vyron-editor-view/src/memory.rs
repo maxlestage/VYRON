@@ -2,8 +2,8 @@
 
 use egui::Color32;
 use vyron_editor::Rope;
-use vyron_insight::memory::Kind;
 use vyron_panel::look::Palette;
+use vyron_understand::memory::Kind;
 
 /// The icon of a kind of entry.
 pub fn kind_icon(kind: Kind) -> &'static str {

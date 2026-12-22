@@ -1,0 +1,25 @@
+[package]
+name = "vyron-understand"
+description = "What VYRON understands of a project by reading it: the health of the project, the files that are big and change often, who knows which part of the code, which file uses which, the TODO and FIXME left in the code, its tests run after run, what the team keeps in mind, its guided tours, what was done on it each day, its continuous integration, how its build goes, what its commands cost, what makes its Git repository heavy, its changelog and the notes of its releases (Project Health, Hotspots, Knowledge Map, Project Graph, Code Radar, Test Radar, Project Memory, Code Tours, Work Journal, Visual Pipeline, Build Flow, Performance Observatory, Repo Weight, Changelog Writer)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+vyron-core.workspace = true
+vyron-net.workspace = true
+vyron-git.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+jiff.workspace = true
+yaml-rust2.workspace = true
+sysinfo.workspace = true
+ureq.workspace = true
+
+[lints]
+workspace = true

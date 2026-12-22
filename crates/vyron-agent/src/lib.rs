@@ -76,7 +76,7 @@ pub struct Task {
     pub review: bool,
     /// What the team wrote down about the project: the entries pinned to a
     /// file come when the agent reads it.
-    pub memory: Option<vyron_insight::memory::Memory>,
+    pub memory: Option<vyron_understand::memory::Memory>,
 }
 
 /// An action, for the person.

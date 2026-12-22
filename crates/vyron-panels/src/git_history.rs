@@ -424,8 +424,8 @@ pub fn detail(
     let tz = jiff::tz::TimeZone::system();
     let when = format!(
         "{} {}",
-        vyron_insight::journal::date_of(c.time, &tz),
-        vyron_insight::journal::clock(c.time, &tz)
+        vyron_understand::journal::date_of(c.time, &tz),
+        vyron_understand::journal::clock(c.time, &tz)
     );
     let (subject, body) = d
         .message

@@ -2,8 +2,8 @@
 //! version before it. Run from the repository:
 //!
 //! ```text
-//! cargo run -q -p vyron-insight --example release_notes -- v0.2.0
-//! cargo run -q -p vyron-insight --example release_notes -- v0.2.0 --changelog CHANGELOG.md
+//! cargo run -q -p vyron-understand --example release_notes -- v0.2.0
+//! cargo run -q -p vyron-understand --example release_notes -- v0.2.0 --changelog CHANGELOG.md
 //! ```
 //!
 //! The first prints the notes (the CI puts them on the GitHub release);
@@ -11,8 +11,8 @@
 //! `--date YYYY-MM-DD` gives the date, today's (UTC) otherwise.
 
 use std::process::ExitCode;
-use vyron_insight::changelog::Web;
-use vyron_insight::release;
+use vyron_understand::changelog::Web;
+use vyron_understand::release;
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
@@ -54,7 +54,7 @@ fn main() -> ExitCode {
         None => print!("{text}"),
         Some(path) => {
             let old = std::fs::read_to_string(&path).unwrap_or_default();
-            let new = vyron_insight::changelog::insert(&old, &text);
+            let new = vyron_understand::changelog::insert(&old, &text);
             if let Err(e) = std::fs::write(&path, new) {
                 eprintln!("{path}: {e}");
                 return ExitCode::FAILURE;

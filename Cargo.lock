@@ -5665,6 +5665,7 @@ dependencies = [
  "vyron-git",
  "vyron-insight",
  "vyron-security",
+ "vyron-understand",
 ]
 
 [[package]]
@@ -5772,6 +5773,7 @@ dependencies = [
  "vyron-markdown",
  "vyron-panel",
  "vyron-settings",
+ "vyron-understand",
 ]
 
 [[package]]
@@ -5818,8 +5820,8 @@ dependencies = [
  "png",
  "vyron-core",
  "vyron-filesystem",
- "vyron-insight",
  "vyron-panel",
+ "vyron-understand",
 ]
 
 [[package]]
@@ -5854,7 +5856,6 @@ dependencies = [
  "vyron-git",
  "vyron-net",
  "vyron-security",
- "yaml-rust2",
 ]
 
 [[package]]
@@ -5956,6 +5957,7 @@ dependencies = [
  "vyron-panel",
  "vyron-settings",
  "vyron-terminal",
+ "vyron-understand",
 ]
 
 [[package]]
@@ -6031,6 +6033,7 @@ dependencies = [
  "vyron-panel",
  "vyron-security",
  "vyron-settings",
+ "vyron-understand",
 ]
 
 [[package]]
@@ -6074,8 +6077,25 @@ dependencies = [
  "vyron-settings",
  "vyron-terminal",
  "vyron-tools",
+ "vyron-understand",
  "vyron-update",
  "wat",
+]
+
+[[package]]
+name = "vyron-understand"
+version = "0.1.0"
+dependencies = [
+ "jiff",
+ "regex",
+ "serde",
+ "serde_json",
+ "sysinfo",
+ "ureq",
+ "vyron-core",
+ "vyron-git",
+ "vyron-net",
+ "yaml-rust2",
 ]
 
 [[package]]

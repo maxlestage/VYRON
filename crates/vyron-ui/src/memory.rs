@@ -1,5 +1,5 @@
 //! Project Memory: the notes, decisions and warnings of the team, kept in
-//! `.vyron/memory.json` (`vyron-insight`). Its window, and the pins shown
+//! `.vyron/memory.json` (`vyron-understand`). Its window, and the pins shown
 //! at the end of their lines in the editor, which follow the code as it
 //! changes.
 
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::memory::{self, Entry, FILE, Kind, Memory, Pin};
+use vyron_understand::memory::{self, Entry, FILE, Kind, Memory, Pin};
 
 fn kind_name(kind: Kind, t: &Strings) -> &'static str {
     match kind {

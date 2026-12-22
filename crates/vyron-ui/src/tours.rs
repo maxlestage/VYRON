@@ -1,5 +1,5 @@
 //! Code Tours: the guided walks of a project through its code
-//! (`vyron_insight::tours`). The list of the tours in a window; a tour
+//! (`vyron_understand::tours`). The list of the tours in a window; a tour
 //! taken step by step in a card over the editor, the line of each step
 //! selected in its file; a tour recorded step by step from the caret.
 
@@ -10,7 +10,7 @@ use egui::{Align2, Frame, Margin, RichText, ScrollArea, TextEdit, vec2};
 use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_insight::tours::{self, Found, Tour};
+use vyron_understand::tours::{self, Found, Tour};
 
 /// A step being written: where, and what to say.
 #[derive(Debug, Clone, Default)]
