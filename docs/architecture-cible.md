@@ -40,10 +40,9 @@ Pour chacune : son rôle, sa taille (code, et tests à part quand il y en a), ce
 - Gêne : `i18n.rs` fait encore 6 287 lignes (la déclaration de chaque texte, à tenir à la main en face des trois fichiers de langue) ; `command.rs` 1 893 (les 385 commandes en un seul `enum`). `regex_lab`, `emmet`, `json` et `tags` sont des outils plus que des fondations, partagés par l'éditeur, les outils et l'interface.
 - Cible : rester le socle. La déclaration des textes vérifiée contre les fichiers de langue (ou générée depuis eux) ; les commandes regroupées par domaine quand B-03 les répartit. Les outils peuvent rester tant qu'ils sont partagés : à revoir après B-05.
 
-**`vyron-editor`** · le moteur de texte : corde équilibrée, sélections, édition, annuler · 7 341 lignes, 83 tests.
-- Va bien : aucune dépendance ; tenu par des tests ; supporte une ligne de 58 millions de caractères depuis A-01.
-- Gêne : `buffer.rs` fait 5 467 lignes, dont un seul `impl Buffer` de 1 746 lignes, et 126 fonctions publiques : déplacements, édition, transformations (casse, tri, colonnes), recherche et annulation y sont mêlés.
-- Cible : `Buffer` garde l'état (texte, sélections, historique) ; le reste est réparti en modules par famille (déplacer, éditer, transformer, rechercher, annuler), chacun sous 1 000 lignes, sans changer l'API publique. C'est le nouveau point **B-09**.
+**`vyron-editor`** · le moteur de texte : corde équilibrée, sélections, édition, annuler · 7 476 lignes, 83 tests.
+- Va bien : aucune dépendance ; tenu par des tests ; supporte une ligne de 58 millions de caractères depuis A-01. Depuis B-09, `Buffer` garde l'état (texte, sélections, lecture seule) dans `buffer.rs`, et chaque famille a son module dans `buffer/` : l'historique, les curseurs multiples, les déplacements, la frappe, les remplacements, la recherche, les lignes, les commentaires, la casse, les mots, les paragraphes. Aucun fichier au-dessus de 1 000 lignes.
+- Cible : inchangée. Une nouvelle action va dans le module de sa famille.
 
 **`vyron-git`** · Git par le programme `git` du système · 3 688 lignes, 32 tests. Va bien : couche basse propre, mode restreint (A-06) appliqué à un seul endroit. Cible : inchangée.
 
@@ -140,7 +139,7 @@ Trois règles qui vont avec :
 
 - **B-05 précisé** : la répartition de `vyron-insight` ci-dessus, une étape par groupe (studios, boîte à outils, sécurité, comprendre, le reste) ; `vyron-panel` sans `vyron-ai`.
 - **B-08 · Les couches vérifiées** : le test des couches, avec ses exceptions qui ne peuvent que diminuer.
-- **B-09 · Le moteur de texte rangé** : `buffer.rs` (5 467 lignes) en modules par famille, aucun au-dessus de 1 000 lignes, la même API et les mêmes tests.
+- **B-09 · Le moteur de texte rangé** : `buffer.rs` (5 467 lignes) en modules par famille, aucun au-dessus de 1 000 lignes, la même API et les mêmes tests. *Fait le 22/12/2026.*
 - **B-10 · Les détours supprimés** : `which` dans `vyron-core`, `vyron-dap` sans `vyron-lsp`, `vyron-editor-view` sans `vyron-insight`, `vyron-database-studio` sans `vyron-git`.
 - **B-11 · Des tests à la mesure des vues** : au moins un test par outil de `vyron-tools`, par panneau de `vyron-panels` et par écran de studio, sur ce qu'il montre, avec le faux hôte.
 
