@@ -61,33 +61,30 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_program_is_stopped_with_what_it_started() {
+        use std::io::{BufRead, BufReader, Read};
         // A shell that starts a second program and waits for it, at the
-        // head of a group of its own, as the callers start theirs.
+        // head of a group of its own, as the callers start theirs. Both
+        // hold the pipe: it ends when the last of them is gone.
         let mut command = Command::new("sh");
         command
-            .args(["-c", "sleep 30 & wait"])
-            .stdout(Stdio::null());
+            .args(["-c", "sleep 30 & echo started; wait"])
+            .stdout(Stdio::piped());
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut child = command.spawn().unwrap();
-        let group = child.id().to_string();
-        let alive = |group: &str| {
-            Command::new("pgrep")
-                .args(["-g", group])
-                .stdout(Stdio::null())
-                .status()
-                .is_ok_and(|s| s.success())
-        };
-        // The second program has the time to start.
+        let mut out = BufReader::new(child.stdout.take().unwrap());
+        // The shell says so once the second program is started.
+        let mut line = String::new();
+        out.read_line(&mut line).unwrap();
+        assert_eq!(line.trim(), "started");
         let start = std::time::Instant::now();
-        while !alive(&group) && start.elapsed() < std::time::Duration::from_secs(5) {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        assert!(alive(&group), "the programs did not start");
         kill_tree(&mut child);
-        let start = std::time::Instant::now();
-        while alive(&group) && start.elapsed() < std::time::Duration::from_secs(5) {
-            std::thread::sleep(std::time::Duration::from_millis(20));
-        }
-        assert!(!alive(&group), "a program of the group is still there");
+        // Were the second program still there, the pipe would stay open
+        // until it ends by itself, thirty seconds later.
+        let mut rest = Vec::new();
+        out.read_to_end(&mut rest).unwrap();
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "the second program outlived the first"
+        );
     }
 }
