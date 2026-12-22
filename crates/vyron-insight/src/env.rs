@@ -111,7 +111,9 @@ pub fn is_example(path: &Path) -> bool {
 fn refs(value: &str) -> Vec<String> {
     static REF: OnceLock<Regex> = OnceLock::new();
     let re = REF.get_or_init(|| {
-        crate::pattern::fixed(r"\$\{([A-Za-z_][A-Za-z0-9_]*)[^}]*\}|\$([A-Za-z_][A-Za-z0-9_]*)")
+        vyron_core::pattern::fixed(
+            r"\$\{([A-Za-z_][A-Za-z0-9_]*)[^}]*\}|\$([A-Za-z_][A-Za-z0-9_]*)",
+        )
     });
     re.captures_iter(value)
         .filter_map(|c| c.get(1).or_else(|| c.get(2)))
@@ -278,7 +280,7 @@ fn readers() -> &'static [Regex] {
             r#"GetEnvironmentVariable\(\s*"([A-Za-z_][A-Za-z0-9_]*)""#,
         ]
         .iter()
-        .map(|p| crate::pattern::fixed(p))
+        .map(|p| vyron_core::pattern::fixed(p))
         .collect()
     })
 }
@@ -286,7 +288,7 @@ fn readers() -> &'static [Regex] {
 /// `${NAME}`, in files of configuration and scripts.
 fn shell_reader() -> &'static Regex {
     static SHELL: OnceLock<Regex> = OnceLock::new();
-    SHELL.get_or_init(|| crate::pattern::fixed(r"\$\{([A-Z_][A-Z0-9_]*)(?::?[-?=+][^}]*)?\}"))
+    SHELL.get_or_init(|| vyron_core::pattern::fixed(r"\$\{([A-Z_][A-Z0-9_]*)(?::?[-?=+][^}]*)?\}"))
 }
 
 /// Whether the variables of a file are read in `${NAME}` form.

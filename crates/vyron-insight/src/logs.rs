@@ -153,7 +153,7 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 pub fn parse_time(text: &str) -> Option<(i64, usize)> {
     static TIME: OnceLock<Regex> = OnceLock::new();
     let re = TIME.get_or_init(|| {
-        crate::pattern::fixed(
+        vyron_core::pattern::fixed(
             r"^(\d{4})[-/](\d{2})[-/](\d{2})[T ](\d{2}):(\d{2}):(\d{2})(?:[.,](\d{1,9}))?(?:\s?(Z|[+-]\d{2}:?\d{2}))?",
         )
     });
@@ -273,8 +273,9 @@ fn json(line: &str) -> Option<Entry> {
 /// message among them.
 fn logfmt(line: &str) -> Option<Entry> {
     static PAIR: OnceLock<Regex> = OnceLock::new();
-    let re = PAIR
-        .get_or_init(|| crate::pattern::fixed(r#"([A-Za-z_][\w.@-]*)=("(?:[^"\\]|\\.)*"|\S*)"#));
+    let re = PAIR.get_or_init(|| {
+        vyron_core::pattern::fixed(r#"([A-Za-z_][\w.@-]*)=("(?:[^"\\]|\\.)*"|\S*)"#)
+    });
     let mut fields = Vec::new();
     for c in re.captures_iter(line) {
         let key = c[1].to_owned();
@@ -499,7 +500,7 @@ impl Log {
 pub fn template(message: &str) -> String {
     static VARYING: OnceLock<Regex> = OnceLock::new();
     let re = VARYING.get_or_init(|| {
-        crate::pattern::fixed(concat!(
+        vyron_core::pattern::fixed(concat!(
             r#"(?P<uuid>\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b)"#,
             r#"|(?P<quoted>"[^"]*"|'[^']*')"#,
             r#"|(?P<email>\b[\w.+-]+@[\w-]+\.[\w.]+\b)"#,

@@ -22,9 +22,9 @@ const BACKTRACE_LINES: usize = 30;
 const LINE_CHARS: usize = 300;
 
 static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
-    crate::pattern::fixed(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+    vyron_core::pattern::fixed(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 });
-static QUOTED: LazyLock<Regex> = LazyLock::new(|| crate::pattern::fixed(r"`[^`]*`"));
+static QUOTED: LazyLock<Regex> = LazyLock::new(|| vyron_core::pattern::fixed(r"`[^`]*`"));
 
 /// What is hidden in what VYRON adds to a report.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

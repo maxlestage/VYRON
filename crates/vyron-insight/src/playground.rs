@@ -9,8 +9,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use vyron_core::Language;
-pub use vyron_core::process::find;
-use vyron_core::process::kill_tree;
+use vyron_core::process::{find, kill_tree};
 
 /// A way to run a snippet: a program and its arguments, where `{file}` is
 /// the snippet and `{bin}` the program it is compiled to.

@@ -363,27 +363,28 @@ impl Studio {
     }
 }
 
-static HEX: LazyLock<Regex> =
-    LazyLock::new(|| crate::pattern::fixed(r"#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b"));
+static HEX: LazyLock<Regex> = LazyLock::new(|| {
+    vyron_core::pattern::fixed(r"#([0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b")
+});
 static RGB: LazyLock<Regex> = LazyLock::new(|| {
-    crate::pattern::fixed(
+    vyron_core::pattern::fixed(
         r"\brgba?\(\s*(\d{1,3}(?:\.\d+)?%?)\s*[,\s]\s*(\d{1,3}(?:\.\d+)?%?)\s*[,\s]\s*(\d{1,3}(?:\.\d+)?%?)\s*(?:[,/]\s*(\d*\.?\d+%?)\s*)?\)",
     )
 });
 static HSL: LazyLock<Regex> = LazyLock::new(|| {
-    crate::pattern::fixed(
+    vyron_core::pattern::fixed(
         r"\bhsla?\(\s*(-?\d+(?:\.\d+)?)(?:deg)?\s*[,\s]\s*(\d+(?:\.\d+)?)%\s*[,\s]\s*(\d+(?:\.\d+)?)%\s*(?:[,/]\s*(\d*\.?\d+%?)\s*)?\)",
     )
 });
 static CODE: LazyLock<Regex> = LazyLock::new(|| {
-    crate::pattern::fixed(
+    vyron_core::pattern::fixed(
         r"\b(from_rgba?(?:_unmultiplied|_premultiplied)?)\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*(\d{1,3})\s*)?\)",
     )
 });
 static VAR_DEF: LazyLock<Regex> =
-    LazyLock::new(|| crate::pattern::fixed(r"(--[A-Za-z0-9_-]+)\s*:\s*$"));
+    LazyLock::new(|| vyron_core::pattern::fixed(r"(--[A-Za-z0-9_-]+)\s*:\s*$"));
 static VAR_USE: LazyLock<Regex> =
-    LazyLock::new(|| crate::pattern::fixed(r"var\(\s*(--[A-Za-z0-9_-]+)"));
+    LazyLock::new(|| vyron_core::pattern::fixed(r"var\(\s*(--[A-Za-z0-9_-]+)"));
 
 /// The style files: where `#abc` and `var(--x)` are colours.
 const STYLE: &[&str] = &[

@@ -557,7 +557,7 @@ pub fn python_for(dir: &Path) -> Option<PathBuf> {
     } else {
         ["python3", "python"]
     };
-    names.into_iter().find_map(crate::playground::find)
+    names.into_iter().find_map(vyron_core::process::find)
 }
 
 /// A Python running the cells of one notebook.

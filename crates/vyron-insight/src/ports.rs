@@ -443,7 +443,7 @@ pub fn ask(port: u16) -> Option<Answer> {
 }
 
 static TITLE: LazyLock<regex::Regex> =
-    LazyLock::new(|| crate::pattern::fixed(r"(?is)<title[^>]*>\s*(.*?)\s*</title>"));
+    LazyLock::new(|| vyron_core::pattern::fixed(r"(?is)<title[^>]*>\s*(.*?)\s*</title>"));
 
 /// Reads an HTTP answer: its status, its server, the title of its page.
 pub fn read_answer(text: &str) -> Option<Answer> {
@@ -556,7 +556,7 @@ static PORT_PATTERNS: LazyLock<Vec<regex::Regex>> = LazyLock::new(|| {
         r#"^\s*-\s*["']?(?:[\d.]+:)?(\d{2,5}):\d{2,5}(?:/\w+)?["']?\s*$"#,
     ]
     .iter()
-    .map(|p| crate::pattern::fixed(p))
+    .map(|p| vyron_core::pattern::fixed(p))
     .collect()
 });
 
