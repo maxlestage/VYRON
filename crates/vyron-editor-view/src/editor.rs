@@ -4,35 +4,39 @@
 //! lines costs no more than one of fifty. The text lives in the rope of the
 //! buffer; this widget turns input into buffer operations, and paints.
 
-use self::layout::Layout;
-use self::line::TextLine;
-use self::lit::Lit;
+use self::layout::{Layout, Sizes};
+use self::lines::Lines;
+use self::minimap::Scroll;
 use self::mouse::Mouse;
-use self::pills::Pills;
-use self::tail::Notes;
-use crate::document::{Document, Drag};
-use crate::fold::Folds;
+use crate::document::Document;
 use crate::wrap::Rows;
 use egui::text::{CCursor, LayoutJob, TextFormat};
 use egui::{
-    Color32, Event, EventFilter, FontFamily, FontId, Galley, Id, Key, Modifiers, Pos2, Rect, Role,
-    ScrollArea, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
+    Color32, FontFamily, FontId, Galley, Id, Pos2, Rect, Role, ScrollArea, Sense, Ui, WidgetInfo,
+    pos2, vec2,
 };
 use std::sync::Arc;
 use vyron_highlight::{self as highlight, Kind, Span};
-use vyron_panel::look::{MONO_ITALIC_FAMILY, Palette, mix};
+use vyron_panel::look::{MONO_ITALIC_FAMILY, Palette};
 
 mod caret;
+mod keys;
 mod layout;
 mod line;
+mod lines;
 mod lit;
 mod margin;
 mod menu;
+mod minimap;
 mod mouse;
+mod overview;
 mod pills;
+mod scroll;
 mod sticky;
 mod tail;
 mod under;
+
+pub use self::minimap::Minimap;
 
 /// How the editor looks and behaves, from the settings.
 #[derive(Debug, Clone, Copy)]
@@ -873,23 +877,18 @@ pub fn show(
     label: &str,
 ) -> Output {
     doc.view.conflicts.update(&doc.buffer);
-    let font = FontId::monospace(options.font_size);
-    let (row, char_w) = ui.fonts_mut(|f| (f.row_height(&font), f.glyph_width(&font, '0')));
-    let row = (row * line_spacing(options.line_height)).ceil();
     let lines = doc.buffer.rope().len_lines();
-    let digits = lines.to_string().len().max(3);
-    // The column of the folds, between the numbers and the text.
-    let fold_w = (char_w * 1.8).round();
-    // The column of the breakpoints, after the marks of Git.
-    let point_w = (char_w * 1.9).round();
-    let gutter = if options.line_numbers {
-        (digits as f32 + 3.0) * char_w + fold_w + point_w
-    } else {
-        char_w * 1.5 + fold_w + point_w
-    };
+    let font = FontId::monospace(options.font_size);
+    let sizes = Sizes::of(ui, &options, &font, lines);
+    let Sizes {
+        row,
+        char_w,
+        fold_w,
+        point_w,
+        gutter,
+    } = sizes;
     let tab = doc.buffer.indent.tab_size.max(1);
     let id = id(doc.id, options.pane);
-    let language = doc.language;
     let mut output = Output::default();
 
     // The folds and the breakpoints follow the text; a caret never stays
@@ -900,24 +899,14 @@ pub fn show(
         .follow(doc.buffer.rope(), doc.buffer.version());
     doc.pins.follow(doc.buffer.rope(), doc.buffer.version());
     reveal_carets(doc, tab);
-    // With word wrap, the width of the text in columns: the long lines are
-    // cut to it, and nothing scrolls to the side.
-    let avail = ui.available_rect_before_wrap();
-    let want_cols = options.word_wrap.then(|| {
-        let map = if options.minimap && avail.width() > 420.0 {
-            MINIMAP
-        } else {
-            0.0
-        };
-        ((avail.width() - map - gutter - char_w - 14.0) / char_w).max(0.0) as usize
-    });
+    // Drawn on its card, of `colors.background`: the text area is not
+    // painted again in the same colour.
+    let full = ui.available_rect_before_wrap();
+    let want_cols = sizes.columns(&options, full.width());
     let mut folds = rows_for(doc, want_cols, tab);
     let rows = folds.rows(lines);
     let layout = Layout::of(doc, &options, colors, font, (row, char_w), tab);
 
-    // Drawn on its card, of `colors.background`: the text area is not
-    // painted again in the same colour.
-    let full = ui.available_rect_before_wrap();
     // In a narrow editor (a small screen, a split, the panels open), the
     // text keeps the room of the minimap.
     let minimap_width = if options.minimap && full.width() >= MINIMAP_FROM {
@@ -943,62 +932,7 @@ pub fn show(
     let mut area = ScrollArea::both()
         .id_salt(("vyron-editor-scroll", doc.id, options.pane))
         .auto_shrink(false);
-    if doc.view.scroll_lines != 0 && doc.view.scroll_to.is_none() {
-        let by = doc.view.scroll_lines as f32 * row;
-        doc.view.scroll_to = Some((doc.view.scroll_y + by).max(0.0));
-    }
-    doc.view.scroll_lines = 0;
-    let view_h = doc.view.page_height;
-    // Half a page up or down: the text and the caret move as much, so the
-    // caret stays at its place in the view.
-    let halves = std::mem::take(&mut doc.view.half_pages);
-    if halves != 0 && view_h > 0.0 && rows > 0 {
-        let half = ((view_h / row / 2.0).floor() as isize).max(1);
-        let by = halves * half;
-        let line = doc.buffer.rope().char_to_line(doc.buffer.selection().head);
-        let r = (folds.row_of(line) as isize + by).clamp(0, rows as isize - 1) as usize;
-        let (_, column) = doc.buffer.caret_position();
-        let at = doc.buffer.position_at(folds.line_of(r), column);
-        doc.buffer.set_caret(at, false);
-        let most = (rows as f32 * row - view_h).max(0.0);
-        doc.view.scroll_to = Some((doc.view.scroll_y + by as f32 * row).clamp(0.0, most));
-    }
-    // The caret's line brought to the middle, the top or the bottom.
-    if let Some(step) = doc.view.recenter.take()
-        && view_h > 0.0
-    {
-        let head = doc.buffer.selection().head;
-        let y = folds.row_of(doc.buffer.rope().char_to_line(head)) as f32 * row;
-        let top = match step {
-            0 => y - (view_h - row) / 2.0,
-            1 => y,
-            _ => y - view_h + row,
-        };
-        doc.view.scroll_to = Some(top.max(0.0));
-    }
-    // The caret put in the middle, at the top or at the bottom of the
-    // view, its column kept.
-    if let Some(step) = doc.view.caret_in_view.take()
-        && view_h > 0.0
-        && rows > 0
-    {
-        let first = (doc.view.scroll_y / row).ceil() as usize;
-        let last = (((doc.view.scroll_y + view_h) / row).floor() as usize)
-            .saturating_sub(1)
-            .min(rows - 1);
-        let first = first.min(last);
-        let r = match step {
-            0 => (first + last) / 2,
-            1 => first,
-            _ => last,
-        };
-        let line = folds.line_of(r);
-        let (_, column) = doc.buffer.caret_position();
-        let at = doc.buffer.position_at(line, column);
-        doc.buffer.set_caret(at, false);
-        doc.view.caret_in_view_last = Some((at, doc.buffer.version(), step));
-    }
-    if let Some(y) = doc.view.scroll_to.take() {
+    if let Some(y) = scroll::asked(doc, &folds, rows, row) {
         area = area.vertical_scroll_offset(y);
     }
     let scrolled = area.show_viewport(&mut child, |ui, viewport| {
@@ -1070,72 +1004,15 @@ pub fn show(
         let focused = response.has_focus();
         output.focused = focused;
         if focused {
-            // Escape never takes the keys away from the text: with several
-            // carets it brings back one, with a selection it lets it go,
-            // with a suggestion it leaves it, and else it does nothing.
-            ui.memory_mut(|m| {
-                m.set_focus_lock_filter(
-                    id,
-                    EventFilter {
-                        tab: true,
-                        horizontal_arrows: true,
-                        vertical_arrows: true,
-                        escape: true,
-                    },
-                )
-            });
-            let page = ((viewport.height() / row).floor() as usize)
-                .saturating_sub(1)
-                .max(1);
-            let events = ui.input(|i| i.events.clone());
-            let before = doc.buffer.version();
-            let caret_before = doc.buffer.selection();
-            doc.buffer.indent_paste = options.indent_on_paste;
-            for event in events {
-                if let Event::Text(t) = &event {
-                    output.typed = t.chars().last();
-                }
-                handle(
-                    ui,
-                    doc,
-                    &event,
-                    page,
-                    options.auto_close,
-                    &folds,
-                    layout.wrap_cols,
-                );
-            }
-            output.changed = doc.buffer.version() != before;
-            if output.changed {
-                // An edit opens the block it reaches into.
-                reveal_carets(doc, tab);
-                folds = rows_for(doc, want_cols, tab);
-            } else if let Some((first, last)) = folds.hidden_range(doc.buffer.caret_position().0) {
-                // A move into a folded block steps over it.
-                let rope = doc.buffer.rope();
-                let at = if doc.buffer.selection().head >= caret_before.head
-                    && last + 1 < rope.len_lines()
-                {
-                    rope.line_to_char(last + 1)
-                } else {
-                    rope.line_to_char(first - 1) + rope.line_len(first - 1)
-                };
-                let extend = !doc.buffer.selection().is_empty();
-                doc.buffer.set_caret(at, extend);
-            }
-            if !output.changed {
-                output.typed = None;
-            }
-            if output.changed {
-                // Only the lines from the change on are colored again.
-                doc.view
-                    .highlight
-                    .follow(doc.buffer.version(), doc.buffer.rope());
-            }
-            if output.changed || doc.buffer.selection() != caret_before {
-                doc.view.scroll_to_caret = true;
-                doc.view.last_activity = ui.input(|i| i.time);
-            }
+            keys::show(
+                ui,
+                doc,
+                &geometry,
+                &layout,
+                &mut folds,
+                want_cols,
+                &mut output,
+            );
         }
 
         // ── Painting ──────────────────────────────────────────────
@@ -1148,144 +1025,23 @@ pub fn show(
         let first = folds.line_of(first_row.min(rows - 1));
         let last = folds.line_of(last_row.saturating_sub(1)) + 1;
         doc.view.shown = first..last;
-        let selection = doc.buffer.selection();
-        let (caret_line, caret_col) = doc.buffer.caret_position();
-        // With several carets, each is drawn; the main one is the one the
-        // view follows.
-        let selections = doc.buffer.selections();
-        let many = selections.len() > 1;
-        let mut caret_lines: Vec<usize> = selections
+        let mut caret_lines: Vec<usize> = doc
+            .buffer
+            .selections()
             .iter()
             .map(|s| doc.buffer.rope().char_to_line(s.head))
             .collect();
         caret_lines.dedup();
         under::show(&painter, &geometry, doc, &folds, first..last, &caret_lines);
-        let lit = Lit::of(doc, &options, tab, ui.input(|i| i.modifiers.command));
-        let rope = doc.buffer.rope();
-        let mut state = doc
-            .view
-            .highlight
-            .start_of(first.min(lines - 1), language, |i| colorable(rope, i));
-        let mut indent = 0;
-        let mut caret_rect = None;
-        let mut other_carets = Vec::new();
-        // The suggestion of the assistant, after the one caret.
-        let ghost = doc
-            .view
-            .ghost
-            .clone()
-            .filter(|(at, _)| !many && *at == selection.head && !folds.is_hidden(caret_line));
-        let values = std::mem::take(&mut doc.view.inline_values);
-        let pins = std::mem::take(&mut doc.pins.marks);
-        let notes = Notes {
-            language,
-            http: if language == vyron_core::Language::Http {
-                let version = doc.buffer.version();
-                let buffer = &doc.buffer;
-                doc.http.lines(|| buffer.text(), version).to_vec()
-            } else {
-                Vec::new()
-            },
-            lenses: options.code_lens.then(|| doc.view.lens.clone()),
-            pins: &pins,
-            marks: doc.view.marks.clone(),
-            values: &values,
-            blame: doc.view.blame.clone(),
-            ghost: ghost.is_some().then_some(caret_line),
-        };
-        let mut pills = Pills::default();
-        let mut expected = first;
-        let mut next_row = folds.row_of(first);
-        while next_row < last_row {
-            // Each line once, from its first row.
-            let r = next_row;
-            let line = folds.line_of(r);
-            next_row = r + folds.count(line);
-            if line != expected {
-                // After a folded block: the colors from its next line.
-                state = doc
-                    .view
-                    .highlight
-                    .start_of(line, language, |i| colorable(rope, i));
-            }
-            let folded_to = folds.folded_at(line);
-            expected = folded_to.unwrap_or(line) + 1;
-            let y = origin.y + r as f32 * row;
-            // A long line: its part in view only, from its column
-            // `first_col`; not coloured, nor its words checked.
-            let (laid, text, first_col, spans, long) =
-                match layout.lay_long(ui, rope, line, &layout.colored(line, Vec::new())) {
-                    Some((laid, shown, first_col)) => {
-                        doc.view.highlight.note(line + 1, state);
-                        (laid, shown, first_col, Vec::new(), true)
-                    }
-                    None => {
-                        let text = rope.line(line);
-                        let (spans, next) = highlight::spans(&text, language, state);
-                        doc.view.highlight.note(line + 1, next);
-                        state = next;
-                        let spans = layout.colored(line, spans);
-                        let laid = layout.lay(ui, line, &text, &spans);
-                        (laid, text, 0, spans, false)
-                    }
-                };
-            doc.view.max_width = doc.view.max_width.max(laid.width());
-            let start = rope.line_to_char(line);
-            let end = start + laid.len;
-            let shown = TextLine {
-                number: line,
-                y,
-                laid: &laid,
-                text: &text,
-                first_col,
-                long,
-                start,
-            };
-            other_carets.extend(shown.show(
-                &painter,
-                &geometry,
-                &lit,
-                rope,
-                layout.semantic_of(line),
-                &mut indent,
-            ));
-            let closer = folded_to.map(|end| rope.line(end));
-            tail::show(
-                &painter,
-                &geometry,
-                &shown,
-                &spans,
-                closer.as_deref(),
-                &notes,
-                &mut pills,
-            );
-
-            if line == caret_line {
-                let at = laid.pos(caret_col);
-                let (x, y) = (origin.x + at.x, y + at.y);
-                caret_rect = Some(Rect::from_min_max(pos2(x - 1.0, y), pos2(x + 1.0, y + row)));
-            }
-            // Where the text dragged would go.
-            if let Some(drop) = doc.view.drop_at
-                && (file_held || matches!(doc.view.drag, Drag::Move(..)))
-                && (start..=end).contains(&drop)
-            {
-                let at = laid.pos(drop - start);
-                let (x, y) = (origin.x + at.x, y + at.y);
-                painter.line_segment(
-                    [pos2(x, y + 1.0), pos2(x, y + row - 1.0)],
-                    Stroke::new(2.0, colors.accent),
-                );
-            }
+        let drawn = Lines {
+            f: &geometry,
+            layout: &layout,
+            folds: &folds,
+            rows: first_row..last_row,
+            file_held,
         }
-
-        doc.view.inline_values = values;
-        doc.pins.marks = pins;
-
-        if let (Some((_, text)), Some(caret)) = (&ghost, caret_rect) {
-            caret::ghost(&painter, &geometry, text, caret);
-        }
-        if let Some(line) = pills.show(ui, &geometry, &mut output) {
+        .show(ui, &painter, doc);
+        if let Some(line) = drawn.pills.show(ui, &geometry, &mut output) {
             fold_click = Some(line);
         }
 
@@ -1318,9 +1074,9 @@ pub fn show(
             doc,
             &folds,
             caret::Carets {
-                main: caret_rect,
-                line: caret_line,
-                others: other_carets,
+                main: drawn.caret,
+                line: doc.buffer.caret_position().0,
+                others: drawn.others,
                 focused,
                 sticky: sticky.len(),
             },
@@ -1366,38 +1122,19 @@ pub fn show(
     // A shade under the top edge once the text is scrolled.
     let offset = scrolled.state.clamped_offset();
     doc.view.scroll_y = offset.y;
-    if offset.y > 0.5 {
-        let painter = ui.painter_at(editor_rect);
-        let shade = (offset.y / 40.0).min(1.0);
-        for k in 0..6 {
-            let alpha = ((6 - k) as f32 * 9.0 * shade) as u8;
-            painter.rect_filled(
-                Rect::from_min_size(
-                    editor_rect.min + vec2(0.0, k as f32),
-                    vec2(editor_rect.width(), 1.0),
-                ),
-                0.0,
-                Color32::from_black_alpha(alpha),
-            );
-        }
-    }
+    scroll::shade(ui, editor_rect, offset.y);
 
+    let scroll = Scroll {
+        pane: options.pane,
+        offset: offset.y,
+        view: scrolled.inner_rect.height(),
+        content: scrolled.content_size.y,
+        row,
+        folds: &folds,
+    };
     if minimap_width > 0.0 {
         let map = Rect::from_min_max(pos2(editor_rect.max.x, full.min.y), full.max);
-        minimap(
-            ui,
-            doc,
-            map,
-            Scroll {
-                pane: options.pane,
-                offset: offset.y,
-                view: scrolled.inner_rect.height(),
-                content: scrolled.content_size.y,
-                row,
-                folds: &folds,
-            },
-            colors,
-        );
+        minimap::show(ui, doc, map, &scroll, colors);
     }
     // The whole file in one strip, at the right edge: what changed, what
     // is found, what is wrong, and where the carets are.
@@ -1407,606 +1144,11 @@ pub fn show(
         editor_rect.max.x
     };
     let strip = Rect::from_min_max(
-        pos2(strip_right - OVERVIEW, full.min.y),
+        pos2(strip_right - overview::WIDTH, full.min.y),
         pos2(strip_right, full.max.y),
     );
-    overview(ui, doc, strip, &folds, colors);
-    // A click on the strip brings that part of the file to the middle; a
-    // drag still goes to the scroll bar under it.
-    let hit = ui.interact(strip, id.with("overview"), Sense::click());
-    if hit.clicked()
-        && let Some(pos) = hit.interact_pointer_pos()
-    {
-        let lines = doc.buffer.rope().len_lines();
-        let fraction = ((pos.y - strip.top()) / strip.height()).clamp(0.0, 1.0);
-        let target = fraction * folds.rows(lines) as f32;
-        let view = scrolled.inner_rect.height();
-        let most = (scrolled.content_size.y - view).max(0.0);
-        doc.view.scroll_to = Some((target * row - view / 2.0).clamp(0.0, most));
-        ui.ctx().request_repaint();
-    }
+    overview::show(ui, doc, strip, id, &scroll, colors);
     output
-}
-
-/// The width of the strip of the whole file.
-const OVERVIEW: f32 = 7.0;
-
-/// Where the marks of the whole file go in the strip, in three lanes: the
-/// changes since the last commit, the matches of the search, the problems.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Tick {
-    /// From the top of the strip, 0 to 1, and how far down it goes.
-    from: f32,
-    to: f32,
-    /// 0: changes, 1: matches, 2: problems, 3: a caret (all the width).
-    lane: u8,
-    color: Color32,
-}
-
-/// The marks of the strip of the whole file.
-fn ticks(doc: &Document, rows: &Rows, colors: &Palette) -> Vec<Tick> {
-    let rope = doc.buffer.rope();
-    let lines = rope.len_lines();
-    let total = rows.rows(lines).max(1) as f32;
-    let at = |line: usize| rows.row_of(line.min(lines - 1)) as f32 / total;
-    let span = |first: usize, last: usize| {
-        let to = (rows.row_of(last.min(lines - 1)) + rows.count(last.min(lines - 1))) as f32;
-        (at(first), to / total)
-    };
-    let mut out = Vec::new();
-    for h in doc.git.hunks.iter() {
-        let (color, (from, to)) = match h.kind {
-            vyron_git::HunkKind::Added => (
-                colors.success,
-                span(h.new.start, h.new.end.max(h.new.start + 1) - 1),
-            ),
-            vyron_git::HunkKind::Modified => (
-                colors.info,
-                span(h.new.start, h.new.end.max(h.new.start + 1) - 1),
-            ),
-            vyron_git::HunkKind::Deleted => (colors.error, (at(h.new.start), at(h.new.start))),
-        };
-        out.push(Tick {
-            from,
-            to,
-            lane: 0,
-            color,
-        });
-    }
-    // Many matches: one mark a line is enough.
-    let mut last = usize::MAX;
-    for m in doc.view.found.iter().take(20_000) {
-        let line = rope.char_to_line(m.start.min(rope.len_chars()));
-        if line != last {
-            last = line;
-            let (from, to) = span(line, line);
-            out.push(Tick {
-                from,
-                to,
-                lane: 1,
-                color: colors.warning,
-            });
-        }
-    }
-    // The errors over the warnings.
-    let mut marks: Vec<&crate::lsp::Mark> = doc.view.marks.iter().collect();
-    marks.sort_by_key(|m| std::cmp::Reverse(m.severity));
-    for m in marks {
-        if m.severity > vyron_lsp::proto::Severity::Warning {
-            continue;
-        }
-        let line = rope.char_to_line(m.range.start.min(rope.len_chars()));
-        let (from, to) = span(line, line);
-        out.push(Tick {
-            from,
-            to,
-            lane: 2,
-            color: crate::lsp::severity_color(m.severity, colors),
-        });
-    }
-    for s in doc.buffer.selections() {
-        let line = rope.char_to_line(s.head);
-        let (from, _) = span(line, line);
-        out.push(Tick {
-            from,
-            to: from,
-            lane: 3,
-            color: colors.text,
-        });
-    }
-    out
-}
-
-/// Draws the strip of the whole file.
-fn overview(ui: &Ui, doc: &Document, strip: Rect, rows: &Rows, colors: &Palette) {
-    let ticks = ticks(doc, rows, colors);
-    if ticks.is_empty() {
-        return;
-    }
-    let painter = ui.painter_at(strip);
-    let lane = strip.width() / 3.0;
-    for t in ticks {
-        let y0 = strip.top() + t.from * strip.height();
-        let y1 = (strip.top() + t.to * strip.height()).max(y0 + 2.0);
-        let (x0, x1) = if t.lane == 3 {
-            (strip.left(), strip.right())
-        } else {
-            let x = strip.left() + f32::from(t.lane) * lane;
-            (x, x + lane - 0.5)
-        };
-        let (y0, y1) = if t.lane == 3 {
-            (y0, y0 + 1.5)
-        } else {
-            (y0, y1)
-        };
-        painter.rect_filled(
-            Rect::from_min_max(pos2(x0, y0), pos2(x1, y1)),
-            0.0,
-            t.color.gamma_multiply(if t.lane == 3 { 0.7 } else { 0.85 }),
-        );
-    }
-}
-
-/// What the minimap was drawn for.
-#[derive(Debug, Clone, PartialEq)]
-pub struct MinimapKey {
-    version: u64,
-    language: vyron_core::Language,
-    first: usize,
-    last: usize,
-    size: egui::Vec2,
-    colors: [Color32; 3],
-}
-
-/// The minimap as last drawn: it is drawn again only when something changed.
-#[derive(Debug, Clone)]
-pub struct Minimap {
-    key: MinimapKey,
-    mesh: egui::Mesh,
-    regions: Vec<(f32, String)>,
-}
-
-/// Where the editor is scrolled to.
-struct Scroll<'a> {
-    pane: usize,
-    offset: f32,
-    view: f32,
-    content: f32,
-    row: f32,
-    /// The rows: the minimap shows every line, folded or not, on one row.
-    folds: &'a Rows,
-}
-
-/// The whole file in small: the code as strokes in its colors, the names
-/// of its sections, and the part on screen. A click or a drag scrolls there.
-fn minimap(ui: &mut Ui, doc: &mut Document, map: Rect, scroll: Scroll<'_>, colors: &Palette) {
-    const LINE: f32 = 2.0;
-    const CHAR: f32 = 1.1;
-    let lines = doc.buffer.rope().len_lines();
-    let painter = ui.painter_at(map);
-    painter.line_segment(
-        [map.left_top(), map.left_bottom()],
-        Stroke::new(1.0, mix(colors.background, colors.border, 0.6)),
-    );
-    let fits = (map.height() / LINE).floor() as usize;
-    let max_offset = (scroll.content - scroll.view).max(1.0);
-    let fraction = (scroll.offset / max_offset).clamp(0.0, 1.0);
-    let first = if lines > fits {
-        ((lines - fits) as f32 * fraction).round() as usize
-    } else {
-        0
-    };
-    let last = (first + fits).min(lines);
-    let key = MinimapKey {
-        version: doc.buffer.version(),
-        language: doc.language,
-        first,
-        last,
-        size: map.size(),
-        colors: [colors.text, colors.accent, colors.background],
-    };
-    if doc.view.minimap.as_ref().is_none_or(|m| m.key != key) {
-        let mut mesh = egui::Mesh::default();
-        let tab = doc.buffer.indent.tab_size.max(1);
-        let language = doc.language;
-        let rope = doc.buffer.rope();
-        let mut state = doc
-            .view
-            .highlight
-            .start_of(first.min(lines - 1), language, |i| colorable(rope, i));
-        let left = 8.0;
-        let right = map.width() - 4.0;
-        let mut regions = Vec::new();
-        // The columns the map has room for.
-        let room = ((right - left) / CHAR).max(0.0) as usize + 1;
-        for line in first..last {
-            // A long line: its start only, not coloured.
-            let (text, spans) = match colorable(rope, line) {
-                Some(text) => {
-                    let (spans, next) = highlight::spans(&text, language, state);
-                    doc.view.highlight.note(line + 1, next);
-                    state = next;
-                    (text, spans)
-                }
-                None => {
-                    doc.view.highlight.note(line + 1, state);
-                    let start = rope.line_to_char(line);
-                    (rope.slice(start, start + room), Vec::new())
-                }
-            };
-            let y = (line - first) as f32 * LINE;
-            if let Some(name) = highlight::region(&text) {
-                regions.push((y, name));
-            }
-            // Runs of characters that are not spaces, in the color of their piece.
-            let mut col = 0usize;
-            let mut run: Option<(usize, Kind)> = None;
-            let mut s = 0;
-            let chars: Vec<char> = text.chars().collect();
-            let mut draw = |from: usize, to: usize, kind: Kind| {
-                let x0 = left + from as f32 * CHAR;
-                if x0 >= right {
-                    return;
-                }
-                let x1 = (left + to as f32 * CHAR).min(right);
-                let color = colors.syntax(kind).gamma_multiply(0.62);
-                mesh.add_colored_rect(
-                    Rect::from_min_max(pos2(x0, y), pos2(x1, y + LINE - 0.6)),
-                    color,
-                );
-            };
-            for (i, &c) in chars.iter().enumerate() {
-                while s < spans.len() && spans[s].end <= i {
-                    s += 1;
-                }
-                let kind = match spans.get(s) {
-                    Some(span) if span.start <= i => span.kind,
-                    _ => Kind::Text,
-                };
-                let width = if c == '\t' { tab - col % tab } else { 1 };
-                if c.is_whitespace() {
-                    if let Some((from, k)) = run.take() {
-                        draw(from, col, k);
-                    }
-                } else {
-                    match run {
-                        Some((_, k)) if k == kind => {}
-                        Some((from, k)) => {
-                            draw(from, col, k);
-                            run = Some((col, kind));
-                        }
-                        None => run = Some((col, kind)),
-                    }
-                }
-                col += width;
-            }
-            if let Some((from, k)) = run {
-                draw(from, col, k);
-            }
-        }
-        doc.view.minimap = Some(Minimap { key, mesh, regions });
-    }
-    let Some(cached) = doc.view.minimap.as_ref() else {
-        return;
-    };
-    let mut mesh = cached.mesh.clone();
-    mesh.translate(map.min.to_vec2());
-    painter.add(egui::Shape::mesh(mesh));
-    let regions: Vec<(f32, String)> = cached
-        .regions
-        .iter()
-        .map(|(y, name)| (map.top() + y, name.clone()))
-        .collect();
-
-    // The part on screen.
-    let top_row = scroll.offset / scroll.row;
-    let top_line = scroll.folds.line_of(top_row as usize) as f32 + top_row.fract();
-    let bottom_row = ((scroll.offset + scroll.view) / scroll.row) as usize;
-    let shown_lines = (scroll.folds.line_of(bottom_row) as f32 - top_line).max(1.0);
-    let slider = Rect::from_min_size(
-        pos2(
-            map.left() + 1.0,
-            map.top() + (top_line - first as f32) * LINE,
-        ),
-        vec2(map.width() - 1.0, shown_lines * LINE),
-    );
-    let id = Id::unique(("vyron-minimap", doc.id, scroll.pane));
-    let r = ui.interact(map, id, Sense::click_and_drag());
-    let hot = r.hovered() || r.dragged();
-    painter.rect_filled(
-        slider,
-        0.0,
-        if hot {
-            mix(colors.background, colors.text, 0.12).gamma_multiply(0.7)
-        } else {
-            mix(colors.background, colors.text, 0.07).gamma_multiply(0.6)
-        },
-    );
-
-    // The names of the sections.
-    let font = FontId::proportional(10.0);
-    let mut last_y = f32::NEG_INFINITY;
-    for (y, name) in regions {
-        if y < last_y + 14.0 {
-            continue;
-        }
-        last_y = y;
-        let galley = painter.layout_no_wrap(name, font.clone(), colors.text);
-        let at = pos2(map.left() + 6.0, (y - 1.0).min(map.bottom() - 14.0));
-        let back = Rect::from_min_size(at - vec2(2.0, 1.0), galley.size() + vec2(4.0, 2.0));
-        painter.rect_filled(back, 3.0, colors.background.gamma_multiply(0.85));
-        painter.galley(at, galley, colors.text);
-    }
-
-    if let Some(pos) = r.interact_pointer_pos()
-        && (r.clicked() || r.dragged())
-    {
-        let line = first as f32 + (pos.y - map.top()) / LINE;
-        let line = (line.max(0.0) as usize).min(lines.saturating_sub(1));
-        let row = scroll.folds.row_of(line) as f32;
-        let half = scroll.view / scroll.row / 2.0;
-        let offset = ((row - half) * scroll.row).clamp(0.0, max_offset);
-        doc.view.scroll_to = Some(offset);
-        ui.ctx().request_repaint();
-    }
-    r.on_hover_cursor(egui::CursorIcon::Default);
-}
-
-/// One input event, while the editor has the keyboard.
-fn handle(
-    ui: &Ui,
-    doc: &mut Document,
-    event: &Event,
-    page: usize,
-    auto_close: bool,
-    folds: &Rows,
-    wrap: Option<usize>,
-) {
-    // Up and down go through the rows of the wrapped lines.
-    if let (
-        Event::Key {
-            key: key @ (Key::ArrowUp | Key::ArrowDown),
-            pressed: true,
-            modifiers,
-            ..
-        },
-        Some(cols),
-    ) = (event, wrap)
-        && !modifiers.alt
-        && !modifiers.ctrl
-        && !modifiers.command
-        && doc.buffer.caret_count() == 1
-        && move_wrapped(doc, folds, cols, modifiers.shift, *key == Key::ArrowDown)
-    {
-        return;
-    }
-    // Home and End go first to the ends of the row of a wrapped line.
-    if let (
-        Event::Key {
-            key: key @ (Key::Home | Key::End),
-            pressed: true,
-            modifiers,
-            ..
-        },
-        Some(cols),
-    ) = (event, wrap)
-        && !modifiers.alt
-        && !modifiers.ctrl
-        && !modifiers.command
-        && doc.buffer.caret_count() == 1
-        && row_edge(doc, cols, modifiers.shift, *key == Key::End)
-    {
-        return;
-    }
-    doc.view.wrap_goal = None;
-    let markdown = doc.language == vyron_core::Language::Markdown;
-    if let Event::PasteImage(image) = event {
-        // Saved beside the document by the workbench, a link put here.
-        if markdown {
-            doc.view.pasted_images.push(image.clone());
-        }
-        return;
-    }
-    let b = &mut doc.buffer;
-    b.lists = markdown;
-    match event {
-        Event::Text(text) => {
-            let text: String = text.chars().filter(|c| !c.is_control()).collect();
-            let mut chars = text.chars();
-            match (chars.next(), chars.next()) {
-                (Some(c), None) if auto_close => b.type_char(c),
-                _ if !text.is_empty() => b.insert(&text),
-                _ => {}
-            }
-        }
-        Event::Ime(egui::ImeEvent::Commit(text)) if !text.is_empty() => b.insert(text),
-        Event::Paste(text) => {
-            let text = text.replace("\r\n", "\n").replace('\r', "\n");
-            let link = markdown
-                .then(|| crate::markdown_tools::paste_link(&b.selected_text(), &text))
-                .flatten();
-            if let Some(link) = link
-                && b.caret_count() == 1
-            {
-                b.insert(&link);
-            } else if !text.is_empty() {
-                b.paste(&text);
-            }
-        }
-        Event::Copy => {
-            let text = b.copy();
-            if !text.is_empty() {
-                ui.ctx().copy_text(text);
-            }
-        }
-        Event::Cut => {
-            let text = b.cut();
-            if !text.is_empty() {
-                ui.ctx().copy_text(text);
-            }
-        }
-        Event::Key {
-            key,
-            pressed: true,
-            modifiers,
-            ..
-        } => key_pressed(b, *key, *modifiers, page, folds),
-        _ => {}
-    }
-}
-
-fn key_pressed(b: &mut vyron_editor::Buffer, key: Key, m: Modifiers, page: usize, folds: &Folds) {
-    let extend = m.shift;
-    // Words: Alt on macOS, Control elsewhere. Lines: Command on macOS.
-    let word = if cfg!(target_os = "macos") {
-        m.alt
-    } else {
-        m.ctrl
-    };
-    let mac_line = cfg!(target_os = "macos") && m.mac_cmd;
-    match key {
-        Key::ArrowLeft if mac_line => b.move_line_start(extend),
-        Key::ArrowRight if mac_line => b.move_line_end(extend),
-        Key::ArrowUp if mac_line => b.move_doc_start(extend),
-        Key::ArrowDown if mac_line => b.move_doc_end(extend),
-        Key::ArrowLeft => b.move_left(extend, word),
-        Key::ArrowRight => b.move_right(extend, word),
-        Key::ArrowUp => move_rows(b, folds, extend, -1),
-        Key::ArrowDown => move_rows(b, folds, extend, 1),
-        Key::PageUp => move_rows(b, folds, extend, -(page as isize)),
-        Key::PageDown => move_rows(b, folds, extend, page as isize),
-        Key::Home if m.command => b.move_doc_start(extend),
-        Key::End if m.command => b.move_doc_end(extend),
-        Key::Home => b.move_line_start(extend),
-        Key::End => b.move_line_end(extend),
-        Key::Enter if !m.command => b.newline(),
-        // Ctrl+T on macOS, as in the text fields of the system.
-        Key::T if cfg!(target_os = "macos") && m.ctrl && !m.mac_cmd => b.transpose_characters(),
-        Key::Backspace if mac_line => b.delete_to_line_start(),
-        Key::Delete if mac_line => b.delete_to_line_end(),
-        Key::Backspace if word => b.backspace_word(),
-        Key::Delete if word => b.delete_word(),
-        Key::Backspace => b.backspace(),
-        Key::Delete => b.delete(),
-        Key::Tab if m.shift => b.outdent(),
-        Key::Tab if !m.ctrl && !m.command => b.indent(),
-        // Escape: first back to one caret, then nothing selected.
-        Key::Escape if !b.single() => {
-            let at = b.selection().head;
-            b.set_caret(at, false);
-        }
-        _ => {}
-    }
-}
-
-/// The column on screen of each character of a line, and one past its end.
-fn screen_columns(chars: &[char], tab: usize) -> Vec<usize> {
-    let mut out = Vec::with_capacity(chars.len() + 1);
-    let mut col = 0;
-    for &c in chars {
-        out.push(col);
-        col += if c == '\t' { tab - col % tab } else { 1 };
-    }
-    out.push(col);
-    out
-}
-
-/// Moves the one caret a row up or down where a line is wrapped, keeping to
-/// its column on screen. Returns false where no wrapped line is involved:
-/// the usual move does then.
-fn move_wrapped(doc: &mut Document, rows: &Rows, cols: usize, extend: bool, down: bool) -> bool {
-    let tab = doc.buffer.indent.tab_size.max(1);
-    let rope = doc.buffer.rope();
-    let head = doc.buffer.selection().head;
-    let (line, col) = doc.buffer.caret_position();
-    // A line: its characters, where its rows start, their indent.
-    let cut = |l: usize| {
-        let chars: Vec<char> = rope.line(l).chars().collect();
-        let (breaks, indent) = crate::wrap::breaks(&chars, tab, cols);
-        let starts: Vec<usize> = std::iter::once(0).chain(breaks).collect();
-        let screen = screen_columns(&chars, tab);
-        (chars.len(), starts, indent, screen)
-    };
-    // The column on screen of a character on row `k`.
-    let x_of = |starts: &[usize], indent: usize, screen: &[usize], k: usize, c: usize| {
-        screen[c] - screen[starts[k]] + if k == 0 { 0 } else { indent }
-    };
-    let (_, starts, indent, screen) = cut(line);
-    let k = starts.partition_point(|s| *s <= col) - 1;
-    let goal = match doc.view.wrap_goal {
-        Some((at, goal)) if at == head => goal,
-        _ => x_of(&starts, indent, &screen, k, col),
-    };
-    let (to_line, to_row) = if down && k + 1 < starts.len() {
-        (line, k + 1)
-    } else if !down && k > 0 {
-        (line, k - 1)
-    } else {
-        let row = rows.row_of(line);
-        let next = if down {
-            let next = row + rows.count(line);
-            if next >= rows.rows(rope.len_lines()) {
-                return false;
-            }
-            rows.line_of(next)
-        } else if row == 0 {
-            return false;
-        } else {
-            rows.line_of(row - 1)
-        };
-        let n = rope.line_len(next);
-        // Neither line is wrapped: the usual move, which keeps its column.
-        if starts.len() == 1 && n <= cols {
-            return false;
-        }
-        let rows_of_next = if n > cols { cut(next).1.len() } else { 1 };
-        (next, if down { 0 } else { rows_of_next - 1 })
-    };
-    let (len, starts, indent, screen) = cut(to_line);
-    let from = starts[to_row];
-    // Up to the last character of the row, or the end of the last row.
-    let until = starts
-        .get(to_row + 1)
-        .map_or(len, |s| s.saturating_sub(1).max(from));
-    let mut c = from;
-    while c < until && x_of(&starts, indent, &screen, to_row, c + 1) <= goal {
-        c += 1;
-    }
-    let at = rope.line_to_char(to_line) + c;
-    doc.buffer.set_caret(at, extend);
-    doc.view.wrap_goal = Some((doc.buffer.selection().head, goal));
-    true
-}
-
-/// Moves the one caret to the start or the end of its row, on a wrapped
-/// line, unless it is there already: the usual Home and End do then.
-fn row_edge(doc: &mut Document, cols: usize, extend: bool, end: bool) -> bool {
-    let tab = doc.buffer.indent.tab_size.max(1);
-    let (line, col) = doc.buffer.caret_position();
-    let rope = doc.buffer.rope();
-    if rope.line_len(line) <= cols {
-        return false;
-    }
-    let chars: Vec<char> = rope.line(line).chars().collect();
-    let (breaks, _) = crate::wrap::breaks(&chars, tab, cols);
-    let k = breaks.partition_point(|b| *b <= col);
-    let to = if end {
-        // The last character of the row: the next one starts the next row.
-        match breaks.get(k) {
-            Some(next) => next - 1,
-            None => return false,
-        }
-    } else if k > 0 {
-        breaks[k - 1]
-    } else {
-        return false;
-    };
-    if to == col {
-        return false;
-    }
-    let at = rope.line_to_char(line) + to;
-    doc.buffer.set_caret(at, extend);
-    true
 }
 
 /// The rows of the editor: the folds, and the long lines cut to `cols`
@@ -2019,31 +1161,6 @@ fn rows_for(doc: &mut Document, cols: Option<usize>, tab: usize) -> Rows {
         doc.view.wrap.clone(),
         doc.buffer.rope().len_lines(),
     )
-}
-
-/// Moves up or down by rows: the lines of a folded block are stepped over.
-fn move_rows(b: &mut vyron_editor::Buffer, folds: &Folds, extend: bool, by: isize) {
-    if folds.is_empty() {
-        if by < 0 {
-            b.move_up(extend, by.unsigned_abs());
-        } else {
-            b.move_down(extend, by.unsigned_abs());
-        }
-        return;
-    }
-    let lines = b.rope().len_lines();
-    let line = b.caret_position().0;
-    let row = folds.row_of(line);
-    let last_row = folds.rows(lines) - 1;
-    if by < 0 {
-        let target = folds.line_of(row.saturating_sub(by.unsigned_abs()));
-        b.move_up(extend, (line - target).max(1));
-    } else if row == last_row {
-        b.move_line_end(extend);
-    } else {
-        let target = folds.line_of((row + by as usize).min(last_row));
-        b.move_down(extend, target - line);
-    }
 }
 
 /// Opens the folds that hide a caret, once the folds followed the text.
@@ -2093,6 +1210,8 @@ pub fn carets_out_of_folds(doc: &mut Document) {
 
 #[cfg(test)]
 mod tests {
+    use super::keys::{move_wrapped, row_edge};
+    use super::overview::ticks;
     use super::*;
 
     #[test]

@@ -1,7 +1,9 @@
 //! How a line is laid out: the hints and the colors of the language server,
 //! the squares of its colours, and where it wraps.
 
-use super::{Laid, Options, colorable, lay_out_rows, lay_out_window, long_window};
+use super::{
+    Laid, MINIMAP, Options, colorable, lay_out_rows, lay_out_window, line_spacing, long_window,
+};
 use crate::document::Document;
 use crate::inlay::{Hint, Hints};
 use crate::semantic::Semantic;
@@ -9,6 +11,55 @@ use egui::{FontId, Ui};
 use vyron_editor::Rope;
 use vyron_highlight::{self as highlight, Span};
 use vyron_panel::look::Palette;
+
+/// The sizes of a frame: a row, a character, and the margin.
+#[derive(Clone, Copy)]
+pub(super) struct Sizes {
+    /// The height of a row, and the width of a character.
+    pub row: f32,
+    pub char_w: f32,
+    /// The column of the folds, between the numbers and the text.
+    pub fold_w: f32,
+    /// The column of the breakpoints, after the marks of Git.
+    pub point_w: f32,
+    /// The whole margin.
+    pub gutter: f32,
+}
+
+impl Sizes {
+    pub(super) fn of(ui: &Ui, options: &Options, font: &FontId, lines: usize) -> Sizes {
+        let (row, char_w) = ui.fonts_mut(|f| (f.row_height(font), f.glyph_width(font, '0')));
+        let row = (row * line_spacing(options.line_height)).ceil();
+        let digits = lines.to_string().len().max(3);
+        let fold_w = (char_w * 1.8).round();
+        let point_w = (char_w * 1.9).round();
+        let gutter = if options.line_numbers {
+            (digits as f32 + 3.0) * char_w + fold_w + point_w
+        } else {
+            char_w * 1.5 + fold_w + point_w
+        };
+        Sizes {
+            row,
+            char_w,
+            fold_w,
+            point_w,
+            gutter,
+        }
+    }
+
+    /// With word wrap, the width of the text in columns, in an editor so
+    /// wide: the long lines are cut to it, and nothing scrolls to the side.
+    pub(super) fn columns(&self, options: &Options, width: f32) -> Option<usize> {
+        options.word_wrap.then(|| {
+            let map = if options.minimap && width > 420.0 {
+                MINIMAP
+            } else {
+                0.0
+            };
+            ((width - map - self.gutter - self.char_w - 14.0) / self.char_w).max(0.0) as usize
+        })
+    }
+}
 
 /// What the lines of a frame are laid out with.
 pub(super) struct Layout<'a> {
