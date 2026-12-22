@@ -134,10 +134,14 @@ fn format_on_save_with_clangd() {
     }
     h.key_press(Key::Escape);
     h.run();
+    // Escape gave the keyboard back to the text: what is typed goes there,
+    // before the save (typed after it, it would make the formatting void).
     h.event(Event::Text("int x;".into()));
+    h.run();
     h.state_mut().run(CommandId::Save);
     let formatted = |_: &Workbench| {
-        std::fs::read_to_string(&file).is_ok_and(|t| t.contains("int main() { return 0; }"))
+        std::fs::read_to_string(&file)
+            .is_ok_and(|t| t.contains("int x;") && t.contains("int main() { return 0; }"))
     };
     until(&mut h, "the formatted file", formatted);
     let _ = std::fs::remove_dir_all(dir);
