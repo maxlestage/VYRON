@@ -10,6 +10,8 @@
 //! - [`pattern`]: the regular expressions written in VYRON's code, compiled;
 //! - [`severity`]: how much a finding matters (review, threat model, health
 //!   of the project);
+//! - [`process`]: where a program of the computer is, and how to stop one
+//!   with all it started;
 //! - [`crash`]: the report written when VYRON panics.
 
 pub mod command;
@@ -23,6 +25,7 @@ pub mod log;
 pub mod paths;
 pub mod pattern;
 mod plain;
+pub mod process;
 pub mod regex_lab;
 pub mod search;
 pub mod severity;

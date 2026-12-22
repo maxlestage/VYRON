@@ -9,6 +9,8 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use vyron_core::Language;
+pub use vyron_core::process::find;
+use vyron_core::process::kill_tree;
 
 /// A way to run a snippet: a program and its arguments, where `{file}` is
 /// the snippet and `{bin}` the program it is compiled to.
@@ -176,26 +178,6 @@ pub fn runner(language: Language) -> Option<&'static Runner> {
     RUNNERS.iter().find(|r| r.language == language)
 }
 
-/// Where `program` is, from the folders of `PATH`.
-pub fn find(program: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    let suffixes: Vec<String> = if cfg!(windows) {
-        let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".EXE;.CMD;.BAT".into());
-        exts.split(';').map(|e| e.to_ascii_lowercase()).collect()
-    } else {
-        vec![String::new()]
-    };
-    for dir in std::env::split_paths(&path) {
-        for s in &suffixes {
-            let p = dir.join(format!("{program}{s}"));
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-    }
-    None
-}
-
 /// The first way of `runner` whose program is on the computer.
 pub fn available(runner: &Runner) -> Option<(Way, PathBuf)> {
     runner
@@ -275,27 +257,6 @@ fn text_of(kept: &Kept) -> String {
     kept.lock()
         .map(|k| String::from_utf8_lossy(&k).into_owned())
         .unwrap_or_default()
-}
-
-/// Stops a program and every program it started.
-pub(crate) fn kill_tree(child: &mut std::process::Child) {
-    let pid = child.id().to_string();
-    if cfg!(unix) {
-        // It leads a process group of its own: the whole group goes.
-        let _ = Command::new("kill")
-            // The POSIX form: `kill -KILL -<pid>` of procps does nothing.
-            .args(["-s", "KILL", "--", &format!("-{pid}")])
-            .stderr(Stdio::null())
-            .status();
-    } else if cfg!(windows) {
-        let _ = Command::new("taskkill")
-            .args(["/T", "/F", "/PID", &pid])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 /// Runs a command until it ends, `limit` passes or `cancel` is set.

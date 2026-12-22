@@ -150,7 +150,7 @@ pub fn suggest(root: &Path) -> Vec<Suggestion> {
                 .any(|e| e.path().extension().is_some_and(|x| x == "py"))
         });
     if python {
-        let program = if crate::playground::find("python3").is_some() {
+        let program = if vyron_core::process::find("python3").is_some() {
             "python3"
         } else {
             "python"
@@ -546,7 +546,7 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
     if let Err(e) = read {
         // A computer that cannot start a thread: the tests are stopped,
         // and the reason is what is left to read.
-        crate::playground::kill_tree(&mut child);
+        vyron_core::process::kill_tree(&mut child);
         let _ = child.wait();
         done.tail = e.to_string();
         return done;
@@ -573,7 +573,7 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
             Err(RecvTimeoutError::Timeout) => {}
         }
         if cancel.load(Ordering::Relaxed) {
-            crate::playground::kill_tree(&mut child);
+            vyron_core::process::kill_tree(&mut child);
             done.stopped = true;
             break;
         }
