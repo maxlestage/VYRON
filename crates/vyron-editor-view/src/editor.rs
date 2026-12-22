@@ -4,12 +4,14 @@
 //! lines costs no more than one of fifty. The text lives in the rope of the
 //! buffer; this widget turns input into buffer operations, and paints.
 
+use self::layout::Layout;
 use self::line::TextLine;
 use self::lit::Lit;
+use self::mouse::Mouse;
 use self::pills::Pills;
 use self::tail::Notes;
 use crate::document::{Document, Drag};
-use crate::fold::{self, Folds};
+use crate::fold::Folds;
 use crate::wrap::Rows;
 use egui::text::{CCursor, LayoutJob, TextFormat};
 use egui::{
@@ -21,13 +23,16 @@ use vyron_highlight::{self as highlight, Kind, Span};
 use vyron_panel::look::{MONO_ITALIC_FAMILY, Palette, mix};
 
 mod caret;
+mod layout;
 mod line;
 mod lit;
 mod margin;
 mod menu;
+mod mouse;
 mod pills;
 mod sticky;
 mod tail;
+mod under;
 
 /// How the editor looks and behaves, from the settings.
 #[derive(Debug, Clone, Copy)]
@@ -162,6 +167,13 @@ struct Frame<'a> {
     /// The sides of what is in view, on the screen.
     visible_left: f32,
     visible_right: f32,
+}
+
+impl Frame<'_> {
+    /// The row at `y` on the screen, among `rows`.
+    fn row_at(&self, y: f32, rows: usize) -> usize {
+        (((y - self.origin.y) / self.row).floor().max(0.0) as usize).min(rows - 1)
+    }
 }
 
 /// The commands of the menu of a right click in the editor.
@@ -900,116 +912,8 @@ pub fn show(
         ((avail.width() - map - gutter - char_w - 14.0) / char_w).max(0.0) as usize
     });
     let mut folds = rows_for(doc, want_cols, tab);
-    let wrap_cols = doc.view.wrap.columns();
     let rows = folds.rows(lines);
-    // The hints of the server; while the text has changed since they came,
-    // none on the lines of the carets, where they would be out of place.
-    let inlay = options.inlay_hints.then(|| doc.view.inlay.clone());
-    let stale_lines: Vec<usize> = match &inlay {
-        Some(h) if h.version != Some(doc.buffer.version()) => doc
-            .buffer
-            .selections()
-            .iter()
-            .map(|s| doc.buffer.rope().char_to_line(s.head))
-            .collect(),
-        _ => Vec::new(),
-    };
-    // The colors of the server; while the text has changed since they
-    // came, only when no line was added or removed, and not on the lines
-    // of the carets.
-    let semantic = options.semantic.then(|| doc.view.semantic.clone());
-    let semantic_lines: Vec<usize> = doc
-        .buffer
-        .selections()
-        .iter()
-        .map(|s| doc.buffer.rope().char_to_line(s.head))
-        .collect();
-    let version = doc.buffer.version();
-    let lines_now = doc.buffer.rope().len_lines();
-    let semantic_of = |line: usize| -> Option<&crate::semantic::Semantic> {
-        let s = semantic.as_ref()?;
-        match s.version {
-            Some((v, _)) if v == version => Some(s),
-            Some((_, n)) if n == lines_now && !semantic_lines.contains(&line) => Some(s),
-            _ => None,
-        }
-    };
-    let colored = |line: usize, spans: Vec<highlight::Span>| -> Vec<highlight::Span> {
-        match semantic_of(line) {
-            Some(s) => crate::semantic::overlay(&spans, &s.of_line(line)),
-            None => spans,
-        }
-    };
-    let hints_of = |line: usize| -> &[crate::inlay::Hint] {
-        match &inlay {
-            Some(h) if !stale_lines.contains(&line) => h.of_lines(line, line),
-            _ => &[],
-        }
-    };
-    // The colours written in the code, as hints of a square.
-    let style = doc
-        .path
-        .as_deref()
-        .is_some_and(vyron_insight::colors::is_style);
-    let swatches = |text: &str| -> Vec<crate::swatch::Found> {
-        if options.color_swatches && text.len() <= highlight::LONG_LINE {
-            crate::swatch::found(text, style)
-        } else {
-            Vec::new()
-        }
-    };
-    // A line laid out on its rows: cut where it wraps.
-    let lay = |ui: &Ui, text: &str, spans: &[Span], hints: &[crate::inlay::Hint]| -> Laid {
-        let found = swatches(text);
-        let merged;
-        let hints = if found.is_empty() {
-            hints
-        } else {
-            merged = crate::swatch::with_hints(hints, &found);
-            merged.as_slice()
-        };
-        let (breaks, indent) = match wrap_cols {
-            Some(cols) if text.chars().count() > cols => {
-                let chars: Vec<char> = text.chars().collect();
-                crate::wrap::breaks(&chars, tab, cols)
-            }
-            _ => (Vec::new(), 0),
-        };
-        lay_out_rows(
-            ui,
-            text,
-            tab,
-            &font,
-            colors,
-            spans,
-            hints,
-            &breaks,
-            indent,
-            (row, char_w),
-        )
-    };
-    // A long line (a minified file), without word wrap: laid out from its
-    // part in view, the rest of it never copied. Gives also that part and
-    // its first column.
-    let lay_long = |ui: &Ui, rope: &vyron_editor::Rope, line: usize, spans: &[Span]| {
-        if wrap_cols.is_some() {
-            return None;
-        }
-        let len = rope.line_len(line);
-        if len <= highlight::LONG_LINE {
-            return None;
-        }
-        let (lo, hi) = long_window(char_w, len);
-        let start = rope.line_to_char(line);
-        let shown = rope.slice(start + lo, start + hi);
-        let laid = Laid {
-            parts: vec![(0, lay_out_window(ui, &shown, lo, len, &font, colors, spans))],
-            indent: 0.0,
-            row,
-            len,
-        };
-        Some((laid, shown, lo))
-    };
+    let layout = Layout::of(doc, &options, colors, font, (row, char_w), tab);
 
     // Drawn on its card, of `colors.background`: the text area is not
     // painted again in the same colour.
@@ -1099,7 +1003,7 @@ pub fn show(
     }
     let scrolled = area.show_viewport(&mut child, |ui, viewport| {
         VIEW_X.with(|v| v.set(Some((viewport.min.x - gutter, viewport.max.x - gutter))));
-        let width = if wrap_cols.is_some() {
+        let width = if layout.wrap_cols.is_some() {
             viewport.width()
         } else {
             (gutter + doc.view.max_width + char_w * 8.0).max(viewport.width())
@@ -1112,38 +1016,30 @@ pub fn show(
         let response = ui
             .interact(rect, id, Sense::click_and_drag())
             .on_hover_cursor(egui::CursorIcon::Text);
-        // A right click on a word spelled wrong: its suggestions first.
-        if response.secondary_clicked() {
-            doc.view.spell_menu = None;
-            if options.spell
-                && let Some(pos) = response.interact_pointer_pos()
-            {
-                let r = (((pos.y - rect.min.y) / row).floor().max(0.0) as usize).min(rows - 1);
-                let line = folds.line_of(r);
-                let rope = doc.buffer.rope();
-                let text = rope.line(line);
-                let state = doc
-                    .view
-                    .highlight
-                    .start_of(line, language, |i| colorable(rope, i));
-                let (spans, _) = highlight::spans(&text, language, state);
-                let laid = lay(ui, &text, &[], hints_of(line));
-                let column = laid.column_at(r - folds.row_of(line), pos.x - rect.min.x - gutter);
-                doc.view.spell_menu =
-                    crate::spell::menu_at(&text, &spans, language, column, rope.line_to_char(line));
-            }
-        }
+        let origin = pos2(rect.min.x + gutter, rect.min.y);
+        let geometry = Frame {
+            options: &options,
+            colors,
+            id,
+            row,
+            char_w,
+            gutter,
+            fold_w,
+            point_w,
+            tab,
+            rect,
+            viewport,
+            origin,
+            visible_left: rect.min.x + viewport.min.x,
+            visible_right: rect.min.x + viewport.max.x,
+        };
+        mouse::spelling(ui, doc, &geometry, &layout, &folds, &response, rows);
         menu::show(&response, doc, &options, &mut output);
         doc.view.page_height = viewport.height();
-        let origin = pos2(rect.min.x + gutter, rect.min.y);
-
-        // ── Pointer ───────────────────────────────────────────────
-        let row_at = |y: f32| (((y - origin.y) / row).floor().max(0.0) as usize).min(rows - 1);
-        let line_at = |y: f32| folds.line_of(row_at(y));
+        let row_at = |y: f32| geometry.row_at(y, rows);
 
         // ── Sticky scroll: the first lines of the blocks the top of the
         // view is in stay there, over the text.
-        let top_y = rect.min.y + viewport.min.y;
         let sticky = if options.sticky_scroll && viewport.min.y > 0.5 && rows > 1 {
             sticky::lines(
                 doc,
@@ -1156,289 +1052,19 @@ pub fn show(
             doc.view.sticky = None;
             Vec::new()
         };
-        let sticky_bottom = top_y + sticky.len() as f32 * row;
-        let in_sticky = |pos: Pos2| pos.y < sticky_bottom;
-        let position_at = |ui: &Ui, doc: &Document, pos: Pos2| {
-            let line = line_at(pos.y);
-            let rope = doc.buffer.rope();
-            let laid = match lay_long(ui, rope, line, &[]) {
-                Some((laid, _, _)) => laid,
-                None => lay(ui, &rope.line(line), &[], hints_of(line)),
-            };
-            let k = row_at(pos.y).saturating_sub(folds.row_of(line));
-            let column = laid.column_at(k, pos.x - origin.x);
-            doc.buffer.rope().line_to_char(line) + column
-        };
-        // The marks of Git, at the left of the margin: a click opens the
-        // card of the block.
-        let marks_x = rect.min.x + viewport.min.x;
-        let hunks = doc.git.hunks.clone();
-        let hunk_at = |pos: Pos2| -> Option<usize> {
-            if pos.x > marks_x + 11.0 || hunks.is_empty() {
-                return None;
-            }
-            let line = line_at(pos.y);
-            let y_in = (pos.y - origin.y) / row - row_at(pos.y) as f32;
-            hunks.iter().position(|h| {
-                h.new.contains(&line)
-                    || h.new.is_empty()
-                        && (h.new.start == line && y_in < 0.35
-                            || h.new.start == line + 1 && y_in > 0.65)
-            })
-        };
-        if let Some(pos) = response.hover_pos()
-            && hunk_at(pos).is_some()
-        {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            if !ui.input(|i| i.pointer.any_down()) && doc.git.open.is_none() {
-                egui::Tooltip::always_open(
-                    ui.ctx().clone(),
-                    ui.layer_id(),
-                    id.with("marks-tip"),
-                    egui::PopupAnchor::Pointer,
-                )
-                .show(|ui| ui.label(options.gutter_help));
-            }
+
+        let mouse::Done {
+            fold: mut fold_click,
+            file_held,
+        } = Mouse {
+            f: &geometry,
+            layout: &layout,
+            folds: &folds,
+            response: &response,
+            sticky: &sticky,
+            rows,
         }
-        let mut on_mark = false;
-        let visible_left_of = |rect: Rect, viewport: Rect| rect.min.x + viewport.min.x;
-        if let Some(pos) = response.interact_pointer_pos()
-            && ui.input(|i| i.pointer.primary_pressed())
-            && let Some(i) = hunk_at(pos)
-        {
-            on_mark = true;
-            doc.git.open = if doc.git.open == Some(i) {
-                None
-            } else {
-                Some(i)
-            };
-            let h = &hunks[i];
-            let end = h.new.end.max(h.new.start + 1) - 1;
-            let bottom = origin.y + (folds.row_of(end) + folds.count(end)) as f32 * row;
-            let screen = ui.clip_rect();
-            doc.git.card_at = pos2(marks_x + 14.0, bottom.min(screen.max.y - 40.0) + 4.0);
-        }
-        // The column of the breakpoints: a click puts one or takes it away.
-        let points_x = marks_x + 11.0;
-        let on_points = |pos: Pos2| pos.x >= points_x && pos.x < points_x + point_w;
-        if let Some(pos) = response.interact_pointer_pos()
-            && !on_mark
-            && on_points(pos)
-            && ui.input(|i| i.pointer.primary_pressed())
-        {
-            on_mark = true;
-            doc.breakpoints.toggle(line_at(pos.y));
-            ui.ctx().request_repaint();
-        }
-        // The column of the folds: a click folds or opens the block of the line.
-        let fold_x = visible_left_of(rect, viewport) + gutter - char_w * 0.5 - fold_w;
-        let on_folds = |pos: Pos2| pos.x >= fold_x && pos.x < fold_x + fold_w;
-        let mut fold_click = None;
-        if let Some(pos) = response.interact_pointer_pos()
-            && !on_mark
-            && on_folds(pos)
-            && ui.input(|i| i.pointer.primary_pressed())
-        {
-            let line = line_at(pos.y);
-            if folds.folded_at(line).is_some() || fold::foldable(doc.buffer.rope(), line, tab) {
-                on_mark = true;
-                fold_click = Some(line);
-            }
-        }
-        // A square of a colour: its picker opens.
-        if options.color_swatches
-            && let Some(pos) = response.interact_pointer_pos()
-            && !on_mark
-            && !in_sticky(pos)
-            && pos.x >= origin.x
-            && ui.input(|i| i.pointer.primary_pressed())
-        {
-            let line = line_at(pos.y);
-            let text = doc.buffer.rope().line(line);
-            let found = swatches(&text);
-            if !found.is_empty() {
-                let laid = lay(ui, &text, &[], hints_of(line));
-                let top = origin.y + folds.row_of(line) as f32 * row;
-                let size = vec2(char_w * 2.0 * crate::swatch::SCALE + 2.0, row);
-                let hit = found.iter().find(|f| {
-                    let p = laid.pos(f.column);
-                    Rect::from_min_size(pos2(origin.x + p.x - 1.0, top + p.y), size).contains(pos)
-                });
-                if let Some(f) = hit {
-                    on_mark = true;
-                    let now = ui.input(|i| i.time);
-                    let start = doc.buffer.rope().line_to_char(line);
-                    doc.view.color_pick = Some(crate::swatch::Pick::new(
-                        f,
-                        start,
-                        doc.buffer.version(),
-                        pos + vec2(6.0, row * 0.8),
-                        now,
-                    ));
-                }
-            }
-        }
-        // A click on a line that stays at the top goes there.
-        if let Some(pos) = response.interact_pointer_pos()
-            && !on_mark
-            && in_sticky(pos)
-            && ui.input(|i| i.pointer.primary_pressed())
-        {
-            on_mark = true;
-            let k = (((pos.y - top_y) / row).floor().max(0.0) as usize).min(sticky.len() - 1);
-            let line = sticky[k];
-            let text = doc.buffer.rope().line(line);
-            let column = text.chars().take_while(|c| c.is_whitespace()).count();
-            let at = doc.buffer.position_at(line, column);
-            doc.buffer.set_caret(at, false);
-            // The line where it was, under the lines around it.
-            doc.view.scroll_to = Some((folds.row_of(line) as f32 - k as f32) * row);
-            response.request_focus();
-            ui.ctx().request_repaint();
-        }
-        // The column under the pointer, even past the end of the line.
-        let column_at = |pos: Pos2| ((pos.x - origin.x) / char_w).round().max(0.0) as usize;
-        let pressed = ui.input(|i| i.pointer.primary_pressed());
-        let (shift, alt) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
-        if let Some(pos) = response.interact_pointer_pos().filter(|_| !on_mark) {
-            if response.triple_clicked() && !alt {
-                doc.buffer.select_line(line_at(pos.y));
-            } else if response.double_clicked() && !alt {
-                let at = position_at(ui, doc, pos);
-                doc.buffer.select_word_at(at);
-            } else if pressed && (response.is_pointer_button_down_on() || response.clicked()) {
-                // (A quick tap can press and release within one frame.)
-                let at = position_at(ui, doc, pos);
-                if alt && shift {
-                    // A column: one selection on each line.
-                    let from = (line_at(pos.y), column_at(pos));
-                    doc.view.drag = Drag::Column(from.0, from.1);
-                    doc.buffer.select_columns(from, from);
-                } else if alt {
-                    doc.view.drag = Drag::Caret;
-                    doc.buffer.toggle_caret(at);
-                } else {
-                    let selected = doc.buffer.selection().range();
-                    let command = ui.input(|i| i.modifiers.command);
-                    if !shift
-                        && !command
-                        && doc.buffer.caret_count() == 1
-                        && selected.start < at
-                        && at < selected.end
-                    {
-                        // In the selection: it may be carried elsewhere.
-                        doc.view.drag = Drag::Move(selected.start, selected.end);
-                    } else {
-                        doc.view.drag = Drag::Text;
-                        doc.buffer.set_caret(at, shift);
-                        if command && !shift {
-                            output.go_to = Some(at);
-                        }
-                    }
-                }
-                response.request_focus();
-            } else if response.dragged() {
-                match doc.view.drag {
-                    Drag::Text => {
-                        let at = position_at(ui, doc, pos);
-                        doc.buffer.set_caret(at, true);
-                    }
-                    Drag::Column(line, column) => {
-                        doc.buffer
-                            .select_columns((line, column), (line_at(pos.y), column_at(pos)));
-                    }
-                    Drag::Caret => {}
-                    Drag::Move(..) => {
-                        doc.view.drop_at = Some(position_at(ui, doc, pos));
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                    }
-                }
-                doc.view.scroll_to_caret = !matches!(doc.view.drag, Drag::Move(..));
-            }
-            doc.view.last_activity = ui.input(|i| i.time);
-        }
-        if let Drag::Move(from, to) = doc.view.drag {
-            if response.drag_stopped() {
-                // Let go: the text goes there; Ctrl (Option) copies it.
-                let copy = ui.input(|i| {
-                    if cfg!(target_os = "macos") {
-                        i.modifiers.alt
-                    } else {
-                        i.modifiers.ctrl
-                    }
-                });
-                if let Some(at) = doc.view.drop_at.take()
-                    && doc.buffer.move_text(from..to, at, copy)
-                {
-                    output.changed = true;
-                }
-                doc.view.drag = Drag::Text;
-            } else if response.clicked() {
-                // A click in the selection, without a drag: the caret.
-                if let Some(pos) = response.interact_pointer_pos() {
-                    let at = position_at(ui, doc, pos);
-                    doc.buffer.set_caret(at, false);
-                }
-                doc.view.drop_at = None;
-                doc.view.drag = Drag::Text;
-            }
-        }
-        // A file of the explorer held over the text with Shift: a line shows
-        // where it would go; let go, it is written there as the language
-        // wants it (`<img>`, `![…](…)`, `import`…), its path alone with Alt
-        // too. Without Shift, it opens (see the view).
-        let (shift, alt) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
-        let file_held = shift
-            && response
-                .dnd_hover_payload::<crate::files::Dragged>()
-                .is_some();
-        if file_held && let Some(pos) = ui.ctx().pointer_latest_pos() {
-            doc.view.drop_at = Some(position_at(ui, doc, pos));
-        }
-        if shift
-            && let Some(dropped) = response.dnd_release_payload::<crate::files::Dragged>()
-            && let Some(pos) = ui.ctx().pointer_latest_pos()
-        {
-            let at = position_at(ui, doc, pos);
-            let from = doc
-                .path
-                .as_ref()
-                .and_then(|p| p.parent())
-                .map(std::path::Path::to_path_buf)
-                .unwrap_or_default();
-            let text = if alt {
-                vyron_core::paths::relative(&from, &dropped.0)
-            } else {
-                vyron_core::paths::dropped(doc.language, &from, &dropped.0)
-            };
-            let n = text.chars().count();
-            doc.buffer.replace_with_caret(at..at, &text, n);
-            doc.view.drop_at = None;
-            output.changed = true;
-            response.request_focus();
-        } else if !file_held && !matches!(doc.view.drag, Drag::Move(..)) {
-            doc.view.drop_at = None;
-        }
-        if response.clicked() {
-            response.request_focus();
-        }
-        if let Some(pos) = response.hover_pos()
-            && pos.x >= origin.x
-            && pos.y < origin.y + rows as f32 * row
-            && !in_sticky(pos)
-        {
-            let at = position_at(ui, doc, pos);
-            let line = line_at(pos.y);
-            // Past the end of the line, nothing is under the pointer.
-            let end = doc.buffer.rope().line_to_char(line) + doc.buffer.rope().line_len(line);
-            if at < end || at == end && pos.x < origin.x + char_w {
-                output.hover = Some((at, pos));
-            }
-            if ui.input(|i| i.modifiers.command) {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                output.link_hover = Some(at);
-            }
-        }
+        .show(ui, doc, &mut output);
 
         // ── Keyboard ──────────────────────────────────────────────
         let focused = response.has_focus();
@@ -1469,7 +1095,15 @@ pub fn show(
                 if let Event::Text(t) = &event {
                     output.typed = t.chars().last();
                 }
-                handle(ui, doc, &event, page, options.auto_close, &folds, wrap_cols);
+                handle(
+                    ui,
+                    doc,
+                    &event,
+                    page,
+                    options.auto_close,
+                    &folds,
+                    layout.wrap_cols,
+                );
             }
             output.changed = doc.buffer.version() != before;
             if output.changed {
@@ -1525,83 +1159,7 @@ pub fn show(
             .map(|s| doc.buffer.rope().char_to_line(s.head))
             .collect();
         caret_lines.dedup();
-        let visible_left = rect.min.x + viewport.min.x;
-        let visible_right = rect.min.x + viewport.max.x;
-        let geometry = Frame {
-            options: &options,
-            colors,
-            id,
-            row,
-            char_w,
-            gutter,
-            fold_w,
-            point_w,
-            tab,
-            rect,
-            viewport,
-            origin,
-            visible_left,
-            visible_right,
-        };
-
-        // The line where the program stopped.
-        if let Some(l) = options.debug_line.filter(|l| (first..last).contains(l))
-            && !folds.is_hidden(l)
-        {
-            let y = origin.y + folds.row_of(l) as f32 * row;
-            painter.rect_filled(
-                Rect::from_min_max(
-                    pos2(visible_left, y),
-                    pos2(visible_right, y + folds.count(l) as f32 * row),
-                ),
-                0.0,
-                colors.warning.gamma_multiply(0.16),
-            );
-        }
-        // The two sides of the conflicts of a merge.
-        let conflicts = doc.view.conflicts.list.clone();
-        if !conflicts.is_empty() {
-            for l in (first..last).filter(|l| !folds.is_hidden(*l)) {
-                if let Some(tint) = crate::conflict::tint(&conflicts, l, colors) {
-                    let y = origin.y + folds.row_of(l) as f32 * row;
-                    painter.rect_filled(
-                        Rect::from_min_max(
-                            pos2(visible_left, y),
-                            pos2(visible_right, y + folds.count(l) as f32 * row),
-                        ),
-                        0.0,
-                        tint,
-                    );
-                }
-            }
-        }
-        if options.highlight_current_line {
-            for &l in caret_lines.iter().filter(|l| (first..last).contains(*l)) {
-                let y = origin.y + folds.row_of(l) as f32 * row;
-                painter.rect_filled(
-                    Rect::from_min_max(
-                        pos2(visible_left, y),
-                        pos2(visible_right, y + folds.count(l) as f32 * row),
-                    ),
-                    0.0,
-                    colors.line_highlight,
-                );
-            }
-        }
-
-        // The rulers: a thin line down the view at each column chosen.
-        let ruler = mix(colors.background, colors.text_muted, 0.28);
-        for &col in options.rulers.iter().filter(|c| **c > 0) {
-            let x = (origin.x + f32::from(col) * char_w).round() + 0.5;
-            if x > visible_left + gutter && x < visible_right {
-                let top = rect.min.y + viewport.min.y;
-                painter.line_segment(
-                    [pos2(x, top), pos2(x, top + viewport.height())],
-                    Stroke::new(1.0, ruler),
-                );
-            }
-        }
-
+        under::show(&painter, &geometry, doc, &folds, first..last, &caret_lines);
         let lit = Lit::of(doc, &options, tab, ui.input(|i| i.modifiers.command));
         let rope = doc.buffer.rope();
         let mut state = doc
@@ -1656,7 +1214,7 @@ pub fn show(
             // A long line: its part in view only, from its column
             // `first_col`; not coloured, nor its words checked.
             let (laid, text, first_col, spans, long) =
-                match lay_long(ui, rope, line, &colored(line, Vec::new())) {
+                match layout.lay_long(ui, rope, line, &layout.colored(line, Vec::new())) {
                     Some((laid, shown, first_col)) => {
                         doc.view.highlight.note(line + 1, state);
                         (laid, shown, first_col, Vec::new(), true)
@@ -1666,8 +1224,8 @@ pub fn show(
                         let (spans, next) = highlight::spans(&text, language, state);
                         doc.view.highlight.note(line + 1, next);
                         state = next;
-                        let spans = colored(line, spans);
-                        let laid = lay(ui, &text, &spans, hints_of(line));
+                        let spans = layout.colored(line, spans);
+                        let laid = layout.lay(ui, line, &text, &spans);
                         (laid, text, 0, spans, false)
                     }
                 };
@@ -1688,7 +1246,7 @@ pub fn show(
                 &geometry,
                 &lit,
                 rope,
-                semantic_of(line),
+                layout.semantic_of(line),
                 &mut indent,
             ));
             let closer = folded_to.map(|end| rope.line(end));
@@ -1782,10 +1340,10 @@ pub fn show(
                         ui,
                         text,
                         tab,
-                        &font,
+                        &layout.font,
                         colors,
-                        &colored(line, spans),
-                        hints_of(line),
+                        &layout.colored(line, spans),
+                        layout.hints_of(line),
                     )
                 },
             );
