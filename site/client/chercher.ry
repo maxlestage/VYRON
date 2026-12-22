@@ -30,9 +30,9 @@ fn _dans(ligne aiguille n casse mot i acc) =
 fn _debuts(etat ligne) = _dans(ligne etat.q len(etat.q) etat.casse etat.mot 0 [])
 
 # Every match of the code: [line start].
-fn toutes(etat) = etat.lignes.enumerate.fold([]) { |acc [k ligne]| acc + _debuts(etat ligne).map { |d| [k d] } }
+fn toutes(etat) = etat.lignes.enumerate.fold([] fn(acc [k ligne]) = acc + _debuts(etat ligne).map(fn(d) = [k d]))
 
-fn _remplacer_dans(ligne debuts n par) = debuts.reverse.fold(ligne) { |l d| slice(l 0 d) + par + slice(l d + n len(l)) }
+fn _remplacer_dans(ligne debuts n par) = debuts.reverse.fold(ligne fn(l d) = slice(l 0 d) + par + slice(l d + n len(l)))
 
 fn _total(etat) = len(toutes(etat))
 
@@ -56,7 +56,7 @@ fn update(etat message) = match message
   Touche(_) -> etat
   Un -> match get(toutes(etat) etat.cur)
     Some([k d]) -> do
-      lignes = etat.lignes.enumerate.map { |[j l]| if j == k then _remplacer_dans(l [d] len(etat.q) etat.r) else l }
+      lignes = etat.lignes.enumerate.map(fn([j l]) = if j == k then _remplacer_dans(l [d] len(etat.q) etat.r) else l)
       etat2 = {..etat lignes: lignes note: Some(1)}
       n = _total(etat2)
       {..etat2 cur: (if n == 0 then 0 else etat.cur % n)}
@@ -65,7 +65,7 @@ fn update(etat message) = match message
   end
   Tous -> do
     n = _total(etat)
-    lignes = etat.lignes.map { |l| _remplacer_dans(l _debuts(etat l) len(etat.q) etat.r) }
+    lignes = etat.lignes.map(fn(l) = _remplacer_dans(l _debuts(etat l) len(etat.q) etat.r))
     if n == 0 then etat else {..etat lignes: lignes cur: 0 note: Some(n)}
   end
   Rendre -> {..etat lignes: etat.t.code cur: 0 note: None}
@@ -76,17 +76,15 @@ end
 fn _ligne(etat k ligne premier) = do
   n = len(etat.q)
   debuts = _debuts(etat ligne)
-  bornes = [0] + debuts.map { |d| d + n }
-  morceaux = debuts.enumerate.fold([]) { |acc [j d]|
-    acc + [slice(ligne bornes[j] d) h("mark" {class: (if premier + j == etat.cur then "cur" else "")}, [slice(ligne d d + n)])]
-  }
+  bornes = [0] + debuts.map(fn(d) = d + n)
+  morceaux = debuts.enumerate.fold([] fn(acc [j d]) = acc + [slice(ligne bornes[j] d) h("mark" {class: (if premier + j == etat.cur then "cur" else "")}, [slice(ligne d d + n)])])
   fin = slice(ligne bornes[len(debuts)] len(ligne))
   div({class: "ch-line"}, [span({class: "ch-num" "aria-hidden": "true"}, ["{k + 1}"]) h("code", morceaux + [fin])])
 end
 
 fn _lignes(etat) = do
-  comptes = etat.lignes.map { |l| len(_debuts(etat l)) }
-  etat.lignes.enumerate.map { |[k l]| _ligne(etat k l comptes.take(k).fold(0) { |a b| a + b }) }
+  comptes = etat.lignes.map(fn(l) = len(_debuts(etat l)))
+  etat.lignes.enumerate.map(fn([k l]) = _ligne(etat k l comptes.take(k).fold(0 fn(a b) = a + b)))
 end
 
 fn _bascule(actif titre texte message) = button({type: "button" class: (if actif then "ch-opt on" else "ch-opt") "aria-pressed": (if actif then "true" else "false") title: titre "data-g": texte on_click: message}, [span({class: "sr-only"}, [titre])])

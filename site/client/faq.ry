@@ -19,10 +19,10 @@ fn _plat(texte) = texte
 ## The questions that hold every word typed, with their number.
 fn _trouvees(etat) = do
   mots = split(_plat(etat.q))
-  etat.faq.enumerate.filter { |[_ [q r]]|
+  etat.faq.enumerate.filter(fn([_ [q r]])
     texte = _plat(q + " " + r)
-    mots.all { |m| contains(texte m) }
-  }
+    mots.all(fn(m) = contains(texte m))
+  end)
 end
 
 fn update(etat message) = match message
@@ -53,7 +53,7 @@ fn view(etat) = do
       if etat.q == "" then span([]) else button({type: "button" class: "faq-clear" "aria-label": "×" on_click: Vider}, ["×"])
     ])
     p({class: "faq-count" role: "status"}, ["{len(trouvees)} / {len(etat.faq)} {t.sur}"])
-    if trouvees == [] then p({class: "faq-none"}, [t.aucune]) else div({class: "faq"} trouvees.map { |x| _question(etat x) })
+    if trouvees == [] then p({class: "faq-none"}, [t.aucune]) else div({class: "faq"} trouvees.map(fn(x) = _question(etat x)))
   ])
 end
 

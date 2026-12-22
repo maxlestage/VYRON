@@ -77,7 +77,7 @@ fr = {
     ["Quand sortira-t-il ?" "Sept phases sur dix sont terminées : l'éditeur, les langages, le terminal, Git, le débogueur et l'IA marchent déjà. Les fonctionnalités exclusives ont commencé avec Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project Graph, Project Memory, Visual Pipeline, Regex Lab, le client HTTP, Code Tours, Performance Observatory, Build Flow, Parallel Workspaces, Knowledge Map, Log Lens, Data Viewer, Env Inspector, Work Journal, Code Playground, Unicode Guard, Test Radar, Color Studio, Changelog Writer, Repo Weight, Port Monitor, Database Studio, Security Scanner, Decoder, Web Security Check, Game Studio, AI Shell, AI Review, AI Translate, Secret History, Threat Model, Security Lab, Model Studio, Security Toolkit, le correcteur orthographique, et MySQL, la comparaison de schémas et l'audit dans Database Studio ; restent la fin des extensions, les autres exclusivités et la mise en production. Il n'y a pas de date : la première version professionnelle sortira quand tous les critères de la feuille de route seront remplis."]
     ["Comment signaler un bug ?" "Dans VYRON, menu Aide › Signaler un bug… : décrivez ce qui s'est passé, cochez si vous voulez joindre les dernières lignes du journal et le dernier rapport de plantage, puis relisez exactement ce qui sera envoyé. Le rapport s'ouvre comme un ticket sur GitHub, où vous l'envoyez vous-même : VYRON n'envoie rien. Aucun texte de vos fichiers n'y figure, et votre dossier personnel, votre nom d'utilisateur, les adresses e-mail et les clés sont masqués."]
     ["Quelle est sa licence ?" "Propriétaire : tous droits réservés. Le code source est public pour être lu, mais aucune licence d'utilisation, de copie ou de redistribution n'est accordée sans autorisation écrite."]
-    ["Qu'est-ce que RYTHME ?" "Un langage de programmation que VYRON prendra en charge nativement : coloration, autocomplétion, diagnostics et outils dédiés. Ce site est d'ailleurs écrit en Rythme, avec le framework web Facile."]
+    ["Qu'est-ce que RYTHME ?" "Un langage de programmation que VYRON prend en charge nativement : coloration, autocomplétion, diagnostics, débogueur, tests et tâches du projet. Ce site est d'ailleurs écrit en Rythme, avec le framework web Facile."]
   ]
   faq_recherche: {placeholder: "Rechercher une question…" aucune: "Aucune question ne correspond." label: "Rechercher dans la FAQ" sur: "questions"}
   faq_plus: "Une autre question ? Posez-la sur GitHub."
@@ -120,7 +120,7 @@ fr = {
   ]
   ambitions_titre: "Les ambitions de VYRON"
   ecosysteme_titre: "Le même écosystème"
-  ecosysteme: [["Rythme" "Le langage de programmation, que VYRON prendra en charge nativement."] ["Facile" "Le framework web de Rythme, qui sert ce site."] ["RYFORGE" "Le buildpack qui met les applications Rythme en ligne."]]
+  ecosysteme: [["Rythme" "Le langage de programmation, que VYRON prend en charge nativement."] ["Facile" "Le framework web de Rythme, qui sert ce site."] ["RYFORGE" "Le buildpack qui met les applications Rythme en ligne."]]
   essai_eyebrow: "À vous"
   essai_titre: "Essayez le terminal et le débogueur."
   essai_lead: "Deux îlots écrits en Rythme et compilés en WebAssembly : tapez une commande, ou avancez pas à pas dans un programme Rust."
@@ -445,7 +445,7 @@ fr = {
     {icone: "eclair" titre: "Neovim, si vous le voulez" texte: "Votre Neovim et tous ses plugins, fluide comme Neovide : défilement, curseur à traînée, ombres, serveur distant, WSL, thème." chemin: "/extensions" ancre: "extensions"}
     {icone: "puzzle" titre: "Extensions" texte: "En WebAssembly, isolées, avec les seules permissions accordées ; un catalogue livré, d'autres en ligne lues seulement sur un clic et vérifiées par SHA-256, un SDK Rust et une API 1.0 versionnée." chemin: "/extensions" ancre: "extensions"}
     {icone: "cerveau" titre: "Agent autonome" texte: "Une tâche menée seule : il trouve les définitions et les usages, et le code par son sens si vous le souhaitez. Chaque commande avec votre accord, chaque changement annulable. Avec « Relire d'abord », il propose : vous acceptez ou refusez chaque morceau avant que le disque change. Pour corriger, il prouve : les tests du fichier avant et après, ceux que Test Radar sait instables ou lents signalés." chemin: "/ai" ancre: "ia"}
-    {icone: "insecte" titre: "Débogueur" texte: "lldb-dap, GDB, debugpy : points d'arrêt, pas à pas, valeurs au bout des lignes." chemin: "/tools" ancre: "essai"}
+    {icone: "insecte" titre: "Débogueur" texte: "lldb-dap, GDB, debugpy, Rythme : points d'arrêt, pas à pas, valeurs au bout des lignes." chemin: "/tools" ancre: "essai"}
     {icone: "telecharger" titre: "Version de test" texte: "Linux, Windows et macOS, compilée à chaque modification." chemin: "/download" ancre: "essayer"}
     {icone: "eclair" titre: "Fichiers géants" texte: "Un million de lignes en 468 ms, et une limite claire." chemin: "/performance" ancre: "taille"}
     {icone: "etincelle" titre: "Serveurs de langage" texte: "Erreurs en direct, aide au survol, F12 et F2." chemin: "/features" ancre: "comprendre"}
@@ -602,7 +602,7 @@ en = {
     ["When will it be released?" "Seven phases of ten are done: the editor, the languages, the terminal, Git, the debugger and the AI already work. The exclusive features have begun with the Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project Graph, Project Memory, Visual Pipeline, Regex Lab, the HTTP client, Code Tours, Performance Observatory, Build Flow, Parallel Workspaces, Knowledge Map, Log Lens, Data Viewer, Env Inspector, Work Journal, Code Playground, Unicode Guard, Test Radar, Color Studio, Changelog Writer, Repo Weight, Port Monitor, Database Studio, Security Scanner, Decoder, Web Security Check, Game Studio, AI Shell, AI Review, AI Translate, Secret History, Threat Model, Security Lab, Model Studio, Security Toolkit, the spell checker, and MySQL, schema comparison and the audit in Database Studio; the end of the extensions, the other exclusives and production remain. There is no date: the first professional release will ship when every criterion of the roadmap is met."]
     ["How do I report a bug?" "In VYRON, Help › Report a Bug…: describe what happened, tick whether to join the last lines of the log and the last crash report, then read exactly what will be sent. The report opens as an issue on GitHub, where you send it yourself: VYRON sends nothing. No text of your files is in it, and your home folder, user name, e-mail addresses and keys are hidden."]
     ["What is its license?" "Proprietary: all rights reserved. The source code is public to be read, but no license to use, copy or redistribute it is granted without written permission."]
-    ["What is RYTHME?" "A programming language that VYRON will support natively: highlighting, completion, diagnostics and dedicated tools. This very site is written in Rythme, with the Facile web framework."]
+    ["What is RYTHME?" "A programming language that VYRON supports natively: highlighting, completion, diagnostics, debugger, tests and project tasks. This very site is written in Rythme, with the Facile web framework."]
   ]
   faq_recherche: {placeholder: "Search for a question…" aucune: "No question matches." label: "Search the FAQ" sur: "questions"}
   faq_plus: "Another question? Ask it on GitHub."
@@ -645,7 +645,7 @@ en = {
   ]
   ambitions_titre: "The ambitions of VYRON"
   ecosysteme_titre: "The same ecosystem"
-  ecosysteme: [["Rythme" "The programming language, which VYRON will support natively."] ["Facile" "The web framework of Rythme, which serves this site."] ["RYFORGE" "The buildpack that puts Rythme applications online."]]
+  ecosysteme: [["Rythme" "The programming language, which VYRON supports natively."] ["Facile" "The web framework of Rythme, which serves this site."] ["RYFORGE" "The buildpack that puts Rythme applications online."]]
   essai_eyebrow: "Your turn"
   essai_titre: "Try the terminal and the debugger."
   essai_lead: "Two islands written in Rythme and compiled to WebAssembly: type a command, or step through a Rust program."
@@ -970,7 +970,7 @@ en = {
     {icone: "eclair" titre: "Neovim, if you want it" texte: "Your Neovim and all its plugins, as smooth as Neovide: scrolling, a trailing cursor, shadows, a remote server, WSL, themes." chemin: "/extensions" ancre: "extensions"}
     {icone: "puzzle" titre: "Extensions" texte: "In WebAssembly, isolated, with only the permissions granted; a catalog that comes with it, more online read only on a click and checked by SHA-256, a Rust SDK and a versioned API 1.0." chemin: "/extensions" ancre: "extensions"}
     {icone: "cerveau" titre: "Autonomous agent" texte: "A task carried out alone: it finds definitions and uses, and code by its meaning if you wish. Every command with your approval, every change undoable. With “Review first”, it proposes: you accept or refuse each piece before the disk changes. To fix, it proves: the tests of the file before and after, those Test Radar knows as unstable or slow pointed out." chemin: "/ai" ancre: "ia"}
-    {icone: "insecte" titre: "Debugger" texte: "lldb-dap, GDB, debugpy: breakpoints, stepping, values at the end of lines." chemin: "/tools" ancre: "essai"}
+    {icone: "insecte" titre: "Debugger" texte: "lldb-dap, GDB, debugpy, Rythme: breakpoints, stepping, values at the end of lines." chemin: "/tools" ancre: "essai"}
     {icone: "telecharger" titre: "Test build" texte: "Linux, Windows and macOS, built on every change." chemin: "/download" ancre: "essayer"}
     {icone: "eclair" titre: "Huge files" texte: "A million lines in 468 ms, and a clear limit." chemin: "/performance" ancre: "taille"}
     {icone: "etincelle" titre: "Language servers" texte: "Live errors, help on hover, F12 and F2." chemin: "/features" ancre: "comprendre"}
@@ -1127,7 +1127,7 @@ es = {
     ["¿Cuándo saldrá?" "Siete fases de diez están terminadas: el editor, los lenguajes, el terminal, Git, el depurador y la IA ya funcionan. Las funciones exclusivas han empezado con Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project Graph, Project Memory, Visual Pipeline, Regex Lab, el cliente HTTP, Code Tours, Performance Observatory, Build Flow, Parallel Workspaces, Knowledge Map, Log Lens, Data Viewer, Env Inspector, Work Journal, Code Playground, Unicode Guard, Test Radar, Color Studio, Changelog Writer, Repo Weight, Port Monitor, Database Studio, Security Scanner, Decoder, Web Security Check, Game Studio, AI Shell, AI Review, AI Translate, Secret History, Threat Model, Security Lab, Model Studio, Security Toolkit, el corrector ortográfico, y MySQL, la comparación de esquemas y la auditoría en Database Studio; quedan el final de las extensiones, las demás exclusivas y la puesta en producción. No hay fecha: la primera versión profesional saldrá cuando se cumplan todos los criterios de la hoja de ruta."]
     ["¿Cómo informo de un error?" "En VYRON, Ayuda › Informar de un error…: describe lo que pasó, marca si quieres adjuntar las últimas líneas del registro y el último informe de fallo, y relee exactamente lo que se enviará. El informe se abre como una incidencia en GitHub, donde lo envías tú: VYRON no envía nada. No contiene ningún texto de tus archivos, y tu carpeta personal, tu nombre de usuario, las direcciones de correo y las claves quedan ocultos."]
     ["¿Cuál es su licencia?" "Propietaria: todos los derechos reservados. El código fuente es público para leerlo, pero no se concede ninguna licencia de uso, copia o redistribución sin permiso por escrito."]
-    ["¿Qué es RYTHME?" "Un lenguaje de programación que VYRON admitirá de forma nativa: resaltado, autocompletado, diagnósticos y herramientas propias. Este sitio está escrito en Rythme, con el framework web Facile."]
+    ["¿Qué es RYTHME?" "Un lenguaje de programación que VYRON admite de forma nativa: resaltado, autocompletado, diagnósticos, depurador, tests y tareas del proyecto. Este sitio está escrito en Rythme, con el framework web Facile."]
   ]
   faq_recherche: {placeholder: "Buscar una pregunta…" aucune: "Ninguna pregunta coincide." label: "Buscar en la FAQ" sur: "preguntas"}
   faq_plus: "¿Otra pregunta? Hazla en GitHub."
@@ -1170,7 +1170,7 @@ es = {
   ]
   ambitions_titre: "Las ambiciones de VYRON"
   ecosysteme_titre: "El mismo ecosistema"
-  ecosysteme: [["Rythme" "El lenguaje de programación, que VYRON admitirá de forma nativa."] ["Facile" "El framework web de Rythme, que sirve este sitio."] ["RYFORGE" "El buildpack que pone en línea las aplicaciones Rythme."]]
+  ecosysteme: [["Rythme" "El lenguaje de programación, que VYRON admite de forma nativa."] ["Facile" "El framework web de Rythme, que sirve este sitio."] ["RYFORGE" "El buildpack que pone en línea las aplicaciones Rythme."]]
   essai_eyebrow: "Tu turno"
   essai_titre: "Prueba el terminal y el depurador."
   essai_lead: "Dos islas escritas en Rythme y compiladas a WebAssembly: escribe un comando o avanza paso a paso por un programa en Rust."
@@ -1495,7 +1495,7 @@ es = {
     {icone: "eclair" titre: "Neovim, si lo quieres" texte: "Tu Neovim y todos sus plugins, fluido como Neovide: desplazamiento, cursor con estela, sombras, servidor remoto, WSL, temas." chemin: "/extensions" ancre: "extensions"}
     {icone: "puzzle" titre: "Extensiones" texte: "En WebAssembly, aisladas, solo con los permisos concedidos; un catálogo incluido, más en línea que se leen solo con un clic y se comprueban por SHA-256, un SDK en Rust y una API 1.0 versionada." chemin: "/extensions" ancre: "extensions"}
     {icone: "cerveau" titre: "Agente autónomo" texte: "Una tarea hecha sola: encuentra las definiciones y los usos, y el código por su sentido si quieres. Cada comando con tu permiso, cada cambio se puede deshacer. Con «Revisar antes», propone: aceptas o rechazas cada parte antes de que cambie el disco. Para corregir, lo demuestra: los tests del archivo antes y después, con los que Test Radar sabe inestables o lentos señalados." chemin: "/ai" ancre: "ia"}
-    {icone: "insecte" titre: "Depurador" texte: "lldb-dap, GDB, debugpy: puntos de interrupción, paso a paso, valores al final de las líneas." chemin: "/tools" ancre: "essai"}
+    {icone: "insecte" titre: "Depurador" texte: "lldb-dap, GDB, debugpy, Rythme: puntos de interrupción, paso a paso, valores al final de las líneas." chemin: "/tools" ancre: "essai"}
     {icone: "telecharger" titre: "Versión de prueba" texte: "Linux, Windows y macOS, compilada con cada cambio." chemin: "/download" ancre: "essayer"}
     {icone: "eclair" titre: "Archivos enormes" texte: "Un millón de líneas en 468 ms, y un límite claro." chemin: "/performance" ancre: "taille"}
     {icone: "etincelle" titre: "Servidores de lenguaje" texte: "Errores en directo, ayuda al pasar el ratón, F12 y F2." chemin: "/features" ancre: "comprendre"}

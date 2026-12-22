@@ -12,9 +12,7 @@ fn _simple(lang chemin titre lead sections) = mise_en_page.document(lang chemin 
       span({class: "eyebrow reveal"}, [span({class: "eyebrow-line"}, []) "VYRON"])
       h1({class: "section-title reveal" style: {"--i": 1}}, [titre])
       p({class: "section-lead reveal" style: {"--i": 2}}, [lead])
-      div({class: "prose"} sections.enumerate.map { |[i [sous_titre texte]]|
-        article({class: "card reveal" style: {"--i": i}}, [h2([sous_titre]) p([texte])])
-      })
+      div({class: "prose"} sections.enumerate.map(fn([i [sous_titre texte]]) = article({class: "card reveal" style: {"--i": i}}, [h2([sous_titre]) p([texte])])))
       p([a({class: "btn btn-ghost" href: textes.lien(lang "/")}, ["← " textes.textes(lang).accueil])])
     ])
   ])
@@ -31,18 +29,18 @@ fn vie_privee(lang) = do
 end
 
 ## The pages of VYRON as small links, each in its color.
-fn _puces(lang) = ul({class: "nf-chips"} contenu.ordre.enumerate.map { |[i o]|
+fn _puces(lang) = ul({class: "nf-chips"} contenu.ordre.enumerate.map(fn([i o])
   pg = contenu.page_info(lang o)
   li({style: {"--i": i}}, [a({class: "nf-chip" href: textes.lien(lang o) style: {"--h": pg.teinte}}, [icones.icone(pg.icone) pg.nom])])
-})
+end))
 
 ## What the 404 island needs in a language: its texts and the pages to suggest.
 fn _perdu(l) = {
   textes: textes.textes(l).perdu
-  pages: contenu.ordre.map { |o|
+  pages: contenu.ordre.map(fn(o)
     pg = contenu.page_info(l o)
     {slug: slice(o 1) href: textes.lien(l o) nom: pg.nom teinte: pg.teinte}
-  }
+  end)
 }
 
 ## On GitHub Pages there is one 404 page for every address, the French one.
@@ -60,7 +58,7 @@ fn introuvable(lang) = do
   mise_en_page.document(lang "/" mise_en_page.reglages({title: Some("404 · VYRON") status: 404}) [
     section({class: "section not-found"}, [
       if lang == "fr" then aiguillage else retour
-      div({class: "nf-stars" "aria-hidden": "true"}, (0..18).map { |i| span({style: {"--i": i "--x": "{i * 47 % 100}%" "--y": "{i * 29 % 100}%"}}, []) })
+      div({class: "nf-stars" "aria-hidden": "true"}, (0..18).map(fn(i) = span({style: {"--i": i "--x": "{i * 47 % 100}%" "--y": "{i * 29 % 100}%"}}, [])))
       div({class: "wrap narrow center"}, [
         p({class: "big-404" "aria-hidden": "true"}, [span({class: "d4"}, ["4"]) span({class: "zero"}, [span({class: "zero-orbit"}, []) icones.logo]) span({class: "d4 r"}, ["4"])])
         h1({class: "section-title"}, [t.introuvable_titre])
@@ -77,7 +75,7 @@ end
 ## What the service worker shows when there is no network and the page was never visited.
 ## What the service worker keeps from the start, in every language: each page
 ## and the offline one, so that the pages it lists as available really are.
-a_garder = textes.langues.flat_map { |l| ["/" ..contenu.ordre "/offline"].map { |c| textes.lien(l c) } }
+a_garder = textes.langues.flat_map(fn(l) = ["/" ..contenu.ordre "/offline"].map(fn(c) = textes.lien(l c)))
 
 ## Offline, the service worker shows the French page whatever the address: for
 ## an address in English or Spanish, it goes to the offline page of that
@@ -86,7 +84,7 @@ hors_ligne_aiguillage = _aiguillage("offline" "offline")
 
 fn hors_ligne(lang) = do
   t = textes.textes(lang)
-  autres = textes.langues.filter { |l| l != lang }.map { |l| textes.textes(l) }
+  autres = textes.langues.filter(fn(l) = l != lang).map(fn(l) = textes.textes(l))
   mise_en_page.document(lang "/offline" mise_en_page.reglages({title: Some("{t.hors_ligne_titre} · VYRON")}) [
     section({class: "section not-found offline"}, [
       if lang == "fr" then hors_ligne_aiguillage else retour
@@ -98,7 +96,7 @@ fn hors_ligne(lang) = do
           a({class: "btn btn-primary btn-shine" href: ""}, [t.hors_ligne_bouton])
           a({class: "btn btn-ghost" href: textes.lien(lang "/")}, ["← " t.accueil])
         ])
-        div({class: "off-autres"} autres.map { |x| p([strong([x.hors_ligne_titre]) " " x.hors_ligne_texte]) })
+        div({class: "off-autres"} autres.map(fn(x) = p([strong([x.hors_ligne_titre]) " " x.hors_ligne_texte])))
         h2({class: "nf-title"}, [t.hors_ligne_dispo])
         _puces(lang)
       ])

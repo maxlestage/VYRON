@@ -45,7 +45,7 @@ fin = len(etapes) - 1
 fn init(props) = {t: props.textes i: 0}
 
 ## The first step after `i` that `garde` accepts, or the end.
-fn _jusqu_a(i garde) = if i >= fin then fin else unwrap_or((i + 1..fin).find { |k| garde(etapes[k]) } fin)
+fn _jusqu_a(i garde) = if i >= fin then fin else unwrap_or((i + 1..fin).find(fn(k) = garde(etapes[k])) fin)
 
 fn update(etat message) = do
   i = etat.i
@@ -81,9 +81,9 @@ fn view(etat) = do
       _bouton(Redemarrer t.redemarrer "⇧⌘F5" "restart")
     ])
     p({class: "dbg-status" role: "status"}, [span({class: "dbg-dot"}, []) _etat(t i)])
-    div({class: "dbg-src"} code.enumerate.map { |[k texte]|
+    div({class: "dbg-src"} code.enumerate.map(fn([k texte])
       n = k + 1
-      point = points.find { |[l _]| l == n }
+      point = points.find(fn([l _]) = l == n)
       maintenant = if n == e.ligne then " dbg-now" else ""
       arret = if point != None then " dbg-has-bp" else ""
       classes = "dbg-l" + maintenant + arret
@@ -96,15 +96,15 @@ fn view(etat) = do
         end
         code_el(texte)
       ])
-    })
+    end))
     div({class: "dbg-panels"}, [
       div({class: "dbg-panel"}, [
         h("h3", [t.variables])
-        if e.vars == [] then p({class: "dbg-empty"}, ["—"]) else ul(e.vars.map { |[nom valeur]| li({key: nom}, [span({class: "v-name"}, [nom]) " = " strong({class: "v-val"}, [valeur])]) })
+        if e.vars == [] then p({class: "dbg-empty"}, ["—"]) else ul(e.vars.map(fn([nom valeur]) = li({key: nom}, [span({class: "v-name"}, [nom]) " = " strong({class: "v-val"}, [valeur])])))
       ])
       div({class: "dbg-panel"}, [
         h("h3", [t.pile])
-        if pile == [] then p({class: "dbg-empty"}, ["—"]) else ol(pile.enumerate.map { |[k f]| li({class: (if k == 0 then "top" else "")}, [f]) })
+        if pile == [] then p({class: "dbg-empty"}, ["—"]) else ol(pile.enumerate.map(fn([k f]) = li({class: (if k == 0 then "top" else "")}, [f])))
       ])
       div({class: "dbg-panel console"}, [
         h("h3", [t.console])

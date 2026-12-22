@@ -10,7 +10,7 @@ fn _sortie(t commande) = do
   mots = split(trim(commande))
   match mots
     [] -> []
-    ["help"] -> [["info" t.aide_titre] ..t.aide.map { |[c d]| ["aide" "  {c} — {d}"] }]
+    ["help"] -> [["info" t.aide_titre] ..t.aide.map(fn([c d]) = ["aide" "  {c} — {d}"])]
     ["clear"] -> []
     ["ls"] -> [["dir" "crates/  extensions/  themes/  assets/  tests/  benchmarks/"] ["out" "Cargo.toml  Cargo.lock  rust-toolchain.toml  README.md  LICENSE"]]
     ["pwd"] -> [["out" "/home/dev/vyron"]]
@@ -87,7 +87,7 @@ fn view(etat) = do
       span({class: "term-path"}, ["~/vyron"])
     ])
     div({class: "term-body" "aria-live": "polite"}, [
-      ..etat.lignes.map { |l| _ligne(l) }
+      ..etat.lignes.map(fn(l) = _ligne(l))
       div({class: "tm-line tm-input"}, [
         span({class: "tm-prompt" "aria-hidden": "true"}, ["~/vyron ❯ "])
         h("input" {type: "text" value: etat.saisie placeholder: t.placeholder "aria-label": t.placeholder autocomplete: "off" autocapitalize: "off" spellcheck: "false" enterkeyhint: "send" on_input: Tape on_keydown: Touche})
@@ -95,7 +95,7 @@ fn view(etat) = do
     ])
     div({class: "term-chips"}, [
       span({class: "term-try"}, [t.essayez])
-      ..["help" "cargo build" "cargo test" "git status" "git log" "vyron --version" "ls" "clear"].map { |c| button({type: "button" class: "chip" on_click: Lancer(c)}, [c]) }
+      ..["help" "cargo build" "cargo test" "git status" "git log" "vyron --version" "ls" "clear"].map(fn(c) = button({type: "button" class: "chip" on_click: Lancer(c)}, [c]))
     ])
   ])
 end

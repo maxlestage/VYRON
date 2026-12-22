@@ -7,20 +7,18 @@ type Message = Choisir(nom) | Tourne | Charge(valeur) | Filtrer(n) | Langage(l)
 fn init(props) = with_effects({t: props.textes theme: "dark" auto: true filtre: 0 code: "ry"}, [load("vyron-theme" Charge) after(3000 Tourne)])
 
 # The themes the filter shows: all, the dark ones, the light ones.
-fn _visibles(etat) = etat.t.noms.filter { |[_ _ genre]|
-  (etat.filtre == 0) or (etat.filtre == 1 and genre == "s") or (etat.filtre == 2 and genre == "c")
-}
+fn _visibles(etat) = etat.t.noms.filter(fn([_ _ genre]) = (etat.filtre == 0) or (etat.filtre == 1 and genre == "s") or (etat.filtre == 2 and genre == "c"))
 
 fn _suivant(etat) = do
-  noms = _visibles(etat).map { |[n _ _]| n }
-  i = match noms.enumerate.find { |[_ n]| n == etat.theme }
+  noms = _visibles(etat).map(fn([n _ _]) = n)
+  i = match noms.enumerate.find(fn([_ n]) = n == etat.theme)
     Some([i _]) -> i + 1
     _ -> 0
   end
   noms[i % len(noms)]
 end
 
-fn _connu(etat nom) = match etat.t.noms.find { |[n _ _]| n == nom }
+fn _connu(etat nom) = match etat.t.noms.find(fn([n _ _]) = n == nom)
   Some(_) -> true
   _ -> false
 end
@@ -31,7 +29,7 @@ fn update(etat message) = match message
   Filtrer(n) -> do
     etat2 = {..etat filtre: n}
     # The theme shown stays only if the filter keeps it.
-    garde = match _visibles(etat2).find { |[x _ _]| x == etat.theme }
+    garde = match _visibles(etat2).find(fn([x _ _]) = x == etat.theme)
       Some(_) -> true
       _ -> false
     end
@@ -77,16 +75,10 @@ fn view(etat) = do
       div({class: "mi-status"}, [span(["⎇ main"]) span([(if etat.code == "ry" then "Rythme" else "Rust")])])
     ])
     div({class: "th-tools"}, [
-      div({class: "th-seg" role: "radiogroup" "aria-label": t.filtre}, t.filtres.enumerate.map { |[i libelle]|
-        button({type: "button" role: "radio" "aria-checked": (if etat.filtre == i then "true" else "false") on_click: Filtrer(i)}, [libelle])
-      })
-      div({class: "th-seg" role: "radiogroup" "aria-label": t.langage}, [["ry" "Rythme"] ["rs" "Rust"]].map { |[l libelle]|
-        button({type: "button" role: "radio" "aria-checked": (if etat.code == l then "true" else "false") on_click: Langage(l)}, [libelle])
-      })
+      div({class: "th-seg" role: "radiogroup" "aria-label": t.filtre}, t.filtres.enumerate.map(fn([i libelle]) = button({type: "button" role: "radio" "aria-checked": (if etat.filtre == i then "true" else "false") on_click: Filtrer(i)}, [libelle])))
+      div({class: "th-seg" role: "radiogroup" "aria-label": t.langage}, [["ry" "Rythme"] ["rs" "Rust"]].map(fn([l libelle]) = button({type: "button" role: "radio" "aria-checked": (if etat.code == l then "true" else "false") on_click: Langage(l)}, [libelle])))
     ])
-    div({class: "theme-picker" role: "radiogroup" "aria-label": t.titre} _visibles(etat).map { |[nom libelle _]|
-      button({type: "button" role: "radio" "aria-checked": (if nom == etat.theme then "true" else "false") class: "swatch sw-{nom}" on_click: Choisir(nom)}, [span({class: "sw-dot"}, []) libelle])
-    })
+    div({class: "theme-picker" role: "radiogroup" "aria-label": t.titre} _visibles(etat).map(fn([nom libelle _]) = button({type: "button" role: "radio" "aria-checked": (if nom == etat.theme then "true" else "false") class: "swatch sw-{nom}" on_click: Choisir(nom)}, [span({class: "sw-dot"}, []) libelle])))
   ])
 end
 

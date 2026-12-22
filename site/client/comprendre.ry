@@ -8,7 +8,7 @@ type Message = Choisir(nom) | VoirErreur | Definition | Renommer | Saisie(texte)
 
 fn init(props) = {
   t: props.textes
-  noms: props.textes.symboles.map { |s| [s[0] s[0]] }
+  noms: props.textes.symboles.map(fn(s) = [s[0] s[0]])
   choisi: None
   vue: "rien"
   saisie: ""
@@ -24,8 +24,7 @@ fn _classe(c) = if is_letter(c) or is_digit(c) or c == "_" then "w" else if c ==
 fn jetons(ligne) =
   if starts_with(trim(ligne) "//") then [["c" ligne]]
   else do
-    brut = ligne.chars.fold({toks: [] chaine: false}) { |e c|
-      if e.chaine then do
+    brut = ligne.chars.fold({toks: [] chaine: false} fn(e c) = if e.chaine then do
         dernier = e.toks[len(e.toks) - 1]
         {toks: e.toks.take(len(e.toks) - 1) + [["s" dernier[1] + c]] chaine: c != "\""}
       end
@@ -35,31 +34,28 @@ fn jetons(ligne) =
         n = len(e.toks)
         if n > 0 and e.toks[n - 1][0] == cl and cl != "p" then {toks: e.toks.take(n - 1) + [[cl e.toks[n - 1][1] + c]] chaine: false}
         else {toks: e.toks + [[cl c]] chaine: false}
-      end
-    }
-    brut.toks.map { |[k t]|
-      if k != "w" then [k t]
+      end)
+    brut.toks.map(fn([k t]) = if k != "w" then [k t]
       else if ["fn" "let" "mut" "pub" "return" "if" "else"].contains(t) then ["k" t]
       else if ["u32" "i32" "f64" "String" "bool"].contains(t) then ["t" t]
       else if is_digit(slice(t 0 1)) then ["n" t]
-      else ["w" t]
-    }
+      else ["w" t])
   end
 
 # The name a symbol has now (after renames).
-fn nom(etat orig) = match etat.noms.find { |[o _]| o == orig }
+fn nom(etat orig) = match etat.noms.find(fn([o _]) = o == orig)
   Some(paire) -> paire[1]
   None -> orig
 end
 
-fn _connu(etat mot) = etat.noms.any { |[o _]| o == mot }
+fn _connu(etat mot) = etat.noms.any(fn([o _]) = o == mot)
 
-fn _symbole(etat orig) = etat.t.symboles.find { |s| s[0] == orig }
+fn _symbole(etat orig) = etat.t.symboles.find(fn(s) = s[0] == orig)
 
 # How many times a symbol appears in the code.
-fn usages(etat orig) = etat.t.code.fold(0) { |a l| a + len(jetons(l).filter { |[k x]| k == "w" and x == orig }) }
+fn usages(etat orig) = etat.t.code.fold(0 fn(a l) = a + len(jetons(l).filter(fn([k x]) = k == "w" and x == orig)))
 
-fn _valide(mot) = len(mot) > 0 and not is_digit(slice(mot 0 1)) and mot.chars.all { |c| _classe(c) == "w" }
+fn _valide(mot) = len(mot) > 0 and not is_digit(slice(mot 0 1)) and mot.chars.all(fn(c) = _classe(c) == "w")
 
 fn _erreurs(etat) = if etat.corrige then 0 else 1
 
@@ -79,12 +75,12 @@ fn update(etat message) = match message
   Valider -> match etat.choisi
     Some(orig) -> do
       neuf = trim(etat.saisie)
-      ailleurs = etat.noms.any { |[o c]| o != orig and c == neuf }
+      ailleurs = etat.noms.any(fn([o c]) = o != orig and c == neuf)
       if not _valide(neuf) then {..etat note: Some(etat.t.invalide)}
       else if ailleurs then {..etat note: Some(etat.t.existe)}
       else do
         n = usages(etat orig)
-        noms = etat.noms.map { |[o c]| if o == orig then [o neuf] else [o c] }
+        noms = etat.noms.map(fn([o c]) = if o == orig then [o neuf] else [o c])
         {..etat noms: noms vue: "aide" note: Some(etat.t.renomme |> replace("\{n}" text(n)))}
       end
     end
@@ -123,15 +119,13 @@ fn _ligne(etat k ligne) = do
   classe = if _definie(etat k) then "ch-line lsp-def" else "ch-line"
   div({class: classe}, [
     span({class: "ch-num" "aria-hidden": "true"}, ["{k + 1}"])
-    h("code", jetons(ligne).map { |j| _jeton(etat k j) } + (if fautive then [span({class: "lsp-inline" "aria-hidden": "true"}, [e.court])] else []))
+    h("code", jetons(ligne).map(fn(j) = _jeton(etat k j)) + (if fautive then [span({class: "lsp-inline" "aria-hidden": "true"}, [e.court])] else []))
   ])
 end
 
-fn _signature(etat texte) = h("code" {class: "lsp-sig"}, jetons(texte).map { |[k x]|
-  if k == "w" and _connu(etat x) then span({class: "tk-f"}, [nom(etat x)])
+fn _signature(etat texte) = h("code" {class: "lsp-sig"}, jetons(texte).map(fn([k x]) = if k == "w" and _connu(etat x) then span({class: "tk-f"}, [nom(etat x)])
   else if k == "w" or k == "e" or k == "p" then x
-  else span({class: "tk-" + k}, [x])
-})
+  else span({class: "tk-" + k}, [x])))
 
 fn _carte(etat) = do
   t = etat.t
@@ -176,7 +170,7 @@ fn view(etat) = do
       span({class: (if n > 0 then "lsp-count bad" else "lsp-count")}, ["⊗ {n}"])
       span({class: "lsp-server"}, ["✓ rust-analyzer"])
     ])
-    div({class: "ch-code" "aria-label": t.code_label}, etat.t.code.enumerate.map { |[k l]| _ligne(etat k l) })
+    div({class: "ch-code" "aria-label": t.code_label}, etat.t.code.enumerate.map(fn([k l]) = _ligne(etat k l)))
     div({role: "status" "aria-live": "polite"}, [_carte(etat)])
     div({class: "ch-foot"}, [
       match etat.note

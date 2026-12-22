@@ -19,12 +19,12 @@ fn init(props) = with_effects({
 fn _lignes(etat) = etat.fichiers[etat.f][2]
 
 ## The position of the first line suggested by the AI, after `n`.
-fn _suggestion(lignes n) = match lignes.enumerate.find { |[i [ia _]]| ia and i >= n }
+fn _suggestion(lignes n) = match lignes.enumerate.find(fn([i [ia _]]) = ia and i >= n)
   Some([i _]) -> Some(i)
   _ -> None
 end
 
-fn _fin_suggestion(lignes debut) = match lignes.enumerate.find { |[i [ia _]]| i > debut and not ia }
+fn _fin_suggestion(lignes debut) = match lignes.enumerate.find(fn([i [ia _]]) = i > debut and not ia)
   Some([i _]) -> i
   _ -> len(lignes)
 end
@@ -57,7 +57,7 @@ fn _ligne(etat i [ia jetons]) = do
   fantome = etat.etape == :suggere and ia and i >= etat.n
   visible = i < etat.n or fantome
   classe = if fantome then "ed-line ghost" else if not visible then "ed-line pending" else if i == etat.n - 1 and etat.etape != :fini then "ed-line typed last" else "ed-line typed"
-  longueur = jetons.map { |[_ t]| len(t) } |> sum
+  longueur = jetons.map(fn([_ t]) = len(t)) |> sum
   div({class: (if ia and visible and not fantome then classe + " ai" else classe) style: {"--len": longueur}}, [
     span({class: "ed-num" "aria-hidden": "true"}, [i + 1])
     code(jetons.map(_jeton))
@@ -80,13 +80,13 @@ fn _sortie(etat) = do
     ["out-ok" "✓ {t.termine}"]
     ["out-ok" "✓ 42 {t.tests} · {nom}"]
   ]
-  lignes.take(etat.sortie).map { |[classe texte]| div({class: "out " + classe}, [texte]) }
+  lignes.take(etat.sortie).map(fn([classe texte]) = div({class: "out " + classe}, [texte]))
 end
 
 fn _statut(etat) = do
   t = etat.t
   [_nom langage lignes] = etat.fichiers[etat.f]
-  derniere = if etat.n > 0 and etat.n <= len(lignes) then lignes[etat.n - 1][1].map { |[_ x]| len(x) } |> sum else 0
+  derniere = if etat.n > 0 and etat.n <= len(lignes) then lignes[etat.n - 1][1].map(fn([_ x]) = len(x)) |> sum else 0
   etiquette = match etat.etape
     :suggere -> t.suggestion
     :acceptee -> t.acceptee
@@ -121,14 +121,14 @@ fn view(etat) = do
     div({class: "ed-body"}, [
       div({class: "ed-side" "aria-hidden": "true"}, [
         span({class: "ed-side-title"}, [t.explorateur])
-        ..etat.fichiers.enumerate.map { |[i [n _ _]]| span({class: (if i == etat.f then "ed-file active" else "ed-file")}, [n]) }
+        ..etat.fichiers.enumerate.map(fn([i [n _ _]]) = span({class: (if i == etat.f then "ed-file active" else "ed-file")}, [n]))
         span({class: "ed-file dim"}, ["Cargo.toml"])
         span({class: "ed-file dim"}, ["vyron.toml"])
       ])
       div({class: "ed-main"}, [
-        div({class: "ed-tabs"} etat.fichiers.enumerate.map { |[i f]| _onglet(etat i f) })
+        div({class: "ed-tabs"} etat.fichiers.enumerate.map(fn([i f]) = _onglet(etat i f)))
         div({class: "ed-code"}, [
-          ..lignes.enumerate.map { |[i l]| _ligne(etat i l) }
+          ..lignes.enumerate.map(fn([i l]) = _ligne(etat i l))
           if etat.etape == :suggere then div({class: "ed-hint"}, ["✦ " t.suggestion]) else span([])
         ])
         div({class: "ed-panel"}, [
@@ -136,14 +136,14 @@ fn view(etat) = do
           div({class: "ed-out"} _sortie(etat))
         ])
       ])
-      div({class: "ed-mini" "aria-hidden": "true"} lignes.enumerate.map { |[i [ia j]]| i_mini(etat i j) })
+      div({class: "ed-mini" "aria-hidden": "true"} lignes.enumerate.map(fn([i [ia j]]) = i_mini(etat i j)))
     ])
     _statut(etat)
   ])
 end
 
 fn i_mini(etat i jetons) = do
-  longueur = jetons.map { |[_ x]| len(x) } |> sum
+  longueur = jetons.map(fn([_ x]) = len(x)) |> sum
   largeur = min(100, longueur * 2)
   span({class: (if i < etat.n then "mini-line on" else "mini-line") style: {"--w": "{largeur}%"}}, [])
 end

@@ -21,17 +21,17 @@ fn view(etat) = do
   t = etat.t
   match get(t.systemes etat.os)
     Some(s) -> div({class: "installer" role: "group" "aria-label": t.label}, [
-      div({class: "in-tabs" role: "group" "aria-label": t.choisir}, t.systemes.enumerate.map { |[k x]|
+      div({class: "in-tabs" role: "group" "aria-label": t.choisir}, t.systemes.enumerate.map(fn([k x])
         actif = k == etat.os
         button({type: "button" class: (if actif then "in-tab on" else "in-tab") "aria-pressed": (if actif then "true" else "false") on_click: Choisir(k) on_keydown: Touche}, [strong([x.nom]) span([x.detail])])
-      })
+      end))
       div({class: "in-body" "aria-live": "polite"}, [
         div({class: "in-file"}, [
           h("code", [s.fichier])
           span({class: "in-size"}, [s.poids])
         ])
-        h("ol" {class: "in-steps"}, s.etapes.map { |e| li([e]) })
-        h("pre" {class: "in-cmd"}, [h("code", s.commandes.map { |c| span({class: "in-line"}, [span({class: "in-prompt" "aria-hidden": "true"}, [s.invite + " "]) c]) })])
+        h("ol" {class: "in-steps"}, s.etapes.map(fn(e) = li([e])))
+        h("pre" {class: "in-cmd"}, [h("code", s.commandes.map(fn(c) = span({class: "in-line"}, [span({class: "in-prompt" "aria-hidden": "true"}, [s.invite + " "]) c])))])
         p({class: "in-note"}, [span({class: "in-ico" "aria-hidden": "true"}, ["!"]) span([s.note])])
       ])
       div({class: "in-foot"}, [

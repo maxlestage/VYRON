@@ -26,18 +26,16 @@ use client/reglages as reglages
 
 # ── The hero of a page ──────────────────────────────────────────────────
 
-fn _mots(titre) = titre.split(" ").enumerate.flat_map { |[i m]| [span({class: "ph-word" style: {"--i": i}}, [m]) " "] }
+fn _mots(titre) = titre.split(" ").enumerate.flat_map(fn([i m]) = [span({class: "ph-word" style: {"--i": i}}, [m]) " "])
 
 fn heros_page(lang pg) = do
   c = contenu.contenu(lang)
   h("header", {class: "page-hero"}, [
     div({class: "ph-bg" "aria-hidden": "true"}, [
       div({class: "ph-mesh"}, [span([]) span([]) span([])])
-      div({class: "stars"}, (0..24).map { |i| span({style: {"--i": i "--x": "{i * 41 % 100}%" "--y": "{i * 67 % 100}%" "--d": "{2 + i % 4}s"}}, []) })
+      div({class: "stars"}, (0..24).map(fn(i) = span({style: {"--i": i "--x": "{i * 41 % 100}%" "--y": "{i * 67 % 100}%" "--d": "{2 + i % 4}s"}}, [])))
       div({class: "ph-rings"}, [span([]) span([]) span([])])
-      div({class: "ph-scene scene-" + slice(pg.chemin 1)} contenu.scenes[pg.chemin].enumerate.map { |[i mot]|
-        span({"data-t": mot style: {"--i": i "--x": "{(i * 37 + 7) % 92}%" "--y": "{(i * 53 + 11) % 88}%" "--d": "{9 + i % 5 * 2}s" "--z": i % 3}}, [])
-      })
+      div({class: "ph-scene scene-" + slice(pg.chemin 1)} contenu.scenes[pg.chemin].enumerate.map(fn([i mot]) = span({"data-t": mot style: {"--i": i "--x": "{(i * 37 + 7) % 92}%" "--y": "{(i * 53 + 11) % 88}%" "--d": "{9 + i % 5 * 2}s" "--z": i % 3}}, [])))
     ])
     div({class: "wrap ph-inner"}, [
       nav({class: "crumbs" "aria-label": c.accueil}, [
@@ -73,10 +71,10 @@ fn pager(lang chemin) = do
   section({class: "section pager-section" "aria-label": c.suivant}, [
     div({class: "wrap"}, [
       nav({class: "pager"}, [_voisin(lang avant c.precedent "prev") _voisin(lang apres c.suivant "next")])
-      ul({class: "pager-dots"} contenu.ordre.map { |o|
+      ul({class: "pager-dots"} contenu.ordre.map(fn(o)
         q = contenu.page_info(lang o)
         li([a({href: textes.lien(lang o) "aria-label": q.nom title: q.nom "aria-current": (if o == chemin then "page" else ()) style: {"--h": q.teinte}}, [])])
-      })
+      end))
     ])
   ])
 end
@@ -99,7 +97,7 @@ fn guide_f1(lang) = do
     div({class: "split"}, [
       div([
         sections.intro(t "guide" t.guide_eyebrow t.guide_titre t.guide_lead false)
-        ul({class: "check-list"} t.guide_points.enumerate.map { |[i p]| li({class: "reveal" style: {"--i": i}}, [icones.coche p]) })
+        ul({class: "check-list"} t.guide_points.enumerate.map(fn([i p]) = li({class: "reveal" style: {"--i": i}}, [icones.coche p])))
       ])
       div({class: "rech-demos"}, [div({class: "reveal" style: {"--i": 2}}, [island(guide.component {textes: t.guide})])])
     ])
@@ -121,9 +119,7 @@ fn telechargement(lang) = do
     div({class: "split dl-split"}, [
       div([
         h3({class: "sub-title reveal"}, [c.dl_etapes_titre])
-        ol({class: "steps"} c.dl_etapes.enumerate.map { |[i [titre texte]]|
-          li({class: "step reveal" style: {"--i": i}}, [span({class: "step-n"}, [text(i + 1)]) div([strong([titre]) p([texte])])])
-        })
+        ol({class: "steps"} c.dl_etapes.enumerate.map(fn([i [titre texte]]) = li({class: "step reveal" style: {"--i": i}}, [span({class: "step-n"}, [text(i + 1)]) div([strong([titre]) p([texte])])])))
         div({class: "cta reveal"}, [
           a({class: "btn btn-primary btn-shine" href: mise_en_page.depot rel: "noopener"}, [icones.github t.suivre])
           a({class: "btn btn-ghost" href: textes.lien(lang "/roadmap")}, [t.road_eyebrow icones.fleche])
@@ -132,7 +128,7 @@ fn telechargement(lang) = do
       div({class: "card planned reveal" style: {"--i": 2}}, [
         div({class: "card-icon"}, [icones.telecharger])
         h3([c.dl_prevu_titre])
-        ul({class: "check-list"} c.dl_prevu.map { |x| li([icones.coche x]) })
+        ul({class: "check-list"} c.dl_prevu.map(fn(x) = li([icones.coche x])))
       ])
     ])
   ])
@@ -152,7 +148,7 @@ fn essai_installer(lang) = do
       div({class: "card build-card reveal" style: {"--i": 2}}, [
         h3([c.vt_compiler_titre])
         p([c.vt_compiler_texte])
-        h("pre" {class: "in-cmd"}, [h("code", c.vt_compiler.map { |l| span({class: "in-line"}, [span({class: "in-prompt" "aria-hidden": "true"}, ["$ "]) l]) })])
+        h("pre" {class: "in-cmd"}, [h("code", c.vt_compiler.map(fn(l) = span({class: "in-line"}, [span({class: "in-prompt" "aria-hidden": "true"}, ["$ "]) l])))])
         p({class: "muted small"}, [c.vt_compiler_note])
       ])
     ])
@@ -166,20 +162,18 @@ fn a_propos(lang) = do
     sections.bloc("projet" "section-about" [
       div({class: "about"}, [
         h2({class: "section-title reveal" id: "titre-projet"}, [c.projet_titre])
-        div({class: "about-text"} c.projet_texte.enumerate.map { |[i x]| p({class: "reveal" style: {"--i": i}}, [x]) })
+        div({class: "about-text"} c.projet_texte.enumerate.map(fn([i x]) = p({class: "reveal" style: {"--i": i}}, [x])))
       ])
       blockquote({class: "advice reveal"}, [icones.etincelle p([t.conseil])])
     ])
     sections.vision(t)
     sections.bloc("ecosysteme" "" [
       div({class: "section-intro center"}, [h2({class: "section-title reveal" id: "titre-ecosysteme"}, [c.ecosysteme_titre])])
-      div({class: "grid grid-3"} c.ecosysteme.enumerate.map { |[i [nom texte]]|
-        a({class: "card eco-card reveal" href: "https://github.com/maxlestage/" + nom rel: "noopener" style: {"--i": i}}, [
+      div({class: "grid grid-3"} c.ecosysteme.enumerate.map(fn([i [nom texte]]) = a({class: "card eco-card reveal" href: "https://github.com/maxlestage/" + nom rel: "noopener" style: {"--i": i}}, [
           span({class: "eco-name"}, [nom])
           p([texte])
           span({class: "pc-go"}, ["GitHub" icones.fleche])
-        ])
-      })
+        ])))
     ])
   ])
 end
@@ -221,7 +215,7 @@ fn preferences(lang) = do
     div({class: "split split-prefs"}, [
       div([
         sections.intro(t "preferences" c.reglages_eyebrow c.reglages_titre c.reglages_lead false)
-        ul({class: "check-list"} c.reglages_points.enumerate.map { |[i p]| li({class: "reveal" style: {"--i": i % 4}}, [icones.coche p]) })
+        ul({class: "check-list"} c.reglages_points.enumerate.map(fn([i p]) = li({class: "reveal" style: {"--i": i % 4}}, [icones.coche p])))
       ])
       div({class: "rech-demos"}, [div({class: "reveal" style: {"--i": 2}}, [island(reglages.component {textes: c.reglages})])])
     ])
@@ -236,7 +230,7 @@ fn git_marge(lang) = do
     div({class: "split"}, [
       div([
         sections.intro(t "git-marge" c.marge_eyebrow c.marge_titre c.marge_lead false)
-        ul({class: "check-list cols-2"} c.marge_points.enumerate.map { |[i p]| li({class: "reveal" style: {"--i": i % 4}}, [icones.coche p]) })
+        ul({class: "check-list cols-2"} c.marge_points.enumerate.map(fn([i p]) = li({class: "reveal" style: {"--i": i % 4}}, [icones.coche p])))
       ])
       div({class: "rech-demos"}, [div({class: "reveal" style: {"--i": 2}}, [island(marge.component {textes: c.marge})])])
     ])
@@ -281,7 +275,7 @@ fn apercu_phase1(lang) = do
         h("img", {src: "/static/img/{c.apercu_img}-1280.webp" srcset: "/static/img/{c.apercu_img}-720.webp 720w, /static/img/{c.apercu_img}-1280.webp 1280w" sizes: "(min-width: 960px) 62vw, 100vw" width: "1280" height: "820" loading: "lazy" decoding: "async" alt: c.apercu_alt}, [])
         h("figcaption", {}, [c.apercu_legende])
       ])
-      ul({class: "check-list p1-points"} c.apercu_points.enumerate.map { |[i point]| li({class: "reveal" style: {"--i": i}}, [span({class: "box"}, [icones.coche]) point]) })
+      ul({class: "check-list p1-points"} c.apercu_points.enumerate.map(fn([i point]) = li({class: "reveal" style: {"--i": i}}, [span({class: "box"}, [icones.coche]) point])))
     ])
   ])
 end
@@ -306,12 +300,12 @@ fn confort(lang) = do
         h("img", {src: "/static/img/vyron-confort-1280.webp" srcset: "/static/img/vyron-confort-720.webp 720w, /static/img/vyron-confort-1280.webp 1280w" sizes: "(min-width: 960px) 62vw, 100vw" width: "1280" height: "820" loading: "lazy" decoding: "async" alt: c.confort_alt}, [])
         h("figcaption", {}, [c.confort_legende])
       ])
-      ul({class: "check-list p1-points"} c.confort_points.enumerate.map { |[i point]| li({class: "reveal" style: {"--i": i}}, [span({class: "box"}, [icones.coche]) point]) })
+      ul({class: "check-list p1-points"} c.confort_points.enumerate.map(fn([i point]) = li({class: "reveal" style: {"--i": i}}, [span({class: "box"}, [icones.coche]) point])))
     ])
     div({class: "ps-wrap reveal"}, [island(pause.component {textes: c.pause})])
     h3({class: "syn-title reveal"}, [c.couleurs_titre])
     p({class: "syn-lead reveal"}, [c.couleurs_lead])
-    ul({class: "syn-chips reveal"} couleurs_code.map { |[cle couleur italique]| li({class: (if italique then "it" else "") + (if cle == "comment" then " lo" else "") style: {"--c": couleur}}, [cle]) })
+    ul({class: "syn-chips reveal"} couleurs_code.map(fn([cle couleur italique]) = li({class: (if italique then "it" else "") + (if cle == "comment" then " lo" else "") style: {"--c": couleur}}, [cle])))
   ])
 end
 
@@ -397,7 +391,7 @@ fn _donnees(lang chemin pg) = do
   questions = {
     "@type": "FAQPage"
     inLanguage: lang
-    mainEntity: c.faq.map { |[q r]| {"@type": "Question" name: q acceptedAnswer: {"@type": "Answer" text: r}} }
+    mainEntity: c.faq.map(fn([q r]) = {"@type": "Question" name: q acceptedAnswer: {"@type": "Answer" text: r}})
   }
   {"@context": "https://schema.org" "@graph": (if chemin == "/faq" then [fil questions] else [fil])}
 end

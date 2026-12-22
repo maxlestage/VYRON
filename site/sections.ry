@@ -48,14 +48,12 @@ fn compteur(valeur) = fragment([span({class: "count" style: {"--to": valeur} "ar
 
 fn vision(t) = bloc("vision" "" [
   intro(t "vision" t.vision_eyebrow t.vision_titre t.vision_lead true)
-  div({class: "grid grid-4 pillars"} t.piliers.enumerate.map { |[i [ic titre texte]]|
-    article({class: "card card-glow reveal" style: {"--i": i % 4}}, [
+  div({class: "grid grid-4 pillars"} t.piliers.enumerate.map(fn([i [ic titre texte]]) = article({class: "card card-glow reveal" style: {"--i": i % 4}}, [
       div({class: "card-icon"}, [icones.icone(ic)])
       span({class: "card-n"}, ["0{i + 1}"])
       h3([titre])
       p([texte])
-    ])
-  })
+    ])))
 ])
 
 # ── 100 % Rust ──────────────────────────────────────────────────────────
@@ -64,9 +62,7 @@ fn architecture(t) = bloc("architecture" "section-rust" [
   div({class: "split"}, [
     div([
       intro(t "architecture" t.rust_eyebrow t.rust_titre t.rust_lead false)
-      div({class: "stack-table reveal" style: {"--i": 3}} t.rust_pile.enumerate.map { |[i [composant techno]]|
-        div({class: "stack-row" style: {"--i": i}}, [span([composant]) strong([techno])])
-      })
+      div({class: "stack-table reveal" style: {"--i": 3}} t.rust_pile.enumerate.map(fn([i [composant techno]]) = div({class: "stack-row" style: {"--i": i}}, [span([composant]) strong([techno])])))
       p({class: "note reveal"}, [icones.bouclier span([t.rust_note])])
     ])
     div({class: "crate-tree reveal" style: {"--i": 2} "aria-label": t.crates_titre}, [
@@ -76,15 +72,15 @@ fn architecture(t) = bloc("architecture" "section-rust" [
         div({class: "tl"}, ["├── Cargo.toml"])
         div({class: "tl"}, ["├── rust-toolchain.toml"])
         div({class: "tl"}, ["├── crates/"])
-        ..crates.enumerate.map { |[i c]| _crate(i c) }
-        ..dossiers.enumerate.map { |[i d]| _dossier(i d) }
+        ..crates.enumerate.map(fn([i c]) = _crate(i c))
+        ..dossiers.enumerate.map(fn([i d]) = _dossier(i d))
       ])
     ])
   ])
   div({class: "crates-band"}, [
     h3({class: "reveal"}, [t.crates_titre])
     p({class: "reveal" style: {"--i": 1}}, [t.crates_lead])
-    ul({class: "chips center"} t.principes.enumerate.map { |[i p]| li({class: "chip-static reveal" style: {"--i": i}}, [icones.coche p]) })
+    ul({class: "chips center"} t.principes.enumerate.map(fn([i p]) = li({class: "chip-static reveal" style: {"--i": i}}, [icones.coche p])))
   ])
 ])
 
@@ -106,18 +102,18 @@ fn interface(t) = bloc("interface" "" [
     div({class: "layers"}, [
       div({class: "layer l-top"}, [span([t.ui_zones[0][0]])])
       div({class: "layer l-left"}, [span([t.ui_zones[1][0]])])
-      div({class: "layer l-editor"}, [span([t.ui_zones[2][0]]) div({class: "fake-code"}, (0..7).map { |i| span({style: {"--w": "{30 + i * 53 % 60}%" "--i": i}}, []) })])
+      div({class: "layer l-editor"}, [span([t.ui_zones[2][0]]) div({class: "fake-code"}, (0..7).map(fn(i) = span({style: {"--w": "{30 + i * 53 % 60}%" "--i": i}}, [])))])
       div({class: "layer l-right"}, [span([t.ui_zones[3][0]])])
       div({class: "layer l-bottom"}, [span([t.ui_zones[4][0]])])
       div({class: "layer l-status"}, [span([t.ui_zones[5][0]])])
     ])
   ])
-  ol({class: "zones"} t.ui_zones.enumerate.map { |[i [nom texte]]| li({class: "reveal" style: {"--i": i}}, [span({class: "zone-n"}, ["0{i + 1}"]) div([strong([nom]) span([texte])])]) })
+  ol({class: "zones"} t.ui_zones.enumerate.map(fn([i [nom texte]]) = li({class: "reveal" style: {"--i": i}}, [span({class: "zone-n"}, ["0{i + 1}"]) div([strong([nom]) span([texte])])])))
   div({class: "split split-theme"}, [
     div([
       h3({class: "sub-title reveal"}, [t.themes.titre])
       p({class: "reveal muted" style: {"--i": 1}}, [t.themes.texte])
-      ul({class: "chips"} t.perso.enumerate.map { |[i p]| li({class: "chip-static reveal" style: {"--i": i}}, [p]) })
+      ul({class: "chips"} t.perso.enumerate.map(fn([i p]) = li({class: "chip-static reveal" style: {"--i": i}}, [p])))
     ])
     div({class: "reveal" style: {"--i": 2}}, [island(themes.component {textes: t.themes})])
   ])
@@ -129,7 +125,7 @@ fn moteur(t) = bloc("editeur" "section-engine" [
   div({class: "split"}, [
     div([
       intro(t "editeur" t.moteur_eyebrow t.moteur_titre t.moteur_lead false)
-      ul({class: "chips"} t.moteur.enumerate.map { |[i p]| li({class: "chip-static wave reveal" style: {"--i": i}}, [p]) })
+      ul({class: "chips"} t.moteur.enumerate.map(fn([i p]) = li({class: "chip-static wave reveal" style: {"--i": i}}, [p])))
     ])
     div({class: "rech-demos"}, [div({class: "reveal" style: {"--i": 2}}, [island(curseurs.component {textes: t.curseurs})])])
   ])
@@ -141,7 +137,7 @@ fn comprendre_code(t) = bloc("comprendre" "section-lsp" [
   div({class: "split"}, [
     div([
       intro(t "comprendre" t.lsp_eyebrow t.lsp_titre t.lsp_lead false)
-      ul({class: "check-list cols-2"} t.lsp_points.enumerate.map { |[i p]| li({class: "reveal" style: {"--i": i % 5}}, [icones.coche p]) })
+      ul({class: "check-list cols-2"} t.lsp_points.enumerate.map(fn([i p]) = li({class: "reveal" style: {"--i": i % 5}}, [icones.coche p])))
     ])
     div({class: "rech-demos"}, [
       div({class: "reveal" style: {"--i": 2}}, [island(comprendre.component {textes: t.comprendre})])
@@ -155,11 +151,11 @@ fn langues(t) = bloc("langages" "" [
   intro(t "langages" t.langages_eyebrow t.langages_titre t.langages_lead true)
   div({class: "lang-grid"}, [
     div({class: "lang-tile native reveal"}, [span({class: "lt-glow"}, []) strong(["RYTHME"]) span([t.natif]) span({class: "lt-badge"}, ["✦"])])
-    ..langages.enumerate.map { |[i [nom couleur]]| div({class: "lang-tile reveal" style: {"--i": i % 6 "--c": couleur}}, [span({class: "lt-dot"}, []) strong([nom]) span([t.avance])]) }
+    ..langages.enumerate.map(fn([i [nom couleur]]) = div({class: "lang-tile reveal" style: {"--i": i % 6 "--c": couleur}}, [span({class: "lt-dot"}, []) strong([nom]) span([t.avance])]))
   ])
   p({class: "section-lead center reveal"}, [t.langages_installe])
-  ul({class: "chips center"} langages_serveur.enumerate.map { |[i p]| li({class: "chip-static reveal" style: {"--i": i % 12}}, [p]) })
-  ul({class: "chips center lsp"} t.lsp.enumerate.map { |[i p]| li({class: "chip-static reveal" style: {"--i": i}}, [p]) })
+  ul({class: "chips center"} langages_serveur.enumerate.map(fn([i p]) = li({class: "chip-static reveal" style: {"--i": i % 12}}, [p])))
+  ul({class: "chips center lsp"} t.lsp.enumerate.map(fn([i p]) = li({class: "chip-static reveal" style: {"--i": i}}, [p])))
 ])
 
 # ── Terminal, Git, debugger ─────────────────────────────────────────────
@@ -186,15 +182,13 @@ end
 
 fn outils(t) = bloc("outils" "" [
   intro(t "outils" t.outils_eyebrow t.outils_titre t.outils_lead true)
-  div({class: "grid grid-3"} t.outils.enumerate.map { |[i [ic titre texte points]]|
-    article({class: "card tool-card reveal" style: {"--i": i}}, [
+  div({class: "grid grid-3"} t.outils.enumerate.map(fn([i [ic titre texte points]]) = article({class: "card tool-card reveal" style: {"--i": i}}, [
       _visuel_outil(ic)
       div({class: "card-icon"}, [icones.icone(ic)])
       h3([titre])
       p([texte])
-      ul({class: "mini-chips"} points.map { |p| li([p]) })
-    ])
-  })
+      ul({class: "mini-chips"} points.map(fn(p) = li([p])))
+    ])))
 ])
 
 # ── AI ──────────────────────────────────────────────────────────────────
@@ -204,10 +198,10 @@ fn ia(t) = bloc("ia" "section-ai" [
   div({class: "split"}, [
     div([
       intro(t "ia" t.ia_eyebrow t.ia_titre t.ia_lead false)
-      ul({class: "check-list cols-2"} t.ia_fonctions.enumerate.map { |[i f]| li({class: "reveal" style: {"--i": i % 6}}, [icones.coche f]) })
+      ul({class: "check-list cols-2"} t.ia_fonctions.enumerate.map(fn([i f]) = li({class: "reveal" style: {"--i": i % 6}}, [icones.coche f])))
       div({class: "providers reveal"}, [
         h3([t.ia_fournisseurs])
-        div({class: "provider-row"} fournisseurs.enumerate.map { |[i f]| span({class: "provider" style: {"--i": i}}, [f]) })
+        div({class: "provider-row"} fournisseurs.enumerate.map(fn([i f]) = span({class: "provider" style: {"--i": i}}, [f])))
       ])
       p({class: "privacy reveal"}, [icones.cadenas span([t.ia_confidentialite])])
     ])
@@ -219,8 +213,7 @@ fn ia(t) = bloc("ia" "section-ai" [
 
 fn extensions(t) = bloc("extensions" "" [
   intro(t "extensions" t.ext_eyebrow t.ext_titre t.ext_lead true)
-  ol({class: "ext-flow"} t.ext_schema.enumerate.map { |[i e]|
-    li({class: (if i == 3 then "ext-node sandbox reveal" else "ext-node reveal") style: {"--i": i}}, [
+  ol({class: "ext-flow"} t.ext_schema.enumerate.map(fn([i e]) = li({class: (if i == 3 then "ext-node sandbox reveal" else "ext-node reveal") style: {"--i": i}}, [
       span({class: "ext-ico"}, [match i
         0 -> icones.puzzle
         1 -> icones.coche
@@ -230,9 +223,8 @@ fn extensions(t) = bloc("extensions" "" [
       end])
       strong([e])
       if i < 4 then span({class: "ext-link" "aria-hidden": "true"}, [h("i")]) else span([])
-    ])
-  })
-  ul({class: "chips center"} t.ext_points.enumerate.map { |[i p]| li({class: "chip-static reveal" style: {"--i": i}}, [icones.coche p]) })
+    ])))
+  ul({class: "chips center"} t.ext_points.enumerate.map(fn([i p]) = li({class: "chip-static reveal" style: {"--i": i}}, [icones.coche p])))
 ])
 
 # ── Search ──────────────────────────────────────────────────────────────
@@ -241,7 +233,7 @@ fn recherche(t) = bloc("recherche" "section-search" [
   div({class: "split"}, [
     div([
       intro(t "recherche" t.rech_eyebrow t.rech_titre t.rech_lead false)
-      ul({class: "check-list cols-2"} t.rech_points.enumerate.map { |[i p]| li({class: "reveal" style: {"--i": i % 5}}, [icones.loupe p]) })
+      ul({class: "check-list cols-2"} t.rech_points.enumerate.map(fn([i p]) = li({class: "reveal" style: {"--i": i % 5}}, [icones.loupe p])))
     ])
     div({class: "rech-demos"}, [
       div({class: "reveal" style: {"--i": 2}}, [island(palette.component {textes: t.palette})])
@@ -254,14 +246,12 @@ fn recherche(t) = bloc("recherche" "section-search" [
 
 fn projets(t) = bloc("projets" "" [
   intro(t "projets" t.projets_eyebrow t.projets_titre t.projets_lead true)
-  div({class: "grid grid-3"} t.colonnes.enumerate.map { |[i [ic titre points]]|
-    article({class: "card col-card reveal" style: {"--i": i}}, [
+  div({class: "grid grid-3"} t.colonnes.enumerate.map(fn([i [ic titre points]]) = article({class: "card col-card reveal" style: {"--i": i}}, [
       div({class: "card-icon"}, [icones.icone(ic)])
       h3([titre])
       div({class: "col-viz col-viz-{i}" "aria-hidden": "true"}, [span([]) span([]) span([])])
-      ul({class: "check-list"} points.map { |p| li([icones.coche p]) })
-    ])
-  })
+      ul({class: "check-list"} points.map(fn(p) = li([icones.coche p])))
+    ])))
 ])
 
 # ── Exclusives ──────────────────────────────────────────────────────────
@@ -270,36 +260,32 @@ graphe_svg = raw("<svg class='pg' viewBox='0 0 320 200' aria-hidden='true'><g cl
 
 fn _visuel_exclusif(i) = match i
   0 -> graphe_svg
-  1 -> div({class: "ex-timeline" "aria-hidden": "true"}, (0..6).map { |k| span({style: {"--i": k}}, []) })
+  1 -> div({class: "ex-timeline" "aria-hidden": "true"}, (0..6).map(fn(k) = span({style: {"--i": k}}, [])))
   2 -> raw("<svg class='ex-spark' viewBox='0 0 200 60' aria-hidden='true'><path d='M0 45 20 40 35 48 55 20 70 30 90 12 110 35 130 25 150 40 170 15 200 22'/></svg>")
   3 -> div({class: "ex-stack" "aria-hidden": "true"}, [span([]) span([]) span([])])
   4 -> div({class: "ex-scan" "aria-hidden": "true"}, [span([]) span([]) span([]) span([])])
-  5 -> div({class: "ex-build" "aria-hidden": "true"}, (0..5).map { |k| span({style: {"--i": k}}, []) })
-  6 -> div({class: "ex-memory" "aria-hidden": "true"}, (0..9).map { |k| span({style: {"--i": k}}, []) })
+  5 -> div({class: "ex-build" "aria-hidden": "true"}, (0..5).map(fn(k) = span({style: {"--i": k}}, [])))
+  6 -> div({class: "ex-memory" "aria-hidden": "true"}, (0..9).map(fn(k) = span({style: {"--i": k}}, [])))
   _ -> div({class: "ex-pipe" "aria-hidden": "true"}, [span([]) span([]) span([]) span([]) h("i")])
 end
 
 fn exclusives(t) = bloc("exclusives" "section-exclusives" [
   intro(t "exclusives" t.excl_eyebrow t.excl_titre t.excl_lead true)
-  div({class: "bento"} t.exclusives.enumerate.map { |[i [ic titre texte]]|
-    article({class: (if i == 0 then "card bento-card big reveal" else "card bento-card reveal") style: {"--i": i % 4}}, [
+  div({class: "bento"} t.exclusives.enumerate.map(fn([i [ic titre texte]]) = article({class: (if i == 0 then "card bento-card big reveal" else "card bento-card reveal") style: {"--i": i % 4}}, [
       div({class: "bento-viz"}, [_visuel_exclusif(i)])
       div({class: "bento-text"}, [div({class: "card-icon"}, [icones.icone(ic)]) h3([titre]) p([texte])])
-    ])
-  })
+    ])))
 ])
 
 # ── Performance ─────────────────────────────────────────────────────────
 
 fn performances(t) = bloc("performances" "" [
   intro(t "performances" t.perf_eyebrow t.perf_titre t.perf_lead true)
-  div({class: "gauges"} t.perfs.enumerate.map { |[i [valeur unite texte pourcent]]|
-    div({class: "gauge reveal" style: {"--i": i "--p": pourcent}}, [
+  div({class: "gauges"} t.perfs.enumerate.map(fn([i [valeur unite texte pourcent]]) = div({class: "gauge reveal" style: {"--i": i "--p": pourcent}}, [
       div({class: "gauge-ring"}, [strong(if valeur == "0" then ["≈ 0 " small([unite])] else ["< " compteur(valeur) " " small([unite])])])
       p([texte])
-    ])
-  })
-  div({class: "perf-extra"} t.perf_extra.enumerate.map { |[i [nom valeur]]| div({class: "reveal" style: {"--i": i}}, [span([nom]) strong([valeur])]) })
+    ])))
+  div({class: "perf-extra"} t.perf_extra.enumerate.map(fn([i [nom valeur]]) = div({class: "reveal" style: {"--i": i}}, [span([nom]) strong([valeur])])))
   p({class: "note center reveal"}, [t.perf_note])
 ])
 
@@ -307,13 +293,11 @@ fn performances(t) = bloc("performances" "" [
 ## they were taken.
 fn mesures(t) = bloc("mesures" "section-measures" [
   intro(t "mesures" t.mesure_eyebrow t.mesure_titre t.mesure_lead true)
-  ul({class: "measures"} t.mesures.enumerate.map { |[i m]|
-    li({class: (if i == 0 then "measure big reveal" else "measure reveal") style: {"--i": i % 3}}, [
+  ul({class: "measures"} t.mesures.enumerate.map(fn([i m]) = li({class: (if i == 0 then "measure big reveal" else "measure reveal") style: {"--i": i % 3}}, [
       strong({class: "m-value"}, [m.valeur span({class: "m-unit"}, [" " m.unite])])
       span({class: "m-name"}, [m.nom])
       span({class: "m-detail"}, [m.detail])
-    ] + (if m.part > 0 then [span({class: "m-bar" role: "img" "aria-label": "{m.part} % " + t.mesure_objectif style: {"--p": "{m.part}%"}}, [span({class: "m-fill"}, [])])] else []))
-  })
+    ] + (if m.part > 0 then [span({class: "m-bar" role: "img" "aria-label": "{m.part} % " + t.mesure_objectif style: {"--p": "{m.part}%"}}, [span({class: "m-fill"}, [])])] else []))))
   div({class: "split split-taille" id: "taille"}, [
     div([
       h3({class: "sub-title reveal"}, [t.taille_titre])
@@ -331,11 +315,11 @@ fn securite(t) = bloc("securite" "" [
     div({class: "shield-scene reveal" "aria-hidden": "true"}, [
       span({class: "ring r1"}, []) span({class: "ring r2"}, []) span({class: "ring r3"}, [])
       div({class: "shield-core"}, [icones.bouclier])
-      ..(0..5).map { |i| span({class: "orbit-dot" style: {"--i": i}}, []) }
+      ..(0..5).map(fn(i) = span({class: "orbit-dot" style: {"--i": i}}, []))
     ])
     div([
       intro(t "securite" t.sec_eyebrow t.sec_titre t.sec_lead false)
-      ul({class: "check-list cols-2"} t.securite.enumerate.map { |[i s]| li({class: "reveal" style: {"--i": i % 6}}, [icones.coche s]) })
+      ul({class: "check-list cols-2"} t.securite.enumerate.map(fn([i s]) = li({class: "reveal" style: {"--i": i % 6}}, [icones.coche s])))
     ])
   ])
 ])
@@ -343,28 +327,22 @@ fn securite(t) = bloc("securite" "" [
 ## VYRON in a few numbers, counted up when they are seen.
 fn chiffres(t) = section({class: "section section-figures" id: "chiffres" "aria-labelledby": "titre-chiffres"}, [div({class: "wrap"}, [
   h2({class: "sr-only" id: "titre-chiffres"}, [t.chiffres_titre])
-  ul({class: "figures"} t.chiffres.enumerate.map { |[i [valeur plus texte]]|
-    li({class: "figure reveal" style: {"--i": i}}, [strong([compteur(valeur) plus]) span([texte])])
-  })
+  ul({class: "figures"} t.chiffres.enumerate.map(fn([i [valeur plus texte]]) = li({class: "figure reveal" style: {"--i": i}}, [strong([compteur(valeur) plus]) span([texte])])))
 ])])
 
 ## The whole security suite: every tool, and how it compares with the usual ones.
 fn suite(t) = bloc("suite" "section-suite" [
   intro(t "suite" t.suite_eyebrow t.suite_titre t.suite_lead true)
-  div({class: "grid grid-4 suite-grid"} t.suite_outils.enumerate.map { |[i [ic nom texte]]|
-    article({class: "card tool-card suite-card reveal" style: {"--i": i % 4}}, [
+  div({class: "grid grid-4 suite-grid"} t.suite_outils.enumerate.map(fn([i [ic nom texte]]) = article({class: "card tool-card suite-card reveal" style: {"--i": i % 4}}, [
       div({class: "card-icon"}, [icones.icone(ic)])
       h3([nom])
       p([texte])
-    ])
-  })
+    ])))
   h3({class: "sub-title center reveal"}, [t.suite_cmp_titre])
   div({class: "cmp-wrap reveal"}, [
     table({class: "cmp"}, [
-      thead([tr(t.suite_cmp[0].enumerate.map { |[i c]| th({scope: "col" class: (if i == 3 then "ours" else "")}, [c]) })])
-      tbody(t.suite_cmp.drop(1).map { |ligne|
-        tr(ligne.enumerate.map { |[i c]| if i == 0 then th({scope: "row"}, [c]) else td({class: (if i == 3 then "ours" else "")}, [c]) })
-      })
+      thead([tr(t.suite_cmp[0].enumerate.map(fn([i c]) = th({scope: "col" class: (if i == 3 then "ours" else "")}, [c])))])
+      tbody(t.suite_cmp.drop(1).map(fn(ligne) = tr(ligne.enumerate.map(fn([i c]) = if i == 0 then th({scope: "row"}, [c]) else td({class: (if i == 3 then "ours" else "")}, [c])))))
     ])
   ])
   p({class: "note center reveal"}, [icones.bouclier span([t.suite_note])])
@@ -373,19 +351,15 @@ fn suite(t) = bloc("suite" "section-suite" [
 ## Where the AI helps, and the three kinds of models.
 fn ia_partout(t) = bloc("ia-partout" "section-everywhere" [
   intro(t "ia-partout" t.partout_eyebrow t.partout_titre t.partout_lead true)
-  div({class: "grid grid-4 places"} t.partout_lieux.enumerate.map { |[i [ic lieu texte]]|
-    article({class: "card place reveal" style: {"--i": i % 4}}, [
+  div({class: "grid grid-4 places"} t.partout_lieux.enumerate.map(fn([i [ic lieu texte]]) = article({class: "card place reveal" style: {"--i": i % 4}}, [
       div({class: "card-icon"}, [icones.icone(ic)])
       h3([lieu])
       p([texte])
-    ])
-  })
-  div({class: "grid grid-3 models"} t.partout_modeles.enumerate.map { |[i [titre texte]]|
-    article({class: (if i == 0 then "card model free reveal" else "card model reveal") style: {"--i": i}}, [
+    ])))
+  div({class: "grid grid-3 models"} t.partout_modeles.enumerate.map(fn([i [titre texte]]) = article({class: (if i == 0 then "card model free reveal" else "card model reveal") style: {"--i": i}}, [
       span({class: "pill"}, [titre])
       p([texte])
-    ])
-  })
+    ])))
   div({class: "langs-strip reveal"}, [
     span({class: "langs-flags" "aria-hidden": "true"}, [span(["FR"]) span(["EN"]) span(["ES"])])
     div([strong([t.partout_langues]) p([t.partout_langues_texte])])
@@ -396,14 +370,12 @@ fn ia_partout(t) = bloc("ia-partout" "section-everywhere" [
 
 fn plateformes(t) = bloc("plateformes" "" [
   intro(t "plateformes" t.plat_eyebrow t.plat_titre t.plat_lead true)
-  div({class: "platforms"} t.plateformes.enumerate.map { |[i [ic nom detail oui]]|
-    div({class: (if oui then "platform yes reveal" else "platform no reveal") style: {"--i": i}}, [
+  div({class: "platforms"} t.plateformes.enumerate.map(fn([i [ic nom detail oui]]) = div({class: (if oui then "platform yes reveal" else "platform no reveal") style: {"--i": i}}, [
       div({class: "platform-icon"}, [icones.icone(ic)])
       strong([nom])
       span([detail])
       _etat_plateforme(t oui)
-    ])
-  })
+    ])))
 ])
 
 fn _etat_plateforme(t oui) = do
@@ -424,7 +396,7 @@ fn feuille(t) = bloc("feuille-de-route" "" [
   intro(t "feuille-de-route" t.road_eyebrow t.road_titre t.road_lead true)
   ol({class: "roadmap"}, [
     li({class: "road-line" "aria-hidden": "true"}, [span([])])
-    ..t.phases.enumerate.map { |[i [titre texte]]|
+    ..t.phases.enumerate.map(fn([i [titre texte]])
       e = textes.etats[i]
       li({class: "phase reveal" + (if e == 2 then " done" else if e == 1 then " now" else "")}, [
         span({class: "phase-dot"}, [text(i + 1)])
@@ -434,11 +406,11 @@ fn feuille(t) = bloc("feuille-de-route" "" [
           p([texte])
         ])
       ])
-    }
+    end)
   ])
   div({class: "criteria reveal"}, [
     h3([t.criteres_titre])
-    ul({class: "check-list cols-2"} t.criteres.enumerate.map { |[i c]| li({class: "reveal" style: {"--i": i % 6}}, [span({class: "box"}, [icones.coche]) c]) })
+    ul({class: "check-list cols-2"} t.criteres.enumerate.map(fn([i c]) = li({class: "reveal" style: {"--i": i % 6}}, [span({class: "box"}, [icones.coche]) c])))
   ])
 ])
 
@@ -449,7 +421,7 @@ fn _critere(i c) = if textes.atteints[i] then li({class: "reveal" style: {"--i":
 fn feuille_criteres(t) = bloc("criteres" "" [
   div({class: "criteria reveal"}, [
     h2({class: "sub-title" id: "titre-criteres"}, [t.criteres_titre])
-    ul({class: "check-list cols-2"} t.criteres.enumerate.map { |[i c]| _critere(i c) })
+    ul({class: "check-list cols-2"} t.criteres.enumerate.map(fn([i c]) = _critere(i c)))
   ])
 ])
 
@@ -464,13 +436,11 @@ end
 
 fn decisions(t) = bloc("decisions" "" [
   intro(t "decisions" t.dec_eyebrow t.dec_titre t.dec_lead true)
-  div({class: "decisions"} t.decisions.enumerate.map { |[i [titre options choisi]]|
-    div({class: "decision reveal" style: {"--i": i}}, [
+  div({class: "decisions"} t.decisions.enumerate.map(fn([i [titre options choisi]]) = div({class: "decision reveal" style: {"--i": i}}, [
       span({class: "decision-n"}, ["0{i + 1}"])
       h3([titre])
-      ul({class: "options"} options.enumerate.map { |[k [nom detail]]| _option(t k choisi nom detail) })
-    ])
-  })
+      ul({class: "options"} options.enumerate.map(fn([k [nom detail]]) = _option(t k choisi nom detail)))
+    ])))
   blockquote({class: "advice reveal"}, [icones.etincelle p([t.conseil])])
 ])
 
@@ -482,7 +452,7 @@ fn final(t) = section({class: "section final" "aria-labelledby": "titre-final"},
     div({class: "final-logo reveal"}, [icones.logo])
     h2({class: "final-title reveal" id: "titre-final"}, [t.final_titre])
     p({class: "reveal" style: {"--i": 1}}, [t.final_texte])
-    ul({class: "ambitions"} t.ambitions.enumerate.map { |[i a]| li({class: "reveal" style: {"--i": i}}, [icones.etincelle a]) })
+    ul({class: "ambitions"} t.ambitions.enumerate.map(fn([i a]) = li({class: "reveal" style: {"--i": i}}, [icones.etincelle a])))
     div({class: "cta center reveal" style: {"--i": 2}}, [
       a({class: "btn btn-primary btn-shine" href: mise_en_page.depot rel: "noopener"}, [icones.github t.suivre])
       a({class: "btn btn-ghost" href: textes.lien(t.lang "/roadmap")}, [t.road_eyebrow icones.fleche])

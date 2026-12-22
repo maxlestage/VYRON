@@ -13,7 +13,7 @@ use client/editeur
 fn heros(t lang) = section({class: "hero" "aria-labelledby": "titre-heros"}, [
   div({class: "hero-bg" "aria-hidden": "true"}, [
     div({class: "aurora"}, [span([]) span([]) span([]) span([])])
-    div({class: "stars"}, (0..36).map { |i| span({style: {"--i": i "--x": "{i * 37 % 100}%" "--y": "{i * 61 % 100}%" "--d": "{2 + i % 5}s"}}, []) })
+    div({class: "stars"}, (0..36).map(fn(i) = span({style: {"--i": i "--x": "{i * 37 % 100}%" "--y": "{i * 61 % 100}%" "--d": "{2 + i % 5}s"}}, [])))
     div({class: "floor"}, [])
     div({class: "beam"}, [])
   ])
@@ -22,7 +22,7 @@ fn heros(t lang) = section({class: "hero" "aria-labelledby": "titre-heros"}, [
     p({class: "hero-over"}, [span({class: "typing" style: {"--n": len(t.hero_sur)}}, [t.hero_sur])])
     h1({class: "hero-title" id: "titre-heros"}, [
       span({class: "sr-only"}, ["VYRON — The IDE that understands your code."])
-      span({class: "letters" "aria-hidden": "true" "data-text": "VYRON"} chars("VYRON").enumerate.map { |[i c]| span({style: {"--i": i}}, [c]) })
+      span({class: "letters" "aria-hidden": "true" "data-text": "VYRON"} chars("VYRON").enumerate.map(fn([i c]) = span({style: {"--i": i}}, [c])))
     ])
     p({class: "hero-tagline" "aria-hidden": "true"}, [span(["Code"]) span(["without"]) span({class: "grad"}, ["limits."])])
     p({class: "lead"}, [raw(t.hero_lead)])
@@ -30,9 +30,7 @@ fn heros(t lang) = section({class: "hero" "aria-labelledby": "titre-heros"}, [
       a({class: "btn btn-primary btn-shine" href: textes.lien(lang "/features")}, [t.decouvrir icones.bas])
       a({class: "btn btn-ghost" href: mise_en_page.depot rel: "noopener"}, [icones.github t.github])
     ])
-    ul({class: "hero-chips"} t.hero_puces.enumerate.map { |[i [valeur unite texte]]|
-      li({style: {"--i": i}}, [strong([sections.compteur(valeur) unite]) span([texte])])
-    })
+    ul({class: "hero-chips"} t.hero_puces.enumerate.map(fn([i [valeur unite texte]]) = li({style: {"--i": i}}, [strong([sections.compteur(valeur) unite]) span([texte])])))
   ])
   div({class: "wrap hero-editor"}, [
     div({class: "editor-glow" "aria-hidden": "true"}, [])
@@ -43,7 +41,7 @@ fn heros(t lang) = section({class: "hero" "aria-labelledby": "titre-heros"}, [
 
 fn defile(t) = div({class: "marquee" "aria-label": t.langages_defile}, [
   div({class: "marquee-track"}, [
-    ..[1 2].flat_map { |copie| [..sections.langages.map { |[nom couleur]| span({class: "mq-item" "aria-hidden": (if copie == 2 then "true" else ())}, [span({class: "mq-dot" style: {background: couleur}}, []) nom]) } span({class: "mq-item native" "aria-hidden": (if copie == 2 then "true" else ())}, [span({class: "mq-dot"}, []) "RYTHME"])] }
+    ..[1 2].flat_map(fn(copie) = [..sections.langages.map(fn([nom couleur]) = span({class: "mq-item" "aria-hidden": (if copie == 2 then "true" else ())}, [span({class: "mq-dot" style: {background: couleur}}, []) nom])) span({class: "mq-item native" "aria-hidden": (if copie == 2 then "true" else ())}, [span({class: "mq-dot"}, []) "RYTHME"])])
   ])
 ])
 
@@ -73,7 +71,7 @@ fn explorer(lang) = do
         h2({class: "section-title reveal" id: "titre-explorer" style: {"--i": 1}}, [c.explorer_titre])
         p({class: "section-lead reveal" style: {"--i": 2}}, [c.explorer_lead])
       ])
-      div({class: "page-grid"} contenu.ordre.enumerate.map { |[i chemin]| carte_page(lang chemin i) })
+      div({class: "page-grid"} contenu.ordre.enumerate.map(fn([i chemin]) = carte_page(lang chemin i)))
     ])
   ])
 end
@@ -86,10 +84,10 @@ fn avancement(t lang) = section({class: "section progress-band" "aria-labelledby
         span({class: "pill live"}, [span({class: "pulse-dot"}, []) t.statut])
         h2({class: "pb-title" id: "titre-avancement"}, [t.road_titre])
       ])
-      ol({class: "pb-bar"} t.phases.enumerate.map { |[i [titre _]]|
+      ol({class: "pb-bar"} t.phases.enumerate.map(fn([i [titre _]])
         e = textes.etats[i]
         li({class: "pb-seg" + (if e == 2 then " done" else if e == 1 then " now" else "") style: {"--i": i}}, [span({class: "pb-fill"}, []) span({class: "pb-label"}, [span({class: "pb-num"}, [text(i + 1)]) span({class: "pb-sep"}, [" · "]) titre])])
-      })
+      end))
       span({class: "pb-go"}, [t.road_eyebrow icones.fleche])
     ])
   ])
@@ -105,16 +103,14 @@ fn nouveautes(lang) = do
         h2({class: "section-title reveal" id: "titre-nouveautes" style: {"--i": 1}}, [c.nouv_titre])
         p({class: "section-lead reveal" style: {"--i": 2}}, [c.nouv_lead])
       ])
-      ul({class: "news-grid"} c.nouveautes.enumerate.map { |[i n]|
-        li({class: "reveal" style: {"--i": i}}, [
+      ul({class: "news-grid"} c.nouveautes.enumerate.map(fn([i n]) = li({class: "reveal" style: {"--i": i}}, [
           a({class: "news-card" href: textes.lien(lang n.chemin) + "#" + n.ancre}, [
             span({class: "card-icon" "aria-hidden": "true"}, [icones.icone(n.icone)])
             strong({class: "news-name"}, [n.titre])
             span({class: "news-text"}, [n.texte])
             span({class: "news-go"}, [c.nouv_essayer icones.fleche])
           ])
-        ])
-      })
+        ])))
     ])
   ])
 end

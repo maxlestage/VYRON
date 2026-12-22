@@ -28,13 +28,13 @@ end
 
 fn _jetons(ligne mots) = do
   pieces = find_all(ligne motif)
-  pieces.enumerate.map { |[i piece]| [_genre(piece unwrap_or(get(pieces i + 1) "") mots) piece] } |> fold([] _fusion)
+  pieces.enumerate.map(fn([i piece]) = [_genre(piece unwrap_or(get(pieces i + 1) "") mots) piece]) |> fold([] _fusion)
 end
 
 ## The lines of a file: `[ai tokens]`, where `ai` says whether the AI suggests it.
 fn lignes(source langage) = do
   mots = get(mots_cles langage) |> unwrap_or([])
-  lines(source).map { |l| if starts_with(l "@@") then [true _jetons(slice(l 2) mots)] else [false _jetons(l mots)] }
+  lines(source).map(fn(l) = if starts_with(l "@@") then [true _jetons(slice(l 2) mots)] else [false _jetons(l mots)])
 end
 
 fn _fichier(chemin) = unwrap_or(read(chemin) "")

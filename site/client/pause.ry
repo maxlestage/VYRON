@@ -28,9 +28,7 @@ fn update(etat message) = match message
   Reprendre -> {..etat restant: 0 tour: etat.tour + 1}
 end
 
-fn _choix(liste actuel message libelle) = div({class: "fb-seg" role: "group"}, liste.map { |v|
-  button({type: "button" class: (if v == actuel then "on" else "") "aria-pressed": (if v == actuel then "true" else "false") on_click: message(v)}, [libelle(v)])
-})
+fn _choix(liste actuel message libelle) = div({class: "fb-seg" role: "group"}, liste.map(fn(v) = button({type: "button" class: (if v == actuel then "on" else "") "aria-pressed": (if v == actuel then "true" else "false") on_click: message(v)}, [libelle(v)])))
 
 fn _horloge(s) = if s >= 10 then "0:{s}" else "0:0{s}"
 
@@ -39,14 +37,14 @@ fn _jour(etat) = do
   cycle = etat.intervalle + etat.duree
   pauses = journee // cycle
   reste = journee - pauses * cycle
-  blocs = (1..pauses).flat_map { |_| [["travail" etat.intervalle] ["pause" etat.duree]] }
+  blocs = (1..pauses).flat_map(fn(_) = [["travail" etat.intervalle] ["pause" etat.duree]])
   if reste > 0 then [..blocs ["travail" reste]] else blocs
 end
 
 fn view(etat) = do
   t = etat.t
   blocs = _jour(etat)
-  pauses = blocs.filter { |[k _]| k == "pause" }.len
+  pauses = blocs.filter(fn([k _]) = k == "pause").len
   en_pause = etat.restant > 0
   ecoule = essai - etat.restant
   inspire = (ecoule // souffle) % 2 == 0
@@ -55,9 +53,7 @@ fn view(etat) = do
       div([h("h3", [t.intervalle]) _choix(intervalles etat.intervalle Intervalle fn(v) = "{v} min")])
       div([h("h3", [t.duree]) _choix(durees etat.duree Duree fn(v) = "{v} min")])
     ])
-    div({class: "ps-day" "aria-hidden": "true"}, blocs.enumerate.map { |[i [k m]]|
-      span({class: "ps-bloc {k}" style: {"--w": "{m / journee * 100}%" "--k": i} title: "{m} min"}, [])
-    })
+    div({class: "ps-day" "aria-hidden": "true"}, blocs.enumerate.map(fn([i [k m]]) = span({class: "ps-bloc {k}" style: {"--w": "{m / journee * 100}%" "--k": i} title: "{m} min"}, [])))
     div({class: "ps-hours" "aria-hidden": "true"}, [span(["9 h"]) span(["13 h"]) span(["17 h"])])
     ul({class: "ps-stats"}, [
       li([strong([text(pauses)]) t.pauses])

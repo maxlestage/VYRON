@@ -25,7 +25,7 @@ fn update(etat message) = match message
   Refuser -> {..etat etape: :refusee}
 end
 
-fn _diff(texte) = lines(texte).map { |l| div({class: (if starts_with(l "+") then "df add" else if starts_with(l "-") then "df del" else "df")}, [l]) }
+fn _diff(texte) = lines(texte).map(fn(l) = div({class: (if starts_with(l "+") then "df add" else if starts_with(l "-") then "df del" else "df")}, [l]))
 
 fn _bulle_ia(etat) = match etat.choix
   None -> div({class: "msg ia"}, [span({class: "msg-who"}, ["✦ VYRON"]) p([etat.t.question])])
@@ -62,9 +62,7 @@ fn view(etat) = do
       span({class: "as-model"}, [span({class: "pulse-dot"}, []) t.modele])
     ])
     div({class: "as-chat"}, [_bulle_ia(etat)])
-    div({class: "as-prompts"} t.invites.enumerate.map { |[i [demande _ _ _]]|
-      button({type: "button" class: (if etat.choix == Some(i) then "chip active" else "chip") on_click: Choisir(i)}, [demande])
-    })
+    div({class: "as-prompts"} t.invites.enumerate.map(fn([i [demande _ _ _]]) = button({type: "button" class: (if etat.choix == Some(i) then "chip active" else "chip") on_click: Choisir(i)}, [demande])))
   ])
 end
 

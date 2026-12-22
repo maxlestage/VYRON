@@ -69,12 +69,12 @@ versions = [
 
 fin = len(versions) - 1
 
-fn _compte(v genre) = len(v.lignes.filter { |[g _]| g == genre })
+fn _compte(v genre) = len(v.lignes.filter(fn([g _]) = g == genre))
 
 ## The size of the file after a version: the lines that remain.
 fn _taille(v) = len(v.lignes) - _compte(v "-")
 
-plus_grande = versions.fold(1) { |m v| max(m _taille(v)) }
+plus_grande = versions.fold(1 fn(m v) = max(m _taille(v)))
 
 fn init(props) = {t: props.textes sel: fin lecture: false}
 
@@ -104,9 +104,7 @@ fn view(etat) = do
       span({class: "ct-ver"}, ["{t.version} {i + 1} / {len(versions)}"])
     ])
     div({class: "ct-history"}, [
-      div({class: "ct-bars" "aria-hidden": "true"} versions.enumerate.map { |[k x]|
-        button({type: "button" tabindex: "-1" class: "ct-bar" + (if k == i then " on" else "") + (if k < i then " past" else "") style: {"--s": _taille(x) * 100 / plus_grande} on_click: Aller(k)}, [span([])])
-      })
+      div({class: "ct-bars" "aria-hidden": "true"} versions.enumerate.map(fn([k x]) = button({type: "button" tabindex: "-1" class: "ct-bar" + (if k == i then " on" else "") + (if k < i then " past" else "") style: {"--s": _taille(x) * 100 / plus_grande} on_click: Aller(k)}, [span([])])))
       h("input" {type: "range" class: "ct-range" min: "0" max: text(fin) step: "1" value: text(i) "aria-label": t.curseur "aria-valuetext": "{t.version} {i + 1} · {v.msg}" on_input: Curseur})
     ])
     div({class: "ct-commit" key: "c{i}" role: "status"}, [

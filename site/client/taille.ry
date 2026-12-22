@@ -30,10 +30,10 @@ fn view(etat) = do
   t = etat.t
   match get(t.tailles etat.choisi)
     Some(x) -> div({class: "taille" role: "group" "aria-label": t.label}, [
-      div({class: "tl-sizes" role: "group" "aria-label": t.choisir}, t.tailles.enumerate.map { |[k s]|
+      div({class: "tl-sizes" role: "group" "aria-label": t.choisir}, t.tailles.enumerate.map(fn([k s])
         actif = k == etat.choisi
         button({type: "button" class: (if actif then "tl-size on" else "tl-size") "aria-pressed": (if actif then "true" else "false") on_click: Choisir(k) on_keydown: Touche}, [strong([s.nom]) span([s.poids])])
-      })
+      end))
       div({class: "tl-result" "aria-live": "polite"}, [
         if x.refus then div({class: "tl-refus"}, [span({class: "tl-ico" "aria-hidden": "true"}, ["⚠"]) span([x.message])])
         else _barre("time" t.temps text(x.ms) "ms" largeur(x.ms t.echelle_ms))

@@ -5,11 +5,11 @@
 
 type Message = Cherche(texte) | Rubrique(k) | Moins(i) | Plus(i) | Basculer(i) | Choix(i) | Retablir(i) | Tout | Touche(nom)
 
-fn _defauts(t) = t.reglages.map { |r| r.defaut }
+fn _defauts(t) = t.reglages.map(fn(r) = r.defaut)
 
 fn init(props) = {t: props.textes q: "" rubrique: 0 valeurs: _defauts(props.textes)}
 
-fn _changer(etat i f) = {..etat valeurs: etat.valeurs.enumerate.map { |[j v]| if j == i then f(v) else v }}
+fn _changer(etat i f) = {..etat valeurs: etat.valeurs.enumerate.map(fn([j v]) = if j == i then f(v) else v)}
 
 fn _reglage(etat i) = etat.t.reglages[i]
 
@@ -18,18 +18,18 @@ fn update(etat message) = match message
   Rubrique(k) -> {..etat rubrique: k q: ""}
   Moins(i) -> do
     r = _reglage(etat i)
-    _changer(etat i) { |v| max(v - r.pas r.min) }
+    _changer(etat i fn(v) = max(v - r.pas r.min))
   end
   Plus(i) -> do
     r = _reglage(etat i)
-    _changer(etat i) { |v| min(v + r.pas r.max) }
+    _changer(etat i fn(v) = min(v + r.pas r.max))
   end
-  Basculer(i) -> _changer(etat i) { |v| 1 - v }
+  Basculer(i) -> _changer(etat i fn(v) = 1 - v)
   Choix(i) -> do
     r = _reglage(etat i)
-    _changer(etat i) { |v| if v >= r.max then r.min else v + 1 }
+    _changer(etat i fn(v) = if v >= r.max then r.min else v + 1)
   end
-  Retablir(i) -> _changer(etat i) { |_| _reglage(etat i).defaut }
+  Retablir(i) -> _changer(etat i fn(_) = _reglage(etat i).defaut)
   Tout -> {..etat valeurs: _defauts(etat.t)}
   Touche("Escape") -> {..etat q: ""}
   Touche(_) -> etat
@@ -39,22 +39,20 @@ end
 # name, its help or its key.
 fn _correspond(q r) = do
   meule = lower(r.titre + " " + r.aide + " " + r.cle)
-  lower(q).split(" ").filter { |m| m != "" }.all { |m| meule.contains(m) }
+  lower(q).split(" ").filter(fn(m) = m != "").all(fn(m) = meule.contains(m))
 end
 
 # The places of the settings shown: those found, or those of the part chosen
 # (the first part holds the settings changed the most).
 fn visibles(etat) = do
   q = trim(etat.q)
-  etat.t.reglages.enumerate.filter { |[_ r]|
-    if q != "" then _correspond(q r)
+  etat.t.reglages.enumerate.filter(fn([_ r]) = if q != "" then _correspond(q r)
     else if etat.rubrique == 0 then r.courant
-    else r.rubrique == etat.rubrique
-  }.map { |[i _]| i }
+    else r.rubrique == etat.rubrique).map(fn([i _]) = i)
 end
 
 # The places of the settings that differ from their default.
-fn changes(etat) = etat.valeurs.enumerate.filter { |[i v]| v != _reglage(etat i).defaut }.map { |[i _]| i }
+fn changes(etat) = etat.valeurs.enumerate.filter(fn([i v]) = v != _reglage(etat i).defaut).map(fn([i _]) = i)
 
 # A value as the TOML file writes it.
 fn valeur_toml(etat r v) = match r.sorte
@@ -64,15 +62,15 @@ fn valeur_toml(etat r v) = match r.sorte
 end
 
 # The lines of config.toml: a table for each part, with what differs only.
-fn fichier(etat) = changes(etat).fold({table: "" lignes: []}) { |acc i|
+fn fichier(etat) = changes(etat).fold({table: "" lignes: []} fn(acc i)
   r = _reglage(etat i)
   morceaux = r.cle.split(".")
   n = len(morceaux)
-  table = morceaux.take(n - 1).fold("") { |a m| if a == "" then m else a + "." + m }
+  table = morceaux.take(n - 1).fold("" fn(a m) = if a == "" then m else a + "." + m)
   ligne = morceaux[n - 1] + " = " + valeur_toml(etat r etat.valeurs[i])
   entete = if table == acc.table then [] else (if len(acc.lignes) == 0 then [] else [""]) + ["[" + table + "]"]
   {table: table lignes: acc.lignes + entete + [ligne]}
-}.lignes
+end).lignes
 
 # ── Drawing ─────────────────────────────────────────────────────────────
 
@@ -108,7 +106,7 @@ end
 
 fn _contenu(t n lignes) =
   if n == 0 then [span({class: "rg-comment"}, [t.vide])]
-  else lignes.map { |l| if slice(l 0 1) == "[" then span({class: "rg-table"}, [l]) else span({class: "rg-line"}, [l]) }
+  else lignes.map(fn(l) = if slice(l 0 1) == "[" then span({class: "rg-table"}, [l]) else span({class: "rg-line"}, [l]))
 
 fn view(etat) = do
   t = etat.t
@@ -125,14 +123,14 @@ fn view(etat) = do
       div({class: "ch-row"}, [
         h("input" {type: "search" class: "ch-field" value: etat.q placeholder: t.recherche "aria-label": t.recherche autocomplete: "off" spellcheck: "false" on_input: Cherche on_keydown: Touche})
       ])
-      div({class: "gd-tabs"}, t.rubriques.enumerate.map { |[k nom]|
+      div({class: "gd-tabs"}, t.rubriques.enumerate.map(fn([k nom])
         actif = q == "" and etat.rubrique == k
         button({type: "button" class: (if actif then "gd-tab on" else "gd-tab") "aria-pressed": (if actif then "true" else "false") on_click: Rubrique(k)}, [nom])
-      })
+      end))
     ])
     div({class: "rg-body"}, [
       if len(vus) == 0 then p({class: "gd-count" role: "status"}, [t.aucun])
-      else h("ul" {class: "rg-list"}, vus.map { |i| _ligne(etat i) })
+      else h("ul" {class: "rg-list"}, vus.map(fn(i) = _ligne(etat i)))
     ])
     div({class: "rg-file"}, [
       div({class: "rg-file-head"}, [

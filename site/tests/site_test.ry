@@ -39,16 +39,16 @@ end
 
 test "every page of VYRON exists in every language"
   pages = ["/features" "/languages" "/tools" "/ai" "/extensions" "/exclusives" "/architecture" "/performance" "/security" "/download" "/roadmap" "/faq" "/about"]
-  pages.each { |c|
+  for c in pages do
     assert_eq(client.get(c).status 200)
     assert_eq(client.get("/en" + c).status 200)
     assert_eq(client.get("/es" + c).status 200)
-  }
+  end
 end
 
 test "the home page leads to every page"
   page = client.get("/").body
-  ["/features" "/ai" "/roadmap" "/faq" "/about"].each { |c| assert(page.contains("class=\"page-card reveal\" href=\"{c}\"") "card {c}") }
+  for c in ["/features" "/ai" "/roadmap" "/faq" "/about"] do assert(page.contains("class=\"page-card reveal\" href=\"{c}\"") "card {c}") end
   assert(page.contains("id=\"vision\"") "the vision")
 end
 
@@ -107,7 +107,7 @@ test "the editor shows the code of VYRON, colored"
 end
 
 test "the legal pages exist in every language"
-  ["/legal" "/privacy" "/en/legal" "/en/privacy" "/es/legal" "/es/privacy"].each { |c| assert_eq(client.get(c).status 200) }
+  for c in ["/legal" "/privacy" "/en/legal" "/en/privacy" "/es/legal" "/es/privacy"] do assert_eq(client.get(c).status 200) end
 end
 
 test "an unknown page is a 404 in the language of its path"
@@ -122,7 +122,7 @@ test "an unknown page is a 404 in the language of its path"
 end
 
 test "a page is there when the network is not"
-  ["/offline" "/en/offline" "/es/offline"].each { |c| assert_eq(client.get(c).status 200) }
+  for c in ["/offline" "/en/offline" "/es/offline"] do assert_eq(client.get(c).status 200) end
   assert(client.get("/en/offline").body.contains("You are offline.") "English offline page")
   sw = client.get("/sw.js").body
   assert(sw.contains("const OFFLINE = \"/offline\"") "the service worker falls back on it")
@@ -403,15 +403,15 @@ test "the news tells of Neovim, in three languages"
 end
 
 test "every card of what is new leads to a place that exists on its page"
-  ["fr" "en" "es"].each { |l|
+  for l in ["fr" "en" "es"] do
     nouveautes = contenu.contenu(l).nouveautes
-    nouveautes.map { |n| n.chemin }.unique.each { |chemin|
+    for chemin in nouveautes.map(fn(n) = n.chemin).unique do
       page = client.get(textes.lien(l chemin)).body
-      nouveautes.filter { |n| n.chemin == chemin }.each { |n|
+      for n in nouveautes.filter(fn(n) = n.chemin == chemin) do
         assert(page.contains("id=\"{n.ancre}\"") "the place {n.ancre} on {n.chemin}")
-      }
-    }
-  }
+      end
+    end
+  end
 end
 
 test "the performance page shows real measures next to the targets, in three languages"
@@ -426,10 +426,10 @@ test "the performance page shows real measures next to the targets, in three lan
 end
 
 test "the Spanish pages speak to the reader with tú"
-  ["/es/" "/es/features" "/es/tools" "/es/faq"].each { |c|
+  for c in ["/es/" "/es/features" "/es/tools" "/es/faq"] do
     page = client.get(c).body
-    ["Pulse F1" "Toque una" "Toque un nombre" "Escriba:" "Pruebe «" "mientras escribe." "en su navegador"].each { |m| assert(not page.contains(m) "{c}: {m}") }
-  }
+    for m in ["Pulse F1" "Toque una" "Toque un nombre" "Escriba:" "Pruebe «" "mientras escribe." "en su navegador"] do assert(not page.contains(m) "{c}: {m}") end
+  end
 end
 
 test "the roadmap shows four real screenshots of VYRON, in three languages"
@@ -443,13 +443,13 @@ test "the roadmap shows four real screenshots of VYRON, in three languages"
   assert(client.get("/es/roadmap").body.contains("/static/img/vyron-editor-es-1280.webp") "the phase 1 screenshot in Spanish")
   assert(client.get("/en/roadmap").body.contains("What VYRON already does.") "in English")
   assert(client.get("/es/roadmap").body.contains("Lo que VYRON ya hace.") "in Spanish")
-  ["git" "terminal" "curseurs" "guide"].each { |n|
-    ["fr" "en" "es"].each { |l|
+  for n in ["git" "terminal" "curseurs" "guide"] do
+    for l in ["fr" "en" "es"] do
       assert_eq(client.get("/static/img/galerie-{n}-{l}-1280.webp").status 200)
       assert_eq(client.get("/static/img/galerie-{n}-{l}-720.webp").status 200)
-    }
-  }
-  ["vyron-editor" "vyron-editor-fr" "vyron-editor-es"].each { |b| assert_eq(client.get("/static/img/{b}-720.webp").status 200) }
+    end
+  end
+  for b in ["vyron-editor" "vyron-editor-fr" "vyron-editor-es"] do assert_eq(client.get("/static/img/{b}-720.webp").status 200) end
 end
 
 test "the gallery goes from one screenshot to the next, and around"
@@ -470,12 +470,12 @@ test "the performance page shows the opening time by file size, in three languag
   assert(fr.contains("1 million de lignes") "the sizes")
   assert(client.get("/en/performance").body.contains("And when the file grows?") "in English")
   assert(client.get("/es/performance").body.contains("¿Y cuando el archivo crece?") "in Spanish")
-  ["fr" "en" "es"].each { |l|
+  for l in ["fr" "en" "es"] do
     t = textes.textes(l).taille
     assert_eq(len(t.tailles) 4)
     assert(t.tailles[3].refus "the biggest file is refused")
     assert(t.tailles[3].message.contains("64") "with the real limit")
-  }
+  end
 end
 
 test "the size island chooses a size, with the arrows too, and keeps its bars in their scale"
@@ -499,15 +499,15 @@ test "the download page shows how to try a test build and how to build VYRON, in
   assert(fr.contains("cargo run --release -p vyron-app") "how to build VYRON")
   assert(client.get("/en/download").body.contains("A test build for every change.") "in English")
   assert(client.get("/es/download").body.contains("Una versión de prueba con cada cambio.") "in Spanish")
-  ["fr" "en" "es"].each { |l|
+  for l in ["fr" "en" "es"] do
     t = contenu.contenu(l).installer
-    assert_eq(t.systemes.map { |s| s.fichier }, ["vyron_0.1.0_amd64.deb" "vyron_0.1.0_arm64.deb" "VYRON-0.1.0-x86_64.msi" "VYRON-0.1.0-arm64.dmg" "VYRON-0.1.0-x86_64.dmg"])
+    assert_eq(t.systemes.map(fn(s) = s.fichier), ["vyron_0.1.0_amd64.deb" "vyron_0.1.0_arm64.deb" "VYRON-0.1.0-x86_64.msi" "VYRON-0.1.0-arm64.dmg" "VYRON-0.1.0-x86_64.dmg"])
     assert(t.systemes[0].commandes[0].contains("apt install") "the .deb is installed with apt")
     assert(t.systemes[0].note.contains(".rpm") and t.systemes[0].note.contains("AppImage") "the other Linux installers")
     assert(t.systemes[3].commandes.contains("xattr -cr /Applications/VYRON.app") "the quarantine of macOS")
     assert(t.systemes[0].note.contains("glibc 2.39") "the C library the Linux build needs")
     assert(t.url.starts_with("https://github.com/maxlestage/VYRON/actions/workflows/ci.yml") "the runs of the CI")
-  }
+  end
 end
 
 test "the install island goes from one system to the next, and around"
@@ -527,19 +527,19 @@ test "the preferences of VYRON can be tried on the features, in three languages"
   assert(fr.contains("Chaque réglage expliqué, et un fichier lisible.") "its title in French")
   assert(client.get("/en/features").body.contains("Every setting explained, and a file you can read.") "in English")
   assert(client.get("/es/features").body.contains("Cada ajuste explicado, y un archivo legible.") "in Spanish")
-  ["fr" "en" "es"].each { |l|
+  for l in ["fr" "en" "es"] do
     t = contenu.contenu(l).reglages
     assert_eq(len(t.reglages) 34)
-    assert(t.reglages.any { |r| r.cle == "editor.color_swatches" and r.defaut == 1 } "the colors in the code, on by default")
-    assert(t.reglages.any { |r| r.cle == "editor.render_whitespace" and r.defaut == 0 } "whitespace everywhere, off by default")
-    assert(t.reglages.any { |r| r.cle == "editor.word_wrap" and r.defaut == 0 } "word wrap, off by default")
-    assert(t.reglages.any { |r| r.cle == "editor.detect_indentation" and r.defaut == 1 } "the indentation read from each file")
-    assert(t.reglages.any { |r| r.cle == "editor.emmet" and r.defaut == 1 } "Emmet, on by default")
-    assert(t.reglages.any { |r| r.cle == "editor.close_tags" and r.defaut == 1 } "the tags closed, on by default")
-    assert(t.reglages.any { |r| r.cle == "editor.snippets" and r.defaut == 1 } "the snippets, on by default")
+    assert(t.reglages.any(fn(r) = r.cle == "editor.color_swatches" and r.defaut == 1) "the colors in the code, on by default")
+    assert(t.reglages.any(fn(r) = r.cle == "editor.render_whitespace" and r.defaut == 0) "whitespace everywhere, off by default")
+    assert(t.reglages.any(fn(r) = r.cle == "editor.word_wrap" and r.defaut == 0) "word wrap, off by default")
+    assert(t.reglages.any(fn(r) = r.cle == "editor.detect_indentation" and r.defaut == 1) "the indentation read from each file")
+    assert(t.reglages.any(fn(r) = r.cle == "editor.emmet" and r.defaut == 1) "Emmet, on by default")
+    assert(t.reglages.any(fn(r) = r.cle == "editor.close_tags" and r.defaut == 1) "the tags closed, on by default")
+    assert(t.reglages.any(fn(r) = r.cle == "editor.snippets" and r.defaut == 1) "the snippets, on by default")
     assert_eq(len(t.rubriques) 6)
-    assert(t.reglages.any { |r| r.cle == "files.large_file_mb" and r.defaut == 64 and r.max == 4096 } "the limit of the size of a file")
-  }
+    assert(t.reglages.any(fn(r) = r.cle == "files.large_file_mb" and r.defaut == 64 and r.max == 4096) "the limit of the size of a file")
+  end
 end
 
 test "the preferences island writes only what differs from the defaults, by table"
@@ -567,44 +567,44 @@ test "the preferences island writes only what differs from the defaults, by tabl
 end
 
 test "the guide speaks like VYRON: English command names without French articles, Spanish with tú"
-  en = textes.textes("en").guide.rubriques.fold([]) { |acc r| acc + r.actions.map { |a| a.nom } }
+  en = textes.textes("en").guide.rubriques.fold([] fn(acc r) = acc + r.actions.map(fn(a) = a.nom))
   assert(en.contains("Go to Definition") "Go to Definition")
   assert(en.contains("Toggle Terminal") "Toggle Terminal")
-  assert(not en.any { |n| n.contains(" the ") } "no command name with “the”")
+  assert(not en.any(fn(n) = n.contains(" the ")) "no command name with “the”")
   es = textes.textes("es").guide.rubriques
-  assert(es.fold([]) { |acc r| acc + r.actions.map { |a| a.nom } }.contains("Seleccionar la siguiente aparición") "aparición")
-  assert(not es.any { |r| r.intro.contains("Haga ") or r.intro.contains("Abra ") or r.intro.contains(" su código") } "tú in the topics")
+  assert(es.fold([] fn(acc r) = acc + r.actions.map(fn(a) = a.nom)).contains("Seleccionar la siguiente aparición") "aparición")
+  assert(not es.any(fn(r) = r.intro.contains("Haga ") or r.intro.contains("Abra ") or r.intro.contains(" su código")) "tú in the topics")
 end
 
 test "numbers are written without “(s)”, as in VYRON"
-  ["fr" "en" "es"].each { |l|
+  for l in ["fr" "en" "es"] do
     assert(not contenu.contenu(l).budget.perdues.contains("(") "the dropped frames in {l}")
     assert(not textes.textes(l).chercher.faits.contains("(") "the replacements in {l}")
-  }
+  end
 end
 
 test "the footer is complete in every language: the same links, each with a name"
   fr = textes.textes("fr")
   cfr = contenu.contenu("fr")
-  ["en" "es"].each { |l|
+  for l in ["en" "es"] do
     t = textes.textes(l)
     c = contenu.contenu(l)
-    assert_eq(t.liens_site.map { |[x _]| x }, fr.liens_site.map { |[x _]| x })
-    assert_eq(t.liens_dev.map { |[x _]| x }, fr.liens_dev.map { |[x _]| x })
-    assert_eq(t.liens_eco.map { |[x _]| x }, fr.liens_eco.map { |[x _]| x })
+    assert_eq(t.liens_site.map(fn([x _]) = x), fr.liens_site.map(fn([x _]) = x))
+    assert_eq(t.liens_dev.map(fn([x _]) = x), fr.liens_dev.map(fn([x _]) = x))
+    assert_eq(t.liens_eco.map(fn([x _]) = x), fr.liens_eco.map(fn([x _]) = x))
     assert_eq(c.footer_produit + c.footer_technologie + c.footer_ressources, cfr.footer_produit + cfr.footer_technologie + cfr.footer_ressources)
-  }
-  ["fr" "en" "es"].each { |l|
+  end
+  for l in ["fr" "en" "es"] do
     t = textes.textes(l)
-    assert(not (t.liens_site + t.liens_dev + t.liens_eco).any { |[_ y]| trim(y) == "" } "a name for every link in {l}")
-  }
+    assert(not (t.liens_site + t.liens_dev + t.liens_eco).any(fn([_ y]) = trim(y) == "") "a name for every link in {l}")
+  end
 end
 
 test "the 404 page suggests a page from its address or from its name in the language"
-  pages = fn(l) = contenu.ordre.map { |o|
+  pages = fn(l) = contenu.ordre.map(fn(o)
     pg = contenu.page_info(l o)
     {slug: slice(o 1) href: textes.lien(l o) nom: pg.nom teinte: pg.teinte}
-  }
+  end)
   slug = fn(x) = match x
     Some(pg) -> pg.slug
     None -> ""
@@ -617,10 +617,10 @@ test "the 404 page suggests a page from its address or from its name in the lang
 end
 
 test "the 404 page speaks the language of the address, as deep as the page around it"
-  pages = fn(l) = contenu.ordre.map { |o|
+  pages = fn(l) = contenu.ordre.map(fn(o)
     pg = contenu.page_info(l o)
     {slug: slice(o 1) href: textes.lien(l o) nom: pg.nom teinte: pg.teinte}
-  }
+  end)
   langues = {fr: {textes: textes.textes("fr").perdu pages: pages("fr")} en: {textes: textes.textes("en").perdu pages: pages("en")} es: {textes: textes.textes("es").perdu pages: pages("es")}}
   e = perdu.init({langues lang: "fr"}).state
   lieu = fn(chemin) = perdu.update(e perdu.Lieu({path: chemin})).t
@@ -631,34 +631,34 @@ test "the 404 page speaks the language of the address, as deep as the page aroun
 end
 
 test "the line typed above the title is short enough to be typed on one line on a phone"
-  ["fr" "en" "es"].each { |l|
+  for l in ["fr" "en" "es"] do
     assert(len(textes.textes(l).hero_sur) <= 30 "the line in {l}")
-  }
+  end
   assert_eq(textes.textes("es").hero_sur, "El IDE de nueva generación")
 end
 
 test "offline, every page of every language is kept, with the offline page of each language"
   garde = site_pages.a_garder
   assert_eq(len(garde), 3 * (len(contenu.ordre) + 2))
-  ["/" "/offline" "/en/" "/en/offline" "/es/faq" "/es/offline" "/features"].each { |c| assert(garde.contains(c) c) }
-  assert_eq(len(garde.fold([]) { |acc c| if acc.contains(c) then acc else acc + [c] }), len(garde))
+  for c in ["/" "/offline" "/en/" "/en/offline" "/es/faq" "/es/offline" "/features"] do assert(garde.contains(c) c) end
+  assert_eq(len(garde.fold([] fn(acc c) = if acc.contains(c) then acc else acc + [c])), len(garde))
 end
 
 test "offline, the text says what the service worker keeps, in every language"
-  ["fr" "en" "es"].each { |l|
+  for l in ["fr" "en" "es"] do
     t = textes.textes(l)
     assert(not t.hors_ligne_texte.contains("visit") "not only the pages visited in {l}")
-  }
+  end
 end
 
 test "the names of the ten phases fit under their segment on a desktop: no word longer than 15 letters"
-  ["fr" "en" "es"].each { |l|
+  for l in ["fr" "en" "es"] do
     phases = textes.textes(l).phases
     assert_eq(len(phases), 10)
-    phases.each { |[titre _]|
-      assert(titre.split(" ").all { |m| len(m) <= 15 } "{titre} in {l}")
-    }
-  }
+    for [titre _] in phases do
+      assert(titre.split(" ").all(fn(m) = len(m) <= 15) "{titre} in {l}")
+    end
+  end
 end
 
 test "the site says where VYRON stands"
@@ -1017,9 +1017,9 @@ test "the inlay hints are in the news and the settings, in three languages"
   assert(client.get("/").body.contains("Indications dans le code") "French")
   assert(client.get("/en/").body.contains("Inlay hints") "English")
   assert(client.get("/es/").body.contains("Indicaciones en el código") "Spanish")
-  ["fr" "en" "es"].each { |l|
-    assert(contenu.contenu(l).reglages.reglages.any { |r| r.cle == "editor.inlay_hints" and r.defaut == 1 } "the setting")
-  }
+  for l in ["fr" "en" "es"] do
+    assert(contenu.contenu(l).reglages.reglages.any(fn(r) = r.cle == "editor.inlay_hints" and r.defaut == 1) "the setting")
+  end
 end
 
 test "the symbols of the project are in the news, in three languages"
@@ -1050,9 +1050,9 @@ test "semantic highlighting is a setting and in the news, in three languages"
   assert(client.get("/").body.contains("Coloration sémantique") "French")
   assert(client.get("/en/").body.contains("Semantic highlighting") "English")
   assert(client.get("/es/").body.contains("Coloreado semántico") "Spanish")
-  ["fr" "en" "es"].each { |l|
-    assert(contenu.contenu(l).reglages.reglages.any { |r| r.cle == "editor.semantic_highlighting" } l)
-  }
+  for l in ["fr" "en" "es"] do
+    assert(contenu.contenu(l).reglages.reglages.any(fn(r) = r.cle == "editor.semantic_highlighting") l)
+  end
 end
 
 test "the links in the code are in the news, in three languages"
@@ -1065,9 +1065,9 @@ test "word wrap is a setting and in the news, in three languages"
   assert(client.get("/").body.contains("Retour à la ligne") "French")
   assert(client.get("/en/").body.contains("Word wrap") "English")
   assert(client.get("/es/").body.contains("Ajuste de línea") "Spanish")
-  ["fr" "en" "es"].each { |l|
-    assert(contenu.contenu(l).reglages.reglages.any { |r| r.cle == "editor.word_wrap" } l)
-  }
+  for l in ["fr" "en" "es"] do
+    assert(contenu.contenu(l).reglages.reglages.any(fn(r) = r.cle == "editor.word_wrap") l)
+  end
 end
 
 test "the cases of names are in the news, in three languages"

@@ -10,27 +10,27 @@ fn init(props) = with_effects({langues: props.langues t: props.langues[props.lan
 ## The pairs of letters of a word: "faq" → ["fa" "aq"].
 fn _paires(texte) = do
   l = lower(texte).chars
-  if len(l) < 2 then [] else (0..len(l) - 2).map { |i| l[i] + l[i + 1] }
+  if len(l) < 2 then [] else (0..len(l) - 2).map(fn(i) = l[i] + l[i + 1])
 end
 
 ## How many pairs of letters a word shares with what a page is called.
-fn _communes(tape texte) = len(_paires(texte).filter { |x| tape.contains(x) })
+fn _communes(tape texte) = len(_paires(texte).filter(fn(x) = tape.contains(x)))
 
 ## The page that shares the most pairs of letters with the word, if it shares
 ## enough: with its address ("download") or with its name in the language of
 ## the address ("Descargar", "Fonctionnalités").
 fn proche(pages mot) = do
   tape = _paires(mot)
-  [meilleure score] = pages.fold([None 0]) { |[m s] page|
+  [meilleure score] = pages.fold([None 0] fn([m s] page)
     n = max(_communes(tape page.slug) _communes(tape page.nom))
     if n > s then [Some(page) n] else [m s]
-  }
+  end)
   if score >= 2 then meilleure else None
 end
 
 fn update(etat message) = match message
   Lieu(loc) -> do
-    mots = split(loc.path "/").filter { |m| m != "" }
+    mots = split(loc.path "/").filter(fn(m) = m != "")
     # The language is the first part of the address, or the second one after
     # the base of the site (/VYRON/es/…), as for the page around: never deeper.
     avant = mots.take(max(0 len(mots) - 1)).take(2)

@@ -14,9 +14,7 @@ version = "0.1.0-dev"
 
 fn _absolue(chemin) = if site == "" then None else Some(site + chemin)
 
-fn _langues(lang actuel classe) = div({class: classe role: "group" "aria-label": textes.textes(lang).langue} textes.langues.map { |l|
-  a({href: textes.lien(l actuel) hreflang: l lang: l "aria-current": (if l == lang then "true" else ())}, [upper(l)])
-})
+fn _langues(lang actuel classe) = div({class: classe role: "group" "aria-label": textes.textes(lang).langue} textes.langues.map(fn(l) = a({href: textes.lien(l actuel) hreflang: l lang: l "aria-current": (if l == lang then "true" else ())}, [upper(l)])))
 
 fn marque(lang) = a({class: "brand" href: textes.lien(lang "/") "aria-label": "VYRON"}, [icones.logo span({class: "brand-name"}, ["VYRON"])])
 
@@ -25,10 +23,10 @@ fn entete(lang actuel) = do
   header({class: "site-header"}, [
     div({class: "wrap header-row"}, [
       marque(lang)
-      nav({class: "nav-desktop" "aria-label": "Navigation"} contenu.contenu(lang).pages_nav.map { |c|
+      nav({class: "nav-desktop" "aria-label": "Navigation"} contenu.contenu(lang).pages_nav.map(fn(c)
         pg = contenu.page_info(lang c)
         a({href: textes.lien(lang c) "aria-current": (if c == actuel then "page" else ()) style: {"--h": pg.teinte}}, [pg.nom])
-      })
+      end))
       div({class: "header-actions"}, [
         _langues(lang actuel "lang-switch")
         a({class: "btn btn-ghost btn-sm gh" href: depot rel: "noopener" "aria-label": t.github}, [icones.github span({class: "gh-label"}, ["GitHub"])])
@@ -48,10 +46,10 @@ fn menu_mobile(lang actuel) = do
     ])
     div({class: "menu-links"}, [
       a({href: textes.lien(lang "/") "aria-current": (if actuel == "/" then "page" else ()) style: {"--i": 0 "--h": 262}}, [span({class: "menu-ico"}, [icones.logo]) contenu.contenu(lang).accueil])
-      ..contenu.ordre.enumerate.map { |[i c]|
+      ..contenu.ordre.enumerate.map(fn([i c])
         pg = contenu.page_info(lang c)
         a({href: textes.lien(lang c) "aria-current": (if c == actuel then "page" else ()) style: {"--i": i + 1 "--h": pg.teinte}}, [span({class: "menu-ico"}, [icones.icone(pg.icone)]) pg.nom])
-      }
+      end)
     ])
     _langues(lang actuel "lang-switch big")
     a({class: "btn btn-primary" href: depot rel: "noopener"}, [icones.github t.github])
@@ -60,7 +58,7 @@ end
 
 fn _colonne(titre liens) = div({class: "footer-col"}, [
   h3([titre])
-  ul(liens.map { |[href texte]| li([a({href}, [texte])]) })
+  ul(liens.map(fn([href texte]) = li([a({href}, [texte])])))
 ])
 
 fn pied(lang actuel) = do
@@ -94,19 +92,19 @@ fn pied(lang actuel) = do
             a({href: l("/roadmap") "aria-label": t.road_eyebrow}, [icones.horloge])
           ])
         ])
-        _colonne(c.footer_cols.produit c.footer_produit.map { |x| [l(x) contenu.page_info(lang x).nom] })
-        _colonne(c.footer_cols.technologie c.footer_technologie.map { |x| [l(x) contenu.page_info(lang x).nom] })
+        _colonne(c.footer_cols.produit c.footer_produit.map(fn(x) = [l(x) contenu.page_info(lang x).nom]))
+        _colonne(c.footer_cols.technologie c.footer_technologie.map(fn(x) = [l(x) contenu.page_info(lang x).nom]))
         div({class: "footer-col"}, [
           h3([c.footer_cols.ressources])
           ul([
-            ..c.footer_ressources.map { |x| li([a({href: l(x)}, [contenu.page_info(lang x).nom])]) }
-            ..t.liens_site.map { |[x y]| li([a({href: (if x == "/sitemap.xml" or x == "/manifest.webmanifest" then x else l(x))}, [y])]) }
+            ..c.footer_ressources.map(fn(x) = li([a({href: l(x)}, [contenu.page_info(lang x).nom])]))
+            ..t.liens_site.map(fn([x y]) = li([a({href: (if x == "/sitemap.xml" or x == "/manifest.webmanifest" then x else l(x))}, [y])]))
           ])
         ])
-        _colonne(c.footer_cols.developpeurs t.liens_dev.map { |[x y]| [depot + x y] })
+        _colonne(c.footer_cols.developpeurs t.liens_dev.map(fn([x y]) = [depot + x y]))
         div({class: "footer-col"}, [
           h3([c.footer_cols.ecosysteme])
-          ul(t.liens_eco.map { |[nom role]| li([a({href: "https://github.com/maxlestage/" + nom rel: "noopener"}, [nom " " small([role])])]) })
+          ul(t.liens_eco.map(fn([nom role]) = li([a({href: "https://github.com/maxlestage/" + nom rel: "noopener"}, [nom " " small([role])])])))
         ])
       ])
       div({class: "footer-platforms"}, [

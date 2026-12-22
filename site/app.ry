@@ -24,8 +24,8 @@ fn robots(req) = "User-agent: *\nAllow: /\nSitemap: {mise_en_page.site}/sitemap.
 chemins = ["/" ..contenu.ordre "/legal" "/privacy"]
 
 fn sitemap(req) = do
-  urls = chemins.flat_map { |c| textes.langues.map { |l| textes.lien(l c) } }
-  corps = urls.map { |u| "  <url><loc>{mise_en_page.site}{u}</loc></url>" }.join("\n")
+  urls = chemins.flat_map(fn(c) = textes.langues.map(fn(l) = textes.lien(l c)))
+  corps = urls.map(fn(u) = "  <url><loc>{mise_en_page.site}{u}</loc></url>").join("\n")
   "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n{corps}\n</urlset>\n"
     |> with_header("content-type" "application/xml")
 end
@@ -39,14 +39,14 @@ icones_pwa = [
 ]
 
 ## Every page in every language: the home page, the pages of VYRON, the legal pages.
-fn _routes(a) = textes.langues.fold(a) { |acc lang|
-  avec_produit = contenu.ordre.fold(acc) { |b chemin| b |> on_get(textes.lien(lang chemin) _produit(lang chemin)) }
+fn _routes(a) = textes.langues.fold(a fn(acc lang)
+  avec_produit = contenu.ordre.fold(acc fn(b chemin) = b |> on_get(textes.lien(lang chemin) _produit(lang chemin)))
   avec_produit
     |> on_get(textes.lien(lang "/") _accueil(lang))
     |> on_get(textes.lien(lang "/legal") _page(pages.mentions lang))
     |> on_get(textes.lien(lang "/privacy") _page(pages.vie_privee lang))
     |> on_get(textes.lien(lang "/offline") _page(pages.hors_ligne lang))
-}
+end)
 
 app("VYRON")
   |> settings({lang: "fr"})
