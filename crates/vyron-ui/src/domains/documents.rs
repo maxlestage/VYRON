@@ -4,6 +4,7 @@
 
 use crate::workbench::Workbench;
 use vyron_core::CommandId;
+use vyron_core::log::Level;
 
 impl Workbench {
     /// Runs a command on the documents as files; false when it is not one.
@@ -52,6 +53,19 @@ impl Workbench {
             CommandId::CompareWithFile => self.compare_with_file(),
             CommandId::ToggleReadOnly => self.toggle_read_only(),
             CommandId::RevertFile => self.revert_document(),
+            CommandId::MarkdownPreview => {
+                let markdown = self
+                    .active_document()
+                    .is_some_and(|d| d.language == vyron_core::Language::Markdown);
+                if self.preview.open || markdown {
+                    self.preview.open = !self.preview.open;
+                } else {
+                    let t = self.strings();
+                    self.say(Level::Info, t.preview_markdown_only.to_owned());
+                }
+            }
+            CommandId::LivePreview => self.live_preview(),
+            CommandId::StopLivePreview => self.live_stop(),
             _ => return false,
         }
         true

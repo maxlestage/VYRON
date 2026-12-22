@@ -4,6 +4,7 @@
 //! of holding everything itself.
 
 pub mod ai;
+pub mod app;
 pub mod config;
 pub mod documents;
 pub mod editing;

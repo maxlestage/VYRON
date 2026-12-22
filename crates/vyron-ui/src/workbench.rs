@@ -1858,33 +1858,30 @@ impl Workbench {
             || self.run_navigation(command)
             || self.run_documents(command)
             || self.run_language(command)
+            || self.run_app(command)
             || self.run_everyday(command)
         {
             return;
         }
         match command {
-            CommandId::CloseFolder => self.close_folder(),
-            CommandId::TrustFolder => self.trust_folder(),
-            CommandId::Quit => self.quit(),
-            CommandId::ShowGit => {
-                crate::git::show_view(self);
-                if !self.config.settings.layout.left_sidebar {
-                    self.change_settings(|s| s.layout.left_sidebar = true);
-                }
-            }
-            CommandId::ShowExtensions => self.show_extensions(),
-            CommandId::ToggleNeovim => self.toggle_neovim(),
-            CommandId::InstallExtension => {
-                self.show_extensions();
-                self.install_extension_from_folder();
-            }
-            CommandId::ExportSbom => self.with_tool(
-                |w| &mut w.understand.guardian,
-                |g, host| g.export_sbom(host),
-            ),
-            CommandId::PinNote => self.pin_note(),
-            CommandId::SendHttpRequest => self.send_http_at_caret(),
             // Run by their domain, before this table.
+            CommandId::CloseFolder
+            | CommandId::TrustFolder
+            | CommandId::Quit
+            | CommandId::ShowExtensions
+            | CommandId::ToggleNeovim
+            | CommandId::InstallExtension
+            | CommandId::CommandPalette
+            | CommandId::About
+            | CommandId::ShowGuide
+            | CommandId::ReportBug
+            | CommandId::CheckForUpdates
+            | CommandId::ShowShortcuts => {}
+            CommandId::MarkdownPreview | CommandId::LivePreview | CommandId::StopLivePreview => {}
+            CommandId::SendHttpRequest => {}
+            CommandId::PinNote => {}
+            CommandId::ExportSbom => {}
+            CommandId::ShowGit => {}
             CommandId::ToggleBookmark
             | CommandId::NextBookmark
             | CommandId::PreviousBookmark
@@ -2249,37 +2246,6 @@ impl Workbench {
             | CommandId::ShowThreatModel
             | CommandId::ShowSecurityLab
             | CommandId::ShowSecurityToolkit => {}
-            CommandId::CommandPalette => self.open_palette(crate::palette::Mode::Commands),
-            CommandId::MarkdownPreview => {
-                let markdown = self
-                    .active_document()
-                    .is_some_and(|d| d.language == vyron_core::Language::Markdown);
-                if self.preview.open || markdown {
-                    self.preview.open = !self.preview.open;
-                } else {
-                    let t = self.strings();
-                    self.say(Level::Info, t.preview_markdown_only.to_owned());
-                }
-            }
-            CommandId::LivePreview => self.live_preview(),
-            CommandId::StopLivePreview => self.live_stop(),
-            CommandId::About => self.about = true,
-            CommandId::ShowGuide => {
-                self.guide = match self.guide.take() {
-                    // F1 again closes it.
-                    Some(_) => None,
-                    None => Some(Default::default()),
-                }
-            }
-            CommandId::ReportBug => self.show_bug_report(),
-            CommandId::CheckForUpdates => self.check_for_updates(),
-            CommandId::ShowShortcuts => {
-                self.guide = Some(crate::guide::GuideState {
-                    topic: crate::guide::ALL,
-                    focus: true,
-                    ..Default::default()
-                })
-            }
         }
     }
 

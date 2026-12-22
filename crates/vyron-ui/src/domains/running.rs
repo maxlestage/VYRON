@@ -46,6 +46,7 @@ impl Workbench {
             | CommandId::ToggleBreakpoint
             | CommandId::RemoveAllBreakpoints
             | CommandId::ShowDebugger => self.debug_command(command),
+            CommandId::SendHttpRequest => self.send_http_at_caret(),
             _ => return false,
         }
         true

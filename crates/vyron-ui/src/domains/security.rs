@@ -43,6 +43,10 @@ impl Workbench {
                 self.show_tool(|w| &mut w.security.lab)
             }
             CommandId::ShowSecurityToolkit => self.security.toolkit.show(&self.security.lab.url),
+            CommandId::ExportSbom => self.with_tool(
+                |w| &mut w.understand.guardian,
+                |g, host| g.export_sbom(host),
+            ),
             _ => return false,
         }
         true

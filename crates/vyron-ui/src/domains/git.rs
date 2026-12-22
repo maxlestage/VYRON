@@ -44,6 +44,12 @@ impl Workbench {
                     self.stage_hunk(i);
                 }
             }
+            CommandId::ShowGit => {
+                crate::git::show_view(self);
+                if !self.config.settings.layout.left_sidebar {
+                    self.change_settings(|s| s.layout.left_sidebar = true);
+                }
+            }
             _ => return false,
         }
         true

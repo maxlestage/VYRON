@@ -60,6 +60,7 @@ impl Workbench {
             CommandId::ShowTestRadar => self.show_tool(|w| &mut w.understand.test_radar),
             CommandId::ShowChangelogWriter => self.show_tool(|w| &mut w.understand.changelog),
             CommandId::ShowRepoWeight => self.show_tool(|w| &mut w.understand.repo_weight),
+            CommandId::PinNote => self.pin_note(),
             _ => return false,
         }
         true
