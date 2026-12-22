@@ -2431,3 +2431,46 @@ fn a_name_or_a_word_already_written_is_not_corrected_as_one_types() {
     h.run();
     assert!(text(&h).ends_with("\nElle tape vite."), "{}", text(&h));
 }
+
+#[test]
+fn a_word_of_another_language_is_not_corrected_as_one_types() {
+    // The interface in English: « maison » became « mason », « merci »
+    // « mercy ».
+    let dir = temp("autocorrect-languages");
+    let mut h = harness(Options::default(), vec![]);
+    for lang in vyron_insight::spell::Lang::ALL {
+        assert!(vyron_insight::spell::dictionary(lang).is_some());
+    }
+    let mut typed_in = |name: &str, typed: &str| {
+        let file = dir.join(name);
+        std::fs::write(&file, "").unwrap();
+        h.state_mut().open_path(file);
+        settle(&mut h);
+        h.run();
+        for word in typed.split_inclusive(' ') {
+            let (word, space) = word.split_at(word.trim_end().len());
+            h.event(Event::Text(word.into()));
+            h.event(Event::Text(space.into()));
+            h.run();
+        }
+        h.state().active_document().unwrap().buffer.text()
+    };
+    // Its first words are English ones too: « Son », « pays », « a ».
+    for (n, text) in [
+        "Pomme de terre ",
+        "Son pays a une pomme ",
+        "Merci pour la maison quand elle porte un livre ",
+        // The first word of a text does not tell its language.
+        "Immer ",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert_eq!(typed_in(&format!("note{n}.txt"), text), text);
+    }
+    // A typo in an English sentence is still fixed.
+    assert_eq!(
+        typed_in("english.txt", "She left the house becuase "),
+        "She left the house because "
+    );
+}

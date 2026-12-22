@@ -136,6 +136,9 @@ impl Workbench {
         if written_elsewhere(&around, &word, word_at) {
             return;
         }
+        // The other dictionaries, to know a word of another language when
+        // there is one: read once, beside the interface.
+        vyron_insight::spell::warm(&vyron_insight::spell::Lang::ALL, || {});
         // Only in a text written in the languages of the dictionaries: a
         // word of another language (« vite » among English ones) is not a
         // typo.
@@ -147,7 +150,7 @@ impl Workbench {
         if !in_known_language(&before) {
             return;
         }
-        let Some(fix) = checker().autocorrection(&word, &text) else {
+        let Some(fix) = checker().autocorrection(&word, &format!("{before}{word}")) else {
             return;
         };
         doc.buffer
@@ -180,11 +183,11 @@ fn written_elsewhere(text: &str, word: &str, at: usize) -> bool {
 const CONTEXT: usize = 300;
 
 /// Whether a text is written in the languages of the dictionaries: two of
-/// three of its words known at least (an empty text too: the word starts
-/// the text).
+/// three of its words known at least, and two words or more: the first ones
+/// of a text do not tell yet.
 fn in_known_language(text: &str) -> bool {
     let found = vyron_insight::spell::words(text);
     let mut c = checker();
     let known = found.iter().filter(|w| c.check(&w.text)).count();
-    known * 3 >= found.len() * 2
+    known >= 2 && known * 3 >= found.len() * 2
 }

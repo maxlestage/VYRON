@@ -310,22 +310,48 @@ impl Checker {
             .collect()
     }
 
+    /// How many words of a text each language chosen knows.
+    fn known_words(&self, text: &str) -> Vec<(Lang, usize)> {
+        let found = words(text);
+        self.langs
+            .iter()
+            .filter_map(|lang| {
+                let dict = ready(*lang)?;
+                let known = found.iter().filter(|w| Self::accepts(dict, &w.text));
+                Some((*lang, known.count()))
+            })
+            .collect()
+    }
+
     /// The language a piece of text is most likely written in, among those
     /// chosen: the one that knows the most of its words.
     pub fn guess(&self, text: &str) -> Option<Lang> {
-        let found = words(text);
         let mut best: Option<(Lang, usize)> = None;
-        for lang in &self.langs {
-            let Some(dict) = ready(*lang) else { continue };
-            let n = found
-                .iter()
-                .filter(|w| Self::accepts(dict, &w.text))
-                .count();
+        for (lang, n) in self.known_words(text) {
             if n > 0 && best.is_none_or(|(_, b)| n > b) {
-                best = Some((*lang, n));
+                best = Some((lang, n));
             }
         }
         best.map(|(l, _)| l)
+    }
+
+    /// [`Checker::guess`], when no other language knows as many words.
+    fn clear_guess(&self, text: &str) -> Option<Lang> {
+        let known = self.known_words(text);
+        let most = known.iter().map(|(_, n)| *n).max().filter(|n| *n > 0)?;
+        let mut first = known.iter().filter(|(_, n)| *n == most);
+        let lang = first.next()?.0;
+        first.next().is_none().then_some(lang)
+    }
+
+    /// Whether a word is right in a language that is not chosen: « merci »
+    /// among English dictionaries (only those read already are asked).
+    fn right_elsewhere(&self, word: &str) -> bool {
+        Lang::ALL
+            .into_iter()
+            .filter(|l| !self.langs.contains(l))
+            .filter_map(ready)
+            .any(|dict| Self::accepts(dict, word))
     }
 
     /// The languages, the one of the text around first.
@@ -368,13 +394,19 @@ impl Checker {
     /// least four letters whose first suggestion is one letter away
     /// (one added, missing, changed, or two swapped), in the same case.
     ///
-    /// The language of the text around (`context`) is asked first.
+    /// The language of the text around (`context`) alone is asked when it
+    /// is clear, or else each one in turn. A word that is right in a
+    /// language not chosen is not a mistake.
     pub fn autocorrection(&mut self, word: &str, context: &str) -> Option<String> {
-        if word.chars().count() < 4 || self.check(word) {
+        if word.chars().count() < 4 || self.check(word) || self.right_elsewhere(word) {
             return None;
         }
         let lower = word.to_lowercase();
-        for lang in self.ordered(context) {
+        let langs = match self.clear_guess(context) {
+            Some(lang) => vec![lang],
+            None => self.ordered(context),
+        };
+        for lang in langs {
             let Some(dict) = ready(lang) else { continue };
             let mut found = Vec::new();
             dict.suggest(word, &mut found);
@@ -515,6 +547,25 @@ mod tests {
         assert_eq!(
             c.autocorrection("maisno", "Je rentre à la").as_deref(),
             Some("maison")
+        );
+        // A word of another language is not a typo of this one: « merci »
+        // became « mercy », « maison » « mason ».
+        let mut en = Checker::new(&[Lang::En]);
+        for word in [
+            "pomme", "chaque", "quand", "maison", "Merci", "livre", "quelle", "manzana", "donde",
+        ] {
+            assert_eq!(en.autocorrection(word, ""), None, "{word}");
+        }
+        assert_eq!(en.autocorrection("becuase", "").as_deref(), Some("because"));
+        // A French sentence takes no English word.
+        let mut both = Checker::new(&[Lang::Fr, Lang::En]);
+        assert_eq!(
+            both.autocorrection("becuase", "Je suis rentré à la maison"),
+            None
+        );
+        assert_eq!(
+            both.autocorrection("becuase", "I went home").as_deref(),
+            Some("because")
         );
         let es = Checker::new(&[Lang::Es]);
         assert!(es.suggest("cancion").contains(&"canción".to_owned()));
