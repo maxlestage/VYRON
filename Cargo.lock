@@ -5841,11 +5841,7 @@ dependencies = [
 name = "vyron-insight"
 version = "0.1.0"
 dependencies = [
- "base64 0.23.1",
- "getrandom 0.4.4",
  "regex",
- "serde",
- "serde_json",
  "vyron-core",
  "vyron-security",
 ]
@@ -5930,8 +5926,11 @@ dependencies = [
 name = "vyron-panels"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "egui",
+ "getrandom 0.4.4",
  "jiff",
+ "serde",
  "serde_json",
  "ureq",
  "vyron-agent",
@@ -5944,7 +5943,6 @@ dependencies = [
  "vyron-filesystem",
  "vyron-git",
  "vyron-highlight",
- "vyron-insight",
  "vyron-markdown",
  "vyron-net",
  "vyron-panel",

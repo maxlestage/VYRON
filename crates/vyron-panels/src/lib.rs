@@ -11,6 +11,7 @@ pub mod extensions;
 pub mod git;
 pub mod git_history;
 pub mod http;
+pub mod ipynb;
 pub mod models_compare;
 pub mod notebook;
 pub mod ollama;

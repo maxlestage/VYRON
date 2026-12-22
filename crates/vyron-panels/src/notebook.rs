@@ -7,10 +7,10 @@
 //! text, and written back to it as Jupyter writes them, so saving, undoing
 //! and the JSON stay those of any file.
 
+use crate::ipynb::{Cell, CellKind, Event, Kernel, Notebook, Shown};
 use egui::{Color32, FontId, Frame, Margin, RichText, Ui, vec2};
 use std::collections::{HashMap, VecDeque};
 use vyron_editor_view::document::Document;
-use vyron_insight::notebook::{Cell, CellKind, Event, Kernel, Notebook, Shown};
 use vyron_panel::look::{Palette, mix};
 
 /// How long the cells wait, once changed, before their text is written in

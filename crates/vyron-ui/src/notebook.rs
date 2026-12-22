@@ -14,7 +14,7 @@ use crate::workbench::Workbench;
 use egui::{Frame, Id, Key, Margin, Modifiers, RichText, ScrollArea, Stroke, TextEdit, Ui};
 use vyron_core::Language;
 use vyron_core::i18n::{Strings, fill};
-use vyron_insight::notebook::{Cell, CellKind, Notebook};
+use vyron_panels::ipynb::{Cell, CellKind, Notebook};
 pub use vyron_panels::notebook::*;
 
 impl Workbench {

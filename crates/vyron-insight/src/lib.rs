@@ -7,4 +7,3 @@
 pub mod assist;
 pub mod bug_report;
 pub mod live;
-pub mod notebook;
