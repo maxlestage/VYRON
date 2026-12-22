@@ -1,7 +1,9 @@
 //! What the editor of VYRON works out without the workbench: the folds and
 //! the rows of word wrap, the bracket that matches the one at the caret,
 //! the words to complete, where the carets were, the keyboard macros, the
-//! shortcuts and the copies kept to paste again.
+//! shortcuts and the copies kept to paste again; the spelling of prose
+//! ([`spelling`], with its dictionaries), the colours written in the code
+//! ([`colors`]) and the requests of a `.http` file ([`http`]).
 
 pub mod caret_history;
 pub mod clipboard;

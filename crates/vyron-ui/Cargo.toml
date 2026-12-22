@@ -16,7 +16,6 @@ vyron-settings.workspace = true
 vyron-filesystem.workspace = true
 vyron-git.workspace = true
 vyron-deps.workspace = true
-vyron-insight.workspace = true
 vyron-understand.workspace = true
 vyron-security.workspace = true
 vyron-game-studio.workspace = true

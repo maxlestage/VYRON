@@ -1,13 +1,13 @@
 //! Live Preview: the project served on this computer, its pages opened in
 //! the browser and reloaded as they are written (the server is in
-//! `vyron_insight::live`).
+//! `vyron_panels::live`).
 
 use crate::workbench::Workbench;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::live::LiveServer;
+use vyron_panels::live::LiveServer;
 
 /// How long the text rests before the page follows it.
 const SETTLE: f64 = 0.3;

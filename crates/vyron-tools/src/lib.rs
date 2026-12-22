@@ -1,6 +1,9 @@
 //! The tools of VYRON that read a project and show what they found in a
 //! window of their own. Each is a [`vyron_panel::tool::Tool`]: what it
 //! needs of the rest of the window goes through [`vyron_panel::host::Host`].
+//! Five of them keep here what they work out: [`logs`] (Log Lens), [`data`]
+//! (Data Viewer), [`mod@env`] (Env Inspector), [`playground`] (Code Playground)
+//! and [`ports`] (Port Monitor).
 
 use egui::Color32;
 use vyron_core::Strings;

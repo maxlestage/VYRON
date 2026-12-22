@@ -101,7 +101,7 @@ mod tests {
         assert_eq!(separator("a\tb\n1\t2\n"), '\t');
         assert_eq!(separator("a|b|c\n1|2|3\n"), '|');
         // A comma in a quoted cell does not count for a column.
-        assert_eq!(separator("nom;note\n\"Petit, Nora\";12\n"), ';');
+        assert_eq!(separator("\"Petit, Nora\";12\n\"Martin, Alex\";9\n"), ';');
         // The lines do not agree: the one the first line holds most.
         assert_eq!(separator("a;b;c,d\n1\n"), ';');
     }

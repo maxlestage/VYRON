@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::assist::{self, Finding, Risk, Severity, TARGETS};
+use vyron_panels::assist::{self, Finding, Risk, Severity, TARGETS};
 
 /// The most text of a diff sent to the model.
 const DIFF_LIMIT: usize = 40_000;

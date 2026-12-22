@@ -5838,15 +5838,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "vyron-insight"
-version = "0.1.0"
-dependencies = [
- "regex",
- "vyron-core",
- "vyron-security",
-]
-
-[[package]]
 name = "vyron-lsp"
 version = "0.1.0"
 dependencies = [
@@ -5930,6 +5921,7 @@ dependencies = [
  "egui",
  "getrandom 0.4.4",
  "jiff",
+ "regex",
  "serde",
  "serde_json",
  "ureq",
@@ -5946,6 +5938,7 @@ dependencies = [
  "vyron-markdown",
  "vyron-net",
  "vyron-panel",
+ "vyron-security",
  "vyron-settings",
  "vyron-terminal",
  "vyron-understand",
@@ -6057,7 +6050,6 @@ dependencies = [
  "vyron-game-studio",
  "vyron-git",
  "vyron-highlight",
- "vyron-insight",
  "vyron-lsp",
  "vyron-markdown",
  "vyron-model-studio",

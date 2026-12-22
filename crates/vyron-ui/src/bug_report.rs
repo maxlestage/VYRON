@@ -1,6 +1,6 @@
 //! Report a bug (Help menu): what happened, in the words of the person,
 //! with the version and the system, and, if they tick it, the last lines
-//! of the log and the last crash report (`vyron_insight::bug_report`). The
+//! of the log and the last crash report (`vyron_panels::bug_report`). The
 //! window shows exactly what will be sent; VYRON sends nothing itself: the
 //! issue opens on GitHub in the browser, or the report is copied.
 
@@ -12,7 +12,7 @@ use vyron_core::Strings;
 use vyron_core::command::CommandId;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::bug_report::{self, Facts, Hide, Input};
+use vyron_panels::bug_report::{self, Facts, Hide, Input};
 
 /// The report being written.
 #[derive(Debug, Default)]
