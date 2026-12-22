@@ -1,7 +1,8 @@
 //! Port Monitor: the ports listening on this computer, the process behind
 //! each, the project's first, and the ports the project asks for that
-//! something else holds (`vyron-insight`).
+//! something else holds ([`crate::ports`]).
 
+use crate::ports::{Answer, Port, Wanted};
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -9,7 +10,6 @@ use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::ports::{Answer, Port, Wanted};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
@@ -109,7 +109,7 @@ impl PortMonitorState {
     /// The ports the project asks for that a process not of the project
     /// holds.
     pub fn clashes(&self) -> Vec<(&Wanted, &Port)> {
-        vyron_insight::ports::clashes(&self.wanted, &self.ports)
+        crate::ports::clashes(&self.wanted, &self.ports)
     }
 }
 
@@ -144,10 +144,10 @@ impl PortMonitorState {
         let root = self.root.clone();
         let known: HashSet<Key> = self.answers.keys().copied().collect();
         let job = Task::spawn("vyron-ports", &host.repaint(), move |_| {
-            let ports = vyron_insight::ports::scan(root.as_deref());
+            let ports = crate::ports::scan(root.as_deref());
             let wanted = root
                 .as_deref()
-                .map(vyron_insight::ports::wanted)
+                .map(crate::ports::wanted)
                 .unwrap_or_default();
             let new: Vec<Key> = ports
                 .iter()
@@ -159,7 +159,7 @@ impl PortMonitorState {
             let answers = std::thread::scope(|s| {
                 let asks: Vec<_> = new
                     .iter()
-                    .map(|&k| s.spawn(move || (k, vyron_insight::ports::ask(k.0))))
+                    .map(|&k| s.spawn(move || (k, crate::ports::ask(k.0))))
                     .collect();
                 asks.into_iter().filter_map(|h| h.join().ok()).collect()
             });
@@ -315,7 +315,7 @@ fn window(
         ctx.open_url(egui::OpenUrl::new_tab(url));
     }
     if let Some(from) = asked.free {
-        match vyron_insight::ports::free_port(from) {
+        match crate::ports::free_port(from) {
             Some(port) => {
                 ctx.copy_text(port.to_string());
                 host.say(Level::Info, fill(t.pt_is_free, &[&port]));
@@ -325,7 +325,7 @@ fn window(
     }
     if let Some((pid, name)) = asked.stop {
         me.confirm = None;
-        match vyron_insight::ports::stop(pid) {
+        match crate::ports::stop(pid) {
             Ok(()) => host.say(Level::Info, fill(t.pt_stopped, &[&name, &pid])),
             Err(e) => host.say(Level::Error, fill(t.pt_not_stopped, &[&name, &e])),
         }

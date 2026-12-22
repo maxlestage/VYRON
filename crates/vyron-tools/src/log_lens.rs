@@ -1,7 +1,8 @@
-//! Log Lens: a log file made readable (`vyron-insight`). Its entries with
+//! Log Lens: a log file made readable ([`crate::logs`]). Its entries with
 //! their level, time and message; filtered by level, text, kind of message
 //! or period; similar messages grouped; the file followed as it grows.
 
+use crate::logs::{Entry, Level, Log, Tail};
 use egui::{
     Align, Color32, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense, TextEdit, Ui, pos2,
     vec2,
@@ -10,7 +11,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_insight::logs::{Entry, Level, Log, Tail};
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
@@ -145,7 +145,7 @@ impl LogLensState {
     fn show_log_lens(&mut self, host: &mut dyn Host) {
         self.open = true;
         let active = host.active_path();
-        if let Some(path) = active.filter(|p| vyron_insight::logs::is_log(p)) {
+        if let Some(path) = active.filter(|p| crate::logs::is_log(p)) {
             self.load_log(host, path);
         } else if let Some(path) = self.path.clone() {
             self.load_log(host, path);
@@ -164,7 +164,7 @@ impl LogLensState {
             let (files, _) = vyron_filesystem::project::list_files(&root, &exclude, &stop);
             let mut logs: Vec<PathBuf> = files
                 .into_iter()
-                .filter(|f| vyron_insight::logs::is_log(f))
+                .filter(|f| crate::logs::is_log(f))
                 .map(|f| root.join(f))
                 .collect();
             logs.sort();

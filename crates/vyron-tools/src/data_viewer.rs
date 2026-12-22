@@ -1,7 +1,8 @@
 //! Data Viewer: CSV, TSV, JSON and JSON Lines files as tables
-//! (`vyron-insight`): sorted by a column, filtered, each column described;
+//! ([`crate::data`]): sorted by a column, filtered, each column described;
 //! JSON that is not a table as a tree.
 
+use crate::data::{Column, Data, Kind, Table};
 use egui::{
     Align, Align2, Color32, FontId, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense,
     TextEdit, Ui, pos2, vec2,
@@ -9,7 +10,6 @@ use egui::{
 use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_insight::data::{Column, Data, Kind, Table};
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
@@ -131,7 +131,7 @@ impl DataViewerState {
     fn show_data_viewer(&mut self, host: &mut dyn Host) {
         self.open = true;
         let active = host.active_path();
-        if let Some(path) = active.filter(|p| vyron_insight::data::is_data(p)) {
+        if let Some(path) = active.filter(|p| crate::data::is_data(p)) {
             if self.path.as_ref() != Some(&path) || self.data.is_none() {
                 self.load_data(host, path);
             }
@@ -152,7 +152,7 @@ impl DataViewerState {
             let (files, _) = vyron_filesystem::project::list_files(&root, &exclude, &stop);
             let mut found: Vec<PathBuf> = files
                 .into_iter()
-                .filter(|f| vyron_insight::data::is_data(f))
+                .filter(|f| crate::data::is_data(f))
                 .filter(|f| {
                     // Not the files of tools: lock files, settings.
                     let name = f.file_name().map(|n| n.to_string_lossy().to_lowercase());
@@ -184,7 +184,7 @@ impl DataViewerState {
         state.rows = None;
         state.stats = None;
         let job = Task::spawn("vyron-data-viewer", &host.repaint(), move |_| {
-            let data = vyron_insight::data::read(&path);
+            let data = crate::data::read(&path);
             (path, data)
         });
         state.job = Some(job);
@@ -406,7 +406,7 @@ fn toolbar(
     ui.horizontal(|ui| {
         let current = state.path.as_deref().map(name).unwrap_or_default();
         let mut choices: Vec<PathBuf> = Vec::new();
-        if let Some(a) = active.filter(|a| vyron_insight::data::is_data(a)) {
+        if let Some(a) = active.filter(|a| crate::data::is_data(a)) {
             choices.push(a.to_path_buf());
         }
         for c in &state.candidates {
@@ -677,7 +677,7 @@ fn column(ui: &mut Ui, state: &mut DataViewerState, t: &Strings, colors: &Palett
                 "—".to_owned()
             };
             ui.label(RichText::new(fill(t.dv_filled, &[&percent])).size(12.0));
-            let distinct = if col.distinct >= vyron_insight::data::MOST_DISTINCT {
+            let distinct = if col.distinct >= crate::data::MOST_DISTINCT {
                 format!("{}+", col.distinct)
             } else {
                 col.distinct.to_string()
@@ -875,7 +875,7 @@ mod tests {
     #[test]
     fn sorts_and_filters_the_rows() {
         let mut state = DataViewerState {
-            data: Some(Data::Table(vyron_insight::data::csv_table(
+            data: Some(Data::Table(crate::data::csv_table(
                 "name,score\nAda,12\nBob,9\nCy,100\n",
                 None,
             ))),

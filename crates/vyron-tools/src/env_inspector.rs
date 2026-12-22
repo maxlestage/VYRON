@@ -1,12 +1,12 @@
 //! Env Inspector: the `.env` files of the project side by side, checked
-//! against the variables its code reads (`vyron-insight`).
+//! against the variables its code reads ([`crate::env`]).
 
+use crate::env::{Inspection, Problem, is_secret};
 use egui::{Align, Color32, Frame, Layout, Margin, RichText, ScrollArea, Sense, Ui};
 use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::env::{Inspection, Problem, is_secret};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
@@ -66,7 +66,7 @@ impl EnvInspectorState {
         };
         let exclude = host.exclude();
         self.job = Some(Task::spawn("vyron-env", &host.repaint(), move |w| {
-            vyron_insight::env::inspect(&root, &exclude, w.stop_flag())
+            crate::env::inspect(&root, &exclude, w.stop_flag())
         }));
     }
 
@@ -124,7 +124,7 @@ impl EnvInspectorState {
                 .collect();
             let rel = file.path.clone();
             let text = std::fs::read_to_string(root.join(&rel)).unwrap_or_default();
-            let text = vyron_insight::env::with_keys(&text, &values);
+            let text = crate::env::with_keys(&text, &values);
             self.write_env_file(host, &rel, &text);
         }
         if asked.create_example

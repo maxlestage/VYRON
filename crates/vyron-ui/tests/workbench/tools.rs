@@ -1599,8 +1599,8 @@ fn the_work_journal_writes_down_the_day_and_makes_the_standup() {
 
 #[test]
 fn the_code_playground_runs_a_snippet_and_takes_the_selection() {
-    let shell = vyron_insight::playground::runner(vyron_core::Language::Shell).unwrap();
-    if vyron_insight::playground::available(shell).is_none() {
+    let shell = vyron_tools::playground::runner(vyron_core::Language::Shell).unwrap();
+    if vyron_tools::playground::available(shell).is_none() {
         return;
     }
     let dir = temp("playground");
@@ -2103,7 +2103,7 @@ fn port_monitor_shows_the_ports_and_who_holds_them() {
                 s.write_all(b"HTTP/1.1 200 OK\r\nServer: shop-dev\r\n\r\n<title>The Shop</title>");
         }
     });
-    let taken = vyron_insight::ports::free_port(45_000).unwrap();
+    let taken = vyron_tools::ports::free_port(45_000).unwrap();
     std::fs::write(dir.join(".env"), format!("PORT={held}\nDB_PORT={taken}\n")).unwrap();
     let mut h = harness(Options::default(), vec![Some(dir.clone())]);
     h.state_mut().run(CommandId::OpenFolder);
@@ -2143,10 +2143,10 @@ fn port_monitor_shows_the_ports_and_who_holds_them() {
         .everyday
         .port_monitor
         .ports
-        .push(vyron_insight::ports::Port {
+        .push(vyron_tools::ports::Port {
             port: taken,
             addresses: vec!["0.0.0.0".into()],
-            process: Some(vyron_insight::ports::Process {
+            process: Some(vyron_tools::ports::Process {
                 pid: 4_000_000,
                 name: "postgres".into(),
                 command: "postgres -D /srv/vyron-test-data".into(),

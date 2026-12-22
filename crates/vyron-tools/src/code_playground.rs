@@ -1,6 +1,7 @@
 //! Code Playground: a piece of code run at once in the language chosen,
-//! with what it printed beside it (`vyron-insight`).
+//! with what it printed beside it ([`crate::playground`]).
 
+use crate::playground::{self, Ended, Outcome};
 use egui::text::LayoutJob;
 use egui::{Color32, Frame, Key, Margin, Modifiers, RichText, ScrollArea, Ui};
 use std::collections::BTreeSet;
@@ -8,7 +9,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 use vyron_core::i18n::fill;
 use vyron_core::{Language, Strings};
-use vyron_insight::playground::{self, Ended, Outcome};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
