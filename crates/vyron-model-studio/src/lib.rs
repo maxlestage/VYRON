@@ -873,7 +873,7 @@ fn model_tab(
     let m = match &s.model {
         None => return,
         Some(Err(e)) => {
-            ui.label(RichText::new(fill(t.ms_failed, &[e])).color(colors.error));
+            ui.label(RichText::new(fill(t.ms_failed, &[&t.plain(e)])).color(colors.error));
             return;
         }
         Some(Ok(m)) => m,
@@ -1183,7 +1183,7 @@ fn data_tab(
     let (r, shared) = match &s.data {
         None => return,
         Some(Err(e)) => {
-            ui.label(RichText::new(fill(t.ms_failed, &[e])).color(colors.error));
+            ui.label(RichText::new(fill(t.ms_failed, &[&t.plain(e)])).color(colors.error));
             return;
         }
         Some(Ok(d)) => d,
@@ -1367,7 +1367,7 @@ fn runs_tab(
     let run = match &s.run {
         None => return,
         Some(Err(e)) => {
-            ui.label(RichText::new(fill(t.ms_failed, &[e])).color(colors.error));
+            ui.label(RichText::new(fill(t.ms_failed, &[&t.plain(e)])).color(colors.error));
             return;
         }
         Some(Ok(r)) => r,

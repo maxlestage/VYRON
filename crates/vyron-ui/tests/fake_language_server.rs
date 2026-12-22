@@ -105,6 +105,27 @@ fn a_server_that_keeps_stopping_is_started_again_three_times_then_left() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+fn a_version_of_rust_without_its_server_is_told_and_offered() {
+    let (dir, mut h) = mirrored_with("no-component", "no-component", 3);
+    until(&mut h, "what is missing", |wb| {
+        said(wb).contains("rust-analyzer is not installed for the version of Rust")
+    });
+    assert!(said(h.state()).contains("1.99.0-nora"));
+    // It would only say the same again: started once, not three times more.
+    h.run_steps(20);
+    std::thread::sleep(Duration::from_millis(300));
+    h.run_steps(20);
+    assert_eq!(starts(&dir), 1);
+    // The banner offers to add it.
+    h.get_by_label("Install");
+    // VYRON knows when it is there.
+    let server = dir.join(format!("fake-lsp{}", std::env::consts::EXE_SUFFIX));
+    assert!(!vyron_lsp::starts(&server, &dir));
+    std::fs::write(dir.join("fake-lsp-added.txt"), "").unwrap();
+    assert!(vyron_lsp::starts(&server, &dir));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A project of a big file, with a server that keeps a copy of it.
 fn mirrored(name: &str, scenario: &str) -> (std::path::PathBuf, Harness<'static, Workbench>) {
     mirrored_with(name, scenario, 40_000)
@@ -471,7 +492,11 @@ fn a_lens_not_resolved_yet_is_asked_again() {
 
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 8] = [
+    let tests: [(&str, fn()); 9] = [
+        (
+            "a_version_of_rust_without_its_server_is_told_and_offered",
+            a_version_of_rust_without_its_server_is_told_and_offered,
+        ),
         ("a_slow_server_is_awaited", a_slow_server_is_awaited),
         (
             "a_server_that_keeps_stopping_is_started_again_three_times_then_left",

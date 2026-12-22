@@ -512,8 +512,11 @@ impl Workbench {
             return;
         };
         let mut read: Vec<PathBuf> = path
-            .parent()
-            .and_then(|dir| tree.reload(dir))
+            // The nearest folder read before: one just made with what is in
+            // it (`docs/notes.md`) is not there yet.
+            .ancestors()
+            .skip(1)
+            .find_map(|dir| tree.reload(dir))
             .into_iter()
             .collect();
         read.extend(tree.reveal(path));

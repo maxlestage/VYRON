@@ -867,3 +867,25 @@ fn the_text_follows_the_caret_at_once_as_one_types() {
             .ends_with("zqx v")
     );
 }
+
+#[test]
+fn escape_in_the_palette_gives_the_keyboard_back_to_the_text() {
+    let dir = temp("palette-escape");
+    std::fs::write(dir.join("notes.txt"), "Nora\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut()
+        .open_path(std::fs::canonicalize(dir.join("notes.txt")).unwrap());
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::P);
+    h.run();
+    h.event(Event::Text("sa".into()));
+    h.run();
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().palette_is_open());
+    // What is typed goes in the text; it was lost until a click.
+    h.event(Event::Text("x".into()));
+    h.run();
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.buffer.text(), "xNora\n");
+}

@@ -1070,6 +1070,52 @@ fn usual_folders() -> Vec<PathBuf> {
     folders
 }
 
+/// A server the version of Rust of a project does not have.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingComponent {
+    /// The version of Rust, as rustup names it.
+    pub toolchain: String,
+    /// The command that adds the server to it.
+    pub command: String,
+}
+
+impl MissingComponent {
+    /// The version alone, without the computer it is for: `1.99.0` for
+    /// `1.99.0-aarch64-apple-darwin`.
+    pub fn version(&self) -> &str {
+        let end = ["-aarch64-", "-x86_64-", "-i686-"]
+            .iter()
+            .find_map(|computer| self.toolchain.find(computer));
+        &self.toolchain[..end.unwrap_or(self.toolchain.len())]
+    }
+}
+
+/// Reads in what a server said as it stopped that it is not there: rustup
+/// puts a `rust-analyzer` for every version of Rust, that only says so when
+/// the version of the project (`rust-toolchain.toml`) came without it.
+pub fn missing_component(program: &str, why: &str) -> Option<MissingComponent> {
+    // error: Unknown binary 'rust-analyzer' in official toolchain '1.99.0-…'.
+    // error: 'rust-analyzer' is not installed for the toolchain '1.99.0-…'.
+    if !why.contains(&format!("'{program}'"))
+        || !(why.contains("Unknown binary") || why.contains("is not installed for the toolchain"))
+    {
+        return None;
+    }
+    let (_, rest) = why.split_once("toolchain '")?;
+    let (toolchain, _) = rest.split_once('\'')?;
+    // The name comes from a file of the project, and goes in a command: only
+    // what a version is written with.
+    let safe = !toolchain.is_empty()
+        && !toolchain.starts_with(['-', '.'])
+        && toolchain
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_'));
+    safe.then(|| MissingComponent {
+        toolchain: toolchain.to_owned(),
+        command: format!("rustup component add {program} --toolchain {toolchain}"),
+    })
+}
+
 /// The full path of a program, looked for in `PATH` and the usual folders.
 pub fn which(program: &str) -> Option<PathBuf> {
     let given = Path::new(program);
@@ -1133,6 +1179,34 @@ pub fn root_for(file: &Path, server: &Server, top: Option<&Path>) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rustup_says_that_a_version_of_rust_lacks_the_server() {
+        let command = "rustup component add rust-analyzer --toolchain 1.99.0-aarch64-apple-darwin";
+        for why in [
+            "error: Unknown binary 'rust-analyzer' in official toolchain '1.99.0-aarch64-apple-darwin'.",
+            "error: 'rust-analyzer' is not installed for the toolchain '1.99.0-aarch64-apple-darwin'.",
+        ] {
+            let m = missing_component("rust-analyzer", why).unwrap();
+            assert_eq!(m.toolchain, "1.99.0-aarch64-apple-darwin");
+            assert_eq!(m.command, command);
+            assert_eq!(m.version(), "1.99.0");
+        }
+        for why in [
+            "error: crashed on a change",
+            "error: Unknown binary 'cargo-miri' in official toolchain '1.99.0'.",
+            // A version Nora built: it has no components to add.
+            "error: Unknown binary 'rust-analyzer' in custom build 'nora'.",
+            // The name of the version is written by the project: it never
+            // puts another command in the one to run.
+            "error: Unknown binary 'rust-analyzer' in official toolchain '1.99; touch x'.",
+            "error: Unknown binary 'rust-analyzer' in official toolchain '$(touch x)'.",
+            "error: Unknown binary 'rust-analyzer' in official toolchain '--help'.",
+            "error: Unknown binary 'rust-analyzer' in official toolchain ''.",
+        ] {
+            assert_eq!(missing_component("rust-analyzer", why), None, "{why}");
+        }
+    }
 
     #[test]
     fn install_commands_fit_the_computer() {

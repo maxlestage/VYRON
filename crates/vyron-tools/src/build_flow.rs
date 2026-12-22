@@ -156,7 +156,7 @@ impl BuildFlowState {
                     compiled: 0,
                 });
             }
-            Err(e) => state.error = Some(fill(t.bf_failed_start, &[&e])),
+            Err(e) => state.error = Some(fill(t.bf_failed_start, &[&t.plain(&e.to_string())])),
         }
     }
 

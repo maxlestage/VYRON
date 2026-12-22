@@ -32,15 +32,29 @@ pub fn serve_if_asked() {
             .trim()
             .to_owned(),
     };
+    // The program rustup puts for a server its version of Rust lacks, until
+    // the component is added.
+    if scenario == "no-component" && !std::path::Path::new("fake-lsp-added.txt").exists() {
+        note_start(&scenario);
+        eprintln!("error: Unknown binary 'rust-analyzer' in official toolchain '1.99.0-nora'.");
+        std::process::exit(1);
+    }
+    if args.iter().any(|a| a == "--version") {
+        std::process::exit(0);
+    }
+    note_start(&scenario);
+    serve(&scenario);
+    std::process::exit(0);
+}
+
+/// Adds a line for a start.
+fn note_start(scenario: &str) {
     let mut starts = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open("fake-lsp-starts.txt")
         .expect("the folder can be written");
     let _ = writeln!(starts, "{scenario}");
-    drop(starts);
-    serve(&scenario);
-    std::process::exit(0);
 }
 
 fn send(out: &mut impl Write, message: &Value) {
@@ -103,6 +117,8 @@ fn diagnostic(uri: &Value) -> Value {
 /// - `lens`: offers one code lens on the first line, resolved only the
 ///   second time it is asked: the first time it answers `content
 ///   modified`, as a server still reading the project does;
+/// - `no-component`: says that the version of Rust has no such server, as
+///   rustup does, until `fake-lsp-added.txt` is there;
 /// - `rename`: renames a name everywhere in the `.rs` files of the folder
 ///   it runs in, those open as the editor has them (whole texts), the
 ///   others as they are on the disk.

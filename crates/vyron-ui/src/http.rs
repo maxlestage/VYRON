@@ -13,6 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::SystemTime;
 use vyron_core::i18n::fill;
+use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
 use vyron_insight::http::{self, Context, Ready, Response, System, Unready};
 use vyron_panel::task::{self, Task};
@@ -100,6 +101,13 @@ impl Workbench {
         let Some(doc) = self.active_document() else {
             return;
         };
+        // Any text could be read as a request: `use std::sync::Arc;` was
+        // sent as an address.
+        if doc.language != Language::Http {
+            let text = self.strings().hc_not_http.to_owned();
+            self.say(Level::Warn, text);
+            return;
+        }
         let line = doc.buffer.rope().char_to_line(doc.buffer.selection().head);
         let id = doc.id;
         self.send_http(id, line);
@@ -424,11 +432,19 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                     .color(colors.text_muted),
                 );
             }
-            Some(Err(e)) => {
-                ui.label(RichText::new(fill(t.hc_failed, &[e])).color(colors.error));
-            }
+            Some(Err(_)) => {}
         }
     });
+    // Why it failed, on lines of its own: it can be long.
+    let failed = matches!(exchange.result, Some(Err(_)));
+    if let Some(Err(e)) = &exchange.result {
+        ui.add(
+            egui::Label::new(RichText::new(fill(t.hc_failed, &[&t.plain(e)])).color(colors.error))
+                .wrap(),
+        );
+    }
+    // Without a response, only the request can be read.
+    let shown = if failed { Tab::Request } else { state.tab };
     ui.horizontal(|ui| {
         let headers = match &exchange.result {
             Some(Ok(r)) => r.headers.len(),
@@ -439,7 +455,10 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
             (Tab::Headers, fill(t.hc_headers, &[&headers])),
             (Tab::Request, t.hc_request.to_owned()),
         ] {
-            if ui.selectable_label(state.tab == tab, label).clicked() {
+            if failed && tab != Tab::Request {
+                continue;
+            }
+            if ui.selectable_label(shown == tab, label).clicked() {
                 state.tab = tab;
             }
         }
@@ -516,37 +535,35 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
             ScrollArea::both()
                 .id_salt("vyron-http-response")
                 .auto_shrink(false)
-                .show(ui, |ui| match state.tab {
-                    Tab::Body => match &exchange.result {
-                        Some(Ok(r)) => match http::pretty(&r.body) {
-                            Some(text) => {
-                                if r.cut {
-                                    ui.label(RichText::new(t.hc_cut).color(colors.warning));
+                .show(ui, |ui| match shown {
+                    Tab::Body => {
+                        if let Some(Ok(r)) = &exchange.result {
+                            match http::pretty(&r.body) {
+                                Some(text) => {
+                                    if r.cut {
+                                        ui.label(RichText::new(t.hc_cut).color(colors.warning));
+                                    }
+                                    if r.json().is_some() && text.len() < 256 * 1024 {
+                                        let job = crate::markdown::code_job(
+                                            &text,
+                                            Some(Language::Json),
+                                            12.5,
+                                            colors,
+                                        );
+                                        ui.add(egui::Label::new(job).selectable(true));
+                                    } else {
+                                        mono(ui, &text);
+                                    }
                                 }
-                                if r.json().is_some() && text.len() < 256 * 1024 {
-                                    let job = crate::markdown::code_job(
-                                        &text,
-                                        Some(Language::Json),
-                                        12.5,
-                                        colors,
+                                None => {
+                                    ui.label(
+                                        RichText::new(fill(t.hc_binary, &[&size(r.body.len(), t)]))
+                                            .color(colors.text_muted),
                                     );
-                                    ui.add(egui::Label::new(job).selectable(true));
-                                } else {
-                                    mono(ui, &text);
                                 }
                             }
-                            None => {
-                                ui.label(
-                                    RichText::new(fill(t.hc_binary, &[&size(r.body.len(), t)]))
-                                        .color(colors.text_muted),
-                                );
-                            }
-                        },
-                        Some(Err(e)) => {
-                            ui.label(RichText::new(e).color(colors.error));
                         }
-                        None => {}
-                    },
+                    }
                     Tab::Headers => {
                         if let Some(Ok(r)) = &exchange.result {
                             ui.label(

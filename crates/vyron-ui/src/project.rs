@@ -436,7 +436,11 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     } else {
         match &wb.project.search.results {
             Some(found) if found.lines == 0 => t.no_matches.to_owned(),
-            Some(found) => fill(t.search_results, &[&found.lines, &found.files.len()]),
+            Some(found) => match (found.lines, found.files.len()) {
+                (1, _) => t.search_results_one.to_owned(),
+                (lines, 1) => fill(t.search_results_one_file, &[&lines]),
+                (lines, files) => fill(t.search_results, &[&lines, &files]),
+            },
             None => String::new(),
         }
     };

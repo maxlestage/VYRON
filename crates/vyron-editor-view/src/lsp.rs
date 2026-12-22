@@ -512,6 +512,9 @@ pub struct Offer {
     pub command: Option<String>,
     /// The program the command needs, when the computer lacks it.
     pub missing_tool: Option<String>,
+    /// The version of Rust of the project, when it is the one that lacks
+    /// the server.
+    pub toolchain: Option<String>,
 }
 
 /// A server being installed in the terminal: VYRON looks for it until it
@@ -526,6 +529,9 @@ pub struct Installing {
     pub since: f64,
     /// When VYRON last looked for it, in seconds.
     pub looked: f64,
+    /// Its program and the folder of the project, when the program is there
+    /// already and only says that the server is missing: it is run to know.
+    pub try_in: Option<(PathBuf, PathBuf)>,
 }
 
 /// The server to offer for a language: the first one this computer can
@@ -543,6 +549,7 @@ pub fn offer_for(language: Language) -> Option<Offer> {
             spec,
             command,
             missing_tool,
+            toolchain: None,
         }
     };
     let all: Vec<Offer> = specs.iter().map(offer).collect();
@@ -617,6 +624,8 @@ pub struct LspState {
     pub offers: HashMap<Language, Offer>,
     /// A server being installed in the terminal.
     pub installing: Option<Installing>,
+    /// Whether the server being installed starts now.
+    pub trying: Option<vyron_panel::task::Task<bool>>,
     /// The window had the keyboard at the last frame.
     pub was_focused: bool,
     /// Show the card at the caret at the next frame (after a jump).

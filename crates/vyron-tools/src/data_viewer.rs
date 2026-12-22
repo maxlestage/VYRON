@@ -335,7 +335,7 @@ fn window(
             ui.add_space(4.0);
             toolbar(ui, state, active.as_deref(), t, &mut asked);
             if let Some(e) = &state.error {
-                ui.label(RichText::new(fill(t.dv_error, &[e])).color(colors.error));
+                ui.label(RichText::new(fill(t.dv_error, &[&t.plain(e)])).color(colors.error));
             }
             match &state.data {
                 None => {

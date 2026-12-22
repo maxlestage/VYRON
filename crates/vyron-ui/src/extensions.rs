@@ -597,7 +597,7 @@ fn online_section(
                 RichText::new(format!(
                     "{} {}",
                     icons::WARNING,
-                    fill(t.ext_online_error, &[e])
+                    fill(t.ext_online_error, &[&t.plain(e)])
                 ))
                 .color(colors.warning)
                 .small(),

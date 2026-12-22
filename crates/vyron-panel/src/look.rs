@@ -207,6 +207,12 @@ pub fn style(style: &mut egui::Style) {
     s.slider_width = 180.0;
     s.scroll.bar_width = 8.0;
     s.scroll.floating = true;
+    // The bars go over the text: it is read through them, even under the
+    // pointer.
+    s.scroll.active_handle_opacity = 0.2;
+    s.scroll.interact_handle_opacity = 0.32;
+    s.scroll.active_background_opacity = 0.0;
+    s.scroll.interact_background_opacity = 0.0;
     s.icon_width = 16.0;
     s.icon_spacing = 6.0;
     style.interaction.selectable_labels = false;

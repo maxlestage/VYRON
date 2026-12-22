@@ -1076,7 +1076,7 @@ fn failed(wb: &mut Workbench, ui: &mut Ui, rect: Rect, error: &str, t: &Strings,
     ui.scope_builder(egui::UiBuilder::new().max_rect(rect.shrink(12.0)), |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new(icons::ERROR).color(colors.error));
-            ui.label(RichText::new(fill(t.term_failed, &[&error])).color(colors.text));
+            ui.label(RichText::new(fill(t.term_failed, &[&t.plain(error)])).color(colors.text));
         });
         ui.label(
             RichText::new(t.term_failed_help)

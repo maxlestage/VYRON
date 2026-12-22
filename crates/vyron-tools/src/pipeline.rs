@@ -423,7 +423,7 @@ fn window(
             }
             ui.separator();
             if let Some(e) = &w.error {
-                ui.label(RichText::new(fill(t.vp_error, &[e])).color(colors.error));
+                ui.label(RichText::new(fill(t.vp_error, &[&t.plain(e)])).color(colors.error));
                 return;
             }
             let height = ui.available_height();
@@ -486,7 +486,7 @@ fn run_line(
             }
             Some(Last::Failed(e)) => {
                 ui.label(
-                    RichText::new(fill(t.vp_run_error, &[e]))
+                    RichText::new(fill(t.vp_run_error, &[&t.plain(e)]))
                         .size(12.0)
                         .color(colors.error),
                 );

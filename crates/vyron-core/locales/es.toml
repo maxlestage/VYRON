@@ -3609,3 +3609,36 @@ d_up_check = "Al arrancar y luego una vez al día, VYRON pregunta a GitHub si ha
 l_up_channel = "Canal"
 d_up_channel = "Estable: las versiones publicadas. Preliminares: las novedades antes, menos probadas."
 up_channels = ["Estable", "Preliminares"]
+causes = [
+    "la dirección contiene un carácter no permitido (un espacio, por ejemplo)",
+    "la dirección no es válida (ejemplo: https://example.com/page)",
+    "el puerto de la dirección no es válido",
+    "la dirección es demasiado larga",
+    "una cabecera contiene un carácter no permitido",
+    "el método no es válido",
+    "servidor no encontrado: comprueba la dirección y tu conexión",
+    "conexión rechazada: nada responde en esta dirección",
+    "el otro lado cortó la conexión",
+    "la conexión falló",
+    "red inaccesible: comprueba tu conexión",
+    "sin respuesta a tiempo",
+    "demasiadas redirecciones",
+    "el certificado del servidor no es de confianza",
+    "archivo o carpeta no encontrado",
+    "acceso denegado",
+    "no queda espacio en el disco",
+    "ya existe",
+    "esto no es una carpeta",
+    "es una carpeta, no un archivo",
+    "la carpeta no está vacía",
+    "el disco es de solo lectura",
+    "el servidor se detuvo",
+    "la respuesta del servidor no se puede leer",
+    "no es texto en UTF-8",
+]
+hc_not_http = "Este archivo no contiene ninguna petición HTTP. Abre un archivo .http o .rest, o elige el lenguaje HTTP para este (abajo a la derecha)."
+lsp_missing_component = "{} no está instalado para la versión de Rust de este proyecto ({})."
+lsp_missing_component_help = "El proyecto pide su propia versión de Rust (rust-toolchain.toml), y cada versión tiene sus propias herramientas. VYRON puede añadir la que falta."
+lsp_working = "prepara el proyecto"
+search_results_one = "1 resultado en 1 archivo"
+search_results_one_file = "{} resultados en 1 archivo"

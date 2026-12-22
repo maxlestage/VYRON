@@ -23,23 +23,35 @@ impl Locale {
     /// Every language of the interface.
     pub const ALL: [Locale; 3] = [Locale::Fr, Locale::En, Locale::Es];
 
-    /// The language of the system, from `LC_ALL`, `LC_MESSAGES` or `LANG`;
-    /// English when it is none of the three.
-    pub fn from_env() -> Locale {
-        ["LC_ALL", "LC_MESSAGES", "LANG"]
-            .iter()
-            .filter_map(|v| std::env::var(v).ok())
-            .find(|v| !v.is_empty())
-            .map(|v| Locale::from_tag(&v))
+    /// The language of the system: the one of its settings on macOS and
+    /// Windows, that of `LANG` and the like elsewhere. (An application
+    /// opened from the Finder or the Start menu has no `LANG`.)
+    pub fn of_system() -> Locale {
+        static SYSTEM: std::sync::OnceLock<Locale> = std::sync::OnceLock::new();
+        *SYSTEM.get_or_init(|| Locale::preferred(sys_locale::get_locales()))
+    }
+
+    /// The first language VYRON speaks among those preferred, such as
+    /// `fr-FR`; English when it speaks none.
+    fn preferred(tags: impl IntoIterator<Item = String>) -> Locale {
+        tags.into_iter()
+            .find_map(|tag| Locale::from_tag(&tag))
             .unwrap_or_default()
     }
 
-    /// The language of a tag such as `fr_FR.UTF-8` or `es-ES`.
-    pub fn from_tag(tag: &str) -> Locale {
-        match tag.get(..2).map(str::to_ascii_lowercase).as_deref() {
-            Some("fr") => Locale::Fr,
-            Some("es") => Locale::Es,
-            _ => Locale::En,
+    /// The language of a tag such as `fr_FR.UTF-8` or `es-ES`, if VYRON
+    /// speaks it.
+    pub fn from_tag(tag: &str) -> Option<Locale> {
+        match tag
+            .split(['-', '_', '.'])
+            .next()?
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "fr" => Some(Locale::Fr),
+            "es" => Some(Locale::Es),
+            "en" => Some(Locale::En),
+            _ => None,
         }
     }
 
@@ -6216,6 +6228,20 @@ pub struct Strings {
     pub d_up_channel: &'static str,
     /// Settings: the names of the channels: stable, previews.
     pub up_channels: [&'static str; 2],
+    /// What the errors of the system and of the network mean, in the order
+    /// of `KNOWN` in `plain.rs`: after a colon, so without a capital nor a
+    /// full stop.
+    pub causes: [&'static str; 25],
+    /// A request asked from a file that holds none.
+    pub hc_not_http: &'static str,
+    /// The part of Rust a project needs is not installed: its server, its
+    /// version of Rust.
+    pub lsp_missing_component: &'static str,
+    /// What to do about it.
+    pub lsp_missing_component_help: &'static str,
+    pub lsp_working: &'static str,
+    pub search_results_one: &'static str,
+    pub search_results_one_file: &'static str,
 }
 
 impl Strings {
@@ -6252,10 +6278,23 @@ mod tests {
 
     #[test]
     fn reads_locale_tags() {
-        assert_eq!(Locale::from_tag("fr_FR.UTF-8"), Locale::Fr);
-        assert_eq!(Locale::from_tag("es-ES"), Locale::Es);
-        assert_eq!(Locale::from_tag("de_DE"), Locale::En);
-        assert_eq!(Locale::from_tag(""), Locale::En);
+        assert_eq!(Locale::from_tag("fr_FR.UTF-8"), Some(Locale::Fr));
+        assert_eq!(Locale::from_tag("es-ES"), Some(Locale::Es));
+        assert_eq!(Locale::from_tag("en"), Some(Locale::En));
+        assert_eq!(Locale::from_tag("de_DE"), None);
+        // Old French is not French.
+        assert_eq!(Locale::from_tag("fro"), None);
+        assert_eq!(Locale::from_tag(""), None);
+    }
+
+    #[test]
+    fn takes_the_first_language_it_speaks_among_those_of_the_system() {
+        let of = |tags: &[&str]| Locale::preferred(tags.iter().map(|t| (*t).to_owned()));
+        assert_eq!(of(&["fr-FR", "en-US"]), Locale::Fr);
+        assert_eq!(of(&["de-DE", "es-419", "en"]), Locale::Es);
+        assert_eq!(of(&["de-DE"]), Locale::En);
+        assert_eq!(of(&["C"]), Locale::En);
+        assert_eq!(of(&[]), Locale::En);
     }
 
     #[test]

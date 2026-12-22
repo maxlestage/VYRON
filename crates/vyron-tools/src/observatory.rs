@@ -131,7 +131,7 @@ impl ObservatoryState {
                     started: Instant::now(),
                 });
             }
-            Err(e) => state.error = Some(fill(t.po_error, &[&e])),
+            Err(e) => state.error = Some(fill(t.po_error, &[&t.plain(&e.to_string())])),
         }
     }
 

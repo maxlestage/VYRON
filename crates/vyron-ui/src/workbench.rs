@@ -653,6 +653,12 @@ impl Workbench {
             Level::Warn => tracing::warn!("{text}"),
             _ => tracing::info!("{text}"),
         }
+        // The log keeps the words of the library, the screen says what they
+        // mean.
+        let text = match level {
+            Level::Error | Level::Warn => self.strings().plain(&text),
+            _ => text,
+        };
         self.message = Some(Message {
             text,
             level,
@@ -2192,6 +2198,8 @@ impl Workbench {
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             self.app.palette = None;
+            // The keyboard goes back to the text.
+            self.focus_editor = self.active.is_some();
         }
     }
 

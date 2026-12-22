@@ -102,6 +102,25 @@ fn regular_expressions_find_and_replace() {
 }
 
 #[test]
+fn one_result_is_said_in_the_singular() {
+    let dir = temp("one-result");
+    std::fs::write(dir.join("a.rs"), "let nora = 1;\n").unwrap();
+    std::fs::write(dir.join("b.rs"), "petit();\npetit();\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_folder(dir);
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::F);
+    h.run();
+    h.event(Event::Text("nora".into()));
+    settle(&mut h);
+    h.get_by_label("1 result in 1 file");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.event(Event::Text("petit".into()));
+    settle(&mut h);
+    h.get_by_label("2 results in 1 file");
+}
+
+#[test]
 fn text_is_replaced_in_every_file_of_the_project() {
     let dir = temp("replace");
     std::fs::write(dir.join("a.rs"), "let old = 1;\r\nold();\r\n").unwrap();

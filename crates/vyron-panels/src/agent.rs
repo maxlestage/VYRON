@@ -571,8 +571,12 @@ pub fn review(
         }
         Outcome::Failed(e) => {
             ui.label(
-                RichText::new(format!("{}  {}", icons::ERROR, fill(t.agent_failed, &[e])))
-                    .color(colors.error),
+                RichText::new(format!(
+                    "{}  {}",
+                    icons::ERROR,
+                    fill(t.agent_failed, &[&t.plain(e)])
+                ))
+                .color(colors.error),
             );
         }
     }

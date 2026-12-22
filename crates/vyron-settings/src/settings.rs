@@ -931,7 +931,7 @@ impl Settings {
 
     /// The language of the interface: the one chosen, or that of the system.
     pub fn locale(&self) -> Locale {
-        self.appearance.locale.unwrap_or_else(Locale::from_env)
+        self.appearance.locale.unwrap_or_else(Locale::of_system)
     }
 }
 

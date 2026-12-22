@@ -1188,3 +1188,31 @@ fn a_file_is_saved_as_it_is_and_the_text_scrolls_a_line_at_a_time() {
     h.run();
     assert_eq!(scrolled(&h), 0.0);
 }
+
+#[test]
+fn a_folder_made_with_its_file_shows_in_the_explorer() {
+    let dir = project();
+    let root = std::fs::canonicalize(&dir).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir)]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    // The folder is open, read already: that is when it was not read again.
+    h.get_by_label("▸ src").click();
+    settle(&mut h);
+    h.get_by_label("▾ src").click_secondary();
+    h.run();
+    h.get_all_by_label("New File…").last().unwrap().click();
+    h.run();
+    h.event(Event::Text("docs/nora/notes.md".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    settle(&mut h);
+    assert!(root.join("src/docs/nora/notes.md").is_file());
+    // The folder is there at once, without reading the explorer again.
+    assert!(
+        h.query_all_by_label_contains("docs").count() > 0
+            && h.query_by_role_and_label(Role::Button, "notes.md")
+                .is_some(),
+        "the new folder shows"
+    );
+}

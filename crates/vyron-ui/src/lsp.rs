@@ -25,6 +25,7 @@ use vyron_lsp::proto::{
 };
 use vyron_lsp::servers::{self, Server as Spec};
 use vyron_lsp::{Client, Incoming, Value, json};
+use vyron_panel::task::{self, Task};
 
 fn locale(wb: &Workbench) -> &'static str {
     match wb.settings().locale() {
@@ -86,8 +87,19 @@ impl Workbench {
         if servers::for_language(language).is_empty()
             || self.language.lsp.later.contains(&language)
             || self.language.lsp.help == Some(language)
-            || self.lsp_find(language).is_some()
         {
+            return None;
+        }
+        if let Some((server, missing)) = self.lsp_missing_component() {
+            let offer = Offer {
+                spec: server.spec,
+                toolchain: Some(missing.version().to_owned()),
+                command: Some(missing.command),
+                missing_tool: None,
+            };
+            return Some((language, offer));
+        }
+        if self.lsp_find(language).is_some() {
             return None;
         }
         if let Some(offer) = self.language.lsp.offers.get(&language) {
@@ -101,6 +113,9 @@ impl Workbench {
     /// Installs a server in the terminal, and looks for it until it is
     /// there.
     pub(crate) fn lsp_install(&mut self, language: Language, name: &'static str, cmd: String) {
+        let try_in = self
+            .lsp_missing_component()
+            .map(|(s, _)| (s.program.clone(), s.root.clone()));
         self.terminal_run(cmd);
         let now = self.repaint.get().map_or(0.0, |c| c.input(|i| i.time));
         self.language.lsp.installing = Some(Installing {
@@ -108,8 +123,22 @@ impl Workbench {
             name,
             since: now,
             looked: now,
+            try_in,
         });
+        self.language.lsp.trying = None;
         self.language.lsp.help = None;
+    }
+
+    /// The server of the active document, when the version of Rust of its
+    /// project came without it.
+    fn lsp_missing_component(&self) -> Option<(&Server, servers::MissingComponent)> {
+        let path = self.active_document()?.path.as_ref()?;
+        let s = *self.language.lsp.by_path.get(path)?;
+        let server = self.language.lsp.servers.get(s)?;
+        let ServerState::Failed(why) = &server.state else {
+            return None;
+        };
+        servers::missing_component(server.spec.program, why).map(|m| (server, m))
     }
 
     /// While a server installs: is it there yet?
@@ -119,6 +148,34 @@ impl Workbench {
         };
         let now = ctx.input(|x| x.time);
         ctx.request_repaint_after(std::time::Duration::from_secs(2));
+        // Its program is there already: does it start now?
+        if let Some((program, root)) = i.try_in.clone() {
+            let lsp = &mut self.language.lsp;
+            match lsp.trying.as_mut().map(Task::poll) {
+                Some(None) => {}
+                Some(Some(task::Ended::Done(true))) => {
+                    lsp.trying = None;
+                    lsp.installing = None;
+                    self.lsp_restart();
+                    let t = self.strings();
+                    self.say(Level::Info, fill(t.lsp_installed, &[&i.name]));
+                }
+                Some(Some(_)) => {
+                    lsp.trying = None;
+                    if let Some(i) = &mut lsp.installing {
+                        i.looked = now;
+                    }
+                }
+                None if now - i.since > 30.0 * 60.0 => lsp.installing = None,
+                None if now - i.looked >= 2.0 => {
+                    lsp.trying = Some(Task::spawn("vyron-lsp-try", &self.repaint, move |_| {
+                        vyron_lsp::starts(&program, &root)
+                    }));
+                }
+                None => {}
+            }
+            return;
+        }
         if now - i.looked < 2.0 {
             return;
         }
@@ -628,7 +685,12 @@ impl Workbench {
             .retain(|t| now.duration_since(*t) < RESTARTS_WITHIN);
         let shown = if why.is_empty() { "—" } else { why.as_str() };
         let t = self.config.settings.locale().strings();
-        if server.restarts.len() >= RESTARTS {
+        if let Some(missing) = servers::missing_component(server.spec.program, &why) {
+            // Started again, it would only say the same.
+            let text = fill(t.lsp_missing_component, &[&name, &missing.version()]);
+            server.state = ServerState::Failed(why);
+            self.say(Level::Warn, text);
+        } else if server.restarts.len() >= RESTARTS {
             let text = fill(t.lsp_stopped_given_up, &[&name, &shown, &RESTARTS]);
             server.state = ServerState::Failed(why);
             self.say(Level::Error, text);
@@ -3816,6 +3878,7 @@ fn install_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, 
             s.root.clone(),
         )
     });
+    let missing = wb.lsp_missing_component().map(|(_, m)| m);
     egui::Area::new(Id::unique("vyron-lsp-help"))
         .order(egui::Order::Foreground)
         .fixed_pos(pos2(screen.center().x - width / 2.0, screen.top() + 90.0))
@@ -3878,6 +3941,35 @@ fn install_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, 
                                 ui.label(RichText::new(t.lsp_loading).color(colors.text_muted));
                             });
                         }
+                        Some((name, ServerState::Failed(_), _, _)) if missing.is_some() => {
+                            if let Some(m) = &missing {
+                                ui.label(
+                                    RichText::new(fill(
+                                        t.lsp_missing_component,
+                                        &[name, &m.version()],
+                                    ))
+                                    .color(colors.text),
+                                );
+                                ui.label(
+                                    RichText::new(t.lsp_missing_component_help)
+                                        .size(12.0)
+                                        .color(colors.text_muted),
+                                );
+                                ui.label(
+                                    RichText::new(&m.command)
+                                        .font(FontId::monospace(12.0))
+                                        .color(colors.accent),
+                                );
+                                ui.horizontal(|ui| {
+                                    if ui.button(t.lsp_install).clicked() {
+                                        run = Some((*name, m.command.clone()));
+                                    }
+                                    if ui.button(t.lsp_copy).clicked() {
+                                        ui.ctx().copy_text(m.command.clone());
+                                    }
+                                });
+                            }
+                        }
                         Some((_, ServerState::Failed(why), _, _)) => {
                             ui.horizontal_wrapped(|ui| {
                                 ui.label(RichText::new(icons::ERROR).color(colors.error));
@@ -3885,7 +3977,7 @@ fn install_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, 
                             });
                             if !why.is_empty() {
                                 ui.label(
-                                    RichText::new(why)
+                                    RichText::new(t.plain(why))
                                         .font(FontId::monospace(11.5))
                                         .color(colors.text_muted),
                                 );
@@ -4022,7 +4114,12 @@ pub(crate) fn install_banner(wb: &mut Workbench, ui: &mut Ui, t: &Strings, color
                     RichText::new(format!(
                         "{}  {}",
                         icons::SPARKLE,
-                        fill(t.lsp_offer, &[&language.name(), &offer.spec.name])
+                        match &offer.toolchain {
+                            Some(version) => {
+                                fill(t.lsp_missing_component, &[&offer.spec.name, version])
+                            }
+                            None => fill(t.lsp_offer, &[&language.name(), &offer.spec.name]),
+                        }
                     ))
                     .size(12.5)
                     .color(colors.text),
@@ -4110,9 +4207,11 @@ pub(crate) fn status_item(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: 
         Some(s) => match &s.state {
             ServerState::Ready => match s.busy() {
                 Some(work) => (
-                    format!("{}  {} · {work}", icons::SYNC, s.spec.name),
+                    // The words of the server are its own, in English: they are
+                    // for who asks.
+                    format!("{}  {} · {}", icons::SYNC, s.spec.name, t.lsp_working),
                     colors.text_muted,
-                    t.lsp_status_busy.to_owned(),
+                    format!("{}\n{work}", t.lsp_status_busy),
                 ),
                 None => (
                     format!("{}  {}", icons::CHECK, s.spec.name),
@@ -4125,11 +4224,18 @@ pub(crate) fn status_item(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: 
                 colors.text_muted,
                 t.lsp_loading.to_owned(),
             ),
-            ServerState::Failed(_) => (
-                format!("{}  {}", icons::ERROR, s.spec.name),
-                colors.error,
-                t.lsp_failed.to_owned(),
-            ),
+            ServerState::Failed(why) => match servers::missing_component(s.spec.program, why) {
+                Some(m) => (
+                    format!("{}  {}", icons::WARNING, s.spec.name),
+                    colors.warning,
+                    fill(t.lsp_missing_component, &[&s.spec.name, &m.version()]),
+                ),
+                None => (
+                    format!("{}  {}", icons::ERROR, s.spec.name),
+                    colors.error,
+                    t.lsp_failed.to_owned(),
+                ),
+            },
         },
     };
     let mut text = text;

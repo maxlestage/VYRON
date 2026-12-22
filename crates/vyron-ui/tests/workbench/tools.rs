@@ -3819,3 +3819,43 @@ fn a_catalog_online_that_cannot_be_read_says_why_and_can_be_asked_again() {
     wait_for_extension(&mut h, |wb| !wb.is_busy());
     assert_eq!(asked.lock().unwrap().len(), 2);
 }
+
+#[test]
+fn a_request_is_sent_from_a_file_of_requests_only_and_its_failure_is_said_plainly() {
+    let dir = temp("http-other");
+    std::fs::write(dir.join("main.rs"), "use std::sync::Arc;\nfn main() {}\n").unwrap();
+    std::fs::write(dir.join("api.http"), "GET http://nora petit/\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    let open = |h: &mut Harness<'static, Workbench>, name: &str| {
+        let file = std::fs::canonicalize(dir.join(name)).unwrap();
+        h.state_mut().open_path(file);
+        settle(h);
+        h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Enter);
+        settle(h);
+        h.run();
+    };
+    // The first line of a program was sent as an address.
+    open(&mut h, "main.rs");
+    assert!(h.state().running.http.history.is_empty());
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("holds no HTTP request"), "{said}");
+
+    // An address that is not one: no words of the library, and only the
+    // request to read.
+    open(&mut h, "api.http");
+    let start = std::time::Instant::now();
+    while h.state().running.http.history.is_empty() || h.state().running.http.sending() {
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        h.run();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+    h.get_by_label_contains("The request could not be sent: the address");
+    assert!(h.query_by_label("Headers (0)").is_none());
+    assert!(h.query_by_label("Body").is_none());
+    h.get_by_label("Request");
+    h.state_mut()
+        .change_settings(|s| s.appearance.locale = Some(vyron_core::Locale::Fr));
+    h.run();
+    h.get_by_label_contains("La requête n'a pas pu partir : l'adresse");
+}

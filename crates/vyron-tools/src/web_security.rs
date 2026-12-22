@@ -263,7 +263,7 @@ fn window(
             let report = match &state.data {
                 None => return,
                 Some(Err(e)) => {
-                    ui.label(RichText::new(fill(t.ws_failed, &[e])).color(colors.error));
+                    ui.label(RichText::new(fill(t.ws_failed, &[&t.plain(e)])).color(colors.error));
                     return;
                 }
                 Some(Ok(r)) => r,

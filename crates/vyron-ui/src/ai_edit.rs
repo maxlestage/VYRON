@@ -495,7 +495,8 @@ pub(crate) fn bar(
             if let Phase::Failed(error, key) = &edit.phase {
                 ui.add(
                     egui::Label::new(
-                        RichText::new(format!("{}  {error}", icons::ERROR)).color(colors.error),
+                        RichText::new(format!("{}  {}", icons::ERROR, t.plain(error)))
+                            .color(colors.error),
                     )
                     .wrap(),
                 );

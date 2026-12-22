@@ -243,7 +243,7 @@ pub fn compare_tab(
     ui.add_space(6.0);
     let other_label = match (&state.compare.other, &state.compare.tables) {
         (_, Some(Err(e))) => {
-            ui.label(RichText::new(fill(t.db_cmp_failed, &[e])).color(colors.error));
+            ui.label(RichText::new(fill(t.db_cmp_failed, &[&t.plain(e)])).color(colors.error));
             return;
         }
         (Some(o), Some(Ok(_))) => o.label(),

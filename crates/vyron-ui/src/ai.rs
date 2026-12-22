@@ -833,7 +833,8 @@ fn conversation(
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         ui.label(
-                            RichText::new(format!("{}  {error}", icons::ERROR)).color(colors.text),
+                            RichText::new(format!("{}  {}", icons::ERROR, t.plain(error)))
+                                .color(colors.text),
                         );
                         if let Some(entry) = a.missing_key {
                             ui.horizontal_wrapped(|ui| {

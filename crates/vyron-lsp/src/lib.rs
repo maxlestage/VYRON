@@ -252,6 +252,37 @@ enum Out {
     Build(Box<dyn FnOnce() -> Value + Send>),
 }
 
+/// Whether the program of a server runs in a project: it says its version
+/// there, rather than that it is missing. Waits for it, ten seconds at most.
+pub fn starts(program: &Path, root: &Path) -> bool {
+    let mut command = Command::new(program);
+    command
+        .arg("--version")
+        .current_dir(root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // No console window.
+    }
+    let Ok(mut child) = command.spawn() else {
+        return false;
+    };
+    let until = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < until {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(_) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    false
+}
+
 /// A language server running.
 pub struct Client {
     child: Option<Child>,
