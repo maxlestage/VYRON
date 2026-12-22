@@ -30,7 +30,8 @@ fn the_assistant_answers_with_the_file_and_its_code_goes_in() {
     h.key_press(Key::Enter);
     let start = std::time::Instant::now();
     while start.elapsed() < std::time::Duration::from_secs(10) {
-        h.run();
+        // A few frames at a time: a spinner turns until the answer is there.
+        h.run_steps(2);
         let done = h
             .query(egui_kittest::kittest::by().label_contains("Insert at the caret"))
             .is_some()
@@ -130,7 +131,8 @@ fn the_assistant_follows_the_project_rules_and_takes_files_named_with_at() {
     h.key_press(Key::Enter);
     let start = std::time::Instant::now();
     while start.elapsed() < std::time::Duration::from_secs(10) {
-        h.run();
+        // A few frames at a time: a spinner turns until the answer is there.
+        h.run_steps(2);
         if h.query(egui_kittest::kittest::by().label_contains("Noted."))
             .is_some()
         {
@@ -201,7 +203,8 @@ fn the_memory_about_the_file_in_view_goes_first_and_not_all_of_it() {
     h.key_press(Key::Enter);
     let start = std::time::Instant::now();
     while start.elapsed() < std::time::Duration::from_secs(10) {
-        h.run();
+        // A few frames at a time: a spinner turns until the answer is there.
+        h.run_steps(2);
         if h.query(egui_kittest::kittest::by().label_contains("Noted."))
             .is_some()
         {
@@ -1131,7 +1134,8 @@ fn the_tools_of_the_project_tell_the_assistant_about_the_file_in_view() {
     h.key_press(Key::Enter);
     let start = std::time::Instant::now();
     while start.elapsed() < std::time::Duration::from_secs(20) {
-        h.run();
+        // A few frames at a time: a spinner turns until the answer is there.
+        h.run_steps(2);
         if h.query(egui_kittest::kittest::by().label_contains("Noted."))
             .is_some()
         {
