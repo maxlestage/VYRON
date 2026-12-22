@@ -792,7 +792,11 @@ mod tests {
             Err(String::new())
         });
         wb.start_file_job(work, job, done, cancel);
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        // Its thread may take a while to start on a busy computer.
+        let start = std::time::Instant::now();
+        while wb.explorer.file_jobs[0].done() != 7 && start.elapsed().as_secs() < 10 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         wb.file_jobs_poll(&ctx);
         // Still running: the interface goes on, the count shown moves.
         assert_eq!(wb.explorer.file_jobs.len(), 1);
