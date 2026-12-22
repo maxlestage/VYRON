@@ -733,13 +733,14 @@ fn the_caret_glides_when_moved_not_as_one_types() {
     h.state_mut()
         .open_path(std::fs::canonicalize(dir.join("notes.txt")).unwrap());
     settle(&mut h);
-    // Whether the editor asked for the frame drawn after the key's.
+    // Whether the editor (`editor.rs` or one of its parts, `editor/…`)
+    // asked for the frame drawn after the key's.
     let editor_asks = |h: &mut Harness<'static, Workbench>| {
         h.step();
         h.ctx
             .repaint_causes()
             .iter()
-            .any(|c| c.file.ends_with("vyron-editor-view/src/editor.rs"))
+            .any(|c| c.file.contains("vyron-editor-view/src/editor"))
     };
     for c in ["z", "q", "x"] {
         h.event(egui::Event::Text(c.into()));

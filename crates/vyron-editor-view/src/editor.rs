@@ -4,6 +4,7 @@
 //! lines costs no more than one of fifty. The text lives in the rope of the
 //! buffer; this widget turns input into buffer operations, and paints.
 
+use self::pills::Pills;
 use crate::document::{Document, Drag};
 use crate::fold::{self, Folds};
 use crate::matching;
@@ -16,6 +17,12 @@ use egui::{
 use std::sync::Arc;
 use vyron_highlight::{self as highlight, Kind, Span};
 use vyron_panel::look::{MONO_ITALIC_FAMILY, Palette, mix};
+
+mod caret;
+mod margin;
+mod menu;
+mod pills;
+mod sticky;
 
 /// How the editor looks and behaves, from the settings.
 #[derive(Debug, Clone, Copy)]
@@ -126,6 +133,30 @@ pub struct Output {
     pub command: Option<vyron_core::CommandId>,
     /// A word to add to one's own dictionary.
     pub spell_add: Option<String>,
+}
+
+/// The places and the looks shared by all that is drawn in a frame.
+struct Frame<'a> {
+    options: &'a Options,
+    colors: &'a Palette,
+    /// The id of the editor, for those of its parts.
+    id: Id,
+    /// The height of a row, and the width of a character.
+    row: f32,
+    char_w: f32,
+    /// The margin, and in it the columns of the folds and the breakpoints.
+    gutter: f32,
+    fold_w: f32,
+    point_w: f32,
+    tab: usize,
+    /// The whole text, and the part of it in view.
+    rect: Rect,
+    viewport: Rect,
+    /// Where the first character of the first line goes.
+    origin: Pos2,
+    /// The sides of what is in view, on the screen.
+    visible_left: f32,
+    visible_right: f32,
 }
 
 /// The commands of the menu of a right click in the editor.
@@ -1097,52 +1128,7 @@ pub fn show(
                     crate::spell::menu_at(&text, &spans, language, column, rope.line_to_char(line));
             }
         }
-        let mut spell_fix: Option<(std::ops::Range<usize>, String)> = None;
-        if let Some(t) = options.strings {
-            let spell_menu = doc.view.spell_menu.clone();
-            response.context_menu(|ui| {
-                if let Some(m) = &spell_menu {
-                    if m.suggestions.is_empty() {
-                        ui.label(egui::RichText::new(t.sp_no_suggestion).weak());
-                    }
-                    for s in m.suggestions.iter().take(6) {
-                        if ui.button(egui::RichText::new(s).strong()).clicked() {
-                            spell_fix = Some((m.range.clone(), s.clone()));
-                            ui.close();
-                        }
-                    }
-                    if ui
-                        .button(vyron_core::i18n::fill(t.sp_add, &[&m.word]))
-                        .clicked()
-                    {
-                        output.spell_add = Some(m.word.clone());
-                        ui.close();
-                    }
-                    ui.separator();
-                }
-                for (i, c) in MENU.iter().enumerate() {
-                    if i == 2 || *c == vyron_core::CommandId::CopyWithColors {
-                        ui.separator();
-                    }
-                    if ui.button(t.command(*c)).clicked() {
-                        output.command = Some(*c);
-                        ui.close();
-                    }
-                }
-            });
-        }
-        if let Some((range, with)) = spell_fix {
-            // Only if the word is still there.
-            let rope = doc.buffer.rope();
-            let still = doc.view.spell_menu.as_ref().is_some_and(|m| {
-                range.end <= rope.len_chars() && rope.slice(range.start, range.end) == m.word
-            });
-            if still {
-                doc.buffer.apply_edits(&[(range, with)]);
-                output.changed = true;
-            }
-            doc.view.spell_menu = None;
-        }
+        menu::show(&response, doc, &options, &mut output);
         doc.view.page_height = viewport.height();
         let origin = pos2(rect.min.x + gutter, rect.min.y);
 
@@ -1153,29 +1139,14 @@ pub fn show(
         // ── Sticky scroll: the first lines of the blocks the top of the
         // view is in stay there, over the text.
         let top_y = rect.min.y + viewport.min.y;
-        let sticky: Vec<usize> = if options.sticky_scroll && viewport.min.y > 0.5 && rows > 1 {
-            let first_row = (viewport.min.y / row).floor() as usize;
-            let key = (doc.buffer.version(), first_row, rows);
-            match &doc.view.sticky {
-                Some((k, chain)) if *k == key => chain.clone(),
-                _ => {
-                    let rope = doc.buffer.rope();
-                    let mut chain: Vec<usize> = Vec::new();
-                    // The lines that stay cover rows: the blocks are those of
-                    // the first line under them.
-                    for _ in 0..3 {
-                        let under = folds.line_of((first_row + chain.len()).min(rows - 1));
-                        let mut next = doc.view.enclosing.of(rope, under, tab);
-                        next.truncate(STICKY);
-                        if next == chain {
-                            break;
-                        }
-                        chain = next;
-                    }
-                    doc.view.sticky = Some((key, chain.clone()));
-                    chain
-                }
-            }
+        let sticky = if options.sticky_scroll && viewport.min.y > 0.5 && rows > 1 {
+            sticky::lines(
+                doc,
+                &folds,
+                (viewport.min.y / row).floor() as usize,
+                rows,
+                tab,
+            )
         } else {
             doc.view.sticky = None;
             Vec::new()
@@ -1552,6 +1523,22 @@ pub fn show(
         caret_lines.dedup();
         let visible_left = rect.min.x + viewport.min.x;
         let visible_right = rect.min.x + viewport.max.x;
+        let geometry = Frame {
+            options: &options,
+            colors,
+            id,
+            row,
+            char_w,
+            gutter,
+            fold_w,
+            point_w,
+            tab,
+            rect,
+            viewport,
+            origin,
+            visible_left,
+            visible_right,
+        };
 
         // The line where the program stopped.
         if let Some(l) = options.debug_line.filter(|l| (first..last).contains(l))
@@ -2257,438 +2244,78 @@ pub fn show(
         doc.view.inline_values = values;
         doc.pins.marks = pins;
 
-        // The suggestion: its first line after the caret, the others under
-        // it, over the text, in grey; a mark says Tab takes it.
         if let (Some((_, text)), Some(caret)) = (&ghost, caret_rect) {
-            let italic = FontId::new(
-                options.font_size,
-                FontFamily::Name(MONO_ITALIC_FAMILY.into()),
-            );
-            let grey = mix(colors.background, colors.text_muted, 0.9);
-            let spaces = " ".repeat(tab);
-            let mut end = caret.min;
-            for (k, piece) in text.split('\n').enumerate() {
-                let piece = piece.replace('\t', &spaces);
-                let galley = painter.layout_no_wrap(piece, italic.clone(), grey);
-                let (x, y) = if k == 0 {
-                    (caret.max.x, caret.min.y)
-                } else {
-                    (origin.x, caret.min.y + k as f32 * row)
-                };
-                if k > 0 {
-                    // The text under it is hidden while it is shown.
-                    painter.rect_filled(
-                        Rect::from_min_max(pos2(x - char_w * 0.5, y), pos2(visible_right, y + row)),
-                        0.0,
-                        colors.background,
-                    );
-                }
-                let pos = pos2(x, y + (row - galley.size().y) / 2.0);
-                end = pos2(x + galley.size().x, y);
-                painter.galley(pos, galley, grey);
-            }
-            let tip = painter.layout_no_wrap(
-                options.suggestion_hint.to_owned(),
-                FontId::proportional(options.font_size * 0.72),
-                colors.text_muted,
-            );
-            let pill = Rect::from_min_size(
-                pos2(end.x + char_w * 1.2, end.y + 3.0),
-                vec2(tip.size().x + char_w * 1.2, row - 6.0),
-            );
-            painter.rect_filled(pill, 4.0, mix(colors.background, colors.accent, 0.16));
-            painter.galley(pill.center() - tip.size() / 2.0, tip, colors.text_muted);
+            caret::ghost(&painter, &geometry, text, caret);
         }
-        if let Some((area, details)) = blame_hover {
-            ui.interact(area, id.with("blame"), Sense::hover())
-                .on_hover_text(details);
-        }
-        for (line, pill) in http_pills {
-            let r = ui
-                .interact(pill, id.with(("http-pill", line)), Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, options.http_send));
-            if r.clicked() {
-                output.http = Some(line);
-            }
-        }
-        for (at, pill, title) in lens_pills {
-            let r = ui
-                .interact(pill, id.with(("lens-pill", at)), Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &title));
-            if r.clicked() {
-                output.lens = Some(at);
-            }
-        }
-        for (pin, pill, title, body) in pin_pills {
-            let mut r = ui
-                .interact(pill, id.with(("pin-pill", pin)), Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &title));
-            r = if body.is_empty() {
-                r.on_hover_text(options.pin_hint)
-            } else {
-                r.on_hover_ui(|ui| {
-                    ui.set_max_width(420.0);
-                    ui.label(body);
-                    ui.label(egui::RichText::new(options.pin_hint).small().weak());
-                })
-            };
-            if r.clicked() {
-                output.pin = Some(pin);
-            }
-        }
-        for (line, pill) in fold_pills {
-            let r = ui
-                .interact(pill, id.with(("fold-pill", line)), Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            if r.clicked() {
-                fold_click = Some(line);
-            }
+        let pills = Pills {
+            blame: blame_hover,
+            http: http_pills,
+            lens: lens_pills,
+            pins: pin_pills,
+            folds: fold_pills,
+        };
+        if let Some(line) = pills.show(ui, &geometry, &mut output) {
+            fold_click = Some(line);
         }
 
-        // Gutter, over the text when it is scrolled to the side.
-        let gutter_rect = Rect::from_min_max(
-            pos2(visible_left, rect.min.y + viewport.min.y),
-            pos2(
-                visible_left + gutter - char_w * 0.5,
-                rect.min.y + viewport.max.y,
-            ),
+        margin::numbers(
+            ui,
+            &painter,
+            &geometry,
+            doc,
+            &folds,
+            first_row..last_row,
+            &caret_lines,
+            &response,
         );
-        painter.rect_filled(gutter_rect, 0.0, colors.background);
-        let in_gutter = response
-            .hover_pos()
-            .is_some_and(|pos| pos.x < visible_left + gutter);
-        let gutter_font = FontId::monospace(options.font_size * 0.86);
-        let main_line = doc.buffer.caret_position().0;
-        for r in first_row..last_row {
-            let line = folds.line_of(r);
-            if folds.row_of(line) != r {
-                continue; // The rows a long line goes on over.
-            }
-            let y = origin.y + r as f32 * row + row / 2.0;
-            if options.line_numbers {
-                let color = if caret_lines.contains(&line) {
-                    colors.gutter_active
-                } else {
-                    colors.gutter
-                };
-                let number = gutter_number(line, main_line, options.relative_numbers);
-                painter.text(
-                    pos2(visible_left + gutter - char_w * 1.6 - fold_w, y),
-                    Align2::RIGHT_CENTER,
-                    number.to_string(),
-                    gutter_font.clone(),
-                    color,
-                );
-            }
-            // The arrows of the folds: always on a folded block, on the
-            // others while the pointer is in the margin.
-            let folded = folds.folded_at(line).is_some();
-            if folded || in_gutter && fold::foldable(rope, line, tab) {
-                let hot = response
-                    .hover_pos()
-                    .is_some_and(|pos| on_folds(pos) && (pos.y - y).abs() <= row / 2.0);
-                let color = if hot {
-                    colors.text
-                } else if folded {
-                    colors.accent
-                } else {
-                    colors.text_muted
-                };
-                painter.text(
-                    pos2(fold_x + fold_w / 2.0, y),
-                    Align2::CENTER_CENTER,
-                    if folded {
-                        vyron_panel::icons::CHEVRON_RIGHT
-                    } else {
-                        vyron_panel::icons::CHEVRON_DOWN
-                    },
-                    FontId::proportional(options.font_size * 0.9),
-                    color,
-                );
-            }
-        }
-        if response.hover_pos().is_some_and(on_folds) {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
+        margin::points(
+            ui,
+            &painter,
+            &geometry,
+            doc,
+            &folds,
+            first_row..last_row,
+            &response,
+            row_at,
+        );
+        margin::changes(&painter, &geometry, doc, &folds, first..last);
 
-        // The breakpoints: red dots; a hollow one where the debugger could
-        // not place it; a pale one under the pointer, where a click puts one.
-        let points_x = visible_left + 11.0;
-        let radius = (point_w * 0.27).min(row * 0.3);
-        let hovered = response
-            .hover_pos()
-            .filter(|&p| p.x >= points_x && p.x < points_x + point_w)
-            .map(|p| folds.line_of(row_at(p.y)));
-        if hovered.is_some() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            if !ui.input(|i| i.pointer.any_down()) {
-                egui::Tooltip::always_open(
-                    ui.ctx().clone(),
-                    ui.layer_id(),
-                    id.with("points-tip"),
-                    egui::PopupAnchor::Pointer,
-                )
-                .show(|ui| ui.label(options.breakpoint_help));
-            }
-        }
-        for r in first_row..last_row {
-            let line = folds.line_of(r);
-            if folds.row_of(line) != r {
-                continue;
-            }
-            let center = pos2(
-                points_x + point_w / 2.0,
-                origin.y + r as f32 * row + row / 2.0,
-            );
-            if doc.bookmarks.has(line) {
-                // A bookmark: a ribbon with a notch, under the dot.
-                let (w, h) = (radius * 1.1, row * 0.34);
-                let x = center.x - w / 2.0;
-                let points = vec![
-                    pos2(x, center.y - h),
-                    pos2(x + w, center.y - h),
-                    pos2(x + w, center.y + h),
-                    pos2(x + w / 2.0, center.y + h * 0.45),
-                    pos2(x, center.y + h),
-                ];
-                painter.add(egui::Shape::Path(egui::epaint::PathShape {
-                    points,
-                    closed: true,
-                    fill: colors.info,
-                    stroke: Stroke::NONE.into(),
-                }));
-            }
-            let mark = doc.breakpoints.marks.iter().find(|m| m.line == line);
-            match mark {
-                Some(m) if m.verified == Some(false) => {
-                    painter.circle_stroke(center, radius, Stroke::new(1.5, colors.text_muted));
-                }
-                Some(_) => {
-                    painter.circle_filled(center, radius, colors.error);
-                }
-                None if hovered == Some(line) => {
-                    painter.circle_filled(center, radius, colors.error.gamma_multiply(0.35));
-                }
-                None => {}
-            }
-            if options.debug_line == Some(line) {
-                // An arrow over the dot: the program is here.
-                let (w, h) = (radius * 1.5, radius * 1.1);
-                let tip = center + vec2(w, 0.0);
-                let points = vec![
-                    center + vec2(-w, -h),
-                    center + vec2(w * 0.2, -h),
-                    tip,
-                    center + vec2(w * 0.2, h),
-                    center + vec2(-w, h),
-                ];
-                painter.add(egui::Shape::convex_polygon(
-                    points,
-                    colors.warning,
-                    Stroke::NONE,
-                ));
-            }
-        }
-
-        // The lines changed since the last commit: a bar for added (green)
-        // and modified (blue) lines, a notch where lines were deleted.
-        for (i, h) in hunks.iter().enumerate() {
-            if h.new.end.max(h.new.start + 1) < first || h.new.start > last {
-                continue;
-            }
-            let top = |line: usize| origin.y + folds.row_of(line) as f32 * row;
-            let open = doc.git.open == Some(i);
-            let x = marks_x + 3.0;
-            let width = if open { 4.0 } else { 3.0 };
-            match h.kind {
-                vyron_git::HunkKind::Added | vyron_git::HunkKind::Modified => {
-                    let color = if h.kind == vyron_git::HunkKind::Added {
-                        colors.success
-                    } else {
-                        colors.info
-                    };
-                    let y0 = top(h.new.start) + 1.0;
-                    let end = h.new.end.max(h.new.start + 1) - 1;
-                    let y1 = top(end) + folds.count(end) as f32 * row - 1.0;
-                    painter.rect_filled(
-                        Rect::from_min_max(pos2(x, y0), pos2(x + width, y1)),
-                        1.5,
-                        color,
-                    );
-                }
-                vyron_git::HunkKind::Deleted => {
-                    let y = top(h.new.start);
-                    let s = if open { 5.0 } else { 4.0 };
-                    painter.add(egui::Shape::convex_polygon(
-                        vec![pos2(x, y - s), pos2(x + s + 1.0, y), pos2(x, y + s)],
-                        colors.error,
-                        Stroke::NONE,
-                    ));
-                }
-            }
-        }
-
-        // Caret: it glides to where it goes.
-        if let Some(caret) = caret_rect {
-            if ui.clip_rect().intersects(caret) {
-                output.caret = Some(caret);
-            }
-            let target = caret.min - origin;
-            // It glides when it is moved, not when it moves on as one types:
-            // a glide of one character is not seen, and costs frames at each
-            // key. The text laid out again can still move it a frame or two
-            // after the change: that is part of the typing too.
-            let version = doc.buffer.version();
-            let now = ui.input(|i| i.time);
-            if doc.view.caret_version.0 != version {
-                doc.view.caret_version = (version, now);
-            }
-            let typed = now - doc.view.caret_version.1 < TYPED_FOR;
-            let at = if options.smooth_caret {
-                let ctx = ui.ctx();
-                let time = if typed { 0.0 } else { 0.075 };
-                vec2(
-                    ctx.animate_value_with_time(id.with("caret-x"), target.x, time),
-                    ctx.animate_value_with_time(id.with("caret-y"), target.y, time),
-                )
-            } else {
-                target
-            };
-            let shape = |r: Rect| caret_shape(r, options.cursor_style, char_w);
-            let shown = shape(Rect::from_min_size(origin + at, caret.size()));
-            // A block lets the character under it be read.
-            let fill = match options.cursor_style {
-                vyron_settings::CursorStyle::Block => colors.caret.gamma_multiply(0.55),
-                _ => colors.caret,
-            };
-            let since = now - doc.view.last_activity;
-            let on = !options.cursor_blink || since < 0.6 || (since * 1.6).fract() < 0.55;
-            if focused && on {
-                painter.rect_filled(shown, 1.0, fill);
-                for other in &other_carets {
-                    painter.rect_filled(shape(*other), 1.0, fill);
-                }
-            } else if !focused {
-                painter.rect_stroke(
-                    shown.shrink2(vec2(0.5, 0.0)),
-                    0.0,
-                    Stroke::new(1.0, colors.text_muted),
-                    egui::StrokeKind::Inside,
-                );
-            }
-            if focused && options.cursor_blink {
-                ui.ctx()
-                    .request_repaint_after(std::time::Duration::from_millis(300));
-            }
-            if doc.view.scroll_to_caret {
-                // Not under the lines that stay at the top.
-                // Lines kept in view around it, but not while the mouse
-                // selects: the text would run away under the pointer.
-                let lines = if ui.input(|i| i.pointer.any_down()) {
-                    1
-                } else {
-                    surrounding_lines(options.cursor_surrounding_lines, viewport.height(), row)
-                };
-                let mut wanted = caret.expand2(vec2(char_w * 4.0 + gutter, row * lines as f32));
-                wanted.min.y -= sticky.len() as f32 * row;
-                // Not past the text: at its end, the lines kept below do not
-                // exist, and the text would be asked to scroll at each key.
-                let wanted = wanted.intersect(rect);
-                // As one types, the text follows at once, like the caret: an
-                // animation at each key draws frames for a few pixels.
-                if typed {
-                    ui.scroll_to_rect_animation(wanted, None, egui::style::ScrollAnimation::none());
-                } else {
-                    ui.scroll_to_rect(wanted, None);
-                }
-                doc.view.scroll_to_caret = false;
-            }
-            if focused {
-                ui.output_mut(|o| {
-                    o.ime = Some(egui::output::IMEOutput {
-                        purpose: Default::default(),
-                        rect,
-                        cursor_rect: caret,
-                        should_interrupt_composition: false,
-                    })
-                });
-            }
-        } else if doc.view.scroll_to_caret {
-            // Far from the view: the caret comes to its middle.
-            let y = origin.y + folds.row_of(caret_line) as f32 * row;
-            ui.scroll_to_rect(
-                Rect::from_min_size(pos2(origin.x, y), vec2(1.0, row)),
-                Some(egui::Align::Center),
-            );
-            doc.view.scroll_to_caret = false;
-        }
+        caret::show(
+            ui,
+            &painter,
+            &geometry,
+            doc,
+            &folds,
+            caret::Carets {
+                main: caret_rect,
+                line: caret_line,
+                others: other_carets,
+                focused,
+                sticky: sticky.len(),
+            },
+            &mut output,
+        );
 
         if !sticky.is_empty() {
-            let band = Rect::from_min_max(
-                pos2(visible_left, top_y),
-                pos2(visible_right, sticky_bottom),
+            sticky::show(
+                ui,
+                &painter,
+                &geometry,
+                doc,
+                &sticky,
+                &response,
+                |line, text, spans| {
+                    lay_out(
+                        ui,
+                        text,
+                        tab,
+                        &font,
+                        colors,
+                        &colored(line, spans),
+                        hints_of(line),
+                    )
+                },
             );
-            painter.rect_filled(band, 0.0, colors.background);
-            let hovered = response
-                .hover_pos()
-                .filter(|p| band.contains(*p))
-                .map(|p| ((p.y - top_y) / row).floor() as usize);
-            let rope = doc.buffer.rope();
-            for (k, &line) in sticky.iter().enumerate() {
-                let y = top_y + k as f32 * row;
-                let cell = Rect::from_min_max(pos2(visible_left, y), pos2(visible_right, y + row));
-                let tint = if hovered == Some(k) { 0.08 } else { 0.035 };
-                painter.rect_filled(cell, 0.0, mix(colors.background, colors.text, tint));
-                let state = doc
-                    .view
-                    .highlight
-                    .start_of(line, language, |i| colorable(rope, i));
-                let text = rope.line(line);
-                let (spans, _) = highlight::spans(&text, language, state);
-                let spans = colored(line, spans);
-                let laid = lay_out(ui, &text, tab, &font, colors, &spans, hints_of(line));
-                laid.paint(
-                    &painter,
-                    pos2(origin.x, y + (row - laid.height()) / 2.0),
-                    colors.text,
-                );
-                // Its number, in the margin.
-                painter.rect_filled(
-                    Rect::from_min_max(
-                        pos2(visible_left, y),
-                        pos2(visible_left + gutter - char_w * 0.5, y + row),
-                    ),
-                    0.0,
-                    mix(colors.background, colors.text, tint),
-                );
-                if options.line_numbers {
-                    painter.text(
-                        pos2(visible_left + gutter - char_w * 1.6 - fold_w, y + row / 2.0),
-                        Align2::RIGHT_CENTER,
-                        (line + 1).to_string(),
-                        FontId::monospace(options.font_size * 0.86),
-                        colors.gutter_active,
-                    );
-                }
-            }
-            // A shade under them.
-            for k in 0..5 {
-                let alpha = ((5 - k) as f32 * 10.0) as u8;
-                painter.rect_filled(
-                    Rect::from_min_size(
-                        pos2(visible_left, sticky_bottom + k as f32),
-                        vec2(visible_right - visible_left, 1.0),
-                    ),
-                    0.0,
-                    Color32::from_black_alpha(alpha),
-                );
-            }
-            if hovered.is_some() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
         }
 
         if let Some(line) = fold_click {
