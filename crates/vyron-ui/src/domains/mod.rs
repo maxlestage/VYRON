@@ -11,6 +11,7 @@ pub mod explorer;
 pub mod git;
 pub mod guard;
 pub mod layout;
+pub mod navigation;
 pub mod project;
 pub mod running;
 pub mod security;
