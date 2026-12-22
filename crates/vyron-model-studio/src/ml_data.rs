@@ -459,7 +459,7 @@ pub fn analyse(text: &str, path: &Path, context: usize) -> Report {
     let mut report = Report::default();
     let mut seen = HashSet::new();
     if matches!(ext.as_str(), "csv" | "tsv") {
-        let rows = vyron_insight::data::parse_csv(text, vyron_insight::data::separator(text));
+        let rows = vyron_core::csv::parse_csv(text, vyron_core::csv::separator(text));
         let Some((head, rows)) = rows.split_first() else {
             return report;
         };
@@ -559,7 +559,7 @@ pub fn overlap(train: &str, train_path: &Path, other: &str, other_path: &Path) -
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("csv") || e.eq_ignore_ascii_case("tsv"));
         if csv {
-            vyron_insight::data::parse_csv(text, vyron_insight::data::separator(text))
+            vyron_core::csv::parse_csv(text, vyron_core::csv::separator(text))
                 .iter()
                 .enumerate()
                 .skip(1)

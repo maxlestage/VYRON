@@ -12,10 +12,12 @@
 //!   of the project);
 //! - [`process`]: where a program of the computer is, and how to stop one
 //!   with all it started;
+//! - [`csv`]: CSV read as rows of cells;
 //! - [`crash`]: the report written when VYRON panics.
 
 pub mod command;
 pub mod crash;
+pub mod csv;
 pub mod emmet;
 pub mod i18n;
 pub mod json;

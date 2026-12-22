@@ -5,11 +5,10 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::Path;
+use vyron_core::csv::{MOST_ROWS, parse_csv, separator};
 
 /// The most bytes read.
 pub const MOST_BYTES: u64 = 64 * 1024 * 1024;
-/// The most rows kept.
-pub const MOST_ROWS: usize = 1_000_000;
 
 /// What a column holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -299,92 +298,6 @@ pub fn natural(a: &str, b: &str) -> Ordering {
             }
         }
     }
-}
-
-/// The separator of a CSV text: the one that splits its first lines into
-/// the same number of cells, the most.
-pub fn separator(text: &str) -> char {
-    let lines: Vec<&str> = text
-        .lines()
-        .filter(|l| !l.trim().is_empty())
-        .take(20)
-        .collect();
-    let mut best = (',', 0usize);
-    for sep in [',', ';', '\t', '|'] {
-        let counts: Vec<usize> = lines.iter().map(|l| split_line(l, sep).len()).collect();
-        let Some(&first) = counts.first() else {
-            continue;
-        };
-        if first > 1 && counts.iter().all(|&c| c == first) && first > best.1 {
-            best = (sep, first);
-        }
-    }
-    if best.1 > 0 {
-        return best.0;
-    }
-    // No agreement: the one found most in the first line.
-    let first = lines.first().copied().unwrap_or("");
-    [',', ';', '\t', '|']
-        .into_iter()
-        .max_by_key(|&s| first.matches(s).count())
-        .unwrap_or(',')
-}
-
-/// The cells of one line (no quoted line breaks).
-fn split_line(line: &str, sep: char) -> Vec<String> {
-    parse_csv(line, sep).into_iter().next().unwrap_or_default()
-}
-
-/// Reads CSV: cells between `sep`, quoted with `"` (`""` for a quote),
-/// line breaks allowed inside quotes.
-pub fn parse_csv(text: &str, sep: char) -> Vec<Vec<String>> {
-    let mut rows = Vec::new();
-    let mut row: Vec<String> = Vec::new();
-    let mut cell = String::new();
-    let mut quoted = false;
-    let mut chars = text.trim_start_matches('\u{feff}').chars().peekable();
-    let mut any = false;
-    while let Some(c) = chars.next() {
-        any = true;
-        if quoted {
-            if c == '"' {
-                if chars.peek() == Some(&'"') {
-                    chars.next();
-                    cell.push('"');
-                } else {
-                    quoted = false;
-                }
-            } else {
-                cell.push(c);
-            }
-            continue;
-        }
-        match c {
-            '"' if cell.is_empty() => quoted = true,
-            c if c == sep => row.push(std::mem::take(&mut cell)),
-            '\r' => {}
-            '\n' => {
-                row.push(std::mem::take(&mut cell));
-                if !(row.len() == 1 && row[0].is_empty()) {
-                    rows.push(std::mem::take(&mut row));
-                } else {
-                    row.clear();
-                }
-                any = false;
-                if rows.len() >= MOST_ROWS {
-                    return rows;
-                }
-            }
-            c => cell.push(c),
-        }
-    }
-    if any {
-        row.push(cell);
-        if !(row.len() == 1 && row[0].is_empty()) {
-            rows.push(row);
-        }
-    }
-    rows
 }
 
 /// Whether the first row names the columns: its cells are text where the
