@@ -1,6 +1,6 @@
 # Les chiffres de VYRON
 
-Mesurés le 22/12/2026 sur le commit `566e6e9` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
+Mesurés le 22/12/2026 sur le commit `a364a0a` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
 
 Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires compris). Le **code** est tout fichier `.rs` d'une crate hors de son dossier `tests/` et de ses fichiers `tests.rs` ; les tests écrits dans un module (`mod tests`) restent comptés dans le code, comme dans les audits.
 
@@ -8,11 +8,11 @@ Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires
 
 | Mesure | Valeur |
 |---|---|
-| Commits | 565 |
+| Commits | 567 |
 | Crates | 32 |
-| Lignes de Rust | 218 341, dont 196 086 de code et 22 255 de tests à part |
-| `vyron-ui` | 47 163 lignes de code, 24 % du code |
-| Fonctions de test | 1 240, dont 19 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
+| Lignes de Rust | 215 585, dont 193 121 de code et 22 464 de tests à part |
+| `vyron-ui` | 47 167 lignes de code, 24 % du code |
+| Fonctions de test | 1 251, dont 19 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
 | Commandes | 385 |
 | `Workbench` | 32 champs ; `Workbench::run` fait 30 lignes |
 | Fils lancés à la main dans le code du programme (B-01) | 28 |
@@ -40,8 +40,8 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-filesystem` | 3 804 | 0 | 45 | 13 | 2 | core |
 | `vyron-game-studio` | 2 230 | 0 | 7 | 2 | 0 | core, filesystem, panel, understand |
 | `vyron-git` | 3 688 | 0 | 32 | 9 | 0 | — |
-| `vyron-highlight` | 4 951 | 0 | 13 | 2 | 0 | core, editor |
-| `vyron-lsp` | 4 314 | 761 | 25 | 3 | 4 | core |
+| `vyron-highlight` | 2 632 | 114 | 20 | 4 | 0 | core, editor |
+| `vyron-lsp` | 3 664 | 856 | 29 | 5 | 4 | core |
 | `vyron-markdown` | 1 611 | 0 | 4 | 2 | 0 | core, highlight, panel |
 | `vyron-model-studio` | 4 401 | 302 | 20 | 4 | 0 | core, panel, security |
 | `vyron-net` | 252 | 0 | 4 | 1 | 0 | — |
@@ -54,7 +54,7 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-settings` | 2 585 | 0 | 27 | 5 | 0 | core |
 | `vyron-terminal` | 1 150 | 0 | 10 | 4 | 1 | — |
 | `vyron-tools` | 23 762 | 0 | 52 | 34 | 2 | core, deps, editor-view, filesystem, git, panel, security, understand |
-| `vyron-ui` | 47 163 | 16 880 | 372 | 106 | 0 | agent, ai, core, dap, database-studio, db, deps, editor, editor-view, extensions, filesystem, game-studio, git, highlight, lsp, markdown, model-studio, nvim, nvim-view, panel, panels, security, security-toolkit, settings, terminal, tools, understand, update |
+| `vyron-ui` | 47 167 | 16 880 | 372 | 106 | 0 | agent, ai, core, dap, database-studio, db, deps, editor, editor-view, extensions, filesystem, game-studio, git, highlight, lsp, markdown, model-studio, nvim, nvim-view, panel, panels, security, security-toolkit, settings, terminal, tools, understand, update |
 | `vyron-understand` | 10 157 | 0 | 65 | 19 | 4 | core, deps, filesystem, git, net, security |
 | `vyron-update` | 815 | 622 | 15 | 3 | 0 | net |
 
@@ -65,10 +65,10 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `crates/vyron-ui/src/view.rs` | 7 641 |
 | `crates/vyron-core/src/i18n.rs` | 6 326 |
 | `crates/vyron-editor/src/buffer.rs` | 5 467 |
-| `crates/vyron-highlight/src/lib.rs` | 4 775 |
 | `crates/vyron-ui/src/lsp.rs` | 4 391 |
 | `crates/vyron-lsp/src/proto.rs` | 2 372 |
 | `crates/vyron-ui/src/workbench.rs` | 2 328 |
+| `crates/vyron-highlight/src/lib.rs` | 2 222 |
 | `crates/vyron-security-toolkit/src/lib.rs` | 2 100 |
 | `crates/vyron-db/src/lib.rs` | 2 051 |
 | `crates/vyron-database-studio/src/lib.rs` | 1 927 |

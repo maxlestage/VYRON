@@ -61,9 +61,9 @@ Pour chacune : son rôle, sa taille (code, et tests à part quand il y en a), ce
 
 **`vyron-filesystem`** · arbre du projet, lecture et écriture, enregistrement atomique, travailleur de fond · 3 804 lignes, 45 tests. Va bien. Cible : son travailleur passe aux tâches communes (B-01, 3 fils).
 
-**`vyron-highlight`** · la coloration, un petit analyseur par langage · 4 951 lignes, 13 tests. Gêne : `syntax` est une table de 2 565 lignes en code (B-06) ; 13 tests pour 70 langages. Cible : la table en données ; un test par famille de langages.
+**`vyron-highlight`** · la coloration, un petit analyseur par langage · 4 951 lignes, 13 tests. Gêne : `syntax` est une table de 2 565 lignes en code (B-06) ; 13 tests pour 70 langages. Cible : la table en données ; un test par famille de langages. *Fait le 22/12/2026 (B-06) : les langages sont dans `languages.toml`, lu à la construction, et un test vérifie les couleurs annoncées de chacun.*
 
-**`vyron-lsp`** · le protocole des serveurs de langage · 4 209 lignes et 745 de tests. Gêne : `servers::for_language` est une table de 816 lignes (B-06) ; `which` (trouver un programme) y vit alors que `vyron-dap` en a besoin. Cible : la table en données ; `which` dans `vyron-core` (B-10).
+**`vyron-lsp`** · le protocole des serveurs de langage · 4 209 lignes et 745 de tests. Gêne : `servers::for_language` est une table de 816 lignes (B-06) ; `which` (trouver un programme) y vit alors que `vyron-dap` en a besoin. Cible : la table en données ; `which` dans `vyron-core` (B-10). *La table est faite le 22/12/2026 (B-06) : les serveurs sont dans `servers.toml`, lu à la construction. Reste `which`.*
 
 **`vyron-dap`** · le protocole des débogueurs · 1 009 lignes et 572 de tests. Gêne : dépend de `vyron-lsp` pour `which` seulement ; 7 fils écrits à la main. Cible : ne dépend plus que de `vyron-core` (B-10) ; ses fils passent aux tâches communes (B-01).
 

@@ -1,0 +1,592 @@
+# The language servers VYRON knows, how to start them and how to install them.
+#
+# This file is read when VYRON is built (`build.rs`), never when it runs: a key
+# missing or misspelt, or a value of another shape, stops the build, and so does
+# a language of `vyron_core::Language` that is not here.
+#
+# The servers of a language come in the order of this file, the preferred one
+# first.
+#
+# - `markers`: files that mark the root of a project for it.
+# - `install`: the command that installs it on every system, or one by system,
+#   `{ linux = "...", mac = "...", windows = "..." }`; without it, only the page
+#   is given.
+# - `url`: its page.
+
+# No server for these.
+none = [
+    "Http", "PlainText", "Lisp", "Pascal", "Cobol", "GdScript", "Hlsl", "Groovy", "PowerShell",
+    "Batch", "Makefile", "Ini", "VisualBasic", "Haxe",
+]
+
+[[server]]
+languages = ["Rust"]
+name = "rust-analyzer"
+program = "rust-analyzer"
+args = []
+markers = ["Cargo.toml"]
+install = "rustup component add rust-analyzer"
+url = "https://rust-analyzer.github.io"
+
+[[server]]
+languages = ["Python"]
+name = "Pyright"
+program = "pyright-langserver"
+args = ["--stdio"]
+markers = ["pyproject.toml", "setup.py", "requirements.txt"]
+install = "npm install -g pyright"
+url = "https://github.com/microsoft/pyright"
+
+[[server]]
+languages = ["Python"]
+name = "basedpyright"
+program = "basedpyright-langserver"
+args = ["--stdio"]
+markers = ["pyproject.toml", "setup.py", "requirements.txt"]
+install = "pip install basedpyright"
+url = "https://docs.basedpyright.com"
+
+[[server]]
+languages = ["Python"]
+name = "pylsp"
+program = "pylsp"
+args = []
+markers = ["pyproject.toml", "setup.py", "requirements.txt"]
+install = "pip install python-lsp-server"
+url = "https://github.com/python-lsp/python-lsp-server"
+
+[[server]]
+languages = ["JavaScript", "TypeScript"]
+name = "TypeScript"
+program = "typescript-language-server"
+args = ["--stdio"]
+markers = ["package.json", "tsconfig.json", "jsconfig.json"]
+install = "npm install -g typescript typescript-language-server"
+url = "https://github.com/typescript-language-server/typescript-language-server"
+
+[[server]]
+languages = ["C", "Cpp", "ObjectiveC"]
+name = "clangd"
+program = "clangd"
+args = []
+markers = ["compile_commands.json", "CMakeLists.txt", "Makefile", ".clangd"]
+url = "https://clangd.llvm.org/installation"
+[server.install]
+linux = "sudo apt install clangd"
+mac = "brew install llvm"
+windows = "winget install LLVM.LLVM"
+
+[[server]]
+languages = ["Go"]
+name = "gopls"
+program = "gopls"
+args = []
+markers = ["go.mod", "go.work"]
+install = "go install golang.org/x/tools/gopls@latest"
+url = "https://go.dev/gopls"
+
+[[server]]
+languages = ["CSharp"]
+name = "csharp-ls"
+program = "csharp-ls"
+args = []
+markers = ["*.sln", "*.csproj"]
+install = "dotnet tool install --global csharp-ls"
+url = "https://github.com/razzmatazz/csharp-language-server"
+
+[[server]]
+languages = ["Java"]
+name = "Eclipse JDT"
+program = "jdtls"
+args = []
+markers = ["pom.xml", "build.gradle", "build.gradle.kts"]
+install = { mac = "brew install jdtls" }
+url = "https://github.com/eclipse-jdtls/eclipse.jdt.ls"
+
+[[server]]
+languages = ["Swift"]
+name = "SourceKit-LSP"
+program = "sourcekit-lsp"
+args = []
+markers = ["Package.swift"]
+install = { mac = "xcode-select --install" }
+url = "https://www.swift.org/install"
+
+[[server]]
+languages = ["Kotlin"]
+name = "Kotlin"
+program = "kotlin-language-server"
+args = []
+markers = ["build.gradle.kts", "build.gradle", "settings.gradle.kts"]
+install = { mac = "brew install kotlin-language-server" }
+url = "https://github.com/fwcd/kotlin-language-server"
+
+[[server]]
+languages = ["Dart"]
+name = "Dart"
+program = "dart"
+args = ["language-server"]
+markers = ["pubspec.yaml"]
+url = "https://dart.dev/get-dart"
+
+[[server]]
+languages = ["Php"]
+name = "Intelephense"
+program = "intelephense"
+args = ["--stdio"]
+markers = ["composer.json"]
+install = "npm install -g intelephense"
+url = "https://intelephense.com"
+
+[[server]]
+languages = ["Ruby"]
+name = "Ruby LSP"
+program = "ruby-lsp"
+args = []
+markers = ["Gemfile"]
+install = "gem install ruby-lsp"
+url = "https://shopify.github.io/ruby-lsp"
+
+[[server]]
+languages = ["Html"]
+name = "HTML"
+program = "vscode-html-language-server"
+args = ["--stdio"]
+markers = ["package.json"]
+install = "npm install -g vscode-langservers-extracted"
+url = "https://github.com/hrsh7th/vscode-langservers-extracted"
+
+[[server]]
+languages = ["Css"]
+name = "CSS"
+program = "vscode-css-language-server"
+args = ["--stdio"]
+markers = ["package.json"]
+install = "npm install -g vscode-langservers-extracted"
+url = "https://github.com/hrsh7th/vscode-langservers-extracted"
+
+[[server]]
+languages = ["Json"]
+name = "JSON"
+program = "vscode-json-language-server"
+args = ["--stdio"]
+markers = ["package.json"]
+install = "npm install -g vscode-langservers-extracted"
+url = "https://github.com/hrsh7th/vscode-langservers-extracted"
+
+[[server]]
+languages = ["Yaml"]
+name = "YAML"
+program = "yaml-language-server"
+args = ["--stdio"]
+markers = []
+install = "npm install -g yaml-language-server"
+url = "https://github.com/redhat-developer/yaml-language-server"
+
+[[server]]
+languages = ["Toml"]
+name = "Taplo"
+program = "taplo"
+args = ["lsp", "stdio"]
+markers = ["Cargo.toml", "pyproject.toml"]
+install = "cargo install taplo-cli --locked --features lsp"
+url = "https://taplo.tamasfe.dev"
+
+[[server]]
+languages = ["Shell"]
+name = "Bash"
+program = "bash-language-server"
+args = ["start"]
+markers = []
+install = "npm install -g bash-language-server"
+url = "https://github.com/bash-lsp/bash-language-server"
+
+[[server]]
+languages = ["Rythme"]
+name = "Rythme"
+program = "rythme"
+args = ["lsp"]
+markers = ["rythme.toml", "app.ry"]
+url = "https://rythme.dev"
+
+[[server]]
+languages = ["Markdown"]
+name = "Marksman"
+program = "marksman"
+args = ["server"]
+markers = [".marksman.toml"]
+url = "https://github.com/artempyanykh/marksman"
+[server.install]
+linux = "snap install marksman"
+mac = "brew install marksman"
+windows = "winget install Artempyanykh.Marksman"
+
+[[server]]
+languages = ["Lua"]
+name = "Lua Language Server"
+program = "lua-language-server"
+args = []
+markers = [".luarc.json", ".luarc.jsonc", ".stylua.toml"]
+url = "https://luals.github.io"
+[server.install]
+linux = "brew install lua-language-server"
+mac = "brew install lua-language-server"
+windows = "winget install --id LuaLS.lua-language-server --exact"
+
+[[server]]
+languages = ["Zig"]
+name = "ZLS"
+program = "zls"
+args = []
+markers = ["build.zig", "build.zig.zon"]
+install = { linux = "brew install zls", mac = "brew install zls" }
+url = "https://github.com/zigtools/zls"
+
+[[server]]
+languages = ["Haskell"]
+name = "Haskell Language Server"
+program = "haskell-language-server-wrapper"
+args = ["--lsp"]
+markers = ["stack.yaml", "cabal.project", "package.yaml", "*.cabal"]
+install = "ghcup install hls"
+url = "https://haskell-language-server.readthedocs.io"
+
+[[server]]
+languages = ["Elixir"]
+name = "Expert"
+program = "expert"
+args = ["--stdio"]
+markers = ["mix.exs"]
+install = { linux = "brew install expert", mac = "brew install expert" }
+url = "https://github.com/elixir-lang/expert"
+
+[[server]]
+languages = ["Elixir"]
+name = "ElixirLS"
+program = "elixir-ls"
+args = []
+markers = ["mix.exs"]
+install = { linux = "brew install elixir-ls", mac = "brew install elixir-ls" }
+url = "https://github.com/elixir-lsp/elixir-ls"
+
+[[server]]
+languages = ["Erlang"]
+name = "Erlang LS"
+program = "erlang_ls"
+args = []
+markers = ["rebar.config", "erlang.mk"]
+install = { linux = "brew install erlang_ls", mac = "brew install erlang_ls" }
+url = "https://erlang-ls.github.io"
+
+[[server]]
+languages = ["Scala"]
+name = "Metals"
+program = "metals"
+args = []
+markers = ["build.sbt", "build.sc", "build.mill"]
+install = "cs install metals"
+url = "https://scalameta.org/metals"
+
+[[server]]
+languages = ["R"]
+name = "languageserver"
+program = "R"
+args = ["--no-echo", "-e", "languageserver::run()"]
+markers = ["DESCRIPTION", "*.Rproj"]
+install = "R -e \"install.packages('languageserver', repos='https://cloud.r-project.org')\""
+url = "https://github.com/REditorSupport/languageserver"
+
+[[server]]
+languages = ["Julia"]
+name = "LanguageServer.jl"
+program = "julia"
+args = ["--startup-file=no", "--history-file=no", "-e", "using LanguageServer; runserver()"]
+markers = ["Project.toml"]
+install = "julia -e 'using Pkg; Pkg.add(\"LanguageServer\")'"
+url = "https://github.com/julia-vscode/LanguageServer.jl"
+
+[[server]]
+languages = ["Perl"]
+name = "Perl Navigator"
+program = "perlnavigator"
+args = ["--stdio"]
+markers = ["cpanfile", "Makefile.PL"]
+install = "npm install -g perlnavigator-server"
+url = "https://github.com/bscan/PerlNavigator"
+
+[[server]]
+languages = ["OCaml"]
+name = "ocamllsp"
+program = "ocamllsp"
+args = []
+markers = ["dune-project", "*.opam"]
+install = "opam install ocaml-lsp-server"
+url = "https://github.com/ocaml/ocaml-lsp"
+
+[[server]]
+languages = ["FSharp"]
+name = "FsAutoComplete"
+program = "fsautocomplete"
+args = []
+markers = ["*.fsproj", "*.sln"]
+install = "dotnet tool install -g fsautocomplete"
+url = "https://github.com/ionide/FsAutoComplete"
+
+[[server]]
+languages = ["Clojure"]
+name = "clojure-lsp"
+program = "clojure-lsp"
+args = []
+markers = ["deps.edn", "project.clj", "shadow-cljs.edn", "bb.edn"]
+url = "https://clojure-lsp.io"
+[server.install]
+linux = "brew install clojure-lsp/brew/clojure-lsp-native"
+mac = "brew install clojure-lsp/brew/clojure-lsp-native"
+
+[[server]]
+languages = ["Nim"]
+name = "nimlangserver"
+program = "nimlangserver"
+args = []
+markers = ["*.nimble"]
+install = "nimble install nimlangserver"
+url = "https://github.com/nim-lang/langserver"
+
+[[server]]
+languages = ["Crystal"]
+name = "Crystalline"
+program = "crystalline"
+args = []
+markers = ["shard.yml"]
+url = "https://github.com/elbywan/crystalline"
+
+[[server]]
+languages = ["Fortran"]
+name = "fortls"
+program = "fortls"
+args = []
+markers = [".fortls", "fpm.toml"]
+install = "pip install fortls"
+url = "https://fortls.fortran-lang.org"
+
+[[server]]
+languages = ["Ada"]
+name = "Ada Language Server"
+program = "ada_language_server"
+args = []
+markers = ["alire.toml", "*.gpr"]
+url = "https://github.com/AdaCore/ada_language_server"
+
+[[server]]
+languages = ["Assembly"]
+name = "asm-lsp"
+program = "asm-lsp"
+args = []
+markers = [".asm-lsp.toml"]
+install = "cargo install asm-lsp"
+url = "https://github.com/bergercookie/asm-lsp"
+
+[[server]]
+languages = ["Glsl"]
+name = "glsl_analyzer"
+program = "glsl_analyzer"
+args = []
+markers = []
+url = "https://github.com/nolanderc/glsl_analyzer"
+
+[[server]]
+languages = ["Wgsl"]
+name = "wgsl-analyzer"
+program = "wgsl-analyzer"
+args = []
+markers = []
+url = "https://github.com/wgsl-analyzer/wgsl-analyzer"
+
+[[server]]
+languages = ["Solidity"]
+name = "Solidity Language Server"
+program = "nomicfoundation-solidity-language-server"
+args = ["--stdio"]
+markers = ["hardhat.config.js", "hardhat.config.ts", "foundry.toml"]
+install = "npm install -g @nomicfoundation/solidity-language-server"
+url = "https://github.com/NomicFoundation/hardhat-vscode"
+
+[[server]]
+languages = ["Dockerfile"]
+name = "Dockerfile Language Server"
+program = "docker-langserver"
+args = ["--stdio"]
+markers = []
+install = "npm install -g dockerfile-language-server-nodejs"
+url = "https://github.com/rcjsuen/dockerfile-language-server"
+
+[[server]]
+languages = ["CMake"]
+name = "cmake-language-server"
+program = "cmake-language-server"
+args = []
+markers = ["CMakePresets.json"]
+install = "pip install cmake-language-server"
+url = "https://github.com/regen100/cmake-language-server"
+
+[[server]]
+languages = ["Nix"]
+name = "nil"
+program = "nil"
+args = []
+markers = ["flake.nix"]
+install = "nix profile install nixpkgs#nil"
+url = "https://github.com/oxalica/nil"
+
+[[server]]
+languages = ["Hcl"]
+name = "terraform-ls"
+program = "terraform-ls"
+args = ["serve"]
+markers = [".terraform", ".terraform.lock.hcl"]
+url = "https://github.com/hashicorp/terraform-ls"
+[server.install]
+linux = "brew install hashicorp/tap/terraform-ls"
+mac = "brew install hashicorp/tap/terraform-ls"
+
+[[server]]
+languages = ["Protobuf"]
+name = "Buf CLI"
+program = "buf"
+args = ["lsp", "serve"]
+markers = ["buf.yaml", "buf.work.yaml"]
+install = "npm install -g @bufbuild/buf"
+url = "https://buf.build/docs/cli/editors-lsp/"
+
+[[server]]
+languages = ["GraphQL"]
+name = "GraphQL Language Service"
+program = "graphql-lsp"
+args = ["server", "-m", "stream"]
+markers = [
+    ".graphqlrc", ".graphqlrc.yml", ".graphqlrc.json", "graphql.config.js", "graphql.config.ts",
+]
+install = "npm install -g graphql-language-service-cli"
+url = "https://github.com/graphql/graphiql/tree/main/packages/graphql-language-service-cli"
+
+[[server]]
+languages = ["Latex"]
+name = "TexLab"
+program = "texlab"
+args = []
+markers = [".latexmkrc", "Tectonic.toml"]
+install = "cargo install --locked texlab"
+url = "https://github.com/latex-lsp/texlab"
+
+[[server]]
+languages = ["Elm"]
+name = "elm-language-server"
+program = "elm-language-server"
+args = []
+markers = ["elm.json"]
+install = "npm install -g @elm-tooling/elm-language-server"
+url = "https://github.com/elm-tooling/elm-language-server"
+
+[[server]]
+languages = ["Gleam"]
+name = "Gleam"
+program = "gleam"
+args = ["lsp"]
+markers = ["gleam.toml"]
+url = "https://gleam.run/getting-started/installing/"
+
+[[server]]
+languages = ["Odin"]
+name = "ols"
+program = "ols"
+args = []
+markers = ["ols.json"]
+url = "https://github.com/DanielGavin/ols"
+
+[[server]]
+languages = ["Vhdl"]
+name = "vhdl_ls"
+program = "vhdl_ls"
+args = []
+markers = ["vhdl_ls.toml"]
+install = "cargo install vhdl_ls"
+url = "https://github.com/VHDL-LS/rust_hdl"
+
+[[server]]
+languages = ["Verilog"]
+name = "svls"
+program = "svls"
+args = []
+markers = [".svls.toml"]
+install = "cargo install svls"
+url = "https://github.com/dalance/svls"
+
+[[server]]
+languages = ["Prisma"]
+name = "Prisma Language Server"
+program = "prisma-language-server"
+args = ["--stdio"]
+markers = ["package.json"]
+install = "npm install -g @prisma/language-server"
+url = "https://github.com/prisma/language-tools"
+
+[[server]]
+languages = ["VimScript"]
+name = "vim-language-server"
+program = "vim-language-server"
+args = ["--stdio"]
+markers = []
+install = "npm install -g vim-language-server"
+url = "https://github.com/iamcco/vim-language-server"
+
+[[server]]
+languages = ["Mojo"]
+name = "Mojo LSP"
+program = "mojo-lsp-server"
+args = []
+markers = ["pixi.toml", "mojoproject.toml"]
+url = "https://docs.modular.com/mojo/"
+
+[[server]]
+languages = ["Xml"]
+name = "LemMinX"
+program = "lemminx"
+args = []
+markers = []
+url = "https://github.com/eclipse/lemminx"
+
+[[server]]
+languages = ["Vue"]
+name = "Vue Language Tools"
+program = "vue-language-server"
+args = ["--stdio"]
+markers = ["package.json"]
+install = "npm install -g @vue/language-server"
+url = "https://github.com/vuejs/language-tools"
+
+[[server]]
+languages = ["Svelte"]
+name = "Svelte Language Server"
+program = "svelteserver"
+args = ["--stdio"]
+markers = ["package.json", "svelte.config.js"]
+install = "npm install -g svelte-language-server"
+url = "https://github.com/sveltejs/language-tools"
+
+[[server]]
+languages = ["Astro"]
+name = "Astro Language Server"
+program = "astro-ls"
+args = ["--stdio"]
+markers = ["package.json", "astro.config.mjs"]
+install = "npm install -g @astrojs/language-server"
+url = "https://github.com/withastro/language-tools"
+
+[[server]]
+languages = ["Sql"]
+name = "sqls"
+program = "sqls"
+args = []
+markers = [".sqls.yml"]
+install = "go install github.com/sqls-server/sqls@latest"
+url = "https://github.com/sqls-server/sqls"
