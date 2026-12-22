@@ -84,7 +84,7 @@ Une étape par groupe, sans rien changer pour l'utilisateur ; à la fin, `vyron-
 
 **`vyron-panel`** · ce que partagent les panneaux : couleurs, icônes, cadre d'un outil, tâches de fond · 1 898 lignes, 13 tests. Va bien : le module `task` de B-01 y vit, avec un faux hôte pour les tests. Gêne : dépend de `vyron-ai` pour `ai_job` (une question au modèle). Cible : `ai_job` passe dans `vyron-panels` ou derrière l'hôte (`Host`), et `vyron-panel` ne dépend plus que du socle (B-05).
 
-**`vyron-editor-view`** · ce que l'éditeur calcule et dessine hors du plan de travail · 12 811 lignes, 85 tests. Gêne : `editor::show` fait encore 1 548 lignes (B-04, étape 1 faite) ; dépend de `vyron-insight` pour quatre usages et de dix crates en tout. Cible : `editor::show` découpé (B-04) ; plus de `vyron-insight` (B-10) ; les réponses des serveurs de langage qui sont encore dans `vyron-ui/src/lsp.rs` (4 227 lignes) y descendent avec B-03.
+**`vyron-editor-view`** · ce que l'éditeur calcule et dessine hors du plan de travail · 12 811 lignes, 85 tests. Gêne : `editor::show` fait encore 1 016 lignes (B-04, étapes 1 et 2 faites) ; dépend de `vyron-insight` pour quatre usages et de dix crates en tout. Cible : `editor::show` découpé (B-04) ; plus de `vyron-insight` (B-10) ; les réponses des serveurs de langage qui sont encore dans `vyron-ui/src/lsp.rs` (4 227 lignes) y descendent avec B-03.
 
 **`vyron-markdown`** (1 611 lignes, 4 tests) et **`vyron-nvim-view`** (1 762 lignes, 4 tests) : bien placées ; peu de tests pour leur taille (B-11).
 

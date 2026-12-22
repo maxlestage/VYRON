@@ -5,6 +5,7 @@ use super::{Frame, Output};
 use egui::{Rect, Role, Sense, Ui, WidgetInfo};
 
 /// The pills drawn with the lines, each with the place it takes.
+#[derive(Default)]
 pub(super) struct Pills {
     /// Who last changed the line of the caret: the details on hover.
     pub blame: Option<(Rect, String)>,

@@ -4,25 +4,30 @@
 //! lines costs no more than one of fifty. The text lives in the rope of the
 //! buffer; this widget turns input into buffer operations, and paints.
 
+use self::line::TextLine;
+use self::lit::Lit;
 use self::pills::Pills;
+use self::tail::Notes;
 use crate::document::{Document, Drag};
 use crate::fold::{self, Folds};
-use crate::matching;
 use crate::wrap::Rows;
 use egui::text::{CCursor, LayoutJob, TextFormat};
 use egui::{
-    Align2, Color32, Event, EventFilter, FontFamily, FontId, Galley, Id, Key, Modifiers, Pos2,
-    Rect, Role, ScrollArea, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
+    Color32, Event, EventFilter, FontFamily, FontId, Galley, Id, Key, Modifiers, Pos2, Rect, Role,
+    ScrollArea, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
 };
 use std::sync::Arc;
 use vyron_highlight::{self as highlight, Kind, Span};
 use vyron_panel::look::{MONO_ITALIC_FAMILY, Palette, mix};
 
 mod caret;
+mod line;
+mod lit;
 mod margin;
 mod menu;
 mod pills;
 mod sticky;
+mod tail;
 
 /// How the editor looks and behaves, from the settings.
 #[derive(Debug, Clone, Copy)]
@@ -1510,7 +1515,6 @@ pub fn show(
         let last = folds.line_of(last_row.saturating_sub(1)) + 1;
         doc.view.shown = first..last;
         let selection = doc.buffer.selection();
-        let range = selection.range();
         let (caret_line, caret_col) = doc.buffer.caret_position();
         // With several carets, each is drawn; the main one is the one the
         // view follows.
@@ -1598,123 +1602,40 @@ pub fn show(
             }
         }
 
+        let lit = Lit::of(doc, &options, tab, ui.input(|i| i.modifiers.command));
         let rope = doc.buffer.rope();
         let mut state = doc
             .view
             .highlight
             .start_of(first.min(lines - 1), language, |i| colorable(rope, i));
-        let guide = mix(colors.background, colors.text_muted, 0.2);
-        let guide_now = mix(colors.background, colors.text_muted, 0.6);
         let mut indent = 0;
-        // The guide of the block the caret is in, lit.
-        let active_guide = if options.indent_guides {
-            let key = (doc.buffer.version(), caret_line, tab);
-            match &doc.view.active_guide {
-                Some((k, guide)) if *k == key => *guide,
-                _ => {
-                    let guide = fold::active_guide(
-                        |l| fold::indentation(&rope.line(l), tab),
-                        lines,
-                        caret_line,
-                        tab,
-                    );
-                    doc.view.active_guide = Some((key, guide));
-                    guide
-                }
-            }
-        } else {
-            None
-        };
-
-        // The word under the caret, when nothing is selected, and the
-        // brackets around it.
-        let caret_at = selection.head;
-        // What the language server knows of the symbol, rather than the
-        // words spelled the same.
-        let symbol: Option<std::sync::Arc<Vec<crate::symbol_marks::Mark>>> =
-            if options.highlight_occurrences && range.is_empty() && !many {
-                doc.view
-                    .symbol_marks
-                    .at(doc.buffer.version(), caret_at, caret_line, caret_col)
-                    .cloned()
-            } else {
-                None
-            };
-        let word: Option<Vec<char>> =
-            if options.highlight_occurrences && range.is_empty() && !many && symbol.is_none() {
-                // Around the caret only: a line can be a whole file.
-                let start = rope.line_to_char(caret_line);
-                let from = caret_col.saturating_sub(PIECE);
-                let to = (caret_col + PIECE).min(rope.line_len(caret_line));
-                let line: Vec<char> = rope.slice(start + from, start + to).chars().collect();
-                matching::word_at(&line, caret_col - from)
-                    .filter(|(a, b)| b - a >= 2)
-                    .map(|(a, b)| line[a..b].to_vec())
-            } else {
-                None
-            };
-        // The text selected on one line, lit wherever else it is.
-        let chosen: Option<Vec<char>> =
-            if options.highlight_occurrences && (2..=200).contains(&range.len()) && !many {
-                let piece: Vec<char> = rope.slice(range.start, range.end).chars().collect();
-                (!piece.contains(&'\n') && piece.iter().any(|c| !c.is_whitespace()))
-                    .then_some(piece)
-            } else {
-                None
-            };
-        let brackets: Vec<(usize, usize)> = if options.match_brackets && range.is_empty() && !many {
-            let from = caret_at.saturating_sub(matching::REACH);
-            let to = (caret_at + matching::REACH).min(rope.len_chars());
-            let window: Vec<char> = rope.slice(from, to).chars().collect();
-            matching::matching_bracket(&window, caret_at - from)
-                .map(|(a, b)| {
-                    [a + from, b + from]
-                        .map(|at| doc.buffer.position_of(at))
-                        .to_vec()
-                })
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        let lit = mix(colors.background, colors.accent, 0.16);
-        let blank = mix(colors.background, colors.text_muted, 0.5);
-        let link = if ui.input(|i| i.modifiers.command) {
-            doc.view.link.clone()
-        } else {
-            None
-        };
-        let found = doc.view.found.clone();
-        let found_current = doc.view.found_current;
-        let found_scope = doc.view.found_scope.clone();
-        let scope_tint = colors.accent.gamma_multiply(0.07);
-        let found_lit = mix(colors.background, colors.warning, 0.22);
-        let found_now = mix(colors.background, colors.warning, 0.42);
-        let frame = mix(colors.background, colors.accent, 0.7);
         let mut caret_rect = None;
         let mut other_carets = Vec::new();
-        let marks = doc.view.marks.clone();
-        let blame = doc.view.blame.clone();
-        let values = std::mem::take(&mut doc.view.inline_values);
-        let mut blame_hover = None;
-        let mut fold_pills = Vec::new();
-        let pins = std::mem::take(&mut doc.pins.marks);
-        let mut pin_pills = Vec::new();
-        let http_lines: Vec<usize> = if doc.language == vyron_core::Language::Http {
-            let version = doc.buffer.version();
-            let buffer = &doc.buffer;
-            doc.http.lines(|| buffer.text(), version).to_vec()
-        } else {
-            Vec::new()
-        };
-        let mut http_pills = Vec::new();
-        let lenses = options.code_lens.then(|| doc.view.lens.clone());
-        let mut lens_pills = Vec::new();
         // The suggestion of the assistant, after the one caret.
         let ghost = doc
             .view
             .ghost
             .clone()
             .filter(|(at, _)| !many && *at == selection.head && !folds.is_hidden(caret_line));
+        let values = std::mem::take(&mut doc.view.inline_values);
+        let pins = std::mem::take(&mut doc.pins.marks);
+        let notes = Notes {
+            language,
+            http: if language == vyron_core::Language::Http {
+                let version = doc.buffer.version();
+                let buffer = &doc.buffer;
+                doc.http.lines(|| buffer.text(), version).to_vec()
+            } else {
+                Vec::new()
+            },
+            lenses: options.code_lens.then(|| doc.view.lens.clone()),
+            pins: &pins,
+            marks: doc.view.marks.clone(),
+            values: &values,
+            blame: doc.view.blame.clone(),
+            ghost: ghost.is_some().then_some(caret_line),
+        };
+        let mut pills = Pills::default();
         let mut expected = first;
         let mut next_row = folds.row_of(first);
         while next_row < last_row {
@@ -1751,476 +1672,35 @@ pub fn show(
                     }
                 };
             doc.view.max_width = doc.view.max_width.max(laid.width());
-            let height = laid.rows() as f32 * row;
-            // The cells of the characters `a..b`, on each of their rows.
-            let cells = |a: usize, b: usize| -> Vec<Rect> {
-                laid.pieces(a, b)
-                    .into_iter()
-                    .map(|(x0, x1, dy)| {
-                        Rect::from_min_max(
-                            pos2(origin.x + x0 - 1.0, y + dy + 1.0),
-                            pos2(origin.x + x1 + 1.0, y + dy + row - 1.0),
-                        )
-                    })
-                    .collect()
-            };
-            // A line under the characters `a..b`, `up` over the bottom of
-            // their rows.
-            let under = |a: usize, b: usize, up: f32| -> Vec<[Pos2; 2]> {
-                laid.pieces(a, b)
-                    .into_iter()
-                    .map(|(x0, x1, dy)| {
-                        let base = y + dy + row - up;
-                        [pos2(origin.x + x0, base), pos2(origin.x + x1, base)]
-                    })
-                    .collect()
-            };
-
-            // Indentation guides.
-            if options.indent_guides {
-                let lead;
-                let lead = if long {
-                    let start = rope.line_to_char(line);
-                    lead = rope.slice(start, start + PIECE);
-                    &lead
-                } else {
-                    &text
-                };
-                if let Some(cols) = fold::indentation(lead, tab) {
-                    indent = cols;
-                }
-                for level in 0..indent.div_ceil(tab) {
-                    if level * tab >= indent {
-                        break;
-                    }
-                    let x = (origin.x + (level * tab) as f32 * char_w).round() + 0.5;
-                    let lit = active_guide.is_some_and(|(col, top, bottom)| {
-                        col == level * tab && (top..=bottom).contains(&line)
-                    });
-                    let color = if lit { guide_now } else { guide };
-                    painter
-                        .line_segment([pos2(x, y), pos2(x, y + height)], Stroke::new(1.0, color));
-                }
-            }
-
-            // Selections.
             let start = rope.line_to_char(line);
-            let len = laid.len;
-            let end = start + len;
-            let from = selections.partition_point(|s| s.range().end < start);
-            // The characters selected on the line.
-            let mut picked = Vec::new();
-            for s in &selections[from..] {
-                let range = s.range();
-                if range.start > end {
-                    break;
-                }
-                if !range.is_empty() && range.end > start {
-                    let a = range.start.max(start) - start;
-                    let b = range.end.min(end) - start;
-                    picked.push(a..b);
-                    let pieces = laid.pieces(a, b);
-                    let n = pieces.len();
-                    for (i, (x0, mut x1, dy)) in pieces.into_iter().enumerate() {
-                        if i + 1 == n && range.end > end {
-                            x1 += char_w * 0.6; // The line break is selected too.
-                        }
-                        painter.rect_filled(
-                            Rect::from_min_max(
-                                pos2(origin.x + x0, y + dy),
-                                pos2(origin.x + x1, y + dy + row),
-                            ),
-                            3.0,
-                            colors.selection,
-                        );
-                    }
-                }
-                if many && *s != selection && (start..=end).contains(&s.head) {
-                    let at = origin + laid.pos(s.head - start) + vec2(0.0, y - origin.y);
-                    other_carets.push(Rect::from_min_max(
-                        pos2(at.x - 1.0, at.y),
-                        pos2(at.x + 1.0, at.y + row),
-                    ));
-                }
-            }
-
-            // The spaces and tabs: dots and arrows, everywhere or where
-            // selected.
-            if options.render_whitespace || !picked.is_empty() {
-                for (c, ch) in text.chars().enumerate() {
-                    let c = c + first_col;
-                    if !matches!(ch, ' ' | '\t')
-                        || !options.render_whitespace && !picked.iter().any(|r| r.contains(&c))
-                    {
-                        continue;
-                    }
-                    let Some(&(x0, x1, dy)) = laid.pieces(c, c + 1).first() else {
-                        continue;
-                    };
-                    let (x0, x1, mid) = (origin.x + x0, origin.x + x1, y + dy + row / 2.0);
-                    if ch == ' ' {
-                        painter.circle_filled(pos2((x0 + x1) / 2.0, mid), 1.2, blank);
-                    } else {
-                        let (a, b) = (
-                            x0 + char_w * 0.25,
-                            (x1 - char_w * 0.25).max(x0 + char_w * 0.6),
-                        );
-                        let stroke = Stroke::new(1.0, blank);
-                        painter.line_segment([pos2(a, mid), pos2(b, mid)], stroke);
-                        let head = (row * 0.16).min(char_w * 0.35);
-                        painter.line_segment([pos2(b - head, mid - head), pos2(b, mid)], stroke);
-                        painter.line_segment([pos2(b - head, mid + head), pos2(b, mid)], stroke);
-                    }
-                }
-            }
-
-            // The part of the text the search keeps to.
-            if let Some(scope) = &found_scope
-                && scope.start <= end
-                && scope.end > start
-            {
-                let (a, b) = (scope.start.max(start) - start, scope.end.min(end) - start);
-                for cell in cells(a, b.max(a)) {
-                    painter.rect_filled(cell, 2.0, scope_tint);
-                }
-            }
-
-            // The matches of the search.
-            if !found.is_empty() {
-                let first_match = found.partition_point(|m| m.end <= start);
-                for (k, m) in found[first_match..].iter().enumerate() {
-                    if m.start > end || m.start == end && m.end > end {
-                        break;
-                    }
-                    let now = found_current == Some(first_match + k);
-                    for cell in cells(m.start.max(start) - start, m.end.min(end) - start) {
-                        painter.rect_filled(cell, 3.0, if now { found_now } else { found_lit });
-                        if now {
-                            painter.rect_stroke(
-                                cell,
-                                3.0,
-                                Stroke::new(1.0, colors.warning),
-                                egui::StrokeKind::Inside,
-                            );
-                        }
-                    }
-                }
-            }
-
-            // The other places of the word under the caret.
-            if let Some(word) = &word {
-                let chars: Vec<char> = text.chars().collect();
-                for at in matching::occurrences(&chars, word) {
-                    let at = at + first_col;
-                    for cell in cells(at, at + word.len()) {
-                        painter.rect_filled(cell, 3.0, lit);
-                    }
-                }
-            }
-            // The other places of the text selected.
-            if let Some(piece) = &chosen {
-                let chars: Vec<char> = text.chars().collect();
-                for at in matching::places(&chars, piece) {
-                    let at = at + first_col;
-                    if start + at == range.start {
-                        continue;
-                    }
-                    for cell in cells(at, at + piece.len()) {
-                        painter.rect_filled(cell, 3.0, lit);
-                    }
-                }
-            }
-            // The places of the symbol; a frame where it is given a value.
-            if let Some(symbol) = &symbol {
-                for m in crate::symbol_marks::Marks::of_line(symbol, line) {
-                    for cell in cells(m.start, m.end) {
-                        painter.rect_filled(cell, 3.0, lit);
-                        if m.write {
-                            painter.rect_stroke(
-                                cell,
-                                3.0,
-                                Stroke::new(1.0, frame),
-                                egui::StrokeKind::Inside,
-                            );
-                        }
-                    }
-                }
-            }
-            // The names that can change, underlined.
-            if let Some(s) = semantic_of(line) {
-                for m in s.mutable_of(line) {
-                    let color = mix(colors.background, colors.syntax(m.kind), 0.55);
-                    for segment in under(m.start, m.end, 2.5) {
-                        painter.line_segment(segment, Stroke::new(1.0, color));
-                    }
-                }
-            }
-            // The link under the pointer, Control held.
-            if let Some((l, r)) = &link
-                && *l == line
-            {
-                for segment in under(r.start, r.end, 2.0) {
-                    painter.line_segment(segment, Stroke::new(1.0, colors.accent));
-                }
-            }
-            // The brackets that match.
-            for &(l, c) in &brackets {
-                if l == line {
-                    for cell in cells(c, c + 1) {
-                        let cell = cell.shrink2(vec2(1.0, 0.0));
-                        painter.rect_filled(cell, 3.0, lit);
-                        painter.rect_stroke(
-                            cell,
-                            3.0,
-                            Stroke::new(1.0, frame),
-                            egui::StrokeKind::Inside,
-                        );
-                    }
-                }
-            }
-
-            laid.paint(&painter, pos2(origin.x, y), colors.text);
-
-            // A folded block: what it hides, in a pill; a click opens it.
-            // What follows the line goes after its last row.
-            let tail_at = laid.end();
-            let mut tail = tail_at.x;
-            let ty = y + tail_at.y;
-            if let Some(end) = folded_to {
-                let closer = rope.line(end);
-                let closer = closer.trim();
-                let shown = if closer.starts_with(['}', ']', ')']) {
-                    format!("⋯ {closer}")
-                } else {
-                    "⋯".to_owned()
-                };
-                let galley = painter.layout_no_wrap(
-                    shown,
-                    FontId::monospace(options.font_size * 0.92),
-                    colors.text_muted,
-                );
-                let pill = Rect::from_min_size(
-                    pos2(origin.x + tail + char_w * 0.6, ty + 2.0),
-                    vec2(galley.size().x + char_w * 1.4, row - 4.0),
-                );
-                painter.rect_filled(pill, 4.0, mix(colors.background, colors.accent, 0.14));
-                painter.galley(
-                    pill.center() - galley.size() / 2.0,
-                    galley,
-                    colors.text_muted,
-                );
-                tail += pill.width() + char_w * 0.6;
-                fold_pills.push((line, pill));
-            }
-
-            // A request of a file of HTTP requests: a pill to send it.
-            if http_lines.binary_search(&line).is_ok() {
-                let galley = painter.layout_no_wrap(
-                    format!("{}  {}", vyron_panel::icons::PLAY, options.http_send),
-                    FontId::proportional(options.font_size * 0.8),
-                    colors.success,
-                );
-                let pill = Rect::from_min_size(
-                    pos2(origin.x + tail + char_w * 2.0, ty + 2.0),
-                    vec2(galley.size().x + char_w * 1.6, row - 4.0),
-                );
-                painter.rect_filled(pill, 6.0, mix(colors.background, colors.success, 0.14));
-                painter.galley(
-                    pos2(
-                        pill.min.x + char_w * 0.8,
-                        pill.center().y - galley.size().y / 2.0,
-                    ),
-                    galley,
-                    colors.success,
-                );
-                tail += pill.width() + char_w * 2.0;
-                http_pills.push((line, pill));
-            }
-
-            // The code lenses of the line: run, references, implementations.
-            if let Some(lenses) = &lenses {
-                let mut gap = char_w * 2.0;
-                for (at, lens) in lenses.of_line(line) {
-                    let Some(command) = &lens.command else {
-                        continue;
-                    };
-                    let run = command.command.ends_with("runSingle");
-                    let color = if run {
-                        colors.success
-                    } else {
-                        colors.text_muted
-                    };
-                    let galley = painter.layout_no_wrap(
-                        command.title.trim().to_owned(),
-                        FontId::proportional(options.font_size * 0.8),
-                        color,
-                    );
-                    let pill = Rect::from_min_size(
-                        pos2(origin.x + tail + gap, ty + 2.0),
-                        vec2(galley.size().x + char_w * 1.6, row - 4.0),
-                    );
-                    let tint = if run { colors.success } else { colors.accent };
-                    painter.rect_filled(pill, 6.0, mix(colors.background, tint, 0.1));
-                    painter.galley(
-                        pos2(
-                            pill.min.x + char_w * 0.8,
-                            pill.center().y - galley.size().y / 2.0,
-                        ),
-                        galley,
-                        color,
-                    );
-                    tail += gap + pill.width();
-                    gap = char_w * 0.6;
-                    lens_pills.push((at, pill, command.title.trim().to_owned()));
-                }
-            }
-
-            // The entries of Project Memory pinned to the line, in pills.
-            let first_pin = pins.partition_point(|p| p.line < line);
-            for p in pins[first_pin..].iter().take_while(|p| p.line == line) {
-                let color = crate::memory::kind_color(p.kind, colors);
-                let mut shown: String = p.title.chars().take(60).collect();
-                if p.title.chars().count() > 60 {
-                    shown.push('…');
-                }
-                let galley = painter.layout_no_wrap(
-                    format!("{}  {shown}", crate::memory::kind_icon(p.kind)),
-                    FontId::proportional(options.font_size * 0.8),
-                    mix(colors.background, color, 0.9),
-                );
-                let pill = Rect::from_min_size(
-                    pos2(origin.x + tail + char_w * 2.0, ty + 2.0),
-                    vec2(galley.size().x + char_w * 1.6, row - 4.0),
-                );
-                painter.rect_filled(pill, 6.0, mix(colors.background, color, 0.13));
-                painter.galley(
-                    pos2(
-                        pill.min.x + char_w * 0.8,
-                        pill.center().y - galley.size().y / 2.0,
-                    ),
-                    galley,
-                    colors.text,
-                );
-                tail += pill.width() + char_w * 2.0;
-                pin_pills.push((p.id, pill, p.title.clone(), p.body.clone()));
-            }
-
-            // The problems of the language server: a wave under their text,
-            // and the first one written at the end of the line.
-            let line_start = rope.line_to_char(line);
-            let line_end = line_start + laid.len;
-            // Nothing is written at the end of the line of a suggestion.
-            let mut told = ghost.is_some() && line == caret_line;
-            for m in marks.iter() {
-                if m.range.start > line_end {
-                    break;
-                }
-                let on_line = m.range.end >= line_start
-                    && (m.range.end > line_start || m.range.start == m.range.end);
-                if !on_line {
-                    continue;
-                }
-                let color = crate::lsp::severity_color(m.severity, colors);
-                let a = m.range.start.max(line_start) - line_start;
-                let b = m.range.end.min(line_end) - line_start;
-                for [p0, p1] in under(a, b, 2.5) {
-                    let (x0, mut x1, base) = (p0.x, p1.x, p0.y);
-                    if x1 - x0 < char_w {
-                        x1 = x0 + char_w;
-                    }
-                    if m.severity == vyron_lsp::proto::Severity::Hint {
-                        painter.line_segment(
-                            [pos2(x0, base + 1.0), pos2(x1, base + 1.0)],
-                            Stroke::new(1.0, mix(colors.background, color, 0.6)),
-                        );
-                    } else {
-                        let mut points = Vec::new();
-                        let mut x = x0;
-                        let mut up = true;
-                        while x < x1 {
-                            points.push(pos2(x, if up { base - 1.2 } else { base + 1.2 }));
-                            x += 2.0;
-                            up = !up;
-                        }
-                        points.push(pos2(x1, base));
-                        painter.add(egui::Shape::line(points, Stroke::new(1.0, color)));
-                    }
-                }
-                if options.inline_problems
-                    && !told
-                    && m.severity <= vyron_lsp::proto::Severity::Warning
-                    && m.range.start >= line_start
-                {
-                    told = true;
-                    let first = m.message.lines().next().unwrap_or_default();
-                    let mut shown: String = first.chars().take(120).collect();
-                    if first.chars().count() > 120 {
-                        shown.push('…');
-                    }
-                    painter.text(
-                        pos2(origin.x + tail + char_w * 3.0, ty + row / 2.0),
-                        Align2::LEFT_CENTER,
-                        shown,
-                        FontId::proportional(options.font_size * 0.82),
-                        mix(colors.background, color, 0.75),
-                    );
-                }
-            }
-
-            // The words of prose spelled wrong: a dotted wave.
-            if options.spell && !long {
-                for r in crate::spell::mistakes(&text, &spans, language) {
-                    for [p0, p1] in under(r.start, r.end, 2.0) {
-                        let (x0, x1, base) = (p0.x, p1.x, p0.y);
-                        let mut points = Vec::new();
-                        let mut x = x0;
-                        let mut up = true;
-                        while x < x1 {
-                            points.push(pos2(x, if up { base - 1.0 } else { base + 1.0 }));
-                            x += 2.5;
-                            up = !up;
-                        }
-                        points.push(pos2(x1, base));
-                        painter.add(egui::Shape::line(points, Stroke::new(1.0, colors.info)));
-                    }
-                }
-            }
-
-            // While debugging: the values of the variables of the line.
-            if !told && let Ok(i) = values.binary_search_by_key(&line, |(l, _)| *l) {
-                told = true;
-                let galley = painter.layout_no_wrap(
-                    values[i].1.clone(),
-                    FontId::monospace(options.font_size * 0.82),
-                    mix(colors.background, colors.warning, 0.8),
-                );
-                let pos = pos2(
-                    origin.x + tail + char_w * 3.0,
-                    ty + (row - galley.size().y) / 2.0,
-                );
-                let back = Rect::from_min_size(pos, galley.size()).expand2(vec2(5.0, 1.0));
-                painter.rect_filled(back, 4.0, colors.warning.gamma_multiply(0.10));
-                painter.galley(pos, galley, colors.text);
-            }
-
-            // Who last changed the line of the caret, unless a problem is
-            // written there.
-            if !told
-                && let Some((at, said, details)) = &blame
-                && *at == line
-            {
-                let galley = painter.layout_no_wrap(
-                    said.clone(),
-                    FontId::proportional(options.font_size * 0.8),
-                    mix(colors.background, colors.text_muted, 0.6),
-                );
-                let pos = pos2(
-                    origin.x + tail + char_w * 4.0,
-                    ty + (row - galley.size().y) / 2.0,
-                );
-                blame_hover = Some((Rect::from_min_size(pos, galley.size()), details.clone()));
-                painter.galley(pos, galley, colors.text_muted);
-            }
+            let end = start + laid.len;
+            let shown = TextLine {
+                number: line,
+                y,
+                laid: &laid,
+                text: &text,
+                first_col,
+                long,
+                start,
+            };
+            other_carets.extend(shown.show(
+                &painter,
+                &geometry,
+                &lit,
+                rope,
+                semantic_of(line),
+                &mut indent,
+            ));
+            let closer = folded_to.map(|end| rope.line(end));
+            tail::show(
+                &painter,
+                &geometry,
+                &shown,
+                &spans,
+                closer.as_deref(),
+                &notes,
+                &mut pills,
+            );
 
             if line == caret_line {
                 let at = laid.pos(caret_col);
@@ -2247,13 +1727,6 @@ pub fn show(
         if let (Some((_, text)), Some(caret)) = (&ghost, caret_rect) {
             caret::ghost(&painter, &geometry, text, caret);
         }
-        let pills = Pills {
-            blame: blame_hover,
-            http: http_pills,
-            lens: lens_pills,
-            pins: pin_pills,
-            folds: fold_pills,
-        };
         if let Some(line) = pills.show(ui, &geometry, &mut output) {
             fold_click = Some(line);
         }
