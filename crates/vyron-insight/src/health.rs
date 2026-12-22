@@ -419,11 +419,11 @@ pub fn scan(
 mod tests {
     use super::*;
     use crate::hotspots::FileHeat;
-    use crate::secrets::{Secret, What};
     use crate::test_radar::TestResult;
     use std::collections::HashMap;
     use vyron_deps::{Advisory, Ecosystem};
     use vyron_git::authorship::Contribution;
+    use vyron_security::secrets::{Secret, What};
 
     const NOW: i64 = 1_797_000_000;
     const DAY: i64 = 86_400;

@@ -4729,7 +4729,7 @@ enum Choice {
     /// Line endings for the file.
     LineEnding(vyron_filesystem::LineEnding),
     /// A way to encode the selection in.
-    EncodeAs(vyron_insight::decoder::Step),
+    EncodeAs(vyron_security::decoder::Step),
     /// A value to write at each caret.
     InsertValue(crate::insert_value::Value),
     /// A command of an extension: the extension, the command.
@@ -5111,8 +5111,8 @@ fn palette_items(
             (items, None)
         }
         Mode::EncodeAs => {
-            let all: Vec<(vyron_insight::decoder::Step, String)> =
-                vyron_insight::decoder::Step::ALL
+            let all: Vec<(vyron_security::decoder::Step, String)> =
+                vyron_security::decoder::Step::ALL
                     .into_iter()
                     .map(|s| (s, s.name().to_owned()))
                     .collect();
@@ -5121,7 +5121,7 @@ fn palette_items(
                 .map(|(step, name)| Item {
                     category: String::new(),
                     name: name.clone(),
-                    detail: vyron_insight::decoder::encode(*step, "Nora <é>"),
+                    detail: vyron_security::decoder::encode(*step, "Nora <é>"),
                     keys: None,
                     choice: Choice::EncodeAs(*step),
                 })

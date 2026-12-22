@@ -1,6 +1,6 @@
 [package]
 name = "vyron-insight"
-description = "What VYRON learns about a project by reading it: the TODO and FIXME left in the code and their age, the secrets forgotten in it, the files that change most, which file uses which, what the team keeps in mind, its continuous integration, the requests of its .http files, its guided tours, what its commands cost, how its Rust build goes, who knows which part of its code, its logs made readable, its data files as tables, its .env files and the variables its code reads, what was done on it each day, snippets of code run at once, what makes its Git repository heavy, the ports its processes listen on, the characters of its code that are not what they look like, the weaknesses of its code, its web site audited (Code Radar, Hotspots, Project Graph, Project Memory, Visual Pipeline, HTTP client, Code Tours, Performance Observatory, Build Flow, Knowledge Map, Log Lens, Data Viewer, Env Inspector, Work Journal, Code Playground, Unicode Guard, Test Radar, Color Studio, Changelog Writer, Repo Weight, Port Monitor, Security Scanner, Security Lab)."
+description = "What VYRON learns about a project by reading it: the TODO and FIXME left in the code and their age, the secrets forgotten in it, the files that change most, which file uses which, what the team keeps in mind, its continuous integration, the requests of its .http files, its guided tours, what its commands cost, how its Rust build goes, who knows which part of its code, its logs made readable, its data files as tables, its .env files and the variables its code reads, what was done on it each day, snippets of code run at once, what makes its Git repository heavy, the ports its processes listen on (Code Radar, Hotspots, Project Graph, Project Memory, Visual Pipeline, HTTP client, Code Tours, Performance Observatory, Build Flow, Knowledge Map, Log Lens, Data Viewer, Env Inspector, Work Journal, Code Playground, Test Radar, Color Studio, Changelog Writer, Repo Weight, Port Monitor)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,6 +15,7 @@ vyron-core.workspace = true
 vyron-filesystem.workspace = true
 vyron-git.workspace = true
 vyron-deps.workspace = true
+vyron-security.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -23,9 +24,6 @@ yaml-rust2.workspace = true
 sysinfo.workspace = true
 ureq.workspace = true
 base64.workspace = true
-md-5.workspace = true
-sha1.workspace = true
-sha2.workspace = true
 spellbook.workspace = true
 flate2.workspace = true
 getrandom.workspace = true

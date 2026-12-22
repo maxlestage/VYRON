@@ -1,0 +1,27 @@
+[package]
+name = "vyron-security"
+description = "What keeps a project safe, read from its code and its sites, never by attacking: the secrets left in the code and in its Git history, the weaknesses of the code with their CWE and OWASP category, the threats of a model of threats, what a web site tells browsers about protecting its visitors, a site visited inside its origin, what a string holds layer after layer, and the characters that are not what they look like (Code Radar, Secret History, Security Scanner, Threat Model, Web Security Check, Security Lab, Decoder, Unicode Guard)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+vyron-core.workspace = true
+vyron-net.workspace = true
+vyron-filesystem.workspace = true
+vyron-git.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+jiff.workspace = true
+ureq.workspace = true
+base64.workspace = true
+md-5.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+
+[lints]
+workspace = true

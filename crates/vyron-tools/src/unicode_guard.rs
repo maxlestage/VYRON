@@ -1,5 +1,5 @@
 //! Unicode Guard: the characters of the code that are not what they look
-//! like, found across the project and put right (`vyron-insight`).
+//! like, found across the project and put right (`vyron-security`).
 
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::collections::BTreeMap;
@@ -7,12 +7,12 @@ use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::unicode::{Finding, Guard, Kind, Severity};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_security::unicode::{Finding, Guard, Kind, Severity};
 
 /// The Unicode Guard window.
 #[derive(Default)]
@@ -76,7 +76,7 @@ impl UnicodeGuardState {
         };
         let exclude = host.exclude();
         self.job = Some(Task::spawn("vyron-unicode", &host.repaint(), move |w| {
-            vyron_insight::unicode::scan(&root, &exclude, w.stop_flag())
+            vyron_security::unicode::scan(&root, &exclude, w.stop_flag())
         }));
     }
 
@@ -115,7 +115,7 @@ impl UnicodeGuardState {
             let Ok(text) = std::fs::read_to_string(&path) else {
                 continue;
             };
-            let new = vyron_insight::unicode::fixed(&text, &places);
+            let new = vyron_security::unicode::fixed(&text, &places);
             match std::fs::write(&path, new) {
                 Ok(()) => {
                     chars += places.len();

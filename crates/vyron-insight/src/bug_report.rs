@@ -5,9 +5,9 @@
 //! VYRON sends nothing: the issue opens in the browser, filled in, and the
 //! person sends it there, or copies the report.
 
-use crate::secrets;
 use regex::Regex;
 use std::sync::LazyLock;
+use vyron_security::secrets;
 
 /// Where issues are opened.
 pub const ISSUES: &str = "https://github.com/maxlestage/VYRON/issues/new";

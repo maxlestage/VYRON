@@ -1,6 +1,6 @@
 //! Security Lab: one's own web site audited in one click, simpler than
 //! the suites of penetration testers and without their attacks
-//! (`vyron-insight`'s `seclab`). Its pages visited inside its origin, every
+//! (`vyron-security`'s `seclab`). Its pages visited inside its origin, every
 //! answer read for what it gives away or forgets, the files that should
 //! never be public asked for, a grade; the site as a map, every request
 //! and its answer, sent again in the HTTP client, two answers compared, the
@@ -14,14 +14,14 @@ use crate::security_scanner::grade_colour;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
 use vyron_core::i18n::fill;
 use vyron_core::{Language, Strings};
-use vyron_insight::seclab::{self, Exchange, Issue, Severity, Strength, Tokens};
-use vyron_insight::websec::Report as WebReport;
 use vyron_panel::ai_job::AiJob;
 use vyron_panel::host::{Host, MarkdownView};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Ended, Task};
 use vyron_panel::tool::Tool;
+use vyron_security::seclab::{self, Exchange, Issue, Severity, Strength, Tokens};
+use vyron_security::websec::Report as WebReport;
 
 /// The tabs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -769,7 +769,7 @@ fn map_tab(ui: &mut Ui, s: &mut SecurityLabState, t: &Strings, colors: &Palette)
                 }
                 last = parts.clone();
                 let ex = &s.exchanges[i];
-                let issues = vyron_insight::seclab::passive(ex).len();
+                let issues = vyron_security::seclab::passive(ex).len();
                 ui.horizontal(|ui| {
                     ui.add_space(parts.len().saturating_sub(1) as f32 * 16.0);
                     ui.label(

@@ -6,13 +6,13 @@
 //! defence. Secret values never leave the machine: they are masked in the
 //! brief.
 
-use crate::assist::Severity;
 use crate::secrets;
 use regex::Regex;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use vyron_core::severity::Severity;
 use vyron_filesystem::exclude::Exclude;
 
 /// The six families of threats of STRIDE.

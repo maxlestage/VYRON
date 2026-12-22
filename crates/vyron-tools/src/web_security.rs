@@ -1,7 +1,7 @@
 //! Web Security Check: a site of one's own loaded once, as a browser
 //! would, its HTTPS, security headers, cookies, CORS and the versions it
 //! gives away checked, with a score and the configuration that fixes what
-//! is missing (`vyron-insight`). The model explains what each problem
+//! is missing (`vyron-security`). The model explains what each problem
 //! exposes and in which order to fix them.
 
 use crate::grade_colour;
@@ -9,13 +9,13 @@ use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level as LogLevel;
-use vyron_insight::websec::{self, Check, Level, Note, Report, Server};
 use vyron_panel::ai_job::AiJob;
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_security::websec::{self, Check, Level, Note, Report, Server};
 
 /// The Web Security Check window.
 #[derive(Default)]

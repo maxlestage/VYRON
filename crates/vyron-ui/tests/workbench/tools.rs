@@ -3066,7 +3066,7 @@ fn security_lab_has_a_title_and_advice_for_every_issue() {
         &vyron_core::i18n::EN,
         &vyron_core::i18n::ES,
     ] {
-        for id in vyron_insight::seclab::IDS {
+        for id in vyron_security::seclab::IDS {
             let (title, advice) = vyron_ui::security_lab::texts(strings, id);
             assert!(!title.is_empty() && advice.len() > 40, "{id}");
         }

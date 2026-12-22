@@ -30,8 +30,6 @@
 //!   Journal).
 //! - [`playground`]: a snippet of code run at once, in the language
 //!   chosen (Code Playground).
-//! - [`unicode`]: the characters of its code that are not what they look
-//!   like (Unicode Guard).
 //! - [`changelog`]: its commits since the last tag sorted into a
 //!   changelog, and its next version (Changelog Writer).
 //! - [`colors`]: the colours written in its code, those so close they
@@ -42,16 +40,6 @@
 //!   something else holds (Port Monitor).
 //! - [`repo_weight`]: what makes its Git repository heavy, its whole
 //!   history counted, and what to do about it (Repo Weight).
-//! - [`decoder`]: what a string holds, layer after layer, the claims of a
-//!   JSON Web Token, the kind of a hash, the hashes of a text (Decoder).
-//! - [`websec`]: what one of its web sites tells browsers about protecting
-//!   its visitors: HTTPS, security headers, cookies, CORS, and the
-//!   configuration that fixes what is missing (Web Security Check).
-//! - [`security`]: the weaknesses of its own code, each with its CWE and
-//!   its category of the OWASP Top 10, and a score (Security Scanner).
-//! - [`seclab`]: one of its web sites visited inside its origin, every
-//!   answer read for what it gives away or forgets, the files that should
-//!   never be public asked for, its session tokens measured (Security Lab).
 //! - [`test_radar`]: its tests run, read as they pass and kept run after
 //!   run: what broke, what is slow, what is flaky (Test Radar).
 
@@ -62,7 +50,6 @@ pub mod build_flow;
 pub mod changelog;
 pub mod colors;
 pub mod data;
-pub mod decoder;
 pub mod env;
 pub mod graph;
 pub mod health;
@@ -82,16 +69,9 @@ pub mod radar;
 pub mod release;
 pub mod repo_weight;
 pub mod runs;
-pub mod seclab;
-pub mod secret_history;
-pub mod secrets;
-pub mod security;
 pub mod spell;
 pub mod test_radar;
-pub mod threat;
 pub mod tours;
-pub mod unicode;
-pub mod websec;
 
 use std::path::{Path, PathBuf};
 use vyron_core::pattern;

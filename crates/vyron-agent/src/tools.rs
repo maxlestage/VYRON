@@ -563,7 +563,7 @@ impl Workspace {
         let mut shown = first - 1;
         for (i, line) in lines[first - 1..last].iter().enumerate() {
             // The secrets a file holds are not for the model.
-            let line = vyron_insight::secrets::mask(line);
+            let line = vyron_security::secrets::mask(line);
             let row = format!("{:>width$}  {line}\n", first + i);
             if out.len() + row.len() > READ_CHARS {
                 break;
@@ -725,7 +725,7 @@ impl Workspace {
                     let shown = if crate::is_private(&rel) {
                         "(a private file: read it to see it, with the person's yes)".to_owned()
                     } else {
-                        vyron_insight::secrets::mask(m.text.trim())
+                        vyron_security::secrets::mask(m.text.trim())
                     };
                     out.push(format!("{rel}:{}: {shown}", m.line + 1));
                 }
@@ -1137,7 +1137,7 @@ impl Workspace {
         // The secrets a command prints are not for the model either.
         let printed: String = plain(&String::from_utf8_lossy(&bytes))
             .lines()
-            .map(|l| vyron_insight::secrets::mask(l) + "\n")
+            .map(|l| vyron_security::secrets::mask(l) + "\n")
             .collect();
         let printed = shorten(&printed, OUTPUT_CHARS);
         let head = match ended {

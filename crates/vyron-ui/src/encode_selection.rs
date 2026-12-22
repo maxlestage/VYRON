@@ -4,7 +4,7 @@
 use crate::workbench::Workbench;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::decoder::{self, Step};
+use vyron_security::decoder::{self, Step};
 
 /// The text decoded once, its spaces around kept; None when it does not
 /// look encoded, or holds bytes that are not text.

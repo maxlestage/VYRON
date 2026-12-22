@@ -5664,6 +5664,7 @@ dependencies = [
  "vyron-filesystem",
  "vyron-git",
  "vyron-insight",
+ "vyron-security",
 ]
 
 [[package]]
@@ -5841,12 +5842,9 @@ dependencies = [
  "flate2",
  "getrandom 0.4.4",
  "jiff",
- "md-5",
  "regex",
  "serde",
  "serde_json",
- "sha1 0.11.0",
- "sha2 0.11.3",
  "spellbook",
  "sysinfo",
  "ureq",
@@ -5855,6 +5853,7 @@ dependencies = [
  "vyron-filesystem",
  "vyron-git",
  "vyron-net",
+ "vyron-security",
  "yaml-rust2",
 ]
 
@@ -5890,6 +5889,7 @@ dependencies = [
  "vyron-core",
  "vyron-insight",
  "vyron-panel",
+ "vyron-security",
 ]
 
 [[package]]
@@ -5959,6 +5959,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "vyron-security"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "jiff",
+ "md-5",
+ "regex",
+ "serde_json",
+ "sha1 0.11.0",
+ "sha2 0.11.3",
+ "ureq",
+ "vyron-core",
+ "vyron-filesystem",
+ "vyron-git",
+ "vyron-net",
+]
+
+[[package]]
 name = "vyron-security-toolkit"
 version = "0.1.0"
 dependencies = [
@@ -6011,6 +6029,7 @@ dependencies = [
  "vyron-git",
  "vyron-insight",
  "vyron-panel",
+ "vyron-security",
  "vyron-settings",
 ]
 
@@ -6050,6 +6069,7 @@ dependencies = [
  "vyron-nvim-view",
  "vyron-panel",
  "vyron-panels",
+ "vyron-security",
  "vyron-security-toolkit",
  "vyron-settings",
  "vyron-terminal",

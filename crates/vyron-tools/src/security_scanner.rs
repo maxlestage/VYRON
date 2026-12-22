@@ -1,14 +1,13 @@
 //! Security Scanner: the weaknesses of the project's own code, each with
 //! its CWE, its category of the OWASP Top 10 and how to fix it; the model
 //! explains one in its context or proposes a fix, read before it is
-//! applied (`vyron-insight`).
+//! applied (`vyron-security`).
 
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::security::{Finding, OWASP, Report, Severity};
 use vyron_panel::ai_job::AiJob;
 use vyron_panel::host::Host;
 use vyron_panel::host::MarkdownView;
@@ -16,6 +15,7 @@ use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_security::security::{Finding, OWASP, Report, Severity};
 
 /// How many lines around a finding are sent to the model.
 const AROUND: usize = 6;
@@ -258,7 +258,7 @@ impl SecurityScannerState {
         };
         let exclude = host.exclude();
         self.job = Some(Task::spawn("vyron-security", &host.repaint(), move |w| {
-            vyron_insight::security::scan(&root, &exclude, w.stop_flag())
+            vyron_security::security::scan(&root, &exclude, w.stop_flag())
         }));
     }
 
@@ -994,7 +994,7 @@ mod tests {
     fn every_rule_has_its_words() {
         for locale in vyron_core::i18n::Locale::ALL {
             let t = locale.strings();
-            for rule in vyron_insight::security::RULES.iter() {
+            for rule in vyron_security::security::RULES.iter() {
                 let (name, advice) = texts(t, rule.id);
                 assert!(!name.is_empty() && !advice.is_empty(), "{}", rule.id);
             }

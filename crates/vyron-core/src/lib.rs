@@ -8,7 +8,8 @@
 //! - [`language`]: the programming language of a file, from its name;
 //! - [`log`]: the log of the application, shown in the Output panel;
 //! - [`pattern`]: the regular expressions written in VYRON's code, compiled;
-//! - [`severity`]: how much a finding matters, for all that finds;
+//! - [`severity`]: how much a finding matters (review, threat model, health
+//!   of the project);
 //! - [`crash`]: the report written when VYRON panics.
 
 pub mod command;

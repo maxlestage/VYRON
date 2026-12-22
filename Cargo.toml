@@ -38,6 +38,7 @@ vyron-editor-view = { path = "crates/vyron-editor-view" }
 vyron-panels = { path = "crates/vyron-panels" }
 vyron-markdown = { path = "crates/vyron-markdown" }
 vyron-tools = { path = "crates/vyron-tools" }
+vyron-security = { path = "crates/vyron-security" }
 vyron-security-toolkit = { path = "crates/vyron-security-toolkit" }
 vyron-update = { path = "crates/vyron-update" }
 vyron-net = { path = "crates/vyron-net" }

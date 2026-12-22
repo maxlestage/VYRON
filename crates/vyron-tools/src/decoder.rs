@@ -1,19 +1,19 @@
 //! Decoder: a pasted text with its layers of encoding taken off one by
 //! one, the JSON Web Token it may be and what is wrong with it, the kind of
 //! hash it looks like, the date behind a number, and its own hashes
-//! (`vyron-insight`). The model, on request, explains what it holds and how
+//! (`vyron-security`). The model, on request, explains what it holds and how
 //! to protect it.
 
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::decoder::{self, Jwt, JwtWarning, Layer, Step};
 use vyron_panel::ai_job::AiJob;
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::tool::Tool;
+use vyron_security::decoder::{self, Jwt, JwtWarning, Layer, Step};
 
 /// How much of the input is read (the rest is left out).
 const LIMIT: usize = 64 * 1024;

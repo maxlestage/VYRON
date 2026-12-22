@@ -2,11 +2,11 @@
 //! `XXX`, `BUG`), when they were written and by whom, and the secrets
 //! forgotten in the code.
 
-use crate::secrets::{self, Secret};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use vyron_filesystem::exclude::Exclude;
+use vyron_security::secrets::{self, Secret};
 
 /// The kinds of notes, the most urgent first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

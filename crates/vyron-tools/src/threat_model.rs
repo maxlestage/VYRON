@@ -12,7 +12,6 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::severity::Severity;
-use vyron_insight::threat::{self, Brief, Stride, Threat};
 use vyron_panel::ai_job::AiJob;
 use vyron_panel::ai_job::writing;
 use vyron_panel::chrome::primary;
@@ -21,6 +20,7 @@ use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_security::threat::{self, Brief, Stride, Threat};
 
 /// The Threat Model window; `true` when the person closed it.
 #[derive(Default)]

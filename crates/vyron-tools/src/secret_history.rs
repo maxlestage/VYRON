@@ -1,5 +1,5 @@
 //! Secret History: the keys, tokens and passwords that a commit of the Git
-//! history ever added (`vyron-insight`), even those deleted from the code
+//! history ever added (`vyron-security`), even those deleted from the code
 //! since: still in every clone, they must be revoked. The model writes how
 //! to revoke each one with its service; the plan to clean the history is
 //! one copy away.
@@ -9,7 +9,6 @@ use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::secret_history::{self, Leak, Report};
 use vyron_panel::ai_job::AiJob;
 use vyron_panel::ai_job::writing;
 use vyron_panel::chrome::primary;
@@ -18,6 +17,7 @@ use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_security::secret_history::{self, Leak, Report};
 
 /// What a reading of the history gives.
 type Reading = Result<Report, String>;

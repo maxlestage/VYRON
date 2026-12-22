@@ -204,7 +204,7 @@ pub fn personal(text: &str) -> Vec<Personal> {
     }
     if text
         .lines()
-        .any(|l| !vyron_insight::secrets::find(l).is_empty())
+        .any(|l| !vyron_security::secrets::find(l).is_empty())
     {
         out.push(Personal::Secret);
     }

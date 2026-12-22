@@ -6,8 +6,8 @@ use egui::Color32;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::severity::Severity;
-use vyron_insight::secrets::Secret;
 use vyron_panel::look::Palette;
+use vyron_security::secrets::Secret;
 
 pub mod build_flow;
 pub mod changelog_writer;
@@ -49,7 +49,7 @@ pub fn severity_colour(s: Severity, colors: &Palette) -> Color32 {
 
 /// What a secret is, in the language of the interface.
 pub fn secret_name(s: &Secret, t: &Strings) -> String {
-    use vyron_insight::secrets::What;
+    use vyron_security::secrets::What;
     match s.what {
         What::Key => fill(t.rd_key, &[&s.service]),
         What::Token => fill(t.rd_token, &[&s.service]),
