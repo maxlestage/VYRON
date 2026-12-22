@@ -7,6 +7,7 @@
 //! - [`i18n`]: the languages of the interface (French, English, Spanish);
 //! - [`language`]: the programming language of a file, from its name;
 //! - [`log`]: the log of the application, shown in the Output panel;
+//! - [`pattern`]: the regular expressions written in VYRON's code, compiled;
 //! - [`crash`]: the report written when VYRON panics.
 
 pub mod command;
@@ -18,6 +19,7 @@ pub mod language;
 pub mod links;
 pub mod log;
 pub mod paths;
+pub mod pattern;
 mod plain;
 pub mod regex_lab;
 pub mod search;

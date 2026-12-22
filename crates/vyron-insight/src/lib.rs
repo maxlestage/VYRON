@@ -89,7 +89,6 @@ pub mod ml_runs;
 pub mod models;
 pub mod notebook;
 pub mod observatory;
-mod pattern;
 pub mod pipeline;
 pub mod playground;
 pub mod ports;
@@ -110,6 +109,7 @@ pub mod unicode;
 pub mod websec;
 
 use std::path::{Path, PathBuf};
+use vyron_core::pattern;
 
 /// Where `root` is in the repository at `repo`: `crates/app` for a project
 /// opened in a folder of the repository, empty for its root. Links in the

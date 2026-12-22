@@ -1,16 +1,16 @@
-//! The regular expressions written in the code of this crate.
+//! The regular expressions written in the code of VYRON.
 
 use regex::Regex;
 
-/// A regular expression written in this crate's code, compiled.
+/// A regular expression written in VYRON's code, compiled.
 ///
 /// It cannot fail for a person: the pattern is a literal of the code, the
 /// same at each run, and the test `every_fixed_pattern_compiles` compiles
-/// every one of them (those given here directly, and those of the tables
-/// of rules, which their own tests compile whole). A pattern that does not
-/// compile is a mistake of VYRON's code, found by the tests, never by a
-/// person.
-pub(crate) fn fixed(pattern: &str) -> Regex {
+/// every one of them, in every crate (those given here directly, and those
+/// of the tables of rules, which their own tests compile whole). A pattern
+/// that does not compile is a mistake of VYRON's code, found by the tests,
+/// never by a person.
+pub fn fixed(pattern: &str) -> Regex {
     match Regex::new(pattern) {
         Ok(re) => re,
         Err(e) => panic!("a pattern of VYRON's code does not compile: {e}"),
@@ -70,14 +70,18 @@ mod tests {
 
     #[test]
     fn every_fixed_pattern_compiles() {
+        // Every crate of VYRON: the sources beside this one's.
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut files = Vec::new();
-        sources(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
-            &mut files,
-        );
+        for entry in std::fs::read_dir(crates).unwrap().flatten() {
+            let src = entry.path().join("src");
+            if src.is_dir() {
+                sources(&src, &mut files);
+            }
+        }
         let mut checked = 0;
         for (path, text) in &files {
-            if path.ends_with("pattern.rs") {
+            if Path::new(path).ends_with("vyron-core/src/pattern.rs") {
                 continue; // Its own test of a broken pattern.
             }
             for (at, _) in text.match_indices("pattern::fixed(") {
