@@ -26,6 +26,8 @@ cargo deny check
 
 Cada envío comprueba el formato, las dependencias (`cargo deny`: ningún fallo conocido, ninguna versión retirada, las licencias y fuentes de `deny.toml`), pasa Clippy y los tests (algunos manejan la ventana: clics, teclas, escritura), y luego compila VYRON y sus instaladores para Linux, Windows y macOS. `scripts/mesures.sh ruta/a/vyron` mide el procesador, la memoria y el tiempo de los fotogramas con archivos de prueba; `scripts/chiffres.sh > docs/chiffres.md` vuelve a contar los commits, los crates, las líneas y los tests.
 
+La CI queda en rojo si un programa pesa más de un 3 % por encima del tamaño guardado en `packaging/tailles.txt`: si tiene un motivo para crecer, escribe ahí su nuevo tamaño.
+
 ## Publicar una versión
 
 ```sh

@@ -51,9 +51,9 @@ egui_kittest = "0.38"
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"
 serde_json = "1.0.157"
-jiff = "1.1.0"
-tracing = "0.1.44"
-tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+jiff = "1.1.1"
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 directories = "6.0.0"
 keyring = "4.2.0"
 rmpv = "1.3.1"
@@ -63,10 +63,10 @@ rfd = "0.18.0"
 proptest = "1.12.0"
 regex = "1.13.2"
 png = "0.18.1"
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 postgres = "0.19.15"
 mysql = { version = "28.0.4", default-features = false, features = ["minimal-rust", "rustls-tls"] }
-rustls = "0.23.48"
+rustls = "0.23.49"
 rustls-platform-verifier = "0.7.1"
 tokio-postgres-rustls = "0.14.0"
 regex-syntax = "0.8.12"
@@ -83,7 +83,7 @@ sha1 = "0.11.0"
 sha2 = "0.11.3"
 ureq = { version = "3.6.0", default-features = false, features = ["rustls", "platform-verifier"] }
 sys-locale = "0.3.2"
-rustix = { version = "1.1.6", default-features = false, features = ["std", "process"] }
+rustix = { version = "1.1.7", default-features = false, features = ["std", "process"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

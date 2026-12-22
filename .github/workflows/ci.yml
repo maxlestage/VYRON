@@ -339,6 +339,23 @@ jobs:
           if (Test-Path $exe) { Write-Error "$exe is still there"; exit 1 }
           Write-Output "installed, found and removed"
 
+  # The size of the programs, followed from build to build: more than 3 %
+  # bigger than packaging/tailles.txt says is red here. No other job waits
+  # for this one: the installers are made and a release goes out all the same.
+  size:
+    name: Size of the programs
+    needs: build
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: vyron-*
+          path: packages
+      - name: No program grew without a word about it
+        run: scripts/taille.sh packages
+
   # A tag vX.Y.Z (scripts/release.sh) becomes a GitHub release once
   # everything above has passed: the programs (.tar.gz, .zip), the
   # installers, their SHA256SUMS, and notes written from the commits since

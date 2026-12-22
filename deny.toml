@@ -38,7 +38,8 @@ allow = [
 [licenses.private]
 ignore = true
 
-# Several versions of one crate are allowed for now (B-07 lowers them);
+# Several versions of one crate are allowed: each pair comes from crates
+# VYRON does not write (docs/feuille-de-route-3.0.md, B-07, says which);
 # a crate that is never wanted is denied here.
 [bans]
 multiple-versions = "allow"

@@ -1,0 +1,10 @@
+# The size of the program in each package, in bytes: the one it had when
+# this file was last changed. scripts/taille.sh, run by the CI on each
+# build, prints how far the new one is from it, and is red when it
+# is more than 3 % bigger. A program that has a reason to grow gets its new
+# size here, in the commit that makes it grow; one that shrinks, too.
+linux-x86_64 68900240
+linux-arm64 58234128
+windows-x86_64 67692544
+macos-arm64 50615920
+macos-x86_64 57449832
