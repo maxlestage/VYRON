@@ -21,7 +21,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use vyron_lsp::{frame, read_message};
+use vyron_core::messages::{frame, read_message};
 
 /// What came from an adapter.
 #[derive(Debug, Clone, PartialEq)]

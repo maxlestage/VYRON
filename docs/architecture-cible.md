@@ -62,9 +62,9 @@ Pour chacune : son rôle, sa taille (code, et tests à part quand il y en a), ce
 
 **`vyron-highlight`** · la coloration, un petit analyseur par langage · 4 951 lignes, 13 tests. Gêne : `syntax` est une table de 2 565 lignes en code (B-06) ; 13 tests pour 70 langages. Cible : la table en données ; un test par famille de langages. *Fait le 22/12/2026 (B-06) : les langages sont dans `languages.toml`, lu à la construction, et un test vérifie les couleurs annoncées de chacun.*
 
-**`vyron-lsp`** · le protocole des serveurs de langage · 4 209 lignes et 745 de tests. Gêne : `servers::for_language` est une table de 816 lignes (B-06) ; `which` (trouver un programme) y vit alors que `vyron-dap` en a besoin. Cible : la table en données ; `which` dans `vyron-core` (B-10). *La table est faite le 22/12/2026 (B-06) : les serveurs sont dans `servers.toml`, lu à la construction. Reste `which`.*
+**`vyron-lsp`** · le protocole des serveurs de langage · 4 209 lignes et 745 de tests. Gêne : `servers::for_language` est une table de 816 lignes (B-06) ; `which` (trouver un programme) y vit alors que `vyron-dap` en a besoin. Cible : la table en données ; `which` dans `vyron-core` (B-10). *La table est faite le 22/12/2026 (B-06) : les serveurs sont dans `servers.toml`, lu à la construction. `which` est dans `vyron-core` depuis B-10.*
 
-**`vyron-dap`** · le protocole des débogueurs · 1 009 lignes et 572 de tests. Gêne : dépend de `vyron-lsp` pour `which` seulement ; 7 fils écrits à la main. Cible : ne dépend plus que de `vyron-core` (B-10) ; ses fils passent aux tâches communes (B-01).
+**`vyron-dap`** · le protocole des débogueurs · 1 009 lignes et 572 de tests. Gêne : dépend de `vyron-lsp` pour `which` seulement ; 7 fils écrits à la main. Cible : ne dépend plus que de `vyron-core` (B-10) ; ses fils passent aux tâches communes (B-01). *Fait le 22/12/2026 : il ne dépend que de `vyron-core`, où sont aussi les messages encadrés que les deux protocoles partagent.*
 
 **`vyron-deps`** · dépendances, versions, vulnérabilités · 1 818 lignes, 10 tests. Passe par `vyron-net` depuis B-02 ; cible : inchangée.
 
@@ -98,7 +98,7 @@ Une étape par groupe, sans rien changer pour l'utilisateur ; à la fin, `vyron-
 
 **`vyron-panels`** · Git, historique, terminal, débogueur, assistant, agent, extensions · 5 963 lignes, 16 tests, 15 crates en dépendance. Cible : un test par panneau sur ce qu'il garde (B-11) ; les dépendances suivent B-05. *Depuis le 22/12/2026 (B-05, étape 5), 9 152 lignes et 36 tests : elle porte aussi la lecture des carnets (`ipynb`), l'envoi des requêtes `.http`, ce que les outils d'IA lisent dans les réponses (`assist`), le rapport de bogue et le serveur de l'aperçu web (`live`), dont les fenêtres sont dans `vyron-ui` ; elle dépend pour cela de `vyron-net` et de `vyron-security`.*
 
-**Les studios** : **`vyron-database-studio`** (2 471 lignes, **2 tests**), **`vyron-game-studio`** (2 230 lignes, 7 tests, avec sa logique depuis B-05), **`vyron-model-studio`** (4 703 lignes, 20 tests, avec sa logique depuis B-05), **`vyron-security-toolkit`** (6 524 lignes, 41 tests, avec sa logique depuis B-05 ; ne dépend plus de `vyron-insight`). Cible : chacun porte toute sa logique (B-05) et a au moins un test par écran (B-11) ; `vyron-database-studio` ne dépend plus de `vyron-git` (B-10).
+**Les studios** : **`vyron-database-studio`** (2 471 lignes, **2 tests**), **`vyron-game-studio`** (2 230 lignes, 7 tests, avec sa logique depuis B-05), **`vyron-model-studio`** (4 703 lignes, 20 tests, avec sa logique depuis B-05), **`vyron-security-toolkit`** (6 524 lignes, 41 tests, avec sa logique depuis B-05 ; ne dépend plus de `vyron-insight`). Cible : chacun porte toute sa logique (B-05) et a au moins un test par écran (B-11) ; `vyron-database-studio` ne dépend plus de `vyron-git` (B-10, fait le 22/12/2026).
 
 ### L'assemblage (couche 4)
 
@@ -131,7 +131,7 @@ Le test `crates/vyron-core/tests/layers.rs` lit ce schéma, puis les `Cargo.toml
 
 Trois règles qui vont avec :
 
-1. **Les couches sont vérifiées** (B-08) : un test lit les `Cargo.toml` des crates et refuse toute dépendance vers une couche au-dessus. Les écarts d'aujourd'hui (`vyron-dap` → `vyron-lsp`… ; `vyron-panel` → `vyron-ai` et `vyron-editor-view` → `vyron-insight` ont disparu le 22/12/2026 avec B-05) sont listés dans le test comme exceptions ; la liste ne peut que raccourcir, et chaque point qui en retire une le note au journal.
+1. **Les couches sont vérifiées** (B-08) : un test lit les `Cargo.toml` des crates et refuse toute dépendance vers une couche au-dessus. Il n'y a plus d'écart : `vyron-panel` → `vyron-ai` et `vyron-editor-view` → `vyron-insight` ont disparu le 22/12/2026 avec B-05, `vyron-dap` → `vyron-lsp` le même jour avec B-10. La liste des exceptions du test est vide, et doit le rester.
 2. **Une seule façon de faire les choses communes** : les tâches de fond (`vyron_panel::task`, B-01), le client HTTP (`vyron-net`, B-02), l'hôte des panneaux (`Host`) pour parler à la fenêtre.
 3. **Une crate se juge à ce qu'elle sert** : comprendre le code (`vyron-understand`), le garder sûr (`vyron-security`), l'écrire (`vyron-editor`, `vyron-editor-view`, `vyron-lsp`, `vyron-agent`) ; ce qui n'en relève pas va dans un studio ou un outil, qui pourront devenir des extensions un jour sans rien changer au reste.
 
@@ -140,7 +140,7 @@ Trois règles qui vont avec :
 - **B-05 précisé** : la répartition de `vyron-insight` ci-dessus, une étape par groupe (studios, boîte à outils, sécurité, comprendre, le reste) ; `vyron-panel` sans `vyron-ai`.
 - **B-08 · Les couches vérifiées** : le test des couches, avec ses exceptions qui ne peuvent que diminuer.
 - **B-09 · Le moteur de texte rangé** : `buffer.rs` (5 467 lignes) en modules par famille, aucun au-dessus de 1 000 lignes, la même API et les mêmes tests. *Fait le 22/12/2026.*
-- **B-10 · Les détours supprimés** : `which` dans `vyron-core`, `vyron-dap` sans `vyron-lsp`, `vyron-editor-view` sans `vyron-insight`, `vyron-database-studio` sans `vyron-git`.
+- **B-10 · Les détours supprimés** : `which` dans `vyron-core`, `vyron-dap` sans `vyron-lsp`, `vyron-editor-view` sans `vyron-insight`, `vyron-database-studio` sans `vyron-git`. *Fait le 22/12/2026.*
 - **B-11 · Des tests à la mesure des vues** : au moins un test par outil de `vyron-tools`, par panneau de `vyron-panels` et par écran de studio, sur ce qu'il montre, avec le faux hôte.
 
 L'analyse extérieure proposait aussi de pousser l'intelligence du projet, un agent plus autonome, des extensions stables et un écosystème. C'est déjà l'objet des étapes C (comprendre le code) et D (s'ouvrir), dans cet ordre, une fois l'architecture consolidée.

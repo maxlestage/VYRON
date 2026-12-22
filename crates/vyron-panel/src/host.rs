@@ -73,6 +73,9 @@ pub trait Host {
     fn replace_document_text(&mut self, path: &Path, text: &str) -> bool;
     /// The Git repository of the project, when it has one.
     fn git_repo(&self) -> Option<vyron_git::Repo>;
+    /// What gives the folders Git ignores under a folder. It runs Git: call
+    /// it on a thread.
+    fn ignored_folders(&self) -> fn(&Path) -> Vec<PathBuf>;
     /// The folder of the saves kept on this computer, when the settings
     /// keep them.
     fn history_dir(&self) -> Option<PathBuf>;

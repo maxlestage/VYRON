@@ -5653,6 +5653,7 @@ dependencies = [
  "regex",
  "regex-syntax",
  "serde",
+ "serde_json",
  "sys-locale",
  "toml",
 ]
@@ -5663,7 +5664,6 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "vyron-core",
- "vyron-lsp",
 ]
 
 [[package]]
@@ -5674,7 +5674,6 @@ dependencies = [
  "vyron-core",
  "vyron-db",
  "vyron-filesystem",
- "vyron-git",
  "vyron-panel",
 ]
 

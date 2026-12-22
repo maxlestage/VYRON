@@ -251,6 +251,14 @@ pub fn user_name(dir: &Path) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// The folders under `dir` that Git ignores as folders, as
+/// [`Repo::ignored_folders`] gives them; none outside a repository.
+pub fn ignored_folders(dir: &Path) -> Vec<PathBuf> {
+    Repo::discover(dir)
+        .map(|r| r.ignored_folders(dir))
+        .unwrap_or_default()
+}
+
 /// The address the person signs their commits with, in `dir`:
 /// `user.email` of the configuration of git. None when it is not set.
 pub fn user_email(dir: &Path) -> Option<String> {
@@ -1235,6 +1243,7 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
         // The folder, not what is inside; `logs/` holds only ignored files,
         // but no rule ignores the folder itself: it is not given.
         assert_eq!(repo.ignored_folders(&dir), [dir.join("out")]);
+        assert_eq!(ignored_folders(&dir), [dir.join("out")]);
         // From a folder inside: only what is under it, from there.
         assert_eq!(
             repo.ignored_folders(&dir.join("out")),

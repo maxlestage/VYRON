@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use vyron_core::Language;
+use vyron_core::process::which;
 
 /// How to install a server, by system.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -231,33 +232,6 @@ pub fn missing_component(program: &str, why: &str) -> Option<MissingComponent> {
         toolchain: toolchain.to_owned(),
         command: format!("rustup component add {program} --toolchain {toolchain}"),
     })
-}
-
-/// The full path of a program, looked for in `PATH` and the usual folders.
-pub fn which(program: &str) -> Option<PathBuf> {
-    let given = Path::new(program);
-    if given.is_absolute() {
-        return given.is_file().then(|| given.to_path_buf());
-    }
-    let extensions: Vec<String> = if cfg!(windows) {
-        std::env::var("PATHEXT")
-            .unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".into())
-            .split(';')
-            .map(|e| e.to_ascii_lowercase())
-            .chain([String::new()])
-            .collect()
-    } else {
-        vec![String::new()]
-    };
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&path)
-        .chain(vyron_core::process::usual_folders())
-        .flat_map(|dir| {
-            extensions
-                .iter()
-                .map(move |e| dir.join(format!("{program}{e}")))
-        })
-        .find(|p| p.is_file())
 }
 
 /// The root of the project of a file, for a server: the nearest folder

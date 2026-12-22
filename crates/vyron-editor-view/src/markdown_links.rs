@@ -134,9 +134,7 @@ pub fn follow_on_disk(
 ) -> OnDisk {
     const MOST: u64 = 2_000_000;
     // The folders Git leaves out whole: built, downloaded, not written.
-    let skip = vyron_git::Repo::discover(scope)
-        .map(|r| r.ignored_folders(scope))
-        .unwrap_or_default();
+    let skip = vyron_git::ignored_folders(scope);
     let mut done = OnDisk::default();
     for file in all_markdown_files(scope, &skip, looked, cancel) {
         if cancel.load(Ordering::Relaxed) {

@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 use vyron_core::Language;
-use vyron_lsp::servers::which;
+use vyron_core::process::which;
 
 /// The debuggers VYRON knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

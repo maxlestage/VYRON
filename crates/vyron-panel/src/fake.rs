@@ -101,6 +101,9 @@ impl Host for Fake {
     fn git_repo(&self) -> Option<vyron_git::Repo> {
         None
     }
+    fn ignored_folders(&self) -> fn(&Path) -> Vec<PathBuf> {
+        |root| vec![root.join("ignored")]
+    }
     fn history_dir(&self) -> Option<PathBuf> {
         None
     }

@@ -543,7 +543,7 @@ pub fn offer_for(language: Language) -> Option<Offer> {
         let missing_tool = command
             .as_deref()
             .map(servers::tool_of)
-            .filter(|t| servers::which(t).is_none())
+            .filter(|t| vyron_core::process::which(t).is_none())
             .map(str::to_owned);
         Offer {
             spec,

@@ -116,6 +116,10 @@ impl Host for Workbench {
         self.git.state.repo.clone()
     }
 
+    fn ignored_folders(&self) -> fn(&Path) -> Vec<PathBuf> {
+        vyron_git::ignored_folders
+    }
+
     fn history_dir(&self) -> Option<PathBuf> {
         self.paths
             .as_ref()

@@ -93,6 +93,8 @@ fn diagnostic(uri: &Value) -> Value {
 /// - `ok`: answers everything with `null`;
 /// - `hang-init`: never answers, not even `initialize`;
 /// - `hang`: answers `initialize`, then nothing;
+/// - `behind`: keeps the answer to its first help on hover until the second
+///   is asked, and gives it just before the answer to that one;
 /// - `invalid-json`: answers each request with a body that is not JSON;
 /// - `huge-length`: answers a request with a length of 100 GB;
 /// - `huge-header`: answers a request with a header line of 64 MB;
@@ -129,7 +131,8 @@ pub fn serve(scenario: &str) {
     let mut changes = (0usize, 0usize);
     let mut opened = Value::Null;
     let mut symbol_asks = 0;
-    while let Some(message) = vyron_lsp::read_message(&mut input) {
+    let mut held: Option<Value> = None;
+    while let Some(message) = vyron_core::messages::read_message(&mut input) {
         let id = message.get("id").cloned();
         let method = message["method"].as_str().unwrap_or_default().to_owned();
         let answer = |out: &mut std::io::Stdout, result: Value| {
@@ -311,6 +314,16 @@ pub fn serve(scenario: &str) {
         }
         match scenario {
             "ok" => answer(&mut out, Value::Null),
+            "behind" if method == "textDocument/hover" => {
+                if let Some(late) = held.take() {
+                    let late = json!({ "jsonrpc": "2.0", "id": late, "result": "late" });
+                    send(&mut out, &late);
+                    answer(&mut out, Value::Null);
+                } else {
+                    held = id.clone();
+                }
+            }
+            "behind" => answer(&mut out, Value::Null),
             "invalid-json" => {
                 if let Some(id) = &id {
                     let body = format!("{{\"jsonrpc\":\"2.0\",\"id\":{id},\"result\":{{\"broken");

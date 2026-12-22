@@ -53,13 +53,9 @@ const SAME_LAYER: &[(&str, &str, &str)] = &[
     ("vyron-editor-view", "vyron-markdown", "the preview"),
 ];
 
-/// The links that break the rule today, and the point of the roadmap that
-/// removes them. Never add one: move the code instead.
-const EXCEPTIONS: &[(&str, &str, &str)] = &[(
-    "vyron-dap",
-    "vyron-lsp",
-    "B-10: finding a program goes to vyron-core",
-)];
+/// The links that break the rule, and the point of the roadmap that removes
+/// them: none since B-10. Never add one: move the code instead.
+const EXCEPTIONS: &[(&str, &str, &str)] = &[];
 
 /// The dependencies of each crate on the others.
 type Links = BTreeMap<String, BTreeSet<String>>;
@@ -222,10 +218,13 @@ fn a_link_that_goes_up_or_sideways_is_refused() {
 fn a_link_that_is_gone_leaves_the_lists_and_a_new_crate_has_a_layer() {
     let (layers, links) = (drawn(), links());
     let mut without = links.clone();
-    without.get_mut("vyron-dap").unwrap().remove("vyron-lsp");
+    without
+        .get_mut("vyron-agent")
+        .unwrap()
+        .remove("vyron-security");
     assert_eq!(
         faults(&layers, &without),
-        ["vyron-dap no longer depends on vyron-lsp: remove it from the lists"]
+        ["vyron-agent no longer depends on vyron-security: remove it from the lists"]
     );
     let mut more = links;
     more.insert("vyron-new".to_owned(), BTreeSet::new());

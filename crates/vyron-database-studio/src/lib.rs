@@ -347,14 +347,13 @@ impl DatabaseStudioState {
             // interface wait. Folders Git ignores are left out.
             state.found.clear();
             state.cut = None;
+            let ignored = app.ignored_folders();
             state.finding = root.clone().map(|root| {
                 let search = Arc::new(vyron_db::Search::default());
                 let seen = search.clone();
                 let thread = Thread::start(
                     move |_| {
-                        let skip = vyron_git::Repo::discover(&root)
-                            .map(|r| r.ignored_folders(&root))
-                            .unwrap_or_default();
+                        let skip = ignored(&root);
                         vyron_db::find_in(&root, &skip, &seen, vyron_db::MAX_LOOKED)
                     },
                     wake,
@@ -1822,6 +1821,31 @@ mod tests {
             !state.reading()
         });
         assert_eq!(state.tables, Some(Err("lost".to_owned())));
+    }
+
+    #[test]
+    fn a_database_in_a_folder_git_ignores_is_not_proposed() {
+        let root = std::env::temp_dir().join(format!("vyron-dbs-skip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for folder in ["data", "ignored"] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+            std::fs::write(root.join(folder).join("shop.db"), b"SQLite format 3\0").unwrap();
+        }
+        // The window of the tests says that Git ignores `ignored`.
+        let app = vyron_panel::fake::Fake {
+            root: Some(root.clone()),
+            ..Default::default()
+        };
+        let mut state = DatabaseStudioState::default();
+        state.show(&app);
+        let start = std::time::Instant::now();
+        while state.finding.is_some() && start.elapsed().as_secs() < 10 {
+            state.take_found();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let found: Vec<_> = state.found.iter().map(|(_, file)| file.clone()).collect();
+        assert_eq!(found, [PathBuf::from("data/shop.db")]);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

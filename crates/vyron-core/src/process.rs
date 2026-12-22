@@ -1,27 +1,61 @@
 //! The programs of the computer: where one is, and how to stop one with
 //! all it started.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// Where `program` is, from the folders of `PATH`.
-pub fn find(program: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
-    let suffixes: Vec<String> = if cfg!(windows) {
-        let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".EXE;.CMD;.BAT".into());
-        exts.split(';').map(|e| e.to_ascii_lowercase()).collect()
-    } else {
-        vec![String::new()]
-    };
-    for dir in std::env::split_paths(&path) {
-        for s in &suffixes {
-            let p = dir.join(format!("{program}{s}"));
-            if p.is_file() {
-                return Some(p);
-            }
-        }
+/// The endings of the programs on this system, in their order: none but on
+/// Windows.
+fn endings() -> Vec<String> {
+    if !cfg!(windows) {
+        return vec![String::new()];
     }
-    None
+    let known = std::env::var("PATHEXT").unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".into());
+    known.split(';').map(str::to_ascii_lowercase).collect()
+}
+
+/// The first file of `folders` named `program`, with one of `endings`.
+fn first_in(
+    folders: impl IntoIterator<Item = PathBuf>,
+    program: &str,
+    endings: &[String],
+) -> Option<PathBuf> {
+    folders
+        .into_iter()
+        .flat_map(|dir| {
+            endings
+                .iter()
+                .map(move |e| dir.join(format!("{program}{e}")))
+        })
+        .find(|p| p.is_file())
+}
+
+/// The folders of `PATH`.
+fn path_folders() -> Vec<PathBuf> {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).collect()
+}
+
+/// Where `program` is, from the folders of `PATH` alone: what a command
+/// typed in a terminal would find.
+pub fn find(program: &str) -> Option<PathBuf> {
+    first_in(path_folders(), program, &endings())
+}
+
+/// Where `program` is, in `PATH` or else in the usual folders: opened from
+/// the desktop, VYRON may not know those a terminal knows. The name may
+/// carry its ending, or be a full path.
+pub fn which(program: &str) -> Option<PathBuf> {
+    let given = Path::new(program);
+    if given.is_absolute() {
+        return given.is_file().then(|| given.to_path_buf());
+    }
+    let mut endings = endings();
+    if cfg!(windows) {
+        endings.push(String::new());
+    }
+    let folders = path_folders().into_iter().chain(usual_folders());
+    first_in(folders, program, &endings)
 }
 
 /// Folders where programs are often installed but that a window opened
@@ -67,24 +101,13 @@ pub fn usual_folders() -> Vec<PathBuf> {
 /// The `PATH` of the computer, then the usual folders it lacks: for a
 /// command that a person would run from their own terminal.
 pub fn wide_path() -> Option<std::ffi::OsString> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let mut folders: Vec<PathBuf> = std::env::split_paths(&path).collect();
+    let mut folders = path_folders();
     for folder in usual_folders() {
         if !folders.contains(&folder) {
             folders.push(folder);
         }
     }
     std::env::join_paths(folders).ok()
-}
-
-/// The full path of a program, in `PATH` or else in the usual folders:
-/// opened from the desktop, VYRON may not know those a terminal knows.
-pub fn find_wide(program: &str) -> Option<PathBuf> {
-    find(program).or_else(|| {
-        let name = format!("{program}{}", std::env::consts::EXE_SUFFIX);
-        let mut folders = usual_folders().into_iter();
-        folders.find_map(|d| Some(d.join(&name)).filter(|p| p.is_file()))
-    })
 }
 
 /// Stops a program and every program it started.
@@ -119,7 +142,11 @@ mod tests {
         assert!(sh.is_file());
         assert!(sh.is_absolute());
         assert_eq!(find("no-such-program-of-nora-petit"), None);
-        assert_eq!(find_wide("no-such-program-of-nora-petit"), None);
+        assert_eq!(which("no-such-program-of-nora-petit"), None);
+        // `PATH` comes before the usual folders; a full path is itself.
+        assert_eq!(which("sh"), Some(sh.clone()));
+        assert_eq!(which(&sh.to_string_lossy()), Some(sh));
+        assert_eq!(which("/no/such/folder/sh"), None);
         // The folders of `PATH` stay first, in their order.
         let wide: Vec<_> = std::env::split_paths(&wide_path().unwrap()).collect();
         let path = std::env::var_os("PATH").unwrap();

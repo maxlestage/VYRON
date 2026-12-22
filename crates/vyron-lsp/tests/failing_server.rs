@@ -169,7 +169,7 @@ fn a_crash_answers_what_was_waiting_and_says_why() {
 }
 
 fn a_late_answer_after_its_time_is_dropped() {
-    let mut client = start("ok");
+    let mut client = start("behind");
     let init = client.request("initialize", json!({}));
     wait(&mut client, Duration::from_secs(10), |c| {
         answer(c, init).is_some()
@@ -178,7 +178,8 @@ fn a_late_answer_after_its_time_is_dropped() {
     let id = client.request_within("textDocument/hover", json!({}), Duration::ZERO);
     let first = client.poll();
     assert!(matches!(answer(&first, id), Some(Err(_))), "{first:?}");
-    // …and the answer of the server, later, is dropped.
+    // …and the answer of the server, that comes before the next one, is
+    // dropped.
     let other = client.request("textDocument/hover", json!({}));
     let came = wait(&mut client, Duration::from_secs(5), |c| {
         answer(c, other).is_some()

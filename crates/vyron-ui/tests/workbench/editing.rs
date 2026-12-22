@@ -1030,7 +1030,7 @@ fn a_keyboard_macro_is_recorded_then_played_again() {
 #[test]
 fn a_language_without_its_server_offers_to_install_it() {
     // Nobody has a Lua server in the test machines.
-    if vyron_lsp::servers::which("lua-language-server").is_some() {
+    if vyron_core::process::which("lua-language-server").is_some() {
         return;
     }
     let dir = project();

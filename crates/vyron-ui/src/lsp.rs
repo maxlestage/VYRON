@@ -73,7 +73,7 @@ impl Workbench {
             .or_insert_with(|| {
                 servers::for_language(language)
                     .iter()
-                    .find_map(|s| servers::which(s.program).map(|p| (s, p)))
+                    .find_map(|s| vyron_core::process::which(s.program).map(|p| (s, p)))
             })
             .clone()
     }
@@ -2376,7 +2376,7 @@ impl Workbench {
             // the terminal.
             let hidden = |program: &str| match vyron_core::process::find(program) {
                 Some(_) => None,
-                None => servers::which(program),
+                None => vyron_core::process::which(program),
             };
             if let Some((label, line)) = crate::lens::rythme_line(&words, root, hidden) {
                 self.lens_start(label, line);
@@ -4049,7 +4049,7 @@ fn install_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, 
                                                         .color(colors.accent),
                                                 );
                                                 let tool = servers::tool_of(&cmd);
-                                                if servers::which(tool).is_none() {
+                                                if vyron_core::process::which(tool).is_none() {
                                                     tool_needed(ui, t, colors, tool);
                                                 }
                                                 ui.horizontal(|ui| {

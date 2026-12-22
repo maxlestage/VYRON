@@ -12,6 +12,7 @@
 //!   of the project);
 //! - [`process`]: where a program of the computer is, and how to stop one
 //!   with all it started;
+//! - [`messages`]: the messages of language servers and debuggers, framed;
 //! - [`csv`]: CSV read as rows of cells;
 //! - [`crash`]: the report written when VYRON panics.
 
@@ -25,6 +26,7 @@ pub mod json;
 pub mod language;
 pub mod links;
 pub mod log;
+pub mod messages;
 pub mod paths;
 pub mod pattern;
 mod plain;

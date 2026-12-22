@@ -64,7 +64,7 @@ fn a_c_program_stops_at_a_breakpoint_and_shows_its_variables() {
 #[test]
 #[ignore = "needs a C compiler and gdb 14 or later"]
 fn gdb_does_the_same() {
-    let Some(program) = vyron_lsp::servers::which("gdb") else {
+    let Some(program) = vyron_core::process::which("gdb") else {
         eprintln!("no gdb here");
         return;
     };

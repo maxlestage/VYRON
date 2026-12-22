@@ -13,7 +13,6 @@ repository.workspace = true
 vyron-core.workspace = true
 vyron-db.workspace = true
 vyron-filesystem.workspace = true
-vyron-git.workspace = true
 vyron-panel.workspace = true
 egui.workspace = true
 
