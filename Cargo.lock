@@ -5843,8 +5843,6 @@ dependencies = [
  "jiff",
  "md-5",
  "regex",
- "rustls",
- "rustls-platform-verifier",
  "serde",
  "serde_json",
  "sha1 0.11.0",
@@ -5857,7 +5855,6 @@ dependencies = [
  "vyron-filesystem",
  "vyron-git",
  "vyron-net",
- "x509-parser",
  "yaml-rust2",
 ]
 
@@ -5965,11 +5962,21 @@ dependencies = [
 name = "vyron-security-toolkit"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "egui",
+ "getrandom 0.4.4",
  "jiff",
+ "md-5",
+ "regex",
+ "rustls",
+ "rustls-platform-verifier",
+ "serde_json",
+ "sha1 0.11.0",
+ "sha2 0.11.3",
  "vyron-core",
- "vyron-insight",
+ "vyron-net",
  "vyron-panel",
+ "x509-parser",
 ]
 
 [[package]]

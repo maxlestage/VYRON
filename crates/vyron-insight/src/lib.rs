@@ -89,7 +89,6 @@ pub mod security;
 pub mod spell;
 pub mod test_radar;
 pub mod threat;
-pub mod toolkit;
 pub mod tours;
 pub mod unicode;
 pub mod websec;

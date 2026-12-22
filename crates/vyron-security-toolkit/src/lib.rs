@@ -1,5 +1,5 @@
 //! Security Toolkit: the everyday tools of a security distribution, in
-//! one window and in plain words (`vyron-insight`'s `toolkit`). Which
+//! one window and in plain words (what each tool computes is in [`toolkit`]). Which
 //! ports of a machine answer and what should not; how well a server's
 //! HTTPS is set up; whether a domain's mail can be forged; the names
 //! under a domain that certificate logs give away; how strong a password
@@ -10,14 +10,14 @@
 //! Ports of a machine other than this computer are tried only once the
 //! user says it is theirs, or that they may test it.
 
+pub mod toolkit;
+
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
 use std::net::IpAddr;
 use std::time::Duration;
+use toolkit::{Finding, Level, dns, hashes, keys, mail, passwords, ports, subdomains, tls, traces};
 use vyron_core::i18n::fill;
 use vyron_core::{Language, Strings};
-use vyron_insight::toolkit::{
-    self, Finding, Level, dns, hashes, keys, mail, passwords, ports, subdomains, tls, traces,
-};
 use vyron_panel::ai_job::AiJob;
 use vyron_panel::host::{AnswerView, Host};
 use vyron_panel::look::{Palette, mix};

@@ -3212,13 +3212,13 @@ fn security_toolkit_has_a_title_for_every_finding() {
         &vyron_core::i18n::EN,
         &vyron_core::i18n::ES,
     ] {
-        for id in vyron_insight::toolkit::IDS {
+        for id in vyron_ui::security_toolkit::toolkit::IDS {
             let (title, advice) = vyron_ui::security_toolkit::texts(strings, id);
             assert!(!title.is_empty(), "{id}");
             let good = id.ends_with("_ok") || ["tls_trusted", "tls_valid"].contains(&id);
             assert!(good || advice.len() > 40, "{id}");
         }
-        for w in vyron_insight::toolkit::PASSWORD_WARNINGS {
+        for w in vyron_ui::security_toolkit::toolkit::PASSWORD_WARNINGS {
             assert!(
                 !vyron_ui::security_toolkit::warning_text(strings, w).is_empty(),
                 "{w}"
@@ -3307,8 +3307,10 @@ fn security_toolkit_scans_measures_and_recognises() {
     h.run();
     h.get_by_label("MD5");
     h.get_by_label_contains("never for passwords");
-    h.state_mut().security.toolkit.sums =
-        Some((String::new(), vyron_insight::toolkit::hashes::sums(b"abc")));
+    h.state_mut().security.toolkit.sums = Some((
+        String::new(),
+        vyron_ui::security_toolkit::toolkit::hashes::sums(b"abc"),
+    ));
     h.state_mut().security.toolkit.expected =
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad".into();
     h.run();
@@ -3413,7 +3415,7 @@ fn security_toolkit_finds_attack_traces_in_logs() {
     // In the list of addresses, and in the finding of the root login.
     assert_eq!(h.get_all_by_label("198.51.100.9").count(), 2);
     h.get_by_label("Block these addresses");
-    let rules = vyron_insight::toolkit::traces::block_rules(&report);
+    let rules = vyron_ui::security_toolkit::toolkit::traces::block_rules(&report);
     assert!(rules.contains("deny from 203.0.113.50"), "{rules}");
     let text =
         vyron_ui::security_toolkit::report(&h.state().security.toolkit, &vyron_core::i18n::EN);

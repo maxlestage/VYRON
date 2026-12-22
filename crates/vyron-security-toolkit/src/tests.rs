@@ -84,10 +84,7 @@ fn open_ports_are_worded_and_reported() {
 }
 
 fn certificate() -> tls::Cert {
-    tls::parse_cert(include_bytes!(
-        "../../vyron-insight/src/toolkit/test_cert.der"
-    ))
-    .unwrap()
+    tls::parse_cert(include_bytes!("toolkit/test_cert.der")).unwrap()
 }
 
 #[test]
@@ -282,7 +279,7 @@ Date: Mon, 07 Dec 2026 10:00:00 +0000\n";
 /// The test certificate, as it is pasted.
 fn pem() -> String {
     const ABC: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let der = include_bytes!("../../vyron-insight/src/toolkit/test_cert.der");
+    let der = include_bytes!("toolkit/test_cert.der");
     let mut b64 = String::new();
     for chunk in der.chunks(3) {
         let n = chunk.iter().fold(0u32, |n, b| n << 8 | u32::from(*b)) << (8 * (3 - chunk.len()));
