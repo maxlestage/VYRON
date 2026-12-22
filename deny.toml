@@ -38,19 +38,16 @@ allow = [
 [licenses.private]
 ignore = true
 
-# webpki 0.22 (through mysql) gives its license as a file, ISC-style, not
-# as an expression; the hash makes sure it is still that file.
-[[licenses.clarify]]
-crate = "webpki"
-expression = "ISC"
-license-files = [{ path = "LICENSE", hash = 0x001c7e6c }]
-
 # Several versions of one crate are allowed for now (B-07 lowers them);
 # a crate that is never wanted is denied here.
 [bans]
 multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
+# One engine of cryptography in the program: aws-lc-rs, the one of rustls.
+deny = [
+    { crate = "ring", reason = "aws-lc-rs is the one engine of cryptography; see vendor/webpki" },
+]
 
 # Only crates.io: no git dependency, no other registry.
 [sources]

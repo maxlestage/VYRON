@@ -1,0 +1,11 @@
+# Stands in for webpki 0.22, for the `mysql` crate alone: see src/lib.rs.
+[package]
+name = "webpki"
+description = "The two error types of webpki 0.22 that the `mysql` crate names, without the rest: no certificate is checked here."
+version = "0.22.4"
+edition = "2024"
+license-file = "../../LICENSE"
+publish = false
+
+[features]
+std = []

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -98,3 +99,8 @@ strip = true
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# `mysql` names two error types of webpki 0.22, which would bring a second
+# engine of cryptography (`ring`): vendor/webpki has these two types alone.
+[patch.crates-io]
+webpki = { path = "vendor/webpki" }

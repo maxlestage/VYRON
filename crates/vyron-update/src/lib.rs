@@ -14,9 +14,9 @@
 //! then VYRON starts again; an installed one (`.app`, `.msi`, `.deb`,
 //! `.rpm`) gets its installer, opened for the person to finish.
 
+use aws_lc_rs::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -229,7 +229,7 @@ pub fn sha256(bytes: &[u8]) -> String {
 /// A new key pair: the private key (PKCS#8, base64), to keep secret, and
 /// the public key (base64), for [`TRUSTED_KEYS`].
 pub fn new_key() -> Result<(String, String), String> {
-    let rng = ring::rand::SystemRandom::new();
+    let rng = aws_lc_rs::rand::SystemRandom::new();
     let pkcs8 = Ed25519KeyPair::generate_pkcs8(&rng).map_err(|e| e.to_string())?;
     let public = public_key(&BASE64.encode(pkcs8.as_ref()))?;
     Ok((BASE64.encode(pkcs8.as_ref()), public))
@@ -508,10 +508,10 @@ pub fn apply(
 /// made by this call alone (never a file or a link already there), and on
 /// the disk before it is renamed: only the owner can touch it meanwhile.
 fn write_fresh(folder: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathBuf> {
-    use ring::rand::SecureRandom;
+    use aws_lc_rs::rand::SecureRandom;
     use std::io::Write;
     let mut random = [0u8; 12];
-    ring::rand::SystemRandom::new()
+    aws_lc_rs::rand::SystemRandom::new()
         .fill(&mut random)
         .map_err(|_| std::io::Error::other("no randomness"))?;
     let tag: String = random.iter().map(|b| format!("{b:02x}")).collect();

@@ -144,6 +144,22 @@ fn a_signature_is_checked_with_the_public_key() {
     assert!(!verify(b"the manifest", &signature, &["not a key"]));
 }
 
+/// A signature made elsewhere: test 2 of RFC 8032, section 7.1. Whatever
+/// library checks them, the signatures of the releases stay plain Ed25519.
+#[test]
+fn a_signature_made_elsewhere_is_checked() {
+    let public = "PUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=";
+    let signature =
+        "kqAJqfDUyrhyDoILX2QlQKKye1QWUD+Ps3YiI+vbadoIWsHkPhWZbkWPNhPQ8R2MOHsurrQwKu6wDSkWErsMAA==";
+    assert!(verify(&[0x72], signature, &[public]));
+    assert!(!verify(&[0x73], signature, &[public]));
+    // The same with the order of the group added to its second half: a
+    // second signature of the same bytes, which RFC 8032 refuses.
+    let twin =
+        "kqAJqfDUyrhyDoILX2QlQKKye1QWUD+Ps3YiI+vbadr1LbdBWXirxhssLrau6/ygOHsurrQwKu6wDSkWErsMEA==";
+    assert!(!verify(&[0x72], twin, &[public]));
+}
+
 #[test]
 fn the_newest_signed_release_of_the_channel_is_offered() {
     let (private, public) = new_key().unwrap();

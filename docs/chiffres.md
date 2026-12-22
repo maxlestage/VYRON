@@ -1,6 +1,6 @@
 # Les chiffres de VYRON
 
-Mesurés le 22/12/2026 sur le commit `a364a0a` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
+Mesurés le 22/12/2026 sur le commit `1220f3f` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
 
 Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires compris). Le **code** est tout fichier `.rs` d'une crate hors de son dossier `tests/` et de ses fichiers `tests.rs` ; les tests écrits dans un module (`mod tests`) restent comptés dans le code, comme dans les audits.
 
@@ -8,11 +8,11 @@ Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires
 
 | Mesure | Valeur |
 |---|---|
-| Commits | 567 |
+| Commits | 568 |
 | Crates | 32 |
-| Lignes de Rust | 215 585, dont 193 121 de code et 22 464 de tests à part |
+| Lignes de Rust | 215 601, dont 193 121 de code et 22 480 de tests à part |
 | `vyron-ui` | 47 167 lignes de code, 24 % du code |
-| Fonctions de test | 1 251, dont 19 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
+| Fonctions de test | 1 252, dont 19 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
 | Commandes | 385 |
 | `Workbench` | 32 champs ; `Workbench::run` fait 30 lignes |
 | Fils lancés à la main dans le code du programme (B-01) | 28 |
@@ -56,7 +56,7 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-tools` | 23 762 | 0 | 52 | 34 | 2 | core, deps, editor-view, filesystem, git, panel, security, understand |
 | `vyron-ui` | 47 167 | 16 880 | 372 | 106 | 0 | agent, ai, core, dap, database-studio, db, deps, editor, editor-view, extensions, filesystem, game-studio, git, highlight, lsp, markdown, model-studio, nvim, nvim-view, panel, panels, security, security-toolkit, settings, terminal, tools, understand, update |
 | `vyron-understand` | 10 157 | 0 | 65 | 19 | 4 | core, deps, filesystem, git, net, security |
-| `vyron-update` | 815 | 622 | 15 | 3 | 0 | net |
+| `vyron-update` | 815 | 638 | 16 | 3 | 0 | net |
 
 ## Les plus gros fichiers de code
 
