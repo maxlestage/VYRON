@@ -1,6 +1,6 @@
 //! Test Radar: the tests of the project run from here, read as they pass,
 //! and kept run after run: what broke, what is slow, what is flaky
-//! (`vyron-insight`).
+//! (`vyron-understand`).
 
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::path::PathBuf;
@@ -11,12 +11,12 @@ use std::time::Duration;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_insight::test_radar::{Event, History, Outcome, Run, Stats};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
 use vyron_panel::took;
 use vyron_panel::tool::Tool;
+use vyron_understand::test_radar::{Event, History, Outcome, Run, Stats};
 
 /// Which tests the list shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -73,7 +73,7 @@ impl TestRadarState {
     }
 
     fn set_runs(&mut self, runs: Vec<Run>) {
-        self.stats = vyron_insight::test_radar::analyse(&runs);
+        self.stats = vyron_understand::test_radar::analyse(&runs);
         self.runs = runs;
     }
 
@@ -128,7 +128,7 @@ impl TestRadarState {
             state.selected = None;
             state.found = root
                 .as_deref()
-                .map(vyron_insight::test_radar::suggest)
+                .map(vyron_understand::test_radar::suggest)
                 .unwrap_or_default()
                 .into_iter()
                 .map(|s| s.command)
@@ -159,7 +159,7 @@ impl TestRadarState {
             return;
         }
         let cancel = Arc::new(AtomicBool::new(false));
-        let events = vyron_insight::test_radar::start(root, command, cancel.clone());
+        let events = vyron_understand::test_radar::start(root, command, cancel.clone());
         self.going = Some(Going {
             events,
             cancel,
@@ -211,7 +211,7 @@ impl TestRadarState {
         runs.push(run);
         let skip = runs
             .len()
-            .saturating_sub(vyron_insight::test_radar::MOST_RUNS);
+            .saturating_sub(vyron_understand::test_radar::MOST_RUNS);
         runs.drain(..skip);
         self.set_runs(runs);
     }
@@ -566,12 +566,12 @@ fn strip(ui: &mut Ui, runs: &[Run], t: &Strings, colors: &Palette) {
     let height = 30.0;
     let (rect, _) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), height), Sense::hover());
-    let n = vyron_insight::test_radar::MOST_RUNS as f32;
+    let n = vyron_understand::test_radar::MOST_RUNS as f32;
     let step = rect.width() / n;
     let painter = ui.painter_at(rect);
     let start = runs
         .len()
-        .saturating_sub(vyron_insight::test_radar::MOST_RUNS);
+        .saturating_sub(vyron_understand::test_radar::MOST_RUNS);
     for (i, run) in runs[start..].iter().enumerate() {
         let x = rect.left() + i as f32 * step;
         let bar = egui::Rect::from_min_size(
@@ -814,7 +814,7 @@ fn detail(
                     .color(colors.text_muted),
             );
             if let Some(root) = root {
-                for (rel, line) in vyron_insight::test_radar::places(&s.message, root)
+                for (rel, line) in vyron_understand::test_radar::places(&s.message, root)
                     .into_iter()
                     .take(6)
                 {

@@ -103,7 +103,7 @@ impl Workbench {
                 if w.stopped() {
                     return;
                 }
-                let text = vyron_insight::brief::gather(
+                let text = vyron_understand::brief::gather(
                     fact,
                     &root,
                     &exclude,
@@ -119,11 +119,11 @@ impl Workbench {
 
     /// What the tools of the project read besides it: the runs of the
     /// tests kept by Test Radar, what the Dependency Guardian found.
-    pub(crate) fn fact_sources(&self, root: &std::path::Path) -> vyron_insight::brief::Sources {
+    pub(crate) fn fact_sources(&self, root: &std::path::Path) -> vyron_understand::brief::Sources {
         let history = self.paths.as_ref().map(|p| {
-            vyron_insight::test_radar::History::of(&p.state.with_file_name("test-radar"), root)
+            vyron_understand::test_radar::History::of(&p.state.with_file_name("test-radar"), root)
         });
-        vyron_insight::brief::Sources {
+        vyron_understand::brief::Sources {
             runs: history.as_ref().map(|h| h.read()).unwrap_or_default(),
             findings: self.understand.guardian.findings.clone(),
             history,

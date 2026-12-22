@@ -104,7 +104,7 @@ pub struct Workspace {
     semantic: Option<Semantic>,
     /// What the tools of the project read besides it: the runs of the
     /// tests, the findings of the Dependency Guardian.
-    sources: vyron_insight::brief::Sources,
+    sources: vyron_understand::brief::Sources,
     /// The changes wait for the person before they are written: they are
     /// kept here, the bytes of each file, or none for a file deleted.
     staged: Option<BTreeMap<String, Option<Vec<u8>>>>,
@@ -115,7 +115,7 @@ pub struct Workspace {
     told: std::cell::RefCell<std::collections::HashSet<String>>,
     /// The first run of each command of the tests, to compare the others
     /// with.
-    tested: BTreeMap<String, vyron_insight::test_radar::Run>,
+    tested: BTreeMap<String, vyron_understand::test_radar::Run>,
 }
 
 impl Workspace {
@@ -172,7 +172,7 @@ impl Workspace {
         &mut self,
         command: &str,
         cancel: &AtomicBool,
-    ) -> (vyron_insight::test_radar::Run, String) {
+    ) -> (vyron_understand::test_radar::Run, String) {
         let (run, late) = crate::proof::run(&self.root, command, cancel, crate::proof::LIMIT);
         let text = crate::proof::report(&run, self.tested.get(command), &self.sources.runs, late);
         if !run.results.is_empty() && !cancel.load(Ordering::Relaxed) {
@@ -240,7 +240,7 @@ impl Workspace {
 
     /// The runs of the tests and the findings on the dependencies, for
     /// [`Workspace::project_fact`].
-    pub fn set_sources(&mut self, sources: vyron_insight::brief::Sources) {
+    pub fn set_sources(&mut self, sources: vyron_understand::brief::Sources) {
         self.sources = sources;
     }
 
@@ -249,7 +249,7 @@ impl Workspace {
     /// the whole project.
     pub fn project_fact(
         &self,
-        fact: vyron_insight::brief::Fact,
+        fact: vyron_understand::brief::Fact,
         path: &str,
         cancel: &AtomicBool,
     ) -> Result<String, String> {
@@ -262,7 +262,7 @@ impl Workspace {
             }
             Some(PathBuf::from(rel))
         };
-        Ok(vyron_insight::brief::gather(
+        Ok(vyron_understand::brief::gather(
             fact,
             &self.root,
             &self.exclude,
@@ -1842,7 +1842,7 @@ mod tests {
             "Le début",
         ]);
         let cancel = AtomicBool::new(false);
-        use vyron_insight::brief::Fact;
+        use vyron_understand::brief::Fact;
         let found = ws
             .project_fact(Fact::Experts, "src/main.rs", &cancel)
             .unwrap();
@@ -1859,18 +1859,18 @@ mod tests {
         let found = ws.project_fact(Fact::Tests, "", &cancel).unwrap();
         assert!(found.contains("never run"), "{found}");
         // The runs the editor kept are read.
-        let mut run = vyron_insight::test_radar::Run {
+        let mut run = vyron_understand::test_radar::Run {
             command: "cargo test".into(),
             ..Default::default()
         };
-        run.results.push(vyron_insight::test_radar::TestResult {
+        run.results.push(vyron_understand::test_radar::TestResult {
             suite: "src/main.rs".into(),
             name: "main::works".into(),
-            outcome: vyron_insight::test_radar::Outcome::Failed,
+            outcome: vyron_understand::test_radar::Outcome::Failed,
             ms: None,
             message: "boom".into(),
         });
-        ws.set_sources(vyron_insight::brief::Sources {
+        ws.set_sources(vyron_understand::brief::Sources {
             runs: vec![run],
             findings: None,
             history: None,

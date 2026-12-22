@@ -1,4 +1,4 @@
-//! Knowledge Map: who knows which part of the code (`vyron-insight`). The
+//! Knowledge Map: who knows which part of the code (`vyron-understand`). The
 //! project as a map, each file in the colour of the person who knows it
 //! best; the bus factor, the files only one person knows, those whose
 //! knowledge is gone, and whom to ask about the file open.
@@ -8,12 +8,12 @@ use egui::{Color32, Frame, Margin, Rect, RichText, ScrollArea, Sense, Stroke, Ui
 use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_insight::knowledge::{FileKnowledge, KNOWS, Knowledge};
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal;
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_understand::knowledge::{FileKnowledge, KNOWS, Knowledge};
 
 /// The people who get a colour of their own; the others share one.
 pub const COLOURED: usize = 10;
@@ -48,7 +48,7 @@ impl KnowledgeState {
         };
         let exclude = host.exclude();
         self.job = Some(Task::spawn("vyron-knowledge", &host.repaint(), move |w| {
-            vyron_insight::knowledge::scan(&root, &exclude, w.stop_flag())
+            vyron_understand::knowledge::scan(&root, &exclude, w.stop_flag())
         }));
     }
 }

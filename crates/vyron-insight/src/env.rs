@@ -544,7 +544,7 @@ pub fn inspect(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Inspectio
             continue;
         }
         let shell = shell_like(&rel);
-        if !shell && !crate::hotspots::is_code(&rel) {
+        if !shell && !vyron_understand::hotspots::is_code(&rel) {
             continue;
         }
         let path = root.join(&rel);

@@ -1,6 +1,6 @@
 [package]
 name = "vyron-insight"
-description = "What VYRON learns about a project by reading it: the TODO and FIXME left in the code and their age, the secrets forgotten in it, the files that change most, which file uses which, what the team keeps in mind, its continuous integration, the requests of its .http files, its guided tours, what its commands cost, how its Rust build goes, who knows which part of its code, its logs made readable, its data files as tables, its .env files and the variables its code reads, what was done on it each day, snippets of code run at once, what makes its Git repository heavy, the ports its processes listen on (Code Radar, Hotspots, Project Graph, Project Memory, Visual Pipeline, HTTP client, Code Tours, Performance Observatory, Build Flow, Knowledge Map, Log Lens, Data Viewer, Env Inspector, Work Journal, Code Playground, Test Radar, Color Studio, Changelog Writer, Repo Weight, Port Monitor)."
+description = "What is left of what VYRON learns about a project by reading it, until each part joins what uses it: what the AI tools read in the answers of the model, a bug report made ready, the requests of its .http files, its logs made readable, its data files as tables, its .env files and the variables its code reads, snippets of code run at once, its notebooks, its pages previewed as they are written, the colours written in its code, the ports its processes listen on, and the words spelled wrong (HTTP client, Log Lens, Data Viewer, Env Inspector, Code Playground, Color Studio, Port Monitor)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,14 +12,13 @@ repository.workspace = true
 [dependencies]
 vyron-net.workspace = true
 vyron-core.workspace = true
+vyron-understand.workspace = true
 vyron-filesystem.workspace = true
 vyron-git.workspace = true
-vyron-deps.workspace = true
 vyron-security.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-jiff.workspace = true
 sysinfo.workspace = true
 ureq.workspace = true
 base64.workspace = true

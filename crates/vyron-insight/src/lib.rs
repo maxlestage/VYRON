@@ -3,14 +3,7 @@
 //! - [`assist`]: what the AI tools read in the answers of the model: the
 //!   shell command proposed and what it could break, the findings of a
 //!   review, a commit message (AI Shell, AI Review, AI Translate).
-//! - [`radar`]: the `TODO`, `FIXME`, `HACK` left in the code, with their
-//!   age, and the secrets forgotten in it (Code Radar).
-//! - [`hotspots`]: the files that are big and change often (Hotspots).
-//! - [`graph`]: which file uses which (Project Graph).
 //! - [`http`]: the requests of its `.http` files (HTTP client).
-//! - [`knowledge`]: who knows which part of its code, the files only one
-//!   person knows, those nobody still around knows, and its bus factor
-//!   (Knowledge Map).
 //! - [`logs`]: its log files made readable: levels, times, stack traces,
 //!   similar messages grouped, followed as they grow (Log Lens).
 //! - [`data`]: its CSV and JSON files read as tables, with what each
@@ -25,39 +18,18 @@
 //! - [`ports`]: the ports listening on this computer, the process behind
 //!   each, those of the project, and the ports its files ask for that
 //!   something else holds (Port Monitor).
-//! - [`test_radar`]: its tests run, read as they pass and kept run after
-//!   run: what broke, what is slow, what is flaky (Test Radar).
 
 pub mod assist;
-pub mod brief;
 pub mod bug_report;
 pub mod colors;
 pub mod data;
 pub mod env;
-pub mod graph;
-pub mod health;
-pub mod hotspots;
 pub mod http;
-pub mod knowledge;
 pub mod live;
 pub mod logs;
 pub mod notebook;
 pub mod playground;
 pub mod ports;
-pub mod radar;
 pub mod spell;
-pub mod test_radar;
 
-use std::path::{Path, PathBuf};
 use vyron_core::pattern;
-
-/// Where `root` is in the repository at `repo`: `crates/app` for a project
-/// opened in a folder of the repository, empty for its root. Links in the
-/// paths (`/var` and `/private/var` on macOS) are followed.
-pub(crate) fn inside(root: &Path, repo: &Path) -> PathBuf {
-    let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    canon(root)
-        .strip_prefix(canon(repo))
-        .map(Path::to_path_buf)
-        .unwrap_or_default()
-}

@@ -1,16 +1,16 @@
 //! Hotspots: the project as a map, each file of code as big as its lines
-//! and as hot as the commits that changed it (`vyron-insight`).
+//! and as hot as the commits that changed it (`vyron-understand`).
 
 use egui::{Color32, Rect, RichText, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
 use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_insight::hotspots::{FileHeat, Hotspots};
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal;
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_understand::hotspots::{FileHeat, Hotspots};
 
 /// The Hotspots window.
 pub struct HotspotsState {
@@ -54,7 +54,7 @@ impl HotspotsState {
         let exclude = host.exclude();
         let days = self.days;
         self.job = Some(Task::spawn("vyron-hotspots", &host.repaint(), move |w| {
-            vyron_insight::hotspots::scan(&root, &exclude, days, w.stop_flag())
+            vyron_understand::hotspots::scan(&root, &exclude, days, w.stop_flag())
         }));
     }
 }

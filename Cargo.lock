@@ -5663,7 +5663,6 @@ dependencies = [
  "vyron-core",
  "vyron-filesystem",
  "vyron-git",
- "vyron-insight",
  "vyron-security",
  "vyron-understand",
 ]
@@ -5843,7 +5842,6 @@ dependencies = [
  "base64 0.23.1",
  "flate2",
  "getrandom 0.4.4",
- "jiff",
  "regex",
  "serde",
  "serde_json",
@@ -5851,11 +5849,11 @@ dependencies = [
  "sysinfo",
  "ureq",
  "vyron-core",
- "vyron-deps",
  "vyron-filesystem",
  "vyron-git",
  "vyron-net",
  "vyron-security",
+ "vyron-understand",
 ]
 
 [[package]]
@@ -6093,8 +6091,11 @@ dependencies = [
  "sysinfo",
  "ureq",
  "vyron-core",
+ "vyron-deps",
+ "vyron-filesystem",
  "vyron-git",
  "vyron-net",
+ "vyron-security",
  "yaml-rust2",
 ]
 

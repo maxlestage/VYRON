@@ -1,17 +1,17 @@
 //! Code Radar: the notes left in the comments of the project, with their
-//! age, and the secrets forgotten in its code (`vyron-insight`).
+//! age, and the secrets forgotten in its code (`vyron-understand`).
 
 use egui::{Color32, RichText, ScrollArea, Ui};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_insight::radar::{Kind, Marker, Radar};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_understand::radar::{Kind, Marker, Radar};
 
 /// Which list is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -82,7 +82,7 @@ impl Tool for RadarState {
         };
         let exclude = host.exclude();
         self.job = Some(Task::spawn("vyron-radar", &host.repaint(), move |w| {
-            vyron_insight::radar::scan(&root, &exclude, w.stop_flag())
+            vyron_understand::radar::scan(&root, &exclude, w.stop_flag())
         }));
     }
 

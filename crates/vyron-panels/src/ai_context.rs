@@ -14,7 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
-pub use vyron_insight::brief::Fact;
+pub use vyron_understand::brief::Fact;
 
 /// The files of rules, in the order they are read.
 pub const RULE_FILES: &[&str] = &[

@@ -1,17 +1,17 @@
 //! Project Graph: the files of the project as dots, linked to the files
-//! they use, laid out by forces (`vyron-insight`).
+//! they use, laid out by forces (`vyron-understand`).
 
 use egui::{Color32, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, Ui, Vec2, vec2};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_insight::graph::Graph;
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_understand::graph::Graph;
 
 /// Above this many files, the graph opens by folder.
 const MOST_FILE_NODES: usize = 500;
@@ -246,7 +246,7 @@ impl GraphState {
         };
         let exclude = host.exclude();
         self.job = Some(Task::spawn("vyron-graph", &host.repaint(), move |w| {
-            vyron_insight::graph::build(&root, &exclude, w.stop_flag())
+            vyron_understand::graph::build(&root, &exclude, w.stop_flag())
         }));
     }
 
@@ -712,7 +712,7 @@ fn side_panel(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vyron_insight::graph::Node;
+    use vyron_understand::graph::Node;
 
     #[test]
     fn the_layout_calms_down_and_keeps_linked_files_close() {

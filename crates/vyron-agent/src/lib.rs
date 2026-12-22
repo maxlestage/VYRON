@@ -70,7 +70,7 @@ pub struct Task {
     pub semantic: Option<semantic::Semantic>,
     /// The runs of the tests and the findings on the dependencies, for the
     /// tools of the project.
-    pub sources: vyron_insight::brief::Sources,
+    pub sources: vyron_understand::brief::Sources,
     /// The changes wait for the person: the agent writes nothing, it
     /// proposes, and runs no command.
     pub review: bool,
@@ -158,7 +158,7 @@ pub enum Update {
     /// A file changed on the disk.
     Changed(PathBuf),
     /// The tests ran: what came of them.
-    Tested(Box<vyron_insight::test_radar::Run>),
+    Tested(Box<vyron_understand::test_radar::Run>),
     /// Tokens sent and received by a step.
     Usage(u64, u64),
     /// The end, with the files changed.
@@ -482,7 +482,7 @@ fn act(
             ws.definition(&name, cancel)
         }
         "hotspots" | "experts" | "graph" | "tests" | "dependencies" | "history" => {
-            use vyron_insight::brief::Fact;
+            use vyron_understand::brief::Fact;
             let fact = match call.tool.as_str() {
                 "hotspots" => Fact::Hotspots,
                 "experts" => Fact::Experts,
@@ -561,7 +561,7 @@ fn act(
             let (run, text) = ws.run_tests(&command, cancel);
             ws.forget_symbols();
             let passed = !run.results.is_empty()
-                && run.count(vyron_insight::test_radar::Outcome::Failed) == 0;
+                && run.count(vyron_understand::test_radar::Outcome::Failed) == 0;
             send(Update::Tested(Box::new(run)));
             if passed { Ok(text) } else { Err(text) }
         }

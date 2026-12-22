@@ -1,6 +1,6 @@
 //! Project health: what Code Radar, Hotspots, Knowledge Map, the
 //! Dependency Guardian and Test Radar found, in the order to deal with it
-//! (`vyron_insight::health`), in a window and on the welcome screen.
+//! (`vyron_understand::health`), in a window and on the welcome screen.
 
 use crate::look::{Palette, mix};
 use crate::modal::{self, chip};
@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::command::CommandId;
 use vyron_core::i18n::fill;
-use vyron_insight::health::{Health, Item, Kind, Step, Tool};
 use vyron_panel::task::{self, Task};
+use vyron_understand::health::{Health, Item, Kind, Step, Tool};
 
 /// The health of the project, and its reading.
 #[derive(Default)]
@@ -59,11 +59,11 @@ impl Workbench {
         let exclude = self.explorer.exclude.clone();
         let findings = self.understand.guardian.findings.clone();
         let history = self.paths.as_ref().map(|p| {
-            vyron_insight::test_radar::History::of(&p.state.with_file_name("test-radar"), &root)
+            vyron_understand::test_radar::History::of(&p.state.with_file_name("test-radar"), &root)
         });
         self.understand.health.job = Some(Task::spawn("vyron-health", &self.repaint, move |w| {
             let runs = history.map(|h| h.read()).unwrap_or_default();
-            vyron_insight::health::scan(&root, &exclude, findings, runs, w.stop_flag())
+            vyron_understand::health::scan(&root, &exclude, findings, runs, w.stop_flag())
         }));
     }
 

@@ -7,7 +7,6 @@
 //! [`assess`] puts in order what the tools found; [`scan`] runs them, and
 //! blocks: Git can take seconds on a long history.
 
-use crate::assist::Severity;
 use crate::hotspots::Hotspots;
 use crate::knowledge::Knowledge;
 use crate::radar::Radar;
@@ -15,6 +14,7 @@ use crate::test_radar::{Outcome, Run};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
+use vyron_core::severity::Severity;
 use vyron_deps::version::{Behind, behind};
 use vyron_deps::{Dependency, Findings};
 use vyron_filesystem::exclude::Exclude;

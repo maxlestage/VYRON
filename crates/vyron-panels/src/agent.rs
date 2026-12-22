@@ -8,11 +8,11 @@ use vyron_agent::review::{Piece, Written};
 use vyron_agent::{Act, Approval, Change, Outcome, Proposed, Update};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_insight::test_radar::{Outcome as TestOutcome, Run as TestRun};
 use vyron_panel::diff_view::{Row, diff_rows, paint_rows};
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::task::Task;
+use vyron_understand::test_radar::{Outcome as TestOutcome, Run as TestRun};
 
 /// A step, as shown.
 pub enum Step {
@@ -135,7 +135,7 @@ pub struct Run {
     /// What it asks the language servers, waiting for them.
     pub lookups: Option<vyron_agent::lookup::Asks>,
     /// The runs of the tests, in their order: the proof of the work.
-    pub tests: Vec<vyron_insight::test_radar::Run>,
+    pub tests: Vec<vyron_understand::test_radar::Run>,
 }
 
 /// The most characters of Project Memory told to the model.

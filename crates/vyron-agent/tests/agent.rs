@@ -274,7 +274,7 @@ fn in_review_the_agent_proposes_and_the_disk_waits_for_the_person() {
 #[cfg(unix)]
 #[test]
 fn the_agent_proves_its_fix_with_the_tests_before_and_after() {
-    use vyron_insight::test_radar::{History, Outcome as Ended, Run as TestRun, TestResult};
+    use vyron_understand::test_radar::{History, Outcome as Ended, Run as TestRun, TestResult};
     let root = project("proof");
     // The tests of the project: `add` passes once the code adds.
     std::fs::write(

@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use vyron_insight::test_radar::{self, Kind, Outcome, Run};
+use vyron_understand::test_radar::{self, Kind, Outcome, Run};
 
 /// The longest the tests run.
 pub const LIMIT: Duration = Duration::from_secs(300);
@@ -359,7 +359,7 @@ fn radar(run: &Run, history: &[Run]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vyron_insight::test_radar::TestResult;
+    use vyron_understand::test_radar::TestResult;
 
     fn folder(name: &str) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("vyron-proof-{name}-{}", std::process::id()));

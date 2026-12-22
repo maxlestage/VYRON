@@ -12,6 +12,9 @@ repository.workspace = true
 [dependencies]
 vyron-core.workspace = true
 vyron-net.workspace = true
+vyron-security.workspace = true
+vyron-deps.workspace = true
+vyron-filesystem.workspace = true
 vyron-git.workspace = true
 regex.workspace = true
 serde.workspace = true
