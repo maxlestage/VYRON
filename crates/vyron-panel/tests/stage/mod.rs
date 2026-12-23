@@ -198,6 +198,25 @@ impl<T: 'static> Stage<T> {
         }
     }
 
+    /// Fails if a text goes past this width: what is drawn is narrower than
+    /// the window, and nothing hides what sticks out of it.
+    #[track_caller]
+    pub fn assert_fits(&self, width: f32) {
+        let placed = self.placed();
+        let left = placed
+            .iter()
+            .map(|(_, r)| r.left())
+            .fold(f32::MAX, f32::min);
+        for (text, place) in placed {
+            // The margins of the window, at its left.
+            assert!(
+                place.right() <= left.min(16.0) + width,
+                "{text:?} ends at {}",
+                place.right()
+            );
+        }
+    }
+
     /// Draws until `done`, for work done on a thread; fails after twenty
     /// seconds and says what is on screen.
     #[track_caller]
@@ -249,6 +268,36 @@ impl<T: 'static> Stage<T> {
             self.h.run_steps(1);
         }
         self.draw();
+    }
+
+    /// Clicks on the text `label`, then at once on what bears it next: the
+    /// double click of a person, where the first one changed the screen.
+    #[track_caller]
+    pub fn click_twice(&mut self, label: &str) {
+        let mut time = self.h.ctx.input(|i| i.time);
+        let mut step = |h: &mut Harness<'static, Playing<T>>| {
+            time += 0.02;
+            h.input_mut().time = Some(time);
+            h.run_steps(1);
+        };
+        for _ in 0..2 {
+            let at = self.place(label);
+            self.h.event(Event::PointerMoved(at));
+            step(&mut self.h);
+            for pressed in [true, false] {
+                self.h.event(Event::PointerButton {
+                    pos: at,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                });
+                step(&mut self.h);
+            }
+            // What it changed is drawn.
+            step(&mut self.h);
+        }
+        self.h.input_mut().time = None;
+        self.h.run_steps(1);
     }
 
     /// Writes `text` in the field that shows `label` (its text, or its

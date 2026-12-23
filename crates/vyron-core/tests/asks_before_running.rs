@@ -57,6 +57,8 @@ const QUESTIONS: &[&str] = &[
     ".is_held(",
     // Neovim: the folder, and the files not saved.
     ".nvim_wait(",
+    // An external agent: its folder is the one open, and is not held.
+    ".still_here(",
     // The agent, from the answer the window gave it.
     ".may_start(",
 ];

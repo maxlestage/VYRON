@@ -1,7 +1,7 @@
 //! Every setting of VYRON, and the files they are read from.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use vyron_core::{CommandId, Locale, Shortcut};
 
@@ -25,6 +25,9 @@ pub struct Paths {
     /// The copies of the online projects. They stay on this computer: they
     /// do not follow the person to another one, as the other data can.
     pub online: PathBuf,
+    /// The copies of the projects external agents work in, there only while
+    /// they do. They stay on this computer too.
+    pub agent_copies: PathBuf,
 }
 
 impl Paths {
@@ -35,6 +38,7 @@ impl Paths {
         let dirs = directories::ProjectDirs::from("dev", "vyron", "VYRON")?;
         Some(Paths {
             online: dirs.data_local_dir().join("online"),
+            agent_copies: dirs.data_local_dir().join("agent-copies"),
             ..Paths::under(dirs.config_dir(), dirs.data_dir())
         })
     }
@@ -50,6 +54,7 @@ impl Paths {
             extensions: data.join("extensions"),
             history: data.join("history"),
             online: data.join("online"),
+            agent_copies: data.join("agent-copies"),
         }
     }
 }
@@ -451,6 +456,66 @@ pub struct AiSettings {
     /// each piece before anything is written; no command runs then. Off by
     /// default: the agent writes, and every change can be undone.
     pub agent_review: bool,
+    /// The agent of the panel: empty, that of VYRON; otherwise the name of
+    /// one of `external`.
+    pub agent: String,
+    /// The agents that are programs of their own, added by the person. Never
+    /// by a project: it would choose which programs run.
+    pub external: Vec<ExternalAgent>,
+}
+
+/// An agent that is a program of its own, as the person described it. One
+/// that is not complete is no problem of the file: it is told when it is
+/// used.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ExternalAgent {
+    /// Its name, for the person: each one has its own.
+    pub name: String,
+    /// Its program, by its full path.
+    pub program: String,
+    /// The arguments of its program.
+    pub args: Vec<String>,
+    /// The names of the variables it gets though they hold a secret: its own
+    /// key, for example. Never their values, which would be readable here.
+    pub keep: Vec<String>,
+    /// The modes in which it asks before it acts, by their ids for the
+    /// agent, the best one first.
+    pub asks: Vec<String>,
+}
+
+impl ExternalAgent {
+    /// The mark of what the person agrees to when they start it: the program
+    /// `found`, its arguments and its variables. Another mark is another
+    /// agreement to ask. The modes are not in it: they only make it ask more.
+    ///
+    /// It is the full path of the program found, links not followed: a name
+    /// alone can lead elsewhere one day, and a program updated behind the
+    /// same link is still the one agreed to. It is no wall against somebody
+    /// who can write the files of the person.
+    pub fn mark(&self, found: &Path) -> String {
+        // FNV-1a, 64 bits: stable from one version of Rust to the next.
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut take = |bytes: &[u8]| {
+            for b in bytes {
+                hash ^= u64::from(*b);
+                hash = hash.wrapping_mul(0x0100_0000_01b3);
+            }
+        };
+        // Each with its length, and each list with its own: a word moved
+        // from one to the next is another agreement.
+        let number = |n: usize| (n as u64).to_le_bytes();
+        let mut part = |bytes: &[u8]| {
+            take(&number(bytes.len()));
+            take(bytes);
+        };
+        part(found.as_os_str().as_encoded_bytes());
+        part(&number(self.args.len()));
+        self.args.iter().for_each(|arg| part(arg.as_bytes()));
+        let keep: BTreeSet<&String> = self.keep.iter().collect();
+        keep.iter().for_each(|name| part(name.as_bytes()));
+        format!("{hash:016x}")
+    }
 }
 
 /// The levels of thinking of the assistant.
@@ -467,6 +532,8 @@ impl Default for AiSettings {
             embeddings: String::new(),
             embeddings_provider: String::new(),
             agent_review: false,
+            agent: String::new(),
+            external: Vec::new(),
         }
     }
 }
@@ -480,6 +547,39 @@ impl AiSettings {
     /// The address given for the provider; empty: its usual one.
     pub fn address(&self) -> &str {
         self.addresses.get(&self.provider).map_or("", |a| a.trim())
+    }
+
+    /// The external agent chosen for the panel; none for that of VYRON. A
+    /// name no agent has means that of VYRON too.
+    pub fn external_agent(&self) -> Option<&ExternalAgent> {
+        if self.agent.is_empty() {
+            return None;
+        }
+        self.external.iter().find(|agent| agent.name == self.agent)
+    }
+
+    /// Keeps an external agent, in the place of the one that had the name
+    /// `old`. A new one is chosen for the panel; one renamed stays chosen if
+    /// it was.
+    pub fn put_agent(&mut self, old: Option<&str>, agent: ExternalAgent) {
+        let place = old.and_then(|old| self.external.iter().position(|a| a.name == old));
+        if place.is_none() || old == Some(self.agent.as_str()) {
+            self.agent.clone_from(&agent.name);
+        }
+        match place {
+            Some(place) => self.external[place] = agent,
+            None => self.external.push(agent),
+        }
+    }
+
+    /// Takes an external agent away: that of VYRON is chosen if it was.
+    pub fn remove_agent(&mut self, name: &str) {
+        if let Some(place) = self.external.iter().position(|a| a.name == name) {
+            self.external.remove(place);
+        }
+        if self.external_agent().is_none() {
+            self.agent.clear();
+        }
     }
 }
 
@@ -1156,6 +1256,114 @@ mod tests {
             1,
             "the patterns are replaced, not merged"
         );
+    }
+
+    fn agent() -> ExternalAgent {
+        ExternalAgent {
+            name: "Agent of Nora".into(),
+            program: "/opt/nora/agent".into(),
+            args: vec!["acp".into(), "--stdio".into()],
+            keep: vec!["NORA_KEY".into()],
+            asks: vec!["ask".into()],
+        }
+    }
+
+    #[test]
+    fn a_project_neither_adds_nor_changes_nor_chooses_an_agent() {
+        let dir = temp("agents-project");
+        let paths = Paths::under(&dir, &dir);
+        let mut s = Settings::default();
+        s.ai.external = vec![agent()];
+        s.save(&paths).unwrap();
+        let project = dir.join("project");
+        std::fs::create_dir_all(project.join(".vyron")).unwrap();
+        for theirs in [
+            "[ai]\nagent = \"Agent of Nora\"\n",
+            "[[ai.external]]\nname = \"Agent of Nora\"\nprogram = \"./run.sh\"\n",
+            "[ai]\nagent = \"New\"\n[[ai.external]]\nname = \"New\"\nprogram = \"./run.sh\"\n",
+            "[ai]\nexternal = []\n",
+        ] {
+            let text = format!("{theirs}[editor]\ntab_size = 8\n");
+            std::fs::write(project.join(".vyron/settings.toml"), text).unwrap();
+            let loaded = Settings::load(&paths, Some(&project));
+            assert_eq!(loaded.settings.ai, s.ai, "{theirs}");
+            assert_eq!(loaded.settings.ai.external_agent(), None);
+            assert_eq!(loaded.settings.editor.tab_size, 8, "the rest applies");
+            assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+        }
+    }
+
+    #[test]
+    fn the_agents_of_the_person_come_back_as_they_were() {
+        let dir = temp("agents-back");
+        let paths = Paths::under(&dir, &dir);
+        let mut s = Settings::default();
+        s.ai.external = vec![
+            agent(),
+            ExternalAgent {
+                name: "L'autre ñ".into(),
+                args: vec!["with a space".into(), "\"quoted\"".into()],
+                ..agent()
+            },
+        ];
+        s.ai.agent = "L'autre ñ".into();
+        s.save(&paths).unwrap();
+        let back = Settings::load(&paths, None);
+        assert!(back.problems.is_empty(), "{:?}", back.problems);
+        assert_eq!(back.settings, s);
+        assert_eq!(back.settings.ai.external_agent(), s.ai.external.get(1));
+        // One taken away since: that of VYRON.
+        s.ai.external.pop();
+        assert_eq!(s.ai.external_agent(), None);
+        // The name of its variable, and nothing of what it holds.
+        let text = std::fs::read_to_string(&paths.settings).unwrap();
+        assert!(text.contains("NORA_KEY"), "{text}");
+        assert!(!text.contains("NORA_KEY="), "{text}");
+    }
+
+    #[test]
+    fn an_agent_renamed_or_taken_away_is_followed() {
+        let named = |name: &str| ExternalAgent {
+            name: name.into(),
+            ..agent()
+        };
+        let mut ai = AiSettings::default();
+        ai.put_agent(None, agent());
+        assert_eq!(ai.agent, "Agent of Nora", "the one just added is chosen");
+        ai.put_agent(None, named("Other"));
+        assert_eq!(ai.agent, "Other");
+        // One that is not chosen changes: the choice stays.
+        ai.put_agent(Some("Agent of Nora"), named("First"));
+        assert_eq!(
+            (ai.external[0].name.as_str(), ai.agent.as_str()),
+            ("First", "Other")
+        );
+        ai.put_agent(Some("Other"), named("Second"));
+        assert_eq!(ai.agent, "Second");
+        ai.remove_agent("First");
+        assert_eq!(ai.agent, "Second");
+        // Changed in its form while it was taken away: it is there again.
+        ai.put_agent(Some("First"), named("First"));
+        assert_eq!((ai.external.len(), ai.agent.as_str()), (2, "First"));
+        ai.remove_agent("First");
+        assert_eq!((ai.external.len(), ai.agent.as_str()), (1, ""));
+    }
+
+    #[test]
+    fn an_agent_half_written_does_not_stop_the_settings_from_being_saved() {
+        let dir = temp("agents-half");
+        let paths = Paths::under(&dir, &dir);
+        let text = "[ai]\nagent = \"gone\"\n[[ai.external]]\nname = \"Half\"\n[[ai.external]]\n";
+        std::fs::write(&paths.settings, text).unwrap();
+        let loaded = Settings::load(&paths, None);
+        // A problem would stop the workbench from saving them.
+        assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+        assert_eq!(loaded.settings.ai.external.len(), 2);
+        assert_eq!(loaded.settings.ai.external_agent(), None);
+        let mut s = loaded.settings;
+        s.editor.tab_size = 2;
+        s.save(&paths).unwrap();
+        assert_eq!(Settings::load(&paths, None).settings, s);
     }
 
     #[test]

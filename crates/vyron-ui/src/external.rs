@@ -1,0 +1,1106 @@
+//! An agent that is a program of its own, chosen in the settings: when it may
+//! start, what it is given, and what the person decides of its changes. What
+//! it says and proposes is drawn by [`vyron_panels::external`].
+//!
+//! Nothing here is written to the log but that an agent started or ended:
+//! what it says, asks or was asked may hold what is private.
+
+mod agents;
+
+use crate::agent::{private, same_file};
+use crate::ai::{Context, Turn};
+use crate::disk::Stamp;
+use crate::workbench::{Confirm, Leaving, RightView, Workbench};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+use vyron_agent::external::{self as engine, About, ExternalTask, Leash, Outcome, TrustedFolder};
+use vyron_agent::{Approval, Permit};
+use vyron_ai::Role;
+use vyron_core::i18n::fill;
+use vyron_core::log::Level;
+use vyron_panel::task::Task;
+use vyron_panels::changes::{self, May, PAGE, Rules, Want};
+pub use vyron_panels::external::*;
+use vyron_settings::{Agreed, ExternalAgent};
+
+/// How long the open files have to be saved.
+const SAVED_WITHIN: Duration = Duration::from_secs(20);
+/// How long Neovim has to say which of its files are not saved.
+const NEOVIM_ANSWERS: Duration = Duration::from_secs(5);
+/// What an external agent is told of a private file, instead of its text.
+pub(crate) const PRIVATE: &str =
+    "It is a private file: it is not in your copy, do not look for it.";
+
+/// The work of external agents that quitting, or another conversation, would
+/// lose.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Loss {
+    /// How long the conversation is: one that went on has something else.
+    turns: usize,
+    /// One is at work.
+    running: bool,
+    /// How many files of theirs wait for the person.
+    waiting: usize,
+}
+
+/// Why nothing starts for the project of a request.
+enum Refused {
+    /// Another project is open, or none.
+    Elsewhere,
+    /// It is not trusted.
+    Untrusted,
+}
+
+/// Why a request does not start: another project is open, which the status
+/// bar says, or what a card tells.
+enum Held {
+    Elsewhere,
+    Because(Blocked),
+}
+
+/// The agent chosen, its program found: what the person agrees to.
+struct Ready {
+    from: ExternalAgent,
+    agent: engine::External,
+    mark: String,
+}
+
+/// The file of `root` this one is, by its path in it; a file that is not
+/// there yet counts by its folder.
+fn path_in(path: &Path, root: &Path) -> Option<PathBuf> {
+    if let Ok(inside) = path.strip_prefix(root) {
+        return Some(inside.to_owned());
+    }
+    let real = path.canonicalize().ok().or_else(|| {
+        let folder = path.parent()?.canonicalize().ok()?;
+        Some(folder.join(path.file_name()?))
+    })?;
+    real.strip_prefix(root).ok().map(Path::to_owned)
+}
+
+/// What the agent is told a text is: its file by its path in the project,
+/// where the copy has it too, and never by where it is on this computer.
+fn told(c: &Context, root: &Path) -> String {
+    let Some(file) = &c.file else {
+        return c.label.clone();
+    };
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let path = match path_in(file, root) {
+        Some(inside) => inside.to_string_lossy().replace('\\', "/"),
+        None => name.clone().into_owned(),
+    };
+    // The active file, or lines of it, is called by its name alone.
+    if c.label.starts_with('@') || !c.label.contains(&*name) {
+        path
+    } else {
+        c.label.replacen(&*name, &path, 1)
+    }
+}
+
+/// How a turn ended, for the log: never what the agent said.
+fn outcome_name(end: &Finished) -> &'static str {
+    match &end.outcome {
+        Ending::Lost => "lost",
+        Ending::Told(outcome) => match outcome {
+            Outcome::Answered(_) => "answered",
+            Outcome::Stopped => "stopped",
+            Outcome::NoCopy(_) => "no copy",
+            Outcome::NotTrusted => "not trusted",
+            Outcome::NotStarted(_) => "not started",
+            Outcome::SignInNeeded(_) => "sign in needed",
+            Outcome::WrongVersion(_) => "wrong version",
+            Outcome::ModeNotSet(_) => "mode not set",
+            Outcome::ModeLeft(_) => "mode left",
+            Outcome::NotWanted => "not wanted",
+            Outcome::Silent(_) => "silent",
+            Outcome::Failed(_) => "failed",
+            Outcome::Crashed { .. } => "crashed",
+        },
+    }
+}
+
+/// The home folder of the person.
+fn home() -> Option<PathBuf> {
+    directories::UserDirs::new().map(|u| u.home_dir().to_path_buf())
+}
+
+impl Workbench {
+    /// The folder of the project open.
+    pub(crate) fn open_root(&self) -> Option<PathBuf> {
+        let tree = self.explorer.tree.as_ref()?;
+        Some(tree.root().to_path_buf())
+    }
+
+    /// The external agent of the panel, if one is chosen.
+    pub(crate) fn external_chosen(&self) -> Option<&ExternalAgent> {
+        self.config.settings.ai.external_agent()
+    }
+
+    /// The project of a request, if it is still the one open and trusted,
+    /// with the leave the agent works with, taken back once it is not. The
+    /// only way to an agent: neither can be forgotten.
+    fn still_here(&self, root: &Path) -> Result<(TrustedFolder, Permit), Refused> {
+        if self.open_root().as_deref() != Some(root) {
+            return Err(Refused::Elsewhere);
+        }
+        let held = self.is_held(root);
+        let permit = Permit::new(!held);
+        match TrustedFolder::new(root.to_owned(), permit.clone()) {
+            Ok(folder) => Ok((folder, permit)),
+            Err(_) => Err(Refused::Untrusted),
+        }
+    }
+
+    /// The copies of the agents that did not end well, of a VYRON stopped
+    /// short, are removed.
+    pub(crate) fn external_sweep(&mut self) {
+        let Some(place) = self.paths.as_ref().map(|p| p.agent_copies.clone()) else {
+            return;
+        };
+        let sweep = move |_: &_| vyron_agent::aside::sweep(&place);
+        let work = Task::spawn("vyron-external-sweep", &self.repaint, sweep);
+        self.ai.sweeping = Some(work);
+    }
+
+    // ── Before it starts ────────────────────────────────────────────────
+
+    /// The agent of this name, if it may start for the project at `root`.
+    fn external_ready(&self, name: &str, root: &Path) -> Result<Ready, Held> {
+        match self.still_here(root) {
+            Ok(_) => {}
+            Err(Refused::Elsewhere) => return Err(Held::Elsewhere),
+            Err(Refused::Untrusted) => {
+                let online = self.is_online();
+                return Err(Held::Because(Blocked::Untrusted { online }));
+            }
+        }
+        let agents = &self.config.settings.ai.external;
+        let Some(from) = agents.iter().find(|agent| agent.name == name).cloned() else {
+            // Taken away since, or renamed.
+            return Err(Held::Because(Blocked::Removed(name.to_owned())));
+        };
+        let program = Some(from.program.trim()).filter(|p| !p.is_empty());
+        let Some(program) = program.and_then(vyron_core::process::which) else {
+            return Err(Held::Because(Blocked::Gone(from.name)));
+        };
+        let mark = from.mark(&program);
+        let agent = engine::External {
+            name: from.name.clone(),
+            program,
+            args: from.args.clone(),
+            keep: from.keep.clone(),
+            asks: from.asks.clone(),
+        };
+        if let Some(file) = engine::from_project(&agent, root) {
+            return Err(Held::Because(Blocked::Inside(from.name, file)));
+        }
+        Ok(Ready { from, agent, mark })
+    }
+
+    /// Nothing starts: the request is back in the field, and the person is
+    /// told why.
+    fn external_held(&mut self, question: String, why: Held) {
+        self.ai.assistant.launch = None;
+        self.ai.assistant.give_back(question);
+        match why {
+            Held::Because(why) => self.ai.assistant.blocked = Some(why),
+            Held::Elsewhere => {
+                let t = self.strings();
+                self.say(Level::Warn, t.xa_left_before.to_owned());
+            }
+        }
+    }
+
+    /// Asks the external agent of this name. `root` is the project open when
+    /// the person sent it.
+    pub(crate) fn external_ask(
+        &mut self,
+        name: &str,
+        root: Option<PathBuf>,
+        question: String,
+        mut context: Option<Context>,
+        mut mentions: Vec<Context>,
+    ) {
+        // A private file is not in the copy, and its text goes nowhere.
+        for c in context.iter_mut().chain(&mut mentions) {
+            if private(c) {
+                PRIVATE.clone_into(&mut c.text);
+                c.caret = None;
+            }
+        }
+        let Some(root) = root else {
+            self.external_held(question, Held::Because(Blocked::NoFolder));
+            return;
+        };
+        let request = Request {
+            root,
+            question,
+            context,
+            mentions,
+        };
+        self.external_begin(name, request, None, None);
+    }
+
+    /// A request on its way: to the card that asks for a yes, or to the
+    /// files to save. `name` is the agent it is for, `trying` the mode the
+    /// person just chose for it, and `replaces` the turn it takes the place
+    /// of.
+    fn external_begin(
+        &mut self,
+        name: &str,
+        request: Request,
+        trying: Option<String>,
+        replaces: Option<usize>,
+    ) {
+        let assistant = &mut self.ai.assistant;
+        assistant.blocked = None;
+        assistant.error = None;
+        let ready = match self.external_ready(name, &request.root) {
+            Ok(ready) => ready,
+            Err(why) => {
+                self.external_held(request.question, why);
+                return;
+            }
+        };
+        // Without questions was for another agent, or for what it was.
+        let free = &mut self.ai.assistant.free;
+        free.take_if(|(root, mark)| *root != request.root || *mark != ready.mark);
+        let stage = match self.state.agreed(&ready.from.name, &ready.mark) {
+            Agreed::Yes => saving(),
+            agreed => Stage::Agree {
+                more: false,
+                changed: agreed == Agreed::Changed,
+            },
+        };
+        self.ai.assistant.launch = Some(Launch {
+            request,
+            from: ready.from,
+            agent: ready.agent,
+            mark: ready.mark,
+            trying,
+            replaces,
+            stage,
+        });
+        self.external_save();
+    }
+
+    /// The person says that the agent of the card can start: only if it is
+    /// still that one.
+    fn external_agree(&mut self) {
+        let Some(mut launch) = self.ai.assistant.launch.take() else {
+            return;
+        };
+        let ready = match self.external_ready(&launch.from.name, &launch.request.root) {
+            Ok(ready) => ready,
+            Err(why) => {
+                self.external_held(launch.request.question, why);
+                return;
+            }
+        };
+        if ready.from == launch.from && ready.mark == launch.mark {
+            self.state.agree(&launch.from.name, launch.mark.clone());
+            self.save_state();
+            launch.stage = saving();
+        } else {
+            // What the person read is not what would start.
+            launch.stage = Stage::Agree {
+                more: false,
+                changed: true,
+            };
+            launch.from = ready.from;
+            launch.agent = ready.agent;
+            launch.mark = ready.mark;
+        }
+        self.ai.assistant.launch = Some(launch);
+        self.external_save();
+    }
+
+    /// The documents that are files of the project at `root`.
+    fn docs_under(&self, root: &Path) -> Vec<usize> {
+        let mine = |p: &PathBuf| path_in(p, root).is_some();
+        (0..self.docs.len())
+            .filter(|i| self.docs[*i].path.as_ref().is_some_and(mine))
+            .collect()
+    }
+
+    /// The names of these documents, for a sentence.
+    fn doc_names(&self, docs: &[usize]) -> String {
+        let names: Vec<String> = docs.iter().map(|i| self.docs[*i].title()).collect();
+        names.join(", ")
+    }
+
+    /// Whether the file of a document with changes is no longer the one it
+    /// was read from: saving it would erase the other version.
+    fn changed_on_both_sides(&self, i: usize) -> bool {
+        let doc = &self.docs[i];
+        let disk = &self.guard.disk;
+        let last = disk.stamps.get(&doc.id).copied();
+        let now = doc.path.as_deref().and_then(Stamp::of);
+        disk.both.contains(&doc.id) || last != now
+    }
+
+    /// The agent works on the files of the disk: those with changes are
+    /// saved first, as they are typed, and it starts once they all are.
+    fn external_save(&mut self) {
+        let Some(launch) = &self.ai.assistant.launch else {
+            return;
+        };
+        let Stage::Saving {
+            files,
+            asked,
+            since,
+        } = &launch.stage
+        else {
+            return;
+        };
+        let (files, asked, since) = (files.clone(), *asked, *since);
+        let root = launch.request.root.clone();
+        match self.still_here(&root) {
+            Ok(_) => {}
+            Err(Refused::Elsewhere) => return self.external_stop_launch(Held::Elsewhere),
+            Err(Refused::Untrusted) => {
+                let online = self.is_online();
+                let why = Held::Because(Blocked::Untrusted { online });
+                return self.external_stop_launch(why);
+            }
+        }
+        let docs = self.docs_under(&root);
+        // Its tab may have been closed since, its text saved or given up.
+        let written = |id: u64| {
+            let format = &self.language.lsp.format_saves;
+            !format.contains_key(&id) && self.docs.iter().all(|d| d.id != id || d.saving.is_none())
+        };
+        let mut waited: Vec<usize> = docs.clone();
+        waited.retain(|i| !written(self.docs[*i].id));
+        if !waited.is_empty() {
+            if since.elapsed() > SAVED_WITHIN {
+                let names = self.doc_names(&waited);
+                self.external_stop_launch(Held::Because(Blocked::Unsaved(names)));
+            }
+            return;
+        }
+        if asked {
+            // Typed in since, a file is saved all the same: it has a text
+            // that was on screen when the person sent the request.
+            let failed = |(id, version): &(u64, u64)| {
+                let saved = self.guard.disk.saved.get(id);
+                saved.is_none_or(|saved| saved < version)
+            };
+            let failed: Vec<u64> = files.iter().filter(|f| failed(f)).map(|f| f.0).collect();
+            let failed: Vec<usize> = failed.iter().filter_map(|id| self.index_of(*id)).collect();
+            if failed.is_empty() {
+                self.external_start();
+            } else {
+                let names = self.doc_names(&failed);
+                self.external_stop_launch(Held::Because(Blocked::Unsaved(names)));
+            }
+            return;
+        }
+        let mut dirty = docs;
+        dirty.retain(|i| self.docs[*i].is_dirty());
+        let both: Vec<usize> = dirty
+            .iter()
+            .copied()
+            .filter(|i| self.changed_on_both_sides(*i))
+            .collect();
+        if !both.is_empty() {
+            let names = self.doc_names(&both);
+            self.external_stop_launch(Held::Because(Blocked::Both(names)));
+            return;
+        }
+        let (mut going, mut failed) = (Vec::new(), Vec::new());
+        for i in dirty {
+            if self.save_without_formatting(i)
+                && let Some(version) = self.docs[i].saving
+            {
+                going.push((self.docs[i].id, version));
+            } else {
+                failed.push(i);
+            }
+        }
+        if !failed.is_empty() {
+            let names = self.doc_names(&failed);
+            self.external_stop_launch(Held::Because(Blocked::Unsaved(names)));
+            return;
+        }
+        let nothing = going.is_empty();
+        if let Some(launch) = &mut self.ai.assistant.launch {
+            launch.stage = Stage::Saving {
+                files: going,
+                asked: true,
+                since,
+            };
+        }
+        if nothing {
+            self.external_start();
+        }
+    }
+
+    /// The request that waits does not start.
+    fn external_stop_launch(&mut self, why: Held) {
+        if let Some(launch) = self.ai.assistant.launch.take() {
+            self.external_held(launch.request.question, why);
+        }
+    }
+
+    // ── The start ───────────────────────────────────────────────────────
+
+    /// Starts the agent, all that was asked for being there.
+    fn external_start(&mut self) {
+        let Some(launch) = self.ai.assistant.launch.take() else {
+            return;
+        };
+        let request = launch.request;
+        // Looked at again: the saving took a while.
+        let (folder, permit) = match self.still_here(&request.root) {
+            Ok(here) => here,
+            Err(Refused::Elsewhere) => {
+                return self.external_held(request.question, Held::Elsewhere);
+            }
+            Err(Refused::Untrusted) => {
+                let online = self.is_online();
+                let why = Held::Because(Blocked::Untrusted { online });
+                return self.external_held(request.question, why);
+            }
+        };
+        if let Some(place) = launch.replaces {
+            self.external_take_away(place);
+        }
+        let t = self.strings();
+        let mut known = std::mem::take(&mut self.ai.assistant.known);
+        let context = self.external_context(&request, &mut known);
+        let mut before = said_before(&self.ai.assistant.turns, &request.root);
+        for turn in &mut before {
+            let (engine::Turn::Person(text) | engine::Turn::Agent(text)) = turn;
+            *text = known.hide(text, 0..text.len());
+        }
+        // The turn on screen keeps what was typed.
+        let words = known.hide(&request.question, 0..request.question.len());
+        self.ai.assistant.known = known;
+        let mut agent = launch.agent;
+        if let Some(mode) = &launch.trying {
+            agent.asks.retain(|id| id != mode);
+            agent.asks.insert(0, mode.clone());
+        }
+        let name = agent.name.clone();
+        let task = ExternalTask {
+            agent,
+            folder,
+            place: match &self.paths {
+                Some(paths) => paths.agent_copies.clone(),
+                None => std::env::temp_dir().join("vyron-agent-copies"),
+            },
+            exclude: self.config.settings.files.exclude.clone(),
+            request: words,
+            before,
+            context,
+            language: t.agent_language.to_owned(),
+            patience: engine::PATIENCE,
+        };
+        let neovim = self.nvim_unsaved(&request.root, true);
+        let (root, kept) = (request.root.clone(), self.history_place().is_some());
+        let leash = Leash::default();
+        let (answers, given) = mpsc::channel();
+        let held = leash.clone();
+        let work = Task::spawn("vyron-external-agent", &self.repaint, move |w| {
+            // Neovim has files of its own.
+            if let Some(unsaved) = neovim {
+                let left = unsaved.wait(NEOVIM_ANSWERS);
+                let left = left.map_or_else(|| "Neovim".to_owned(), |names| names.join(", "));
+                if !left.is_empty() {
+                    w.send(News::Unsaved(left));
+                    return;
+                }
+            }
+            let send = |update| w.send(News::of(update, &root, kept));
+            vyron_agent::external::run(&task, w.stop_flag(), &held, &given, send);
+        });
+        tracing::info!(target: "agent", "external agent started");
+        let mut asked = Turn::new(
+            Role::User,
+            request.question.clone(),
+            request.context.clone(),
+        );
+        asked.mentions.clone_from(&request.mentions);
+        self.add_turn(asked);
+        let never: Vec<usize> = (0..self.docs.len())
+            .filter(|i| self.docs[*i].path.is_none() && self.docs[*i].is_dirty())
+            .collect();
+        let never = never.iter().map(|i| self.docs[*i].title()).collect();
+        let mut run = Run::new(name, launch.mark, request, work, answers, leash, permit);
+        run.trying = launch.trying;
+        run.unsaved_new = never;
+        let mut turn = Turn::new(Role::Assistant, String::new(), None);
+        turn.external = Some(Box::new(run));
+        self.add_turn(turn);
+    }
+
+    /// What goes with a request: what the team wrote down, the selection or
+    /// the active file, and what the person named.
+    fn external_context(
+        &mut self,
+        request: &Request,
+        known: &mut vyron_security::veil::Known,
+    ) -> Option<String> {
+        let (context, mentions) = (request.context.as_ref(), &request.mentions);
+        let focus = self.memory_focus(&request.question, context, mentions);
+        let mut text = self.team_context(&focus, known);
+        let active = context.map(|c| ("Open in the editor", c));
+        let named = mentions.iter().map(|c| ("Named in the request", c));
+        for (what, c) in active.into_iter().chain(named) {
+            let file = told(c, &request.root);
+            if private(c) {
+                text.push_str(&format!("{what}: {file}. {PRIVATE}\n"));
+            } else {
+                let c = Context {
+                    label: file,
+                    ..c.clone()
+                };
+                text.push_str(&format!("{what}, {}", c.block()));
+            }
+        }
+        (!text.is_empty()).then_some(text)
+    }
+
+    /// Takes away a turn that left nothing, asked again: it and its request.
+    fn external_take_away(&mut self, place: usize) {
+        let turns = &mut self.ai.assistant.turns;
+        let over = |t: &Turn| t.external.as_ref().is_some_and(|run| !run.running());
+        if !turns.get(place).is_some_and(over) {
+            return;
+        }
+        turns.remove(place);
+        if let Some(asked) = place.checked_sub(1)
+            && turns.get(asked).is_some_and(|t| t.role == Role::User)
+        {
+            turns.remove(asked);
+        }
+    }
+
+    // ── While it works ──────────────────────────────────────────────────
+
+    /// Takes what came of the agent, and goes on with a request that waits.
+    pub(crate) fn external_poll(&mut self) {
+        self.ai.sweeping.take_if(|work| work.poll().is_some());
+        self.external_follow();
+        self.external_save();
+        self.external_news();
+        self.external_waits();
+        self.external_checked();
+    }
+
+    /// Takes what the thread of the agent sent.
+    fn external_news(&mut self) {
+        let free = self.ai.assistant.free.clone();
+        let Some(place) = self.ai.assistant.turns.len().checked_sub(1) else {
+            return;
+        };
+        let turn = &mut self.ai.assistant.turns[place];
+        let Some(run) = turn.external.as_deref_mut().filter(|r| r.running()) else {
+            return;
+        };
+        let (mut mode, mut unsaved) = (None, None);
+        for news in run.news() {
+            let took = run.take(news);
+            if let Some(thought) = took.thought {
+                if !turn.thinking.is_empty() {
+                    turn.thinking.push_str("\n\n");
+                }
+                turn.thinking.push_str(&thought);
+            }
+            if let Some(text) = took.text {
+                turn.text = text;
+            }
+            mode = took.mode.or(mode);
+            unsaved = took.unsaved.or(unsaved);
+        }
+        // The person said it once for the conversation, in this project.
+        let never = |p: &Pending| matches!(p.question.about, About::NeverAsks { .. });
+        if run.pending.as_ref().is_some_and(never)
+            && free.is_some_and(|(root, mark)| root == run.request.root && mark == run.mark)
+        {
+            run.answer(Approval::Once);
+        }
+        let name = run.name.clone();
+        let mut again = None;
+        if let Some(end) = &run.end {
+            let seconds = run.since.elapsed().as_secs();
+            let (how, files) = (outcome_name(end), end.files.len());
+            tracing::info!(target: "agent", "external agent ended: {how}, {seconds} s, {files} files");
+            let refused = matches!(end.outcome, Ending::Told(Outcome::NotWanted));
+            again = (run.again_with.take())
+                .filter(|_| refused)
+                .map(|mode| (run.request.clone(), mode));
+        }
+        if let Some(files) = unsaved {
+            // Nothing was started: the two turns go, the request comes back.
+            let question = run.request.question.clone();
+            self.ai.assistant.turns.truncate(place.saturating_sub(1));
+            self.external_held(question, Held::Because(Blocked::Unsaved(files)));
+            return;
+        }
+        if let Some(mode) = mode {
+            // The agent is in it: it can be kept.
+            self.change_agent(&name, |agent| {
+                agent.asks.retain(|id| *id != mode);
+                agent.asks.insert(0, mode);
+            });
+        }
+        if let Some((request, mode)) = again {
+            self.external_begin(&name, request, Some(mode), Some(place));
+        }
+    }
+
+    /// A question that nobody can see waits: the status bar says so, once.
+    fn external_waits(&mut self) {
+        if self.shows_assistant() {
+            return;
+        }
+        let turn = self.ai.assistant.turns.last_mut();
+        let Some(run) = turn.and_then(|t| t.external.as_deref_mut()) else {
+            return;
+        };
+        let number = run.pending.as_ref().map(|p| p.question.number);
+        if number.is_none() || run.told == number || run.stopping() {
+            return;
+        }
+        run.told = number;
+        let name = run.name.clone();
+        let text = fill(self.strings().xa_waiting, &[&name]);
+        self.say(Level::Info, text);
+    }
+
+    /// Whether the panel of the assistant is on screen.
+    fn shows_assistant(&self) -> bool {
+        let open = self.config.settings.layout.right_sidebar && !self.layout.focus;
+        open && self.layout.right == RightView::Ai
+    }
+
+    /// Changes an agent of the settings of the person.
+    fn change_agent(&mut self, name: &str, change: impl FnOnce(&mut ExternalAgent)) {
+        self.change_settings(|s| {
+            if let Some(agent) = s.ai.external.iter_mut().find(|a| a.name == name) {
+                change(agent);
+            }
+        });
+    }
+
+    /// A question to an agent that waits for the tools of the project does
+    /// not start in another project.
+    pub(crate) fn external_elsewhere(&mut self) {
+        let open = self.open_root();
+        let gone = |g: &mut crate::ai::Gathering| g.agent && g.root != open;
+        if let Some(g) = self.ai.assistant.gathering.take_if(gone) {
+            self.external_held(g.question, Held::Elsewhere);
+        }
+    }
+
+    /// Another project is open, or none: what was said for the one left ends
+    /// with it.
+    pub(crate) fn external_leave(&mut self) {
+        self.ai.assistant.blocked = None;
+        self.ai.assistant.free = None;
+        self.external_follow();
+    }
+
+    /// The folder open is trusted now: the card that asked for it goes,
+    /// wherever the person did it from.
+    pub(crate) fn external_trusted(&mut self) {
+        let untrusted = |why: &mut Blocked| matches!(why, Blocked::Untrusted { .. });
+        self.ai.assistant.blocked.take_if(untrusted);
+    }
+
+    /// A request, or an agent at work, does not outlive the project it is
+    /// for: another one is open, or this one is not trusted any more.
+    fn external_follow(&mut self) {
+        self.external_elsewhere();
+        let open = self.open_root();
+        let assistant = &self.ai.assistant;
+        if (assistant.launch.as_ref()).is_some_and(|l| Some(&l.request.root) != open.as_ref()) {
+            self.external_stop_launch(Held::Elsewhere);
+        }
+        let Some(run) = self
+            .ai
+            .assistant
+            .external_running()
+            .filter(|r| r.may_work())
+        else {
+            return;
+        };
+        let root = &run.request.root;
+        if Some(root) == open.as_ref() && !self.is_held(root) {
+            return;
+        }
+        let name = run.name.clone();
+        let last = self.ai.assistant.turns.last_mut();
+        if let Some(run) = last.and_then(|turn| turn.external.as_deref_mut()) {
+            run.leave();
+        }
+        let text = fill(self.strings().xa_left_project, &[&name]);
+        self.say(Level::Warn, text);
+    }
+
+    // ── Leaving it ──────────────────────────────────────────────────────
+
+    /// What would be lost with the conversation, if anything.
+    fn external_loss(&self) -> Option<Loss> {
+        let turns = &self.ai.assistant.turns;
+        let runs = turns.iter().filter_map(|t| t.external.as_deref());
+        let loss = Loss {
+            turns: turns.len(),
+            running: self.ai.assistant.external_running().is_some(),
+            waiting: runs.map(Run::waiting_review).sum(),
+        };
+        (loss.running || loss.waiting > 0).then_some(loss)
+    }
+
+    /// Asks before the work of an agent is lost: whether it did.
+    pub(crate) fn external_asks_first(&mut self, leaving: Leaving) -> bool {
+        let asks = self.external_loss().is_some();
+        if asks {
+            self.app.confirm = Some(Confirm::LeaveAgent(leaving));
+        }
+        asks
+    }
+
+    /// What the question says would be lost.
+    pub(crate) fn external_loss_text(&self) -> String {
+        let t = self.strings();
+        let run = self.ai.assistant.external_running();
+        let run = run.map(|run| fill(t.xa_leave_run, &[&run.name]));
+        let waiting = self.external_loss().map_or(0, |loss| loss.waiting);
+        let review = (waiting > 0).then(|| fill(t.xa_leave_review, &[&waiting]));
+        let texts: Vec<String> = run.into_iter().chain(review).collect();
+        texts.join("\n")
+    }
+
+    /// The person accepts to lose it.
+    pub(crate) fn external_give_up(&mut self, leaving: Leaving) {
+        match leaving {
+            Leaving::Quit => {
+                self.app.agent_left = self.external_loss();
+                self.quit_now();
+            }
+            Leaving::NewConversation => self.ai.assistant.clear(),
+        }
+    }
+
+    /// Neovim was asked to quit first, and is gone: VYRON goes on, unless
+    /// there is more to lose than what the person accepted.
+    pub(crate) fn external_quit_after_neovim(&mut self) {
+        if self.app.agent_left.is_some() && self.app.agent_left == self.external_loss() {
+            self.quit_now();
+        } else {
+            self.quit();
+        }
+    }
+
+    /// The window goes: the agent and all it started are gone before it.
+    pub(crate) fn external_close(&mut self) {
+        if let Some(run) = self.ai.assistant.external_running() {
+            run.kill();
+        }
+    }
+
+    // ── What the person does ────────────────────────────────────────────
+
+    /// Does what a click in a turn asked, or in the card of a request.
+    pub(crate) fn external_asked(&mut self, place: usize, asked: Asked) {
+        let turn = self.ai.assistant.turns.get_mut(place);
+        let run = turn.and_then(|t| t.external.as_deref_mut());
+        match asked {
+            Asked::Agree => self.external_agree(),
+            Asked::Cancel => {
+                self.ai.assistant.stop();
+                self.ai.assistant.focus = true;
+            }
+            Asked::Trust => self.trust_folder(),
+            // That of the turn, or the one that could not start.
+            Asked::Settings => {
+                let name = run.map(|run| run.name.clone());
+                let blocked = self.ai.assistant.blocked.as_ref();
+                let name = name.or_else(|| blocked?.agent().map(str::to_owned));
+                self.open_agent(&name.unwrap_or_default());
+            }
+            // Never in the project: it would work there without a copy.
+            Asked::Terminal => {
+                if let Some(home) = home() {
+                    self.terminal_new_in(home);
+                }
+            }
+            Asked::Files(want) => self.external_files(place, want),
+            Asked::Free => {
+                if let Some(run) = run {
+                    let free = (run.request.root.clone(), run.mark.clone());
+                    self.ai.assistant.free = Some(free);
+                }
+            }
+            Asked::UseMode(id) => {
+                if let Some(run) = run {
+                    run.use_mode(id);
+                }
+            }
+            Asked::OtherMode => {
+                if let Some(name) = run.map(|run| run.name.clone()) {
+                    self.change_agent(&name, |agent| agent.asks.clear());
+                }
+            }
+            Asked::Retry => {
+                let Some(run) = run.filter(|run| !run.running()) else {
+                    return;
+                };
+                let (request, nothing) = (run.request.clone(), run.left_nothing());
+                // That of the turn, whichever is chosen since: its name is
+                // over the button.
+                let name = run.name.clone();
+                if self.ai.assistant.is_answering() {
+                    return;
+                }
+                let last = place + 1 == self.ai.assistant.turns.len();
+                self.external_begin(&name, request, None, (last && nothing).then_some(place));
+            }
+        }
+    }
+
+    /// Whether the changes made for the project at `root` can be written, or
+    /// undone, now.
+    fn may_write(&self, root: &Path) -> May {
+        let held = self.online.project().is_none_or(|p| p.copy().is_some());
+        let saving = self
+            .ai
+            .assistant
+            .launch
+            .as_ref()
+            .is_some_and(Launch::saving);
+        if self.open_root().as_deref() != Some(root) {
+            May::Elsewhere
+        } else if self.is_held(root) {
+            May::Untrusted
+        } else if !held {
+            May::NotHeld
+        } else if saving || self.ai.assistant.agent_running() {
+            // The project must not move under a copy.
+            May::Working
+        } else {
+            May::Yes
+        }
+    }
+
+    /// Says to each turn, before it is drawn, what can be done of it now.
+    pub(crate) fn external_before_drawing(&mut self) {
+        let turns = &self.ai.assistant.turns;
+        let at_work = self.ai.assistant.external_running().is_some();
+        let any = turns.iter().any(|t| t.external.is_some());
+        let open = self.open_root().filter(|_| any);
+        let here = open.as_deref().map(|root| self.may_write(root));
+        let again = !self.ai.assistant.is_answering();
+        let terminal = any && home().is_some();
+        for turn in &mut self.ai.assistant.turns {
+            if let Some(run) = turn.run.as_deref_mut() {
+                run.waits = at_work;
+            }
+            let Some(run) = turn.external.as_deref_mut() else {
+                continue;
+            };
+            run.how.may = match here {
+                Some(here) if open.as_ref() == Some(&run.request.root) => here,
+                _ => May::Elsewhere,
+            };
+            run.again = again;
+            run.terminal = terminal;
+        }
+    }
+
+    /// Where the local history is, when it is on.
+    fn history_place(&self) -> Option<PathBuf> {
+        let on = self.config.settings.files.local_history;
+        let paths = self.paths.as_ref().filter(|_| on)?;
+        Some(paths.history.clone())
+    }
+
+    /// Does what a click in the changes of a turn asked.
+    fn external_files(&mut self, place: usize, want: Want) {
+        let turn = self.ai.assistant.turns.get_mut(place);
+        let Some(run) = turn.and_then(|t| t.external.as_deref_mut()) else {
+            return;
+        };
+        let root = run.request.root.clone();
+        let Some(end) = &mut run.end else {
+            return;
+        };
+        match want {
+            Want::Open(i) => {
+                let path = end.files.get(i).map(|f| root.join(f.path()));
+                if let Some(path) = path {
+                    self.open_path(path);
+                }
+            }
+            Want::RefuseAll => changes::refuse_all(&mut end.files),
+            Want::KeepAll => changes::keep_all(&mut end.files),
+            Want::More => run.how.shown += PAGE,
+            Want::OpenProject => self.open_folder(root),
+            Want::Trust => self.trust_folder(),
+            Want::Write | Want::Undo(_) => {
+                if run.checking.is_some() || self.may_write(&root) != May::Yes {
+                    return;
+                }
+                // Neovim says first which files it has not saved.
+                let Some(unsaved) = self.nvim_unsaved(&root, false) else {
+                    self.external_write(place, &want, Some(Vec::new()));
+                    return;
+                };
+                let work = move |_: &_| unsaved.wait(NEOVIM_ANSWERS);
+                let work = Task::spawn("vyron-external-check", &self.repaint, work);
+                let turn = self.ai.assistant.turns.get_mut(place);
+                if let Some(run) = turn.and_then(|t| t.external.as_deref_mut()) {
+                    run.checking = Some((want, work));
+                }
+            }
+        }
+    }
+
+    /// Neovim answered: what waited for it is done.
+    fn external_checked(&mut self) {
+        for place in 0..self.ai.assistant.turns.len() {
+            let turn = &mut self.ai.assistant.turns[place];
+            let Some(run) = turn.external.as_deref_mut() else {
+                continue;
+            };
+            let ended = run.checking.as_mut().and_then(|(_, work)| work.poll());
+            let Some(ended) = ended else {
+                continue;
+            };
+            if let Some((want, _)) = run.checking.take() {
+                let unsaved = match ended {
+                    vyron_panel::task::Ended::Done(unsaved) => unsaved,
+                    vyron_panel::task::Ended::Lost => None,
+                };
+                self.external_write(place, &want, unsaved);
+            }
+        }
+    }
+
+    /// Writes what is accepted, or undoes it. `neovim` has the names of the
+    /// files Neovim has not saved; none when it did not say.
+    fn external_write(&mut self, place: usize, want: &Want, neovim: Option<Vec<String>>) {
+        let turn = self.ai.assistant.turns.get(place);
+        let Some(run) = turn.and_then(|t| t.external.as_deref()) else {
+            return;
+        };
+        let root = run.request.root.clone();
+        // Neovim took a while to answer, or the window was not drawn since.
+        if self.may_write(&root) != May::Yes {
+            return;
+        }
+        let typed: Vec<PathBuf> = (self.docs.iter())
+            .filter(|d| d.is_dirty() || d.saving.is_some())
+            .filter_map(|d| d.path.clone())
+            .collect();
+        let typing = |path: &str| {
+            let full = root.join(path);
+            let named = |name: &String| full.file_name().is_some_and(|n| n == name.as_str());
+            typed.iter().any(|open| same_file(open, &full))
+                || neovim.as_ref().is_none_or(|names| names.iter().any(named))
+        };
+        let history = self.history_place();
+        let turn = self.ai.assistant.turns.get_mut(place);
+        let Some(run) = turn.and_then(|t| t.external.as_deref_mut()) else {
+            return;
+        };
+        let rules = Rules {
+            shown: run.how.shown,
+            typing: &typing,
+            history: history.as_deref(),
+        };
+        let Some(end) = &mut run.end else {
+            return;
+        };
+        let written = match want {
+            Want::Write => changes::write_accepted(&root, &mut end.files, &rules),
+            Want::Undo(which) => changes::undo(&root, &mut end.files, which, &rules),
+            _ => return,
+        };
+        if !written.is_empty() {
+            self.follow_disk(&written);
+        }
+    }
+}
+
+/// The files to save were not looked at yet.
+fn saving() -> Stage {
+    Stage::Saving {
+        files: Vec::new(),
+        asked: false,
+        since: Instant::now(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A project of its own, and what VYRON keeps next to it; gone at the
+    /// end.
+    struct Place(PathBuf);
+
+    impl Drop for Place {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn trust_taken_back_while_saving_starts_nothing() {
+        let name = format!("vyron-external-trust-{}", std::process::id());
+        let place = Place(std::env::temp_dir().join(name));
+        let shop = place.0.join("shop");
+        std::fs::create_dir_all(&shop).unwrap();
+        std::fs::write(shop.join("a.txt"), "a\n").unwrap();
+        let shop = shop.canonicalize().unwrap();
+        let mut wb = Workbench::new(crate::Options {
+            folder: Some(shop.clone()),
+            files: vec![shop.join("a.txt")],
+            ..Default::default()
+        });
+        wb.change_settings(|s| {
+            s.ai.external = vec![ExternalAgent {
+                name: "Agent of Nora".into(),
+                program: std::env::current_exe().unwrap().display().to_string(),
+                ..ExternalAgent::default()
+            }];
+            s.ai.agent = "Agent of Nora".into();
+        });
+        let root = wb.open_root();
+        let start = Instant::now();
+        while wb.docs.is_empty() {
+            assert!(start.elapsed() < Duration::from_secs(10), "not opened");
+            std::thread::sleep(Duration::from_millis(2));
+            wb.poll();
+        }
+        let doc = wb.active_document_mut().unwrap();
+        doc.buffer.insert("typed ");
+        let name = "Agent of Nora";
+        wb.external_ask(name, root.clone(), "Shout".into(), None, Vec::new());
+        let card = |wb: &Workbench| {
+            let launch = wb.ai.assistant.launch.as_ref();
+            launch.is_some_and(|l| !l.saving())
+        };
+        assert!(card(&wb), "{:?}", wb.ai.assistant.blocked);
+        wb.external_agree();
+        assert!(wb.ai.assistant.launch.as_ref().unwrap().saving());
+
+        wb.app.restricted = true;
+        wb.external_poll();
+        let assistant = &wb.ai.assistant;
+        assert!(assistant.launch.is_none() && assistant.turns.is_empty());
+        let why = Blocked::Untrusted { online: false };
+        assert_eq!(assistant.blocked, Some(why));
+        assert_eq!(assistant.input, "Shout", "the request is given back");
+
+        // Trusted again, it is not asked about twice.
+        wb.app.restricted = false;
+        wb.external_ask(name, root, "Shout".into(), None, Vec::new());
+        assert!(wb.ai.assistant.launch.as_ref().unwrap().saving());
+    }
+}

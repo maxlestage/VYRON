@@ -19,7 +19,7 @@ pub(crate) const PRIVATE: &str =
     "It is a private file: read_file asks the person before it shows it.";
 
 /// Whether a text is from a private file.
-fn private(c: &Context) -> bool {
+pub(crate) fn private(c: &Context) -> bool {
     let file = c.file.as_ref();
     file.is_some_and(|p| crate::ai_private::is_private(p))
 }
@@ -77,23 +77,8 @@ impl Workbench {
             let text: String = text.chars().take(1500).collect();
             before.push_str(&format!("{who}: {text}\n\n"));
         }
-        // What the team wrote down to keep in mind (Project Memory): about
-        // the files worked on and what is asked first.
         let focus = self.memory_focus(&request, context.as_ref(), &mentions);
-        let mut extra = self
-            .understand
-            .memory
-            .memory
-            .brief_for(MEMORY_BUDGET, &focus);
-        if !extra.is_empty() {
-            extra.push('\n');
-        }
-        // What the team asks of AI tools in this project.
-        if let Some(rules) = self.project_rules() {
-            known.merge(&rules.known);
-            extra.push_str(&rules.text);
-            extra.push_str("\n\n");
-        }
+        let mut extra = self.team_context(&focus, &mut known);
         if !before.is_empty() {
             extra.push_str("Earlier in this conversation:\n");
             extra.push_str(&before);
@@ -121,7 +106,7 @@ impl Workbench {
         // A secret of these texts, said again in the task, is hidden too.
         let request = known.hide(&request, 0..request.len());
         turn.mentions = mentions;
-        self.ai.assistant.turns.push(turn);
+        self.add_turn(turn);
         let level = provider.level;
         let most = vyron_agent::steps_for(level);
         let (answer, answers) = mpsc::channel();
@@ -193,8 +178,37 @@ impl Workbench {
             lookups: Some(asks),
             permit,
             tests: Vec::new(),
+            waits: false,
         }));
+        self.add_turn(turn);
+    }
+
+    /// Adds a turn to the conversation, said in the project open now.
+    pub(crate) fn add_turn(&mut self, mut turn: Turn) {
+        turn.project = self.open_root();
         self.ai.assistant.turns.push(turn);
+    }
+
+    /// What the team wrote down for whoever works in this project, an agent
+    /// too: what to keep in mind (Project Memory), about the files worked on
+    /// and what is asked first, and the rules for the AI tools. The secrets
+    /// of these are `known` from then on.
+    pub(crate) fn team_context(
+        &mut self,
+        focus: &vyron_understand::memory::Focus,
+        known: &mut vyron_security::veil::Known,
+    ) -> String {
+        let memory = &self.understand.memory.memory;
+        let mut text = memory.brief_for(MEMORY_BUDGET, focus);
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        if let Some(rules) = self.project_rules() {
+            known.merge(&rules.known);
+            text.push_str(&rules.text);
+            text.push_str("\n\n");
+        }
+        text
     }
 
     /// Another folder was opened, or this one is not trusted any more: the
@@ -323,7 +337,7 @@ impl Workbench {
     }
 
     /// The documents of files changed on the disk follow them.
-    fn follow_disk(&mut self, paths: &[PathBuf]) {
+    pub(crate) fn follow_disk(&mut self, paths: &[PathBuf]) {
         for path in paths {
             let found = self
                 .docs
@@ -376,6 +390,7 @@ mod tests {
             lookups: None,
             permit: Permit::new(true),
             tests: Vec::new(),
+            waits: false,
         }));
         wb.ai.assistant.turns.push(turn);
         let start = std::time::Instant::now();

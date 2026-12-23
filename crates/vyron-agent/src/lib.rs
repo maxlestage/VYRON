@@ -22,7 +22,7 @@ pub mod tools;
 
 pub use permit::Permit;
 pub use protocol::{Call, parse, words};
-pub use tools::{Change, Proposed, Workspace, counts, revert};
+pub use tools::{Change, OnDisk, Proposed, Workspace, counts, revert};
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};

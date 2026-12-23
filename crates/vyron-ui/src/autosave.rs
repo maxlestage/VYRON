@@ -23,10 +23,13 @@ pub(crate) struct AutoSaveState {
 }
 
 impl Workbench {
-    /// Whether a document can be saved without asking.
+    /// Whether a document can be saved without asking. Not one whose file
+    /// changed too: the person was told to choose, and the other version
+    /// would be lost.
     fn can_auto_save(&self, index: usize) -> bool {
         let d = &self.docs[index];
-        d.path.is_some() && d.is_dirty() && d.saving.is_none()
+        let both = self.guard.disk.both.contains(&d.id);
+        d.path.is_some() && d.is_dirty() && d.saving.is_none() && !both
     }
 
     /// Saves without a message; `tidy` also trims as a save asked for does.

@@ -1,18 +1,19 @@
 //! The agent, in the panel of the assistant: what it does, step by step;
 //! the commands it asks to run; the files it changed, to keep or undo.
 
-use egui::{Frame, Layout, Margin, RichText, ScrollArea, Ui};
+use crate::changes::{self, How, May, Rules, Want};
+use egui::{Frame, Margin, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use vyron_agent::review::{Piece, Written};
-use vyron_agent::{Act, Approval, Change, Held, Outcome, Permit, Proposed, Update};
+use vyron_agent::{Act, Approval, Held, Outcome, Permit, Update};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_panel::diff_view::{Row, diff_rows, paint_rows};
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::task::Task;
 use vyron_understand::test_radar::{Outcome as TestOutcome, Run as TestRun};
+
+pub use crate::changes::{Asked, Fate, FileChange, file_change};
 
 /// A step, as shown.
 pub enum Step {
@@ -22,79 +23,6 @@ pub enum Step {
     Act(Act, Option<(bool, String)>, bool),
     /// Nothing runs, and why.
     Held(Held),
-}
-
-/// What became of a change.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Fate {
-    /// Proposed, not written: the person accepts or refuses its pieces.
-    Proposed,
-    /// Refused: nothing was written.
-    Refused,
-    /// Written, waiting for the person.
-    Open,
-    /// Kept.
-    Kept,
-    /// Undone.
-    Undone,
-    /// Could not be undone: why.
-    Failed(String),
-}
-
-/// A file the agent changed.
-pub struct FileChange {
-    change: Change,
-    added: usize,
-    removed: usize,
-    /// The agent made it, deleted it.
-    made: bool,
-    deleted: bool,
-    fate: Fate,
-    rows: Vec<Row>,
-    /// Its lines are shown.
-    open: bool,
-    /// When it is proposed: its pieces, each accepted or not, with its
-    /// lines.
-    pieces: Vec<(Piece, bool, Vec<Row>)>,
-}
-
-impl FileChange {
-    /// The file, relative to the root of the project.
-    pub fn path(&self) -> &str {
-        &self.change.path
-    }
-
-    /// What became of it.
-    pub fn fate(&self) -> &Fate {
-        &self.fate
-    }
-
-    /// How many pieces it is cut into, when it is proposed.
-    pub fn pieces(&self) -> usize {
-        self.pieces.len()
-    }
-
-    /// Accepts or refuses a piece of it.
-    pub fn accept(&mut self, piece: usize, yes: bool) {
-        if let Some(p) = self.pieces.get_mut(piece) {
-            p.1 = yes;
-        }
-    }
-}
-
-/// The lines of a piece, with three lines around it.
-fn piece_rows(old: &[&str], new: &[&str], p: &Piece) -> Vec<Row> {
-    let line = |l: &&str| l.trim_end_matches(['\n', '\r']).to_owned();
-    let from = p.old.start.saturating_sub(3);
-    let to = (p.old.end + 3).min(old.len());
-    let mut rows: Vec<Row> = old[from..p.old.start]
-        .iter()
-        .map(|l| Row::Same(line(l)))
-        .collect();
-    rows.extend(old[p.old.clone()].iter().map(|l| Row::Removed(line(l))));
-    rows.extend(new[p.new.clone()].iter().map(|l| Row::Added(line(l))));
-    rows.extend(old[p.old.end..to].iter().map(|l| Row::Same(line(l))));
-    rows
 }
 
 /// What the agent asks the person.
@@ -141,6 +69,9 @@ pub struct Run {
     pub permit: Permit,
     /// The runs of the tests, in their order: the proof of the work.
     pub tests: Vec<vyron_understand::test_radar::Run>,
+    /// Its changes are neither written nor undone for now: another agent
+    /// works from the project as it is. Set before each drawing.
+    pub waits: bool,
 }
 
 /// The most characters of Project Memory told to the model.
@@ -152,17 +83,10 @@ impl Run {
     pub fn write_accepted(&mut self) -> Vec<PathBuf> {
         let mut paths = Vec::new();
         for f in &mut self.files {
-            if f.fate != Fate::Proposed {
-                continue;
-            }
-            let accepted: Vec<bool> = f.pieces.iter().map(|p| p.1).collect();
-            match vyron_agent::review::write(&self.root, &f.change, &accepted) {
-                Ok(Written::Done(change)) => {
-                    paths.push(self.root.join(&change.path));
-                    *f = file_change(&self.root, change);
-                }
-                Ok(Written::Nothing) => f.fate = Fate::Refused,
-                Err(e) => f.fate = Fate::Failed(e),
+            if f.fate == Fate::Proposed
+                && let Some(path) = f.write(&self.root)
+            {
+                paths.push(path);
             }
         }
         paths
@@ -170,11 +94,7 @@ impl Run {
 
     /// Refuses every change proposed: nothing is written.
     pub fn refuse_all(&mut self) {
-        for f in &mut self.files {
-            if f.fate == Fate::Proposed {
-                f.fate = Fate::Refused;
-            }
-        }
+        changes::refuse_all(&mut self.files);
     }
 
     /// Still at work.
@@ -188,14 +108,6 @@ impl Run {
     }
 }
 
-/// What a click in a task asks for.
-pub enum Asked {
-    /// Open a file.
-    Open(PathBuf),
-    /// Files changed on the disk: their documents follow.
-    Reload(Vec<PathBuf>),
-}
-
 /// Whether two paths are the same file.
 pub fn same_file(a: &Path, b: &Path) -> bool {
     a == b
@@ -203,56 +115,6 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
             (Ok(x), Ok(y)) => x == y,
             _ => false,
         }
-}
-
-/// A change, with its lines.
-pub fn file_change(root: &Path, change: Change) -> FileChange {
-    if let Some(proposed) = &change.proposed {
-        let (before, after) = vyron_agent::review::texts(&change);
-        let (added, removed) = vyron_agent::counts(&before, &after);
-        let (old, new) = (
-            vyron_agent::review::lines(&before),
-            vyron_agent::review::lines(&after),
-        );
-        let pieces = vyron_agent::review::pieces(&change)
-            .into_iter()
-            .map(|p| {
-                let rows = piece_rows(&old, &new, &p);
-                (p, true, rows)
-            })
-            .collect();
-        return FileChange {
-            made: change.before.is_none(),
-            deleted: *proposed == Proposed::Deleted,
-            added,
-            removed,
-            fate: Fate::Proposed,
-            rows: Vec::new(),
-            open: false,
-            pieces,
-            change,
-        };
-    }
-    let before = change.before_text().unwrap_or_default();
-    let full = root.join(&change.path);
-    let now = std::fs::read(&full)
-        .ok()
-        .map(|b| vyron_filesystem::text::decode(&b).map_or_else(|_| String::new(), |d| d.text));
-    let after = now.clone().unwrap_or_default();
-    let (added, removed) = vyron_agent::counts(&before, &after);
-    let old: Vec<&str> = before.lines().collect();
-    let new: Vec<&str> = after.lines().collect();
-    FileChange {
-        made: change.before.is_none(),
-        deleted: now.is_none(),
-        added,
-        removed,
-        fate: Fate::Open,
-        rows: diff_rows(&old, &new),
-        open: false,
-        pieces: Vec::new(),
-        change,
-    }
 }
 
 /// An action, for the person.
@@ -575,7 +437,6 @@ pub fn review(
     colors: &Palette,
 ) -> Option<Asked> {
     let outcome = run.outcome.clone()?;
-    let mut asked = None;
     match &outcome {
         Outcome::Done(_) => {}
         Outcome::Stopped => {
@@ -599,223 +460,38 @@ pub fn review(
     if run.files.is_empty() {
         return None;
     }
-    let root = run.root.clone();
-    let open = run.files.iter().any(|f| f.fate == Fate::Open);
-    let proposed = run
-        .files
-        .iter()
-        .filter(|f| f.fate == Fate::Proposed)
-        .count();
-    let mut undo = Vec::new();
-    let mut keep_all = false;
-    let mut write = false;
-    let mut refuse = false;
-    Frame::new()
-        .fill(colors.surface_alt)
-        .corner_radius(8.0)
-        .inner_margin(Margin::same(8))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            if proposed > 0 {
-                ui.add(
-                    egui::Label::new(
-                        RichText::new(fill(t.agent_proposed, &[&proposed]))
-                            .strong()
-                            .size(12.5),
-                    )
-                    .wrap(),
-                );
-                ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .button(
-                            RichText::new(format!("{}  {}", icons::CHECK, t.agent_write_accepted))
-                                .strong(),
-                        )
-                        .clicked()
-                    {
-                        write = true;
-                    }
-                    if ui
-                        .button(format!("{}  {}", icons::DISCARD, t.agent_refuse_all))
-                        .clicked()
-                    {
-                        refuse = true;
-                    }
-                });
-            } else {
-                // What was refused or undone is not a change on the disk.
-                let changed = run
-                    .files
-                    .iter()
-                    .filter(|f| !matches!(f.fate, Fate::Refused | Fate::Undone))
-                    .count();
-                ui.label(
-                    RichText::new(fill(t.agent_changes, &[&changed]))
-                        .strong()
-                        .size(12.5),
-                );
-            }
-            if open {
-                ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .button(format!("{}  {}", icons::CHECK, t.agent_keep))
-                        .clicked()
-                    {
-                        keep_all = true;
-                    }
-                    if ui
-                        .button(format!("{}  {}", icons::DISCARD, t.agent_revert_all))
-                        .clicked()
-                    {
-                        undo = (0..run.files.len()).collect();
-                    }
-                });
-            }
-            for (i, f) in run.files.iter_mut().enumerate() {
-                let mut name = format!("{}  +{} −{}", f.change.path, f.added, f.removed);
-                if f.made {
-                    name = format!("{name}  · {}", t.agent_new);
-                } else if f.deleted {
-                    name = format!("{name}  · {}", t.agent_deleted);
-                }
-                let color = match f.fate {
-                    Fate::Undone | Fate::Refused => colors.text_muted,
-                    _ => colors.text,
-                };
-                let undone = matches!(f.fate, Fate::Undone | Fate::Refused);
-                let absent = f.made && matches!(f.fate, Fate::Proposed | Fate::Refused);
-                ui.horizontal(|ui| {
-                    // The buttons first, from the right: the name takes
-                    // what is left.
-                    ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
-                        match &f.fate {
-                            Fate::Open => {
-                                if vyron_panel::chrome::icon_button(
-                                    ui,
-                                    icons::DISCARD,
-                                    t.agent_revert,
-                                    20.0,
-                                    false,
-                                    colors,
-                                )
-                                .clicked()
-                                {
-                                    undo.push(i);
-                                }
-                            }
-                            Fate::Proposed => {
-                                let mut all = f.pieces.iter().all(|p| p.1);
-                                if ui
-                                    .checkbox(&mut all, "")
-                                    .on_hover_text(t.agent_write_accepted)
-                                    .changed()
-                                {
-                                    for p in &mut f.pieces {
-                                        p.1 = all;
-                                    }
-                                }
-                            }
-                            Fate::Refused => {
-                                ui.label(
-                                    RichText::new(t.agent_refused)
-                                        .size(11.0)
-                                        .color(colors.text_muted),
-                                );
-                            }
-                            Fate::Undone => {
-                                ui.label(
-                                    RichText::new(t.agent_reverted)
-                                        .size(11.0)
-                                        .color(colors.text_muted),
-                                );
-                            }
-                            Fate::Failed(e) => {
-                                ui.label(RichText::new(icons::WARNING).color(colors.error))
-                                    .on_hover_text(e.as_str());
-                            }
-                            Fate::Kept => {}
-                        }
-                        if !f.deleted
-                            && !undone
-                            && !absent
-                            && vyron_panel::chrome::icon_button(
-                                ui,
-                                icons::LINK,
-                                t.agent_open,
-                                20.0,
-                                false,
-                                colors,
-                            )
-                            .clicked()
-                        {
-                            asked = Some(Asked::Open(root.join(&f.change.path)));
-                        }
-                        ui.with_layout(Layout::left_to_right(egui::Align::Center), |ui| {
-                            fold(ui, &mut f.open, &name, color, undone);
-                        });
-                    });
-                });
-                if f.open && f.fate == Fate::Proposed {
-                    let n = f.pieces.len();
-                    for (k, (_, yes, rows)) in f.pieces.iter_mut().enumerate() {
-                        ui.checkbox(yes, fill(t.agent_piece, &[&(k + 1), &n]));
-                        let tall = (rows.len() as f32 * 18.0).min(220.0);
-                        ScrollArea::both()
-                            .id_salt(("vyron-agent-piece", index, i, k))
-                            .max_height(220.0)
-                            .min_scrolled_height(tall)
-                            .auto_shrink([false, true])
-                            .show(ui, |ui| paint_rows(ui, rows, true, colors));
-                    }
-                } else if f.open {
-                    let tall = (f.rows.len() as f32 * 18.0).min(260.0);
-                    ScrollArea::both()
-                        .id_salt(("vyron-agent-diff", index, i))
-                        .max_height(260.0)
-                        .min_scrolled_height(tall)
-                        .auto_shrink([false, true])
-                        .show(ui, |ui| paint_rows(ui, &f.rows, true, colors));
-                }
-            }
-            if !open && run.files.iter().all(|f| f.fate == Fate::Kept) {
-                ui.label(
-                    RichText::new(format!("{}  {}", icons::CHECK, t.agent_kept))
-                        .size(11.5)
-                        .color(colors.success),
-                );
-            }
-        });
-    if write {
-        asked = Some(Asked::Reload(run.write_accepted()));
-    }
-    if refuse {
-        run.refuse_all();
-    }
-    if keep_all {
-        for f in &mut run.files {
-            if f.fate == Fate::Open {
-                f.fate = Fate::Kept;
-            }
+    let how = How {
+        shown: usize::MAX,
+        may: if run.waits { May::Working } else { May::Yes },
+        project: String::new(),
+    };
+    let want = changes::list(ui, &mut run.files, index, &how, t, colors)?;
+    let changed = match want {
+        Want::Open(i) => {
+            let file = run.files.get(i)?;
+            return Some(Asked::Open(run.root.join(file.path())));
         }
-    }
-    if !undo.is_empty() {
-        let mut paths = Vec::new();
-        // The last changes first: a file made then changed goes back to
-        // nothing.
-        for i in undo.into_iter().rev() {
-            let f = &mut run.files[i];
-            if f.fate != Fate::Open {
-                continue;
-            }
-            f.fate = match vyron_agent::revert(&root, &f.change) {
-                Ok(()) => Fate::Undone,
-                Err(e) => Fate::Failed(e.to_string()),
+        Want::Write => run.write_accepted(),
+        Want::Undo(which) => {
+            let rules = Rules {
+                shown: usize::MAX,
+                typing: &|_| false,
+                history: None,
             };
-            paths.push(root.join(&f.change.path));
+            changes::undo(&run.root, &mut run.files, &which, &rules)
         }
-        asked = Some(Asked::Reload(paths));
-    }
-    asked
+        Want::RefuseAll => {
+            run.refuse_all();
+            return None;
+        }
+        Want::KeepAll => {
+            changes::keep_all(&mut run.files);
+            return None;
+        }
+        // Asked only where the project is not the one open.
+        Want::More | Want::OpenProject | Want::Trust => return None,
+    };
+    Some(Asked::Reload(changed))
 }
 
 #[cfg(test)]
@@ -823,6 +499,7 @@ mod tests {
     use super::*;
     use crate::ai::{Turn, assistant_turn};
     use crate::stage::{Folder, Stage};
+    use vyron_agent::{Change, Proposed};
     use vyron_ai::Role;
     use vyron_panel::fake::Fake;
     use vyron_understand::test_radar::TestResult;
@@ -845,6 +522,7 @@ mod tests {
             lookups: None,
             permit: Permit::new(true),
             tests: Vec::new(),
+            waits: false,
         };
         (run, answered)
     }

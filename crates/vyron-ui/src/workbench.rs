@@ -138,6 +138,18 @@ pub enum Confirm {
     Close(u64),
     /// Quitting with documents with changes.
     Quit,
+    /// Losing the work of an external agent: it is still at it, or nobody
+    /// looked at its changes.
+    LeaveAgent(Leaving),
+}
+
+/// What would lose the work of an external agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leaving {
+    /// Quitting.
+    Quit,
+    /// Starting another conversation.
+    NewConversation,
 }
 
 /// Breaks and rest for the eyes: the clock of the work.
@@ -371,6 +383,7 @@ impl Workbench {
         wb.nvim_init();
         // Before any folder or file is opened: none of them is trusted yet.
         wb.online_start();
+        wb.external_sweep();
         if options.folder.is_none() && options.files.is_empty() && wb.paths.is_some() {
             wb.restore_last_session();
         }
@@ -694,6 +707,7 @@ impl Workbench {
         // An online project is opened by its own folder, not the one that
         // keeps it, and trusted by its own name.
         let folder = self.online_folder(folder);
+        let another = self.open_root().as_ref() != Some(&folder);
         tracing::info!("opening the folder {}", folder.display());
         let online = self.online_enter(&folder);
         self.leave_opened();
@@ -722,6 +736,9 @@ impl Workbench {
         let root = tree.needs_reading(&folder);
         self.explorer.tree = Some(tree);
         self.agent_follow_trust();
+        if another {
+            self.external_leave();
+        }
         self.read_dirs(root.into_iter().collect());
         self.state.remember_folder(&folder);
         self.save_state();
@@ -743,6 +760,7 @@ impl Workbench {
         self.explorer.tree = None;
         self.app.restricted = false;
         self.agent_follow_trust();
+        self.external_leave();
         self.state.reopen = None;
         self.save_state();
         self.load_settings(Vec::new());
@@ -760,6 +778,7 @@ impl Workbench {
         self.no_longer_refuse(&trusted);
         vyron_git::trust::trust(&trusted);
         self.app.restricted = false;
+        self.external_trusted();
         self.refuse_apart();
         self.git_refresh();
         // Its health was read without git: a better grade than the real one.
@@ -1520,8 +1539,18 @@ impl Workbench {
         self.docs.iter().filter(|d| d.is_dirty()).count()
     }
 
-    /// Asks to quit; asks first if documents have changes.
+    /// Asks to quit; asks first if an external agent would lose its work, or
+    /// if documents have changes.
     pub fn quit(&mut self) {
+        // What was accepted for an earlier wish to quit no longer counts.
+        self.app.agent_left = None;
+        if !self.external_asks_first(Leaving::Quit) {
+            self.quit_now();
+        }
+    }
+
+    /// Quits, the work of the agent being looked after.
+    pub(crate) fn quit_now(&mut self) {
         if self.nvim_quit_first() {
             // Neovim asks about its buffers, then VYRON goes on.
         } else if self.dirty_count() > 0 && !self.keep_unsaved() {
@@ -1540,6 +1569,11 @@ impl Workbench {
             return;
         };
         match (question, answer) {
+            (Confirm::LeaveAgent(leaving), Answer::DontSave) => self.external_give_up(leaving),
+            (Confirm::LeaveAgent(_), Answer::Save | Answer::Cancel) => {
+                self.app.updates.restart = None;
+                self.ask_assistant();
+            }
             (_, Answer::Cancel) => {
                 self.tabs.close_queue.clear();
                 self.tabs.many_group = None;
@@ -1703,6 +1737,7 @@ impl Workbench {
                 self.docs[i].saving = None;
                 match result {
                     Ok(()) => {
+                        self.guard.disk.saved.insert(document, version);
                         if self.docs[i].buffer.version() == version {
                             self.docs[i].buffer.mark_saved();
                             self.docs[i].format_changed = false;
@@ -2007,6 +2042,8 @@ impl Workbench {
             self.app.close_sent = true;
             // What is being typed for the program to debug.
             self.keep_debug_arguments();
+            // The only place all the ways to close go through.
+            self.external_close();
             if self.paths.is_some() {
                 self.remember_session();
             }
@@ -2050,7 +2087,10 @@ impl Workbench {
 
     fn handle_window(&mut self, ctx: &egui::Context) {
         if ctx.input(|i| i.viewport().close_requested()) && !self.app.closing {
-            if self.nvim_quit_first() {
+            self.app.agent_left = None;
+            if self.external_asks_first(Leaving::Quit) {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            } else if self.nvim_quit_first() {
                 // As in Neovide: Neovim asks about its unsaved buffers first.
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             } else if self.dirty_count() > 0 && !self.keep_unsaved() {

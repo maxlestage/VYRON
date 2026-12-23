@@ -64,6 +64,22 @@ pub struct State {
     /// keychain has not given up yet.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub git_to_forget: BTreeSet<String>,
+    /// The external agents the person agreed to start, by name, with the
+    /// [mark](crate::ExternalAgent::mark) of what they agreed to.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub external_agreed: BTreeMap<String, String>,
+}
+
+/// Whether the person agreed to start an external agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Agreed {
+    /// As it is now.
+    Yes,
+    /// To something else: its program, its arguments or its variables
+    /// changed since.
+    Changed,
+    /// Never.
+    Never,
 }
 
 /// An account of a Git host whose projects VYRON lists. Never its token.
@@ -320,6 +336,38 @@ impl State {
         }
     }
 
+    /// Whether the person agreed to start the external agent of this name,
+    /// what it is now having this [mark](crate::ExternalAgent::mark).
+    pub fn agreed(&self, name: &str, mark: &str) -> Agreed {
+        match self.external_agreed.get(name) {
+            Some(kept) if kept == mark => Agreed::Yes,
+            Some(_) => Agreed::Changed,
+            None => Agreed::Never,
+        }
+    }
+
+    /// Keeps that the person agreed to start it as it is now.
+    pub fn agree(&mut self, name: &str, mark: String) {
+        self.external_agreed.insert(name.to_owned(), mark);
+    }
+
+    /// Forgets what was agreed to for an agent taken away: another one of
+    /// the same name is asked about.
+    pub fn forget_agent(&mut self, name: &str) {
+        self.external_agreed.remove(name);
+    }
+
+    /// An external agent has another name: what was agreed to for it follows,
+    /// and what was for an older one of that name does not.
+    pub fn rename_agent(&mut self, old: &str, new: &str) {
+        if old != new {
+            self.external_agreed.remove(new);
+            if let Some(mark) = self.external_agreed.remove(old) {
+                self.external_agreed.insert(new.to_owned(), mark);
+            }
+        }
+    }
+
     /// The first time this version runs, the folders opened before are
     /// trusted, as they were. Says whether it did.
     pub fn trust_known_folders(&mut self) -> bool {
@@ -534,6 +582,62 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         s.save_but_git(&path).unwrap();
         assert_eq!(State::load(&path), s);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn agreed_once_and_again_when_the_program_changes() {
+        use crate::ExternalAgent;
+        let list = |words: &[&str]| words.iter().map(|w| (*w).to_owned()).collect();
+        let agent = ExternalAgent {
+            name: "Agent of Nora".into(),
+            program: "agent".into(),
+            args: list(&["acp", "--stdio"]),
+            keep: list(&["NORA_KEY", "NORA_ID"]),
+            asks: Vec::new(),
+        };
+        let found = Path::new("/opt/nora/agent");
+        let (dir, path) = place("agreed");
+        let mut s = State::default();
+        assert_eq!(s.agreed(&agent.name, &agent.mark(found)), Agreed::Never);
+        s.agree(&agent.name, agent.mark(found));
+        s.save_but_git(&path).unwrap();
+        let mut s = State::load(&path);
+        let asked = |agent: &ExternalAgent, found: &str| {
+            let mark = agent.mark(Path::new(found));
+            s.agreed(&agent.name, &mark) != Agreed::Yes
+        };
+        assert!(!asked(&agent, "/opt/nora/agent"));
+        // The same name leads elsewhere, though the settings say the same.
+        assert!(asked(&agent, "/home/nora/agent"));
+        let with = |change: &dyn Fn(&mut ExternalAgent)| {
+            let mut other = agent.clone();
+            change(&mut other);
+            asked(&other, "/opt/nora/agent")
+        };
+        assert!(with(&|a| a.args = list(&["acp"])));
+        assert!(with(&|a| a.args = list(&["--stdio", "acp"])));
+        assert!(with(&|a| a.args = list(&["acp--stdio"])));
+        assert!(with(&|a| a.keep.push("NORA_TOKEN".into())));
+        assert!(with(&|a| {
+            a.args.push("NORA_ID".into());
+            a.keep = list(&["NORA_KEY"]);
+        }));
+        // Not what asks more, nor the same variables in another order.
+        assert!(!with(&|a| a.asks = list(&["ask"])));
+        assert!(!with(&|a| a.keep.reverse()));
+        assert!(with(&|a| a.name = "Another".into()));
+        assert_eq!(s.agreed(&agent.name, "other"), Agreed::Changed);
+        // What is kept says nothing of the arguments.
+        assert!(!std::fs::read_to_string(&path).unwrap().contains("stdio"));
+        s.agree("Another", "of an older one".into());
+        s.rename_agent(&agent.name, "Another");
+        assert_eq!(s.agreed(&agent.name, &agent.mark(found)), Agreed::Never);
+        assert_eq!(s.agreed("Another", &agent.mark(found)), Agreed::Yes);
+        s.rename_agent("Another", "Another");
+        assert_eq!(s.agreed("Another", &agent.mark(found)), Agreed::Yes);
+        s.forget_agent("Another");
+        assert_eq!(s, State::default());
         let _ = std::fs::remove_dir_all(dir);
     }
 

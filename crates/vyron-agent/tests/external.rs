@@ -14,8 +14,8 @@ use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 use vyron_agent::aside::{Problem, Why};
 use vyron_agent::external::{
-    About, Answer, Broken, Ended, External, ExternalTask, Kind, Leash, NotTrusted, Once, Outcome,
-    PATIENCE, Question, Request, Status, Step, Stop, TrustedFolder, Turn, Update, run,
+    About, Answer, Broken, Ended, External, ExternalTask, Kind, Leash, Mode, NotTrusted, Once,
+    Outcome, PATIENCE, Question, Request, Status, Step, Stop, TrustedFolder, Turn, Update, run,
 };
 use vyron_agent::review::{self, Written};
 use vyron_agent::{Approval, Change, Permit, Proposed};
@@ -708,19 +708,23 @@ fn nothing_is_sent_to_an_agent_that_could_not_be_put_in_a_mode_that_asks() {
     let changed =
         json!({ "tell": { "sessionUpdate": "current_mode_update", "currentModeId": "x" } });
     let write = json!({ "write": "src/cart.rs", "text": "x" });
-    for script in [
-        json!({ "mode": refuses }),
+    // Each with the name the person knows the mode by.
+    for (script, name) in [
+        (json!({ "mode": refuses }), "Ask first"),
         // It answers, and is still in the other one.
-        json!({ "new": new, "mode": { "configOptions": options("free") } }),
-        json!({ "new": new, "mode": {} }),
+        (
+            json!({ "new": new, "mode": { "configOptions": options("free") } }),
+            "Ask",
+        ),
+        (json!({ "new": new, "mode": {} }), "Ask"),
         // It says yes, and is somewhere else.
-        json!({ "late": changed }),
+        (json!({ "late": changed }), "Ask first"),
     ] {
         let bench = Bench::new();
         let mut script = script;
         script["turn"] = json!([changed, write]);
         let seen = turn_of(&bench, &bench.task(&script), |_, _, _| None);
-        assert_eq!(seen.ended.outcome, Outcome::ModeNotSet("ask".into()));
+        assert_eq!(seen.ended.outcome, Outcome::ModeNotSet(name.into()));
         assert!(!bench.methods().contains(&"session/prompt".to_owned()));
         assert!(seen.ended.changes.is_empty());
         assert!(!bench.read("received.txt").contains("Fix the cart"));
@@ -742,11 +746,16 @@ fn nothing_is_sent_to_an_agent_that_could_not_be_put_in_a_mode_that_asks() {
 fn an_agent_that_never_asks_is_told_to_the_person_first() {
     let modes = json!({ "currentModeId": "free",
                         "availableModes": [{ "id": "free", "name": "Free" }] });
-    for (new, names) in [
-        (json!({ "sessionId": "nora-1" }), vec![]),
+    let free = || Mode {
+        id: "free".into(),
+        name: "Free".into(),
+    };
+    for (new, offered, current) in [
+        (json!({ "sessionId": "nora-1" }), vec![], None),
         (
             json!({ "sessionId": "nora-1", "modes": modes }),
-            vec!["Free".to_owned()],
+            vec![free()],
+            Some("free".to_owned()),
         ),
     ] {
         for approval in [Approval::Refused, Approval::Once] {
@@ -757,7 +766,8 @@ fn an_agent_that_never_asks_is_told_to_the_person_first() {
             let task = bench.task(&json!({ "new": new, "turn": turn }));
             let seen = turn_of(&bench, &task, |update, _, _| match update {
                 Update::Question(question) => {
-                    assert_eq!(question.about, About::NeverAsks(names.clone()));
+                    let (modes, current) = (offered.clone(), current.clone());
+                    assert_eq!(question.about, About::NeverAsks { modes, current });
                     // Nothing was sent to it yet.
                     assert_eq!(bench.methods().last().unwrap(), "session/new");
                     Some(approval)
@@ -776,6 +786,70 @@ fn an_agent_that_never_asks_is_told_to_the_person_first() {
     }
 }
 
+fn a_mode_is_offered_with_its_id_and_its_name() {
+    let mode = |id: &str, name: &str| Mode {
+        id: id.into(),
+        name: name.into(),
+    };
+    let told = |seen: &Seen| -> Vec<Mode> {
+        let modes = seen.updates.iter().filter_map(|u| match u {
+            Update::Mode(mode) => Some(mode.clone()),
+            _ => None,
+        });
+        modes.collect()
+    };
+    let current = |mode: &str| json!({ "tell": { "sessionUpdate": "current_mode_update", "currentModeId": mode } });
+    // None is known to ask: they are offered, the hidden characters of their
+    // names written out, their ids as the agent takes them back.
+    let bench = Bench::new();
+    let modes = json!({ "currentModeId": "free", "availableModes": [
+        { "id": "free", "name": "Free" }, { "id": "ask", "name": "Ask\u{202e} first" } ] });
+    let new = json!({ "sessionId": "nora-1", "modes": modes });
+    let mut task = bench.task(&json!({ "new": new, "turn": [] }));
+    task.agent.asks = vec!["other".into()];
+    let mut offered = None;
+    let seen = turn_of(&bench, &task, |update, _, _| match update {
+        Update::Question(question) => {
+            offered = Some(question.about.clone());
+            Some(Approval::Refused)
+        }
+        _ => None,
+    });
+    let Some(About::NeverAsks {
+        modes,
+        current: Some(now),
+    }) = offered
+    else {
+        panic!("{offered:?}");
+    };
+    assert_eq!(now, "free");
+    assert_eq!(modes[0], mode("free", "Free"));
+    assert_eq!(modes[1].id, "ask");
+    assert!(modes[1].name.contains('⟦'), "{:?}", modes[1].name);
+    assert_eq!(told(&seen), [], "it is in none that asks");
+
+    // What was chosen there is what the agent understands; it is told once
+    // it is in it, before the request, and again when it goes to another.
+    let bench = Bench::new();
+    let steps = json!([current("ask"), current("plan"), { "write": "a.txt", "text": "a" }]);
+    let mut task = bench.task(&json!({ "turn": steps }));
+    task.agent.asks = vec![modes[1].id.clone(), "plan".into()];
+    let seen = turn_of(&bench, &task, |_, _, _| None);
+    assert_eq!(seen.ended.outcome, DONE);
+    assert_eq!(
+        told(&seen),
+        [mode("ask", "Ask first"), mode("plan", "plan")]
+    );
+
+    // Refused by the agent, it is not told.
+    let bench = Bench::new();
+    let refuses = json!({ "error": { "code": -32603, "message": "no" } });
+    let task = bench.task(&json!({ "mode": refuses, "turn": [] }));
+    let seen = turn_of(&bench, &task, |_, _, _| None);
+    assert_eq!(seen.ended.outcome, Outcome::ModeNotSet("Ask first".into()));
+    assert_eq!(told(&seen), []);
+}
+
 fn an_agent_that_leaves_the_mode_is_stopped() {
     let to = |mode: &str| {
         json!({ "tell": { "sessionUpdate": "current_mode_update",
@@ -792,7 +866,7 @@ fn an_agent_that_leaves_the_mode_is_stopped() {
     ]);
     let start = Instant::now();
     let seen = turn(&bench, steps, Approval::Refused);
-    assert_eq!(seen.ended.outcome, Outcome::ModeLeft("free".into()));
+    assert_eq!(seen.ended.outcome, Outcome::ModeLeft("Free".into()));
     assert!(start.elapsed() < Duration::from_secs(20));
     assert_eq!(seen.changed(), ["src/cart.rs"], "what was done is shown");
     assert!(!bench.beats());
@@ -804,7 +878,15 @@ fn an_agent_that_leaves_the_mode_is_stopped() {
         json!([{ "tell": left }, { "hang": true }]),
         Approval::Refused,
     );
-    assert_eq!(seen.ended.outcome, Outcome::ModeLeft("free".into()));
+    assert_eq!(seen.ended.outcome, Outcome::ModeLeft("Free".into()));
+    // One it never named: by what it calls it.
+    let bench = Bench::new();
+    let seen = turn(
+        &bench,
+        json!([to("hidden"), { "hang": true }]),
+        Approval::Refused,
+    );
+    assert_eq!(seen.ended.outcome, Outcome::ModeLeft("hidden".into()));
 }
 
 fn a_crash_in_the_middle_loses_nothing() {
@@ -1102,6 +1184,7 @@ fn a_change_of_the_person_after_the_end_is_not_overwritten() {
     let seen = turn(&bench, steps, Approval::Refused);
     bench.put("src/cart.rs", "of the person\n");
     let error = review::write(&bench.project, &seen.ended.changes[0], &[true]).unwrap_err();
+    let error = error.to_string();
     assert!(error.contains("changed on the disk"), "{error}");
 }
 
@@ -1236,6 +1319,7 @@ fn main() {
         a_secret_of_the_context_is_hidden_in_the_request,
         nothing_is_sent_to_an_agent_that_could_not_be_put_in_a_mode_that_asks,
         an_agent_that_never_asks_is_told_to_the_person_first,
+        a_mode_is_offered_with_its_id_and_its_name,
         an_agent_that_leaves_the_mode_is_stopped,
         a_crash_in_the_middle_loses_nothing,
         stop_answers_what_waits_and_leaves_nothing,

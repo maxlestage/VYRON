@@ -238,6 +238,40 @@ impl Rows<'_> {
             });
         ui.add_space(6.0);
     }
+
+    /// Something of the settings that takes the whole width: its title, what
+    /// it is, its key, and `add` under them.
+    pub(super) fn part(
+        &mut self,
+        ui: &mut Ui,
+        category: Category,
+        (title, description, key): (&str, &str, &str),
+        add: impl FnOnce(&mut Ui),
+    ) {
+        if !self.visible(category, &[title, description, key]) {
+            return;
+        }
+        self.shown += 1;
+        let colors = self.colors;
+        Frame::new()
+            .fill(mix(colors.surface, colors.surface_alt, 0.5))
+            .stroke(Stroke::new(1.0, mix(colors.border, colors.surface, 0.4)))
+            .corner_radius(10)
+            .inner_margin(Margin::symmetric(14, 10))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.label(RichText::new(title).font(strong(13.5)).color(colors.text));
+                let about = RichText::new(description)
+                    .size(12.0)
+                    .color(colors.text_muted);
+                ui.add(egui::Label::new(about).wrap());
+                let color = mix(colors.text_muted, colors.accent, 0.35);
+                ui.label(RichText::new(key).monospace().size(11.0).color(color));
+                ui.add_space(4.0);
+                add(ui);
+            });
+        ui.add_space(6.0);
+    }
 }
 
 pub(super) fn preferences(
@@ -267,7 +301,7 @@ pub(super) fn preferences(
     let has_paths = wb.paths.is_some();
     let nvim_found = wb.nvim_program().map(|p| p.display().to_string());
     wb.key_entry_before(&prefs.draft.ai);
-    let key = &mut wb.ai.assistant.key;
+    let assistant = &mut wb.ai.assistant;
     let screen = ctx.content_rect();
     let size = vec2(
         (screen.width() - 80.0).clamp(360.0, 960.0),
@@ -406,7 +440,7 @@ pub(super) fn preferences(
                                         ui,
                                         &mut rows,
                                         &mut prefs,
-                                        key,
+                                        assistant,
                                         t,
                                         &themes,
                                         nvim_found.as_deref(),
@@ -447,6 +481,9 @@ pub(super) fn preferences(
         prefs.base = wb.config.user.clone();
         prefs.draft.clone_from(&wb.config.user);
     }
+    // After the rest: what it changes of the settings is read again before
+    // the next drawing.
+    wb.agents_after();
     if open_file {
         wb.queue.push(CommandId::OpenSettingsFile);
     }

@@ -2,6 +2,7 @@
 //! delete files, run a command. Every path stays in the project, and every
 //! file is kept as it was before its first change, to be undone.
 
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -91,6 +92,48 @@ pub(crate) fn clear(path: &Path) -> std::io::Result<()> {
         std::fs::remove_dir_all(path)?;
     }
     Ok(())
+}
+
+/// The bytes of a file, or none when there is no file there. One that is
+/// there and cannot be read is an error: taken for no file, it would be
+/// written over.
+pub(crate) fn bytes_of(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    let error = match std::fs::read(path) {
+        Ok(bytes) => return Ok(Some(bytes)),
+        Err(error) => error,
+    };
+    match std::fs::symlink_metadata(path) {
+        // A folder is no file: see `clear`.
+        Ok(there) if there.is_dir() => Ok(None),
+        // A link that leads nowhere, among others.
+        Ok(_) => Err(error),
+        Err(e) if matches!(e.kind(), NotFound | NotADirectory) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// A file as it is on the disk: not there, or a print of its bytes. Kept
+/// once VYRON wrote it, it tells later whether anybody changed it since.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnDisk {
+    /// There is no file.
+    Gone,
+    /// There is one: the SHA-256 of its bytes.
+    Bytes([u8; 32]),
+}
+
+impl OnDisk {
+    /// The file at `path`, now. One that cannot be read is an error, not a
+    /// file that is not there.
+    pub fn of(path: &Path) -> std::io::Result<OnDisk> {
+        Ok(bytes_of(path)?.map_or(OnDisk::Gone, |bytes| OnDisk::of_bytes(&bytes)))
+    }
+
+    /// A file that holds these bytes.
+    pub fn of_bytes(bytes: &[u8]) -> OnDisk {
+        OnDisk::Bytes(Sha256::digest(bytes).into())
+    }
 }
 
 /// Puts a file back as it was before the agent: its bytes, or no file if
@@ -1462,6 +1505,32 @@ mod tests {
         std::fs::write(dir.join("README.md"), "# Demo\r\nA demo.\r\n").unwrap();
         let ws = Workspace::new(&dir, &[]);
         (dir, ws)
+    }
+
+    #[test]
+    fn a_file_deleted_is_not_a_file_changed() {
+        let (dir, _) = project();
+        let file = dir.join("src/main.rs");
+        let first = OnDisk::of(&file).unwrap();
+        assert!(matches!(first, OnDisk::Bytes(_)));
+        assert_eq!(OnDisk::of(&file).unwrap(), first);
+        std::fs::write(&file, "other").unwrap();
+        assert_ne!(OnDisk::of(&file).unwrap(), first);
+        std::fs::write(&file, "").unwrap();
+        assert_ne!(OnDisk::of(&file).unwrap(), OnDisk::Gone, "empty, but there");
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(OnDisk::of(&file).unwrap(), OnDisk::Gone);
+        // No file either in the place of a folder, nor under a file.
+        assert_eq!(OnDisk::of(&dir.join("src")).unwrap(), OnDisk::Gone);
+        let under = dir.join("README.md/a.txt");
+        assert_eq!(OnDisk::of(&under).unwrap(), OnDisk::Gone);
+        // There, and not to be read: no one said it is gone.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("nowhere", dir.join("link")).unwrap();
+            assert!(OnDisk::of(&dir.join("link")).is_err());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

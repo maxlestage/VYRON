@@ -49,6 +49,8 @@ pub struct App {
     pub(crate) refused: Vec<std::path::PathBuf>,
     /// How far the trust in the folder open goes.
     pub(crate) opened: crate::trust::Opened,
+    /// The work of an external agent the person accepted to lose, to quit.
+    pub(crate) agent_left: Option<crate::external::Loss>,
 }
 
 impl App {
@@ -79,6 +81,7 @@ impl App {
             restricted: false,
             refused: Vec::new(),
             opened: crate::trust::Opened::new(),
+            agent_left: None,
         }
     }
 }

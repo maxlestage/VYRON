@@ -6308,6 +6308,299 @@ pub struct Strings {
     pub agent_failed: &'static str,
     /// The language of the person, in English, for the model.
     pub agent_language: &'static str,
+    /// Changes to review: they are for another project ({}) than the one open.
+    pub xa_for: &'static str,
+    /// Changes to review: opens their project.
+    pub xa_open_project: &'static str,
+    /// Changes to review: their project is open, and not trusted.
+    pub xa_for_untrusted: &'static str,
+    /// Changes to review: the copy of their online project is not held by this
+    /// window.
+    pub xa_for_waits: &'static str,
+    /// Changes to review: an agent is at work, nothing is written meanwhile.
+    pub xa_wait_end: &'static str,
+    /// A change to review: the file is not text, it has one piece.
+    pub xa_whole: &'static str,
+    /// A change to review: the file can run code, and starts refused.
+    pub xa_runs: &'static str,
+    /// A change to review: what was there cannot be kept once the conversation
+    /// is closed; for a file deleted, then for one replaced.
+    pub xa_short_undo: [&'static str; 2],
+    /// A change to review: the file is no longer as the agent read it.
+    pub xa_moved: &'static str,
+    /// A change to review: the disk said no, and why.
+    pub xa_not_written: &'static str,
+    /// A change written: it is not undone, the file changed since.
+    pub xa_undo_moved: &'static str,
+    /// A change to review: the file has text not saved in VYRON.
+    pub xa_typing: &'static str,
+    /// Changes to review: shows more files, how many are left.
+    pub xa_more_files: &'static str,
+    /// External agent: the open files are saved before the copy.
+    pub xa_saving: &'static str,
+    /// External agent: the project is copied.
+    pub xa_copying: &'static str,
+    /// External agent: its program starts.
+    pub xa_starting: &'static str,
+    /// External agent: it is at work.
+    pub xa_working: &'static str,
+    /// External agent: a question waits for the person.
+    pub xa_waiting: &'static str,
+    /// External agent: it was told to stop, and is not gone yet.
+    pub xa_stopping: &'static str,
+    /// External agent: how many files the copy has.
+    pub xa_copied: &'static str,
+    /// External agent: how many files are not in the copy, to open.
+    pub xa_not_copied: &'static str,
+    /// External agent: the documents never saved, not in the copy.
+    pub xa_not_saved_new: &'static str,
+    /// External agent: shows the first lines of a long turn, how many.
+    pub xa_earlier: &'static str,
+    /// External agent: how many tools it used past those shown.
+    pub xa_more_steps: &'static str,
+    /// External agent: after a tool that failed.
+    pub xa_step_failed: &'static str,
+    /// External agent: after a tool still at work when it was stopped.
+    pub xa_step_stopped: &'static str,
+    /// External agent: it was started without a mode in which it asks.
+    pub xa_free: &'static str,
+    /// External agent: the mode it works in, one the person chose.
+    pub xa_mode: &'static str,
+    /// External agent: forgets that mode, to choose again.
+    pub xa_mode_again: &'static str,
+    /// External agent: that mode is forgotten.
+    pub xa_mode_forgotten: &'static str,
+    /// External agent: another project was opened, it was stopped.
+    pub xa_left_project: &'static str,
+    /// External agent, a question: its title.
+    pub xa_asks: &'static str,
+    /// External agent: the kinds of things it does, in the order of the
+    /// protocol.
+    pub xa_kinds: [&'static str; 10],
+    /// External agent, a question: its words may not be true.
+    pub xa_words: &'static str,
+    /// External agent, a question: what the tool is given.
+    pub xa_input: &'static str,
+    /// External agent, a question: what goes with it.
+    pub xa_shown: &'static str,
+    /// External agent, a question: its files.
+    pub xa_places: &'static str,
+    /// External agent, a question: the file a link leads to.
+    pub xa_leads: &'static str,
+    /// External agent, a question: a file out of the copy.
+    pub xa_outside: &'static str,
+    /// External agent, a question: a private file.
+    pub xa_private: &'static str,
+    /// External agent, a question: what is done out of the copy is not
+    /// reviewed.
+    pub xa_outside_note: &'static str,
+    /// External agent, a question: characters nobody sees were written out.
+    pub xa_hidden: &'static str,
+    /// External agent, a question: yes, once.
+    pub xa_once: &'static str,
+    /// External agent, a question: yes each time it is the same.
+    pub xa_same: &'static str,
+    /// External agent, a question that can only be refused: it wants more than
+    /// one time, it is too long, it says nothing.
+    pub xa_only_refuse: [&'static str; 3],
+    /// External agent, a question: the minutes left to answer.
+    pub xa_time: &'static str,
+    /// External agent, a question once answered, with its kind: yes, yes each
+    /// time, no, nobody answered.
+    pub xa_answered: [&'static str; 4],
+    /// External agent, no mode known to ask: its title.
+    pub xa_never_title: &'static str,
+    /// External agent, no mode known to ask: those it offers.
+    pub xa_never_pick: &'static str,
+    /// External agent, no mode known to ask: after the one it is in.
+    pub xa_never_now: &'static str,
+    /// External agent, no mode known to ask: it offers none.
+    pub xa_never_none: &'static str,
+    /// External agent, no mode known to ask: starts again in the one chosen.
+    pub xa_never_use: &'static str,
+    /// External agent, no mode known to ask: goes on all the same.
+    pub xa_never_go: &'static str,
+    /// External agent, no mode known to ask: does not go on.
+    pub xa_never_no: &'static str,
+    /// External agent, no mode known to ask: nobody answered.
+    pub xa_never_late: &'static str,
+    /// External agent: why a file is not in the copy, or does not come back
+    /// from it.
+    pub xa_whys: [&'static str; 10],
+    /// External agent: why it ended before the end: an answer too long, too
+    /// many steps, a request refused, another reason, in its words.
+    pub xa_stop: [&'static str; 4],
+    /// External agent: why the project was not copied: too many files, too
+    /// large, the copy gone, an error of the disk.
+    pub xa_no_copy: [&'static str; 4],
+    /// External agent: its program did not start: its name, why.
+    pub xa_not_started: &'static str,
+    /// External agent: it needs the person to sign in.
+    pub xa_sign_in: &'static str,
+    /// External agent: the ways it offers to sign in.
+    pub xa_sign_in_ways: &'static str,
+    /// External agent: how to leave it the variable that holds its key.
+    pub xa_sign_in_key: &'static str,
+    /// External agent: the button that opens a terminal, to sign in.
+    pub xa_terminal: &'static str,
+    /// External agent: it speaks another version of the protocol: its name,
+    /// which.
+    pub xa_version: &'static str,
+    /// External agent: it did not go to the mode in which it asks: its name,
+    /// the mode.
+    pub xa_mode_not_set: &'static str,
+    /// External agent: it left the mode in which it asks: its name, the mode it
+    /// went to.
+    pub xa_mode_left: &'static str,
+    /// External agent: the person said no, and nothing was sent.
+    pub xa_not_sent: &'static str,
+    /// External agent: it was stopped, its project being closed, or not trusted
+    /// any more.
+    pub xa_not_here: &'static str,
+    /// External agent: it did not answer: its name, the seconds it had.
+    pub xa_silent: &'static str,
+    /// External agent: it answered with an error: its name, which.
+    pub xa_failed: &'static str,
+    /// External agent: its program stopped by itself.
+    pub xa_crashed: &'static str,
+    /// External agent: it sent a message too large to be read.
+    pub xa_too_large: &'static str,
+    /// External agent: the program does not speak the protocol.
+    pub xa_not_agent: &'static str,
+    /// External agent: the heading of what its program wrote last.
+    pub xa_last: &'static str,
+    /// External agent: its changes are those of a work cut short.
+    pub xa_unfinished: &'static str,
+    /// External agent: it changed nothing.
+    pub xa_no_change: &'static str,
+    /// External agent: the copy could not be compared with the project: why.
+    pub xa_not_compared: &'static str,
+    /// External agent: why the copy could not be compared: it is not there.
+    pub xa_copy_gone: &'static str,
+    /// External agent: the files that changed on both sides, the project
+    /// keeping its own.
+    pub xa_clashes: &'static str,
+    /// External agent: the files of the project that changed while it worked.
+    pub xa_meanwhile: &'static str,
+    /// External agent: not all the new files of the project were looked at.
+    pub xa_meanwhile_cut: &'static str,
+    /// External agent: the files of the copy that do not come back.
+    pub xa_stayed: &'static str,
+    /// External agent: not all the files it made are offered.
+    pub xa_cut: &'static str,
+    /// External agent: the button that opens its settings.
+    pub xa_fix: &'static str,
+    /// External agent: what follows any reason not to start it.
+    pub xa_kept: &'static str,
+    /// External agent: not started, the folder is not trusted.
+    pub xa_untrusted: &'static str,
+    /// External agent: not started, the online project is not trusted.
+    pub xa_untrusted_online: &'static str,
+    /// External agent: not started, its program is not there.
+    pub xa_gone: &'static str,
+    /// External agent: not started, it is not in the settings any more.
+    pub xa_removed: &'static str,
+    /// External agent: not started, its program or a file of its arguments is
+    /// in the project: its name, which.
+    pub xa_inside: &'static str,
+    /// External agent: not started, these files could not be saved.
+    pub xa_unsaved: &'static str,
+    /// External agent: not started, these files changed in VYRON and on the
+    /// disk.
+    pub xa_both: &'static str,
+    /// External agent: not started, its project was left meanwhile.
+    pub xa_left_before: &'static str,
+    /// External agent, before the first launch: the title.
+    pub xa_agree_title: &'static str,
+    /// External agent, before a launch: it is not what was agreed to any more.
+    pub xa_agree_changed: &'static str,
+    /// External agent, before the first launch: what the copy protects, and
+    /// what it does not.
+    pub xa_agree: &'static str,
+    /// External agent: what it is given, and where that may go.
+    pub xa_privacy: &'static str,
+    /// External agent, before the first launch: the link to the details.
+    pub xa_agree_more: &'static str,
+    /// External agent, before the first launch: the details.
+    pub xa_agree_detail: &'static str,
+    /// External agent, before the first launch: the full path of its program.
+    pub xa_agree_program: &'static str,
+    /// External agent, before the first launch: the button that starts it.
+    pub xa_agree_go: &'static str,
+    /// External agent: the arguments of its program.
+    pub xa_args: &'static str,
+    /// External agent: the names of the variables it may have though they hold
+    /// a secret.
+    pub xa_keep: &'static str,
+    /// External agent, before leaving it: the title.
+    pub xa_leave_title: &'static str,
+    /// External agent, before leaving it: it is still at work.
+    pub xa_leave_run: &'static str,
+    /// External agent, before leaving it: how many changes nobody looked at.
+    pub xa_leave_review: &'static str,
+    /// External agent, before leaving it: the button that loses its work.
+    pub xa_leave_go: &'static str,
+    /// External agent, before leaving it: the button that goes back to it.
+    pub xa_leave_stay: &'static str,
+    /// The external agents, in the settings.
+    pub xa_title: &'static str,
+    /// What an external agent is, under this title.
+    pub xa_about: &'static str,
+    /// No external agent was added.
+    pub xa_none: &'static str,
+    /// The button that adds an external agent, in the settings and in the menu
+    /// of the agents.
+    pub xa_add: &'static str,
+    /// The button that changes an external agent.
+    pub xa_edit: &'static str,
+    /// The button that takes an external agent away.
+    pub xa_remove: &'static str,
+    /// Asked before an external agent is taken away: its name.
+    pub xa_remove_sure: &'static str,
+    /// The name of an external agent, in its form.
+    pub xa_name: &'static str,
+    /// In the field of the name, while it is empty.
+    pub xa_name_hint: &'static str,
+    /// The program of an external agent, in its form.
+    pub xa_program: &'static str,
+    /// In the field of the program, while it is empty.
+    pub xa_program_hint: &'static str,
+    /// The program typed was found: its full path.
+    pub xa_found: &'static str,
+    /// Under the field of the arguments.
+    pub xa_args_hint: &'static str,
+    /// What most agents do not need, closed in the form.
+    pub xa_advanced: &'static str,
+    /// Under the field of the variables.
+    pub xa_keep_hint: &'static str,
+    /// The modes in which the agent asks, in its form.
+    pub xa_modes: &'static str,
+    /// Under the field of the modes.
+    pub xa_modes_hint: &'static str,
+    /// The name is missing, or another agent has it.
+    pub xa_bad_name: &'static str,
+    /// The program was not found.
+    pub xa_bad_program: &'static str,
+    /// The program is a file of the project open.
+    pub xa_bad_inside: &'static str,
+    /// An argument is a file of the project open: its path there.
+    pub xa_bad_argument: &'static str,
+    /// An argument looks like a password or a key.
+    pub xa_bad_secret: &'static str,
+    /// A line of the variables is not the name of one.
+    pub xa_bad_variable: &'static str,
+    /// Which agent works, above the question: its name.
+    pub xa_which: &'static str,
+    /// The agent of VYRON itself, in the menu of the agents.
+    pub xa_own: &'static str,
+    /// What it is, over it.
+    pub xa_own_detail: &'static str,
+    /// What an external agent is, over it.
+    pub xa_other_detail: &'static str,
+    /// The conversation is empty, an external agent chosen: its name.
+    pub xa_empty: &'static str,
+    /// Changes wait to be reviewed: the next copy will not have them.
+    pub xa_pending_next: &'static str,
     /// The heading of how much the model thinks.
     pub ai_level: &'static str,
     /// Said to the model with the file: where the caret is.

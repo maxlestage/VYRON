@@ -1,0 +1,2148 @@
+//! An agent that is a program of its own, from the request to the changes
+//! accepted, in the whole window: the project changes only by what the
+//! person accepted, and nothing starts where it should not.
+//!
+//! This test program is also the agent (see `fake`): it runs without the
+//! test harness, so that what it writes is only the protocol.
+
+#[path = "../../vyron-agent/tests/fake/mod.rs"]
+mod fake;
+#[path = "../../vyron-git/tests/online/host.rs"]
+#[allow(dead_code)]
+mod host;
+
+use egui::accesskit::Role;
+use egui::{Event, Key, Modifiers, vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable, by};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+use vyron_core::{CommandId, Locale};
+use vyron_settings::{AutoSave, ExternalAgent, Paths, Settings, State};
+use vyron_ui::{Dialogs, Options, Workbench};
+
+type Window = Harness<'static, Workbench>;
+
+/// A name that says whose agent it is, and nobody's.
+const AGENT: &str = "Agent of Nora";
+/// The button that stops the answer: there as long as something is at work.
+const STOP: &str = "Stop the answer";
+/// With the space after its icon: the box of a file says the same.
+const WRITE: &str = "  Write what is accepted";
+const START: &str = "Start Agent of Nora";
+const KEPT: &str = "Nothing was started. Your request is waiting for you below.";
+const CART: &str = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n";
+
+/// Two projects, the folders of VYRON and one for the agent to write what it
+/// saw, removed at the end.
+struct Bench {
+    dir: PathBuf,
+    shop: PathBuf,
+    other: PathBuf,
+    seen: PathBuf,
+}
+
+impl Bench {
+    /// With an agent that does this when it is asked.
+    fn new(turn: Value) -> Bench {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("vyron-ui-external-{}-{n}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = std::fs::canonicalize(&dir).unwrap();
+        let bench = Bench {
+            shop: dir.join("shop"),
+            other: dir.join("other"),
+            seen: dir.join("seen"),
+            dir,
+        };
+        std::fs::create_dir_all(&bench.seen).unwrap();
+        bench.put("shop/src/cart.rs", CART);
+        bench.put("shop/README.md", "# Shop\n");
+        bench.put("other/notes.md", "# Notes\n");
+        bench.script(json!({ "turn": turn }));
+        bench
+    }
+
+    fn put(&self, path: &str, text: &str) {
+        let full = self.dir.join(path);
+        std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+        std::fs::write(full, text).unwrap();
+    }
+
+    fn text(&self, path: &str) -> String {
+        std::fs::read_to_string(self.dir.join(path)).unwrap_or_default()
+    }
+
+    /// What the agent does from now on.
+    fn script(&self, script: Value) {
+        self.put("seen/script.json", &script.to_string());
+    }
+
+    /// How many times it was started.
+    fn starts(&self) -> usize {
+        self.text("seen/starts.txt").lines().count()
+    }
+
+    /// The messages it was sent by this method.
+    fn received(&self, method: &str) -> Vec<Value> {
+        let text = self.text("seen/received.txt");
+        let all = text
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap());
+        all.filter(|m| m["method"] == method).collect()
+    }
+
+    /// The words of the last request it was sent.
+    fn prompt(&self) -> String {
+        let last = self.received("session/prompt").pop().unwrap();
+        let parts = last["params"]["prompt"].as_array().unwrap().clone();
+        let parts = parts.iter().filter_map(|p| p["text"].as_str());
+        parts.collect::<Vec<_>>().join("\n")
+    }
+
+    fn paths(&self) -> Paths {
+        Paths::under(&self.dir.join("config"), &self.dir.join("data"))
+    }
+
+    /// The copies there now.
+    fn copies(&self) -> usize {
+        std::fs::read_dir(self.paths().agent_copies).map_or(0, Iterator::count)
+    }
+
+    /// The agent, as the settings say it.
+    fn agent(&self) -> ExternalAgent {
+        ExternalAgent {
+            name: AGENT.into(),
+            program: std::env::current_exe().unwrap().to_str().unwrap().into(),
+            args: vec![fake::ARG.into(), self.seen.to_str().unwrap().into()],
+            keep: Vec::new(),
+            asks: vec!["ask".into()],
+        }
+    }
+
+    /// A window on the first project, the agent chosen, its panel open.
+    fn open(&self) -> Window {
+        self.open_with(|_| {})
+    }
+
+    fn open_with(&self, change: impl FnOnce(&mut Options)) -> Window {
+        self.window(change, vec![self.agent()], vec2(1400.0, 2400.0))
+    }
+
+    /// A window with these agents in the settings, the first one chosen.
+    fn window(
+        &self,
+        change: impl FnOnce(&mut Options),
+        agents: Vec<ExternalAgent>,
+        size: egui::Vec2,
+    ) -> Window {
+        let mut options = Options {
+            paths: Some(self.paths()),
+            folder: Some(self.shop.clone()),
+            ..Options::default()
+        };
+        change(&mut options);
+        let mut wb = Workbench::new(options);
+        wb.change_settings(|s| {
+            s.appearance.locale = Some(Locale::En);
+            s.editor.cursor_blink = false;
+            // Nobody answers there: no model is asked anything.
+            s.ai.provider = "custom".into();
+            let nowhere = "http://127.0.0.1:9/v1".to_owned();
+            s.ai.addresses.insert("custom".into(), nowhere);
+            if s.ai.external.is_empty() {
+                s.ai.agent = agents.first().map_or(String::new(), |a| a.name.clone());
+                s.ai.external = agents;
+            }
+        });
+        let mut h = Harness::builder()
+            .with_size(size)
+            .with_step_dt(1.0 / 10.0)
+            .with_max_steps(32)
+            .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+        h.step();
+        h.state_mut().run(CommandId::AskAssistant);
+        settle(&mut h, 100);
+        // The button of the panel, and not the tasks of an agent.
+        let button = |n: &egui_kittest::Node<'_>| {
+            let label = n.accesskit_node().label().unwrap_or_default();
+            label.ends_with("  Agent")
+        };
+        let agent = h.query_all(by().label_contains("Agent")).find(button);
+        agent.expect("the button of the agent").click();
+        settle(&mut h, 100);
+        h
+    }
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Draws until `done`, for at most twenty seconds.
+fn until(h: &mut Window, what: &str, done: impl Fn(&Window) -> bool) {
+    let start = Instant::now();
+    while !done(h) {
+        if start.elapsed() > Duration::from_secs(20) {
+            panic!("waited too long: {what}\n{}", texts(h).join("\n"));
+        }
+        h.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Draws for a while.
+fn settle(h: &mut Window, millis: u64) {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(millis) {
+        h.step();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// All that is said on screen.
+fn texts(h: &Window) -> Vec<String> {
+    let all = h.query_all(by().predicate(|_| true));
+    let said = all.filter_map(|n| {
+        let node = n.accesskit_node();
+        node.label().or(node.value())
+    });
+    said.filter(|text| !text.trim().is_empty()).collect()
+}
+
+fn shows(h: &Window, text: &str) -> bool {
+    h.query_all(by().label_contains(text)).next().is_some()
+}
+
+/// Clicks what says this, the last one: the turns go down.
+#[track_caller]
+fn click(h: &mut Window, text: &str) {
+    match h.query_all(by().label_contains(text)).last() {
+        Some(node) => node.click(),
+        None => panic!("nothing says {text:?}\n{}", texts(h).join("\n")),
+    }
+    for _ in 0..3 {
+        h.step();
+    }
+}
+
+/// Whether a field holds this text, and no other.
+fn field(h: &Window, text: &str) -> bool {
+    h.query_all(by().role(Role::MultilineTextInput))
+        .any(|n| n.accesskit_node().value().as_deref() == Some(text))
+}
+
+/// Types in the question.
+fn typed(h: &mut Window, text: &str) {
+    h.state_mut().run(CommandId::AskAssistant);
+    h.step();
+    h.step();
+    h.event(Event::Text(text.into()));
+    h.step();
+}
+
+/// Sends a request: the frame after, it is on its way.
+fn ask(h: &mut Window, text: &str) {
+    typed(h, text);
+    h.key_press(Key::Enter);
+    h.step();
+}
+
+/// Sends what is in the field, given back.
+fn again(h: &mut Window) {
+    h.state_mut().run(CommandId::AskAssistant);
+    h.step();
+    h.step();
+    h.key_press(Key::Enter);
+    h.step();
+}
+
+/// The field of this name: its text is replaced.
+#[track_caller]
+fn fill_in(h: &mut Window, name: &str, text: &str) {
+    let is_field = |n: &egui_kittest::Node<'_>| {
+        let role = n.accesskit_node().role();
+        matches!(role, Role::TextInput | Role::MultilineTextInput)
+    };
+    let field = |h: &Window, does: fn(&egui_kittest::Node<'_>)| {
+        let field = h.query_all(by().label(name)).find(is_field);
+        does(&field.unwrap_or_else(|| panic!("no field {name:?}")));
+    };
+    // The window of the settings may be less tall than what it holds.
+    field(h, |n| n.scroll_to_me());
+    settle(h, 300);
+    field(h, |n| n.click());
+    h.step();
+    h.step();
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.event(Event::Text(text.into()));
+    h.step();
+    h.step();
+}
+
+/// Waits until nothing is at work any more.
+fn over(h: &mut Window) {
+    until(h, "the end", |h| !shows(h, STOP));
+    settle(h, 50);
+}
+
+/// Asks, and says yes to the agent, for the first time.
+fn ask_and_agree(h: &mut Window, text: &str) {
+    ask(h, text);
+    until(h, "the card", |h| shows(h, START));
+    click(h, START);
+}
+
+/// The person types this at the start of the document on screen.
+fn type_in(h: &mut Window, text: &str) {
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.set_caret(0, false);
+    doc.buffer.insert(text);
+}
+
+fn open_file(h: &mut Window, path: PathBuf) {
+    h.state_mut().open_path(path.clone());
+    until(h, "the file", |h| {
+        let doc = h.state().active_document();
+        doc.is_some_and(|d| d.path.as_ref() == Some(&path))
+    });
+}
+
+fn write(path: &str, text: &str) -> Value {
+    json!({ "write": path, "text": text })
+}
+
+fn say(text: &str) -> Value {
+    json!({ "tell": { "sessionUpdate": "agent_message_chunk",
+                      "content": { "type": "text", "text": text } } })
+}
+
+/// The agent asks to run this, and then does `then`.
+fn ask_to_run(line: &str, then: Value) -> Value {
+    let options = json!([
+        { "optionId": "once", "name": "Once", "kind": "allow_once" },
+        { "optionId": "no", "name": "No", "kind": "reject_once" },
+    ]);
+    let tool = json!({ "toolCallId": "t1", "title": "Tests", "kind": "execute",
+                       "rawInput": { "command": line } });
+    json!({ "ask": [{ "sessionId": "nora-1", "toolCall": tool, "options": options }],
+            "then": then })
+}
+
+// ── From the request to the changes ─────────────────────────────────────
+
+fn from_the_request_to_the_changes_accepted() {
+    let both = CART.replace("one", "ONE").replace("nine", "NINE");
+    let bench = Bench::new(json!([
+        say("I look at the basket."),
+        ask_to_run("cargo test", json!([write("src/cart.rs", &both)])),
+        say("Both ends are done."),
+    ]));
+    let mut h = bench.open();
+    ask(&mut h, "Shout both ends");
+    // Before the first time: what it can do, and what it is given.
+    until(&mut h, "the card", |h| shows(h, START));
+    assert!(shows(&h, "Before starting Agent of Nora"));
+    assert!(shows(&h, "The copy protects your project"));
+    settle(&mut h, 200);
+    assert_eq!(bench.starts(), 0, "nothing starts before the yes");
+    assert_eq!(bench.copies(), 0);
+    click(&mut h, START);
+
+    until(&mut h, "the question", |h| {
+        shows(h, "asks for your permission")
+    });
+    assert!(shows(&h, "cargo test"));
+    settle(&mut h, 200);
+    click(&mut h, "Allow this time");
+    until(&mut h, "the changes", |h| shows(h, WRITE));
+    assert!(shows(&h, "Both ends are done."));
+    assert!(shows(&h, "Mode: Ask first"));
+    assert_eq!(
+        bench.text("shop/src/cart.rs"),
+        CART,
+        "nothing is written yet"
+    );
+    assert!(bench.prompt().contains("Shout both ends"));
+
+    // One piece is refused.
+    if !shows(&h, "Piece 2 of 2") {
+        click(&mut h, "src/cart.rs  ");
+    }
+    click(&mut h, "Piece 2 of 2");
+    click(&mut h, WRITE);
+    let accepted = CART.replace("one", "ONE");
+    until(&mut h, "the writing", |h| shows(h, "Undo all"));
+    assert_eq!(bench.text("shop/src/cart.rs"), accepted);
+    settle(&mut h, 100);
+    click(&mut h, "Undo all");
+    until(&mut h, "the undo", |h| shows(h, "undone"));
+    assert_eq!(bench.text("shop/src/cart.rs"), CART);
+    assert_eq!(bench.copies(), 0, "the copy does not outlive its turn");
+}
+
+fn the_sentence_comes_once_for_each_agent() {
+    let bench = Bench::new(json!([say("Done.")]));
+    let mut h = bench.open();
+    ask(&mut h, "Say hello");
+    until(&mut h, "the card", |h| shows(h, START));
+    click(&mut h, "Cancel");
+    assert!(!shows(&h, START));
+    assert!(field(&h, "Say hello"));
+    again(&mut h);
+    until(&mut h, "the card", |h| shows(h, START));
+
+    // The settings change under the card: it is shown again, up to date.
+    h.state_mut().change_settings(|s| {
+        s.ai.external[0].keep = vec!["NORA_KEY".into()];
+    });
+    click(&mut h, START);
+    settle(&mut h, 200);
+    assert!(shows(&h, START));
+    assert!(shows(&h, "changed since you last agreed"));
+    assert!(h.state().remembered().external_agreed.is_empty());
+    assert_eq!(bench.starts(), 0);
+    click(&mut h, START);
+    until(&mut h, "the answer", |h| shows(h, "Done."));
+    over(&mut h);
+    assert_eq!(bench.starts(), 1);
+
+    // Then no more, in another window either.
+    ask(&mut h, "Say it again");
+    until(&mut h, "the second turn", |_| bench.starts() == 2);
+    over(&mut h);
+    drop(h);
+    let mut h = bench.open();
+    ask(&mut h, "And again");
+    until(&mut h, "the third turn", |_| bench.starts() == 3);
+    over(&mut h);
+
+    // Another program does.
+    h.state_mut().change_settings(|s| {
+        s.ai.external[0].args.push("--fast".into());
+    });
+    ask(&mut h, "Faster");
+    until(&mut h, "the card", |h| shows(h, START));
+    assert!(shows(&h, "changed since you last agreed"));
+    // A mode is not one.
+    click(&mut h, START);
+    until(&mut h, "the fourth turn", |_| bench.starts() == 4);
+    over(&mut h);
+    h.state_mut()
+        .change_settings(|s| s.ai.external[0].asks.push("plan".into()));
+    ask(&mut h, "Once more");
+    until(&mut h, "the fifth turn", |_| bench.starts() == 5);
+    over(&mut h);
+}
+
+// ── What does not start ─────────────────────────────────────────────────
+
+fn nothing_starts_in_a_folder_not_trusted() {
+    let bench = Bench::new(json!([say("Done.")]));
+    let mut h = bench.open_with(|o| o.trust_folders = true);
+    assert!(h.state().is_restricted());
+    ask(&mut h, "Say hello");
+    until(&mut h, "the reason", |h| {
+        shows(h, "An external agent can run what")
+    });
+    assert!(shows(&h, KEPT));
+    assert!(field(&h, "Say hello"));
+    assert!(!shows(&h, START));
+    settle(&mut h, 200);
+    assert_eq!(bench.starts(), 0);
+    // The button of the card: the last one, the explorer has its own.
+    let trust = vyron_core::Locale::En
+        .strings()
+        .command(CommandId::TrustFolder);
+    let buttons: Vec<_> = h.query_all(by().label_contains(trust)).collect();
+    let right = |n: &egui_kittest::Node<'_>| n.rect().left() > 900.0;
+    buttons.into_iter().rfind(right).unwrap().click();
+    settle(&mut h, 100);
+    assert!(!h.state().is_restricted());
+    assert!(!shows(&h, KEPT));
+    again(&mut h);
+    until(&mut h, "the card", |h| shows(h, START));
+    click(&mut h, START);
+    until(&mut h, "the answer", |h| shows(h, "Done."));
+    assert_eq!(bench.starts(), 1);
+}
+
+fn nothing_starts_without_a_folder_nor_without_its_program() {
+    let bench = Bench::new(json!([say("Done.")]));
+    let mut h = bench.open_with(|o| o.folder = None);
+    ask(&mut h, "Say hello");
+    until(&mut h, "the reason", |h| shows(h, "Open a folder"));
+    assert!(field(&h, "Say hello"));
+    h.state_mut().open_folder(bench.shop.clone());
+    settle(&mut h, 100);
+    assert!(!shows(&h, KEPT), "it was for the window without a project");
+    let gone = bench.dir.join("gone").to_str().unwrap().to_owned();
+    h.state_mut()
+        .change_settings(|s| s.ai.external[0].program = gone);
+    again(&mut h);
+    until(&mut h, "the reason", |h| shows(h, "cannot be found"));
+    assert!(shows(&h, "Open the agent's settings"));
+    assert!(field(&h, "Say hello"));
+}
+
+fn a_program_of_the_project_is_not_an_agent() {
+    let bench = Bench::new(json!([say("Done.")]));
+    bench.put("shop/tools/agent", "#!/bin/sh\n");
+    let mut h = bench.open();
+    let inside = bench.shop.join("tools/agent").to_str().unwrap().to_owned();
+    let mut programs = vec![inside];
+    #[cfg(unix)]
+    {
+        let link = bench.dir.join("agent-of-nora");
+        std::os::unix::fs::symlink(bench.shop.join("tools/agent"), &link).unwrap();
+        programs.push(link.to_str().unwrap().to_owned());
+    }
+    ask(&mut h, "Say hello");
+    until(&mut h, "the card", |h| shows(h, START));
+    for program in programs {
+        // Changed while its card is there: the card is no way in.
+        h.state_mut()
+            .change_settings(|s| s.ai.external[0].program = program);
+        click(&mut h, START);
+        until(&mut h, "the reason", |h| {
+            shows(h, "would start with a file")
+        });
+        assert!(shows(&h, "tools/agent"));
+        assert!(field(&h, "Say hello"));
+        h.state_mut()
+            .change_settings(|s| s.ai.external[0] = bench.agent());
+        again(&mut h);
+        until(&mut h, "the card", |h| shows(h, START));
+    }
+    // An argument that is a file of the project neither.
+    h.state_mut()
+        .change_settings(|s| s.ai.external[0].args.push("README.md".into()));
+    click(&mut h, START);
+    until(&mut h, "the reason", |h| {
+        shows(h, "would start with a file")
+    });
+    assert!(shows(&h, "README.md"));
+    assert_eq!(bench.starts(), 0);
+}
+
+fn another_project_opened_before_the_yes_starts_nothing() {
+    let bench = Bench::new(json!([say("Done.")]));
+    let mut h = bench.open();
+    let left = "Your request was not started: its project is no longer open.";
+    // The card is shown.
+    ask(&mut h, "Say hello");
+    until(&mut h, "the card", |h| shows(h, START));
+    typed(&mut h, "and goodbye");
+    h.state_mut().open_folder(bench.other.clone());
+    h.step();
+    h.step();
+    assert!(shows(&h, left));
+    assert!(!shows(&h, START));
+    assert!(field(&h, "Say hello\n\nand goodbye"));
+    // The project the request is for is the one open when it is sent.
+    again(&mut h);
+    until(&mut h, "the card", |h| shows(h, START));
+    click(&mut h, START);
+    until(&mut h, "the answer", |h| shows(h, "Done."));
+    over(&mut h);
+    assert_eq!(bench.starts(), 1);
+
+    // The files are being saved.
+    h.state_mut().open_folder(bench.shop.clone());
+    open_file(&mut h, bench.shop.join("src/cart.rs"));
+    type_in(&mut h, "zero\n");
+    ask(&mut h, "Save, then go");
+    h.state_mut().open_folder(bench.other.clone());
+    settle(&mut h, 300);
+    assert!(field(&h, "Save, then go"));
+    assert_eq!(bench.starts(), 1);
+
+    // The tools of the project are asked first.
+    h.state_mut().open_folder(bench.shop.clone());
+    settle(&mut h, 100);
+    typed(&mut h, "");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.key_press(Key::Backspace);
+    h.step();
+    ask(&mut h, "What of @hotspots then");
+    h.state_mut().open_folder(bench.other.clone());
+    settle(&mut h, 500);
+    assert!(field(&h, "What of @hotspots then"), "{:?}", texts(&h));
+    assert_eq!(bench.starts(), 1);
+}
+
+fn a_project_closed_before_the_yes_starts_nothing() {
+    let bench = Bench::new(json!([say("Done.")]));
+    let mut h = bench.open();
+    ask(&mut h, "Say hello");
+    until(&mut h, "the card", |h| shows(h, START));
+    h.state_mut().close_folder();
+    h.step();
+    h.step();
+    // No other project is open: it does not say so.
+    assert!(shows(&h, "its project is no longer open"));
+    assert!(!shows(&h, START));
+    assert!(field(&h, "Say hello"));
+}
+
+fn trust_given_from_elsewhere_ends_the_card() {
+    let bench = Bench::new(json!([say("Done.")]));
+    let mut h = bench.open_with(|o| o.trust_folders = true);
+    ask(&mut h, "Say hello");
+    until(&mut h, "the reason", |h| shows(h, KEPT));
+    // From the menu, and not by the button of the card.
+    h.state_mut().run(CommandId::TrustFolder);
+    settle(&mut h, 100);
+    assert!(!h.state().is_restricted());
+    assert!(!shows(&h, KEPT), "it is not true any more");
+    assert!(field(&h, "Say hello"));
+    // Another reason stays: trust changes nothing to it.
+    let gone = bench.dir.join("gone").to_str().unwrap().to_owned();
+    h.state_mut()
+        .change_settings(|s| s.ai.external[0].program = gone);
+    again(&mut h);
+    until(&mut h, "the reason", |h| shows(h, "cannot be found"));
+    h.state_mut().run(CommandId::TrustFolder);
+    settle(&mut h, 100);
+    assert!(shows(&h, "cannot be found"));
+}
+
+fn another_project_is_not_told_what_was_said_here() {
+    let bench = Bench::new(json!([say("The basket is in cart.rs.")]));
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "Where is the basket");
+    until(&mut h, "the answer", |h| shows(h, "The basket is in"));
+    over(&mut h);
+    ask(&mut h, "And the shelves");
+    until(&mut h, "the second turn", |_| bench.starts() == 2);
+    over(&mut h);
+    let prompt = bench.prompt();
+    assert!(prompt.contains("Where is the basket"), "{prompt}");
+    assert!(prompt.contains("The basket is in cart.rs."), "{prompt}");
+    h.state_mut().open_folder(bench.other.clone());
+    settle(&mut h, 100);
+    ask(&mut h, "Read the notes");
+    until(&mut h, "the third turn", |_| bench.starts() == 3);
+    over(&mut h);
+    let prompt = bench.prompt();
+    assert!(prompt.contains("Read the notes"), "{prompt}");
+    assert!(!prompt.contains("basket"), "{prompt}");
+    assert!(!prompt.contains("cart.rs"), "{prompt}");
+    assert!(!prompt.contains("shelves"), "{prompt}");
+}
+
+// ── The files open ──────────────────────────────────────────────────────
+
+fn open_files_are_saved_before_the_copy() {
+    // It takes the text of its copy as its answer to the person: a change of
+    // another file shows that it was given the text typed.
+    let bench = Bench::new(json!([write("src/cart.rs", "ONE\n")]));
+    let mut h = bench.open();
+    h.state_mut()
+        .change_settings(|s| s.files.trim_trailing_whitespace = true);
+    let cart = bench.shop.join("src/cart.rs");
+    open_file(&mut h, cart.clone());
+    type_in(&mut h, "zero   \n");
+    h.state_mut().run(CommandId::NewFile);
+    h.step();
+    type_in(&mut h, "a list");
+    let name = h.state().active_document().unwrap().title();
+    ask_and_agree(&mut h, "Shout");
+    until(&mut h, "the changes", |h| shows(h, WRITE));
+    // As it was typed, not formatted.
+    let saved = format!("zero   \n{CART}");
+    assert_eq!(bench.text("shop/src/cart.rs"), saved);
+    assert!(shows(&h, &format!("not in the copy: {name}")));
+    // The agent started from it: nothing is in the way of its change.
+    settle(&mut h, 100);
+    click(&mut h, WRITE);
+    until(&mut h, "the writing", |h| shows(h, "Undo all"));
+    assert_eq!(bench.text("shop/src/cart.rs"), "ONE\n");
+    // The document follows.
+    let docs = h.state().documents();
+    let doc = docs.iter().find(|d| d.path.as_ref() == Some(&cart));
+    let _ = doc.expect("still open");
+    until(&mut h, "the document", |h| {
+        let docs = h.state().documents();
+        let doc = docs.iter().find(|d| d.path.as_ref() == Some(&cart));
+        doc.is_some_and(|d| d.buffer.text() == "ONE\n")
+    });
+}
+
+fn a_file_that_cannot_be_saved_stops_everything() {
+    let bench = Bench::new(json!([say("Done.")]));
+    let old = bench.shop.join("menu.txt");
+    std::fs::write(&old, b"caf\xe9\nth\xe9\n").unwrap();
+    let mut h = bench.open();
+    open_file(&mut h, old.clone());
+    // Its old encoding has no letter for this: VYRON does not write it.
+    type_in(&mut h, "→\n");
+    ask_and_agree(&mut h, "Shout");
+    until(&mut h, "the reason", |h| {
+        shows(h, "could not be saved: menu.txt")
+    });
+    assert!(field(&h, "Shout"));
+    settle(&mut h, 200);
+    assert_eq!(std::fs::read(&old).unwrap(), b"caf\xe9\nth\xe9\n");
+    assert_eq!(bench.starts(), 0);
+    assert_eq!(h.state().dirty_count(), 1, "what was typed is still there");
+}
+
+fn a_file_changed_on_both_sides_is_not_overwritten() {
+    let both = "changed both in VYRON and on the disk: cart.rs";
+    // Just before, no frame drawn in between; long before, told already;
+    // deleted.
+    for when in ["before", "long before", "deleted"] {
+        let bench = Bench::new(json!([say("Done.")]));
+        let mut h = bench.open();
+        ask_and_agree(&mut h, "Say hello");
+        until(&mut h, "the answer", |h| shows(h, "Done."));
+        over(&mut h);
+        let cart = bench.shop.join("src/cart.rs");
+        open_file(&mut h, cart.clone());
+        type_in(&mut h, "zero\n");
+        typed(&mut h, "Shout");
+        // Another program writes: another length, as a clock may be coarse.
+        if when == "deleted" {
+            std::fs::remove_file(&cart).unwrap();
+        } else {
+            bench.put("shop/src/cart.rs", "of another program\n");
+        }
+        if when == "long before" {
+            let told = "changed on disk";
+            until(&mut h, "the message", |h| {
+                shows(h, told)
+                    || h.state()
+                        .message()
+                        .is_some_and(|m| m.text.contains("cart.rs"))
+            });
+        }
+        h.key_press(Key::Enter);
+        h.step();
+        until(&mut h, "the reason", |h| shows(h, both));
+        assert!(field(&h, "Shout"));
+        settle(&mut h, 200);
+        assert_eq!(cart.exists(), when != "deleted");
+        if when != "deleted" {
+            assert_eq!(bench.text("shop/src/cart.rs"), "of another program\n");
+        }
+        assert_eq!(bench.starts(), 1);
+        assert_eq!(h.state().dirty_count(), 1, "{when}");
+    }
+}
+
+fn a_text_restored_is_not_saved_over_a_newer_file() {
+    let both = "changed both in VYRON and on the disk: cart.rs";
+    // What another program does of the file while VYRON is closed.
+    for when in ["nothing", "written", "deleted"] {
+        let bench = Bench::new(json!([say("Done.")]));
+        let cart = bench.shop.join("src/cart.rs");
+        let mut h = bench.open();
+        open_file(&mut h, cart.clone());
+        type_in(&mut h, "zero\n");
+        h.state_mut().quit();
+        settle(&mut h, 100);
+        assert!(h.state().is_closing());
+        drop(h);
+        assert_eq!(bench.text("shop/src/cart.rs"), CART);
+        match when {
+            "written" => bench.put("shop/src/cart.rs", "of another program\n"),
+            "deleted" => std::fs::remove_file(&cart).unwrap(),
+            _ => {}
+        }
+
+        let mut h = bench.open();
+        until(&mut h, "the text", |h| h.state().dirty_count() == 1);
+        ask_and_agree(&mut h, "Shout");
+        if when == "nothing" {
+            // Nobody else wrote it: it is saved like the others.
+            until(&mut h, "the answer", |h| shows(h, "Done."));
+            assert_eq!(bench.text("shop/src/cart.rs"), format!("zero\n{CART}"));
+            continue;
+        }
+        until(&mut h, "the reason", |h| shows(h, both));
+        settle(&mut h, 200);
+        assert!(field(&h, "Shout"));
+        assert_eq!(bench.starts(), 0);
+        assert_eq!(cart.exists(), when == "written");
+        // Nor does what saves without being asked.
+        h.state_mut().change_settings(|s| {
+            s.files.auto_save = AutoSave::AfterDelay;
+            s.files.auto_save_delay_ms = 100;
+        });
+        settle(&mut h, 500);
+        assert_eq!(cart.exists(), when == "written");
+        if when == "written" {
+            assert_eq!(bench.text("shop/src/cart.rs"), "of another program\n");
+        }
+        assert_eq!(h.state().dirty_count(), 1, "{when}");
+        // The person can.
+        h.state_mut().run(CommandId::Save);
+        until(&mut h, "the save", |h| h.state().dirty_count() == 0);
+        assert_eq!(bench.text("shop/src/cart.rs"), format!("zero\n{CART}"));
+    }
+}
+
+fn old_changes_wait_while_an_agent_works() {
+    let bench = Bench::new(json!([
+        write("a.txt", "of the agent\n"),
+        write("b.txt", "b\n")
+    ]));
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "Make two files");
+    until(&mut h, "the changes", |h| shows(h, WRITE));
+    settle(&mut h, 100);
+    // The second one works until it is allowed something.
+    bench.script(json!({ "turn": [ask_to_run("wait", json!([]))] }));
+    ask(&mut h, "And now wait");
+    until(&mut h, "the question", |h| {
+        shows(h, "asks for your permission")
+    });
+    assert!(!shows(&h, WRITE));
+    assert!(shows(&h, "Wait for the agent to finish"));
+    assert!(!bench.shop.join("a.txt").exists());
+    settle(&mut h, 200);
+    click(&mut h, "Refuse");
+    until(&mut h, "the end", |h| shows(h, WRITE));
+    settle(&mut h, 100);
+    click(&mut h, WRITE);
+    until(&mut h, "the writing", |h| shows(h, "Undo all"));
+    assert_eq!(bench.text("shop/a.txt"), "of the agent\n");
+    assert_eq!(bench.text("shop/b.txt"), "b\n");
+}
+
+fn a_file_being_typed_in_is_not_written() {
+    let bench = Bench::new(json!([write("src/cart.rs", "ONE\n")]));
+    let mut h = bench.open();
+    let cart = bench.shop.join("src/cart.rs");
+    open_file(&mut h, cart);
+    ask_and_agree(&mut h, "Shout");
+    until(&mut h, "the changes", |h| shows(h, WRITE));
+    type_in(&mut h, "typed since\n");
+    settle(&mut h, 100);
+    click(&mut h, WRITE);
+    until(&mut h, "the note", |h| {
+        shows(h, "has unsaved changes in VYRON")
+    });
+    assert_eq!(bench.text("shop/src/cart.rs"), CART);
+    assert_eq!(h.state().dirty_count(), 1);
+    assert!(shows(&h, WRITE), "it can be tried again");
+    // Undone, as the note says, the change can be written.
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.undo();
+    settle(&mut h, 100);
+    assert_eq!(h.state().dirty_count(), 0);
+    click(&mut h, WRITE);
+    until(&mut h, "the writing", |h| shows(h, "Undo all"));
+    assert_eq!(bench.text("shop/src/cart.rs"), "ONE\n");
+}
+
+// ── When it ends in the middle ──────────────────────────────────────────
+
+/// Whether the program the agent started still writes.
+fn beats(bench: &Bench) -> bool {
+    let before = bench.text("seen/beats.txt").len();
+    std::thread::sleep(Duration::from_millis(200));
+    bench.text("seen/beats.txt").len() > before
+}
+
+/// An agent at work, with a program of its own, waiting for a yes: it
+/// already changed a file.
+fn at_work() -> Value {
+    json!([
+        write("src/cart.rs", &CART.replace("one", "ONE")),
+        { "start": true },
+        ask_to_run("wait", json!([])),
+    ])
+}
+
+fn a_crash_in_the_middle_keeps_the_changes_made() {
+    let bench = Bench::new(json!([
+        say("I start with the basket."),
+        write("src/cart.rs", &CART.replace("one", "ONE")),
+        write("a.txt", "half\n"),
+        { "exit": 3 },
+        write("b.txt", "never\n"),
+    ]));
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "Shout");
+    until(&mut h, "the changes", |h| shows(h, WRITE));
+    assert!(shows(&h, "Agent of Nora stopped unexpectedly."));
+    assert!(shows(&h, "The work is not finished"));
+    assert!(!shows(&h, "Nora was not found"));
+    click(&mut h, "Its last messages");
+    assert!(shows(&h, "panic: Nora was not found"));
+    assert_eq!(bench.text("shop/src/cart.rs"), CART);
+    assert!(!bench.shop.join("a.txt").exists());
+    settle(&mut h, 100);
+    // One is accepted, the other is not.
+    click(&mut h, "a.txt  ");
+    click(&mut h, "Piece 1 of 1");
+    click(&mut h, WRITE);
+    until(&mut h, "the writing", |h| shows(h, "Undo all"));
+    assert_eq!(bench.text("shop/src/cart.rs"), CART.replace("one", "ONE"));
+    assert!(!bench.shop.join("a.txt").exists());
+    assert_eq!(bench.copies(), 0);
+
+    // Nothing can stay at work: the same can be asked again.
+    bench.script(json!({ "turn": [say("All is well.")] }));
+    click(&mut h, "Retry");
+    until(&mut h, "the second try", |h| shows(h, "All is well."));
+    assert!(shows(&h, "stopped unexpectedly"), "its changes stay");
+    assert_eq!(bench.starts(), 2);
+}
+
+fn a_try_that_left_nothing_gives_its_place() {
+    let bench = Bench::new(json!([{ "exit": 3 }]));
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "Say hello");
+    until(&mut h, "the crash", |h| shows(h, "stopped unexpectedly"));
+    bench.script(json!({ "turn": [say("All is well.")] }));
+    settle(&mut h, 100);
+    click(&mut h, "Retry");
+    until(&mut h, "the second try", |h| shows(h, "All is well."));
+    assert!(!shows(&h, "stopped unexpectedly"));
+    assert_eq!(h.query_all(by().label("Say hello")).count(), 1);
+}
+
+fn trying_again_is_for_the_agent_of_the_turn() {
+    let bench = Bench::new(json!([{ "exit": 3 }]));
+    // Another one, which writes what it saw in its own folder.
+    let seen = bench.dir.join("other-seen");
+    bench.put(
+        "other-seen/script.json",
+        &json!({ "turn": [say("I am the other one.")] }).to_string(),
+    );
+    let other = ExternalAgent {
+        name: "Second agent".into(),
+        args: vec![fake::ARG.into(), seen.to_str().unwrap().into()],
+        ..bench.agent()
+    };
+    let agents = vec![bench.agent(), other];
+    let mut h = bench.window(|_| {}, agents, vec2(1400.0, 2400.0));
+    let choose = |h: &mut Window, name: &str| {
+        h.state_mut().change_settings(|s| s.ai.agent = name.into());
+        settle(h, 100);
+    };
+    // The other one was agreed to: nothing would stop it.
+    choose(&mut h, "Second agent");
+    ask(&mut h, "Who are you");
+    until(&mut h, "the card", |h| shows(h, "Start Second agent"));
+    click(&mut h, "Start Second agent");
+    until(&mut h, "its answer", |h| shows(h, "I am the other one."));
+    over(&mut h);
+    let others = || bench.text("other-seen/starts.txt").lines().count();
+    assert_eq!(others(), 1);
+
+    choose(&mut h, AGENT);
+    ask_and_agree(&mut h, "Say hello");
+    until(&mut h, "the crash", |h| shows(h, "stopped unexpectedly"));
+    settle(&mut h, 100);
+    // Whichever is chosen since, that of VYRON or another.
+    for (n, chosen) in ["Second agent", ""].into_iter().enumerate() {
+        choose(&mut h, chosen);
+        click(&mut h, "Retry");
+        until(&mut h, "the next try", |_| bench.starts() == n + 2);
+        over(&mut h);
+        assert!(shows(&h, "stopped unexpectedly"));
+        assert!(!shows(&h, "cannot be found"));
+        assert_eq!(others(), 1);
+    }
+    // It is not in the settings any more: that is what is said.
+    h.state_mut()
+        .change_settings(|s| s.ai.external.retain(|a| a.name != AGENT));
+    settle(&mut h, 100);
+    click(&mut h, "Retry");
+    until(&mut h, "the reason", |h| {
+        shows(h, "Agent of Nora is no longer in the list of your agents.")
+    });
+    assert!(field(&h, "Say hello"));
+    assert_eq!((bench.starts(), others()), (3, 1));
+}
+
+fn a_private_file_left_out_is_not_asked_about_again() {
+    let bench = Bench::new(json!([say("Done.")]));
+    bench.put("shop/.env", "CITY=Lyon\n");
+    let mut h = bench.open();
+    open_file(&mut h, bench.shop.join(".env"));
+    ask_and_agree(&mut h, "Say hello");
+    until(&mut h, "the answer", |h| shows(h, "Done."));
+    over(&mut h);
+    assert!(!bench.prompt().contains("Lyon"));
+    // The model is asked something else, about another file: nothing of the
+    // private one is in the conversation.
+    open_file(&mut h, bench.shop.join("README.md"));
+    click(&mut h, "  Agent");
+    ask(&mut h, "What is a shop");
+    let t = Locale::En.strings();
+    let asked = |h: &Window| shows(h, t.ai_private_title);
+    // Nobody answers there: the question went, and says so.
+    until(&mut h, "the error", |h| asked(h) || shows(h, "Retry"));
+    assert!(!asked(&h), "{:?}", texts(&h));
+}
+
+fn stop_keeps_what_was_done() {
+    let mut turn = at_work();
+    // Nobody is asked: it works on, and listens to nothing.
+    turn[2] = json!({ "hang": true });
+    let bench = Bench::new(turn);
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "Shout");
+    until(&mut h, "its program", |_| beats(&bench));
+    click(&mut h, STOP);
+    assert!(shows(&h, "Stopping…"));
+    until(&mut h, "the changes", |h| shows(h, WRITE));
+    assert!(shows(&h, "Stopped."));
+    assert!(shows(&h, "The work is not finished"));
+    assert!(!beats(&bench), "nothing is left at work");
+    assert_eq!(bench.text("shop/src/cart.rs"), CART);
+    assert_eq!(bench.copies(), 0);
+}
+
+fn stop_during_the_question() {
+    let bench = Bench::new(at_work());
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "Shout");
+    until(&mut h, "the question", |h| shows(h, "Allow this time"));
+    click(&mut h, STOP);
+    until(&mut h, "the changes", |h| shows(h, WRITE));
+    assert!(!shows(&h, "Allow this time"));
+    assert!(!beats(&bench));
+    assert!(!bench.received("session/cancel").is_empty(), "it was told");
+}
+
+fn stop_during_the_card_gives_the_request_back() {
+    let bench = Bench::new(json!([say("Done.")]));
+    let mut h = bench.open();
+    ask(&mut h, "Say hello");
+    until(&mut h, "the card", |h| shows(h, START));
+    click(&mut h, STOP);
+    assert!(!shows(&h, START));
+    assert!(field(&h, "Say hello"));
+}
+
+fn sign_in_needed_says_how() {
+    let bench = Bench::new(json!([]));
+    let error = json!({ "error": { "code": -32000, "message": "Authentication required" } });
+    let ways = json!([{ "id": "l", "name": "With a browser" }]);
+    let hello = json!({ "protocolVersion": 1, "authMethods": ways });
+    bench.script(json!({ "initialize": hello, "new": error, "turn": [] }));
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "Say hello");
+    until(&mut h, "how to sign in", |h| {
+        shows(h, "needs you to sign in")
+    });
+    assert!(shows(&h, "Ways to sign in: With a browser"));
+    assert!(shows(&h, "Open a terminal"));
+    assert!(bench.received("session/prompt").is_empty());
+    // Signed in, elsewhere.
+    bench.script(json!({ "turn": [say("Hello.")] }));
+    settle(&mut h, 100);
+    click(&mut h, "Retry");
+    until(&mut h, "the answer", |h| shows(h, "Hello."));
+    assert!(!shows(&h, "needs you to sign in"));
+}
+
+// ── An agent that never asks ────────────────────────────────────────────
+
+const NEVER: &str = "is not set to ask before it acts";
+const FREELY: &str = "This agent acts without asking.";
+
+fn an_agent_that_never_asks() {
+    let bench = Bench::new(json!([say("Done.")]));
+    let mut h = bench.open();
+    let known = |h: &Window| h.state().settings().ai.external[0].asks.clone();
+    h.state_mut()
+        .change_settings(|s| s.ai.external[0].asks.clear());
+    ask_and_agree(&mut h, "Say hello");
+    until(&mut h, "its modes", |h| shows(h, NEVER));
+    assert!(shows(&h, "Free (current mode)"));
+    settle(&mut h, 700);
+    assert!(bench.received("session/prompt").is_empty(), "it waits");
+    click(&mut h, "Do not continue");
+    until(&mut h, "the end", |h| {
+        shows(h, "Your request was not sent to")
+    });
+    over(&mut h);
+    assert!(bench.received("session/prompt").is_empty());
+    assert!(known(&h).is_empty());
+
+    // A mode it refuses is not kept.
+    let no = json!({ "error": { "code": 1, "message": "no" } });
+    bench.script(json!({ "mode": no, "turn": [say("Done.")] }));
+    ask(&mut h, "Say hello twice");
+    until(&mut h, "its modes", |h| shows(h, NEVER));
+    settle(&mut h, 700);
+    click(&mut h, "Ask first");
+    click(&mut h, "Use this mode");
+    until(&mut h, "the refusal", |h| {
+        shows(h, "could not switch to the mode")
+    });
+    assert!(shows(&h, "the mode “Ask first”"), "as the person chose it");
+    assert!(known(&h).is_empty());
+    assert!(bench.received("session/prompt").is_empty());
+
+    // One it takes is used at once, then kept, and named.
+    bench.script(json!({ "turn": [say("Hello, hello.")] }));
+    ask(&mut h, "Say it once more");
+    until(&mut h, "its modes", |h| shows(h, NEVER));
+    settle(&mut h, 700);
+    click(&mut h, "Ask first");
+    click(&mut h, "Use this mode");
+    until(&mut h, "the answer", |h| shows(h, "Hello, hello."));
+    over(&mut h);
+    assert_eq!(known(&h), ["ask"]);
+    assert_eq!(bench.received("session/prompt").len(), 1);
+    assert!(shows(&h, "Mode: Ask first, chosen by you"));
+    // The turn in which it was chosen gave its place.
+    assert_eq!(h.query_all(by().label("Say it once more")).count(), 1);
+    bench.script(json!({ "turn": [say("Good evening.")] }));
+    ask(&mut h, "Say good evening");
+    until(&mut h, "the answer", |h| shows(h, "Good evening."));
+    over(&mut h);
+
+    // Chosen by mistake, it is chosen again.
+    click(&mut h, "Choose another mode");
+    assert!(known(&h).is_empty());
+    assert!(shows(&h, "VYRON will ask you again at the next launch."));
+    ask(&mut h, "Say good night");
+    until(&mut h, "its modes", |h| shows(h, NEVER));
+    assert_eq!(bench.received("session/prompt").len(), 2);
+}
+
+/// It is let work without questions, once.
+fn freely(h: &mut Window, text: &str) {
+    ask(h, text);
+    until(h, "its modes", |h| shows(h, NEVER));
+    settle(h, 700);
+    click(h, "Continue without questions");
+    over(h);
+}
+
+fn without_questions_ends_with_the_project() {
+    let bench = Bench::new(json!([say("Done.")]));
+    let mut h = bench.open();
+    h.state_mut()
+        .change_settings(|s| s.ai.external[0].asks.clear());
+    ask_and_agree(&mut h, "First");
+    until(&mut h, "its modes", |h| shows(h, NEVER));
+    settle(&mut h, 700);
+    click(&mut h, "Continue without questions");
+    until(&mut h, "the answer", |h| shows(h, "Done."));
+    over(&mut h);
+    let sent = |n: usize| assert_eq!(bench.received("session/prompt").len(), n);
+    // The next ones of the conversation do not ask.
+    ask(&mut h, "Second");
+    until(&mut h, "the second turn", |_| bench.starts() == 2);
+    over(&mut h);
+    sent(2);
+    assert!(shows(&h, FREELY), "it is said each time");
+
+    // Another project, even once back.
+    h.state_mut().open_folder(bench.other.clone());
+    settle(&mut h, 100);
+    freely(&mut h, "Third");
+    h.state_mut().open_folder(bench.shop.clone());
+    settle(&mut h, 100);
+    freely(&mut h, "Fourth");
+    sent(4);
+    // Another conversation.
+    click(&mut h, "New conversation");
+    freely(&mut h, "Fifth");
+    // What it is changed.
+    h.state_mut()
+        .change_settings(|s| s.ai.external[0].keep.push("NORA_ID".into()));
+    ask_and_agree(&mut h, "Sixth");
+    until(&mut h, "its modes", |h| shows(h, NEVER));
+    sent(5);
+}
+
+// ── Leaving ─────────────────────────────────────────────────────────────
+
+const LOST: &str = "The agent's work would be lost";
+const STAY: &str = "Go back to the agent";
+const GO: &str = "Continue anyway";
+
+/// The person closes the window, by its button.
+fn close(h: &mut Window) {
+    let root = egui::ViewportId::ROOT;
+    let window = h.input_mut().viewports.entry(root).or_default();
+    window.events.push(egui::ViewportEvent::Close);
+    h.step();
+    h.step();
+}
+
+fn closing_the_window_leaves_no_program() {
+    let bench = Bench::new(at_work());
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "Shout");
+    until(&mut h, "the question", |h| shows(h, "Allow this time"));
+    assert!(beats(&bench));
+    close(&mut h);
+    assert!(shows(&h, LOST));
+    assert!(shows(&h, "Agent of Nora is still working."));
+    assert!(!h.state().is_closing());
+    click(&mut h, STAY);
+    assert!(!shows(&h, LOST));
+    assert!(beats(&bench), "it goes on");
+    close(&mut h);
+    click(&mut h, GO);
+    assert!(h.state().is_closing());
+    // Gone before the window, and not after it.
+    assert!(!beats(&bench));
+    drop(h);
+    // What a VYRON stopped short left goes with the next one.
+    let left = bench.paths().agent_copies.join("left");
+    std::fs::create_dir_all(&left).unwrap();
+    std::fs::write(left.join("a.txt"), "a\n").unwrap();
+    std::fs::write(left.with_extension("lock"), "").unwrap();
+    let mut h = bench.open();
+    until(&mut h, "the copies removed", |_| bench.copies() == 0);
+    assert_eq!(bench.text("shop/src/cart.rs"), CART);
+}
+
+fn leaving_is_asked_first_and_each_time() {
+    let bench = Bench::new(json!([write("a.txt", "of the agent\n")]));
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "Make a file");
+    until(&mut h, "the changes", |h| shows(h, WRITE));
+    over(&mut h);
+    // Without a place to keep them, unsaved files are asked about too.
+    h.state_mut().run(CommandId::NewFile);
+    h.step();
+    type_in(&mut h, "a list");
+    h.state_mut().change_settings(|s| s.files.hot_exit = false);
+    for _ in 0..2 {
+        h.state_mut().quit();
+        h.step();
+        h.step();
+        assert!(shows(&h, LOST));
+        assert!(shows(&h, "Changes not reviewed yet: 1."));
+        click(&mut h, GO);
+        assert_eq!(h.state().confirm(), Some(vyron_ui::Confirm::Quit));
+        assert!(!h.state().is_closing());
+        // Not that way: nothing accepted stays behind.
+        click(&mut h, "Cancel");
+        assert_eq!(h.state().confirm(), None);
+    }
+    // Another conversation asks the same.
+    click(&mut h, "New conversation");
+    assert!(shows(&h, LOST));
+    h.key_press(Key::Escape);
+    h.step();
+    h.step();
+    assert!(!shows(&h, LOST));
+    assert!(shows(&h, WRITE), "escape stays");
+    click(&mut h, "New conversation");
+    click(&mut h, GO);
+    assert!(!shows(&h, WRITE));
+    // Nothing is left to lose of it.
+    h.state_mut().quit();
+    assert_eq!(h.state().confirm(), Some(vyron_ui::Confirm::Quit));
+}
+
+fn another_conversation_stops_the_agent() {
+    let bench = Bench::new(at_work());
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "Shout");
+    until(&mut h, "the question", |h| shows(h, "Allow this time"));
+    click(&mut h, "New conversation");
+    click(&mut h, GO);
+    assert!(!shows(&h, "Shout"));
+    assert!(!beats(&bench));
+    until(&mut h, "its copy removed", |_| bench.copies() == 0);
+}
+
+fn changes_wait_for_their_project() {
+    let bench = Bench::new(at_work());
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "Shout");
+    until(&mut h, "the question", |h| shows(h, "Allow this time"));
+    h.state_mut().open_folder(bench.other.clone());
+    h.step();
+    h.step();
+    assert!(shows(&h, "Agent of Nora was stopped"));
+    over(&mut h);
+    assert!(!beats(&bench));
+    // Read here, and written nowhere.
+    assert!(shows(&h, "These changes are for the project shop"));
+    assert!(shows(&h, "src/cart.rs  "));
+    assert!(!shows(&h, WRITE));
+    assert!(!shows(&h, "Retry"));
+    assert_eq!(bench.text("shop/src/cart.rs"), CART);
+    click(&mut h, "Open this project");
+    until(&mut h, "its project", |h| shows(h, WRITE));
+    settle(&mut h, 100);
+    click(&mut h, WRITE);
+    until(&mut h, "the writing", |h| shows(h, "Undo all"));
+    assert_eq!(bench.text("shop/src/cart.rs"), CART.replace("one", "ONE"));
+    assert!(!bench.other.join("src").exists());
+    // Undone there only, too.
+    h.state_mut().close_folder();
+    h.step();
+    h.step();
+    assert!(!shows(&h, "Undo all"));
+    assert!(shows(&h, "Open this project"));
+}
+
+fn what_changed_meanwhile_is_said() {
+    let bench = Bench::new(json!([
+        write("src/cart.rs", "ONE\n"),
+        ask_to_run("wait", json!([])),
+    ]));
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "Shout");
+    until(&mut h, "the question", |h| shows(h, "Allow this time"));
+    bench.put("shop/src/cart.rs", "of the person\n");
+    bench.put("shop/README.md", "# The shop of Nora\n");
+    settle(&mut h, 700);
+    click(&mut h, "Refuse");
+    over(&mut h);
+    assert!(shows(&h, "your version is kept: src/cart.rs"));
+    assert!(shows(&h, "without review: README.md"));
+    assert!(!shows(&h, WRITE));
+    assert_eq!(bench.text("shop/src/cart.rs"), "of the person\n");
+    assert_eq!(bench.text("shop/README.md"), "# The shop of Nora\n");
+}
+
+fn a_deleted_text_is_found_again() {
+    let bench = Bench::new(json!([{ "delete": "README.md" }]));
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "No readme");
+    until(&mut h, "the changes", |h| shows(h, WRITE));
+    settle(&mut h, 100);
+    click(&mut h, WRITE);
+    until(&mut h, "the writing", |h| shows(h, "Undo all"));
+    let readme = bench.shop.join("README.md");
+    assert!(!readme.exists());
+    click(&mut h, "New conversation");
+    drop(h);
+    let kept = vyron_filesystem::history::versions(&bench.paths().history, &readme);
+    let last = kept.last().and_then(|v| v.text());
+    assert_eq!(last.as_deref(), Some("# Shop\n"));
+}
+
+// ── Online projects ─────────────────────────────────────────────────────
+
+/// A window that opens an online project, not trusted yet, and its folder.
+fn online(bench: &Bench, host: &host::Host) -> (Window, PathBuf) {
+    // A folder over all that VYRON keeps is trusted: it does not count.
+    let mut h = bench.open_with(|o| {
+        o.folder = Some(bench.dir.clone());
+        o.trust_folders = true;
+    });
+    h.state_mut().trust_folder();
+    settle(&mut h, 100);
+    let address = vyron_git::online::Address::for_tests(&host.bare());
+    let access = vyron_git::online::Access::Own;
+    h.state_mut().open_online(address, "main", access);
+    until(&mut h, "the online project", |h| h.state().is_online());
+    settle(&mut h, 300);
+    let folder = h.state().tree().unwrap().root().to_path_buf();
+    h.state_mut().run(CommandId::AskAssistant);
+    settle(&mut h, 100);
+    (h, folder)
+}
+
+fn an_online_project_needs_its_own_trust() {
+    let bench = Bench::new(json!([write("src/lib.rs", "pub fn two() {}\n")]));
+    let host = host::Host::new("agent", &[("src/lib.rs", b"pub fn one() {}\n")]);
+    let (mut h, folder) = online(&bench, &host);
+    let lib = folder.join("src/lib.rs");
+    let text = || std::fs::read_to_string(&lib).unwrap();
+    ask(&mut h, "Make it two");
+    until(&mut h, "the reason", |h| {
+        shows(h, "This online project is not trusted")
+    });
+    assert!(!shows(&h, START));
+    settle(&mut h, 200);
+    assert_eq!(bench.starts(), 0);
+    h.state_mut().trust_folder();
+    settle(&mut h, 100);
+    again(&mut h);
+    until(&mut h, "the card", |h| shows(h, START));
+    click(&mut h, START);
+    until(&mut h, "the changes", |h| shows(h, WRITE));
+    over(&mut h);
+    assert_eq!(text(), "pub fn one() {}\n");
+
+    // Its project left, then taken by another window: nothing is written.
+    h.state_mut().open_folder(bench.other.clone());
+    settle(&mut h, 100);
+    let mut second = bench.open_with(|o| o.folder = Some(folder.clone()));
+    until(&mut second, "the copy held", |h| h.state().is_online());
+    settle(&mut second, 500);
+    h.state_mut().open_folder(folder.clone());
+    settle(&mut h, 500);
+    assert!(shows(&h, "This online project is not ready yet"));
+    assert!(!shows(&h, WRITE));
+    assert_eq!(text(), "pub fn one() {}\n");
+    drop(second);
+    h.state_mut().open_folder(bench.other.clone());
+    settle(&mut h, 100);
+    h.state_mut().open_folder(folder.clone());
+    until(&mut h, "the copy held again", |h| shows(h, WRITE));
+    settle(&mut h, 100);
+    click(&mut h, WRITE);
+    until(&mut h, "the writing", |h| shows(h, "Undo all"));
+    assert_eq!(text(), "pub fn two() {}\n");
+}
+
+// ── With Neovim ─────────────────────────────────────────────────────────
+
+/// Neovim on the file of the shop, this typed in it and not saved.
+fn neovim(h: &mut Window, bench: &Bench, keys: &str) {
+    let screen = |h: &Window, text: &str| {
+        let screen = h.state().neovim_screen();
+        screen.is_some_and(|s| s.contains(text))
+    };
+    let args = vec!["--clean".into(), "-n".into()];
+    h.state_mut().change_settings(|s| s.neovim.args = args);
+    h.state_mut().run(CommandId::ToggleNeovim);
+    until(h, "Neovim", |h| screen(h, "~"));
+    h.state_mut().open_path(bench.shop.join("src/cart.rs"));
+    until(h, "its file", |h| screen(h, "seven"));
+    settle(h, 200);
+    h.get_by_role_and_label(Role::MultilineTextInput, "Neovim")
+        .click();
+    h.step();
+    h.key_press(Key::Escape);
+    h.step();
+    h.event(Event::Text(format!("ggO{keys}")));
+    h.key_press(Key::Escape);
+    until(h, "the typed text", |h| screen(h, keys));
+}
+
+fn neovim_saves_first_and_is_asked_after() {
+    if vyron_nvim::find_program("", &vyron_nvim::NeovideConfig::default()).is_none() {
+        eprintln!("no nvim: skipped");
+        return;
+    }
+    let bench = Bench::new(json!([write("a.txt", "of the agent\n")]));
+    let mut h = bench.open();
+    neovim(&mut h, &bench, "zero");
+    assert_eq!(bench.text("shop/src/cart.rs"), CART);
+    ask_and_agree(&mut h, "Make a file");
+    until(&mut h, "the changes", |h| shows(h, WRITE));
+    over(&mut h);
+    assert_eq!(bench.text("shop/src/cart.rs"), format!("zero\n{CART}"));
+    // Asked first, Neovim is not told to go.
+    h.state_mut().quit();
+    h.step();
+    h.step();
+    assert!(shows(&h, LOST));
+    click(&mut h, STAY);
+    settle(&mut h, 500);
+    assert!(h.state().neovim_screen().is_some());
+    assert!(!h.state().is_closing());
+    // Written, Neovim having nothing of it.
+    click(&mut h, WRITE);
+    until(&mut h, "the writing", |h| shows(h, "Undo all"));
+    assert_eq!(bench.text("shop/a.txt"), "of the agent\n");
+    // Accepted, it is asked once, and VYRON goes after Neovim.
+    bench.script(json!({ "turn": [write("b.txt", "b\n")] }));
+    ask(&mut h, "Make another file");
+    until(&mut h, "the other changes", |h| shows(h, WRITE));
+    over(&mut h);
+    h.state_mut().quit();
+    h.step();
+    h.step();
+    assert!(shows(&h, LOST));
+    click(&mut h, GO);
+    until(&mut h, "the end", |h| h.state().is_closing());
+    assert_eq!(h.state().confirm(), None);
+}
+
+// ── The agents added, in the settings ───────────────────────────────────
+
+/// A window of files that gives this one.
+struct Chosen(PathBuf);
+
+impl Dialogs for Chosen {
+    fn open_file(&mut self, _: Option<&Path>) -> Option<PathBuf> {
+        Some(self.0.clone())
+    }
+
+    fn open_folder(&mut self, _: Option<&Path>) -> Option<PathBuf> {
+        None
+    }
+
+    fn save_file(&mut self, _: Option<&Path>, _: &str) -> Option<PathBuf> {
+        None
+    }
+}
+
+const ADD: &str = "Add an agent…";
+
+/// Opens the form of a new agent, from the panel.
+fn new_agent(h: &mut Window) {
+    click(h, "Agent: ");
+    click(h, ADD);
+    until(h, "the form", |h| {
+        shows(h, "Its name, or its file") || shows(h, "Advanced")
+    });
+}
+
+/// Saves the form.
+fn save_agent(h: &mut Window) {
+    let save = h.query_all(by().label("Save")).last();
+    save.expect("the button that saves").scroll_to_me();
+    settle(h, 300);
+    click(h, "Save");
+}
+
+fn an_agent_is_added_without_writing_a_file() {
+    let bench = Bench::new(json!([say("Done.")]));
+    let program = bench.agent().program;
+    let files = Chosen(PathBuf::from(&program));
+    let mut h = bench.window(
+        |o| o.dialogs = Box::new(files),
+        Vec::new(),
+        vec2(1400.0, 2400.0),
+    );
+    // A person who added none sees that of VYRON, and how to add one.
+    click(&mut h, "Agent: VYRON's agent");
+    assert!(shows(&h, ADD));
+    h.key_press(Key::Escape);
+    h.step();
+    new_agent(&mut h);
+    // The keyboard is in the first field.
+    h.event(Event::Text(AGENT.into()));
+    h.step();
+    click(&mut h, "Choose…");
+    h.step();
+    assert!(shows(&h, &format!("Found: {program}")));
+    let args = format!("{}\n{}", fake::ARG, bench.seen.display());
+    fill_in(&mut h, "Arguments", &args);
+    click(&mut h, "Advanced");
+    fill_in(&mut h, "Modes in which it asks before acting", "ask");
+    save_agent(&mut h);
+    settle(&mut h, 100);
+    assert!(!shows(&h, "Advanced"), "the list is back");
+    let kept = Settings::load(&bench.paths(), None).settings.ai;
+    assert_eq!(kept.external, [bench.agent()]);
+    assert_eq!(kept.agent, AGENT, "it is the one chosen");
+
+    // From there to the changes accepted, nothing else is needed.
+    h.key_press(Key::Escape);
+    let close = h.query_all(by().label("Close window")).last();
+    if let Some(close) = close {
+        close.click();
+    }
+    settle(&mut h, 100);
+    assert!(shows(&h, "Agent: Agent of Nora"));
+    ask_and_agree(&mut h, "Say hello");
+    until(&mut h, "the answer", |h| shows(h, "Done."));
+    over(&mut h);
+    assert_eq!(bench.starts(), 1);
+}
+
+fn a_key_in_the_arguments_is_refused() {
+    let bench = Bench::new(json!([]));
+    let mut h = bench.open();
+    new_agent(&mut h);
+    fill_in(&mut h, "Name", "Another");
+    fill_in(&mut h, "Program", &bench.agent().program);
+    let key = ["Zq8vRt", "2pLx91"].concat();
+    fill_in(&mut h, "Arguments", &format!("--api-key\n{key}"));
+    save_agent(&mut h);
+    assert!(shows(&h, "An argument looks like a password or a key"));
+    settle(&mut h, 100);
+    let text = bench.text("config/config.toml");
+    assert!(text.contains(AGENT) && !text.contains(&key), "{text}");
+    // Corrected, it goes.
+    fill_in(&mut h, "Arguments", "--api-key-env\nNORA_KEY");
+    assert!(!shows(&h, "An argument looks like a password or a key"));
+    save_agent(&mut h);
+    settle(&mut h, 100);
+    let kept = Settings::load(&bench.paths(), None).settings.ai;
+    assert_eq!((kept.external.len(), kept.agent.as_str()), (2, "Another"));
+}
+
+fn a_file_of_the_project_is_refused_with_its_name() {
+    let bench = Bench::new(json!([]));
+    bench.put("shop/tools/agent", "#!/bin/sh\n");
+    let mut h = bench.open();
+    new_agent(&mut h);
+    fill_in(&mut h, "Name", "agent of nora");
+    let inside = bench.shop.join("tools").join("agent");
+    fill_in(&mut h, "Program", inside.to_str().unwrap());
+    fill_in(&mut h, "Arguments", "README.md");
+    save_agent(&mut h);
+    assert!(shows(&h, "This program is in the open project."));
+    assert!(shows(&h, "is a file of the open project: README.md."));
+    assert!(shows(&h, "different from the other agents"));
+    settle(&mut h, 100);
+    let kept = Settings::load(&bench.paths(), None).settings.ai;
+    assert_eq!(kept.external, [bench.agent()]);
+    click(&mut h, "Cancel");
+    assert!(!shows(&h, "This program is in the open project."));
+}
+
+fn renaming_and_removing_follow_everywhere() {
+    let bench = Bench::new(json!([say("Done.")]));
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "Say hello");
+    until(&mut h, "the answer", |h| shows(h, "Done."));
+    over(&mut h);
+    click(&mut h, "Open the agent's settings");
+    until(&mut h, "the form", |h| shows(h, "Advanced"));
+    fill_in(&mut h, "Name", "Helper");
+    save_agent(&mut h);
+    settle(&mut h, 100);
+    let kept = Settings::load(&bench.paths(), None).settings.ai;
+    assert_eq!((kept.external.len(), kept.agent.as_str()), (1, "Helper"));
+    assert_eq!(kept.external[0].args, bench.agent().args);
+    let state = State::load(&bench.paths().state);
+    let agreed: Vec<&String> = state.external_agreed.keys().collect();
+    assert_eq!(agreed, ["Helper"], "it is the same program");
+
+    click(&mut h, "Remove");
+    assert!(shows(&h, "Remove Helper from VYRON?"));
+    click(&mut h, "Remove");
+    settle(&mut h, 100);
+    let kept = Settings::load(&bench.paths(), None).settings.ai;
+    assert_eq!((kept.external.len(), kept.agent.as_str()), (0, ""));
+    let state = State::load(&bench.paths().state);
+    assert!(state.external_agreed.is_empty());
+    assert!(shows(&h, "No agent added."));
+    assert!(shows(&h, "Agent: VYRON's agent"));
+}
+
+fn what_cannot_start_leads_to_its_form() {
+    let bench = Bench::new(json!([say("Done.")]));
+    let mut h = bench.open();
+    let gone = bench.dir.join("gone").to_str().unwrap().to_owned();
+    h.state_mut()
+        .change_settings(|s| s.ai.external[0].program = gone);
+    ask(&mut h, "Say hello");
+    until(&mut h, "the reason", |h| shows(h, "cannot be found"));
+    click(&mut h, "Open the agent's settings");
+    until(&mut h, "the form", |h| shows(h, "Advanced"));
+    fill_in(&mut h, "Program", &bench.agent().program);
+    save_agent(&mut h);
+    settle(&mut h, 100);
+    assert!(!shows(&h, "cannot be found"), "it is not true any more");
+    assert!(field(&h, "Say hello"));
+    assert_eq!(h.state().settings().ai.external, [bench.agent()]);
+}
+
+// ── The panel ───────────────────────────────────────────────────────────
+
+fn the_panel_is_for_the_agent_chosen() {
+    let bench = Bench::new(json!([say("Done.")]));
+    let mut h = bench.open();
+    assert!(shows(&h, "What should Agent of Nora do in this project?"));
+    assert!(shows(&h, "It may send them to its own service."));
+    // No provider is asked anything, though another one is there now.
+    let provider = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    provider.set_nonblocking(true).unwrap();
+    let address = format!("http://{}/v1", provider.local_addr().unwrap());
+    h.state_mut().change_settings(|s| {
+        s.ai.addresses.insert("custom".into(), address);
+    });
+    settle(&mut h, 500);
+    assert!(provider.accept().is_err(), "a provider was asked");
+    // That of VYRON has its model.
+    click(&mut h, "Agent: Agent of Nora");
+    click(&mut h, "VYRON's agent");
+    settle(&mut h, 100);
+    assert_eq!(h.state().settings().ai.agent, "");
+    assert!(shows(&h, "Agent: VYRON's agent"));
+    assert!(!shows(&h, "What should Agent of Nora do"));
+    until(&mut h, "the provider asked", |_| provider.accept().is_ok());
+    click(&mut h, "Agent: VYRON's agent");
+    click(&mut h, AGENT);
+    settle(&mut h, 100);
+    assert_eq!(h.state().settings().ai.agent, AGENT);
+}
+
+fn a_follow_up_knows_what_was_accepted() {
+    let bench = Bench::new(json!([
+        write("a.txt", "of the agent\n"),
+        write("b.txt", "b\n"),
+        write("package.json", "{}\n"),
+    ]));
+    let mut h = bench.open();
+    assert!(!shows(&h, "will not be in its next copy"));
+    ask_and_agree(&mut h, "Make files");
+    until(&mut h, "the changes", |h| shows(h, WRITE));
+    over(&mut h);
+    assert!(shows(&h, "will not be in its next copy"));
+    click(&mut h, "b.txt  ");
+    click(&mut h, "Piece 1 of 1");
+    click(&mut h, WRITE);
+    until(&mut h, "the writing", |h| shows(h, "Undo all"));
+    assert!(!bench.shop.join("b.txt").exists());
+    assert!(!bench.shop.join("package.json").exists(), "nobody read it");
+
+    bench.script(json!({ "turn": [{ "read": "a.txt" }, say("It is there.")] }));
+    ask(&mut h, "Read it again");
+    until(&mut h, "the second answer", |h| shows(h, "It is there."));
+    over(&mut h);
+    let prompt = bench.prompt();
+    for told in [
+        "Read it again",
+        "I accepted your changes to: a.txt.",
+        "I refused those to: b.txt.",
+        "I have not decided on: package.json.",
+    ] {
+        assert!(prompt.contains(told), "{told}\n{prompt}");
+    }
+    assert!(bench.text("seen/read.txt").contains("of the agent"));
+}
+
+fn a_question_waits_with_the_panel_hidden() {
+    let bench = Bench::new(json!([ask_to_run("wait", json!([]))]));
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "Wait");
+    h.state_mut().run(CommandId::ToggleRightSidebar);
+    let waits = "Agent of Nora is waiting for your answer.";
+    let said = || LOG.lock().unwrap().matches(waits).count();
+    let before = said();
+    until(&mut h, "the status bar", |h| shows(h, waits));
+    assert!(!shows(&h, "Allow this time"));
+    settle(&mut h, 300);
+    assert_eq!(said(), before + 1, "once, not at each drawing");
+    h.state_mut().run(CommandId::ToggleRightSidebar);
+    until(&mut h, "the question", |h| shows(h, "Allow this time"));
+    settle(&mut h, 600);
+    click(&mut h, "Refuse");
+    over(&mut h);
+}
+
+/// Each text on screen that sticks out of a window of this size, by its left
+/// or its right; what is above or under is scrolled away.
+fn outside(h: &Window, size: egui::Vec2) -> Vec<String> {
+    let all = h.query_all(by().predicate(|_| true));
+    let placed = all.filter(|n| n.accesskit_node().bounding_box().is_some());
+    let out = placed.filter(|n| {
+        let place = n.rect();
+        let node = n.accesskit_node();
+        let said = node.label().or(node.value()).unwrap_or_default();
+        let seen = place.bottom() > 0.0 && place.top() < size.y;
+        let out = place.right() > size.x + 0.5 || place.left() < -0.5;
+        !said.trim().is_empty() && seen && out
+    });
+    out.map(|n| format!("{:?} {:?}", n.accesskit_node().label(), n.rect()))
+        .collect()
+}
+
+fn the_smallest_window_holds_all_of_it() {
+    let bench = Bench::new(at_work());
+    for locale in Locale::ALL {
+        let t = locale.strings();
+        // The smallest the window of VYRON can be.
+        let size = vec2(640.0, 420.0);
+        let mut h = bench.window(|_| {}, vec![bench.agent()], size);
+        h.state_mut()
+            .change_settings(|s| s.appearance.locale = Some(locale));
+        settle(&mut h, 100);
+        let agent = t.xa_which.replace("{}", AGENT);
+        assert!(shows(&h, &agent), "{:?}", texts(&h));
+        assert_eq!(outside(&h, size), [""; 0]);
+        ask(&mut h, "Shout");
+        let start = t.xa_agree_go.replace("{}", AGENT);
+        until(&mut h, "the start", |h| {
+            shows(h, &start) || shows(h, t.xa_once)
+        });
+        if shows(&h, &start) {
+            click(&mut h, &start);
+        }
+        until(&mut h, "the question", |h| shows(h, t.xa_once));
+        settle(&mut h, 200);
+        assert_eq!(outside(&h, size), [""; 0]);
+        // Leaving.
+        h.state_mut().quit();
+        settle(&mut h, 100);
+        assert!(shows(&h, t.xa_leave_title));
+        assert!(shows(&h, t.xa_leave_go) && shows(&h, t.xa_leave_stay));
+        assert_eq!(outside(&h, size), [""; 0]);
+        click(&mut h, t.xa_leave_go);
+        assert!(h.state().is_closing());
+    }
+}
+
+/// The top and the bottom of what says this.
+fn span(h: &Window, text: &str) -> (f32, f32) {
+    let found = h.query_all(by().label_contains(text)).last();
+    let place = found.expect(text).rect();
+    (place.top(), place.bottom())
+}
+
+fn the_smallest_window_reviews_the_changes() {
+    for locale in Locale::ALL {
+        let bench = Bench::new(json!([write("src/cart.rs", &CART.replace("one", "ONE"))]));
+        let t = locale.strings();
+        let second = ExternalAgent {
+            name: "Second agent".into(),
+            ..bench.agent()
+        };
+        let agents = vec![bench.agent(), second];
+        let mut h = bench.window(|_| {}, agents, vec2(640.0, 420.0));
+        h.state_mut()
+            .change_settings(|s| s.appearance.locale = Some(locale));
+        settle(&mut h, 100);
+        let which = |name: &str| t.xa_which.replace("{}", name);
+        // The conversation is over this line, and under the header.
+        let floor = |h: &Window, name: &str| span(h, &which(name)).0;
+        let roof = |h: &Window| span(h, t.ai_new).1;
+        let room = floor(&h, AGENT);
+        assert!(room - roof(&h) > 120.0, "{room}");
+        let reach = |h: &mut Window, text: &str| {
+            let found = h.query_all(by().label_contains(text)).last();
+            found.expect(text).scroll_to_me();
+            settle(h, 300);
+        };
+        ask(&mut h, "Shout");
+        let start = t.xa_agree_go.replace("{}", AGENT);
+        until(&mut h, "the card", |h| shows(h, &start));
+        reach(&mut h, &start);
+        click(&mut h, &start);
+        let button = format!("  {}", t.agent_write_accepted);
+        until(&mut h, "the changes", |h| shows(h, &button));
+        over(&mut h);
+        // What is said of the next request takes nothing from the review.
+        assert!(shows(&h, t.xa_pending_next));
+        assert_eq!(floor(&h, AGENT), room);
+        // Nor does what another agent would be given: said where it is seen,
+        // even if the person was reading something above.
+        reach(&mut h, "Shout");
+        click(&mut h, &which(AGENT));
+        click(&mut h, "Second agent");
+        settle(&mut h, 300);
+        assert_eq!(floor(&h, "Second agent"), room);
+        let (above, below) = span(&h, t.xa_privacy);
+        let top = roof(&h);
+        assert!(above > top && below < room, "{top} {above} {below}");
+        click(&mut h, &which("Second agent"));
+        click(&mut h, AGENT);
+        settle(&mut h, 100);
+
+        reach(&mut h, "src/cart.rs  ");
+        click(&mut h, "src/cart.rs  ");
+        let piece = t.agent_piece.replacen("{}", "1", 2);
+        for what in [&piece, &button] {
+            reach(&mut h, what);
+            let (above, below) = span(&h, what);
+            assert!(above > roof(&h) && below < room, "{what}: {above} {below}");
+        }
+        click(&mut h, &button);
+        until(&mut h, "the writing", |h| shows(h, t.agent_revert_all));
+        assert_eq!(bench.text("shop/src/cart.rs"), CART.replace("one", "ONE"));
+    }
+}
+
+// ── What is never written ───────────────────────────────────────────────
+
+/// All that VYRON wrote to its log, with every field.
+static LOG: Mutex<String> = Mutex::new(String::new());
+
+/// Keeps the log.
+struct Log;
+
+impl tracing::field::Visit for Log {
+    fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+        let mut log = LOG.lock().unwrap_or_else(|e| e.into_inner());
+        log.push_str(&format!("{}={value:?}\n", field.name()));
+    }
+}
+
+impl tracing::Subscriber for Log {
+    fn enabled(&self, _: &tracing::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn new_span(&self, span: &tracing::span::Attributes<'_>) -> tracing::span::Id {
+        span.record(&mut Log);
+        tracing::span::Id::from_u64(1)
+    }
+
+    fn record(&self, _: &tracing::span::Id, values: &tracing::span::Record<'_>) {
+        values.record(&mut Log);
+    }
+
+    fn record_follows_from(&self, _: &tracing::span::Id, _: &tracing::span::Id) {}
+
+    fn event(&self, event: &tracing::Event<'_>) {
+        event.record(&mut Log);
+    }
+
+    fn enter(&self, _: &tracing::span::Id) {}
+
+    fn exit(&self, _: &tracing::span::Id) {}
+}
+
+/// The files under this folder that hold one of these texts.
+fn holding(dir: &Path, texts: &[&str]) -> Vec<String> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(holding(&path, texts));
+            continue;
+        }
+        let bytes = std::fs::read(&path).unwrap_or_default();
+        let text = String::from_utf8_lossy(&bytes);
+        for part in texts.iter().filter(|part| text.contains(**part)) {
+            found.push(format!("{part} in {}", path.display()));
+        }
+    }
+    found
+}
+
+fn no_secret_and_no_question_is_written_anywhere() {
+    // A key as VYRON knows them, and words nothing would hide.
+    let key = format!("ghp_{}", "Q7w8E9r0T1".repeat(4));
+    let words = |what: &str| ["nora", what, "7431"].join("-");
+    let (request, command, last, said) = (
+        words("asks"),
+        words("runs"),
+        words("falls"),
+        words("answers"),
+    );
+    let bench = Bench::new(json!([
+        say(&said),
+        ask_to_run(&format!("send {command} {key}"), json!([])),
+        { "exit": 3, "words": format!("{last} {key}") },
+    ]));
+    let mut h = bench.open();
+    ask_and_agree(&mut h, &format!("{request} with {key}"));
+    until(&mut h, "the question", |h| shows(h, &command));
+    // The question shows all of it, and says nothing to the log.
+    assert!(shows(&h, &key));
+    settle(&mut h, 600);
+    click(&mut h, "Allow this time");
+    until(&mut h, "the crash", |h| shows(h, "stopped unexpectedly"));
+    click(&mut h, "Its last messages");
+    assert!(shows(&h, &last));
+    over(&mut h);
+    let prompt = bench.prompt();
+    assert!(
+        prompt.contains(&request) && !prompt.contains(&key),
+        "{prompt}"
+    );
+    close(&mut h);
+    assert!(h.state().is_closing());
+    drop(h);
+
+    let all = [&key, &request, &command, &last, &said].map(String::as_str);
+    assert!(bench.dir.join("config").is_dir() && bench.dir.join("data").is_dir());
+    assert_eq!(holding(&bench.dir.join("config"), &all), [""; 0]);
+    assert_eq!(holding(&bench.dir.join("data"), &all), [""; 0]);
+    let log = LOG.lock().unwrap().clone();
+    assert!(log.contains("external agent ended: crashed"), "{log}");
+    for part in all {
+        assert!(!log.contains(part), "{part} in the log");
+    }
+}
+
+fn main() {
+    fake::serve_if_asked();
+    tracing::subscriber::set_global_default(Log).unwrap();
+    let tests: &[(&str, fn())] = &[
+        (
+            "from_the_request_to_the_changes_accepted",
+            from_the_request_to_the_changes_accepted,
+        ),
+        (
+            "the_sentence_comes_once_for_each_agent",
+            the_sentence_comes_once_for_each_agent,
+        ),
+        (
+            "nothing_starts_in_a_folder_not_trusted",
+            nothing_starts_in_a_folder_not_trusted,
+        ),
+        (
+            "nothing_starts_without_a_folder_nor_without_its_program",
+            nothing_starts_without_a_folder_nor_without_its_program,
+        ),
+        (
+            "a_program_of_the_project_is_not_an_agent",
+            a_program_of_the_project_is_not_an_agent,
+        ),
+        (
+            "another_project_opened_before_the_yes_starts_nothing",
+            another_project_opened_before_the_yes_starts_nothing,
+        ),
+        (
+            "a_project_closed_before_the_yes_starts_nothing",
+            a_project_closed_before_the_yes_starts_nothing,
+        ),
+        (
+            "trust_given_from_elsewhere_ends_the_card",
+            trust_given_from_elsewhere_ends_the_card,
+        ),
+        (
+            "another_project_is_not_told_what_was_said_here",
+            another_project_is_not_told_what_was_said_here,
+        ),
+        (
+            "open_files_are_saved_before_the_copy",
+            open_files_are_saved_before_the_copy,
+        ),
+        (
+            "a_file_that_cannot_be_saved_stops_everything",
+            a_file_that_cannot_be_saved_stops_everything,
+        ),
+        (
+            "a_file_changed_on_both_sides_is_not_overwritten",
+            a_file_changed_on_both_sides_is_not_overwritten,
+        ),
+        (
+            "a_text_restored_is_not_saved_over_a_newer_file",
+            a_text_restored_is_not_saved_over_a_newer_file,
+        ),
+        (
+            "old_changes_wait_while_an_agent_works",
+            old_changes_wait_while_an_agent_works,
+        ),
+        (
+            "a_file_being_typed_in_is_not_written",
+            a_file_being_typed_in_is_not_written,
+        ),
+        (
+            "a_crash_in_the_middle_keeps_the_changes_made",
+            a_crash_in_the_middle_keeps_the_changes_made,
+        ),
+        (
+            "a_try_that_left_nothing_gives_its_place",
+            a_try_that_left_nothing_gives_its_place,
+        ),
+        (
+            "trying_again_is_for_the_agent_of_the_turn",
+            trying_again_is_for_the_agent_of_the_turn,
+        ),
+        (
+            "a_private_file_left_out_is_not_asked_about_again",
+            a_private_file_left_out_is_not_asked_about_again,
+        ),
+        ("stop_keeps_what_was_done", stop_keeps_what_was_done),
+        ("stop_during_the_question", stop_during_the_question),
+        (
+            "stop_during_the_card_gives_the_request_back",
+            stop_during_the_card_gives_the_request_back,
+        ),
+        ("sign_in_needed_says_how", sign_in_needed_says_how),
+        ("an_agent_that_never_asks", an_agent_that_never_asks),
+        (
+            "without_questions_ends_with_the_project",
+            without_questions_ends_with_the_project,
+        ),
+        (
+            "closing_the_window_leaves_no_program",
+            closing_the_window_leaves_no_program,
+        ),
+        (
+            "leaving_is_asked_first_and_each_time",
+            leaving_is_asked_first_and_each_time,
+        ),
+        (
+            "another_conversation_stops_the_agent",
+            another_conversation_stops_the_agent,
+        ),
+        (
+            "changes_wait_for_their_project",
+            changes_wait_for_their_project,
+        ),
+        (
+            "what_changed_meanwhile_is_said",
+            what_changed_meanwhile_is_said,
+        ),
+        (
+            "a_deleted_text_is_found_again",
+            a_deleted_text_is_found_again,
+        ),
+        (
+            "an_online_project_needs_its_own_trust",
+            an_online_project_needs_its_own_trust,
+        ),
+        (
+            "neovim_saves_first_and_is_asked_after",
+            neovim_saves_first_and_is_asked_after,
+        ),
+        (
+            "an_agent_is_added_without_writing_a_file",
+            an_agent_is_added_without_writing_a_file,
+        ),
+        (
+            "a_key_in_the_arguments_is_refused",
+            a_key_in_the_arguments_is_refused,
+        ),
+        (
+            "a_file_of_the_project_is_refused_with_its_name",
+            a_file_of_the_project_is_refused_with_its_name,
+        ),
+        (
+            "renaming_and_removing_follow_everywhere",
+            renaming_and_removing_follow_everywhere,
+        ),
+        (
+            "what_cannot_start_leads_to_its_form",
+            what_cannot_start_leads_to_its_form,
+        ),
+        (
+            "the_panel_is_for_the_agent_chosen",
+            the_panel_is_for_the_agent_chosen,
+        ),
+        (
+            "a_follow_up_knows_what_was_accepted",
+            a_follow_up_knows_what_was_accepted,
+        ),
+        (
+            "a_question_waits_with_the_panel_hidden",
+            a_question_waits_with_the_panel_hidden,
+        ),
+        (
+            "the_smallest_window_holds_all_of_it",
+            the_smallest_window_holds_all_of_it,
+        ),
+        (
+            "the_smallest_window_reviews_the_changes",
+            the_smallest_window_reviews_the_changes,
+        ),
+        (
+            "no_secret_and_no_question_is_written_anywhere",
+            no_secret_and_no_question_is_written_anywhere,
+        ),
+    ];
+    // A name given on the command line runs only the tests that contain it.
+    let filter: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|a| !a.starts_with('-'))
+        .collect();
+    let (mut passed, mut failed) = (0, 0);
+    for (name, test) in tests {
+        if !filter.is_empty() && !filter.iter().any(|f| name.contains(f.as_str())) {
+            continue;
+        }
+        let start = Instant::now();
+        match std::panic::catch_unwind(test) {
+            Ok(()) => {
+                println!(
+                    "test {name} ... ok ({:.1} s)",
+                    start.elapsed().as_secs_f32()
+                );
+                passed += 1;
+            }
+            Err(_) => {
+                println!("test {name} ... FAILED");
+                failed += 1;
+            }
+        }
+    }
+    // The same line as the test harness, for the tools that read it.
+    let verdict = if failed > 0 { "FAILED" } else { "ok" };
+    println!("test result: {verdict}. {passed} passed; {failed} failed; 0 ignored");
+    if failed > 0 {
+        std::process::exit(1);
+    }
+}

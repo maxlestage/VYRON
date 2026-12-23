@@ -82,6 +82,7 @@ pub(super) fn confirm(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strin
                 .unwrap_or_default();
             fill(t.unsaved_text, &[&title])
         }
+        Confirm::LeaveAgent(_) => wb.external_loss_text(),
         Confirm::Quit => {
             let dirty: Vec<String> = wb
                 .docs
@@ -96,13 +97,29 @@ pub(super) fn confirm(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strin
             }
         }
     };
+    let agent = matches!(question, Confirm::LeaveAgent(_));
     let mut answer = None;
     let modal = egui::Modal::new(Id::unique("vyron-confirm")).show(ctx, |ui| {
         ui.set_max_width(380.0);
-        ui.heading(t.unsaved_title);
+        ui.heading(if agent {
+            t.xa_leave_title
+        } else {
+            t.unsaved_title
+        });
         ui.add_space(6.0);
         ui.label(text);
         ui.add_space(12.0);
+        if agent {
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(RichText::new(t.xa_leave_stay).strong()).clicked() {
+                    answer = Some(Answer::Cancel);
+                }
+                if ui.button(t.xa_leave_go).clicked() {
+                    answer = Some(Answer::DontSave);
+                }
+            });
+            return;
+        }
         ui.horizontal(|ui| {
             if ui.button(RichText::new(t.save).strong()).clicked() {
                 answer = Some(Answer::Save);

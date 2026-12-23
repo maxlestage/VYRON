@@ -37,6 +37,22 @@ The *Agent* toggle by the question gives it a task. It reads, searches and edits
 
 It also asks before it touches a file whose content will run: a script, a build file, and those of continuous integration (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins and the others). In a folder you did not trust, it reads and changes files but runs nothing; if you open another folder while it works, it runs nothing more either.
 
+## Work with an external agent
+
+An external agent is a program already installed on your computer that can work with an editor (ACP protocol). VYRON installs none and chooses none for you.
+
+1. In *Preferences*, *Assistant*, *External agents*, choose *Add an agent…*. Give it a name, its program, and the arguments its documentation asks for. A project can neither add one nor change one.
+2. In the assistant, turn on *Agent*, then choose it above your question.
+3. The first time you start it, read what VYRON tells you before you accept.
+
+It works in a copy of the project. The copy protects your project, where VYRON writes only what you accept, but not the rest of your computer, where the agent can read, change or delete files and use the Internet, like any program you start.
+
+The agent asks for your permission as its own settings say: if VYRON does not know in which mode it asks, it offers you the modes of the agent. To change a file of the copy, it does not have to ask you: at the end, you review each change and choose what VYRON writes. If the agent stops in the middle, what it had done is still offered to you.
+
+If the agent writes in the original folder all the same, VYRON does not prevent it, but tells you at the end which files changed without review. It does not tell you about those Git ignores or your settings exclude.
+
+A text you let the agent delete can be found again: create an empty file with the same name in the same place, then open *Code Timeline*, which keeps its last version.
+
 ## Compare
 
 *AI: Compare Models* sends one request to up to four models and shows their answers, speed and cost side by side.

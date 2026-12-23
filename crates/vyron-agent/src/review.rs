@@ -7,7 +7,7 @@ use std::path::Path;
 use vyron_filesystem::text::{decode, encode};
 use vyron_filesystem::write_atomic;
 
-use crate::tools::{Change, Proposed, clear};
+use crate::tools::{Change, Proposed, bytes_of, clear};
 
 /// A piece of a change: lines of the file as it is, replaced by lines
 /// proposed. A file made or deleted is one piece.
@@ -115,23 +115,51 @@ pub enum Written {
     Nothing,
 }
 
+/// Why a proposed change was not written: the file is as it was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unwritten {
+    /// It is on the disk already.
+    Already,
+    /// The file is no longer as the agent read it.
+    Moved,
+    /// Half of the change was accepted, and the file is not text.
+    NotText,
+    /// The disk said no: its words.
+    Disk(String),
+}
+
+impl std::fmt::Display for Unwritten {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(match self {
+            Unwritten::Already => "it is already written",
+            Unwritten::Moved => "it changed on the disk since the agent read it",
+            Unwritten::NotText => "it is not text",
+            Unwritten::Disk(why) => why,
+        })
+    }
+}
+
+impl std::error::Error for Unwritten {}
+
+impl From<std::io::Error> for Unwritten {
+    fn from(e: std::io::Error) -> Unwritten {
+        Unwritten::Disk(e.to_string())
+    }
+}
+
 /// Writes the pieces of a proposed change that were accepted. The file
 /// must still be as the agent read it: if it changed since, nothing is
 /// written.
-pub fn write(root: &Path, change: &Change, accepted: &[bool]) -> Result<Written, String> {
+pub fn write(root: &Path, change: &Change, accepted: &[bool]) -> Result<Written, Unwritten> {
     let Some(proposed) = &change.proposed else {
-        return Err(format!("{} is already written", change.path));
+        return Err(Unwritten::Already);
     };
     if !accepted.iter().any(|a| *a) {
         return Ok(Written::Nothing);
     }
     let path = root.join(&change.path);
-    let now = std::fs::read(&path).ok();
-    if now != change.before {
-        return Err(format!(
-            "{} changed on the disk since the agent read it",
-            change.path
-        ));
+    if bytes_of(&path)? != change.before {
+        return Err(Unwritten::Moved);
     }
     let bytes = match proposed {
         Proposed::Deleted => None,
@@ -139,7 +167,7 @@ pub fn write(root: &Path, change: &Change, accepted: &[bool]) -> Result<Written,
             let (before, text) = texts(change);
             // What was refused stays as it was, the ends of its lines too.
             let Some(kept) = change.before.as_deref().and_then(|b| decode(b).ok()) else {
-                return Err(format!("{} is not text", change.path));
+                return Err(Unwritten::NotText);
             };
             let merged = merge(&before, &text, &pieces(change), accepted);
             Some(encode(&merged, kept.encoding, kept.line_ending))
@@ -148,13 +176,13 @@ pub fn write(root: &Path, change: &Change, accepted: &[bool]) -> Result<Written,
     };
     match &bytes {
         Some(b) => {
-            clear(&path).map_err(|e| e.to_string())?;
+            clear(&path)?;
             if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                std::fs::create_dir_all(dir)?;
             }
-            write_atomic(&path, b).map_err(|e| e.to_string())?;
+            write_atomic(&path, b)?;
         }
-        None => std::fs::remove_file(&path).map_err(|e| e.to_string())?,
+        None => std::fs::remove_file(&path)?,
     }
     Ok(Written::Done(Change {
         path: change.path.clone(),
@@ -298,10 +326,45 @@ mod tests {
         std::fs::write(dir.as_path().join("a.txt"), "edited by the person\n").unwrap();
         let change = proposal(Some("one\n"), Some("two\n"));
         let e = write(dir.as_path(), &change, &[true]).unwrap_err();
+        let e = e.to_string();
         assert!(e.contains("changed on the disk"), "{e}");
         assert_eq!(
             std::fs::read_to_string(dir.as_path().join("a.txt")).unwrap(),
             "edited by the person\n"
         );
+    }
+
+    #[test]
+    fn a_file_that_moved_is_told_apart() {
+        let dir = folder("a_file_that_moved_is_told_apart");
+        let there = dir.join("a.txt");
+        // Changed, gone, or made meanwhile: never written over.
+        std::fs::write(&there, "of the person\n").unwrap();
+        for change in [
+            proposal(Some("one\n"), Some("two\n")),
+            proposal(Some("one\n"), None),
+            proposal(None, Some("two\n")),
+        ] {
+            assert_eq!(write(&dir, &change, &[true]), Err(Unwritten::Moved));
+            assert_eq!(std::fs::read(&there).unwrap(), b"of the person\n");
+        }
+        std::fs::remove_file(&there).unwrap();
+        let change = proposal(Some("one\n"), Some("two\n"));
+        assert_eq!(write(&dir, &change, &[true]), Err(Unwritten::Moved));
+        assert!(!there.exists());
+        // One that is there and cannot be read is not one that is not there.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("nowhere", &there).unwrap();
+            let change = proposal(None, Some("two\n"));
+            let why = write(&dir, &change, &[true]).unwrap_err();
+            assert!(matches!(why, Unwritten::Disk(_)), "{why:?}");
+            assert!(there.symlink_metadata().unwrap().is_symlink());
+        }
+        // Written once, it is not a second time.
+        let mut done = proposal(None, Some("two\n"));
+        done.proposed = None;
+        assert_eq!(write(&dir, &done, &[true]), Err(Unwritten::Already));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

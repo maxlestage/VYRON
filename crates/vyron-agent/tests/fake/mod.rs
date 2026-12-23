@@ -22,7 +22,9 @@
 //!   never asked, without end;
 //! - `{"heavy": update}` tells it with more in it than VYRON reads;
 //! - `{"link": path, "to": …}` makes a link, in the place of another one;
-//! - `{"hang": true}` reads nothing more, `{"exit": code}` crashes.
+//! - `{"read": path}` writes the text of a file where it runs to `read.txt`;
+//! - `{"hang": true}` reads nothing more, `{"exit": code}` crashes, with
+//!   `words` as its last ones.
 //!
 //! `$COPY` in the script is the folder it runs in.
 
@@ -199,6 +201,9 @@ impl Agent {
                 std::fs::create_dir_all(folder).unwrap();
             }
             std::fs::write(path, step["text"].as_str().unwrap()).unwrap();
+        } else if let Some(path) = path("read") {
+            let text = std::fs::read_to_string(path).unwrap();
+            note(&self.folder, "read.txt", &text);
         } else if let Some(path) = path("delete") {
             std::fs::remove_file(path).unwrap();
         } else if step["start"] == true {
@@ -225,7 +230,8 @@ impl Agent {
         } else if step["hang"] == true {
             std::thread::sleep(Duration::from_secs(60));
         } else if let Some(code) = step["exit"].as_i64() {
-            eprintln!("panic: Nora was not found");
+            let words = step["words"].as_str();
+            eprintln!("panic: {}", words.unwrap_or("Nora was not found"));
             std::process::exit(code as i32);
         } else {
             panic!("{step}");

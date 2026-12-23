@@ -27,6 +27,9 @@ pub struct Ai {
     /// and request: where the answer goes, and whether they are symbols
     /// (rather than uses).
     pub(crate) agent_asks: HashMap<(usize, i64), (vyron_agent::lookup::Reply, bool)>,
+    /// The copies left by external agents that did not end well are being
+    /// removed.
+    pub(crate) sweeping: Option<vyron_panel::task::Task<usize>>,
 }
 
 impl Workbench {

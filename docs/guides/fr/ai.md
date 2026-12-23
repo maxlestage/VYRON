@@ -37,6 +37,22 @@ L'interrupteur *Agent* près de la question lui confie une tâche. Il lit, cherc
 
 Il demande aussi avant de toucher à un fichier dont le contenu s'exécutera : un script, un fichier de build et ceux de l'intégration continue (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins et les autres). Dans un dossier que vous n'avez pas approuvé, il lit et modifie les fichiers mais ne lance rien ; si vous ouvrez un autre dossier pendant qu'il travaille, il ne lance plus rien non plus.
 
+## Travailler avec un agent externe
+
+Un agent externe est un programme déjà installé sur votre ordinateur, qui sait travailler avec un éditeur (protocole ACP). VYRON n'en installe aucun et n'en choisit aucun pour vous.
+
+1. Dans *Préférences*, *Assistant*, *Agents externes*, choisissez *Ajouter un agent…*. Donnez-lui un nom, indiquez son programme, et les arguments que demande sa notice. Un projet ne peut ni en ajouter, ni en changer un.
+2. Dans l'assistant, allumez *Agent*, puis choisissez-le au-dessus de votre question.
+3. Au premier lancement, lisez ce que VYRON vous dit avant d'accepter.
+
+Il travaille dans une copie du projet. La copie protège votre projet, où VYRON n'écrit que ce que vous acceptez, mais pas le reste de votre ordinateur, où l'agent peut lire, modifier ou effacer des fichiers et utiliser Internet, comme tout programme que vous lancez.
+
+L'agent vous demande votre accord selon ses propres réglages : si VYRON ne sait pas dans quel mode il demande, il vous propose ceux de l'agent. Pour modifier un fichier de la copie, il n'a pas à vous demander : à la fin, vous relisez chaque changement et choisissez ce que VYRON écrit. Si l'agent s'arrête au milieu, ce qu'il avait fait vous est quand même proposé.
+
+Si l'agent écrit malgré tout dans le dossier d'origine, VYRON ne l'en empêche pas, mais vous signale à la fin les fichiers changés sans relecture. Il ne signale pas ceux que Git ignore ou que vos réglages excluent.
+
+Un texte que vous avez laissé l'agent supprimer se retrouve : créez un fichier vide du même nom au même endroit, puis ouvrez *Code Timeline*, qui garde sa dernière version.
+
 ## Comparer
 
 *IA : comparer des modèles* envoie une même demande à quatre modèles au plus et montre côte à côte leurs réponses, leur vitesse et leur coût.

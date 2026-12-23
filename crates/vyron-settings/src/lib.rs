@@ -20,8 +20,10 @@ pub mod theme;
 pub use keys::{Keys, MemoryVault, NotKept, Place, Safe, SystemVault, Vault, git_id};
 pub use settings::{
     AI_LEVELS, AiSettings, Appearance, AutoSave, ClipboardWrite, ComfortSettings, CursorStyle,
-    EditorSettings, ExplorerSettings, FileNesting, FileSettings, LayoutSettings, Loaded,
-    NeovimSettings, Paths, Settings, TerminalSettings, UpdateChannel, UpdateSettings,
+    EditorSettings, ExplorerSettings, ExternalAgent, FileNesting, FileSettings, LayoutSettings,
+    Loaded, NeovimSettings, Paths, Settings, TerminalSettings, UpdateChannel, UpdateSettings,
 };
-pub use state::{ClosedFile, GitAccount, OpenFile, OpenSplit, OpenTerminal, Session, State};
+pub use state::{
+    Agreed, ClosedFile, GitAccount, OpenFile, OpenSplit, OpenTerminal, Session, State,
+};
 pub use theme::{Color, SYNTAX_NAMES, Theme, ThemeColors, ThemeKind, ThemeSet};

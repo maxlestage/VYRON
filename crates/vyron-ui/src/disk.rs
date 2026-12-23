@@ -3,9 +3,10 @@
 //! changes follows its file; one with changes is warned about.
 
 use crate::workbench::Workbench;
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 
@@ -28,6 +29,23 @@ impl Stamp {
             len: m.len(),
         })
     }
+
+    /// To be read by the next launch; none if the disk has no time for it.
+    pub(crate) fn to_json(self) -> Option<Value> {
+        let since = self.modified?.duration_since(UNIX_EPOCH).ok()?;
+        Some(json!([since.as_secs(), since.subsec_nanos(), self.len]))
+    }
+
+    /// As [`Stamp::to_json`] wrote it.
+    pub(crate) fn from_json(v: &Value) -> Option<Stamp> {
+        let number = |i: usize| v.get(i)?.as_u64();
+        let nanos = u32::try_from(number(1)?).ok()?;
+        let since = Duration::from_secs(number(0)?).checked_add(Duration::from_nanos(nanos.into()));
+        Some(Stamp {
+            modified: Some(UNIX_EPOCH.checked_add(since?)?),
+            len: number(2)?,
+        })
+    }
 }
 
 /// The files as last seen.
@@ -35,6 +53,11 @@ impl Stamp {
 pub(crate) struct DiskState {
     /// The stamp of the file of each document, when it was read or saved.
     pub stamps: HashMap<u64, Stamp>,
+    /// The version of each document that was last written to its file.
+    pub saved: HashMap<u64, u64>,
+    /// The documents with changes whose file changed too: they were told
+    /// about once.
+    pub both: HashSet<u64>,
     /// The documents whose file was said to be gone.
     gone: HashSet<u64>,
     /// When the files were last looked at.
@@ -43,9 +66,19 @@ pub(crate) struct DiskState {
     focused: bool,
 }
 
+impl DiskState {
+    /// The file of a document, as it was when its text was read or saved;
+    /// none if it changed since, or is not known.
+    pub(crate) fn known(&self, id: u64) -> Option<Stamp> {
+        let stamp = self.stamps.get(&id).copied();
+        stamp.filter(|_| !self.both.contains(&id))
+    }
+}
+
 impl Workbench {
     /// Notes how the file of a document is on the disk now.
     pub(crate) fn stamp(&mut self, id: u64, path: &Path) {
+        self.guard.disk.both.remove(&id);
         match Stamp::of(path) {
             Some(s) => {
                 self.guard.disk.stamps.insert(id, s);
@@ -75,10 +108,10 @@ impl Workbench {
             return;
         }
         self.guard.disk.checked = now;
-        self.guard
-            .disk
-            .stamps
-            .retain(|id, _| self.docs.iter().any(|d| d.id == *id));
+        let open: HashSet<u64> = self.docs.iter().map(|d| d.id).collect();
+        self.guard.disk.stamps.retain(|id, _| open.contains(id));
+        self.guard.disk.saved.retain(|id, _| open.contains(id));
+        self.guard.disk.both.retain(|id| open.contains(id));
         let t = self.strings();
         for i in 0..self.docs.len() {
             let d = &self.docs[i];
@@ -98,6 +131,9 @@ impl Workbench {
                 (None, Some(s)) => {
                     // Not known yet, or back after being gone.
                     self.guard.disk.stamps.insert(id, s);
+                    if dirty {
+                        self.guard.disk.both.insert(id);
+                    }
                     if self.guard.disk.gone.remove(&id) && !dirty {
                         self.reload_and_say(i);
                     }
@@ -105,6 +141,7 @@ impl Workbench {
                 (Some(old), Some(new)) if old != new => {
                     self.guard.disk.stamps.insert(id, new);
                     if dirty {
+                        self.guard.disk.both.insert(id);
                         let name = self.docs[i].title();
                         self.say(Level::Warn, fill(t.disk_changed_dirty, &[&name]));
                     } else {

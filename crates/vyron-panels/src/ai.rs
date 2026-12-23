@@ -75,6 +75,11 @@ pub struct Turn {
     blocks: Option<(usize, Vec<Placed>)>,
     /// The task of the agent this answer is.
     pub run: Option<Box<crate::agent::Run>>,
+    /// The turn of an external agent this answer is.
+    pub external: Option<Box<crate::external::Run>>,
+    /// The folder of the project open when it was said, if any: what was
+    /// said in one is not told to an agent started in another.
+    pub project: Option<PathBuf>,
 }
 
 impl Turn {
@@ -91,7 +96,34 @@ impl Turn {
             private: Vec::new(),
             blocks: None,
             run: None,
+            external: None,
+            project: None,
         }
+    }
+
+    /// Takes what came of the external agent of this turn: what it thought
+    /// and its last words go in the turn, the rest is for the window.
+    pub fn external_news(&mut self) -> Vec<crate::external::Took> {
+        let Some(run) = self.external.as_deref_mut() else {
+            return Vec::new();
+        };
+        let mut all = Vec::new();
+        for news in run.news() {
+            let mut took = run.take(news);
+            if let Some(thought) = took.thought.take() {
+                if !self.thinking.is_empty() {
+                    self.thinking.push_str("\n\n");
+                }
+                self.thinking.push_str(&thought);
+            }
+            if let Some(text) = took.text.take() {
+                self.text = text;
+            }
+            if took.mode.is_some() || took.unsaved.is_some() {
+                all.push(took);
+            }
+        }
+        all
     }
 
     /// The message sent to the model.
@@ -190,6 +222,17 @@ pub struct Assistant {
     /// The secrets of what went with the questions, to hide where a
     /// question says them again.
     pub known: vyron_security::veil::Known,
+    /// The request to an external agent that has not started yet.
+    pub launch: Option<crate::external::Launch>,
+    /// Why the last one could not start.
+    pub blocked: Option<crate::external::Blocked>,
+    /// The external agent the person lets work without questions, in this
+    /// conversation: the project it is for, and the mark of the agent.
+    pub free: Option<(PathBuf, String)>,
+    /// The external agents in the settings.
+    pub agents: crate::external::Agents,
+    /// The end of the conversation is to be shown at the next drawing.
+    pub to_end: bool,
 }
 
 /// A question that waits for what the tools of the project know (`@hotspots`,
@@ -208,6 +251,9 @@ pub struct Gathering {
     pub left: usize,
     /// The question is a task for the agent.
     pub agent: bool,
+    /// The folder of the project open when it was asked, if any: the agent
+    /// starts in no other.
+    pub root: Option<PathBuf>,
 }
 
 impl Default for Assistant {
@@ -229,6 +275,11 @@ impl Default for Assistant {
             models: Models::Unknown,
             gathering: None,
             known: Default::default(),
+            launch: None,
+            blocked: None,
+            free: None,
+            agents: crate::external::Agents::default(),
+            to_end: false,
         }
     }
 }
@@ -236,15 +287,34 @@ impl Default for Assistant {
 impl Assistant {
     /// An answer is being written.
     pub fn is_answering(&self) -> bool {
-        self.answering.is_some() || self.gathering.is_some() || self.agent_running()
+        self.answering.is_some()
+            || self.gathering.is_some()
+            || self.launch.is_some()
+            || self.agent_running()
     }
 
-    /// The agent is at a task.
+    /// The agent is at a task, that of VYRON or an external one.
     pub fn agent_running(&self) -> bool {
-        self.turns
-            .last()
-            .and_then(|t| t.run.as_ref())
-            .is_some_and(|r| r.running())
+        self.turns.last().is_some_and(|t| {
+            t.run.as_ref().is_some_and(|r| r.running())
+                || t.external.as_ref().is_some_and(|r| r.running())
+        })
+    }
+
+    /// The external agent at work, if any.
+    pub fn external_running(&self) -> Option<&crate::external::Run> {
+        let run = self.turns.last()?.external.as_deref()?;
+        run.running().then_some(run)
+    }
+
+    /// Puts a question that was not sent back in the field, before what was
+    /// typed there since.
+    pub fn give_back(&mut self, question: String) {
+        if self.input.trim().is_empty() {
+            self.input = question;
+        } else {
+            self.input = format!("{question}\n\n{}", self.input);
+        }
     }
 
     /// Stops the answer being written; what came stays.
@@ -252,7 +322,11 @@ impl Assistant {
         // The question waited for the tools: it is given back, unsent.
         // Forgotten, the tools are told to stop.
         if let Some(g) = self.gathering.take() {
-            self.input = g.question;
+            self.give_back(g.question);
+            return;
+        }
+        if let Some(launch) = self.launch.take() {
+            self.give_back(launch.request.question);
             return;
         }
         // Forgotten, the answer is told to stop.
@@ -260,6 +334,10 @@ impl Assistant {
         // The task ends at the next moment it can, its changes kept to
         // review.
         if let Some(run) = self.turns.last().and_then(|t| t.run.as_ref()) {
+            run.stop();
+            return;
+        }
+        if let Some(run) = self.turns.last_mut().and_then(|t| t.external.as_mut()) {
             run.stop();
             return;
         }
@@ -277,6 +355,8 @@ impl Assistant {
         self.known = Default::default();
         self.error = None;
         self.missing_key = None;
+        self.blocked = None;
+        self.free = None;
         self.focus = true;
     }
 }
@@ -336,6 +416,8 @@ pub enum Action {
     Link(String),
     /// Something the agent asks of the person.
     Agent(crate::agent::Asked),
+    /// Something of the turn of an external agent.
+    External(crate::external::Asked),
 }
 
 /// The name of a provider, for a person.
@@ -440,7 +522,8 @@ pub fn assistant_turn(
     t: &'static Strings,
     colors: &Palette,
 ) -> Option<Action> {
-    if turn.text.is_empty() && turn.thinking.is_empty() && turn.run.is_none() {
+    let agent = turn.run.is_some() || turn.external.is_some();
+    if turn.text.is_empty() && turn.thinking.is_empty() && !agent {
         return None;
     }
     ui.add_space(4.0);
@@ -451,10 +534,10 @@ pub fn assistant_turn(
                 .color(colors.accent),
         );
         ui.label(
-            RichText::new(if turn.run.is_some() {
-                t.agent
-            } else {
-                t.ai_assistant
+            RichText::new(match &turn.external {
+                Some(run) => run.name.as_str(),
+                None if turn.run.is_some() => t.agent,
+                None => t.ai_assistant,
             })
             .font(strong(12.0))
             .color(colors.text_muted),
@@ -463,6 +546,8 @@ pub fn assistant_turn(
     if let Some(run) = turn.run.as_deref_mut() {
         crate::agent::steps(ui, run, index, t, colors);
     }
+    let mut asked = (turn.external.as_deref_mut())
+        .and_then(|run| crate::external::steps(ui, run, index, t, colors));
     if !turn.thinking.is_empty() {
         let title = RichText::new(format!("{}  {}", icons::LIGHTBULB, t.ai_reasoning))
             .size(12.0)
@@ -490,6 +575,10 @@ pub fn assistant_turn(
             });
     }
     if turn.text.is_empty() {
+        if let Some(run) = turn.external.as_deref_mut() {
+            asked = crate::external::view(ui, run, index, t, colors).or(asked);
+            return asked.map(Action::External);
+        }
         let asked = turn
             .run
             .as_deref_mut()
@@ -539,6 +628,12 @@ pub fn assistant_turn(
         && let Some(asked) = crate::agent::review(ui, run, index, t, colors)
     {
         action = Some(Action::Agent(asked));
+    }
+    if let Some(run) = turn.external.as_deref_mut() {
+        asked = crate::external::view(ui, run, index, t, colors).or(asked);
+    }
+    if let Some(asked) = asked {
+        action = Some(Action::External(asked));
     }
     if !writing {
         usage(ui, turn, price, t, colors);
@@ -627,10 +722,16 @@ pub fn level_menu(
     colors: &Palette,
 ) -> Option<Level> {
     let mut chosen = None;
+    // In a narrow panel, its name would push the switch of the agent under the
+    // button that sends: the hover text says it.
+    let name = if ui.available_width() < 180.0 {
+        ""
+    } else {
+        t.ai_levels[current.index()]
+    };
     let text = RichText::new(format!(
-        "{}  {}  {}",
+        "{}  {name}  {}",
         icons::LIGHTBULB,
-        t.ai_levels[current.index()],
         icons::CHEVRON_DOWN
     ))
     .size(11.5)

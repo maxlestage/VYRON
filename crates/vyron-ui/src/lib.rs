@@ -43,6 +43,7 @@ pub use vyron_tools::env_inspector;
 mod escape_string;
 mod explorer_keys;
 mod extensions;
+mod external;
 pub(crate) mod files;
 mod filter_lines;
 pub mod find;
@@ -149,5 +150,6 @@ pub use vyron_editor_view::wrap;
 
 pub use document::Document;
 pub use workbench::{
-    Answer, BottomView, Confirm, Dialogs, LeftView, NoDialogs, Options, RightView, Workbench,
+    Answer, BottomView, Confirm, Dialogs, Leaving, LeftView, NoDialogs, Options, RightView,
+    Workbench,
 };

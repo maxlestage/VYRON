@@ -37,6 +37,22 @@ El interruptor *Agente* junto a la pregunta le da una tarea. Lee, busca y edita 
 
 También pregunta antes de tocar un archivo cuyo contenido se ejecutará: un script, un archivo de compilación y los de la integración continua (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins y los demás). En una carpeta que no has aprobado, lee y cambia archivos pero no ejecuta nada; si abres otra carpeta mientras trabaja, tampoco ejecuta nada más.
 
+## Trabajar con un agente externo
+
+Un agente externo es un programa ya instalado en tu ordenador que sabe trabajar con un editor (protocolo ACP). VYRON no instala ninguno ni elige ninguno por ti.
+
+1. En *Preferencias*, *Asistente*, *Agentes externos*, elige *Añadir un agente…*. Dale un nombre, indica su programa y los argumentos que pide su documentación. Un proyecto no puede añadir ni cambiar ninguno.
+2. En el asistente, activa *Agente* y elígelo encima de tu pregunta.
+3. La primera vez que lo inicies, lee lo que te dice VYRON antes de aceptar.
+
+Trabaja en una copia del proyecto. La copia protege tu proyecto, donde VYRON solo escribe lo que aceptas, pero no el resto de tu ordenador, donde el agente puede leer, cambiar o borrar archivos y usar Internet, como cualquier programa que inicias.
+
+El agente te pide permiso según sus propios ajustes: si VYRON no sabe en qué modo pregunta, te propone los del agente. Para cambiar un archivo de la copia, no tiene que preguntarte: al final revisas cada cambio y eliges lo que escribe VYRON. Si el agente se detiene a la mitad, lo que había hecho se te propone igualmente.
+
+Si aun así el agente escribe en la carpeta original, VYRON no lo impide, pero al final te señala los archivos que cambiaron sin revisión. No te señala los que Git ignora o tus ajustes excluyen.
+
+Un texto que dejaste borrar al agente se puede recuperar: crea un archivo vacío con el mismo nombre en el mismo lugar y abre *Code Timeline*, que guarda su última versión.
+
 ## Comparar
 
 *IA: comparar modelos* envía una misma petición a cuatro modelos como mucho y muestra lado a lado sus respuestas, su velocidad y su coste.

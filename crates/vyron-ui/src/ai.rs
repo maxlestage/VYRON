@@ -241,6 +241,8 @@ impl Workbench {
             c.text = crate::ai_private::WITHHELD.to_owned();
         }
         self.ai.assistant.input.clear();
+        // The project it is asked for: an agent starts in no other.
+        let root = self.open_root();
         let files = self.mention_files();
         let named = crate::ai_context::mentions(&question, &files);
         let mut mentions = self.mention_contexts(&named, &mut known);
@@ -256,34 +258,46 @@ impl Workbench {
                 done,
                 left,
                 agent: self.ai.assistant.agent,
+                root,
             });
             return;
         }
-        self.ask_with(question, context, mentions, self.ai.assistant.agent);
+        self.ask_with(root, question, context, mentions, self.ai.assistant.agent);
     }
 
     /// Asks the model, or gives the agent its task, with what goes with
-    /// the question.
+    /// the question. `root` is the project it was asked for.
     fn ask_with(
         &mut self,
+        root: Option<std::path::PathBuf>,
         question: String,
         context: Option<Context>,
         mentions: Vec<Context>,
         agent: bool,
     ) {
+        let external = self.external_chosen().filter(|_| agent);
+        if let Some(name) = external.map(|agent| agent.name.clone()) {
+            self.external_ask(&name, root, question, context, mentions);
+            return;
+        }
+        self.ai.assistant.blocked = None;
         if agent {
+            // Another agent: the external one asks its questions again.
+            self.ai.assistant.free = None;
             self.start_agent(question, context, mentions);
             return;
         }
         let mut turn = Turn::new(Role::User, question, context);
         turn.mentions = mentions;
-        self.ai.assistant.turns.push(turn);
+        self.add_turn(turn);
         self.ask_model();
     }
 
     /// Takes the summaries of the tools of the project as they come; the
     /// question goes when they are all there.
     fn gathering_poll(&mut self) {
+        // For an agent, not in another project than the one it was for.
+        self.external_elsewhere();
         let Some(g) = self.ai.assistant.gathering.as_mut() else {
             return;
         };
@@ -306,7 +320,7 @@ impl Workbench {
             return;
         }
         if let Some(g) = self.ai.assistant.gathering.take() {
-            self.ask_with(g.question, g.context, g.mentions, g.agent);
+            self.ask_with(g.root, g.question, g.context, g.mentions, g.agent);
         }
     }
 
@@ -379,7 +393,7 @@ impl Workbench {
             .iter()
             .flat_map(|t| t.context.iter().chain(&t.mentions))
             // Not those whose text was already left out.
-            .filter(|c| c.text != crate::ai_private::WITHHELD && c.text != crate::agent::PRIVATE)
+            .filter(|c| !crate::ai_private::left_out(c))
             .filter_map(|c| c.file.clone())
             // Those an answer was given with: it may say their lines again.
             .chain(self.ai.assistant.turns.iter().flat_map(|t| {
@@ -415,7 +429,7 @@ impl Workbench {
                 answer.private.push(file);
             }
         }
-        self.ai.assistant.turns.push(answer);
+        self.add_turn(answer);
         let name = provider_name(provider.entry, t);
         let lost = fill(t.task_lost, &[&name]);
         let work = Task::spawn("vyron-assistant", &self.repaint, move |w| {
@@ -446,7 +460,8 @@ impl Workbench {
             .assistant
             .turns
             .last()
-            .is_some_and(|t| t.role == Role::Assistant)
+            // The turn of an external agent stays, with its changes.
+            .is_some_and(|t| t.role == Role::Assistant && t.external.is_none())
         {
             self.ai.assistant.turns.pop();
         }
@@ -466,6 +481,7 @@ impl Workbench {
         self.ollama_poll();
         self.gathering_poll();
         self.agent_poll();
+        self.external_poll();
         self.inline_poll();
         let t = self.strings();
         let a = &mut self.ai.assistant;
@@ -588,7 +604,11 @@ impl Workbench {
 
 /// The panel of the assistant.
 pub(crate) fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    wb.ask_models(false);
+    // With an external agent, no provider is asked anything.
+    if wb.external_panel().is_none() {
+        wb.ask_models(false);
+    }
+    wb.external_before_drawing();
     header(wb, ui, t, colors);
     egui::Panel::bottom("vyron-ai-question")
         .frame(Frame::NONE.inner_margin(Margin {
@@ -598,17 +618,23 @@ pub(crate) fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
         .resizable(false)
         .show_separator_line(false)
         .show(ui, |ui| question(wb, ui, t, colors));
-    let action = conversation(wb, ui, t, colors);
+    let (place, action) = conversation(wb, ui, t, colors);
     match action {
         Some(Action::Insert(code)) => wb.insert_code(&code),
         Some(Action::Link(link)) => ui.ctx().open_url(egui::OpenUrl::new_tab(link)),
         Some(Action::Agent(asked)) => wb.agent_asked(asked),
+        Some(Action::External(asked)) => wb.external_asked(place, asked),
         None => {}
     }
 }
 
 /// The provider, the model, a new conversation, the settings.
 fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    if wb.external_panel().is_some() {
+        // Neither the provider nor the model has a part in it.
+        wb.external_header(ui, t, colors);
+        return;
+    }
     let provider = wb.provider();
     let current = provider.model.clone();
     let mut chosen_provider = None;
@@ -801,7 +827,7 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
         crate::ollama::status(wb, ui, t, colors);
     }
     if clear {
-        wb.ai.assistant.clear();
+        wb.new_conversation();
     }
     if settings {
         crate::view::open_assistant_settings(wb);
@@ -810,13 +836,25 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
     ui.separator();
 }
 
-/// The messages, the last one at the bottom.
+impl Workbench {
+    /// Starts another conversation, unless an external agent would lose its
+    /// work: the person is asked first.
+    pub(crate) fn new_conversation(&mut self) {
+        if !self.external_asks_first(crate::workbench::Leaving::NewConversation) {
+            self.ai.assistant.clear();
+        }
+    }
+}
+
+/// The messages, the last one at the bottom; what was clicked, and in which
+/// one.
 fn conversation(
     wb: &mut Workbench,
     ui: &mut Ui,
     t: &'static Strings,
     colors: &Palette,
-) -> Option<Action> {
+) -> (usize, Option<Action>) {
+    let mut place = 0;
     let mut action = None;
     let mut retry = false;
     let mut add_key = false;
@@ -824,6 +862,11 @@ fn conversation(
     let entry = wb.provider().entry;
     let name = provider_name(entry, t);
     let entry_id = entry.id;
+    let (empty, privacy) = match wb.external_panel() {
+        Some(agent) => (fill(t.xa_empty, &[&agent]), t.xa_privacy.to_owned()),
+        None => (t.ai_empty.to_owned(), fill(t.ai_privacy, &[&name])),
+    };
+    let notices = wb.agent_notices(t);
     let a = &mut wb.ai.assistant;
     ScrollArea::vertical()
         .id_salt("vyron-ai-conversation")
@@ -831,15 +874,12 @@ fn conversation(
         .stick_to_bottom(true)
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 8.0;
-            if a.turns.is_empty() && a.error.is_none() {
+            if a.turns.is_empty() && a.error.is_none() && a.blocked.is_none() && a.launch.is_none()
+            {
                 ui.add_space(8.0);
-                ui.label(RichText::new(t.ai_empty).color(colors.text));
+                ui.label(RichText::new(empty).color(colors.text));
                 ui.add_space(4.0);
-                ui.label(
-                    RichText::new(fill(t.ai_privacy, &[&name]))
-                        .color(colors.text_muted)
-                        .size(12.0),
-                );
+                ui.label(RichText::new(privacy).color(colors.text_muted).size(12.0));
             }
             let last = a.turns.len().saturating_sub(1);
             let prices: Vec<Option<Price>> = a
@@ -854,7 +894,7 @@ fn conversation(
                         let writing = answering && i == last;
                         if let Some(x) = assistant_turn(ui, turn, writing, i, prices[i], t, colors)
                         {
-                            action = Some(x);
+                            (place, action) = (i, Some(x));
                         }
                     }
                 }
@@ -862,7 +902,8 @@ fn conversation(
             if answering
                 && a.turns
                     .last()
-                    .is_some_and(|t| t.text.is_empty() && t.run.is_none())
+                    .is_some_and(|t| t.text.is_empty() && t.run.is_none() && t.external.is_none())
+                && a.launch.is_none()
             {
                 let thinking = a.turns.last().is_some_and(|t| !t.thinking.is_empty());
                 ui.horizontal(|ui| {
@@ -910,6 +951,14 @@ fn conversation(
                     );
                 });
             }
+            let before = match (&mut a.launch, &a.blocked) {
+                (Some(launch), _) => crate::external::launch(ui, launch, t, colors),
+                (None, Some(why)) => crate::external::blocked(ui, why, t, colors),
+                (None, None) => None,
+            };
+            if let Some(asked) = before {
+                action = Some(Action::External(asked));
+            }
             if let Some(error) = &a.error {
                 Frame::new()
                     .fill(mix(colors.surface, colors.error, 0.12))
@@ -944,7 +993,14 @@ fn conversation(
                         }
                     });
             }
+            for text in notices {
+                let text = RichText::new(text).size(11.5).color(colors.text_muted);
+                ui.add(egui::Label::new(text).wrap());
+            }
             ui.add_space(4.0);
+            if std::mem::take(&mut a.to_end) {
+                ui.scroll_to_cursor(Some(Align::BOTTOM));
+            }
         });
     if retry {
         wb.retry();
@@ -952,7 +1008,7 @@ fn conversation(
     if add_key {
         crate::view::open_assistant_settings(wb);
     }
-    action
+    (place, action)
 }
 
 /// The question being written, what goes with it, and the button that
@@ -961,6 +1017,7 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     let context = wb.assistant_context(None);
     let answering = wb.ai.assistant.is_answering();
     let rules = wb.project_rules();
+    let external = wb.external_panel();
     let id = Id::unique("vyron-ai-question");
     let focused = ui.memory(|m| m.has_focus(id));
     // After `@`: what can be named, chosen with the arrows, Tab or Enter.
@@ -1030,6 +1087,9 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
             .inner_margin(Margin::same(8))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
+                if wb.ai.assistant.agent {
+                    wb.agent_chooser(ui, t, colors);
+                }
                 if let Some(c) = &context
                     && chip(ui, &c.label, wb.ai.assistant.attach, colors)
                         .on_hover_text(t.ai_context)
@@ -1103,7 +1163,10 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                         }
                     }
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                        if let Some(l) = level_menu(ui, current_level, t, colors) {
+                        // Of the model of VYRON: nothing to an external agent.
+                        if external.is_none()
+                            && let Some(l) = level_menu(ui, current_level, t, colors)
+                        {
                             level = Some(l);
                         }
                         let on = wb.ai.assistant.agent;
@@ -1115,11 +1178,15 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                                 !answering,
                                 egui::Button::selectable(on, text).corner_radius(10.0),
                             )
-                            .on_hover_text(t.agent_hint);
+                            .on_hover_text(if external.is_some() {
+                                t.xa_other_detail
+                            } else {
+                                t.agent_hint
+                            });
                         if r.clicked() {
                             agent = true;
                         }
-                        if on {
+                        if on && external.is_none() {
                             let first = wb.config.settings.ai.agent_review;
                             // An icon: the row keeps room for the button that sends.
                             let text = RichText::new(icons::EYE).size(12.0).color(if first {
@@ -1234,6 +1301,7 @@ mod tests {
             }),
             left: 1,
             agent: false,
+            root: None,
         });
         let start = std::time::Instant::now();
         while wb.ai.assistant.gathering.is_some() {

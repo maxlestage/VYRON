@@ -294,7 +294,7 @@ impl Workbench {
             self.app.nvim.fonts = None;
             self.say(Level::Info, self.strings().nvim_exited.to_owned());
             if std::mem::take(&mut self.app.nvim.quit_after) {
-                self.quit();
+                self.external_quit_after_neovim();
             }
             return;
         }

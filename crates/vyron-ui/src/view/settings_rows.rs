@@ -6,7 +6,7 @@ pub(super) fn settings_rows(
     ui: &mut Ui,
     rows: &mut Rows,
     prefs: &mut Preferences,
-    key: &mut crate::ai::KeyEntry,
+    assistant: &mut crate::ai::Assistant,
     t: &'static Strings,
     themes: &[String],
     nvim_found: Option<&str>,
@@ -20,7 +20,7 @@ pub(super) fn settings_rows(
     comfort_rows(ui, rows, prefs, t);
     updates_rows(ui, rows, prefs, t);
     neovim_rows(ui, rows, prefs, t, nvim_found);
-    assistant_rows(ui, rows, prefs, key, t);
+    assistant_rows(ui, rows, prefs, assistant, t);
     layout_rows(ui, rows, prefs, t);
     shortcuts_rows(ui, rows, prefs, t);
 }
@@ -752,13 +752,14 @@ fn assistant_rows(
     ui: &mut Ui,
     rows: &mut Rows,
     prefs: &mut Preferences,
-    key: &mut crate::ai::KeyEntry,
+    assistant: &mut crate::ai::Assistant,
     t: &'static Strings,
 ) {
     use Category as C;
     let colors = rows.colors;
     let d = &mut prefs.draft;
     // Assistant.
+    let key = &mut assistant.key;
     let provider = d.ai.provider.clone();
     let entry = vyron_ai::find(&provider);
     rows.row(
@@ -954,6 +955,11 @@ fn assistant_rows(
         "ai.inline",
         |ui| toggle(ui, &mut d.ai.inline, colors, t.l_ai_inline),
     );
+    let agents = &mut assistant.agents;
+    let about = (t.xa_title, t.xa_about, "ai.external");
+    rows.part(ui, C::Assistant, about, |ui| {
+        agents.rows(ui, &d.ai.external, t, colors);
+    });
 }
 
 fn layout_rows(ui: &mut Ui, rows: &mut Rows, prefs: &mut Preferences, t: &'static Strings) {

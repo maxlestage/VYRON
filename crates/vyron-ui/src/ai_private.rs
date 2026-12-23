@@ -20,6 +20,13 @@ use vyron_panel::task::Repaint;
 /// What the model reads in place of a private file the person kept.
 pub(crate) const WITHHELD: &str = "(a private file: the person did not let its text be sent)";
 
+/// Whether the text of a private file was left out of what goes with a
+/// question, whichever agent or model that question was for: nothing of the
+/// file is in it, and nobody has to be asked about it.
+pub(crate) fn left_out(c: &crate::ai::Context) -> bool {
+    [WITHHELD, crate::agent::PRIVATE, crate::external::PRIVATE].contains(&c.text.as_str())
+}
+
 /// A file, and where it would go.
 type Trip = (PathBuf, String);
 

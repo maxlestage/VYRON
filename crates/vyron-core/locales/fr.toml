@@ -3625,6 +3625,187 @@ agent_stopped = "Arrêté."
 agent_out_of_steps = "L'agent s'est arrêté : il n'a plus d'étapes. Demandez-lui de continuer, ou montez le niveau de réflexion pour lui en donner plus."
 agent_failed = "L'agent a échoué : {}"
 agent_language = "French"
+xa_for = "Ces changements sont pour le projet {}, qui n'est pas celui ouvert. Ouvrez-le pour les écrire ou les annuler."
+xa_open_project = "Ouvrir ce projet"
+xa_for_untrusted = "Ce projet n'est pas approuvé. Approuvez-le pour écrire ces changements ou les annuler."
+xa_for_waits = "Ce projet en ligne n'est pas encore prêt, ou une autre fenêtre l'utilise. Vous pourrez écrire ces changements ensuite."
+xa_wait_end = "Attendez la fin du travail de l'agent, ou arrêtez-le, pour écrire ou annuler ces changements."
+xa_whole = "Ce n'est pas du texte : ce fichier s'accepte ou se refuse en entier."
+xa_runs = "Ce fichier peut lancer du code (compilation, tests, serveur). Lisez-le, puis cochez-le pour l'accepter."
+xa_short_undo = [
+    "Ce fichier sera effacé, et VYRON ne pourra le remettre que tant que cette conversation est ouverte. Cochez-le pour l'accepter.",
+    "VYRON ne pourra remettre l'ancien fichier que tant que cette conversation est ouverte.",
+]
+xa_moved = "Ce fichier a changé depuis. VYRON n'a rien écrit : demandez à l'agent de recommencer."
+xa_not_written = "VYRON n'a pas pu écrire ce fichier : {}. Vous pouvez réessayer."
+xa_undo_moved = "Ce fichier a changé depuis : VYRON ne l'a pas remis comme avant, pour ne pas effacer votre travail."
+xa_typing = "Ce fichier a des changements non enregistrés dans VYRON : rien n'y a été écrit. Annulez-les pour écrire ceux de l'agent. Si vous les enregistrez, VYRON garde votre version."
+xa_more_files = "Afficher plus de fichiers ({}). Ceux qui ne sont pas affichés ne seront pas écrits."
+xa_saving = "Enregistrement des fichiers ouverts…"
+xa_copying = "Copie du projet…"
+xa_starting = "Démarrage de {}…"
+xa_working = "{} travaille…"
+xa_waiting = "{} attend votre réponse."
+xa_stopping = "Arrêt en cours…"
+xa_copied = "Fichiers copiés : {}"
+xa_not_copied = "Laissés hors de la copie : {}"
+xa_not_saved_new = "Jamais enregistrés, donc absents de la copie : {}"
+xa_earlier = "Voir les étapes précédentes ({})"
+xa_more_steps = "Étapes de plus, non affichées : {}"
+xa_step_failed = "a échoué"
+xa_step_stopped = "interrompu"
+xa_free = "Cet agent agit sans demander. Ses changements au projet restent à relire."
+xa_mode = "Mode : {}, choisi par vous comme celui où il demande."
+xa_mode_again = "Choisir un autre mode"
+xa_mode_forgotten = "VYRON vous reposera la question au prochain lancement."
+xa_left_project = "{} a été arrêté : ce projet n'est plus ouvert. Ce qu'il avait fait est dans l'assistant."
+xa_asks = "{} demande votre accord"
+xa_kinds = [
+    "Lire",
+    "Modifier un fichier",
+    "Supprimer",
+    "Déplacer ou renommer",
+    "Chercher",
+    "Lancer une commande",
+    "Réfléchir",
+    "Aller sur Internet",
+    "Changer de mode",
+    "Autre action",
+]
+xa_words = "Ces détails viennent de l'agent ; VYRON ne peut pas vérifier qu'ils sont vrais. Si vous autorisez, il agit lui-même, avec les mêmes droits que vous."
+xa_input = "Ce que reçoit l'outil"
+xa_shown = "Ce que l'agent montre"
+xa_places = "Fichiers concernés"
+xa_leads = "mène en réalité à {}"
+xa_outside = "hors de la copie"
+xa_private = "privé : clés, mots de passe"
+xa_outside_note = "Ce qui est fait hors de la copie ne passe pas par votre relecture et ne peut pas être annulé par VYRON."
+xa_hidden = "Attention : ce texte contenait des caractères invisibles ou trompeurs. Ils sont écrits entre ⟦ et ⟧."
+xa_once = "Autoriser cette fois"
+xa_same = "Ne plus demander pour exactement cette action, jusqu'à la fin de cette demande"
+xa_only_refuse = [
+    "L'agent demande un accord définitif, que VYRON ne donne jamais. Vous pouvez seulement refuser.",
+    "Cette demande est trop longue pour être montrée en entier. Vous pouvez seulement refuser.",
+    "L'agent ne dit pas clairement ce qu'il veut faire. Vous pouvez seulement refuser.",
+]
+xa_time = "Sans réponse dans les {} minutes, VYRON refusera."
+xa_answered = [
+    "Autorisé : {}",
+    "Autorisé jusqu'à la fin de la demande : {}",
+    "Refusé : {}",
+    "Resté sans réponse, donc refusé : {}",
+]
+xa_never_title = "{} n'est pas réglé pour demander avant d'agir"
+xa_never_pick = "Voici les modes qu'il propose. Choisissez celui où il demande avant d'agir, d'après sa notice. VYRON s'en souviendra, mais ne peut pas vérifier qu'il demande vraiment. En cas de doute, ne continuez pas."
+xa_never_now = "(mode actuel)"
+xa_never_none = "Il ne propose aucun mode à choisir. Ses changements au projet resteront à relire, mais il pourra lancer des commandes sans vous prévenir."
+xa_never_use = "Utiliser ce mode"
+xa_never_go = "Continuer sans questions"
+xa_never_no = "Ne pas continuer"
+xa_never_late = "{} n'a pas reçu votre demande : la question est restée sans réponse pendant {} minutes."
+xa_whys = [
+    "fichier privé (clés, mots de passe)",
+    "ignoré par Git",
+    "exclu par vos réglages",
+    "lien vers un autre fichier",
+    "trop gros, ou trop de changements",
+    "nom que tous les ordinateurs n'acceptent pas",
+    "fichiers internes de Git",
+    "ni un fichier, ni un dossier",
+    "illisible",
+    "déplacé par l'agent ; le projet garde le sien",
+]
+xa_stop = [
+    "Sa réponse est devenue trop longue. Demandez-lui de continuer.",
+    "Il a fait toutes les étapes qu'il s'autorise. Demandez-lui de continuer.",
+    "L'agent n'a pas voulu faire cette demande.",
+    "L'agent s'est arrêté : {}",
+]
+xa_no_copy = [
+    "Ce projet a trop de fichiers pour être copié. Excluez des dossiers dans les réglages des fichiers, ou ouvrez un dossier plus petit.",
+    "Ce projet est trop gros pour être copié. Excluez des dossiers dans les réglages des fichiers, ou ouvrez un dossier plus petit.",
+    "La copie du projet a disparu. Réessayez.",
+    "La copie du projet n'a pas pu être faite : {}",
+]
+xa_not_started = "{} n'a pas pu démarrer : {}"
+xa_sign_in = "{} demande que vous vous connectiez. Ouvrez-le dans un terminal, connectez-vous comme il l'indique, puis quittez-le et réessayez ici. Dans ce terminal, il ne travaille pas dans une copie."
+xa_sign_in_ways = "Connexions proposées : {}"
+xa_sign_in_key = "S'il se connecte avec une clé rangée dans une variable de votre ordinateur, ajoutez le nom de cette variable dans ses réglages."
+xa_terminal = "Ouvrir un terminal"
+xa_version = "{} utilise une version du protocole que VYRON ne connaît pas ({}). Mettez à jour l'agent ou VYRON."
+xa_mode_not_set = "{} n'a pas pu passer au mode « {} », où il demande avant d'agir. Votre demande ne lui a pas été envoyée."
+xa_mode_left = "{} est passé de lui-même au mode « {} », où il n'est pas sûr qu'il demande avant d'agir. VYRON l'a arrêté."
+xa_not_sent = "Votre demande n'a pas été envoyée à {}."
+xa_not_here = "Arrêté : ce projet n'est plus ouvert, ou n'est plus approuvé."
+xa_silent = "{} n'a pas répondu en {} secondes. VYRON l'a arrêté."
+xa_failed = "{} a répondu par une erreur : {}"
+xa_crashed = "{} s'est arrêté de façon inattendue."
+xa_too_large = "{} a envoyé un message trop gros. VYRON l'a arrêté."
+xa_not_agent = "Ce programme ne répond pas comme un agent (protocole ACP). Vérifiez ses arguments dans les réglages."
+xa_last = "Ses derniers messages"
+xa_unfinished = "Le travail n'est pas terminé : relisez ces changements avec attention."
+xa_no_change = "L'agent ne propose aucun changement au projet."
+xa_not_compared = "VYRON n'a pas pu comparer jusqu'au bout la copie et votre projet : {}. Ce qui n'est pas affiché ici est perdu, car la copie n'existe plus."
+xa_copy_gone = "la copie a disparu"
+xa_clashes = "Modifiés aussi dans votre projet pendant ce temps ; votre version est gardée : {}"
+xa_meanwhile = "Changés dans votre projet pendant ce temps, sans relecture : {}. C'est peut-être vous, un autre programme ou l'agent."
+xa_meanwhile_cut = "Le projet a beaucoup de fichiers : VYRON n'a pas pu vérifier tous les nouveaux."
+xa_stayed = "Non repris de la copie : {}"
+xa_cut = "L'agent a créé trop de fichiers : certains ne sont pas proposés ici."
+xa_fix = "Ouvrir les réglages de l'agent"
+xa_kept = "Rien n'a été lancé. Votre demande vous attend en bas."
+xa_untrusted = "Ce dossier n'est pas approuvé. Un agent externe peut lancer ce que le projet contient : approuvez d'abord le dossier si vous connaissez sa provenance."
+xa_untrusted_online = "Ce projet en ligne n'est pas approuvé. Un agent externe peut lancer ce que le projet contient : approuvez d'abord le projet si vous connaissez sa provenance."
+xa_gone = "Le programme de {} est introuvable. Il a peut-être été déplacé ou désinstallé."
+xa_removed = "{} n'est plus dans la liste de vos agents. Ajoutez-le à nouveau, ou choisissez-en un autre au-dessus de votre demande."
+xa_inside = "{} se lancerait avec un fichier de ce projet : {}. VYRON ne lance que des agents installés sur votre ordinateur, hors du projet."
+xa_unsaved = "L'agent travaille sur les fichiers enregistrés, et ceux-ci n'ont pas pu l'être : {}. Enregistrez-les, puis renvoyez votre demande."
+xa_both = "Ces fichiers ont changé à la fois dans VYRON et sur le disque : {}. Choisissez la version à garder en les enregistrant ou en les rechargeant, puis renvoyez votre demande."
+xa_left_before = "Votre demande n'a pas été lancée : son projet n'est plus ouvert. Elle vous attend dans l'assistant."
+xa_agree_title = "Avant de lancer {}"
+xa_agree_changed = "Son programme, ses arguments ou ses variables ont changé depuis votre dernier accord."
+xa_agree = "La copie protège votre projet, où VYRON n'écrit que ce que vous acceptez, mais pas le reste de votre ordinateur, où {} peut lire, modifier ou effacer des fichiers et utiliser Internet, comme tout programme que vous lancez."
+xa_privacy = "Votre demande, la conversation, les règles du projet et le fichier ou la sélection joints sont donnés à ce programme, qui peut aussi lire la copie. Il peut les envoyer à son propre service."
+xa_agree_more = "En savoir plus"
+xa_agree_detail = "Un agent peut aussi écrire dans le dossier d'origine du projet : VYRON ne l'en empêche pas. À la fin, il vous signale les fichiers du projet changés sans relecture, sauf ceux que Git ignore ou que vos réglages excluent. Pour modifier un fichier de la copie, l'agent n'a pas à vous demander : vous relisez à la fin. VYRON ne vous reposera cette question que si le programme, ses arguments ou ses variables changent."
+xa_agree_program = "Programme : {}"
+xa_agree_go = "Lancer {}"
+xa_args = "Arguments"
+xa_keep = "Variables à lui laisser"
+xa_leave_title = "Le travail de l'agent serait perdu"
+xa_leave_run = "{} travaille encore. Il sera arrêté, et ses changements seront perdus."
+xa_leave_review = "Changements pas encore relus : {}. Ils seront perdus."
+xa_leave_go = "Continuer quand même"
+xa_leave_stay = "Revenir à l'agent"
+xa_title = "Agents externes"
+xa_about = "Un agent externe est un programme déjà installé sur votre ordinateur. Il travaille dans une copie du projet, et vous relisez ses changements avant que VYRON les écrive. Un projet ne peut ni en ajouter, ni en changer un."
+xa_none = "Aucun agent ajouté."
+xa_add = "Ajouter un agent…"
+xa_edit = "Modifier"
+xa_remove = "Retirer"
+xa_remove_sure = "Retirer {} de VYRON ? Son programme reste installé sur votre ordinateur."
+xa_name = "Nom"
+xa_name_hint = "Le nom que vous voulez voir"
+xa_program = "Programme"
+xa_program_hint = "Son nom, ou son fichier"
+xa_found = "Trouvé : {}"
+xa_args_hint = "Un par ligne. La notice de l'agent dit lesquels il faut pour l'utiliser depuis un éditeur (protocole ACP)."
+xa_advanced = "Avancé"
+xa_keep_hint = "Un nom par ligne, jamais la valeur. VYRON cache à l'agent les variables de votre ordinateur qui contiennent un mot de passe ou une clé, sauf celles-ci."
+xa_modes = "Modes où il demande avant d'agir"
+xa_modes_hint = "Un par ligne, le meilleur d'abord. Laissez vide : VYRON vous proposera ceux de l'agent quand vous le lancerez."
+xa_bad_name = "Donnez-lui un nom, différent de celui des autres agents."
+xa_bad_program = "Programme introuvable. Installez-le, ou choisissez son fichier."
+xa_bad_inside = "Ce programme est dans le projet ouvert. Choisissez un programme installé sur votre ordinateur."
+xa_bad_argument = "Cet argument est un fichier du projet ouvert : {}. Choisissez un fichier installé hors du projet."
+xa_bad_secret = "Un argument ressemble à un mot de passe ou à une clé, et ces réglages sont un fichier lisible. Connectez-vous plutôt depuis l'agent lui-même, ou mettez la clé dans une variable de votre ordinateur."
+xa_bad_variable = "Écrivez seulement le nom de la variable, sans « = » ni valeur."
+xa_which = "Agent : {}"
+xa_own = "Agent de VYRON"
+xa_own_detail = "Utilise le modèle choisi dans VYRON"
+xa_other_detail = "Programme externe, dans une copie du projet"
+xa_empty = "Que doit faire {} dans ce projet ? Il travaille dans une copie : vous relisez ses changements, puis VYRON écrit ceux que vous acceptez."
+xa_pending_next = "Les changements que vous n'avez pas encore écrits ne seront pas dans sa prochaine copie."
 ai_level = "Réflexion"
 ai_thinking = "Réfléchit…"
 ai_reasoning = "Raisonnement"

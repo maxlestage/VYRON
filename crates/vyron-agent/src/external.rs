@@ -30,7 +30,7 @@ use vyron_security::veil::{self, Hidden};
 use crate::aside::{self, Aside, LIMITS, Left, Limits, Problem};
 use crate::{Approval, Change, Permit};
 
-pub use vyron_acp::session::{Kind, Status, Stop};
+pub use vyron_acp::session::{Kind, Mode, Status, Stop};
 pub use vyron_acp::{End as Broken, Leash};
 
 /// How long a person has to answer a question, unless the caller says
@@ -124,7 +124,7 @@ pub struct External {
     /// The variables it gets though they hold a secret: its own key, for
     /// example. The other ones that do are kept from it.
     pub keep: Vec<String>,
-    /// The modes in which it asks before it acts, by their names for the
+    /// The modes in which it asks before it acts, by their ids for the
     /// agent, the best one first. In any other one it is not trusted to.
     pub asks: Vec<String>,
 }
@@ -188,10 +188,15 @@ pub struct Question {
 /// What a question is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum About {
-    /// The agent offers no mode in which it asks before it acts: is it
-    /// given the request all the same? Nothing was sent to it yet. With the
-    /// modes it offers, as it names them.
-    NeverAsks(Vec<String>),
+    /// The agent is in no mode in which it is known to ask before it acts:
+    /// is it given the request all the same? Nothing was sent to it yet.
+    NeverAsks {
+        /// The modes it offers: the id is what [`External::asks`] takes, the
+        /// name is to show.
+        modes: Vec<Mode>,
+        /// The id of the one it is in, if it says so.
+        current: Option<String>,
+    },
     /// The agent asks to do something. If allowed, it does it itself, with
     /// the rights of the person.
     Act(Request),
@@ -279,6 +284,9 @@ pub enum Update {
     Thought(String),
     /// It uses a tool, or there is more to say of one.
     Tool(Step),
+    /// It is in this mode, one of [`External::asks`]: told before the
+    /// request is sent, and again when it goes to another one of them.
+    Mode(Mode),
     /// It waits for the person.
     Question(Question),
     /// Nobody answered the question of this number in time: it was refused.
@@ -333,11 +341,11 @@ pub enum Outcome {
     /// It speaks another version of the protocol: which. Nothing was sent
     /// to it.
     WrongVersion(i64),
-    /// It could not be put in this mode, in which it asks before it acts:
-    /// nothing was sent to it.
+    /// It could not be put in the mode of this name, in which it asks before
+    /// it acts: nothing was sent to it.
     ModeNotSet(String),
-    /// It went to this mode, in which it is not known to ask, and was
-    /// stopped at once.
+    /// It went to the mode of this name, in which it is not known to ask, and
+    /// was stopped at once.
     ModeLeft(String),
     /// It never asks, and the person did not want it so: nothing was sent
     /// to it.
@@ -488,6 +496,8 @@ fn talk<S: FnMut(Update)>(
         session: None,
         prompt: None,
         mode: None,
+        modes: Vec::new(),
+        told_mode: None,
         watched: false,
         asked: 0,
         waiting: VecDeque::new(),
@@ -583,6 +593,10 @@ struct Talk<'a, S: FnMut(Update)> {
     prompt: Option<i64>,
     /// The mode the agent last said it is in.
     mode: Option<String>,
+    /// The modes it offers, their names ready to be shown.
+    modes: Vec<Mode>,
+    /// The mode the person was last told of.
+    told_mode: Option<String>,
     /// The agent is in a mode that asks, and is stopped if it leaves it.
     watched: bool,
     /// The number of the last question.
@@ -640,20 +654,28 @@ impl<S: FnMut(Update)> Talk<'_, S> {
     /// Puts the agent in a mode that asks, or asks the person when it has
     /// none. The request is not sent unless this goes well.
     fn set_mode(&mut self, session: &Session) -> Result<(), Outcome> {
-        let offered = |mode: &&String| session.set_mode(mode).is_some();
-        let Some(mode) = self.task.agent.asks.iter().find(offered) else {
-            let modes = session.modes.iter().flat_map(|m| &m.all);
-            let modes = modes.map(|m| revealed(&m.name)).collect();
-            return self.agree(About::NeverAsks(modes));
-        };
+        let modes = session.modes.iter().flat_map(|m| &m.all);
+        let modes = modes.map(|m| Mode {
+            id: m.id.clone(),
+            name: revealed(&m.name),
+        });
+        self.modes = modes.collect();
         // What it said meanwhile is newer than its first answer.
         let first = session.modes.as_ref().map(|m| m.current.clone());
         self.mode = self.mode.take().or(first);
+        let offered = |mode: &&String| session.set_mode(mode).is_some();
+        let Some(mode) = self.task.agent.asks.iter().find(offered) else {
+            return self.agree(About::NeverAsks {
+                modes: self.modes.clone(),
+                current: self.mode.clone(),
+            });
+        };
         if self.mode.as_ref() != Some(mode)
             && let Some((method, params)) = session.set_mode(mode)
         {
             self.mode = None;
-            let not_set = || Outcome::ModeNotSet(mode.clone());
+            let name = self.mode_of(mode).name;
+            let not_set = || Outcome::ModeNotSet(name.clone());
             let answer = match self.ask(method, params, Some(TO_SET_MODE)) {
                 Err(Outcome::Failed(_) | Outcome::Silent(_)) => return Err(not_set()),
                 answer => answer?,
@@ -667,19 +689,49 @@ impl<S: FnMut(Update)> Talk<'_, S> {
             }
         }
         self.watched = true;
+        self.tell_mode();
         Ok(())
     }
 
-    /// Stops the agent if it is no longer in a mode that asks.
+    /// The mode of this id, by the name the agent gives it: the one the person
+    /// chose it by. By its id if the agent never named it.
+    fn mode_of(&self, id: &str) -> Mode {
+        let mut named = self.modes.iter().filter(|m| !m.name.trim().is_empty());
+        let known = named.find(|m| m.id == id).cloned();
+        known.unwrap_or_else(|| Mode {
+            id: id.to_owned(),
+            name: revealed(&short(id, MAX_INPUT)),
+        })
+    }
+
+    /// Tells the person of the mode that asks the agent is in, once.
+    fn tell_mode(&mut self) {
+        let asks = &self.task.agent.asks;
+        let Some(id) = self.mode.as_ref().filter(|mode| asks.contains(mode)) else {
+            return;
+        };
+        if !self.watched || self.told_mode.as_ref() == Some(id) {
+            return;
+        }
+        let mode = self.mode_of(id);
+        self.told_mode = Some(mode.id.clone());
+        (self.send)(Update::Mode(mode));
+    }
+
+    /// Stops the agent if it is no longer in a mode that asks; tells of the
+    /// one it is in otherwise.
     fn check_mode(&mut self) -> Result<(), Outcome> {
         let asks = &self.task.agent.asks;
         match &self.mode {
             Some(mode) if self.watched && !asks.contains(mode) => {
                 // Not told and waited for: it could act in the meantime.
                 self.leash.kill();
-                Err(Outcome::ModeLeft(revealed(&short(mode, MAX_INPUT))))
+                Err(Outcome::ModeLeft(self.mode_of(mode).name))
             }
-            _ => Ok(()),
+            _ => {
+                self.tell_mode();
+                Ok(())
+            }
         }
     }
 
@@ -1383,6 +1435,98 @@ fn holds_password(value: &str) -> bool {
     in_address || alone || named
 }
 
+/// The first file of the project an agent would start with, by its path in
+/// it: its program, or a file one of its arguments names. A folder cannot
+/// supply the agent that works on it.
+///
+/// An argument counts when it leads to a file, or to a folder it names as a
+/// path; what follows an `=` in it too. The root itself is not one when it is
+/// named from where the agent runs (`.`): that is the copy. By its full path
+/// it is the project, which the agent would then write to.
+pub fn from_project(agent: &External, root: &Path) -> Option<String> {
+    // As it was opened, and as the disk has it.
+    let real = root.canonicalize().unwrap_or_else(|_| root.to_owned());
+    let under = |path: &Path| {
+        let inside = (path.strip_prefix(root)).or_else(|_| path.strip_prefix(&real));
+        inside.ok().map(Path::to_owned)
+    };
+    // As it is written, through the links of its folder, through its own.
+    let find = |path: &Path| {
+        let plain = !path.components().any(|part| part == Component::ParentDir);
+        let written = plain.then(|| path.to_owned());
+        let folder = path.parent().and_then(|dir| dir.canonicalize().ok());
+        let there = folder
+            .zip(path.file_name())
+            .map(|(dir, name)| dir.join(name));
+        let paths = [written, there, path.canonicalize().ok()];
+        paths.iter().flatten().find_map(|path| under(path))
+    };
+    let shown = |path: &Path| {
+        let parts: Vec<_> = path.iter().map(|part| part.to_string_lossy()).collect();
+        if parts.is_empty() {
+            ".".to_owned()
+        } else {
+            parts.join("/")
+        }
+    };
+    if let Some(program) = find(&agent.program) {
+        return Some(shown(&program));
+    }
+    let words = agent.args.iter().flat_map(|arg| {
+        let value = arg.split_once('=').map(|(_, value)| value);
+        [Some(arg.as_str()), value].into_iter().flatten()
+    });
+    words.filter(|word| !word.is_empty()).find_map(|word| {
+        // The agent runs in a copy of the root: its own paths start there.
+        let path = root.join(word);
+        let is_path = word.contains(std::path::is_separator);
+        if !path.is_file() && !(is_path && path.is_dir()) {
+            return None;
+        }
+        let inside = find(&path)?;
+        let is_copy = inside.as_os_str().is_empty() && !Path::new(word).is_absolute();
+        (!is_copy).then(|| shown(&inside))
+    })
+}
+
+/// The arguments that look like a key or a password, by their places: they
+/// would be written in the settings, which anybody using the computer may
+/// read.
+pub fn secret_arguments(args: &[String]) -> Vec<usize> {
+    let mut found = Vec::new();
+    let mut named = false;
+    for (i, arg) in args.iter().enumerate() {
+        // The value of `--token`, unless another option follows it.
+        let value = named && !arg.is_empty() && !arg.starts_with('-');
+        named = arg.starts_with('-') && !arg.contains('=') && names_a_secret(arg);
+        // `--token=…`, or `NORA_KEY=…` for a program that sets a variable.
+        let pieces: Vec<&str> = arg.split('=').collect();
+        let given = (pieces.windows(2)).any(|p| !p[1].is_empty() && names_a_secret(p[0]));
+        if value || given || holds_password(arg) || mask_text(arg) != *arg {
+            found.push(i);
+        }
+    }
+    found
+}
+
+/// Whether an option is named after a secret. One that says where the secret
+/// is (`--api-key-env`) is not: that is the right way to give it.
+fn names_a_secret(option: &str) -> bool {
+    let mut name = String::from("_");
+    let mut before = '_';
+    for c in option.trim_start_matches('-').chars() {
+        // `--apiKey` is `--api-key`.
+        if c.is_ascii_uppercase() && before.is_ascii_lowercase() {
+            name.push('_');
+        }
+        name.push(if c == '-' { '_' } else { c });
+        before = c;
+    }
+    let upper = name.to_ascii_uppercase();
+    let elsewhere = ["_ENV", "_VAR", "_FILE", "_PATH"];
+    crate::private_variable(&name) && !elsewhere.iter().any(|end| upper.ends_with(end))
+}
+
 /// What the agent is told to do.
 fn brief(task: &ExternalTask) -> String {
     let mut text = format!(
@@ -1571,6 +1715,121 @@ mod tests {
             ("OPTIONS", "Server=db;Password=;Timeout=3"),
         ] {
             assert!(!holds_secret(name, value), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_argument_of_the_project_is_not_an_agent() {
+        let dir = folder("from_project");
+        let shop = dir.join("shop");
+        for path in [
+            "shop/tools/agent.js",
+            "shop/run",
+            "apart/agent.js",
+            "bin/agent",
+        ] {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "demo").unwrap();
+        }
+        let full = |path: &str| dir.join(path).to_str().unwrap().to_owned();
+        let agent = |program: &str, args: &[&str]| External {
+            program: dir.join(program),
+            args: args.iter().map(|a| (*a).to_owned()).collect(),
+            ..External::default()
+        };
+        let with = |arg: &str| from_project(&agent("bin/agent", &["--stdio", arg]), &shop);
+        let script = Some("tools/agent.js".to_owned());
+        assert_eq!(with("tools/agent.js"), script);
+        assert_eq!(with("./tools/agent.js"), script);
+        assert_eq!(with("tools/../tools/agent.js"), script);
+        assert_eq!(with("../shop/tools/agent.js"), script);
+        assert_eq!(with(&full("shop/tools/agent.js")), script);
+        assert_eq!(with("--load=tools/agent.js"), script);
+        assert_eq!(
+            with(&format!("--load={}", full("shop/tools/agent.js"))),
+            script
+        );
+        assert_eq!(with("run").as_deref(), Some("run"));
+        // A folder, when it is written as a path; not a word that is also
+        // the name of one.
+        assert_eq!(with("tools/").as_deref(), Some("tools"));
+        assert_eq!(with("tools"), None);
+        // By its full path, the agent would work in the project itself.
+        assert_eq!(with(&full("shop")).as_deref(), Some("."));
+        for fine in [
+            "acp",
+            ".",
+            "./",
+            "",
+            "--root=.",
+            "--level=3",
+            "tools/none.js",
+        ] {
+            assert_eq!(with(fine), None, "{fine}");
+        }
+        assert_eq!(with(&full("apart/agent.js")), None);
+        assert_eq!(with("../apart/agent.js"), None);
+        // Beside it, with a name that starts the same.
+        assert_eq!(with(&full("shop2/agent.js")), None);
+        // The program itself.
+        let program = |path: &str| from_project(&agent(path, &[]), &shop);
+        assert_eq!(program("shop/tools/agent.js"), script);
+        assert_eq!(program("bin/agent"), None);
+        assert_eq!(program("shop/../bin/agent"), None);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink(full("shop/tools/agent.js"), full("bin/linked")).unwrap();
+            symlink(full("bin/agent"), full("shop/tools/out")).unwrap();
+            symlink(full("shop"), full("alias")).unwrap();
+            assert_eq!(program("bin/linked"), script, "it leads to the project");
+            // The project chooses where its own link leads.
+            assert_eq!(program("shop/tools/out").as_deref(), Some("tools/out"));
+            assert_eq!(program("alias/tools/out").as_deref(), Some("tools/out"));
+            assert_eq!(with(&full("bin/linked")), script);
+            assert_eq!(with(&full("alias/tools/out")).as_deref(), Some("tools/out"));
+            // The project opened through a link.
+            let alias = dir.join("alias");
+            let real = agent("shop/tools/agent.js", &[]);
+            assert_eq!(from_project(&real, &alias), script);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_key_on_its_own_line_is_refused() {
+        let secrets = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+            secret_arguments(&args)
+        };
+        // Put together here, for no tool to take them for real ones.
+        let word = ["hunter2", "horse"].concat();
+        assert_eq!(secrets(&["--stdio", "--api-key", &word]), [2]);
+        assert_eq!(secrets(&["--apiKey", &word, "--stdio"]), [1]);
+        assert_eq!(secrets(&["-password", &word]), [1]);
+        for one in [
+            format!("--token={word}"),
+            format!("--nora-secret={word}"),
+            format!("NORA_API_KEY={word}"),
+            format!("--env=NORA_TOKEN={word}"),
+            format!("https://nora:{word}@example.com/agent"),
+            ["gh", "p_", &"aB3".repeat(12)].concat(),
+        ] {
+            assert_eq!(secrets(&["acp", &one]), [1], "{one}");
+        }
+        for fine in [
+            &["--max-tokens", "4000"][..],
+            &["--api-key-env", "NORA_KEY"],
+            &["--api-key-env=NORA_KEY"],
+            &["--token-file", "/home/nora/agent.txt"],
+            &["--token", "--stdio"],
+            &["--token"],
+            &["--token="],
+            &["acp", "--stdio", "--mode=ask", "--level", "3"],
+            &["/usr/lib/agent/index.js", "nora@example.com"],
+        ] {
+            assert_eq!(secrets(fine), [0; 0], "{fine:?}");
         }
     }
 

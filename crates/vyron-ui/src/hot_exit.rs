@@ -6,6 +6,7 @@
 //! They are also kept aside while you work, a moment after each change: if
 //! VYRON stops on an error, or the computer does, they come back all the same.
 
+use crate::disk::Stamp;
 use crate::document::Document;
 use crate::workbench::Workbench;
 use serde_json::{Value, json};
@@ -29,6 +30,10 @@ pub(crate) struct Backup {
     pub text: String,
     pub line: usize,
     pub column: usize,
+    /// Its file as it was when its text was last read or saved: if it is
+    /// not that any more, another program wrote it. None if that is not
+    /// known, or if it had changed already.
+    pub disk: Option<Stamp>,
 }
 
 impl Backup {
@@ -39,6 +44,7 @@ impl Backup {
             "name": self.name,
             "line": self.line,
             "column": self.column,
+            "disk": self.disk.and_then(Stamp::to_json),
         });
         let fields = serde_json::to_string(&fields).map_err(std::io::Error::other)?;
         out.write_all(b"{\"text\":")?;
@@ -61,6 +67,7 @@ impl Backup {
             text: v.get("text")?.as_str()?.to_owned(),
             line: number("line"),
             column: number("column"),
+            disk: v.get("disk").and_then(Stamp::from_json),
         })
     }
 }
@@ -174,6 +181,7 @@ impl Workbench {
                     text: d.buffer.text(),
                     line,
                     column,
+                    disk: self.guard.disk.known(d.id),
                 }
             })
             .collect();
@@ -245,18 +253,20 @@ impl Workbench {
                     d.buffer.rope().clone(),
                     line,
                     column,
+                    self.guard.disk.known(d.id),
                 )
             })
             .collect();
         self.guard.keeping = Some(Task::spawn("vyron-hot-exit", &self.repaint, move |_| {
             let backups: Vec<Backup> = pending
                 .into_iter()
-                .map(|(path, name, rope, line, column)| Backup {
+                .map(|(path, name, rope, line, column, disk)| Backup {
                     path,
                     name,
                     text: rope.text(),
                     line,
                     column,
+                    disk,
                 })
                 .collect();
             write_newest(&state, number, &backups)
@@ -289,7 +299,7 @@ impl Workbench {
                 Some(path) if path.is_file() => {
                     let path = std::fs::canonicalize(&path).unwrap_or(path);
                     if let Some(i) = self.docs.iter().position(|d| d.is_file(&path)) {
-                        put_back(&mut self.docs[i], &b);
+                        self.put_back(i, &b);
                     } else {
                         self.guard.unsaved.insert(path.clone(), b);
                         if !self.files.opening.contains(&path) {
@@ -312,8 +322,8 @@ impl Workbench {
                     if let Some(path) = path {
                         doc.set_path(path);
                     }
-                    put_back(&mut doc, &b);
                     self.docs.push(doc);
+                    self.put_back(self.docs.len() - 1, &b);
                     self.activate(self.docs.len() - 1);
                 }
             }
@@ -347,23 +357,39 @@ impl Workbench {
     /// A file just read: the text kept aside for it, if any, goes back.
     pub(crate) fn unsaved_read(&mut self, path: &Path) {
         if let Some(b) = self.guard.unsaved.remove(path)
-            && let Some(d) = self.docs.iter_mut().find(|d| d.is_file(path))
+            && let Some(i) = self.docs.iter().position(|d| d.is_file(path))
         {
-            put_back(d, &b);
+            self.put_back(i, &b);
         }
     }
-}
 
-/// Puts the text kept aside in a document, as a change not saved.
-fn put_back(doc: &mut Document, b: &Backup) {
-    if doc.buffer.text() == b.text && doc.path.is_some() {
-        return;
+    /// Puts the text kept aside in a document, as a change not saved. If its
+    /// file is not the one that text was typed on, it changed on both sides:
+    /// nothing saves it but the person.
+    fn put_back(&mut self, index: usize, b: &Backup) {
+        let doc = &mut self.docs[index];
+        if doc.buffer.text() == b.text && doc.path.is_some() {
+            return;
+        }
+        doc.buffer.set_text(&b.text);
+        doc.preview = false;
+        let at = doc.buffer.position_at(b.line, b.column);
+        doc.buffer.set_caret(at, false);
+        doc.view.scroll_to_caret = true;
+        let Some(path) = &doc.path else {
+            return;
+        };
+        let now = Stamp::of(path);
+        if b.disk.is_some() && b.disk == now {
+            return;
+        }
+        let (id, name) = (doc.id, doc.title());
+        self.guard.disk.both.insert(id);
+        if b.disk.is_some() && now.is_some() {
+            let t = self.strings();
+            self.say(Level::Warn, fill(t.disk_changed_dirty, &[&name]));
+        }
     }
-    doc.buffer.set_text(&b.text);
-    doc.preview = false;
-    let at = doc.buffer.position_at(b.line, b.column);
-    doc.buffer.set_caret(at, false);
-    doc.view.scroll_to_caret = true;
 }
 
 #[cfg(test)]
@@ -382,6 +408,7 @@ mod tests {
                 text: "fn a() {}\n".into(),
                 line: 0,
                 column: 3,
+                disk: Some(Stamp::of(&std::env::current_exe().unwrap()).unwrap()),
             },
             Backup {
                 path: None,
@@ -389,6 +416,7 @@ mod tests {
                 text: "notes".into(),
                 line: 0,
                 column: 5,
+                disk: None,
             },
         ];
         write(&state, &backups).unwrap();
