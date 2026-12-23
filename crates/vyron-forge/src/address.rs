@@ -16,6 +16,10 @@ pub struct Address {
 /// leads to them.
 const PUBLIC: &[&str] = &["github.com", "gitlab.com", "gitea.com", "codeberg.org"];
 
+/// The most places looked at for the server of a page. The folder of a server
+/// is short: what is deeper is a page of it.
+const MAX_PARENTS: usize = 6;
+
 impl Address {
     /// Reads what a person typed: `git.example.com`, a full address, or one
     /// with a folder (`https://example.com/git`). HTTPS is meant when nothing
@@ -34,12 +38,16 @@ impl Address {
         // What follows is about a page, not about the server.
         let rest = rest.split(['?', '#']).next().unwrap_or_default();
         let (authority, path) = rest.split_once('/').unwrap_or((rest, ""));
-        let (host, port) = host_and_port(authority).ok_or(Fault::BadAddress)?;
+        let (mut host, port) = host_and_port(authority).ok_or(Fault::BadAddress)?;
+        // The same site, that only sends to the other name.
+        if host == "www.github.com" {
+            host = "github.com".to_owned();
+        }
         let loopback = is_loopback(&host);
         if !secure && !loopback {
             return Err(Fault::NotSecure);
         }
-        let folder = if PUBLIC.contains(&host.as_str()) {
+        let folder = if PUBLIC.contains(&host.as_str()) || host.ends_with(".ghe.com") {
             String::new()
         } else {
             folder(path).ok_or(Fault::BadAddress)?
@@ -71,6 +79,30 @@ impl Address {
     /// Where the pages of the server are, without a final `/`.
     pub fn web(&self) -> String {
         format!("{}{}", self.origin, self.folder)
+    }
+
+    /// Whether there is a folder after the host: that of the server, or what
+    /// a page of it has there. The address alone does not tell.
+    pub fn has_folder(&self) -> bool {
+        !self.folder.is_empty()
+    }
+
+    /// Where the server of a page may be: the address itself, then without
+    /// its last folder, and so on up to the host alone.
+    pub(crate) fn parents(&self) -> Vec<Address> {
+        let mut folders = vec![self.folder.as_str()];
+        while let Some((before, _)) = folders.last().and_then(|f| f.rsplit_once('/')) {
+            folders.push(before);
+        }
+        let deep = folders.len().saturating_sub(MAX_PARENTS);
+        folders
+            .into_iter()
+            .skip(deep)
+            .map(|folder| Address {
+                folder: folder.to_owned(),
+                ..self.clone()
+            })
+            .collect()
     }
 
     /// Whether the server is on this machine.
@@ -171,6 +203,50 @@ mod tests {
         ] {
             assert_eq!(web(typed).as_deref(), Ok(expected), "{typed}");
         }
+    }
+
+    #[test]
+    fn www_leads_to_the_site() {
+        for typed in ["www.github.com", "https://WWW.GitHub.com/nora/app"] {
+            assert_eq!(web(typed).as_deref(), Ok("https://github.com"), "{typed}");
+        }
+        // The others keep their name.
+        assert_eq!(
+            web("www.example.com").as_deref(),
+            Ok("https://www.example.com")
+        );
+    }
+
+    #[test]
+    fn a_site_of_github_never_has_a_folder() {
+        let site = Address::parse("https://nora.ghe.com/org/app/tree/main").unwrap();
+        assert_eq!(site.web(), "https://nora.ghe.com");
+        assert!(!site.has_folder());
+        // A name that only ends so.
+        assert_eq!(web("ghe.com/x").as_deref(), Ok("https://ghe.com/x"));
+    }
+
+    #[test]
+    fn a_page_has_the_places_its_server_may_be_at() {
+        let parents = |typed: &str| -> Vec<String> {
+            let address = Address::parse(typed).unwrap();
+            address.parents().iter().map(Address::web).collect()
+        };
+        assert_eq!(parents("git.example.com"), ["https://git.example.com"]);
+        assert_eq!(
+            parents("example.com:3000/git/nora/app"),
+            [
+                "https://example.com:3000/git/nora/app",
+                "https://example.com:3000/git/nora",
+                "https://example.com:3000/git",
+                "https://example.com:3000",
+            ]
+        );
+        // Of a deep page, those near the host.
+        let deep = parents("example.com/a/b/c/d/e/f/g/h");
+        assert_eq!(deep.len(), MAX_PARENTS);
+        assert_eq!(deep[0], "https://example.com/a/b/c/d/e");
+        assert_eq!(deep[MAX_PARENTS - 1], "https://example.com");
     }
 
     #[test]

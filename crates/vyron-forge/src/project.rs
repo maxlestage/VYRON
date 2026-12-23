@@ -36,6 +36,17 @@ pub enum Visibility {
     Private,
 }
 
+/// What the account finds in a project.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Files {
+    /// Its files, or the server says nothing that denies it.
+    Here,
+    /// Nothing: no file was added yet.
+    Empty,
+    /// The account sees the project, and not its files.
+    Closed,
+}
+
 /// A project of an account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Project {
@@ -49,8 +60,10 @@ pub struct Project {
     pub visibility: Visibility,
     /// It is kept to be read: nothing can be published on it.
     pub archived: bool,
-    /// Its main branch; none when it is empty.
+    /// Its main branch; none when the server does not name it.
     pub branch: Option<String>,
+    /// What the account finds in it.
+    pub files: Files,
     /// When it last changed, in seconds since 1970.
     pub updated: Option<i64>,
     /// Its page.
@@ -58,6 +71,8 @@ pub struct Project {
     /// The address Git takes. Like the page, it is made from the address of
     /// the server: an answer cannot send the token of Git elsewhere.
     pub clone: String,
+    /// Where words are looked for, in small letters.
+    searched: String,
 }
 
 /// Where a list goes on.
@@ -75,6 +90,9 @@ pub struct Page {
     /// Some projects are missing: the server hides them from this token, or
     /// what it says of them cannot be read.
     pub incomplete: bool,
+    /// Why a search ended before it had read enough: what it found is here,
+    /// and `next` is the page that was refused.
+    pub stopped: Option<Fault>,
 }
 
 /// What a server says of a project, before it is checked.
@@ -88,6 +106,7 @@ pub(crate) struct Raw {
     pub(crate) visibility: Visibility,
     pub(crate) archived: bool,
     pub(crate) branch: Option<String>,
+    pub(crate) files: Files,
     pub(crate) updated: Option<String>,
 }
 
@@ -119,6 +138,7 @@ impl Page {
             incomplete: incomplete || (more && number >= MAX_PAGE),
             next: (more && number < MAX_PAGE).then_some(Cursor(number + 1)),
             projects,
+            stopped: None,
         }
     }
 }
@@ -131,8 +151,15 @@ impl Cursor {
 }
 
 impl Project {
+    /// Whether the project has all these words: those the search of
+    /// [`crate::Forge::projects`] finds it with, and no others.
+    pub fn has(&self, find: &str) -> bool {
+        Words::new(find).are_within(&self.searched)
+    }
+
     /// The project, unless its path cannot be one.
     fn new(address: &Address, raw: Raw) -> Option<Project> {
+        let searched = searched(&raw);
         let path = raw.path;
         let parts: Vec<&str> = path.split('/').collect();
         let sound = |part: &&str| {
@@ -156,6 +183,7 @@ impl Project {
             branch: raw
                 .branch
                 .filter(|branch| !branch.is_empty() && !branch.contains(hidden)),
+            files: raw.files,
             updated: raw
                 .updated
                 .and_then(|date| date.parse::<jiff::Timestamp>().ok())
@@ -163,6 +191,7 @@ impl Project {
             clone: format!("{web}.git"),
             web,
             path,
+            searched,
         })
     }
 }
@@ -211,20 +240,21 @@ impl Words {
 
     /// Whether all of them are in what is said of a project.
     fn are_in(&self, raw: &Raw) -> bool {
-        let said = [&raw.name, &raw.groups, &raw.description];
-        let mut whole = raw.path.to_lowercase();
-        for text in said.into_iter().flatten() {
-            whole.push('\n');
-            whole.push_str(&text.to_lowercase());
-        }
-        self.iter().all(|word| whole.contains(word))
+        self.0.is_empty() || self.are_within(&searched(raw))
+    }
+
+    /// Whether all of them are in this text, that [`searched`] gave.
+    fn are_within(&self, searched: &str) -> bool {
+        self.iter().all(|word| searched.contains(word))
     }
 
     /// Reads the list with `page`, that gives the page of this number, until
-    /// enough projects have the words. Without words, one page is given.
+    /// enough projects have the words, or `go_on` says no. Without words, one
+    /// page is given.
     pub(crate) fn search(
         &self,
         after: Option<Cursor>,
+        go_on: &dyn Fn() -> bool,
         page: impl Fn(u32) -> Result<Page, Fault>,
     ) -> Result<Page, Fault> {
         let mut found = page(Cursor::number(after))?;
@@ -235,10 +265,16 @@ impl Words {
             let Some(next) = found.next.filter(|_| found.projects.len() < ENOUGH) else {
                 break;
             };
+            if !go_on() {
+                break;
+            }
             let more = match page(Cursor::number(Some(next))) {
                 Ok(more) => more,
                 // What was found is shown; the rest is still to be asked.
-                Err(_) if !found.projects.is_empty() => break,
+                Err(fault) if !found.projects.is_empty() => {
+                    found.stopped = Some(fault);
+                    break;
+                }
                 Err(fault) => return Err(fault),
             };
             found.projects.extend(more.projects);
@@ -247,6 +283,18 @@ impl Words {
         }
         Ok(found)
     }
+}
+
+/// All that is said of a project, in small letters, for its words to be
+/// looked for.
+fn searched(raw: &Raw) -> String {
+    let said = [&raw.name, &raw.groups, &raw.description];
+    let mut whole = raw.path.to_lowercase();
+    for text in said.into_iter().flatten() {
+        whole.push('\n');
+        whole.push_str(&text.to_lowercase());
+    }
+    whole
 }
 
 /// The entries of an answer that is a list.
@@ -269,6 +317,7 @@ mod tests {
                 visibility: Visibility::Private,
                 archived: false,
                 branch: Some(String::new()),
+                files: Files::Here,
                 updated: Some("2026-12-01T08:00:00+01:00".to_owned()),
             },
         )
@@ -309,6 +358,7 @@ mod tests {
             visibility: Visibility::Private,
             archived: false,
             branch: None,
+            files: Files::Here,
             updated: None,
         };
         for (find, found) in [

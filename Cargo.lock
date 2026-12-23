@@ -6045,6 +6045,7 @@ dependencies = [
  "vyron-editor-view",
  "vyron-extensions",
  "vyron-filesystem",
+ "vyron-forge",
  "vyron-game-studio",
  "vyron-git",
  "vyron-highlight",

@@ -23,5 +23,5 @@ pub use settings::{
     EditorSettings, ExplorerSettings, FileNesting, FileSettings, LayoutSettings, Loaded,
     NeovimSettings, Paths, Settings, TerminalSettings, UpdateChannel, UpdateSettings,
 };
-pub use state::{ClosedFile, OpenFile, OpenSplit, OpenTerminal, Session, State};
+pub use state::{ClosedFile, GitAccount, OpenFile, OpenSplit, OpenTerminal, Session, State};
 pub use theme::{Color, SYNTAX_NAMES, Theme, ThemeColors, ThemeKind, ThemeSet};

@@ -3,11 +3,11 @@
 
 use super::online::{choice, explain, notice, sign_in, working};
 use super::*;
-use crate::domains::online::count_text;
 use crate::domains::online::publish::{Differences, Part, Publishing, Stage, Warning};
 use crate::domains::online::words::{
     Trouble, fault_text, kept_text, progress_text, shown, why_text,
 };
+use crate::domains::online::{TokenField, count_text};
 use vyron_git::Change;
 use vyron_git::online::{Address, Changed, Kind, Published, Sent};
 use vyron_panel::{chrome, modal};
@@ -97,6 +97,7 @@ pub(super) fn window(
     if header.close || matches!(ask, Some(Ask::Close)) {
         w.open = false;
         w.sign_in.text.clear();
+        TokenField::Publishing.empty(ctx);
         if matches!(w.stage, Stage::Done(_)) {
             w.stage = Stage::Saving;
         }
@@ -410,7 +411,14 @@ fn connection(
     if w.sign_in_open {
         ui.add_space(4.0);
         let mut s = std::mem::take(&mut w.sign_in);
-        sign_in(wb, ui, &project.address, &mut s, t, colors);
+        sign_in(
+            wb,
+            ui,
+            &project.address,
+            (TokenField::Publishing, &mut s),
+            t,
+            colors,
+        );
         w.sign_in = s;
     }
 }
@@ -760,6 +768,11 @@ fn unsure(
 ) {
     w.sign_in.follow(&project.address, &wb.online, &wb.state);
     let branch = w.pending.clone().unwrap_or_else(|| project.branch.clone());
+    // Not while the token chosen is missing: nor with another sign-in.
+    let ready = w
+        .sign_in
+        .way(&project.address, &wb.online, &wb.state)
+        .is_some();
     ScrollArea::vertical()
         .id_salt("vyron-publish-unsure")
         .auto_shrink([false, false])
@@ -781,7 +794,7 @@ fn unsure(
                     }
                     ui.add_space(8.0);
                     ui.horizontal_wrapped(|ui| {
-                        if chrome::primary(ui, true, t.ol_ask_again.to_owned(), colors) {
+                        if chrome::primary(ui, ready, t.ol_ask_again.to_owned(), colors) {
                             *ask = Some(Ask::Settle);
                         }
                         if let Some(url) = project.address.branch_page(&branch)
@@ -804,7 +817,14 @@ fn unsure(
             ui.add_space(12.0);
             ui.label(RichText::new(t.ol_signin).strong());
             let mut s = std::mem::take(&mut w.sign_in);
-            sign_in(wb, ui, &project.address, &mut s, t, colors);
+            sign_in(
+                wb,
+                ui,
+                &project.address,
+                (TokenField::Publishing, &mut s),
+                t,
+                colors,
+            );
             w.sign_in = s;
         });
 }

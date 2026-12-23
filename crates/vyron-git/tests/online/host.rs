@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// A folder of a test, that goes away with it.
 pub struct Folder(pub PathBuf);
@@ -155,6 +156,9 @@ pub enum Mood {
     Leaves,
     /// Hangs up on what is sent, without taking it.
     CutsBefore,
+    /// Waits for another mood before it takes what is sent, and answers the
+    /// rest meanwhile.
+    Holds,
     /// Answers nothing at all.
     Down,
 }
@@ -166,10 +170,17 @@ pub struct Seen {
     pub authorization: Option<String>,
 }
 
+/// What a test answers itself: the whole answer to this head of a request,
+/// or nothing when it is for Git.
+type Also = Box<dyn Fn(&str) -> Option<Vec<u8>> + Send>;
+
 struct Shared {
     home: PathBuf,
-    /// `Basic …`, the only one accepted.
-    wanted: String,
+    also: Mutex<Option<Also>>,
+    /// `Basic …`, the only ones accepted.
+    wanted: Mutex<Vec<String>>,
+    /// Whether it answers those who do not sign in too.
+    public: AtomicBool,
     mood: Mutex<Mood>,
     seen: Mutex<Vec<Seen>>,
     over: AtomicBool,
@@ -196,10 +207,11 @@ pub fn can_serve() -> bool {
 impl Server {
     pub fn new(host: &Host, user: &str, token: &str) -> Server {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let basic = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{token}"));
         let shared = Arc::new(Shared {
             home: host.home.0.clone(),
-            wanted: format!("Basic {basic}"),
+            also: Mutex::default(),
+            wanted: Mutex::new(vec![basic(user, token)]),
+            public: AtomicBool::new(false),
             mood: Mutex::default(),
             seen: Mutex::default(),
             over: AtomicBool::new(false),
@@ -207,12 +219,25 @@ impl Server {
         let address = listener.local_addr().unwrap();
         let with = shared.clone();
         let thread = std::thread::spawn(move || {
+            let mut aside = Vec::new();
             for stream in listener.incoming() {
                 if with.over.load(Ordering::SeqCst) {
                     break;
                 }
-                // One at a time: Git waits for each answer.
-                let _ = answer(&with, stream.unwrap());
+                let stream = stream.unwrap();
+                if *with.mood.lock().unwrap() == Mood::Holds {
+                    // One that waits must not keep the others waiting.
+                    let with = with.clone();
+                    aside.push(std::thread::spawn(move || {
+                        let _ = answer(&with, stream);
+                    }));
+                } else {
+                    // One at a time: Git waits for each answer.
+                    let _ = answer(&with, stream);
+                }
+            }
+            for thread in aside {
+                let _ = thread.join();
             }
         });
         Server {
@@ -230,6 +255,23 @@ impl Server {
         *self.shared.mood.lock().unwrap() = mood;
     }
 
+    /// Accepts this token too.
+    pub fn accepts(&self, user: &str, token: &str) {
+        let more = basic(user, token);
+        self.shared.wanted.lock().unwrap().push(more);
+    }
+
+    /// Answers more than Git: `answer` is given the head of each request, and
+    /// what it does not answer goes to Git.
+    pub fn also(&self, answer: impl Fn(&str) -> Option<Vec<u8>> + Send + 'static) {
+        *self.shared.also.lock().unwrap() = Some(Box::new(answer));
+    }
+
+    /// Answers those who do not sign in too.
+    pub fn open_to_all(&self) {
+        self.shared.public.store(true, Ordering::SeqCst);
+    }
+
     pub fn seen(&self) -> Vec<Seen> {
         self.shared.seen.lock().unwrap().clone()
     }
@@ -242,6 +284,25 @@ impl Drop for Server {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+    }
+}
+
+fn basic(user: &str, token: &str) -> String {
+    let both = format!("{user}:{token}");
+    let both = base64::engine::general_purpose::STANDARD.encode(both);
+    format!("Basic {both}")
+}
+
+/// Waits for another mood, or for the end of the test.
+fn wait(shared: &Shared) -> Mood {
+    let start = Instant::now();
+    loop {
+        let mood = shared.mood.lock().unwrap().clone();
+        let over = shared.over.load(Ordering::SeqCst);
+        if mood != Mood::Holds || over || start.elapsed() > Duration::from_secs(20) {
+            return mood;
+        }
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -301,8 +362,12 @@ fn answer(shared: &Shared, mut stream: TcpStream) -> std::io::Result<()> {
             "HTTP/1.1 {status}\r\n{more}Content-Length: 0\r\nConnection: close\r\n\r\n"
         )
     };
-    let mood = shared.mood.lock().unwrap().clone();
     let sends = method == "POST" && path.ends_with("git-receive-pack");
+    let mood = if sends {
+        wait(shared)
+    } else {
+        shared.mood.lock().unwrap().clone()
+    };
     match &mood {
         Mood::Down => return Ok(()),
         Mood::CutsBefore if sends => return Ok(()),
@@ -316,7 +381,19 @@ fn answer(shared: &Shared, mut stream: TcpStream) -> std::io::Result<()> {
         }
         _ => {}
     }
-    if header("authorization").as_ref() != Some(&shared.wanted) {
+    let mut head = format!("{line}\r\n");
+    for (name, value) in &headers {
+        head.push_str(&format!("{name}: {value}\r\n"));
+    }
+    let also = shared.also.lock().unwrap();
+    let more = also.as_ref().and_then(|answer| answer(&head));
+    drop(also);
+    if let Some(more) = more {
+        return stream.write_all(&more);
+    }
+    let given = header("authorization").unwrap_or_default();
+    let welcome = given.is_empty() && shared.public.load(Ordering::SeqCst);
+    if !welcome && !shared.wanted.lock().unwrap().contains(&given) {
         let more = "WWW-Authenticate: Basic realm=\"test\"\r\n";
         return simple(&mut stream, "401 Unauthorized", more);
     }
@@ -331,7 +408,7 @@ fn answer(shared: &Shared, mut stream: TcpStream) -> std::io::Result<()> {
         .env("REMOTE_ADDR", "127.0.0.1")
         .env("CONTENT_LENGTH", body.len().to_string())
         // For a hook that would say what it should not.
-        .env("SEEN_AUTHORIZATION", &shared.wanted);
+        .env("SEEN_AUTHORIZATION", &given);
     for (name, variable) in [
         ("content-type", "CONTENT_TYPE"),
         ("content-encoding", "HTTP_CONTENT_ENCODING"),

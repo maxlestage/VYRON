@@ -3,6 +3,8 @@
 //! Nothing leaves this computer.
 
 #[path = "online/host.rs"]
+// Some of it is for the windows of vyron-ui.
+#[allow(dead_code)]
 mod host;
 
 use host::{Folder, Host, Mood, Server, can_serve, told};

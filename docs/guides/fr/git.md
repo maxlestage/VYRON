@@ -33,7 +33,12 @@ Un clic sur la branche dans la barre d'état liste les branches ; tapez un nouve
 
 ## Un projet en ligne, sans le cloner
 
-*Fichier › Ouvrir un projet en ligne…* prend l'adresse d'un projet de GitHub, GitLab, Gitea, Forgejo ou d'un autre serveur Git. Choisissez une branche : le projet s'ouvre comme un dossier.
+*Fichier › Ouvrir un projet en ligne…* ouvre un projet de deux façons :
+
+- **Dans la liste des vôtres** : *Choisir dans mes projets…*, sur GitHub, GitLab, Gitea ou Forgejo, serveurs d'entreprise compris. Vous connectez votre compte une fois : VYRON ouvre la page du site où créer un jeton, dit quels droits choisir, et vous collez le jeton. Vos projets s'affichent ; tapez pour chercher, `↑` `↓` et `Entrée` pour choisir.
+- **Par son adresse**, sur n'importe quel serveur Git.
+
+Choisissez une branche : le projet s'ouvre comme un dossier.
 
 - **Ce qui est sur votre ordinateur** : une copie légère, sans l'historique, que VYRON range pour vous. Vous n'avez rien à cloner ni à tenir à jour. Votre code s'exécute ici, pas sur le serveur.
 - **Ce qui n'est pas publié n'existe qu'ici.** Enregistrer écrit sur cet ordinateur. Le titre de la fenêtre dit combien de fichiers ne sont pas publiés.
@@ -41,13 +46,15 @@ Un clic sur la branche dans la barre d'état liste les branches ; tapez un nouve
 - **Rien n'est écrasé** : si quelqu'un a changé la branche entre-temps, VYRON s'arrête et propose une nouvelle branche.
 - **Mode restreint** : tant que vous n'approuvez pas le projet, rien de ce qu'il contient ne s'exécute.
 
-Pour vous connecter, VYRON utilise ce que Git utilise déjà, ou un jeton d'accès. Un jeton va dans le trousseau de votre ordinateur, ou n'est gardé que jusqu'à la fermeture ; jamais dans un fichier. Donnez-lui le moins de droits possible :
+Pour ouvrir un projet par son adresse, VYRON utilise ce que Git utilise déjà, ou un jeton d'accès ; pour la liste de vos projets, il faut un jeton. C'est le même pour tout un site : il sert à lister, à ouvrir et à publier. Un jeton va dans le trousseau de votre ordinateur, ou n'est gardé que jusqu'à la fermeture ; jamais dans un fichier. Donnez-lui ces droits, et pas plus :
 
 | Serveur | Droits du jeton |
 | --- | --- |
-| GitHub | *Fine-grained token*, ce projet seulement, *Contents* en lecture et écriture (*Workflows* aussi pour changer les fichiers de GitHub Actions) |
-| GitLab | `write_repository` (`read_repository` pour lire seulement) |
-| Gitea, Forgejo | `repository` en lecture et écriture |
+| GitHub | *Fine-grained token*, les projets que VYRON peut voir, *Contents* en lecture et écriture ; *Metadata* en lecture vient avec (*Workflows* aussi pour changer les fichiers de GitHub Actions) |
+| GitLab | `read_api` et `write_repository` (`read_api` et `read_repository` pour lire seulement) ; `write_repository` seul ouvre un projet par son adresse, mais ne permet pas de voir la liste |
+| Gitea, Forgejo | `read:user` et `write:repository` (`read:user` et `read:repository` pour lire seulement) |
+
+*Comptes…*, dans la même fenêtre, montre les sites connectés et les oublie : VYRON efface alors le jeton de cet ordinateur. Il existe toujours sur le site ; un lien mène à la page où le supprimer. Dans le trousseau du système, un jeton est au nom de `VYRON`, avec `git:` suivi de l'adresse du site, par exemple `git:https://git.exemple.fr`.
 
 Ce que VYRON ne fait pas encore : ramener les changements des autres dans la copie (publiez, puis rouvrez le projet), montrer l'historique, télécharger les gros fichiers de Git LFS et les sous-modules. Il faut Git 2.31 ou plus récent.
 

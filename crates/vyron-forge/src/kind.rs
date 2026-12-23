@@ -28,6 +28,20 @@ impl Kind {
         }
     }
 
+    /// A name of the kind that does not change, to write it in a file.
+    pub fn id(self) -> &'static str {
+        match self {
+            Kind::GitHub => "github",
+            Kind::GitLab => "gitlab",
+            Kind::Gitea => "gitea",
+        }
+    }
+
+    /// The kind [`Kind::id`] gave this name to.
+    pub fn from_id(id: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|kind| kind.id() == id)
+    }
+
     /// The kind of a public site, known without asking it.
     pub fn known(address: &Address) -> Option<Kind> {
         match address.host() {
@@ -144,9 +158,37 @@ pub fn identify(address: &Address) -> Result<Option<Kind>, Fault> {
     }
 }
 
+/// The server a page is on, and its kind, found without any token; none when
+/// nothing tells it. A page of a project reads as a folder of the server:
+/// each of its folders is asked, up to the host alone.
+pub fn locate(page: &Address) -> Result<Option<(Address, Kind)>, Fault> {
+    let mut moved = None;
+    for address in page.parents() {
+        match identify(&address) {
+            Ok(Some(kind)) => return Ok(Some((address, kind))),
+            Ok(None) => {}
+            // Only this folder may be elsewhere.
+            Err(fault @ Fault::Moved { .. }) => moved = moved.or(Some(fault)),
+            // Nor would it answer for another folder.
+            Err(fault) => return Err(fault),
+        }
+    }
+    moved.map_or(Ok(None), Err)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_kind_reads_back_its_id() {
+        for kind in Kind::ALL {
+            assert_eq!(Kind::from_id(kind.id()), Some(kind));
+        }
+        assert_eq!(Kind::from_id("GitHub"), None);
+        // They are in the files of people: they stay as they are.
+        assert_eq!(Kind::ALL.map(Kind::id), ["github", "gitlab", "gitea"]);
+    }
 
     #[test]
     fn each_server_has_its_api_at_its_own_place() {

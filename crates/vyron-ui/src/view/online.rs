@@ -1,11 +1,13 @@
 //! The window that opens a project of a Git server by its address, and what
 //! the Git view and the status bar say of the project once it is open.
 
+use super::online_accounts::{self, Act, Rows};
 use super::*;
+use crate::domains::online::accounts::Screen;
 use crate::domains::online::words::{
     bad_address, kind_name, list as path_list, progress_text, rights,
 };
-use crate::domains::online::{Opening, SignIn, count_text, full_address};
+use crate::domains::online::{Opening, SignIn, TokenField, count_text, full_address, kept_token};
 use vyron_git::online::{Address, BadAddress, Kind};
 use vyron_panel::{chrome, modal};
 
@@ -24,13 +26,17 @@ const KINDS: [Kind; 7] = [
 const ROW: f32 = 28.0;
 
 /// What is asked in the window.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone)]
 enum Ask {
     Branches,
     Open,
     Resume,
     Again(bool),
     Stop,
+    /// Back to the list the project was chosen in.
+    BackToList,
+    /// Something of the accounts.
+    Account(Act),
 }
 
 /// Small text that explains, wrapped.
@@ -72,12 +78,35 @@ pub(super) fn choice(ui: &mut Ui, chosen: bool, title: &str, help: &str, colors:
     clicked && !chosen
 }
 
+/// The field a token is typed in.
+pub(super) fn token_field(
+    ui: &mut Ui,
+    which: TokenField,
+    text: &mut String,
+    t: &'static Strings,
+) -> egui::Response {
+    let field = ui.add(
+        TextEdit::singleline(text)
+            .id(which.id())
+            .password(true)
+            .hint_text(t.ol_token_field)
+            .desired_width(320.0)
+            .font(egui::TextStyle::Monospace),
+    );
+    field.widget_info(|| WidgetInfo::labeled(Role::PasswordInput, true, t.ol_token_field));
+    if text.is_empty() {
+        // Nor does the field remember what it held, to undo.
+        which.empty(ui.ctx());
+    }
+    field
+}
+
 /// How to sign in to the host of `address`.
 pub(super) fn sign_in(
     wb: &mut Workbench,
     ui: &mut Ui,
     address: &Address,
-    s: &mut SignIn,
+    (which, s): (TokenField, &mut SignIn),
     t: &'static Strings,
     colors: &Palette,
 ) {
@@ -98,7 +127,7 @@ pub(super) fn sign_in(
     let known = wb.online.known_token(address.origin(), &wb.state).is_some();
     ui.indent("vyron-online-token", |ui| {
         if known && !s.other {
-            let text = if wb.state.git_tokens.contains_key(address.origin()) {
+            let text = if kept_token(address.origin(), &wb.state).is_some() {
                 t.ol_token_kept
             } else {
                 t.ol_token_given
@@ -109,27 +138,19 @@ pub(super) fn sign_in(
                     s.other = true;
                 }
                 if ui.button(t.ol_token_forget).clicked() {
-                    wb.online_forget_token(address.origin());
+                    // Not now: what it empties is out of the workbench.
+                    wb.online.forget_wanted = Some(address.origin().to_owned());
+                    ui.ctx().request_repaint();
                     s.other = false;
                 }
             });
             return;
         }
-        let id = Id::unique("vyron-online-token-field");
-        ui.add(
-            TextEdit::singleline(&mut s.text)
-                .id(id)
-                .password(true)
-                .hint_text(t.ol_token_field)
-                .desired_width(320.0)
-                .font(egui::TextStyle::Monospace),
-        )
-        .widget_info(|| WidgetInfo::labeled(Role::PasswordInput, true, t.ol_token_field));
-        if s.text.is_empty() {
-            // Nor does the field remember what it held, to undo.
-            egui::text_edit::TextEditState::default().store(ui.ctx(), id);
+        token_field(ui, which, &mut s.text, t);
+        if known {
+            explain(ui, &fill(t.ac_replaces_token, &[&address.host()]), colors);
         }
-        explain(ui, rights(address.kind(), t), colors);
+        explain(ui, &rights(address.kind(), t), colors);
         // The others have a name that goes with every token.
         if matches!(address.kind(), Kind::BitbucketServer | Kind::Other) {
             ui.add_space(4.0);
@@ -178,9 +199,15 @@ pub(super) fn window(
     if !wb.online.opening.open {
         return;
     }
+    let on_branches = wb.online.opening.remote.is_some();
+    let listing = !on_branches && wb.online.accounts.screen == Screen::Projects;
+    if listing {
+        online_accounts::escape(wb, ctx);
+    }
     // Out of the workbench while it is drawn.
     let mut o = std::mem::take(&mut wb.online.opening);
     let mut ask = None;
+    let mut act = None;
     let title = t.command(CommandId::OpenOnlineProject);
     let header = modal::show(
         ctx,
@@ -188,17 +215,23 @@ pub(super) fn window(
         t,
         colors,
         (icons::GLOBE, title.trim_end_matches('…'), ""),
-        (620.0, 520.0),
-        None,
+        (620.0, 600.0),
+        listing.then_some(t.ac_refresh),
         |ui| {
             let footer = 44.0;
+            let height = (ui.available_height() - footer).max(60.0);
+            let by_address = on_branches || wb.online.accounts.screen == Screen::Address;
             ScrollArea::vertical()
                 .id_salt("vyron-online-open-body")
                 .auto_shrink([false, false])
-                .max_height((ui.available_height() - footer).max(60.0))
+                .max_height(height)
                 .show(ui, |ui| {
                     // Room for the scroll bar.
                     ui.set_max_width(ui.available_width() - 8.0);
+                    if !by_address {
+                        online_accounts::body(wb, ui, (&mut o, height), &mut act, t, colors);
+                        return;
+                    }
                     if o.remote.is_some() {
                         branches(ui, &mut o, &mut ask, t, colors);
                     } else {
@@ -211,9 +244,17 @@ pub(super) fn window(
                     }
                 });
             ui.add_space(8.0);
-            bottom(wb, ui, &mut o, &mut ask, t, colors);
+            if by_address || o.working() {
+                bottom(wb, ui, &mut o, &mut ask, t, colors);
+            } else {
+                online_accounts::bottom(wb, ui, &mut act, t, colors);
+            }
         },
     );
+    if header.refresh && !o.working() {
+        act = Some(Act::Refresh);
+    }
+    let ask = ask.or(act.map(Ask::Account));
     if header.close {
         // What comes later would come as a surprise.
         o.stop();
@@ -221,6 +262,9 @@ pub(super) fn window(
         o.trouble = None;
         o.already = None;
         o.sign_in.text.clear();
+        TokenField::Opening.empty(ctx);
+        wb.online.accounts.close();
+        TokenField::Account.empty(ctx);
     }
     wb.online.opening = o;
     match ask {
@@ -229,6 +273,10 @@ pub(super) fn window(
         Some(Ask::Resume) => wb.online_resume(),
         Some(Ask::Again(sure)) => wb.online_again(sure),
         Some(Ask::Stop) => wb.online.opening.stop(),
+        Some(Ask::BackToList) => wb.online.accounts.focus = true,
+        // Nothing is asked by a window that closes.
+        Some(Ask::Account(act)) if !header.close => online_accounts::run(wb, act),
+        Some(Ask::Account(_)) => {}
         None => {}
     }
 }
@@ -242,9 +290,23 @@ fn address(
     t: &'static Strings,
     colors: &Palette,
 ) {
-    explain(ui, t.ol_intro, colors);
-    ui.add_space(12.0);
     let idle = !o.working();
+    explain(ui, t.ol_intro, colors);
+    ui.add_space(8.0);
+    let choose = format!("{}  {}", icons::GLOBE, t.ac_choose);
+    ui.horizontal(|ui| {
+        if ui.add_enabled(idle, Button::new(choose)).clicked() {
+            *ask = Some(Ask::Account(Act::Choose));
+        }
+        // An account that cannot be listed is forgotten from here too.
+        if !wb.online.sites(&wb.state).is_empty()
+            && ui.add_enabled(idle, Button::new(t.ac_manage)).clicked()
+        {
+            *ask = Some(Ask::Account(Act::Manage));
+        }
+    });
+    explain(ui, t.ac_choose_help, colors);
+    ui.add_space(12.0);
     let label = ui.label(RichText::new(t.ol_address).strong());
     let field = ui
         .add_enabled(
@@ -267,7 +329,7 @@ fn address(
         && o.kind.is_none()
         && Kind::of_host(typed.host()).is_none()
     {
-        o.kind = wb.online.known_kind(&typed);
+        o.kind = wb.online.known_kind(typed.origin(), &wb.state);
     }
     let address = match o.parsed() {
         Ok(address) => address,
@@ -322,12 +384,17 @@ fn address(
         ui.add_space(4.0);
         o.sign_in.follow(&address, &wb.online, &wb.state);
         let mut s = std::mem::take(&mut o.sign_in);
-        sign_in(wb, ui, &address, &mut s, t, colors);
+        sign_in(wb, ui, &address, (TokenField::Opening, &mut s), t, colors);
         o.sign_in = s;
     });
     if entered && idle && o.sign_in.way(&address, &wb.online, &wb.state).is_some() {
         *ask = Some(Ask::Branches);
     }
+}
+
+/// The list of the branches.
+fn branches_id() -> egui::Id {
+    egui::Id::unique("vyron-online-branches")
 }
 
 /// The branches of the project, to choose the one to open; or what to do
@@ -348,7 +415,13 @@ fn branches(
     ui.horizontal(|ui| {
         ui.label(RichText::new(icons::GLOBE).color(colors.accent));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            back = ui.add_enabled(idle, Button::new(t.ol_back)).clicked();
+            // From the list, one goes back to it as it was.
+            let text = if o.from.is_some() {
+                t.ac_back
+            } else {
+                t.ol_back
+            };
+            back = ui.add_enabled(idle, Button::new(text)).clicked();
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 let text = RichText::new(full_address(&remote.address)).strong();
                 ui.add(egui::Label::new(text).truncate());
@@ -356,6 +429,11 @@ fn branches(
         });
     });
     ui.add_space(8.0);
+    if o.from.as_ref().is_some_and(|project| project.archived) {
+        let text = t.ac_archived_note;
+        notice(ui, icons::ARCHIVE, colors.info, text, colors, |_| {});
+        ui.add_space(10.0);
+    }
     if let Some(already) = &o.already {
         let text = fill(t.ol_already, &[&name, &already.branch]);
         notice(ui, icons::FOLDER, colors.info, &text, colors, |ui| {
@@ -383,92 +461,115 @@ fn branches(
     }
     ui.label(RichText::new(t.ol_branch).strong());
     let mut found = false;
+    let first = std::mem::take(&mut o.focus);
+    let wanted = |find: &str| {
+        let find = find.trim().to_lowercase();
+        let has = |b: &&String| b.to_lowercase().contains(&find);
+        // The first one of the project comes first.
+        let mut list: Vec<&String> = remote.branches.iter().filter(has).collect();
+        list.sort_by_key(|b| **b != remote.default);
+        list
+    };
+    // The arrows move in the list while one types too.
+    let focused = ui.memory(|m| m.focused());
+    let find_id = egui::Id::unique("vyron-online-branch-find");
+    let mut list = wanted(&o.find);
+    let at = list.iter().position(|b| **b == o.branch);
+    let mut bring = first.then_some(at).flatten();
+    let mut chosen = None;
+    if idle
+        && focused.is_none_or(|f| f == find_id || f == branches_id())
+        && let Some(to) = online_accounts::moved(ui, at, list.len(), 8)
+    {
+        bring = Some(to);
+        chosen = list.get(to).map(|b| (*b).clone());
+    }
     if remote.branches.len() > 8 {
         let field = ui.add(
             TextEdit::singleline(&mut o.find)
+                .id(find_id)
                 .hint_text(t.ol_branch_find)
                 .desired_width(f32::INFINITY),
         );
         found = field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
         field.widget_info(|| WidgetInfo::labeled(Role::TextInput, true, t.ol_branch_find));
+        if first {
+            field.request_focus();
+        }
+        if field.changed() {
+            list = wanted(&o.find);
+            bring = Some(0);
+        }
+    } else if first {
+        ui.memory_mut(|m| m.request_focus(branches_id()));
     }
     ui.add_space(4.0);
-    let wanted = o.find.trim().to_lowercase();
-    // The first one of the project comes first.
-    let mut list: Vec<&String> = remote
-        .branches
-        .iter()
-        .filter(|b| b.to_lowercase().contains(&wanted))
-        .collect();
-    list.sort_by_key(|b| **b != remote.default);
     if list.is_empty() {
         explain(ui, t.ol_branch_none, colors);
     }
-    let mut chosen = None;
     // Enter takes the first one found; once more, it opens it.
     if found && idle && !list.iter().any(|b| **b == o.branch) {
         ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter));
         chosen = list.first().map(|b| (*b).clone());
     }
-    ScrollArea::vertical()
-        .id_salt("vyron-online-branches")
-        .max_height(if o.already.is_some() { 150.0 } else { 280.0 })
-        .auto_shrink([false, true])
-        .show_rows(ui, ROW, list.len(), |ui, range| {
-            for branch in &list[range] {
-                let selected = **branch == o.branch;
-                let size = vec2(ui.available_width(), ROW);
-                let (rect, r) = ui.allocate_exact_size(size, Sense::click());
-                r.widget_info(|| {
-                    WidgetInfo::selected(Role::RadioButton, idle, selected, branch.as_str())
-                });
-                let fill = if selected {
-                    mix(colors.surface, colors.accent, 0.18)
-                } else if r.hovered() {
-                    mix(colors.surface, colors.text, 0.06)
-                } else {
-                    Color32::TRANSPARENT
-                };
-                let painter = ui.painter_at(rect);
-                painter.rect_filled(rect, 6.0, fill);
+    let rows = Rows {
+        id: branches_id(),
+        label: t.ol_branch,
+        count: list.len(),
+        row: ROW,
+        height: if o.already.is_some() { 150.0 } else { 280.0 },
+        shown: bring,
+    };
+    ui.scope(|ui| {
+        rows.show(ui, &mut o.scroll, |ui, i| {
+            let Some(branch) = list.get(i) else {
+                return;
+            };
+            let selected = **branch == o.branch;
+            let name = (Role::RadioButton, branch.as_str());
+            let (rect, r) = online_accounts::row(ui, ROW, name, (selected, idle), colors);
+            let painter = ui.painter_at(rect);
+            painter.text(
+                rect.left_center() + vec2(10.0, 0.0),
+                Align2::LEFT_CENTER,
+                icons::BRANCH,
+                FontId::proportional(13.0),
+                colors.text_muted,
+            );
+            let first = **branch == remote.default;
+            let room = rect.width() - if first { 130.0 } else { 40.0 };
+            let mut line = egui::text::LayoutJob::simple_singleline(
+                (*branch).clone(),
+                FontId::proportional(13.0),
+                colors.text,
+            );
+            line.wrap = egui::text::TextWrapping::truncate_at_width(room.max(20.0));
+            let line = painter.layout_job(line);
+            let at = rect.left_center() + vec2(32.0, -line.size().y / 2.0);
+            painter.galley(at, line, colors.text);
+            if first {
                 painter.text(
-                    rect.left_center() + vec2(10.0, 0.0),
-                    Align2::LEFT_CENTER,
-                    icons::BRANCH,
-                    FontId::proportional(13.0),
-                    colors.text_muted,
+                    rect.right_center() - vec2(10.0, 0.0),
+                    Align2::RIGHT_CENTER,
+                    t.ol_branch_default,
+                    FontId::proportional(11.0),
+                    colors.info,
                 );
-                let first = **branch == remote.default;
-                let room = rect.width() - if first { 130.0 } else { 40.0 };
-                let mut line = egui::text::LayoutJob::simple_singleline(
-                    (*branch).clone(),
-                    FontId::proportional(13.0),
-                    colors.text,
-                );
-                line.wrap = egui::text::TextWrapping::truncate_at_width(room.max(20.0));
-                let line = painter.layout_job(line);
-                let at = rect.left_center() + vec2(32.0, -line.size().y / 2.0);
-                painter.galley(at, line, colors.text);
-                if first {
-                    painter.text(
-                        rect.right_center() - vec2(10.0, 0.0),
-                        Align2::RIGHT_CENTER,
-                        t.ol_branch_default,
-                        FontId::proportional(11.0),
-                        colors.info,
-                    );
-                }
-                if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && idle {
-                    chosen = Some((*branch).clone());
-                }
+            }
+            if r.clicked() && idle {
+                chosen = Some((*branch).clone());
             }
         });
+    });
     if let Some(branch) = chosen {
         o.branch = branch;
         o.already = None;
         o.trouble = None;
     }
     if back {
+        if o.from.is_some() {
+            *ask = Some(Ask::BackToList);
+        }
         o.changed();
     }
 }
@@ -483,11 +584,10 @@ fn bottom(
     colors: &Palette,
 ) {
     if o.working() {
-        let text = match (&o.remote, o.parsed()) {
-            (Some(remote), _) => progress_text(o.progress, &remote.address, t),
-            (None, Ok(address)) => progress_text(o.progress, &address, t),
-            (None, Err(_)) => String::new(),
-        };
+        let text = o
+            .asked_address()
+            .map(|address| progress_text(o.progress, address, t))
+            .unwrap_or_default();
         if working(ui, &text, o.stopping(), t, colors) {
             *ask = Some(Ask::Stop);
         }
@@ -503,7 +603,7 @@ fn bottom(
             let ready = remote.branches.contains(&o.branch);
             // Enter opens it, unless it is for what has the keyboard.
             let entered = ready
-                && ui.memory(|m| m.focused().is_none())
+                && ui.memory(|m| m.focused().is_none_or(|f| f == branches_id()))
                 && ui.input(|i| i.key_pressed(Key::Enter));
             if chrome::primary(ui, ready, text, colors) || entered {
                 *ask = Some(Ask::Open);

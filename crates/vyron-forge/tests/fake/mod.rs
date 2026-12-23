@@ -27,6 +27,20 @@ impl Reply {
         self.headers.push((name, value.into()));
         self
     }
+
+    /// The whole answer, as it is sent.
+    pub fn bytes(&self) -> Vec<u8> {
+        let mut head = format!(
+            "HTTP/1.1 {} Status\r\nContent-Length: {}\r\nConnection: close\r\n",
+            self.status,
+            self.body.len()
+        );
+        for (name, value) in &self.headers {
+            head.push_str(&format!("{name}: {value}\r\n"));
+        }
+        head.push_str("\r\n");
+        [head.as_bytes(), &self.body].concat()
+    }
 }
 
 /// A question the server was asked.
@@ -50,13 +64,17 @@ impl Asked {
                 n => head.extend_from_slice(&buffer[..n]),
             }
         }
-        let head = String::from_utf8_lossy(&head).into_owned();
+        Asked::from_head(&String::from_utf8_lossy(&head))
+    }
+
+    /// The question of this head of a request.
+    pub fn from_head(head: &str) -> Option<Asked> {
         let target = head.split(' ').nth(1)?;
         let (path, query) = target.split_once('?').unwrap_or((target, ""));
         Some(Asked {
             path: path.to_owned(),
             query: query.to_owned(),
-            head: head.clone(),
+            head: head.to_owned(),
         })
     }
 
@@ -118,18 +136,8 @@ impl Server {
                 };
                 saw.lock().unwrap().push(asked.clone());
                 let reply = answer(&asked);
-                let mut head = format!(
-                    "HTTP/1.1 {} Status\r\nContent-Length: {}\r\nConnection: close\r\n",
-                    reply.status,
-                    reply.body.len()
-                );
-                for (name, value) in &reply.headers {
-                    head.push_str(&format!("{name}: {value}\r\n"));
-                }
-                head.push_str("\r\n");
                 // The client may leave before the end of a huge answer.
-                let _ = stream.write_all(head.as_bytes());
-                let _ = stream.write_all(&reply.body);
+                let _ = stream.write_all(&reply.bytes());
             }
         });
         Server { origin, seen, stop }

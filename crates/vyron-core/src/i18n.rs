@@ -6833,6 +6833,200 @@ pub struct Strings {
     pub ol_f_bad_token: &'static str,
     /// Online projects: The work stopped without an answer.
     pub ol_f_unexpected: &'static str,
+    /// Accounts of online projects: The state could not be written: the token is not kept.
+    pub ac_not_written: &'static str,
+    /// Accounts of online projects: The token of a site was forgotten: the site.
+    pub ac_forgotten: &'static str,
+    /// Accounts of online projects: The same, during a publication: the site.
+    pub ac_forgotten_sending: &'static str,
+    /// Accounts of online projects: The keychain did not erase a token: the site.
+    pub ac_refused: &'static str,
+    /// Accounts of online projects: There is no keychain to erase a token from: the site.
+    pub ac_refused_none: &'static str,
+    /// Accounts of online projects: No keychain, though a token was kept.
+    pub ac_f_no_keychain: &'static str,
+    /// Accounts of online projects: A token is known already: the site.
+    pub ac_replaces_token: &'static str,
+    /// Accounts of online projects: Goes to the screen before.
+    pub ac_back: &'static str,
+    /// Accounts of online projects: Where a token is made on GitHub, and its rights.
+    pub ac_rights_github: &'static str,
+    /// Accounts of online projects: The same on GitLab: its rights.
+    pub ac_rights_gitlab: &'static str,
+    /// Accounts of online projects: The same on Gitea and Forgejo: its rights.
+    pub ac_rights_gitea: &'static str,
+    /// Accounts of online projects: Opens the list of the projects of the person.
+    pub ac_choose: &'static str,
+    /// Accounts of online projects: What it is for.
+    pub ac_choose_help: &'static str,
+    /// Accounts of online projects: Opens a project by its address.
+    pub ac_by_address: &'static str,
+    /// Accounts of online projects: The title of the choice of the site.
+    pub ac_site_title: &'static str,
+    /// Accounts of online projects: The field of the address of the site.
+    pub ac_site: &'static str,
+    /// Accounts of online projects: What to write in it.
+    pub ac_site_help: &'static str,
+    /// Accounts of online projects: It is not an address.
+    pub ac_site_bad: &'static str,
+    /// Accounts of online projects: Goes on.
+    pub ac_next: &'static str,
+    /// Accounts of online projects: VYRON finds out what the server is: the site.
+    pub ac_looking: &'static str,
+    /// Accounts of online projects: A token is known already: the site.
+    pub ac_has_token: &'static str,
+    /// Accounts of online projects: Uses it.
+    pub ac_use_token: &'static str,
+    /// Accounts of online projects: The token known does not allow listing.
+    pub ac_cannot_list: &'static str,
+    /// Accounts of online projects: A site whose projects VYRON cannot list.
+    pub ac_not_listed: &'static str,
+    /// Accounts of online projects: The server does not tell what it is: the site.
+    pub ac_unknown: &'static str,
+    /// Accounts of online projects: Where to find it.
+    pub ac_unknown_help: &'static str,
+    /// Accounts of online projects: The field of the address of the server.
+    pub ac_server_at: &'static str,
+    /// Accounts of online projects: When to add a folder.
+    pub ac_server_at_help: &'static str,
+    /// Accounts of online projects: The title of the token: the site.
+    pub ac_token_title: &'static str,
+    /// Accounts of online projects: What a token is.
+    pub ac_token_what: &'static str,
+    /// Accounts of online projects: First step.
+    pub ac_step_page: &'static str,
+    /// Accounts of online projects: Opens the page of the tokens in the browser.
+    pub ac_open_page: &'static str,
+    /// Accounts of online projects: Second step, when the page has the rights chosen.
+    pub ac_step_ticked: &'static str,
+    /// Accounts of online projects: Second step, when the person chooses them.
+    pub ac_step_tick: &'static str,
+    /// Accounts of online projects: What else to choose on GitHub.
+    pub ac_step_github: &'static str,
+    /// Accounts of online projects: The end date of a token.
+    pub ac_step_date: &'static str,
+    /// Accounts of online projects: Third step.
+    pub ac_step_paste: &'static str,
+    /// Accounts of online projects: Connects the account.
+    pub ac_connect: &'static str,
+    /// Accounts of online projects: An account is connected already: the site, its name.
+    pub ac_replaces: &'static str,
+    /// Accounts of online projects: The server is being asked: the site.
+    pub ac_connecting: &'static str,
+    /// Accounts of online projects: The keychain is being read.
+    pub ac_keychain: &'static str,
+    /// Accounts of online projects: The label of the choice of the account.
+    pub ac_account: &'static str,
+    /// Accounts of online projects: Opens the list of the accounts.
+    pub ac_manage: &'static str,
+    /// Accounts of online projects: Reads the list of the projects again.
+    pub ac_refresh: &'static str,
+    /// Accounts of online projects: The field that searches the projects.
+    pub ac_find: &'static str,
+    /// Accounts of online projects: The list is being read.
+    pub ac_loading: &'static str,
+    /// Accounts of online projects: The server is being searched.
+    pub ac_searching: &'static str,
+    /// Accounts of online projects: Why a search is long.
+    pub ac_slow: &'static str,
+    /// Accounts of online projects: Stops it.
+    pub ac_stop: &'static str,
+    /// Accounts of online projects: Reads the next part of the list.
+    pub ac_more: &'static str,
+    /// Accounts of online projects: Goes on with a search.
+    pub ac_more_find: &'static str,
+    /// Accounts of online projects: The token shows no project.
+    pub ac_none: &'static str,
+    /// Accounts of online projects: Nothing has these words: the words.
+    pub ac_none_found: &'static str,
+    /// Accounts of online projects: Nothing has them so far: the words.
+    pub ac_none_yet: &'static str,
+    /// Accounts of online projects: Some projects are missing.
+    pub ac_incomplete: &'static str,
+    /// Accounts of online projects: Why a project can be missing on GitHub.
+    pub ac_github_missing: &'static str,
+    /// Accounts of online projects: A mark: a private project.
+    pub ac_private: &'static str,
+    /// Accounts of online projects: A mark: a project for the members of the site.
+    pub ac_internal: &'static str,
+    /// Accounts of online projects: A mark: an archived project.
+    pub ac_archived: &'static str,
+    /// Accounts of online projects: A mark: an empty project.
+    pub ac_empty: &'static str,
+    /// Accounts of online projects: A mark: the account may not read the files of the project.
+    pub ac_closed: &'static str,
+    /// Accounts of online projects: The account may not read the files of the project chosen.
+    pub ac_f_closed: &'static str,
+    /// Accounts of online projects: What an archived project does not allow.
+    pub ac_archived_note: &'static str,
+    /// Accounts of online projects: What a click on a project does.
+    pub ac_pick: &'static str,
+    /// Accounts of online projects: The token does not allow publishing.
+    pub ac_read_only: &'static str,
+    /// Accounts of online projects: The token only shows public projects.
+    pub ac_public_only: &'static str,
+    /// Accounts of online projects: The address of a project cannot be read.
+    pub ac_f_address: &'static str,
+    /// Accounts of online projects: The title of the accounts.
+    pub ac_accounts: &'static str,
+    /// Accounts of online projects: Connects another site.
+    pub ac_other: &'static str,
+    /// Accounts of online projects: Shows the projects of an account.
+    pub ac_see: &'static str,
+    /// Accounts of online projects: A token without an account.
+    pub ac_bare: &'static str,
+    /// Accounts of online projects: Where a token is: the keychain.
+    pub ac_in_keychain: &'static str,
+    /// Accounts of online projects: Where a token is: the memory.
+    pub ac_in_memory: &'static str,
+    /// Accounts of online projects: Opens the page where the tokens are deleted.
+    pub ac_site_tokens: &'static str,
+    /// Accounts of online projects: Forgets an account.
+    pub ac_forget: &'static str,
+    /// Accounts of online projects: What forgetting does: the site.
+    pub ac_forget_ask: &'static str,
+    /// Accounts of online projects: The keychain is erasing a token.
+    pub ac_forgetting: &'static str,
+    /// Accounts of online projects: The server refuses the token: the site.
+    pub ac_f_token: &'static str,
+    /// Accounts of online projects: The token lacks a right: its name.
+    pub ac_f_right: &'static str,
+    /// Accounts of online projects: The token lacks a right that is not named.
+    pub ac_f_right_unsaid: &'static str,
+    /// Accounts of online projects: Too many requests: the site, how long to wait.
+    pub ac_f_too_many: &'static str,
+    /// Accounts of online projects: The list is not found: the site.
+    pub ac_f_not_found: &'static str,
+    /// Accounts of online projects: The site sends to another one: its address.
+    pub ac_f_moved: &'static str,
+    /// Accounts of online projects: The site sends to another page.
+    pub ac_f_moved_unsaid: &'static str,
+    /// Accounts of online projects: No site has this name: the site.
+    pub ac_f_name: &'static str,
+    /// Accounts of online projects: Nothing answers: the site.
+    pub ac_f_refused: &'static str,
+    /// Accounts of online projects: The site is too slow: the site.
+    pub ac_f_slow: &'static str,
+    /// Accounts of online projects: It does not answer in https: the site.
+    pub ac_f_not_https: &'static str,
+    /// Accounts of online projects: The proxy does not answer, or refuses.
+    pub ac_f_proxy: &'static str,
+    /// Accounts of online projects: It is another software: the site, the software expected.
+    pub ac_f_kind: &'static str,
+    /// Accounts of online projects: Its answer cannot be read: the site.
+    pub ac_f_unreadable: &'static str,
+    /// Accounts of online projects: Something in front of it refuses: the site.
+    pub ac_f_wall: &'static str,
+    /// Accounts of online projects: It answers with an error: the site, the number.
+    pub ac_f_status: &'static str,
+    /// Accounts of online projects: Uses the address the site sends to.
+    pub ac_use_address: &'static str,
+    /// Accounts of online projects: The list shows the project, and Git is refused: the rights.
+    pub ac_f_git: &'static str,
+    /// Accounts of online projects: The same, for a project not found: the project, the rights.
+    pub ac_f_gone: &'static str,
+    /// Accounts of online projects: the guide of the online projects.
+    pub ac_guide: &'static str,
     // End of online projects.
 }
 

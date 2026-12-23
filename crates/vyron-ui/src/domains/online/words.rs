@@ -2,9 +2,15 @@
 //! that can go wrong, and what to do then.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_forge as forge;
 use vyron_git::online::{Address, BadAddress, Fault, Kind, Progress, Step, Why};
+
+/// What the tokens VYRON asks for are to do: the same one lists the
+/// projects, opens them and publishes.
+pub const PURPOSE: forge::Purpose = forge::Purpose::Publish;
 
 /// What stopped the work: the engine, or the keychain before it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,6 +21,8 @@ pub enum Trouble {
     Locked,
     /// The token is not in the keychain any more.
     Forgotten,
+    /// There is no keychain, though a token was put in it another day.
+    NoKeychain,
     /// What was typed is not a whole token.
     BadToken,
     /// Files could not be saved: their names.
@@ -28,6 +36,24 @@ pub enum Trouble {
     Open,
     /// A terminal is in its folder.
     Terminal,
+    /// The server that lists the projects.
+    Forge {
+        /// What it said, or why it did not.
+        fault: forge::Fault,
+        /// Its name.
+        host: String,
+        /// Its software, once known.
+        kind: Option<forge::Kind>,
+    },
+    /// The address of a project of the list is not one Git can be given.
+    Address,
+    /// The list shows a project, and the token does not read its files: the
+    /// rights it takes.
+    Git(String),
+    /// The same, or it is not there any more: the project, and the rights.
+    Gone(String, String),
+    /// The account sees the project chosen in the list, and not its files.
+    Closed,
     /// The task ended without an answer.
     Lost,
 }
@@ -46,7 +72,14 @@ impl Trouble {
             Trouble::Fault(Fault::SignIn | Fault::Forbidden | Fault::NotFound | Fault::NoToken)
                 | Trouble::Locked
                 | Trouble::Forgotten
+                | Trouble::NoKeychain
                 | Trouble::BadToken
+                | Trouble::Git(_)
+                | Trouble::Gone(..)
+                | Trouble::Forge {
+                    fault: forge::Fault::BadToken | forge::Fault::MissingRight { .. },
+                    ..
+                }
         )
     }
 
@@ -56,15 +89,91 @@ impl Trouble {
             Trouble::Fault(fault) => fault_text(fault, t),
             Trouble::Locked => t.ol_f_locked.to_owned(),
             Trouble::Forgotten => t.ol_f_forgotten.to_owned(),
+            Trouble::NoKeychain => t.ac_f_no_keychain.to_owned(),
             Trouble::BadToken => t.ol_f_bad_token.to_owned(),
             Trouble::Unsaved(names) => fill(t.ol_unsaved, &[names]),
             Trouble::Work => t.ol_again_work.to_owned(),
             Trouble::Inside(folders) => fill(t.ol_again_inside, &[folders]),
             Trouble::Open => t.ol_again_unsaved.to_owned(),
             Trouble::Terminal => t.ol_again_terminal.to_owned(),
+            Trouble::Forge { fault, host, kind } => forge_text(fault, host, *kind, t),
+            Trouble::Address => t.ac_f_address.to_owned(),
+            Trouble::Git(needs) => fill(t.ac_f_git, &[needs]),
+            Trouble::Gone(project, needs) => fill(t.ac_f_gone, &[project, needs]),
+            Trouble::Closed => t.ac_f_closed.to_owned(),
             Trouble::Lost => t.ol_f_unexpected.to_owned(),
         }
     }
+}
+
+/// The sentence of a fault of the server that lists the projects. Every case
+/// is written: a new one stops the build here.
+pub fn forge_text(
+    fault: &forge::Fault,
+    host: &str,
+    kind: Option<forge::Kind>,
+    t: &'static Strings,
+) -> String {
+    use forge::{Fault as F, Why as W};
+    match fault {
+        F::BadAddress => t.ac_site_bad.to_owned(),
+        F::NotSecure => t.ol_bad_not_secure.to_owned(),
+        F::BadToken => fill(t.ac_f_token, &[&host]),
+        F::MissingRight { needs: Some(right) } => fill(t.ac_f_right, &[right]),
+        F::MissingRight { needs: None } => t.ac_f_right_unsaid.to_owned(),
+        F::TooMany { wait } => fill(t.ac_f_too_many, &[&host, &wait_text(*wait)]),
+        F::NotFound => fill(t.ac_f_not_found, &[&host]),
+        F::Moved { to: Some(to) } => fill(t.ac_f_moved, &[to]),
+        F::Moved { to: None } => t.ac_f_moved_unsaid.to_owned(),
+        F::Unreachable(W::Name) => fill(t.ac_f_name, &[&host]),
+        F::Unreachable(W::Refused) => fill(t.ac_f_refused, &[&host]),
+        F::Unreachable(W::Slow) => fill(t.ac_f_slow, &[&host]),
+        F::Unreachable(W::Certificate) => t.ol_f_certificate.to_owned(),
+        F::Unreachable(W::NotSecure) => fill(t.ac_f_not_https, &[&host]),
+        F::Unreachable(W::Proxy) => t.ac_f_proxy.to_owned(),
+        F::Unreachable(W::Other) => t.ol_f_network.to_owned(),
+        F::NotThisServer => {
+            let software = kind.map_or("Git", forge::Kind::name);
+            fill(t.ac_f_kind, &[&host, &software])
+        }
+        F::Unreadable => fill(t.ac_f_unreadable, &[&host]),
+        F::Status(401 | 403) => fill(t.ac_f_wall, &[&host]),
+        F::Status(status) => fill(t.ac_f_status, &[&host, status]),
+    }
+}
+
+/// How long to wait, rounded up: `45 s`, `3 min`, `2 h`.
+pub fn wait_text(wait: Duration) -> String {
+    let seconds = wait.as_millis().div_ceil(1000).max(1);
+    match seconds {
+        0..60 => format!("{seconds} s"),
+        60..3600 => format!("{} min", seconds.div_ceil(60)),
+        _ => format!("{} h", seconds.div_ceil(3600)),
+    }
+}
+
+/// The software of a server, as Git is told it.
+pub fn git_kind(kind: forge::Kind) -> Kind {
+    match kind {
+        forge::Kind::GitHub => Kind::GitHub,
+        forge::Kind::GitLab => Kind::GitLab,
+        forge::Kind::Gitea => Kind::Gitea,
+    }
+}
+
+/// The software of a host, when VYRON can list its projects.
+pub fn forge_kind(kind: Kind) -> Option<forge::Kind> {
+    match kind {
+        Kind::GitHub => Some(forge::Kind::GitHub),
+        Kind::GitLab => Some(forge::Kind::GitLab),
+        Kind::Gitea => Some(forge::Kind::Gitea),
+        Kind::Bitbucket | Kind::BitbucketServer | Kind::Azure | Kind::Other => None,
+    }
+}
+
+/// The rights a token takes there, one after the other.
+pub fn needs(kind: forge::Kind) -> String {
+    forge::boxes(kind, PURPOSE).join(", ")
 }
 
 /// The sentence of a fault.
@@ -156,14 +265,18 @@ pub fn kind_name(kind: Kind, t: &'static Strings) -> &'static str {
     }
 }
 
-/// The rights a token needs there, and where it is made.
-pub fn rights(kind: Kind, t: &'static Strings) -> &'static str {
-    match kind {
-        Kind::GitHub => t.ol_rights_github,
-        Kind::GitLab => t.ol_rights_gitlab,
-        Kind::Gitea => t.ol_rights_gitea,
-        _ => t.ol_rights_other,
-    }
+/// The rights a token needs there, and where it is made. They are those that
+/// list the projects too: the same token serves for both.
+pub fn rights(kind: Kind, t: &'static Strings) -> String {
+    let Some(kind) = forge_kind(kind) else {
+        return t.ol_rights_other.to_owned();
+    };
+    let text = match kind {
+        forge::Kind::GitHub => t.ac_rights_github,
+        forge::Kind::GitLab => t.ac_rights_gitlab,
+        forge::Kind::Gitea => t.ac_rights_gitea,
+    };
+    fill(text, &[&needs(kind)])
 }
 
 /// What takes time, and how much of it is done.
@@ -195,4 +308,100 @@ pub fn list(paths: &[PathBuf]) -> String {
 /// A path of the project, written the same on every system.
 pub fn shown(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vyron_core::Locale;
+
+    #[test]
+    fn every_fault_has_a_sentence() {
+        use forge::{Fault as F, Why as W};
+        let mut faults = vec![
+            F::BadAddress,
+            F::NotSecure,
+            F::BadToken,
+            F::MissingRight { needs: None },
+            F::MissingRight {
+                needs: Some("read_api"),
+            },
+            F::TooMany {
+                wait: Duration::from_secs(90),
+            },
+            F::NotFound,
+            F::Moved { to: None },
+            F::Moved {
+                to: Some("https://git.example.org".to_owned()),
+            },
+            F::NotThisServer,
+            F::Unreadable,
+            F::Status(403),
+            F::Status(502),
+        ];
+        let whys = [
+            W::Name,
+            W::Refused,
+            W::Slow,
+            W::Certificate,
+            W::NotSecure,
+            W::Proxy,
+            W::Other,
+        ];
+        faults.extend(whys.map(F::Unreachable));
+        for locale in Locale::ALL {
+            let t = locale.strings();
+            let mut said = Vec::new();
+            for fault in &faults {
+                let trouble = Trouble::Forge {
+                    fault: fault.clone(),
+                    host: "git.example.com".to_owned(),
+                    kind: Some(forge::Kind::GitLab),
+                };
+                let text = trouble.text(t);
+                assert!(
+                    !text.is_empty() && !text.contains("{}"),
+                    "{fault:?}: {text}"
+                );
+                assert!(!said.contains(&text), "{fault:?}: {text}");
+                said.push(text);
+            }
+            for trouble in [
+                Trouble::Address,
+                Trouble::Git("read_api".into()),
+                Trouble::Gone("nora/app".into(), "read_api".into()),
+                Trouble::NoKeychain,
+                Trouble::Closed,
+            ] {
+                let text = trouble.text(t);
+                assert!(!text.is_empty() && !text.contains("{}"), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_wait_is_told_in_few_figures_and_never_too_short() {
+        for (millis, said) in [
+            (0, "1 s"),
+            (44_100, "45 s"),
+            (59_900, "1 min"),
+            (90_000, "2 min"),
+            (3_600_000, "1 h"),
+            (3_601_000, "2 h"),
+        ] {
+            assert_eq!(wait_text(Duration::from_millis(millis)), said);
+        }
+    }
+
+    #[test]
+    fn the_rights_told_are_those_the_list_takes() {
+        for locale in Locale::ALL {
+            for kind in forge::Kind::ALL {
+                let text = rights(git_kind(kind), locale.strings());
+                for right in forge::boxes(kind, PURPOSE) {
+                    assert!(text.contains(right), "{text}");
+                }
+            }
+        }
+    }
 }

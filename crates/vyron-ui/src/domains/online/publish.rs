@@ -72,6 +72,9 @@ pub(crate) struct Publishing {
     /// Where the work is.
     pub progress: Option<Progress>,
     job: Option<Task<Answer, Progress>>,
+    /// The number of that task, and whether it signs in with a token.
+    turn: u64,
+    with_token: bool,
 }
 
 /// Where the window is.
@@ -183,6 +186,11 @@ impl Publishing {
     /// Whether what runs was asked to stop.
     pub fn stopping(&self) -> bool {
         self.job.as_ref().is_some_and(Task::stopping)
+    }
+
+    /// Whether what is leaving has a token.
+    pub(super) fn sends_token(&self) -> bool {
+        self.job.is_some() && self.stage == Stage::Sending && self.with_token
     }
 
     /// Asks what runs to stop.
@@ -506,6 +514,17 @@ impl Workbench {
         stage: Stage,
         work: impl FnOnce(&mut Copy, &Worker<Progress>) -> Reply + Send + 'static,
     ) {
+        self.online_task_as(stage, false, work);
+    }
+
+    /// The same, for a task that may sign in with a token.
+    fn online_task_as(
+        &mut self,
+        stage: Stage,
+        with_token: bool,
+        work: impl FnOnce(&mut Copy, &Worker<Progress>) -> Reply + Send + 'static,
+    ) {
+        let turn = self.online.turn;
         let Some(p) = &mut self.online.project else {
             return;
         };
@@ -514,6 +533,8 @@ impl Workbench {
         };
         p.publishing.stage = stage;
         p.publishing.progress = None;
+        p.publishing.turn = turn;
+        p.publishing.with_token = with_token;
         p.publishing.job = Some(Task::spawn(
             "vyron-online-publish",
             &self.repaint,
@@ -573,13 +594,19 @@ impl Workbench {
             return;
         };
         let Some(way) = w.sign_in.way(&p.address, &self.online, &self.state) else {
+            // The token was forgotten since the check.
+            if let Some(p) = &mut self.online.project {
+                p.publishing.back();
+                p.publishing.sign_in_open = true;
+            }
             return;
         };
         let keys = self.config.keys.clone();
         let address = p.address.clone();
-        self.online_task(Stage::Sending, move |copy, w| {
-            let access = match way.access(&address, &keys) {
-                Ok(access) => access,
+        let turn = self.online_turn();
+        self.online_task_as(Stage::Sending, way.is_token(), move |copy, w| {
+            let (access, used) = match way.access(&address, &keys) {
+                Ok(both) => both,
                 Err(e) => return Reply::Stopped(e),
             };
             let sent = copy.publish(review.confirm(), &access, &mut |p| {
@@ -587,7 +614,7 @@ impl Workbench {
                 !w.stopped()
             });
             let accepted =
-                matches!(sent, Sent::Done(_)).then(|| way.accepted(&address, access, &keys));
+                matches!(sent, Sent::Done(_)).then(|| Accepted::new(&address, turn, used));
             Reply::Sent(Some(sent), accepted)
         });
     }
@@ -611,9 +638,10 @@ impl Workbench {
             .unwrap_or_else(|| self.online.usual_way(p.address.origin(), &self.state));
         let keys = self.config.keys.clone();
         let address = p.address.clone();
-        self.online_task(Stage::Sending, move |copy, w| {
-            let access = match way.access(&address, &keys) {
-                Ok(access) => access,
+        let turn = self.online_turn();
+        self.online_task_as(Stage::Sending, way.is_token(), move |copy, w| {
+            let (access, used) = match way.access(&address, &keys) {
+                Ok(both) => both,
                 Err(e) => return Reply::Stopped(e),
             };
             let sent = copy.settle(&access, &mut |p| {
@@ -621,7 +649,7 @@ impl Workbench {
                 !w.stopped()
             });
             let known = !matches!(sent, Some(Sent::Unsure(Some(_))));
-            let accepted = known.then(|| way.accepted(&address, access, &keys));
+            let accepted = known.then(|| Accepted::new(&address, turn, used));
             Reply::Sent(sent, accepted)
         });
     }
@@ -713,8 +741,13 @@ impl Workbench {
                     w.back();
                 }
                 w.sign_in_open |= trouble.is_sign_in();
-                w.sign_in.other |= trouble == Trouble::Forgotten;
+                let forgotten = trouble == Trouble::Forgotten;
+                w.sign_in.other |= forgotten || trouble == Trouble::NoKeychain;
                 w.trouble = Some(trouble);
+                if forgotten {
+                    let (origin, turn) = (p.address.origin().to_owned(), w.turn);
+                    self.online_token_gone(&origin, turn);
+                }
             }
             Reply::Decided(Ok(Some(done))) => {
                 self.online_arrived(None);
@@ -728,6 +761,9 @@ impl Workbench {
             Reply::Decided(Err(fault)) => w.stage = Stage::Unsure(Some(fault)),
             Reply::Sent(sent, accepted) => {
                 if let Some(accepted) = accepted {
+                    // Known from now on: not in a field any more.
+                    w.sign_in.text.clear();
+                    w.sign_in.other = false;
                     self.online_accept(accepted);
                 }
                 self.online_answered(sent, pending);

@@ -7,7 +7,7 @@
 
 use crate::http::Api;
 use crate::project::{Raw, Words, entries, text};
-use crate::{Account, Address, Cursor, Fault, Forge, May, Page, Rights, Visibility};
+use crate::{Account, Address, Cursor, Fault, Files, Forge, May, Page, Rights, Visibility};
 use serde::Deserialize;
 
 pub(crate) struct GitHub {
@@ -48,6 +48,12 @@ impl From<Repo> for Raw {
                 _ => Visibility::Private,
             },
             archived: repo.archived,
+            // An empty project has the name of a branch too: Git says it.
+            files: if repo.default_branch.is_none() {
+                Files::Empty
+            } else {
+                Files::Here
+            },
             branch: repo.default_branch,
             updated: repo.pushed_at,
         }
@@ -108,9 +114,14 @@ impl Forge for GitHub {
     /// The search of GitHub covers the whole site, or the owners one names:
     /// it does not know "my projects". The words are looked for in the list
     /// itself, that has them all and is not limited to 30 requests a minute.
-    fn projects(&self, find: &str, after: Option<Cursor>) -> Result<Page, Fault> {
+    fn projects(
+        &self,
+        find: &str,
+        after: Option<Cursor>,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<Page, Fault> {
         let words = Words::new(find);
-        words.search(after, |number| self.page(number, &words))
+        words.search(after, go_on, |number| self.page(number, &words))
     }
 }
 

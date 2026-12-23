@@ -8,6 +8,7 @@ mod editors;
 mod explorer;
 mod menus;
 pub(crate) mod online;
+mod online_accounts;
 mod online_publish;
 mod palette_items;
 mod settings;

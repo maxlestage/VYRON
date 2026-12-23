@@ -54,6 +54,8 @@ pub fn show(
     add: impl FnOnce(&mut Ui),
 ) -> Header {
     let mut header = Header::default();
+    // Escape closes an open drop-down list, and not the window behind it.
+    let list_open = egui::Popup::is_any_open(ctx);
     let frame = ctx.cumulative_frame_nr();
     ctx.data_mut(|d| d.insert_temp(last_shown(), frame));
     let screen = ctx.content_rect();
@@ -115,7 +117,7 @@ pub fn show(
                     add(ui);
                 });
         });
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if !list_open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
         header.close = true;
     }
     header

@@ -6,45 +6,137 @@ use crate::common::*;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable, by};
 use host::{Folder, Host, Mood, Server, can_serve, told};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 use vyron_core::CommandId;
 use vyron_git::online::{Access, Address, Copy};
-use vyron_settings::{MemoryVault, Paths};
+use vyron_settings::{MemoryVault, Paths, Vault};
 use vyron_ui::{Options, Workbench};
 
 #[path = "../../../vyron-git/tests/online/host.rs"]
 #[allow(dead_code)]
-mod host;
+pub(super) mod host;
 
-type Window = Harness<'static, Workbench>;
+pub(super) type Window = Harness<'static, Workbench>;
 
 /// A host, and where VYRON keeps its things.
-struct Bench {
-    host: Host,
-    place: Folder,
-    vault: Arc<MemoryVault>,
+pub(super) struct Bench {
+    pub(super) host: Host,
+    pub(super) place: Folder,
+    pub(super) vault: Arc<MemoryVault>,
+    /// The keychain in its place, when a test looks at what is done to it.
+    pub(super) watched: Option<Arc<Watched>>,
+}
+
+/// A keychain that says what it was asked, and can refuse or wait.
+#[derive(Default)]
+pub(super) struct Watched {
+    keys: Mutex<BTreeMap<String, String>>,
+    asked: Mutex<Vec<&'static str>>,
+    pub(super) refuses: AtomicBool,
+    /// It waits before it writes, as for a person asked for a password.
+    waits: Mutex<bool>,
+    told: Condvar,
+}
+
+impl Watched {
+    /// It waits until what this gives goes away: with the test, at the end.
+    pub(super) fn hold(self: &Arc<Watched>) -> Waiting {
+        *self.waits.lock().unwrap() = true;
+        Waiting(self.clone())
+    }
+
+    /// How many times it was asked this.
+    pub(super) fn times(&self, what: &str) -> usize {
+        let asked = self.asked.lock().unwrap();
+        asked.iter().filter(|a| **a == what).count()
+    }
+
+    /// What it was asked to write, in order.
+    pub(super) fn orders(&self) -> Vec<&'static str> {
+        let asked = self.asked.lock().unwrap();
+        asked.iter().filter(|a| **a != "read").copied().collect()
+    }
+
+    pub(super) fn holds(&self) -> Vec<String> {
+        self.keys.lock().unwrap().values().cloned().collect()
+    }
+}
+
+pub(super) struct Waiting(Arc<Watched>);
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        if let Ok(mut waits) = self.0.waits.lock() {
+            *waits = false;
+        }
+        self.0.told.notify_all();
+    }
+}
+
+impl Vault for Watched {
+    fn available(&self) -> bool {
+        true
+    }
+
+    fn get(&self, provider: &str) -> Result<Option<String>, String> {
+        self.asked.lock().unwrap().push("read");
+        Ok(self.keys.lock().unwrap().get(provider).cloned())
+    }
+
+    fn set(&self, provider: &str, key: Option<&str>) -> Result<(), String> {
+        let what = if key.is_some() { "keep" } else { "forget" };
+        self.asked.lock().unwrap().push(what);
+        let waits = self.waits.lock().unwrap();
+        let limit = Duration::from_secs(20);
+        drop(self.told.wait_timeout_while(waits, limit, |w| *w).unwrap());
+        if self.refuses.load(Ordering::SeqCst) {
+            return Err("no".into());
+        }
+        let mut keys = self.keys.lock().unwrap();
+        match key {
+            Some(key) => keys.insert(provider.to_owned(), key.to_owned()),
+            None => keys.remove(provider),
+        };
+        Ok(())
+    }
 }
 
 impl Bench {
-    fn new(name: &str) -> Bench {
+    pub(super) fn new(name: &str) -> Bench {
         Bench {
             host: Host::new(name, &[("src/lib.rs", b"pub fn one() {}\n")]),
             place: Folder::new(name),
             vault: Arc::new(MemoryVault::default()),
+            watched: None,
         }
     }
 
-    fn paths(&self) -> Paths {
+    /// With a keychain that is looked at.
+    pub(super) fn watched(name: &str) -> (Bench, Arc<Watched>) {
+        let vault = Arc::new(Watched::default());
+        let mut bench = Bench::new(name);
+        bench.watched = Some(vault.clone());
+        (bench, vault)
+    }
+
+    pub(super) fn paths(&self) -> Paths {
         Paths::under(&self.place.0.join("config"), &self.place.0.join("data"))
     }
 
     /// A window of VYRON, as the app opens it.
-    fn window(&self) -> Window {
+    pub(super) fn window(&self) -> Window {
+        let vault: Arc<dyn Vault> = match &self.watched {
+            Some(vault) => vault.clone(),
+            None => self.vault.clone(),
+        };
         let mut h = harness(
             Options {
                 paths: Some(self.paths()),
-                vault: Some(self.vault.clone()),
+                vault: Some(vault),
                 trust_folders: true,
                 ..Options::default()
             },
@@ -55,7 +147,7 @@ impl Bench {
     }
 
     /// A window with the project open on `main`.
-    fn opened(&self) -> Window {
+    pub(super) fn opened(&self) -> Window {
         let mut h = self.window();
         let address = Address::for_tests(&self.host.bare());
         h.state_mut().open_online(address, "main", Access::Own);
@@ -66,7 +158,7 @@ impl Bench {
     }
 
     /// Another window, later, with the same project.
-    fn again(&self) -> Window {
+    pub(super) fn again(&self) -> Window {
         let mut h = self.window();
         h.state_mut().open_folder(self.folder());
         settle(&mut h);
@@ -75,14 +167,14 @@ impl Bench {
     }
 
     /// The folder of the only copy.
-    fn folder(&self) -> PathBuf {
+    pub(super) fn folder(&self) -> PathBuf {
         let list = Copy::list(&self.paths().online);
         assert_eq!(list.len(), 1);
         list[0].folder.clone()
     }
 
     /// Whatever this computer says, Git knows Nora in the copy.
-    fn known_to_git(&self) {
+    pub(super) fn known_to_git(&self) {
         let folder = self.folder();
         let config = |key, value| told(&self.host.home.0, &folder, &["config", key, value]);
         config("user.name", "Nora Petit");
@@ -90,7 +182,7 @@ impl Bench {
     }
 
     /// Writes in the open project, and saves it.
-    fn change(&self, h: &mut Window, text: &str) {
+    pub(super) fn change(&self, h: &mut Window, text: &str) {
         let path = self.folder().join("src/lib.rs");
         h.state_mut().open_path(path);
         settle(h);
@@ -101,14 +193,25 @@ impl Bench {
     }
 }
 
-fn click(h: &mut Window, label: &str) {
-    h.get(by().role(egui::Role::Button).label_contains(label))
-        .click();
-    h.run_steps(2);
+pub(super) fn click(h: &mut Window, label: &str) {
+    press(h, label);
     settle(h);
 }
 
-fn write(h: &mut Window, field: &str, text: &str) {
+/// Clicks, and waits for nothing: something is held.
+pub(super) fn press(h: &mut Window, label: &str) {
+    h.get(by().role(egui::Role::Button).label_contains(label))
+        .click();
+    h.run_steps(2);
+}
+
+pub(super) fn write(h: &mut Window, field: &str, text: &str) {
+    enter(h, field, text);
+    settle(h);
+}
+
+/// Writes, and waits for nothing.
+pub(super) fn enter(h: &mut Window, field: &str, text: &str) {
     let find = |h: &Window| {
         h.query_all_by_label(field)
             .find(|n| {
@@ -128,17 +231,16 @@ fn write(h: &mut Window, field: &str, text: &str) {
     h.run_steps(2);
     h.event(egui::Event::Text(text.to_owned()));
     h.run_steps(2);
-    settle(h);
 }
 
 /// Closes the window in front.
-fn close(h: &mut Window) {
+pub(super) fn close(h: &mut Window) {
     h.key_press(egui::Key::Escape);
     h.run_steps(2);
     settle(h);
 }
 
-fn sees(h: &Window, text: &str) -> bool {
+pub(super) fn sees(h: &Window, text: &str) -> bool {
     h.query_all_by_label_contains(text).count() > 0
 }
 
@@ -161,7 +263,7 @@ fn drawn(h: &Window) -> String {
     found
 }
 
-fn message(h: &Window) -> String {
+pub(super) fn message(h: &Window) -> String {
     h.state()
         .message()
         .map(|m| m.text.clone())
@@ -444,7 +546,7 @@ fn a_secret_and_a_private_file_are_told_before_they_leave() {
 }
 
 /// Everything VYRON wrote, but the copies of the projects.
-fn written(place: &Path, but: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+pub(super) fn written(place: &Path, but: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut found = Vec::new();
     let mut left = vec![place.to_path_buf()];
     while let Some(dir) = left.pop() {
@@ -463,7 +565,7 @@ fn written(place: &Path, but: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     found
 }
 
-fn holds(bytes: &[u8], text: &str) -> bool {
+pub(super) fn holds(bytes: &[u8], text: &str) -> bool {
     bytes.windows(text.len()).any(|w| w == text.as_bytes())
 }
 
@@ -679,7 +781,7 @@ fn a_project_already_here_is_resumed_or_taken_again() {
 }
 
 /// Opens the window that publishes.
-fn publish(h: &mut Window) {
+pub(super) fn publish(h: &mut Window) {
     h.state_mut().run(CommandId::PublishOnline);
     h.run();
     settle(h);
@@ -747,7 +849,7 @@ fn enter_alone_opens_a_project() {
     assert!(h.state().title().contains("app · part-7"));
 }
 
-fn made_up_token() -> String {
+pub(super) fn made_up_token() -> String {
     format!("token-of-{}", "nora".repeat(4))
 }
 
@@ -894,6 +996,8 @@ fn the_window_closed_at_the_check_opens_again_at_the_choice() {
     close(&mut h);
     publish(&mut h);
     assert!(sees(&h, "Where to publish?"));
+    // They are read once the choice is there.
+    settle(&mut h);
     // The differences are there, over the editor that has the line too.
     assert!(drawn(&h).matches("// Nora").count() > 1);
     click(&mut h, "Check before publishing");
@@ -981,14 +1085,6 @@ fn a_token_the_keychain_keeps_is_not_said_to_be_forgotten() {
     let token = made_up_token();
     let server = Server::new(&bench.host, "git", &token);
     drop(with_token(&bench, &server, &token));
-    let forget = |bench: &Bench| {
-        let mut h = bench.window();
-        h.state_mut().run(CommandId::OpenOnlineProject);
-        h.run();
-        write(&mut h, "Address of the project", &server.url("app.git"));
-        click(&mut h, "Forget it");
-        (message(&h), h.state().remembered().git_tokens.len())
-    };
     let keys = bench.vault.keys.lock().unwrap().clone();
     assert_eq!(keys.len(), 1);
     bench.vault = Arc::new(MemoryVault {
@@ -996,17 +1092,577 @@ fn a_token_the_keychain_keeps_is_not_said_to_be_forgotten() {
         refuses: true,
         ..MemoryVault::default()
     });
-    let (says, known) = forget(&bench);
-    assert!(says.contains("it still holds this token"), "{says}");
-    assert_eq!(known, 1, "it can be asked again");
+    let mut h = bench.window();
+    h.state_mut().run(CommandId::OpenOnlineProject);
+    h.run();
+    write(&mut h, "Address of the project", &server.url("app.git"));
+    click(&mut h, "Forget it");
+    let says = message(&h);
+    assert!(says.contains("would not erase it"), "{says}");
+    assert_eq!(h.state().remembered().git_tokens.len(), 1);
+    assert_eq!(h.state().remembered().git_to_forget.len(), 1);
+    drop(h);
     bench.vault = Arc::new(MemoryVault {
         keys: std::sync::Mutex::new(keys),
         ..MemoryVault::default()
     });
-    let (says, known) = forget(&bench);
-    assert!(says.contains("Token forgotten."), "{says}");
-    assert_eq!(known, 0);
+    // Another day, the window erases it by itself when it opens.
+    let mut h = bench.window();
+    assert_eq!(bench.vault.keys.lock().unwrap().len(), 1);
+    h.state_mut().run(CommandId::OpenOnlineProject);
+    h.run();
+    settle(&mut h);
+    assert!(h.state().remembered().git_tokens.is_empty());
+    assert!(h.state().remembered().git_to_forget.is_empty());
     assert!(bench.vault.keys.lock().unwrap().is_empty());
+}
+
+/// A window opened on the choice of the branch, with the token kept.
+fn with_branches(bench: &Bench, server: &Server, token: &str) -> Window {
+    let mut h = bench.window();
+    start(&mut h, server);
+    h.get_by_label("An access token").click();
+    h.run_steps(2);
+    enter(&mut h, "Token", token);
+    press(&mut h, "See the branches");
+    until(&mut h, "the branches", |wb| !wb.is_busy() || kept(wb) == 1);
+    h.run_steps(2);
+    assert!(sees(&h, "Open app, branch main"), "{}", message(&h));
+    h
+}
+
+/// Unticks the box that keeps the token.
+pub(super) fn do_not_keep(h: &mut Window) {
+    let label = "Keep it in the keychain of this computer";
+    // It can be under the bottom of the window.
+    h.get_by_label(label).scroll_to_me();
+    h.run_steps(4);
+    h.get_by_label(label).click();
+    h.run_steps(2);
+    assert!(sees(h, "VYRON will forget it when it closes."));
+}
+
+/// A window opened on the choice of the branch, with a token that is not
+/// kept.
+fn for_the_session(bench: &Bench, server: &Server, token: &str) -> Window {
+    let mut h = bench.window();
+    start(&mut h, server);
+    h.get_by_label("An access token").click();
+    h.run_steps(2);
+    enter(&mut h, "Token", token);
+    do_not_keep(&mut h);
+    click(&mut h, "See the branches");
+    assert!(sees(&h, "Open app, branch main"), "{}", message(&h));
+    h
+}
+
+/// What was sent to sign in since `before`.
+fn sent_since(server: &Server, before: usize) -> Vec<Option<String>> {
+    let seen = server.seen();
+    let seen = seen[before..].iter();
+    seen.map(|s| s.authorization.clone()).collect()
+}
+
+/// The window that opens a project, at the address of this server.
+fn start(h: &mut Window, server: &Server) {
+    h.state_mut().run(CommandId::OpenOnlineProject);
+    h.run_steps(2);
+    enter(h, "Address of the project", &server.url("app.git"));
+}
+
+/// How many tokens the keychain has, as the state says.
+fn kept(wb: &Workbench) -> usize {
+    wb.remembered().git_tokens.len()
+}
+
+#[test]
+fn an_arrow_takes_the_first_branch_found() {
+    if !can_serve() {
+        return;
+    }
+    let (bench, _vault) = Bench::watched("arrow");
+    let token = made_up_token();
+    let server = Server::new(&bench.host, "git", &token);
+    for n in 1..=9 {
+        let branch = format!("part-{n}");
+        let bare = bench.host.bare();
+        told(&bench.host.home.0, &bare, &["branch", &branch, "main"]);
+    }
+    let mut h = for_the_session(&bench, &server, &token);
+    let press = |h: &mut Window, key| {
+        h.key_press(key);
+        h.run_steps(2);
+        settle(h);
+    };
+    // The one chosen is not among them.
+    write(&mut h, "Find a branch", "part");
+    press(&mut h, egui::Key::ArrowDown);
+    assert!(sees(&h, "Open app, branch part-1"));
+    press(&mut h, egui::Key::ArrowDown);
+    assert!(sees(&h, "Open app, branch part-2"));
+}
+
+/// The person had nothing more to do, and nothing is left.
+fn nothing_left(h: &Window, vault: &Watched) {
+    assert!(vault.holds().is_empty());
+    assert!(h.state().remembered().git_tokens.is_empty());
+    assert!(h.state().remembered().git_to_forget.is_empty());
+}
+
+/// A publication that waits on the server, with a token just typed in it.
+pub(super) fn sending(h: &mut Window, server: &Server, token: &str) {
+    publish(h);
+    write(h, "What did you change?", "By token");
+    click(h, "Sign-in");
+    click(h, "Give another one");
+    write(h, "Token", token);
+    click(h, "Check before publishing");
+    server.set(Mood::Holds);
+    press(h, "branch by-token");
+    let sent = std::time::Instant::now();
+    while !server.seen().iter().any(|s| is_push(&s.line)) {
+        assert!(sent.elapsed() < Duration::from_secs(10), "nothing leaves");
+        h.run_steps(1);
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+}
+
+fn is_push(line: &str) -> bool {
+    line.starts_with("POST") && line.contains("receive-pack")
+}
+
+#[test]
+fn a_token_the_keychain_keeps_is_not_used_any_more() {
+    if !can_serve() {
+        return;
+    }
+    let (bench, vault) = Bench::watched("refused-token");
+    let token = made_up_token();
+    let server = Server::new(&bench.host, "git", &token);
+    drop(with_token(&bench, &server, &token));
+    let mut h = bench.window();
+    start(&mut h, &server);
+    vault.refuses.store(true, Ordering::SeqCst);
+    click(&mut h, "Forget it");
+    assert!(message(&h).contains("it is still there"), "{}", message(&h));
+    assert_eq!(vault.holds(), [token.as_str()]);
+    // The keychain opens again: the token is there, and is not read.
+    vault.refuses.store(false, Ordering::SeqCst);
+    let (reads, requests) = (vault.times("read"), server.seen().len());
+    assert!(!sees(&h, "Forget it"));
+    click(&mut h, "See the branches");
+    assert!(!sees(&h, "Open app"));
+    assert_eq!(vault.times("read"), reads);
+    assert_eq!(server.seen().len(), requests);
+    drop(h);
+    // The next day, it goes when the window opens.
+    let mut h = bench.window();
+    assert_eq!(vault.holds().len(), 1);
+    h.state_mut().run(CommandId::OpenOnlineProject);
+    h.run();
+    settle(&mut h);
+    nothing_left(&h, &vault);
+}
+
+#[test]
+fn forgetting_does_not_cut_what_is_being_sent() {
+    if !can_serve() {
+        return;
+    }
+    let (bench, vault) = Bench::watched("sending");
+    let token = made_up_token();
+    let server = Server::new(&bench.host, "git", &token);
+    let mut h = with_token(&bench, &server, &token);
+    bench.change(&mut h, "// Nora\n");
+    sending(&mut h, &server, &token);
+    start(&mut h, &server);
+    press(&mut h, "Forget it");
+    until(&mut h, "the keychain", |_| vault.holds().is_empty());
+    until(&mut h, "the state", |wb| kept(wb) == 0);
+    assert!(
+        message(&h).contains("The publication under way ends"),
+        "{}",
+        message(&h)
+    );
+    // It arrives, and brings nothing back.
+    server.set(Mood::Good);
+    settle(&mut h);
+    assert!(bench.host.has("by-token"));
+    nothing_left(&h, &vault);
+    assert_eq!(vault.orders(), ["keep", "forget"]);
+    assert!(!sees(&h, "Forget it"), "it is still in memory");
+}
+
+#[test]
+fn a_publication_that_ends_after_forgetting_brings_nothing_back() {
+    if !can_serve() {
+        return;
+    }
+    let (bench, vault) = Bench::watched("older");
+    let token = made_up_token();
+    let server = Server::new(&bench.host, "git", &token);
+    let mut h = for_the_session(&bench, &server, &token);
+    click(&mut h, "Open app, branch main");
+    bench.known_to_git();
+    bench.change(&mut h, "// Nora\n");
+    // The one of the publication is to be kept, once the server took it.
+    sending(&mut h, &server, &token);
+    start(&mut h, &server);
+    press(&mut h, "Forget it");
+    // Nothing was in the keychain: it is said at once.
+    until(&mut h, "it is said", |wb| {
+        wb.message()
+            .is_some_and(|m| m.text.contains("is forgotten"))
+    });
+    server.set(Mood::Good);
+    settle(&mut h);
+    assert!(bench.host.has("by-token"));
+    assert_eq!(vault.orders(), Vec::<&str>::new());
+    nothing_left(&h, &vault);
+    assert!(!sees(&h, "Forget it"), "it is still in memory");
+}
+
+#[test]
+fn a_publication_that_ends_after_another_token_is_given_changes_nothing() {
+    if !can_serve() {
+        return;
+    }
+    let (bench, vault) = Bench::watched("newer");
+    let token = made_up_token();
+    let newer = format!("newer-{token}");
+    let server = Server::new(&bench.host, "git", &token);
+    server.accepts("git", &newer);
+    let mut h = with_token(&bench, &server, &token);
+    bench.change(&mut h, "// Nora\n");
+    sending(&mut h, &server, &token);
+    start(&mut h, &server);
+    press(&mut h, "Give another one");
+    enter(&mut h, "Token", &newer);
+    press(&mut h, "See the branches");
+    until(&mut h, "the keychain", |_| {
+        vault.holds() == [newer.as_str()]
+    });
+    server.set(Mood::Good);
+    settle(&mut h);
+    assert!(bench.host.has("by-token"));
+    assert_eq!(vault.holds(), [newer.as_str()]);
+    assert_eq!(vault.orders(), ["keep", "keep"]);
+    assert_eq!(kept(h.state()), 1);
+    // The newer one is what this session uses.
+    let before = server.seen().len();
+    click(&mut h, "Open app, branch main");
+    let seen = server.seen();
+    let used = seen[before..]
+        .iter()
+        .filter_map(|s| s.authorization.clone());
+    let used: std::collections::BTreeSet<String> = used.collect();
+    use base64::Engine;
+    let basic = base64::engine::general_purpose::STANDARD.encode(format!("git:{newer}"));
+    assert_eq!(used, [format!("Basic {basic}")].into());
+}
+
+#[test]
+fn forgetting_waits_for_what_is_being_kept() {
+    if !can_serve() {
+        return;
+    }
+    let (bench, vault) = Bench::watched("keeping");
+    let token = made_up_token();
+    let server = Server::new(&bench.host, "git", &token);
+    let waiting = vault.hold();
+    let mut h = with_branches(&bench, &server, &token);
+    press(&mut h, "Change something");
+    press(&mut h, "Forget it");
+    // It is out of use at once, whatever the keychain does.
+    assert!(!sees(&h, "Forget it"));
+    assert_eq!(h.state().remembered().git_to_forget.len(), 1);
+    drop(waiting);
+    settle(&mut h);
+    assert_eq!(vault.orders(), ["keep", "forget"]);
+    nothing_left(&h, &vault);
+    assert!(message(&h).contains("is forgotten"), "{}", message(&h));
+}
+
+#[test]
+fn connecting_again_while_it_is_being_forgotten() {
+    if !can_serve() {
+        return;
+    }
+    let (bench, vault) = Bench::watched("again");
+    let token = made_up_token();
+    let server = Server::new(&bench.host, "git", &token);
+    let mut h = with_branches(&bench, &server, &token);
+    settle(&mut h);
+    click(&mut h, "Change something");
+    let waiting = vault.hold();
+    press(&mut h, "Forget it");
+    until(&mut h, "the keychain", |_| vault.times("forget") == 1);
+    enter(&mut h, "Token", &token);
+    press(&mut h, "See the branches");
+    until(&mut h, "the branches", |wb| {
+        wb.remembered().git_to_forget.is_empty()
+    });
+    drop(waiting);
+    settle(&mut h);
+    assert_eq!(vault.orders(), ["keep", "forget", "keep"]);
+    assert_eq!(vault.holds(), [token.as_str()]);
+    assert_eq!(kept(h.state()), 1);
+    assert!(h.state().remembered().git_to_forget.is_empty());
+    // The file says the same: it opens another day.
+    drop(h);
+    let mut h = bench.window();
+    ask_for(&mut h, &server, &token);
+    assert!(h.state().is_online(), "{}", message(&h));
+}
+
+#[test]
+fn a_state_that_cannot_be_written_keeps_nothing() {
+    if !can_serve() {
+        return;
+    }
+    let (bench, vault) = Bench::watched("unwritten");
+    let token = made_up_token();
+    let server = Server::new(&bench.host, "git", &token);
+    // Where the state is written before it takes its place.
+    let mut beside = bench.paths().state.into_os_string();
+    beside.push(".new");
+    std::fs::create_dir_all(beside).unwrap();
+    let mut h = with_branches(&bench, &server, &token);
+    assert!(
+        message(&h).contains("could not write in its folder"),
+        "{}",
+        message(&h)
+    );
+    assert_eq!(vault.orders(), Vec::<&str>::new());
+    nothing_left(&h, &vault);
+    // It works until the end.
+    click(&mut h, "Open app, branch main");
+    assert!(h.state().is_online(), "{}", message(&h));
+}
+
+#[test]
+fn the_token_is_nowhere_once_forgotten() {
+    if !can_serve() {
+        return;
+    }
+    let (bench, vault) = Bench::watched("nowhere");
+    let token = made_up_token();
+    let server = Server::new(&bench.host, "git", &token);
+    let mut h = with_token(&bench, &server, &token);
+    bench.change(&mut h, "// Nora\n");
+    // Typed again in the window that publishes, and left there.
+    publish(&mut h);
+    click(&mut h, "Sign-in");
+    click(&mut h, "Give another one");
+    write(&mut h, "Token", &token);
+    start(&mut h, &server);
+    click(&mut h, "See the branches");
+    click(&mut h, "Change something");
+    // Two windows show it, one over the other: the first is in front.
+    h.query_all_by_label("Forget it").last().unwrap().click();
+    h.run_steps(2);
+    settle(&mut h);
+    nothing_left(&h, &vault);
+    assert!(!sees(&h, "Forget it"));
+    assert!(!sees(&h, "Open app"));
+    // The fields are empty, and nothing comes back in them.
+    let fields = |h: &Window| -> Vec<String> {
+        h.query_all(by().role(egui::Role::PasswordInput))
+            .map(|n| n.accesskit_node().value().unwrap_or_default())
+            .collect()
+    };
+    assert_eq!(fields(&h), ["", ""]);
+    for n in 0..2 {
+        h.query_all(by().role(egui::Role::PasswordInput))
+            .nth(n)
+            .unwrap()
+            .focus();
+        h.run_steps(2);
+        h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::Z);
+        h.run_steps(2);
+        assert_eq!(fields(&h), ["", ""]);
+    }
+    for (path, bytes) in written(&bench.place.0, Path::new("")) {
+        assert!(!holds(&bytes, &token), "{}", path.display());
+    }
+    // Nothing more can be asked with it.
+    let before = server.seen().len();
+    click(&mut h, "See the branches");
+    assert_eq!(server.seen().len(), before);
+}
+
+#[test]
+fn ones_own_sign_in_does_not_lose_the_token() {
+    if !can_serve() {
+        return;
+    }
+    let (bench, vault) = Bench::watched("own-first");
+    let token = made_up_token();
+    let server = Server::new(&bench.host, "git", &token);
+    server.open_to_all();
+    let mut h = for_the_session(&bench, &server, &token);
+    click(&mut h, "Change something");
+    h.get_by_label("My own Git sign-in").click();
+    h.run();
+    click(&mut h, "See the branches");
+    click(&mut h, "Open app, branch main");
+    assert!(h.state().is_online(), "{}", message(&h));
+    // The next one is offered the same way, and the token is still there.
+    start(&mut h, &server);
+    assert!(!sees(&h, "The token given for"));
+    h.get_by_label("An access token").click();
+    h.run();
+    assert!(sees(&h, "The token given for"));
+    let before = server.seen().len();
+    click(&mut h, "See the branches");
+    assert!(sees(&h, "Open app, branch main"), "{}", message(&h));
+    assert!(sent_since(&server, before).iter().any(Option::is_some));
+    assert_eq!(vault.orders(), Vec::<&str>::new());
+}
+
+#[test]
+fn ones_own_sign_in_sends_no_token() {
+    if !can_serve() {
+        return;
+    }
+    let (bench, _vault) = Bench::watched("own-only");
+    let token = made_up_token();
+    let server = Server::new(&bench.host, "git", &token);
+    server.open_to_all();
+    let mut h = for_the_session(&bench, &server, &token);
+    click(&mut h, "Change something");
+    h.get_by_label("My own Git sign-in").click();
+    h.run();
+    let before = server.seen().len();
+    click(&mut h, "See the branches");
+    click(&mut h, "Open app, branch main");
+    assert!(h.state().is_online(), "{}", message(&h));
+    let sent = sent_since(&server, before);
+    assert!(!sent.is_empty());
+    assert!(sent.iter().all(Option::is_none), "a token was sent");
+}
+
+#[test]
+fn the_window_opened_again_still_opens_the_branch() {
+    if !can_serve() {
+        return;
+    }
+    let (bench, _vault) = Bench::watched("reopened");
+    let token = made_up_token();
+    let server = Server::new(&bench.host, "git", &token);
+    let mut h = for_the_session(&bench, &server, &token);
+    close(&mut h);
+    assert!(!sees(&h, "Open app, branch main"));
+    h.state_mut().run(CommandId::OpenOnlineProject);
+    h.run();
+    click(&mut h, "Open app, branch main");
+    assert!(h.state().is_online(), "{}", message(&h));
+}
+
+#[test]
+fn a_token_replaced_without_being_kept_is_erased() {
+    if !can_serve() {
+        return;
+    }
+    let (bench, vault) = Bench::watched("replaced");
+    let token = made_up_token();
+    let newer = format!("newer-{token}");
+    let server = Server::new(&bench.host, "git", &token);
+    server.accepts("git", &newer);
+    drop(with_token(&bench, &server, &token));
+    let mut h = bench.window();
+    start(&mut h, &server);
+    click(&mut h, "Give another one");
+    assert!(sees(&h, "This one will replace it"));
+    enter(&mut h, "Token", &newer);
+    do_not_keep(&mut h);
+    assert_eq!(vault.holds(), [token.as_str()]);
+    click(&mut h, "See the branches");
+    nothing_left(&h, &vault);
+    // The person did not ask to forget: nothing is said of it.
+    assert!(!message(&h).contains("forgotten"), "{}", message(&h));
+    assert!(sees(&h, "Open app, branch main"), "{}", message(&h));
+    drop(h);
+    // The next day none is known.
+    let mut h = bench.window();
+    start(&mut h, &server);
+    assert!(!sees(&h, "Forget it"));
+}
+
+#[test]
+fn the_keychain_is_read_once_in_a_session() {
+    if !can_serve() {
+        return;
+    }
+    let (bench, vault) = Bench::watched("once");
+    let token = made_up_token();
+    let server = Server::new(&bench.host, "git", &token);
+    drop(with_token(&bench, &server, &token));
+    let before = vault.times("read");
+    let mut h = bench.again();
+    bench.change(&mut h, "// Nora\n");
+    publish(&mut h);
+    write(&mut h, "What did you change?", "By token");
+    click(&mut h, "Check before publishing");
+    click(&mut h, "branch by-token");
+    assert!(bench.host.has("by-token"), "{}", message(&h));
+    close(&mut h);
+    start(&mut h, &server);
+    click(&mut h, "See the branches");
+    assert!(sees(&h, "Open app, branch main"), "{}", message(&h));
+    assert_eq!(vault.times("read"), before + 1);
+}
+
+#[test]
+fn a_keychain_away_one_day_does_not_lose_the_token() {
+    if !can_serve() {
+        return;
+    }
+    let mut bench = Bench::new("away");
+    let token = made_up_token();
+    let server = Server::new(&bench.host, "git", &token);
+    drop(with_token(&bench, &server, &token));
+    let vault = bench.vault.clone();
+    let away = Arc::new(MemoryVault {
+        missing: true,
+        ..MemoryVault::default()
+    });
+    bench.vault = away.clone();
+    let mut h = bench.window();
+    start(&mut h, &server);
+    click(&mut h, "See the branches");
+    assert!(sees(&h, "Give the token again"));
+    assert_eq!(kept(h.state()), 1);
+    drop(h);
+    // The next day, it works again.
+    bench.vault = vault.clone();
+    let mut h = bench.window();
+    start(&mut h, &server);
+    click(&mut h, "See the branches");
+    assert!(sees(&h, "Open app, branch main"));
+    drop(h);
+    // Forgotten on such a day, it is known to be there still.
+    bench.vault = away;
+    let mut h = bench.window();
+    start(&mut h, &server);
+    click(&mut h, "Forget it");
+    assert!(
+        message(&h).contains("the token may still be in it"),
+        "{}",
+        message(&h)
+    );
+    assert_eq!(h.state().remembered().git_to_forget.len(), 1);
+    drop(h);
+    bench.vault = vault.clone();
+    let mut h = bench.window();
+    h.state_mut().run(CommandId::OpenOnlineProject);
+    h.run();
+    settle(&mut h);
+    assert!(vault.keys.lock().unwrap().is_empty());
+    assert_eq!(kept(h.state()), 0);
+    assert!(h.state().remembered().git_to_forget.is_empty());
 }
 
 #[cfg(unix)]

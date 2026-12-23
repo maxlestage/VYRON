@@ -22,6 +22,21 @@ pub struct TokenPage {
     pub ticked: bool,
 }
 
+/// The rights a token takes for this, as the page of tokens of the server
+/// names them. The only list of them: what a window says comes from here.
+///
+/// Read on 2026-12-23, on the pages [`token_page`] names.
+pub fn boxes(kind: Kind, purpose: Purpose) -> &'static [&'static str] {
+    match (kind, purpose) {
+        (Kind::GitHub, Purpose::Read) => &["Contents: Read-only", "Metadata: Read-only"],
+        (Kind::GitHub, Purpose::Publish) => &["Contents: Read and write", "Metadata: Read-only"],
+        (Kind::GitLab, Purpose::Read) => &["read_api", "read_repository"],
+        (Kind::GitLab, Purpose::Publish) => &["read_api", "write_repository"],
+        (Kind::Gitea, Purpose::Read) => &["read:user", "read:repository"],
+        (Kind::Gitea, Purpose::Publish) => &["read:user", "write:repository"],
+    }
+}
+
 /// The page where a person makes a token, with no more rights than it takes.
 ///
 /// Read on 2026-12-23: docs.github.com/en/authentication/
@@ -36,50 +51,42 @@ pub struct TokenPage {
 /// the files of GitHub Actions take one more right, `Workflows`, that is not
 /// asked here.
 pub fn token_page(kind: Kind, address: &Address, purpose: Purpose) -> TokenPage {
+    let page = tokens_page(kind, address);
+    let boxes = boxes(kind, purpose);
+    let (address, ticked) = match kind {
+        Kind::GitHub if Kind::known(address) == Some(Kind::GitHub) => {
+            let contents = match purpose {
+                Purpose::Read => "read",
+                Purpose::Publish => "write",
+            };
+            (format!("{page}/new?name=VYRON&contents={contents}"), true)
+        }
+        Kind::GitHub => (format!("{page}/new"), false),
+        Kind::GitLab => {
+            let scopes = boxes.join(",");
+            (format!("{page}?name=VYRON&scopes={scopes}"), true)
+        }
+        Kind::Gitea => (page, false),
+    };
+    TokenPage {
+        address,
+        boxes,
+        ticked,
+    }
+}
+
+/// The page where a person sees the tokens they made, and deletes them.
+///
+/// GitLab and Gitea make them on the same page. The pages of GitHub
+/// [`token_page`] names give the way there in the menus, and only the
+/// address where one is made: the list is the page above it. Read on
+/// 2026-12-23.
+pub fn tokens_page(kind: Kind, address: &Address) -> String {
     let web = address.web();
     match kind {
-        Kind::GitHub => {
-            let page = format!("{web}/settings/personal-access-tokens/new");
-            let (contents, boxes): (_, &[&str]) = match purpose {
-                Purpose::Read => ("read", &["Contents: Read-only", "Metadata: Read-only"]),
-                Purpose::Publish => (
-                    "write",
-                    &["Contents: Read and write", "Metadata: Read-only"],
-                ),
-            };
-            let ticked = Kind::known(address) == Some(Kind::GitHub);
-            TokenPage {
-                address: if ticked {
-                    format!("{page}?name=VYRON&contents={contents}")
-                } else {
-                    page
-                },
-                boxes,
-                ticked,
-            }
-        }
-        Kind::GitLab => {
-            let boxes: &[&str] = match purpose {
-                Purpose::Read => &["read_api", "read_repository"],
-                Purpose::Publish => &["read_api", "write_repository"],
-            };
-            TokenPage {
-                address: format!(
-                    "{web}/-/user_settings/personal_access_tokens?name=VYRON&scopes={}",
-                    boxes.join(",")
-                ),
-                boxes,
-                ticked: true,
-            }
-        }
-        Kind::Gitea => TokenPage {
-            address: format!("{web}/user/settings/applications"),
-            boxes: match purpose {
-                Purpose::Read => &["read:user", "read:repository"],
-                Purpose::Publish => &["read:user", "write:repository"],
-            },
-            ticked: false,
-        },
+        Kind::GitHub => format!("{web}/settings/personal-access-tokens"),
+        Kind::GitLab => format!("{web}/-/user_settings/personal_access_tokens"),
+        Kind::Gitea => format!("{web}/user/settings/applications"),
     }
 }
 
@@ -116,5 +123,46 @@ mod tests {
         );
         assert_eq!(gitea.boxes, ["read:user", "write:repository"]);
         assert!(!gitea.ticked);
+    }
+
+    #[test]
+    fn the_rights_are_the_same_everywhere() {
+        let address = Address::parse("git.example.com").unwrap();
+        for kind in Kind::ALL {
+            for purpose in [Purpose::Read, Purpose::Publish] {
+                let page = token_page(kind, &address, purpose);
+                assert_eq!(page.boxes, boxes(kind, purpose), "{kind:?}");
+            }
+            // To publish takes something that reading does not.
+            assert_ne!(boxes(kind, Purpose::Read), boxes(kind, Purpose::Publish));
+        }
+    }
+
+    #[test]
+    fn the_page_that_deletes_tokens() {
+        for (kind, typed, expected) in [
+            (
+                Kind::GitHub,
+                "https://nora.ghe.com/org/app",
+                "https://nora.ghe.com/settings/personal-access-tokens",
+            ),
+            (
+                Kind::GitLab,
+                "example.com/gitlab",
+                "https://example.com/gitlab/-/user_settings/personal_access_tokens",
+            ),
+            (
+                Kind::Gitea,
+                "git.example.com:3000",
+                "https://git.example.com:3000/user/settings/applications",
+            ),
+        ] {
+            let address = Address::parse(typed).unwrap();
+            let page = tokens_page(kind, &address);
+            assert_eq!(page, expected);
+            // Where one is made is there too, on the same server.
+            let new = token_page(kind, &address, Purpose::Publish).address;
+            assert!(new.starts_with(&page), "{new}");
+        }
     }
 }

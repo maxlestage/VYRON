@@ -525,7 +525,9 @@ fn project(
                 if rest.get(1).is_some_and(|m| m == "branch") {
                     shown = rest[2..].to_vec();
                 }
-            } else if sure {
+            } else if sure && !path.last().is_some_and(|name| name.ends_with(".git")) {
+                // The address of a project, that ends so, is not one of its
+                // pages: what comes before is a folder too.
                 path.truncate(2);
             }
         }
@@ -899,6 +901,25 @@ mod tests {
             let a = read(text);
             assert_eq!(a.url(), url, "{text}");
             assert_eq!(a.branch(&known), branch, "{text}");
+        }
+    }
+
+    #[test]
+    fn gitea_in_a_folder_opens_by_its_address() {
+        for text in [
+            "https://gitea.example.com/tools/nora/app.git",
+            "gitea.example.com/tools/nora/app.git/",
+        ] {
+            let a = read(text);
+            assert_eq!(a.url(), "https://gitea.example.com/tools/nora/app.git");
+            assert_eq!(a.origin(), "https://gitea.example.com");
+        }
+        // A page of a project still leads to it.
+        for text in [
+            "https://gitea.example.com/nora/app/issues/3",
+            "https://gitea.example.com/nora/app/src/branch/main/old.git",
+        ] {
+            assert_eq!(read(text).url(), "https://gitea.example.com/nora/app.git");
         }
     }
 

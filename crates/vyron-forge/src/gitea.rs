@@ -9,7 +9,7 @@
 use crate::github::not_this_server;
 use crate::http::Api;
 use crate::project::{Raw, Words, text};
-use crate::{Account, Address, Cursor, Fault, Forge, Page, Rights, Visibility};
+use crate::{Account, Address, Cursor, Fault, Files, Forge, Page, Rights, Visibility};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::OnceLock;
@@ -65,6 +65,11 @@ impl From<Repo> for Raw {
             archived: repo.archived,
             // It names the branch that an empty project will have.
             branch: repo.default_branch.filter(|_| !repo.empty),
+            files: if repo.empty {
+                Files::Empty
+            } else {
+                Files::Here
+            },
             updated: repo.updated_at,
         }
     }
@@ -112,13 +117,18 @@ impl Forge for Gitea {
     /// the name and the description but not in the owner, and reads a comma
     /// as "or" (models/repo/repo_list.go of github.com/go-gitea/gitea, read
     /// on 2026-12-23): `nora app` would find nothing.
-    fn projects(&self, find: &str, after: Option<Cursor>) -> Result<Page, Fault> {
+    fn projects(
+        &self,
+        find: &str,
+        after: Option<Cursor>,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<Page, Fault> {
         let account = match self.account.get() {
             Some(id) => *id,
             None => self.user()?.id,
         };
         let words = Words::new(find);
-        words.search(after, |number| {
+        words.search(after, go_on, |number| {
             let path = format!(
                 "/repos/search?uid={account}&sort=updated&order=desc&limit=50&page={number}"
             );

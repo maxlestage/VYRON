@@ -1,8 +1,11 @@
 //! What VYRON remembers between two launches.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{File, TryLockError};
+use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// The most recent folders kept.
 const RECENT: usize = 10;
@@ -10,6 +13,8 @@ const RECENT: usize = 10;
 const RECENT_FILES: usize = 20;
 /// The commands chosen lately kept.
 const USED_COMMANDS: usize = 8;
+/// How long another window has to finish writing the file.
+const LOCKED: Duration = Duration::from_millis(200);
 
 /// What VYRON remembers between two launches.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -48,6 +53,29 @@ pub struct State {
     /// Here and not in the settings, which a project can change.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub git_tokens: BTreeMap<String, String>,
+    /// The accounts whose projects are listed, by the origin of their host.
+    /// The token of each is in the keychain, and said in `git_tokens`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub git_accounts: BTreeMap<String, GitAccount>,
+    /// The origin of the account shown last.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub git_last: Option<String>,
+    /// The origins whose token is not to be used any more, and that the
+    /// keychain has not given up yet.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub git_to_forget: BTreeSet<String>,
+}
+
+/// An account of a Git host whose projects VYRON lists. Never its token.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GitAccount {
+    /// `github`, `gitlab` or `gitea`. A text: another VYRON may know more.
+    pub kind: String,
+    /// Where the server is, its folder too: `https://example.com/gitlab`.
+    pub web: String,
+    /// The name of the account.
+    pub login: String,
 }
 
 /// The tabs of a folder, as they were left.
@@ -177,6 +205,66 @@ impl State {
         std::fs::write(path, text)
     }
 
+    /// Changes the Git fields of the file as it is now, whoever wrote it
+    /// last, and takes them all back in memory. Several windows of VYRON
+    /// share the file: one that wrote the fields it read at launch would
+    /// lose the tokens another one kept since, with nothing left to erase
+    /// them. When the file cannot be written, nothing changes, in memory
+    /// either.
+    ///
+    /// `change` is for the fields whose name starts with `git_`.
+    pub fn change_git(&mut self, path: &Path, change: impl FnOnce(&mut State)) -> io::Result<()> {
+        make_folder(path)?;
+        let _held = Held::lock(path)?;
+        let mut there = match read(path)? {
+            Some(state) => state,
+            None => self.clone(),
+        };
+        change(&mut there);
+        there.replace(path)?;
+        self.take_git(there);
+        Ok(())
+    }
+
+    /// Writes everything but the Git fields: they stay as the file has them,
+    /// and are taken back in memory. Only [`State::change_git`] writes them.
+    pub fn save_but_git(&mut self, path: &Path) -> io::Result<()> {
+        make_folder(path)?;
+        // The rest is worth keeping even if another window is stuck.
+        let _held = Held::lock(path);
+        if let Ok(Some(there)) = read(path) {
+            self.take_git(there);
+        }
+        self.replace(path)
+    }
+
+    /// Takes the Git fields from the file: another window may have changed
+    /// them. A file that cannot be read says nothing.
+    pub fn refresh_git(&mut self, path: &Path) {
+        if let Ok(Some(there)) = read(path) {
+            self.take_git(there);
+        }
+    }
+
+    /// Takes the Git fields of another state.
+    fn take_git(&mut self, from: State) {
+        self.git_tokens = from.git_tokens;
+        self.git_accounts = from.git_accounts;
+        self.git_last = from.git_last;
+        self.git_to_forget = from.git_to_forget;
+    }
+
+    /// Writes the state beside the file, then puts it in its place: a file
+    /// half written would lose all it held.
+    fn replace(&self, path: &Path) -> io::Result<()> {
+        let text = toml::to_string_pretty(self).map_err(io::Error::other)?;
+        let new = beside(path, "new");
+        std::fs::write(&new, text)?;
+        std::fs::rename(&new, path).inspect_err(|_| {
+            let _ = std::fs::remove_file(&new);
+        })
+    }
+
     /// Puts a folder first among the recent ones.
     pub fn remember_folder(&mut self, folder: &Path) {
         self.recent_folders.retain(|f| f != folder);
@@ -273,9 +361,181 @@ impl State {
     }
 }
 
+/// The state in this file; none when there is no file, or when it is not a
+/// state. An empty one is what a full disk leaves.
+fn read(path: &Path) -> io::Result<Option<State>> {
+    match std::fs::read(path) {
+        Ok(bytes) if bytes.trim_ascii().is_empty() => Ok(None),
+        Ok(bytes) => Ok(toml::from_slice(&bytes).ok()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn make_folder(path: &Path) -> io::Result<()> {
+    path.parent().map_or(Ok(()), std::fs::create_dir_all)
+}
+
+/// `state.toml.new` beside `state.toml`.
+fn beside(path: &Path, ending: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".");
+    name.push(ending);
+    PathBuf::from(name)
+}
+
+/// The lock of the file, `state.lock` beside it, held.
+struct Held(File);
+
+impl Held {
+    fn lock(path: &Path) -> io::Result<Held> {
+        let file = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path.with_extension("lock"))?;
+        let start = Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Held(file)),
+                Err(TryLockError::WouldBlock) if start.elapsed() < LOCKED => {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        // Closing the file is not enough: a program being started at this
+        // moment has it too, for an instant.
+        let _ = self.0.unlock();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A folder of a test, and the state file in it.
+    fn place(name: &str) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("vyron-state-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("state.toml");
+        (dir, path)
+    }
+
+    const SITE: &str = "https://git.example.com";
+
+    fn keep(state: &mut State) {
+        state.git_tokens.insert(SITE.into(), String::new());
+        state
+            .git_accounts
+            .insert(SITE.into(), GitAccount::default());
+        state.git_last = Some(SITE.into());
+    }
+
+    #[test]
+    fn two_windows_do_not_erase_each_other() {
+        let (dir, path) = place("two");
+        // Both opened before anything was there.
+        let (mut a, mut b) = (State::default(), State::default());
+        a.change_git(&path, keep).unwrap();
+        b.remember_file(Path::new("/b.txt"));
+        b.save_but_git(&path).unwrap();
+        assert!(b.git_tokens.contains_key(SITE), "it sees it too");
+        let there = State::load(&path);
+        assert!(there.git_tokens.contains_key(SITE));
+        assert!(there.git_accounts.contains_key(SITE));
+        assert_eq!(there.git_last.as_deref(), Some(SITE));
+        assert_eq!(there.recent_files, [Path::new("/b.txt")]);
+        // Forgotten by one, it does not come back with the other.
+        b.change_git(&path, |s| {
+            s.git_tokens.remove(SITE);
+            s.git_to_forget.insert(SITE.into());
+        })
+        .unwrap();
+        a.remember_file(Path::new("/a.txt"));
+        a.save_but_git(&path).unwrap();
+        let there = State::load(&path);
+        assert!(there.git_tokens.is_empty() && a.git_tokens.is_empty());
+        assert!(there.git_to_forget.contains(SITE));
+        // One that writes nothing sees it too, when it asks.
+        let mut c = State::default();
+        c.remember_file(Path::new("/c.txt"));
+        c.refresh_git(&path);
+        assert!(c.git_to_forget.contains(SITE));
+        assert_eq!(c.recent_files, [Path::new("/c.txt")]);
+        c.refresh_git(&dir.join("nowhere.toml"));
+        assert!(c.git_to_forget.contains(SITE));
+        // The other fields are not touched by a change of these.
+        a.recent_files.clear();
+        a.change_git(&path, keep).unwrap();
+        assert_eq!(State::load(&path).recent_files, [Path::new("/a.txt")]);
+        // Nothing is left beside the file but its lock.
+        let mut names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["state.lock", "state.toml"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_written_says_so() {
+        let (dir, path) = place("unwritten");
+        let mut s = State::default();
+        s.remember_file(Path::new("/a.txt"));
+        s.save_but_git(&path).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        // Something is in the way of the new one.
+        std::fs::create_dir(beside(&path, "new")).unwrap();
+        assert!(s.change_git(&path, keep).is_err());
+        assert!(s.git_tokens.is_empty(), "nor in memory");
+        assert!(s.save_but_git(&path).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        std::fs::remove_dir(beside(&path, "new")).unwrap();
+
+        // Another window holds the file, and does not let it go.
+        let held = Held::lock(&path).unwrap();
+        assert!(s.change_git(&path, keep).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        // The rest is written all the same.
+        s.remember_file(Path::new("/b.txt"));
+        s.save_but_git(&path).unwrap();
+        assert_eq!(State::load(&path).recent_files.len(), 2);
+        drop(held);
+        s.change_git(&path, keep).unwrap();
+        assert_eq!(State::load(&path), s);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_damaged_file_does_not_lose_the_tokens_in_memory() {
+        let (dir, path) = place("damaged");
+        let mut s = State::default();
+        s.change_git(&path, keep).unwrap();
+        for damaged in [&b"not = [toml"[..], b"\xff\xfe", b"git_tokens = 3", b""] {
+            std::fs::write(&path, damaged).unwrap();
+            s.save_but_git(&path).unwrap();
+            assert!(State::load(&path).git_tokens.contains_key(SITE));
+            std::fs::write(&path, damaged).unwrap();
+            s.change_git(&path, |s| {
+                s.git_to_forget.insert(SITE.into());
+            })
+            .unwrap();
+            assert!(State::load(&path).git_tokens.contains_key(SITE));
+            assert_eq!(State::load(&path), s);
+        }
+        // Taken away too.
+        std::fs::remove_file(&path).unwrap();
+        s.save_but_git(&path).unwrap();
+        assert_eq!(State::load(&path), s);
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn the_folders_opened_before_stay_trusted_once() {
@@ -437,6 +697,16 @@ mod tests {
         s.reopen = Some(PathBuf::from("/home/me/project"));
         s.git_tokens
             .insert("https://git.example.com:8443".into(), "nora".into());
+        s.git_to_forget.insert("https://git.example.com".into());
+        s.git_accounts.insert(
+            "https://git.example.com:8443".into(),
+            GitAccount {
+                kind: "gitea".into(),
+                web: "https://git.example.com:8443/tools".into(),
+                login: "nora".into(),
+            },
+        );
+        s.git_last = Some("https://git.example.com:8443".into());
         s.remember_session(Session {
             folder: Some(PathBuf::from("/home/me/project")),
             files: vec![OpenFile {

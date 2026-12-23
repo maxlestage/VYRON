@@ -283,7 +283,7 @@ const TOPICS: &[Topic] = &[
     Topic {
         icon: icons::GLOBE,
         title: |t| t.ol_card,
-        intro: |t| t.ol_guide,
+        intro: |t| t.ac_guide,
         commands: &[C::OpenOnlineProject, C::PublishOnline, C::TrustFolder],
     },
     Topic {

@@ -33,9 +33,9 @@ mod project;
 pub use address::Address;
 pub use fault::{Fault, Why};
 pub use http::Token;
-pub use kind::{Kind, identify};
-pub use page::{Purpose, TokenPage, token_page};
-pub use project::{Cursor, Page, Project, Visibility};
+pub use kind::{Kind, identify, locate};
+pub use page::{Purpose, TokenPage, boxes, token_page, tokens_page};
+pub use project::{Cursor, Files, Page, Project, Visibility};
 
 /// Who a token belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -96,7 +96,15 @@ pub trait Forge: Send + Sync {
     ///
     /// `after` is the [`Page::next`] of the page before, asked with the same
     /// words. A project that moves up between two pages may come twice.
-    fn projects(&self, find: &str, after: Option<Cursor>) -> Result<Page, Fault>;
+    ///
+    /// A search reads several pages. `go_on` is looked at between two of
+    /// them: once it says no, what was found is given, with where to go on.
+    fn projects(
+        &self,
+        find: &str,
+        after: Option<Cursor>,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<Page, Fault>;
 }
 
 /// The account a token opens on a server. Nothing is asked yet.

@@ -773,7 +773,7 @@ impl Workbench {
 
     pub(crate) fn save_state(&mut self) {
         if let Some(paths) = &self.paths
-            && let Err(e) = self.state.save(&paths.state)
+            && let Err(e) = self.state.save_but_git(&paths.state)
         {
             tracing::warn!("could not save {}: {e}", paths.state.display());
         }

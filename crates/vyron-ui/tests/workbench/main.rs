@@ -10,6 +10,7 @@ mod git;
 mod interface;
 mod markdown;
 mod online;
+mod online_accounts;
 mod search;
 mod tabs;
 mod terminal;

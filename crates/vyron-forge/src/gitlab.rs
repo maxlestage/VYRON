@@ -8,8 +8,8 @@
 use crate::github::not_this_server;
 use crate::http::{Api, encode};
 use crate::project::{Raw, Words, entries, text};
-use crate::{Account, Address, Cursor, Fault, Forge, May, Page, Rights, Visibility};
-use serde::Deserialize;
+use crate::{Account, Address, Cursor, Fault, Files, Forge, May, Page, Rights, Visibility};
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
 /// The shortest word GitLab finds inside another. It drops a shorter one, or
@@ -37,8 +37,21 @@ struct Entry {
     visibility: Option<String>,
     #[serde(default)]
     archived: bool,
-    default_branch: Option<String>,
+    /// None when it is not said, `Some(None)` when it is said to be none.
+    ///
+    /// GitLab only says it to those who may read the code. For an empty
+    /// project, it names the branch it will have, and an older one says
+    /// `null` (lib/api/entities/basic_project_details.rb of
+    /// gitlab.com/gitlab-org/gitlab).
+    #[serde(default, deserialize_with = "said")]
+    default_branch: Option<Option<String>>,
+    empty_repo: Option<bool>,
     last_activity_at: Option<String>,
+}
+
+/// A value that is there, even `null`.
+fn said<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(value).map(Some)
 }
 
 /// What GitLab says of the token itself.
@@ -79,7 +92,12 @@ impl From<Entry> for Raw {
                 _ => Visibility::Private,
             },
             archived: entry.archived,
-            branch: entry.default_branch,
+            files: match (&entry.default_branch, entry.empty_repo) {
+                (_, Some(true)) | (Some(None), None) => Files::Empty,
+                (None, _) => Files::Closed,
+                (Some(_), _) => Files::Here,
+            },
+            branch: entry.default_branch.flatten(),
             updated: entry.last_activity_at,
         }
     }
@@ -137,7 +155,12 @@ impl Forge for GitLab {
     /// read: it wants all the words in the same place (the path, say, or the
     /// description), and does not find the short ones. All of them are looked
     /// for in what it lists.
-    fn projects(&self, find: &str, after: Option<Cursor>) -> Result<Page, Fault> {
+    fn projects(
+        &self,
+        find: &str,
+        after: Option<Cursor>,
+        go_on: &dyn Fn() -> bool,
+    ) -> Result<Page, Fault> {
         let words = Words::new(find);
         let longest = words
             .iter()
@@ -148,7 +171,7 @@ impl Forge for GitLab {
         let search = longest.map_or(String::new(), |word| {
             format!("&search_namespaces=true&search={}", encode(word))
         });
-        words.search(after, |number| {
+        words.search(after, go_on, |number| {
             // The short form of the entries (`simple`) is not documented to
             // say who sees a project, nor whether it is archived.
             let path = format!(

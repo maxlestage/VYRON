@@ -33,7 +33,12 @@ Un clic en la rama de la barra de estado lista las ramas; escribe un nombre nuev
 
 ## Un proyecto en línea, sin clonarlo
 
-*Archivo › Abrir un proyecto en línea…* recibe la dirección de un proyecto de GitHub, GitLab, Gitea, Forgejo u otro servidor Git. Elige una rama: el proyecto se abre como una carpeta.
+*Archivo › Abrir un proyecto en línea…* abre un proyecto de dos maneras:
+
+- **En la lista de los tuyos**: *Elegir entre mis proyectos…*, en GitHub, GitLab, Gitea o Forgejo, incluidos los servidores de empresa. Conectas tu cuenta una vez: VYRON abre la página del sitio donde crear un token, dice qué permisos elegir, y pegas el token. Tus proyectos aparecen; escribe para buscar, `↑` `↓` e `Intro` para elegir.
+- **Por su dirección**, en cualquier servidor Git.
+
+Elige una rama: el proyecto se abre como una carpeta.
 
 - **Lo que hay en tu ordenador**: una copia ligera, sin el historial, que VYRON guarda por ti. No tienes nada que clonar ni que mantener al día. Tu código se ejecuta aquí, no en el servidor.
 - **Lo que no está publicado solo existe aquí.** Guardar escribe en este ordenador. El título de la ventana dice cuántos archivos no están publicados.
@@ -41,13 +46,15 @@ Un clic en la rama de la barra de estado lista las ramas; escribe un nombre nuev
 - **No se sobrescribe nada**: si alguien cambió la rama mientras tanto, VYRON se detiene y te ofrece una rama nueva.
 - **Modo restringido**: mientras no confíes en el proyecto, nada de lo que contiene se ejecuta.
 
-Para iniciar sesión, VYRON usa lo que Git ya usa, o un token de acceso. Un token va al llavero de tu ordenador, o solo se guarda hasta que se cierra VYRON; nunca en un archivo. Dale los menos permisos posibles:
+Para abrir un proyecto por su dirección, VYRON usa lo que Git ya usa, o un token de acceso; para la lista de tus proyectos hace falta un token. Es el mismo para todo un sitio: sirve para listar, abrir y publicar. Un token va al llavero de tu ordenador, o solo se guarda hasta que se cierra VYRON; nunca en un archivo. Dale estos permisos, y ninguno más:
 
 | Servidor | Permisos del token |
 | --- | --- |
-| GitHub | *Fine-grained token*, solo este proyecto, *Contents* en lectura y escritura (*Workflows* también para cambiar los archivos de GitHub Actions) |
-| GitLab | `write_repository` (`read_repository` para solo leer) |
-| Gitea, Forgejo | `repository` en lectura y escritura |
+| GitHub | *Fine-grained token*, los proyectos que VYRON puede ver, *Contents* en lectura y escritura; *Metadata* en lectura viene con él (*Workflows* también para cambiar los archivos de GitHub Actions) |
+| GitLab | `read_api` y `write_repository` (`read_api` y `read_repository` para solo leer); `write_repository` solo abre un proyecto por su dirección, pero no permite ver la lista |
+| Gitea, Forgejo | `read:user` y `write:repository` (`read:user` y `read:repository` para solo leer) |
+
+*Cuentas…*, en la misma ventana, muestra los sitios conectados y los olvida: VYRON borra entonces el token de este ordenador. Sigue existiendo en el sitio; un enlace lleva a la página donde borrarlo. En el llavero del sistema, un token está a nombre de `VYRON`, con `git:` seguido de la dirección del sitio, por ejemplo `git:https://git.ejemplo.es`.
 
 Lo que VYRON aún no hace: traer los cambios de los demás a la copia (publica y vuelve a abrir el proyecto), mostrar el historial, descargar los archivos grandes de Git LFS y los submódulos. Se necesita Git 2.31 o posterior.
 

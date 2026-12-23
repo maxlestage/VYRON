@@ -117,7 +117,7 @@ fr = typographie.francais({
   outils_lead: "VYRON n'invente pas de nouveaux shells : il les orchestre. Et il intègre un vrai Git et un vrai débogueur."
   outils: [
     ["terminal" "Terminal" "Plusieurs terminaux en onglets, des profils, Bash, Zsh et PowerShell, l'historique, la recherche dans les sorties et des sessions persistantes." ["Onglets" "Profils" "Historique" "Sessions persistantes"]]
-    ["branche" "Git" "Commit, push, pull, branches, rebase interactif, cherry-pick, stash, conflits et historique, avec le git de votre ordinateur. Un projet en ligne s'ouvre par son adresse et se publie sans le cloner." ["GitHub" "GitLab" "Conflits" "Différences"]]
+    ["branche" "Git" "Commit, push, pull, branches, rebase interactif, cherry-pick, stash, conflits et historique, avec le git de votre ordinateur. Un projet en ligne se choisit dans la liste des vôtres (GitHub, GitLab, Gitea, Forgejo) ou s'ouvre par son adresse, et se publie sans le cloner." ["GitHub" "GitLab" "Conflits" "Différences"]]
     ["insecte" "Débogueur" "Points d'arrêt, pas à pas, pile d'appels, variables, exceptions et une console pour évaluer une expression, par le Debug Adapter Protocol." ["DAP" "Pas à pas" "Pile d'appels" "Exceptions"]]
   ]
   ia_eyebrow: "Intelligence artificielle"
@@ -668,7 +668,7 @@ en = {
   outils_lead: "VYRON does not reinvent shells: it orchestrates them. And it builds in a real Git and a real debugger."
   outils: [
     ["terminal" "Terminal" "Several terminals in tabs, profiles, Bash, Zsh and PowerShell, history, search in the output and persistent sessions." ["Tabs" "Profiles" "History" "Persistent sessions"]]
-    ["branche" "Git" "Commit, push, pull, branches, interactive rebase, cherry-pick, stash, conflicts and history, with the git of your computer. An online project opens from its address and is published without cloning it." ["GitHub" "GitLab" "Conflicts" "Diffs"]]
+    ["branche" "Git" "Commit, push, pull, branches, interactive rebase, cherry-pick, stash, conflicts and history, with the git of your computer. An online project is chosen in the list of yours (GitHub, GitLab, Gitea, Forgejo) or opens from its address, and is published without cloning it." ["GitHub" "GitLab" "Conflicts" "Diffs"]]
     ["insecte" "Debugger" "Breakpoints, stepping, call stack, variables, exceptions and a console to evaluate an expression, through the Debug Adapter Protocol." ["DAP" "Stepping" "Call stack" "Exceptions"]]
   ]
   ia_eyebrow: "Artificial intelligence"
@@ -1219,7 +1219,7 @@ es = {
   outils_lead: "VYRON no reinventa los shells: los orquesta. E integra un Git de verdad y un depurador de verdad."
   outils: [
     ["terminal" "Terminal" "Varios terminales en pestañas, perfiles, Bash, Zsh y PowerShell, historial, búsqueda en la salida y sesiones persistentes." ["Pestañas" "Perfiles" "Historial" "Sesiones persistentes"]]
-    ["branche" "Git" "Commit, push, pull, ramas, rebase interactivo, cherry-pick, stash, conflictos e historial, con el git de tu ordenador. Un proyecto en línea se abre con su dirección y se publica sin clonarlo." ["GitHub" "GitLab" "Conflictos" "Diferencias"]]
+    ["branche" "Git" "Commit, push, pull, ramas, rebase interactivo, cherry-pick, stash, conflictos e historial, con el git de tu ordenador. Un proyecto en línea se elige en la lista de los tuyos (GitHub, GitLab, Gitea, Forgejo) o se abre con su dirección, y se publica sin clonarlo." ["GitHub" "GitLab" "Conflictos" "Diferencias"]]
     ["insecte" "Depurador" "Puntos de interrupción, paso a paso, pila de llamadas, variables, excepciones y una consola para evaluar una expresión, mediante el Debug Adapter Protocol." ["DAP" "Paso a paso" "Pila de llamadas" "Excepciones"]]
   ]
   ia_eyebrow: "Inteligencia artificial"

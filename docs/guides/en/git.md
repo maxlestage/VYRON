@@ -33,7 +33,12 @@ A click on the branch in the status bar lists the branches; type a new name to m
 
 ## An online project, without cloning it
 
-*File › Open an Online Project…* takes the address of a project of GitHub, GitLab, Gitea, Forgejo or another Git server. Choose a branch: the project opens like a folder.
+*File › Open an Online Project…* opens a project in two ways:
+
+- **From the list of yours**: *Choose from my projects…*, on GitHub, GitLab, Gitea or Forgejo, company servers included. You connect your account once: VYRON opens the page of the site where a token is created, says which rights to choose, and you paste the token. Your projects are listed; type to search, `↑` `↓` and `Enter` to choose.
+- **By its address**, on any Git server.
+
+Choose a branch: the project opens like a folder.
 
 - **What is on your computer**: a light copy, without the history, that VYRON looks after. You have nothing to clone nor to keep up to date. Your code runs here, not on the server.
 - **What is not published exists only here.** Saving writes on this computer. The title of the window says how many files are not published.
@@ -41,13 +46,15 @@ A click on the branch in the status bar lists the branches; type a new name to m
 - **Nothing is overwritten**: if someone changed the branch meanwhile, VYRON stops and offers a new branch.
 - **Restricted mode**: until you trust the project, nothing it holds runs.
 
-To sign in, VYRON uses what Git already uses, or an access token. A token goes to the keychain of your computer, or is kept only until VYRON closes; never in a file. Give it as few rights as you can:
+To open a project by its address, VYRON uses what Git already uses, or an access token; the list of your projects takes a token. It is the same one for a whole site: it lists, opens and publishes. A token goes to the keychain of your computer, or is kept only until VYRON closes; never in a file. Give it these rights, and no more:
 
 | Server | Rights of the token |
 | --- | --- |
-| GitHub | *Fine-grained token*, this project only, *Contents* in read and write (*Workflows* too, to change the files of GitHub Actions) |
-| GitLab | `write_repository` (`read_repository` to read only) |
-| Gitea, Forgejo | `repository` in read and write |
+| GitHub | *Fine-grained token*, the projects VYRON may see, *Contents* in read and write; *Metadata* in read comes with it (*Workflows* too, to change the files of GitHub Actions) |
+| GitLab | `read_api` and `write_repository` (`read_api` and `read_repository` to read only); `write_repository` alone opens a project by its address, but does not allow seeing the list |
+| Gitea, Forgejo | `read:user` and `write:repository` (`read:user` and `read:repository` to read only) |
+
+*Accounts…*, in the same window, shows the sites connected and forgets them: VYRON then erases the token from this computer. It still exists on the site; a link leads to the page where it is deleted. In the keychain of the system, a token is under the name `VYRON`, with `git:` and the address of the site, for example `git:https://git.example.com`.
 
 What VYRON does not do yet: bring the changes of the others into the copy (publish, then open the project again), show the history, download the large files of Git LFS and the submodules. Git 2.31 or later is needed.
 

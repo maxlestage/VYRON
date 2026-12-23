@@ -106,7 +106,7 @@ Une étape par groupe, sans rien changer pour l'utilisateur ; à la fin, `vyron-
 
 ### L'assemblage (couche 4)
 
-**`vyron-ui`** · la fenêtre, le plan de travail, les menus, la palette, les préférences · 45 503 lignes et 16 575 de tests, 364 tests, 27 crates en dépendance. Va bien : les tests de l'interface sont rangés par domaine (A-22). Cible : B-03, `Workbench` en domaines (documents, projet, Git, IA, outils, réglages, langage), chacun avec son état et sa table de commandes ; `view.rs` en morceaux (`settings_rows` 645 lignes, `palette_items` 588) ; `lsp.rs` dans `vyron-editor-view`. Mesure : champs de `Workbench`, lignes de `run`, temps de compilation après une modification de `view.rs`. *Fait le 22/12/2026 pour les domaines (`src/domains/`, et `Domain::of` pour les commandes) ; et le 23/12/2026 pour `view.rs` et `lsp.rs` (`src/view/`, `src/lsp/`).*
+**`vyron-ui`** · la fenêtre, le plan de travail, les menus, la palette, les préférences · 45 503 lignes et 16 575 de tests, 364 tests, 29 crates en dépendance (`vyron-forge` depuis le 23/12/2026, pour les comptes et la liste des projets en ligne). Va bien : les tests de l'interface sont rangés par domaine (A-22). Cible : B-03, `Workbench` en domaines (documents, projet, Git, IA, outils, réglages, langage), chacun avec son état et sa table de commandes ; `view.rs` en morceaux (`settings_rows` 645 lignes, `palette_items` 588) ; `lsp.rs` dans `vyron-editor-view`. Mesure : champs de `Workbench`, lignes de `run`, temps de compilation après une modification de `view.rs`. *Fait le 22/12/2026 pour les domaines (`src/domains/`, et `Domain::of` pour les commandes) ; et le 23/12/2026 pour `view.rs` et `lsp.rs` (`src/view/`, `src/lsp/`).*
 
 **`vyron-app`** · le programme · 504 lignes. Cible : inchangée.
 
