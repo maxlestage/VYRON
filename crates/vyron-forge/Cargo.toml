@@ -1,6 +1,6 @@
 [package]
 name = "vyron-forge"
-description = "The accounts and the project lists of online projects: who a token belongs to, what it may do, and the projects it reaches on GitHub, GitLab, Gitea and Forgejo, their own servers included."
+description = "The accounts and the project lists of online projects: who a token belongs to, what it may do, and the projects it reaches on GitHub, GitLab, Gitea and Forgejo, their own servers included, and on Bitbucket."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

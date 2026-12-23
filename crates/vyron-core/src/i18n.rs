@@ -7432,6 +7432,8 @@ pub struct Strings {
     pub ac_rights_gitlab: &'static str,
     /// Accounts of online projects: The same on Gitea and Forgejo: its rights.
     pub ac_rights_gitea: &'static str,
+    /// Accounts of online projects: The same on Bitbucket: its rights.
+    pub ac_rights_bitbucket: &'static str,
     /// Accounts of online projects: Opens the list of the projects of the person.
     pub ac_choose: &'static str,
     /// Accounts of online projects: What it is for.
@@ -7480,6 +7482,10 @@ pub struct Strings {
     pub ac_step_tick: &'static str,
     /// Accounts of online projects: What else to choose on GitHub.
     pub ac_step_github: &'static str,
+    /// Accounts of online projects: What to choose on the page of Bitbucket.
+    pub ac_step_bitbucket: &'static str,
+    /// Accounts of online projects: No real account was tried on this site yet.
+    pub ac_untried: &'static str,
     /// Accounts of online projects: The end date of a token.
     pub ac_step_date: &'static str,
     /// Accounts of online projects: Third step.
@@ -7522,6 +7528,8 @@ pub struct Strings {
     pub ac_incomplete: &'static str,
     /// Accounts of online projects: Why a project can be missing on GitHub.
     pub ac_github_missing: &'static str,
+    /// Accounts of online projects: The order of the projects of Bitbucket, and which can be missing.
+    pub ac_order_workspace: &'static str,
     /// Accounts of online projects: A mark: a private project.
     pub ac_private: &'static str,
     /// Accounts of online projects: A mark: a project for the members of the site.
@@ -7592,6 +7600,8 @@ pub struct Strings {
     pub ac_f_kind: &'static str,
     /// Accounts of online projects: Its answer cannot be read: the site.
     pub ac_f_unreadable: &'static str,
+    /// Accounts of online projects: No workspace takes this token: the site.
+    pub ac_f_kept_out: &'static str,
     /// Accounts of online projects: Something in front of it refuses: the site.
     pub ac_f_wall: &'static str,
     /// Accounts of online projects: It answers with an error: the site, the number.

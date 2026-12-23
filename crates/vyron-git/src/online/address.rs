@@ -272,7 +272,7 @@ impl Address {
     }
 
     /// The page of the project on the web; none for a host not known.
-    fn page(&self) -> Option<String> {
+    pub fn page(&self) -> Option<String> {
         let host = match (self.way, self.host()) {
             (Way::Folder, _) => return None,
             (Way::Https | Way::Http, _) => self.origin.clone(),

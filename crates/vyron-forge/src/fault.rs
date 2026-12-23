@@ -21,6 +21,10 @@ pub enum Fault {
         /// it, when it is known.
         needs: Option<&'static str>,
     },
+    /// The server knows the token, and keeps it out without saying that a
+    /// right is missing: some only let in a few networks, or those who sign
+    /// in in two steps.
+    KeptOut,
     /// The server asks to wait: too many requests.
     TooMany {
         /// How long before trying again. A minute when the server does not
@@ -77,6 +81,7 @@ impl fmt::Display for Fault {
                 write!(f, "the token lacks a right: {needs}")
             }
             Fault::MissingRight { needs: None } => f.write_str("the token lacks a right"),
+            Fault::KeptOut => f.write_str("a rule of the server keeps this token out"),
             Fault::TooMany { wait } => {
                 write!(f, "too many requests: try again in {} s", wait.as_secs())
             }

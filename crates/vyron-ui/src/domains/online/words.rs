@@ -144,6 +144,7 @@ pub fn forge_text(
         F::BadToken => fill(t.ac_f_token, &[&host]),
         F::MissingRight { needs: Some(right) } => fill(t.ac_f_right, &[right]),
         F::MissingRight { needs: None } => t.ac_f_right_unsaid.to_owned(),
+        F::KeptOut => fill(t.ac_f_kept_out, &[&host]),
         F::TooMany { wait } => fill(t.ac_f_too_many, &[&host, &wait_text(*wait)]),
         F::NotFound => fill(t.ac_f_not_found, &[&host]),
         F::Moved { to: Some(to) } => fill(t.ac_f_moved, &[to]),
@@ -181,6 +182,7 @@ pub fn git_kind(kind: forge::Kind) -> Kind {
         forge::Kind::GitHub => Kind::GitHub,
         forge::Kind::GitLab => Kind::GitLab,
         forge::Kind::Gitea => Kind::Gitea,
+        forge::Kind::Bitbucket => Kind::Bitbucket,
     }
 }
 
@@ -190,7 +192,8 @@ pub fn forge_kind(kind: Kind) -> Option<forge::Kind> {
         Kind::GitHub => Some(forge::Kind::GitHub),
         Kind::GitLab => Some(forge::Kind::GitLab),
         Kind::Gitea => Some(forge::Kind::Gitea),
-        Kind::Bitbucket | Kind::BitbucketServer | Kind::Azure | Kind::Other => None,
+        Kind::Bitbucket => Some(forge::Kind::Bitbucket),
+        Kind::BitbucketServer | Kind::Azure | Kind::Other => None,
     }
 }
 
@@ -309,6 +312,7 @@ pub fn rights(kind: Kind, t: &'static Strings) -> String {
         forge::Kind::GitHub => t.ac_rights_github,
         forge::Kind::GitLab => t.ac_rights_gitlab,
         forge::Kind::Gitea => t.ac_rights_gitea,
+        forge::Kind::Bitbucket => t.ac_rights_bitbucket,
     };
     fill(text, &[&needs(kind)])
 }
@@ -375,6 +379,7 @@ mod tests {
             F::MissingRight {
                 needs: Some("read_api"),
             },
+            F::KeptOut,
             F::TooMany {
                 wait: Duration::from_secs(90),
             },

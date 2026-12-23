@@ -66,7 +66,7 @@ The last ten copies of your work put aside stay in the project, under the names 
 - The box at the head of the changes puts them aside (`git stash`); *Stashes* applies them again.
 - *Git: Repository History* draws the commits as a graph. From a commit: make a branch, revert it, cherry-pick it, or *Rebase from here…*.
 - `Ctrl+Alt+T` shows the story of a file, Git commits and local saves, to compare or put an old version back.
-- *Git: Copy Link to Lines* gives a GitHub (GitLab, Bitbucket…) link to the selected lines.
+- *Git: Copy Link to Lines* gives a GitHub (GitLab, Bitbucket, Azure DevOps…) link to the selected lines.
 
 ## Conflicts
 

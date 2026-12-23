@@ -34,6 +34,18 @@ pub fn boxes(kind: Kind, purpose: Purpose) -> &'static [&'static str] {
         (Kind::GitLab, Purpose::Publish) => &["read_api", "write_repository"],
         (Kind::Gitea, Purpose::Read) => &["read:user", "read:repository"],
         (Kind::Gitea, Purpose::Publish) => &["read:user", "write:repository"],
+        (Kind::Bitbucket, Purpose::Read) => &[
+            "read:user:bitbucket",
+            "read:workspace:bitbucket",
+            "read:repository:bitbucket",
+        ],
+        // The right to write does not give the one to read.
+        (Kind::Bitbucket, Purpose::Publish) => &[
+            "read:user:bitbucket",
+            "read:workspace:bitbucket",
+            "read:repository:bitbucket",
+            "write:repository:bitbucket",
+        ],
     }
 }
 
@@ -44,7 +56,9 @@ pub fn boxes(kind: Kind, purpose: Purpose) -> &'static [&'static str] {
 /// (the page of Enterprise Server says nothing of filled addresses);
 /// docs.gitlab.com/user/profile/personal_access_tokens and
 /// docs.gitlab.com/security/tokens/access_token_scopes; docs.gitea.com/
-/// development/api-usage and forgejo.org/docs/latest/user/token-scope.
+/// development/api-usage and forgejo.org/docs/latest/user/token-scope;
+/// support.atlassian.com/bitbucket-cloud/docs/using-api-tokens (they are made
+/// in the account of Atlassian, on another site than Bitbucket).
 ///
 /// A token of GitHub made so reaches the projects of one owner. Its page
 /// also asks which ones, and no address answers for the person. Changes to
@@ -66,7 +80,7 @@ pub fn token_page(kind: Kind, address: &Address, purpose: Purpose) -> TokenPage 
             let scopes = boxes.join(",");
             (format!("{page}?name=VYRON&scopes={scopes}"), true)
         }
-        Kind::Gitea => (page, false),
+        Kind::Gitea | Kind::Bitbucket => (page, false),
     };
     TokenPage {
         address,
@@ -87,6 +101,7 @@ pub fn tokens_page(kind: Kind, address: &Address) -> String {
         Kind::GitHub => format!("{web}/settings/personal-access-tokens"),
         Kind::GitLab => format!("{web}/-/user_settings/personal_access_tokens"),
         Kind::Gitea => format!("{web}/user/settings/applications"),
+        Kind::Bitbucket => "https://id.atlassian.com/manage-profile/security/api-tokens".to_owned(),
     }
 }
 
@@ -123,6 +138,13 @@ mod tests {
         );
         assert_eq!(gitea.boxes, ["read:user", "write:repository"]);
         assert!(!gitea.ticked);
+        let bitbucket = page(Kind::Bitbucket, "bitbucket.org/nora", Purpose::Read);
+        assert_eq!(
+            bitbucket.address,
+            "https://id.atlassian.com/manage-profile/security/api-tokens"
+        );
+        assert_eq!(bitbucket.boxes.len(), 3);
+        assert!(!bitbucket.ticked);
     }
 
     #[test]

@@ -361,14 +361,16 @@ fn kind(
     heading(ui, &fill(t.ac_unknown, &[&host(place.address.origin())]));
     explain(ui, t.ac_unknown_help, colors);
     ui.add_space(10.0);
-    let names = forge::Kind::ALL.map(|kind| {
+    // One that is a site alone is known by its name: it is not this server.
+    let kinds = forge::Kind::ALL.into_iter().filter(|k| !k.is_one_site());
+    let names = kinds.map(|kind| {
         let name = match kind {
-            forge::Kind::GitHub | forge::Kind::GitLab => kind.name(),
+            forge::Kind::GitHub | forge::Kind::GitLab | forge::Kind::Bitbucket => kind.name(),
             forge::Kind::Gitea => t.ol_gitea,
         };
         (Some(kind), name)
     });
-    for (kind, name) in names.into_iter().chain([(None, t.ol_server_other)]) {
+    for (kind, name) in names.chain([(None, t.ol_server_other)]) {
         let r = ui.radio(a.chosen == Some(kind), name);
         if std::mem::take(&mut a.focus) {
             r.request_focus();
@@ -461,6 +463,11 @@ fn token(
     } else {
         explain(ui, t.ac_token_what, colors);
     }
+    // No account of the real site was tried yet: only the server of the tests.
+    if kind == forge::Kind::Bitbucket {
+        ui.add_space(8.0);
+        notice(ui, icons::INFO, colors.info, t.ac_untried, colors, |_| {});
+    }
 
     let page = forge::token_page(kind, &place.address, PURPOSE);
     ui.add_space(12.0);
@@ -476,6 +483,9 @@ fn token(
             .size(11.0)
             .color(colors.text_muted);
         ui.add(egui::Label::new(text).truncate().selectable(true));
+        if kind == forge::Kind::Bitbucket {
+            explain(ui, t.ac_step_bitbucket, colors);
+        }
     });
 
     ui.add_space(8.0);
@@ -852,6 +862,9 @@ fn projects(
         } else if account.kind == forge::Kind::GitHub && more.is_none() && chosen {
             said.push(t.ac_github_missing);
         }
+        if account.kind == forge::Kind::Bitbucket {
+            said.push(t.ac_order_workspace);
+        }
         if let Some(rights) = rights {
             if rights.list == forge::May::PublicOnly {
                 said.push(t.ac_public_only);
@@ -898,6 +911,10 @@ fn list_trouble(
                 buttons.push((t.ac_forget, Act::AskForget(origin.to_owned())));
             }
             F::MissingRight { .. } => buttons.push((t.ol_token_other, Act::ReplaceToken)),
+            F::KeptOut => {
+                buttons.push((t.ol_try_again, Act::TryAgain));
+                buttons.push((t.ol_token_other, Act::ReplaceToken));
+            }
             F::Moved { to: Some(to) } => {
                 buttons.push((t.ac_use_address, Act::Moved(to.clone())));
             }

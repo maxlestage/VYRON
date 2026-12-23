@@ -56,6 +56,7 @@ impl From<Repo> for Raw {
             },
             branch: repo.default_branch,
             updated: repo.pushed_at,
+            place: None,
         }
     }
 }
@@ -65,11 +66,12 @@ impl GitHub {
         GitHub { api, address }
     }
 
-    fn page(&self, number: u32, words: &Words) -> Result<Page, Fault> {
+    fn page(&self, at: Cursor, words: &Words) -> Result<Page, Fault> {
+        let number = at.at;
         let path = format!("/user/repos?sort=pushed&direction=desc&per_page=100&page={number}");
         let answer = self.api.get(&path, Some("Metadata"))?;
         let entries = entries(&answer)?;
-        let mut page = Page::new::<Repo>(&self.address, entries, &answer, number, words);
+        let mut page = Page::numbered::<Repo>(&self.address, entries, &answer, at, words);
         // The projects of the organizations this token was not allowed into
         // are left out, and this header says it (docs.github.com/en/rest/
         // authentication/authenticating-to-the-rest-api).
@@ -121,7 +123,7 @@ impl Forge for GitHub {
         go_on: &dyn Fn() -> bool,
     ) -> Result<Page, Fault> {
         let words = Words::new(find);
-        words.search(after, go_on, |number| self.page(number, &words))
+        words.search(after, go_on, |at| self.page(at, &words))
     }
 }
 

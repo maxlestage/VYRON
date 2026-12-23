@@ -66,7 +66,7 @@ Les dix dernières copies de votre travail mises à part restent dans le projet,
 - La case en tête des modifications les met de côté (`git stash`) ; *Mis de côté* les réapplique.
 - *Git : historique du dépôt* dessine les commits en graphe. Depuis un commit : créer une branche, l'annuler, l'appliquer ici (cherry-pick), ou *Rebase depuis ici…*.
 - `Ctrl+Alt+T` montre l'histoire d'un fichier, commits Git et enregistrements locaux, pour comparer ou remettre une ancienne version.
-- *Git : copier le lien des lignes* donne un lien GitHub (GitLab, Bitbucket…) vers les lignes sélectionnées.
+- *Git : copier le lien des lignes* donne un lien GitHub (GitLab, Bitbucket, Azure DevOps…) vers les lignes sélectionnées.
 
 ## Les conflits
 

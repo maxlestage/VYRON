@@ -1,6 +1,6 @@
 //! A link to the lines of the caret on the site of the repository
-//! (GitHub, GitLab, Bitbucket, Codeberg, Gitea): copied, or opened.
-//! The link names the commit, so it stays right when the file changes.
+//! (GitHub, GitLab, Bitbucket, Azure DevOps, Codeberg, Gitea): copied, or
+//! opened. The link names the commit, so it stays right when the file changes.
 
 use crate::workbench::Workbench;
 use vyron_core::i18n::fill;

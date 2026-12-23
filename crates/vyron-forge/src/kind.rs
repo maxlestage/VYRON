@@ -1,7 +1,7 @@
 //! The kinds of servers, and how to tell them apart.
 
 use crate::http::{Answer, Api, elsewhere};
-use crate::{Address, Fault};
+use crate::{Address, Fault, bitbucket};
 use serde::Deserialize;
 
 /// A kind of server.
@@ -13,11 +13,13 @@ pub enum Kind {
     GitLab,
     /// Gitea, and Forgejo, that speaks the same way.
     Gitea,
+    /// Bitbucket, on its site: the one on servers speaks another way.
+    Bitbucket,
 }
 
 impl Kind {
     /// The kinds, in the order to offer them.
-    pub const ALL: [Kind; 3] = [Kind::GitHub, Kind::GitLab, Kind::Gitea];
+    pub const ALL: [Kind; 4] = [Kind::GitHub, Kind::GitLab, Kind::Gitea, Kind::Bitbucket];
 
     /// The name of the kind.
     pub fn name(self) -> &'static str {
@@ -25,7 +27,14 @@ impl Kind {
             Kind::GitHub => "GitHub",
             Kind::GitLab => "GitLab",
             Kind::Gitea => "Gitea / Forgejo",
+            Kind::Bitbucket => "Bitbucket",
         }
+    }
+
+    /// Whether it is one public site, known by its name, that nobody has on
+    /// a server of their own.
+    pub fn is_one_site(self) -> bool {
+        self == Kind::Bitbucket
     }
 
     /// A name of the kind that does not change, to write it in a file.
@@ -34,6 +43,7 @@ impl Kind {
             Kind::GitHub => "github",
             Kind::GitLab => "gitlab",
             Kind::Gitea => "gitea",
+            Kind::Bitbucket => "bitbucket",
         }
     }
 
@@ -49,6 +59,7 @@ impl Kind {
             host if host.ends_with(".ghe.com") => Some(Kind::GitHub),
             "gitlab.com" => Some(Kind::GitLab),
             "gitea.com" | "codeberg.org" => Some(Kind::Gitea),
+            "bitbucket.org" => Some(Kind::Bitbucket),
             _ => None,
         }
     }
@@ -56,7 +67,8 @@ impl Kind {
     /// Where the API is. Read on 2026-12-23: docs.github.com/en/
     /// enterprise-server@latest/rest/meta/meta (`/api/v3`), docs.github.com/
     /// en/enterprise-cloud@latest/admin/data-residency (`api.….ghe.com`),
-    /// docs.gitlab.com/api/rest and docs.gitea.com/development/api-usage.
+    /// docs.gitlab.com/api/rest, docs.gitea.com/development/api-usage and
+    /// developer.atlassian.com/cloud/bitbucket/rest/intro.
     pub(crate) fn api(self, address: &Address) -> String {
         match self {
             // Neither has a folder nor a port.
@@ -66,16 +78,24 @@ impl Kind {
             Kind::GitHub => format!("{}/api/v3", address.web()),
             Kind::GitLab => format!("{}/api/v4", address.web()),
             Kind::Gitea => format!("{}/api/v1", address.web()),
+            Kind::Bitbucket if Kind::known(address) == Some(Kind::Bitbucket) => {
+                "https://api.bitbucket.org/2.0".to_owned()
+            }
+            // Only the servers of the tests: it is on its site alone.
+            Kind::Bitbucket => format!("{}/2.0", address.web()),
         }
     }
 
     /// The word before the token in the `Authorization` header. GitLab reads
     /// its tokens there as in `PRIVATE-TOKEN` (docs.gitlab.com/api/rest/
     /// authentication); Forgejo asks for the word `token` (forgejo.org/docs/
-    /// latest/user/api-usage). Read on 2026-12-23.
+    /// latest/user/api-usage); Bitbucket takes its tokens in this way too,
+    /// and then does not ask for the mail address of the person
+    /// (support.atlassian.com/bitbucket-cloud/docs/using-api-tokens). Read on
+    /// 2026-12-23.
     pub(crate) fn scheme(self) -> &'static str {
         match self {
-            Kind::GitHub | Kind::GitLab => "Bearer",
+            Kind::GitHub | Kind::GitLab | Kind::Bitbucket => "Bearer",
             Kind::Gitea => "token",
         }
     }
@@ -93,12 +113,23 @@ impl Kind {
         }
     }
 
+    /// What an answer refuses, when this kind says it in a way of its own;
+    /// none to read it as the others.
+    pub(crate) fn refuses(self, _address: &Address, answer: &Answer) -> Option<Fault> {
+        match self {
+            Kind::GitHub | Kind::GitLab | Kind::Gitea => None,
+            Kind::Bitbucket => bitbucket::refuses(answer),
+        }
+    }
+
     /// The question any server of this kind answers without a token, or
     /// refuses in its own way.
     fn probe(self) -> &'static str {
         match self {
             Kind::GitHub => "/meta",
             Kind::GitLab | Kind::Gitea => "/version",
+            // Never asked: it is known by its name, or it is not there.
+            Kind::Bitbucket => "/user",
         }
     }
 
@@ -126,6 +157,7 @@ impl Kind {
                 answer.status == 401 && said.message.as_deref() == Some("401 Unauthorized")
             }
             Kind::Gitea => answer.status == 200 && said.version.is_some(),
+            Kind::Bitbucket => false,
         }
     }
 }
@@ -187,7 +219,10 @@ mod tests {
         }
         assert_eq!(Kind::from_id("GitHub"), None);
         // They are in the files of people: they stay as they are.
-        assert_eq!(Kind::ALL.map(Kind::id), ["github", "gitlab", "gitea"]);
+        assert_eq!(
+            Kind::ALL.map(Kind::id),
+            ["github", "gitlab", "gitea", "bitbucket"]
+        );
     }
 
     #[test]
@@ -208,11 +243,22 @@ mod tests {
                 "https://example.com/gitlab/api/v4",
             ),
             (Kind::Gitea, "codeberg.org", "https://codeberg.org/api/v1"),
+            (
+                Kind::Bitbucket,
+                "https://bitbucket.org/nora/app/src/main",
+                "https://api.bitbucket.org/2.0",
+            ),
         ] {
             assert_eq!(api(kind, typed), expected);
         }
         // A name that only looks like a public site is not one.
-        for typed in ["github.com.example.com", "notgithub.com", "ghe.com"] {
+        for typed in [
+            "github.com.example.com",
+            "notgithub.com",
+            "ghe.com",
+            "bitbucket.example.com",
+            "bitbucket.org.example.com",
+        ] {
             assert_eq!(Kind::known(&Address::parse(typed).unwrap()), None);
         }
     }

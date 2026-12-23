@@ -66,7 +66,7 @@ Las diez últimas copias de tu trabajo guardadas aparte quedan en el proyecto, c
 - La casilla en la cabecera de los cambios los aparta (`git stash`); *Apartados* los vuelve a aplicar.
 - *Git: historial del repositorio* dibuja los commits como un grafo. Desde un commit: crear una rama, revertirlo, aplicarlo aquí (cherry-pick) o *Rebase desde aquí…*.
 - `Ctrl+Alt+T` muestra la historia de un archivo, commits de Git y guardados locales, para comparar o recuperar una versión antigua.
-- *Git: copiar el enlace de las líneas* da un enlace de GitHub (GitLab, Bitbucket…) a las líneas seleccionadas.
+- *Git: copiar el enlace de las líneas* da un enlace de GitHub (GitLab, Bitbucket, Azure DevOps…) a las líneas seleccionadas.
 
 ## Los conflictos
 

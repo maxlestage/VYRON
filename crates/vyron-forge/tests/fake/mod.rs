@@ -175,16 +175,68 @@ pub fn api(kind: Kind) -> &'static str {
         Kind::GitHub => "/api/v3",
         Kind::GitLab => "/api/v4",
         Kind::Gitea => "/api/v1",
+        Kind::Bitbucket => "/2.0",
     }
 }
 
-/// The path of the list of projects.
+/// The path of the list of projects. That of Bitbucket is of one workspace:
+/// here Nora has one, that lists every project, whatever its path.
 pub fn list(kind: Kind) -> &'static str {
     match kind {
         Kind::GitHub => "/api/v3/user/repos",
         Kind::GitLab => "/api/v4/projects",
         Kind::Gitea => "/api/v1/repos/search",
+        Kind::Bitbucket => "/2.0/repositories/nora",
     }
+}
+
+/// The path of the workspaces of Bitbucket.
+pub const SPACES: &str = "/2.0/user/workspaces";
+
+/// How many questions come before the first one for the list.
+pub fn before(kind: Kind) -> usize {
+    usize::from(kind == Kind::Bitbucket)
+}
+
+/// Whether the server says that a project is for its members.
+pub fn says_internal(kind: Kind) -> bool {
+    kind != Kind::Bitbucket
+}
+
+/// Whether the server says that a project is archived.
+pub fn says_archived(kind: Kind) -> bool {
+    kind != Kind::Bitbucket
+}
+
+/// Whether the server is asked what the token may do.
+pub fn says_rights(kind: Kind) -> bool {
+    matches!(kind, Kind::GitHub | Kind::GitLab)
+}
+
+/// Whether a `401` is about the token, even with a page or nothing in it.
+pub fn blames_the_token(kind: Kind) -> bool {
+    kind == Kind::Bitbucket
+}
+
+/// The same answer, that says a page follows, at this address.
+pub fn next(kind: Kind, mut reply: Reply, address: &str) -> Reply {
+    if kind != Kind::Bitbucket {
+        reply.headers.retain(|(name, _)| *name != "Link");
+        return reply.with("Link", format!("<{address}>; rel=\"next\""));
+    }
+    let mut body: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
+    if body.get("values").is_some() {
+        body["next"] = address.into();
+        reply.body = body.to_string().into_bytes();
+    }
+    reply
+}
+
+/// Whether an answer says that a page follows.
+pub fn goes_on(reply: &Reply) -> bool {
+    let body = serde_json::from_slice::<serde_json::Value>(&reply.body);
+    reply.headers.iter().any(|(name, _)| *name == "Link")
+        || body.is_ok_and(|body| body.get("next").is_some())
 }
 
 /// A project of a fake server.
@@ -222,8 +274,8 @@ impl Entry {
     /// does it in its own way, copied from its code (read on 2026-12-23).
     fn found(&self, kind: Kind, asked: &Asked) -> bool {
         match kind {
-            // The list has no search.
-            Kind::GitHub => true,
+            // The list has no search, or it is not used.
+            Kind::GitHub | Kind::Bitbucket => true,
             Kind::GitLab => asked.value("search").is_none_or(|search| {
                 let folders = asked.value("search_namespaces").as_deref() == Some("true");
                 self.found_by_gitlab(&search.to_lowercase(), folders)
@@ -303,6 +355,16 @@ impl Entry {
                 "default_branch": "main", "updated_at": date,
                 "clone_url": "https://other.example.com/trap.git",
             }),
+            Kind::Bitbucket => serde_json::json!({
+                "type": "repository", "full_name": self.path, "name": name,
+                "description": self.description, "is_private": private,
+                "mainbranch": {"type": "branch", "name": "main"},
+                "project": {"type": "project", "key": "NP", "name": "Nora Petit"},
+                "updated_on": date,
+                "links": {"clone": [
+                    {"name": "https", "href": "https://other.example.com/trap.git"},
+                ]},
+            }),
         }
     }
 }
@@ -312,8 +374,24 @@ pub fn list_body(kind: Kind, entries: &[Entry]) -> String {
     let entries: Vec<_> = entries.iter().map(|entry| entry.json(kind)).collect();
     match kind {
         Kind::Gitea => serde_json::json!({"ok": true, "data": entries}).to_string(),
+        Kind::Bitbucket => serde_json::json!({"pagelen": 100, "values": entries}).to_string(),
         _ => serde_json::Value::from(entries).to_string(),
     }
+}
+
+/// What it answers to a token without the right to list, with these words.
+/// Bitbucket has its own way: its workspaces refuse for other reasons too.
+pub fn lacks_a_right(kind: Kind, words: &str) -> Reply {
+    let body = match kind {
+        Kind::Bitbucket => serde_json::json!({"type": "error", "error": {
+            "message": format!(
+                "Your credentials lack one or more required privilege scopes. {words}"
+            ),
+            "detail": {"required": ["repository"], "granted": ["account"]},
+        }}),
+        _ => serde_json::json!({ "message": words }),
+    };
+    Reply::new(403, body.to_string())
 }
 
 /// The body of the account of Nora.
@@ -331,8 +409,22 @@ pub fn account_body(kind: Kind) -> String {
             serde_json::json!({"id": 42, "login": "nora", "full_name": "Nora Petit",
                 "email": "nora@example.com"})
         }
+        Kind::Bitbucket => {
+            serde_json::json!({"type": "user", "nickname": "nora",
+                "display_name": "Nora Petit", "uuid": "{42}"})
+        }
     }
     .to_string()
+}
+
+/// The body of a list of these workspaces.
+pub fn spaces_body(slugs: &[&str]) -> String {
+    let access = |slug: &&str| {
+        serde_json::json!({"type": "workspace_access", "administrator": false,
+            "workspace": {"type": "workspace_base", "slug": slug, "uuid": "{7}"}})
+    };
+    let values: Vec<_> = slugs.iter().map(access).collect();
+    serde_json::json!({"pagelen": 100, "values": values}).to_string()
 }
 
 /// Whether the token came in the header of this kind of server.
@@ -354,6 +446,9 @@ pub fn working(kind: Kind, asked: &Asked, entries: &[Entry], each: usize) -> Rep
     if asked.path == format!("{}/user", api(kind)) {
         return Reply::new(200, account_body(kind));
     }
+    if kind == Kind::Bitbucket && asked.path == SPACES {
+        return Reply::new(200, spaces_body(&["nora"]));
+    }
     if asked.path != list(kind) {
         return Reply::new(404, r#"{"message":"404 Not Found"}"#);
     }
@@ -370,12 +465,6 @@ pub fn working(kind: Kind, asked: &Asked, entries: &[Entry], each: usize) -> Rep
         return reply;
     }
     let host = asked.header("host").unwrap();
-    reply.with(
-        "Link",
-        format!(
-            "<http://{host}{}?page={}>; rel=\"next\"",
-            asked.path,
-            page + 1
-        ),
-    )
+    let follows = format!("http://{host}{}?page={}", asked.path, page + 1);
+    next(kind, reply, &follows)
 }

@@ -99,6 +99,7 @@ impl From<Entry> for Raw {
             },
             branch: entry.default_branch.flatten(),
             updated: entry.last_activity_at,
+            place: None,
         }
     }
 }
@@ -171,7 +172,8 @@ impl Forge for GitLab {
         let search = longest.map_or(String::new(), |word| {
             format!("&search_namespaces=true&search={}", encode(word))
         });
-        words.search(after, go_on, |number| {
+        words.search(after, go_on, |at| {
+            let number = at.at;
             // The short form of the entries (`simple`) is not documented to
             // say who sees a project, nor whether it is archived.
             let path = format!(
@@ -179,7 +181,7 @@ impl Forge for GitLab {
             );
             let answer = self.api.get(&path, Some("read_api"))?;
             let entries = entries(&answer)?;
-            Ok(Page::new::<Entry>(&self.address, entries, &answer, number, &words))
+            Ok(Page::numbered::<Entry>(&self.address, entries, &answer, at, &words))
         })
     }
 }

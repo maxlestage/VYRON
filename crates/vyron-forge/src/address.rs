@@ -1,6 +1,8 @@
 //! The address of a server, as a person types it.
 
 use crate::Fault;
+use crate::http::encode;
+use crate::project::hidden;
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// The address of a server: `https://host[:port][/folder]`, checked.
@@ -14,7 +16,13 @@ pub struct Address {
 
 /// The public sites, which have no folder: whatever page of theirs is pasted
 /// leads to them.
-const PUBLIC: &[&str] = &["github.com", "gitlab.com", "gitea.com", "codeberg.org"];
+const PUBLIC: &[&str] = &[
+    "github.com",
+    "gitlab.com",
+    "gitea.com",
+    "codeberg.org",
+    "bitbucket.org",
+];
 
 /// The most places looked at for the server of a page. The folder of a server
 /// is short: what is deeper is a page of it.
@@ -151,20 +159,40 @@ fn host_and_port(authority: &str) -> Option<(String, Option<u16>)> {
     Some((host, port))
 }
 
-/// The folder the server is in: empty, or `/a/b`.
+/// The folder the server is in: empty, or `/a/b`, written the same whatever
+/// way it was typed: `é` as `%C3%A9`.
 fn folder(path: &str) -> Option<String> {
     let mut out = String::new();
     for part in path.split('/').filter(|part| !part.is_empty()) {
-        let sound = part
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-._~".contains(&b));
-        if !sound || part == "." || part == ".." {
+        let part = decode(part)?;
+        let wrong = |c: char| matches!(c, '/' | '\\') || hidden(c);
+        if part == "." || part == ".." || part.contains(wrong) {
             return None;
         }
         out.push('/');
-        out.push_str(part);
+        out.push_str(&encode(&part));
     }
     Some(out)
+}
+
+/// What a part of an address says: `%20` is a space. None when it is not
+/// text, or has a sign that must be written `%XX`. A browser copies an
+/// address with its accents: they are read as they are.
+fn decode(part: &str) -> Option<String> {
+    let mut out = Vec::with_capacity(part.len());
+    let mut rest = part.chars();
+    while let Some(c) = rest.next() {
+        if c == '%' {
+            let mut digit = || rest.next()?.to_digit(16);
+            let byte = digit()? * 16 + digit()?;
+            out.push(u8::try_from(byte).ok()?);
+        } else if !c.is_ascii() || c.is_ascii_alphanumeric() || "-._~".contains(c) {
+            out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+        } else {
+            return None;
+        }
+    }
+    String::from_utf8(out).ok()
 }
 
 fn is_loopback(host: &str) -> bool {
@@ -197,11 +225,63 @@ mod tests {
             // A page of a public site leads to the site.
             ("https://github.com/nora/app?tab=code", "https://github.com"),
             ("gitlab.com/dashboard#top", "https://gitlab.com"),
+            (
+                "https://bitbucket.org/nora/workspace/repositories/",
+                "https://bitbucket.org",
+            ),
             ("http://localhost:3000", "http://localhost:3000"),
             ("http://127.0.0.1:80/git", "http://127.0.0.1/git"),
             ("http://[::1]:3000", "http://[::1]:3000"),
         ] {
             assert_eq!(web(typed).as_deref(), Ok(expected), "{typed}");
+        }
+    }
+
+    #[test]
+    fn a_folder_is_read_with_its_spaces_and_accents() {
+        for (typed, expected) in [
+            ("example.com/my%20git", "https://example.com/my%20git"),
+            // Pasted from a browser, and from a page.
+            ("example.com/été", "https://example.com/%C3%A9t%C3%A9"),
+            (
+                "example.com/%c3%a9t%c3%a9/app",
+                "https://example.com/%C3%A9t%C3%A9/app",
+            ),
+            // The accent written apart, as some systems do.
+            ("example.com/e\u{301}", "https://example.com/e%CC%81"),
+            // What needs no sign loses it.
+            ("example.com/%67it", "https://example.com/git"),
+            ("example.com/R%26D%25", "https://example.com/R%26D%25"),
+        ] {
+            let read = web(typed);
+            assert_eq!(read.as_deref(), Ok(expected), "{typed}");
+            // Kept in a file, it reads back the same.
+            assert_eq!(web(expected).as_deref(), Ok(expected));
+        }
+    }
+
+    #[test]
+    fn a_coded_folder_leads_nowhere_else() {
+        for part in [
+            "%2F",
+            "a%2Fb",
+            "a%5Cb",
+            "%2e%2e",
+            "%2E",
+            ".%2e",
+            "%zz",
+            "%",
+            "%2",
+            "%+1",
+            "%0A",
+            "%00",
+            // Not text, and a sign that turns what is around it.
+            "%C3",
+            "%E2%80%AE",
+            "\u{202E}",
+        ] {
+            let typed = format!("https://git.example.com/{part}/app");
+            assert_eq!(web(&typed), Err(Fault::BadAddress), "{typed}");
         }
     }
 

@@ -6,13 +6,13 @@ use crate::common::*;
 use crate::online::host::{Host, Server, can_serve, told};
 use crate::online::*;
 use egui_kittest::kittest::{NodeT, Queryable, by};
-use fake::{Asked, Entry, Reply, api, list, secret, signed, working};
+use fake::{Asked, Entry, Reply, api, lacks_a_right, list, secret, signed, working};
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use vyron_core::CommandId;
 use vyron_forge::Kind;
-use vyron_settings::git_id;
+use vyron_settings::{GitAccount, State, git_id};
 
 #[path = "../../../vyron-forge/tests/fake/mod.rs"]
 #[allow(dead_code)]
@@ -61,6 +61,7 @@ fn git_user(kind: Kind) -> &'static str {
         Kind::GitHub => "x-access-token",
         Kind::GitLab => "oauth2",
         Kind::Gitea => "git",
+        Kind::Bitbucket => "x-bitbucket-api-token-auth",
     }
 }
 
@@ -73,12 +74,14 @@ fn told_by(kind: Kind, asked: &Asked) -> Option<Reply> {
     let probe = match kind {
         Kind::GitHub => "/meta",
         Kind::GitLab | Kind::Gitea => "/version",
+        // Its name tells it, and nothing else.
+        Kind::Bitbucket => return None,
     };
     let is_probe = asked.path == format!("{}{probe}", api(kind));
     is_probe.then(|| match kind {
         Kind::GitHub => Reply::new(200, r#"{"installed_version":"3.23.0"}"#),
         Kind::GitLab => Reply::new(401, r#"{"message":"401 Unauthorized"}"#),
-        Kind::Gitea => Reply::new(200, r#"{"version":"1.26.0"}"#),
+        Kind::Gitea | Kind::Bitbucket => Reply::new(200, r#"{"version":"1.26.0"}"#),
     })
 }
 
@@ -126,13 +129,49 @@ impl Site {
             told(home, &home.join("nora/app.git"), &["config", key, value]);
         }
         let (server, api) = server_of(kind, &bench.host);
-        Site {
+        let site = Site {
             kind,
             bench,
             vault,
             server,
             api,
+        };
+        if kind.is_one_site() {
+            // Nothing makes this computer pass for it: VYRON knows the
+            // account from another day, without its token.
+            let mut state = State::default();
+            let account = GitAccount {
+                kind: kind.id().to_owned(),
+                web: site.origin(),
+                login: "nora".to_owned(),
+            };
+            state.git_accounts.insert(site.origin(), account);
+            state.save(&site.bench.paths().state).unwrap();
         }
+        site
+    }
+
+    /// How many accounts VYRON knows before one is connected.
+    fn known_before(&self) -> usize {
+        usize::from(self.kind.is_one_site())
+    }
+
+    /// Goes to the token of its account.
+    fn to_token(&self, h: &mut Window) {
+        if self.kind.is_one_site() {
+            open(h);
+            click(h, "Accounts…");
+            click(h, "See its projects");
+        } else {
+            to_token(h, &self.server.url(""));
+        }
+    }
+
+    /// Connects its account with this token.
+    fn connect(&self, h: &mut Window, token: &str) {
+        self.to_token(h);
+        write(h, "Token", token);
+        click(h, "Connect");
     }
 
     fn origin(&self) -> String {
@@ -171,7 +210,7 @@ impl Site {
     /// The same, where this project is listed.
     fn connected_with(&self, project: &str) -> Window {
         let mut h = self.bench.window();
-        connect(&mut h, &self.server, &secret());
+        self.connect(&mut h, &secret());
         assert!(sees(&h, project), "{}", all(&h));
         h
     }
@@ -319,6 +358,7 @@ fn the_account_shown_is_that_of_the_token() {
         site.instead(move |asked| {
             let body = match kind {
                 Kind::GitLab => r#"{"id":43,"username":"nora-work","name":"Nora"}"#,
+                Kind::Bitbucket => r#"{"nickname":"nora-work","display_name":"Nora"}"#,
                 _ => r#"{"id":43,"login":"nora-work","name":"Nora"}"#,
             };
             let user = asked.path == format!("{}/user", api(kind));
@@ -348,7 +388,7 @@ fn a_token_that_cannot_list_leads_to_another() {
             let given = asked.header("authorization")?;
             given
                 .ends_with(&refused)
-                .then(|| Reply::new(403, r#"{"message":"insufficient_scope"}"#))
+                .then(|| lacks_a_right(kind, "insufficient_scope"))
         });
         let mut h = site.bench.window();
         open(&mut h);
@@ -365,14 +405,19 @@ fn a_token_that_cannot_list_leads_to_another() {
         click(&mut h, "Change something");
 
         click(&mut h, "Choose from my projects");
-        write(&mut h, "Address of the site", &site.origin());
-        click(&mut h, "Continue");
-        assert!(sees(&h, "VYRON already has a token for"), "{}", all(&h));
-        click(&mut h, "Use this token");
+        // The account known from another day has a token now: its list is
+        // asked for at once.
+        if !kind.is_one_site() {
+            write(&mut h, "Address of the site", &site.origin());
+            click(&mut h, "Continue");
+            assert!(sees(&h, "VYRON already has a token for"), "{}", all(&h));
+            click(&mut h, "Use this token");
+        }
         assert!(sees(&h, "does not allow seeing the list"), "{}", all(&h));
         // The old one stays until the new one is accepted.
         assert_eq!(site.vault.holds(), std::slice::from_ref(&old));
-        assert!(h.state().remembered().git_accounts.is_empty());
+        let accounts = h.state().remembered().git_accounts.len();
+        assert_eq!(accounts, site.known_before());
         write(&mut h, "Token", &secret());
         click(&mut h, "Connect");
         assert_eq!(rows(&h).len(), 4, "{}", all(&h));
@@ -390,6 +435,10 @@ fn the_rights_told_are_those_the_list_needs() {
             vec!["read_api", "write_repository"],
         ),
         ("https://gitea.com/nora/app", vec!["repository", "user"]),
+        (
+            "https://bitbucket.org/nora/app",
+            vec!["read:workspace:bitbucket", "write:repository:bitbucket"],
+        ),
     ] {
         let mut h = bench.window();
         open(&mut h);
@@ -407,7 +456,7 @@ fn a_token_that_is_refused_is_not_kept() {
     for kind in Kind::ALL {
         let site = Site::new(kind, "refused");
         let mut h = site.bench.window();
-        connect(&mut h, &site.server, "wrong");
+        site.connect(&mut h, "wrong");
         let says = format!("{} does not accept this token", site.name());
         assert!(sees(&h, &says), "{}", all(&h));
         // The next one is pasted in an empty field, that has the keyboard.
@@ -417,7 +466,7 @@ fn a_token_that_is_refused_is_not_kept() {
 
         // One that is good, without the right to list.
         site.instead(move |asked| {
-            (asked.path == list(kind)).then(|| Reply::new(403, r#"{"message":"Forbidden"}"#))
+            (asked.path == list(kind)).then(|| lacks_a_right(kind, "Forbidden"))
         });
         write(&mut h, "Token", &secret());
         click(&mut h, "Connect");
@@ -425,12 +474,14 @@ fn a_token_that_is_refused_is_not_kept() {
             Kind::GitLab => "read_api",
             Kind::Gitea => "read:repository",
             Kind::GitHub => "right",
+            Kind::Bitbucket => "read:repository:bitbucket",
         };
         assert!(sees(&h, right), "{}", all(&h));
         assert!(sees(&h, "Create the token"));
         assert_eq!(site.vault.orders(), Vec::<&str>::new());
         let state = h.state().remembered();
-        assert!(state.git_accounts.is_empty() && state.git_tokens.is_empty());
+        assert_eq!(state.git_accounts.len(), site.known_before());
+        assert!(state.git_tokens.is_empty());
 
         // Something that is no token does not leave.
         let before = site.asked().len();
@@ -500,6 +551,8 @@ fn a_server_not_recognised_asks_its_software() {
     let mut h = site.bench.window();
     to_token(&mut h, &site.server.url("nora/app"));
     assert!(sees(&h, "VYRON does not recognise"), "{}", all(&h));
+    // Bitbucket is one site, that this server is not.
+    assert!(!sees(&h, "Bitbucket"), "{}", all(&h));
     // The page of a project was given: the site alone is offered.
     let server = h.query_all(by().role(egui::Role::TextInput));
     let server: Vec<_> = server.filter_map(|n| n.accesskit_node().value()).collect();
@@ -529,14 +582,12 @@ fn a_server_not_recognised_asks_its_software() {
 #[test]
 fn a_site_without_a_list_leads_to_its_address() {
     let bench = Bench::new("no-list");
-    for site in ["bitbucket.org", "https://dev.azure.com/nora"] {
-        let mut h = bench.window();
-        to_token(&mut h, site);
-        assert!(sees(&h, "VYRON cannot list the projects of this site yet"));
-        assert!(!sees(&h, "Create the token"));
-        click(&mut h, "Open by its address");
-        assert!(sees(&h, "Address of the project"));
-    }
+    let mut h = bench.window();
+    to_token(&mut h, "https://dev.azure.com/nora");
+    assert!(sees(&h, "VYRON cannot list the projects of this site yet"));
+    assert!(!sees(&h, "Create the token"));
+    click(&mut h, "Open by its address");
+    assert!(sees(&h, "Address of the project"));
     // Nor does a server nobody knows.
     let site = Site::new(Kind::Gitea, "nobody");
     site.instead(|_| Some(Reply::new(404, "<html>Nothing</html>")));
@@ -548,6 +599,131 @@ fn a_site_without_a_list_leads_to_its_address() {
     assert!(!sees(&h, "Continue"));
     click(&mut h, "Open by its address");
     assert!(site.asked().is_empty());
+}
+
+#[test]
+fn bitbucket_is_one_click_away_and_says_what_was_not_tried() {
+    let bench = Bench::new("bitbucket");
+    let mut h = bench.window();
+    open(&mut h);
+    click(&mut h, "Choose from my projects");
+    click(&mut h, "bitbucket.org");
+    assert!(sees(&h, "Create the token"), "{}", all(&h));
+    // Its tokens are made in the account of Atlassian.
+    let page = "https://id.atlassian.com/manage-profile/security/api-tokens";
+    assert!(sees(&h, page), "{}", all(&h));
+    assert!(sees(&h, "then the app Bitbucket"), "{}", all(&h));
+    for right in vyron_forge::boxes(Kind::Bitbucket, vyron_forge::Purpose::Publish) {
+        assert!(sees(&h, right), "{right}");
+    }
+    assert!(sees(&h, "Not tried"), "{}", all(&h));
+    click(&mut h, "Back");
+    click(&mut h, "gitlab.com");
+    assert!(!sees(&h, "Not tried"), "{}", all(&h));
+}
+
+#[test]
+fn a_project_of_bitbucket_is_published_on_a_new_branch() {
+    if !can_serve() {
+        return;
+    }
+    let site = Site::new(Kind::Bitbucket, "publish");
+    let mut h = site.connected();
+    // Not in the order of the dates alone, and it is said.
+    assert!(sees(&h, "most recent first in each"), "{}", all(&h));
+    choose(&mut h, "nora/app");
+    click(&mut h, "Open nora/app, branch main");
+    site.bench.known_to_git();
+    site.bench.change(&mut h, "// Nora\n");
+    settle(&mut h);
+    publish(&mut h);
+    write(&mut h, "What did you change?", "Say who wrote it");
+    click(&mut h, "Check before publishing");
+    click(&mut h, "nora/app, branch say-who-wrote-it");
+    assert!(sees(&h, "Published on the branch"), "{}", all(&h));
+    let home = &site.bench.host.home.0;
+    let bare = home.join("nora/app.git");
+    let sent = told(home, &bare, &["show", "say-who-wrote-it:src/lib.rs"]);
+    assert!(sent.contains("// Nora"), "{sent}");
+    // The page that proposes it knows both branches.
+    h.get_by_label_contains("Open a pull request").click();
+    let opened = (0..5).find_map(|_| {
+        h.step();
+        let commands = &h.output().platform_output.commands;
+        commands.iter().find_map(|command| match command {
+            egui::OutputCommand::OpenUrl(open) => Some(open.url.clone()),
+            _ => None,
+        })
+    });
+    let page = "nora/app/pull-requests/new?source=say-who-wrote-it&dest=main";
+    assert_eq!(opened, Some(format!("{}/{page}", site.origin())));
+    nowhere(&site);
+}
+
+#[test]
+fn a_new_workspace_is_seen_once_the_list_is_read_again() {
+    let site = Site::new(Kind::Bitbucket, "workspaces");
+    let mut h = site.connected();
+    site.instead(|asked| {
+        signed(Kind::Bitbucket, asked)
+            .then_some(asked.path.as_str())
+            .and_then(|path| match path {
+                fake::SPACES => Some(fake::spaces_body(&["atelier", "closed", "nora"])),
+                "/2.0/repositories/atelier" => {
+                    let maps = [Entry::new("atelier/maps")];
+                    Some(fake::list_body(Kind::Bitbucket, &maps))
+                }
+                _ => None,
+            })
+            .map(|body| Reply::new(200, body))
+            .or_else(|| {
+                let closed = asked.path == "/2.0/repositories/closed";
+                closed.then(|| Reply::new(403, r#"{"type":"error"}"#))
+            })
+    });
+    click(&mut h, "Read the list again");
+    assert_eq!(rows(&h), ["atelier/maps"], "{}", all(&h));
+    // The one that is closed to this token hides nothing, and is told.
+    click(&mut h, "Show more");
+    assert_eq!(rows(&h).len(), 5, "{}", all(&h));
+    assert!(sees(&h, "Some projects are missing"), "{}", all(&h));
+    assert!(!sees(&h, "Show more"), "{}", all(&h));
+}
+
+#[test]
+fn workspaces_that_refuse_do_not_blame_the_token() {
+    let mine = Arc::new(Mutex::new(12));
+    let site = Site::new(Kind::Bitbucket, "kept-out");
+    let many = mine.clone();
+    site.instead(move |asked| {
+        if !signed(Kind::Bitbucket, asked) {
+            return None;
+        }
+        let many = *many.lock().unwrap();
+        if asked.path == fake::SPACES {
+            // Those of the customers, then the one of Nora.
+            let mut slugs: Vec<String> = (10..10 + many).map(|n| format!("firm-{n}")).collect();
+            slugs.push("nora".to_owned());
+            let slugs: Vec<&str> = slugs.iter().map(String::as_str).collect();
+            return Some(Reply::new(200, fake::spaces_body(&slugs)));
+        }
+        let body = r#"{"type":"error","error":{"message":"An admin must allow your IP."}}"#;
+        let slug = asked.path.strip_prefix("/2.0/repositories/")?;
+        (many == 0 || slug != "nora").then(|| Reply::new(403, body))
+    });
+    let mut h = site.bench.window();
+    site.connect(&mut h, &secret());
+    // Connected, though the first ones refuse; the others are one click away.
+    assert!(rows(&h).is_empty(), "{}", all(&h));
+    assert!(sees(&h, "Some projects are missing"), "{}", all(&h));
+    click(&mut h, "Show more");
+    assert_eq!(rows(&h).len(), 4, "{}", all(&h));
+    // All of them refuse: the token is not said to lack a right.
+    *mine.lock().unwrap() = 0;
+    click(&mut h, "Read the list again");
+    assert!(sees(&h, "require two-step verification"), "{}", all(&h));
+    assert!(!sees(&h, "lacks a right"), "{}", all(&h));
+    assert!(sees(&h, "Try again"), "{}", all(&h));
 }
 
 #[test]
@@ -630,11 +806,12 @@ fn the_list_goes_on_and_shows_nothing_twice() {
             Entry::new("team/tools"),
         ];
         click(&mut h, "Show more");
-        assert_eq!(
-            rows(&h),
-            ["nora/app", "nora/old-notes, Private, Archived", "nora/cats"],
-            "{kind:?}"
-        );
+        let old = if fake::says_archived(kind) {
+            "nora/old-notes, Private, Archived"
+        } else {
+            "nora/old-notes, Private"
+        };
+        assert_eq!(rows(&h), ["nora/app", old, "nora/cats"], "{kind:?}");
         click(&mut h, "Show more");
         assert_eq!(rows(&h).len(), 4);
         assert!(!sees(&h, "Show more"));

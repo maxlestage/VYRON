@@ -77,7 +77,12 @@ pub struct Project {
 
 /// Where a list goes on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Cursor(u32);
+pub struct Cursor {
+    /// Which list, for a site that has several; else the only one.
+    pub(crate) part: u32,
+    /// The page of it: the first is 1.
+    pub(crate) at: u32,
+}
 
 /// A part of a list.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,16 +113,28 @@ pub(crate) struct Raw {
     pub(crate) branch: Option<String>,
     pub(crate) files: Files,
     pub(crate) updated: Option<String>,
+    /// Where it is on the server; none when its path says it.
+    pub(crate) place: Option<Place>,
+}
+
+/// Where a project is on a server that does not put it at its path. Each is
+/// a list of the parts of an address, as they are read: they are checked and
+/// written for an address by [`Project::new`], after that of the server. An
+/// address written in an answer is not one.
+pub(crate) struct Place {
+    /// Its page.
+    pub(crate) web: Vec<String>,
+    /// What Git takes, its ending too.
+    pub(crate) clone: Vec<String>,
 }
 
 impl Page {
-    /// The page of these entries, `number`th of the list, with only the
-    /// projects that have the words.
+    /// The page of these entries, with only the projects that have the
+    /// words. `next` is where the list goes on.
     pub(crate) fn new<T: DeserializeOwned + Into<Raw>>(
         address: &Address,
         entries: Vec<Value>,
-        answer: &Answer,
-        number: u32,
+        next: Option<Cursor>,
         words: &Words,
     ) -> Page {
         let mut incomplete = false;
@@ -133,20 +150,41 @@ impl Page {
                 None => incomplete = true,
             }
         }
-        let more = answer.has_next();
         Page {
-            incomplete: incomplete || (more && number >= MAX_PAGE),
-            next: (more && number < MAX_PAGE).then_some(Cursor(number + 1)),
+            incomplete,
+            next,
             projects,
             stopped: None,
         }
     }
+
+    /// The same, of an answer that says in its headers whether a page
+    /// follows the one `at` this place.
+    pub(crate) fn numbered<T: DeserializeOwned + Into<Raw>>(
+        address: &Address,
+        entries: Vec<Value>,
+        answer: &Answer,
+        at: Cursor,
+        words: &Words,
+    ) -> Page {
+        let more = answer.has_next();
+        let next = at.following().filter(|_| more);
+        let mut page = Page::new::<T>(address, entries, next, words);
+        page.incomplete |= more && next.is_none();
+        page
+    }
 }
 
 impl Cursor {
-    /// The number of the page to ask: the first is 1.
-    pub(crate) fn number(after: Option<Cursor>) -> u32 {
-        after.map_or(1, |cursor| cursor.0)
+    /// The start of the list.
+    pub(crate) const START: Cursor = Cursor { part: 0, at: 1 };
+
+    /// The page that follows; none after the last one asked for.
+    pub(crate) fn following(self) -> Option<Cursor> {
+        (self.at < MAX_PAGE).then_some(Cursor {
+            at: self.at + 1,
+            ..self
+        })
     }
 }
 
@@ -162,17 +200,17 @@ impl Project {
         let searched = searched(&raw);
         let path = raw.path;
         let parts: Vec<&str> = path.split('/').collect();
-        let sound = |part: &&str| {
-            !part.is_empty()
-                && *part != "."
-                && *part != ".."
-                && !part.contains(|c: char| c == '\\' || hidden(c))
-        };
-        if parts.len() < 2 || path.len() > MAX_PATH || !parts.iter().all(sound) {
+        if parts.len() < 2 || path.len() > MAX_PATH || !parts.iter().all(|part| is_sound(part)) {
             return None;
         }
-        let encoded: Vec<String> = parts.iter().map(|part| encode(part)).collect();
-        let web = format!("{}/{}", address.web(), encoded.join("/"));
+        let (web, clone) = match &raw.place {
+            Some(place) => (under(address, &place.web)?, under(address, &place.clone)?),
+            None => {
+                let web = under(address, &parts)?;
+                let clone = format!("{web}.git");
+                (web, clone)
+            }
+        };
         let name = raw.name.as_deref().and_then(text);
         let name = name.or_else(|| parts.last().map(|part| (*part).to_owned()))?;
         Some(Project {
@@ -188,17 +226,38 @@ impl Project {
                 .updated
                 .and_then(|date| date.parse::<jiff::Timestamp>().ok())
                 .map(jiff::Timestamp::as_second),
-            clone: format!("{web}.git"),
             web,
+            clone,
             path,
             searched,
         })
     }
 }
 
+/// Whether a part of a path is one, and leads nowhere else.
+pub(crate) fn is_sound(part: &str) -> bool {
+    !part.is_empty()
+        && part != "."
+        && part != ".."
+        && !part.contains(|c: char| matches!(c, '/' | '\\') || hidden(c))
+}
+
+/// The address of these parts, on this server; none when one is not sound.
+fn under(address: &Address, parts: &[impl AsRef<str>]) -> Option<String> {
+    let mut out = address.web();
+    for part in parts.iter().map(AsRef::as_ref) {
+        if !is_sound(part) {
+            return None;
+        }
+        out.push('/');
+        out.push_str(&encode(part));
+    }
+    (!parts.is_empty()).then_some(out)
+}
+
 /// A character that is not seen, or that turns the text around it: a name
 /// could pass for another with it.
-fn hidden(c: char) -> bool {
+pub(crate) fn hidden(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
 }
@@ -248,27 +307,37 @@ impl Words {
         self.iter().all(|word| searched.contains(word))
     }
 
-    /// Reads the list with `page`, that gives the page of this number, until
+    /// Reads the list with `page`, that gives the page at this place, until
     /// enough projects have the words, or `go_on` says no. Without words, one
     /// page is given.
     pub(crate) fn search(
         &self,
         after: Option<Cursor>,
         go_on: &dyn Fn() -> bool,
-        page: impl Fn(u32) -> Result<Page, Fault>,
+        page: impl Fn(Cursor) -> Result<Page, Fault>,
     ) -> Result<Page, Fault> {
-        let mut found = page(Cursor::number(after))?;
-        if self.0.is_empty() {
-            return Ok(found);
-        }
+        self.gather(0, after, go_on, page)
+    }
+
+    /// The same, for a site whose list can have pages with nothing: without
+    /// words, it goes on until there are `least` projects.
+    pub(crate) fn gather(
+        &self,
+        least: usize,
+        after: Option<Cursor>,
+        go_on: &dyn Fn() -> bool,
+        page: impl Fn(Cursor) -> Result<Page, Fault>,
+    ) -> Result<Page, Fault> {
+        let enough = if self.0.is_empty() { least } else { ENOUGH };
+        let mut found = page(after.unwrap_or(Cursor::START))?;
         for _ in 1..PAGES_A_SEARCH {
-            let Some(next) = found.next.filter(|_| found.projects.len() < ENOUGH) else {
+            let Some(next) = found.next.filter(|_| found.projects.len() < enough) else {
                 break;
             };
             if !go_on() {
                 break;
             }
-            let more = match page(Cursor::number(Some(next))) {
+            let more = match page(next) {
                 Ok(more) => more,
                 // What was found is shown; the rest is still to be asked.
                 Err(fault) if !found.projects.is_empty() => {
@@ -319,6 +388,7 @@ mod tests {
                 branch: Some(String::new()),
                 files: Files::Here,
                 updated: Some("2026-12-01T08:00:00+01:00".to_owned()),
+                place: None,
             },
         )
     }
@@ -349,6 +419,66 @@ mod tests {
     }
 
     #[test]
+    fn a_project_elsewhere_than_its_path_stays_on_its_server_too() {
+        let placed = |web: &[&str], clone: &[&str]| {
+            let said = |parts: &[&str]| parts.iter().map(|&p| p.to_owned()).collect();
+            let raw = Raw {
+                path: "Équipe web/mon app".to_owned(),
+                name: None,
+                groups: None,
+                description: None,
+                visibility: Visibility::Private,
+                archived: false,
+                branch: None,
+                files: Files::Here,
+                updated: None,
+                place: Some(Place {
+                    web: said(web),
+                    clone: said(clone),
+                }),
+            };
+            Project::new(&Address::parse("https://example.com/nora").unwrap(), raw)
+        };
+        let got = placed(
+            &["Équipe web", "_git", "mon app"],
+            &["scm", "KEY", "app.git"],
+        )
+        .unwrap();
+        assert_eq!(
+            got.web,
+            "https://example.com/nora/%C3%89quipe%20web/_git/mon%20app"
+        );
+        assert_eq!(got.clone, "https://example.com/nora/scm/KEY/app.git");
+        assert_eq!(
+            (got.path.as_str(), got.name.as_str()),
+            ("Équipe web/mon app", "mon app")
+        );
+        // An address of the answer, or a way out, is no part of one.
+        for wrong in [
+            "https://other.example.com/x",
+            "a/b",
+            "..",
+            "",
+            "a\\b",
+            "a\nb",
+        ] {
+            assert_eq!(placed(&["a", wrong], &["a", "b"]), None, "{wrong}");
+            assert_eq!(placed(&["a", "b"], &["a", wrong]), None, "{wrong}");
+        }
+        assert_eq!(placed(&[], &["a"]), None);
+    }
+
+    #[test]
+    fn a_numbered_list_ends_somewhere() {
+        assert_eq!(Cursor::START.following(), Some(Cursor { part: 0, at: 2 }));
+        let last = Cursor {
+            part: 3,
+            at: MAX_PAGE,
+        };
+        assert_eq!(last.following(), None);
+    }
+
+    #[test]
     fn all_the_words_are_looked_for_wherever_a_project_says_them() {
         let raw = Raw {
             path: "eq-1/app".to_owned(),
@@ -360,6 +490,7 @@ mod tests {
             branch: None,
             files: Files::Here,
             updated: None,
+            place: None,
         };
         for (find, found) in [
             ("", true),

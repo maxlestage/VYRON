@@ -6,6 +6,7 @@ use regex::Regex;
 use std::ops::Range;
 use std::sync::LazyLock;
 use vyron_git::LogCommit;
+use vyron_git::online::{Address, Kind};
 
 /// A section of a changelog, in the order they are written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -283,28 +284,92 @@ pub fn next_version(tag: Option<&str>, entries: &[Entry]) -> String {
     }
 }
 
+/// The software of a site: each has its own way to write its pages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Site {
+    /// github.com, or a server that has its name.
+    GitHub,
+    /// GitLab, whose paths have `/-/`.
+    GitLab,
+    /// Gitea, Forgejo and Codeberg; and any site not known.
+    Gitea,
+    /// bitbucket.org.
+    Bitbucket,
+    /// Bitbucket Data Center, on a server.
+    BitbucketServer,
+    /// Azure DevOps.
+    Azure,
+}
+
+impl Site {
+    /// The software of the page of a project, that is at its path.
+    fn of(page: &str) -> Site {
+        let mut parts = page.split('/').skip(2);
+        let host = without_port(parts.next().unwrap_or_default()).to_ascii_lowercase();
+        match Kind::of_host(&host) {
+            Some(Kind::GitHub) => return Site::GitHub,
+            Some(Kind::GitLab) => return Site::GitLab,
+            Some(Kind::Gitea) => return Site::Gitea,
+            Some(Kind::Bitbucket) => return Site::Bitbucket,
+            _ => {}
+        }
+        // A GitLab may be in a folder of its site: `example.com/gitlab/…`.
+        // The name of the project itself says nothing of the site.
+        let mut folders: Vec<&str> = parts.collect();
+        folders.pop();
+        if host.contains("gitlab") || folders.iter().any(|f| f.contains("gitlab")) {
+            Site::GitLab
+        } else if host.contains("bitbucket") {
+            Site::Bitbucket
+        } else if host.contains("github") {
+            Site::GitHub
+        } else {
+            Site::Gitea
+        }
+    }
+}
+
+/// The host alone: `example.com:8443` → `example.com`.
+fn without_port(host: &str) -> &str {
+    host.split(':').next().unwrap_or(host)
+}
+
+/// The host of the pages, for one that only answers Git: the sites have
+/// another name for SSH through the port 443, that networks leave open.
+fn with_pages(host: &str) -> &str {
+    match host {
+        "ssh.github.com" => "github.com",
+        "altssh.gitlab.com" => "gitlab.com",
+        "altssh.bitbucket.org" => "bitbucket.org",
+        _ => host,
+    }
+}
+
 /// Where the project lives on the web, for links.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Web {
     /// `https://github.com/owner/repo`.
     pub base: String,
-    /// Whether it is GitLab, whose paths have `/-/`.
-    pub gitlab: bool,
+    /// The software of the site.
+    pub site: Site,
 }
 
 impl Web {
     /// The page of a remote: `git@github.com:o/r.git` →
     /// `https://github.com/o/r`.
     pub fn of(remote: &str) -> Option<Web> {
+        if let Some(web) = Web::elsewhere(remote) {
+            return Some(web);
+        }
         let r = remote.trim().trim_end_matches('/').trim_end_matches(".git");
         let base = if let Some(rest) = r.strip_prefix("git@") {
             let (host, path) = rest.split_once(':')?;
-            format!("https://{host}/{path}")
+            format!("https://{}/{path}", with_pages(host))
         } else if let Some(rest) = r.strip_prefix("ssh://") {
             let rest = rest.split_once('@').map_or(rest, |(_, h)| h);
             let (host, path) = rest.split_once('/')?;
             let host = host.split(':').next().unwrap_or(host);
-            format!("https://{host}/{path}")
+            format!("https://{}/{path}", with_pages(host))
         } else if r.starts_with("https://") || r.starts_with("http://") {
             // Without the user a URL may carry.
             let (scheme, rest) = r.split_once("://")?;
@@ -313,36 +378,83 @@ impl Web {
         } else {
             return None;
         };
-        let gitlab = base.contains("gitlab");
-        Some(Web { base, gitlab })
+        let site = Site::of(&base);
+        Some(Web { base, site })
     }
 
-    /// The host of the page.
-    fn host(&self) -> &str {
-        self.base.split('/').nth(2).unwrap_or_default()
+    /// The page of a remote whose address for Git is not that of its page:
+    /// Azure DevOps and Bitbucket Data Center.
+    fn elsewhere(remote: &str) -> Option<Web> {
+        let remote = remote.trim();
+        let (scheme, whole) = match remote.split_once("://") {
+            // Nothing is asked here: an address in clear is read as the
+            // others are, and its page is in clear too.
+            Some(("http", rest)) => ("http", format!("https://{rest}")),
+            // On a server, Azure DevOps has the path of its page over SSH
+            // too. The port of SSH is not that of the web.
+            Some(("ssh", rest)) if rest.contains("/_git/") => {
+                let (authority, path) = rest.split_once('/')?;
+                let host = authority.rsplit('@').next().unwrap_or_default();
+                ("https", format!("https://{}/{path}", without_port(host)))
+            }
+            Some(_) => ("https", remote.to_owned()),
+            // `git@ssh.dev.azure.com:v3/…` is coded as a page is, and is read
+            // as one when it is written in full.
+            None => match remote.split_once(":v3/") {
+                Some((host, path)) if !host.contains('/') => {
+                    ("https", format!("ssh://{host}/v3/{path}"))
+                }
+                _ => ("https", remote.to_owned()),
+            },
+        };
+        let mut address = Address::parse(&whole).ok()?;
+        let host = without_port(address.host()).to_owned();
+        let site = match Kind::of_host(&host) {
+            Some(Kind::Azure) => Site::Azure,
+            Some(Kind::BitbucketServer) => Site::BitbucketServer,
+            Some(_) => return None,
+            // The name of the software is only a part of the name.
+            None if host.contains("gitlab") || host.contains("github") => return None,
+            None if host.contains("bitbucket") => {
+                address = Address::parse_as(&whole, Some(Kind::BitbucketServer)).ok()?;
+                Site::BitbucketServer
+            }
+            // Nothing else has `/_git/`. The `/scm/` of Data Center may be a
+            // group of GitLab, or the folder of a Gitea: it tells nothing.
+            None if address.kind() == Kind::Azure => Site::Azure,
+            None => return None,
+        };
+        let page = address.page()?;
+        let (_, rest) = page.split_once("://")?;
+        Some(Web {
+            base: format!("{scheme}://{rest}"),
+            site,
+        })
     }
 
     /// The page of a commit.
     pub fn commit(&self, hash: &str) -> String {
-        if self.gitlab {
-            format!("{}/-/commit/{hash}", self.base)
-        } else if self.host() == "bitbucket.org" {
-            format!("{}/commits/{hash}", self.base)
-        } else {
-            format!("{}/commit/{hash}", self.base)
-        }
+        let commit = match self.site {
+            Site::GitLab => "-/commit",
+            Site::Bitbucket | Site::BitbucketServer => "commits",
+            Site::GitHub | Site::Gitea | Site::Azure => "commit",
+        };
+        format!("{}/{commit}/{hash}", self.base)
     }
 
     /// The page of lines `first..=last` (from 1) of a file at a commit,
     /// the path relative to the root of the repository.
+    ///
+    /// The forms of Azure DevOps and of Bitbucket Data Center are in no
+    /// documentation: they are those their own pages have.
     pub fn lines(&self, commit: &str, path: &str, first: usize, last: usize) -> String {
+        let base = &self.base;
         let path: String = path
             .split(['/', '\\'])
             .filter(|p| !p.is_empty())
             .map(encode_segment)
             .collect::<Vec<_>>()
             .join("/");
-        let host = self.host();
         let range = |sep: &str, again: &str| {
             if first == last {
                 format!("{first}")
@@ -350,28 +462,38 @@ impl Web {
                 format!("{first}{sep}{again}{last}")
             }
         };
-        if self.gitlab {
-            format!("{}/-/blob/{commit}/{path}#L{}", self.base, range("-", ""))
-        } else if host.contains("bitbucket") {
-            format!("{}/src/{commit}/{path}#lines-{}", self.base, range(":", ""))
-        } else if host.contains("github") {
-            format!("{}/blob/{commit}/{path}#L{}", self.base, range("-", "L"))
-        } else {
-            // Gitea, Forgejo and Codeberg.
-            format!(
-                "{}/src/commit/{commit}/{path}#L{}",
-                self.base,
-                range("-", "L")
-            )
+        match self.site {
+            Site::GitLab => format!("{base}/-/blob/{commit}/{path}#L{}", range("-", "")),
+            Site::Bitbucket => format!("{base}/src/{commit}/{path}#lines-{}", range(":", "")),
+            Site::GitHub => format!("{base}/blob/{commit}/{path}#L{}", range("-", "L")),
+            Site::Gitea => format!("{base}/src/commit/{commit}/{path}#L{}", range("-", "L")),
+            Site::BitbucketServer => {
+                format!("{base}/browse/{path}?at={commit}#{}", range("-", ""))
+            }
+            // The path is a value here, its `/` coded too. The start of the
+            // line after the last one is the end of the last one.
+            Site::Azure => format!(
+                "{base}?path=%2F{}&version=GC{commit}&line={first}&lineEnd={}\
+                 &lineStartColumn=1&lineEndColumn=1&_a=contents",
+                path.replace('/', "%2F"),
+                last + 1
+            ),
         }
     }
 
     /// The page of an issue or a pull request.
     pub fn issue(&self, n: u32) -> String {
-        if self.gitlab {
-            format!("{}/-/issues/{n}", self.base)
-        } else {
-            format!("{}/issues/{n}", self.base)
+        let base = &self.base;
+        match self.site {
+            Site::GitLab => format!("{base}/-/issues/{n}"),
+            Site::GitHub | Site::Gitea | Site::Bitbucket => format!("{base}/issues/{n}"),
+            // It has no issues of its own.
+            Site::BitbucketServer => format!("{base}/pull-requests/{n}"),
+            // The work items are those of the project around the repository.
+            Site::Azure => {
+                let project = base.rsplit_once("/_git/").map_or(&**base, |(p, _)| p);
+                format!("{project}/_workitems/edit/{n}")
+            }
         }
     }
 }
@@ -670,6 +792,201 @@ mod tests {
             cb.lines("abc", "a.rs", 3, 7),
             "https://codeberg.org/me/app/src/commit/abc/a.rs#L3-L7"
         );
+    }
+
+    #[test]
+    fn links_to_azure_devops() {
+        let page = "https://dev.azure.com/nora/Mes%20Cartes/_git/app";
+        for remote in [
+            "https://dev.azure.com/nora/Mes%20Cartes/_git/app",
+            "https://nora@dev.azure.com/nora/Mes%20Cartes/_git/app",
+            "git@ssh.dev.azure.com:v3/nora/Mes%20Cartes/app",
+            "ssh://git@ssh.dev.azure.com:22/v3/nora/Mes%20Cartes/app",
+            "nora@vs-ssh.visualstudio.com:v3/nora/Mes%20Cartes/app",
+        ] {
+            let web = Web::of(remote).unwrap();
+            assert_eq!((web.base.as_str(), web.site), (page, Site::Azure));
+        }
+        let web = Web::of("git@ssh.dev.azure.com:v3/nora/Équipe/app").unwrap();
+        let project = "https://dev.azure.com/nora/%C3%89quipe";
+        assert_eq!(web.base, format!("{project}/_git/app"));
+        assert_eq!(web.commit("abc"), format!("{project}/_git/app/commit/abc"));
+        assert_eq!(web.issue(7), format!("{project}/_workitems/edit/7"));
+        assert_eq!(
+            web.lines("abc", "src/été 1.rs", 3, 7),
+            format!(
+                "{project}/_git/app?path=%2Fsrc%2F%C3%A9t%C3%A9%201.rs&version=GCabc\
+                 &line=3&lineEnd=8&lineStartColumn=1&lineEndColumn=1&_a=contents"
+            )
+        );
+        // The address from before dev.azure.com.
+        let old = Web::of("https://nora.visualstudio.com/App/_git/app").unwrap();
+        assert_eq!(
+            old.commit("abc"),
+            "https://nora.visualstudio.com/App/_git/app/commit/abc"
+        );
+        assert_eq!(
+            old.issue(7),
+            "https://nora.visualstudio.com/App/_workitems/edit/7"
+        );
+    }
+
+    #[test]
+    fn links_to_a_bitbucket_of_ones_own() {
+        let page = "https://bitbucket.example.com/projects/APP/repos/maps";
+        for remote in [
+            "https://nora@bitbucket.example.com/scm/APP/maps.git",
+            "ssh://git@bitbucket.example.com:7999/APP/maps.git",
+            "git@bitbucket.example.com:APP/maps.git",
+        ] {
+            let web = Web::of(remote).unwrap();
+            assert_eq!((web.base.as_str(), web.site), (page, Site::BitbucketServer));
+        }
+        let web = Web::of("ssh://git@bitbucket.example.com:7999/~nora/maps.git").unwrap();
+        let page = "https://bitbucket.example.com/users/nora/repos/maps";
+        assert_eq!(web.base, page);
+        assert_eq!(web.commit("abc"), format!("{page}/commits/abc"));
+        assert_eq!(web.issue(7), format!("{page}/pull-requests/7"));
+        assert_eq!(
+            web.lines("abc", "docs/été 1.md", 3, 7),
+            format!("{page}/browse/docs/%C3%A9t%C3%A9%201.md?at=abc#3-7")
+        );
+        assert_eq!(
+            web.lines("abc", "a.rs", 3, 3),
+            format!("{page}/browse/a.rs?at=abc#3")
+        );
+        // The one of the site has issues, and pages of its own.
+        let cloud = Web::of("ssh://git@bitbucket.org/nora/maps.git").unwrap();
+        assert_eq!(cloud.site, Site::Bitbucket);
+        assert_eq!(cloud.issue(7), "https://bitbucket.org/nora/maps/issues/7");
+    }
+
+    #[test]
+    fn the_folders_of_a_server_do_not_change_its_software() {
+        // `/scm/` is in the addresses of Bitbucket Data Center, and may be
+        // anywhere else.
+        for (remote, lines) in [
+            (
+                "https://gitlab-corp.example.com/scm/tools/app.git",
+                "https://gitlab-corp.example.com/scm/tools/app/-/blob/abc/a.rs#L3-7",
+            ),
+            (
+                "https://mygitlab.example.com/scm/tools/app.git",
+                "https://mygitlab.example.com/scm/tools/app/-/blob/abc/a.rs#L3-7",
+            ),
+            (
+                "https://example.com/scm/nora/app.git",
+                "https://example.com/scm/nora/app/src/commit/abc/a.rs#L3-L7",
+            ),
+            // A GitLab in a folder of its site.
+            (
+                "https://example.com/gitlab/nora/app.git",
+                "https://example.com/gitlab/nora/app/-/blob/abc/a.rs#L3-7",
+            ),
+            (
+                "https://example.com/tools/gitlab/nora/app.git",
+                "https://example.com/tools/gitlab/nora/app/-/blob/abc/a.rs#L3-7",
+            ),
+        ] {
+            let web = Web::of(remote).unwrap();
+            assert_eq!(web.lines("abc", "a.rs", 3, 7), lines);
+        }
+    }
+
+    #[test]
+    fn a_project_named_after_another_software_stays_on_its_site() {
+        for (remote, commit) in [
+            (
+                "https://github.com/nora/gitlab-runner.git",
+                "https://github.com/nora/gitlab-runner/commit/abc",
+            ),
+            (
+                "https://github.com/gitlab-org/app.git",
+                "https://github.com/gitlab-org/app/commit/abc",
+            ),
+            (
+                "git@bitbucket.org:nora/gitlab-tools.git",
+                "https://bitbucket.org/nora/gitlab-tools/commits/abc",
+            ),
+            (
+                "https://codeberg.org/nora/gitlab-tools",
+                "https://codeberg.org/nora/gitlab-tools/commit/abc",
+            ),
+            (
+                "https://code.example.com:8443/nora/gitlab-tools.git",
+                "https://code.example.com:8443/nora/gitlab-tools/commit/abc",
+            ),
+            (
+                "https://gitlab.com/nora/github-tools.git",
+                "https://gitlab.com/nora/github-tools/-/commit/abc",
+            ),
+        ] {
+            assert_eq!(Web::of(remote).unwrap().commit("abc"), commit);
+        }
+    }
+
+    #[test]
+    fn a_server_in_clear_or_over_ssh_has_the_links_of_its_software() {
+        for (remote, page, site) in [
+            (
+                "ssh://tfs.example.com:22/tfs/DefaultCollection/App/_git/app",
+                "https://tfs.example.com/tfs/DefaultCollection/App/_git/app",
+                Site::Azure,
+            ),
+            (
+                "http://nora@tfs:8080/tfs/DefaultCollection/App/_git/app",
+                "http://tfs:8080/tfs/DefaultCollection/App/_git/app",
+                Site::Azure,
+            ),
+            (
+                "ssh://nora@nora.visualstudio.com:22/App/_git/app",
+                "https://nora.visualstudio.com/App/_git/app",
+                Site::Azure,
+            ),
+            (
+                "http://bitbucket.example.com:7990/scm/app/maps.git",
+                "http://bitbucket.example.com:7990/projects/app/repos/maps",
+                Site::BitbucketServer,
+            ),
+            (
+                "ssh://git@bitbucket-corp.example.com:7999/app/maps.git",
+                "https://bitbucket-corp.example.com/projects/app/repos/maps",
+                Site::BitbucketServer,
+            ),
+            // The others in clear are as they were.
+            (
+                "http://git.example.com:3000/nora/app.git",
+                "http://git.example.com:3000/nora/app",
+                Site::Gitea,
+            ),
+        ] {
+            let web = Web::of(remote).unwrap();
+            assert_eq!((web.base.as_str(), web.site), (page, site));
+        }
+    }
+
+    #[test]
+    fn ssh_through_the_port_443_leads_to_the_site() {
+        for (remote, page, site) in [
+            (
+                "ssh://git@altssh.bitbucket.org:443/nora/app.git",
+                "https://bitbucket.org/nora/app",
+                Site::Bitbucket,
+            ),
+            (
+                "ssh://git@ssh.github.com:443/nora/app.git",
+                "https://github.com/nora/app",
+                Site::GitHub,
+            ),
+            (
+                "ssh://git@altssh.gitlab.com:443/nora/app.git",
+                "https://gitlab.com/nora/app",
+                Site::GitLab,
+            ),
+        ] {
+            let web = Web::of(remote).unwrap();
+            assert_eq!((web.base.as_str(), web.site), (page, site));
+        }
     }
 
     #[test]

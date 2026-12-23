@@ -66,8 +66,18 @@ pub(crate) struct Api {
     base: String,
     /// Whether the requests go through the proxy of this machine.
     proxied: bool,
-    authorization: Option<HeaderValue>,
+    address: Address,
+    account: Option<Signed>,
     headers: &'static [(&'static str, &'static str)],
+}
+
+/// How the requests are signed.
+struct Signed {
+    kind: Kind,
+    /// Kept to be recognised in what a server sends back: some kinds send it
+    /// in another form than the one the person pasted.
+    token: Token,
+    header: HeaderValue,
 }
 
 /// An answer, whatever its status.
@@ -84,8 +94,12 @@ impl Api {
         address: &Address,
         account: Option<(Kind, &Token)>,
     ) -> Result<Api, Fault> {
-        let authorization = match account {
-            Some((kind, token)) => Some(token.header(kind)?),
+        let signed = match account {
+            Some((kind, token)) => Some(Signed {
+                kind,
+                token: token.clone(),
+                header: token.header(kind)?,
+            }),
             None => None,
         };
         let agent = Client::new(Wait::Within(WITHIN))
@@ -97,7 +111,8 @@ impl Api {
             proxied: proxied(&agent, &base),
             agent,
             base,
-            authorization,
+            address: address.clone(),
+            account: signed,
             headers: account.map_or(&[], |(kind, _)| kind.headers(address)),
         })
     }
@@ -111,8 +126,8 @@ impl Api {
         for (name, value) in self.headers {
             request = request.header(*name, *value);
         }
-        if let Some(authorization) = &self.authorization {
-            request = request.header("Authorization", authorization.clone());
+        if let Some(account) = &self.account {
+            request = request.header("Authorization", account.header.clone());
         }
         let mut response = request.call().map_err(|error| fault(error, self.proxied))?;
         let body = response
@@ -132,6 +147,19 @@ impl Api {
     /// takes, named when the server refuses.
     pub(crate) fn get(&self, path: &str, needs: Option<&'static str>) -> Result<Answer, Fault> {
         let answer = self.ask(path)?;
+        self.good(answer, needs)
+    }
+
+    /// This answer, when it is a good one; see [`Api::get`].
+    pub(crate) fn good(
+        &self,
+        answer: Answer,
+        needs: Option<&'static str>,
+    ) -> Result<Answer, Fault> {
+        let kind = self.account.as_ref().map(|account| account.kind);
+        if let Some(fault) = kind.and_then(|kind| kind.refuses(&self.address, &answer)) {
+            return Err(fault);
+        }
         match answer.status {
             200 => Ok(answer),
             300..=399 => Err(Fault::Moved {
@@ -150,18 +178,26 @@ impl Api {
         }
     }
 
-    /// Whether a text of the server has the token in it. The text is an
-    /// address: letters are small there, and dots may cut it.
+    /// Whether a text of the server has the token in it, as it was pasted or
+    /// as it was sent.
     fn repeats_token(&self, text: &str) -> bool {
-        let letters = |text: &str| -> String {
-            let kept = text.chars().filter(char::is_ascii_alphanumeric);
-            kept.map(|c| c.to_ascii_lowercase()).collect()
-        };
-        self.authorization
-            .as_ref()
-            .and_then(|value| value.to_str().ok()?.split_once(' '))
-            .is_some_and(|(_, token)| letters(text).contains(&letters(token)))
+        self.account.as_ref().is_some_and(|account| {
+            let sent = account.header.to_str().ok();
+            let sent = sent.and_then(|header| header.split_once(' '));
+            has_secret(text, &account.token.0)
+                || sent.is_some_and(|(_, sent)| has_secret(text, sent))
+        })
     }
+}
+
+/// Whether this address has the secret in it: letters are small there, and
+/// dots may cut it.
+fn has_secret(address: &str, secret: &str) -> bool {
+    let letters = |text: &str| -> String {
+        let kept = text.chars().filter(char::is_ascii_alphanumeric);
+        kept.map(|c| c.to_ascii_lowercase()).collect()
+    };
+    letters(address).contains(&letters(secret))
 }
 
 impl Answer {
@@ -452,6 +488,30 @@ mod tests {
             assert!(matches!(Token::new(wrong), Err(Fault::BadToken)), "{wrong}");
         }
         assert!(Token::new(&"a".repeat(MAX_TOKEN + 1)).is_err());
+    }
+
+    #[test]
+    fn a_token_sent_back_is_seen_in_both_its_forms() {
+        let text = ["No", "ra", "123"].concat();
+        let sent: String = text.chars().rev().collect();
+        let address = Address::parse("git.example.com").unwrap();
+        let mut api = Api::new(address.web(), &address, None).unwrap();
+        assert!(!api.repeats_token("https://nora123.example.com"));
+        // A kind that sends it in another form.
+        api.account = Some(Signed {
+            kind: Kind::GitHub,
+            token: Token::new(&text).unwrap(),
+            header: HeaderValue::from_str(&format!("Basic {sent}")).unwrap(),
+        });
+        for (to, repeats) in [
+            ("https://nora123.example.com", true),
+            ("https://no.ra-123.example.com", true),
+            ("https://321aron.example.com", true),
+            ("https://nora.example.com", false),
+            ("https://basic.example.com", false),
+        ] {
+            assert_eq!(api.repeats_token(to), repeats, "{to}");
+        }
     }
 
     #[test]

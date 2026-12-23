@@ -71,6 +71,7 @@ impl From<Repo> for Raw {
                 Files::Here
             },
             updated: repo.updated_at,
+            place: None,
         }
     }
 }
@@ -128,13 +129,14 @@ impl Forge for Gitea {
             None => self.user()?.id,
         };
         let words = Words::new(find);
-        words.search(after, go_on, |number| {
+        words.search(after, go_on, |at| {
+            let number = at.at;
             let path = format!(
                 "/repos/search?uid={account}&sort=updated&order=desc&limit=50&page={number}"
             );
             let answer = self.api.get(&path, Some("read:repository"))?;
             let found: Found = answer.read()?;
-            let page = Page::new::<Repo>(&self.address, found.data, &answer, number, &words);
+            let page = Page::numbered::<Repo>(&self.address, found.data, &answer, at, &words);
             Ok(page)
         })
     }

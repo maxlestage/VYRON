@@ -2,9 +2,10 @@
 //!
 //! A person gives the address of a server and a token they made there.
 //! VYRON then says who the token belongs to, what it may do when the server
-//! says it, and lists the projects it reaches, most recent first. Three
-//! kinds of servers are spoken to: GitHub (and Enterprise), GitLab, and
-//! Gitea with Forgejo, on the public sites or on a server of one's own.
+//! says it, and lists the projects it reaches, most recent first. Four kinds
+//! of servers are spoken to: GitHub (and Enterprise), GitLab, and Gitea with
+//! Forgejo, on the public sites or on a server of one's own; and Bitbucket,
+//! on its site.
 //!
 //! The token is a password. These rules are held here, whatever the window
 //! does:
@@ -21,6 +22,7 @@
 //! made in a background task.
 
 mod address;
+mod bitbucket;
 mod fault;
 mod gitea;
 mod github;
@@ -40,7 +42,8 @@ pub use project::{Cursor, Files, Page, Project, Visibility};
 /// Who a token belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
-    /// The name of the account, as in the addresses of its projects.
+    /// The name of the account, as in the addresses of its projects. On
+    /// Bitbucket, where no address has it, the one the person chose.
     pub login: String,
     /// The name of the person, when they gave one.
     pub name: Option<String>,
@@ -90,7 +93,9 @@ pub trait Forge: Send + Sync {
     fn rights(&self) -> Result<Rights, Fault>;
 
     /// The projects of the account, those pushed to last first: its own,
-    /// those of its organizations or groups, and those it was invited to.
+    /// those of its organizations or groups, and those it was invited to. On
+    /// Bitbucket, they come workspace after workspace, and only those of the
+    /// account.
     /// With words in `find`, only the projects that have all of them in their
     /// path, their names or their description, in any order.
     ///
@@ -114,5 +119,6 @@ pub fn connect(kind: Kind, address: &Address, token: &Token) -> Result<Box<dyn F
         Kind::GitHub => Box::new(github::GitHub::new(api, address.clone())),
         Kind::GitLab => Box::new(gitlab::GitLab::new(api, address.clone())),
         Kind::Gitea => Box::new(gitea::Gitea::new(api, address.clone())),
+        Kind::Bitbucket => Box::new(bitbucket::Bitbucket::new(api, address.clone())),
     })
 }

@@ -20,7 +20,7 @@ use vyron_settings::{GitAccount, Keys, State};
 
 /// The public sites one click away. Without any of them, only the buttons
 /// are missing.
-pub(crate) const SITES: &[&str] = &["github.com", "gitlab.com", "gitea.com"];
+pub(crate) const SITES: &[&str] = &["github.com", "gitlab.com", "gitea.com", "bitbucket.org"];
 
 /// How long a list read before is shown without being read again, in
 /// seconds.
@@ -750,11 +750,7 @@ impl Online {
     fn cannot_list(&self, address: &forge::Address, state: &State) -> bool {
         let named = Kind::of_host(address.host());
         let told = self.known_kind(address.origin(), state);
-        matches!(named, Some(Kind::Bitbucket | Kind::Azure))
-            || matches!(
-                told,
-                Some(Kind::Bitbucket | Kind::BitbucketServer | Kind::Azure)
-            )
+        named == Some(Kind::Azure) || matches!(told, Some(Kind::BitbucketServer | Kind::Azure))
     }
 
     /// The hosts VYRON has a token of, or still has to erase one of.
@@ -1682,6 +1678,13 @@ mod tests {
             // A name that makes one think of another software.
             ("https://gitea.example.com/tools", K::Gitea, "nora/app"),
             ("https://github.example.com", K::Gitea, "nora/app"),
+            ("bitbucket.org", K::Bitbucket, "nora/app"),
+            // A folder with a space and an accent.
+            (
+                "https://example.com/%C3%A9quipe%20web",
+                K::GitLab,
+                "nora/app",
+            ),
         ] {
             let site = forge::Address::parse(site).unwrap();
             let project = project(&site, path);
