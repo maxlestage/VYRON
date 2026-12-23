@@ -687,6 +687,7 @@ fn the_health_of_the_day_is_kept_without_being_shown_but_not_without_git() {
         };
         // A second a frame: more than half a minute goes by.
         let mut h = harness_stepped(options, vec![], 1.0);
+        settle(&mut h);
         for _ in 0..40 {
             h.run_steps(1);
         }
@@ -1986,7 +1987,7 @@ fn unicode_guard_finds_and_fixes_odd_characters() {
     h.get_by_label("U+00A0 NO-BREAK SPACE");
     // The place opens the file there.
     h.get_by_label("1:4").click();
-    h.run();
+    settle(&mut h);
     assert!(!h.state().everyday.unicode_guard.open);
     assert_eq!(
         h.state().active_document().unwrap().path.as_deref(),
@@ -2103,7 +2104,7 @@ fn test_radar_runs_the_tests_and_keeps_their_history() {
     h.get_by_label("TestB").click();
     h.run();
     h.get_by_label("calc_test.go:3").click();
-    h.run();
+    settle(&mut h);
     assert!(!h.state().understand.test_radar.open);
     assert_eq!(
         h.state().active_document().unwrap().path.as_deref(),
@@ -2178,7 +2179,7 @@ fn color_studio_gathers_the_palette_and_merges_colours() {
     h.get_by_label("2.32:1");
     h.get_all_by_label("Fail").next().unwrap();
     h.get_by_label("src/app.css:7").click();
-    h.run();
+    settle(&mut h);
     assert!(!h.state().everyday.color_studio.open);
     assert_eq!(
         h.state().active_document().unwrap().path.as_deref(),
@@ -2912,7 +2913,7 @@ fn security_scanner_finds_explains_and_fixes_weaknesses() {
     h.get_by_label("Command run through a shell").click();
     h.run();
     h.get_by_label("app.py:8:5").click();
-    h.run();
+    settle(&mut h);
     assert!(!h.state().security.scanner.open);
     let doc = h.state().active_document().expect("app.py opened");
     assert_eq!(doc.buffer.position_of(doc.buffer.selection().head).0, 7);

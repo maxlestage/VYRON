@@ -644,6 +644,7 @@ fn the_side_panels_leave_the_editor_room_on_a_small_screen() {
     h.state_mut().open_folder(dir.clone());
     settle(&mut h);
     h.state_mut().open_path(dir.join("src/main.rs"));
+    settle(&mut h);
     h.state_mut().change_settings(|s| {
         s.layout.left_sidebar = true;
         s.layout.right_sidebar = true;
@@ -677,6 +678,7 @@ fn the_status_bar_does_not_overlap_in_a_small_window() {
     h.state_mut().open_folder(dir.clone());
     settle(&mut h);
     h.state_mut().open_path(dir.join("src/main.rs"));
+    settle(&mut h);
     h.set_size(egui::vec2(760.0, 600.0));
     h.run();
     let bar: Vec<(String, egui::Rect)> = h
