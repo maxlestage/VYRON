@@ -84,11 +84,7 @@ pub(super) fn restricted_banner(
                     .color(colors.warning),
             );
             ui.add_space(4.0);
-            let why = if wb.is_online() {
-                t.ol_trust
-            } else {
-                t.trust_banner
-            };
+            let why = wb.trust_reason();
             ui.add(egui::Label::new(RichText::new(why).color(colors.text)).wrap());
             ui.add_space(8.0);
             let trust = t.command(CommandId::TrustFolder);

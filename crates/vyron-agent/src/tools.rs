@@ -16,6 +16,7 @@ use vyron_filesystem::{Encoding, Exclude, LineEnding, write_atomic};
 use vyron_security::secrets::DOTS;
 use vyron_security::veil::Known;
 
+use crate::Permit;
 use crate::lookup::{self, Ask, Lookup, Place};
 use crate::semantic::{self, Semantic};
 use crate::symbols::{self, Symbol};
@@ -169,6 +170,9 @@ pub struct Workspace {
     tested: BTreeMap<String, vyron_understand::test_radar::Run>,
 }
 
+/// What a tool says when it may not start anything.
+const NO_PERMIT: &str = "Nothing runs here: the person does not trust this project.";
+
 impl Workspace {
     /// The project at `root`; `exclude` names what is never looked into.
     pub fn new(root: &Path, exclude: &[String]) -> Workspace {
@@ -253,12 +257,17 @@ impl Workspace {
 
     /// Runs the tests: the run, and what the model is told of it, compared
     /// with the first run of the same command and with what Test Radar
-    /// knows. The run joins the history of Test Radar.
-    pub fn run_tests(
+    /// knows. The run joins the history of Test Radar. Refused without the
+    /// `permit`, as [`Workspace::run`] is.
+    pub(crate) fn run_tests(
         &mut self,
         command: &str,
+        permit: &Permit,
         cancel: &AtomicBool,
-    ) -> (vyron_understand::test_radar::Run, String) {
+    ) -> Result<(vyron_understand::test_radar::Run, String), String> {
+        if !permit.may_run() {
+            return Err(NO_PERMIT.into());
+        }
         let (run, late) = crate::proof::run(&self.root, command, cancel, crate::proof::LIMIT);
         let text = crate::proof::report(&run, self.tested.get(command), &self.sources.runs, late);
         if !run.results.is_empty() && !cancel.load(Ordering::Relaxed) {
@@ -271,7 +280,7 @@ impl Workspace {
                 .entry(command.to_owned())
                 .or_insert_with(|| run.clone());
         }
-        (run, text)
+        Ok((run, text))
     }
 
     /// The changes wait for the person: nothing is written before they
@@ -540,11 +549,14 @@ impl Workspace {
     }
 
     /// The path of a file once the links are followed, relative to the root
-    /// with `/`: what a file is, whatever a link calls it. None when it is
-    /// not there.
+    /// with `/`: what a file is, whatever a link or a short name of Windows
+    /// calls it. For one that is not there yet, its folder is what counts.
+    /// None out of the project.
     pub(crate) fn behind(&self, path: &str) -> Option<String> {
         let (full, _) = self.resolve(path).ok()?;
-        let real = full.canonicalize().ok()?;
+        let there = full.ancestors().find(|p| p.exists())?;
+        let real = there.canonicalize().ok()?;
+        let real = real.join(full.strip_prefix(there).ok()?);
         let inside = real.strip_prefix(&self.root).ok()?;
         let parts: Vec<_> = inside.iter().map(|p| p.to_string_lossy()).collect();
         Some(parts.join("/"))
@@ -1141,8 +1153,18 @@ impl Workspace {
     }
 
     /// Runs a command at the root, for `limit` at most: what it printed,
-    /// and how it ended.
-    pub fn run(&self, command: &str, limit: Duration, cancel: &AtomicBool) -> String {
+    /// and how it ended. Nothing starts without the `permit`: whoever adds a
+    /// tool cannot forget it. The person is asked before, by the agent.
+    pub(crate) fn run(
+        &self,
+        command: &str,
+        permit: &Permit,
+        limit: Duration,
+        cancel: &AtomicBool,
+    ) -> String {
+        if !permit.may_run() {
+            return NO_PERMIT.into();
+        }
         let mut cmd = if cfg!(windows) {
             let mut c = Command::new("cmd");
             c.args(["/C", command]);
@@ -1577,17 +1599,36 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let out = ws.run(
             "echo hello && echo oops 1>&2 && exit 3",
+            &Permit::new(true),
             Duration::from_secs(10),
             &cancel,
         );
         assert!(out.starts_with("Exit code 3 (failure)."), "{out}");
         assert!(out.contains("hello") && out.contains("oops"), "{out}");
         let start = Instant::now();
-        let out = ws.run(LONG, Duration::from_millis(300), &cancel);
+        let out = ws.run(
+            LONG,
+            &Permit::new(true),
+            Duration::from_millis(300),
+            &cancel,
+        );
         assert!(out.starts_with("Stopped after"), "{out}");
         assert!(start.elapsed() < Duration::from_secs(10));
         assert_eq!(shorten("abcdefghij", 20), "abcdefghij");
         assert!(shorten(&"x".repeat(100), 10).contains("90 characters left out"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn nothing_starts_without_the_permit() {
+        let (dir, mut ws) = project();
+        let cancel = AtomicBool::new(false);
+        let permit = Permit::new(true);
+        permit.withdraw();
+        let out = ws.run("echo ran > ran", &permit, Duration::from_secs(10), &cancel);
+        assert_eq!(out, NO_PERMIT);
+        assert!(ws.run_tests("echo ran > ran", &permit, &cancel).is_err());
+        assert!(!dir.join("ran").exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1609,7 +1650,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(500));
                 cancel.store(true, Ordering::Relaxed);
             });
-            ws.run(LONG, Duration::from_secs(60), &cancel)
+            ws.run(LONG, &Permit::new(true), Duration::from_secs(60), &cancel)
         });
         assert!(out.starts_with("Stopped."), "{out}");
         assert!(!out.contains("over"), "{out}");
@@ -1629,7 +1670,12 @@ mod tests {
             "sleep 20 & echo started"
         };
         let start = Instant::now();
-        let out = ws.run(command, Duration::from_secs(60), &AtomicBool::new(false));
+        let out = ws.run(
+            command,
+            &Permit::new(true),
+            Duration::from_secs(60),
+            &AtomicBool::new(false),
+        );
         assert!(
             start.elapsed() < Duration::from_secs(10),
             "{:?}",

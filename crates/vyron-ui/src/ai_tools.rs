@@ -258,7 +258,7 @@ impl Workbench {
     pub(crate) fn ai_commit_message(&mut self) {
         let t = self.strings();
         let Some(repo) = self.ai_repo() else {
-            self.say(Level::Info, t.ax_no_repo.to_owned());
+            self.say(Level::Info, self.git_no_repo(t.ax_no_repo));
             return;
         };
         let text = |args: &[&str]| {
@@ -354,18 +354,6 @@ impl Workbench {
         self.ai.tools.shell.explain = Some(job);
     }
 
-    /// Puts the command in the terminal shown, without running it.
-    fn terminal_type(&mut self, text: &str) {
-        self.show_terminal();
-        let term = &mut self.running.terminal;
-        if let Some(tab) = term.tabs.get_mut(term.active) {
-            match &tab.session {
-                Some(s) if s.exited().is_none() => s.paste(text),
-                _ => tab.pending.push(text.to_owned()),
-            }
-        }
-    }
-
     /// Opens AI Review.
     pub(crate) fn show_ai_review(&mut self) {
         let r = &mut self.ai.tools.review;
@@ -379,7 +367,7 @@ impl Workbench {
     fn ask_review(&mut self) {
         let t = self.strings();
         let Some(repo) = self.ai_repo() else {
-            self.say(Level::Info, t.ax_no_repo.to_owned());
+            self.say(Level::Info, self.git_no_repo(t.ax_no_repo));
             return;
         };
         let base = self.ai.tools.review.base.trim().to_owned();

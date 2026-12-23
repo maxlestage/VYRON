@@ -15,10 +15,10 @@ use std::time::{Duration, Instant};
 use vyron_agent::aside::{Problem, Why};
 use vyron_agent::external::{
     About, Answer, Broken, Ended, External, ExternalTask, Kind, Leash, NotTrusted, Once, Outcome,
-    PATIENCE, Question, Request, Status, Step, Stop, Trust, TrustedFolder, Turn, Update, run,
+    PATIENCE, Question, Request, Status, Step, Stop, TrustedFolder, Turn, Update, run,
 };
 use vyron_agent::review::{self, Written};
-use vyron_agent::{Approval, Change, Proposed};
+use vyron_agent::{Approval, Change, Permit, Proposed};
 
 /// A project, a place for its copies and a folder for the agent to write
 /// what it saw, removed at the end.
@@ -137,7 +137,7 @@ impl Bench {
                 keep: Vec::new(),
                 asks: vec!["ask".into(), "plan".into()],
             },
-            folder: TrustedFolder::new(self.project.clone(), Trust::Trusted).unwrap(),
+            folder: TrustedFolder::new(self.project.clone(), Permit::new(true)).unwrap(),
             place: self.place.clone(),
             exclude: Vec::new(),
             request: "Fix the cart\nof Nora".into(),
@@ -261,10 +261,37 @@ const DONE: Outcome = Outcome::Answered(Stop::Done);
 fn a_folder_not_trusted_starts_nothing() {
     // There is no other way to name the project of a task.
     let folder = PathBuf::from("shop");
-    let refused = TrustedFolder::new(folder.clone(), Trust::Restricted);
+    let refused = TrustedFolder::new(folder.clone(), Permit::new(false));
     assert_eq!(refused, Err(NotTrusted));
-    let trusted = TrustedFolder::new(folder.clone(), Trust::Trusted).unwrap();
+    let trusted = TrustedFolder::new(folder.clone(), Permit::new(true)).unwrap();
     assert_eq!(trusted.path(), folder);
+}
+
+/// The folder is left, or no longer trusted, while the agent works: it is
+/// stopped, and what it waited for is refused. Asked again, it does not start.
+fn a_folder_no_longer_trusted_stops_the_agent() {
+    let bench = Bench::new();
+    let steps = json!([
+        { "start": true },
+        { "ask": [command("1", "run")], "then": [{ "write": bench.real("ran.txt"), "text": "ran" }] },
+    ]);
+    let mut task = bench.task(&json!({ "turn": steps }));
+    let permit = Permit::new(true);
+    task.folder = TrustedFolder::new(bench.project.clone(), permit.clone()).unwrap();
+    let seen = turn_of(&bench, &task, |update, _, _| {
+        if matches!(update, Update::Question(_)) {
+            permit.withdraw();
+            return Some(Approval::Once);
+        }
+        None
+    });
+    assert_eq!(seen.ended.outcome, Outcome::NotTrusted);
+    assert!(!bench.project.join("ran.txt").exists());
+    assert!(!bench.beats(), "it still works");
+    std::fs::remove_file(bench.seen.join("starts.txt")).unwrap();
+    let seen = turn_of(&bench, &task, |_, _, _| None);
+    assert_eq!(seen.ended.outcome, Outcome::NotTrusted);
+    assert_eq!(bench.read("starts.txt"), "", "it was started");
 }
 
 fn what_it_writes_without_asking_stays_in_the_copy() {
@@ -1194,6 +1221,7 @@ fn main() {
     with_variables();
     let tests: Vec<(&str, fn())> = tests![
         a_folder_not_trusted_starts_nothing,
+        a_folder_no_longer_trusted_stops_the_agent,
         what_it_writes_without_asking_stays_in_the_copy,
         what_is_asked_is_refused_without_agreement,
         nobody_to_answer_is_a_refusal,

@@ -569,6 +569,8 @@ pub struct Strings {
     pub lsp_status_missing: &'static str,
     /// Tooltip.
     pub lsp_status_missing_help: &'static str,
+    /// Status: no server starts for the file, a folder is not trusted yet.
+    pub lsp_status_held: &'static str,
     /// Tooltip.
     pub lsp_status_ready: &'static str,
     /// Message.
@@ -697,6 +699,9 @@ pub struct Strings {
     pub tasks_file_problem: &'static str,
     /// Run selection without a document.
     pub term_nothing_to_run: &'static str,
+    /// A command of several lines was not put in a terminal: it would have
+    /// run its first lines.
+    pub term_runs_each_line: &'static str,
     /// The tip of the branch in the status bar.
     pub git_status_help: &'static str,
     /// Git view without a folder.
@@ -711,6 +716,9 @@ pub struct Strings {
     pub git_not_repo: &'static str,
     /// What a repository is.
     pub git_not_repo_help: &'static str,
+    /// In place of [`Strings::git_not_repo`], for a folder trusted alone: {}
+    /// the repository it is in, which is not trusted.
+    pub git_repo_held: &'static str,
     /// Initialize a repository.
     pub git_init: &'static str,
     /// What git init does.
@@ -5936,9 +5944,22 @@ pub struct Strings {
     pub trust_done: &'static str,
     /// Something of the folder would run, and waits for it to be trusted.
     pub trust_first: &'static str,
-    /// The same, for a file of a folder that is not open any more: {} the
-    /// folder.
+    /// The same, for a file of a folder that is not open: {} the folder.
     pub trust_reopen: &'static str,
+    /// In place of [`Strings::trust_banner`], when a folder that holds this
+    /// one was trusted: {} that folder. It groups projects, or is very wide.
+    pub trust_above: &'static str,
+    /// Why what a project holds does not run, in a folder open and trusted
+    /// that groups several: {} the folder of the project.
+    pub trust_apart: &'static str,
+    /// Why a file right in a folder that groups projects has no language
+    /// server: {} a project beside it, not trusted yet.
+    pub trust_beside: &'static str,
+    /// The agent starts nothing: the folder is not trusted yet.
+    pub agent_held: &'static str,
+    /// The agent starts nothing more: another folder was opened, or this one
+    /// is not trusted any more.
+    pub agent_left: &'static str,
     /// Runs the command.
     pub agent_allow: &'static str,
     /// Runs it, and the next ones.

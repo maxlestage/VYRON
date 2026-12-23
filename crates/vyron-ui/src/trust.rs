@@ -1,9 +1,18 @@
 //! What may run while a folder is not trusted: nothing it holds. Every
 //! action that starts a program for the project asks here first, and all
-//! refuse with the same sentence.
+//! refuse with the same sentence. How far the trust in a folder goes is in
+//! [`reach`].
+
+#[cfg(test)]
+mod above;
+mod reach;
 
 use crate::workbench::Workbench;
+use reach::{Reach, apart, covers};
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 
@@ -36,6 +45,46 @@ fn canonical(path: &Path) -> PathBuf {
     std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// What VYRON knows of the folder open, for the trust in it.
+#[derive(Debug, Default)]
+pub(crate) struct Opened {
+    /// The home of the person: very wide, with what holds it.
+    home: Option<PathBuf>,
+    /// The folder open, when it can hold projects that ask for themselves.
+    groups: Option<(PathBuf, Reach)>,
+    /// A folder that holds the one open and is trusted, which was not
+    /// enough: the banner says so.
+    above: Option<PathBuf>,
+    /// The projects of a folder open the person was told about.
+    told: Vec<PathBuf>,
+    /// The project each place asked about is in, or none, and when that was
+    /// found: it is asked at each image for the files open.
+    held: RefCell<HashMap<PathBuf, (Instant, Option<PathBuf>)>>,
+    /// A project apart right in the folder open, if any, and when that was
+    /// found.
+    beside: Option<(Instant, Option<PathBuf>)>,
+    /// The person was told what that one prevents.
+    told_beside: bool,
+}
+
+/// How long a place is believed to be in no project apart: one can be made,
+/// or extracted, at any time.
+const LOOK_AGAIN: Duration = Duration::from_secs(1);
+
+/// The same for the projects right in the folder open: all are looked at.
+const LOOK_BESIDE_AGAIN: Duration = Duration::from_secs(5);
+
+impl Opened {
+    /// Nothing is open yet.
+    pub(crate) fn new() -> Opened {
+        let home = directories::UserDirs::new().map(|u| canonical(u.home_dir()));
+        Opened {
+            home,
+            ..Opened::default()
+        }
+    }
+}
+
 impl Workbench {
     /// Whether nothing of `place` (a folder, or a file) may run: the
     /// folder open is not trusted, or `place` is in one that was refused
@@ -49,23 +98,274 @@ impl Workbench {
         // folder that keeps them all nor the list of those refused counts.
         match self.online_place(&canonical(place)) {
             Some(project) => !self.state.trusts_exactly(project),
-            None => self.refused_folder(place).is_some(),
+            None => {
+                let real = canonical(place);
+                self.refused_over(&real).next().is_some() || self.held_apart(place).is_some()
+            }
         }
     }
 
-    /// The folder to trust before what `place` holds runs: the widest one
-    /// refused that holds it.
-    fn refused_folder(&self, place: &Path) -> Option<&Path> {
-        if self.app.refused.is_empty() || self.state.trusts(place) {
+    /// Whether the trust given to `folder`, or to one that holds it, is
+    /// enough to open it.
+    pub(crate) fn covers(&self, folder: &Path) -> bool {
+        let folder = canonical(folder);
+        self.trusted_above(&folder)
+            .any(|t| covers(t, self.reach_of(t), &folder))
+    }
+
+    /// The folders trusted that hold `place`, or are it.
+    fn trusted_above<'a>(&'a self, place: &'a Path) -> impl Iterator<Item = &'a Path> {
+        let trusted = self.state.trusted_folders.iter().flatten();
+        trusted
+            .map(PathBuf::as_path)
+            .filter(|t| place.starts_with(t))
+    }
+
+    fn reach_of(&self, folder: &Path) -> Reach {
+        Reach::of(folder, self.app.opened.home.as_deref())
+    }
+
+    /// Remembers what `folder`, just opened, is for the trust in it.
+    pub(crate) fn note_opened(&mut self, folder: &Path) {
+        let reach = self.reach_of(folder);
+        let above = self
+            .trusted_above(folder)
+            .filter(|t| *t != folder)
+            .min_by_key(|t| t.components().count())
+            .map(Path::to_path_buf);
+        self.app.opened = Opened {
+            home: self.app.opened.home.take(),
+            groups: (reach != Reach::Repository).then(|| (folder.to_path_buf(), reach)),
+            above,
+            ..Opened::default()
+        };
+        // The files open since before may be of projects it holds.
+        self.refuse_apart();
+    }
+
+    /// A project the folder open does not answer for, when a language server
+    /// started for `root` would find it by itself: some look right in their
+    /// folder for projects, and run their build scripts.
+    pub(crate) fn beside(&mut self, root: &Path) -> Option<PathBuf> {
+        let (open, reach) = self.app.opened.groups.as_ref()?;
+        if root != open || !matches!(reach, Reach::Wide | Reach::Group) {
             return None;
         }
-        let place = canonical(place);
-        self.app
-            .refused
-            .iter()
-            .filter(|f| place.starts_with(f) && !self.state.trusts(&place))
-            .min_by_key(|f| f.components().count())
-            .map(PathBuf::as_path)
+        if let Some((since, met)) = &self.app.opened.beside
+            && since.elapsed() < LOOK_BESIDE_AGAIN
+        {
+            return met.clone();
+        }
+        let folders = std::fs::read_dir(root).into_iter().flatten().flatten();
+        let met = folders
+            .map(|e| e.path())
+            .find(|p| p.is_dir() && self.held_apart(p).is_some());
+        self.app.opened.beside = Some((Instant::now(), met.clone()));
+        met
+    }
+
+    /// Says once why the files right in the folder open have no language
+    /// server: `project`, beside them, is not trusted.
+    pub(crate) fn tell_beside(&mut self, project: &Path) {
+        if !std::mem::replace(&mut self.app.opened.told_beside, true) {
+            let text = fill(self.strings().trust_beside, &[&self.shown(project)]);
+            self.say(Level::Info, text);
+        }
+    }
+
+    /// Why no language server starts for `file`, when it is a matter of
+    /// trust; none when it is another matter.
+    pub(crate) fn unserved(&self, file: &Path) -> Option<String> {
+        if self.is_held(file) {
+            return Some(self.why_held(file));
+        }
+        let (_, met) = self.app.opened.beside.as_ref()?;
+        let project = met.as_ref()?;
+        if self.project_of(file).is_some() {
+            return None;
+        }
+        Some(fill(self.strings().trust_beside, &[&self.shown(project)]))
+    }
+
+    /// The project `file` is in, when the folder open only groups some: it
+    /// is what its language server is started for.
+    pub(crate) fn project_of(&self, file: &Path) -> Option<PathBuf> {
+        let (open, reach) = self.app.opened.groups.as_ref()?;
+        self.asking(open, *reach, file)
+    }
+
+    /// Why the folder open is in restricted mode, for its banner and for the
+    /// status bar.
+    pub(crate) fn trust_reason(&self) -> String {
+        let t = self.strings();
+        if self.is_online() {
+            return t.ol_trust.to_owned();
+        }
+        match self.trusted_only_above() {
+            Some(above) => fill(t.trust_above, &[&above]),
+            None => t.trust_banner.to_owned(),
+        }
+    }
+
+    /// The folder trusted that holds the one open, and was not enough: it
+    /// only groups projects.
+    fn trusted_only_above(&self) -> Option<String> {
+        let above = self.app.opened.above.as_deref();
+        above.filter(|_| self.app.restricted).map(readable)
+    }
+
+    /// The project `place` is in, when the folder open is trusted but does
+    /// not answer for it. By its own path and by the one behind the links:
+    /// either can lead into another project.
+    fn held_apart(&self, place: &Path) -> Option<PathBuf> {
+        let (open, reach) = self.app.opened.groups.as_ref()?;
+        if !self.app.trust_folders {
+            return None;
+        }
+        // One found stays so until another folder is opened; none is looked
+        // for again.
+        if let Some((since, project)) = self.app.opened.held.borrow().get(place)
+            && (project.is_some() || since.elapsed() < LOOK_AGAIN)
+        {
+            return project.clone();
+        }
+        let real = canonical(place);
+        let project = apart(open, *reach, place).or_else(|| apart(open, *reach, &real));
+        // Trusted for itself, or with a folder in between.
+        let answered = |t: &Path| apart(t, self.reach_of(t), &real).is_none();
+        let project = project.filter(|_| !self.trusted_above(&real).any(answered));
+        let mut held = self.app.opened.held.borrow_mut();
+        held.insert(place.to_path_buf(), (Instant::now(), project.clone()));
+        project
+    }
+
+    /// A file of another project was opened in a folder that groups some:
+    /// nothing of it runs from now on, once the folder is closed either. Says
+    /// why, once, since the banner is not there to.
+    pub(crate) fn tell_apart(&mut self, file: &Path) {
+        let Some(project) = self.refuse_apart_of(file) else {
+            return;
+        };
+        if self.app.opened.told.contains(&project) {
+            return;
+        }
+        self.app.opened.told.push(project);
+        let text = self.why_held(file);
+        self.say(Level::Info, text);
+    }
+
+    /// Refuses the project `file` is in, when the folder open does not answer
+    /// for it, as if that project had been opened.
+    fn refuse_apart_of(&mut self, file: &Path) -> Option<PathBuf> {
+        if self.app.restricted || self.online_place(&canonical(file)).is_some() {
+            return None;
+        }
+        let project = self.held_apart(file)?;
+        let real = canonical(&project);
+        if !self.app.refused.contains(&real) {
+            self.refuse_folder(&real);
+        }
+        Some(project)
+    }
+
+    /// The same for all the files open: the folder was just opened, or
+    /// trusted, or is left while they stay.
+    pub(crate) fn refuse_apart(&mut self) {
+        let files: Vec<PathBuf> = self.docs.iter().filter_map(|d| d.path.clone()).collect();
+        for file in files {
+            self.refuse_apart_of(&file);
+        }
+    }
+
+    /// The folder open is left.
+    pub(crate) fn leave_opened(&mut self) {
+        self.refuse_apart();
+        self.app.opened.groups = None;
+        self.app.opened.above = None;
+    }
+
+    /// The folders refused that hold `place`, but for those a trust given
+    /// since answers for.
+    fn refused_over<'a>(&'a self, place: &'a Path) -> impl Iterator<Item = &'a Path> {
+        // Trusted below the folder refused, or above it and enough for it.
+        let answered = move |refused: &Path| {
+            self.trusted_above(place).any(|t| {
+                let reach = self.reach_of(t);
+                (t.starts_with(refused) || covers(t, reach, refused))
+                    && apart(t, reach, place).is_none()
+            })
+        };
+        let refused = self.app.refused.iter().map(PathBuf::as_path);
+        refused.filter(move |f| place.starts_with(f) && !answered(f))
+    }
+
+    /// The project inside `folder` whose trust `place` asks for: none when
+    /// the trust in `folder` is enough.
+    fn asking(&self, folder: &Path, reach: Reach, place: &Path) -> Option<PathBuf> {
+        let mut project = apart(folder, reach, place)?;
+        // It may itself hold another one.
+        while let Some(inner) = apart(&project, self.reach_of(&project), place) {
+            project = inner;
+        }
+        Some(project)
+    }
+
+    /// A project as the explorer shows it: its path inside the folder open,
+    /// short enough for the status bar; the whole path when it is elsewhere.
+    fn shown(&self, project: &Path) -> String {
+        let root = self.explorer.tree.as_ref().map(|tree| tree.root());
+        let inside = root.and_then(|root| {
+            let inside = project.strip_prefix(root).map(Path::to_path_buf);
+            inside
+                .or_else(|_| {
+                    let real = canonical(project);
+                    real.strip_prefix(canonical(root)).map(Path::to_path_buf)
+                })
+                .ok()
+        });
+        match inside.filter(|path| !path.as_os_str().is_empty()) {
+            Some(path) => path.display().to_string(),
+            None => readable(project),
+        }
+    }
+
+    /// What to trust before what `place` holds runs, and how: only what is
+    /// really enough for it is named.
+    fn why_held(&self, place: &Path) -> String {
+        let t = self.strings();
+        let real = canonical(place);
+        let tree = self.explorer.tree.as_ref().map(|tree| tree.root());
+        // The banner is that of the folder open: it says nothing of a file
+        // left open by another.
+        let banner = tree.filter(|root| self.app.restricted && real.starts_with(root));
+        // An online project is told by its name: the folder is VYRON's own.
+        if let Some(label) = self.online_label(&real) {
+            return match banner {
+                Some(_) => t.trust_first.to_owned(),
+                None => fill(t.trust_reopen, &[&label]),
+            };
+        }
+        let apart = |project: PathBuf| fill(t.trust_apart, &[&self.shown(&project)]);
+        let inside = |folder: &Path| self.asking(folder, self.reach_of(folder), &real);
+        if let Some(root) = banner {
+            return inside(root).map_or_else(|| t.trust_first.to_owned(), apart);
+        }
+        if let Some(project) = self.held_apart(place) {
+            // The one a link leads to is where the file is.
+            let project = canonical(&project);
+            return apart(inside(&project).unwrap_or(project));
+        }
+        // The widest one that answers for the place; else the project it is
+        // in, which none of them answers for.
+        let mut refused: Vec<&Path> = self.refused_over(&real).collect();
+        refused.sort_by_key(|f| f.components().count());
+        if let Some(enough) = refused.iter().find(|f| inside(f).is_none()) {
+            return fill(t.trust_reopen, &[&readable(enough)]);
+        }
+        match refused.first().and_then(|f| inside(f)) {
+            Some(project) => apart(project),
+            None => t.trust_first.to_owned(),
+        }
     }
 
     /// Whether what `place` holds may run; when it may not, says so, and
@@ -75,24 +375,8 @@ impl Workbench {
         if !self.is_held(place) {
             return true;
         }
-        let t = self.strings();
-        // The banner is that of the folder open: it says nothing of a file
-        // left open by another.
-        let in_banner = self.app.restricted
-            && self
-                .explorer
-                .tree
-                .as_ref()
-                .is_some_and(|tree| canonical(place).starts_with(tree.root()));
-        // An online project is told by its name: the folder is VYRON's own.
-        let named = match self.online_label(&canonical(place)) {
-            Some(label) => Some(label),
-            None => self.refused_folder(place).map(readable),
-        };
-        let text = match named {
-            Some(name) if !in_banner => fill(t.trust_reopen, &[&name]),
-            _ => t.trust_first.to_owned(),
-        };
+        self.refuse_apart_of(place);
+        let text = self.why_held(place);
         self.say(Level::Warn, text);
         false
     }
@@ -108,12 +392,14 @@ impl Workbench {
         });
     }
 
-    /// `folder` was trusted, and all it holds with it.
+    /// `folder` was trusted, and what it answers for with it: a project it
+    /// only groups with others stays refused.
     pub(crate) fn no_longer_refuse(&mut self, folder: &Path) {
-        for held in self.app.refused.iter().filter(|f| f.starts_with(folder)) {
+        let reach = self.reach_of(folder);
+        for held in self.app.refused.iter().filter(|f| covers(folder, reach, f)) {
             vyron_git::trust::trust(held);
         }
-        self.change_refused(|list| list.retain(|f| !f.starts_with(folder)));
+        self.change_refused(|list| list.retain(|f| !covers(folder, reach, f)));
     }
 
     /// Changes the folders refused, here and in the file, which another
@@ -148,23 +434,24 @@ impl Workbench {
         known.extend(self.state.recent_folders.iter().cloned());
         known.extend(self.state.sessions.iter().filter_map(|s| s.folder.clone()));
         for folder in known {
-            if self.state.trusts(&folder) || self.app.refused.contains(&folder) {
+            if self.covers(&folder) || self.app.refused.contains(&folder) {
                 continue;
             }
-            // Git knows no folder trusted inside one refused: it would stop
-            // there too, at every launch.
-            let trusted = self.state.trusted_folders.iter().flatten();
-            if !trusted.into_iter().any(|t| t.starts_with(&folder)) {
-                vyron_git::trust::distrust(&folder);
-            }
+            vyron_git::trust::distrust(&folder);
             self.app.refused.push(folder);
+        }
+        // Those trusted inside one refused keep their Git.
+        for folder in self.state.trusted_folders.iter().flatten() {
+            if self.app.refused.iter().any(|f| folder.starts_with(f)) {
+                vyron_git::trust::trust(folder);
+            }
         }
     }
 }
 
 /// A folder as the person knows it: Windows adds `\\?\` to the canonical
 /// ones.
-fn readable(folder: &Path) -> String {
+pub(crate) fn readable(folder: &Path) -> String {
     let path = folder.display().to_string();
     match path.strip_prefix(r"\\?\") {
         Some(plain) if !plain.starts_with("UNC") => plain.to_owned(),

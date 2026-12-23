@@ -2451,13 +2451,16 @@ fn port_monitor_shows_the_ports_and_who_holds_them() {
     // A small web server of the project, on a port of its own.
     let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let held = server.local_addr().unwrap().port();
+    // A title of its own: the tests of another copy may run at the same time,
+    // and Port Monitor shows every server of the machine.
+    let title = format!("The Shop {held}");
+    let page = format!("HTTP/1.1 200 OK\r\nServer: shop-dev\r\n\r\n<title>{title}</title>");
     std::thread::spawn(move || {
         for s in server.incoming().flatten() {
             let mut s = s;
             let mut buf = [0u8; 1024];
             let _ = s.read(&mut buf);
-            let _ =
-                s.write_all(b"HTTP/1.1 200 OK\r\nServer: shop-dev\r\n\r\n<title>The Shop</title>");
+            let _ = s.write_all(page.as_bytes());
         }
     });
     let taken = vyron_tools::ports::free_port(45_000).unwrap();
@@ -2489,9 +2492,9 @@ fn port_monitor_shows_the_ports_and_who_holds_them() {
         assert!(port.mine, "started from VYRON");
         assert_eq!(
             port.answer.as_ref().and_then(|a| a.title.as_deref()),
-            Some("The Shop")
+            Some(title.as_str())
         );
-        h.get_by_label_contains("HTTP 200 · shop-dev · “The Shop”");
+        h.get_by_label_contains(&format!("HTTP 200 · shop-dev · “{title}”"));
         h.get_by_label("held by the project");
     }
     // Something else holds the port the database asks for.
@@ -3061,8 +3064,7 @@ fn web_security_check_reads_a_site_and_writes_its_fix() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
-        for stream in listener.incoming().take(2) {
-            let mut s = stream.unwrap();
+        for mut s in visitors(listener).take(2) {
             let mut buf = [0u8; 2048];
             let _ = s.read(&mut buf).unwrap();
             s.write_all(

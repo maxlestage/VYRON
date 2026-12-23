@@ -693,11 +693,12 @@ impl Workbench {
         let folder = self.online_folder(folder);
         tracing::info!("opening the folder {}", folder.display());
         let online = self.online_enter(&folder);
+        self.leave_opened();
         // Before anything reads the folder: git must not run in it, nor
         // its language servers start, until the person trusts it.
         self.app.restricted = match &online {
             Some(project) => !self.state.trusts_exactly(project),
-            None => self.app.trust_folders && !self.state.trusts(&folder),
+            None => self.app.trust_folders && !self.covers(&folder),
         };
         if self.app.restricted {
             tracing::info!("{} is not trusted: restricted mode", folder.display());
@@ -706,6 +707,7 @@ impl Workbench {
         } else {
             vyron_git::trust::trust(online.as_ref().unwrap_or(&folder));
         }
+        self.note_opened(&folder);
         self.nvim_cd(&folder);
         if self.explorer.tree.is_some() {
             self.remember_session();
@@ -716,6 +718,7 @@ impl Workbench {
         let mut tree = FileTree::new(folder.clone());
         let root = tree.needs_reading(&folder);
         self.explorer.tree = Some(tree);
+        self.agent_follow_trust();
         self.read_dirs(root.into_iter().collect());
         self.state.remember_folder(&folder);
         self.save_state();
@@ -733,8 +736,10 @@ impl Workbench {
         }
         self.leave_health();
         self.online_leave();
+        self.leave_opened();
         self.explorer.tree = None;
         self.app.restricted = false;
+        self.agent_follow_trust();
         self.state.reopen = None;
         self.save_state();
         self.load_settings(Vec::new());
@@ -752,6 +757,7 @@ impl Workbench {
         self.no_longer_refuse(&trusted);
         vyron_git::trust::trust(&trusted);
         self.app.restricted = false;
+        self.refuse_apart();
         self.git_refresh();
         // Its health was read without git: a better grade than the real one.
         if self.understand.health.root.as_ref() == Some(&folder) {
@@ -1665,6 +1671,7 @@ impl Workbench {
                         self.restored(Some(&path));
                         self.apply_goto();
                         self.place_reopened();
+                        self.tell_apart(&path);
                         self.git_refresh();
                     }
                     Err(ReadError::TooLarge { size }) => {

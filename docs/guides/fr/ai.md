@@ -35,6 +35,8 @@ Les mots de passe, clés et jetons que VYRON reconnaît sont masqués dans tout 
 
 L'interrupteur *Agent* près de la question lui confie une tâche. Il lit, cherche et modifie le projet, ne lance une commande qu'avec votre accord, prouve une correction par les tests avant et après, et liste chaque fichier modifié : gardez-les ou annulez-les. Avec *Relire d'abord*, il n'écrit rien tant que vous n'avez pas accepté chaque morceau.
 
+Il demande aussi avant de toucher à un fichier dont le contenu s'exécutera : un script, un fichier de build et ceux de l'intégration continue (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins et les autres). Dans un dossier que vous n'avez pas approuvé, il lit et modifie les fichiers mais ne lance rien ; si vous ouvrez un autre dossier pendant qu'il travaille, il ne lance plus rien non plus.
+
 ## Comparer
 
 *IA : comparer des modèles* envoie une même demande à quatre modèles au plus et montre côte à côte leurs réponses, leur vitesse et leur coût.

@@ -24,6 +24,8 @@
 //!   Journal).
 //! - [`pipeline`]: the jobs of its continuous integration (Visual Pipeline),
 //!   and [`runs`]: how they went the last time they ran on GitHub.
+//! - [`ci`]: the files of every service of continuous integration, in one
+//!   list: those Visual Pipeline reads, those the agent asks about.
 //! - [`build_flow`]: how its Rust build went, crate by crate, and its
 //!   critical path (Build Flow).
 //! - [`observatory`]: what one of its commands costs, every process it
@@ -39,6 +41,7 @@ pub mod brief;
 pub mod build_flow;
 pub mod change;
 pub mod changelog;
+pub mod ci;
 pub mod graph;
 pub mod health;
 pub mod health_days;

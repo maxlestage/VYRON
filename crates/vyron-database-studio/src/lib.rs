@@ -522,9 +522,10 @@ impl DatabaseStudioState {
                 Finding { thread, search }
             });
             state.root = root;
+        } else {
+            state.take_found();
         }
         state.open = true;
-        state.take_found();
     }
 
     /// Opens a database: a file of the project or a server.

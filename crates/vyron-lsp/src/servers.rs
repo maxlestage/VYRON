@@ -105,6 +105,13 @@ pub fn tool_page(tool: &str) -> Option<&'static str> {
 // `for_language`, the servers of each language, written from `servers.toml`.
 include!(concat!(env!("OUT_DIR"), "/servers.rs"));
 
+/// The files at the root of a project, for one server or another: a name, or
+/// `*.sln` for any file with that extension. Some come more than once.
+pub fn markers() -> impl Iterator<Item = &'static str> {
+    let servers = Language::ALL.iter().flat_map(|l| for_language(*l));
+    servers.flat_map(|s| s.markers.iter().copied())
+}
+
 /// The name of the language in the protocol.
 pub fn language_id(language: Language) -> &'static str {
     match language {

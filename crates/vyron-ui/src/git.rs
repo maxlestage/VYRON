@@ -37,6 +37,7 @@ impl Workbench {
             // Another folder: start again.
             self.git.state.folder = folder.clone();
             self.git.state.repo = None;
+            self.git.state.held = None;
             self.git.state.status = None;
             self.git.state.marks.clear();
             self.git.state.dirs.clear();
@@ -70,6 +71,7 @@ impl Workbench {
                 if known == Some(false) && !vyron_git::available() {
                     return Refreshed {
                         repo: None,
+                        held: None,
                         status: Err(GitError::Missing(String::new())),
                         heads: Vec::new(),
                         stashes: Vec::new(),
@@ -83,6 +85,7 @@ impl Workbench {
                     };
                     return Refreshed {
                         repo: None,
+                        held: vyron_git::trust::held_repository(&folder),
                         status,
                         heads: Vec::new(),
                         stashes: Vec::new(),
@@ -105,6 +108,7 @@ impl Workbench {
                 let stashes = repo.stashes().unwrap_or_default();
                 Refreshed {
                     repo: Some(repo),
+                    held: None,
                     status,
                     heads,
                     stashes,
@@ -147,6 +151,7 @@ impl Workbench {
         };
         self.git.state.job = None;
         self.git.state.stashes = r.stashes;
+        self.git.state.held = r.held;
         match r.status {
             Err(GitError::Missing(_)) => {
                 self.git.state.available = Some(false);
@@ -371,10 +376,22 @@ impl Workbench {
     fn git_repo_or_say(&mut self) -> Option<Repo> {
         let repo = self.git.state.repo.clone();
         if repo.is_none() {
-            let t = self.strings();
-            self.say(Level::Info, t.git_not_repo.to_owned());
+            let why = self.git_no_repo(self.strings().git_not_repo);
+            self.say(Level::Info, why);
         }
         repo
+    }
+
+    /// Why there is no Git in the folder open: `usual` when it is in no
+    /// repository, or that its repository is not trusted.
+    pub(crate) fn git_no_repo(&self, usual: &str) -> String {
+        match &self.git.state.held {
+            Some(root) => {
+                let root = crate::trust::readable(root);
+                fill(self.strings().git_repo_held, &[&root])
+            }
+            None => usual.to_owned(),
+        }
     }
 
     /// Checks out a branch of the list.
@@ -709,6 +726,11 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
     };
     let Some(repo) = wb.git.state.repo.clone() else {
         ui.add_space(6.0);
+        if wb.git.state.held.is_some() {
+            // A repository made here would be another one, inside it.
+            ui.label(wb.git_no_repo(t.git_not_repo));
+            return;
+        }
         ui.label(RichText::new(t.git_not_repo).strong());
         ui.add_space(4.0);
         explain(ui, t.git_not_repo_help);

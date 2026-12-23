@@ -5,7 +5,7 @@ use egui::{Frame, Layout, Margin, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use vyron_agent::review::{Piece, Written};
-use vyron_agent::{Act, Approval, Change, Outcome, Proposed, Update};
+use vyron_agent::{Act, Approval, Change, Held, Outcome, Permit, Proposed, Update};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::diff_view::{Row, diff_rows, paint_rows};
@@ -20,6 +20,8 @@ pub enum Step {
     Said(String),
     /// An action, what came of it, and whether that is shown.
     Act(Act, Option<(bool, String)>, bool),
+    /// Nothing runs, and why.
+    Held(Held),
 }
 
 /// What became of a change.
@@ -134,6 +136,9 @@ pub struct Run {
     pub root: PathBuf,
     /// What it asks the language servers, waiting for them.
     pub lookups: Option<vyron_agent::lookup::Asks>,
+    /// Its leave to run what the project holds: the window takes it back when
+    /// the folder is left.
+    pub permit: Permit,
     /// The runs of the tests, in their order: the proof of the work.
     pub tests: Vec<vyron_understand::test_radar::Run>,
 }
@@ -311,6 +316,16 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
                 ui.add(
                     egui::Label::new(RichText::new(text.as_str()).color(colors.text).size(13.0))
                         .wrap(),
+                );
+            }
+            Step::Held(why) => {
+                let text = match why {
+                    Held::NotTrusted => t.agent_held,
+                    Held::Withdrawn => t.agent_left,
+                };
+                let text = format!("{}  {text}", icons::SHIELD);
+                ui.add(
+                    egui::Label::new(RichText::new(text).color(colors.warning).size(13.0)).wrap(),
                 );
             }
             Step::Act(act, result, open) => {
@@ -828,6 +843,7 @@ mod tests {
             files: Vec::new(),
             root: root.to_path_buf(),
             lookups: None,
+            permit: Permit::new(true),
             tests: Vec::new(),
         };
         (run, answered)

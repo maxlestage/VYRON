@@ -5,7 +5,7 @@ use crate::ai::{Context, Turn};
 use crate::workbench::Workbench;
 use std::path::PathBuf;
 use std::sync::mpsc;
-use vyron_agent::{Outcome, Task, Update};
+use vyron_agent::{Outcome, Permit, Task, Update};
 use vyron_ai::Role;
 use vyron_core::i18n::fill;
 use vyron_panel::task::{Ended, Task as Work};
@@ -139,7 +139,11 @@ impl Workbench {
         });
         let sources = self.fact_sources(&task_root);
         let review = self.config.settings.ai.agent_review;
-        let commands = !self.online_restricted();
+        // Nothing the folder holds runs until it is trusted. The leave is
+        // taken back when the folder is left: see `agent_follow_trust`.
+        let held = self.is_held(&root);
+        let permit = Permit::new(!held);
+        let commands = permit.clone();
         let memory = (!self.understand.memory.memory.entries.is_empty())
             .then(|| self.understand.memory.memory.clone());
         let no_model = fill(
@@ -187,13 +191,42 @@ impl Workbench {
             files: Vec::new(),
             root: root.clone(),
             lookups: Some(asks),
+            permit,
             tests: Vec::new(),
         }));
         self.ai.assistant.turns.push(turn);
     }
 
+    /// Another folder was opened, or this one is not trusted any more: the
+    /// agent at work starts nothing more in the one it works in. It ends its
+    /// task, and says what is left to run.
+    pub(crate) fn agent_follow_trust(&mut self) {
+        let at_work = |run: &&Run| run.outcome.is_none() && run.permit.may_run();
+        let Some(root) = self.agent_run().filter(at_work).map(|r| r.root.clone()) else {
+            return;
+        };
+        let open = self.explorer.tree.as_ref().map(|t| t.root());
+        if open == Some(root.as_path()) && !self.is_held(&root) {
+            return;
+        }
+        let last = self.ai.assistant.turns.last_mut();
+        if let Some(run) = last.and_then(|t| t.run.as_deref_mut()) {
+            run.permit.withdraw();
+            // Nothing is left to allow.
+            if matches!(run.pending, Some(Ask::Command(_))) {
+                run.pending = None;
+            }
+        }
+    }
+
+    /// The task of the agent under way, or the last one.
+    fn agent_run(&self) -> Option<&Run> {
+        self.ai.assistant.turns.last()?.run.as_deref()
+    }
+
     /// Takes what came of the task under way.
     pub(crate) fn agent_poll(&mut self) {
+        self.agent_follow_trust();
         let t = self.strings();
         let lost = fill(t.task_lost, &[&t.agent]);
         let Some(turn) = self.ai.assistant.turns.last_mut() else {
@@ -243,9 +276,12 @@ impl Workbench {
                         *result = Some((ok, text));
                     }
                 }
-                Update::Approve(command) => {
+                Update::Held(why) => run.steps.push(Step::Held(why)),
+                Update::Approve(command) if run.permit.may_run() => {
                     run.pending = Some(vyron_panels::agent::Ask::Command(command));
                 }
+                // Asked while the folder was left: it is refused already.
+                Update::Approve(_) => {}
                 Update::ApproveFile(path) => {
                     run.pending = Some(vyron_panels::agent::Ask::File(path));
                 }
@@ -338,6 +374,7 @@ mod tests {
             files: Vec::new(),
             root: std::env::temp_dir(),
             lookups: None,
+            permit: Permit::new(true),
             tests: Vec::new(),
         }));
         wb.ai.assistant.turns.push(turn);

@@ -354,9 +354,22 @@ impl Session {
 
     /// Pastes text, in bracketed paste when the program asked for it.
     pub fn paste(&self, text: &str) {
-        let bracketed = self.lock().mode().contains(TermMode::BRACKETED_PASTE);
+        let bracketed = self.takes_whole_pastes();
         self.scroll_to_bottom();
         self.write(keys::paste(text, bracketed));
+    }
+
+    /// Whether what is pasted now is taken as a whole. Else the shell runs
+    /// each line as it comes: it is not ready yet, or never can.
+    pub fn takes_whole_pastes(&self) -> bool {
+        self.lock().mode().contains(TermMode::BRACKETED_PASTE)
+    }
+
+    /// Pastes a command and runs it. The caller asked before whether the
+    /// folder is trusted, when the command comes from there.
+    pub fn run_line(&self, line: &str) {
+        self.paste(line);
+        self.write(vec![b'\r']);
     }
 
     /// Sends a key.

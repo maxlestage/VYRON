@@ -3,6 +3,7 @@
 //! write them the same way) and `.gitlab-ci.yml` — as jobs that wait for
 //! each other, to be drawn as a graph.
 
+use crate::ci::SERVICES;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use yaml_rust2::{Yaml, YamlLoader};
@@ -99,36 +100,192 @@ impl Workflow {
     }
 }
 
-/// The folders of the workflows of GitHub, Forgejo and Gitea.
-const ACTIONS: [&str; 3] = [
-    ".github/workflows",
-    ".forgejo/workflows",
-    ".gitea/workflows",
-];
-
-/// Reads every workflow of a project; the files that cannot be read come
-/// with their error.
+/// Reads every workflow of a project, of the services of [`SERVICES`] it can
+/// read; the files that cannot be read come with their error.
 pub fn read(root: &Path) -> Vec<Workflow> {
+    sources(root)
+        .into_iter()
+        .map(|(provider, file, text)| match provider {
+            Provider::Actions => actions(&text, file),
+            Provider::GitLab => gitlab_ci(&text, file),
+        })
+        .collect()
+}
+
+/// The files Visual Pipeline reads, with their text and who runs them. They
+/// come from the one list of the services: what is read is also what the
+/// agent asks about before it changes it.
+fn sources(root: &Path) -> Vec<(Provider, PathBuf, String)> {
     let mut found = Vec::new();
-    for dir in ACTIONS {
-        let Ok(entries) = std::fs::read_dir(root.join(dir)) else {
+    for service in SERVICES {
+        let Some(provider) = service.read_as else {
             continue;
         };
-        let mut files: Vec<PathBuf> = entries
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "yml" || e == "yaml"))
-            .collect();
-        files.sort();
-        for path in files {
-            let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
-            let text = std::fs::read_to_string(&path).unwrap_or_default();
-            found.push(actions(&text, rel));
+        for dir in service.folders {
+            let Ok(entries) = std::fs::read_dir(root.join(dir)) else {
+                continue;
+            };
+            let mut files: Vec<PathBuf> = entries
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|e| e == "yml" || e == "yaml"))
+                .collect();
+            files.sort();
+            for path in files {
+                let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
+                let text = std::fs::read_to_string(&path).unwrap_or_default();
+                found.push((provider, rel, text));
+            }
+        }
+        // The actions of a project have no jobs: they are not drawn.
+        if provider == Provider::Actions {
+            continue;
+        }
+        for file in service.files.iter().filter(|f| !f.contains('*')) {
+            if let Ok(text) = std::fs::read_to_string(root.join(file)) {
+                found.push((provider, PathBuf::from(file), text));
+            }
         }
     }
-    let gitlab = root.join(".gitlab-ci.yml");
-    if let Ok(text) = std::fs::read_to_string(&gitlab) {
-        found.push(gitlab_ci(&text, PathBuf::from(".gitlab-ci.yml")));
+    found
+}
+
+/// How many files the pipelines may include in all: a project that goes
+/// round in circles, or worse, is not read for ever.
+const MOST_INCLUDED: usize = 200;
+
+/// How many files and folders are looked at for the patterns of a pipeline.
+const MOST_LOOKED_AT: usize = 5000;
+
+/// The largest file of a pipeline read, in bytes.
+const LARGEST: u64 = 1 << 20;
+
+/// What the workflows name in the project itself: the actions and workflows
+/// they use, the files they include, and what these name in turn. As written,
+/// from the root, without what starts them.
+pub(crate) fn local_uses(root: &Path) -> Vec<String> {
+    let mut found: Vec<String> = Vec::new();
+    // The files left to read, and who runs them.
+    let mut left: Vec<(Provider, String)> = sources(root)
+        .into_iter()
+        .map(|(provider, _, source)| (provider, source))
+        .collect();
+    let mut looked_at = 0;
+    while let Some((provider, source)) = left.pop() {
+        for path in named_by(provider, &source) {
+            let path = path.trim_start_matches("./").trim_matches('/').to_owned();
+            if found.contains(&path) || found.len() >= MOST_INCLUDED {
+                continue;
+            }
+            let files = match provider {
+                Provider::Actions => ["action.yml", "action.yaml"]
+                    .map(|name| format!("{path}/{name}"))
+                    .to_vec(),
+                Provider::GitLab if path.contains('*') => files_of(root, &path, &mut looked_at),
+                Provider::GitLab => vec![path.clone()],
+            };
+            found.push(path);
+            let read = files.iter().filter_map(|file| read_inside(root, file));
+            left.extend(read.map(|source| (provider, source)));
+        }
+    }
+    found
+}
+
+/// What one file names in the project, as written.
+fn named_by(provider: Provider, source: &str) -> Vec<String> {
+    let doc = load(source).unwrap_or(Yaml::Null);
+    let values = |y: &Yaml| -> Vec<Yaml> {
+        let map = y.as_hash();
+        map.map_or_else(Vec::new, |h| h.values().cloned().collect())
+    };
+    match provider {
+        // The steps of the jobs of a workflow, or those of an action.
+        Provider::Actions => {
+            let mut jobs = values(key(&doc, "jobs"));
+            jobs.push(key(&doc, "runs").clone());
+            let mut uses = Vec::new();
+            for job in &jobs {
+                uses.extend(text(key(job, "uses")));
+                let steps = key(job, "steps").as_vec();
+                uses.extend(
+                    steps
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|s| text(key(s, "uses"))),
+                );
+            }
+            uses.retain(|u| u.starts_with("./"));
+            uses
+        }
+        // What the pipeline includes, then the pipelines its jobs start.
+        Provider::GitLab => {
+            let mut includes = vec![key(&doc, "include").clone()];
+            for job in values(&doc) {
+                includes.push(key(key(&job, "trigger"), "include").clone());
+            }
+            let items = includes.iter().flat_map(|include| {
+                let one = std::slice::from_ref(include);
+                include.as_vec().map_or(one, Vec::as_slice)
+            });
+            // A name alone is a file of the project, or an address.
+            items
+                .filter_map(|item| {
+                    text(key(item, "local")).or_else(|| text(item).filter(|t| !t.contains("://")))
+                })
+                .collect()
+        }
+    }
+}
+
+/// Whether a path from the root stays in the project.
+fn is_inside(path: &Path) -> bool {
+    let inside = |c| matches!(c, std::path::Component::Normal(_));
+    path.components().all(inside)
+}
+
+/// The text of a file of the project, by its path from the root; none out of
+/// the project.
+fn read_inside(root: &Path, file: &str) -> Option<String> {
+    if !is_inside(Path::new(file)) {
+        return None;
+    }
+    let path = root.join(file);
+    let size = std::fs::metadata(&path).ok()?.len();
+    (size <= LARGEST).then(|| std::fs::read_to_string(path).ok())?
+}
+
+/// The files a pattern stands for, by their path from the root. `looked_at`
+/// counts what was looked at for all the patterns.
+fn files_of(root: &Path, pattern: &str, looked_at: &mut usize) -> Vec<String> {
+    let before = pattern.split_once('*').map_or("", |(before, _)| before);
+    let base = before.rsplit_once('/').map_or("", |(folder, _)| folder);
+    let mut found = Vec::new();
+    if !is_inside(Path::new(base)) {
+        return found;
+    }
+    let mut folders = vec![base.to_owned()];
+    while let Some(folder) = folders.pop() {
+        let entries = std::fs::read_dir(root.join(&folder));
+        for entry in entries.into_iter().flatten().flatten() {
+            *looked_at += 1;
+            if *looked_at > MOST_LOOKED_AT {
+                return found;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let path = match folder.as_str() {
+                "" => name.clone(),
+                _ => format!("{folder}/{name}"),
+            };
+            // A link to a folder is not followed.
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                if !matches!(name.as_str(), ".git" | "node_modules" | "target") {
+                    folders.push(path);
+                }
+            } else if crate::ci::matches(&path, pattern) {
+                found.push(path);
+            }
+        }
     }
     found
 }

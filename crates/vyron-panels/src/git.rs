@@ -30,6 +30,9 @@ pub const REFRESH_EVERY: f64 = 4.0;
 pub struct Refreshed {
     /// The repository of the folder, if it is one.
     pub repo: Option<Repo>,
+    /// The repository the folder is in, when it is not trusted: git was not
+    /// asked about it.
+    pub held: Option<PathBuf>,
     /// Its changes and branch, or why they could not be read.
     pub status: Result<Status, GitError>,
     /// The text at the last commit of the files asked for.
@@ -56,6 +59,9 @@ pub struct GitState {
     pub available: Option<bool>,
     /// The repository of the folder, if it is one.
     pub repo: Option<Repo>,
+    /// The repository the folder is in, when it is not trusted: git does not
+    /// run, and says nothing of the folder.
+    pub held: Option<PathBuf>,
     /// Its last known state.
     /// Shared: the panel takes it at each frame without copying it.
     pub status: Option<Arc<Status>>,

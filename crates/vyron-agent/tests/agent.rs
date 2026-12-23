@@ -5,7 +5,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
-use vyron_agent::{Act, Approval, Outcome, Task, Update, revert, run};
+use vyron_agent::{Act, Approval, Held, Outcome, Permit, Task, Update, revert, run};
 use vyron_ai::{Level, Provider};
 
 /// A model that gives each reply in turn, streamed, and keeps what it was
@@ -92,7 +92,7 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         semantic: None,
         sources: Default::default(),
         review: false,
-        commands: true,
+        commands: Permit::new(true),
         memory: None,
     }
 }
@@ -286,6 +286,15 @@ fn in_review_the_agent_proposes_and_the_disk_waits_for_the_person() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// Why the person was told that nothing runs, each time they were.
+fn held(updates: &[Update]) -> Vec<Held> {
+    let one = |u: &Update| match u {
+        Update::Held(why) => Some(*why),
+        _ => None,
+    };
+    updates.iter().filter_map(one).collect()
+}
+
 #[test]
 fn no_command_runs_in_a_project_not_trusted() {
     let root = project("untrusted");
@@ -298,7 +307,7 @@ fn no_command_runs_in_a_project_not_trusted() {
     let (_answer, answers) = mpsc::channel();
     let mut updates = Vec::new();
     let mut asked = task(&endpoint, &root, "Fix add");
-    asked.commands = false;
+    asked.commands = Permit::new(false);
     run(asked, &AtomicBool::new(false), &answers, |u| {
         updates.push(u)
     });
@@ -311,6 +320,8 @@ fn no_command_runs_in_a_project_not_trusted() {
     }
     // Nor is the person asked: there is nothing to allow.
     assert!(!updates.iter().any(|u| matches!(u, Update::Approve(_))));
+    // They are told why, once, though the model tried twice.
+    assert_eq!(held(&updates), [Held::NotTrusted]);
     let text = std::fs::read_to_string(root.join("src/lib.rs")).unwrap();
     assert!(text.contains("a + b"));
     let _ = std::fs::remove_dir_all(root);
@@ -708,4 +719,184 @@ fn a_secret_typed_in_the_task_does_not_leave() {
     }
     assert!(seen[1].contains("// see ••••"), "{}", seen[1]);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Another folder opens, or this one is not trusted any more, while the
+/// agent works: a yes given before, or too late, starts nothing.
+#[test]
+fn a_permit_withdrawn_starts_nothing_more() {
+    let root = project("withdrawn");
+    let (endpoint, server) = model(vec![
+        "I look.\n```json\n{\"tool\":\"run\",\"command\":\"echo 1 >> ran\"}\n```",
+        "Again.\n```json\n{\"tool\":\"run\",\"command\":\"echo 1 >> ran\"}\n```",
+        "Another.\n```json\n{\"tool\":\"run\",\"command\":\"echo 2 >> late\"}\n```",
+        "The tests.\n```json\n{\"tool\":\"run_tests\",\"command\":\"echo 3 >> tests\"}\n```",
+        "```json\n{\"tool\":\"write_file\",\"path\":\"NOTES.md\",\"content\":\"left\\n\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Done.\"}\n```",
+    ]);
+    let (answer, answers) = mpsc::channel();
+    let asked = task(&endpoint, &root, "Try it");
+    let permit = asked.commands.clone();
+    let mut updates = Vec::new();
+    run(asked, &AtomicBool::new(false), &answers, |u| {
+        if let Update::Approve(command) = &u {
+            // The folder is left while the person reads the second question.
+            if command.contains("late") {
+                permit.withdraw();
+            }
+            answer.send(Approval::Always).unwrap();
+        }
+        updates.push(u);
+    });
+    let seen = server.join().unwrap();
+    // Allowed for good, the first one ran twice; the others never did.
+    // (`cmd` does not start in a folder written `\\?\C:\…`, as canonical ones
+    // are: there, the file is not where the test looks.)
+    if cfg!(unix) {
+        let ran = std::fs::read_to_string(root.join("ran")).unwrap();
+        assert_eq!(ran.lines().count(), 2);
+    }
+    assert!(!root.join("late").exists() && !root.join("tests").exists());
+    assert_eq!(held(&updates), [Held::Withdrawn]);
+    // Nothing was asked for the tests: there was nothing left to allow.
+    let questions = updates.iter().filter(|u| matches!(u, Update::Approve(_)));
+    assert_eq!(questions.count(), 2);
+    for reply in &seen[3..5] {
+        assert!(reply.contains("Do not try again"), "{reply}");
+    }
+    // It still writes what runs nothing.
+    assert!(root.join("NOTES.md").exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// The question about a command does not outlive the folder: the agent goes
+/// on, and an answer that came at the same time is not one for the next.
+#[test]
+fn a_question_left_with_its_folder_ends_by_itself() {
+    let root = project("question");
+    let (endpoint, server) = model(vec![
+        "```json\n{\"tool\":\"run\",\"command\":\"echo 1 >> ran\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Done.\"}\n```",
+    ]);
+    let (_answer, answers) = mpsc::channel();
+    let asked = task(&endpoint, &root, "Try it");
+    let permit = asked.commands.clone();
+    let mut updates = Vec::new();
+    run(asked, &AtomicBool::new(false), &answers, |u| {
+        if matches!(u, Update::Approve(_)) {
+            permit.withdraw();
+        }
+        updates.push(u);
+    });
+    server.join().unwrap();
+    assert!(!root.join("ran").exists());
+    assert_eq!(held(&updates), [Held::Withdrawn]);
+    assert!(matches!(
+        updates.last(),
+        Some(Update::End(Outcome::Done(_), _))
+    ));
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// Every file Visual Pipeline reads, whatever the service: the agent asks
+/// before it writes, edits or deletes it. The files come from the list Visual
+/// Pipeline reads, so a service added there is tested here at once.
+#[test]
+fn the_agent_asks_for_every_file_visual_pipeline_reads() {
+    use vyron_understand::{ci, pipeline};
+    let root = project("pipelines");
+    let mut files: Vec<String> = Vec::new();
+    for service in ci::SERVICES.iter().filter(|s| s.read_as.is_some()) {
+        for folder in service.folders {
+            files.extend(["ci.yml", "release.yaml"].map(|name| format!("{folder}/{name}")));
+        }
+        files.extend(service.files.iter().map(|f| f.replace('*', "part")));
+    }
+    let before = "jobs:\n  nora:\n    script: [true]\n";
+    for file in &files {
+        let path = root.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, before).unwrap();
+    }
+    // All that Visual Pipeline shows is there: nothing is read beside it.
+    let read = pipeline::read(&root);
+    assert!(read.len() >= 7, "{read:?}");
+    for workflow in &read {
+        let file = workflow.file.to_string_lossy().replace('\\', "/");
+        assert!(files.contains(&file), "{file}");
+    }
+    let mut replies: Vec<&'static str> = Vec::new();
+    for file in &files {
+        for call in [
+            serde_json::json!({ "tool": "write_file", "path": file, "content": "x\n" }),
+            serde_json::json!({ "tool": "edit_file", "path": file, "old": "nora", "new": "x" }),
+            serde_json::json!({ "tool": "delete_file", "path": file }),
+        ] {
+            // The script of the model lives as long as the tests do.
+            replies.push(format!("```json\n{call}\n```").leak());
+        }
+    }
+    let steps = replies.len();
+    replies.push("```json\n{\"tool\":\"finish\",\"summary\":\"Done.\"}\n```");
+    let (endpoint, server) = model(replies);
+    let (answer, answers) = mpsc::channel();
+    let mut asked = Vec::new();
+    let mut work = task(&endpoint, &root, "Change the CI");
+    work.steps = steps + 1;
+    run(work, &AtomicBool::new(false), &answers, |u| {
+        if let Update::ApproveFile(path) = u {
+            asked.push(path);
+            answer.send(Approval::Refused).unwrap();
+        }
+    });
+    server.join().unwrap();
+    let expected: Vec<&String> = files.iter().flat_map(|f| [f; 3]).collect();
+    assert_eq!(asked.iter().collect::<Vec<_>>(), expected);
+    for file in &files {
+        assert_eq!(std::fs::read_to_string(root.join(file)).unwrap(), before);
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// What a workflow says it runs in the project is asked about too, and so is
+/// a new workflow written through a link to their folder.
+#[test]
+fn what_leads_to_the_ci_is_asked_about() {
+    let root = project("led");
+    std::fs::create_dir_all(root.join(".github/workflows")).unwrap();
+    std::fs::write(
+        root.join(".github/workflows/ci.yml"),
+        "jobs:\n  a:\n    steps:\n      - uses: ./tools/deploy\n",
+    )
+    .unwrap();
+    let mut replies = vec![
+        "```json\n{\"tool\":\"write_file\",\"path\":\"tools/deploy/index.js\",\"content\":\"x\\n\"}\n```",
+        "```json\n{\"tool\":\"write_file\",\"path\":\"tools/readme.md\",\"content\":\"x\\n\"}\n```",
+    ];
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(".github/workflows", root.join("notes")).unwrap();
+        replies.push(
+            "```json\n{\"tool\":\"write_file\",\"path\":\"notes/new.yml\",\"content\":\"x\\n\"}\n```",
+        );
+    }
+    replies.push("```json\n{\"tool\":\"finish\",\"summary\":\"Done.\"}\n```");
+    let (endpoint, server) = model(replies);
+    let (answer, answers) = mpsc::channel();
+    let mut asked = Vec::new();
+    let work = task(&endpoint, &root, "Deploy");
+    run(work, &AtomicBool::new(false), &answers, |u| {
+        if let Update::ApproveFile(path) = u {
+            asked.push(path);
+            answer.send(Approval::Refused).unwrap();
+        }
+    });
+    server.join().unwrap();
+    // The link is made on Unix only.
+    let expected = ["tools/deploy/index.js", ".github/workflows/new.yml"];
+    assert_eq!(asked, expected[..if cfg!(unix) { 2 } else { 1 }]);
+    assert!(root.join("tools/readme.md").exists());
+    assert!(!root.join("tools/deploy/index.js").exists());
+    assert!(!root.join(".github/workflows/new.yml").exists());
+    let _ = std::fs::remove_dir_all(root);
 }

@@ -157,9 +157,10 @@ impl std::error::Error for GitError {}
 
 /// A git command for `dir`, as VYRON runs them: never the file system
 /// monitor of the repository, never a prompt. `None` while `dir` is in a
-/// folder not trusted yet: there, nothing runs git.
+/// folder not trusted yet, or in a repository that is not: there, nothing
+/// runs git.
 pub fn command(dir: &Path) -> Option<Command> {
-    trust::allowed(dir).then(|| git(dir))
+    trust::wanting(dir).is_none().then(|| git(dir))
 }
 
 fn git(dir: &Path) -> Command {
@@ -183,12 +184,12 @@ fn git(dir: &Path) -> Command {
 
 /// Refuses a command that would run in a folder not trusted yet.
 fn trusted(command: &Command) -> Result<(), GitError> {
-    match command.get_current_dir() {
-        Some(dir) if !trust::allowed(dir) => Err(GitError::Failed(format!(
+    match command.get_current_dir().and_then(trust::wanting) {
+        Some(folder) => Err(GitError::Failed(format!(
             "{} is not trusted yet",
-            dir.display()
+            folder.display()
         ))),
-        _ => Ok(()),
+        None => Ok(()),
     }
 }
 
@@ -454,7 +455,7 @@ impl Repo {
     /// The repository `dir` is in, if any.
     pub fn discover(dir: &Path) -> Option<Repo> {
         // A folder not trusted yet: git is not even asked.
-        if !trust::allowed(dir) {
+        if trust::wanting(dir).is_some() {
             return None;
         }
         let mut c = git(dir);
@@ -465,6 +466,11 @@ impl Repo {
             return None;
         }
         let root = PathBuf::from(root);
+        // Of a folder trusted alone, in a repository that is not: it is the
+        // configuration of the repository that git would follow.
+        if !trust::allowed(&root) {
+            return None;
+        }
         Some(Repo {
             root: std::fs::canonicalize(&root).unwrap_or(root),
         })

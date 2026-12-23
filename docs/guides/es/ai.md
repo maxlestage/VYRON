@@ -35,6 +35,8 @@ Las contraseñas, claves y tokens que VYRON reconoce van ocultos en todo lo que 
 
 El interruptor *Agente* junto a la pregunta le da una tarea. Lee, busca y edita el proyecto, solo ejecuta un comando si lo permites, prueba una corrección con los tests antes y después, y lista cada archivo cambiado: consérvalos o deshazlos. Con *Revisar antes*, no escribe nada hasta que aceptas cada parte.
 
+También pregunta antes de tocar un archivo cuyo contenido se ejecutará: un script, un archivo de compilación y los de la integración continua (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins y los demás). En una carpeta que no has aprobado, lee y cambia archivos pero no ejecuta nada; si abres otra carpeta mientras trabaja, tampoco ejecuta nada más.
+
 ## Comparar
 
 *IA: comparar modelos* envía una misma petición a cuatro modelos como mucho y muestra lado a lado sus respuestas, su velocidad y su coste.

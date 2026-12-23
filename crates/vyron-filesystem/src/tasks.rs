@@ -12,6 +12,27 @@ use std::path::Path;
 /// The file where the user writes the tasks of a project, from its root.
 pub const USER_FILE: &str = ".vyron/tasks.toml";
 
+/// The names a Makefile can have, the first one found is read.
+const MAKEFILES: [&str; 3] = ["Makefile", "makefile", "GNUmakefile"];
+
+/// The names a justfile can have.
+const JUSTFILES: [&str; 3] = ["justfile", "Justfile", ".justfile"];
+
+/// The files [`detect`] reads at the root of a project, but for
+/// [`USER_FILE`]: a folder that holds one has something to run.
+pub fn files() -> impl Iterator<Item = &'static str> {
+    [
+        "Cargo.toml",
+        "package.json",
+        "go.mod",
+        "rythme.toml",
+        "app.ry",
+    ]
+    .into_iter()
+    .chain(MAKEFILES)
+    .chain(JUSTFILES)
+}
+
 /// The most tasks read from one file.
 const MAX_PER_FILE: usize = 60;
 
@@ -128,7 +149,7 @@ impl Task {
 }
 
 /// The tasks of a project, those of the user first, and what could not be
-/// read in `.vyron/tasks.toml`.
+/// read in `.vyron/tasks.toml`. Another file read here goes in [`files`] too.
 pub fn detect(root: &Path) -> (Vec<Task>, Option<String>) {
     let mut tasks = Vec::new();
     let mut problem = None;
@@ -142,13 +163,13 @@ pub fn detect(root: &Path) -> (Vec<Task>, Option<String>) {
     if let Some(found) = npm(root) {
         tasks.extend(found);
     }
-    if let Some(text) = ["Makefile", "makefile", "GNUmakefile"]
+    if let Some(text) = MAKEFILES
         .iter()
         .find_map(|n| std::fs::read_to_string(root.join(n)).ok())
     {
         tasks.extend(make(&text));
     }
-    if let Some(text) = ["justfile", "Justfile", ".justfile"]
+    if let Some(text) = JUSTFILES
         .iter()
         .find_map(|n| std::fs::read_to_string(root.join(n)).ok())
     {

@@ -663,8 +663,7 @@ fn a_private_file_does_not_go_to_the_cloud_of_ollama_without_a_question() {
     let posts = Seen::default();
     let log = posts.clone();
     std::thread::spawn(move || {
-        for socket in listener.incoming() {
-            let Ok(mut socket) = socket else { break };
+        for mut socket in visitors(listener) {
             let mut buf = [0u8; 16384];
             let n = socket.read(&mut buf).unwrap_or(0);
             let head = String::from_utf8_lossy(&buf[..n]).to_string();

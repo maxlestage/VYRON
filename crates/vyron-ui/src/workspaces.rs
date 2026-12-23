@@ -37,15 +37,16 @@ impl Workbench {
         let state = &mut self.project.workspaces;
         state.repo = root.as_deref().and_then(Repo::discover);
         let Some(repo) = state.repo.clone() else {
+            let held = root
+                .as_deref()
+                .and_then(vyron_git::trust::held_repository)
+                .map(|r| fill(t.git_repo_held, &[&crate::trust::readable(&r)]));
             state.list.clear();
-            state.error = Some(
-                if root.is_none() {
-                    t.pw_no_folder
-                } else {
-                    t.pw_no_repo
-                }
-                .to_owned(),
-            );
+            state.error = Some(match held {
+                Some(held) => held,
+                None if root.is_none() => t.pw_no_folder.to_owned(),
+                None => t.pw_no_repo.to_owned(),
+            });
             return;
         };
         match repo.worktrees() {

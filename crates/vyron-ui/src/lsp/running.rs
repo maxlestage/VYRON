@@ -30,8 +30,17 @@ impl Workbench {
         if self.is_held(&path) {
             return None;
         }
-        let top = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
+        // Its own project, in a folder that groups some.
+        let top = self
+            .project_of(&path)
+            .or_else(|| Some(self.explorer.tree.as_ref()?.root().to_path_buf()));
         let root = servers::root_for(&path, spec, top.as_deref());
+        // Nor for a folder that groups projects, when one of them is not
+        // trusted: the server would find it by itself.
+        if let Some(project) = self.beside(&root) {
+            self.tell_beside(&project);
+            return None;
+        }
         let found = self
             .language
             .lsp
@@ -600,12 +609,22 @@ pub(crate) fn status_item(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: 
         .and_then(|p| wb.language.lsp.by_path.get(p))
         .and_then(|&s| wb.language.lsp.servers.get(s));
     let served = server.is_some();
+    // Installed or not, it is not what is missing.
+    let held = match &doc.path {
+        Some(path) if !served && language != Language::Json => wb.unserved(path),
+        _ => None,
+    };
     let small = |s: String, c: Color32| RichText::new(s).size(11.5).color(c);
     let (text, color, hint) = match server {
         None if language == Language::Json => (
             format!("{}  {}", icons::CHECK, t.json_status),
             colors.text_muted,
             t.json_status_help.to_owned(),
+        ),
+        None if held.is_some() => (
+            format!("{}  {}", icons::SHIELD, t.lsp_status_held),
+            colors.warning,
+            held.clone().unwrap_or_default(),
         ),
         None => (
             format!(
@@ -674,7 +693,11 @@ pub(crate) fn status_item(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: 
         .inner
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(hint);
-    if r.clicked() && (served || language != Language::Json) {
-        wb.language.lsp.help = Some(language);
+    if r.clicked() {
+        if let Some(why) = held {
+            wb.say(vyron_core::log::Level::Info, why);
+        } else if served || language != Language::Json {
+            wb.language.lsp.help = Some(language);
+        }
     }
 }

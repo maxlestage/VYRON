@@ -8,9 +8,11 @@ La pantalla de bienvenida abre una carpeta, un archivo o un archivo nuevo, y lis
 
 Al volver a abrirlo, sigues donde lo dejaste: la carpeta, sus pestañas, cada cursor, el editor dividido y los terminales. *Continuar donde lo dejaste*, en las preferencias, lo desactiva.
 
-Una carpeta nunca abierta en VYRON se abre en **modo restringido**: lees y editas sus archivos, pero nada de lo que contiene se ejecuta (ni Git, ni los servidores de lenguaje, ni sus tareas, sus pruebas, sus compilaciones o sus notebooks, ni el depurador, ni Neovim), porque un repositorio con trampa puede lanzar un programa en cuanto se lee su estado.
+Una carpeta nunca abierta en VYRON se abre en **modo restringido**: lees y editas sus archivos, pero nada de lo que contiene se ejecuta (ni Git, ni los servidores de lenguaje, ni sus tareas, sus pruebas, sus compilaciones o sus notebooks, ni el depurador, ni Neovim, ni un comando del agente), porque un repositorio con trampa puede lanzar un programa en cuanto se lee su estado.
 
-Test Radar, Build Flow, Performance Observatory, Code Playground, la vista previa en vivo y los estudios también esperan, y lo dicen. El terminal sigue siendo tuyo: lo que escribes en él se ejecuta. El aviso del explorador lo explica; *Confiar en esta carpeta* lo inicia todo y lo recuerda, para ella y lo que contiene. Las carpetas abiertas antes de esta versión siguen aprobadas.
+Test Radar, Build Flow, Performance Observatory, Code Playground, la vista previa en vivo y los estudios también esperan, y lo dicen. El terminal sigue siendo tuyo: lo que escribes en él se ejecuta. El aviso del explorador lo explica; *Confiar en esta carpeta* lo inicia todo y lo recuerda, para ella y lo que contiene. Las carpetas que habías abierto antes de esta versión siguen aprobadas, pero un proyecto que usabas solo gracias a la confianza en una carpeta que agrupa varios la pide una vez para sí mismo.
+
+Una carpeta que agrupa proyectos (`~/dev`, tu carpeta personal, un disco) no responde por ellos: aunque esté aprobada, cada proyecto que contiene pide tu confianza la primera vez que lo abres. Mientras una carpeta así está abierta, un archivo de un proyecto aún sin aprobar se lee y se edita, pero nada de ese proyecto se ejecuta. Un proyecto, en cambio, responde por todo lo que contiene, submódulos y paquetes incluidos: se reconoce por su repositorio o por el archivo que buscan sus herramientas (`Cargo.toml`, `package.json`, `Makefile`, `*.sln`…).
 
 ## Tres teclas para recordar
 

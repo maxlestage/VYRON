@@ -35,6 +35,20 @@ pub(crate) fn temp(name: &str) -> PathBuf {
     dir
 }
 
+/// Who comes to a server of a test, which speaks HTTP. Port Monitor, in a test
+/// beside this one, asks every server of the machine for its first page: that
+/// visit is not the test's doing, and is left out.
+pub(crate) fn visitors(server: std::net::TcpListener) -> impl Iterator<Item = std::net::TcpStream> {
+    std::iter::from_fn(move || server.accept().ok()).filter_map(|(visitor, _)| {
+        let mut start = [0u8; 256];
+        let n = visitor.peek(&mut start).unwrap_or(0);
+        let start = String::from_utf8_lossy(&start[..n]);
+        let monitor =
+            start.starts_with("GET / HTTP/1.0\r\n") && start.contains("\r\nUser-Agent: vyron\r\n");
+        (!monitor).then_some(visitor)
+    })
+}
+
 pub(crate) fn harness(
     options: Options,
     answers: Vec<Option<PathBuf>>,
@@ -116,8 +130,7 @@ pub(crate) fn model_server(
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let log = seen.clone();
     std::thread::spawn(move || {
-        for socket in listener.incoming() {
-            let Ok(mut socket) = socket else { break };
+        for mut socket in visitors(listener) {
             let mut request = Vec::new();
             let mut buf = [0u8; 8192];
             while let Ok(n) = socket.read(&mut buf) {
@@ -204,8 +217,7 @@ pub(crate) fn ollama_server() -> (String, std::sync::Arc<std::sync::Mutex<Vec<St
     let log = seen.clone();
     std::thread::spawn(move || {
         let mut models = vec!["small:1b".to_owned(), "big:70b".to_owned()];
-        for socket in listener.incoming() {
-            let Ok(mut socket) = socket else { break };
+        for mut socket in visitors(listener) {
             let mut request = Vec::new();
             let mut buf = [0u8; 8192];
             while let Ok(n) = socket.read(&mut buf) {
@@ -288,8 +300,7 @@ pub(crate) fn script_server(replies: Vec<&'static str>) -> String {
     let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
     std::thread::spawn(move || {
         let mut replies = replies.into_iter();
-        for socket in listener.incoming() {
-            let Ok(mut socket) = socket else { break };
+        for mut socket in visitors(listener) {
             let mut request = Vec::new();
             let mut buf = [0u8; 8192];
             while let Ok(n) = socket.read(&mut buf) {
@@ -398,7 +409,7 @@ pub(crate) fn registries() -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = format!("http://{}", listener.local_addr().unwrap());
     std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
+        for stream in visitors(listener) {
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut first = String::new();
             reader.read_line(&mut first).unwrap();
@@ -450,8 +461,7 @@ pub(crate) fn http_server(
     let port = server.local_addr().unwrap().port();
     let seen = std::thread::spawn(move || {
         let mut seen = Vec::new();
-        for _ in 0..answers {
-            let (stream, _) = server.accept().unwrap();
+        for stream in visitors(server).take(answers) {
             let mut reader = BufReader::new(stream);
             let mut head = String::new();
             let mut length = 0;
@@ -525,7 +535,7 @@ pub(crate) fn small_site(pages: Vec<(&'static str, String, &'static str)>) -> St
     let addr = listener.local_addr().unwrap();
     std::thread::spawn(move || {
         let mut counter = 0u64;
-        for stream in listener.incoming().flatten() {
+        for stream in visitors(listener) {
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut first = String::new();
             if reader.read_line(&mut first).is_err() {
@@ -609,8 +619,7 @@ pub(crate) fn file_server(
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let log = seen.clone();
     std::thread::spawn(move || {
-        for socket in listener.incoming() {
-            let Ok(mut socket) = socket else { break };
+        for mut socket in visitors(listener) {
             let mut request = Vec::new();
             let mut buf = [0u8; 4096];
             while let Ok(n) = socket.read(&mut buf) {
@@ -648,8 +657,7 @@ pub(crate) fn embeddings_server() -> (String, std::sync::Arc<std::sync::Mutex<Ve
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let log = seen.clone();
     std::thread::spawn(move || {
-        for socket in listener.incoming() {
-            let Ok(mut socket) = socket else { break };
+        for mut socket in visitors(listener) {
             let mut request = Vec::new();
             let mut buf = [0u8; 8192];
             let body = loop {

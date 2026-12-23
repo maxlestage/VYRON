@@ -276,6 +276,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         return;
     }
     let mut asked = Asked::default();
+    let no_repo = wb.git_no_repo(t.git_not_repo);
     let h = &mut wb.git.history;
     let branches: usize = h
         .commits
@@ -303,7 +304,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         Some(t.pw_refresh),
         |ui| {
             if h.no_repo {
-                ui.label(RichText::new(t.git_not_repo).color(colors.text_muted));
+                ui.label(RichText::new(&no_repo).color(colors.text_muted));
                 return;
             }
             if let Some(e) = &h.error {

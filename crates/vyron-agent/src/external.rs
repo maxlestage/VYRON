@@ -28,7 +28,7 @@ use vyron_security::unicode;
 use vyron_security::veil::{self, Hidden};
 
 use crate::aside::{self, Aside, LIMITS, Left, Limits, Problem};
-use crate::{Approval, Change};
+use crate::{Approval, Change, Permit};
 
 pub use vyron_acp::session::{Kind, Status, Stop};
 pub use vyron_acp::{End as Broken, Leash};
@@ -72,19 +72,11 @@ const MAX_WORDS: usize = 1_000_000;
 /// The most characters told again of what was said before.
 const MAX_BEFORE: usize = 60_000;
 
-/// What VYRON knows of the folder open.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Trust {
-    /// The person said they trust it.
-    Trusted,
-    /// Not yet: nothing it holds runs.
-    Restricted,
-}
-
 /// A project the person trusts: the only one an agent is started for. A
-/// folder comes with what is known of it, so that it cannot be forgotten.
+/// folder comes with its [`Permit`], so that it cannot be forgotten; taken
+/// back during the turn, the agent is stopped.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TrustedFolder(PathBuf);
+pub struct TrustedFolder(PathBuf, Permit);
 
 /// The folder is not trusted: no agent starts for it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,11 +92,18 @@ impl std::error::Error for NotTrusted {}
 
 impl TrustedFolder {
     /// The project at `root`, if the person trusts it.
-    pub fn new(root: PathBuf, trust: Trust) -> Result<TrustedFolder, NotTrusted> {
-        match trust {
-            Trust::Trusted => Ok(TrustedFolder(root)),
-            Trust::Restricted => Err(NotTrusted),
+    pub fn new(root: PathBuf, permit: Permit) -> Result<TrustedFolder, NotTrusted> {
+        if permit.may_run() {
+            Ok(TrustedFolder(root, permit))
+        } else {
+            Err(NotTrusted)
         }
+    }
+
+    /// Whether the person still trusts it, as they did when the turn was
+    /// asked.
+    pub fn may_run(&self) -> bool {
+        self.1.may_run()
     }
 
     /// Its path.
@@ -322,6 +321,9 @@ pub enum Outcome {
     Answered(Stop),
     /// The person stopped it.
     Stopped,
+    /// The person opened another project, or no longer trusts this one: it
+    /// was not started, or was stopped at once.
+    NotTrusted,
     /// There is no copy, and nothing was started: why.
     NoCopy(Problem),
     /// The program could not be started: why.
@@ -422,6 +424,9 @@ fn run_within(
 
 /// Makes the copy, once the program is known to be there.
 fn prepare(task: &ExternalTask, limits: Limits, cancel: &AtomicBool) -> Result<Aside, Outcome> {
+    if !task.folder.may_run() {
+        return Err(Outcome::NotTrusted);
+    }
     let program = &task.agent.program;
     if !program.is_absolute() || !program.is_file() {
         let why = format!("{} is not the full path of a program", program.display());
@@ -463,6 +468,10 @@ fn talk<S: FnMut(Update)>(
         without: secret_variables(&task.agent.keep),
         with: Vec::new(),
     };
+    // The copy took its time.
+    if !task.folder.may_run() {
+        return (Outcome::NotTrusted, 0);
+    }
     let client = match Client::start(&launch, leash) {
         Ok(client) => client,
         Err(_) if cancel.load(Ordering::Relaxed) => return (Outcome::Stopped, 0),
@@ -738,6 +747,9 @@ impl<S: FnMut(Update)> Talk<'_, S> {
     fn next(&mut self) -> Result<Option<Reply>, Outcome> {
         if self.cancel.load(Ordering::Relaxed) {
             return Err(Outcome::Stopped);
+        }
+        if !self.task.folder.may_run() {
+            return Err(Outcome::NotTrusted);
         }
         self.hear();
         match self.client.next(CHECK) {
@@ -1437,7 +1449,7 @@ mod tests {
                 args: vec!["--list".into()],
                 ..External::default()
             },
-            folder: TrustedFolder::new(dir.join("shop"), Trust::Trusted).unwrap(),
+            folder: TrustedFolder::new(dir.join("shop"), Permit::new(true)).unwrap(),
             place: dir.join("copies"),
             exclude: Vec::new(),
             request: "Fix the cart".into(),

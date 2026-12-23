@@ -831,12 +831,6 @@ impl Workbench {
         self.online.project.is_some()
     }
 
-    /// Whether what an online project holds may not run: the agent has no
-    /// commands then.
-    pub(crate) fn online_restricted(&self) -> bool {
-        self.app.restricted && self.is_online()
-    }
-
     /// Something may have changed in the project: its unpublished files are
     /// counted again.
     pub(crate) fn online_look(&mut self) {

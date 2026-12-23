@@ -43,6 +43,11 @@ impl Workbench {
             self.say(Level::Info, t.rl_no_file.to_owned());
             return None;
         };
+        // Git follows the configuration of the repository of the file, which
+        // may not be the folder open.
+        if !self.may_run_in(&path) {
+            return None;
+        }
         let repo = path
             .parent()
             .and_then(vyron_git::Repo::discover)

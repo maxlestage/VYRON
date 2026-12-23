@@ -94,7 +94,7 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                             ))
                             .frame(false),
                         )
-                        .on_hover_text(t.trust_banner);
+                        .on_hover_text(wb.trust_reason());
                     if r.clicked() {
                         wb.queue.push(CommandId::ShowExplorer);
                     }
@@ -154,7 +154,7 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                             )
                         })
                         .inner
-                        .on_hover_text(t.git_not_repo_help);
+                        .on_hover_text(wb.git_no_repo(t.git_not_repo_help));
                     }
                     None => {}
                 }

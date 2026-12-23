@@ -182,7 +182,7 @@ impl Workbench {
         let mut tab = Tab::new(folder);
         tab.shell = self.default_shell();
         tab.task = Some(title);
-        tab.pending.push(command);
+        tab.run_when_ready(command);
         let t = &mut self.running.terminal;
         match t.tabs.iter().position(|x| x.task == tab.task) {
             Some(i) => {
@@ -389,8 +389,7 @@ impl Workbench {
         };
         match &tab.session {
             Some(s) if s.exited().is_none() => {
-                s.paste(&text);
-                s.write(b"\r".to_vec());
+                s.run_line(&text);
             }
             // Its shell ended: a new one runs it, now. Kept for this one, it
             // would run whenever the shell is started again, long after.
@@ -398,11 +397,26 @@ impl Workbench {
                 let folder = tab.directory.clone();
                 self.terminal_open(folder);
                 let t = &mut self.running.terminal;
-                t.tabs[t.active].pending.push(text);
+                t.tabs[t.active].run_when_ready(text);
             }
-            None => tab.pending.push(text),
+            None => tab.run_when_ready(text),
         }
         true
+    }
+
+    /// Puts a command in the terminal shown, without running it: the person
+    /// does, or not.
+    pub(crate) fn terminal_type(&mut self, text: &str) {
+        self.show_terminal();
+        let t = &self.running.terminal;
+        let ended = |tab: &Tab| tab.exited().is_some();
+        if t.tabs.get(t.active).is_some_and(ended) {
+            self.terminal_new();
+        }
+        let t = &mut self.running.terminal;
+        if let Some(tab) = t.tabs.get_mut(t.active) {
+            tab.write_when_safe(text);
+        }
     }
 
     /// What a program of the terminal asked to copy, as the settings say:
@@ -452,6 +466,7 @@ impl Workbench {
         let now = ctx.input(|i| i.time);
         let mut said = Vec::new();
         let mut copies = Vec::new();
+        let mut given_up = false;
         for tab in &mut self.running.terminal.tabs {
             let name = tab.name();
             let Some(session) = &mut tab.session else {
@@ -469,12 +484,17 @@ impl Workbench {
                     Notice::Exited(code) => said.push(code),
                 }
             }
-            if !tab.pending.is_empty() && session.exited().is_none() {
-                for text in std::mem::take(&mut tab.pending) {
-                    session.paste(&text);
-                    session.write(b"\r".to_vec());
+            match tab.send_waiting() {
+                Sent::All => {}
+                Sent::Waits => {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
                 }
+                Sent::GivenUp => given_up = true,
             }
+        }
+        if given_up {
+            let t = self.strings();
+            self.say(Level::Warn, t.term_runs_each_line.to_owned());
         }
         if !said.is_empty() {
             ctx.request_repaint();
@@ -883,10 +903,7 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
     if restart {
         let t = &mut wb.running.terminal;
         if let Some(tab) = t.tabs.get_mut(t.active) {
-            tab.session = None;
-            tab.title = None;
-            // What was sent to the shell that ended is not run by the new one.
-            tab.pending.clear();
+            tab.restart();
         }
         ui.ctx().request_repaint();
         return;
@@ -1786,6 +1803,66 @@ mod tests {
     }
 
     #[test]
+    fn a_command_put_in_a_new_terminal_is_not_run() {
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.terminal_type("echo Nora\n");
+        let tab = &wb.running.terminal.tabs[0];
+        // Nothing to run: it is written, without the end of its line.
+        assert!(tab.waiting().is_empty());
+        assert_eq!(tab.typed(), Some("echo Nora"));
+    }
+
+    #[test]
+    fn the_first_lines_of_a_command_put_in_a_terminal_do_not_run_either() {
+        // A shell that never takes a paste as a whole: it would run the
+        // first line as it comes.
+        let mut wb = Workbench::new(crate::Options::default());
+        let ctx = egui::Context::default();
+        running(&mut wb, "cat");
+        until(&mut wb, &ctx, |wb| {
+            wb.running.terminal.tabs[0].session.is_some()
+        });
+        wb.terminal_type("echo Nora\r\necho Petit\n");
+        wb.terminal_poll(&ctx);
+        let tab = &wb.running.terminal.tabs[0];
+        assert_eq!(tab.typed(), Some("echo Nora\necho Petit"), "it waits");
+        until(&mut wb, &ctx, |wb| wb.message.is_some());
+        let said = wb.message.take().map(|m| m.text);
+        assert_eq!(said.as_deref(), Some(wb.strings().term_runs_each_line));
+        let tab = &wb.running.terminal.tabs[0];
+        assert_eq!(tab.typed(), None);
+        let shown = tab.session.as_ref().unwrap().all_text();
+        assert!(!shown.contains("Nora"), "{shown}");
+        // One line has no end to run it: it is written at once.
+        wb.terminal_type("echo Nora");
+        until(&mut wb, &ctx, |wb| {
+            let session = wb.running.terminal.tabs[0].session.as_ref();
+            session.is_some_and(|s| s.all_text().contains("echo Nora"))
+        });
+    }
+
+    #[test]
+    fn a_command_of_several_lines_is_written_once_the_shell_takes_it_whole() {
+        let mut wb = Workbench::new(crate::Options::default());
+        let ctx = egui::Context::default();
+        // The shell gets ready a little after it is there.
+        running(&mut wb, "sleep 1; printf '\\033[?2004h'; cat -v");
+        wb.terminal_type("echo Nora\necho Petit\n");
+        wb.terminal_poll(&ctx);
+        assert!(wb.running.terminal.tabs[0].typed().is_some());
+        until(&mut wb, &ctx, |wb| {
+            let session = wb.running.terminal.tabs[0].session.as_ref();
+            session.is_some_and(|s| s.all_text().contains("echo Petit"))
+        });
+        assert!(wb.message.is_none());
+        assert_eq!(wb.running.terminal.tabs[0].typed(), None);
+        // Between the marks of a paste: a shell runs none of it.
+        let session = wb.running.terminal.tabs[0].session.as_ref().unwrap();
+        let shown = session.all_text();
+        assert!(shown.contains("[200~echo Nora"), "{shown}");
+    }
+
+    #[test]
     fn a_command_sent_to_an_ended_terminal_runs_in_a_new_one() {
         let mut wb = Workbench::new(crate::Options::default());
         let ctx = egui::Context::default();
@@ -1795,9 +1872,9 @@ mod tests {
         });
         wb.terminal_run("echo Nora".into());
         // Not kept for the ended one, to be run when it starts again.
-        assert!(wb.running.terminal.tabs[0].pending.is_empty());
+        assert!(wb.running.terminal.tabs[0].waiting().is_empty());
         assert_eq!(wb.running.terminal.tabs.len(), 2);
         assert_eq!(wb.running.terminal.active, 1);
-        assert_eq!(wb.running.terminal.tabs[1].pending, ["echo Nora"]);
+        assert_eq!(wb.running.terminal.tabs[1].waiting(), ["echo Nora"]);
     }
 }

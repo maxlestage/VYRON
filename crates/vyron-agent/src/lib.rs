@@ -12,6 +12,7 @@ pub mod aside;
 pub mod door;
 pub mod external;
 pub mod lookup;
+pub mod permit;
 pub mod proof;
 pub mod protocol;
 pub mod review;
@@ -19,6 +20,7 @@ pub mod semantic;
 pub mod symbols;
 pub mod tools;
 
+pub use permit::Permit;
 pub use protocol::{Call, parse, words};
 pub use tools::{Change, Proposed, Workspace, counts, revert};
 
@@ -77,9 +79,9 @@ pub struct Task {
     /// The changes wait for the person: the agent writes nothing, it
     /// proposes, and runs no command.
     pub review: bool,
-    /// Commands may run, once the person allows each. Not in a project of a
-    /// server the person does not trust yet: even its tests are its code.
-    pub commands: bool,
+    /// Whether commands may run, once the person allows each. Not in a folder
+    /// they do not trust yet: even its tests are its code.
+    pub commands: Permit,
     /// What the team wrote down about the project: the entries pinned to a
     /// file come when the agent reads it.
     pub memory: Option<vyron_understand::memory::Memory>,
@@ -140,6 +142,30 @@ pub enum Outcome {
     OutOfSteps,
 }
 
+/// Why the agent runs nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    /// The person does not trust the folder yet.
+    NotTrusted,
+    /// The [`Permit`] was withdrawn while it worked: another folder was
+    /// opened, or this one is not trusted any more.
+    Withdrawn,
+}
+
+impl Held {
+    /// What the model is told, so that it does not try again.
+    fn told(self) -> &'static str {
+        match self {
+            Held::NotTrusted => {
+                "No command and no test runs here: the person does not trust this project yet. Do not try again: finish, and say what to run once they do."
+            }
+            Held::Withdrawn => {
+                "No command and no test runs any more: the person opened another project, or no longer trusts this one. Do not try again: finish, and say what is left to run."
+            }
+        }
+    }
+}
+
 /// What the agent says while it works.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Update {
@@ -163,6 +189,9 @@ pub enum Update {
     ApproveRead(String),
     /// A file changed on the disk.
     Changed(PathBuf),
+    /// No command and no test runs, for the reason given: said once, and the
+    /// model is told too.
+    Held(Held),
     /// The tests ran: what came of them.
     Tested(Box<vyron_understand::test_radar::Run>),
     /// Tokens sent and received by a step.
@@ -210,7 +239,7 @@ Rules:
             ""
         },
         language = task.language,
-        run = if review || !task.commands {
+        run = if review || !task.commands.may_run() {
             String::new()
         } else {
             format!(
@@ -220,7 +249,7 @@ Rules:
         },
         after = if review {
             "- The person reviews your changes before they are written: they are proposed, not on the disk yet. read_file shows them; search, symbols and the tools of the project see the files as they are on the disk. No command runs: finish once the changes are proposed.\n"
-        } else if !task.commands {
+        } else if !task.commands.may_run() {
             "- No command and no test runs here: the person does not trust this project yet. Finish, and say what to run once they do.\n"
         } else {
             "- To fix a bug or a failing test, prove it: run_tests before you change anything, to see what fails, then again after, to see it pass; say both in the summary. A test Test Radar calls unstable may fail by chance: run it again before you believe it.\n- After changes, build or test when the project has a way to, and fix what fails.\n"
@@ -306,15 +335,28 @@ fn ask(
     }
 }
 
-/// Waits for the person to answer about a command.
-fn approval(answers: &Receiver<Approval>, cancel: &AtomicBool) -> Option<Approval> {
+/// Waits for the person to answer about a command, or a file. A `permit`
+/// withdrawn ends the wait: the question has no meaning any more, and the
+/// window took it off the screen.
+fn approval(
+    answers: &Receiver<Approval>,
+    cancel: &AtomicBool,
+    permit: Option<&Permit>,
+) -> Option<Approval> {
     loop {
         if cancel.load(Ordering::Relaxed) {
             return None;
         }
         match answers.recv_timeout(Duration::from_millis(100)) {
             Ok(a) => return Some(a),
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                if permit.is_some_and(|p| !p.may_run()) {
+                    // An answer given just before is not one for the next
+                    // question.
+                    while answers.try_recv().is_ok() {}
+                    return None;
+                }
+            }
             Err(RecvTimeoutError::Disconnected) => return None,
         }
     }
@@ -352,10 +394,24 @@ pub fn run(
     // The door hides the secrets of the request everywhere: the tools must
     // know them too, not to write dots over one.
     ws.hide(&history[1].content);
+    let trusted = task.commands.may_run();
     let mut always = Allowed {
-        none: !task.commands,
-        ..Allowed::default()
+        permit: task.commands.clone(),
+        held: if trusted {
+            Held::Withdrawn
+        } else {
+            Held::NotTrusted
+        },
+        said: false,
+        commands: Default::default(),
+        files: Default::default(),
+        reads: Default::default(),
     };
+    // Said at once: the model is not offered the commands, and may never try
+    // one. In review none runs anyway, and the person asked for that.
+    if !trusted && !task.review {
+        always.hold(&mut send);
+    }
     let mut idle = 0;
     let mut last: Option<Call> = None;
     let outcome = 'work: {
@@ -444,7 +500,6 @@ pub fn run(
     send(Update::End(outcome, ws.changes()));
 }
 
-/// Does an action.
 /// Tells that a file changed on the disk: not when it is only proposed.
 fn changed(ws: &Workspace, path: &str, send: &mut impl FnMut(Update)) {
     if ws.reviewing() {
@@ -455,6 +510,7 @@ fn changed(ws: &Workspace, path: &str, send: &mut impl FnMut(Update)) {
     }
 }
 
+/// Does an action.
 fn act(
     call: &Call,
     ws: &mut Workspace,
@@ -463,8 +519,8 @@ fn act(
     always: &mut Allowed,
     send: &mut impl FnMut(Update),
 ) -> Result<String, String> {
-    if always.none && matches!(call.tool.as_str(), "run" | "run_tests") {
-        return Err("No command and no test runs here: the person does not trust this project yet. Finish, and say what to run once they do.".into());
+    if matches!(call.tool.as_str(), "run" | "run_tests") {
+        always.may_start(send)?;
     }
     let path = call.text("path").unwrap_or("").to_owned();
     let need = |name: &str| -> Result<String, String> {
@@ -570,7 +626,9 @@ fn act(
                 return Err("No command runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say what to run once they are written.".into());
             }
             allowed(&command, answers, cancel, always, send)?;
-            let out = ws.run(&command, COMMAND_LIMIT, cancel);
+            // The answer took its time: the folder may have changed.
+            always.may_start(send)?;
+            let out = ws.run(&command, &always.permit, COMMAND_LIMIT, cancel);
             // The command may have changed any file.
             ws.forget_symbols();
             if out.starts_with("Exit code 0") {
@@ -589,7 +647,8 @@ fn act(
                 return Err("No test runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say which tests to run once they are written.".into());
             }
             allowed(&command, answers, cancel, always, send)?;
-            let (run, text) = ws.run_tests(&command, cancel);
+            always.may_start(send)?;
+            let (run, text) = ws.run_tests(&command, &always.permit, cancel)?;
             ws.forget_symbols();
             let passed = !run.results.is_empty()
                 && run.count(vyron_understand::test_radar::Outcome::Failed) == 0;
@@ -603,14 +662,36 @@ fn act(
 /// What the person allowed for the rest of the task: those commands, and
 /// those files that run code. « Always » is for the one asked about, never
 /// for every command after it.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Allowed {
     commands: std::collections::HashSet<String>,
     files: std::collections::HashSet<String>,
     reads: std::collections::HashSet<String>,
-    /// Not one command, whatever the person says: the project is not
-    /// trusted.
-    none: bool,
+    /// Whether a command may run at all, whatever the person says of it.
+    permit: Permit,
+    /// Why not, when it may not.
+    held: Held,
+    /// The person was told so.
+    said: bool,
+}
+
+impl Allowed {
+    /// Refuses to start anything while the project may not run. Asked just
+    /// before each start, and before the person is asked for nothing.
+    fn may_start(&mut self, send: &mut impl FnMut(Update)) -> Result<(), String> {
+        if self.permit.may_run() {
+            return Ok(());
+        }
+        self.hold(send);
+        Err(self.held.told().into())
+    }
+
+    /// Tells the person why nothing runs, once.
+    fn hold(&mut self, send: &mut impl FnMut(Update)) {
+        if !std::mem::replace(&mut self.said, true) {
+            send(Update::Held(self.held));
+        }
+    }
 }
 
 /// Asks the person whether a command runs, unless they always allowed it.
@@ -626,25 +707,28 @@ fn allowed(
         return Ok(());
     }
     send(Update::Approve(command.to_owned()));
-    match approval(answers, cancel) {
+    match approval(answers, cancel, Some(&always.permit)) {
         Some(Approval::Once) => Ok(()),
         Some(Approval::Always) => {
             always.commands.insert(key);
             Ok(())
         }
         Some(Approval::Refused) => Err("The person refused to run this command. Do not ask for it again: go on without it, or finish.".into()),
-        None => Err("Stopped.".into()),
+        None => {
+            always.may_start(send)?;
+            Err("Stopped.".into())
+        }
     }
 }
 
 /// Whether a file of the project runs code when the project is built,
 /// tested, or pushed: a build script, a manifest with scripts, a Makefile,
-/// a workflow of the CI, a script, the settings of VYRON or of Cargo.
+/// a script, the settings of VYRON or of Cargo, and every file of the
+/// continuous integration, of the one list of [`vyron_understand::ci`].
 pub fn runs_code(path: &str) -> bool {
-    let path = path.replace('\\', "/");
-    let lower = path.to_ascii_lowercase();
+    let lower = vyron_understand::ci::spelled(path);
     let name = lower.rsplit('/').next().unwrap_or(&lower);
-    const NAMES: [&str; 24] = [
+    const NAMES: [&str; 23] = [
         "build.rs",
         "cargo.toml",
         "package.json",
@@ -666,20 +750,19 @@ pub fn runs_code(path: &str) -> bool {
         "dockerfile",
         "docker-compose.yml",
         ".envrc",
-        ".gitlab-ci.yml",
         ".pre-commit-config.yaml",
         "vite.config.js",
     ];
     const EXTENSIONS: [&str; 6] = [".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd"];
-    const FOLDERS: [&str; 6] = [
+    const FOLDERS: [&str; 5] = [
         ".cargo/",
         ".vyron/",
-        ".github/workflows/",
         ".husky/",
         ".vscode/",
         ".devcontainer/",
     ];
-    NAMES.contains(&name)
+    vyron_understand::ci::is_ci_file(path)
+        || NAMES.contains(&name)
         || EXTENSIONS.iter().any(|e| name.ends_with(e))
         || FOLDERS
             .iter()
@@ -765,7 +848,7 @@ pub fn private_variable(name: &str) -> bool {
 
 /// The path of a file relative to the root; the one a link leads to, when
 /// that is the one `asked` about: the person is told what it really is.
-fn told_apart(ws: &Workspace, path: &str, asked: fn(&str) -> bool) -> Result<String, String> {
+fn told_apart(ws: &Workspace, path: &str, asked: impl Fn(&str) -> bool) -> Result<String, String> {
     let (_, relative) = ws.resolve(path)?;
     if asked(&relative) {
         return Ok(relative);
@@ -787,7 +870,7 @@ fn allowed_read(
         return Ok(());
     }
     send(Update::ApproveRead(relative.clone()));
-    match approval(answers, cancel) {
+    match approval(answers, cancel, None) {
         Some(Approval::Once) => Ok(()),
         Some(Approval::Always) => {
             always.reads.insert(relative);
@@ -813,12 +896,15 @@ fn allowed_file(
     if ws.reviewing() {
         return Ok(());
     }
-    let relative = told_apart(ws, path, runs_code)?;
-    if !runs_code(&relative) || always.files.contains(&relative) {
+    // What the workflows say they run in the project is theirs too.
+    let leads = vyron_understand::ci::leads(ws.root());
+    let runs = |p: &str| runs_code(p) || vyron_understand::ci::is_led_to(p, &leads);
+    let relative = told_apart(ws, path, runs)?;
+    if !runs(&relative) || always.files.contains(&relative) {
         return Ok(());
     }
     send(Update::ApproveFile(relative.clone()));
-    match approval(answers, cancel) {
+    match approval(answers, cancel, None) {
         Some(Approval::Once) => Ok(()),
         Some(Approval::Always) => {
             always.files.insert(relative);

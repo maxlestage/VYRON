@@ -8,9 +8,11 @@ L'écran d'accueil ouvre un dossier, un fichier ou un nouveau fichier, et liste 
 
 Au lancement suivant, vous reprenez là où vous en étiez : le dossier, ses onglets, chaque curseur, l'éditeur divisé et les terminaux. *Reprendre là où vous en étiez*, dans les préférences, le désactive.
 
-Un dossier jamais ouvert dans VYRON s'ouvre en **mode restreint** : vous lisez et modifiez ses fichiers, mais rien de ce qu'il contient ne s'exécute (ni Git, ni les serveurs de langage, ni ses tâches, ses tests, ses compilations ou ses notebooks, ni le débogueur, ni Neovim), car un dépôt piégé peut lancer un programme dès qu'on regarde son état.
+Un dossier jamais ouvert dans VYRON s'ouvre en **mode restreint** : vous lisez et modifiez ses fichiers, mais rien de ce qu'il contient ne s'exécute (ni Git, ni les serveurs de langage, ni ses tâches, ses tests, ses compilations ou ses notebooks, ni le débogueur, ni Neovim, ni une commande de l'agent), car un dépôt piégé peut lancer un programme dès qu'on regarde son état.
 
-Test Radar, Build Flow, Performance Observatory, Code Playground, l'aperçu web en direct et les studios attendent aussi, et le disent. Le terminal reste à vous : ce que vous y tapez s'exécute. Le bandeau de l'explorateur l'explique ; *Faire confiance à ce dossier* démarre tout et s'en souvient, pour lui et ce qu'il contient. Les dossiers ouverts avant cette version restent approuvés.
+Test Radar, Build Flow, Performance Observatory, Code Playground, l'aperçu web en direct et les studios attendent aussi, et le disent. Le terminal reste à vous : ce que vous y tapez s'exécute. Le bandeau de l'explorateur l'explique ; *Faire confiance à ce dossier* démarre tout et s'en souvient, pour lui et ce qu'il contient. Les dossiers que vous aviez ouverts avant cette version restent approuvés, mais un projet utilisé seulement grâce à la confiance donnée à un dossier qui en regroupe plusieurs vous la demande une fois pour lui-même.
+
+Un dossier qui regroupe des projets (`~/dev`, votre dossier personnel, un disque) ne répond pas pour eux : même s'il est approuvé, chaque projet qui s'y trouve demande votre confiance la première fois que vous l'ouvrez. Tant qu'un tel dossier est ouvert, un fichier d'un projet pas encore approuvé se lit et se modifie, mais rien de ce projet ne s'exécute. Un projet, lui, répond pour tout ce qu'il contient, sous-modules et paquets compris : on le reconnaît à son dépôt, ou au fichier que cherchent ses outils (`Cargo.toml`, `package.json`, `Makefile`, `*.sln`…).
 
 ## Trois touches à retenir
 

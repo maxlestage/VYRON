@@ -61,8 +61,9 @@ impl Workbench {
                 return;
             }
         };
-        // The scripts of its pages would run in the browser.
-        if !self.may_run_in(&root) {
+        // The scripts of its pages would run in the browser. The page may be
+        // of another project than the folder open.
+        if file.as_ref().is_some_and(|f| !self.may_run_in(f)) || !self.may_run_in(&root) {
             return;
         }
         // The one running is kept when it already serves this page.

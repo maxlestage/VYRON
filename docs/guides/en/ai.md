@@ -35,6 +35,8 @@ The passwords, keys and tokens VYRON recognises are hidden in everything VYRON s
 
 The *Agent* toggle by the question gives it a task. It reads, searches and edits the project, runs a command only once you allow it, proves a fix with the tests before and after, and lists every file it changed: keep them or undo them. With *Review first*, it writes nothing until you accept each piece.
 
+It also asks before it touches a file whose content will run: a script, a build file, and those of continuous integration (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins and the others). In a folder you did not trust, it reads and changes files but runs nothing; if you open another folder while it works, it runs nothing more either.
+
 ## Compare
 
 *AI: Compare Models* sends one request to up to four models and shows their answers, speed and cost side by side.

@@ -4,6 +4,7 @@
 
 use egui::{Align2, Color32, FontId, Id, Key, Modifiers, Pos2, Rect, Stroke, pos2, vec2};
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use vyron_panel::look::{Palette, mix};
 use vyron_terminal::engine::index::{Column, Line, Point, Side};
 use vyron_terminal::engine::term::TermMode;
@@ -21,6 +22,28 @@ pub fn focus_id() -> Id {
     Id::unique("vyron-terminal")
 }
 
+/// A text to write in a terminal without running it.
+struct Typed {
+    text: String,
+    /// When the shell was first there to take it.
+    since: Option<Instant>,
+}
+
+/// How long a text of several lines waits for the shell to say that it takes
+/// a paste as a whole: it does with its first prompt, or never.
+const TAKES_PASTES: Duration = Duration::from_secs(5);
+
+/// What became of the text to write in a terminal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sent {
+    /// Nothing is left to write.
+    All,
+    /// It waits for the shell.
+    Waits,
+    /// It was given up: the shell would run each of its lines.
+    GivenUp,
+}
+
 /// A terminal in its tab.
 pub struct Tab {
     /// The shell, once started.
@@ -33,8 +56,10 @@ pub struct Tab {
     pub directory: Option<PathBuf>,
     /// When the bell rang, on egui's clock.
     pub bell: f64,
-    /// Text to run once the shell is there.
-    pub pending: Vec<String>,
+    /// Lines to run once the shell is there.
+    waiting: Vec<String>,
+    /// Text to write once the shell can take it.
+    typed: Option<Typed>,
     /// The task it runs, as shown: `cargo: build`.
     pub task: Option<String>,
     /// The name it was given.
@@ -52,11 +77,75 @@ impl Tab {
             error: None,
             directory,
             bell: f64::NEG_INFINITY,
-            pending: Vec::new(),
+            waiting: Vec::new(),
+            typed: None,
             task: None,
             label: None,
             shell: None,
         }
+    }
+
+    /// Runs a line in the shell, once it is there. The caller asked before
+    /// whether the folder is trusted.
+    pub fn run_when_ready(&mut self, line: String) {
+        self.waiting.push(line);
+    }
+
+    /// The lines that wait for the shell, to be run.
+    pub fn waiting(&self) -> &[String] {
+        &self.waiting
+    }
+
+    /// Writes a text in the shell for the person to run it or not, once the
+    /// shell can take it without running anything.
+    pub fn write_when_safe(&mut self, text: &str) {
+        // The end of a line would run it, and some keys too.
+        let text = text.replace("\r\n", "\n").replace('\r', "\n");
+        let text = text.trim_end();
+        let keys = |c: &char| !c.is_control() || matches!(c, '\n' | '\t');
+        self.typed = Some(Typed {
+            text: text.chars().filter(keys).collect(),
+            since: None,
+        });
+    }
+
+    /// The text that waits to be written.
+    pub fn typed(&self) -> Option<&str> {
+        self.typed.as_ref().map(|t| t.text.as_str())
+    }
+
+    /// Gives the shell, if it is there, the lines to run and the text to
+    /// write.
+    pub fn send_waiting(&mut self) -> Sent {
+        let session = self.session.as_ref().filter(|s| s.exited().is_none());
+        let Some(session) = session else {
+            return Sent::All;
+        };
+        for line in std::mem::take(&mut self.waiting) {
+            session.run_line(&line);
+        }
+        let Some(mut typed) = self.typed.take() else {
+            return Sent::All;
+        };
+        // One line runs nothing before its end is typed.
+        if !typed.text.contains('\n') || session.takes_whole_pastes() {
+            session.paste(&typed.text);
+            return Sent::All;
+        }
+        if typed.since.get_or_insert_with(Instant::now).elapsed() > TAKES_PASTES {
+            return Sent::GivenUp;
+        }
+        self.typed = Some(typed);
+        Sent::Waits
+    }
+
+    /// Forgets the shell that ended, for another one to start. What was sent
+    /// to it is not run by the new one.
+    pub fn restart(&mut self) {
+        self.session = None;
+        self.title = None;
+        self.waiting.clear();
+        self.typed = None;
     }
 
     /// The name of the tab: the one it was given, its task, the title of
