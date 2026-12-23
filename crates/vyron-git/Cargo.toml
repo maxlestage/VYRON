@@ -11,5 +11,9 @@ repository.workspace = true
 
 [dependencies]
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# The names git composes, to compare ours with them.
+unicode-normalization.workspace = true
+
 [lints]
 workspace = true

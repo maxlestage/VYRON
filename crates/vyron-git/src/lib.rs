@@ -18,6 +18,8 @@ pub mod worktree;
 pub use blame::{Blame, Commit};
 pub use diff::{DiffLine, Hunk, HunkKind, diff_lines, take_blocks, unified};
 
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -206,7 +208,23 @@ fn run(mut command: Command) -> Result<Output, GitError> {
 }
 
 /// Runs git with `input` on its standard input.
-fn run_with_input(mut command: Command, input: &[u8]) -> Result<Output, GitError> {
+fn run_with_input(command: Command, input: &[u8]) -> Result<Output, GitError> {
+    let out = fed(command, input)?;
+    if out.status.success() {
+        Ok(out)
+    } else {
+        Err(failure(&out))
+    }
+}
+
+/// What git said against it.
+fn failure(out: &Output) -> GitError {
+    GitError::Failed(String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+/// Runs git with `input` on its standard input, however it ends. An error
+/// when it ended well, or with 1, without having read everything.
+fn fed(mut command: Command, input: &[u8]) -> Result<Output, GitError> {
     use std::io::Write;
     use std::process::Stdio;
     trusted(&command)?;
@@ -216,21 +234,25 @@ fn run_with_input(mut command: Command, input: &[u8]) -> Result<Output, GitError
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| GitError::Missing(e.to_string()))?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(input)
-            .map_err(|e| GitError::Failed(e.to_string()))?;
+    let stdin = child.stdin.take();
+    // Written on the side: git answers before it has read everything, and
+    // both would wait for the other once the pipes are full.
+    let (sent, out) = std::thread::scope(|s| {
+        let sending = std::thread::Builder::new()
+            .name("vyron-git-input".into())
+            .spawn_scoped(s, move || stdin.map_or(Ok(()), |mut i| i.write_all(input)));
+        let out = child.wait_with_output();
+        let sent = sending.and_then(|s| {
+            s.join()
+                .unwrap_or_else(|_| Err(std::io::Error::other("the input was not sent")))
+        });
+        (sent, out)
+    });
+    let out = out.map_err(|e| GitError::Failed(e.to_string()))?;
+    if matches!(out.status.code(), Some(0 | 1)) {
+        sent.map_err(|e| GitError::Failed(e.to_string()))?;
     }
-    let out = child
-        .wait_with_output()
-        .map_err(|e| GitError::Failed(e.to_string()))?;
-    if out.status.success() {
-        Ok(out)
-    } else {
-        Err(GitError::Failed(
-            String::from_utf8_lossy(&out.stderr).into_owned(),
-        ))
-    }
+    Ok(out)
 }
 
 /// Whether git can be run on this computer.
@@ -265,6 +287,80 @@ pub fn ignored_folders(dir: &Path) -> Vec<PathBuf> {
     Repo::discover(dir)
         .map(|r| r.ignored_folders(dir))
         .unwrap_or_default()
+}
+
+/// A path as Git writes it: on macOS, where a name can be stored with its
+/// accents apart from their letters, they are put together.
+pub fn as_git_writes(path: &str) -> Cow<'_, str> {
+    #[cfg(target_os = "macos")]
+    if !path.is_ascii() {
+        use unicode_normalization::UnicodeNormalization;
+        return Cow::Owned(path.nfc().collect());
+    }
+    Cow::Borrowed(path)
+}
+
+/// The files, among `files`, that Git ignores: paths relative to `dir`,
+/// with `/`. Not those Git tracks, even if a rule names them. None outside
+/// a repository, nor when the repository ignores `dir` itself, which is
+/// still looked in; an error when `dir` is in a repository and Git cannot
+/// tell. A repository inside `dir` has its own rules: ask it for its files.
+/// No file may be behind a link.
+pub fn ignored_among(dir: &Path, files: &[String]) -> Result<HashSet<String>, GitError> {
+    if files.is_empty() {
+        return Ok(HashSet::new());
+    }
+    let Some(repo) = Repo::discover(dir) else {
+        if dir.ancestors().any(|d| d.join(".git").exists()) {
+            return Err(GitError::Failed(format!(
+                "the repository of {} could not be read",
+                dir.display()
+            )));
+        }
+        return Ok(HashSet::new());
+    };
+    // Not asked at its top, which it cannot ignore: `*` names it too.
+    if std::fs::canonicalize(dir).is_ok_and(|d| d != repo.root) {
+        let mut c = git(dir);
+        c.args(["check-ignore", "-q", "--no-index", "."]);
+        let out = fed(c, &[])?;
+        match out.status.code() {
+            Some(0) => return Ok(HashSet::new()),
+            Some(1) => {}
+            _ => return Err(failure(&out)),
+        }
+    }
+    let mut c = git(dir);
+    // The index is not used: with it, Git refuses the files of submodules.
+    c.args(["check-ignore", "--no-index", "--stdin", "-z"]);
+    // `./`, for a name that starts with `:` to stay a name.
+    let input: String = files
+        .iter()
+        .map(|f| format!("./{}\0", as_git_writes(f)))
+        .collect();
+    let out = fed(c, input.as_bytes())?;
+    match out.status.code() {
+        Some(0) => {}
+        // Nothing is ignored, whatever Git warns of.
+        Some(1) => return Ok(HashSet::new()),
+        _ => return Err(failure(&out)),
+    }
+    let told = String::from_utf8_lossy(&out.stdout).into_owned();
+    let mut ignored: HashSet<&str> = told
+        .split('\0')
+        .filter_map(|p| p.strip_prefix("./"))
+        .collect();
+    let mut c = git(dir);
+    c.args(["ls-files", "--recurse-submodules", "-z"]);
+    let tracked = String::from_utf8_lossy(&run(c)?.stdout).into_owned();
+    for path in tracked.split('\0') {
+        ignored.remove(as_git_writes(path).as_ref());
+    }
+    Ok(files
+        .iter()
+        .filter(|f| ignored.contains(as_git_writes(f).as_ref()))
+        .cloned()
+        .collect())
 }
 
 /// The address the person signs their commits with, in `dir`:
@@ -1292,6 +1388,80 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
             repo.ignored_folders(&dir.join("src")),
             Vec::<PathBuf>::new()
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tells_the_files_git_ignores() {
+        if !available() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("vyron-git-among-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        let ask = |files: &[&str]| {
+            let files: Vec<String> = files.iter().map(|f| f.to_string()).collect();
+            let mut found: Vec<String> = ignored_among(&dir, &files)?.into_iter().collect();
+            found.sort();
+            Ok::<_, GitError>(found)
+        };
+        let none: [&str; 0] = [];
+        std::fs::write(dir.join(".gitignore"), "*.log\n").unwrap();
+        assert_eq!(ask(&["a.log"]).unwrap(), none, "no repository");
+        init(&dir).unwrap();
+        for f in ["kept.log", "a.log", "src/main.rs"] {
+            std::fs::write(dir.join(f), "x").unwrap();
+        }
+        let mut c = git(&dir);
+        c.args(["add", "-f", "kept.log"]);
+        run(c).unwrap();
+        // A file that is not there, a name with the signs of git, one that
+        // git tracks although a rule names it.
+        assert_eq!(
+            ask(&[
+                "a.log",
+                "kept.log",
+                "src/main.rs",
+                "src/new.log",
+                ":(x)b.log"
+            ])
+            .unwrap(),
+            [":(x)b.log", "a.log", "src/new.log"]
+        );
+        assert_eq!(ask(&["src/main.rs"]).unwrap(), none);
+        assert_eq!(ask(&[]).unwrap(), none);
+        // More than the pipes hold, both ways.
+        let many: Vec<String> = (0..20_000).map(|i| format!("src/some/{i}.log")).collect();
+        assert_eq!(ignored_among(&dir, &many).unwrap().len(), many.len());
+        // A folder its repository ignores is still looked in.
+        std::fs::write(dir.join(".gitignore"), "src\n").unwrap();
+        let inside = ["main.rs".to_owned()];
+        assert_eq!(
+            ignored_among(&dir.join("src"), &inside).unwrap(),
+            HashSet::new()
+        );
+        // Everything ignored but what is named.
+        std::fs::write(dir.join(".gitignore"), "*\n!*/\n!*.rs\n").unwrap();
+        assert_eq!(ask(&["dump.sql", "src/main.rs"]).unwrap(), ["dump.sql"]);
+        // A warning is not a failure.
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(dir.join(".gitignore")).unwrap();
+            std::os::unix::fs::symlink("rules", dir.join(".gitignore")).unwrap();
+            std::fs::write(dir.join("rules"), "*.log\n").unwrap();
+            assert_eq!(ask(&["src/main.rs"]).unwrap(), none);
+        }
+        // Accents apart from their letters, as macOS may store them.
+        #[cfg(target_os = "macos")]
+        {
+            std::fs::remove_file(dir.join(".gitignore")).unwrap();
+            std::fs::write(dir.join(".gitignore"), "cl\u{e9}s.txt\n").unwrap();
+            assert_eq!(ask(&["cle\u{301}s.txt"]).unwrap(), ["cle\u{301}s.txt"]);
+        }
+        // A repository git does not read is not one that ignores nothing.
+        trust::distrust(&dir);
+        assert!(ask(&["a.log"]).is_err());
+        trust::trust(&dir);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

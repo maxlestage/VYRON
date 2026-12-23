@@ -72,12 +72,31 @@ impl Change {
     }
 }
 
+/// Makes room for a file where a folder is, if there is no file in it: a
+/// file that became a folder, then came back.
+pub(crate) fn clear(path: &Path) -> std::io::Result<()> {
+    fn empty(folder: &Path) -> std::io::Result<bool> {
+        for entry in std::fs::read_dir(folder)? {
+            let entry = entry?;
+            if !entry.file_type()?.is_dir() || !empty(&entry.path())? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) && empty(path)? {
+        std::fs::remove_dir_all(path)?;
+    }
+    Ok(())
+}
+
 /// Puts a file back as it was before the agent: its bytes, or no file if
 /// the agent made it.
 pub fn revert(root: &Path, change: &Change) -> std::io::Result<()> {
     let path = root.join(&change.path);
     match &change.before {
         Some(bytes) => {
+            clear(&path)?;
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir)?;
             }
@@ -88,6 +107,32 @@ pub fn revert(root: &Path, change: &Change) -> std::io::Result<()> {
             _ => Ok(()),
         },
     }
+}
+
+/// What an agent never looks into: the names of the settings, and those no
+/// project wants looked into.
+pub(crate) fn excluded(names: &[String]) -> Exclude {
+    let mut names = names.to_vec();
+    names.extend([".git", "target", "node_modules", ".hg", ".svn"].map(str::to_owned));
+    Exclude::new(&names)
+}
+
+/// Whether a name opens the `.git` folder on some system: macOS and Windows
+/// do not tell upper case from lower case, Windows leaves out the points and
+/// spaces at the end and gives a short name, macOS leaves out the characters
+/// nobody sees.
+pub(crate) fn is_git_folder(name: &str) -> bool {
+    let seen: String = name
+        .chars()
+        .filter(|c| {
+            !matches!(c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+                | '\u{206a}'..='\u{206f}' | '\u{feff}')
+        })
+        .collect();
+    // `.git::$INDEX_ALLOCATION` is the folder too, on Windows.
+    let seen = seen.split(':').next().unwrap_or_default();
+    let seen = seen.trim_end_matches(['.', ' ']);
+    seen.eq_ignore_ascii_case(".git") || seen.eq_ignore_ascii_case("git~1")
 }
 
 /// The project, as the agent sees it.
@@ -122,15 +167,9 @@ pub struct Workspace {
 impl Workspace {
     /// The project at `root`; `exclude` names what is never looked into.
     pub fn new(root: &Path, exclude: &[String]) -> Workspace {
-        let mut names: Vec<String> = exclude.to_vec();
-        for n in [".git", "target", "node_modules", ".hg", ".svn"] {
-            if !names.iter().any(|e| e == n) {
-                names.push(n.to_owned());
-            }
-        }
         Workspace {
             root: root.canonicalize().unwrap_or_else(|_| root.to_path_buf()),
-            exclude: Exclude::new(&names),
+            exclude: excluded(exclude),
             originals: BTreeMap::new(),
             symbols: None,
             lookup: None,
@@ -431,7 +470,7 @@ impl Workspace {
                 _ => return Err(format!("{path} is outside the project")),
             }
         }
-        if parts.iter().any(|p| p == ".git") {
+        if parts.iter().any(|p| is_git_folder(p)) {
             return Err("the .git folder is not for the agent".into());
         }
         let full = parts.iter().fold(self.root.clone(), |p, part| p.join(part));
@@ -443,12 +482,26 @@ impl Workspace {
                 None => break,
             }
         }
-        if let Ok(real) = existing.canonicalize()
-            && !real.starts_with(&self.root)
-        {
-            return Err(format!("{path} leads outside the project"));
+        if let Ok(real) = existing.canonicalize() {
+            let Ok(inside) = real.strip_prefix(&self.root) else {
+                return Err(format!("{path} leads outside the project"));
+            };
+            if inside.iter().any(|p| is_git_folder(&p.to_string_lossy())) {
+                return Err("the .git folder is not for the agent".into());
+            }
         }
         Ok((full, parts.join("/")))
+    }
+
+    /// The path of a file once the links are followed, relative to the root
+    /// with `/`: what a file is, whatever a link calls it. None when it is
+    /// not there.
+    pub(crate) fn behind(&self, path: &str) -> Option<String> {
+        let (full, _) = self.resolve(path).ok()?;
+        let real = full.canonicalize().ok()?;
+        let inside = real.strip_prefix(&self.root).ok()?;
+        let parts: Vec<_> = inside.iter().map(|p| p.to_string_lossy()).collect();
+        Some(parts.join("/"))
     }
 
     /// The files and folders under a folder, to a depth.
@@ -1355,6 +1408,13 @@ mod tests {
         assert!(ws.resolve("../outside").is_err());
         assert!(ws.resolve("/etc/passwd").is_err());
         assert!(ws.resolve(".git/config").is_err());
+        // The same folder, as macOS and Windows open it.
+        for git in [".GIT", ".Git", ".git.", ".git ", "GIT~1", ".g\u{200c}it"] {
+            let hook = format!("{git}/hooks/pre-commit");
+            assert!(ws.resolve(&hook).is_err(), "{hook:?}");
+        }
+        assert!(ws.resolve(".github/workflows/ci.yml").is_ok());
+        assert!(ws.resolve(".gitignore").is_ok());
         let inside = dir.canonicalize().unwrap().join("src/main.rs");
         assert_eq!(
             ws.resolve(&inside.to_string_lossy()).unwrap().1,
@@ -1364,6 +1424,14 @@ mod tests {
         {
             std::os::unix::fs::symlink("/tmp", dir.join("link")).unwrap();
             assert!(ws.resolve("link/x").is_err());
+            // Nor to the .git folder, under another name.
+            std::fs::create_dir_all(dir.join(".git/hooks")).unwrap();
+            std::os::unix::fs::symlink(".git", dir.join("docs")).unwrap();
+            assert!(ws.resolve("docs/hooks/pre-commit").is_err());
+            assert!(ws.resolve("docs/config").is_err());
+            std::os::unix::fs::symlink("README.md", dir.join("notes")).unwrap();
+            assert_eq!(ws.resolve("notes").unwrap().1, "notes");
+            assert_eq!(ws.behind("notes").unwrap(), "README.md");
         }
         let _ = std::fs::remove_dir_all(dir);
     }

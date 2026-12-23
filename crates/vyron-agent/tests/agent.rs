@@ -522,6 +522,37 @@ fn no_tool_of_the_agent_shows_a_secret_to_the_model() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// A link gives a private file another name: the person is still asked, and
+/// told which file it is.
+#[cfg(unix)]
+#[test]
+fn a_link_does_not_hide_a_private_file() {
+    let root = project("secrets-link");
+    std::fs::write(root.join(".env"), "DATABASE_PASSWORD=Zq8vRt2pLx91\n").unwrap();
+    std::os::unix::fs::symlink(".env", root.join("notes")).unwrap();
+    let (endpoint, server) = model(vec![
+        "```json\n{\"tool\":\"read_file\",\"path\":\"notes\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Read.\"}\n```",
+    ]);
+    let (answer, answers) = mpsc::channel();
+    let mut updates = Vec::new();
+    run(
+        task(&endpoint, &root, "What do the notes say?"),
+        &AtomicBool::new(false),
+        &answers,
+        |u| {
+            if matches!(u, Update::ApproveRead(_)) {
+                answer.send(Approval::Refused).unwrap();
+            }
+            updates.push(u);
+        },
+    );
+    let seen = server.join().unwrap();
+    assert!(updates.contains(&Update::ApproveRead(".env".into())));
+    assert!(!seen.iter().any(|r| r.contains("Zq8vRt2pLx91")));
+    let _ = std::fs::remove_dir_all(root);
+}
+
 #[test]
 fn private_files_and_variables_are_known() {
     use vyron_agent::{is_private, private_variable};

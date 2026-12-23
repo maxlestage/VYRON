@@ -243,7 +243,12 @@ jobs:
         run: |
           if [ "${{ matrix.name }}" = macos ]; then
             for arch in arm64 x86_64; do
-              hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/$arch" installers/*-$arch.dmg
+              # hdiutil sometimes finds the system still busy: it is tried again.
+              for try in 1 2 3 4 5; do
+                hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/$arch" installers/*-$arch.dmg && break
+                [ $try != 5 ] || exit 1
+                sleep 10
+              done
               codesign --verify --deep --strict "$RUNNER_TEMP/$arch/VYRON.app"
               plutil -lint "$RUNNER_TEMP/$arch/VYRON.app/Contents/Info.plist"
               test -L "$RUNNER_TEMP/$arch/Applications"
@@ -479,8 +484,9 @@ jobs:
           fetch-depth: 0
       - name: Merge
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The commits of this repository bear one name.
+          git config user.name "Maxime Lestage"
+          git config user.email "maxlestage@icloud.com"
           branch="${GITHUB_REF#refs/heads/}"
           git checkout master
           git merge --no-edit "origin/$branch" -m "Merge $branch into master"

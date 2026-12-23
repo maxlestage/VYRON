@@ -8,6 +8,7 @@
 //! It speaks every protocol of [`vyron_ai`], so it works with any provider,
 //! the free ones included: no provider has to know about tools.
 
+pub mod aside;
 pub mod lookup;
 pub mod proof;
 pub mod protocol;
@@ -733,6 +734,16 @@ pub fn private_variable(name: &str) -> bool {
         || upper.contains("ACCESS_KEY")
 }
 
+/// The path of a file relative to the root; the one a link leads to, when
+/// that is the one `asked` about: the person is told what it really is.
+fn told_apart(ws: &Workspace, path: &str, asked: fn(&str) -> bool) -> Result<String, String> {
+    let (_, relative) = ws.resolve(path)?;
+    if asked(&relative) {
+        return Ok(relative);
+    }
+    Ok(ws.behind(path).filter(|p| asked(p)).unwrap_or(relative))
+}
+
 /// Asks the person before a private file is read and sent to the model.
 fn allowed_read(
     ws: &Workspace,
@@ -742,7 +753,7 @@ fn allowed_read(
     always: &mut Allowed,
     send: &mut impl FnMut(Update),
 ) -> Result<(), String> {
-    let (_, relative) = ws.resolve(path)?;
+    let relative = told_apart(ws, path, is_private)?;
     if !is_private(&relative) || always.reads.contains(&relative) {
         return Ok(());
     }
@@ -773,7 +784,7 @@ fn allowed_file(
     if ws.reviewing() {
         return Ok(());
     }
-    let (_, relative) = ws.resolve(path)?;
+    let relative = told_apart(ws, path, runs_code)?;
     if !runs_code(&relative) || always.files.contains(&relative) {
         return Ok(());
     }

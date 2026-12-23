@@ -7,7 +7,7 @@ use std::path::Path;
 use vyron_filesystem::text::{decode, encode};
 use vyron_filesystem::write_atomic;
 
-use crate::tools::{Change, Proposed};
+use crate::tools::{Change, Proposed, clear};
 
 /// A piece of a change: lines of the file as it is, replaced by lines
 /// proposed. A file made or deleted is one piece.
@@ -43,12 +43,22 @@ pub fn texts(change: &Change) -> (String, String) {
 }
 
 /// Whether the change is cut into pieces: a file kept, as text, not made
-/// nor deleted.
+/// nor deleted, in the encoding it had.
 fn by_pieces(change: &Change) -> bool {
-    let text = |b: &[u8]| decode(b).is_ok_and(|d| !d.lossy);
+    let (Some(before), Some(Proposed::Bytes(after))) = (&change.before, &change.proposed) else {
+        return false;
+    };
+    matches!(
+        (decode(before), decode(after)),
+        (Ok(b), Ok(a)) if !b.lossy && !a.lossy && b.encoding == a.encoding
+    )
+}
+
+/// Whether a change proposes the bytes the file has.
+fn same_bytes(change: &Change) -> bool {
     matches!(
         (&change.before, &change.proposed),
-        (Some(before), Some(Proposed::Bytes(after))) if text(before) && text(after)
+        (Some(before), Some(Proposed::Bytes(after))) if before == after
     )
 }
 
@@ -62,13 +72,21 @@ pub fn pieces(change: &Change) -> Vec<Piece> {
             new: 0..new.len(),
         }];
     }
-    vyron_git::diff_lines(&old, &new)
+    let pieces: Vec<Piece> = vyron_git::diff_lines(&old, &new)
         .into_iter()
         .map(|h| Piece {
             old: h.old,
             new: h.new,
         })
-        .collect()
+        .collect();
+    if pieces.is_empty() && !same_bytes(change) {
+        // Only the ends of the lines, or the encoding: the whole file.
+        return vec![Piece {
+            old: 0..old.len(),
+            new: 0..new.len(),
+        }];
+    }
+    pieces
 }
 
 /// The text with the pieces accepted taken in, and only them.
@@ -117,18 +135,20 @@ pub fn write(root: &Path, change: &Change, accepted: &[bool]) -> Result<Written,
     }
     let bytes = match proposed {
         Proposed::Deleted => None,
-        Proposed::Bytes(after) if by_pieces(change) && !accepted.iter().all(|a| *a) => {
+        Proposed::Bytes(_) if by_pieces(change) && !accepted.iter().all(|a| *a) => {
             let (before, text) = texts(change);
-            let Ok(written) = decode(after) else {
+            // What was refused stays as it was, the ends of its lines too.
+            let Some(kept) = change.before.as_deref().and_then(|b| decode(b).ok()) else {
                 return Err(format!("{} is not text", change.path));
             };
             let merged = merge(&before, &text, &pieces(change), accepted);
-            Some(encode(&merged, written.encoding, written.line_ending))
+            Some(encode(&merged, kept.encoding, kept.line_ending))
         }
         Proposed::Bytes(after) => Some(after.clone()),
     };
     match &bytes {
         Some(b) => {
+            clear(&path).map_err(|e| e.to_string())?;
             if let Some(dir) = path.parent() {
                 std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
             }
@@ -165,6 +185,41 @@ mod tests {
                 None => Proposed::Deleted,
             }),
         }
+    }
+
+    #[test]
+    fn what_is_refused_keeps_its_writing() {
+        let dir = folder("what_is_refused_keeps_its_writing");
+        let before = "one\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\n";
+        std::fs::write(dir.join("a.txt"), before).unwrap();
+        // The ends of all the lines changed with two of them.
+        let change = proposal(Some(before), Some("ONE\ntwo\nthree\nfour\nfive\nSIX\n"));
+        write(&dir, &change, &[true, false]).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("a.txt")).unwrap(),
+            "ONE\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\n"
+        );
+        // The ends of the lines alone are a change to see, and to accept.
+        std::fs::write(dir.join("a.txt"), "one\r\n").unwrap();
+        let change = proposal(Some("one\r\n"), Some("one\n"));
+        assert_eq!(
+            pieces(&change),
+            [Piece {
+                old: 0..1,
+                new: 0..1
+            }]
+        );
+        write(&dir, &change, &[true]).unwrap();
+        assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"one\n");
+        // Another encoding is taken whole, or not: half of it would not be
+        // text any more.
+        let mut change = proposal(Some(""), None);
+        change.before = Some(b"<p>caf\xe9</p>\none\ntwo\n<p>\xe9t\xe9</p>\n".to_vec());
+        change.proposed = Some(Proposed::Bytes(
+            "<b>café</b>\none\ntwo\n<b>été</b>\n".as_bytes().to_vec(),
+        ));
+        assert_eq!(pieces(&change).len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
