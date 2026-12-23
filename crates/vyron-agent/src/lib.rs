@@ -9,6 +9,7 @@
 //! the free ones included: no provider has to know about tools.
 
 pub mod aside;
+pub mod external;
 pub mod lookup;
 pub mod proof;
 pub mod protocol;

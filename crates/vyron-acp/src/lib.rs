@@ -612,7 +612,15 @@ impl Client {
             let first = self.waiting.values().flatten().map(|limit| limit.until);
             let wake = first.chain(until).fold(now + CHECK, Instant::min);
             match self.queue.pop(wake.saturating_duration_since(now)) {
-                Some(next) => self.take(next),
+                Some(next) => {
+                    self.take(next);
+                    // An agent that writes without end what counts for
+                    // nothing does not keep who waits past that time.
+                    let over = until.is_some_and(|until| Instant::now() >= until);
+                    if self.ready.is_empty() && over {
+                        return None;
+                    }
+                }
                 None => {
                     self.time_out(Instant::now());
                     if self.is_left() {
@@ -937,6 +945,25 @@ mod tests {
         let end = client.next(LAST_WORDS * 2);
         assert!(matches!(end, Some(Incoming::End { .. })), "{end:?}");
         assert!(start.elapsed() >= LAST_WORDS);
+    }
+
+    #[test]
+    fn answers_to_nothing_do_not_keep_who_waits() {
+        let mut client = alone();
+        let start = Instant::now();
+        let without_end = Duration::from_secs(10);
+        // Several, for something to wait at all times.
+        for _ in 0..8 {
+            let queue = client.queue.clone();
+            thread("vyron-acp-test", move || {
+                while start.elapsed() < without_end {
+                    queue.push(Came::Answer(Some(99), Ok(Value::Null)), 0);
+                }
+            })
+            .unwrap();
+        }
+        assert_eq!(client.next(CHECK), None);
+        assert!(start.elapsed() < without_end / 2);
     }
 
     #[test]

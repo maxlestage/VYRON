@@ -10,6 +10,7 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+vyron-acp.workspace = true
 vyron-ai.workspace = true
 vyron-core.workspace = true
 vyron-filesystem.workspace = true
@@ -23,3 +24,7 @@ sha2.workspace = true
 
 [lints]
 workspace = true
+
+[[test]]
+name = "external"
+harness = false

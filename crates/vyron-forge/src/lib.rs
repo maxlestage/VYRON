@@ -1,0 +1,110 @@
+//! The accounts and the project lists of online projects.
+//!
+//! A person gives the address of a server and a token they made there.
+//! VYRON then says who the token belongs to, what it may do when the server
+//! says it, and lists the projects it reaches, most recent first. Three
+//! kinds of servers are spoken to: GitHub (and Enterprise), GitLab, and
+//! Gitea with Forgejo, on the public sites or on a server of one's own.
+//!
+//! The token is a password. These rules are held here, whatever the window
+//! does:
+//!
+//! - it goes in the `Authorization` header alone, and only to the server it
+//!   was made on: every address is built here, from the one of the server;
+//! - a redirect is never followed, it is a [`Fault::Moved`];
+//! - an address written in an answer is never visited, nor given back: the
+//!   server only says that there is a next page, or the path of a project;
+//! - HTTPS only, except for a server on this machine;
+//! - it is not in what [`Token`], a forge or a [`Fault`] shows.
+//!
+//! Nothing here writes on a server. The calls wait for the answer: they are
+//! made in a background task.
+
+mod address;
+mod fault;
+mod gitea;
+mod github;
+mod gitlab;
+mod http;
+mod kind;
+mod page;
+mod project;
+
+pub use address::Address;
+pub use fault::{Fault, Why};
+pub use http::Token;
+pub use kind::{Kind, identify};
+pub use page::{Purpose, TokenPage, token_page};
+pub use project::{Cursor, Page, Project, Visibility};
+
+/// Who a token belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    /// The name of the account, as in the addresses of its projects.
+    pub login: String,
+    /// The name of the person, when they gave one.
+    pub name: Option<String>,
+}
+
+/// Whether a token may do something.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum May {
+    /// On every project the account reaches.
+    Yes,
+    /// On public projects alone.
+    PublicOnly,
+    /// It may not.
+    No,
+    /// The server does not say: only trying tells.
+    Unsaid,
+}
+
+/// What a token may do, as far as the server says it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rights {
+    /// The rights, as the server names them; empty when it says none.
+    pub names: Vec<String>,
+    /// Whether it may list the projects of the account.
+    pub list: May,
+    /// Whether it may publish changes on them.
+    pub publish: May,
+}
+
+impl Rights {
+    /// The rights of a token the server says nothing about.
+    fn unsaid() -> Rights {
+        Rights {
+            names: Vec::new(),
+            list: May::Unsaid,
+            publish: May::Unsaid,
+        }
+    }
+}
+
+/// An account on a server: what VYRON asks it.
+pub trait Forge: Send + Sync {
+    /// Who the token belongs to. It is also the way to try a token.
+    fn who(&self) -> Result<Account, Fault>;
+
+    /// What the token may do.
+    fn rights(&self) -> Result<Rights, Fault>;
+
+    /// The projects of the account, those pushed to last first: its own,
+    /// those of its organizations or groups, and those it was invited to.
+    /// With words in `find`, only the projects that have all of them in their
+    /// path, their names or their description, in any order.
+    ///
+    /// `after` is the [`Page::next`] of the page before, asked with the same
+    /// words. A project that moves up between two pages may come twice.
+    fn projects(&self, find: &str, after: Option<Cursor>) -> Result<Page, Fault>;
+}
+
+/// The account a token opens on a server. Nothing is asked yet.
+pub fn connect(kind: Kind, address: &Address, token: &Token) -> Result<Box<dyn Forge>, Fault> {
+    let api = http::Api::new(kind.api(address), address, Some((kind, token)))?;
+    Ok(match kind {
+        Kind::GitHub => Box::new(github::GitHub::new(api, address.clone())),
+        Kind::GitLab => Box::new(gitlab::GitLab::new(api, address.clone())),
+        Kind::Gitea => Box::new(gitea::Gitea::new(api, address.clone())),
+    })
+}

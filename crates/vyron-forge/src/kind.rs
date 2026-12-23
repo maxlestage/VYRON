@@ -1,0 +1,177 @@
+//! The kinds of servers, and how to tell them apart.
+
+use crate::http::{Answer, Api, elsewhere};
+use crate::{Address, Fault};
+use serde::Deserialize;
+
+/// A kind of server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    /// GitHub, and GitHub Enterprise.
+    GitHub,
+    /// GitLab.
+    GitLab,
+    /// Gitea, and Forgejo, that speaks the same way.
+    Gitea,
+}
+
+impl Kind {
+    /// The kinds, in the order to offer them.
+    pub const ALL: [Kind; 3] = [Kind::GitHub, Kind::GitLab, Kind::Gitea];
+
+    /// The name of the kind.
+    pub fn name(self) -> &'static str {
+        match self {
+            Kind::GitHub => "GitHub",
+            Kind::GitLab => "GitLab",
+            Kind::Gitea => "Gitea / Forgejo",
+        }
+    }
+
+    /// The kind of a public site, known without asking it.
+    pub fn known(address: &Address) -> Option<Kind> {
+        match address.host() {
+            "github.com" => Some(Kind::GitHub),
+            host if host.ends_with(".ghe.com") => Some(Kind::GitHub),
+            "gitlab.com" => Some(Kind::GitLab),
+            "gitea.com" | "codeberg.org" => Some(Kind::Gitea),
+            _ => None,
+        }
+    }
+
+    /// Where the API is. Read on 2026-12-23: docs.github.com/en/
+    /// enterprise-server@latest/rest/meta/meta (`/api/v3`), docs.github.com/
+    /// en/enterprise-cloud@latest/admin/data-residency (`api.….ghe.com`),
+    /// docs.gitlab.com/api/rest and docs.gitea.com/development/api-usage.
+    pub(crate) fn api(self, address: &Address) -> String {
+        match self {
+            // Neither has a folder nor a port.
+            Kind::GitHub if Kind::known(address) == Some(Kind::GitHub) => {
+                format!("https://api.{}", address.host())
+            }
+            Kind::GitHub => format!("{}/api/v3", address.web()),
+            Kind::GitLab => format!("{}/api/v4", address.web()),
+            Kind::Gitea => format!("{}/api/v1", address.web()),
+        }
+    }
+
+    /// The word before the token in the `Authorization` header. GitLab reads
+    /// its tokens there as in `PRIVATE-TOKEN` (docs.gitlab.com/api/rest/
+    /// authentication); Forgejo asks for the word `token` (forgejo.org/docs/
+    /// latest/user/api-usage). Read on 2026-12-23.
+    pub(crate) fn scheme(self) -> &'static str {
+        match self {
+            Kind::GitHub | Kind::GitLab => "Bearer",
+            Kind::Gitea => "token",
+        }
+    }
+
+    /// What else the API reads in each request. The version is only for the
+    /// sites GitHub runs: an older Enterprise refuses one it does not know,
+    /// and has its own when none is said (docs.github.com/en/rest/
+    /// about-the-rest-api/api-versions, read on 2026-12-23).
+    pub(crate) fn headers(self, address: &Address) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Kind::GitHub if Kind::known(address) == Some(Kind::GitHub) => {
+                &[("X-GitHub-Api-Version", "2026-03-10")]
+            }
+            _ => &[],
+        }
+    }
+
+    /// The question any server of this kind answers without a token, or
+    /// refuses in its own way.
+    fn probe(self) -> &'static str {
+        match self {
+            Kind::GitHub => "/meta",
+            Kind::GitLab | Kind::Gitea => "/version",
+        }
+    }
+
+    /// Whether the answer to [`Kind::probe`] is that of this kind.
+    fn answers_like(self, answer: &Answer) -> bool {
+        #[derive(Deserialize)]
+        struct Said {
+            version: Option<String>,
+            installed_version: Option<String>,
+            message: Option<String>,
+        }
+        let Ok(said) = answer.read::<Said>() else {
+            return false;
+        };
+        match self {
+            // The header is there even when the server is for its members
+            // alone, and refuses the question.
+            Kind::GitHub => {
+                answer.header("x-github-enterprise-version").is_some()
+                    || (answer.status == 200 && said.installed_version.is_some())
+            }
+            // GitLab wants a token for its version, and says so in these
+            // words. Another program has an `/api/v4` too, with others.
+            Kind::GitLab => {
+                answer.status == 401 && said.message.as_deref() == Some("401 Unauthorized")
+            }
+            Kind::Gitea => answer.status == 200 && said.version.is_some(),
+        }
+    }
+}
+
+/// The kind of the server at this address, found without any token; none
+/// when it does not tell. The public sites are known, and not asked.
+///
+/// A server that shows nothing to strangers may stay unknown: the person
+/// chooses.
+pub fn identify(address: &Address) -> Result<Option<Kind>, Fault> {
+    if let Some(kind) = Kind::known(address) {
+        return Ok(Some(kind));
+    }
+    let mut moved = None;
+    for kind in [Kind::Gitea, Kind::GitLab, Kind::GitHub] {
+        let api = Api::new(kind.api(address), address, None)?;
+        match api.ask(kind.probe()) {
+            Ok(answer) if (300..400).contains(&answer.status) => {
+                moved = moved.or_else(|| elsewhere(&answer.headers, address.origin()));
+            }
+            Ok(answer) if kind.answers_like(&answer) => return Ok(Some(kind)),
+            Ok(_) | Err(Fault::Unreadable) => {}
+            // It would not answer the next question either.
+            Err(fault) => return Err(fault),
+        }
+    }
+    match moved {
+        Some(to) => Err(Fault::Moved { to: Some(to) }),
+        None => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_server_has_its_api_at_its_own_place() {
+        let api = |kind: Kind, typed: &str| kind.api(&Address::parse(typed).unwrap());
+        for (kind, typed, expected) in [
+            (Kind::GitHub, "github.com", "https://api.github.com"),
+            (Kind::GitHub, "nora.ghe.com", "https://api.nora.ghe.com"),
+            (
+                Kind::GitHub,
+                "git.example.com",
+                "https://git.example.com/api/v3",
+            ),
+            (Kind::GitLab, "gitlab.com", "https://gitlab.com/api/v4"),
+            (
+                Kind::GitLab,
+                "example.com/gitlab",
+                "https://example.com/gitlab/api/v4",
+            ),
+            (Kind::Gitea, "codeberg.org", "https://codeberg.org/api/v1"),
+        ] {
+            assert_eq!(api(kind, typed), expected);
+        }
+        // A name that only looks like a public site is not one.
+        for typed in ["github.com.example.com", "notgithub.com", "ghe.com"] {
+            assert_eq!(Kind::known(&Address::parse(typed).unwrap()), None);
+        }
+    }
+}

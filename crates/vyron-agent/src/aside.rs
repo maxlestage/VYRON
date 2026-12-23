@@ -11,7 +11,7 @@
 //! harm still has the rights of the person.
 
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{File, TryLockError};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
@@ -24,18 +24,18 @@ use crate::tools::{Change, Proposed, excluded, is_git_folder};
 
 /// What a copy and a comparison hold at most.
 #[derive(Debug, Clone, Copy)]
-struct Limits {
+pub(crate) struct Limits {
     /// The files copied, and the new ones looked at.
-    files: usize,
+    pub(crate) files: usize,
     /// The bytes of one file.
-    file: u64,
+    pub(crate) file: u64,
     /// The bytes copied.
-    copy: u64,
+    pub(crate) copy: u64,
     /// The bytes of all the changes, before and after.
-    changes: u64,
+    pub(crate) changes: u64,
 }
 
-const LIMITS: Limits = Limits {
+pub(crate) const LIMITS: Limits = Limits {
     files: vyron_filesystem::project::MAX_FILES,
     file: 64 << 20,
     copy: 2 << 30,
@@ -113,6 +113,44 @@ pub struct Compared {
     pub cut: bool,
 }
 
+/// What changed in the project itself: see [`Aside::meanwhile`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Meanwhile {
+    /// The files and links that are not as they were, or are new.
+    pub files: Vec<String>,
+    /// There were too many files: some new ones were not looked at.
+    pub cut: bool,
+}
+
+/// What is known of something that was not read: enough to tell that it is
+/// not the same any more, short of its bytes.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Sign {
+    /// A file: its size, and when it was last written.
+    File(u64, Option<SystemTime>),
+    /// A link: where it leads.
+    Link(PathBuf),
+    Folder,
+    /// Neither: a device, for example.
+    Other,
+}
+
+impl Sign {
+    /// The one of what is at `path`, no link followed at its end.
+    fn of(path: &Path) -> Option<Sign> {
+        let meta = std::fs::symlink_metadata(path).ok()?;
+        Some(if meta.is_symlink() {
+            Sign::Link(std::fs::read_link(path).unwrap_or_default())
+        } else if meta.is_file() {
+            Sign::File(meta.len(), meta.modified().ok())
+        } else if meta.is_dir() {
+            Sign::Folder
+        } else {
+            Sign::Other
+        })
+    }
+}
+
 /// The copy. It is removed when this is dropped: the agent must be stopped
 /// before.
 #[derive(Debug)]
@@ -128,6 +166,14 @@ pub struct Aside {
     rules: Rules,
     /// The files copied, as they were.
     base: BTreeMap<String, [u8; 32]>,
+    /// Files of the project that were not copied, as they were: private
+    /// ones, and what Git runs. Only for [`Aside::meanwhile`].
+    apart: BTreeMap<String, [u8; 32]>,
+    /// The other ones, that were not read: links, files too large. Two names
+    /// that are not text can be shown the same. For the same use.
+    signs: BTreeSet<(String, Sign)>,
+    /// The folders of the project that were repositories.
+    repositories: HashSet<String>,
     left: Vec<Left>,
     limits: Limits,
 }
@@ -145,7 +191,7 @@ impl Aside {
         Aside::make_within(project, place, exclude, cancel, LIMITS)
     }
 
-    fn make_within(
+    pub(crate) fn make_within(
         project: &Path,
         place: &Path,
         exclude: &[String],
@@ -182,6 +228,9 @@ impl Aside {
             exclude: excluded(exclude),
             rules: Rules::default(),
             base: BTreeMap::new(),
+            apart: BTreeMap::new(),
+            signs: BTreeSet::new(),
+            repositories: HashSet::new(),
             left: Vec::new(),
             limits,
         };
@@ -205,14 +254,21 @@ impl Aside {
             return Err(Problem::TooManyFiles);
         }
         self.left = found.left;
+        let ignored = self.ignored(found.signs.iter().map(|(path, _)| path));
+        self.signs = found.signs;
+        self.signs.retain(|(path, _)| !ignored.contains(path));
         let aside = self.rules.among(&self.project, &found.files)?;
         let mut total = 0;
         let mut made = String::new();
         for path in found.files {
             stopped(cancel)?;
             let why = if crate::is_private(&path) {
+                self.mark(&path);
                 Why::Private
             } else if let Some(why) = aside.get(&path) {
+                if *why != Why::Ignored {
+                    self.sign(&path);
+                }
                 *why
             } else {
                 let from = at(&self.project, &path);
@@ -236,17 +292,63 @@ impl Aside {
                                 continue;
                             }
                             // `makefile` after `Makefile`, where they are one.
-                            Err(e) if e.kind() == ErrorKind::AlreadyExists => Why::Name,
+                            Err(e) if e.kind() == ErrorKind::AlreadyExists => {
+                                self.sign(&path);
+                                Why::Name
+                            }
                             Err(e) => return Err(e.into()),
                         }
                     }
-                    Err(why) => why,
+                    Err(why) => {
+                        self.sign(&path);
+                        why
+                    }
                 }
             };
             self.left.push(Left { path, why });
         }
+        for path in run_by_git(&self.project, &found.repositories) {
+            self.mark(&path);
+        }
+        self.repositories = found.repositories.into_iter().collect();
         self.left.sort_by(|a, b| a.path.cmp(&b.path));
         Ok(())
+    }
+
+    /// Keeps what a file of the project that is not copied is now: a print
+    /// of its bytes, not the bytes.
+    fn mark(&mut self, path: &str) {
+        let bytes = match look(&self.project, path) {
+            Look::File => read(&at(&self.project, path), self.limits.file).ok(),
+            _ => None,
+        };
+        match bytes {
+            Some(bytes) => {
+                let print = Sha256::digest(&bytes).into();
+                self.apart.insert(path.to_owned(), print);
+            }
+            None => self.sign(path),
+        }
+    }
+
+    /// The same for what is not read.
+    fn sign(&mut self, path: &str) {
+        if let Some(sign) = Sign::of(&at(&self.project, path)) {
+            self.signs.insert((path.to_owned(), sign));
+        }
+    }
+
+    /// Those Git ignores among links and folders, but for private ones. When
+    /// it cannot tell, none: it is only to say what changed.
+    fn ignored<'a>(&self, paths: impl Iterator<Item = &'a String>) -> HashSet<String> {
+        let of_git = |path: &str| path.split('/').any(is_git_folder);
+        let asked: Vec<String> = paths
+            .filter(|path| !path.is_empty() && !of_git(path) && !crate::is_private(path))
+            .cloned()
+            .collect();
+        let told = self.rules.among(&self.project, &asked).unwrap_or_default();
+        let ignored = told.into_iter().filter(|(_, why)| *why == Why::Ignored);
+        ignored.map(|(path, _)| path).collect()
     }
 
     /// The root of the copy: where the agent is started.
@@ -322,6 +424,81 @@ impl Aside {
         out.left.sort_by(|a, b| a.path.cmp(&b.path));
         out.left.dedup();
         Ok(out)
+    }
+
+    /// The files of the project itself that are not as they were when it was
+    /// copied: changed, made or deleted, by the person, another program, or
+    /// an agent that went out of its copy. Private files count, links, and
+    /// what Git runs by itself, in each repository; not those Git ignores,
+    /// nor what is never looked into. A file that was too large to copy is
+    /// told by its size and its date, not by its bytes.
+    pub fn meanwhile(&self, cancel: &AtomicBool) -> Result<Meanwhile, Problem> {
+        let mut out = BTreeSet::new();
+        for (path, base) in self.base.iter().chain(&self.apart) {
+            stopped(cancel)?;
+            let same = matches!(look(&self.project, path), Look::File)
+                && read(&at(&self.project, path), self.limits.file)
+                    .is_ok_and(|bytes| Sha256::digest(&bytes)[..] == base[..]);
+            if !same {
+                out.insert(path.clone());
+            }
+        }
+        let most = self.base.len() + self.limits.files;
+        let mut rules = self.rules.clone();
+        let mut found = walk(
+            &self.project,
+            &self.exclude,
+            &mut rules,
+            false,
+            most,
+            cancel,
+        )?;
+        let signed: HashSet<&str> = self.signs.iter().map(|(p, _)| p.as_str()).collect();
+        for path in &signed {
+            if let Some(sign) = Sign::of(&at(&self.project, path)) {
+                found.signs.insert(((*path).to_owned(), sign));
+            }
+        }
+        // A name that is not text is found by looking at all only.
+        let unseen = |path: &str| found.cut && path.contains(char::REPLACEMENT_CHARACTER);
+        let gone = self.signs.difference(&found.signs).map(|(path, _)| path);
+        out.extend(gone.filter(|path| !unseen(path)).cloned());
+        let new: BTreeSet<_> = found.signs.difference(&self.signs).cloned().collect();
+        let ignored = self.ignored(new.iter().map(|(path, _)| path));
+        let new = new.into_iter().map(|(path, _)| path);
+        // One known before was not ignored then, whatever the rules say now.
+        out.extend(new.filter(|path| signed.contains(path.as_str()) || !ignored.contains(path)));
+
+        let left: HashSet<&str> = self.left.iter().map(|l| l.path.as_str()).collect();
+        let new = |path: &String| {
+            !self.base.contains_key(path)
+                && !self.apart.contains_key(path)
+                && !left.contains(path.as_str())
+                && !signed.contains(path.as_str())
+        };
+        // What Git runs is not one of its files: it is not asked. But what is
+        // built often holds repositories, in a folder it ignores.
+        let known = |folder: &String| self.repositories.contains(folder);
+        let ignored = self.ignored(found.repositories.iter().filter(|f| !known(f)));
+        found
+            .repositories
+            .retain(|f| known(f) || !ignored.contains(f));
+        let run = run_by_git(&self.project, &found.repositories);
+        out.extend(run.into_iter().filter(new));
+        let files = found.files.into_iter().filter(new);
+        let (private, others): (Vec<_>, Vec<_>) = files.partition(|path| crate::is_private(path));
+        let aside = self.rules.among(&self.project, &others)?;
+        out.extend(private);
+        // Where Git cannot tell, a new file is one.
+        let kept = |path: &String| aside.get(path) != Some(&Why::Ignored);
+        out.extend(others.into_iter().filter(kept));
+        Ok(Meanwhile {
+            // The project itself, when it cannot be looked into any more.
+            files: (out.into_iter())
+                .map(|path| if path.is_empty() { ".".into() } else { path })
+                .collect(),
+            cut: found.cut,
+        })
     }
 
     /// Takes out of `new` the names that open a file copied: a disk that
@@ -859,6 +1036,60 @@ fn lock_new(place: &Path) -> std::io::Result<(File, PathBuf)> {
     }
 }
 
+/// What makes Git run programs in each of these repositories of the
+/// project, by their folders: its settings and its hooks. Not what is out of
+/// the project.
+fn run_by_git(project: &Path, repositories: &[String]) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for repository in repositories {
+        let own = joined(repository, ".git");
+        let git = match look(project, &own) {
+            Look::Folder => own,
+            // The one of a submodule is a file that says where it is.
+            Look::File => {
+                let elsewhere = git_folder(project, &own);
+                out.insert(own);
+                match elsewhere {
+                    Some(folder) => folder,
+                    None => continue,
+                }
+            }
+            Look::Not(_) => {
+                out.insert(own);
+                continue;
+            }
+            Look::Missing => continue,
+        };
+        let mut names = vec!["config".to_owned(), "config.worktree".to_owned()];
+        let hooks = joined(&git, "hooks");
+        match look(project, &hooks) {
+            Look::Folder => {
+                let inside = std::fs::read_dir(at(project, &hooks));
+                names.extend(
+                    (inside.into_iter().flatten().flatten())
+                        .map(|hook| format!("hooks/{}", hook.file_name().to_string_lossy())),
+                );
+            }
+            Look::Not(_) => names.push("hooks".to_owned()),
+            Look::File | Look::Missing => {}
+        }
+        let paths = names.iter().map(|name| joined(&git, name));
+        out.extend(paths.filter(|path| matches!(look(project, path), Look::File | Look::Not(_))));
+    }
+    out
+}
+
+/// The folder a file `.git` leads to, relative to the project; none when it
+/// is out of it.
+fn git_folder(project: &Path, file: &str) -> Option<String> {
+    let full = at(project, file);
+    let text = read(&full, 64 << 10).ok()?;
+    let text = String::from_utf8(text).ok()?;
+    let folder = text.strip_prefix("gitdir:")?.trim();
+    let folder = full.parent()?.join(folder).canonicalize().ok()?;
+    slashed(folder.strip_prefix(project.canonicalize().ok()?).ok()?)
+}
+
 /// Makes a folder only the person can open.
 fn private_folder(path: &Path) -> std::io::Result<()> {
     #[allow(unused_mut, reason = "changed on Unix")]
@@ -989,6 +1220,10 @@ struct Walk {
     /// The files, by their relative paths, sorted.
     files: Vec<String>,
     left: Vec<Left>,
+    /// What tells those left that Git, or their names, do not rule out.
+    signs: BTreeSet<(String, Sign)>,
+    /// The folders that are repositories.
+    repositories: Vec<String>,
     /// There are more files than asked for.
     cut: bool,
 }
@@ -1012,6 +1247,7 @@ fn walk(
             Ok(inside) => inside.filter_map(Result::ok).collect(),
             Err(e) if folder.is_empty() => return Err(e.into()),
             Err(_) => {
+                out.signs.insert((folder.clone(), Sign::Folder));
                 out.left.push(Left {
                     path: folder,
                     why: Why::Unreadable,
@@ -1022,6 +1258,7 @@ fn walk(
         let has = |name: &str| inside.iter().any(|e| e.file_name() == name);
         // How Git itself knows its folders: one can have any name.
         if has("HEAD") && has("objects") && has("refs") {
+            out.signs.insert((folder.clone(), Sign::Folder));
             out.left.push(Left {
                 path: folder,
                 why: Why::Git,
@@ -1030,6 +1267,9 @@ fn walk(
         }
         if learn && (folder.is_empty() || has(".git")) {
             rules.learn(root, &folder);
+        }
+        if has(".git") {
+            out.repositories.push(folder.clone());
         }
         for entry in inside {
             let name = entry.file_name();
@@ -1060,6 +1300,11 @@ fn walk(
                 }
                 Ok(_) => Why::NotAFile,
             };
+            if !matches!(why, Why::Excluded | Why::Ignored)
+                && let Some(sign) = Sign::of(&entry.path())
+            {
+                out.signs.insert((path.clone(), sign));
+            }
             out.left.push(Left { path, why });
         }
     }
@@ -1658,6 +1903,161 @@ mod tests {
         set(&copy.root().join("src"), 0o000);
         drop(copy);
         assert_eq!(b.places(), 0);
+    }
+
+    #[test]
+    fn what_changes_in_the_project_meanwhile_is_told() {
+        let Some(b) = Bench::with_git("meanwhile") else {
+            return;
+        };
+        b.put(".gitignore", "*.log\n.env\n");
+        b.put(".env", "CITY=Lyon");
+        b.put("gone.txt", "gone");
+        b.put("old.log", "old");
+        let copy = b.copy();
+        assert_eq!(copy.meanwhile(&GO).unwrap().files, [""; 0]);
+        // What the agent does in the copy is not in the project.
+        put(copy.root(), "src/cart.rs", "changed");
+        assert_eq!(copy.meanwhile(&GO).unwrap().files, [""; 0]);
+        // The same size, for nothing but the bytes to tell.
+        b.put("src/cart.rs", "one\ntwo\nTHREE\n");
+        b.put(".env", "CITY=Metz");
+        b.put("new.txt", "new");
+        b.put(".git/hooks/pre-commit", "exit 1");
+        b.put("sub/.env", "CITY=Nice");
+        std::fs::remove_file(b.project.join("gone.txt")).unwrap();
+        // Git ignores them: they change all the time.
+        b.put("old.log", "older");
+        b.put("new.log", "new");
+        let expected = [
+            ".env",
+            ".git/hooks/pre-commit",
+            "gone.txt",
+            "new.txt",
+            "src/cart.rs",
+            "sub/.env",
+        ];
+        assert_eq!(copy.meanwhile(&GO).unwrap().files, expected);
+        let stop = AtomicBool::new(true);
+        assert_eq!(copy.meanwhile(&stop), Err(Problem::Cancelled));
+    }
+
+    #[test]
+    fn what_was_not_copied_is_told_when_it_changes() {
+        let Some(b) = Bench::with_git("meanwhile-left") else {
+            return;
+        };
+        b.put(".gitignore", "*.db\nout\n");
+        b.put("same.bin", "more than ten bytes");
+        b.put("big.bin", "more than ten bytes");
+        b.put("old.db", "more than ten bytes");
+        b.put("tools/.env", "CITY=Lyon, more than ten bytes");
+        let small = Limits { file: 10, ..LIMITS };
+        let copy = b.copy_within(small).unwrap();
+        assert_eq!(copy.meanwhile(&GO).unwrap(), Meanwhile::default());
+        b.put("big.bin", "lost");
+        b.put("old.db", "lost");
+        b.put("tools/.env", "CITY=Metz");
+        b.put("new.bin", "this one too is long");
+        // The rules of now do not hide what was not ignored.
+        b.put(".gitignore", "*.db\nout\nbig.bin\n");
+        let expected = [".gitignore", "big.bin", "new.bin", "tools/.env"];
+        assert_eq!(copy.meanwhile(&GO).unwrap().files, expected);
+        std::fs::remove_file(b.project.join("same.bin")).unwrap();
+        let files = copy.meanwhile(&GO).unwrap().files;
+        assert!(files.contains(&"same.bin".to_owned()), "{files:?}");
+    }
+
+    #[test]
+    fn too_many_new_files_in_the_project_are_told() {
+        let b = Bench::new("meanwhile-cut");
+        let few = Limits { files: 2, ..LIMITS };
+        let copy = b.copy_within(few).unwrap();
+        for i in 0..3 {
+            b.put(&format!("new{i}"), "new");
+        }
+        let seen = copy.meanwhile(&GO).unwrap();
+        assert!(seen.cut);
+        assert!(!seen.files.is_empty());
+        b.put("README.md", "changed");
+        let files = copy.meanwhile(&GO).unwrap().files;
+        assert!(files.contains(&"README.md".to_owned()), "{files:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_made_or_moved_in_the_project_are_told() {
+        use std::os::unix::fs::symlink;
+        let Some(b) = Bench::with_git("meanwhile-links") else {
+            return;
+        };
+        let link = |to: &str, path: &str| {
+            let full = b.project.join(path);
+            let _ = std::fs::remove_file(&full);
+            symlink(to, full).unwrap();
+        };
+        b.put(".gitignore", "result*\n.env\n");
+        for path in ["same", "moved", "gone", "result"] {
+            link("src", path);
+        }
+        let copy = b.copy();
+        assert_eq!(copy.meanwhile(&GO).unwrap().files, [""; 0]);
+        link("/etc", "moved");
+        link("/etc", "new");
+        link("/etc", ".env");
+        link("/etc", "README.md");
+        link("/etc", ".git/hooks/pre-push");
+        std::fs::remove_file(b.project.join("gone")).unwrap();
+        // Git ignores them.
+        link("/etc", "result");
+        link("/etc", "result-dev");
+        let expected = [
+            ".env",
+            ".git/hooks/pre-push",
+            "README.md",
+            "gone",
+            "moved",
+            "new",
+        ];
+        assert_eq!(copy.meanwhile(&GO).unwrap().files, expected);
+    }
+
+    #[test]
+    fn what_git_runs_is_watched_in_each_repository() {
+        if !vyron_git::available() {
+            return;
+        }
+        let b = Bench::new("meanwhile-inner");
+        for folder in ["lib", "web/api"] {
+            let folder = b.project.join(folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            vyron_git::init(&folder).unwrap();
+        }
+        b.put("lib/.gitignore", "built/\n");
+        // A submodule: its folder of Git is in the one of another.
+        b.put("lib/sub/.git", "gitdir: ../.git/modules/sub\n");
+        b.put("lib/.git/modules/sub/config", "[core]\n");
+        let copy = b.copy();
+        assert_eq!(copy.meanwhile(&GO).unwrap().files, [""; 0]);
+        b.put("lib/.git/hooks/pre-commit", "exit 1");
+        b.put("web/api/.git/config", "[core]\n\tfsmonitor = run\n");
+        b.put("lib/.git/modules/sub/config", "[core]\n\tfsmonitor = run\n");
+        b.put("lib/.git/modules/sub/hooks/pre-push", "exit 1");
+        // One made meanwhile, and one in what Git ignores.
+        b.put("new/.git/config", "[core]\n");
+        b.put("lib/built/dep/.git/config", "[core]\n");
+        let expected = [
+            "lib/.git/hooks/pre-commit",
+            "lib/.git/modules/sub/config",
+            "lib/.git/modules/sub/hooks/pre-push",
+            "new/.git/config",
+            "web/api/.git/config",
+        ];
+        assert_eq!(copy.meanwhile(&GO).unwrap().files, expected);
+        // Led to another folder, which can hold anything.
+        b.put("lib/sub/.git", "gitdir: ../../new/.git\n");
+        let files = copy.meanwhile(&GO).unwrap().files;
+        assert!(files.contains(&"lib/sub/.git".to_owned()), "{files:?}");
     }
 
     /// Not a check: the time a real project takes, `VYRON_MEASURE` its folder.

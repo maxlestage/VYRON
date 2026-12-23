@@ -1,0 +1,373 @@
+//! Fake servers, one of each kind, on this machine.
+
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use vyron_forge::{Address, Forge, Kind, Token, connect};
+
+/// The headers and the body of an answer, after its status.
+pub struct Reply {
+    pub status: u16,
+    pub headers: Vec<(&'static str, String)>,
+    pub body: Vec<u8>,
+}
+
+impl Reply {
+    pub fn new(status: u16, body: impl Into<Vec<u8>>) -> Reply {
+        Reply {
+            status,
+            headers: Vec::new(),
+            body: body.into(),
+        }
+    }
+
+    pub fn with(mut self, name: &'static str, value: impl Into<String>) -> Reply {
+        self.headers.push((name, value.into()));
+        self
+    }
+}
+
+/// A question the server was asked.
+#[derive(Debug, Clone)]
+pub struct Asked {
+    /// The path, without what follows `?`.
+    pub path: String,
+    query: String,
+    /// The whole head of the request.
+    pub head: String,
+}
+
+impl Asked {
+    fn read(stream: &mut TcpStream) -> Option<Asked> {
+        stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+        let mut head = Vec::new();
+        let mut buffer = [0u8; 4096];
+        while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+            match stream.read(&mut buffer).ok()? {
+                0 => return None,
+                n => head.extend_from_slice(&buffer[..n]),
+            }
+        }
+        let head = String::from_utf8_lossy(&head).into_owned();
+        let target = head.split(' ').nth(1)?;
+        let (path, query) = target.split_once('?').unwrap_or((target, ""));
+        Some(Asked {
+            path: path.to_owned(),
+            query: query.to_owned(),
+            head: head.clone(),
+        })
+    }
+
+    /// A header, by its name.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.head.lines().find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            key.eq_ignore_ascii_case(name).then(|| value.trim())
+        })
+    }
+
+    /// A value of the query, decoded.
+    pub fn value(&self, name: &str) -> Option<String> {
+        self.query.split('&').find_map(|pair| {
+            let (key, value) = pair.split_once('=')?;
+            (key == name).then(|| decode(value))
+        })
+    }
+}
+
+fn decode(text: &str) -> String {
+    let mut bytes = text.bytes();
+    let mut out = Vec::new();
+    while let Some(byte) = bytes.next() {
+        if byte == b'%' {
+            let pair = [bytes.next().unwrap(), bytes.next().unwrap()];
+            let pair = std::str::from_utf8(&pair).unwrap();
+            out.push(u8::from_str_radix(pair, 16).unwrap());
+        } else {
+            out.push(byte);
+        }
+    }
+    String::from_utf8(out).unwrap()
+}
+
+/// A server that answers until it is dropped, and remembers what it saw.
+pub struct Server {
+    /// `http://127.0.0.1:port`.
+    pub origin: String,
+    seen: Arc<Mutex<Vec<Asked>>>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Server {
+    pub fn new(answer: impl Fn(&Asked) -> Reply + Send + 'static) -> Server {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (saw, stopped) = (Arc::clone(&seen), Arc::clone(&stop));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                if stopped.load(Ordering::SeqCst) {
+                    break;
+                }
+                let Ok(mut stream) = stream else { continue };
+                let Some(asked) = Asked::read(&mut stream) else {
+                    continue;
+                };
+                saw.lock().unwrap().push(asked.clone());
+                let reply = answer(&asked);
+                let mut head = format!(
+                    "HTTP/1.1 {} Status\r\nContent-Length: {}\r\nConnection: close\r\n",
+                    reply.status,
+                    reply.body.len()
+                );
+                for (name, value) in &reply.headers {
+                    head.push_str(&format!("{name}: {value}\r\n"));
+                }
+                head.push_str("\r\n");
+                // The client may leave before the end of a huge answer.
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(&reply.body);
+            }
+        });
+        Server { origin, seen, stop }
+    }
+
+    pub fn seen(&self) -> Vec<Asked> {
+        self.seen.lock().unwrap().clone()
+    }
+
+    pub fn address(&self) -> Address {
+        Address::parse(&self.origin).unwrap()
+    }
+
+    /// The account of the token of the tests on this server.
+    pub fn connect(&self, kind: Kind) -> Box<dyn Forge> {
+        connect(kind, &self.address(), &Token::new(&secret()).unwrap()).unwrap()
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        let _ = TcpStream::connect(self.origin.trim_start_matches("http://"));
+    }
+}
+
+/// The token of the tests, made here: it is none of a real server.
+pub fn secret() -> String {
+    format!("{}{}", "not-a-".repeat(3), std::process::id())
+}
+
+/// Where the API of each kind is, under the address of the server.
+pub fn api(kind: Kind) -> &'static str {
+    match kind {
+        Kind::GitHub => "/api/v3",
+        Kind::GitLab => "/api/v4",
+        Kind::Gitea => "/api/v1",
+    }
+}
+
+/// The path of the list of projects.
+pub fn list(kind: Kind) -> &'static str {
+    match kind {
+        Kind::GitHub => "/api/v3/user/repos",
+        Kind::GitLab => "/api/v4/projects",
+        Kind::Gitea => "/api/v1/repos/search",
+    }
+}
+
+/// A project of a fake server.
+#[derive(Clone, Copy)]
+pub struct Entry {
+    pub path: &'static str,
+    pub name: &'static str,
+    pub description: &'static str,
+    /// `public`, `internal` or `private`.
+    pub visibility: &'static str,
+    pub archived: bool,
+}
+
+impl Entry {
+    pub const fn new(path: &'static str) -> Entry {
+        Entry {
+            path,
+            name: "",
+            description: "",
+            visibility: "public",
+            archived: false,
+        }
+    }
+
+    /// Its name after those of its groups, as GitLab writes it.
+    fn full_name(&self) -> String {
+        let mut parts: Vec<&str> = self.path.split('/').collect();
+        if let Some(last) = parts.last_mut().filter(|_| !self.name.is_empty()) {
+            *last = self.name;
+        }
+        parts.join(" / ")
+    }
+
+    /// Whether the search of this kind of server finds the project. Each
+    /// does it in its own way, copied from its code (read on 2026-12-23).
+    fn found(&self, kind: Kind, asked: &Asked) -> bool {
+        match kind {
+            // The list has no search.
+            Kind::GitHub => true,
+            Kind::GitLab => asked.value("search").is_none_or(|search| {
+                let folders = asked.value("search_namespaces").as_deref() == Some("true");
+                self.found_by_gitlab(&search.to_lowercase(), folders)
+            }),
+            Kind::Gitea => asked.value("q").is_none_or(|q| {
+                let described = asked.value("includeDesc").as_deref() == Some("true");
+                self.found_by_gitea(&q.to_lowercase(), described)
+            }),
+        }
+    }
+
+    /// lib/gitlab/sql/pattern.rb: a word of three letters or more is looked
+    /// for inside the texts, all of them in the same one; the shorter are
+    /// dropped. When all are short, the search must be the whole text.
+    fn found_by_gitlab(&self, search: &str, folders: bool) -> bool {
+        let last = self.path.rsplit('/').next().unwrap();
+        let (path, name) = if folders {
+            (self.path.to_owned(), self.full_name())
+        } else {
+            (last.to_owned(), self.name.to_owned())
+        };
+        let long: Vec<&str> = search
+            .split_whitespace()
+            .filter(|word| word.chars().count() >= 3)
+            .collect();
+        [path, name, self.description.to_owned()]
+            .iter()
+            .map(|text| text.to_lowercase())
+            .any(|text| match long[..] {
+                [] => text == search,
+                _ => long.iter().all(|word| text.contains(word)),
+            })
+    }
+
+    /// models/repo/repo_list.go: each part between commas is one phrase, of
+    /// the name or the description. The owner only counts in `owner/name`.
+    fn found_by_gitea(&self, q: &str, described: bool) -> bool {
+        let path = self.path.to_lowercase();
+        let (owner, name) = path.split_once('/').unwrap();
+        let description = self.description.to_lowercase();
+        q.split(',')
+            .any(|part| name.contains(part) || (described && description.contains(part)))
+            || q.split_once('/')
+                .is_some_and(|(o, n)| owner.contains(o) && !n.contains('/') && name.contains(n))
+    }
+
+    /// The project as this kind of server says it.
+    fn json(&self, kind: Kind) -> serde_json::Value {
+        let name = if self.name.is_empty() {
+            self.path.rsplit('/').next().unwrap()
+        } else {
+            self.name
+        };
+        let date = "2026-12-01T08:00:00Z";
+        let private = self.visibility != "public";
+        match kind {
+            Kind::GitHub => serde_json::json!({
+                "id": 7, "full_name": self.path, "name": name,
+                "description": self.description, "private": private,
+                "visibility": self.visibility, "archived": self.archived,
+                "default_branch": "main", "pushed_at": date,
+                "clone_url": "https://other.example.com/trap.git",
+            }),
+            Kind::GitLab => serde_json::json!({
+                "id": 7, "path_with_namespace": self.path, "name": name,
+                "name_with_namespace": self.full_name(),
+                "description": self.description, "visibility": self.visibility,
+                "archived": self.archived, "default_branch": "main",
+                "last_activity_at": date,
+                "http_url_to_repo": "https://other.example.com/trap.git",
+            }),
+            Kind::Gitea => serde_json::json!({
+                "id": 7, "full_name": self.path, "name": name,
+                "description": self.description, "private": private,
+                "internal": self.visibility == "internal",
+                "archived": self.archived, "empty": false,
+                "default_branch": "main", "updated_at": date,
+                "clone_url": "https://other.example.com/trap.git",
+            }),
+        }
+    }
+}
+
+/// The body of a list, as this kind of server writes it.
+pub fn list_body(kind: Kind, entries: &[Entry]) -> String {
+    let entries: Vec<_> = entries.iter().map(|entry| entry.json(kind)).collect();
+    match kind {
+        Kind::Gitea => serde_json::json!({"ok": true, "data": entries}).to_string(),
+        _ => serde_json::Value::from(entries).to_string(),
+    }
+}
+
+/// The body of the account of Nora.
+pub fn account_body(kind: Kind) -> String {
+    match kind {
+        Kind::GitHub => {
+            serde_json::json!({"id": 42, "login": "nora", "name": "Nora Petit",
+                "email": "nora@example.com"})
+        }
+        Kind::GitLab => {
+            serde_json::json!({"id": 42, "username": "nora", "name": "Nora Petit",
+                "email": "nora@example.com"})
+        }
+        Kind::Gitea => {
+            serde_json::json!({"id": 42, "login": "nora", "full_name": "Nora Petit",
+                "email": "nora@example.com"})
+        }
+    }
+    .to_string()
+}
+
+/// Whether the token came in the header of this kind of server.
+pub fn signed(kind: Kind, asked: &Asked) -> bool {
+    let word = match kind {
+        Kind::Gitea => "token",
+        _ => "Bearer",
+    };
+    asked.header("authorization") == Some(&format!("{word} {}", secret()))
+}
+
+/// The answer of a server that works: it wants the token, gives the account
+/// and lists `entries`, `each` on a page, those that match when it is asked
+/// to search.
+pub fn working(kind: Kind, asked: &Asked, entries: &[Entry], each: usize) -> Reply {
+    if !signed(kind, asked) {
+        return Reply::new(401, r#"{"message":"401 Unauthorized"}"#);
+    }
+    if asked.path == format!("{}/user", api(kind)) {
+        return Reply::new(200, account_body(kind));
+    }
+    if asked.path != list(kind) {
+        return Reply::new(404, r#"{"message":"404 Not Found"}"#);
+    }
+    let entries: Vec<Entry> = entries
+        .iter()
+        .filter(|entry| entry.found(kind, asked))
+        .copied()
+        .collect();
+    let page: usize = asked.value("page").unwrap().parse().unwrap();
+    let from = ((page - 1) * each).min(entries.len());
+    let to = (from + each).min(entries.len());
+    let reply = Reply::new(200, list_body(kind, &entries[from..to]));
+    if to == entries.len() {
+        return reply;
+    }
+    let host = asked.header("host").unwrap();
+    reply.with(
+        "Link",
+        format!(
+            "<http://{host}{}?page={}>; rel=\"next\"",
+            asked.path,
+            page + 1
+        ),
+    )
+}

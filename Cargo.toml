@@ -24,6 +24,7 @@ vyron-lsp = { path = "crates/vyron-lsp" }
 vyron-ai = { path = "crates/vyron-ai" }
 vyron-dap = { path = "crates/vyron-dap" }
 vyron-agent = { path = "crates/vyron-agent" }
+vyron-acp = { path = "crates/vyron-acp" }
 vyron-extensions = { path = "crates/vyron-extensions" }
 vyron-nvim = { path = "crates/vyron-nvim" }
 vyron-deps = { path = "crates/vyron-deps" }
