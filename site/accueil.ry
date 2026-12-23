@@ -6,6 +6,7 @@ use icones
 use coloration
 use sections
 use mise_en_page
+use mesures
 use client/editeur
 
 # ── Hero ────────────────────────────────────────────────────────────────
@@ -107,7 +108,7 @@ fn nouveautes(lang) = do
           a({class: "news-card" href: textes.lien(lang n.chemin) + "#" + n.ancre}, [
             span({class: "card-icon" "aria-hidden": "true"}, [icones.icone(n.icone)])
             strong({class: "news-name"}, [n.titre])
-            span({class: "news-text"}, [n.texte])
+            span({class: "news-text"}, [mesures.annonce(lang mesures.dernieres n.texte)])
             span({class: "news-go"}, [c.nouv_essayer icones.fleche])
           ])
         ])))

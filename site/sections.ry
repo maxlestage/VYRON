@@ -6,6 +6,7 @@ use textes
 use icones
 use coloration
 use mise_en_page
+use mesures as chiffres_mesures
 use client/palette
 use client/chercher
 use client/comprendre
@@ -289,23 +290,33 @@ fn performances(t) = bloc("performances" "" [
   p({class: "note center reveal"}, [t.perf_note])
 ])
 
-## The targets put against the current build: real measures, with how
-## they were taken.
-fn mesures(t) = bloc("mesures" "section-measures" [
-  intro(t "mesures" t.mesure_eyebrow t.mesure_titre t.mesure_lead true)
-  ul({class: "measures"} t.mesures.enumerate.map(fn([i m]) = li({class: (if i == 0 then "measure big reveal" else "measure reveal") style: {"--i": i % 3}}, [
-      strong({class: "m-value"}, [m.valeur span({class: "m-unit"}, [" " m.unite])])
-      span({class: "m-name"}, [m.nom])
-      span({class: "m-detail"}, [m.detail])
-    ] + (if m.part > 0 then [span({class: "m-bar" role: "img" "aria-label": "{m.part} % " + t.mesure_objectif style: {"--p": "{m.part}%"}}, [span({class: "m-fill"}, [])])] else []))))
+## The targets put against the last build: what the CI measured, and how.
+fn mesures(t) = _mesures(t t.lang chiffres_mesures.dernieres)
+
+fn _mesures(t lang m) = bloc("mesures" "section-measures" [
+  intro(t "mesures" t.mesure_eyebrow t.mesure_titre chiffres_mesures.lead(lang t m) true)
+  ul({class: "measures"} chiffres_mesures.cartes(lang t m).enumerate.map(fn([i c]) = li({class: (if i == 0 then "measure big reveal" else "measure reveal") style: {"--i": i % 3}}, [
+      strong({class: "m-value"}, [c.valeur span({class: "m-unit"}, [" " c.unite])])
+      span({class: "m-name"}, [c.nom])
+      span({class: "m-detail"}, [c.detail])
+    ] + (if c.part > 0 then [span({class: "m-bar" role: "img" "aria-label": "{c.part} % " + t.mesure_objectif style: {"--p": "{min(c.part 100)}%"}}, [span({class: "m-fill"}, [])])] else []))))
   div({class: "split split-taille" id: "taille"}, [
     div([
       h3({class: "sub-title reveal"}, [t.taille_titre])
       p({class: "reveal muted" style: {"--i": 1}}, [t.taille_lead])
     ])
-    div({class: "reveal" style: {"--i": 2}}, [island(taille.component {textes: t.taille})])
+    div({class: "reveal" style: {"--i": 2}}, [island(taille.component {textes: chiffres_mesures.tailles(lang t m)})])
   ])
-  p({class: "note center reveal"}, [t.mesure_note])
+  h3({class: "sub-title reveal" id: "travail"}, [t.travail.titre])
+  p({class: "reveal muted"}, [t.travail.lead])
+  div({class: "cmp-wrap reveal" role: "region" tabindex: "0" "aria-labelledby": "travail"}, [
+    table({class: "cmp cmp-measures"}, [
+      thead([tr(t.travail.colonnes.map(fn(c) = th({scope: "col"}, [c])))])
+      tbody(chiffres_mesures.lignes(lang t m).map(fn(ligne) = tr(ligne.enumerate.map(fn([i c]) = if i == 0 then th({scope: "row"}, [c]) else td([c])))))
+    ])
+  ])
+  p({class: "note center reveal"}, [t.travail.sans])
+  p({class: "note center reveal"}, [chiffres_mesures.origine(lang t m)])
 ])
 
 # ── Security ────────────────────────────────────────────────────────────

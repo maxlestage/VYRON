@@ -66,7 +66,7 @@ minified() {
   awk 'BEGIN { printf "var a=["; for (i = 0; i < 400000; i++) printf "%d,", i; print "];" }' > "$1"
 }
 
-# JSON on one line of 58 million characters.
+# JSON on one line of 65 million characters.
 one_line_json() {
   [ -s "$1" ] && return
   awk 'BEGIN {

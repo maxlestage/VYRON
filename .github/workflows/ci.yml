@@ -359,6 +359,34 @@ jobs:
       - name: No program grew without a word about it
         run: scripts/taille.sh packages
 
+  # The figures of the performance page of the site, made again from the
+  # program just built. A runner is shared: the figures say how VYRON does,
+  # they stop nothing, but a VYRON that dies on a file does.
+  measures:
+    name: Measures
+    needs: build
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: vyron-linux-x86_64
+          path: package
+      - name: A screen, and a graphics card made of software
+        run: sudo apt-get update -q && sudo apt-get install -y -q xvfb xdotool mesa-vulkan-drivers libgl1-mesa-dri libegl1 libxkbcommon-x11-0
+      - name: VYRON opens files, and is typed in
+        run: |
+          chmod +x package/vyron
+          scripts/mesures-site.py package/vyron mesures.json --commit "$GITHUB_SHA"
+          cat mesures.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mesures
+          path: mesures.json
+          retention-days: 90
+
   # A tag vX.Y.Z (scripts/release.sh) becomes a GitHub release once
   # everything above has passed: the programs (.tar.gz, .zip), the
   # installers, their SHA256SUMS, and notes written from the commits since
@@ -464,3 +492,18 @@ jobs:
               sleep 10
             done
           done
+
+  # The site was published with the merge, before the measures were made:
+  # it is published again with them.
+  publish-measures:
+    name: Measures on the site
+    needs: [measures, merge]
+    if: ${{ !cancelled() && needs.measures.result == 'success' && (needs.merge.result == 'success' || github.ref == 'refs/heads/master') }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref master --repo "$GITHUB_REPOSITORY"

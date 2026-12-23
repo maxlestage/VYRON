@@ -449,7 +449,7 @@ fr = {
     {icone: "cerveau" titre: "Agent autonome" texte: "Une tâche menée seule : il trouve les définitions et les usages, et le code par son sens si vous le souhaitez. Chaque commande avec votre accord, chaque changement annulable. Avec « Relire d'abord », il propose : vous acceptez ou refusez chaque morceau avant que le disque change. Pour corriger, il prouve : les tests du fichier avant et après, ceux que Test Radar sait instables ou lents signalés." chemin: "/ai" ancre: "ia"}
     {icone: "insecte" titre: "Débogueur" texte: "lldb-dap, GDB, debugpy, Rythme : points d'arrêt, pas à pas, valeurs au bout des lignes." chemin: "/tools" ancre: "essai"}
     {icone: "telecharger" titre: "Version de test" texte: "Linux, Windows et macOS, compilée à chaque modification." chemin: "/download" ancre: "essayer"}
-    {icone: "eclair" titre: "Fichiers géants" texte: "Un million de lignes en 468 ms, et une limite claire." chemin: "/performance" ancre: "taille"}
+    {icone: "eclair" titre: "Fichiers géants" texte: "Un million de lignes en @million ms, et une limite claire." chemin: "/performance" ancre: "taille"}
     {icone: "etincelle" titre: "Serveurs de langage" texte: "Erreurs en direct, aide au survol, F12 et F2." chemin: "/features" ancre: "comprendre"}
     {icone: "curseur" titre: "Plusieurs curseurs" texte: "Ctrl+D, Alt+clic : écrire à dix endroits à la fois." chemin: "/features" ancre: "editeur"}
     {icone: "branche" titre: "Git dans la marge" texte: "Chaque changement marqué, l'avant et l'après, annuler." chemin: "/tools" ancre: "git-marge"}
@@ -976,7 +976,7 @@ en = {
     {icone: "cerveau" titre: "Autonomous agent" texte: "A task carried out alone: it finds definitions and uses, and code by its meaning if you wish. Every command with your approval, every change undoable. With “Review first”, it proposes: you accept or refuse each piece before the disk changes. To fix, it proves: the tests of the file before and after, those Test Radar knows as unstable or slow pointed out." chemin: "/ai" ancre: "ia"}
     {icone: "insecte" titre: "Debugger" texte: "lldb-dap, GDB, debugpy, Rythme: breakpoints, stepping, values at the end of lines." chemin: "/tools" ancre: "essai"}
     {icone: "telecharger" titre: "Test build" texte: "Linux, Windows and macOS, built on every change." chemin: "/download" ancre: "essayer"}
-    {icone: "eclair" titre: "Huge files" texte: "A million lines in 468 ms, and a clear limit." chemin: "/performance" ancre: "taille"}
+    {icone: "eclair" titre: "Huge files" texte: "A million lines in @million ms, and a clear limit." chemin: "/performance" ancre: "taille"}
     {icone: "etincelle" titre: "Language servers" texte: "Live errors, help on hover, F12 and F2." chemin: "/features" ancre: "comprendre"}
     {icone: "curseur" titre: "Several carets" texte: "Ctrl+D, Alt+click: write in ten places at once." chemin: "/features" ancre: "editeur"}
     {icone: "branche" titre: "Git in the margin" texte: "Every change marked, before and after, undo." chemin: "/tools" ancre: "git-marge"}
@@ -1503,7 +1503,7 @@ es = {
     {icone: "cerveau" titre: "Agente autónomo" texte: "Una tarea hecha sola: encuentra las definiciones y los usos, y el código por su sentido si quieres. Cada comando con tu permiso, cada cambio se puede deshacer. Con «Revisar antes», propone: aceptas o rechazas cada parte antes de que cambie el disco. Para corregir, lo demuestra: los tests del archivo antes y después, con los que Test Radar sabe inestables o lentos señalados." chemin: "/ai" ancre: "ia"}
     {icone: "insecte" titre: "Depurador" texte: "lldb-dap, GDB, debugpy, Rythme: puntos de interrupción, paso a paso, valores al final de las líneas." chemin: "/tools" ancre: "essai"}
     {icone: "telecharger" titre: "Versión de prueba" texte: "Linux, Windows y macOS, compilada con cada cambio." chemin: "/download" ancre: "essayer"}
-    {icone: "eclair" titre: "Archivos enormes" texte: "Un millón de líneas en 468 ms, y un límite claro." chemin: "/performance" ancre: "taille"}
+    {icone: "eclair" titre: "Archivos enormes" texte: "Un millón de líneas en @million ms, y un límite claro." chemin: "/performance" ancre: "taille"}
     {icone: "etincelle" titre: "Servidores de lenguaje" texte: "Errores en directo, ayuda al pasar el ratón, F12 y F2." chemin: "/features" ancre: "comprendre"}
     {icone: "curseur" titre: "Varios cursores" texte: "Ctrl+D, Alt+clic: escribir en diez sitios a la vez." chemin: "/features" ancre: "editeur"}
     {icone: "branche" titre: "Git en el margen" texte: "Cada cambio marcado, el antes y el después, deshacer." chemin: "/tools" ancre: "git-marge"}

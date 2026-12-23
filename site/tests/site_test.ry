@@ -13,6 +13,7 @@ use ../client/reglages
 use ../client/perdu
 use ../pages as site_pages
 use ../contenu
+use ../mesures
 use ../textes
 
 test "the home page answers in French, English and Spanish"
@@ -419,8 +420,8 @@ test "the performance page shows real measures next to the targets, in three lan
   assert(fr.contains("Des chiffres, pas seulement des promesses.") "the title in French")
   assert(fr.contains("Interface dessinée") "the time to draw the interface")
   assert(fr.contains("un million de lignes") "the file of a million lines")
-  assert(fr.contains("commit 512c57d") "the version that was measured")
-  assert(fr.contains("--p: 8%") "the bar against the target")
+  assert(fr.contains("commit {mesures.dernieres.commit}") "the version that was measured")
+  assert(fr.contains("--p: {mesures.cartes("fr" textes.textes("fr") mesures.dernieres)[0].part}%") "the bar against the target")
   assert(client.get("/en/performance").body.contains("Numbers, not just promises.") "in English")
   assert(client.get("/es/performance").body.contains("Cifras, no solo promesas.") "in Spanish")
 end
@@ -475,6 +476,99 @@ test "the performance page shows the opening time by file size, in three languag
     assert_eq(len(t.tailles) 4)
     assert(t.tailles[3].refus "the biggest file is refused")
     assert(t.tailles[3].message.contains("64") "with the real limit")
+  end
+end
+
+# Measures made up for the tests: easy to tell in a text.
+fausses = {
+  version: "1.2.3" commit: "abcdef0" date: "2027-02-01" lancements: 7
+  machine: {systeme: "Linux x86_64" processeur: "Processor 9" coeurs: 4 github: true}
+  programme: 73400320
+  ouvertures: [
+    {nom: "vide" ms: 400 memoire: 190}
+    {nom: "l10k" ms: 421 memoire: 196 octets: 524288}
+    {nom: "l100k" ms: 450 memoire: 201 octets: 5767168}
+    {nom: "l1m" ms: 1234 memoire: 1259 octets: 56402680}
+    {nom: "l3m" ms: 405 memoire: 191 octets: 173652676}
+  ]
+  scenarios: [
+    {nom: "vide" memoire: 181 repos: 0.0}
+    {nom: "petit" memoire: 186 repos: 0.2 touche: 9.5 p50: 2.9 p95: 4.25}
+    {nom: "f5" memoire: 260 repos: 0.0 touche: 12.0 p50: 3.0 p95: 6.0}
+    {nom: "f50" memoire: 800 repos: 0.0 touche: 13.0 p50: 3.1 p95: 7.0}
+    {nom: "minifie" memoire: 300 repos: 0.0 touche: 14.0 p50: 3.2 p95: 8.0}
+    {nom: "ligne50" memoire: 900 repos: 0.0 touche: 15.0 p50: 3.3 p95: 9.0}
+    {nom: "depot" memoire: 200 repos: 0.4}
+  ]
+}
+
+test "the figures are written as each language writes them"
+  assert_eq(mesures.nombre("fr" 25.62) "26")
+  assert_eq(mesures.nombre("fr" 5.52) "5,5")
+  assert_eq(mesures.nombre("en" 5.52) "5.5")
+  assert_eq(mesures.nombre("fr" 9.96) "10")
+  assert_eq(mesures.nombre("es" 0) "0")
+  assert_eq(mesures.nombre("en" 1234567) "1,234,567")
+  assert_eq(mesures.nombre("fr" 1234) "1 234")
+  assert_eq(mesures.nombre("es" 1234) "1234")
+  assert_eq(mesures.nombre("es" 12345) "12 345")
+  assert_eq(mesures.date("fr" "2027-02-01") "1er février 2027")
+  assert_eq(mesures.date("en" "2026-12-23") "December 23, 2026")
+  assert_eq(mesures.date("es" "2026-12-09") "9 de diciembre de 2026")
+end
+
+fn lignes_repos(l t) = mesures.lignes(l t fausses)[1][2]
+
+test "the performance texts take every figure from the measures"
+  for l in ["fr" "en" "es"] do
+    t = textes.textes(l)
+    cartes = mesures.cartes(l t fausses)
+    assert_eq(cartes.map(fn(c) = c.valeur) ["400" mesures.nombre(l 1234) "190" mesures.nombre(l 1259) "70"])
+    assert_eq(cartes[0].part 20)
+    assert(cartes[0].detail.contains(" 5 ") "five times faster than the target")
+    assert(cartes[1].detail.contains("54 ") "the size of the file")
+    tailles = mesures.tailles(l t fausses)
+    assert_eq(tailles.echelle_ms 1300)
+    assert_eq(tailles.echelle_mo 1300)
+    assert_eq(tailles.tailles.map(fn(x) = x.ms) [421 450 1234 0])
+    assert_eq(tailles.tailles[2].temps mesures.nombre(l 1234))
+    assert_eq(tailles.tailles[2].memoire mesures.nombre(l 1259))
+    assert_eq(lignes_repos(l t) (if l == "en" then "0.2%" else "0,2 %"))
+    assert(tailles.tailles[0].note.contains("190") "the memory of the empty window")
+    assert(tailles.tailles[1].note.contains("421") "the time of the file before")
+    assert(tailles.tailles[3].message.contains("165.6") "the size as VYRON says it")
+    assert(tailles.reference.contains(" 7 ") and tailles.reference.contains("1.2.3 (commit abcdef0)") "what was measured")
+    lignes = mesures.lignes(l t fausses)
+    assert_eq(len(lignes) 7)
+    assert(lignes.all(fn(x) = len(x) == len(t.travail.colonnes)) "a cell for each column")
+    assert_eq(lignes[0].drop(3) ["—" "—" "—"])
+    assert_eq(lignes[1].drop(4) [mesures.nombre(l 2.9) + " ms" mesures.nombre(l 4.25) + " ms"])
+    origine = mesures.origine(l t fausses)
+    assert(origine.contains("GitHub") and origine.contains("Processor 9, 4 ") "the machine, and whose")
+    chez_soi = mesures.origine(l t {..fausses machine: {..fausses.machine github: false processeur: ""}})
+    assert(not chez_soi.contains("GitHub") and chez_soi.contains("x86_64, 4 ") "a machine without a name")
+    tout = cartes.map(fn(c) = c.nom + c.detail) + tailles.tailles.map(fn(x) = x.message + x.note) + [tailles.reference origine chez_soi mesures.lead(l t fausses)]
+    for texte in tout do assert(not texte.contains("@") "a figure is missing: {texte}") end
+    for lent in [1500 3000] do
+      vide = {..fausses.ouvertures[0] ms: lent}
+      carte = mesures.cartes(l t {..fausses ouvertures: [vide] + fausses.ouvertures.drop(1)})[0]
+      assert(not carte.detail.contains("@") "a slower machine")
+      assert_eq(carte.part lent // 20)
+    end
+  end
+end
+
+test "the pages show the measures of the file, and the table of VYRON at work"
+  m = mesures.dernieres
+  for l in ["fr" "en" "es"] do
+    page = client.get(textes.lien(l "/performance")).body
+    t = textes.textes(l)
+    assert(page.contains(mesures.date(l m.date)) "the day of the measures")
+    for ligne in mesures.lignes(l t m) do for c in ligne do assert(page.contains(c) "{l}: {c}") end end
+    million = mesures.nombre(l m.ouvertures.find(fn(o) = o.nom == "l1m").unwrap.ms) + " ms"
+    accueil = client.get(textes.lien(l "/")).body
+    assert(accueil.contains(million) "the home page announces the same time")
+    assert(not accueil.contains("@million") "written")
   end
 end
 

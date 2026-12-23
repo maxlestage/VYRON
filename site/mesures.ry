@@ -1,0 +1,117 @@
+# The measures of VYRON, as the performance page shows them. They are read
+# from mesures.json, which scripts/mesures-site.py writes: the CI makes it
+# again for each build, and the site is published with the last one
+# (.github/workflows/pages.yml). No figure is written in the texts: they
+# say `@name` where one goes.
+
+## The measures of the last build.
+dernieres = unwrap(parse_json(unwrap(read("mesures.json"))))
+
+## What the interface aims at: to be there in less than two seconds.
+objectif_ms = 2000
+
+mois = {
+  fr: ["janvier" "février" "mars" "avril" "mai" "juin" "juillet" "août" "septembre" "octobre" "novembre" "décembre"]
+  en: ["January" "February" "March" "April" "May" "June" "July" "August" "September" "October" "November" "December"]
+  es: ["enero" "febrero" "marzo" "abril" "mayo" "junio" "julio" "agosto" "septiembre" "octubre" "noviembre" "diciembre"]
+}
+
+fn _milliers(chiffres separateur) = reverse(chunks(reverse(chiffres) 3).join(reverse(separateur)))
+
+## A number as the language writes it: at most one decimal, none past ten.
+## Spanish separates the thousands from five digits on.
+fn nombre(lang x) = do
+  dixiemes = floor(x * 10 + 0.5)
+  [entier reste] = if x >= 10 then [floor(x + 0.5) 0] else [dixiemes // 10 dixiemes % 10]
+  ecrit = if lang == "es" and entier < 10000 then text(entier) else _milliers(text(entier) (if lang == "en" then "," else " "))
+  if reste == 0 then ecrit else ecrit + (if lang == "en" then "." else ",") + text(reste)
+end
+
+## Bytes in mebibytes, the way VYRON counts the size of a file.
+fn mo(octets) = octets / 1048576
+
+## "2026-12-23" as the language writes a date.
+fn date(lang jour) = do
+  [a m j] = jour.split("-").map(fn(p) = unwrap(parse_int(p)))
+  match lang
+    "en" -> "{mois.en[m - 1]} {j}, {a}"
+    "es" -> "{j} de {mois.es[m - 1]} de {a}"
+    _ -> (if j == 1 then "1er" else text(j)) + " {mois.fr[m - 1]} {a}"
+  end
+end
+
+## A text with its figures: `@name` becomes the one of this name.
+fn dire(modele valeurs) = valeurs.fold(modele fn(s [nom valeur]) = replace(s "@" + nom valeur))
+
+fn _nommee(liste nom) = unwrap(liste.find(fn(x) = x.nom == nom))
+
+fn _objectif(lang t ms) = do
+  fois = objectif_ms / ms
+  if fois >= 2 then dire(t.mesure_atteint_fois [["fois" text(floor(fois))]]) else if fois >= 1 then t.mesure_atteint else t.mesure_manque
+end
+
+## The five figures at the top.
+fn cartes(lang t m) = do
+  vide = _nommee(m.ouvertures "vide")
+  million = _nommee(m.ouvertures "l1m")
+  c = t.mesure_cartes
+  [
+    {valeur: nombre(lang vide.ms) unite: "ms" nom: c.interface detail: _objectif(lang t vide.ms) part: floor(vide.ms * 100 / objectif_ms + 0.5)}
+    {valeur: nombre(lang million.ms) unite: "ms" nom: c.million detail: dire(c.million_detail [["poids" nombre(lang mo(million.octets))]]) part: 0}
+    {valeur: nombre(lang vide.memoire) unite: t.taille.mo nom: c.memoire detail: c.memoire_detail part: 0}
+    {valeur: nombre(lang million.memoire) unite: t.taille.mo nom: c.memoire_million detail: c.memoire_million_detail part: 0}
+    {valeur: nombre(lang mo(m.programme)) unite: t.taille.mo nom: c.programme detail: c.programme_detail part: 0}
+  ]
+end
+
+## The end of a bar: a round number above every value.
+fn _echelle(valeurs) = (floor(valeurs.fold(0 max) / 100) + 1) * 100
+
+## What the island of the file sizes shows.
+fn tailles(lang t m) = do
+  lues = m.ouvertures.filter(fn(o) = o.nom != "vide")
+  valeurs = [
+    ["vide" nombre(lang _nommee(m.ouvertures "vide").memoire)]
+    ["avant" nombre(lang _nommee(m.ouvertures "l10k").ms)]
+    # As VYRON says it: one decimal, after a dot.
+    ["trop" text(round(mo(_nommee(m.ouvertures "l3m").octets) 1))]
+    ["n" nombre(lang m.lancements)]
+    ["version" m.version]
+    ["commit" m.commit]
+  ]
+  {..t.taille
+    echelle_ms: _echelle(lues.map(fn(o) = o.ms))
+    echelle_mo: _echelle(lues.map(fn(o) = o.memoire))
+    reference: dire(t.taille.reference valeurs)
+    tailles: t.taille.tailles.map(fn(x)
+      o = _nommee(lues x.cle)
+      {nom: x.nom poids: nombre(lang mo(o.octets)) + " " + t.taille.mo refus: x.refus ms: (if x.refus then 0 else o.ms) mo: o.memoire temps: nombre(lang o.ms) memoire: nombre(lang o.memoire) message: dire(x.message valeurs) note: dire(x.note valeurs)}
+    end)}
+end
+
+fn _case(lang ligne cle unite) = match ligne.get(cle)
+  Some(x) -> nombre(lang x) + (if unite == "%" and lang == "en" then "%" else " " + unite)
+  None -> "—"
+end
+
+## The table of VYRON at work: a name, then one cell a column.
+fn lignes(lang t m) = t.travail.lignes.map(fn([nom libelle])
+  s = _nommee(m.scenarios nom)
+  [libelle _case(lang s "memoire" t.taille.mo) _case(lang s "repos" "%") _case(lang s "touche" "ms") _case(lang s "p50" "ms") _case(lang s "p95" "ms")]
+end)
+
+## How the opening times were taken.
+fn lead(lang t m) = dire(t.mesure_lead [["n" nombre(lang m.lancements)]])
+
+## The time of the million lines, for the texts that announce it.
+fn annonce(lang m texte) = dire(texte [["million" nombre(lang _nommee(m.ouvertures "l1m").ms)]])
+
+## Which build was measured, where and when.
+fn origine(lang t m) = dire((if m.machine.github then t.mesure_note_ci else t.mesure_note) [
+  ["version" m.version]
+  ["commit" m.commit]
+  ["systeme" m.machine.systeme]
+  ["processeur" (if m.machine.processeur == "" then "" else m.machine.processeur + ", ")]
+  ["coeurs" text(m.machine.coeurs)]
+  ["date" date(lang m.date)]
+])

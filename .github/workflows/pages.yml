@@ -3,7 +3,8 @@ name: Website
 # Publishes the site on GitHub Pages, exported to static files behind /VYRON
 # (scripts/export-pages.sh): every page in French, English and Spanish, the
 # islands (run in the browser), the PWA. Needs, once, in Settings → Pages →
-# Source: "GitHub Actions".
+# Source: "GitHub Actions". Its performance page shows the measures of the
+# last build (the Measures job of ci.yml).
 
 on:
   push:
@@ -11,6 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
   pages: write
   id-token: write
@@ -44,6 +46,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: The measures of the last build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/mesures-publiees.sh
       - name: Rythme and Facile
         run: |
           curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh

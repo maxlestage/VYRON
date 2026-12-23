@@ -41,7 +41,7 @@ Pour chacune : son rôle, sa taille (code, et tests à part quand il y en a), ce
 - Cible : rester le socle. La déclaration des textes vérifiée contre les fichiers de langue (ou générée depuis eux) ; les commandes regroupées par domaine quand B-03 les répartit. Les outils peuvent rester tant qu'ils sont partagés : à revoir après B-05.
 
 **`vyron-editor`** · le moteur de texte : corde équilibrée, sélections, édition, annuler · 7 476 lignes, 83 tests.
-- Va bien : aucune dépendance ; tenu par des tests ; supporte une ligne de 58 millions de caractères depuis A-01. Depuis B-09, `Buffer` garde l'état (texte, sélections, lecture seule) dans `buffer.rs`, et chaque famille a son module dans `buffer/` : l'historique, les curseurs multiples, les déplacements, la frappe, les remplacements, la recherche, les lignes, les commentaires, la casse, les mots, les paragraphes. Aucun fichier au-dessus de 1 000 lignes.
+- Va bien : aucune dépendance ; tenu par des tests ; supporte une ligne de 65 millions de caractères depuis A-01. Depuis B-09, `Buffer` garde l'état (texte, sélections, lecture seule) dans `buffer.rs`, et chaque famille a son module dans `buffer/` : l'historique, les curseurs multiples, les déplacements, la frappe, les remplacements, la recherche, les lignes, les commentaires, la casse, les mots, les paragraphes. Aucun fichier au-dessus de 1 000 lignes.
 - Cible : inchangée. Une nouvelle action va dans le module de sa famille.
 
 **`vyron-git`** · Git par le programme `git` du système · 3 688 lignes, 32 tests. Va bien : couche basse propre, mode restreint (A-06) appliqué à un seul endroit. Cible : inchangée.

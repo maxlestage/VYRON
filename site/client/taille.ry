@@ -36,8 +36,8 @@ fn view(etat) = do
       end))
       div({class: "tl-result" "aria-live": "polite"}, [
         if x.refus then div({class: "tl-refus"}, [span({class: "tl-ico" "aria-hidden": "true"}, ["⚠"]) span([x.message])])
-        else _barre("time" t.temps text(x.ms) "ms" largeur(x.ms t.echelle_ms))
-        _barre("mem" t.memoire text(x.mo) t.mo largeur(x.mo t.echelle_mo))
+        else _barre("time" t.temps x.temps "ms" largeur(x.ms t.echelle_ms))
+        _barre("mem" t.memoire x.memoire t.mo largeur(x.mo t.echelle_mo))
         p({class: "tl-note"}, [x.note])
       ])
       p({class: "tl-ref"}, [t.reference])

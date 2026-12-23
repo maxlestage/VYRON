@@ -1,0 +1,96 @@
+{
+  "version": "0.1.0",
+  "commit": "76cc14d",
+  "date": "2026-12-23",
+  "lancements": 5,
+  "machine": {
+    "systeme": "Linux x86_64",
+    "processeur": "Intel Xeon",
+    "coeurs": 4,
+    "github": false
+  },
+  "programme": 69021200,
+  "ouvertures": [
+    {
+      "nom": "vide",
+      "ms": 247,
+      "memoire": 190
+    },
+    {
+      "nom": "l10k",
+      "ms": 260,
+      "memoire": 196,
+      "octets": 523938
+    },
+    {
+      "nom": "l100k",
+      "ms": 267,
+      "memoire": 201,
+      "octets": 5440184
+    },
+    {
+      "nom": "l1m",
+      "ms": 344,
+      "memoire": 260,
+      "octets": 56402680
+    },
+    {
+      "nom": "l3m",
+      "ms": 246,
+      "memoire": 190,
+      "octets": 173652676
+    }
+  ],
+  "scenarios": [
+    {
+      "nom": "vide",
+      "memoire": 193.0,
+      "repos": 0.0
+    },
+    {
+      "nom": "petit",
+      "memoire": 184.0,
+      "repos": 0.2,
+      "touche": 38.1,
+      "p50": 3.7,
+      "p95": 3.9
+    },
+    {
+      "nom": "f5",
+      "memoire": 193.0,
+      "repos": 0.0,
+      "touche": 38.7,
+      "p50": 3.9,
+      "p95": 4.9
+    },
+    {
+      "nom": "f50",
+      "memoire": 247.0,
+      "repos": 0.0,
+      "touche": 39.1,
+      "p50": 4.0,
+      "p95": 7.2
+    },
+    {
+      "nom": "minifie",
+      "memoire": 187.0,
+      "repos": 0.0,
+      "touche": 37.0,
+      "p50": 3.6,
+      "p95": 4.4
+    },
+    {
+      "nom": "ligne50",
+      "memoire": 258.0,
+      "repos": 0.0,
+      "touche": 23.5,
+      "p50": 3.8,
+      "p95": 31.4
+    },
+    {
+      "nom": "depot",
+      "memoire": 188.0,
+      "repos": 0.0
+    }
+  ]
+}

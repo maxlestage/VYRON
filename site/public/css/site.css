@@ -1290,6 +1290,10 @@ button.mg-mark:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1
 .cmp td { color: var(--muted); }
 .cmp .ours { color: var(--text); background: linear-gradient(180deg, rgba(139,92,255,.12), rgba(124,248,255,.05)); font-weight: 600; }
 .cmp thead .ours { color: var(--cyan); }
+.cmp-wrap:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.section-measures .cmp-wrap { margin-top: 18px; }
+.cmp-measures tbody th { white-space: normal; min-width: 220px; }
+.cmp-measures td { color: var(--text); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .section-suite .note { margin-top: 22px; }
 
 .section-everywhere .place h3 { font-size: 1.02rem; }
