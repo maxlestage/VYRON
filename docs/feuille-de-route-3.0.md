@@ -2,6 +2,8 @@
 
 *VYRON — The IDE that understands your code.*
 
+> Depuis le 23/12/2026, ce qui reste ici (D-01 et D-02) se fait dans [la feuille de route 4.0](feuille-de-route-4.0.md) : les agents externes en phase 0, le travail par SSH à la fin de la phase 1.
+
 Cette feuille de route suit [l'audit du 20/12/2026](audit-2026-12.md), demandé par le propriétaire après la feuille de route 2.0 (toute faite, sauf A-18 et C-02, écartés). Sa ligne : **consolider avant d'ajouter**. Rien de nouveau n'entre ici s'il ne sert pas à comprendre le code, à le garder sain dans la durée, ou à rendre sûr ce qui existe.
 
 Ordre : étape A (confiance), puis B (architecture), puis C (comprendre le code), puis D (s'ouvrir). Dans une étape, les points se font dans l'ordre. Un gros point se découpe en étapes, notées dans le point. Chaque point dit ce qui prouvera qu'il est fait ; on mesure ou on reproduit avant, puis après, et chaque correction a son test de non-régression. Les mesures vont dans le journal en bas de ce document.

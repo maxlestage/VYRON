@@ -1,0 +1,443 @@
+# VYRON 4.0 — feuille de route
+
+*VYRON — Beyond the IDE.*
+
+**Où on en est** : 0/15 de vos premiers travaux · **en cours** : P0-01 · **ensuite** : P0-02. *Cette ligne change avec chaque ligne du journal, en bas.*
+
+Cette feuille de route suit [la vision de la plateforme](architecture/vision-plateforme.md), votre document du 23/12/2026. Il décide de l'ambition, des domaines, des règles et de l'ordre des phases ; cette page le découpe en travaux assez petits pour être faits, prouvés et livrés un par un. Sa ligne : **faire évoluer ce qui existe, jamais réécrire**.
+
+**Et la 3.0 ?** Elle n'est pas remplacée. La phase 0 termine la 3.0, sauf D-02 (le travail par SSH, c'est-à-dire sur une autre machine), fait en fin de phase 1 : [sa feuille de route](feuille-de-route-3.0.md) reste ouverte pour ce seul point jusqu'à P1-12. D-01 y est coché en même temps qu'ici. La 4.0 proprement dite commence à la phase 1.
+
+## Comment lire cette page
+
+- **Un code** : `P0-01` est le premier point de la phase 0. Ce n'est pas la « priorité P0 » de votre document, qui classait des crates.
+- **La taille** est un ordre de grandeur, pas un délai : *petite*, une séance de travail ; *moyenne*, quelques séances. Aucune date n'est promise.
+- **L'ordre** : les phases dans l'ordre, et les points dans l'ordre à l'intérieur d'une phase. Un défaut qui fait perdre quelque chose passe toujours devant. Comme vous l'avez écrit, certaines phases pourront avancer en parallèle une fois leurs fondations stables ; la page le dira à ce moment-là.
+
+**Vaut pour chaque point, sans être répété** : on mesure ou on reproduit avant, puis après ; chaque correction a son test ; les textes et le guide sont à jour en français, anglais et espagnol ; la CI est verte sur Linux, Windows et macOS ; une ligne s'ajoute au journal, en bas. Quand un point fixe un contrat, une page courte l'explique dans `docs/`, écrite avec lui et jamais à sa place.
+
+### Les mots de cette page
+
+Crate, couche, contrat, événement, bac à sable, artefact et P95 sont expliqués [au début de la vision](architecture/vision-plateforme.md#quelques-mots-une-fois-pour-toutes). S'y ajoutent :
+
+- **Commit** : un enregistrement daté des changements, dans Git. **Publier** l'envoie sur le site Git.
+- **CI** : les contrôles automatiques lancés à chaque envoi. « Verte » veut dire que tout est passé.
+- **Workflow**, ou **pipeline** : un enchaînement d'étapes automatiques. Ici, « workflow » pour ceux de VYRON, « pipeline » pour ceux des sites Git.
+- **Jeton** : une clé d'accès, créée sur un site, qui remplace votre mot de passe.
+- **Trousseau** : le coffre à mots de passe de votre ordinateur.
+- **Index** : un répertoire préparé d'avance, qui évite de tout relire à chaque recherche.
+- **SQLite** : une petite base de données rangée dans un seul fichier, sans serveur.
+- **LFS** : la façon qu'a Git de garder les très gros fichiers à part.
+- **MCP** : une façon commune de brancher des outils sur une IA.
+
+## Vos quinze premiers travaux, et leurs nouveaux codes
+
+Dans la 3.0, D-02 désigne déjà le travail par SSH. Vos quinze travaux ont donc reçu d'autres codes.
+
+| Dans votre document | Ici | Fait |
+|---|---|---|
+| D-01 · Protocole des agents externes | P0-09, P0-10, P0-11 (le D-01 de la 3.0) | En partie |
+| D-02 · Architecture officielle | La vision ; chaque nouvelle brique entre dans le schéma vérifié avec son point | Quand vous aurez confirmé la vision |
+| D-03 · Contrats de `vyron-platform-core` | P1-02, P1-07, P1-09 | Non |
+| D-04 · Événements de `vyron-event-bus` | P1-03, P1-04, P1-08 | Non |
+| D-05 · Test des dépendances | Existe déjà ; complété en P1-09 | En partie |
+| D-06 · Context Builder | P2-01, P2-02 | Non |
+| D-07 · Les cinq niveaux d'autonomie | P2-07 à P2-12 (le niveau 4 s'ouvre avec P2-10, P2-11 et P2-12), puis P2-18 pour le niveau 5 | Non |
+| D-08 · Orchestrateur multi-agents | P2-18 | Non |
+| D-09 · Isolation des missions | P2-09 à P2-12 | Non |
+| D-10 · Moteur de workflows | P3-01, P3-02, P3-03 | Non |
+| D-11 · Format des workflows | P3-01 | Non |
+| D-12 · Build Center et Test Center | P3-10, P3-11, P3-12 | Non |
+| D-13 · SDK et API d'extensions | P4-01, P4-02 | En partie |
+| D-14 · Identity et Collaboration | Phase 5 | Non |
+| D-15 · Serveur et ses interfaces | Phases 6 et 7 | Non |
+
+## Phase 0 : terminer ce qui est ouvert
+
+Finir la 3.0, corriger ce qui peut vous nuire, préparer une première version.
+
+**Critère de sortie, le vôtre** : aucun problème critique connu dans les parcours principaux. *Ce qui le prouvera* : P0-01 à P0-13 cochés, et la suite de tests complète verte sur les trois systèmes. P0-14 et P0-15 s'ajoutent à votre critère, parce qu'une première version en a besoin : un programme qu'on peut reconnaître, et un chemin de publication déjà parcouru. P0-16 à P0-21 ne retiennent pas la sortie ; ils peuvent avancer à côté de la phase 1.
+
+**L'ordre** : D-01, votre premier travail, passe après P0-01, déjà commencé à votre demande, et après les défauts P0-02 à P0-08, parce que les agents externes s'appuient sur les mêmes garde-fous. La suite des projets en ligne vient ensuite ; votre décision 2 peut l'avancer.
+
+### En cours
+
+- [ ] **P0-01 · Projets en ligne : ouvrir, modifier, publier sans cloner.** *Ce qui change* : vous donnez l'adresse d'un dépôt GitHub, GitLab, Gitea ou Forgejo ; il s'ouvre, vous modifiez, vous publiez sur une nouvelle branche après avoir relu. VYRON garde une copie légère sur l'ordinateur : ce qui n'est pas publié n'existe que là, et l'écran le dit. *Déjà là* : l'étude est faite, le travail est commencé. *Fait quand* : les essais automatiques passent avec un faux serveur, le jeton n'apparaît dans aucun fichier ni journal, et une publication à la main réussit sur chaque type de site. Il faudra vos comptes, ou des comptes d'essai ; sans eux, le point reste ouvert et le site concerné est marqué « non essayé ». *Taille* : moyenne, déjà découpée.
+
+### Ce qui peut vous nuire aujourd'hui
+
+- [ ] **P0-02 · Rien ne s'exécute dans un dossier non approuvé.** *Ce qui change* : la promesse du guide devient vraie partout. L'agent, Test Radar, Performance Observatory, Build Flow, les carnets de calcul, Game Studio et Model Studio refusent de lancer quoi que ce soit tant que vous n'avez pas fait confiance au dossier. Faire confiance à un dossier très large (votre dossier personnel, un disque) ne vaut plus pour chaque dépôt qu'il contient ; un projet en ligne demande toujours sa propre confiance. Enfin, l'agent demande avant d'écrire les fichiers de CI de Forgejo, de Gitea et des autres services, et plus seulement ceux de GitHub et GitLab. *Déjà là* : Git, les tâches, le débogueur et les serveurs de langage refusent déjà. *Fait quand* : un test ouvre un dossier piégé, essaie chaque chemin qui lance un programme, dont la porte commune vers le terminal, et ne trouve aucune trace d'exécution ; un autre approuve le dossier parent, y ouvre un autre dépôt et vérifie que rien ne s'exécute ; un troisième vérifie que l'agent demande pour chaque fichier de CI que Visual Pipeline sait lire ; un nouvel outil qui oublie la question fait échouer la CI ; le guide est corrigé. *Taille* : moyenne.
+- [ ] **P0-03 · Vos secrets ne partent plus chez un modèle, par aucun chemin.** *Ce qui change* : la modification par l'IA, la complétion en ligne, le message de commit, la relecture par l'IA, l'explication du terminal, la traduction de code, Security Scanner, Database Studio et tous les autres outils qui posent une question au modèle masquent les mots de passe et les clés avant l'envoi. Aujourd'hui ils envoient le texte tel quel, et le fournisseur proposé par défaut est en ligne. Un fichier privé (`.env`, clé) demande votre accord. *Déjà là* : le masquage, utilisé par l'assistant, l'agent et la recherche par le sens. *Fait quand* : toutes les demandes passent par un seul endroit, un test met un faux secret dans chaque chemin et ne le retrouve dans aucun envoi, et le texte rendu par l'IA ne remplace jamais un vrai secret par des points. *Taille* : moyenne.
+- [ ] **P0-04 · « Arrêter » arrête vraiment.** *Ce qui change* : sous Windows, arrêter une commande de l'agent arrête aussi ce qu'elle a lancé ; aujourd'hui l'agent peut rester bloqué. Les fenêtres noires qui risquent de clignoter à chaque commande n'apparaissent plus : l'arrêt lui-même, Test Radar, Performance Observatory et Code Playground sont corrigés de la même façon. *Déjà là* : la bonne façon d'arrêter existe dans `vyron-core`, l'agent ne s'en sert pas. *Fait quand* : le test qui lance un programme, puis un autre dedans, et les arrête tous les deux passe sous Windows, macOS et Linux ; ce point ajoute pour cela `vyron-core` et `vyron-agent` aux essais lancés sous Windows et macOS. Un autre test vérifie que chaque programme lancé sous Windows l'est sans fenêtre. *Taille* : moyenne.
+- [ ] **P0-05 · Ce que l'agent change ou efface se retrouve.** *Ce qui change* : l'état d'avant de chaque fichier touché par l'agent est gardé sur le disque. Vous pouvez revenir en arrière même après avoir fermé VYRON. Aujourd'hui un fichier que Git ne connaît pas, effacé par l'agent, est perdu à la fermeture. *Déjà là* : le retour en arrière en mémoire, et l'historique local des fichiers enregistrés (Code Timeline). *Fait quand* : un test fait effacer un fichier par l'agent, relance VYRON et le retrouve intact. *Taille* : petite.
+- [ ] **P0-06 · Un fichier d'état abîmé ne fait plus tout oublier.** *Ce qui change* : les dossiers récents, les onglets et la confiance accordée survivent à une coupure pendant l'écriture. Si le fichier est illisible, VYRON reprend la copie d'avant et vous le dit. *Déjà là* : l'écriture sûre, déjà employée pour vos documents. *Fait quand* : un test coupe l'écriture en deux et retrouve l'état précédent, avec un message. Avant de toucher au format, des exemples de tous les fichiers que VYRON écrit aujourd'hui (état, journal, santé, historique des tests, index) sont gardés dans les tests : P1-01 en aura besoin. Si un point précédent change déjà un de ces formats, il garde l'exemple lui-même. *Taille* : petite.
+- [ ] **P0-07 · Une mise à jour ratée laisse l'ancien VYRON en place.** *Ce qui change* : sous Windows, si le nouveau programme ne peut pas prendre sa place, l'ancien revient. Aujourd'hui le raccourci pourrait ne plus rien ouvrir. *Déjà là* : la mise à jour signée et le renommage. *Fait quand* : un test sous Windows fait échouer la dernière étape, et VYRON démarre encore ; ce point ajoute pour cela `vyron-update` aux essais lancés sous Windows. *Taille* : petite.
+- [ ] **P0-08 · Plus de valeur perdue ni de chiffre trompeur dans les vues.** *Ce qui change* : dans Database Studio, lancer un script n'abandonne plus sans rien dire les cellules modifiées, et un filtre fini par un commentaire ne cache plus la limite de la page. Performance Observatory n'affiche plus 0 comme une mesure. Decoder et Model Studio n'affichent plus une réponse périmée. Le comptage de Log Lens s'arrête à la demande. *Déjà là* : la liste écrite dans [défauts des vues](defauts-des-vues.md). *Fait quand* : chaque défaut est reproduit par un test, puis corrigé. La tâche rangée dans le mauvais projet est traitée en P1-03. *Taille* : moyenne.
+
+### Les agents externes (D-01)
+
+- [ ] **P0-09 · Les garde-fous.** *Ce qui change* : VYRON répond aux demandes d'un agent externe en vous posant la question, et ne le lance jamais dans un dossier non approuvé. Un agent externe est un programme ordinaire : rien ne l'oblige à demander. Il travaille donc dans une copie, et une phrase dit avant le premier lancement ce qu'elle protège (votre projet) et ce qu'elle ne protège pas (le reste de votre ordinateur, jusqu'aux murs de P2-10 à P2-12). *Déjà là* : le dialogue (`vyron-acp`) et la copie du projet (`vyron-agent`). *Fait quand* : un faux agent qui demande à VYRON d'écrire, de lancer une commande ou de lire un fichier privé reçoit un refus sans votre accord ; un faux agent qui écrit sans demander ne touche que la copie, et votre projet reste intact. *Taille* : moyenne.
+- [ ] **P0-10 · Le panneau.** *Ce qui change* : vous choisissez un agent, lui parlez dans le panneau de l'assistant, et relisez ses changements morceau par morceau. *Déjà là* : la relecture et le panneau de l'agent de VYRON. *Fait quand* : un parcours complet passe avec un faux agent, de la demande aux changements acceptés, y compris si l'agent plante au milieu. *Taille* : moyenne.
+- [ ] **P0-11 · Les réglages, le guide, et l'essai avec de vrais agents.** *Ce qui change* : vous ajoutez un agent déjà installé sans écrire de fichier. *Déjà là* : la fenêtre des préférences. *Fait quand* : au moins deux vrais agents, de deux fournisseurs différents, ont mené une tâche sur un projet d'essai ; ce qui n'a pas marché est corrigé ou écrit. Il faudra peut-être vos comptes chez eux. D-01 est alors coché. *Taille* : petite.
+
+### Les trois systèmes, à égalité
+
+- [ ] **P0-12 · La suite de tests tourne aussi sous Windows et macOS.** *Ce qui change* : les fichiers, Git, le terminal et le reste y sont essayés, et plus seulement compilés. *Déjà là* : 1 587 fonctions de test, lancées sous Linux ; ailleurs, `vyron-acp` seule, puis les crates ajoutées par P0-04 et P0-07, que ce point étend à toutes les autres. *Fait quand* : la suite passe sur les trois systèmes, crate après crate ; chaque test laissé de côté a sa raison écrite, et la liste ne peut que raccourcir. *Taille* : moyenne, une étape par groupe de crates.
+- [ ] **P0-13 · Un défaut connu ne peut plus passer inaperçu.** *Ce qui change* : un changement cassé sous Windows n'arrive plus sur la branche principale. Si une machine macOS manque, l'état dit clairement « pas vérifié sur macOS ». Les failles publiées dans les bibliothèques sont cherchées chaque jour. *Déjà là* : `cargo deny`, la vérification des failles, à chaque envoi. *Fait quand* : un envoi d'essai cassé sous Windows est refusé ; un essai sans machine macOS affiche « pas vérifié » ; le contrôle quotidien a tourné une fois tout seul ; et une version ne peut pas être fabriquée sans la vérification des failles. *Taille* : petite.
+
+### La première version, prête à partir
+
+- [ ] **P0-14 · Chaque programme dit exactement qui il est, et le site dit vrai.** *Ce qui change* : la fenêtre « À propos » et les rapports de bogue donnent le commit et la date ; aujourd'hui tous les paquets d'essai s'appellent « 0.1.0 ». Le site cesse d'annoncer un index de recherche qui n'existe pas et d'anciennes phases. *Déjà là* : les pages en trois langues. *Fait quand* : deux paquets différents ne portent plus le même nom, et chaque phrase du site sur l'état de VYRON est vérifiée dans le code ; ce que P0-21 ajoutera au débogueur n'y est plus annoncé avant d'exister. *Taille* : petite.
+- [ ] **P0-15 · La répétition générale.** *Ce qui change* : quand vous déciderez de publier, le chemin aura déjà été parcouru. *Déjà là* : la préparation (`scripts/release.sh`), la fabrication des installateurs et la signature des mises à jour, jamais déclenchées par une vraie version. *Fait quand* : avec une clé d'essai et un faux site de téléchargement, une version A s'installe puis devient la version B sur les trois systèmes, sans rien publier ; les notes de version sont écrites et relues. **Publier reste votre geste.** *Taille* : moyenne.
+
+### Ce qui peut suivre, sans retenir la sortie
+
+La suite des projets en ligne, que vous avez demandée, puis le débogueur.
+
+- [ ] **P0-16 · Publier sur la branche en cours et reprendre ce que d'autres ont changé.** *Ce qui change* : si la branche a bougé sur le serveur, VYRON fait entrer ces changements, montre les conflits et n'écrase rien. *Déjà là* : P0-01 et l'éditeur de conflits. *Fait quand* : les tests couvrent des changements séparés, les mêmes lignes, une branche réécrite et une branche protégée ; votre travail est copié à part avant toute reprise. *Taille* : moyenne.
+- [ ] **P0-17 · Choisir un projet dans la liste des vôtres.** *Ce qui change* : vous connectez un compte GitHub, GitLab ou Gitea et choisissez au lieu de taper une adresse. *Déjà là* : le trousseau du système et le client web unique. La crate `vyron-forge` naît ici : c'est son premier usage. *Fait quand* : une même série d'essais passe sur trois faux serveurs (refus, trop de demandes, plusieurs pages, renvoi vers une autre adresse) ; oublier un compte efface son jeton. *Taille* : moyenne.
+- [ ] **P0-18 · Retrouver et ranger ses projets en ligne.** *Ce qui change* : une fenêtre liste vos projets en ligne avec leur taille, les met à jour et les retire. Elle peut aussi récupérer l'historique complet quand vous le demandez, ce qui rend Hotspots, Knowledge Map et l'auteur de chaque ligne utilisables sur ces projets. *Déjà là* : les copies de P0-01, ouvertes sans leur historique. *Fait quand* : VYRON refuse de retirer un projet qui contient du travail non publié, y compris un document pas encore enregistré ; et après avoir récupéré l'historique d'un projet d'essai, Hotspots s'affiche. *Taille* : petite.
+- [ ] **P0-19 · Les très gros projets, et les très gros fichiers.** *Ce qui change* : on voit l'arborescence sans tout télécharger, on choisit ses dossiers, et l'on télécharge un fichier LFS quand on en a besoin. *Déjà là* : la technique a été essayée pendant l'étude, sauf pour LFS. *Fait quand* : une publication partielle ne perd aucun autre fichier, et un fichier non téléchargé n'est jamais montré comme vide. *Taille* : moyenne.
+- [ ] **P0-20 · Bitbucket et Azure DevOps.** *Ce qui change* : les projets d'entreprise s'ouvrent comme les autres. *Déjà là* : la série d'essais de P0-17. *Fait quand* : elle passe pour ces sites, et une publication à la main réussit sur chacun. Il faudra vos comptes, ou des comptes d'essai ; sans eux, le point reste ouvert et le site concerné est marqué « non essayé ». *Taille* : moyenne.
+- [ ] **P0-21 · Le débogueur tient ce que le site promet.** *Ce qui change* : il s'arrête quand le programme plante, utilise l'environnement Python du projet et accepte des arguments. *Déjà là* : l'affichage d'un arrêt sur erreur ; les carnets de calcul savent déjà trouver cet environnement. *Fait quand* : les vrais débogueurs de la CI s'arrêtent sur une erreur en Python et en C++, avec un argument donné ; `debugpy`, le débogueur de Python, est ajouté à la CI, qui n'essaie aujourd'hui que C et Rythme. *Taille* : petite.
+
+La création d'une demande de fusion depuis VYRON, dernière étape des projets en ligne, rejoint la revue de code (P5-06). **Le travail par SSH** (D-02 de la 3.0) est placé en fin de phase 1 : P1-11 et P1-12.
+
+## Phase 1 : les fondations
+
+Que les parties de VYRON se parlent par des contrats communs. Peu de choses se verront, mais chaque point corrige un défaut réel ou sert au suivant.
+
+**Critère de sortie, le vôtre** : les domaines communiquent sans dépendances circulaires. C'est déjà vrai aujourd'hui ; on y ajoute donc une preuve : *changer de projet pendant une tâche ne range plus rien au mauvais endroit, et tout ce qui écrit un fichier passe par la même porte.* Le travail par SSH (P1-11 et P1-12) n'en fait pas partie : il termine la 3.0.
+
+Un écart avec votre liste : le passage d'une version à l'autre de vos données vient en premier, car les points suivants changent ces fichiers.
+
+- [ ] **P1-01 · Vos données suivent les nouvelles versions.** *Ce qui change* : mettre VYRON à jour ne perd ni état, ni journal, ni index ; une donnée écrite par une version plus récente est refusée avec une phrase claire, jamais effacée. *Déjà là* : un numéro de version dans la mémoire du projet et les mises à jour, pas ailleurs. *Fait quand* : des fichiers d'exemple écrits par la version d'aujourd'hui (gardés depuis P0-06) restent lisibles, y compris après chacun des points qui suivent. *Taille* : moyenne.
+- [ ] **P1-02 · Un projet a une identité.** *Ce qui change* : déplacer ou renommer un dossier ne fait plus perdre sa courbe de santé, l'historique de ses tests ni son index. *Déjà là* : ces fichiers, nommés d'après le chemin du dossier. La crate `vyron-platform-core` naît ici, avec `ProjectId` seulement ; un projet en ligne y est reconnu par son serveur, son dépôt et sa branche. *Fait quand* : un test déplace un projet et retrouve tout ; deux copies d'un même projet ne se mélangent pas ; les anciens fichiers sont repris. *Taille* : moyenne.
+- [ ] **P1-03 · « Le projet a changé » : tout le monde l'apprend.** *Ce qui change* : le résultat d'un outil va toujours au projet pour lequel il a été lancé. C'est un défaut connu de Dependency Guardian, Build Flow et Performance Observatory. *Déjà là* : chaque outil garde sa propre copie du dossier ouvert. La crate `vyron-event-bus` naît ici, avec trois événements : projet ouvert, projet fermé, dossier approuvé. *Fait quand* : un test change de projet au milieu d'une tâche de chacun de ces outils ; le défaut est retiré de la liste. *Taille* : moyenne.
+- [ ] **P1-04 · « Un fichier a changé » : une seule porte pour écrire.** *Ce qui change* : ce que l'agent ou un outil a réécrit apparaît dans Code Timeline ; Git, l'aperçu et les réglages suivent aussitôt. *Déjà là* : l'écriture sûre des fichiers ; mais chaque partie qui écrit prévient les autres à la main, et les listes diffèrent. *Fait quand* : un test écrit par chaque chemin et vérifie que tous les intéressés l'ont su ; écrire dans le projet sans passer par la porte fait échouer la CI. *Taille* : moyenne.
+- [ ] **P1-05 · Un document et sa version ne se confondent plus.** *Ce qui change* : rien à l'écran. Une réponse arrivée en retard ne peut plus, par une erreur de programmation, être prise pour celle d'un autre fichier. Aucun cas réel n'a été trouvé : c'est une prévention, avant que davantage d'agents écrivent. *Déjà là* : deux nombres sans type, passés côte à côte. *Fait quand* : les inverser ne compile plus, et tous les tests passent inchangés. *Taille* : petite.
+- [ ] **P1-06 · Une seule façon de lancer un programme, avec son résultat.** *Ce qui change* : une tâche dit si elle a réussi, en combien de temps et sur quel état du code ; aujourd'hui VYRON note seulement qu'elle a été lancée. Une seule file décide de ce qui tourne en même temps : c'est le planificateur (*Scheduler*) de votre document, à ses débuts. *Déjà là* : l'arrêt de P0-04 et les tâches de fond communes, réservées aux fenêtres. *Fait quand* : les tâches, Test Radar, Performance Observatory, Build Flow et l'agent passent par là, et une étape perdue finit en échec, jamais « en cours ». C'est la base des phases 2 et 3. *Taille* : moyenne.
+- [ ] **P1-07 · Une seule règle pour les permissions.** *Ce qui change* : les mêmes mots partout (lire, écrire, supprimer, exécuter, envoyer à un modèle, aller sur le réseau, publier) et un seul endroit qui décide, pour l'agent de VYRON, les agents externes et les outils. *Déjà là* : trois vérifications séparées dans l'agent, quatre permissions pour les extensions, la confiance dans le dossier. *Fait quand* : un tableau de cas, le même pour tous, passe dans les tests ; aucun chemin ne décide seul. *Taille* : moyenne.
+- [ ] **P1-08 · Le journal des décisions.** *Ce qui change* : vous pouvez relire ce que l'agent a fait, ce que vous avez accepté, et quand. *Déjà là* : Work Journal, qui ne note que vos propres actions. Ce sont les premiers événements conservés, avec leur identité complète, et le premier usage d'une base SQLite pour les données de VYRON ; vos réglages restent des fichiers lisibles. *Fait quand* : chaque accord et chaque action de l'agent y est ; une ligne modifiée après coup se voit ; les secrets y sont masqués ; une base abîmée est mise de côté et refaite sans perdre les réglages, avec un message. *Taille* : moyenne.
+- [ ] **P1-09 · Les contrats et les menaces, tenus par des tests.** *Ce qui change* : rien à l'écran. Un contrat ne change plus sans changer de version ; le desktop ne pourra jamais dépendre d'un serveur ; chaque menace connue de VYRON désigne le test qui la bloque. *Déjà là* : le test des couches, et le contrat des extensions. *Fait quand* : modifier un contrat, relier `vyron-app` à un serveur ou retirer un de ces tests fait échouer la CI. Chaque contrat a sa page dans `docs/`, et un contrat public sans page fait échouer la CI aussi. *Taille* : petite.
+- [ ] **P1-10 · Les objectifs de vitesse, mesurés.** *Ce qui change* : on sait si VYRON ralentit, et où. *Déjà là* : l'ouverture, la mémoire et le temps par image, refaits à chaque version, sans alerte. *Fait quand* : le délai d'une frappe, la palette, l'ouverture d'un petit projet, le graphe et la reprise d'une session ont leur P95 publié sur des projets d'essai définis ; un fort ralentissement alerte. Un relevé sur de vrais ordinateurs demandera les vôtres. *Taille* : moyenne.
+- [ ] **P1-11 · Ouvrir un dossier d'une autre machine par SSH.** D'abord une étude courte, avec un essai réel : comment se connecter depuis Windows, macOS et Linux ; faut-il un petit programme sur la machine distante, ou suffit-il d'échanger des fichiers ; que se passe-t-il quand la connexion tombe. *Ce qui change* : vous ouvrez, modifiez et enregistrez des fichiers d'un serveur, l'interface restant ici. *Déjà là* : le mode Neovim atteint un serveur distant ; l'identité de projet et la porte unique (P1-02, P1-04), sans lesquelles il aurait fallu tout écrire deux fois. *Fait quand* : le parcours passe contre un vrai serveur SSH dans la CI, y compris quand la connexion tombe : rien n'est perdu. *Taille* : petite pour l'étude, qui dira celle du reste ; l'audit juge l'ensemble grand.
+- [ ] **P1-12 · Terminal, recherche et Git sur cette machine.** *Ce qui change* : la première étape du travail à distance est utilisable au quotidien. *Déjà là* : P1-06 et P1-11. *Fait quand* : chacun des trois travaille là-bas, et rien ne s'y exécute avant votre accord. D-02 de la 3.0 est alors coché, et la 3.0 est terminée. Serveurs de langage et débogueur à distance viendront avec le serveur (phase 6). *Taille* : donnée par l'étude de P1-11.
+
+**Où naît chaque contrat de votre document.** Aucun n'est créé d'avance : chacun arrive avec le premier point qui s'en sert.
+
+| Contrat | Point |
+|---|---|
+| `ProjectId` | P1-02 |
+| `PlatformEvent` (abonnement et diffusion compris) | P1-03 |
+| `TaskId`, et l'annulation d'une tâche | P1-06 |
+| `Permission`, `Capability` | P1-07 |
+| Le numéro commun à une même action (corrélation), les événements conservés, de quoi les observer | P1-08 |
+| `AgentId`, `SessionId` | P2-07 |
+| Le rejeu contrôlé des événements | P3-03 |
+| `ArtifactId` | P3-16 |
+| `ExtensionId` | P4-02 ; une extension n'a aujourd'hui qu'un nom |
+| `UserId`, `WorkspaceId` | Phase 5 : P5-01 et P5-03 |
+
+## Phase 2 : l'IA nouvelle génération
+
+**Critère de sortie, le vôtre** : un agent peut réaliser une tâche multi-fichiers dans un environnement isolé, produire des tests et démontrer le résultat.
+
+Trois écarts avec votre liste. L'isolation, la preuve et la comparaison passent avant l'orchestrateur, car deux agents ne peuvent travailler ensemble sans risque que chacun chez soi. Les agents spécialisés aussi, car il lui faut des agents à qui distribuer le travail. Enfin, des points s'ajoutent : l'index (P2-03), et ceux qui construisent Project Universe (P2-05, P2-06 et P2-19).
+
+### Le bon contexte
+
+- [ ] **P2-01 · Le Context Builder, premiers usages.** *Ce qui change* : la modification par l'IA, le message de commit et la relecture reçoivent ce qui compte, et vous voyez ce qui part : chaque morceau, sa source, sa raison, sa taille. *Déjà là* : le passage unique de P0-03 et la mémoire choisie par pertinence ; sa place est dans `vyron-agent`. *Fait quand* : les tests vérifient les morceaux choisis pour des demandes types, sans doublon et dans la limite du modèle. *Taille* : moyenne.
+- [ ] **P2-02 · Toutes les demandes à l'IA passent par lui.** *Ce qui change* : même qualité et même transparence pour l'assistant, l'agent, la complétion et les outils. *Déjà là* : au moins six assemblages faits à la main. *Fait quand* : il n'en reste aucun, et l'ancien et le nouveau contexte sont comparés sur les mêmes demandes ; la même demande sur le même projet donne le même contexte ; un fichier ou une ligne cités dans une réponse et qui n'existent pas sont signalés. *Taille* : moyenne.
+- [ ] **P2-03 · L'index du projet, pour le texte et pour le sens.** *Ce qui change* : la recherche ne relit plus tous les fichiers à chaque fois, et la recherche par le sens lit un grand projet en entier. *Déjà là* : la recherche par le sens s'arrête aux 4 000 premiers extraits ; il n'y a pas d'index du texte. *Fait quand* : un fichier modifié est retrouvé aussitôt, un index abîmé se refait seul, et le délai est mesuré face à votre objectif (P95 sous 250 ms). *Taille* : moyenne.
+
+### Le graphe de contexte
+
+- [ ] **P2-04 · Les fonctions et les tests entrent dans le graphe.** *Ce qui change* : VYRON sait quelle fonction en utilise une autre et quel test l'essaie. *Déjà là* : les fichiers et leurs imports, les définitions, les réponses des serveurs de langage, jamais réunis. *Fait quand* : sur des projets d'essai en plusieurs langages, les liens attendus sont trouvés ; un lien incertain est marqué comme tel. *Taille* : moyenne.
+- [ ] **P2-05 · « Si je modifie cette fonction, qu'est-ce qui risque de casser ? »** *Ce qui change* : la réponse s'affiche avant de modifier, même sans IA : ce qui l'utilise, les tests concernés, les risques. *Déjà là* : P2-04 et « Comprendre ce changement », qui répond après coup. *Fait quand* : sur un projet d'essai, casser la fonction fait échouer des tests annoncés par la réponse. *Taille* : moyenne.
+- [ ] **P2-06 · La fiche d'un élément, premier pas de Project Universe.** *Ce qui change* : cliquer sur un fichier ou une fonction du graphe donne son code, son histoire, ses tests et ses dépendances. *Déjà là* : tout est calculé, dans des fenêtres différentes. *Fait quand* : la fiche s'ouvre d'un clic, pour les quatre, sur un grand projet, dans le délai visé. *Taille* : moyenne.
+
+### L'autonomie, sous contrôle
+
+- [ ] **P2-07 · Une mission écrite, qui survit à la fermeture.** *Ce qui change* : objectif, niveau, budgets, outils et limite de modifications sont affichés avant de commencer. Conversations et missions se retrouvent après un redémarrage. *Déjà là* : une tâche en mémoire, avec un nombre d'étapes maximal. *Fait quand* : VYRON tué au milieu d'une mission la propose à la reprise ; un budget atteint l'arrête et vous demande ; annuler une mission arrête tout ce qu'elle a lancé. *Taille* : moyenne.
+- [ ] **P2-08 · Les niveaux 1 à 3, tenus par les outils.** *Ce qui change* : au niveau 1, l'agent ne peut pas écrire, au lieu d'être prié de ne pas le faire ; au niveau 3, vous désignez les dossiers autorisés. *Déjà là* : le niveau 2 (« Relire d'abord ») et la règle unique de P1-07. *Fait quand* : un faux modèle qui essaie tout est arrêté à chaque niveau, et un test prouve que monter de niveau n'ajoute aucune permission. *Taille* : moyenne.
+- [ ] **P2-09 · Une mission travaille dans une copie.** *Ce qui change* : l'agent modifie et teste à côté ; votre projet ne bouge qu'à votre accord. *Déjà là* : la copie et sa comparaison, faites pour D-01. *Fait quand* : une tâche sur plusieurs fichiers est menée dans la copie, dépendances installées et tests lancés, sans un octet changé dans le projet. Chaque commande demande encore votre accord. *Taille* : moyenne.
+- [ ] **P2-10 · Un vrai mur, sous Linux.** *Ce qui change* : une commande de l'agent ne peut plus lire votre dossier personnel ni aller sur le réseau sans permission. *Déjà là* : la copie, qui n'est pas un mur ; les extensions ont le leur. *Fait quand* : un programme hostile échoue à lire une clé, à sortir de la copie et à joindre un serveur. Alors seulement, le niveau 4 s'ouvre sur ce système. *Taille* : moyenne.
+- [ ] **P2-11 · Le même mur, sous macOS.** *Ce qui change* : le niveau 4 s'y ouvre. *Déjà là* : les essais de P2-10. *Fait quand* : les mêmes essais passent ; ce que le système ne permet pas est écrit. *Taille* : moyenne.
+- [ ] **P2-12 · Le même mur, sous Windows.** *Ce qui change* : le niveau 4 s'y ouvre. *Déjà là* : les essais de P2-10. *Fait quand* : comme P2-11. *Taille* : moyenne.
+
+### La preuve, puis plusieurs agents
+
+- [ ] **P2-13 · « Terminé » veut dire prouvé.** *Ce qui change* : le rapport final montre les tests avant et après, les secrets cherchés, les fichiers sensibles touchés et ce qui n'a pas pu être vérifié. *Déjà là* : la preuve par les tests et « Comprendre ce changement », séparés. *Fait quand* : une mission sans test lancé ne peut pas s'annoncer réussie. Ce point atteint votre critère de sortie. *Taille* : moyenne.
+- [ ] **P2-14 · Comparer deux solutions.** *Ce qui change* : deux essais d'une même mission, côte à côte : changements, tests, santé, coût. *Déjà là* : la comparaison des réponses de plusieurs modèles. *Fait quand* : le parcours passe avec deux faux agents dont l'un casse un test, et on voit lequel. *Taille* : petite.
+- [ ] **P2-15 · Deux premiers agents spécialisés : Review et Test.** *Ce qui change* : le premier ne peut que lire, le second n'écrit que des tests. *Déjà là* : P2-08 ; un rôle est une description, pas un nouveau programme. *Fait quand* : chacun échoue à sortir de son rôle et rend la preuve attendue de lui. *Taille* : petite.
+- [ ] **P2-16 · Architect, Developer, Debug, Security.** *Ce qui change* : quatre rôles de plus, chacun avec ses outils et sa preuve. *Déjà là* : l'analyse d'architecture, le débogueur et le scanner de sécurité. *Fait quand* : chacun réussit une tâche d'essai mieux que l'agent général, ou n'est pas gardé tel quel. *Taille* : moyenne.
+- [ ] **P2-17 · Performance, Documentation, Release.** *Ce qui change* : les neuf rôles existent. Release prépare, et ne publie jamais. *Déjà là* : les mesures et les notes de version. *Fait quand* : comme P2-16. *Taille* : moyenne.
+- [ ] **P2-18 · L'orchestrateur.** *Ce qui change* : une liste dit qui travaille, qui attend et ce qui est prêt à relire ; plusieurs agents avancent sans se marcher dessus. *Déjà là* : les missions, les copies et les espaces de travail parallèles de Git. *Fait quand* : deux missions qui veulent le même fichier passent l'une après l'autre, la panne de l'une n'arrête pas l'autre, et aucune n'est finie sans preuve. *Taille* : moyenne.
+- [ ] **P2-19 · Project Universe : sécurité, agents, et vos questions.** *Ce qui change* : le graphe montre aussi les problèmes de sécurité et les agents au travail ; vous posez une question à l'IA sur ce que vous regardez. *Déjà là* : la fiche de P2-06, Security Scanner et la liste des missions de P2-18. *Fait quand* : sur un projet d'essai, une faille et un agent au travail se voient au bon endroit, et la réponse de l'IA cite les éléments du graphe dont elle parle. *Taille* : moyenne.
+
+## Phase 3 : la plateforme d'ingénierie
+
+**Critère de sortie, le vôtre** : un projet peut être construit, testé, analysé et livré par un workflow reproductible. *Le premier projet à le prouver sera VYRON lui-même.* « Livré » veut dire ici : un fichier vérifié, prêt à partir. La publication vient en phase 8, et les machines distantes en phase 6.
+
+Des écarts avec votre liste. Workflow Studio, votre deuxième point, vient presque à la fin : il dessine un moteur qui doit d'abord exister. Test Center passe avant Build Center, parce qu'il part de plus d'existant. Trois points s'ajoutent : les constructions isolées (P3-07), qui sont dans vos exigences de sécurité ; le débogage de JavaScript, TypeScript et Go (P3-13), proposé par l'audit ; Project Universe (P3-21). Pour les pipelines distants, P3-20 suit et relance seulement ceux des sites Git : lancer un workflow de VYRON sur une autre machine attend P6-07.
+
+### Les workflows
+
+- [ ] **P3-01 · Un enchaînement décrit dans un fichier.** *Ce qui change* : un geste lance format, analyse, recherche de secrets, tests et construction, et s'arrête au premier échec. *Déjà là* : les tâches de `.vyron/tasks.toml`, que le workflow appelle sans les remplacer, et le lancement unique de P1-06. La crate `vyron-workflow` naît ici. *Fait quand* : VYRON se construit lui-même ainsi ; un fichier faux ou qui tourne en rond est refusé avant de commencer, avec la ligne en cause. *Taille* : moyenne.
+- [ ] **P3-02 · Conditions, étapes en parallèle, nouvelles tentatives, délais, annulation.** *Ce qui change* : un enchaînement réaliste va plus vite et s'arrête proprement. *Déjà là* : P3-01. *Fait quand* : des tests couvrent l'échec d'une branche, l'annulation en plein parallèle et le délai dépassé ; aucun programme ne survit. *Taille* : moyenne.
+- [ ] **P3-03 · Reprendre après une interruption, et garder l'historique.** *Ce qui change* : VYRON fermé au milieu, le workflow reprend à l'étape interrompue ; chaque exécution passée garde son résultat. *Déjà là* : la base locale de P1-08. *Fait quand* : VYRON tué à chaque étape, la reprise donne le même résultat qu'une exécution d'une traite. *Taille* : moyenne.
+- [ ] **P3-04 · Les secrets et l'étape d'accord.** *Ce qui change* : une étape reçoit une clé du trousseau sans qu'elle soit écrite nulle part ; une étape sensible attend votre accord. *Déjà là* : le trousseau, le masquage et la règle de P1-07. *Fait quand* : la clé n'apparaît dans aucun journal, et un agent ne peut ni donner l'accord ni modifier en silence un workflow de sécurité. *Taille* : petite.
+- [ ] **P3-05 · Le départ automatique.** *Ce qui change* : à l'enregistrement, au commit ou à la main. *Déjà là* : les événements de P1-04. *Fait quand* : un dossier non approuvé ne déclenche rien, et un workflow ne peut pas se relancer sans fin. *Taille* : petite.
+- [ ] **P3-06 · Ne pas refaire ce qui n'a pas changé.** *Ce qui change* : une étape dont rien n'a bougé est passée, et l'écran le dit. *Déjà là* : ce que font Cargo, npm ou Go, chacun pour soi. *Fait quand* : changer un seul fichier relance les bonnes étapes et elles seules ; en cas de doute, l'étape est refaite. *Taille* : moyenne.
+- [ ] **P3-07 · Construire à l'abri.** *Ce qui change* : un workflow peut construire dans un environnement isolé, qui ne voit que le projet et ce que vous autorisez. *Déjà là* : les murs de P2-10 à P2-12. *Fait quand* : une construction piégée échoue à lire une clé et à écrire hors de sa place, sur les trois systèmes, et VYRON se construit ainsi. *Taille* : moyenne.
+
+### Construire, tester, comprendre un échec
+
+- [ ] **P3-08 · Reconnaître de quoi un projet est fait.** *Ce qui change* : VYRON propose construction, tests et lancement pour plus de langages, et dans les sous-projets. *Déjà là* : deux détections séparées, limitées à la racine du dossier. *Fait quand* : il n'y en a plus qu'une, essayée sur un projet type par langage. *Taille* : moyenne.
+- [ ] **P3-09 · Les outils installés, et ceux qui manquent.** *Ce qui change* : avant de construire, VYRON dit quelle version de Rust, Node, Python ou Go le projet demande et laquelle est là ; le profil Debug ou Release est choisi une fois. *Déjà là* : l'installation proposée des serveurs de langage. *Fait quand* : un projet qui demande une version absente l'annonce avant l'échec ; rien ne s'installe sans votre accord. *Taille* : moyenne.
+- [ ] **P3-10 · Test Center : le bon test, tout de suite.** *Ce qui change* : lancer un seul test depuis sa ligne, ou seulement ceux qui ont échoué ; lire les rapports standard de n'importe quel outil. *Déjà là* : Test Radar, avec son historique. *Fait quand* : le parcours passe pour chaque outil déjà connu. *Taille* : moyenne.
+- [ ] **P3-11 · Ce que les tests essaient vraiment.** *Ce qui change* : une couleur en marge montre les lignes essayées, aussi dans « Comprendre ce changement » ; les tests de bout en bout gardent leurs captures d'écran. *Déjà là* : la liste des tests d'un fichier. *Fait quand* : sur un projet d'essai, une ligne jamais essayée est signalée. *Taille* : moyenne.
+- [ ] **P3-12 · Build Center.** *Ce qui change* : un écran pour tous les langages : erreurs cliquables, durée, comparaison avec la construction d'avant. *Déjà là* : Build Flow, pour Rust, dernière construction seulement. *Fait quand* : une erreur mène à sa ligne dans trois langages au moins, et l'historique survit à un redémarrage. *Taille* : moyenne.
+- [ ] **P3-13 · Déboguer aussi JavaScript, TypeScript et Go.** *Ce qui change* : F5 marche pour eux ; un point d'arrêt peut avoir une condition ; on se branche sur un programme déjà lancé. *Déjà là* : Rust, C, C++, Python et Rythme. *Fait quand* : les vrais débogueurs passent dans la CI. *Taille* : moyenne.
+
+### Mesurer, garder, montrer
+
+- [ ] **P3-14 · Un ralentissement se voit.** *Ce qui change* : les mesures sont gardées avec l'état du code, et VYRON signale ce qui a ralenti. *Déjà là* : Performance Observatory, qui oublie tout à la fermeture. *Fait quand* : un ralentissement mis exprès est trouvé, et le bruit ordinaire n'alerte pas. *Taille* : moyenne.
+- [ ] **P3-15 · Quelle fonction coûte du temps, ou de la mémoire.** *Ce qui change* : un graphique montre où passe le temps, puis où part la mémoire, et mène à la ligne ; Rust d'abord, avec un outil externe reconnu. *Déjà là* : la mesure d'un programme entier. *Fait quand* : dans un programme d'essai, la fonction lente est désignée, et celle qui garde trop de mémoire aussi. *Taille* : moyenne, le temps d'abord, la mémoire ensuite.
+- [ ] **P3-16 · Les fichiers produits, gardés et reconnus.** *Ce qui change* : ce qu'un workflow fabrique est rangé, comparé d'une version à l'autre et nettoyé. *Déjà là* : le calcul d'empreintes, pour les mises à jour. La crate `vyron-artifacts` naît ici. *Fait quand* : un fichier modifié est refusé, et le nettoyage ne touche jamais une version gardée. *Taille* : moyenne.
+- [ ] **P3-17 · D'où vient ce fichier.** *Ce qui change* : chaque artefact dit son commit, ses commandes, ses outils et si le dossier avait des changements non enregistrés. *Déjà là* : P3-03 et P3-16. *Fait quand* : refaire l'artefact depuis sa fiche donne le même, ou dit ce qui diffère. *Taille* : petite.
+- [ ] **P3-18 · Workflow Studio : voir.** *Ce qui change* : le workflow se dessine et avance sous vos yeux. *Déjà là* : le dessin de Visual Pipeline. *Fait quand* : chaque état, échec et attente d'accord compris, est lisible. *Taille* : petite.
+- [ ] **P3-19 · Workflow Studio : modifier.** *Ce qui change* : ajouter, relier et régler une étape sans écrire le fichier. *Déjà là* : P3-18. *Fait quand* : modifier au dessin puis à la main ne perd ni commentaire ni étape. *Taille* : moyenne.
+- [ ] **P3-20 · Suivre et relancer les pipelines distants.** *Ce qui change* : l'état et les journaux des exécutions de GitHub, GitLab et Gitea se lisent dans VYRON, avec le compte de P0-17. C'est le premier **connecteur** : une façon commune de relier un workflow à un service extérieur, que les extensions pourront reprendre en P4-02. *Déjà là* : la dernière exécution, sur GitHub seulement. *Fait quand* : une même série d'essais passe pour les trois ; relancer demande votre accord. *Taille* : moyenne.
+- [ ] **P3-21 · Project Universe : vitesse, workflows et artefacts.** *Ce qui change* : le graphe montre les points lents, quel workflow essaie ou construit un élément, et quel fichier en sort. *Déjà là* : P2-19, les mesures de P3-15, l'historique de P3-03 et l'origine des fichiers de P3-17. *Fait quand* : dans le projet VYRON, on va d'une crate au workflow qui la construit, puis à l'installateur produit ; et une fonction lente s'y voit. *Taille* : petite.
+
+## Phases 4 à 9
+
+Vos points et vos critères, tels quels ; P4-09, P8-03 et P9-02 y ajoutent ce que votre document demande ailleurs. Chaque phase sera découpée comme les précédentes quand son tour viendra, d'après le code de ce jour-là.
+
+### Phase 4 : l'écosystème d'extensions
+
+**Critère de sortie** : un développeur externe peut créer, tester, signer et distribuer une extension.
+
+| Code | Point | Déjà là |
+|---|---|---|
+| P4-01 | SDK officiel | Fait et documenté, mais ni publié ni utilisable par d'autres, licence comprise |
+| P4-02 | API publique versionnée | API 1.0 ; restent les événements, l'interface, le stockage isolé et les workflows, connecteurs compris |
+| P4-03 | Catalogue d'extensions | Signé, pour vos extensions seulement |
+| P4-04 | Signature | Celle du catalogue ; pas celle de chaque auteur |
+| P4-05 | Permissions | Quatre, tenues par le bac à sable |
+| P4-06 | Mise à jour | Proposée quand on regarde le catalogue |
+| P4-07 | Gestion des incompatibilités | Fait pour l'API 1.0 |
+| P4-08 | Documentation pour développeurs tiers | Un guide ; pas de tutoriel complet |
+| P4-09 | Dépendances vérifiées entre extensions, et vos trois catégories (UI, Engine, Platform) ; demandées dans votre partie 6.6 | Rien |
+
+### Phase 5 : la collaboration
+
+**Critère de sortie** : plusieurs utilisateurs peuvent collaborer sur un projet avec des permissions vérifiables.
+
+Comptes, présence et synchronisation ont besoin d'un serveur, qui n'arrive qu'en phase 6. La proposition est de commencer par ce qui passe par Git et les sites Git (votre décision 11) ; avec elle, la phase 5 ne se termine qu'avec la phase 6.
+
+Quand cette phase sera découpée, vos sept essais y auront chacun leur point : conflits de synchronisation, déconnexion, reconnexion, permissions retirées, accès simultanés, cohérence des événements, isolation entre équipes.
+
+| Code | Point | Déjà là |
+|---|---|---|
+| P5-01 | Identity Engine | Rien |
+| P5-02 | Comptes et équipes | Les comptes des sites Git (P0-17) |
+| P5-03 | Workspace partagé | Mémoire, règles et tâches du projet, partagées par Git |
+| P5-04 | Synchronisation | Rien |
+| P5-05 | Commentaires | Notes épinglées aux lignes ; pas de réponses |
+| P5-06 | Revue de code, demandes de fusion comprises | « Comprendre ce changement » |
+| P5-07 | Présence | Rien |
+| P5-08 | Notifications | Dans la fenêtre seulement |
+| P5-09 | Historique partagé | Les décisions du projet |
+
+### Phase 6 : le serveur
+
+**Critère de sortie** : déployer et administrer une instance indépendante de VYRON.
+
+| Code | Point | Déjà là |
+|---|---|---|
+| P6-01 | Serveur Rust auto-hébergeable | Des services qui ne dépendent pas de l'interface |
+| P6-02 | API REST | Les contrats de la phase 1 |
+| P6-03 | WebSocket (événements en direct) | Rien |
+| P6-04 | Authentification | Rien |
+| P6-05 | Gestion des équipes | Rien |
+| P6-06 | Gestion des sessions | Rien ; la suite du travail à distance (P1-12) trouvera sa place ici |
+| P6-07 | Workers (exécuteurs distants) | Le moteur de la phase 3 |
+| P6-08 | Stockage des artefacts | Celui de P3-16 |
+| P6-09 | Administration | Rien |
+
+### Phase 7 : le web et le mobile
+
+**Critère de sortie** : toutes les actions prises en charge respectent les mêmes permissions et contrats.
+
+| Code | Point | Déjà là |
+|---|---|---|
+| P7-01 | Web Console | Rien |
+| P7-02 | Application iOS | Rien |
+| P7-03 | Application Android | Rien |
+| P7-04 | Notifications | P5-08 |
+| P7-05 | Validation des agents | Les accords, sur le desktop |
+| P7-06 | Gestion des tâches | Rien |
+| P7-07 | Suivi des pipelines | P3-20, sur le desktop |
+| P7-08 | Revue des modifications | P5-06, sur le desktop |
+
+### Phase 8 : la livraison
+
+**Critère de sortie** : un projet peut suivre un parcours complet de développement à livraison.
+
+| Code | Point | Déjà là |
+|---|---|---|
+| P8-01 | Gestion des releases | Numéro et notes proposés |
+| P8-02 | Signatures des artefacts | Pour les mises à jour de VYRON seulement |
+| P8-03 | SBOM (liste des composants), avec les licences | Export limité aux dépendances déclarées ; les licences ne sont pas lues |
+| P8-04 | Provenance | P3-17 ; restera à la signer |
+| P8-05 | Publication | Rien ; toujours avec votre accord |
+| P8-06 | Déploiements | Rien |
+| P8-07 | Rollback (retour en arrière) | Rien ; quand la cible le permet |
+| P8-08 | Intégrations facultatives | Rien ; jamais une dépendance |
+
+### Phase 9 : la plateforme complète
+
+**Critère de sortie** : la plateforme est stable, extensible, documentée et exploitable en production.
+
+| Code | Point | Déjà là |
+|---|---|---|
+| P9-01 | Multi-agents avancés | L'orchestrateur de P2-18 |
+| P9-02 | Intelligence architecturale : comparer plusieurs architectures, proposer des refactorisations, suivre les flux de données | Imports en cercle, points chauds |
+| P9-03 | Analyse prédictive | La note qu'aurait le projet après un changement |
+| P9-04 | Workflows intelligents | Le moteur de la phase 3 |
+| P9-05 | Automatisation personnalisable | Macros, tâches, commandes d'extensions |
+| P9-06 | Écosystème communautaire | Le catalogue de la phase 4 |
+| P9-07 | Extensions avancées | L'API de la phase 4 |
+| P9-08 | Optimisation globale | Les mesures de P1-10 |
+
+## Ce que vos phases ne plaçaient pas
+
+Votre document demande ces choses sans les mettre dans une phase. Voici où elles ont été rangées ; si l'une vous semble oubliée ou mal placée, dites-le.
+
+| Demandé | Où |
+|---|---|
+| Planificateur de la plateforme (*Scheduler*) | P1-06, puis P3-02 |
+| *Observability* : métriques, traces, journaux | P1-08 et P1-10, puis la phase 6 |
+| Constructions isolées | P3-07 |
+| Mesure de la mémoire, fonction par fonction | P3-15 |
+| Connecteurs de workflows | P3-20, ouverts aux extensions en P4-02 |
+| Dépendances et catégories d'extensions | P4-09 |
+| Licences des dépendances | P8-03 |
+| Comparaison d'architectures, suggestions de refactorisation | P9-02 |
+
+### Project Universe, étape par étape
+
+Votre fonctionnalité phare n'a pas de phase dans votre document. Elle avance donc avec ce dont elle a besoin :
+
+| Ce qu'on y voit | Où |
+|---|---|
+| Fichiers et imports | Déjà là : Project Graph |
+| Fonctions et tests | P2-04 |
+| « Si je modifie cette fonction, qu'est-ce qui risque de casser ? » | P2-05 |
+| Code, histoire, tests et dépendances d'un élément, d'un clic | P2-06 |
+| Sécurité, agents au travail, questions à l'IA | P2-19 |
+| Performances, workflows et artefacts | P3-21, car il faut d'abord savoir quelle fonction coûte (P3-15) |
+| Flux de données | P9-02 |
+
+### Vos documents, écrits avec le travail qu'ils décrivent
+
+Aucun n'est écrit d'avance. Les feuilles de route restent dans `docs/`, à côté de celles de la 2.0 et de la 3.0, au lieu d'un dossier `docs/roadmap/` : les pages d'accueil du dépôt (README) et l'audit mènent déjà à cet endroit. La vision s'appelle `vision-plateforme.md` et non `vision-3.0.md`, puisque la 3.0 est déjà une autre feuille de route.
+
+| Dossier | Document et point qui l'écrit |
+|---|---|
+| `architecture/` | `platform-architecture.md` : P1-02 · `event-system.md` : P1-03 · `storage-architecture.md` : P1-08 · `api-contracts.md` : P1-09 · `crate-architecture.md` et `dependency-rules.md` : existent déjà sous le nom `docs/architecture-cible.md`, qu'un test relit à chaque envoi |
+| `ai/` | `permissions.md` : P1-07 · `ai-architecture.md` et `context-engine.md` : P2-02 · `autonomy-levels.md` : P2-08 · `multi-agent-system.md` : P2-18 |
+| `platform/` | `workflow-engine.md` : P3-01 · `artifacts.md` : P3-16 · `extension-platform.md` : P4-02 · `identity.md` et `collaboration.md` : phase 5 · `server.md` : P6-01 |
+| `security/` | `threat-model.md` et `security-requirements.md` : P1-09 · `sandboxing.md` : P2-10 |
+| `quality/` | `test-strategy.md` : P0-12 · `release-criteria.md` : P0-15 · `performance-targets.md` : P1-10 |
+
+## Vu par l'audit du 23/12/2026, hors de votre document
+
+Les principaux travaux vus par l'audit et qui n'ont pas de point ci-dessus. Ils attendent, avec une place conseillée.
+
+| Travail | Place conseillée |
+|---|---|
+| Installer un agent externe d'un clic, depuis la liste publique | Après P0-11 |
+| Laisser les agents se servir de vos serveurs MCP | Après P1-07 |
+| Prêter la compréhension du projet (santé, tests, mémoire) aux agents externes | Après P2-02 |
+| Rendre le texte de l'éditeur lisible par les lecteurs d'écran ; montrer où est le clavier | Pendant la phase 1 |
+| Cloner, fusionner et supprimer une branche sans ligne de commande | Avec P0-16, qui reprend déjà des changements |
+| Ouvrir un projet dans son conteneur de développement (un environnement tout prêt, décrit par le projet) | Après P1-12, sur la même base |
+| Confirmer une suppression définitive là où il n'y a pas de Corbeille ; suivre le thème clair ou sombre du système ; réduire les animations ; mots mal coloriés dans quelques langages ; symbole courant qui manque parfois dans le fil d'Ariane | Petites séances, au fil de l'eau |
+| Davantage de tests pour le terminal, Neovim et Markdown | Avec P0-12 |
+
+## Décisions qui n'appartiennent qu'à vous
+
+Répondez quand vous voulez, par le numéro. **« 3 oui » veut dire : je prends la réponse conseillée** ; sinon, dites-le avec vos mots. En attendant, le travail continue comme indiqué. Elles sont dans l'ordre où elles serviront.
+
+**1. L'agent peut-il effacer un fichier ordinaire sans demander, s'il est toujours récupérable ?**
+- Conseillé : oui, avec P0-05 ; il demande quand la copie est impossible.
+- En attendant : il efface sans demander, comme aujourd'hui.
+- À trancher avant : P0-05.
+
+**2. Après les défauts : les agents externes d'abord, ou la suite des projets en ligne d'abord ?**
+- Conseillé : les agents externes, votre premier travail. La suite des projets en ligne (P0-16 à P0-20) avance ensuite.
+- En attendant : cet ordre-là.
+- À trancher avant : P0-09.
+
+**3. Qui a le droit d'utiliser VYRON ?** La licence actuelle n'autorise que l'évaluation privée, alors que le site invite à télécharger.
+- Conseillé : usage gratuit de VYRON Desktop, code non réutilisable. À faire relire si l'enjeu est commercial.
+- En attendant : la licence reste telle quelle.
+- À trancher avant : la première version.
+
+**4. Publiez-vous une première version, marquée « préversion » ?** Il faut d'abord ranger la clé de signature dans GitHub.
+- Conseillé : oui, dès P0-15 coché.
+- En attendant : tout est préparé, rien n'est publié.
+- À trancher avant : la fin de la phase 0.
+
+**5. Faire signer les installateurs par Apple et Microsoft ?** Vous l'aviez écarté ; votre document le demande. Cela suppose des comptes payants à votre nom.
+- Conseillé : pas pour la préversion ; oui avant une version stable.
+- En attendant : le guide explique l'avertissement à la première ouverture.
+- À trancher avant : la première version stable.
+
+**6. Votre document dit « journal immuable ». Acceptez-vous un journal où toute modification se voit, et que vous pouvez effacer en entier ?** Sur votre propre ordinateur, on peut garantir qu'une modification se voit, pas qu'elle soit impossible.
+- Conseillé : oui ; il est gardé sans limite, vous seul l'effacez, en entier, et l'effacement s'y inscrit.
+- En attendant : rien n'est gardé.
+- À trancher avant : P1-08.
+
+**7. Le travail par SSH : en fin de phase 1, ou après la phase 2 ?** En fin de phase 1, l'IA attend deux points de plus. Après la phase 2, l'IA avance plus tôt, mais la 3.0 reste ouverte plus longtemps.
+- Conseillé : en fin de phase 1. Plus tôt, il faudrait l'écrire deux fois.
+- En attendant : il reste ouvert dans la 3.0.
+- À trancher avant : P1-11.
+
+**8. Que fait une mission quand son budget est atteint ?**
+- Conseillé : elle s'arrête et vous demande.
+- En attendant : l'agent garde sa limite d'étapes.
+- À trancher avant : P2-07.
+
+**9. Le niveau 4 (l'agent travaille seul) doit-il attendre un vrai mur autour de lui ?**
+- Conseillé : oui, système par système.
+- En attendant : chaque commande demande votre accord.
+- À trancher avant : P2-10.
+
+### Plus tard, sans urgence
+
+**10. Qui peut publier une extension dans le catalogue ?**
+- Conseillé : au début, seulement ce que vous avez relu.
+- À trancher avant : la phase 4.
+
+**11. La phase 5 commence-t-elle par ce qui passe par Git, les comptes venant avec le serveur ?** Votre ordre met les comptes d'abord ; ils ont besoin du serveur de la phase 6.
+- Conseillé : oui. La phase 5 ne se termine alors qu'avec la phase 6.
+- À trancher avant : la phase 5.
+
+**12. Le serveur : que chacun héberge le sien, ou proposer aussi un service que vous payez et surveillez ?**
+- Conseillé : que chacun héberge le sien d'abord.
+- À trancher avant : la phase 6.
+
+**13. Sur téléphone, une page web avant de vraies applications ?** Les applications demandent un peu de Swift et de Kotlin, malgré la règle « tout en Rust ».
+- Conseillé : oui.
+- À trancher avant : la phase 7.
+
+## Journal
+
+| Date | Point | Avant | Après | Commit |
+|---|---|---|---|---|
+|  |  |  |  |  |

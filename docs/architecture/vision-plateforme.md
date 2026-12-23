@@ -1,0 +1,350 @@
+# VYRON — la vision de la plateforme
+
+*Architecture Next-Gen. « The IDE that understands, builds and evolves software. »*
+
+- **Date** : 23/12/2026
+- **Statut** : adoptée comme référence, en cours
+- **Origine** : votre document « VYRON — Architecture Next-Gen ». Il décide de l'ambition, des domaines, des règles et de l'ordre des phases. Cette page le met en ordre et dit, en face de chaque demande, ce que le code fait déjà.
+- **Vérifiée sur** : le commit `032912a` de la branche `logiciel`, en lisant le code (rien n'a été relancé pour l'écrire).
+- **Le travail, point par point** : [la feuille de route 4.0](../feuille-de-route-4.0.md). La phase 0 termine la [3.0](../feuille-de-route-3.0.md), sauf D-02 (le travail par SSH, sur une autre machine), fait en fin de phase 1 : la 3.0 reste ouverte pour ce seul point jusqu'à P1-12.
+
+## Quelques mots, une fois pour toutes
+- **Crate** : une brique du programme, avec son nom et son rôle. VYRON en a 33.
+- **Couche** : un étage de l'architecture. Une brique ne s'appuie que sur les étages du dessous, ou sur une brique du même étage quand le schéma le permet. De bas en haut : le **socle**, les **services**, les **briques d'interface**, les **vues**, l'**assemblage** (le programme final).
+- **Contrat** : ce que deux briques se promettent (les noms, les données échangées), pour qu'on puisse changer l'une sans casser l'autre.
+- **Événement** : un fait annoncé à tous ceux que cela concerne, par exemple « ce fichier vient d'être écrit ».
+- **Bac à sable** : une enceinte d'où un programme ne peut pas sortir.
+- **Artefact** : un fichier produit par une construction, par exemple un installateur.
+- **P95** : 95 fois sur 100, l'opération prend moins que ce temps.
+
+## 1. L'ambition
+VYRON n'est plus présenté comme un concurrent de plus parmi les éditeurs. C'est une plateforme complète d'ingénierie logicielle, qui accompagne un projet de sa conception à sa livraison et à sa maintenance : *Beyond the IDE*. Concevoir, développer, comprendre, tester, sécuriser, automatiser, collaborer, livrer, maintenir : tout le cycle.
+
+- **Ambition** — Next-Gen : réinventer l'environnement de développement.
+- **IA** — Hybride : autonomie configurable et validation humaine.
+- **Périmètre** — Platform : IDE, extensions, automatisation et collaboration.
+
+**La différence fondamentale** : VYRON ne doit pas seulement afficher du code. Il doit comprendre les relations entre le code, l'architecture, les dépendances, les tests, les performances et les décisions techniques.
+
+**La méthode** : faire évoluer ce qui existe, jamais réécrire. Les studios et le moteur d'édition restent. **La priorité absolue** : finir la stabilisation de la 3.0, construire les fondations, puis l'IA hybride et l'orchestration des agents, avant de passer à la collaboration.
+
+## 2. Les neuf domaines
+Un domaine est une frontière de responsabilité, pas une grosse brique. Il vit dans les crates existantes, ou dans une nouvelle seulement si cela simplifie vraiment les dépendances.
+
+| Domaine | Responsabilité | Ce qu'il contient | Où il vit aujourd'hui |
+|---|---|---|---|
+| Experience | Interfaces et espaces de travail | Desktop IDE, Workspace, Command Center, Web Interface | `vyron-ui`, `vyron-app`, `vyron-panel` |
+| Code Engine | Édition et compréhension syntaxique | Édition, LSP, DAP, Git | `vyron-editor`, `vyron-editor-view`, `vyron-lsp`, `vyron-dap`, `vyron-git`, `vyron-highlight` |
+| Intelligence | IA et agents | Compréhension, IA, agents | `vyron-understand`, `vyron-ai`, `vyron-agent`, `vyron-acp`, `vyron-model-studio` |
+| Engineering | Compilation et validation | Build, tests, debug, profiling | `vyron-understand`, `vyron-tools`, `vyron-dap`, `vyron-db`, `vyron-database-studio`, `vyron-game-studio` |
+| Security | Protection et conformité | Audit, secrets, conformité | `vyron-security`, `vyron-security-toolkit`, `vyron-deps` |
+| Automation | Automatisation des tâches | Workflows, pipelines, tâches | les tâches de `vyron-filesystem`, le dessin des pipelines de `vyron-tools` |
+| Collaboration | Travail en équipe | Équipe, revue, partage | ce qui passe par Git : la mémoire du projet, dans `vyron-understand` |
+| Ecosystem | Extensions et SDK | Extensions, SDK, catalogue | `vyron-extensions`, `vyron-extension-sdk` |
+| Delivery | Livraison et déploiement | Artefacts, release, déploiement | la liste des composants (`vyron-deps`), les notes de version (`vyron-understand`) |
+
+Sous les domaines se trouve le cœur de la plateforme : espace de travail, événements, permissions, stockage, planification, API. Le rattachement des crates d'aujourd'hui aux domaines est une proposition.
+
+### Les vingt-deux modules visés
+| Module | Ce qu'il fait | Aujourd'hui |
+|---|---|---|
+| Editor | Édition, plusieurs curseurs, refactorisation | Fait |
+| Workspace | Projets, sessions, dispositions | Fait, pour une personne sur un ordinateur |
+| Project Intelligence | Graphes, mémoire, analyse | En partie (5.1) |
+| AI Assistant | Discussion, explications, suggestions | Fait |
+| AI Agents | Agents autonomes et orchestrés | En partie : un seul agent (5.2) |
+| Build Center | Compilation et artefacts | En partie : Build Flow, pour Rust |
+| Test Center | Tests et rapports | En partie : Test Radar |
+| Debug Center | Points d'arrêt et inspection | En partie : cinq langages |
+| Performance Lab | Profilage (où passe le temps) et benchmarks (essais de vitesse) | En partie : Performance Observatory |
+| Security Center | Audit et secrets | Fait : Security Scanner, Code Radar, Security Toolkit |
+| Dependency Center | Versions, licences et vulnérabilités de ce que le projet utilise | En partie : Dependency Guardian, sans les licences |
+| Database Studio | SQL et administration des bases | En partie : requêtes, cellules, schémas, audit |
+| Game Studio | Outils de développement de jeux | Fait |
+| Model Studio | Modèles d'IA et données | Fait |
+| Git Center | Branches, commits, revues | En partie : ni fusion lancée d'ici, ni suppression de branche, ni demandes de fusion |
+| Workflow Studio | Automatisations | Rien : Visual Pipeline dessine, sans lancer |
+| Extension Center | Catalogue et SDK | Fait, pour vos extensions (5.6) |
+| Collaboration | Équipes et partage | En partie : par Git |
+| Delivery Center | Releases et déploiements | En partie : numéro et notes de version |
+| Observability | Métriques, traces et journaux | En partie : les journaux |
+| Mobile Companion | Suivi et validations sur téléphone | Rien |
+| Web Console | Administration et collaboration | Rien |
+
+### La fonctionnalité phare : VYRON Project Universe
+Une représentation interactive de tout un projet : fichiers et modules, classes et fonctions, dépendances internes et externes, flux de données, liens entre tests et code, historique, problèmes de sécurité, points de performance, agents au travail, workflows et artefacts. On clique sur un élément : son code, son histoire, ses tests, ses dépendances. Et l'on peut demander : **« Si je modifie cette fonction, qu'est-ce qui risque de casser ? »**
+
+*Aujourd'hui* : Project Graph (`vyron-tools`, calculé par `vyron-understand`) dessine les **fichiers** et leurs liens, dit pour chacun ce qu'il utilise et ce qui l'utilise, et l'ouvre. Il ne connaît pas les fonctions. L'historique, les tests et la sécurité sont calculés aussi, mais dans d'autres fenêtres. Les flux de données ne sont calculés nulle part.
+
+## 3. Les règles qui ne bougent pas
+### Les décisions verrouillées
+| Sujet | Décision |
+|---|---|
+| Langage | Rust exclusivement pour les composants natifs ; VYRON accepte tous les langages et outils des projets qu'on y ouvre |
+| Interface desktop | egui / eframe / wgpu |
+| Architecture | Un seul espace Cargo, modulaire, en cinq couches |
+| Plateforme et distribution | Desktop + Web + Mobile + Server ; le desktop pour Windows, macOS et Linux |
+| IA et agents | Hybride et multi-fournisseurs ; agents internes, et externes par un protocole |
+| Extensions | Wasmtime (un bac à sable) |
+| Stockage local et confidentialité | SQLite + fichiers ; local-first : tout marche d'abord sur l'ordinateur |
+| Collaboration et déploiement | Serveur facultatif ; intégrations facultatives |
+| Réseau et exécution | REST + WebSocket + protocoles spécialisés ; exécution locale et distante |
+| Sécurité | Permissions et capacités |
+
+### Les règles de dépendance
+1. Le socle ne dépend jamais des interfaces.
+2. Les services utilisent des contrats, pas les implémentations des interfaces.
+3. Les extensions passent par le SDK et les capacités déclarées.
+4. Les agents ne contournent jamais les permissions.
+5. La collaboration n'est jamais obligatoire pour utiliser l'éditeur.
+6. Le serveur n'est jamais une dépendance obligatoire de l'application desktop.
+7. `vyron-ui` reste l'assemblage graphique : les services de la plateforme n'y entrent pas.
+
+*Déjà tenu* : un test (`crates/vyron-core/tests/layers.rs`) lit le schéma de [l'architecture cible](../architecture-cible.md) et refuse tout lien qui remonte. Il n'a aucune exception.
+
+### Les règles de l'IA, à tous les niveaux
+**Le niveau d'autonomie ne peut jamais augmenter les permissions réelles.** Même au niveau 5 :
+
+| Règle | Aujourd'hui |
+|---|---|
+| Pas d'accès aux secrets sans autorisation | En partie : tenu par l'agent, l'assistant et la recherche par le sens ; pas par la modification par l'IA, la complétion en ligne, ni aucun des outils qui interrogent le modèle (message de commit, relecture, terminal, traduction, scanner de sécurité…) |
+| Pas de publication sans validation | Tenu : l'agent n'a aucun outil pour publier, et chaque commande demande votre accord |
+| Pas de suppression irréversible sans validation | Pas tenu : l'agent supprime un fichier ordinaire sans demander, et le moyen de revenir en arrière se perd à la fermeture de VYRON |
+| Pas d'exécution de code non approuvé dans l'espace de travail principal | En partie : chaque commande est approuvée, mais elle s'exécute dans le vrai projet |
+| Pas de modification silencieuse des workflows de sécurité | En partie : écrire un fichier de CI attend votre accord pour GitHub et GitLab, pas pour Forgejo, Gitea et les autres |
+| Toute action est journalisée | Pas tenu : rien de ce que fait l'agent n'est écrit |
+
+### Les cinq pièges à éviter
+Trop de crates. Trop de dépendances : le desktop reste un seul programme bien découpé, seul le serveur peut être déployé à part. Une IA incontrôlable. Une collaboration trop précoce : d'abord les contrats, les événements et ce qui les conserve. Une réécriture de l'éditeur.
+
+## 4. Les crates
+Les 33 crates et leur rôle sont la base officielle. Leur liste, leur couche et leur taille sont dans [l'architecture cible](../architecture-cible.md) et [la page des chiffres](../chiffres.md). Rien n'est déplacé pour suivre le nouveau plan.
+
+**Neuf sont proposées. Une crate n'est créée que le jour où un premier usage réel la justifie**, dans le point de la feuille de route qui livre cet usage. Elle reçoit alors sa place dans le schéma des couches, sans quoi le test échoue.
+
+| Crate | Rôle | Elle est créée quand… | Couche | Point |
+|---|---|---|---|---|
+| `vyron-platform-core` | Contrats communs : identités, espaces de travail, projets, ressources, capacités, événements, versions d'API | plusieurs crates ont besoin de la même identité de projet | socle | P1-02 |
+| `vyron-event-bus` | Événements typés : abonnement, diffusion, annulation, rejeu contrôlé, observabilité | un même fait doit être appris par plusieurs domaines qui ne se connaissent pas | socle | P1-03 |
+| `vyron-workflow` | Moteur de workflows : tâches, dépendances, conditions, reprises, temporisations, et exécution déterministe (même départ, même résultat) lorsque possible | un vrai enchaînement, décrit dans un fichier, s'exécute de bout en bout | services | P3-01 |
+| `vyron-artifacts` | Stockage, versions, empreintes, provenance et vérification des artefacts | un workflow produit un fichier qu'il faut garder et pouvoir vérifier | services | P3-16 |
+| `vyron-identity` | Comptes, sessions, rôles, permissions, appareils, clés, authentification | VYRON doit reconnaître une personne lui-même, sans passer par un site Git | services | phase 5 |
+| `vyron-sync` | Synchronisation des projets, des préférences autorisées, des annotations et des espaces de travail ; résolution des conflits | une donnée que Git ne transporte pas doit se retrouver sur deux appareils | services | phase 5 |
+| `vyron-collaboration` | Présence, commentaires, revues, partage de contexte, sessions | deux personnes partagent quelque chose que Git ou le site Git ne porte pas | services | phase 5 |
+| `vyron-server` | Serveur Rust auto-hébergeable : API, WebSocket, sessions, services collaboratifs | un service doit continuer quand aucun VYRON n'est ouvert | assemblage (un second programme, à côté de `vyron-app`, qui ne dépend jamais de lui) | phase 6 |
+| `vyron-observability` | Métriques, traces, journaux structurés, diagnostics, rapports de fonctionnement | un deuxième programme (serveur, exécuteur distant) doit rendre les mêmes comptes que le premier ; d'ici là, les journaux de `vyron-app` suffisent | socle | phase 6 |
+
+Une dixième, `vyron-forge` (services), vient des projets en ligne que vous avez demandés, pas de ce document. Elle naît avec la liste de vos dépôts sur GitHub, GitLab et Gitea (P0-17).
+
+### Les identités et les événements
+Identités visées : `WorkspaceId`, `ProjectId`, `UserId`, `SessionId`, `TaskId`, `AgentId`, `ExtensionId`, `ArtifactId` ; et les contrats `Permission`, `Capability`, `PlatformEvent`. Elles sont typées et générées de façon sûre, et **connaître un identifiant ne donne jamais un droit**.
+
+Un événement porte un identifiant unique, la version de son schéma, sa date, un identifiant de corrélation (le numéro commun à tout ce qui découle d'une même action), son origine, sa portée et un contenu typé. Ceux que l'on conserve restent lisibles par les versions suivantes.
+
+*Aujourd'hui* : aucune de ces identités n'existe. Un projet est désigné par son chemin sur le disque, et chaque partie de VYRON prévient les autres à la main.
+
+## 5. Les moteurs
+*Fait*, *en partie* ou *rien* : l'état dans le code aujourd'hui.
+
+### 5.1 Intelligence Engine — le cœur stratégique
+| Demandé | État | Ce qui existe, et où |
+|---|---|---|
+| Analyse de l'ensemble du dépôt | Fait | Santé, points chauds, carte du savoir : `vyron-understand` |
+| Compréhension des symboles et des dépendances | En partie | Définitions (`vyron-agent`), utilisations par les serveurs de langage (`vyron-lsp`), liens entre fichiers (`vyron-understand`) ; jamais réunis |
+| Recherche sémantique multilingue | En partie | Recherche par le sens (`vyron-agent`), sur les 4 000 premiers extraits d'un projet ; les langues dépendent du modèle choisi |
+| Analyse de l'historique Git | Fait | `vyron-understand`, `vyron-security`, Code Timeline (`vyron-tools`) |
+| Mémoire persistante par projet | Fait | Notes et décisions, partagées par Git : `vyron-understand` ; les conversations avec l'IA, elles, ne sont pas gardées |
+| Détection des problèmes architecturaux | En partie | Imports en cercle, fichiers les plus utilisés ; pas de règles propres au projet |
+| Analyse des changements avant validation | Fait | « Comprendre ce changement » : `vyron-understand` |
+| Régressions potentielles | En partie | Tests des fichiers touchés, tests avant et après une correction (`vyron-agent`) |
+| Suggestions de refactorisation | En partie | À la demande, sur une sélection ; rien ne part de la Santé |
+| Explications avec fichiers et lignes | En partie | L'assistant cite les lignes ; les références de sa réponse ne sont pas vérifiées |
+| Comparaison entre plusieurs architectures | Rien | On compare seulement les réponses de plusieurs modèles |
+| Graphe de connaissances | En partie | Les fichiers et leurs imports seulement |
+
+**Le Context Builder**, composant essentiel, construit pour chaque demande un contexte minimal et pertinent au lieu d'envoyer tout le dépôt. Il gère la pertinence des extraits, la fraîcheur de l'index, les doublons, la limite de tokens (l'unité que comptent les modèles), les secrets et données privées, et la traçabilité des informations utilisées. *Aujourd'hui* : ses morceaux existent, assemblés à la main sur chaque chemin vers un modèle ; c'est pour cela que certains masquent les secrets et d'autres non. Il a sa place dans `vyron-agent`, sans crate nouvelle.
+
+### 5.2 AI Hybrid Agent
+| Niveau | Ce que l'IA peut faire | État |
+|---|---|---|
+| 1 — Advisory (lecture) | Analyser, expliquer, recommander ; ne rien modifier | En partie : l'assistant ne modifie rien ; l'agent n'a pas de mode « lecture seule » |
+| 2 — Assisted (validation) | Préparer, montrer les différences, attendre | Fait : « Relire d'abord », `vyron-agent` |
+| 3 — Supervised (autonomie encadrée) | Modifier et tester dans un périmètre autorisé ; les actions sensibles restent soumises à validation | En partie : c'est le mode par défaut, mais le périmètre est tout le projet |
+| 4 — Autonomous (autonomie contrôlée) | Planifier, coder, tester, corriger dans un environnement isolé, avec un budget | Rien d'utilisable : la copie du projet existe (`vyron-agent`), rien ne s'en sert |
+| 5 — Orchestrated (plusieurs agents) | Plusieurs agents spécialisés collaborent : architecture, développement, tests, sécurité, documentation | Rien : une seule tâche à la fois |
+
+| Agent spécialisé | Sa mission |
+|---|---|
+| Architect | Concevoir et vérifier l'architecture |
+| Developer | Écrire et modifier le code |
+| Test | Créer et exécuter les tests |
+| Debug | Diagnostiquer les erreurs |
+| Security | Détecter les vulnérabilités |
+| Performance | Optimiser les performances |
+| Documentation | Maintenir la documentation |
+| Review | Examiner les changements |
+| Release | Préparer les versions |
+
+Un **orchestrateur** distribue les missions, évite que deux agents écrivent au même endroit et exige des preuves avant de dire « terminé ». *Aujourd'hui* : un seul agent, avec un seul jeu de consignes. L'accueil des agents externes (`vyron-acp`) est commencé.
+
+**Une mission** a un objectif, un contexte, un niveau d'autonomie, des budgets (tokens, temps, exécution), une liste d'outils autorisés, une limite de modifications, une politique d'approbation et un rapport final avec preuves. *Aujourd'hui* : l'objectif, le contexte et un nombre d'étapes maximal.
+
+**Le cycle** : demande → comprendre → planifier → vérifier les permissions → environnement d'exécution → modifications → tests et sécurité → revue → accord humain si nécessaire → appliquer → résultat vérifié.
+
+### 5.3 Engineering Engine
+Il peut s'appuyer sur des outils externes, en gardant ses propres contrats Rust.
+
+| Demandé | État | Ce qui existe, et où |
+|---|---|---|
+| Détection des langages | En partie | `vyron-filesystem` et Test Radar (`vyron-understand`), avec deux listes différentes |
+| Gestion des toolchains (compilateurs et leurs versions) | Rien | Seuls les serveurs de langage s'installent (`vyron-lsp`) |
+| Compilation incrémentale, builds parallèles, profils Debug et Release | En partie | Ce que font Cargo, npm ou Go ; VYRON n'ajoute que le choix du profil, pour Rust |
+| Tests unitaires, d'intégration et de bout en bout | En partie | Test Radar : Cargo, pytest, Go, Jest, Vitest, Rythme, Facile, avec historique ; rien pour les tests de bout en bout |
+| Débogage | En partie | Rust, C, C++, Python, Rythme : `vyron-dap` |
+| Profiling processeur et mémoire | En partie | Performance Observatory mesure un programme entier, sans dire quelle fonction coûte |
+| Performances, comparaison entre builds, régressions | En partie | Comparé à l'essai précédent, oublié à la fermeture |
+| Gestion des artefacts | Rien | — |
+
+### 5.4 Workflow Engine
+Un workflow est un enchaînement d'étapes : format, analyse, sécurité, tests, construction, vérification, accord, publication. Il est décrit dans un fichier versionné (par exemple `vyron.workflow.toml`), vérifié strictement avant d'être lancé. Il a un identifiant, une version, un graphe sans boucle non autorisée, des permissions, un état conservé et des résultats vérifiables.
+
+Demandé aussi : éditeur visuel, déclenchement manuel ou automatique, conditions, branches, tâches parallèles, cache, reprise, annulation, historique, variables et secrets protégés, connecteurs, exécution locale ou distante.
+
+*Aujourd'hui* : le moteur n'existe pas. Les tâches de `.vyron/tasks.toml` se lancent une par une dans un terminal, sans que leur résultat soit gardé (`vyron-filesystem`) ; Visual Pipeline (`vyron-tools`) dessine les CI de GitHub, GitLab, Forgejo et Gitea, en lecture seule.
+
+### 5.5 Collaboration Platform
+Comptes et équipes, espaces partagés, présence en temps réel, commentaires, revue de code, discussions liées aux changements, partage des tâches, notifications, historique des décisions, permissions par projet, synchronisation entre appareils, sessions partagées. La synchronisation se fait par événements et opérations versionnées, **sans fusion automatique généralisée dès le départ** ; chaque type de fichier garde sa stratégie.
+
+*Aujourd'hui* : ce qui se partage passe par Git (notes, décisions épinglées aux lignes, visites guidées, règles du projet : `vyron-understand`). L'historique des décisions est fait. Le reste n'existe pas.
+
+### 5.6 Extension Platform
+| Demandé | État (`vyron-extensions`, `vyron-extension-sdk`) |
+|---|---|
+| SDK Rust, WebAssembly, API versionnée, permissions déclarées, bac à sable, limites de calcul et de mémoire, compatibilité | Fait (API 1.0) ; le SDK n'est pas encore publié pour d'autres que vous |
+| Catalogue signé | Fait, pour vos extensions seulement |
+| Signature par l'auteur, dépendances entre extensions | Rien |
+| Mises à jour | En partie : proposées quand on regarde le catalogue |
+| API de commandes | Fait |
+| API d'événements, d'interface, de stockage isolé, de workflows | Rien |
+
+Trois catégories sont visées : extensions **UI** (panneaux, outils, thèmes), **Engine** (analyseurs, compilateurs, validateurs) et **Platform** (automatisation, collaboration, intégrations). Aucune n'accède au système sans capacité accordée.
+
+### 5.7 Delivery Engine
+| Demandé | État | Ce qui existe, et où |
+|---|---|---|
+| Gestion des versions | En partie | Changelog Writer propose le numéro et écrit les notes |
+| SBOM (la liste des composants d'un logiciel) | En partie | Export de `vyron-deps`, limité aux dépendances déclarées |
+| Vérification des dépendances | En partie | Versions et failles connues pour Cargo, npm, PyPI et Go |
+| Signatures | En partie | Pour les mises à jour de VYRON seulement (`vyron-update`) |
+| Artefacts, provenance, releases, publication, déploiements et leur historique, retour en arrière | Rien | — |
+
+## 6. Les interfaces
+Le **desktop** reste le cœur, utilisable hors ligne. Trois interfaces, les mêmes modèles métier, les mêmes règles d'autorisation : aucune ne réimplémente la logique de VYRON.
+
+- **VYRON Desktop** (Windows, macOS, Linux) : fait, sans version publiée à ce jour.
+- **VYRON Web** (navigateur : projets, pipelines, résultats, collaboration, extensions) : rien.
+- **VYRON Companion** (iOS et Android : notifications, validation des agents, suivi, revues, tâches) : rien.
+
+Une API locale et distante, versionnée, est servie par un **serveur d'espace de travail distinct du moteur graphique**. egui n'est pas imposé au web ni au mobile. À prévoir et à tester sur chaque système : fichiers, permissions, terminaux, processus, chemins, certificats, installateurs.
+
+## 7. Stockage, réseau, sécurité
+### Stockage
+| Données | Stockage visé | Aujourd'hui |
+|---|---|---|
+| Préférences | TOML | Fait (`vyron-settings`) |
+| État structuré local | SQLite | Des fichiers TOML et JSON ; SQLite sera un ajout, pour les données nouvelles d'abord |
+| Cache sémantique | Index local versionné | Fichiers JSON, sans numéro de version |
+| Documents | Système de fichiers | Fait |
+| Historique | Git et journal VYRON | Fait pour vos actions, pas pour celles de l'agent |
+| Artefacts | Stockage adressé par contenu (rangé d'après son empreinte) | Rien |
+| Sessions | Base locale, serveur facultatif | Fichiers locaux |
+| Secrets | Trousseau du système | Fait ; un fichier lisible par vous seul sert de secours |
+
+La synchronisation est toujours explicite. Les données locales sensibles ne sont **jamais** synchronisées par défaut.
+
+### Communication
+REST pour la gestion, WebSocket pour la présence et le temps réel : rien encore, avec le serveur. LSP (serveurs de langage) et DAP (débogueurs) : faits. ACP (agents externes) : commencé. TLS avec vérification des certificats : fait, dans `vyron-net`, seul client web de VYRON. Protocoles internes versionnés : en partie. Identifiants de corrélation : rien. Le transport n'est jamais mêlé au métier.
+
+### Sécurité : les exigences non négociables
+| Domaine | Exigence | Aujourd'hui |
+|---|---|---|
+| Isolation | Bacs à sable pour agents et extensions | Extensions : fait. Agents : une copie du projet, qui n'est pas un mur |
+| Secrets | Masquage et stockage sécurisé | Stockage fait ; masquage en partie |
+| Authentification | Sessions courtes et révocables | Sans objet tant qu'il n'y a pas de comptes |
+| Autorisation | Rôles (RBAC) et capacités | Accords de l'agent et permissions des extensions, séparés |
+| Réseau | TLS, validation des certificats | Fait |
+| Builds | Environnements isolés | Rien |
+| Extensions | Wasmtime et quotas | Fait |
+| Intégrité | Signatures et empreintes | Fait pour les mises à jour et le catalogue |
+| Audit | Journal immuable des décisions sensibles | Rien ; voir le point 15 de la section 13 |
+| Récupération | Instantanés et sauvegardes | En partie : le texte non enregistré survit à un arrêt brutal ; l'état de l'application, s'il est abîmé, est perdu sans un mot |
+| Confidentialité | Local-first, synchronisation choisie | Fait : pas de compte, pas de synchronisation |
+
+S'y ajoutent un modèle de menaces tenu dans le dépôt et des tests de sécurité automatiques par domaine.
+
+## 8. Le socle technique
+Rust 2024, egui / eframe, wgpu, Serde, TOML, Wasmtime, `vyron-net`, rustls avec la vérification du système, `tracing`, `cargo test` et `proptest`, le site en Rythme + Facile, GitHub Actions : tout est en place. Tokio s'emploiera « là où nécessaire » : le code de VYRON ne l'emploie pas directement ; il est déjà présent par le pilote PostgreSQL, et servira au serveur. On ne multiplie pas les frameworks.
+
+## 9. Les objectifs de vitesse
+Des objectifs, pas des résultats. Ils se mesurent sur du matériel de référence et des projets de taille définie ; pour les gros dépôts, le premier indexage est compté à part.
+
+| Opération | Objectif (P95) | Ce qui est mesuré aujourd'hui |
+|---|---|---|
+| Afficher une interface déjà chargée | moins de 16 ms | 3,9 à 7,2 ms sur des fichiers ordinaires, 31,4 ms sur une ligne géante : temps de processeur de VYRON, sans le dessin à l'écran |
+| Réponse visuelle à une frappe | moins de 50 ms | Rien : le chiffre publié par touche est du travail de processeur, pas un délai |
+| Palette de commandes | moins de 100 ms | Rien |
+| Recherche indexée locale | moins de 250 ms | Rien : il n'y a pas encore d'index du texte |
+| Ouvrir un petit projet déjà indexé | moins de 2 s | 247 ms pour une fenêtre vide (médiane de 5 lancements) ; pas pour un projet |
+| Naviguer dans un graphe de projet | moins de 100 ms | Rien |
+| Reprendre une session locale | moins de 3 s | Rien |
+
+Les chiffres viennent de `site/mesures.json` : une machine Linux à 4 cœurs, sans carte graphique, programme du commit `76cc14d`.
+
+## 10. La qualité
+**Six niveaux de tests** : unitaires (L1), entre crates (L2), contrats (L3), interface et parcours (L4), sécurité et isolation (L5), charge, endurance et récupération (L6). L1, L2 et L4 sont solides ; L3 et L5 existent en partie ; L6 commence. La suite complète ne tourne aujourd'hui que sous Linux. Pas de pourcentage global artificiel : des objectifs par domaine, sur les comportements critiques.
+
+**Les essais que vous demandez**, et le point de la feuille de route qui les écrit :
+
+| Domaine | Essais |
+|---|---|
+| IA | Permission non accordée refusée : P1-07, P2-08 · secrets détectés dans ce qui part : P0-03 · mission annulée : P2-07 · panne d'un agent : P0-10, P2-18 · conflits entre agents : P2-18 · modifications vérifiées : P2-13 · résultats reproductibles quand les conditions le permettent : P2-02 |
+| Workflows | Dépendances en cercle : P3-01 · reprise après interruption : P3-03 · annulation, exécutions parallèles, échec d'une étape : P3-02 · artefacts vérifiés : P3-16 · secrets protégés : P3-04 |
+| Collaboration | Conflits de synchronisation, déconnexion, reconnexion, permissions retirées, accès simultanés, cohérence des événements, isolation entre équipes : phase 5 |
+| Extensions | Extension malformée, trop de mémoire, trop de calcul, permission interdite, signature invalide, versions incompatibles : existent déjà (`vyron-extensions`) |
+| Récupération | Arrêt brutal, texte non enregistré : existent déjà (`vyron-ui`) · base locale abîmée : P1-08 · espace de travail restauré : P0-06 · reprise d'un workflow : P3-03 · index réparé : P2-03 |
+
+**Pour publier** : aucune vulnérabilité critique ou élevée non traitée ; aucun secret dans les journaux ou les demandes à l'IA ; aucun contournement des permissions ; un test de non-régression par correction ; une construction reproductible dans des limites écrites ; des installateurs signés (voir la section 13) ; des mises à jour vérifiées cryptographiquement ; aucun échec présenté comme un succès ; les limites connues, écrites.
+
+## 11. Les trois éditions
+**VYRON Desktop**, le produit principal : IDE complet, IA et agents, outils, extensions, workflows locaux, hors ligne. **VYRON Platform** : serveur auto-hébergeable, équipes et comptes, collaboration, synchronisation, pipelines et exécuteurs, artefacts. **VYRON Companion** : iOS et Android, notifications, suivi des projets et des workflows, approbation des agents, revues.
+
+Elles partagent un seul socle logiciel. Le gratuit, les services hébergés éventuels et l'auto-hébergé restent séparés. **Aucun abonnement n'est obligatoire pour les fonctions locales.**
+
+## 12. Hors du périmètre
+- **HOSTRIX et RUNIX** : VYRON en reste indépendant. Des intégrations facultatives sont possibles, jamais une dépendance. *Tenu : ni l'un ni l'autre n'apparaît dans le dépôt.*
+- Réécrire l'éditeur, refaire les studios pour les faire entrer dans la nouvelle architecture, ou découper le desktop en petits services séparés.
+- Une fusion en temps réel généralisée dès le départ.
+- Des dates : les phases sont des jalons, pas des promesses.
+
+## 13. Ce qui a été corrigé en vérifiant
+Votre document est gardé tel que vous l'avez décidé. Le code le contredit sur quelques faits :
+
+1. **« VYRON 3.0 » devient la 4.0.** Une feuille de route 3.0 est en cours et vous demandez de ne pas la remplacer trop tôt : la phase 0 la termine, sauf le travail par SSH, fait en fin de phase 1 ; les phases 1 à 9 sont la 4.0.
+2. **Neuf domaines, pas huit** : le texte en annonce huit et en liste neuf.
+3. **SQLite n'est pas « conservé »** : VYRON ne s'en sert que pour ouvrir *vos* bases dans Database Studio. Pour ses propres données, c'est un ajout, avec un passage à prévoir sans perte.
+4. **La protection des secrets et le mode restreint ont des trous**, alors qu'ils étaient comptés comme acquis. L'agent, Test Radar, Performance Observatory, Build Flow, les carnets de calcul, Game Studio et Model Studio ne vérifient pas si le dossier est approuvé ; et approuver un grand dossier approuve tout ce qu'il contient. C'est corrigé en premier, en phase 0.
+5. **Le test des dépendances existe déjà**, et le critère de sortie de la phase 1 (« sans dépendances circulaires ») est déjà vrai. Il est gardé, avec une preuve de plus.
+6. **La recherche dans le projet n'a pas d'index** : chaque recherche relit tous les fichiers.
+7. **Aucun installateur n'est signé** par Apple ou Microsoft : vous l'aviez écarté le 13/12/2026. Votre document le redemande, la question vous est donc reposée.
+8. **Une bonne part de la phase 4 est faite** : SDK, API 1.0, permissions, catalogue signé.
+9. **Priorités et phases ne disent pas la même chose** pour plusieurs crates. Les phases l'emportent.
+10. **Deux travaux ouverts manquaient** : le travail sur une autre machine par SSH et les projets en ligne. Ils ont leur place dans la feuille de route.
+11. **Deux phases demandent ce qui n'arrive qu'en phase 6** : les pipelines distants (phase 3) et les comptes (phase 5). Pour les pipelines, la feuille de route suit d'abord ceux des sites Git. Pour les comptes, elle propose un autre découpage, à confirmer (décision 11).
+12. **Votre numéro D-02** désigne déjà le travail par SSH dans la 3.0 : vos quinze travaux ont donc de nouveaux codes, avec un tableau de correspondance.
+13. **Le site dit que « iOS et Android ne sont pas prévus »** : cette phrase changera quand vous confirmerez la phase 7.
+14. **Project Universe n'a pas de phase** dans votre document, alors qu'il doit être la signature de VYRON. La feuille de route le place étape par étape, de la phase 2 à la phase 9.
+15. **Un journal « immuable » ne peut pas l'être tout à fait sur votre propre ordinateur** : on peut garantir qu'une modification se voit, pas qu'elle soit impossible. La décision 6 vous demande si cela vous convient.
+
+Les autres chiffres cités (33 crates, 240 938 lignes de Rust, 1 587 fonctions de test, 387 commandes) sont exacts pour le commit `032912a` ; [la page des chiffres](../chiffres.md) porte par erreur le numéro du commit précédent, `c133658`.
+
+**Le rangement des documents.** Votre plan de rangement de `docs/` est retenu pour les documents **nouveaux**. Chacun est écrit avec le travail qu'il décrit, porte sa date et son statut, et n'écrase jamais un ancien. Les documents existants ne bougent pas : un test de la CI lit `docs/architecture-cible.md` à cette adresse. Deux exceptions pour les nouveaux : la feuille de route 4.0 reste dans `docs/`, à côté des précédentes, et cette page s'appelle `vision-plateforme.md`, car « 3.0 » désigne déjà autre chose. Votre liste de documents, avec le point qui écrit chacun, est dans la feuille de route.
