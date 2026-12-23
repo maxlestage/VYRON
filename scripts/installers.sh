@@ -33,6 +33,9 @@ usage() { sed -n '2,16p' scripts/installers.sh >&2; exit 2; }
 put() { mkdir -p "$(dirname "$3")"; cp "$2" "$3"; chmod "$1" "$3"; }
 # A path given from where the script was started.
 absolute() { case $1 in /*) echo "$1" ;; *) echo "$HERE/$1" ;; esac; }
+# A program of a rehearsal of a release goes in no package, but those of the
+# rehearsal: they are 0.0.x, below every version given to people.
+packable() { case $VERSION in 0.0.*) ;; *) scripts/for-people.sh "$1" ;; esac; }
 
 # The tree the Linux packages install: the program, its entry in the menus,
 # its icons and its documents.
@@ -52,6 +55,7 @@ linux_tree() {
 linux() {
     local bin arch out work deb_arch
     bin=$(absolute "$1"); arch=$2; out=$(absolute "$3"); mkdir -p "$out"
+    packable "$bin"
     case $arch in
         x86_64|amd64) arch=x86_64; deb_arch=amd64 ;;
         aarch64|arm64) arch=aarch64; deb_arch=arm64 ;;
@@ -138,6 +142,7 @@ EOF
 macos() {
     local bin arch out work
     bin=$(absolute "$1"); arch=$2; out=$(absolute "$3"); mkdir -p "$out"
+    packable "$bin"
     case $arch in
         x86_64|amd64) arch=x86_64 ;;
         aarch64|arm64) arch=arm64 ;;
@@ -168,6 +173,7 @@ macos() {
 windows() {
     local exe out work
     exe=$(absolute "$1"); out=$(absolute "$2"); mkdir -p "$out"
+    packable "$exe"
     work=$(mktemp -d); trap 'rm -rf "$work"' RETURN
     cp "$exe" "$work/vyron.exe"
     cp assets/icons/vyron.ico "$work/vyron.ico"

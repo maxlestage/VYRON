@@ -154,3 +154,20 @@ fn the_program_says_its_version_and_its_commit() {
         None => assert!(said.contains("(unknown commit)"), "{said}"),
     }
 }
+
+/// Only a program built for a rehearsal of a release knows how to trust a
+/// trial key (`tests/rehearsal.rs`).
+#[cfg(not(feature = "rehearsal"))]
+#[test]
+fn a_program_for_people_does_not_know_the_rehearsal() {
+    let report = std::env::temp_dir().join(format!("vyron-no-report-{}", std::process::id()));
+    let out = Command::new(env!("CARGO_BIN_EXE_vyron"))
+        .args(["--rehearse", "update"])
+        .arg(&report)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let said = String::from_utf8(out.stderr).unwrap();
+    assert!(said.contains("unknown option: --rehearse"), "{said}");
+    assert!(!report.exists());
+}

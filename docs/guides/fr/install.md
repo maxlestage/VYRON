@@ -22,14 +22,14 @@ Le programme seul y est aussi (`.tar.gz`, ou `.zip` pour Windows). Linux demande
 
 Les installateurs ne sont pas encore signés :
 
-- **macOS** demande de confirmer : *Réglages Système › Confidentialité et sécurité › Ouvrir quand même*, ou `xattr -cr /Applications/VYRON.app`.
+- **macOS** refuse d'abord d'ouvrir VYRON : *Réglages Système › Confidentialité et sécurité › Ouvrir quand même*, ou `xattr -cr /Applications/VYRON.app`.
 - **Windows** peut afficher SmartScreen : *Informations complémentaires*, puis *Exécuter quand même*.
 
 ## Mettre à jour et désinstaller
 
 VYRON cherche lui-même une nouvelle version au démarrage, puis une fois par jour (Préférences › Mises à jour pour l'arrêter ou recevoir aussi les préversions), et la propose dans la barre d'état ; Aide › Rechercher une mise à jour… le fait tout de suite. Rien n'est téléchargé ni installé sans votre accord.
 
-La liste des fichiers d'une version est signée par la clé de VYRON et chaque fichier est contrôlé (SHA-256) avant d'être installé : une version signée par une autre clé n'est pas proposée. Le programme d'une archive ou une AppImage est remplacé, puis VYRON redémarre ; pour un `.dmg`, un `.msi`, un `.deb` ou un `.rpm`, le nouvel installateur est téléchargé dans Téléchargements et s'ouvre.
+La liste des fichiers d'une version est signée par la clé de VYRON et chaque fichier est contrôlé (SHA-256) avant d'être installé : une version signée par une autre clé n'est pas proposée. Le programme d'une archive ou une AppImage est remplacé, puis VYRON redémarre ; pour un `.dmg`, un `.msi`, un `.deb` ou un `.rpm`, le nouvel installateur est téléchargé dans Téléchargements et s'ouvre. Fermez alors VYRON avant de terminer l'installation.
 
 Cette liste expire un an après sa signature : une version dont la liste a expiré n'est pas proposée, téléchargez alors VYRON depuis son site.
 
@@ -39,4 +39,4 @@ Vos réglages restent dans leur dossier (`~/.config/vyron` sous Linux, `~/Librar
 
 ## Les versions
 
-VYRON est numéroté `0.x` jusqu'à la 1.0. Une version avec un `-` (`0.3.0-beta.1`) est une préversion ; la version stable qui suit la remplace.
+VYRON est numéroté `0.x` jusqu'à la 1.0. Une version avec un `-` (`0.3.0-beta.1`) est une préversion ; la version stable qui suit la remplace. Une préversion se voit proposer les suivantes du même numéro, puis la version stable.

@@ -9,10 +9,10 @@ use crate::workbench::Workbench;
 use egui::{Frame, Margin, RichText, ScrollArea, Stroke};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use vyron_core::Strings;
 use vyron_core::command::CommandId;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::{Locale, Strings};
 use vyron_panel::task::{Ended, Task};
 use vyron_settings::UpdateChannel;
 use vyron_update::{Applied, Install, Update, UpdateError};
@@ -327,6 +327,31 @@ fn describe(e: &UpdateError, t: &Strings) -> String {
     }
 }
 
+/// The notes in the language of the person: what is under `### Français`,
+/// `### English` or `### Español`, up to the next of the three or to the
+/// line `---` that closes the notes. All of them when that language is not
+/// there: notes made from the commits have no such heading.
+fn notes_in(notes: &str, locale: Locale) -> &str {
+    let is = |line: &str, locale: Locale| {
+        line.strip_prefix("### ")
+            .is_some_and(|name| name.trim() == locale.native_name())
+    };
+    let mut start = None;
+    let mut offset = 0;
+    for line in notes.split_inclusive('\n') {
+        match start {
+            None if is(line, locale) => start = Some(offset + line.len()),
+            Some(_) if line.trim_end() == "---" || Locale::ALL.iter().any(|l| is(line, *l)) => {
+                break;
+            }
+            _ => {}
+        }
+        offset += line.len();
+    }
+    let said = start.map_or("", |start| notes[start..offset].trim());
+    if said.is_empty() { notes.trim() } else { said }
+}
+
 /// The item of the status bar, while a version is offered.
 pub(crate) fn status_item(wb: &mut Workbench, ui: &mut egui::Ui, t: &Strings, colors: &Palette) {
     let Some(update) = wb.app.updates.available() else {
@@ -360,10 +385,12 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     let kind = wb.app.updates.config.as_ref().map(|c| c.install.kind());
     let mut install = false;
     let mut restart = false;
+    let mut close = false;
     let mut later = false;
     let mut page = None;
     let mut clicked = None;
     let status = wb.app.updates.status.clone();
+    let locale = wb.config.settings.locale();
     let muted = |s: String| RichText::new(s).size(12.0).color(colors.text_muted);
     let header = modal::show(
         ctx,
@@ -414,7 +441,8 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     });
                     ui.label(muted(format!("{}  {}", crate::icons::SHIELD, t.up_checked)));
                     ui.add_space(6.0);
-                    if !update.notes.trim().is_empty() {
+                    let notes = notes_in(&update.notes, locale);
+                    if !notes.is_empty() {
                         ui.label(RichText::new(t.up_notes).strong());
                         Frame::new()
                             .fill(mix(colors.surface, colors.text, 0.04))
@@ -428,7 +456,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                                     .auto_shrink([false, true])
                                     .show(ui, |ui| {
                                         // The notes of a release are Markdown.
-                                        let blocks = crate::markdown::parse(update.notes.trim());
+                                        let blocks = crate::markdown::parse(notes);
                                         clicked = crate::markdown::inline(
                                             ui,
                                             &blocks,
@@ -502,6 +530,11 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                             .map(|p| p.display().to_string())
                             .unwrap_or_default();
                         ui.label(fill(t.up_installer, &[&folder]));
+                        ui.add_space(6.0);
+                        // Windows does not replace a program that runs.
+                        if ui.button(RichText::new(t.up_close).strong()).clicked() {
+                            close = true;
+                        }
                     }
                 },
             }
@@ -522,6 +555,10 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         wb.install_update();
     } else if restart {
         wb.restart_after_update();
+    } else if close {
+        // Asks about what is not saved, as ever; VYRON does not start again:
+        // the person opens it once it is installed.
+        wb.quit();
     } else if later || header.close {
         wb.app.updates.open = false;
         wb.app.updates.asked = false;
@@ -544,6 +581,30 @@ mod tests {
             assert!(said.contains("(refused)"), "{said}");
             assert!(said.contains("vyron.old.exe"), "{said}");
             assert!(!said.contains("{}"), "{said}");
+        }
+    }
+
+    #[test]
+    fn the_notes_are_shown_in_the_language_of_the_person() {
+        let notes = "## VYRON 0.2.0 - 2026-12-23\n\n### Français\n\nPlus rapide.\n\n\
+            #### Détails\n\n- Un\n\n### English\r\n\r\nFaster.\r\n\n### Español\n\nMás rápido.\n\n\
+            ---\n\nToutes les modifications : https://example.com/compare\n";
+        assert_eq!(
+            notes_in(notes, Locale::Fr),
+            "Plus rapide.\n\n#### Détails\n\n- Un"
+        );
+        assert_eq!(notes_in(notes, Locale::En), "Faster.");
+        assert_eq!(notes_in(notes, Locale::Es), "Más rápido.");
+        // A language that is missing, or empty: all of them, not nothing.
+        let two = "### Français\n\nPlus rapide.\n\n### Español\n";
+        for missing in [Locale::En, Locale::Es] {
+            assert_eq!(notes_in(two, missing), two.trim());
+        }
+        // Made from the commits.
+        let commits = "## VYRON 0.2.0 - 2026-12-23\n\n- Faster (abc1234)\n";
+        for locale in Locale::ALL {
+            assert_eq!(notes_in(commits, locale), commits.trim());
+            assert_eq!(notes_in("", locale), "");
         }
     }
 }

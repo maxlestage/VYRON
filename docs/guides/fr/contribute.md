@@ -42,11 +42,15 @@ git tag v0.2.0
 git push origin HEAD v0.2.0
 ```
 
-Le script fixe la version et écrit les notes en tête de `CHANGELOG.md`. Pour l'étiquette, la CI vérifie la version, compile et teste tout, puis publie la release GitHub avec les programmes, les installateurs et leurs `SHA256SUMS`.
+Écrivez d'abord les notes sous `## Unreleased` dans `CHANGELOG.md`, en trois langues. Le script fixe la version, qui doit être au-dessus de la précédente, et date ces notes ; la page GitHub de la version les reprend telles quelles.
+
+Pour l'étiquette, la CI vérifie la version, compile et teste tout, puis publie la release GitHub avec les programmes, les installateurs et leurs `SHA256SUMS`.
 
 Elle joint aussi `vyron-update.json`, la liste des fichiers qui mettent VYRON à jour, signée avec la clé du secret `VYRON_UPDATE_KEY`, rangé dans l'environnement `release` du dépôt (Settings › Environments › release, avec une relecture obligatoire) : seul le job de release, lancé par une étiquette, le reçoit (`cargo run -p vyron-update --example update_key -- FICHIER` en crée une ; sa clé publique va dans `TRUSTED_KEYS`). Sans ce secret, la release échoue.
 
 Le manifeste expire un an après sa signature : un ancien manifeste servi à la place du nouveau n'est plus cru. `TRUSTED_KEYS` contient aussi une clé de secours, gardée hors ligne, qui ne signe que si la première est perdue ou volée.
+
+Le workflow **Rehearsal** joue tout cela sans rien publier : avec une clé faite pour l'essai et un faux site de téléchargement, une version A s'installe puis devient la version B sous Linux, Windows et macOS. Chez vous : `scripts/rehearsal.sh`. Ce qui doit être vrai avant de publier : [les critères](https://github.com/maxlestage/VYRON/blob/master/docs/quality/release-criteria.md).
 
 ## Le site
 

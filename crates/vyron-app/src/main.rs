@@ -6,6 +6,8 @@ mod args;
 mod dialogs;
 mod icon;
 mod logging;
+#[cfg(feature = "rehearsal")]
+mod rehearsal;
 
 use eframe::egui;
 use std::process::ExitCode;
@@ -41,6 +43,11 @@ impl eframe::App for App {
 fn main() -> ExitCode {
     // First: the version asked, the log, a crash report say it.
     origin::set(COMMIT);
+    // A program of a rehearsal of a release is not an editor.
+    #[cfg(feature = "rehearsal")]
+    if let Some(code) = rehearsal::instead(std::env::args_os().skip(1)) {
+        return code;
+    }
     let paths = match args::parse(std::env::args_os().skip(1)) {
         Ok(args::Action::Run(paths)) => paths,
         Ok(args::Action::Help) => {

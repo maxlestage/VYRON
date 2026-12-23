@@ -1,7 +1,8 @@
 //! The updates of VYRON, against a GitHub of files served here: the
 //! signed manifest checked, the program downloaded and replaced, a
 //! release signed by another key refused, and the check made by itself
-//! when VYRON starts, unless the settings say no.
+//! when VYRON starts, unless the settings say no. An installer that was
+//! saved is said where, with a button that closes VYRON.
 
 use crate::common::*;
 use egui_kittest::Harness;
@@ -10,8 +11,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use vyron_core::CommandId;
 use vyron_ui::updates::{Status, Updates};
-use vyron_ui::{Options, Workbench};
-use vyron_update::{Install, MANIFEST, SIGNATURE};
+use vyron_ui::{Answer, Confirm, Options, Workbench};
+use vyron_update::{Applied, Install, MANIFEST, SIGNATURE, Update};
 
 const NEW_PROGRAM: &[u8] = b"VYRON 0.2.0, the program";
 
@@ -263,4 +264,78 @@ fn without_updates_the_command_says_so_and_asks_nothing() {
     h.step();
     h.run();
     h.get_by_label("Updates are not available on this system.");
+}
+
+/// A VYRON 0.2.0-beta.1 whose notes are in three languages.
+fn preview() -> Box<Update> {
+    Box::new(Update {
+        version: "0.2.0-beta.1".parse().unwrap(),
+        preview: true,
+        notes: "### Français\n\nPlus rapide.\n\n### English\n\nFaster.\n\n### Español\n\n\
+                Más rápido.\n\n---\n\nEvery change.\n"
+            .into(),
+        page: String::new(),
+        date: None,
+        files: Default::default(),
+    })
+}
+
+#[test]
+fn the_window_shows_the_notes_in_one_language() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().app.updates.status = Status::Available(preview());
+    h.state_mut().app.updates.open = true;
+    h.run();
+    h.get_by_label("Faster.");
+    for other in ["Plus rapide.", "Más rápido.", "Every change."] {
+        assert!(h.query_by_label_contains(other).is_none(), "{other}");
+    }
+}
+
+/// The installer does not replace a VYRON that runs: the window says to
+/// close it, and does it. What is not saved is asked about as ever.
+#[test]
+fn vyron_closes_while_its_installer_is_open() {
+    let folder = temp("updates-installer");
+    let installer = folder.join("vyron_0.2.0-beta.1_amd64.deb");
+    // Set by the test: nothing is downloaded, and no installer opened.
+    let saved = |h: &mut Harness<'static, Workbench>| {
+        let status = Status::Done(preview(), Applied::Installer(installer.clone()));
+        h.state_mut().app.updates.status = status;
+        h.state_mut().app.updates.open = true;
+        h.run();
+    };
+    let mut h = harness(Options::default(), vec![]);
+    saved(&mut h);
+    h.get_by_label(&format!(
+        "The installer is saved in {}. If it does not open by itself, open it from that folder. \
+         Close VYRON, finish installing, then open VYRON again.",
+        folder.display()
+    ));
+    assert!(!h.state().is_closing());
+    h.get_by_label("Close VYRON").click();
+    h.run();
+    assert!(h.state().is_closing());
+
+    // A document with changes, that nothing keeps for the next time.
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(egui::Event::Text("x".into()));
+    h.run();
+    saved(&mut h);
+    h.get_by_label("Close VYRON").click();
+    h.run();
+    assert!(!h.state().is_closing());
+    assert_eq!(h.state().confirm(), Some(Confirm::Quit));
+    // The question is in front of the window that led to it.
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert_eq!(h.state().confirm(), None);
+    assert!(!h.state().is_closing());
+    h.get_by_label("Close VYRON").click();
+    h.run();
+    h.state_mut().answer(Answer::DontSave);
+    h.run();
+    assert!(h.state().is_closing());
 }

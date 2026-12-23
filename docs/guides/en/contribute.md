@@ -42,11 +42,15 @@ git tag v0.2.0
 git push origin HEAD v0.2.0
 ```
 
-The script sets the version and writes the notes on top of `CHANGELOG.md`. For the tag, CI checks the version, builds and tests everything, then publishes the GitHub release with the programs, the installers and their `SHA256SUMS`.
+First write the notes under `## Unreleased` in `CHANGELOG.md`, in three languages. The script sets the version, which must be above the one before, and dates these notes; the GitHub page of the version takes them as they are.
+
+For the tag, CI checks the version, builds and tests everything, then publishes the GitHub release with the programs, the installers and their `SHA256SUMS`.
 
 It also attaches `vyron-update.json`, the list of the files that update VYRON, signed with the key of the secret `VYRON_UPDATE_KEY`, kept in the `release` environment of the repository (Settings › Environments › release, with a required reviewer): only the release job, started by a tag, gets it (`cargo run -p vyron-update --example update_key -- FILE` makes one; its public key goes in `TRUSTED_KEYS`). Without that secret, the release fails.
 
 The manifest expires a year after it is signed: an old manifest served in place of the new one is no longer believed. `TRUSTED_KEYS` also holds a rescue key, kept off line, that signs only if the first one is lost or stolen.
+
+The **Rehearsal** workflow plays all this without publishing anything: with a key made for the trial and a false download site, a version A installs, then becomes version B on Linux, Windows and macOS. On your computer: `scripts/rehearsal.sh`. What must be true before a release: [the criteria](https://github.com/maxlestage/VYRON/blob/master/docs/quality/release-criteria.md) (in French).
 
 ## The site
 

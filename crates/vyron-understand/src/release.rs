@@ -1,7 +1,8 @@
 //! The releases of VYRON itself: which tag the notes of a version start
-//! from, whether it is a preview, and the notes written from the commits
-//! between the two (what `scripts/release.sh` puts in CHANGELOG.md and the
-//! CI on the GitHub release).
+//! from, whether it is a preview, and its notes: the ones written by hand
+//! under `## Unreleased` in CHANGELOG.md, else those written from the commits
+//! between the two. `scripts/release.sh` puts them in CHANGELOG.md, where the
+//! CI takes them for the GitHub release.
 
 use crate::changelog::Web;
 use std::cmp::Ordering;
@@ -175,6 +176,31 @@ pub fn notes(
     out
 }
 
+/// The notes of a release written by hand: a heading, the text, then the
+/// address of every change since the version before it, if it is known. A
+/// line `---` stands between them, after an empty one: without it, Markdown
+/// would make a title of the end of the text.
+pub fn written(
+    tag: &str,
+    date: &str,
+    text: &str,
+    since: Option<&str>,
+    web: Option<&Web>,
+) -> String {
+    let version = tag.strip_prefix('v').unwrap_or(tag);
+    let mut out = format!("## VYRON {version} - {date}\n\n{}\n", text.trim());
+    if let Some(w) = web {
+        let all = match since {
+            Some(since) => format!("{}/compare/{since}...{tag}", w.base),
+            None => format!("{}/commits/{tag}", w.base),
+        };
+        out.push_str(&format!(
+            "\n---\n\nToutes les modifications · All the changes · Todos los cambios : {all}\n"
+        ));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -327,5 +353,44 @@ mod tests {
         // What scripts/release.sh does with it: on top of CHANGELOG.md.
         let log = crate::changelog::insert("", &text);
         assert!(log.starts_with("# Changelog\n\n## VYRON 0.1.0"), "{log}");
+    }
+
+    #[test]
+    fn the_notes_written_by_hand_become_those_of_the_version() {
+        use crate::changelog::{insert, section, unreleased, without_unreleased};
+        let web = Web::of("git@github.com:maxlestage/VYRON.git").unwrap();
+        let before = "# Changelog\n\n## Unreleased\n\n### Français\n\nPlus rapide.\n\n\
+            ### English\n\nFaster.\n\n## VYRON 0.2.0 - 2026-12-01\n\n- Start\n";
+        let text = unreleased(before).unwrap();
+        let notes = written("v0.2.1", "2026-12-23", &text, Some("v0.2.0"), Some(&web));
+        assert_eq!(
+            notes,
+            "## VYRON 0.2.1 - 2026-12-23\n\n\
+             ### Français\n\nPlus rapide.\n\n### English\n\nFaster.\n\n---\n\n\
+             Toutes les modifications · All the changes · Todos los cambios : \
+             https://github.com/maxlestage/VYRON/compare/v0.2.0...v0.2.1\n"
+        );
+        // Dated, and no longer waiting; the older version has not moved.
+        let after = insert(&without_unreleased(before), &notes);
+        assert_eq!(
+            after,
+            format!("# Changelog\n\n{notes}\n## VYRON 0.2.0 - 2026-12-01\n\n- Start\n")
+        );
+        // What GitHub shows is what was read again in the file.
+        assert_eq!(section(&after, "0.2.1"), Some(notes));
+
+        // The first version: its whole history. No address: no line either.
+        let first = written("v0.1.0", "2026-12-23", "A.", None, Some(&web));
+        assert!(first.ends_with(" : https://github.com/maxlestage/VYRON/commits/v0.1.0\n"));
+        assert_eq!(
+            written("v0.1.0", "2026-12-23", "\nA.\n\n", None, None),
+            "## VYRON 0.1.0 - 2026-12-23\n\nA.\n"
+        );
+        // A changelog that only had the notes to come.
+        let only = "# Changelog\n\n## Unreleased\n\nA.\n";
+        assert_eq!(
+            insert(&without_unreleased(only), "## VYRON 0.1.0 - x\n\nA.\n"),
+            "# Changelog\n\n## VYRON 0.1.0 - x\n\nA.\n"
+        );
     }
 }

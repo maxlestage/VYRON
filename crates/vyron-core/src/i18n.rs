@@ -6766,8 +6766,10 @@ pub struct Strings {
     pub up_installed: &'static str,
     /// Updates: the button that starts VYRON again.
     pub up_restart: &'static str,
-    /// Updates: the installer is saved and open, with its path.
+    /// Updates: the installer is saved, with its folder, and what to do.
     pub up_installer: &'static str,
+    /// Updates: the button that closes VYRON while its installer is open.
+    pub up_close: &'static str,
     /// Updates: something failed, with why.
     pub up_failed: &'static str,
     /// Updates: it failed and the program could not come back to its place:

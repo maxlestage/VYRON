@@ -1,17 +1,24 @@
-//! The notes of a release of VYRON, written from the commits since the
-//! version before it. Run from the repository:
+//! The notes of a release of VYRON: the ones written by hand under
+//! `## Unreleased` in CHANGELOG.md, else the commits since the version
+//! before it. Run from the repository:
 //!
 //! ```text
 //! cargo run -q -p vyron-understand --example release_notes -- v0.2.0
 //! cargo run -q -p vyron-understand --example release_notes -- v0.2.0 --changelog CHANGELOG.md
+//! cargo run -q -p vyron-understand --example release_notes -- v0.2.0 --from CHANGELOG.md
+//! cargo run -q -p vyron-understand --example release_notes -- v0.2.0 --above 0.1.0
 //! ```
 //!
-//! The first prints the notes (the CI puts them on the GitHub release);
-//! the second puts them on top of the changelog (`scripts/release.sh`).
-//! `--date YYYY-MM-DD` gives the date, today's (UTC) otherwise.
+//! The first prints the notes made from the commits. The second gives the
+//! version and its date to the notes written by hand, or puts those made
+//! from the commits on top of the changelog (`scripts/release.sh`). The
+//! third prints what the changelog says of the version (the CI puts it on
+//! the GitHub release), and fails when it says nothing. The last fails when
+//! the version is not above the one given. `--date YYYY-MM-DD` gives the
+//! date, today's (UTC) otherwise.
 
 use std::process::ExitCode;
-use vyron_understand::changelog::Web;
+use vyron_understand::changelog::{self, Web};
 use vyron_understand::release;
 
 fn main() -> ExitCode {
@@ -19,58 +26,118 @@ fn main() -> ExitCode {
     let mut tag = None;
     let mut date = None;
     let mut changelog = None;
+    let mut from = None;
+    let mut above = None;
     while let Some(a) = args.next() {
-        match a.as_str() {
-            "--date" => date = args.next(),
-            "--changelog" => changelog = args.next(),
-            _ if tag.is_none() && !a.starts_with('-') => tag = Some(a),
+        let value = match a.as_str() {
+            "--date" => &mut date,
+            "--changelog" => &mut changelog,
+            "--from" => &mut from,
+            "--above" => &mut above,
+            _ if tag.is_none() && !a.starts_with('-') => {
+                tag = Some(a);
+                continue;
+            }
             _ => return usage(),
-        }
+        };
+        // An option without its value is not one that was not given.
+        let Some(given) = args.next() else {
+            return usage();
+        };
+        *value = Some(given);
     }
     let Some(tag) = tag else {
         return usage();
     };
-    if release::Number::parse(&tag).is_none() {
-        eprintln!("{tag}: not a version (vX.Y.Z or vX.Y.Z-preview)");
-        return ExitCode::FAILURE;
+    let done = match (from, above, changelog) {
+        (Some(file), None, None) => print_from(&tag, &file),
+        (None, Some(current), None) => is_above(&tag, &current),
+        (None, None, file) => write_notes(&tag, date, file.as_deref()),
+        _ => return usage(),
+    };
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("{why}");
+            ExitCode::FAILURE
+        }
     }
+}
+
+fn number(tag: &str) -> Result<release::Number, String> {
+    release::Number::parse(tag)
+        .ok_or_else(|| format!("{tag}: not a version (vX.Y.Z or vX.Y.Z-preview)"))
+}
+
+/// Prints the part of the version in the changelog.
+fn print_from(tag: &str, file: &str) -> Result<(), String> {
+    number(tag)?;
+    let version = tag.trim_start_matches('v');
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+    let part = changelog::section(&text, version)
+        .ok_or_else(|| format!("{file}: no notes for VYRON {version} (scripts/release.sh)"))?;
+    print!("{part}");
+    Ok(())
+}
+
+/// A VYRON is only offered what is newer than itself.
+fn is_above(tag: &str, current: &str) -> Result<(), String> {
+    if number(tag)? > number(current)? {
+        return Ok(());
+    }
+    Err(format!(
+        "{} is not above {current}: the programs already given out would not be offered it.",
+        tag.trim_start_matches('v')
+    ))
+}
+
+/// Writes the notes on top of the changelog, or prints those made from the
+/// commits when there is none.
+fn write_notes(tag: &str, date: Option<String>, file: Option<&str>) -> Result<(), String> {
+    number(tag)?;
     let date = date.unwrap_or_else(|| jiff::Timestamp::now().strftime("%Y-%m-%d").to_string());
-    let here = match std::env::current_dir() {
-        Ok(d) => d,
-        Err(e) => {
-            eprintln!("{e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    let Some(repo) = vyron_git::Repo::discover(&here) else {
-        eprintln!("not in a Git repository");
-        return ExitCode::FAILURE;
-    };
-    let since = release::previous(&repo.tags(), &tag);
-    let commits = repo.log_since(since.as_deref(), 100_000);
+    let here = std::env::current_dir().map_err(|e| e.to_string())?;
+    let repo = vyron_git::Repo::discover(&here).ok_or("not in a Git repository")?;
+    let since = release::previous(&repo.tags(), tag);
+    let since = since.as_deref();
     let web = repo.remote_url("origin").as_deref().and_then(Web::of);
-    let text = release::notes(&tag, &date, since.as_deref(), &commits, web.as_ref());
-    match changelog {
-        None => print!("{text}"),
-        Some(path) => {
-            let old = std::fs::read_to_string(&path).unwrap_or_default();
-            let new = vyron_understand::changelog::insert(&old, &text);
-            if let Err(e) = std::fs::write(&path, new) {
-                eprintln!("{path}: {e}");
-                return ExitCode::FAILURE;
-            }
-            eprintln!(
-                "{path}: VYRON {} added, {} commits since {}",
-                tag.trim_start_matches('v'),
-                commits.len(),
-                since.as_deref().unwrap_or("the first one")
-            );
-        }
-    }
-    ExitCode::SUCCESS
+    let from_commits = || {
+        let commits = repo.log_since(since, 100_000);
+        release::notes(tag, &date, since, &commits, web.as_ref())
+    };
+    let Some(file) = file else {
+        print!("{}", from_commits());
+        return Ok(());
+    };
+    let old = match std::fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        // One that is there and cannot be read is not written over.
+        Err(e) => return Err(format!("{file}: {e}")),
+    };
+    let (rest, notes, origin) = match changelog::unreleased(&old) {
+        Some(text) => (
+            changelog::without_unreleased(&old),
+            release::written(tag, &date, &text, since, web.as_ref()),
+            "as written under Unreleased",
+        ),
+        None => (
+            old,
+            from_commits(),
+            "nothing under Unreleased: from the commits",
+        ),
+    };
+    std::fs::write(file, changelog::insert(&rest, &notes)).map_err(|e| format!("{file}: {e}"))?;
+    eprintln!(
+        "{file}: VYRON {} added, {origin}",
+        tag.trim_start_matches('v')
+    );
+    Ok(())
 }
 
 fn usage() -> ExitCode {
-    eprintln!("usage: release_notes vX.Y.Z [--date YYYY-MM-DD] [--changelog FILE]");
+    eprintln!(
+        "usage: release_notes vX.Y.Z [--date YYYY-MM-DD] [--changelog FILE | --from FILE | --above X.Y.Z]"
+    );
     ExitCode::from(2)
 }

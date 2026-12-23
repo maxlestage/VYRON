@@ -5652,11 +5652,13 @@ dependencies = [
  "eframe",
  "png",
  "rfd",
+ "serde_json",
  "tracing",
  "tracing-subscriber",
  "vyron-core",
  "vyron-settings",
  "vyron-ui",
+ "vyron-update",
 ]
 
 [[package]]

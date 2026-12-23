@@ -144,6 +144,30 @@ fn a_signature_is_checked_with_the_public_key() {
     assert!(!verify(b"the manifest", &signature, &["not a key"]));
 }
 
+/// A rehearsal of a release signs with a key made for it: what it signs is
+/// nothing to a VYRON given to people, and the program that signs a real
+/// release does not take that key.
+#[test]
+fn a_trial_key_is_refused_by_a_vyron_for_people() {
+    let (trial, public) = new_key().unwrap();
+    let web = web(&[release("0.2.0", &trial)]);
+    let get = |u: &str, m| web.get(u, m);
+    let found = |keys: &[&str]| find("0.1.0", Channel::Stable, HERE, RELEASES, &get, keys);
+    assert_eq!(
+        found(TRUSTED_KEYS),
+        Err(UpdateError::BadSignature("v0.2.0".into()))
+    );
+    assert!(found(&[&public]).unwrap().is_some());
+
+    let refused = trusted_key(&trial, TRUSTED_KEYS).unwrap_err();
+    assert!(refused.contains(&public), "{refused}");
+    assert!(!refused.contains(&trial), "the private key is never shown");
+    let mut keys = TRUSTED_KEYS.to_vec();
+    keys.push(&public);
+    assert_eq!(trusted_key(&trial, &keys), Ok(public.clone()));
+    assert!(trusted_key("", &keys).is_err());
+}
+
 /// A signature made elsewhere: test 2 of RFC 8032, section 7.1. Whatever
 /// library checks them, the signatures of the releases stay plain Ed25519.
 #[test]
@@ -195,6 +219,53 @@ fn the_newest_signed_release_of_the_channel_is_offered() {
     assert_eq!(*web.asked.borrow(), [RELEASES]);
     // A preview of a version already out is older than it.
     assert_eq!(find_in(&web, "0.3.0", Channel::Preview, &public), Ok(None));
+}
+
+/// The first version may be a preview, given to people who never chose the
+/// previews: on Stable, they still hear of what repairs it.
+#[test]
+fn a_preview_leads_to_the_next_ones_of_its_number_then_to_its_stable_one() {
+    let (private, public) = new_key().unwrap();
+    let offered = |out: &[&str], current: &str| {
+        let made: Vec<Made> = out.iter().map(|v| release(v, &private)).collect();
+        find_in(&web(&made), current, Channel::Stable, &public)
+            .unwrap()
+            .map(|u| u.version.to_string())
+    };
+    let next = ["0.3.0-beta.1", "0.2.0-beta.2", "0.2.0-beta.1"];
+    assert_eq!(
+        offered(&next, "0.2.0-beta.1").as_deref(),
+        Some("0.2.0-beta.2")
+    );
+    // Its stable version, once it is out, then the stable ones alone.
+    let stable = [
+        "0.3.0-beta.1",
+        "0.2.1-beta.1",
+        "0.2.0",
+        "0.2.0-beta.2",
+        "0.2.0-beta.1",
+    ];
+    assert_eq!(offered(&stable, "0.2.0-beta.1").as_deref(), Some("0.2.0"));
+    assert_eq!(offered(&stable, "0.2.0"), None);
+    // The next number is another road, and a stable VYRON hears of none.
+    assert_eq!(offered(&["0.3.0-beta.1"], "0.2.0-beta.1"), None);
+    assert_eq!(offered(&["0.2.1-beta.1"], "0.2.0-beta.1"), None);
+    assert_eq!(offered(&next, "0.1.0"), None);
+    // Never the one it has, nor an older one.
+    assert_eq!(offered(&next[2..], "0.2.0-beta.1"), None);
+    assert_eq!(offered(&next[2..], "0.2.0-beta.2"), None);
+
+    // What GitHub says of a release and its number: a preview by either.
+    let marked = |version: &str, prerelease: bool, current: &str| {
+        let mut made = release(version, &private);
+        made.prerelease = prerelease;
+        find_in(&web(&[made]), current, Channel::Stable, &public)
+            .unwrap()
+            .is_some()
+    };
+    assert!(!marked("0.2.0", true, "0.1.0"));
+    assert!(!marked("0.2.0-beta.2", false, "0.1.0"));
+    assert!(marked("0.2.0-beta.2", false, "0.2.0-beta.1"));
 }
 
 #[test]

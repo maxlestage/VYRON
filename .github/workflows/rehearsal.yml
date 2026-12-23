@@ -1,0 +1,204 @@
+name: Rehearsal
+
+# A release, tried without publishing anything: a version A installs, then
+# becomes the version B, on Linux, Windows and macOS, from a false download
+# site on each machine and with a key made there (scripts/rehearsal.sh).
+# It can only read the repository, and is given no key: whatever a script does
+# here, nothing can be published. crates/vyron-core/tests/ci.rs checks it.
+
+on:
+  workflow_dispatch:
+  push:
+    # Branches only: without this line, a tag would start it too.
+    branches: ["**"]
+    # What a release is made with. docs/quality/release-criteria.md sends here.
+    paths:
+      - ".github/workflows/rehearsal.yml"
+      - "crates/vyron-update/**"
+      - "crates/vyron-app/**"
+      - "crates/vyron-net/**"
+      - "crates/vyron-ui/src/updates.rs"
+      - "crates/vyron-understand/examples/release_notes.rs"
+      - "crates/vyron-understand/src/changelog.rs"
+      - "crates/vyron-understand/src/release.rs"
+      # The libraries that download and check, and what compiles them.
+      - "Cargo.lock"
+      - "Cargo.toml"
+      - "rust-toolchain.toml"
+      - "packaging/**"
+      - "scripts/appimage-tools.sh"
+      - "scripts/for-people.sh"
+      - "scripts/installers.sh"
+      - "scripts/package-version.sh"
+      - "scripts/rehearsal.sh"
+      - "scripts/release.sh"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rehearsal-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  # The two versions, made by scripts/release.sh in a copy that knows no other
+  # repository: their files are text.
+  sources:
+    name: The versions A and B
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The notes are made from the commits when none are written.
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Rust (the version of rust-toolchain.toml)
+        run: rustup toolchain install && rustc --version
+      - name: The versions, as their owner makes them
+        run: scripts/rehearsal.sh sources sources
+      - name: The next notes, as people will read them
+        run: cat sources/A/notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rehearsal-sources
+          path: sources
+          retention-days: 1
+
+  # Named as the job of ci.yml that builds the packages, with the same key:
+  # what it kept of the libraries serves here. Nothing is added to it.
+  build:
+    name: Rehearsal on ${{ matrix.name }}
+    needs: sources
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x86_64, os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { name: macos, os: macos-latest, target: aarch64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install && rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.name }}
+          save-if: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rehearsal-sources
+          path: sources
+      - name: What makes a .rpm
+        if: matrix.name == 'linux-x86_64'
+        run: sudo apt-get update -q && sudo apt-get install -y -q rpm
+      - name: Build A and B
+        run: |
+          # Where the libraries kept by ci.yml are.
+          export CARGO_TARGET_DIR="$GITHUB_WORKSPACE/target"
+          scripts/rehearsal.sh build sources ${{ matrix.target }} rehearsal
+      - name: The program alone (exe)
+        run: scripts/rehearsal.sh try exe rehearsal sources/B/notes.md reports/exe.md
+      - name: The AppImage (appimage)
+        if: matrix.name == 'linux-x86_64'
+        run: scripts/rehearsal.sh try appimage rehearsal sources/B/notes.md reports/appimage.md
+      - name: Ubuntu (deb)
+        if: matrix.name == 'linux-x86_64'
+        env:
+          VYRON_REHEARSAL_HERE: "yes"
+        run: scripts/rehearsal.sh try deb rehearsal sources/B/notes.md reports/deb.md
+      # In a Fedora: the computer of GitHub has no dnf.
+      - name: Fedora (rpm)
+        if: matrix.name == 'linux-x86_64'
+        run: |
+          docker run --rm -e VYRON_REHEARSAL_HERE=yes \
+            -v "$PWD/rehearsal:/rehearsal:ro" -v "$PWD/sources:/sources:ro" -v "$PWD/reports:/reports" \
+            fedora:45@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e7673007e3817612839c \
+            /rehearsal/driver rpm /rehearsal /sources/B/notes.md /reports/rpm.md
+      - name: macOS (dmg)
+        if: matrix.name == 'macos'
+        env:
+          VYRON_REHEARSAL_HERE: "yes"
+        run: scripts/rehearsal.sh try dmg rehearsal sources/B/notes.md reports/dmg.md
+      - name: What was checked
+        if: ${{ !cancelled() }}
+        run: if ls reports/*.md; then cat reports/*.md >> "$GITHUB_STEP_SUMMARY"; fi
+      # For the .msi, made on Linux and tried on another Windows.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.name == 'windows-x86_64'
+        with:
+          name: rehearsal-windows
+          path: rehearsal
+          retention-days: 1
+
+  # Made even when no macOS machine came: without the programs of Windows, it
+  # fails when it takes them.
+  msi:
+    name: The .msi of A and B
+    needs: [sources, build]
+    if: ${{ !cancelled() && needs.sources.result == 'success' && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rehearsal-sources
+          path: sources
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rehearsal-windows
+          path: rehearsal
+      - name: wixl
+        run: sudo apt-get update -q && sudo apt-get install -y -q wixl
+      - name: The .msi
+        run: scripts/rehearsal.sh msi sources rehearsal
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rehearsal-msi
+          path: rehearsal/*/*.msi
+          retention-days: 1
+
+  msi-rehearsal:
+    name: Rehearsal of the .msi
+    needs: msi
+    # Without `!cancelled()`, a macOS machine that did not come would skip it.
+    if: ${{ !cancelled() && needs.msi.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rehearsal-sources
+          path: sources
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rehearsal-windows
+          path: rehearsal
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rehearsal-msi
+          path: rehearsal
+      - name: Windows (msi)
+        env:
+          VYRON_REHEARSAL_HERE: "yes"
+        run: mkdir reports && rehearsal/driver.exe msi rehearsal sources/B/notes.md reports/msi.md
+      - name: What was checked
+        if: ${{ !cancelled() }}
+        run: if ls reports/*.md; then cat reports/*.md >> "$GITHUB_STEP_SUMMARY"; fi

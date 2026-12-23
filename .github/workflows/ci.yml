@@ -160,6 +160,14 @@ jobs:
         run: scripts/database-servers.sh "$RUNNER_TEMP/databases" >> "$GITHUB_ENV"
       - name: The tests pass
         run: cargo test --workspace --locked
+      # What scripts/rehearsal.sh builds to try a release (rehearsal.yml): the
+      # workspace has it without its feature. Not on a tag, where the feature
+      # is refused (crates/vyron-app/build.rs).
+      - name: The program of the rehearsal works
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        run: |
+          cargo clippy -p vyron-app --all-targets --features rehearsal --locked -- -D warnings
+          cargo test -p vyron-app --features rehearsal --locked
       - name: Real language servers and debuggers (clangd 22, pyright, rust-analyzer, gdb, debugpy, Rythme)
         run: |
           curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh
@@ -211,6 +219,8 @@ jobs:
             echo "::error::the tag is $GITHUB_REF_NAME, Cargo.toml says $version (scripts/release.sh sets both)"
             exit 1
           fi
+          # Without its notes, a version stops here, not in the last job.
+          cargo run -q --locked -p vyron-understand --example release_notes -- "$GITHUB_REF_NAME" --from CHANGELOG.md
       - name: What was built, to compare
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -299,6 +309,14 @@ jobs:
           targets="--target ${{ matrix.target }}"
           if [ -n "${{ matrix.target2 }}" ]; then targets="$targets --target ${{ matrix.target2 }}"; fi
           cargo build --release --locked -p vyron-app $targets
+      # A program of a rehearsal of a release trusts a trial key: none leaves
+      # this job.
+      - name: Every program built is for people
+        shell: bash
+        run: |
+          programs=("target/${{ matrix.target }}/release/${{ matrix.exe }}")
+          if [ -n "${{ matrix.target2 }}" ]; then programs+=("target/${{ matrix.target2 }}/release/${{ matrix.exe }}"); fi
+          scripts/for-people.sh "${programs[@]}"
       - name: Package
         shell: bash
         run: |
@@ -336,25 +354,7 @@ jobs:
             echo "dmg_x86_64=$(ls installers/*-x86_64.dmg)" >> "$GITHUB_OUTPUT"
           else
             sudo apt-get update -q && sudo apt-get install -y -q rpm
-            # appimagetool and the runtime it puts at the head of the
-            # AppImage, each of a version given and checked by its SHA-256:
-            # what makes the AppImage, which is then signed, is never
-            # whatever the network gives that day.
-            case "$(uname -m)" in
-              x86_64)
-                tool_sum=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0
-                runtime_sum=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d ;;
-              aarch64)
-                tool_sum=f0837e7448a0c1e4e650a93bb3e85802546e60654ef287576f46c71c126a9158
-                runtime_sum=00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444 ;;
-            esac
-            curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
-              "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-$(uname -m).AppImage"
-            curl -fsSL -o "$RUNNER_TEMP/appimage-runtime" \
-              "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-$(uname -m)"
-            echo "$tool_sum  $RUNNER_TEMP/appimagetool" | sha256sum -c -
-            echo "$runtime_sum  $RUNNER_TEMP/appimage-runtime" | sha256sum -c -
-            chmod +x "$RUNNER_TEMP/appimagetool"
+            scripts/appimage-tools.sh "$RUNNER_TEMP"
             APPIMAGETOOL="$RUNNER_TEMP/appimagetool" APPIMAGE_RUNTIME="$RUNNER_TEMP/appimage-runtime" \
               scripts/installers.sh linux \
               "target/${{ matrix.target }}/release/vyron" "$(uname -m)" installers
@@ -367,6 +367,9 @@ jobs:
         if: matrix.name != 'windows-x86_64'
         shell: bash
         run: |
+          # All it says of itself, and nothing after it.
+          version=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
+          said="VYRON $version (${GITHUB_SHA:0:7}, $(git log -1 --format=%cs))"
           if [ "${{ matrix.name }}" = macos ]; then
             for arch in arm64 x86_64; do
               # hdiutil sometimes finds the system still busy: it is tried again.
@@ -378,17 +381,17 @@ jobs:
               codesign --verify --deep --strict "$RUNNER_TEMP/$arch/VYRON.app"
               plutil -lint "$RUNNER_TEMP/$arch/VYRON.app/Contents/Info.plist"
               test -L "$RUNNER_TEMP/$arch/Applications"
-              if [ $arch = arm64 ]; then "$RUNNER_TEMP/$arch/VYRON.app/Contents/MacOS/vyron" --version | grep -F "(${GITHUB_SHA:0:7}, "; fi
+              if [ $arch = arm64 ]; then "$RUNNER_TEMP/$arch/VYRON.app/Contents/MacOS/vyron" --version | grep -Fx "$said"; fi
               hdiutil detach "$RUNNER_TEMP/$arch"
             done
           else
             sudo apt-get install -y -q "./${{ steps.installers.outputs.deb }}"
-            vyron --version | grep -F "(${GITHUB_SHA:0:7}, "
+            vyron --version | grep -Fx "$said"
             test -f /usr/share/applications/vyron.desktop
             sudo apt-get remove -y -q vyron
             rpm -qip "${{ steps.installers.outputs.rpm }}"
             test "$(rpm -qlp "${{ steps.installers.outputs.rpm }}" | grep -c '^/usr/bin/vyron$')" = 1
-            APPIMAGE_EXTRACT_AND_RUN=1 "./${{ steps.installers.outputs.appimage }}" --version | grep -F "(${GITHUB_SHA:0:7}, "
+            APPIMAGE_EXTRACT_AND_RUN=1 "./${{ steps.installers.outputs.appimage }}" --version | grep -Fx "$said"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.installers.outputs.deb
@@ -554,8 +557,8 @@ jobs:
   # A tag vX.Y.Z (scripts/release.sh) becomes a GitHub release once
   # everything has passed, on each system, the search for known flaws
   # included: the programs (.tar.gz, .zip), the
-  # installers, their SHA256SUMS, and notes written from the commits since
-  # the version before. A tag with a - (v0.3.0-beta.1) is a preview.
+  # installers, their SHA256SUMS, and the notes of CHANGELOG.md. A tag with
+  # a - (v0.3.0-beta.1) is a preview.
   release:
     name: Release on GitHub
     needs: [test, deny, rust, old-git, windows, build, msi, msi-test]
@@ -575,26 +578,7 @@ jobs:
         with:
           path: artifacts
       - name: The files of the release
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          mkdir release
-          # The folder in an archive has no version in its name.
-          for name in linux-x86_64 linux-arm64 macos-arm64 macos-x86_64 windows-x86_64; do
-            mv "artifacts/vyron-$version-$name" "artifacts/vyron-$name"
-          done
-          for name in linux-x86_64 linux-arm64 macos-arm64 macos-x86_64; do
-            chmod +x "artifacts/vyron-$name/vyron"
-            tar -C artifacts -czf "release/vyron-$version-$name.tar.gz" "vyron-$name"
-            # The program alone: what a VYRON unpacked from the archive
-            # updates itself with (crates/vyron-update).
-            cp "artifacts/vyron-$name/vyron" "release/vyron-$version-$name"
-          done
-          (cd artifacts && zip -qr "../release/vyron-$version-windows-x86_64.zip" vyron-windows-x86_64)
-          cp artifacts/vyron-windows-x86_64/vyron.exe "release/vyron-$version-windows-x86_64.exe"
-          find artifacts -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.dmg' -o -name '*.msi' \) \
-            -exec cp {} release/ \;
-          chmod +x release/*.AppImage
-          test "$(find release -type f | wc -l)" = 19 || { ls -l release; echo "::error::19 files expected"; exit 1; }
+        run: scripts/release-files.sh artifacts "${GITHUB_REF_NAME#v}" release
       - name: Rust
         run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -617,8 +601,10 @@ jobs:
           test "$(find release -type f | wc -l)" = 21 || { ls -l release; echo "::error::21 files expected"; exit 1; }
           (cd release && sha256sum -- * > SHA256SUMS)
           ls -l release
-      - name: The notes, from the commits
-        run: cargo run -q --locked -p vyron-understand --example release_notes -- "$GITHUB_REF_NAME" > notes.md && cat notes.md
+      - name: The notes, from CHANGELOG.md
+        run: |
+          cargo run -q --locked -p vyron-understand --example release_notes -- "$GITHUB_REF_NAME" --from CHANGELOG.md > notes.md
+          cat notes.md
       - name: The release
         env:
           GH_TOKEN: ${{ github.token }}

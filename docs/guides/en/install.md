@@ -22,14 +22,14 @@ The program alone is there too (`.tar.gz`, or `.zip` for Windows). Linux needs g
 
 The installers are not signed yet:
 
-- **macOS** asks to confirm: *System Settings › Privacy & Security › Open Anyway*, or `xattr -cr /Applications/VYRON.app`.
+- **macOS** first refuses to open VYRON: *System Settings › Privacy & Security › Open Anyway*, or `xattr -cr /Applications/VYRON.app`.
 - **Windows** may show SmartScreen: *More info*, then *Run anyway*.
 
 ## Update and remove
 
 VYRON looks for a new version by itself when it starts, then once a day (Preferences › Updates to stop it or to get previews too), and offers it in the status bar; Help › Check for Updates… does it at once. Nothing is downloaded or installed without your consent.
 
-The list of files of a version is signed with the key of VYRON and each file is checked (SHA-256) before it is installed: a version signed with another key is not offered. The program of an archive or an AppImage is replaced, then VYRON starts again; for a `.dmg`, an `.msi`, a `.deb` or an `.rpm`, the new installer is downloaded to Downloads and opens.
+The list of files of a version is signed with the key of VYRON and each file is checked (SHA-256) before it is installed: a version signed with another key is not offered. The program of an archive or an AppImage is replaced, then VYRON starts again; for a `.dmg`, an `.msi`, a `.deb` or an `.rpm`, the new installer is downloaded to Downloads and opens. Close VYRON before you finish installing.
 
 This list expires a year after it is signed: a version whose list expired is not offered; download VYRON from its website then.
 
@@ -39,4 +39,4 @@ Your settings stay in your settings folder (`~/.config/vyron` on Linux, `~/Libra
 
 ## Versions
 
-VYRON is numbered `0.x` until 1.0. A version with a `-` (`0.3.0-beta.1`) is a preview; the stable version that follows replaces it.
+VYRON is numbered `0.x` until 1.0. A version with a `-` (`0.3.0-beta.1`) is a preview; the stable version that follows replaces it. A preview is offered the next ones of the same number, then the stable version.

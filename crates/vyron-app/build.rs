@@ -7,6 +7,16 @@ mod origin;
 use std::path::Path;
 
 fn main() {
+    // A program of a rehearsal of a release trusts a trial key: none is ever
+    // built where a version is made. Without the feature, the tag changes
+    // nothing here.
+    if std::env::var_os("CARGO_FEATURE_REHEARSAL").is_some() {
+        println!("cargo::rerun-if-env-changed=GITHUB_REF");
+        if std::env::var("GITHUB_REF").is_ok_and(|r| r.starts_with("refs/tags/")) {
+            println!("cargo::error=a rehearsal program is never built for a tag");
+            return;
+        }
+    }
     println!("cargo::rerun-if-changed=build/origin.rs");
     println!("cargo::rerun-if-env-changed={}", origin::COMMIT);
     println!("cargo::rerun-if-env-changed={}", origin::DATE);

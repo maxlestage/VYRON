@@ -14,6 +14,11 @@ default-run = "vyron"
 name = "vyron"
 path = "src/main.rs"
 
+[features]
+# A program for scripts/rehearsal.sh, never for people: it opens no window and
+# trusts a trial key. A build for a tag refuses it (build.rs).
+rehearsal = ["dep:serde_json", "dep:vyron-update"]
+
 [dependencies]
 vyron-core.workspace = true
 vyron-settings.workspace = true
@@ -22,6 +27,8 @@ eframe.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 rfd.workspace = true
+serde_json = { workspace = true, optional = true }
+vyron-update = { workspace = true, optional = true }
 
 [dev-dependencies]
 png.workspace = true

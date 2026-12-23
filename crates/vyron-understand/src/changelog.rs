@@ -3,6 +3,7 @@
 //! worked out from them, and the Markdown written for the release.
 
 use regex::Regex;
+use std::ops::Range;
 use std::sync::LazyLock;
 use vyron_git::LogCommit;
 
@@ -475,7 +476,7 @@ pub fn insert(changelog: &str, release: &str) -> String {
     let mut offset = 0;
     for line in changelog.split_inclusive('\n') {
         // An `Unreleased` part stays on top.
-        if line.starts_with("## ") && !line.to_lowercase().contains("unreleased") {
+        if line.starts_with("## ") && !is_unreleased(line) {
             return format!(
                 "{}{release}\n\n{}",
                 &changelog[..offset],
@@ -489,6 +490,59 @@ pub fn insert(changelog: &str, release: &str) -> String {
     out.push_str(release);
     out.push('\n');
     out
+}
+
+/// Whether a line is the heading of what is not released yet:
+/// `## Unreleased`, `## [Unreleased]`.
+fn is_unreleased(line: &str) -> bool {
+    line.starts_with("## ") && line.to_lowercase().contains("unreleased")
+}
+
+/// Where the first part whose heading `wanted` accepts is, its heading
+/// included, up to the next `## ` heading; then where its text starts.
+fn part(changelog: &str, wanted: impl Fn(&str) -> bool) -> Option<(Range<usize>, usize)> {
+    let mut found: Option<(usize, usize)> = None;
+    let mut offset = 0;
+    for line in changelog.split_inclusive('\n') {
+        if line.starts_with("## ") {
+            if let Some((start, text)) = found {
+                return Some((start..offset, text));
+            }
+            if wanted(line) {
+                found = Some((offset, offset + line.len()));
+            }
+        }
+        offset += line.len();
+    }
+    found.map(|(start, text)| (start..offset, text))
+}
+
+/// The text under `## Unreleased`, without its heading: the notes of the
+/// next version, written by hand. None when there is no such part, or
+/// nothing in it.
+pub fn unreleased(changelog: &str) -> Option<String> {
+    let (all, text) = part(changelog, is_unreleased)?;
+    let text = changelog[text..all.end].trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+/// The part of a version of VYRON, from its heading `## VYRON X.Y.Z - ` to
+/// the next one: the notes of its page on GitHub. None when the version is
+/// not there, or says nothing under its heading.
+pub fn section(changelog: &str, version: &str) -> Option<String> {
+    let heading = format!("## VYRON {version} - ");
+    let (all, text) = part(changelog, |line| line.starts_with(&heading))?;
+    let said = !changelog[text..all.end].trim().is_empty();
+    said.then(|| format!("{}\n", changelog[all].trim_end()))
+}
+
+/// The changelog without its `## Unreleased` part: what it said is now
+/// said of a version.
+pub fn without_unreleased(changelog: &str) -> String {
+    match part(changelog, is_unreleased) {
+        Some((all, _)) => format!("{}{}", &changelog[..all.start], &changelog[all.end..]),
+        None => changelog.to_owned(),
+    }
 }
 
 #[cfg(test)]
@@ -662,5 +716,93 @@ mod tests {
         assert!(new.starts_with("# Changelog\n\nAll changes.\n\n## [Unreleased]\n\n## [1.0.0]"));
         assert!(new.ends_with("- Crash on start\n\n## [0.9.0] - 2026-01-01\n\n- Start\n"));
         assert_eq!(insert("# Changes\n", "## [1]"), "# Changes\n\n## [1]\n");
+    }
+
+    /// A changelog with what is not released yet, a preview and the version
+    /// before it.
+    const VERSIONS: &str = "# Changelog\n\n## Unreleased\n\n### English\n\nFaster.\n\n\
+        ## VYRON 0.2.0-beta.1 - 2026-12-20\n\nA preview.\n\n\
+        ## VYRON 0.1.0 - 2026-12-01\n\n- Start\n";
+
+    #[test]
+    fn the_part_of_a_version_is_found() {
+        assert_eq!(
+            section(VERSIONS, "0.2.0-beta.1").as_deref(),
+            Some("## VYRON 0.2.0-beta.1 - 2026-12-20\n\nA preview.\n")
+        );
+        // The last one goes to the end.
+        assert_eq!(
+            section(VERSIONS, "0.1.0").as_deref(),
+            Some("## VYRON 0.1.0 - 2026-12-01\n\n- Start\n")
+        );
+        // Neither the preview of the version, nor a longer number.
+        for other in ["0.2.0", "0.2", "0.1", "10.1.0", "Unreleased"] {
+            assert_eq!(section(VERSIONS, other), None, "{other}");
+        }
+        // A heading alone says nothing of a version.
+        let empty = "## VYRON 0.2.0 - 2026-12-20\n\n## VYRON 0.1.0 - 2026-12-01\n\n- Start\n";
+        assert_eq!(section(empty, "0.2.0"), None);
+    }
+
+    #[test]
+    fn what_is_not_released_yet_is_read_and_taken_out() {
+        assert_eq!(
+            unreleased(VERSIONS).as_deref(),
+            Some("### English\n\nFaster.")
+        );
+        let without = without_unreleased(VERSIONS);
+        assert_eq!(
+            without,
+            VERSIONS.replace("## Unreleased\n\n### English\n\nFaster.\n\n", "")
+        );
+        assert_eq!(unreleased(&without), None);
+        assert_eq!(without_unreleased(&without), without);
+        // A part without a text, as other changelogs keep it: nothing to say.
+        assert_eq!(unreleased("## [Unreleased]\n\n## [1.0.0]\n\n- A\n"), None);
+        assert_eq!(unreleased(""), None);
+    }
+
+    /// The notes the next version will have, if they are written.
+    #[test]
+    fn the_next_notes_are_in_three_languages() {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../CHANGELOG.md");
+        let text = std::fs::read_to_string(file).unwrap();
+        let Some(next) = unreleased(&text) else {
+            return;
+        };
+        // The window of the updates shows one language only, from its heading
+        // to the next one or to the line that closes the notes.
+        assert!(!next.lines().any(|l| l.trim() == "---"), "{next}");
+        for locale in vyron_core::Locale::ALL {
+            let heading = format!("### {}", locale.native_name());
+            let mut lines = next.lines().skip_while(|l| l.trim_end() != heading);
+            assert!(lines.next().is_some(), "{heading} is missing");
+            let mut said = lines.take_while(|l| !l.starts_with("### "));
+            assert!(said.any(|l| !l.trim().is_empty()), "{heading} is empty");
+        }
+        // As many points in each: a warning is not forgotten in one of them.
+        let points: Vec<usize> = next
+            .split("\n### ")
+            .map(|part| part.lines().filter(|l| l.starts_with("- ")).count())
+            .collect();
+        assert_eq!(points.len(), vyron_core::Locale::ALL.len(), "{points:?}");
+        assert!(points.windows(2).all(|p| p[0] == p[1]), "{points:?}");
+        // The pages they lead to, each in its own language.
+        let folders = [
+            (vyron_core::Locale::Fr, "docs/guides/fr/"),
+            (vyron_core::Locale::En, "docs/guides/en/"),
+            (vyron_core::Locale::Es, "docs/guides/es/"),
+        ];
+        for (locale, folder) in folders {
+            let heading = format!("### {}\n", locale.native_name());
+            let part = next.split_once(&heading).map_or("", |(_, after)| after);
+            let part = part.split("\n### ").next().unwrap_or_default();
+            for page in part.split("/blob/master/").skip(1) {
+                let page = page.split_whitespace().next().unwrap_or_default();
+                assert!(page.starts_with(folder), "{heading}{page}");
+                let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../");
+                assert!(std::path::Path::new(root).join(page).is_file(), "{page}");
+            }
+        }
     }
 }

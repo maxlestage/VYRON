@@ -22,14 +22,14 @@ El programa solo también está (`.tar.gz`, o `.zip` para Windows). Linux necesi
 
 Los instaladores aún no están firmados:
 
-- **macOS** pide confirmar: *Ajustes del Sistema › Privacidad y seguridad › Abrir igualmente*, o `xattr -cr /Applications/VYRON.app`.
+- **macOS** se niega primero a abrir VYRON: *Ajustes del Sistema › Privacidad y seguridad › Abrir igualmente*, o `xattr -cr /Applications/VYRON.app`.
 - **Windows** puede mostrar SmartScreen: *Más información* y luego *Ejecutar de todas formas*.
 
 ## Actualizar y desinstalar
 
 VYRON busca por sí mismo una versión nueva al arrancar y luego una vez al día (Preferencias › Actualizaciones para detenerlo o recibir también las versiones preliminares), y la ofrece en la barra de estado; Ayuda › Buscar actualizaciones… lo hace en el acto. No se descarga ni se instala nada sin tu permiso.
 
-La lista de archivos de una versión está firmada con la clave de VYRON y cada archivo se comprueba (SHA-256) antes de instalarse: una versión firmada con otra clave no se ofrece. El programa de un archivo comprimido o una AppImage se sustituye y VYRON se reinicia; para un `.dmg`, un `.msi`, un `.deb` o un `.rpm`, el nuevo instalador se descarga en Descargas y se abre.
+La lista de archivos de una versión está firmada con la clave de VYRON y cada archivo se comprueba (SHA-256) antes de instalarse: una versión firmada con otra clave no se ofrece. El programa de un archivo comprimido o una AppImage se sustituye y VYRON se reinicia; para un `.dmg`, un `.msi`, un `.deb` o un `.rpm`, el nuevo instalador se descarga en Descargas y se abre. Cierra entonces VYRON antes de terminar la instalación.
 
 Esta lista caduca un año después de firmarse: una versión cuya lista ha caducado no se ofrece; descarga entonces VYRON desde su web.
 
@@ -39,4 +39,4 @@ Tus ajustes se quedan en su carpeta (`~/.config/vyron` en Linux, `~/Library/Appl
 
 ## Las versiones
 
-VYRON se numera `0.x` hasta la 1.0. Una versión con un `-` (`0.3.0-beta.1`) es una versión preliminar; la versión estable que sigue la sustituye.
+VYRON se numera `0.x` hasta la 1.0. Una versión con un `-` (`0.3.0-beta.1`) es una versión preliminar; la versión estable que sigue la sustituye. A una versión preliminar se le ofrecen las siguientes del mismo número y luego la versión estable.

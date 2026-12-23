@@ -3,6 +3,7 @@
 //! would do it without anyone having pushed. Nothing reaches master before
 //! its tests passed on Linux and Windows, no version is made before every
 //! check passed on every system, and a commit no macOS machine tried says so.
+//! The rehearsal of a version, for its part, can publish nothing.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -219,6 +220,272 @@ fn a_version_waits_for_every_check() {
     let deny = &jobs["deny"].text;
     assert!(deny.contains("run: cargo deny --all-features check\n"));
     assert!(deny.contains("--manifest-path extensions/Cargo.toml --all-features check\n"));
+}
+
+/// What only a tag runs has never run before the first version: it is in
+/// scripts that are tried at each push, and its notes are those of
+/// CHANGELOG.md, looked for in the first minutes, not in the last job.
+#[test]
+fn a_version_is_put_together_by_what_is_tried() {
+    let jobs = jobs(&workflow("ci.yml"));
+    let place = |job: &str, line: &str| {
+        let text = &jobs[job].text;
+        text.find(line)
+            .unwrap_or_else(|| panic!("{job}: no {line}\n{text}"))
+    };
+    let files =
+        "        run: scripts/release-files.sh artifacts \"${GITHUB_REF_NAME#v}\" release\n";
+    let signed = "target/debug/examples/update_manifest release \"${GITHUB_REF_NAME#v}\"\n";
+    assert!(place("release", files) < place("release", signed));
+    let notes = "--example release_notes -- \"$GITHUB_REF_NAME\" --from CHANGELOG.md";
+    place("release", &format!("{notes} > notes.md\n"));
+    // What signs asks first that no file is missing.
+    let signs = root().join("crates/vyron-update/examples/update_manifest.rs");
+    let signs = std::fs::read_to_string(signs).unwrap();
+    assert!(
+        signs.find("complete(folder, version)").unwrap()
+            < signs.find("write_manifest(folder").unwrap()
+    );
+    place("rust", &format!("{notes}\n"));
+
+    // Asked of each program right after it is built, before anything keeps it.
+    let asked = place("build", "scripts/for-people.sh \"${programs[@]}\"\n");
+    assert!(place("build", "cargo build --release") < asked);
+    assert!(asked < place("build", "actions/upload-artifact@"));
+}
+
+/// The lines of a workflow or of a script, but the comments.
+fn said(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter(|l| !l.trim_start().starts_with('#'))
+}
+
+/// Whether a line has these words: "through " does not have "gh ".
+fn has(line: &str, words: &str) -> bool {
+    let part = |c: char| c.is_alphanumeric() || c == '_';
+    line.match_indices(words).any(|(at, _)| {
+        let after = &line[at + words.len()..];
+        !line[..at].ends_with(part) && !(words.ends_with(part) && after.starts_with(part))
+    })
+}
+
+/// The steps of a job.
+fn steps(job: &Job) -> Vec<String> {
+    let mut steps: Vec<String> = Vec::new();
+    for line in job.text.lines() {
+        if line.starts_with("      - ") {
+            steps.push(String::new());
+        }
+        if let Some(step) = steps.last_mut() {
+            step.push_str(line);
+            step.push('\n');
+        }
+    }
+    steps
+}
+
+/// What could let a script or a workflow publish something, or receive a key.
+fn could_publish(text: &str) -> Vec<String> {
+    const NEVER: [&str; 13] = [
+        "secrets",
+        "environment:",
+        "write",
+        "id-token",
+        "gh ",
+        "git push",
+        "github.token",
+        "GITHUB_TOKEN",
+        "VYRON_UPDATE_KEY",
+        "curl -F",
+        "pull_request",
+        "tags:",
+        "schedule",
+    ];
+    said(text)
+        .filter(|line| NEVER.iter().any(|words| has(line, words)))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// What is wrong in a workflow that must only read the repository.
+fn more_than_reading(text: &str) -> Vec<String> {
+    /// The only actions it uses.
+    const ACTIONS: [&str; 4] = [
+        "actions/checkout",
+        "Swatinem/rust-cache",
+        "actions/upload-artifact",
+        "actions/download-artifact",
+    ];
+    let mut wrong = could_publish(text);
+    let lines: Vec<&str> = said(text).collect();
+    let rights: Vec<usize> = (0..lines.len())
+        .filter(|&i| lines[i].trim_start().starts_with("permissions:"))
+        .collect();
+    let alone = |at: usize| lines[at..].starts_with(&["permissions:", "  contents: read", ""]);
+    if rights.len() != 1 || !alone(rights[0]) {
+        wrong.push(format!("permissions: {rights:?}"));
+    }
+    // Without its branches, `paths` alone lets a tag start it.
+    if !lines.contains(&"    branches: [\"**\"]") || !lines.contains(&"    paths:") {
+        wrong.push("a tag starts it".to_owned());
+    }
+    for (name, job) in jobs(text) {
+        for step in steps(&job) {
+            let Some((_, used)) = step.split_once("uses: ") else {
+                continue;
+            };
+            let used = used.split_whitespace().next().unwrap_or_default();
+            let (action, commit) = used.split_once('@').unwrap_or((used, ""));
+            let pinned = commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit());
+            let line = |wanted: &str| step.lines().any(|l| l.trim() == wanted);
+            let right = match action {
+                "actions/checkout" => line("persist-credentials: false"),
+                "actions/upload-artifact" => line("retention-days: 1"),
+                _ => ACTIONS.contains(&action),
+            };
+            if !pinned || !right {
+                wrong.push(format!("{name}: {used}"));
+            }
+        }
+    }
+    wrong
+}
+
+/// The rehearsal of a release makes programs that trust a trial key. It can
+/// neither publish them nor sign anything, even with a script that is wrong.
+#[test]
+fn the_rehearsal_cannot_publish() {
+    let text = workflow("rehearsal.yml");
+    assert_eq!(more_than_reading(&text), Vec::<String>::new());
+    let script = script("rehearsal.sh");
+    assert_eq!(could_publish(&script), Vec::<String>::new());
+    // Its copy of the repository has nowhere to send anything, and Git works
+    // in that copy (crates/vyron-update/tests/packages.rs tries it).
+    let copies = said(&script).filter(|l| has(l, "clone --quiet")).count();
+    assert_eq!(copies, 1);
+    assert!(said(&script).any(|l| l.trim() == "git remote remove origin"));
+    // A path that is renamed would no longer start it.
+    let paths: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("      - \"")?.strip_suffix('"'))
+        .collect();
+    assert!(paths.len() > 10, "{paths:?}");
+    // The criteria of a release take an old rehearsal when none of them has
+    // changed: other libraries that download and check are a change.
+    for wanted in ["Cargo.lock", "Cargo.toml", "rust-toolchain.toml"] {
+        assert!(paths.contains(&wanted), "{wanted}: {paths:?}");
+    }
+    for path in paths {
+        let there = root().join(path.trim_end_matches("/**"));
+        assert!(there.exists(), "{path}");
+    }
+}
+
+#[test]
+fn a_rehearsal_that_could_publish_is_seen() {
+    let text = workflow("rehearsal.yml");
+    let commit = "@3d3c42e5aac5ba805825da76410c181273ba90b1";
+    for (from, to) in [
+        ("contents: read", "contents: write"),
+        ("contents: read\n", "contents: read\n  actions: read\n"),
+        ("    timeout-minutes: 90", "    permissions: read-all"),
+        ("    timeout-minutes: 90", "    environment: release"),
+        ("branches: [\"**\"]", "tags: [\"**\"]"),
+        ("    branches: [\"**\"]\n", ""),
+        ("persist-credentials: false", "persist-credentials: true"),
+        ("retention-days: 1", "retention-days: 10"),
+        (commit, "@v7"),
+        ("Swatinem/rust-cache@", "someone/publish@"),
+        ("run: cat sources/A/notes.md", "run: gh release create"),
+        ("save-if: false", "key: ${{ secrets.KEY }}"),
+    ] {
+        assert!(text.contains(from), "{from}");
+        let changed = text.replacen(from, to, 1);
+        assert!(!more_than_reading(&changed).is_empty(), "{to}");
+    }
+    assert!(!could_publish("  git push origin HEAD").is_empty());
+    // Neither a comment nor the end of another word.
+    assert!(could_publish("# git push\necho through it, rewrite").is_empty());
+}
+
+/// The key that signs the updates goes to the job of a version and to no
+/// other, and no program given to people is built for a rehearsal.
+#[test]
+fn the_key_of_the_updates_is_only_for_a_release() {
+    let text = workflow("ci.yml");
+    let jobs = jobs(&text);
+    let release = &jobs["release"];
+    assert_eq!(release.condition, "startsWith(github.ref, 'refs/tags/v')");
+    let secret = |text: &str| said(text).filter(|l| l.contains("secrets")).count();
+    assert!(secret(&release.text) > 0);
+    assert_eq!(secret(&text), secret(&release.text));
+    for file in std::fs::read_dir(root().join(".github/workflows")).unwrap() {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        if name != "ci.yml" {
+            let key = workflow(&name).contains("VYRON_UPDATE_KEY");
+            assert!(!key, "{name}");
+        }
+    }
+    for line in said(&text) {
+        let line = line.trim();
+        if line.contains("rehearsal") && !line.starts_with("- name: ") {
+            let tried = line.contains("cargo clippy ") || line.contains("cargo test ");
+            assert!(tried, "{line}");
+        }
+        if line.contains("cargo build") {
+            assert!(!line.contains("features"), "{line}");
+        }
+    }
+}
+
+/// Without its feature, the tests of the rehearsal program are empty, and
+/// pass. On a tag, that feature is refused: a step that asked for it there
+/// would stop every version.
+#[test]
+fn the_rehearsal_program_is_tried_but_never_on_a_tag() {
+    let ci = jobs(&workflow("ci.yml"));
+    let all = steps(&ci["rust"]);
+    let with: Vec<&String> = all.iter().filter(|s| s.contains("--features")).collect();
+    assert_eq!(with.len(), 1, "{with:?}");
+    assert!(with[0].contains("        if: ${{ !startsWith(github.ref, 'refs/tags/') }}\n"));
+    for line in [
+        "cargo clippy -p vyron-app --all-targets --features rehearsal --locked -- -D warnings\n",
+        "cargo test -p vyron-app --features rehearsal --locked\n",
+    ] {
+        assert!(with[0].contains(line), "{line}");
+    }
+
+    // Every way VYRON is installed, each on its system.
+    let jobs = jobs(&workflow("rehearsal.yml"));
+    let build = &jobs["build"];
+    for system in ["linux-x86_64", "windows-x86_64", "macos"] {
+        let row = format!("- {{ name: {system}, os: ");
+        assert!(build.text.contains(&row), "{system}");
+    }
+    assert!(build.text.contains("os: macos-latest,"));
+    let tries = |job: &str, line: &str| {
+        let steps = steps(&jobs[job]);
+        let step = steps.into_iter().find(|s| s.contains(line));
+        step.unwrap_or_else(|| panic!("{job}: no {line}"))
+    };
+    let exe = tries("build", "rehearsal.sh try exe rehearsal ");
+    assert!(!exe.contains(" if: "), "on the three systems: {exe}");
+    for (way, system) in [
+        ("rehearsal.sh try appimage ", "linux-x86_64"),
+        ("rehearsal.sh try deb ", "linux-x86_64"),
+        ("/rehearsal/driver rpm ", "linux-x86_64"),
+        ("rehearsal.sh try dmg ", "macos"),
+    ] {
+        let only = format!("        if: matrix.name == '{system}'\n");
+        assert!(tries("build", way).contains(&only), "{way}");
+    }
+    tries("msi-rehearsal", "rehearsal/driver.exe msi ");
+    // A macOS machine that does not come hides nothing of Windows.
+    for name in ["msi", "msi-rehearsal"] {
+        assert!(jobs[name].condition.contains("!cancelled()"), "{name}");
+    }
+    for (name, job) in &jobs {
+        assert!(!job.text.contains("continue-on-error"), "{name}");
+    }
 }
 
 #[test]

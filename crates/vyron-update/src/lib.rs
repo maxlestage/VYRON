@@ -5,7 +5,8 @@
 //! their SHA-256 and size. Beside it, `vyron-update.json.sig` is the
 //! Ed25519 signature of the manifest, made by the CI with a key kept in a
 //! secret of the repository. VYRON reads the list of releases, keeps the
-//! newest one of its channel (previews only if asked), and trusts its
+//! newest one of its channel (previews only if asked, or if it is itself a
+//! preview of the same number), and trusts its
 //! manifest only if the signature is one of [`TRUSTED_KEYS`] and the
 //! manifest says the version of the release. The file of this system is
 //! then downloaded and kept only if it is what the manifest says.
@@ -63,7 +64,8 @@ pub type Get<'a> = dyn Fn(&str, usize) -> Result<Vec<u8>, String> + 'a;
 /// Which releases are offered.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Channel {
-    /// The stable versions only.
+    /// The stable versions only; and to a VYRON that is itself a preview,
+    /// the next previews of its number.
     #[default]
     Stable,
     /// The previews too (`0.3.0-beta.1`).
@@ -281,6 +283,31 @@ pub fn verify(bytes: &[u8], signature: &str, keys: &[&str]) -> bool {
     })
 }
 
+/// Whether a release is offered to a VYRON of version `current`.
+/// `prerelease` is what GitHub says of it: a stable number marked as a
+/// preview is one, and so is a preview number that is not marked.
+fn offered(
+    new: &semver::Version,
+    prerelease: bool,
+    current: &semver::Version,
+    channel: Channel,
+) -> bool {
+    if new <= current {
+        return false;
+    }
+    if channel == Channel::Preview {
+        return true;
+    }
+    if new.pre.is_empty() {
+        return !prerelease;
+    }
+    // Who has a preview did not always choose the previews (the first version
+    // may be one): it leads to the next ones of its number, which may repair
+    // it, then to its stable version.
+    let number = |v: &semver::Version| (v.major, v.minor, v.patch);
+    !current.pre.is_empty() && number(new) == number(current)
+}
+
 /// The newest release of `channel` newer than `current`, its manifest
 /// signed by one of `keys`, with the files of `platform`; None when
 /// VYRON is up to date. Releases without a manifest (made before VYRON
@@ -301,14 +328,10 @@ pub fn find(
         serde_json::from_slice(&bytes).map_err(|e| UpdateError::Unreadable(e.to_string()))?;
     let mut newer: Vec<(semver::Version, Release)> = releases
         .into_iter()
-        .filter(|r| !r.draft && (channel == Channel::Preview || !r.prerelease))
+        .filter(|r| !r.draft)
         .filter_map(|r| {
             let v = semver::Version::parse(r.tag_name.trim_start_matches('v')).ok()?;
-            // A stable release with a preview number is a preview all the same.
-            if channel == Channel::Stable && !v.pre.is_empty() {
-                return None;
-            }
-            (v > current).then_some((v, r))
+            offered(&v, r.prerelease, &current, channel).then_some((v, r))
         })
         .collect();
     newer.sort_by(|a, b| b.0.cmp(&a.0));
@@ -712,18 +735,17 @@ pub fn open_with_system(path: &Path) -> std::io::Result<()> {
     command.arg(path).spawn().map(|_| ())
 }
 
-/// Which system and which kind a file of a release of `version` is for,
-/// by its name; None for the files that update nothing (archives,
-/// SHA256SUMS…). The names are those of `scripts/installers.sh` and of the
-/// release job of the CI.
-pub fn classify(name: &str, version: &str) -> Option<(&'static str, Kind)> {
-    const PROGRAMS: [&str; 4] = ["linux-x86_64", "linux-arm64", "macos-arm64", "macos-x86_64"];
-    for p in PROGRAMS {
-        if name == format!("vyron-{version}-{p}") {
-            return Some((p, Kind::Exe));
-        }
-    }
-    let table: [(String, &'static str, Kind); 10] = [
+/// The files of a release of `version` that VYRON updates itself with:
+/// their names, those of `scripts/installers.sh` and of
+/// `scripts/release-files.sh`, with the system and the way of installing
+/// each is for.
+pub fn release_files(version: &str) -> [(String, &'static str, Kind); 14] {
+    let program = |system| (format!("vyron-{version}-{system}"), system, Kind::Exe);
+    [
+        program("linux-x86_64"),
+        program("linux-arm64"),
+        program("macos-arm64"),
+        program("macos-x86_64"),
         (
             format!("vyron-{version}-windows-x86_64.exe"),
             "windows-x86_64",
@@ -774,11 +796,39 @@ pub fn classify(name: &str, version: &str) -> Option<(&'static str, Kind)> {
             "windows-x86_64",
             Kind::Msi,
         ),
-    ];
-    table
+    ]
+}
+
+/// Which system and which kind a file of a release of `version` is for,
+/// by its name; None for the files that update nothing (archives,
+/// SHA256SUMS…). The names are those of [`release_files`].
+pub fn classify(name: &str, version: &str) -> Option<(&'static str, Kind)> {
+    release_files(version)
         .into_iter()
         .find(|(n, _, _)| n == name)
         .map(|(_, p, k)| (p, k))
+}
+
+/// Whether `folder` has every file of [`release_files`], none of them empty;
+/// the error names those that are not there. What signs a release asks it
+/// first: a manifest without the file of a system is still a good one, and
+/// tells nobody what it lacks but the people who wait for that file.
+pub fn complete(folder: &Path, version: &str) -> Result<(), String> {
+    let missing: Vec<String> = release_files(version)
+        .into_iter()
+        .map(|(name, _, _)| name)
+        .filter(|name| {
+            !std::fs::metadata(folder.join(name)).is_ok_and(|m| m.is_file() && m.len() > 0)
+        })
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "{}: missing or empty: {}",
+        folder.display(),
+        missing.join(", ")
+    ))
 }
 
 /// The manifest of the files of a release in `folder`, for `version`.
@@ -810,6 +860,41 @@ pub fn manifest_of(folder: &Path, version: &str) -> Result<Manifest, String> {
         files,
         expires: now() + VALID_FOR,
     })
+}
+
+/// The public key of `private` when it is one of `keys`, tried on a text:
+/// what another key signs would be refused by every VYRON.
+pub fn trusted_key(private: &str, keys: &[&str]) -> Result<String, String> {
+    let public = public_key(private)?;
+    if !keys.contains(&public.as_str()) {
+        return Err(format!("the key {public} is not one that VYRON trusts"));
+    }
+    let signature = sign(b"VYRON", private)?;
+    if !verify(b"VYRON", &signature, keys) {
+        return Err("a signature made with the key does not check".to_owned());
+    }
+    Ok(public)
+}
+
+/// Writes [`MANIFEST`] and [`SIGNATURE`] in `folder` for the files of
+/// `version` that are there, signed with `private`; an error when there is
+/// none. It asks neither whether VYRON trusts the key nor whether the
+/// release is whole: see [`trusted_key`] and [`complete`].
+pub fn write_manifest(folder: &Path, version: &str, private: &str) -> Result<Manifest, String> {
+    let manifest = manifest_of(folder, version)?;
+    if manifest.files.is_empty() {
+        return Err(format!(
+            "no file of version {version} in {}",
+            folder.display()
+        ));
+    }
+    let mut json = serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())?;
+    json.push('\n');
+    let signature = sign(json.as_bytes(), private)?;
+    for (name, text) in [(MANIFEST, json), (SIGNATURE, signature)] {
+        std::fs::write(folder.join(name), text).map_err(|e| format!("{name}: {e}"))?;
+    }
+    Ok(manifest)
 }
 
 /// The time, in seconds since 1970.
