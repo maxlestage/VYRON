@@ -1,7 +1,7 @@
 //! A window that does nothing but keep what it was asked: the host of a
 //! tool in its tests, with the texts in English.
 
-use crate::ai_job::AiJob;
+use crate::ai_job::{AboutFile, AiJob};
 use crate::host::{AnswerView, CodeView, Host, MarkdownView};
 use crate::look::Palette;
 use std::path::{Path, PathBuf};
@@ -67,6 +67,12 @@ impl Host for Fake {
     }
     fn ask_ai(&mut self, _: &str, question: String) -> AiJob {
         self.asked.push(question);
+        AiJob::answered(&self.answer)
+    }
+    fn ask_ai_about(&mut self, _: &str, q: AboutFile) -> AiJob {
+        let pieces = q.pieces().into_iter();
+        let lines: String = pieces.map(|(told, piece)| told + &q.text[piece]).collect();
+        self.asked.push(format!("{}{lines}{}", q.before, q.after));
         AiJob::answered(&self.answer)
     }
     fn pick_file(&mut self) -> Option<PathBuf> {

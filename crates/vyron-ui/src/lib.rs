@@ -9,6 +9,7 @@ pub mod ai;
 mod ai_context;
 mod ai_edit;
 pub mod ai_job;
+mod ai_private;
 pub mod ai_tools;
 mod align;
 pub(crate) mod autosave;

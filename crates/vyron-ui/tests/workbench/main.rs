@@ -2,6 +2,7 @@
 //! One file per domain, one test binary: linking the workbench once.
 
 mod ai;
+mod ai_secrets;
 mod common;
 mod editing;
 mod files;

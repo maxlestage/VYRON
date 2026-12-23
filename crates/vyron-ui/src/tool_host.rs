@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
 use vyron_filesystem::Exclude;
-use vyron_panel::ai_job::AiJob;
+use vyron_panel::ai_job::{AboutFile, AiJob};
 use vyron_panel::host::{AnswerView, CodeView, Host, MarkdownView};
 use vyron_panel::tool::Tool;
 
@@ -23,6 +23,10 @@ impl Host for Workbench {
 
     fn ask_ai(&mut self, system: &str, question: String) -> AiJob {
         Workbench::ask_ai(self, system, question)
+    }
+
+    fn ask_ai_about(&mut self, system: &str, question: AboutFile) -> AiJob {
+        Workbench::ask_ai_about(self, system, question)
     }
 
     fn pick_file(&mut self) -> Option<PathBuf> {

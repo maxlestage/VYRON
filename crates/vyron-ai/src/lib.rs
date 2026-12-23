@@ -7,15 +7,18 @@
 //! protocol of Anthropic. The answer comes back as it is written, a piece at
 //! a time, with the reasoning of the models that think set apart from it.
 //!
-//! Nothing here runs by itself: a conversation is sent only when asked.
+//! Nothing here runs by itself: a conversation is sent only when asked, and
+//! only once its secrets are masked: see [`Outgoing`].
 
 mod catalog;
 mod level;
+mod outgoing;
 mod parse;
 mod prices;
 
 pub use catalog::{CATALOG, CUSTOM, Entry, Kind, Listing, find};
 pub use level::{Level, reasoning};
+pub use outgoing::{Outgoing, OutgoingTexts};
 pub use parse::{Delta, ThinkSplitter, error_from_body, error_message};
 pub use prices::{Price, price};
 
@@ -175,7 +178,8 @@ fn seed() -> u64 {
 
 /// The body of the request for a conversation; `think`: with the setting
 /// of how much the model thinks.
-pub fn request_body(provider: &Provider, messages: &[Message], think: bool) -> Value {
+fn request_body(provider: &Provider, messages: &Outgoing, think: bool) -> Value {
+    let messages = messages.messages();
     let entry = provider.entry;
     let extra = if think {
         reasoning(entry, &provider.model, provider.level)
@@ -265,6 +269,31 @@ fn chat_url(provider: &Provider) -> String {
 /// to run models here, and not one that Ollama passes on to its cloud.
 pub fn stays_here(p: &Provider) -> bool {
     p.entry.local && is_local(&p.endpoint) && !in_ollama_cloud(p)
+}
+
+/// The model taken in a list when the person chose none: the first, but one
+/// that stays on this computer before one Ollama passes on to its cloud.
+pub fn first_model(entry: &'static Entry, list: &[Model]) -> Option<String> {
+    let mut p = Provider::new(entry);
+    let here = list.iter().find(|m| {
+        p.model.clone_from(&m.id);
+        !in_ollama_cloud(&p)
+    });
+    here.or(list.first()).map(|m| m.id.clone())
+}
+
+/// Gives `provider` a model when the person chose none ([`first_model`]):
+/// whether it has one now. Asks the provider for its list: not on the thread
+/// of a window.
+pub fn choose_model(provider: &mut Provider) -> bool {
+    if provider.model.trim().is_empty() {
+        let mut list = models(provider).unwrap_or_default();
+        if list.is_empty() {
+            list = usual_models(provider.entry);
+        }
+        provider.model = first_model(provider.entry, &list).unwrap_or_default();
+    }
+    !provider.model.is_empty()
 }
 
 /// Whether Ollama runs this model on its own servers (`gpt-oss:120b-cloud`).
@@ -379,7 +408,7 @@ fn wait(delay: Duration, cancel: &AtomicBool) -> bool {
 /// without it; a busy one, a little later, twice at most.
 pub fn stream(
     provider: &Provider,
-    messages: &[Message],
+    messages: &Outgoing,
     cancel: &AtomicBool,
     mut on_event: impl FnMut(Event),
 ) {
@@ -549,12 +578,13 @@ pub fn embeds(entry: &Entry) -> bool {
 /// (`provider.model`): one a text, in their order. Providers that speak
 /// the protocol of OpenAI answer at `embeddings`, Ollama at `api/embed`;
 /// the Messages protocol has none.
-pub fn embed(provider: &Provider, texts: &[String]) -> Result<Vec<Vec<f32>>, String> {
+pub fn embed(provider: &Provider, texts: &OutgoingTexts) -> Result<Vec<Vec<f32>>, String> {
     let address = match provider.entry.kind {
         Kind::OpenAi => url(&provider.endpoint, "embeddings"),
         Kind::Ollama => url(&provider.endpoint, "api/embed"),
         Kind::Anthropic => return Err(format!("{} gives no embeddings", provider.entry.name)),
     };
+    let texts = texts.texts();
     if texts.is_empty() {
         return Ok(Vec::new());
     }
@@ -805,19 +835,51 @@ mod tests {
         }
     }
 
+    /// A conversation without a secret, to try the protocols.
+    fn plain(messages: &[Message]) -> Outgoing {
+        Outgoing::masked_by(messages.to_vec(), str::to_owned)
+    }
+
+    /// Texts without a secret.
+    fn plain_texts(texts: &[String]) -> OutgoingTexts {
+        OutgoingTexts::masked_by(texts, String::clone)
+    }
+
+    #[test]
+    fn only_what_the_mask_gives_is_sent() {
+        let messages = vec![
+            Message::new(Role::System, "Be brief."),
+            Message::new(Role::User, "the word is plum"),
+        ];
+        let out = Outgoing::masked_by(messages, |t| t.replace("plum", "••••"));
+        let body = request_body(&provider("groq", "", "m"), &out, true).to_string();
+        assert!(!body.contains("plum") && body.contains("the word is ••••"));
+        assert_eq!(out.messages()[0].role, Role::System);
+        let texts = OutgoingTexts::masked_by(&["plum".to_owned()], |t| t.replace("plum", "••••"));
+        assert_eq!(texts.texts(), ["••••"]);
+    }
+
     #[test]
     fn the_body_holds_the_conversation() {
         let messages = [
             Message::new(Role::System, "Be brief."),
             Message::new(Role::User, "Hi"),
         ];
-        let body = request_body(&provider("groq", "", "qwen/qwen3-32b"), &messages, true);
+        let body = request_body(
+            &provider("groq", "", "qwen/qwen3-32b"),
+            &plain(&messages),
+            true,
+        );
         assert_eq!(body["model"], "qwen/qwen3-32b");
         assert_eq!(body["stream"], true);
         assert_eq!(body["messages"][0]["role"], "system");
         assert_eq!(body["messages"][1]["content"], "Hi");
         assert_eq!(body["reasoning_effort"], "default");
-        let body = request_body(&provider("groq", "", "qwen/qwen3-32b"), &messages, false);
+        let body = request_body(
+            &provider("groq", "", "qwen/qwen3-32b"),
+            &plain(&messages),
+            false,
+        );
         assert!(body.get("reasoning_effort").is_none());
 
         // The Messages protocol: the instructions apart, turns that alternate.
@@ -827,7 +889,11 @@ mod tests {
             Message::new(Role::User, "Hi"),
             Message::new(Role::User, "Again"),
         ];
-        let body = request_body(&provider("anthropic", "", "x-opus-5"), &messages, true);
+        let body = request_body(
+            &provider("anthropic", "", "x-opus-5"),
+            &plain(&messages),
+            true,
+        );
         assert_eq!(body["system"], "Be brief.");
         let turns = body["messages"].as_array().unwrap();
         assert_eq!(turns.len(), 3);
@@ -836,7 +902,11 @@ mod tests {
         assert_eq!(body["max_tokens"], 8192);
         assert_eq!(body["output_config"]["effort"], "medium");
 
-        let body = request_body(&provider("pollinations", "", "openai"), &messages, true);
+        let body = request_body(
+            &provider("pollinations", "", "openai"),
+            &plain(&messages),
+            true,
+        );
         assert_eq!(body["private"], true);
         assert!(body["seed"].is_u64());
     }
@@ -885,6 +955,26 @@ mod tests {
     }
 
     #[test]
+    fn a_model_of_this_computer_is_taken_before_one_of_the_cloud() {
+        let list = |names: &[&str]| -> Vec<Model> {
+            let of = |id: &&str| Model {
+                id: (*id).to_owned(),
+                free: true,
+                detail: None,
+                price: None,
+            };
+            names.iter().map(of).collect()
+        };
+        let first = |names: &[&str]| first_model(find("ollama"), &list(names));
+        assert_eq!(
+            first(&["glm-5:cloud", "tiny", "big"]).as_deref(),
+            Some("tiny")
+        );
+        assert_eq!(first(&["glm-5:cloud"]).as_deref(), Some("glm-5:cloud"));
+        assert_eq!(first(&[]), None);
+    }
+
+    #[test]
     fn keys_go_where_each_protocol_wants_them() {
         let mut p = provider("anthropic", "", "m");
         p.key = Some("k".into());
@@ -906,7 +996,7 @@ mod tests {
         assert!(error.contains("https"), "{error}");
         // Nor is anything sent.
         let mut events = Vec::new();
-        stream(&p, &[], &AtomicBool::new(false), |e| events.push(e));
+        stream(&p, &plain(&[]), &AtomicBool::new(false), |e| events.push(e));
         assert!(matches!(events.as_slice(), [Event::Error(_)]));
         // https, this machine, or no key at all: as before.
         p.endpoint = "HTTPS://models.example.com/v1".into();
@@ -976,7 +1066,7 @@ mod tests {
         let mut got = Vec::new();
         stream(
             provider,
-            &[Message::new(Role::User, "Hi")],
+            &plain(&[Message::new(Role::User, "Hi")]),
             &AtomicBool::new(false),
             |e| got.push(e),
         );
@@ -1166,21 +1256,24 @@ mod tests {
         provider.model = "embed-small".into();
         let texts = vec!["fn total()".to_owned(), "struct Cart".to_owned()];
         assert_eq!(
-            embed(&provider, &texts).unwrap(),
+            embed(&provider, &plain_texts(&texts)).unwrap(),
             vec![vec![1.0, 0.5], vec![0.0, 1.0]]
         );
         let mut ollama = Provider::new(find("ollama"));
         ollama.endpoint = address.trim_end_matches("/v1").to_owned();
         ollama.model = "nomic-embed-text".into();
-        assert_eq!(embed(&ollama, &texts[..1]).unwrap(), vec![vec![0.25, 0.75]]);
+        assert_eq!(
+            embed(&ollama, &plain_texts(&texts[..1])).unwrap(),
+            vec![vec![0.25, 0.75]]
+        );
         // One vector for two texts: refused.
-        assert!(embed(&provider, &texts).is_err());
+        assert!(embed(&provider, &plain_texts(&texts)).is_err());
         let requests = server.join().unwrap();
         assert!(requests[0].starts_with("POST /v1/embeddings "));
         assert!(requests[0].contains(r#""input":["fn total()","struct Cart"]"#));
         assert!(requests[0].contains(r#""model":"embed-small""#));
         assert!(requests[1].starts_with("POST /api/embed "));
-        assert!(embed(&Provider::new(find("anthropic")), &texts).is_err());
-        assert!(embed(&provider, &[]).unwrap().is_empty());
+        assert!(embed(&Provider::new(find("anthropic")), &plain_texts(&texts)).is_err());
+        assert!(embed(&provider, &plain_texts(&[])).unwrap().is_empty());
     }
 }

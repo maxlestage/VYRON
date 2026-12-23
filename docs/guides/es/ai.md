@@ -14,6 +14,10 @@ El elemento IA de la barra de estado (o la pantalla de bienvenida) elige el prov
 
 Una clave pegada en los ajustes se guarda en el llavero del sistema, nunca en el archivo de ajustes. *Guardar y probar* la comprueba. Nunca viaja en claro (`http://`) hacia otro ordenador: solo por `https`, o hacia un modelo de tu máquina.
 
+## Tus secretos
+
+Las contraseñas, claves y tokens que VYRON reconoce van ocultos en todo lo que VYRON envía a un modelo, y vuelven a su sitio en un cambio, una traducción o una sugerencia de código. Un secreto que VYRON no reconoce iría tal cual: revisa lo que envías. Un archivo privado (`.env`, una clave) solo va a un proveedor en línea si lo aceptas, y en él no hay sugerencias.
+
 ## Preguntar
 
 - `Ctrl+L` abre el asistente. La selección, o el archivo y la línea del cursor, acompaña la pregunta.

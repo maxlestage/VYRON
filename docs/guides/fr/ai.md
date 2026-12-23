@@ -14,6 +14,10 @@ L'élément IA de la barre d'état (ou l'écran d'accueil) choisit le fournisseu
 
 Une clé collée dans les réglages est gardée dans le trousseau du système, jamais dans le fichier de réglages. *Enregistrer et tester* la vérifie. Elle ne part jamais en clair (`http://`) vers un autre ordinateur : seulement en `https`, ou vers un modèle de votre machine.
 
+## Vos secrets
+
+Les mots de passe, clés et jetons que VYRON reconnaît sont masqués dans tout ce que VYRON envoie à un modèle, et remis à leur place dans une modification, une traduction ou une suggestion de code. Un secret que VYRON ne reconnaît pas partirait tel quel : relisez ce que vous envoyez. Un fichier privé (`.env`, clé) ne part chez un fournisseur en ligne qu'avec votre accord, et les suggestions n'y apparaissent pas.
+
 ## Demander
 
 - `Ctrl+L` ouvre l'assistant. La sélection, ou le fichier et la ligne du curseur, accompagne la question.

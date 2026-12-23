@@ -2867,6 +2867,28 @@ pub struct Strings {
     pub ai_fix_instruction: &'static str,
     /// No problem at the caret: the change is to describe.
     pub ai_fix_none: &'static str,
+    /// The question: send the text of a private file?
+    pub ai_private_title: &'static str,
+    /// Said under it: the file, where its text would go.
+    pub ai_private_text: &'static str,
+    /// What is hidden of it, and what is not.
+    pub ai_private_known: &'static str,
+    /// Lets the file be sent.
+    pub ai_private_send: &'static str,
+    /// Keeps the file here.
+    pub ai_private_keep: &'static str,
+    /// The person kept the file: its name.
+    pub ai_private_refused: &'static str,
+    /// No suggestion in a private file: its name.
+    pub ai_inline_private: &'static str,
+    /// The answer lost a secret hidden from the model: it is not used.
+    pub ai_secret_lost: &'static str,
+    /// A secret of the lines is not in the change any more.
+    pub ai_secret_gone: &'static str,
+    /// Code with dots in place of a secret is not inserted.
+    pub ai_insert_hidden: &'static str,
+    /// An answer to run or to save has dots in place of a secret.
+    pub ai_answer_hidden: &'static str,
     /// Extensions: Installs an extension from a folder.
     pub ext_install_folder: &'static str,
     /// Extensions: The extensions installed: their number.

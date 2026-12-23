@@ -14,6 +14,10 @@ The AI item of the status bar (or the welcome screen) picks the provider:
 
 A key pasted in the settings is kept in the keychain of the system, never in the settings file. *Save and test* checks it. It never travels in clear (`http://`) to another computer: only over `https`, or to a model on your machine.
 
+## Your secrets
+
+The passwords, keys and tokens VYRON recognises are hidden in everything VYRON sends to a model, and put back in an edit, a translation or a code suggestion. A secret VYRON does not recognise would go as it is: check what you send. A private file (`.env`, a key) goes to an online provider only once you agree, and nothing is suggested in it.
+
 ## Ask
 
 - `Ctrl+L` opens the assistant. The selection, or the file and the caret's line, goes with the question.

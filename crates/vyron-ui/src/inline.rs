@@ -4,12 +4,15 @@
 //! types what it proposes keeps the rest, any other one leaves it.
 //!
 //! Off until the person turns it on (the text around the caret goes to the
-//! provider); *Suggest What Follows* asks once, even when it is off.
+//! provider); *Suggest What Follows* asks once, even when it is off. A
+//! private file (`.env`, a key…) has none.
 
 use crate::workbench::Workbench;
 use egui::{Event, Key, Modifiers, Ui};
+use std::sync::Arc;
 use std::time::Duration;
-use vyron_ai::{Event as AiEvent, Level as Thinking, Message, Role};
+use vyron_agent::door::{self, Back, Part, Question, Target};
+use vyron_ai::{Event as AiEvent, Level as Thinking};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_panel::task::{Ended, Task};
@@ -202,6 +205,16 @@ impl Workbench {
         let t = self.strings();
         let mut provider = self.provider();
         let asked = self.ai.inline.as_ref().is_some_and(|s| s.asked);
+        if let Some(path) = &self.docs[index].path
+            && crate::ai_private::is_private(path)
+        {
+            let why = fill(t.ai_inline_private, &[&crate::ai_private::name(path)]);
+            self.ai.inline = None;
+            if asked {
+                self.say(Level::Info, why);
+            }
+            return;
+        }
         if provider.entry.needs_key && provider.key.is_none() {
             self.ai.inline = None;
             if asked {
@@ -215,47 +228,43 @@ impl Workbench {
         }
         if provider.model.is_empty()
             && let crate::ai::Models::Known(_, Ok(list)) = &self.ai.assistant.models
-            && let Some(first) = list.first()
+            && let Some(first) = vyron_ai::first_model(provider.entry, list)
         {
-            provider.model = first.id.clone();
+            provider.model = first;
         }
         // A suggestion is wanted quickly: the model thinks little.
         provider.level = Thinking::Low;
         let doc = &self.docs[index];
-        let rope = doc.buffer.rope();
+        // Its text is read and its secrets looked for aside: not while the
+        // person types.
+        let rope = doc.buffer.rope().clone();
         let at = doc.buffer.selection().head;
-        let start = at.saturating_sub(BEFORE);
-        let end = rope.len_chars().min(at + AFTER);
         let language = doc.language.name().to_lowercase();
-        let question = format!(
-            "File: {} ({language})\n```{language}\n{}{MARK}{}\n```",
-            doc.title(),
-            rope.slice(start, at),
-            rope.slice(at, end),
-        );
-        let messages = vec![
-            Message::new(Role::System, SYSTEM),
-            Message::new(Role::User, question),
-        ];
+        let head = format!("File: {} ({language})\n```{language}\n", doc.title());
+        let back = Back::Code {
+            damaged: t.ai_secret_lost.to_owned(),
+            into: Target::Caret,
+        };
         let no_model = t.ai_no_model;
         let provider_name = crate::ai::provider_name(provider.entry, t);
         let lost = fill(t.task_lost, &[&provider_name]);
         let work = Task::spawn("vyron-suggestion", &self.repaint, move |w| {
             let send = |event: AiEvent| w.send(event);
-            if provider.model.is_empty() {
-                let first = vyron_ai::models(&provider)
-                    .ok()
-                    .and_then(|list| list.into_iter().next())
-                    .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
-                match first {
-                    Some(m) => provider.model = m.id,
-                    None => {
-                        send(AiEvent::Error(fill(no_model, &[&provider_name])));
-                        return;
-                    }
-                }
+            if !vyron_ai::choose_model(&mut provider) {
+                send(AiEvent::Error(fill(no_model, &[&provider_name])));
+                return;
             }
-            vyron_ai::stream(&provider, &messages, w.stop_flag(), send);
+            let text: Arc<str> = rope.text().into();
+            let place = |from, to| Part::cut(text.clone(), crate::ai::bytes_of(&text, from..to));
+            let parts = vec![
+                head.into(),
+                place(at.saturating_sub(BEFORE), at),
+                MARK.into(),
+                place(at, at + AFTER),
+                "\n```".into(),
+            ];
+            let question = Question::new(SYSTEM, parts);
+            door::ask(&provider, &question, &back, w.stop_flag(), send);
         });
         if let Some(s) = self.ai.inline.as_mut() {
             s.state = State::Asking {

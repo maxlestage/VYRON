@@ -53,10 +53,13 @@ impl Workbench {
             })
             .collect();
         let lost = fill(t.task_lost, &[&t.mc_title]);
-        self.ai
-            .tools
-            .compare
-            .start(t.ai_system, providers, &self.repaint, &lost);
+        self.ai.tools.compare.start(
+            t.ai_system,
+            providers,
+            &self.repaint,
+            &lost,
+            t.ai_secret_lost,
+        );
     }
 
     /// The assistant uses the model of this answer from now on.

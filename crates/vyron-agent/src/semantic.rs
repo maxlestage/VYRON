@@ -150,7 +150,7 @@ pub(crate) fn text_of(full: &Path) -> Option<String> {
 /// The pieces of a file, in order: blank pieces are left out, and the
 /// secrets masked, since the pieces go to the model.
 pub fn pieces(path: &str, text: &str) -> Vec<Piece> {
-    let masked = vyron_security::secrets::mask_text(text);
+    let masked = vyron_security::veil::dotted(text, 0..text.len());
     let lines: Vec<&str> = masked.lines().collect();
     let mut out = Vec::new();
     let mut start = 0;
@@ -403,7 +403,7 @@ impl Semantic {
         // The question goes first: its vector tells whether those kept are
         // of the same model, which may have changed behind its name.
         sent(0, 0);
-        let asked = vyron_ai::embed(&self.provider, &[question.to_owned()])?;
+        let asked = crate::door::embed(&self.provider, &[question.to_owned()])?;
         let asked = asked.into_iter().next().unwrap_or_default();
         let known = |kept: &Kept, i: usize| {
             let vector = kept.vectors.get(&keys[i]);
@@ -433,7 +433,8 @@ impl Semantic {
                 continue;
             }
             let texts: Vec<String> = batch.iter().map(|&i| pieces[i].text.clone()).collect();
-            let vectors = vyron_ai::embed(&self.provider, &texts).inspect_err(|_| self.save())?;
+            let vectors =
+                crate::door::embed(&self.provider, &texts).inspect_err(|_| self.save())?;
             self.sent += texts.len();
             {
                 let mut kept = locked(&kept);

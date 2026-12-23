@@ -9,6 +9,7 @@
 //! The conversation is sent on a thread of its own: the window never waits.
 
 use egui::{CollapsingHeader, Frame, Margin, RichText, Stroke, Ui};
+use std::ops::Range;
 use std::path::PathBuf;
 use vyron_ai::{CUSTOM, Entry, Event, Level, Message, Model, Price, Role};
 use vyron_core::Strings;
@@ -67,6 +68,9 @@ pub struct Turn {
     pub context: Option<Context>,
     /// What it named with `@`: files, the problems, the changes…
     pub mentions: Vec<Context>,
+    /// The private files the model had read when it said this: it may say
+    /// their lines again.
+    pub private: Vec<std::path::PathBuf>,
     /// The text, read as Markdown, for the length it had.
     blocks: Option<(usize, Vec<Placed>)>,
     /// The task of the agent this answer is.
@@ -84,6 +88,7 @@ impl Turn {
             usage: None,
             context,
             mentions: Vec::new(),
+            private: Vec::new(),
             blocks: None,
             run: None,
         }
@@ -182,6 +187,9 @@ pub struct Assistant {
     pub models: Models,
     /// The tools of the project asked before the question goes.
     pub gathering: Option<Gathering>,
+    /// The secrets of what went with the questions, to hide where a
+    /// question says them again.
+    pub known: vyron_security::veil::Known,
 }
 
 /// A question that waits for what the tools of the project know (`@hotspots`,
@@ -220,6 +228,7 @@ impl Default for Assistant {
             answering: None,
             models: Models::Unknown,
             gathering: None,
+            known: Default::default(),
         }
     }
 }
@@ -265,45 +274,58 @@ impl Assistant {
     pub fn clear(&mut self) {
         self.stop();
         self.turns.clear();
+        self.known = Default::default();
         self.error = None;
         self.missing_key = None;
         self.focus = true;
     }
 }
 
-/// Leaves out the oldest messages of a conversation longer than `limit`
-/// characters (0: no limit), the instructions and the last question kept.
-pub fn fit(messages: &mut Vec<Message>, limit: usize) {
-    if limit == 0 {
-        return;
-    }
-    let size = |m: &[Message]| m.iter().map(|m| m.content.chars().count()).sum::<usize>();
-    while size(messages) > limit && messages.len() > 2 {
-        messages.remove(1);
-    }
-}
+pub use vyron_agent::door::fit;
 
 /// The part of a text of `limit` characters at most around a character,
 /// cut at lines: (the first line, the text).
 pub fn around(text: &str, at: usize, limit: usize) -> (usize, String) {
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() <= limit {
-        return (0, text.to_owned());
+    let (first, piece) = around_range(text, at, limit);
+    (first, text[piece].to_owned())
+}
+
+/// The place of [`around`] in the text, in bytes.
+pub fn around_range(text: &str, at: usize, limit: usize) -> (usize, Range<usize>) {
+    // Asked at each frame: nothing is copied.
+    let len = if text.len() <= limit {
+        text.len()
+    } else {
+        text.chars().count()
+    };
+    if len <= limit {
+        return (0, 0..text.len());
     }
-    let at = at.min(chars.len());
-    let mut start = at.saturating_sub(limit / 2);
-    let end = (start + limit).min(chars.len());
-    start = end.saturating_sub(limit);
+    let start = at.min(len).saturating_sub(limit / 2);
+    let end = (start + limit).min(len);
+    let Range {
+        mut start,
+        end: mut stop,
+    } = bytes_of(text, end.saturating_sub(limit)..end);
     // Whole lines only.
-    while start > 0 && chars[start - 1] != '\n' {
-        start += 1;
+    if start > 0 && !text[..start].ends_with('\n') {
+        start = text[start..]
+            .find('\n')
+            .map_or(text.len(), |n| start + n + 1);
     }
-    let mut stop = end;
-    while stop < chars.len() && stop > start && chars[stop - 1] != '\n' {
-        stop -= 1;
+    stop = stop.max(start);
+    if stop < text.len() && !text[..stop].ends_with('\n') {
+        stop = text[start..stop]
+            .rfind('\n')
+            .map_or(start, |n| start + n + 1);
     }
-    let first = chars[..start].iter().filter(|&&c| c == '\n').count();
-    (first, chars[start..stop].iter().collect())
+    (text[..start].matches('\n').count(), start..stop)
+}
+
+/// A place given in characters, in bytes.
+pub fn bytes_of(text: &str, place: Range<usize>) -> Range<usize> {
+    let byte = |n: usize| text.char_indices().nth(n).map_or(text.len(), |(at, _)| at);
+    byte(place.start)..byte(place.end)
 }
 
 /// What a click in the panel asks for.
@@ -645,6 +667,22 @@ pub fn level_menu(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_text_is_cut_around_a_place_at_lines() {
+        let text = "un\ndeux\ntrois\nété\ncinq\n";
+        assert_eq!(around(text, 0, 100), (0, text.to_owned()));
+        assert_eq!(around(text, 0, 9), (0, "un\ndeux\n".to_owned()));
+        assert_eq!(around(text, 16, 14), (3, "été\ncinq\n".to_owned()));
+        // The last line would be cut: left out.
+        assert_eq!(around(text, 16, 12), (3, "été\n".to_owned()));
+        assert_eq!(around(text, 99, 7), (4, "cinq\n".to_owned()));
+        // One line longer than that: none of it is whole.
+        let line = "é".repeat(50);
+        assert_eq!(around(&line, 50, 10), (0, String::new()));
+        assert_eq!(bytes_of("été", 1..3), 2..5);
+        assert_eq!(bytes_of("été", 3..9), 5..5);
+    }
     use crate::stage::Stage;
     use vyron_panel::fake::Fake;
 

@@ -3,6 +3,9 @@
 //! removed and added, as it is written; *Accept* puts it in the document
 //! as one step (one undo takes it back), *Reject* leaves the document as
 //! it was.
+//!
+//! The model reads a mark in place of each secret; the change shown has the
+//! real ones back. An answer that lost one is not offered.
 
 use crate::chrome::icon_button;
 use crate::icons;
@@ -13,12 +16,15 @@ use egui::{
     TextEdit, Ui, vec2,
 };
 use std::ops::Range;
-use vyron_ai::{Event, Message, Role};
+use std::sync::Arc;
+use vyron_agent::door::{self, Back, Part, Question, Target};
+use vyron_ai::Event;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 pub(crate) use vyron_panel::diff_view::{Row, diff_rows, paint_rows};
 use vyron_panel::task::{Ended, Task};
+use vyron_security::veil::{Hidden, Known};
 
 /// Where the change is.
 #[derive(Debug)]
@@ -59,6 +65,8 @@ pub(crate) struct AiEdit {
     /// What the model wrote.
     answer: String,
     phase: Phase,
+    /// A secret of the lines is not in the change any more.
+    gone: bool,
     /// The diff, for the length of the answer it was made of.
     diff: Option<(usize, Vec<Row>)>,
 }
@@ -96,6 +104,12 @@ impl AiEdit {
         } else {
             code
         }
+    }
+
+    /// The change is whole: it can be accepted.
+    fn ready(&mut self) {
+        self.phase = Phase::Ready;
+        self.gone = Hidden::of(&self.original).is_gone_from(&self.original, &self.replacement());
     }
 
     /// The lines of the change, made again when the answer grew.
@@ -154,6 +168,7 @@ impl Workbench {
             focus: true,
             answer: String::new(),
             phase: Phase::Asking,
+            gone: false,
             diff: None,
         });
     }
@@ -229,7 +244,9 @@ impl Workbench {
         let limit = self.context_limit();
         // What the team asks of AI tools in this project.
         let mut system = t.ai_edit_system.to_owned();
+        let mut known = Known::default();
         if let Some(rules) = self.project_rules() {
+            known = rules.known;
             system.push_str("\n\n");
             system.push_str(&rules.text);
         }
@@ -252,7 +269,15 @@ impl Workbench {
         let name = doc.title();
         let text = doc.buffer.rope().text();
         let room = limit.saturating_sub(edit.original.chars().count());
-        let (from, around) = crate::ai::around(&text, edit.range.start, room);
+        let text: Arc<str> = text.into();
+        let (from, piece) = crate::ai::around_range(&text, edit.range.start, room);
+        let around = text[piece.clone()].lines().count();
+        // The lines are read in the file: a secret they cut in two is known.
+        let original = if doc.buffer.version() == edit.version {
+            Part::cut(text.clone(), crate::ai::bytes_of(&text, edit.range.clone()))
+        } else {
+            edit.original.clone().into()
+        };
         let lines = edit.original.lines().count().max(1);
         let what = if edit.original.is_empty() {
             fill(t.ai_edit_insert, &[&(edit.first_line + 1)])
@@ -262,49 +287,49 @@ impl Workbench {
                 &[&(edit.first_line + 1), &(edit.first_line + lines)],
             )
         };
-        let shown = fill(
-            t.ai_lines,
-            &[&name, &(from + 1), &(from + around.lines().count())],
-        );
-        let question = format!(
-            "{shown}:\n```{language}\n{around}\n```\n\n{what}:\n```{language}\n{}```\n\n{}: {}",
-            edit.original,
+        let shown = fill(t.ai_lines, &[&name, &(from + 1), &(from + around)]);
+        let instruction = format!(
+            "```\n\n{}: {}",
             t.ai_edit_instruction,
             edit.instruction.trim()
         );
-        let mut messages = vec![
-            Message::new(Role::System, system),
-            Message::new(Role::User, question),
+        let parts = vec![
+            format!("{shown}:\n```{language}\n").into(),
+            Part::cut(text, piece),
+            format!("\n```\n\n{what}:\n```{language}\n").into(),
+            original.replaced(),
+            instruction.into(),
         ];
-        crate::ai::fit(&mut messages, provider.entry.prompt_limit);
+        let question = Question::new(&system, parts)
+            .limit(provider.entry.prompt_limit)
+            .knowing(known);
+        let back = Back::Code {
+            damaged: t.ai_secret_lost.to_owned(),
+            into: Target::Same,
+        };
         edit.answer.clear();
+        edit.gone = false;
         edit.diff = None;
-        let no_model = t.ai_no_model;
+        let file = doc.path.clone();
+        let leave = self.leave(file.as_deref(), &provider);
         let provider_name = crate::ai::provider_name(provider.entry, t);
         let lost = fill(t.task_lost, &[&provider_name]);
         let mut provider = provider;
         let work = Task::spawn("vyron-assistant-edit", &self.repaint, move |w| {
             let send = |event: Event| w.send(event);
-            if provider.model.is_empty() {
-                let first = vyron_ai::models(&provider)
-                    .ok()
-                    .and_then(|list| list.into_iter().next())
-                    .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
-                match first {
-                    Some(m) => provider.model = m.id,
-                    None => {
-                        send(Event::Error(fill(no_model, &[&provider_name])));
-                        return;
-                    }
-                }
+            if let Err(why) = leave.ready(&mut provider, w.stop_flag(), t) {
+                send(Event::Error(why));
+                return;
             }
-            vyron_ai::stream(&provider, &messages, w.stop_flag(), send);
+            door::ask(&provider, &question, &back, w.stop_flag(), send);
         });
-        edit.phase = Phase::Writing {
-            work,
-            lost,
-            thinking: false,
-        };
+        if let Some(edit) = self.ai.edit.as_mut() {
+            edit.phase = Phase::Writing {
+                work,
+                lost,
+                thinking: false,
+            };
+        }
     }
 
     /// Takes what came of the change being written.
@@ -343,8 +368,10 @@ impl Workbench {
             Some(Ended::Done(())) => end.or(Some(Phase::Ready)),
             None => end,
         };
-        if let Some(phase) = end {
-            edit.phase = phase;
+        match end {
+            Some(Phase::Ready) => edit.ready(),
+            Some(phase) => edit.phase = phase,
+            None => {}
         }
     }
 
@@ -524,6 +551,15 @@ pub(crate) fn bar(
             if edit.answer.is_empty() {
                 return;
             }
+            if edit.gone && ready {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("{}  {}", icons::WARNING, t.ai_secret_gone))
+                            .color(colors.warning),
+                    )
+                    .wrap(),
+                );
+            }
             let rows = edit.rows().to_vec();
             let (added, removed) = rows.iter().fold((0, 0), |(a, r), row| match row {
                 Row::Added(_) => (a + 1, r),
@@ -575,7 +611,7 @@ pub(crate) fn bar(
         && let Phase::Writing { work, .. } = &edit.phase
     {
         work.stop();
-        edit.phase = Phase::Ready;
+        edit.ready();
     }
     if asked.add_key {
         crate::view::open_assistant_settings(wb);

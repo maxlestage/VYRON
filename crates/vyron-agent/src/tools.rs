@@ -12,7 +12,8 @@ use std::time::{Duration, Instant};
 use vyron_core::search::Query;
 use vyron_filesystem::text::{decode, encode};
 use vyron_filesystem::{Encoding, Exclude, LineEnding, write_atomic};
-use vyron_security::secrets::{DOTS, mask_lines, mask_text};
+use vyron_security::secrets::DOTS;
+use vyron_security::veil::Known;
 
 use crate::lookup::{self, Ask, Lookup, Place};
 use crate::semantic::{self, Semantic};
@@ -159,6 +160,9 @@ pub struct Workspace {
     /// The files whose entries of the memory were told, with their first
     /// reading.
     told: std::cell::RefCell<std::collections::HashSet<String>>,
+    /// The secrets met since the task began: one read in a file is hidden in
+    /// what a command prints later.
+    known: std::cell::RefCell<Known>,
     /// The first run of each command of the tests, to compare the others
     /// with.
     tested: BTreeMap<String, vyron_understand::test_radar::Run>,
@@ -178,8 +182,49 @@ impl Workspace {
             staged: None,
             memory: None,
             told: Default::default(),
+            known: Default::default(),
             tested: BTreeMap::new(),
         }
+    }
+
+    /// A text as the model may read it: its secrets hidden, and known from
+    /// then on in all the task.
+    pub(crate) fn hide(&self, text: &str) -> String {
+        self.known.borrow_mut().hide(text, 0..text.len())
+    }
+
+    /// The secrets met so far.
+    pub(crate) fn known(&self) -> Known {
+        self.known.borrow().clone()
+    }
+
+    /// `count` lines of a text from the line `from` (from 0), as the model
+    /// may read them: the secrets are looked for in all of it.
+    fn hidden_lines(&self, text: &str, from: usize, count: usize) -> Vec<String> {
+        let hidden = self.hide(text);
+        let lines = hidden.lines().skip(from).take(count);
+        lines.map(str::to_owned).collect()
+    }
+
+    /// Refuses a text that would put `••••` where a file has a secret: the
+    /// model gives back what it was shown.
+    fn keeps_secrets(&self, before: &str, after: &str) -> Result<(), String> {
+        let dots = |text: &str| text.matches(DOTS).count();
+        if dots(after) > dots(before) && self.hide(before) != before {
+            return Err(HIDDEN.into());
+        }
+        Ok(())
+    }
+
+    /// `count` lines of a text from the line `from` (from 1), numbered, their
+    /// secrets hidden, each cut at `most` characters.
+    fn numbered(&self, text: &str, from: usize, count: usize, most: usize) -> String {
+        self.hidden_lines(text, from - 1, count)
+            .iter()
+            .enumerate()
+            .map(|(i, l)| format!("{:>5}  {}", from + i, shorten(l, most)))
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     /// What the team wrote down about the project: the entries pinned to a
@@ -354,7 +399,7 @@ impl Workspace {
             let lines = Self::text_of(&self.root.join(&p.path))
                 .map(|t| {
                     let count = SEMANTIC_LINES.min(p.end + 1 - p.start);
-                    numbered(&t, p.start, count, 200)
+                    self.numbered(&t, p.start, count, 200)
                 })
                 .unwrap_or_default();
             out.push(format!(
@@ -391,7 +436,7 @@ impl Workspace {
             return None;
         }
         let text = Self::text_of(&full)
-            .and_then(|t| mask_lines(&t, place.line, 1).pop())
+            .and_then(|t| self.hidden_lines(&t, place.line, 1).pop())
             .map(|l| shorten(l.trim(), symbols::SHOWN_LINE))
             .unwrap_or_default();
         Some(Symbol {
@@ -598,7 +643,7 @@ impl Workspace {
         let mut out = String::new();
         let mut shown = first - 1;
         // The secrets a file holds are not for the model.
-        let lines = mask_lines(&text, first - 1, last + 1 - first);
+        let lines = self.hidden_lines(&text, first - 1, last + 1 - first);
         for (i, line) in lines.iter().enumerate() {
             let row = format!("{:>width$}  {line}\n", first + i);
             if out.len() + row.len() > READ_CHARS {
@@ -754,6 +799,8 @@ impl Workspace {
                 .strip_prefix(&self.root)
                 .map(|p| p.to_string_lossy().replace('\\', "/"))
                 .unwrap_or_default();
+            // The file as the model may read it, once a line of it is shown.
+            let mut hidden: Option<String> = None;
             for m in vyron_filesystem::project::search_text(&decoded.text, q, SEARCH_HITS) {
                 count += 1;
                 if out.len() < SEARCH_HITS {
@@ -763,8 +810,8 @@ impl Workspace {
                         "(a private file: read it to see it, with the person's yes)".to_owned()
                     } else {
                         let whole = decoded.text.lines().nth(m.line).unwrap_or_default();
-                        let masked = mask_lines(&decoded.text, m.line, 1).pop();
-                        match masked.filter(|l| l != whole) {
+                        let hidden = hidden.get_or_insert_with(|| self.hide(&decoded.text));
+                        match hidden.lines().nth(m.line).filter(|l| *l != whole) {
                             Some(l) => shorten(l.trim(), 220),
                             None => m.text.trim().to_owned(),
                         }
@@ -971,7 +1018,7 @@ impl Workspace {
         let mut out = Vec::new();
         for s in defs.iter().take(DEFINITIONS_SHOWN) {
             let lines = Self::text_of(&self.root.join(&s.path))
-                .map(|t| numbered(&t, s.line.max(1), DEFINITION_LINES, usize::MAX))
+                .map(|t| self.numbered(&t, s.line.max(1), DEFINITION_LINES, usize::MAX))
                 .unwrap_or_default();
             out.push(format!(
                 "{}:{} ({} {})\n{lines}",
@@ -1004,7 +1051,7 @@ impl Workspace {
         }
         let (encoding, ending) = match self.read_text(&full, &rel) {
             Ok((before, encoding, ending)) => {
-                keeps_secrets(&before, content)?;
+                self.keeps_secrets(&before, content)?;
                 (encoding, ending)
             }
             Err(_) => (Encoding::Utf8, LineEnding::Lf),
@@ -1060,7 +1107,7 @@ impl Workspace {
                 ));
             }
         };
-        keeps_secrets(&text, &changed)?;
+        self.keeps_secrets(&text, &changed)?;
         if changed == text {
             return Ok(format!(
                 "{} is unchanged: old and new are the same.",
@@ -1172,7 +1219,7 @@ impl Workspace {
         }
         let bytes = output.lock().map(|b| b.clone()).unwrap_or_default();
         // The secrets a command prints are not for the model either.
-        let printed = mask_text(&plain(&String::from_utf8_lossy(&bytes)));
+        let printed = self.hide(&plain(&String::from_utf8_lossy(&bytes)));
         let printed = shorten(&printed, OUTPUT_CHARS);
         let head = match ended {
             Ok(status) => match status.code() {
@@ -1255,27 +1302,6 @@ fn plain(text: &str) -> String {
 
 /// Why a change with `••••` is refused.
 const HIDDEN: &str = "•••• stands for a secret of the file, hidden from you: writing it would erase the real value. Use edit_file on the other lines, and leave those out of old and new";
-
-/// Refuses a text that would put `••••` where a file has a secret: the
-/// model gives back what it was shown.
-fn keeps_secrets(before: &str, after: &str) -> Result<(), String> {
-    let dots = |text: &str| text.matches(DOTS).count();
-    if dots(after) > dots(before) && mask_text(before) != before {
-        return Err(HIDDEN.into());
-    }
-    Ok(())
-}
-
-/// `count` lines of a text from the line `from` (from 1), numbered, their
-/// secrets masked, each cut at `most` characters.
-fn numbered(text: &str, from: usize, count: usize, most: usize) -> String {
-    mask_lines(text, from - 1, count)
-        .iter()
-        .enumerate()
-        .map(|(i, l)| format!("{:>5}  {}", from + i, shorten(l, most)))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
 
 /// A text of at most `max` characters: its start and, mostly, its end.
 pub fn shorten(text: &str, max: usize) -> String {
@@ -1929,6 +1955,29 @@ mod tests {
             "pub const DOTS: [&str; 2] = [\"••••\", \"••••\"];\n",
         )
         .unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_dots_of_an_encoded_secret_are_not_written_over_it() {
+        use base64::Engine;
+        let (dir, mut ws) = project();
+        let engine = &base64::engine::general_purpose::STANDARD;
+        let secret = engine.encode(format!("password = \"{}\"", ["Zq8vRt", "2pLx91"].concat()));
+        let text = format!("data:\n  config: {secret}\nreplicas: 2\n");
+        std::fs::write(dir.join("src/secret.yaml"), &text).unwrap();
+        let (shown, _) = ws.read("src/secret.yaml", None, None).unwrap();
+        assert!(shown.contains("config: ••••"), "{shown}");
+        let written = "data:\n  config: ••••\nreplicas: 3\n";
+        assert_eq!(ws.write("src/secret.yaml", written), Err(HIDDEN.into()));
+        let line = "replicas: 2";
+        let new = "replicas: 3\nconfig: ••••";
+        assert_eq!(
+            ws.edit("src/secret.yaml", line, new, false),
+            Err(HIDDEN.into())
+        );
+        let now = std::fs::read_to_string(dir.join("src/secret.yaml")).unwrap();
+        assert_eq!(now, text);
         let _ = std::fs::remove_dir_all(dir);
     }
 

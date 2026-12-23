@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_panel::ai_job::AiJob;
+use vyron_panel::ai_job::{AboutFile, AiJob};
 use vyron_panel::host::Host;
 use vyron_panel::host::MarkdownView;
 use vyron_panel::look::{Palette, mix};
@@ -16,6 +16,7 @@ use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 use vyron_security::security::{Finding, OWASP, Report, Severity};
+use vyron_security::veil::Hidden;
 
 /// How many lines around a finding are sent to the model.
 const AROUND: usize = 6;
@@ -325,37 +326,40 @@ impl SecurityScannerState {
             .iter()
             .map(|l| (*l).to_owned())
             .collect();
-        let numbered: Vec<String> = lines
-            .iter()
-            .enumerate()
-            .map(|(k, l)| format!("{:>5} | {l}", start + k + 1))
-            .collect();
         let (name, advice) = texts(t, f.rule.id);
-        let question = if fix {
-            format!(
-                "{name} (CWE-{}, OWASP {}).\n{advice}\n\nFile: {} — line {}\n\n```\n{}\n```",
-                f.rule.cwe,
-                f.rule.owasp,
-                f.file.display(),
-                f.line + 1,
-                lines.join("\n")
-            )
+        let advice = if fix {
+            format!("\n{advice}")
         } else {
-            format!(
-                "{name} (CWE-{}, OWASP {}).\n\nFile: {} — line {}\n\n```\n{}\n```",
-                f.rule.cwe,
-                f.rule.owasp,
-                f.file.display(),
-                f.line + 1,
-                numbered.join("\n")
-            )
+            String::new()
+        };
+        let before = format!(
+            "{name} (CWE-{}, OWASP {}).{advice}\n\nFile: {} — line {}\n\n```\n",
+            f.rule.cwe,
+            f.rule.owasp,
+            f.file.display(),
+            f.line + 1,
+        );
+        // The whole file: a secret these lines say again, or cut in two, is
+        // known.
+        let from: usize = all.iter().take(start).map(|l| l.len() + 1).sum();
+        let text = all.join("\n");
+        let piece = from.min(text.len())..(from + lines.join("\n").len()).min(text.len());
+        let question = AboutFile {
+            file: root.join(&f.file),
+            before,
+            text,
+            piece,
+            after: "\n```".to_owned(),
+            rewrites: fix,
+            // With the number of each, to be told of.
+            numbered: (!fix).then_some(start + 1),
         };
         let system = if fix {
             t.sc_ai_fix_system
         } else {
             t.sc_ai_explain_system
         };
-        let job = host.ask_ai(system, question);
+        let job = host.ask_ai_about(system, question);
         self.ai = Some(AiTask {
             finding: i,
             fix,
@@ -992,6 +996,17 @@ fn detail(
                         });
                 });
             ui.add_space(4.0);
+            let before = task.excerpt.lines.join("\n");
+            if task.job.done && Hidden::of(&before).is_gone_from(&before, &proposed.join("\n")) {
+                ui.label(
+                    RichText::new(format!(
+                        "{}  {}",
+                        vyron_panel::icons::WARNING,
+                        t.ai_secret_gone
+                    ))
+                    .color(colors.warning),
+                );
+            }
             if task.job.done
                 && ui
                     .button(format!("{}  {}", vyron_panel::icons::CHECK, t.sc_apply))
@@ -1113,6 +1128,27 @@ mod tests {
         let sarif = std::fs::read_to_string(folder.0.join("security.sarif")).unwrap();
         assert!(sarif.contains("app/server.py") && sarif.contains("Weak hash (MD5, SHA-1)"));
         assert!(!sarif.contains("Code run from a string"));
+    }
+
+    #[test]
+    fn a_fix_without_a_secret_of_its_lines_says_so() {
+        let folder = weak_project();
+        let line = format!("password = \"{}\"\n", ["Zq8vRt", "2pLx91"].concat());
+        let server = format!("{line}{SERVER}");
+        std::fs::write(folder.0.join("app").join("server.py"), &server).unwrap();
+        let fixed = server.replace("eval(text)", "json.loads(text)");
+        let t = vyron_core::Locale::En.strings();
+        for (answer, gone) in [(fixed.clone(), false), (fixed.replace(&line, ""), true)] {
+            let mut host = Fake::on(&folder.0);
+            host.answer = format!("```python\n{answer}```");
+            let mut stage = Stage::<SecurityScannerState>::open(host);
+            stage.wait(|p| p.view.data.is_some());
+            stage.click("Code run from a string");
+            stage.click("Fix with AI");
+            stage.assert_shows(&["Apply the fix"]);
+            let says = stage.texts().iter().any(|s| s.contains(t.ai_secret_gone));
+            assert_eq!(says, gone);
+        }
     }
 
     #[test]

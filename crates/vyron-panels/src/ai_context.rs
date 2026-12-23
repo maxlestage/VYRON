@@ -14,6 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
+use vyron_security::veil::Known;
 pub use vyron_understand::brief::Fact;
 
 /// The files of rules, in the order they are read.
@@ -50,6 +51,8 @@ pub struct Rules {
     pub files: Vec<String>,
     /// Their text, for the model.
     pub text: String,
+    /// The secrets they hold, hidden in it and wherever they are said again.
+    pub known: Known,
 }
 
 /// Leaves out the header of a Markdown file of rules (`---` … `---`).
@@ -83,6 +86,7 @@ pub fn rules(root: &Path) -> Option<Rules> {
         paths.extend(names.into_iter().map(|n| format!("{folder}/{n}")));
     }
     let mut files = Vec::new();
+    let mut known = Known::default();
     let mut text = String::new();
     for path in paths {
         if text.len() >= RULES_LIMIT {
@@ -91,6 +95,8 @@ pub fn rules(root: &Path) -> Option<Rules> {
         let Ok(content) = std::fs::read_to_string(root.join(&path)) else {
             continue;
         };
+        // Its secrets hidden before it is cut: one cut in two would show.
+        let content = known.hide(&content, 0..content.len());
         let content = without_header(&content).trim();
         if content.is_empty() {
             continue;
@@ -105,6 +111,7 @@ pub fn rules(root: &Path) -> Option<Rules> {
     }
     (!files.is_empty()).then(|| Rules {
         files,
+        known,
         text: format!(
             "The team of this project wrote these rules for AI assistants. Follow them.\n\n{}",
             text.trim_end()

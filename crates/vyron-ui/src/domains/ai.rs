@@ -19,6 +19,8 @@ pub struct Ai {
     /// A suggestion of the assistant after the caret: waiting, asked or
     /// shown.
     pub(crate) inline: Option<crate::inline::Inline>,
+    /// What the person said of the private files a model would read.
+    pub(crate) private: crate::ai_private::Private,
     /// The AI tools: commit message, AI Shell, AI Review, AI Translate.
     pub tools: crate::ai_tools::AiToolsState,
     /// The questions of the agent sent to a language server, by server
@@ -73,4 +75,5 @@ pub(crate) fn windows(
     colors: &Palette,
 ) {
     crate::ai_tools::windows(wb, ctx, t, colors);
+    crate::ai_private::window(wb, ctx, t);
 }

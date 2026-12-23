@@ -4,25 +4,60 @@
 pub use vyron_panel::ai_job::*;
 
 use crate::workbench::Workbench;
-use vyron_ai::{Event, Message, Role};
+use std::path::Path;
+use std::sync::Arc;
+use vyron_agent::door::{self, Back, Part, Question, Target};
+use vyron_ai::Event;
 use vyron_core::i18n::fill;
 use vyron_panel::task::Task;
 
 impl Workbench {
-    /// Asks the model of the settings one question.
+    /// Asks the model of the settings one question. Its answer is to be
+    /// read: the secrets hidden from the model do not come back in it.
     pub(crate) fn ask_ai(&mut self, system: &str, question: String) -> AiJob {
+        self.ask_question(system, vec![question.into()], None, None)
+    }
+
+    /// Asks it about some lines of a file.
+    pub(crate) fn ask_ai_about(&mut self, system: &str, q: AboutFile) -> AiJob {
+        let pieces = q.pieces();
+        let text: Arc<str> = q.text.into();
+        let mut parts = vec![q.before.into()];
+        for (told, piece) in pieces {
+            let part = Part::cut(text.clone(), piece);
+            parts.push(told.into());
+            parts.push(if q.rewrites { part.replaced() } else { part });
+        }
+        parts.push(q.after.into());
+        let into = q.rewrites.then_some(Target::Same);
+        self.ask_question(system, parts, into, Some(&q.file))
+    }
+
+    /// Asks it a question made of these parts. `into`: the answer becomes
+    /// code there, the secrets hidden from the model are put back in it. `file`:
+    /// where the text is from; a private one asks the person first.
+    pub(crate) fn ask_question(
+        &mut self,
+        system: &str,
+        parts: Vec<Part>,
+        into: Option<Target>,
+        file: Option<&Path>,
+    ) -> AiJob {
         let t = self.strings();
         let provider = self.provider();
         if provider.entry.needs_key && provider.key.is_none() {
             let entry = provider.entry;
             return AiJob::failed(fill(t.ai_key_missing, &[&entry.name, &entry.key_variable]));
         }
-        let mut messages = vec![
-            Message::new(Role::System, system.to_owned()),
-            Message::new(Role::User, question),
-        ];
-        crate::ai::fit(&mut messages, provider.entry.prompt_limit);
-        let no_model = t.ai_no_model;
+        let question = Question::new(system, parts).limit(provider.entry.prompt_limit);
+        let back = match into {
+            Some(into) => Back::Code {
+                damaged: t.ai_secret_lost.to_owned(),
+                into,
+            },
+            None => Back::Text,
+        };
+        let leave = self.leave(file, &provider);
         let provider_name = crate::ai::provider_name(provider.entry, t);
         let lost = fill(t.task_lost, &[&provider_name]);
         let mut provider = provider;
@@ -34,20 +69,11 @@ impl Workbench {
                     w.send(piece);
                 }
             };
-            if provider.model.is_empty() {
-                let first = vyron_ai::models(&provider)
-                    .ok()
-                    .and_then(|list| list.into_iter().next())
-                    .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
-                match first {
-                    Some(m) => provider.model = m.id,
-                    None => {
-                        send(Event::Error(fill(no_model, &[&provider_name])));
-                        return;
-                    }
-                }
+            if let Err(why) = leave.ready(&mut provider, w.stop_flag(), t) {
+                send(Event::Error(why));
+                return;
             }
-            vyron_ai::stream(&provider, &messages, w.stop_flag(), send);
+            door::ask(&provider, &question, &back, w.stop_flag(), send);
             send(Event::Done);
         });
         AiJob::running(work, lost)

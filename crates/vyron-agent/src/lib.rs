@@ -9,6 +9,7 @@
 //! the free ones included: no provider has to know about tools.
 
 pub mod aside;
+pub mod door;
 pub mod external;
 pub mod lookup;
 pub mod proof;
@@ -237,8 +238,8 @@ fn brief(task: &Task, ws: &Workspace) -> String {
     let files = ws.list(".", 1).unwrap_or_default();
     let mut text = format!("Project: {name}\n\nAt its root:\n{files}\n\n");
     if let Some(context) = &task.context {
-        // What goes with the request hides its secrets, as the tools do.
-        text.push_str(&vyron_security::secrets::mask_text(context));
+        // Its secrets are hidden by the door, as those of the request.
+        text.push_str(context);
         text.push_str("\n\n");
     }
     text.push_str("Request:\n");
@@ -279,18 +280,26 @@ fn fit(history: &[Message], budget: usize) -> Vec<Message> {
 fn ask(
     provider: &Provider,
     messages: &[Message],
+    known: vyron_security::veil::Known,
     cancel: &AtomicBool,
     send: &mut impl FnMut(Update),
 ) -> Result<String, String> {
     let mut text = String::new();
     let mut error = None;
-    vyron_ai::stream(provider, messages, cancel, |e| match e {
-        Event::Text(piece) => text.push_str(&piece),
-        Event::Thinking(piece) => send(Update::Thinking(piece)),
-        Event::Usage(i, o) => send(Update::Usage(i, o)),
-        Event::Error(e) => error = Some(e),
-        Event::Done => {}
-    });
+    let question = door::Question::from(messages.to_vec()).knowing(known);
+    door::ask(
+        provider,
+        &question,
+        &door::Back::Text,
+        cancel,
+        |e| match e {
+            Event::Text(piece) => text.push_str(&piece),
+            Event::Thinking(piece) => send(Update::Thinking(piece)),
+            Event::Usage(i, o) => send(Update::Usage(i, o)),
+            Event::Error(e) => error = Some(e),
+            Event::Done => {}
+        },
+    );
     match error {
         Some(e) => Err(e),
         None => Ok(text),
@@ -340,6 +349,9 @@ pub fn run(
         Message::new(Role::System, system(&task, searches)),
         Message::new(Role::User, brief(&task, &ws)),
     ];
+    // The door hides the secrets of the request everywhere: the tools must
+    // know them too, not to write dots over one.
+    ws.hide(&history[1].content);
     let mut always = Allowed {
         none: !task.commands,
         ..Allowed::default()
@@ -355,6 +367,7 @@ pub fn run(
             let reply = match ask(
                 &task.provider,
                 &fit(&history, task.budget),
+                ws.known(),
                 cancel,
                 &mut send,
             ) {
@@ -375,6 +388,7 @@ pub fn run(
             if !said.is_empty() && call.as_ref().is_none_or(|c| c.tool != "finish") {
                 send(Update::Said(said.clone()));
             }
+            ws.hide(&kept);
             history.push(Message::new(Role::Assistant, kept));
             let Some(call) = call else {
                 // A reply without an action: once, it is asked again; twice,
@@ -404,7 +418,7 @@ pub fn run(
                 break 'work Outcome::Stopped;
             }
             // Whatever the tool, the secrets it shows are not for the model.
-            let result = vyron_security::secrets::mask_text(&result);
+            let result = ws.hide(&result);
             send(Update::Result(ok, result.clone()));
             let mut told = format!(
                 "Result of {} ({}):\n{result}",

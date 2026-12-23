@@ -15,11 +15,14 @@ use crate::workbench::{RightView, Workbench};
 use egui::{
     Align, Frame, Id, Key, Layout, Margin, Modifiers, RichText, ScrollArea, Stroke, TextEdit, Ui,
 };
+use vyron_agent::door::{self, Back, Question};
 use vyron_ai::{CATALOG, Event, Level, Message, Price, Provider, Role};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::task::{self, Ended, Task};
 pub use vyron_panels::ai::*;
+use vyron_security::secrets::DOTS;
+use vyron_security::veil::{Hidden, Known};
 
 impl Workbench {
     /// Opens the assistant, the keyboard in its question.
@@ -32,8 +35,10 @@ impl Workbench {
         self.focus_editor = false;
     }
 
-    /// What would go with a question now: the selection, or the file.
-    pub(crate) fn assistant_context(&self) -> Option<Context> {
+    /// What would go with a question now: the selection, or the file. To
+    /// be sent, `known` is given: its secrets are hidden, and known from
+    /// then on. Only to be shown (at each frame), it is not.
+    pub(crate) fn assistant_context(&self, known: Option<&mut Known>) -> Option<Context> {
         let t = self.strings();
         let doc = &self.docs[self.active?];
         let name = doc.title();
@@ -43,7 +48,11 @@ impl Workbench {
             let range = doc.buffer.selection().range();
             let (first, _) = doc.buffer.position_of(range.start);
             let (last, _) = doc.buffer.position_of(range.end);
-            let (_, text) = around(&selected, 0, self.context_limit());
+            let limit = self.context_limit();
+            let text = match known {
+                Some(known) => crate::ai_context::doc_piece(doc, &selected, limit, known),
+                None => around(&selected, 0, limit).1,
+            };
             return Some(Context {
                 label: fill(t.ai_lines, &[&name, &(first + 1), &(last + 1)]),
                 language,
@@ -57,12 +66,17 @@ impl Workbench {
             return None;
         }
         let caret = doc.buffer.selection().head;
-        let (first, text) = around(&rope.text(), caret, self.context_limit());
-        let label = if first == 0 && text.chars().count() == rope.len_chars() {
+        let whole = rope.text();
+        let (first, piece) = around_range(&whole, caret, self.context_limit());
+        let label = if piece.len() == whole.len() {
             name
         } else {
-            let lines = text.lines().count();
+            let lines = whole[piece.clone()].lines().count();
             fill(t.ai_lines, &[&name, &(first + 1), &(first + lines)])
+        };
+        let text = match known {
+            Some(known) => known.hide(&whole, piece),
+            None => whole[piece].to_owned(),
         };
         let (line, _) = doc.buffer.position_of(caret);
         Some(Context {
@@ -211,15 +225,26 @@ impl Workbench {
         if question.is_empty() || self.ai.assistant.is_answering() {
             return;
         }
-        let context = if self.ai.assistant.attach {
-            self.assistant_context()
+        let mut known = std::mem::take(&mut self.ai.assistant.known);
+        let mut context = if self.ai.assistant.attach {
+            self.assistant_context(Some(&mut known))
         } else {
             None
         };
+        // It goes by itself with each question: a private file the person
+        // kept is not asked about again.
+        let provider = self.provider();
+        if let Some(c) = context.as_mut()
+            && let Some(file) = &c.file
+            && self.ai.private.kept(file, &provider)
+        {
+            c.text = crate::ai_private::WITHHELD.to_owned();
+        }
         self.ai.assistant.input.clear();
         let files = self.mention_files();
         let named = crate::ai_context::mentions(&question, &files);
-        let mut mentions = self.mention_contexts(&named);
+        let mut mentions = self.mention_contexts(&named, &mut known);
+        self.ai.assistant.known = known;
         // The tools of the project run aside; the question waits for them.
         if let Some(crate::ai_context::Asked { done, left }) =
             self.gather_facts(&named, &mut mentions)
@@ -249,11 +274,6 @@ impl Workbench {
         if agent {
             self.start_agent(question, context, mentions);
             return;
-        }
-        // The secrets recognized are not for the model.
-        let (mut context, mut mentions) = (context, mentions);
-        for c in context.iter_mut().chain(&mut mentions) {
-            c.text = vyron_security::secrets::mask_text(&c.text);
         }
         let mut turn = Turn::new(Role::User, question, context);
         turn.mentions = mentions;
@@ -306,9 +326,9 @@ impl Workbench {
         }
         if provider.model.is_empty()
             && let Models::Known(_, Ok(list)) = &self.ai.assistant.models
-            && let Some(first) = list.first()
+            && let Some(first) = vyron_ai::first_model(provider.entry, list)
         {
-            provider.model = first.id.clone();
+            provider.model = first;
         }
         Some(provider)
     }
@@ -344,11 +364,30 @@ impl Workbench {
             system.push_str(&memory);
         }
         // What the team asks of AI tools in this project.
+        let mut known = self.ai.assistant.known.clone();
         if let Some(rules) = self.project_rules() {
+            known.merge(&rules.known);
             system.push_str("\n\n");
             system.push_str(&rules.text);
         }
         let hint = t.ai_level_hints[provider.level.index()];
+        // The private files of the conversation ask the person first.
+        let files: Vec<std::path::PathBuf> = self
+            .ai
+            .assistant
+            .turns
+            .iter()
+            .flat_map(|t| t.context.iter().chain(&t.mentions))
+            // Not those whose text was already left out.
+            .filter(|c| c.text != crate::ai_private::WITHHELD && c.text != crate::agent::PRIVATE)
+            .filter_map(|c| c.file.clone())
+            // Those an answer was given with: it may say their lines again.
+            .chain(self.ai.assistant.turns.iter().flat_map(|t| {
+                let kept = t.private.iter().any(|f| self.ai.private.kept(f, &provider));
+                t.private.iter().filter(move |_| !kept).cloned()
+            }))
+            .collect();
+        let leave = self.leave(files.iter().map(|f| f.as_path()), &provider);
         let mut messages = vec![];
         messages.extend(
             self.ai
@@ -356,7 +395,13 @@ impl Workbench {
                 .turns
                 .iter()
                 .filter(|t| !t.text.trim().is_empty())
-                .map(Turn::message),
+                .map(|t| {
+                    let private = &self.ai.private;
+                    if t.private.iter().any(|f| private.kept(f, &provider)) {
+                        return Message::new(t.role, crate::ai_private::WITHHELD);
+                    }
+                    t.message()
+                }),
         );
         let sent = system.chars().count()
             + messages
@@ -365,24 +410,19 @@ impl Workbench {
                 .sum::<usize>();
         let mut answer = Turn::new(Role::Assistant, String::new(), None);
         answer.model = provider.model.clone();
+        for file in files {
+            if !answer.private.contains(&file) && crate::ai_private::is_private(&file) {
+                answer.private.push(file);
+            }
+        }
         self.ai.assistant.turns.push(answer);
-        let no_model = t.ai_no_model;
         let name = provider_name(provider.entry, t);
         let lost = fill(t.task_lost, &[&name]);
         let work = Task::spawn("vyron-assistant", &self.repaint, move |w| {
             let send = |event: Event| w.send(event);
-            if provider.model.is_empty() {
-                let first = vyron_ai::models(&provider)
-                    .ok()
-                    .and_then(|list| list.into_iter().next())
-                    .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
-                match first {
-                    Some(m) => provider.model = m.id,
-                    None => {
-                        send(Event::Error(fill(no_model, &[&name])));
-                        return;
-                    }
-                }
+            if let Err(why) = leave.ready(&mut provider, w.stop_flag(), t) {
+                send(Event::Error(why));
+                return;
             }
             // A model with no setting of its own is told in words.
             if !hint.is_empty() && !provider.thinks_natively() {
@@ -390,8 +430,10 @@ impl Workbench {
                 system.push_str(hint);
             }
             messages.insert(0, Message::new(Role::System, system));
-            fit(&mut messages, provider.entry.prompt_limit);
-            vyron_ai::stream(&provider, &messages, w.stop_flag(), send);
+            let question = Question::from(messages)
+                .limit(provider.entry.prompt_limit)
+                .knowing(known);
+            door::ask(&provider, &question, &Back::Text, w.stop_flag(), send);
         });
         self.ai.assistant.answering = Some(Answering { work, lost, sent });
     }
@@ -520,11 +562,23 @@ impl Workbench {
         self.ai.assistant.models = Models::Asking(key, asking);
     }
 
-    /// Puts code at the caret of the active document.
-    fn insert_code(&mut self, code: &str) {
+    /// Puts code at the caret of the active document. Not with more dots
+    /// than the text it replaces, where there are secrets: they would take
+    /// the place of a real one.
+    pub(crate) fn insert_code(&mut self, code: &str) {
         let Some(index) = self.active else {
             return;
         };
+        let buffer = &self.docs[index].buffer;
+        let dots = |text: &str| text.matches(DOTS).count();
+        if dots(code) > dots(&buffer.selected_text()) && {
+            let text = buffer.rope().text();
+            !text.contains(DOTS) || !Hidden::of(&text).is_empty()
+        } {
+            let t = self.strings();
+            self.say(vyron_core::log::Level::Warn, t.ai_insert_hidden.to_owned());
+            return;
+        }
         let doc = &mut self.docs[index];
         doc.buffer.insert(code);
         doc.view.scroll_to_caret = true;
@@ -625,7 +679,7 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
             _ => (Vec::new(), None),
         };
         let shown = if current.is_empty() {
-            list.first().map_or("—".to_owned(), |m| m.id.clone())
+            vyron_ai::first_model(provider.entry, &list).unwrap_or("—".to_owned())
         } else {
             current.clone()
         };
@@ -904,7 +958,7 @@ fn conversation(
 /// The question being written, what goes with it, and the button that
 /// sends it or stops the answer.
 fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    let context = wb.assistant_context();
+    let context = wb.assistant_context(None);
     let answering = wb.ai.assistant.is_answering();
     let rules = wb.project_rules();
     let id = Id::unique("vyron-ai-question");

@@ -3,6 +3,8 @@
 //!
 //! - [`secrets`]: the keys, tokens and passwords written in a text, and
 //!   the same text with them masked (Code Radar, the agent, bug reports).
+//! - [`veil`]: what a model reads of a text that holds secrets, and the
+//!   real values put back in the code it answers (every question to a model).
 //! - [`secret_history`]: the secrets every commit of the history ever
 //!   added, those deleted from the code included, and how to clean them
 //!   up (Secret History).
@@ -28,6 +30,7 @@ pub mod secrets;
 pub mod security;
 pub mod threat;
 pub mod unicode;
+pub mod veil;
 pub mod websec;
 
 use vyron_core::pattern;

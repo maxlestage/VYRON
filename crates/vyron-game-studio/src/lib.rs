@@ -18,7 +18,7 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_filesystem::exclude::Exclude;
-use vyron_panel::ai_job::{AiJob, first_code};
+use vyron_panel::ai_job::{AiJob, first_code, hides_secret};
 use vyron_panel::host::{Host, MarkdownView};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
@@ -325,6 +325,7 @@ impl GameStudioState {
         let engine = data.engine.unwrap_or(self.engine);
         let name = game::mechanic_file(&job.answer, engine);
         let code = first_code(&job.answer);
+        let hidden = hides_secret(&code, &self.mechanic);
         let mut path = root.join(&name);
         let mut n = 2;
         while path.exists() {
@@ -342,6 +343,9 @@ impl GameStudioState {
         match written {
             Ok(()) => {
                 app.say(Level::Info, fill(t.gm_saved, &[&path.display()]));
+                if hidden {
+                    app.say(Level::Warn, t.ai_answer_hidden.to_owned());
+                }
                 app.refresh_explorer();
                 self.open = false;
                 app.open_file(path, 0, 0);
@@ -1609,6 +1613,21 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("{code}\n"));
         assert_eq!(stage.host().places, [(path, 0, 0)]);
         assert!(!stage.view().studio.open);
+    }
+
+    #[test]
+    fn a_mechanic_with_dots_in_place_of_a_secret_says_so() {
+        let folder = star_hunt();
+        let mut stage = opened(&folder.0);
+        stage.click("AI game designer");
+        stage.host().answer = "File: score.gd\n\n```gdscript\nvar key = \"••••\"\n```".into();
+        stage.write("E.g. a double jump", "send the score");
+        stage.click("Write the mechanic");
+        stage.click("Save as score.gd");
+        let t = vyron_core::Locale::En.strings();
+        let (level, said) = stage.host().said.pop().unwrap();
+        assert_eq!((level, said.as_str()), (Level::Warn, t.ai_answer_hidden));
+        assert!(folder.0.join("score.gd").exists());
     }
 
     #[test]

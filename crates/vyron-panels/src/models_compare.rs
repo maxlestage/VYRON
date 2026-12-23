@@ -4,7 +4,8 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
-use vyron_ai::{Event, Message, Price, Provider, Role};
+use vyron_agent::door::{self, Back, Question, Target};
+use vyron_ai::{Event, Price, Provider};
 use vyron_panel::task::{Ended, Repaint, Task};
 
 /// The most models compared at once.
@@ -186,21 +187,25 @@ impl Comparison {
     /// with `system` first; one that cannot be asked (`Err`: why) fails at
     /// once. A provider without a model asks the first it offers. The
     /// window is woken through `repaint` when something came; `lost` is
-    /// what an answer says when its task stops unexpectedly.
+    /// what an answer says when its task stops unexpectedly, `damaged` when
+    /// it lost a secret of the question: the answers may be code, so the
+    /// secrets hidden from the models are put back in them.
     pub fn start(
         &mut self,
         system: &str,
         providers: Vec<(Provider, Option<Price>, Result<(), String>)>,
         repaint: &Repaint,
         lost: &str,
+        damaged: &str,
     ) {
         self.stop();
         let cancel = Arc::new(AtomicBool::new(false));
-        let messages = vec![
-            Message::new(Role::System, system),
-            Message::new(Role::User, self.question.trim()),
-        ];
-        self.sent = messages.iter().map(|m| m.content.chars().count()).sum();
+        let question = Question::new(system, vec![self.question.trim().into()]);
+        self.sent = question.chars();
+        let back = Back::Code {
+            damaged: damaged.to_owned(),
+            into: Target::Same,
+        };
         self.lanes = providers
             .into_iter()
             .map(|(provider, price, ready)| {
@@ -211,7 +216,7 @@ impl Comparison {
                     return lane;
                 }
                 let cancel = cancel.clone();
-                let messages = messages.clone();
+                let (question, back) = (question.clone(), back.clone());
                 let woken = repaint.clone();
                 let task = Task::spawn("vyron-compare", repaint, move |_| {
                     let wake = || {
@@ -220,16 +225,8 @@ impl Comparison {
                         }
                     };
                     let mut provider = provider;
-                    if provider.model.is_empty() {
-                        let first = vyron_ai::models(&provider)
-                            .ok()
-                            .and_then(|list| list.into_iter().next())
-                            .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
-                        if let Some(m) = first {
-                            provider.model = m.id;
-                        }
-                    }
-                    vyron_ai::stream(&provider, &messages, &cancel, |e| {
+                    vyron_ai::choose_model(&mut provider);
+                    door::ask(&provider, &question, &back, &cancel, |e| {
                         let _ = tx.send(e);
                         wake();
                     });

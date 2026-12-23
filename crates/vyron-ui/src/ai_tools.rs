@@ -11,16 +11,19 @@
 //! - AI Translate: the code of a file, or the selection, written in
 //!   another language.
 
-use crate::ai_job::{AiJob, first_code};
+use crate::ai_job::{AiJob, first_code, hides_secret};
 use crate::look::{Palette, mix};
 use crate::modal::{self, chip};
 use crate::workbench::Workbench;
 use egui::{Frame, Margin, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use vyron_agent::door::{Part, SLOT, Target, filled, without_private};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_panels::assist::{self, Finding, Risk, Severity, TARGETS};
+use vyron_security::veil::Known;
 
 /// The most text of a diff sent to the model.
 const DIFF_LIMIT: usize = 40_000;
@@ -63,6 +66,8 @@ pub struct ShellState {
     pub explain: Option<AiJob>,
     /// The keyboard goes to the wish at the next frame.
     focus: bool,
+    /// The wish the command was asked for.
+    asked: String,
 }
 
 /// AI Review.
@@ -93,6 +98,9 @@ pub struct TranslateState {
     pub target: usize,
     /// The translation.
     pub job: Option<AiJob>,
+    /// The text, in the file it is from: a secret cut by the selection is
+    /// known. And that file.
+    from: Option<(Part, Option<PathBuf>)>,
 }
 
 /// The AI tools.
@@ -177,6 +185,18 @@ pub(crate) fn cut(text: &str, limit: usize) -> String {
     format!("{}\n[…]", &text[..end])
 }
 
+/// The parts of a question about a long text, in place of the [`SLOT`] of
+/// `sentence`: at most `limit` of it.
+fn about(sentence: &str, text: Part, limit: usize) -> Vec<Part> {
+    let (text, short) = text.at_most(limit);
+    let sentence = if short {
+        sentence.replace(SLOT, &format!("{SLOT}\n[…]"))
+    } else {
+        sentence.to_owned()
+    };
+    filled(&sentence, text)
+}
+
 impl Workbench {
     /// The message of the next commit, as written in the Git panel.
     pub fn commit_message_draft(&self) -> &str {
@@ -206,6 +226,10 @@ impl Workbench {
             self.ai.assistant.agent = false;
             self.ai.assistant.attach = true;
             self.ai.assistant.input = t.ax_explain_question.to_owned();
+            // Asked for by the person: a file kept before is asked about.
+            if let Some(path) = &self.docs[index].path {
+                self.ai.private.ask_again(path);
+            }
             self.send_question();
             return;
         }
@@ -257,9 +281,11 @@ impl Workbench {
         let style = text(&["log", "--format=%s", "-10"]);
         let question = fill(
             t.ax_commit_question,
-            &[&style.trim(), &untracked.trim(), &cut(&diff, DIFF_LIMIT)],
+            &[&style.trim(), &untracked.trim(), &SLOT],
         );
-        let job = self.ask_ai(t.ax_commit_system, question);
+        // The lines of the private files stay here.
+        let parts = about(&question, without_private(&diff).into(), DIFF_LIMIT);
+        let job = self.ask_question(t.ax_commit_system, parts, None, None);
         self.ai.tools.commit = Some(job);
     }
 
@@ -278,6 +304,7 @@ impl Workbench {
             return;
         }
         s.command.clear();
+        s.asked.clone_from(&wish);
         s.confirmed = false;
         s.read = false;
         let folder = self
@@ -291,29 +318,39 @@ impl Workbench {
         self.ai.tools.shell.job = Some(job);
     }
 
-    /// The last lines of the terminal shown.
-    pub(crate) fn terminal_tail(&self) -> Option<String> {
+    /// The text of the terminal shown, and where its last lines are.
+    fn terminal_text(&self) -> Option<(String, std::ops::Range<usize>)> {
         let term = &self.running.terminal;
         let text = term
             .tabs
             .get(term.active)
             .and_then(|tab| tab.session.as_ref())
             .map(|s| s.all_text())?;
-        let lines: Vec<&str> = text.lines().collect();
-        let from = lines.len().saturating_sub(TERMINAL_LINES);
-        let tail = lines[from..].join("\n");
-        (!tail.trim().is_empty()).then_some(tail)
+        let lines = text.lines().count();
+        let above = lines.saturating_sub(TERMINAL_LINES);
+        let from: usize = text.split_inclusive('\n').take(above).map(str::len).sum();
+        let tail = from..text.trim_end().len().max(from);
+        (!text[tail.clone()].trim().is_empty()).then_some((text, tail))
+    }
+
+    /// The last lines of the terminal shown, their secrets hidden, and
+    /// `known` from then on.
+    pub(crate) fn terminal_tail(&self, known: &mut Known) -> Option<String> {
+        let (text, tail) = self.terminal_text()?;
+        // Looked for in all of it: a key may start above these lines.
+        Some(known.hide(&text, tail))
     }
 
     /// Asks what the terminal says, and what to do.
     fn explain_terminal(&mut self) {
         let t = self.strings();
-        let Some(tail) = self.terminal_tail() else {
+        let Some((text, tail)) = self.terminal_text() else {
             self.say(Level::Info, t.ax_terminal_empty.to_owned());
             return;
         };
-        let question = fill(t.ax_terminal_question, &[&system(), &shell(), &tail]);
-        let job = self.ask_ai(t.ax_terminal_system, question);
+        let question = fill(t.ax_terminal_question, &[&system(), &shell(), &SLOT]);
+        let parts = filled(&question, Part::cut(text.into(), tail));
+        let job = self.ask_question(t.ax_terminal_system, parts, None, None);
         self.ai.tools.shell.explain = Some(job);
     }
 
@@ -368,8 +405,10 @@ impl Workbench {
         self.ai.tools.review.sent = Some(diff_size(&diff));
         self.ai.tools.review.findings.clear();
         self.ai.tools.review.read = false;
-        let question = fill(t.ax_review_question, &[&base, &cut(&diff, DIFF_LIMIT)]);
-        let job = self.ask_ai(t.ax_review_system, question);
+        let question = fill(t.ax_review_question, &[&base, &SLOT]);
+        // The lines of the private files stay here.
+        let parts = about(&question, without_private(&diff).into(), DIFF_LIMIT);
+        let job = self.ask_question(t.ax_review_system, parts, None, None);
         self.ai.tools.review.job = Some(job);
     }
 
@@ -380,19 +419,34 @@ impl Workbench {
             self.say(Level::Info, t.ax_no_document.to_owned());
             return;
         };
-        let selected = doc.buffer.selected_text();
+        let mut selected = doc.buffer.selected_text();
         let (label, text) = if selected.trim().is_empty() {
+            selected.clear();
             (doc.title(), doc.buffer.rope().text())
         } else {
-            (fill(t.ax_selection_of, &[&doc.title()]), selected)
+            (fill(t.ax_selection_of, &[&doc.title()]), selected.clone())
         };
         let language = doc.language.name().to_owned();
+        let part = if selected.is_empty() {
+            text.clone().into()
+        } else {
+            let whole: Arc<str> = doc.buffer.rope().text().into();
+            let place = crate::ai::bytes_of(&whole, doc.buffer.selection().range());
+            // Several selections: their text, not a piece of the file.
+            if whole[place.clone()] == selected {
+                Part::cut(whole, place)
+            } else {
+                selected.into()
+            }
+        };
+        let from = Some((part, doc.path.clone()));
         let tr = &mut self.ai.tools.translate;
         // Not into the language it is written in.
         if TARGETS[tr.target].0 == language {
             tr.target = usize::from(tr.target == 0);
         }
         tr.source = Some((label, language, text));
+        tr.from = from;
         tr.job = None;
         tr.open = true;
     }
@@ -400,15 +454,24 @@ impl Workbench {
     /// Asks the translation.
     fn ask_translation(&mut self) {
         let t = self.strings();
-        let Some((_, from, text)) = &self.ai.tools.translate.source else {
+        let tr = &self.ai.tools.translate;
+        let Some((_, language, text)) = &tr.source else {
             return;
         };
-        let to = TARGETS[self.ai.tools.translate.target].0;
-        let question = fill(
-            t.ax_translate_question,
-            &[from, &to, &cut(text, DIFF_LIMIT)],
+        let to = TARGETS[tr.target].0;
+        let question = fill(t.ax_translate_question, &[language, &to, &SLOT]);
+        let (part, file) = match &tr.from {
+            Some((part, file)) => (part.clone(), file.clone()),
+            None => (text.clone().into(), None),
+        };
+        // It opens as a file: its secrets are put back.
+        let parts = about(&question, part.replaced(), DIFF_LIMIT);
+        let job = self.ask_question(
+            t.ax_translate_system,
+            parts,
+            Some(Target::Another),
+            file.as_deref(),
         );
-        let job = self.ask_ai(t.ax_translate_system, question);
         self.ai.tools.translate.job = Some(job);
     }
 
@@ -621,6 +684,18 @@ fn shell_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
                                 }
                                 ui.checkbox(&mut s.confirmed, t.ax_confirm);
                             }
+                            // Run as it is, the dots would be the password.
+                            let hidden = hides_secret(&s.command, &s.asked);
+                            if hidden {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{}  {}",
+                                        crate::icons::WARNING,
+                                        t.ai_answer_hidden
+                                    ))
+                                    .color(colors.warning),
+                                );
+                            }
                             let command = s.command.trim().to_owned();
                             ui.horizontal(|ui| {
                                 let ok = !command.is_empty();
@@ -638,7 +713,7 @@ fn shell_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
                                 {
                                     asked.type_in = Some(command.clone());
                                 }
-                                let safe = risks.is_empty() || s.confirmed;
+                                let safe = !hidden && (risks.is_empty() || s.confirmed);
                                 if ui
                                     .add_enabled(
                                         ok && safe,

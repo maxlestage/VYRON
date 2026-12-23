@@ -16,6 +16,56 @@ pub enum Piece {
     Error(String),
 }
 
+/// A question about some lines of a file (see
+/// [`Host::ask_ai_about`](crate::host::Host::ask_ai_about)): the whole file
+/// is given, so that a secret these lines cut in two is known.
+pub struct AboutFile {
+    /// The file. A private one asks the person first.
+    pub file: std::path::PathBuf,
+    /// What is said before the lines.
+    pub before: String,
+    /// The text of the file.
+    pub text: String,
+    /// The lines, in bytes.
+    pub piece: std::ops::Range<usize>,
+    /// What is said after them.
+    pub after: String,
+    /// The answer takes the place of these lines: the secrets hidden from
+    /// the model are put back in it.
+    pub rewrites: bool,
+    /// The number of the first line, when each is told with its own.
+    pub numbered: Option<usize>,
+}
+
+impl AboutFile {
+    /// The lines in pieces of the text, each with what is told before it.
+    pub fn pieces(&self) -> Vec<(String, std::ops::Range<usize>)> {
+        let Some(first) = self.numbered else {
+            return vec![(String::new(), self.piece.clone())];
+        };
+        let mut at = self.piece.start;
+        let lines = self.text.get(self.piece.clone()).unwrap_or_default();
+        lines
+            .split_inclusive('\n')
+            .enumerate()
+            .map(|(i, line)| {
+                let from = at;
+                at += line.len();
+                (format!("{:>5} | ", first + i), from..at)
+            })
+            .collect()
+    }
+}
+
+/// What a secret the model did not see is in its answer.
+const DOTS: &str = "••••";
+
+/// Whether an answer has dots in place of a secret: the person's own words
+/// (`asked`) had none. Run or saved so, it would use them for the secret.
+pub fn hides_secret(answer: &str, asked: &str) -> bool {
+    answer.contains(DOTS) && !asked.contains(DOTS)
+}
+
 /// A question being answered, or answered.
 pub struct AiJob {
     /// The answer so far.

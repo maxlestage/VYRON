@@ -15,12 +15,13 @@ pub use vyron_panels::agent::*;
 const LOOKUP_WITHIN: std::time::Duration = std::time::Duration::from_secs(8);
 
 /// What the agent is told of a private file, instead of its text.
-const PRIVATE: &str = "It is a private file: read_file asks the person before it shows it.";
+pub(crate) const PRIVATE: &str =
+    "It is a private file: read_file asks the person before it shows it.";
 
 /// Whether a text is from a private file.
 fn private(c: &Context) -> bool {
     let file = c.file.as_ref();
-    file.is_some_and(|p| vyron_agent::is_private(&p.to_string_lossy()))
+    file.is_some_and(|p| crate::ai_private::is_private(p))
 }
 
 impl Workbench {
@@ -42,18 +43,18 @@ impl Workbench {
         // The agent reads the files: they are as the editor shows them.
         self.save_all();
         // A private file is not sent with the task, nor with the questions
-        // after it: the agent asks to read it. Of the others, the secrets
-        // recognized are not for the model.
+        // after it: the agent asks to read it. The secrets of the others
+        // are hidden already.
         let (mut context, mut mentions) = (context, mentions);
         for c in context.iter_mut().chain(&mut mentions) {
-            c.text = if private(c) {
-                PRIVATE.to_owned()
-            } else {
-                vyron_security::secrets::mask_text(&c.text)
-            };
+            if private(c) {
+                c.text = PRIVATE.to_owned();
+            }
         }
         // What was said before, for a task that goes on from it.
+        let mut known = self.ai.assistant.known.clone();
         let mut before = String::new();
+        let mut private_read = Vec::new();
         for turn in self.ai.assistant.turns.iter().rev().take(6).rev() {
             if turn.text.trim().is_empty() {
                 continue;
@@ -63,7 +64,17 @@ impl Workbench {
             } else {
                 "You"
             };
-            let text: String = turn.text.chars().take(1500).collect();
+            // Said with a private file read, its lines may be in it: not for
+            // a provider the person did not let read that file.
+            let may = |f: &PathBuf| self.ai.private.may_read(f, &provider);
+            if !turn.private.iter().all(may) {
+                before.push_str(&format!("{who}: {}\n\n", crate::ai_private::WITHHELD));
+                continue;
+            }
+            private_read.extend(turn.private.iter().cloned());
+            // Hidden, then cut: a secret cut in two would show.
+            let text = known.hide(&turn.text, 0..turn.text.len());
+            let text: String = text.chars().take(1500).collect();
             before.push_str(&format!("{who}: {text}\n\n"));
         }
         // What the team wrote down to keep in mind (Project Memory): about
@@ -79,6 +90,7 @@ impl Workbench {
         }
         // What the team asks of AI tools in this project.
         if let Some(rules) = self.project_rules() {
+            known.merge(&rules.known);
             extra.push_str(&rules.text);
             extra.push_str("\n\n");
         }
@@ -106,6 +118,8 @@ impl Workbench {
             extra.push_str(&m.block());
         }
         let mut turn = Turn::new(Role::User, request.clone(), context);
+        // A secret of these texts, said again in the task, is hidden too.
+        let request = known.hide(&request, 0..request.len());
         turn.mentions = mentions;
         self.ai.assistant.turns.push(turn);
         let level = provider.level;
@@ -135,18 +149,9 @@ impl Workbench {
         let model = provider.model.clone();
         let updates = Work::spawn("vyron-agent", &self.repaint, move |w| {
             let send = |u: Update| w.send(u);
-            if provider.model.is_empty() {
-                let first = vyron_ai::models(&provider)
-                    .ok()
-                    .and_then(|list| list.into_iter().next())
-                    .or_else(|| vyron_ai::usual_models(provider.entry).into_iter().next());
-                match first {
-                    Some(m) => provider.model = m.id,
-                    None => {
-                        send(Update::End(Outcome::Failed(no_model), Vec::new()));
-                        return;
-                    }
-                }
+            if !vyron_ai::choose_model(&mut provider) {
+                send(Update::End(Outcome::Failed(no_model), Vec::new()));
+                return;
             }
             let task = Task {
                 provider,
@@ -168,6 +173,7 @@ impl Workbench {
         });
         let mut turn = Turn::new(Role::Assistant, String::new(), None);
         turn.model = model;
+        turn.private = private_read;
         turn.run = Some(Box::new(Run {
             steps: Vec::new(),
             thinking: String::new(),
@@ -221,7 +227,17 @@ impl Workbench {
                 }
                 Update::Thinking(piece) => run.thinking.push_str(&piece),
                 Update::Said(text) => run.steps.push(Step::Said(text)),
-                Update::Act(act) => run.steps.push(Step::Act(act, None, false)),
+                Update::Act(act) => {
+                    // Read, with the person's yes: what it says next may
+                    // have its lines.
+                    if let vyron_agent::Act::Read(path, _) = &act {
+                        let path = run.root.join(path);
+                        if crate::ai_private::is_private(&path) && !turn.private.contains(&path) {
+                            turn.private.push(path);
+                        }
+                    }
+                    run.steps.push(Step::Act(act, None, false));
+                }
                 Update::Result(ok, text) => {
                     if let Some(Step::Act(_, result, _)) = run.steps.last_mut() {
                         *result = Some((ok, text));

@@ -25,6 +25,7 @@ use vyron_acp::session::{self, Agent, Permission, Session, Tool, method};
 use vyron_acp::{Client, End, Failure, Incoming, Launch, SIGN_IN_NEEDED, UNKNOWN_METHOD, Value};
 use vyron_security::secrets::mask_text;
 use vyron_security::unicode;
+use vyron_security::veil::{self, Hidden};
 
 use crate::aside::{self, Aside, LIMITS, Left, Limits, Problem};
 use crate::{Approval, Change};
@@ -1376,6 +1377,16 @@ fn brief(task: &ExternalTask) -> String {
         "You work in a copy of the project of the person, made for this request: the folder you were started in. Stay in it, with paths in this folder only. The person reviews what you changed in it, and only what they accept is then written to the project.\n\nThe copy has no Git history, and not all the files of the project: those Git ignores (what was built, the dependencies installed), private ones (keys, passwords) and links were left out. Do not look for them elsewhere, and do not make them again unless the request is about them.\n\nAnswer in {}.\n\n",
         task.language
     );
+    // A secret said in one of these texts is hidden in the others.
+    let mut known = veil::Known::default();
+    let context = task.context.as_deref().unwrap_or_default();
+    let words = task.before.iter().map(|turn| match turn {
+        Turn::Person(words) | Turn::Agent(words) => words.as_str(),
+    });
+    for text in words.chain([context, &task.request]) {
+        known.add(text, &Hidden::of(text));
+    }
+    let mut hide = |text: &str| known.hide(text, 0..text.len());
     let mut before = Vec::new();
     let mut room = MAX_BEFORE;
     for turn in task.before.iter().rev() {
@@ -1383,7 +1394,7 @@ fn brief(task: &ExternalTask) -> String {
             Turn::Person(words) => ("The person", words),
             Turn::Agent(words) => ("You", words),
         };
-        let said = format!("{who}: {}\n\n", mask_text(words));
+        let said = format!("{who}: {}\n\n", hide(words));
         let count = said.chars().count();
         if count > room {
             before.push("(Earlier words were left out.)\n\n".to_owned());
@@ -1396,12 +1407,12 @@ fn brief(task: &ExternalTask) -> String {
         text.push_str("What was said before:\n\n");
         text.extend(before.into_iter().rev());
     }
-    if let Some(context) = &task.context {
-        text.push_str(&mask_text(context));
+    if !context.is_empty() {
+        text.push_str(&hide(context));
         text.push_str("\n\n");
     }
     text.push_str("Request:\n");
-    text.push_str(&task.request);
+    text.push_str(&hide(&task.request));
     text
 }
 

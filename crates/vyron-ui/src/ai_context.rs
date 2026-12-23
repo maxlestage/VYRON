@@ -9,12 +9,13 @@
 //!   selection, the problems found, the changes not committed, the end of
 //!   the terminal. Typing `@` proposes them.
 
-use crate::ai::{Context, around};
+use crate::ai::{Context, around_range};
 use crate::workbench::Workbench;
 use std::time::Instant;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 pub use vyron_panels::ai_context::*;
+use vyron_security::veil::Known;
 
 /// The tools of the project at work for a question.
 pub(crate) struct Asked {
@@ -130,13 +131,16 @@ impl Workbench {
         }
     }
 
-    /// What the mentions of a question bring.
-    pub(crate) fn mention_contexts(&self, list: &[Mention]) -> Vec<Context> {
+    /// What the mentions of a question bring, their secrets hidden, and
+    /// `known` from then on.
+    pub(crate) fn mention_contexts(&self, list: &[Mention], known: &mut Known) -> Vec<Context> {
         let t = self.strings();
-        list.iter().map(|m| self.mention_context(m, t)).collect()
+        list.iter()
+            .map(|m| self.mention_context(m, t, known))
+            .collect()
     }
 
-    fn mention_context(&self, m: &Mention, t: &'static Strings) -> Context {
+    fn mention_context(&self, m: &Mention, t: &'static Strings, known: &mut Known) -> Context {
         let nothing = |label: String, why: &str| Context {
             label,
             language: String::new(),
@@ -163,7 +167,7 @@ impl Workbench {
                     Some(text) => Context {
                         label,
                         language,
-                        text: around(&text, 0, self.context_limit() / 2).1,
+                        text: known.hide(&text, around_range(&text, 0, self.context_limit() / 2).1),
                         caret: None,
                         file: Some(full),
                     },
@@ -185,7 +189,7 @@ impl Workbench {
                 Context {
                     label: fill(t.ai_lines, &[&doc.title(), &(first + 1), &(last + 1)]),
                     language: doc.language.name().to_lowercase(),
-                    text: around(&text, 0, MENTION_LIMIT).1,
+                    text: doc_piece(doc, &text, MENTION_LIMIT, known),
                     caret: None,
                     file: doc.path.clone(),
                 }
@@ -193,6 +197,7 @@ impl Workbench {
             Mention::Problems => {
                 let label = format!("@{}", t.ai_at_problems);
                 let text = self.problems_text();
+                let text = known.hide(&text, 0..text.len());
                 if text.is_empty() {
                     return nothing(label, t.no_problems);
                 }
@@ -210,7 +215,11 @@ impl Workbench {
                     Some(text) if !text.trim().is_empty() => Context {
                         label,
                         language: "diff".to_owned(),
-                        text,
+                        // Hidden, then cut: a secret cut in two would show.
+                        text: crate::ai_tools::cut(
+                            &known.hide(&text, 0..text.len()),
+                            MENTION_LIMIT,
+                        ),
                         caret: None,
                         file: None,
                     },
@@ -228,7 +237,7 @@ impl Workbench {
             },
             Mention::Terminal => {
                 let label = format!("@{}", t.ai_at_terminal);
-                match self.terminal_tail() {
+                match self.terminal_tail(known) {
                     Some(text) => Context {
                         label,
                         language: String::new(),
@@ -286,7 +295,8 @@ impl Workbench {
         lines.join("\n")
     }
 
-    /// The changes not committed, as Git writes them, with the new files.
+    /// The changes not committed, as Git writes them, with the new files;
+    /// the lines of the private files are left out.
     /// None outside a repository.
     fn changes_text(&self) -> Option<String> {
         let root = self
@@ -309,6 +319,25 @@ impl Workbench {
             diff.push_str("\nNew files, not yet in Git:\n");
             diff.push_str(new.trim_end());
         }
-        Some(crate::ai_tools::cut(&diff, MENTION_LIMIT))
+        Some(vyron_agent::door::without_private(&diff))
+    }
+}
+
+/// The text selected in a document, `limit` characters at most, its secrets
+/// hidden: those it cuts in two as well, as the document tells them.
+pub(crate) fn doc_piece(
+    doc: &crate::document::Document,
+    selected: &str,
+    limit: usize,
+    known: &mut Known,
+) -> String {
+    let whole = doc.buffer.rope().text();
+    let place = crate::ai::bytes_of(&whole, doc.buffer.selection().range());
+    let (_, piece) = around_range(selected, 0, limit);
+    if whole.get(place.clone()) == Some(selected) {
+        known.hide(&whole, place.start + piece.start..place.start + piece.end)
+    } else {
+        // Several selections: their text alone.
+        known.hide(selected, piece)
     }
 }

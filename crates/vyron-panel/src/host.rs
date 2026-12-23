@@ -1,6 +1,6 @@
 //! What a tool asks of the window it lives in.
 
-use crate::ai_job::AiJob;
+use crate::ai_job::{AboutFile, AiJob};
 use crate::look::Palette;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -17,6 +17,8 @@ pub trait Host {
     fn say(&mut self, level: Level, text: String);
     /// Asks the model of the settings one question.
     fn ask_ai(&mut self, system: &str, question: String) -> AiJob;
+    /// Asks it about some lines of a file.
+    fn ask_ai_about(&mut self, system: &str, question: AboutFile) -> AiJob;
     /// A file the person picks, from the project when one is open.
     fn pick_file(&mut self) -> Option<PathBuf>;
     /// Opens a new document holding this text.

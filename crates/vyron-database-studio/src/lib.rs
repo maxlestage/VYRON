@@ -22,7 +22,7 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_db::{Conn, Engine, Risk, Rows, Source, Step, Table, Value};
 use vyron_filesystem::project::Job as Thread;
-use vyron_panel::ai_job::AiJob;
+use vyron_panel::ai_job::{AiJob, hides_secret};
 use vyron_panel::host::{Host, MarkdownView};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
@@ -198,6 +198,8 @@ pub struct DatabaseStudioState {
     /// The Audit tab.
     pub audit: tools::AuditState,
     worker: Option<Worker>,
+    /// The SQL the model wrote has dots in place of a secret.
+    hidden: bool,
 }
 
 impl Default for DatabaseStudioState {
@@ -239,6 +241,7 @@ impl Default for DatabaseStudioState {
             audit: Default::default(),
             security: None,
             worker: None,
+            hidden: false,
         }
     }
 }
@@ -656,6 +659,10 @@ impl DatabaseStudioState {
         {
             let sql = job.code();
             if !sql.is_empty() {
+                self.hidden = hides_secret(&sql, &self.ask);
+                if self.hidden {
+                    self.error = Some(t.ai_answer_hidden.to_owned());
+                }
                 self.sql = sql;
                 self.tab = Tab::Sql;
             }
@@ -704,6 +711,12 @@ impl DatabaseStudioState {
         let state = self;
         let sql = state.sql.trim().to_owned();
         if sql.is_empty() {
+            return;
+        }
+        // Run as it is, the dots would become the password.
+        state.hidden &= hides_secret(&sql, "");
+        if state.hidden {
+            state.error = Some(t.ai_answer_hidden.to_owned());
             return;
         }
         let risks: Vec<Risk> = vyron_db::statements(&sql)
@@ -2584,6 +2597,40 @@ mod tests {
         settled(&mut stage);
         stage.assert_shows(&["2 rows · ", "Nora Petit", "Anna Roux"]);
         stage.assert_hides(&["Hugo Blanc"]);
+    }
+
+    #[test]
+    fn sql_with_dots_in_place_of_a_secret_does_not_run() {
+        let folder = Folder::with(&[]);
+        database(&folder, "shop.db", SHOP);
+        let mut stage = opened(&folder, false);
+        let t = vyron_core::Locale::En.strings();
+        stage.click("SQL");
+        let sql = "UPDATE customers SET city = '••••' WHERE id = 1";
+        stage.write("Ask in words", "set the password of Nora");
+        let work = Task::spawn("vyron-test-sql", &Default::default(), move |w| {
+            w.send(Piece::Text(format!("```sql\n{sql}\n```")));
+            w.send(Piece::Done);
+        });
+        let job = AiJob::running(work, String::new());
+        stage.view().studio.ai = Some((Purpose::Write, job));
+        stage.wait(|p| !p.view.studio.sql.is_empty());
+        stage.assert_shows(&[t.ai_answer_hidden]);
+        stage.click("Run");
+        settled(&mut stage);
+        stage.assert_shows(&[t.ai_answer_hidden]);
+        let city = || {
+            ask(
+                &folder.0.join("shop.db"),
+                "SELECT city FROM customers WHERE id = 1",
+            )
+        };
+        assert_eq!(city(), [["Lyon"]]);
+        // The real value there, it runs.
+        stage.view().studio.sql = sql.replace("••••", "Nice");
+        stage.click("Run");
+        settled(&mut stage);
+        assert_eq!(city(), [["Nice"]]);
     }
 
     #[test]

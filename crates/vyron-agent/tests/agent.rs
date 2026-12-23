@@ -632,3 +632,66 @@ fn private_files_and_variables_are_known() {
         assert!(!private_variable(v), "{v}");
     }
 }
+
+/// Known from one step, it is hidden in what the next ones find, where
+/// nothing says that it is one.
+#[test]
+fn a_secret_read_once_is_hidden_from_then_on() {
+    let root = project("known");
+    let secret = ["Zq8vRt", "2pLx91"].concat();
+    std::fs::write(
+        root.join("src/config.rs"),
+        format!("const PASSWORD: &str = \"{secret}\";\nconnect(\"nora\", \"{secret}\");\n"),
+    )
+    .unwrap();
+    std::fs::write(root.join("src/lib.rs"), format!("// see {secret}\n")).unwrap();
+    let (endpoint, server) = model(vec![
+        "```json\n{\"tool\":\"read_file\",\"path\":\"src/config.rs\"}\n```",
+        "```json\n{\"tool\":\"read_file\",\"path\":\"src/lib.rs\"}\n```",
+        "```json\n{\"tool\":\"search\",\"query\":\"see\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Read.\"}\n```",
+    ]);
+    let (_answer, answers) = mpsc::channel();
+    let asked = task(&endpoint, &root, "Where does Nora sign in?");
+    run(asked, &AtomicBool::new(false), &answers, |_| {});
+    let seen = server.join().unwrap();
+    assert_eq!(seen.len(), 4);
+    for sent in &seen {
+        assert!(!sent.contains(&secret), "{sent}");
+    }
+    assert!(
+        seen[1].contains("connect(\\\"nora\\\", \\\"••••\\\")"),
+        "{}",
+        seen[1]
+    );
+    assert!(seen[2].contains("// see ••••"), "{}", seen[2]);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn a_secret_typed_in_the_task_does_not_leave() {
+    let root = project("typed");
+    let secret = ["Zq8vRt", "2pLx91"].concat();
+    let (endpoint, server) = model(vec![
+        "```json\n{\"tool\":\"read_file\",\"path\":\"src/lib.rs\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Done.\"}\n```",
+    ]);
+    // Written plainly in the project, where nothing says that it is one.
+    std::fs::write(root.join("src/lib.rs"), format!("// see {secret}\n")).unwrap();
+    let (_answer, answers) = mpsc::channel();
+    let request = format!("Sign in with password = \"{secret}\", as Nora does");
+    run(
+        task(&endpoint, &root, &request),
+        &AtomicBool::new(false),
+        &answers,
+        |_| {},
+    );
+    let seen = server.join().unwrap();
+    assert_eq!(seen.len(), 2);
+    for sent in &seen {
+        assert!(!sent.contains(&secret), "{sent}");
+        assert!(sent.contains("as Nora does"), "{sent}");
+    }
+    assert!(seen[1].contains("// see ••••"), "{}", seen[1]);
+    let _ = std::fs::remove_dir_all(&root);
+}

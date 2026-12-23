@@ -652,6 +652,22 @@ fn the_request_goes_with_what_was_said_before() {
     assert!(!bench.read("received.txt").contains(&bench.real("")));
 }
 
+fn a_secret_of_the_context_is_hidden_in_the_request() {
+    let bench = Bench::new();
+    let secret = ["Zq8vRt", "2pLx91"].concat();
+    let mut task = bench.task(&json!({ "turn": [] }));
+    task.before = vec![Turn::Person(format!("Is {secret} right?"))];
+    task.context = Some(format!("Active file:\npassword = \"{secret}\""));
+    task.request = format!("Sign in with {secret}");
+    let seen = turn_of(&bench, &task, |_, _, _| None);
+    assert_eq!(seen.ended.outcome, DONE);
+    let received = bench.received();
+    let prompt = received[3]["params"]["prompt"][0]["text"].as_str().unwrap();
+    assert!(!prompt.contains(&secret), "{prompt}");
+    assert!(prompt.contains("The person: Is •••• right?"), "{prompt}");
+    assert!(prompt.ends_with("Sign in with ••••"), "{prompt}");
+}
+
 /// The options of a session that hold its modes, in this one.
 fn options(mode: &str) -> Value {
     json!([{ "id": "how", "name": "Mode", "category": "mode", "type": "select",
@@ -1189,6 +1205,7 @@ fn main() {
         a_question_shows_what_is_hidden,
         what_it_says_comes_whole_and_masked,
         the_request_goes_with_what_was_said_before,
+        a_secret_of_the_context_is_hidden_in_the_request,
         nothing_is_sent_to_an_agent_that_could_not_be_put_in_a_mode_that_asks,
         an_agent_that_never_asks_is_told_to_the_person_first,
         an_agent_that_leaves_the_mode_is_stopped,
