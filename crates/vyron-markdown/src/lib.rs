@@ -668,6 +668,10 @@ pub fn picture_path(base: &Path, url: &str) -> Option<PathBuf> {
         .next()
         .unwrap_or(url)
         .replace("%20", " ");
+    // The page of someone else would make Windows say who is reading it.
+    if vyron_core::paths::on_network(&url) {
+        return None;
+    }
     let path = Path::new(&url);
     Some(if path.is_absolute() {
         path.to_path_buf()
@@ -1370,6 +1374,10 @@ mod tests {
             Some(PathBuf::from("/notes/images/my logo.png"))
         );
         assert_eq!(picture_path(base, "https://example.com/a.png"), None);
+        // Another computer: Windows would tell it who is reading.
+        for url in ["//server/share/a.png", r"\\server\share\a.png"] {
+            assert_eq!(picture_path(base, url), None, "{url}");
+        }
     }
 
     #[test]

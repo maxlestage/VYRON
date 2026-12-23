@@ -484,8 +484,26 @@ impl Repo {
     }
 
     /// `path` relative to the root, if it is inside.
+    ///
+    /// The root is the folder of the disk, its links followed and, on
+    /// Windows, with the mark `\\?\`. A path that comes there by a link, or
+    /// written as people write it, is of the repository too.
     pub fn relative(&self, path: &Path) -> Option<PathBuf> {
-        path.strip_prefix(&self.root).ok().map(Path::to_path_buf)
+        if let Ok(rel) = path.strip_prefix(&self.root) {
+            return Some(rel.to_path_buf());
+        }
+        // Where a relative path begins is not known here.
+        if !path.is_absolute() {
+            return None;
+        }
+        // The nearest folder there is: a deleted file keeps its place. The
+        // name itself is not followed: of a link, it is the link that is asked.
+        let (folder, real) = path
+            .ancestors()
+            .skip(1)
+            .find_map(|f| Some((f, std::fs::canonicalize(f).ok()?)))?;
+        let whole = real.join(path.strip_prefix(folder).ok()?);
+        whole.strip_prefix(&self.root).ok().map(Path::to_path_buf)
     }
 
     fn command(&self) -> Command {
@@ -1553,6 +1571,7 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
         std::fs::create_dir_all(&dir).unwrap();
         init(&dir).unwrap();
         let repo = Repo::discover(&dir).unwrap();
+        keep_ends_of_lines(repo.root());
         let file = repo.root().join("a.txt");
         std::fs::write(&file, "one\ntwo\n").unwrap();
         let s = repo.status().unwrap();
@@ -1693,6 +1712,101 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
         last_line(&run(c).unwrap())
     }
 
+    /// Files come back as they were committed: Git for Windows writes the
+    /// ends of lines of Windows unless told otherwise. What it does then has
+    /// its own test, `a_repository_that_writes_the_ends_of_lines_of_windows`.
+    fn keep_ends_of_lines(dir: &Path) {
+        git_in(dir, &["config", "core.autocrlf", "false"]);
+    }
+
+    #[test]
+    fn a_path_written_otherwise_is_of_the_repository() {
+        if !available() {
+            return;
+        }
+        let base = std::env::temp_dir().join(format!("vyron-git-ways-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(base.join("real/src")).unwrap();
+        init(&base.join("real")).unwrap();
+        // By a link; on Windows, where only some may make one, as people
+        // write it, without the mark of the paths of the disk.
+        #[cfg(unix)]
+        let way = {
+            std::os::unix::fs::symlink(base.join("real"), base.join("link")).unwrap();
+            base.join("link")
+        };
+        #[cfg(not(unix))]
+        let way = base.join("real");
+        let repo = Repo::discover(&way).unwrap();
+        assert_ne!(repo.root(), way);
+        std::fs::write(way.join("src/a.txt"), "one\n").unwrap();
+        git_in(&way, &["add", "."]);
+        git_in(&way, &["commit", "-q", "-m", "first"]);
+        let rel = |path: &str| repo.relative(&way.join(path));
+        assert_eq!(rel("src/a.txt"), Some("src/a.txt".into()));
+        assert!(repo.blame(&way.join("src/a.txt")).is_some());
+        // Deleted with its folder, it keeps its place.
+        std::fs::remove_dir_all(way.join("src")).unwrap();
+        assert_eq!(rel("src/a.txt"), Some("src/a.txt".into()));
+        assert!(repo.head_text(&way.join("src/a.txt")).is_some());
+        // Next to it is not in it.
+        assert_eq!(repo.relative(&base.join("other.txt")), None);
+        assert_eq!(repo.relative(Path::new("src/a.txt")), None);
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn a_repository_that_writes_the_ends_of_lines_of_windows() {
+        if !available() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("vyron-git-crlf-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        init(&dir).unwrap();
+        let repo = Repo::discover(&dir).unwrap();
+        // What Git for Windows does when nothing is told to it.
+        git_in(repo.root(), &["config", "core.autocrlf", "true"]);
+        let file = repo.root().join("a.txt");
+        let read = || std::fs::read_to_string(&file).unwrap();
+        // The editor holds `\n` alone, whatever the file has.
+        let held = |text: &str| text.replace("\r\n", "\n");
+        let margin = |head: &str| {
+            let text = held(&read());
+            let old: Vec<&str> = head.split('\n').collect();
+            let new: Vec<&str> = text.split('\n').collect();
+            diff_lines(&old, &new)
+        };
+        let written = "one\r\ntwo\r\nthree\r\n";
+        std::fs::write(&file, written).unwrap();
+        repo.stage_all().unwrap();
+        git_in(repo.root(), &["commit", "-q", "-m", "first"]);
+        // Taken out again by Git: nothing changed, in the list nor the margin.
+        std::fs::remove_file(&file).unwrap();
+        repo.discard(&["a.txt".into()]).unwrap();
+        assert_eq!(read(), written);
+        assert!(repo.status().unwrap().files.is_empty());
+        let head = repo.head_text(&file).unwrap();
+        assert_eq!(head, "one\ntwo\nthree\n");
+        assert_eq!(margin(&head), []);
+        // Two lines changed, one staged: it is stored as the others are.
+        let edited = "ONE\r\ntwo\r\nTHREE\r\n";
+        std::fs::write(&file, edited).unwrap();
+        assert_eq!(margin(&head).len(), 2);
+        assert!(repo.stage_lines(&file, &held(edited), 0..1).unwrap());
+        assert_eq!(repo.index_text(&file).as_deref(), Some("ONE\ntwo\nthree\n"));
+        // Given back: what is staged, with the ends of lines of Windows.
+        repo.discard(&["a.txt".into()]).unwrap();
+        assert_eq!(read(), "ONE\r\ntwo\r\nthree\r\n");
+        // A new file, staged by its lines.
+        let new = repo.root().join("new.txt");
+        std::fs::write(&new, "x\r\ny\r\n").unwrap();
+        assert!(repo.stage_lines(&new, "x\ny\n", 0..2).unwrap());
+        assert_eq!(repo.index_text(&new).as_deref(), Some("x\ny\n"));
+        assert!(repo.status().unwrap().unstaged().next().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn reads_the_stashes() {
         let text = "stash@{0}\x1fa1b2\x1f1764950400\x1fOn main: half a login page\n\
@@ -1727,6 +1841,7 @@ garbage\n";
         ] {
             git_in(repo.root(), &["config", k, v]);
         }
+        keep_ends_of_lines(repo.root());
         std::fs::write(repo.root().join("a.txt"), "one\n").unwrap();
         repo.stage_all().unwrap();
         repo.commit("first", false).unwrap();
@@ -1781,7 +1896,11 @@ garbage\n";
         std::fs::create_dir_all(&base).unwrap();
         // A remote, and two clones of it.
         git_in(&base, &["init", "-q", "--bare", "remote.git"]);
-        git_in(&base, &["clone", "-q", "remote.git", "one"]);
+        let clone = |name: &str| {
+            let config = "core.autocrlf=false";
+            git_in(&base, &["clone", "-q", "-c", config, "remote.git", name]);
+        };
+        clone("one");
         let one = Repo::discover(&base.join("one")).unwrap();
         for (k, v) in [
             ("user.name", "Test"),
@@ -1803,7 +1922,7 @@ garbage\n";
         assert!(one.create_branch("feature").is_err(), "already there");
         one.push().unwrap();
 
-        git_in(&base, &["clone", "-q", "remote.git", "two"]);
+        clone("two");
         let two = Repo::discover(&base.join("two")).unwrap();
         let names = |r: &Repo| -> Vec<(String, bool, bool)> {
             r.branches()

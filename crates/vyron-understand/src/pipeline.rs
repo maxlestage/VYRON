@@ -239,7 +239,7 @@ fn named_by(provider: Provider, source: &str) -> Vec<String> {
 }
 
 /// Whether a path from the root stays in the project.
-fn is_inside(path: &Path) -> bool {
+pub(crate) fn is_inside(path: &Path) -> bool {
     let inside = |c| matches!(c, std::path::Component::Normal(_));
     path.components().all(inside)
 }

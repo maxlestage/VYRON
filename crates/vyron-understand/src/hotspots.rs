@@ -187,12 +187,15 @@ mod tests {
             }
         }
         let h = scan(&root, &Exclude::default(), 90, &AtomicBool::new(false));
-        let files: Vec<(&str, usize)> = h
+        let files: Vec<(&Path, usize)> = h
             .files
             .iter()
-            .map(|f| (f.file.to_str().unwrap(), f.lines))
+            .map(|f| (f.file.as_path(), f.lines))
             .collect();
-        assert_eq!(files, [("src/big.rs", 4), ("src/small.rs", 1)]);
+        assert_eq!(
+            files,
+            [(Path::new("src/big.rs"), 4), (Path::new("src/small.rs"), 1)]
+        );
         if in_git {
             assert!(h.in_git);
             assert_eq!(h.files[0].commits, 1);

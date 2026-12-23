@@ -8,7 +8,8 @@ name: CI
 # push. A branch whose name starts with wip/ is tested and never merged.
 # macOS holds no merge: its machines are rare, and sometimes none comes. Each
 # commit says where it was checked, and where it was not ("VYRON / macOS",
-# "VYRON / Windows": the systems job). A release waits for everything.
+# "VYRON / Windows": the systems job). A release waits for everything. What
+# still fails in the crates whose tests wait there is told, and holds nothing.
 # After the merge, the site is published on GitHub Pages (pages.yml).
 # VYRON is also built for Linux (x86_64, ARM), Windows and macOS: the programs and their
 # installers (.deb, .rpm, AppImage, .dmg, .msi) are attached to the run (Artifacts);
@@ -142,6 +143,34 @@ jobs:
           cargo test --locked --no-fail-fast -p vyron-git --test online || failed=1
           cargo test --locked --no-fail-fast -p vyron-git --lib online:: || failed=1
           exit $failed
+
+  # What still fails on Windows in the crates that wait there (set_aside.toml):
+  # told on the page of the run, and checked by nobody. No job waits for this
+  # one, which says nothing of a commit, and stays green when a test fails.
+  windows-waiting:
+    name: What still waits on Windows
+    if: github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
+    runs-on: windows-latest
+    env:
+      # The same as in `windows`, or its cache would not be found.
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust (the version of rust-toolchain.toml)
+        shell: bash
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # The cache of `windows` (its key, then its name), only read. One of
+          # its own would take more than a gigabyte, and could push out the
+          # one a merge waits for, to hurry a job nobody waits for.
+          shared-key: tests-windows-windows
+          save-if: false
+      - name: The crates that wait are tried
+        timeout-minutes: 60
+        continue-on-error: true
+        shell: bash
+        run: scripts/tests-of-system.sh windows waiting
 
   rust:
     name: Software
@@ -448,6 +477,18 @@ jobs:
         run: |
           cargo test --locked --no-fail-fast -p vyron-git --test online
           cargo test --locked --no-fail-fast -p vyron-git --lib online::
+
+      # What still fails in the crates that wait there: told on the page of the
+      # run, and checked by nobody. The last step, on the only machine of macOS,
+      # and not for long: other jobs wait for it.
+      - name: The crates that wait are tried
+        if: ${{ matrix.name == 'macos' && !startsWith(github.ref, 'refs/tags/') }}
+        timeout-minutes: 20
+        continue-on-error: true
+        shell: bash
+        env:
+          CARGO_PROFILE_DEV_DEBUG: 0
+        run: scripts/tests-of-system.sh macos waiting
 
   # The installer of Windows is made on Linux by wixl (msitools), from the
   # program built on Windows, then tried on Windows: installed, found in

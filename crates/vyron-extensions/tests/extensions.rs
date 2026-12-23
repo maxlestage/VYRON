@@ -326,7 +326,13 @@ fn it_reads_the_project_only_if_allowed_and_nothing_outside() {
     assert_eq!(out.reply.notify, None);
 
     // Nothing outside the project, whatever the path.
-    for path in ["../secret.json", "/etc/hostname", "data/../../secret.json"] {
+    let whole = dir.join("secret.json").to_string_lossy().replace('\\', "/");
+    for path in [
+        "../secret.json",
+        "/etc/hostname",
+        "data/../../secret.json",
+        &whole,
+    ] {
         let (sandbox, compiled, manifest) = module(&reader(path), &["project.read", "notify"]);
         let out = sandbox
             .run(

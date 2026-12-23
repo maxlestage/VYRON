@@ -638,7 +638,8 @@ pub fn titles_for(text: &str, base: Option<&Path>, file: &str) -> Option<Vec<(St
     Some(titles(&parse(&other)))
 }
 
-/// Whether an address leads off the disk: a web page, an e-mail…
+/// Whether an address leads off the disk: a web page, an e-mail, another
+/// computer of the network…
 pub fn elsewhere(url: &str) -> bool {
     // A scheme of one letter is a drive of Windows: `C:/notes.md`.
     let scheme = url.split_once(':').is_some_and(|(s, _)| {
@@ -646,7 +647,9 @@ pub fn elsewhere(url: &str) -> bool {
             && s.chars()
                 .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
     });
-    scheme || url.starts_with("//") || url.starts_with('/')
+    // The links are looked at as soon as the document is open: Windows would
+    // say to that computer who is reading, `%5C%5Cserver` or not.
+    scheme || url.starts_with('/') || vyron_core::paths::on_network(&decode(url))
 }
 
 /// Decodes the `%20` and the like of a path.
@@ -1344,6 +1347,26 @@ mod tests {
         assert_eq!(github_line("L12-L20"), Some(11));
         assert_eq!(github_line("installer"), None);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_link_does_not_look_at_another_computer() {
+        // Nothing is said of these: to say one is broken, VYRON would have
+        // asked that computer.
+        let base = std::env::temp_dir();
+        for url in [
+            "//server/share/a.md",
+            r"\\\\server\\share\\a.md",
+            "%5C%5Cserver%5Cshare%5Ca.md",
+            "%2F%2Fserver/share/a.md",
+        ] {
+            let text = format!("[a]({url}) and [b](no-such-file.md)");
+            let found = broken_links(&text, &base);
+            let said: Vec<&Broken> = found.iter().map(|l| &l.broken).collect();
+            assert_eq!(said, [&Broken::NoFile("no-such-file.md".into())], "{url}");
+        }
+        assert!(!elsewhere("C:/notes/a.md"));
+        assert!(!elsewhere("docs/a%20b.md"));
     }
 
     #[test]

@@ -1026,7 +1026,7 @@ pub fn analyse(runs: &[Run]) -> Vec<Stats> {
 
 static PLACE: LazyLock<Regex> = LazyLock::new(|| {
     crate::pattern::fixed(
-        r"([A-Za-z0-9_.\-/\\]+\.(?:rs|ry|py|go|js|ts|jsx|tsx|mjs|cjs|mts|cts|rb|java|kt|cs|cpp|cc|c|h|hpp|swift|dart|php)):(\d+)",
+        r"((?:\b[A-Za-z]:[/\\])?[A-Za-z0-9_.\-/\\]+\.(?:rs|ry|py|go|js|ts|jsx|tsx|mjs|cjs|mts|cts|rb|java|kt|cs|cpp|cc|c|h|hpp|swift|dart|php)):(\d+)",
     )
 });
 
@@ -1037,8 +1037,14 @@ pub fn places(message: &str, root: &Path) -> Vec<(PathBuf, usize)> {
     for c in PLACE.captures_iter(message) {
         let raw = c[1].trim_start_matches("./");
         let path = Path::new(raw);
-        let rel = path.strip_prefix(root).unwrap_or(path).to_path_buf();
-        if rel.is_absolute() || !root.join(&rel).is_file() {
+        // On Windows the root may start with `\\?\`, which no program writes.
+        let rel = path
+            .strip_prefix(root)
+            .or_else(|_| path.strip_prefix(vyron_core::process::plain(root)))
+            .unwrap_or(path)
+            .to_path_buf();
+        // `\src\a.rs`, from the top of the disk, is not absolute on Windows.
+        if rel.has_root() || !root.join(&rel).is_file() {
             continue;
         }
         let line = c[2].parse().unwrap_or(1);
@@ -1290,6 +1296,25 @@ mod tests {
             assert!(broken.tail.contains("could not compile"));
         }
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_place_is_of_the_project_when_its_path_is_whole() {
+        let dir = std::env::temp_dir().join(format!("vyron-radar-at-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("app/src")).unwrap();
+        std::fs::write(dir.join("app/src/sum.js"), "").unwrap();
+        std::fs::write(dir.join("other.js"), "").unwrap();
+        let root = dir.join("app").canonicalize().unwrap();
+        // As a program writes it, without the `\\?\` of Windows.
+        let whole = vyron_core::process::plain(&root);
+        let at = |path: &Path| places(&format!("at sum ({}:3:5)", path.display()), &root);
+        let sum = Path::new("src").join("sum.js");
+        assert_eq!(at(&sum), [(sum.clone(), 3)]);
+        assert_eq!(at(&whole.join(&sum)), [(sum, 3)]);
+        // Nor is a file beside it taken for one of the project.
+        assert_eq!(at(&whole.with_file_name("other.js")), []);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

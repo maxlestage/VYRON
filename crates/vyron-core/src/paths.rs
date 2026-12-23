@@ -70,6 +70,16 @@ pub fn split(path: &str) -> (&str, &str) {
     }
 }
 
+/// Whether Windows would look for a path on another computer:
+/// `//server/share/a.png`, `\\server\share\a.png`. To look at one is to say
+/// there who is asking: a path written in a document must not lead to it by
+/// itself. The answer is the same on every system.
+pub fn on_network(path: &str) -> bool {
+    let bar = |c: Option<char>| matches!(c, Some('/' | '\\'));
+    let mut chars = path.chars();
+    (bar(chars.next()) && bar(chars.next())) || path.starts_with(r"\??\")
+}
+
 /// The path of `to` from the folder `from`, with `/` between its parts:
 /// `../assets/logo.png`. A path on another drive stays whole.
 pub fn relative(from: &Path, to: &Path) -> String {
@@ -209,6 +219,22 @@ pub fn readable(folder: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_path_of_another_computer_is_seen() {
+        for path in [
+            "//server/share/a.png",
+            r"\\server\share\a.png",
+            r"/\server/share/a.png",
+            r"\\?\UNC\server\share\a.png",
+            r"\??\UNC\server\share\a.png",
+        ] {
+            assert!(on_network(path), "{path}");
+        }
+        for path in ["", "/", "a.png", "/a.png", r"\a.png", "C:/a//b.png", "../a"] {
+            assert!(!on_network(path), "{path}");
+        }
+    }
 
     #[test]
     fn paths_are_found_in_strings_links_and_urls() {

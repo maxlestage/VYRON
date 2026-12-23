@@ -30,6 +30,10 @@ serde_json.workspace = true
 spellbook.workspace = true
 flate2.workspace = true
 
+[dev-dependencies]
+# The letters its tests measure. The program brings them, so without this
+# the tests of this crate alone would find none.
+egui = { workspace = true, features = ["default_fonts"] }
 
 [lints]
 workspace = true

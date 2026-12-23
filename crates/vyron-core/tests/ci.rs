@@ -3,6 +3,8 @@
 //! would do it without anyone having pushed. Nothing reaches master before
 //! its tests passed on Linux and Windows, no version is made before every
 //! check passed on every system, and a commit no macOS machine tried says so.
+//! What fails in the crates that still wait on a system is told, and holds
+//! nothing.
 //! The rehearsal of a version, for its part, can publish nothing.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,7 +15,7 @@ const DAILY: &str = "deny";
 
 /// The jobs that check nothing a merge or a version should wait for. A job
 /// that is not here is waited for by both: a new one has to choose.
-const NO_CHECK: [&str; 7] = [
+const NO_CHECK: [&str; 8] = [
     "measures",
     "merge",
     "publish-measures",
@@ -21,7 +23,15 @@ const NO_CHECK: [&str; 7] = [
     "size",
     "systems",
     "unchecked",
+    // It tries the crates that still wait on Windows (set_aside.toml), and
+    // only tells what fails: they would hold every merge until the last one
+    // passes. What it says is no word on a commit.
+    "windows-waiting",
 ];
+
+/// The start of the only step that may fail in silence: it tries the crates
+/// that wait, on a system, and tells what fails.
+const TOLD: &str = "      - name: The crates that wait are tried\n";
 
 /// Those only a version waits for: they need a macOS machine, which often
 /// does not come, or the packages.
@@ -110,6 +120,26 @@ fn checks<'a>(jobs: &'a BTreeMap<String, Job>, but: &[&str]) -> BTreeSet<&'a str
         .collect()
 }
 
+/// Whether something a job checks may fail in silence. The step that tells
+/// what fails in the crates that wait may: it runs that, and nothing else.
+fn silent(job: &Job) -> bool {
+    let told = |step: &String| {
+        let mut runs = step.lines().filter(|l| l.trim_start().starts_with("run:"));
+        let run = runs.next().unwrap_or_default();
+        step.starts_with(TOLD)
+            && ["windows", "macos"].iter().any(|system| {
+                run == format!("        run: scripts/tests-of-system.sh {system} waiting")
+            })
+            && step.lines().last() == Some(run)
+    };
+    let steps = steps(job);
+    let all = job.text.matches("continue-on-error").count();
+    let allowed = steps.iter().filter(|step| told(step));
+    all != allowed
+        .map(|step| step.matches("continue-on-error").count())
+        .sum::<usize>()
+}
+
 /// What a job waits for, when nothing lets it run without: neither a status
 /// function in its condition, nor a job it needs that may fail in silence.
 fn waits_for<'a>(jobs: &'a BTreeMap<String, Job>, name: &str) -> BTreeSet<&'a str> {
@@ -118,9 +148,7 @@ fn waits_for<'a>(jobs: &'a BTreeMap<String, Job>, name: &str) -> BTreeSet<&'a st
         return BTreeSet::new();
     }
     let needs = job.needs.iter().map(String::as_str);
-    needs
-        .filter(|needed| !jobs[*needed].text.contains("continue-on-error"))
-        .collect()
+    needs.filter(|needed| !silent(&jobs[*needed])).collect()
 }
 
 #[test]
@@ -488,6 +516,58 @@ fn the_rehearsal_program_is_tried_but_never_on_a_tag() {
     }
 }
 
+/// What fails in the crates that wait is told by a job of Windows and by the
+/// last step of macOS. Neither holds anything, nor lets a check go.
+#[test]
+fn what_waits_is_told_and_holds_nothing() {
+    let jobs = jobs(&workflow("ci.yml"));
+    let line = |system: &str| format!("run: scripts/tests-of-system.sh {system} waiting\n");
+    let told = |job: &str, system: &str| {
+        let last = steps(&jobs[job]).pop().unwrap();
+        assert!(last.starts_with(TOLD), "{job}: the last step: {last}");
+        assert!(last.ends_with(&line(system)), "{job}: {last}");
+        assert!(last.contains("        continue-on-error: true\n"), "{job}");
+        last
+    };
+    // Not for a version, which would wait for it.
+    let no_tag = "!startsWith(github.ref, 'refs/tags/')";
+    let macos = told("build", "macos");
+    assert!(macos.contains("        timeout-minutes: 20\n"), "{macos}");
+    let only = format!("        if: ${{{{ matrix.name == 'macos' && {no_tag} }}}}\n");
+    assert!(macos.contains(&only), "{macos}");
+    let windows = told("windows-waiting", "windows");
+    assert!(windows.contains("        timeout-minutes: "), "{windows}");
+    let job = &jobs["windows-waiting"];
+    assert!(job.condition.ends_with(no_tag), "{}", job.condition);
+    assert!(job.text.contains("    runs-on: windows-latest\n"));
+
+    let checks = jobs.iter().filter(|(name, _)| *name != "windows-waiting");
+    for (name, job) in checks {
+        let needed = job.needs.iter().any(|n| n == "windows-waiting");
+        assert!(!needed, "{name} waits for it");
+        assert!(!silent(job), "{name}");
+    }
+    // What it says is no word on the commit.
+    assert!(!script("system-state.py").contains(&job.name));
+
+    // It reads the cache of the job that holds the merges, and saves none: the
+    // one it reads would be lost for want of room. The key of that one ends
+    // with the name of its job.
+    let key = "          key: tests-windows\n";
+    assert!(jobs["windows"].text.contains(key));
+    let shared = "          shared-key: tests-windows-windows\n          save-if: false\n";
+    assert!(job.text.contains(shared), "{}", job.text);
+    // The key also holds the settings of Cargo.
+    let settings = |job: &str| {
+        let lines = jobs[job].text.lines();
+        let env = lines.skip_while(|l| *l != "    env:").skip(1);
+        env.take_while(|l| l.starts_with("      "))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(settings("windows"), settings("windows-waiting"));
+    assert_eq!(settings("windows"), ["      CARGO_PROFILE_DEV_DEBUG: 0"]);
+}
+
 #[test]
 fn a_check_nobody_waits_for_is_seen() {
     let jobs = jobs(
@@ -500,6 +580,24 @@ fn a_check_nobody_waits_for_is_seen() {
     // `b` may fail in silence, and `release` runs whatever happened.
     assert_eq!(waits_for(&jobs, "merge"), BTreeSet::from(["a"]));
     assert!(waits_for(&jobs, "release").is_empty());
+
+    // Only the step that tells, and only when it does nothing else.
+    let silent = |text: &str| {
+        let text = format!("jobs:\n  a:\n    steps:\n{text}");
+        silent(&crate::jobs(&text)["a"])
+    };
+    let quiet = "        continue-on-error: true\n";
+    let run = "        run: scripts/tests-of-system.sh macos";
+    let told = format!("{TOLD}{quiet}{run} waiting\n");
+    assert!(!silent(&told));
+    assert!(silent(&format!("{TOLD}{quiet}{run}\n")));
+    assert!(silent(&format!(
+        "{TOLD}{quiet}{run} waiting && cargo test\n"
+    )));
+    assert!(silent(&format!(
+        "{told}      - name: Tests\n{quiet}{run}\n"
+    )));
+    assert!(silent(&format!("{told}      - run: cargo test\n{quiet}")));
 }
 
 /// The crates that wait, for each system, as the script reads them.
@@ -517,6 +615,21 @@ fn the_crates_that_wait_exist() {
         "vyron-lsp",
         "vyron-nvim",
         "vyron-update",
+    ];
+    /// Nor do these on Windows.
+    const ON_WINDOWS: [&str; 12] = [
+        "vyron-ai",
+        "vyron-db",
+        "vyron-editor",
+        "vyron-editor-view",
+        "vyron-extension-sdk",
+        "vyron-extensions",
+        "vyron-highlight",
+        "vyron-markdown",
+        "vyron-net",
+        "vyron-nvim-view",
+        "vyron-security",
+        "vyron-understand",
     ];
     let text = std::fs::read_to_string(root().join(LIST)).unwrap();
     let list: toml::Table = text.parse().unwrap();
@@ -538,7 +651,9 @@ fn the_crates_that_wait_exist() {
             // `cargo` says nothing of a name it does not know.
             let here = root().join("crates").join(name).join("Cargo.toml");
             assert!(here.is_file(), "{system}: {name} is no crate");
-            assert!(!THERE.contains(&name), "{system}: {name} passed there");
+            let passed =
+                THERE.contains(&name) || (system == "windows" && ON_WINDOWS.contains(&name));
+            assert!(!passed, "{system}: {name} passed there");
         }
     }
 }
@@ -845,6 +960,91 @@ mod scripts {
         assert_eq!(take(&dir, "env"), "");
         assert_eq!(ran("test) ;;", "windows").0, 1, "no test ran");
         assert_eq!(ran(ok, "linux"), (2, String::new()));
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// What fails in the crates that wait is told by name, crate after crate,
+    /// and never as a failure: a job that is always red is soon not read.
+    #[test]
+    fn what_waits_is_told_by_the_script() {
+        let dir = folder("waiting");
+        // Beside a list of its own: the real one gets shorter.
+        let list = dir.join(LIST);
+        std::fs::create_dir_all(list.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(dir.join("scripts")).unwrap();
+        let text = super::script("tests-of-system.sh");
+        program(&dir.join("scripts"), "tests-of-system.sh", &text);
+        let set = |crates: &str| {
+            let list_text = format!("[waiting]\nwindows = [{crates}]\nmacos = []\n");
+            std::fs::write(&list, list_text).unwrap();
+        };
+        // The first of the list needs the most: it comes last.
+        program(
+            &dir,
+            "cargo",
+            r#"#!/bin/sh
+echo "$*" >> "$FAKE/log"
+case "$*" in
+  tree*big) seq 9 ;;
+  tree*) seq 3 ;;
+  *dies)
+    echo 'test keys::kept ... ok'
+    echo 'test paths::cut ... FAILED'
+    echo 'test result: FAILED. 7 passed; 1 failed; 0 ignored'
+    echo 'error: test failed, to rerun pass `-p dies --lib`'
+    echo "  process didn't exit successfully: \`deps/a.exe\` (exit code: 0xc0000005)" >&2
+    echo 'error: 2 targets failed:'
+    exit 101 ;;
+  *not-built)
+    echo 'error: could not compile `not-built` (lib test)' >&2
+    exit 101 ;;
+  *)
+    echo 'test result: ok. 5 passed; 0 failed; 0 ignored'
+    echo 'test result: ok. 2 passed; 0 failed; 1 ignored' ;;
+esac
+"#,
+        );
+        let ran = |word: &str| {
+            let there = dir.join("scripts/tests-of-system.sh");
+            let out = script(there.to_str().unwrap(), &["windows", word], &dir);
+            let summary = take(&dir, "summary");
+            // Everything is in the log too, among what the tests say.
+            let log = String::from_utf8(out.stdout).unwrap();
+            assert!(summary.lines().all(|l| log.contains(l)), "{log}");
+            (out.status.code().unwrap(), summary, take(&dir, "log"))
+        };
+
+        set(r#""big", "dies", "not-built", "small""#);
+        let (code, summary, log) = ran("waiting");
+        assert_eq!(code, 0, "{summary}");
+        let tests = log.lines().filter(|l| !l.starts_with("tree "));
+        let wanted = ["dies", "not-built", "small", "big"]
+            .map(|name| format!("test --locked --no-fail-fast -p {name}"));
+        assert_eq!(tests.collect::<Vec<_>>(), wanted);
+        // The time each one took ends its line.
+        let lines = summary.lines().skip(2).map(|line| {
+            let line = line.strip_suffix(" s").unwrap_or(line);
+            line.trim_end_matches(|c: char| c.is_ascii_digit())
+        });
+        let told = [
+            "- dies: 7 passed, 1 failed, ",
+            "  - `paths::cut`",
+            "  - process didn't exit successfully: deps/a.exe (exit code: 0xc0000005)",
+            "- not-built: 0 passed, 0 failed, ",
+            "  - error: could not compile not-built (lib test)",
+            "- small: 7 passed, 0 failed, ",
+            "- big: 7 passed, 0 failed, ",
+            "- 2 of 4 crates pass",
+        ];
+        assert_eq!(lines.collect::<Vec<_>>(), told);
+
+        // Nothing waits: said, and nothing is built.
+        set("");
+        let nothing = "windows: no crate waits\n".to_owned();
+        assert_eq!(ran("waiting"), (0, nothing, String::new()));
+        // Another word is no way to pass without a test.
+        assert_eq!(ran("wait"), (2, String::new(), String::new()));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }

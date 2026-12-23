@@ -224,6 +224,11 @@ pub fn routes(rel: &Path, text: &str) -> Vec<Route> {
     out
 }
 
+/// The path with `/` on every system, as the model and people read it.
+fn shown(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
 /// Reads the project and writes its brief. Blocks.
 pub fn brief(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Brief {
     let (files, _) = vyron_filesystem::project::list_files(root, exclude, cancel);
@@ -262,7 +267,7 @@ pub fn brief(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Brief {
         let depth = rel.components().count();
         if depth <= 2 && MANIFESTS.contains(&name.as_str()) && manifests.len() < 12_000 {
             if let Ok(text) = std::fs::read_to_string(root.join(rel)) {
-                manifests.push_str(&format!("\n--- {} ---\n", rel.display()));
+                manifests.push_str(&format!("\n--- {} ---\n", shown(rel)));
                 for line in text.lines().take(80) {
                     manifests.push_str(&masked(line));
                     manifests.push('\n');
@@ -325,7 +330,7 @@ pub fn brief(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Brief {
                 "- {} {}  ({}:{})\n",
                 r.method,
                 r.path,
-                r.file.display(),
+                shown(&r.file),
                 r.line
             ));
         }
@@ -335,7 +340,7 @@ pub fn brief(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Brief {
             "\n## Files touching authentication, sessions, files, the system or crypto\n",
         );
         for (f, n, w) in places.iter().take(25) {
-            text.push_str(&format!("- {} ({n}): {}\n", f.display(), w.join(", ")));
+            text.push_str(&format!("- {} ({n}): {}\n", shown(f), w.join(", ")));
         }
     }
     let scan = crate::security::scan(root, exclude, cancel);
@@ -347,7 +352,7 @@ pub fn brief(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Brief {
                 f.rule.severity,
                 f.rule.id,
                 f.rule.cwe,
-                f.file.display(),
+                shown(&f.file),
                 f.line + 1
             ));
         }
@@ -457,7 +462,7 @@ pub fn markdown(project: &str, threats: &[Threat], date: &str) -> String {
             let place = t
                 .place
                 .as_ref()
-                .map(|(p, l)| format!(" (`{}:{l}`)", p.display()))
+                .map(|(p, l)| format!(" (`{}:{l}`)", shown(p)))
                 .unwrap_or_default();
             let component = if t.component.is_empty() {
                 String::new()

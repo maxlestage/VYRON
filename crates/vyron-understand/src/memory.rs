@@ -290,6 +290,11 @@ impl Memory {
         for e in &mut self.entries {
             let Some(pin) = &mut e.pin else { continue };
             let lines = texts.entry(pin.file.clone()).or_insert_with(|| {
+                // The memory comes with the project: it reads nothing out of
+                // it, not even on another computer (`//server/share`).
+                if !crate::pipeline::is_inside(Path::new(&pin.file)) {
+                    return None;
+                }
                 std::fs::read_to_string(root.join(&pin.file))
                     .ok()
                     .map(|t| t.lines().map(str::to_owned).collect())
@@ -437,6 +442,27 @@ mod tests {
         assert_eq!(at(&pin(2, "fn gone() {}")), None, "gone");
         assert_eq!(at(&pin(40, "")), Some(4), "a blank line stays put");
         assert_eq!(locate(&pin(1, "x"), 0, |_| String::new()), None);
+    }
+
+    #[test]
+    fn a_pin_reads_nothing_out_of_the_project() {
+        let dir = std::env::temp_dir().join(format!("vyron-memory-out-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("app")).unwrap();
+        let beside = dir.join("key.txt");
+        std::fs::write(&beside, "let x = 1;\n").unwrap();
+        std::fs::write(dir.join("app/in.txt"), "let x = 1;\n").unwrap();
+        let mut m = Memory::default();
+        let files = ["in.txt", "../key.txt", beside.to_str().unwrap()];
+        for (id, file) in (1..).zip(files) {
+            let pin = Pin {
+                file: file.to_owned(),
+                ..pin(1, "let x = 1;")
+            };
+            m.entries.push(entry(id, Kind::Note, file, Some(pin)));
+        }
+        assert_eq!(m.check(&dir.join("app")), (false, vec![2, 3]));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
