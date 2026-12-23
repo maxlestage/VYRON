@@ -13,12 +13,24 @@ pub struct Guess {
     pub name: &'static str,
     /// Made to keep passwords: slow and salted.
     pub for_passwords: bool,
+    /// Holds a salt, whether or not it is slow enough.
+    pub salted: bool,
 }
 
 const fn g(name: &'static str, for_passwords: bool) -> Guess {
     Guess {
         name,
         for_passwords,
+        salted: for_passwords,
+    }
+}
+
+/// Made for passwords and salted, but too fast today.
+const fn outdated(name: &'static str) -> Guess {
+    Guess {
+        name,
+        for_passwords: false,
+        salted: true,
     }
 }
 
@@ -49,15 +61,18 @@ pub fn identify(text: &str) -> Vec<Guess> {
         return vec![g("SHA-256 crypt", true)];
     }
     if prefixed("$1$") {
-        return vec![g("MD5 crypt", false)];
+        return vec![outdated("MD5 crypt")];
     }
     if prefixed("$apr1$") {
-        return vec![g("Apache MD5", false)];
+        return vec![outdated("Apache MD5")];
     }
     if prefixed("$P$") || prefixed("$H$") {
-        return vec![g("phpass", false)];
+        return vec![outdated("phpass")];
     }
-    if prefixed("{SSHA}") || prefixed("{SHA}") {
+    if prefixed("{SSHA}") {
+        return vec![outdated("LDAP SHA-1")];
+    }
+    if prefixed("{SHA}") {
         return vec![g("LDAP SHA-1", false)];
     }
     if prefixed("*") && s.len() == 41 && s[1..].chars().all(|c| c.is_ascii_hexdigit()) {

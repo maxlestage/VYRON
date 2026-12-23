@@ -7,7 +7,8 @@
 //! loading one runs the functions it names. Their instructions are read
 //! here, never run, and the functions they would call are sorted: the
 //! usual ones of PyTorch and NumPy, the unknown ones, and the dangerous
-//! ones (a shell command, a file written, code evaluated).
+//! ones (a shell command, a file written, code evaluated). A Keras model
+//! describes its layers: one of them may hold Python code (`Lambda`).
 //!
 //! Then how much memory a model needs: to answer (its weights and the
 //! cache of its context) and to be trained (fully, with LoRA, or QLoRA).
@@ -31,6 +32,8 @@ pub enum Format {
     Onnx,
     /// Keras / HDF5.
     Keras,
+    /// A `.keras` file: a ZIP with a configuration and the weights.
+    KerasZip,
 }
 
 impl Format {
@@ -43,6 +46,7 @@ impl Format {
             Format::Pickle => "pickle",
             Format::Onnx => "ONNX",
             Format::Keras => "Keras / HDF5",
+            Format::KerasZip => "Keras (.keras)",
         }
     }
 
@@ -109,6 +113,11 @@ pub enum Safety {
     Dangerous(Vec<String>),
     /// A pickle that could not be read (compressed): treat it as unsafe.
     Unread,
+    /// A Keras model whose layers hold Python code, or name some outside
+    /// Keras.
+    KerasCode(Vec<String>),
+    /// A Keras model whose layers are not read: one may hold Python code.
+    KerasUnread,
 }
 
 /// What a file of weights holds.
@@ -252,7 +261,14 @@ pub fn inspect(path: &Path) -> Result<Model, String> {
         return gguf(&mut f, size);
     }
     if head.starts_with(b"PK\x03\x04") {
-        return torch_zip(&mut f, size);
+        let entries = zip_entries(&mut f, size)?;
+        // A pickle is always looked at, whatever is beside it.
+        if !entries.iter().any(|(n, ..)| n.ends_with(".pkl"))
+            && (ext == "keras" || entries.iter().any(|(n, ..)| n == KERAS_CONFIG))
+        {
+            return Ok(keras_zip(&mut f, size, &entries));
+        }
+        return torch_zip(&mut f, size, &entries);
     }
     if head.first() == Some(&0x80) || ext == "pkl" || ext == "pickle" || ext == "joblib" {
         let mut bytes = Vec::new();
@@ -269,13 +285,13 @@ pub fn inspect(path: &Path) -> Result<Model, String> {
             globals: scan.globals,
         });
     }
-    if head.starts_with(b"\x89HDF") || ext == "h5" || ext == "keras" {
+    if head == HDF5 || (ext == "h5" && hdf5_after_a_block(&mut f, size)) {
         return Ok(Model {
             format: Format::Keras,
             size,
             tensors: Vec::new(),
             metadata: BTreeMap::new(),
-            safety: Safety::Unknown(vec!["Lambda".to_owned()]),
+            safety: Safety::KerasUnread,
             globals: Vec::new(),
         });
     }
@@ -513,11 +529,14 @@ fn gguf(f: &mut std::fs::File, size: u64) -> Result<Model, String> {
     })
 }
 
-// ── ZIP of PyTorch ───────────────────────────────────────────────────
+// ── ZIP of PyTorch and of Keras ──────────────────────────────────────
 
-/// The entries of a ZIP: name, method, offset of the local header,
-/// compressed size.
-fn zip_entries(f: &mut std::fs::File, size: u64) -> Result<Vec<(String, u16, u64, u64)>, String> {
+/// An entry of a ZIP: name, method, offset of the local header, compressed
+/// size.
+type ZipEntry = (String, u16, u64, u64);
+
+/// The entries of a ZIP.
+fn zip_entries(f: &mut std::fs::File, size: u64) -> Result<Vec<ZipEntry>, String> {
     let io = |e: std::io::Error| e.to_string();
     let tail = size.min(65_557);
     f.seek(SeekFrom::Start(size - tail)).map_err(io)?;
@@ -606,8 +625,20 @@ fn zip_entries(f: &mut std::fs::File, size: u64) -> Result<Vec<(String, u16, u64
     Ok(out)
 }
 
-fn torch_zip(f: &mut std::fs::File, size: u64) -> Result<Model, String> {
-    let entries = zip_entries(f, size)?;
+/// The bytes of an entry that is not compressed.
+fn zip_bytes(f: &mut std::fs::File, offset: u64, csize: u64) -> std::io::Result<Vec<u8>> {
+    f.seek(SeekFrom::Start(offset))?;
+    let mut local = [0u8; 30];
+    f.read_exact(&mut local)?;
+    let skip = u16::from_le_bytes([local[26], local[27]]) as i64
+        + u16::from_le_bytes([local[28], local[29]]) as i64;
+    f.seek(SeekFrom::Current(skip))?;
+    let mut bytes = vec![0u8; csize as usize];
+    f.read_exact(&mut bytes)?;
+    Ok(bytes)
+}
+
+fn torch_zip(f: &mut std::fs::File, size: u64, entries: &[ZipEntry]) -> Result<Model, String> {
     let mut metadata = BTreeMap::new();
     let storages = entries
         .iter()
@@ -616,7 +647,7 @@ fn torch_zip(f: &mut std::fs::File, size: u64) -> Result<Model, String> {
     metadata.insert("storages".to_owned(), storages.to_string());
     let mut globals = Vec::new();
     let mut safety = Safety::Usual;
-    let pickles: Vec<&(String, u16, u64, u64)> = entries
+    let pickles: Vec<&ZipEntry> = entries
         .iter()
         .filter(|(n, ..)| n.ends_with(".pkl"))
         .collect();
@@ -628,15 +659,7 @@ fn torch_zip(f: &mut std::fs::File, size: u64) -> Result<Model, String> {
             safety = Safety::Unread;
             continue;
         }
-        f.seek(SeekFrom::Start(*offset))
-            .map_err(|e| e.to_string())?;
-        let mut local = [0u8; 30];
-        f.read_exact(&mut local).map_err(|e| e.to_string())?;
-        let skip = u16::from_le_bytes([local[26], local[27]]) as i64
-            + u16::from_le_bytes([local[28], local[29]]) as i64;
-        f.seek(SeekFrom::Current(skip)).map_err(|e| e.to_string())?;
-        let mut bytes = vec![0u8; *csize as usize];
-        f.read_exact(&mut bytes).map_err(|e| e.to_string())?;
+        let bytes = zip_bytes(f, *offset, *csize).map_err(|e| e.to_string())?;
         let scan = scan_pickle(&bytes);
         safety = worst(safety, scan.safety());
         for g in scan.globals {
@@ -655,12 +678,120 @@ fn torch_zip(f: &mut std::fs::File, size: u64) -> Result<Model, String> {
     })
 }
 
+/// The entry of a `.keras` file that describes the model, in JSON.
+const KERAS_CONFIG: &str = "config.json";
+
+/// What an HDF5 file starts with.
+const HDF5: &[u8] = b"\x89HDF\r\n\x1a\n";
+
+/// Whether a file is HDF5 with a block of its own before: the signature is
+/// then at 512 bytes, or twice that, and so on.
+fn hdf5_after_a_block(f: &mut std::fs::File, size: u64) -> bool {
+    let mut at = 512;
+    while at < size {
+        let mut head = [0u8; 8];
+        if f.seek(SeekFrom::Start(at)).is_ok() && f.read_exact(&mut head).is_ok() && head == HDF5 {
+            return true;
+        }
+        at *= 2;
+    }
+    false
+}
+
+/// A `.keras` file: `config.json`, `metadata.json`, `model.weights.h5`.
+fn keras_zip(f: &mut std::fs::File, size: u64, entries: &[ZipEntry]) -> Model {
+    let mut code = Vec::new();
+    let mut read = false;
+    for (_, method, offset, csize) in entries.iter().filter(|(n, ..)| n == KERAS_CONFIG) {
+        // Keras does not compress it.
+        let bytes = if *method == 0 && *csize <= 64 << 20 {
+            zip_bytes(f, *offset, *csize).unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        let config = serde_json::from_slice::<serde_json::Value>(&bytes);
+        read = config.is_ok();
+        if let Ok(config) = config {
+            keras_code(&config, &mut code);
+        } else {
+            break;
+        }
+    }
+    let dangerous: Vec<String> = code
+        .iter()
+        .filter(|g| verdict(g) == Verdict::Dangerous)
+        .cloned()
+        .collect();
+    Model {
+        format: Format::KerasZip,
+        size,
+        tensors: Vec::new(),
+        metadata: BTreeMap::new(),
+        safety: if !dangerous.is_empty() {
+            Safety::Dangerous(dangerous)
+        } else if !code.is_empty() {
+            Safety::KerasCode(code.clone())
+        } else if read {
+            Safety::Data
+        } else {
+            Safety::KerasUnread
+        },
+        globals: code,
+    }
+}
+
+/// The Python code a Keras configuration holds or calls: its `Lambda`
+/// layers, and what it names outside the layers of Keras.
+fn keras_code(v: &serde_json::Value, out: &mut Vec<String>) {
+    match v {
+        serde_json::Value::Array(a) => a.iter().for_each(|v| keras_code(v, out)),
+        serde_json::Value::Object(o) => {
+            let text = |key: &str| o.get(key).and_then(|v| v.as_str());
+            if let Some(class) = text("class_name") {
+                // A function is named by its configuration.
+                let function = text("config").filter(|_| class == "function");
+                let name = function.unwrap_or(class);
+                let module = text("module").unwrap_or("");
+                let mut parts = module.split('.');
+                let called = match parts.next().unwrap_or("") {
+                    // A function kept as code, whatever module is given.
+                    _ if class == "__lambda__" => Some("Lambda".to_owned()),
+                    "" | "keras" | "tf_keras" if class == "Lambda" => Some("Lambda".to_owned()),
+                    // Those of Keras that read or write files.
+                    "keras" | "tf_keras" => (function.is_some()
+                        && parts.any(|p| matches!(p, "utils" | "saving" | "models" | "config")))
+                    .then(|| format!("{module}.{name}")),
+                    // No module: a class the program loading it registered.
+                    "" => None,
+                    top => {
+                        let global = format!("{module}.{name}");
+                        // Older versions say `builtins` for any function.
+                        let listed = match verdict(&global) {
+                            Verdict::Dangerous => true,
+                            Verdict::Unknown => top != "builtins",
+                            Verdict::Usual => false,
+                        };
+                        listed.then_some(global)
+                    }
+                };
+                if let Some(called) = called
+                    && !out.contains(&called)
+                {
+                    out.push(called);
+                }
+            }
+            o.values().for_each(|v| keras_code(v, out));
+        }
+        _ => {}
+    }
+}
+
 fn rank(s: &Safety) -> u8 {
     match s {
         Safety::Data => 0,
         Safety::Usual => 1,
-        Safety::Unknown(_) => 2,
-        Safety::Unread => 3,
+        Safety::Unknown(_) | Safety::KerasCode(_) => 2,
+        Safety::Unread | Safety::KerasUnread => 3,
         Safety::Dangerous(_) => 4,
     }
 }
@@ -1312,7 +1443,8 @@ pub fn training(shape: &Shape, how: Training, tokens: u32) -> Need {
     let (weights, state) = match how {
         // Weights in 16 bits, a copy in 32, gradients, Adam's two moments.
         Training::Full => (2.0 * p, 14.0 * p),
-        // Adapters of about 0.5 % of the weights, trained fully.
+        // Adapters of about 0.5 % of the weights, trained fully: rank 16
+        // on every linear layer of a model of 8 billion parameters.
         Training::Lora => (2.0 * p, 0.005 * p * 16.0),
         Training::Qlora => (Precision::Q4.bytes() * p, 0.005 * p * 16.0),
     };

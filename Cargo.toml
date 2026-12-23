@@ -47,6 +47,7 @@ vyron-net = { path = "crates/vyron-net" }
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "wgpu", "wayland", "x11", "persistence"] }
 egui = "0.38"
 alacritty_terminal = { version = "0.26.0", default-features = false }
+rustix-openpty = "0.2.0"
 egui_kittest = "0.38"
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.2.3"

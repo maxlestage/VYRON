@@ -114,7 +114,7 @@ impl LogLensState {
             log.entries.len(),
         );
         if self.shown.key.as_ref() != Some(&key) {
-            let timed = log.span().is_some();
+            let timed = log.slices(1).timed;
             self.shown.entries = (0..log.entries.len())
                 .filter(|&i| {
                     let e = &log.entries[i];
@@ -186,7 +186,8 @@ impl LogLensState {
         let job = Task::spawn("vyron-log-lens", &host.repaint(), move |_| {
             let read = Tail::open(&path)
                 .map(|(tail, text)| {
-                    let log = Log::parse(&text, 0);
+                    let mut log = Log::parse(&text, tail.first);
+                    log.append_unfinished(tail.unfinished(), tail.line);
                     (tail, log)
                 })
                 .map_err(|e| e.to_string());
@@ -237,10 +238,14 @@ impl LogLensState {
         let (Some(tail), Some(log)) = (state.tail.as_mut(), state.log.as_mut()) else {
             return;
         };
+        let read = tail.offset;
         match tail.read_new() {
             Ok(Some((text, first))) => {
-                if !text.is_empty() {
+                if tail.offset != read {
                     log.append(&text, first);
+                    log.append_unfinished(tail.unfinished(), tail.line);
+                    // As many entries, maybe, but the last one has grown.
+                    state.shown = Shown::default();
                 }
             }
             Ok(None) => {
@@ -353,7 +358,7 @@ fn window(
     let subtitle = match &me.log {
         Some(log) => fill(
             t.ll_summary,
-            &[&log.entries.len(), &me.tail.as_ref().map_or(0, |t| t.line)],
+            &[&log.entries.len(), &me.tail.as_ref().map_or(0, Tail::lines)],
         ),
         None => String::new(),
     };
@@ -501,7 +506,7 @@ fn filters(ui: &mut Ui, state: &mut LogLensState, t: &Strings, colors: &Palette)
         return;
     };
     let counts = log.counts();
-    let timed = log.span().is_some();
+    let timed = log.slices(1).timed;
     ui.horizontal_wrapped(|ui| {
         for i in 0..7 {
             if counts[i] == 0 {
@@ -588,21 +593,8 @@ fn histogram(ui: &mut Ui, state: &mut LogLensState, t: &Strings, colors: &Palett
         .max(1);
     let inner = rect.shrink2(vec2(4.0, 6.0));
     let step = inner.width() / buckets as f32;
-    let span = log.span().filter(|(lo, hi)| hi > lo);
-    let total = log.entries.len() as i64;
     // The period of a bar: times, or positions in the file.
-    let period = |k: usize| -> (i64, i64) {
-        match span {
-            Some((lo, hi)) => {
-                let w = (hi - lo) as f64 / buckets as f64;
-                (lo + (w * k as f64) as i64, lo + (w * (k + 1) as f64) as i64)
-            }
-            None => (
-                total * k as i64 / buckets as i64,
-                total * (k + 1) as i64 / buckets as i64 - 1,
-            ),
-        }
-    };
+    let slices = log.slices(buckets);
     let range = state.range;
     let pointer = response.hover_pos();
     let mut hovered = None;
@@ -612,7 +604,7 @@ fn histogram(ui: &mut Ui, state: &mut LogLensState, t: &Strings, colors: &Palett
         let x = inner.left() + k as f32 * step;
         let column = Rect::from_min_max(pos2(x, inner.top()), pos2(x + step, inner.bottom()));
         if let Some((lo, hi)) = range {
-            let (a, b) = period(k);
+            let (a, b) = slices.period(k);
             if b >= lo && a <= hi {
                 painter.rect_filled(column, 0.0, mix(colors.surface, colors.accent, 0.18));
             }
@@ -637,9 +629,9 @@ fn histogram(ui: &mut Ui, state: &mut LogLensState, t: &Strings, colors: &Palett
         }
     }
     if let Some(k) = hovered {
-        let (lo, hi) = period(k);
+        let (lo, hi) = slices.period(k);
         let n: usize = bars[k].iter().sum();
-        let (a, b) = if span.is_some() {
+        let (a, b) = if slices.timed {
             (clock(lo, false), clock(hi, false))
         } else {
             ((lo + 1).to_string(), (hi + 1).to_string())
@@ -651,7 +643,8 @@ fn histogram(ui: &mut Ui, state: &mut LogLensState, t: &Strings, colors: &Palett
                 fill(t.ll_hist_tip, &[&n, &a, &b]),
                 t.ll_hist_help
             ));
-        if response.clicked() {
+        // A bar too short to hold an entry has no period.
+        if response.clicked() && lo <= hi {
             state.range = Some((lo, hi));
         }
     }
@@ -1013,5 +1006,63 @@ mod tests {
         stage.assert_shows(&["order = 77", "Open at line 2"]);
         stage.write("REFUSED", "nothing like it");
         stage.assert_shows(&["No entry matches."]);
+    }
+
+    #[test]
+    fn the_last_line_shows_before_its_end_is_written_and_only_once() {
+        use std::io::Write;
+        let folder = Folder::with(&[(
+            "server.log",
+            "2024-05-01 12:00:00 INFO start\n2024-05-01 12:00:01 FATAL out of",
+        )]);
+        let mut stage = reading(&folder);
+        stage.assert_shows(&["Entries: 2 · lines: 2", "FATAL 1", "out of"]);
+        stage.click("Follow");
+        stage.write("Filter the messages…", "memory");
+        stage.assert_shows(&["No entry matches."]);
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .open(folder.0.join("server.log"))
+            .unwrap();
+        // The same line goes on.
+        write!(file, " memory").unwrap();
+        stage.wait(|p| p.view.shown() == [1]);
+        stage.assert_shows(&["Entries: 2 · lines: 2", "FATAL 1", "out of memory"]);
+        // It ends, with what belongs to it, and another begins.
+        write!(file, "\n    at main\n2024-05-01 12:00:02 INFO again").unwrap();
+        stage.wait(|p| p.view.log.as_ref().is_some_and(|l| l.entries.len() == 3));
+        stage.assert_shows(&["Entries: 3 · lines: 4", "FATAL 1", "INFO 2", "+1"]);
+        stage.click("out of memory");
+        stage.assert_shows(&["Open at line 2"]);
+    }
+
+    #[test]
+    fn a_very_long_log_keeps_the_line_numbers_of_the_whole_file() {
+        let mut text = "2024-05-01 12:00:00 INFO start\n".repeat(3);
+        // Blank lines of a megabyte: more than what is read.
+        text.push_str(&(" ".repeat(1024 * 1024) + "\n").repeat(17));
+        text.push_str("2024-05-01 12:00:01 ERROR db down\n");
+        let folder = Folder::with(&[("server.log", &text)]);
+        let mut stage = reading(&folder);
+        stage.assert_shows(&["only its last 16 MB", "Entries: 1 · lines: 21"]);
+        stage.click("db down");
+        stage.click("Open at line 21");
+        assert_eq!(stage.host().places, [(folder.0.join("server.log"), 20, 0)]);
+    }
+
+    #[test]
+    fn a_bar_shows_the_entries_it_counts() {
+        // One entry a second, as many as the bars and one.
+        let text: String = (0..161)
+            .map(|s| format!("2024-05-01 12:{:02}:{:02} INFO tick {s}\n", s / 60, s % 60))
+            .collect();
+        let folder = Folder::with(&[("server.log", &text)]);
+        let mut stage = reading(&folder);
+        // The bars are under the levels.
+        let placed = stage.placed();
+        let (_, level) = placed.iter().find(|(text, _)| text == "INFO 161").unwrap();
+        stage.click_at(level.left_bottom() + vec2(150.0, 40.0));
+        assert!(stage.view().range.is_some());
+        assert_eq!(stage.view().shown().len(), 1);
     }
 }

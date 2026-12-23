@@ -225,6 +225,24 @@ fn files_with(data: &Report) -> usize {
     files.len()
 }
 
+/// Where the finding `i` of `old` is in `new`, a later reading; `None` when
+/// it is no longer there. Lines written above it move it; among findings
+/// alike in a file, its rank tells which one it is, if none came or went.
+fn found_again(old: &[Finding], i: usize, new: &[Finding]) -> Option<usize> {
+    let f = old.get(i)?;
+    let alike = |all: &[Finding]| -> Vec<usize> {
+        let same =
+            |g: &Finding| g.file == f.file && g.rule.id == f.rule.id && g.context == f.context;
+        (0..all.len()).filter(|&k| same(&all[k])).collect()
+    };
+    let (before, after) = (alike(old), alike(new));
+    if before.len() != after.len() {
+        return None;
+    }
+    let rank = before.iter().position(|&k| k == i)?;
+    after.get(rank).copied()
+}
+
 /// What the window asks the workbench to do.
 #[derive(Default)]
 struct Asked {
@@ -273,6 +291,13 @@ impl SecurityScannerState {
                 data.findings
                     .iter()
                     .position(|f| f.file == p.file && f.rule.id == p.rule.id && f.line == p.line)
+            });
+            // The model answered about a finding, not about its place in the
+            // list: the answer follows it, and goes with it.
+            let old = self.data.as_ref().map_or(&[][..], |d| &d.findings);
+            self.ai = self.ai.take().and_then(|task| {
+                let finding = found_again(old, task.finding, &data.findings)?;
+                Some(AiTask { finding, ..task })
             });
             self.data = Some(data);
         }
@@ -463,7 +488,7 @@ fn window(
         Some(t.pw_refresh),
         |ui| {
             if state.root.is_none() {
-                ui.label(RichText::new(t.dg_no_project).color(colors.text_muted));
+                ui.label(RichText::new(t.tm_no_folder).color(colors.text_muted));
                 return;
             }
             ui.label(
@@ -1088,5 +1113,45 @@ mod tests {
         let sarif = std::fs::read_to_string(folder.0.join("security.sarif")).unwrap();
         assert!(sarif.contains("app/server.py") && sarif.contains("Weak hash (MD5, SHA-1)"));
         assert!(!sarif.contains("Code run from a string"));
+    }
+
+    #[test]
+    fn the_answer_of_the_model_stays_with_its_finding_when_the_project_is_read_again() {
+        let folder = weak_project();
+        let mut host = Fake::on(&folder.0);
+        host.answer = "ABOUT EVAL".to_owned();
+        let mut stage = Stage::<SecurityScannerState>::open(host);
+        stage.wait(|p| p.view.data.is_some());
+        stage.click("Code run from a string");
+        stage.click("Explain (AI)");
+        stage.assert_shows(&["ABOUT EVAL"]);
+
+        let read_again = |stage: &mut Stage<SecurityScannerState>, server: &str| {
+            std::fs::write(folder.0.join("app").join("server.py"), server).unwrap();
+            stage.wait(|p| {
+                p.view.show(&mut p.host);
+                true
+            });
+            stage.wait(|p| !p.view.reading());
+        };
+        // Its line moved, and another one comes before it.
+        let moved = format!("import os\nos.system(\"ls \" + name)\n{SERVER}");
+        read_again(&mut stage, &moved);
+        stage.click("Command run through a shell");
+        stage.assert_shows(&["CWE-78"]);
+        stage.assert_hides(&["ABOUT EVAL"]);
+        stage.click("Code run from a string");
+        stage.assert_shows(&["CWE-95", "ABOUT EVAL"]);
+
+        // It is gone: its place in the list is another's.
+        read_again(&mut stage, &SERVER.replace("eval(text)", "text"));
+        for (name, cwe) in [
+            ("Command run through a shell", "CWE-78"),
+            ("Weak hash (MD5, SHA-1)", "CWE-328"),
+        ] {
+            stage.click(name);
+            stage.assert_shows(&[cwe]);
+            stage.assert_hides(&["ABOUT EVAL"]);
+        }
     }
 }

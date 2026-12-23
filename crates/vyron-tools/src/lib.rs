@@ -83,3 +83,82 @@ pub fn grade_colour(grade: char, colors: &Palette) -> Color32 {
         _ => colors.error,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::stage::Stage;
+    use std::sync::{Arc, Mutex};
+    use vyron_panel::fake::Fake;
+    use vyron_panel::tool::Tool;
+
+    /// A tool without a project, which says to open one and nothing of the
+    /// dependencies.
+    fn without_a_project<T: Tool + 'static>() -> Stage<T> {
+        let stage = Stage::<T>::open(Fake::default());
+        stage.assert_shows(&["Open a project folder first."]);
+        stage.assert_hides(&["dependencies"]);
+        stage
+    }
+
+    /// The same, and the name of its refresh button.
+    fn refreshed<T: Tool + 'static>() -> String {
+        let mut stage = without_a_project::<T>();
+        // The name of what is clicked, as a screen reader says it.
+        let name = Arc::new(Mutex::new(String::new()));
+        let kept = name.clone();
+        let look = move |ui: &mut egui::Ui| {
+            ui.ctx().output(|o| {
+                for event in &o.events {
+                    if let egui::output::OutputEvent::Clicked(info) = event {
+                        *kept.lock().unwrap() = info.label.clone().unwrap_or_default();
+                    }
+                }
+            });
+        };
+        stage.ctx().on_end_pass("clicked", Arc::new(look));
+        stage.click(vyron_panel::icons::REFRESH);
+        name.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn a_tool_without_a_project_does_not_speak_of_dependencies() {
+        // It has no refresh button.
+        without_a_project::<crate::test_radar::TestRadarState>();
+        for (tool, refresh) in [
+            (
+                "changelog_writer",
+                refreshed::<crate::changelog_writer::ChangelogState>(),
+            ),
+            ("code_radar", refreshed::<crate::code_radar::RadarState>()),
+            (
+                "color_studio",
+                refreshed::<crate::color_studio::ColorStudioState>(),
+            ),
+            (
+                "env_inspector",
+                refreshed::<crate::env_inspector::EnvInspectorState>(),
+            ),
+            ("hotspots", refreshed::<crate::hotspots::HotspotsState>()),
+            ("knowledge", refreshed::<crate::knowledge::KnowledgeState>()),
+            ("pipeline", refreshed::<crate::pipeline::PipelineState>()),
+            (
+                "project_graph",
+                refreshed::<crate::project_graph::GraphState>(),
+            ),
+            (
+                "repo_weight",
+                refreshed::<crate::repo_weight::RepoWeightState>(),
+            ),
+            (
+                "security_scanner",
+                refreshed::<crate::security_scanner::SecurityScannerState>(),
+            ),
+            (
+                "unicode_guard",
+                refreshed::<crate::unicode_guard::UnicodeGuardState>(),
+            ),
+        ] {
+            assert_eq!(refresh, "Read again", "{tool}");
+        }
+    }
+}

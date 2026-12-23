@@ -1,8 +1,10 @@
 # Les défauts trouvés par les tests des vues
 
-Relevés le 22/12/2026 en écrivant un test par outil, par panneau et par écran de studio (B-11 de [la feuille de route 3.0](feuille-de-route-3.0.md)), puis vérifiés un par un dans le code. Aucun n'a été corrigé pendant B-11, qui n'ajoutait que des tests. Ils se corrigent en B-13, chacun avec un test qui échouait avant.
+Relevés le 22/12/2026 en écrivant un test par outil, par panneau et par écran de studio (B-11 de [la feuille de route 3.0](feuille-de-route-3.0.md)), puis vérifiés un par un dans le code. Aucun n'a été corrigé pendant B-11, qui n'ajoutait que des tests.
 
-*Essayé* : reproduit par un essai. *Lu* : vu dans le code, à reproduire avant de corriger.
+**Tous sont corrigés depuis le 23/12/2026** (B-13), chacun avec un test, ainsi que quatre autres trouvés en relisant les corrections (54 à 57).
+
+*Essayé* : reproduit par un essai. *Lu* : vu dans le code, puis reproduit avant d'être corrigé.
 
 ## Ce qui trompe ou fait perdre quelque chose
 
@@ -70,7 +72,27 @@ Relevés le 22/12/2026 en écrivant un test par outil, par panneau et par écran
 | 50 | Quinze vues | sans projet ouvert, ils parlent tous des dépendances ; l'actualisation, des manifestes | lu |
 | 51 | Port Monitor | aucun port libre trouvé : « Aucun port ne correspond » | lu |
 | 52 | Code Playground | un programme qui ne démarre pas n'est pas nommé dans les derniers essais | essayé |
-| 53 | Repo Weight | le dossier de la racine a un nom vide | lu |
+| 53 | Project Graph | le dossier de la racine a un nom vide | lu |
+
+## Trouvés pendant les corrections
+
+| N° | Où | Défaut | Vérifié |
+| --- | --- | --- | --- |
+| 54 | Santé du projet, assistant | « aucune vulnérabilité connue » quand aucun serveur n'a répondu (même cause que le n° 6) | essayé |
+| 55 | Database Studio | `EXPLAIN ANALYZE DELETE …`, qui efface vraiment, part sans confirmation ; « Plan d'exécution » d'une telle requête aussi | essayé |
+| 56 | Database Studio | un filtre qui contient `;` peut lancer une seconde requête | essayé |
+| 57 | Terminal, sous Linux | une commande très courte paraît parfois n'avoir rien affiché : sa sortie est perdue si la fenêtre lit l'écran quand elle se termine | essayé |
+
+## Ce qui reste
+
+Vu en corrigeant, sans perte ni tromperie grave, à reprendre au fil de l'eau :
+
+- Dependency Guardian, Build Flow et Observatory : une tâche en cours quand on change de projet est rangée dans le nouveau.
+- Observatory : les tuiles d'un essai trop court affichent 0 comme une mesure.
+- Decoder : la réponse du modèle reste quand le texte change.
+- Database Studio : un filtre qui finit par un commentaire cache la limite de la page ; lancer un script abandonne les cellules modifiées non envoyées ; « 1 tables ».
+- Log Lens : le comptage des lignes d'un journal de plusieurs gigaoctets ne s'interrompt pas.
+- Model Studio : le rapport des données précédentes reste jusqu'à « Vérifier ».
 
 ## À décider
 

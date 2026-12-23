@@ -41,14 +41,25 @@ fn split_line(line: &str, sep: char) -> Vec<String> {
 /// Reads CSV: cells between `sep`, quoted with `"` (`""` for a quote),
 /// line breaks allowed inside quotes.
 pub fn parse_csv(text: &str, sep: char) -> Vec<Vec<String>> {
+    let rows = parse_csv_lines(text, sep);
+    rows.into_iter().map(|(_, row)| row).collect()
+}
+
+/// The same, each row with the line it starts on, from 1: a cell may hold
+/// several lines, and blank lines are not rows.
+pub fn parse_csv_lines(text: &str, sep: char) -> Vec<(usize, Vec<String>)> {
     let mut rows = Vec::new();
     let mut row: Vec<String> = Vec::new();
     let mut cell = String::new();
     let mut quoted = false;
     let mut chars = text.trim_start_matches('\u{feff}').chars().peekable();
     let mut any = false;
+    let (mut line, mut start) = (1, 1);
     while let Some(c) = chars.next() {
         any = true;
+        if c == '\n' {
+            line += 1;
+        }
         if quoted {
             if c == '"' {
                 if chars.peek() == Some(&'"') {
@@ -69,10 +80,11 @@ pub fn parse_csv(text: &str, sep: char) -> Vec<Vec<String>> {
             '\n' => {
                 row.push(std::mem::take(&mut cell));
                 if !(row.len() == 1 && row[0].is_empty()) {
-                    rows.push(std::mem::take(&mut row));
+                    rows.push((start, std::mem::take(&mut row)));
                 } else {
                     row.clear();
                 }
+                start = line;
                 any = false;
                 if rows.len() >= MOST_ROWS {
                     return rows;
@@ -84,7 +96,7 @@ pub fn parse_csv(text: &str, sep: char) -> Vec<Vec<String>> {
     if any {
         row.push(cell);
         if !(row.len() == 1 && row[0].is_empty()) {
-            rows.push(row);
+            rows.push((start, row));
         }
     }
     rows
@@ -121,5 +133,13 @@ mod tests {
             ]
         );
         assert!(parse_csv("", ',').is_empty());
+    }
+
+    #[test]
+    fn a_row_is_at_the_line_where_it_starts() {
+        let text = "a,b\r\n\"1\r\n2\",x\r\n\r\n3,\"4\n\"\n5,6";
+        let rows = parse_csv_lines(text, ',');
+        let lines: Vec<usize> = rows.iter().map(|(line, _)| *line).collect();
+        assert_eq!(lines, [1, 2, 5, 7]);
     }
 }

@@ -2412,7 +2412,7 @@ fn database_studio_reads_changes_and_guards_a_database() {
         );
         assert_eq!(orders.indexes.len(), 1);
     }
-    h.get_by_label("shop.db · 3 tables");
+    h.get_by_label("shop.db · 2 tables");
     // Read only to start with: the rows cannot be changed.
     h.state_mut().studios.database.pick("customers");
     database_answers(&mut h);

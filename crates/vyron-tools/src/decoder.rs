@@ -15,7 +15,8 @@ use vyron_panel::modal::{self, chip};
 use vyron_panel::tool::Tool;
 use vyron_security::decoder::{self, Jwt, JwtWarning, Layer, Step};
 
-/// How much of the input is read (the rest is left out).
+/// How much of the input is read (the rest is left out), but for its
+/// hashes: those of a part would be those of another text.
 const LIMIT: usize = 64 * 1024;
 
 /// What the input holds, worked out once for each input.
@@ -55,7 +56,7 @@ impl Analysis {
             jwt,
             kind: decoder::hash_kind(text),
             date: decoder::timestamp(text).map(|d| d.strftime("%Y-%m-%d %H:%M:%S").to_string()),
-            hashes: decoder::hashes(text),
+            hashes: decoder::hashes(input),
         }
     }
 }
@@ -233,6 +234,10 @@ fn window(
                     let r = ui.add(edit);
                     if std::mem::take(&mut state.focus) {
                         r.request_focus();
+                    }
+                    if r.changed() {
+                        // It was made from the text before.
+                        state.encoded = None;
                     }
                 });
             ui.add_space(4.0);
@@ -601,5 +606,25 @@ mod tests {
         for fault in faults {
             assert!(asked[0].contains(fault), "{asked:?}");
         }
+    }
+
+    #[test]
+    fn the_hashes_are_those_of_the_whole_text_however_long() {
+        let mut stage = Stage::<DecoderState>::open(Fake::default());
+        stage.write(HINT, &"a".repeat(65_546));
+        // As `sha256sum` gives it.
+        stage.assert_shows(&["60a6f1743f9405aa728afbe26ac3b294914341e6aa867f4542c5c116cb816a4f"]);
+    }
+
+    #[test]
+    fn an_encoding_goes_with_the_text_it_was_made_from() {
+        let mut stage = Stage::<DecoderState>::open(Fake::default());
+        stage.write(HINT, "abc");
+        stage.click("Hex");
+        stage.assert_shows(&["Encoded as Hex", "616263"]);
+        stage.write("abc", "Nora");
+        stage.assert_hides(&["Encoded as Hex", "616263"]);
+        stage.click("Hex");
+        stage.assert_shows(&["Encoded as Hex", "4e6f7261"]);
     }
 }

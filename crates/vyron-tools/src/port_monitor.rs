@@ -320,7 +320,7 @@ fn window(
                 ctx.copy_text(port.to_string());
                 host.say(Level::Info, fill(t.pt_is_free, &[&port]));
             }
-            None => host.say(Level::Warn, t.pt_none_shown.to_owned()),
+            None => host.say(Level::Warn, fill(t.pt_none_free, &[&from])),
         }
     }
     if let Some((pid, name)) = asked.stop {
@@ -827,5 +827,18 @@ mod tests {
             ".env:2",
         ]);
         stage.assert_hides(&["already taken by"]);
+    }
+
+    #[test]
+    fn it_says_when_no_port_is_free() {
+        let folder = Folder::with(&[]);
+        let mut stage = two_ports(&folder);
+        // The last port, taken here or by another program.
+        let _taken = std::net::TcpListener::bind(("127.0.0.1", u16::MAX));
+        stage.view().free_from = u16::MAX;
+        stage.draw();
+        stage.click("Find a free port");
+        let said = (Level::Warn, "No free port from 65535 on.".to_owned());
+        assert_eq!(stage.host().said, [said]);
     }
 }

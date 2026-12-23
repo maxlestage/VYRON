@@ -622,14 +622,23 @@ fn code(ui: &mut Ui, state: &RegexLabState, t: &Strings, colors: &Palette) {
         ui.horizontal(|ui| {
             ui.label(RichText::new(language).strong());
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .small_button(format!("{}  {}", vyron_panel::icons::COPY, t.rx_copy))
-                    .clicked()
+                if !snippet.is_empty()
+                    && ui
+                        .small_button(format!("{}  {}", vyron_panel::icons::COPY, t.rx_copy))
+                        .clicked()
                 {
                     ui.ctx().copy_text(snippet.clone());
                 }
             });
         });
+        if snippet.is_empty() {
+            // Only JavaScript may have none.
+            let part = regex_lab::javascript(&state.pattern, state.flags).err();
+            let why = fill(t.rx_no_js, &[&part.unwrap_or_default()]);
+            ui.label(RichText::new(why).color(colors.warning));
+            ui.add_space(8.0);
+            continue;
+        }
         Frame::new()
             .fill(colors.background)
             .corner_radius(6)
@@ -700,5 +709,20 @@ mod tests {
         stage.write("(team", "(team)");
         stage.click("Find in the File");
         assert!(!stage.view().open);
+    }
+
+    #[test]
+    fn the_code_says_what_javascript_cannot_say() {
+        let mut stage = lab("");
+        stage.write("Regular expression…", r"(?P<year>\d{4}) # a year");
+        stage.click("x");
+        stage.click("Code");
+        stage.assert_shows(&[r"/(?<year>\d{4})/g", "JavaScript"]);
+        stage.write(r"(?P<year>\d{4}) # a year", "[a-z&&[^aeiou]]+");
+        stage.assert_shows(&[
+            r#"Regex::new(r"(?x)[a-z&&[^aeiou]]+")"#,
+            "VYRON knows no equivalent for a-z&&[^aeiou]",
+        ]);
+        stage.assert_hides(&["/[a-z"]);
     }
 }

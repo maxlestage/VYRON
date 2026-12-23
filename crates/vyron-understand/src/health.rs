@@ -51,7 +51,7 @@ pub enum Kind {
     Hot,
     /// Dependencies with a newer version.
     Behind,
-    /// Dependencies never checked for known flaws.
+    /// Dependencies not checked for known flaws: never, or without answer.
     Unchecked,
     /// The tests never run in Test Radar.
     Untested,
@@ -336,7 +336,8 @@ pub fn assess(found: &Found) -> Health {
     steps.extend(step(Kind::Hot, hottest));
 
     steps.extend(step(Kind::Behind, late));
-    if found.findings.is_none() && !found.dependencies.is_empty() {
+    let checked = |f: &Findings| f.vulnerabilities_checked;
+    if !found.findings.as_ref().is_some_and(checked) && !found.dependencies.is_empty() {
         steps.push(Step {
             kind: Kind::Unchecked,
             count: found.dependencies.len(),
@@ -425,6 +426,14 @@ mod tests {
     use vyron_git::authorship::Contribution;
     use vyron_security::secrets::{Secret, What};
 
+    /// The findings of a check that was answered.
+    fn checked() -> Findings {
+        Findings {
+            vulnerabilities_checked: true,
+            ..Findings::default()
+        }
+    }
+
     const NOW: i64 = 1_797_000_000;
     const DAY: i64 = 86_400;
 
@@ -501,7 +510,7 @@ mod tests {
             lines,
             commits,
         };
-        let mut findings = Findings::default();
+        let mut findings = checked();
         findings.advisories.insert(
             (Ecosystem::Cargo, "time".into(), "0.1.0".into()),
             vec![Advisory {
@@ -595,12 +604,18 @@ mod tests {
         let mut f = Found {
             dependencies: vec![dep("serde", "1.0.300")],
             runs: vec![run(&[("total", Outcome::Passed)])],
-            findings: Some(Findings::default()),
+            findings: Some(checked()),
             ..Default::default()
         };
         let h = assess(&f);
         assert!(h.steps.is_empty(), "{:?}", h.steps);
         assert_eq!((h.score, h.grade()), (100, 'A'));
+
+        // Asked, but nobody answered about its flaws: not checked.
+        f.findings = Some(Findings::default());
+        let h = assess(&f);
+        assert_eq!(h.steps.len(), 1, "{:?}", h.steps);
+        assert_eq!(h.steps[0].kind, Kind::Unchecked);
 
         // Never checked, never tested: two small steps, still an A.
         f.findings = None;
@@ -627,7 +642,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        f.findings = Some(Findings::default());
+        f.findings = Some(checked());
         let h = assess(&f);
         assert_eq!(h.steps.len(), 1, "{:?}", h.steps);
         assert_eq!(h.steps[0].kind, Kind::Flaky);
@@ -644,7 +659,7 @@ mod tests {
                 secrets,
                 ..Default::default()
             },
-            findings: Some(Findings::default()),
+            findings: Some(checked()),
             runs: vec![run(&[])],
             ..Default::default()
         };

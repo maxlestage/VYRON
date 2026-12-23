@@ -273,14 +273,18 @@ pub struct Step {
     pub table: Option<String>,
 }
 
-/// What a statement could do to the data.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What a statement could do to the data, from the least to the worst.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Risk {
     /// It changes rows or the schema.
     Writes,
+    /// `ALTER TABLE` that changes the type of a column: what does not fit
+    /// in the new one is lost.
+    Converts,
     /// `UPDATE` or `DELETE` without `WHERE`: every row.
     Everything(String),
-    /// `DROP` or `TRUNCATE`: data lost for good.
+    /// `DROP` or `TRUNCATE`, of a table or of a part of it: data lost for
+    /// good.
     Destroys(String),
 }
 
@@ -364,8 +368,250 @@ pub fn verb(sql: &str) -> String {
         .to_ascii_uppercase()
 }
 
+/// A piece of SQL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Token {
+    /// A word or a number, as written.
+    Word(String),
+    /// A name in quotes, without them.
+    Name(String),
+    /// A text.
+    Text,
+    /// Anything else, a character at a time.
+    Mark(char),
+}
+
+impl Token {
+    /// Whether it is this word of SQL.
+    fn is(&self, word: &str) -> bool {
+        matches!(self, Token::Word(w) if w.eq_ignore_ascii_case(word))
+    }
+
+    /// Whether it is one of these words of SQL.
+    fn among(&self, words: &[&str]) -> bool {
+        words.iter().any(|w| self.is(w))
+    }
+}
+
+/// The pieces of a statement, without its spaces and comments. As `mysql`
+/// reads it, `\` escapes a quote and `#` starts a comment.
+fn tokens(sql: &str, mysql: bool) -> Vec<Token> {
+    let mut out = Vec::new();
+    let mut chars = sql.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            c if c.is_whitespace() => {}
+            '-' if chars.peek() == Some(&'-') => {
+                chars.by_ref().find(|c| *c == '\n');
+            }
+            '#' if mysql => {
+                chars.by_ref().find(|c| *c == '\n');
+            }
+            '/' if chars.peek() == Some(&'*') => {
+                chars.next();
+                let mut last = ' ';
+                for c in chars.by_ref() {
+                    if last == '*' && c == '/' {
+                        break;
+                    }
+                    last = c;
+                }
+            }
+            '\'' | '"' | '`' | '[' => {
+                let end = if c == '[' { ']' } else { c };
+                let mut name = String::new();
+                while let Some(n) = chars.next() {
+                    if mysql && n == '\\' && matches!(c, '\'' | '"') {
+                        name.extend(chars.next());
+                        continue;
+                    }
+                    if n == end {
+                        // A quote written twice is one of the name.
+                        if end == ']' || chars.peek() != Some(&end) {
+                            break;
+                        }
+                        chars.next();
+                    }
+                    name.push(n);
+                }
+                out.push(if c == '\'' {
+                    Token::Text
+                } else {
+                    Token::Name(name)
+                });
+            }
+            c if c.is_alphanumeric() || c == '_' => {
+                let mut word = String::from(c);
+                while let Some(n) = chars.next_if(|n| n.is_alphanumeric() || matches!(n, '_' | '$'))
+                {
+                    word.push(n);
+                }
+                out.push(Token::Word(word));
+            }
+            c => out.push(Token::Mark(c)),
+        }
+    }
+    out
+}
+
+/// Whether a condition names a column, in quotes or not.
+pub fn names(condition: &str, column: &str) -> bool {
+    tokens(condition, false).iter().any(|t| match t {
+        Token::Word(w) | Token::Name(w) => w.to_lowercase() == column.to_lowercase(),
+        _ => false,
+    })
+}
+
+/// What an `ALTER TABLE` loses, the worst of its actions; nothing for one
+/// that keeps all the data, or for another statement.
+fn alter_loses(sql: &str) -> Option<Risk> {
+    // The engine is not known here: the worst of the two readings.
+    let read = |mysql| table_loses(&tokens(sql, mysql));
+    read(false).max(read(true))
+}
+
+/// What an `ALTER TABLE` loses, from its pieces.
+fn table_loses(all: &[Token]) -> Option<Risk> {
+    if !all.first()?.is("ALTER") {
+        return None;
+    }
+    // `ALTER TABLE`, or with a word or two between (`FOREIGN`, `ONLINE`…).
+    let table = all.iter().take(4).position(|t| t.is("TABLE"))?;
+    let mut rest = all.get(table + 1..)?;
+    let skip = |rest: &mut &[Token], words: &[&str]| {
+        let found = rest.len() >= words.len() && rest.iter().zip(words).all(|(t, w)| t.is(w));
+        if found {
+            *rest = &rest[words.len()..];
+        }
+        found
+    };
+    // The name of the table, then its actions, between commas.
+    skip(&mut rest, &["IF", "EXISTS"]);
+    skip(&mut rest, &["ONLY"]);
+    rest = rest.get(1..)?;
+    while rest.first() == Some(&Token::Mark('.')) {
+        rest = rest.get(2..)?;
+    }
+    if rest.first() == Some(&Token::Mark('*')) {
+        rest = &rest[1..];
+    }
+    // MariaDB: how long to wait for the table.
+    if skip(&mut rest, &["WAIT"]) {
+        rest = rest.get(1..)?;
+    } else {
+        skip(&mut rest, &["NOWAIT"]);
+    }
+    let mut depth = 0;
+    let actions = rest.split(|t| {
+        match t {
+            Token::Mark('(') => depth += 1,
+            Token::Mark(')') => depth -= 1,
+            _ => {}
+        }
+        depth == 0 && *t == Token::Mark(',')
+    });
+    actions.filter_map(action_loses).max()
+}
+
+/// What an action of an `ALTER TABLE` loses.
+fn action_loses(action: &[Token]) -> Option<Risk> {
+    let (first, mut rest) = action.split_first()?;
+    if first.is("DROP") {
+        // A key, an index, a constraint: no data. But a column may be
+        // called `key`: then no name comes after.
+        let named = rest
+            .get(1)
+            .is_some_and(|t| !t.among(&["CASCADE", "RESTRICT"]));
+        let keeps = ["CONSTRAINT", "PRIMARY", "FOREIGN", "INDEX", "KEY", "CHECK"];
+        return (!(named && rest[0].among(&keeps))).then(|| Risk::Destroys("DROP".into()));
+    }
+    // The rows of a partition, the file of a table.
+    for verb in ["TRUNCATE", "DISCARD"] {
+        if first.is(verb) {
+            return Some(Risk::Destroys(verb.into()));
+        }
+    }
+    // MySQL writes the whole column again, its type with it.
+    if first.among(&["MODIFY", "CHANGE", "CONVERT"]) {
+        return Some(Risk::Converts);
+    }
+    if first.is("ALTER") {
+        if rest.first()?.is("COLUMN") {
+            rest = &rest[1..];
+        }
+        // After the name of the column.
+        let what = rest.get(1..)?;
+        if what.first()?.is("TYPE") || (what[0].is("SET") && what.get(1)?.is("DATA")) {
+            return Some(Risk::Converts);
+        }
+    }
+    None
+}
+
+/// The statement that an `EXPLAIN` is about, and whether it is run for it:
+/// `EXPLAIN ANALYZE DELETE …` deletes. MariaDB also writes it `ANALYZE …`.
+fn explained(sql: &str) -> Option<(bool, &str)> {
+    const OPTIONS: [&str; 6] = [
+        "VERBOSE",
+        "EXTENDED",
+        "PARTITIONS",
+        "QUERY",
+        "PLAN",
+        "FORMAT",
+    ];
+    const RUN: [&str; 7] = [
+        "SELECT", "WITH", "INSERT", "UPDATE", "DELETE", "REPLACE", "MERGE",
+    ];
+    let mut rest = sql;
+    let (mut asked, mut runs) = (false, false);
+    loop {
+        rest = rest.trim_start();
+        if let Some(comment) = rest.strip_prefix("--") {
+            rest = comment.split_once('\n').map_or("", |(_, after)| after);
+            continue;
+        }
+        if let Some(comment) = rest.strip_prefix("/*") {
+            rest = comment.split_once("*/").map_or("", |(_, after)| after);
+            continue;
+        }
+        let end = rest
+            .find(|c: char| !c.is_alphanumeric() && c != '_')
+            .unwrap_or(rest.len());
+        let word = rest[..end].to_ascii_uppercase();
+        match word.as_str() {
+            "EXPLAIN" | "DESCRIBE" | "DESC" if !asked => asked = true,
+            "ANALYZE" | "ANALYSE" if !runs => runs = true,
+            w if (asked || runs) && OPTIONS.contains(&w) => {}
+            // `(ANALYZE, BUFFERS)`, not a query in parentheses.
+            "" if asked && rest.starts_with('(') => {
+                let (options, after) = rest.split_once(')')?;
+                let options = options.to_ascii_uppercase();
+                if RUN.iter().any(|w| options[1..].trim_start().starts_with(w)) {
+                    return Some((runs, rest));
+                }
+                runs |= options.contains("ANALYZE") || options.contains("ANALYSE");
+                rest = after;
+                continue;
+            }
+            // `FORMAT=JSON`.
+            "" if (asked || runs) && rest.starts_with('=') => {
+                let value = rest[1..].trim_start();
+                rest = value.split_once(char::is_whitespace)?.1;
+                continue;
+            }
+            // `ANALYZE TABLE t` explains nothing.
+            w if asked || (runs && RUN.contains(&w)) => return Some((runs, rest)),
+            _ => return None,
+        }
+        rest = &rest[end..];
+    }
+}
+
 /// What a statement could do to the data, if anything.
 pub fn risk(sql: &str) -> Option<Risk> {
+    if let Some((runs, statement)) = explained(sql) {
+        return if runs { risk(statement) } else { None };
+    }
     let text = code(sql).to_ascii_uppercase();
     let words: Vec<&str> = text.split_whitespace().collect();
     let first = *words.first()?;
@@ -382,6 +628,7 @@ pub fn risk(sql: &str) -> Option<Risk> {
         "SELECT" | "EXPLAIN" | "PRAGMA" | "SHOW" | "VALUES" | "TABLE" => None,
         "DROP" | "TRUNCATE" => Some(Risk::Destroys(main.to_owned())),
         "DELETE" | "UPDATE" if !has("WHERE") => Some(Risk::Everything(main.to_owned())),
+        "ALTER" => Some(alter_loses(sql).unwrap_or(Risk::Writes)),
         _ => Some(Risk::Writes),
     }
 }
@@ -395,6 +642,14 @@ pub fn ident(name: &str) -> String {
         }
         _ => format!("\"{}\"", name.replace('"', "\"\"")),
     }
+}
+
+/// Whether a filter is one condition: what follows a `;` would run as a
+/// statement of its own.
+pub fn one_condition(filter: &str) -> bool {
+    // Something after the filter, on its line and on the next, for a `;` at
+    // its end to count and a comment not to.
+    statements(&format!("{filter}\n1")).len() < 2
 }
 
 /// The query of a page of a table.
@@ -418,6 +673,21 @@ pub fn page_sql(
     }
     sql.push_str(&format!(" LIMIT {limit} OFFSET {offset}"));
     sql
+}
+
+/// The most rows counted under a filter: beyond, there are “more than”.
+pub const COUNTED: usize = 10_000;
+
+/// The query of how many rows of a table match a filter, those after the
+/// first [`COUNTED`] not looked for: at most one more than that is said.
+pub fn count_sql(table: &str, filter: &str) -> String {
+    // On a line of its own, the filter may end with a comment.
+    format!(
+        "SELECT count(*) FROM (SELECT 1 FROM {} WHERE {}\nLIMIT {}) AS matching",
+        ident(table),
+        filter.trim(),
+        COUNTED + 1
+    )
 }
 
 /// The statement that sets the cells of one row, the row found by its key.
@@ -691,6 +961,8 @@ impl Conn {
     /// The plan the database picks for a query.
     pub fn plan(&mut self, sql: &str) -> Result<Vec<Step>, String> {
         let sql = statements(sql).into_iter().next().unwrap_or_default();
+        // Already an `EXPLAIN`, that might run it: its statement alone.
+        let sql = explained(&sql).map_or(sql.as_str(), |(_, statement)| statement);
         match self {
             Conn::Sqlite(c) => {
                 let mut st = c
@@ -823,9 +1095,13 @@ fn sqlite_run(c: &rusqlite::Connection, sql: &str, limit: usize) -> Result<Rows,
     let mut st = c.prepare(sql).map_err(|e| e.to_string())?;
     let columns: Vec<String> = st.column_names().map(str::to_owned).collect();
     if columns.is_empty() {
+        let before = c.total_changes();
         let n = st.execute([]).map_err(|e| e.to_string())?;
+        // SQLite keeps the count of the last statement that changed rows:
+        // one that changes none (`CREATE TABLE`) would show it again.
+        let changed = c.total_changes() != before;
         return Ok(Rows {
-            affected: Some(n as u64),
+            affected: Some(if changed { n as u64 } else { 0 }),
             ..Rows::default()
         });
     }
@@ -875,8 +1151,14 @@ fn sqlite_tables(c: &rusqlite::Connection) -> rusqlite::Result<Vec<Table>> {
                 })
             })?
             .collect::<Result<_, _>>()?;
+        // Without a column named, a key refers to the primary key of the
+        // other table, column by column.
         let keys: Vec<(String, String, String)> = c
-            .prepare("SELECT \"from\", \"table\", \"to\" FROM pragma_foreign_key_list(?1)")?
+            .prepare(
+                "SELECT k.\"from\", k.\"table\", COALESCE(k.\"to\", \
+                 (SELECT p.name FROM pragma_table_info(k.\"table\") p WHERE p.pk = k.seq + 1)) \
+                 FROM pragma_foreign_key_list(?1) k",
+            )?
             .query_map([&name], |r| {
                 Ok((
                     r.get(0)?,
@@ -887,6 +1169,7 @@ fn sqlite_tables(c: &rusqlite::Connection) -> rusqlite::Result<Vec<Table>> {
             .collect::<Result<_, _>>()?;
         for (from, table, to) in keys {
             if let Some(col) = columns.iter_mut().find(|c| c.name == from) {
+                // The other table is not there, or has no primary key.
                 let to = if to.is_empty() {
                     "rowid".to_owned()
                 } else {
@@ -1669,6 +1952,50 @@ mod tests {
     use super::*;
 
     #[test]
+    fn an_explain_that_runs_its_statement_is_judged_by_it() {
+        let everything = Some(Risk::Everything("DELETE".into()));
+        for sql in [
+            "EXPLAIN ANALYZE DELETE FROM t",
+            "explain (analyze, buffers) delete from t",
+            "EXPLAIN ANALYZE VERBOSE DELETE FROM t",
+            "EXPLAIN -- what it costs\nANALYZE /* now */ DELETE FROM t",
+            "EXPLAIN ANALYZE WITH x AS (SELECT 1) DELETE FROM t",
+            "ANALYZE FORMAT=JSON DELETE FROM t",
+            "ANALYZE DELETE FROM t",
+        ] {
+            assert_eq!(risk(sql), everything, "{sql}");
+        }
+        assert_eq!(
+            risk("EXPLAIN ANALYZE UPDATE t SET a = 1 WHERE id = 3"),
+            Some(Risk::Writes)
+        );
+        for sql in [
+            "EXPLAIN DELETE FROM t",
+            "EXPLAIN (COSTS OFF) DELETE FROM t",
+            "EXPLAIN FORMAT=TRADITIONAL DELETE FROM t",
+            "EXPLAIN QUERY PLAN DELETE FROM t",
+            "EXPLAIN ANALYZE SELECT * FROM t",
+            "EXPLAIN (SELECT 1)",
+            "DESCRIBE t",
+            "EXPLAIN",
+        ] {
+            assert_eq!(risk(sql), None, "{sql}");
+        }
+        assert_eq!(risk("ANALYZE TABLE t"), Some(Risk::Writes));
+        assert_eq!(risk("ANALYZE"), Some(Risk::Writes));
+    }
+
+    #[test]
+    fn a_filter_is_one_condition() {
+        for filter in ["", "id > 3", "name = 'a;b'", "id > 3 -- all; of them", "é"] {
+            assert!(one_condition(filter), "{filter}");
+        }
+        for filter in ["id > 3; DELETE FROM t", "id > 3;", "1 = 1 ;\nDROP TABLE t"] {
+            assert!(!one_condition(filter), "{filter}");
+        }
+    }
+
+    #[test]
     fn splits_and_judges_statements() {
         let s = statements("SELECT 1; -- a; comment\nSELECT 'a;b'; /* x; */ UPDATE t SET a = 1;");
         assert_eq!(s.len(), 3);
@@ -1688,6 +2015,177 @@ mod tests {
             Some(Risk::Everything("DELETE".into()))
         );
         assert!(statements("  ;; -- nothing\n").is_empty());
+    }
+
+    #[test]
+    fn what_an_alter_table_loses_is_told() {
+        let destroys = |sql: &str| matches!(risk(sql), Some(Risk::Destroys(_)));
+        // A column dropped, as each engine writes it.
+        for sql in [
+            "ALTER TABLE \"orders\" DROP COLUMN \"note\"",
+            "alter table orders drop note",
+            "ALTER TABLE a.\"b c\" DROP note",
+            "ALTER TABLE IF EXISTS ONLY shop.orders * DROP COLUMN IF EXISTS note CASCADE",
+            "ALTER TABLE orders ADD COLUMN a NUMERIC(10, 2), DROP COLUMN note",
+            "ALTER TABLE orders\n-- the note\nDROP /* for good */ COLUMN note",
+            "ALTER TABLE orders ADD a TEXT DEFAULT '--', DROP b",
+            "ALTER TABLE `orders` DROP `note`",
+            "ALTER ONLINE IGNORE TABLE orders WAIT 5 DROP COLUMN note",
+            "ALTER FOREIGN TABLE orders DROP COLUMN note",
+            // A column whose name is a word of SQL.
+            "ALTER TABLE orders DROP key",
+            "ALTER TABLE orders DROP index CASCADE",
+            // The rows of a partition, of a file.
+            "ALTER TABLE visits DROP PARTITION p2020, p2021",
+            "ALTER TABLE visits TRUNCATE PARTITION p2020",
+            "ALTER TABLE visits DISCARD TABLESPACE",
+        ] {
+            assert!(destroys(sql), "{sql}: {:?}", risk(sql));
+        }
+        // What loses no data does not ask.
+        for sql in [
+            "ALTER TABLE orders ADD COLUMN note TEXT",
+            "ALTER TABLE orders ADD COLUMN \"a, DROP COLUMN b\" TEXT DEFAULT ', DROP b'",
+            "ALTER TABLE orders RENAME COLUMN note TO drop_note",
+            "ALTER TABLE \"DROP\" RENAME TO kept",
+            "ALTER TABLE orders DROP CONSTRAINT orders_total",
+            "ALTER TABLE orders DROP PRIMARY KEY",
+            "ALTER TABLE orders DROP FOREIGN KEY fk_customer",
+            "ALTER TABLE orders DROP INDEX orders_total, DROP KEY other",
+            "ALTER TABLE orders ALTER COLUMN note DROP DEFAULT",
+            "ALTER TABLE orders ALTER note DROP NOT NULL",
+            "ALTER TABLE orders ALTER COLUMN type SET DEFAULT 1",
+        ] {
+            assert_eq!(risk(sql), Some(Risk::Writes), "{sql}");
+        }
+        // The type of a column: what does not fit is lost.
+        for sql in [
+            "ALTER TABLE orders ALTER COLUMN total TYPE integer USING total::integer",
+            "ALTER TABLE orders ALTER \"total\" SET DATA TYPE integer",
+            "ALTER TABLE orders MODIFY COLUMN note VARCHAR(10)",
+            "ALTER TABLE orders ADD a INT, CHANGE note text VARCHAR(10)",
+        ] {
+            assert_eq!(risk(sql), Some(Risk::Converts), "{sql}");
+        }
+        // The worst of the actions; and a statement cut short.
+        assert!(destroys("ALTER TABLE t MODIFY a INT, DROP b, ADD c INT"));
+        for sql in [
+            "ALTER",
+            "ALTER TABLE",
+            "ALTER TABLE t",
+            "ALTER TABLE t.",
+            "ALTER TABLE t ALTER",
+        ] {
+            assert_eq!(risk(sql), Some(Risk::Writes), "{sql}");
+        }
+        assert!(destroys("ALTER TABLE t DROP"));
+        // MySQL escapes a quote with `\` and has comments after `#`; for the
+        // others, `\` is a character like any other.
+        for sql in [
+            r"ALTER TABLE t ADD a INT COMMENT 'l\'age', DROP COLUMN b",
+            "ALTER TABLE t # it's no longer read\n DROP COLUMN b",
+            r"ALTER TABLE t ADD a TEXT DEFAULT 'C:\', DROP COLUMN b",
+        ] {
+            assert!(destroys(sql), "{sql}");
+        }
+        // What Compare says loses data asks too, on each engine.
+        let number = Column {
+            name: "n".into(),
+            ty: "INTEGER".into(),
+            ..Column::default()
+        };
+        for change in [
+            diff::Change::DropTable("t".into()),
+            diff::Change::DropColumn("t".into(), "n".into()),
+            diff::Change::AlterType("t".into(), number, "TEXT".into()),
+        ] {
+            assert!(change.loses_data());
+            for engine in [Engine::Sqlite, Engine::Postgres, Engine::Mysql] {
+                let sql = diff::change_sql(&change, engine);
+                for s in statements(&sql) {
+                    assert!(risk(&s) > Some(Risk::Writes), "{s}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn finds_the_columns_a_condition_names() {
+        assert!(names("age > 30 AND City = 'Lyon'", "city"));
+        assert!(names("\"the city\" IS NULL", "the city"));
+        assert!(names("lower(`city`) = 'lyon'", "city"));
+        assert!(!names("note = 'city' -- city\n AND capacity > 3", "city"));
+    }
+
+    #[test]
+    fn counts_the_rows_that_match_up_to_a_limit() {
+        let mut db = Conn::open(&Source::Sqlite(":memory:".into()), false).unwrap();
+        let mut count = |sql: &str| {
+            let (rows, error) = db.run(sql, 1);
+            assert_eq!(error, None, "{sql}");
+            rows.last()
+                .and_then(|r| r.rows.first()?.first().map(Value::shown))
+        };
+        let more = COUNTED + 500;
+        count(&format!(
+            "CREATE TABLE \"a t\" (n INTEGER);
+             WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < {more})
+             INSERT INTO \"a t\" SELECT n FROM i"
+        ));
+        let some = count(&count_sql("a t", " n <= 300 -- the first ones"));
+        assert_eq!(some.as_deref(), Some("300"));
+        assert_eq!(
+            count(&count_sql("a t", "n > 0")),
+            Some((COUNTED + 1).to_string())
+        );
+    }
+
+    #[test]
+    fn a_statement_that_changes_no_row_does_not_count_those_of_the_one_before() {
+        let mut db = Conn::open(&Source::Sqlite(":memory:".into()), false).unwrap();
+        let (done, error) = db.run(
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT);
+             INSERT INTO t (a) VALUES ('x'), ('y'), ('z');
+             CREATE TABLE u (id INTEGER);
+             ALTER TABLE t ADD COLUMN b TEXT;
+             UPDATE t SET a = 'w' WHERE id > 1;
+             CREATE INDEX t_a ON t (a);
+             ALTER TABLE t DROP COLUMN b;
+             DELETE FROM t WHERE id = 9;
+             UPDATE t SET a = 'w' WHERE id > 1;
+             UPDATE t SET a = 'w' WHERE id > 1;
+             DROP TABLE t",
+            10,
+        );
+        assert_eq!(error, None);
+        let changed: Vec<Option<u64>> = done.iter().map(|r| r.affected).collect();
+        assert_eq!(changed, [0, 3, 0, 0, 2, 0, 0, 0, 2, 2, 0].map(Some));
+    }
+
+    #[test]
+    fn a_foreign_key_without_a_column_refers_to_the_primary_key() {
+        let mut db = Conn::open(&Source::Sqlite(":memory:".into()), false).unwrap();
+        let (_, error) = db.run(
+            "CREATE TABLE countries (name TEXT, code TEXT PRIMARY KEY);
+             CREATE TABLE towns (country TEXT, name TEXT, PRIMARY KEY (name, country));
+             CREATE TABLE people (
+                 id INTEGER PRIMARY KEY, born TEXT REFERENCES countries,
+                 town TEXT, country TEXT REFERENCES countries (code),
+                 FOREIGN KEY (town, born) REFERENCES towns);",
+            10,
+        );
+        assert_eq!(error, None);
+        let refers = |tables: &[Table], column: &str| {
+            let people = tables.iter().find(|t| t.name == "people").unwrap();
+            let c = people.columns.iter().find(|c| c.name == column).unwrap();
+            c.refers.clone().unwrap()
+        };
+        let to = |table: &str, column: &str| (table.to_owned(), column.to_owned());
+        let tables = db.tables().unwrap();
+        assert_eq!(refers(&tables, "born"), to("countries", "code"));
+        assert_eq!(refers(&tables, "country"), to("countries", "code"));
+        // A key of two columns: each its own, in the order of the key.
+        assert_eq!(refers(&tables, "town"), to("towns", "name"));
     }
 
     #[test]

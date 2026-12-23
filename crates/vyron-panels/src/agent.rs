@@ -628,8 +628,14 @@ pub fn review(
                     }
                 });
             } else {
+                // What was refused or undone is not a change on the disk.
+                let changed = run
+                    .files
+                    .iter()
+                    .filter(|f| !matches!(f.fate, Fate::Refused | Fate::Undone))
+                    .count();
                 ui.label(
-                    RichText::new(fill(t.agent_changes, &[&run.files.len()]))
+                    RichText::new(fill(t.agent_changes, &[&changed]))
                         .strong()
                         .size(12.5),
                 );
@@ -800,7 +806,9 @@ pub fn review(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::{Turn, assistant_turn};
     use crate::stage::{Folder, Stage};
+    use vyron_ai::Role;
     use vyron_panel::fake::Fake;
     use vyron_understand::test_radar::TestResult;
 
@@ -952,6 +960,26 @@ mod tests {
         let undone = stage.texts().iter().filter(|t| *t == "undone").count();
         assert_eq!(undone, 2);
         stage.assert_hides(&["Undo all"]);
+        stage.assert_shows(&["Files changed: 0"]);
+    }
+
+    #[test]
+    fn a_task_stopped_says_what_it_cost() {
+        let (run, _answered) = task(&std::env::temp_dir());
+        let mut turn = Turn::new(Role::Assistant, String::new(), None);
+        turn.run = Some(Box::new(run));
+        turn.usage = Some((1200, 300, false));
+        let mut stage = Stage::with(Fake::default(), turn, |ui, turn, _, t, colors| {
+            let writing = turn.run.as_ref().is_some_and(|r| r.outcome.is_none());
+            assistant_turn(ui, turn, writing, 0, None, t, colors);
+            false
+        });
+        stage.assert_hides(&["tokens"]);
+        if let Some(run) = stage.view().run.as_mut() {
+            run.outcome = Some(Outcome::Stopped);
+        }
+        stage.draw();
+        stage.assert_shows(&["1200 → 300 tokens"]);
     }
 
     #[test]

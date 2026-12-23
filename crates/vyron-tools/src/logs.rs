@@ -134,6 +134,54 @@ pub struct Log {
     /// Whether its lines say their time or level: then a line that says
     /// neither goes with the entry before.
     pub structured: bool,
+    /// What there was before a last line not yet written in full: how many
+    /// entries, and the last of them, which the line may have joined.
+    before: Option<(usize, Option<Entry>)>,
+}
+
+/// How the bars of the histogram cut a log: slices of time when its entries
+/// say it, else of their positions in the file.
+#[derive(Debug, Clone, Copy)]
+pub struct Slices {
+    /// Whether they are slices of time.
+    pub timed: bool,
+    first: i64,
+    last: i64,
+    count: i64,
+}
+
+impl Slices {
+    /// How long they are together.
+    fn length(&self) -> i128 {
+        // A time stands alone at the end of the last slice; a position is
+        // one long.
+        (i128::from(self.last) - i128::from(self.first) + i128::from(!self.timed)).max(1)
+    }
+
+    /// The slice this time (or position) falls in.
+    fn of(&self, at: i64) -> usize {
+        let slot = (i128::from(at) - i128::from(self.first)) * i128::from(self.count);
+        (slot / self.length()).clamp(0, i128::from(self.count) - 1) as usize
+    }
+
+    /// The first and the last time (or position) of a slice, both in it:
+    /// what is on the edge of two belongs to one. The last is before the
+    /// first in a slice too short to hold any.
+    pub fn period(&self, slice: usize) -> (i64, i64) {
+        let count = i128::from(self.count);
+        // The first one the division above puts in this slice.
+        let start = |k: i128| {
+            let at = (k * self.length() + count - 1) / count;
+            (i128::from(self.first) + at) as i64
+        };
+        let k = slice as i128;
+        let end = if k + 1 >= count {
+            self.last
+        } else {
+            start(k + 1) - 1
+        };
+        (start(k), end)
+    }
 }
 
 /// Days since 1970-01-01 of a date of the proleptic Gregorian calendar.
@@ -394,8 +442,32 @@ impl Log {
         log
     }
 
+    /// Reads the last line, whose end is not written yet: it is taken back
+    /// when more is read, to be read again in full.
+    pub fn append_unfinished(&mut self, text: &str, line: usize) {
+        self.take_back();
+        if text.is_empty() {
+            return;
+        }
+        let before = (self.entries.len(), self.entries.last().cloned());
+        self.append(text, line);
+        self.before = Some(before);
+    }
+
+    /// Takes back what [`Log::append_unfinished`] read.
+    fn take_back(&mut self) {
+        let Some((count, last)) = self.before.take() else {
+            return;
+        };
+        self.entries.truncate(count);
+        if let (Some(entry), Some(last)) = (self.entries.last_mut(), last) {
+            *entry = last;
+        }
+    }
+
     /// Reads more lines, the first of them `first_line` in the file.
     pub fn append(&mut self, text: &str, first_line: usize) {
+        self.take_back();
         for (i, line) in text.lines().enumerate() {
             let line = line.strip_suffix('\r').unwrap_or(line);
             if line.trim().is_empty() {
@@ -442,24 +514,32 @@ impl Log {
     /// else of the file: how many of each level in each (as
     /// [`Log::counts`]). Only the entries `keep` keeps.
     pub fn histogram(&self, buckets: usize, keep: impl Fn(&Entry) -> bool) -> Vec<[usize; 7]> {
+        let slices = self.slices(buckets);
         let mut out = vec![[0; 7]; buckets.max(1)];
-        let n = out.len();
-        let span = self.span().filter(|(lo, hi)| hi > lo);
-        let total = self.entries.len().max(1);
         for (i, e) in self.entries.iter().enumerate() {
             if !keep(e) {
                 continue;
             }
-            let slot = match (span, e.time) {
-                (Some((lo, hi)), Some(t)) => {
-                    (((t - lo) as f64 / (hi - lo) as f64) * n as f64) as usize
-                }
-                (Some(_), None) => continue,
-                (None, _) => i * n / total,
+            let at = match e.time {
+                _ if !slices.timed => i as i64,
+                Some(t) => t,
+                None => continue,
             };
-            out[slot.min(n - 1)][e.level.map_or(6, Level::index)] += 1;
+            out[slices.of(at)][e.level.map_or(6, Level::index)] += 1;
         }
         out
+    }
+
+    /// The slices of a histogram of `buckets` bars.
+    pub fn slices(&self, buckets: usize) -> Slices {
+        let span = self.span().filter(|(lo, hi)| hi > lo);
+        let (first, last) = span.unwrap_or((0, self.entries.len() as i64 - 1));
+        Slices {
+            timed: span.is_some(),
+            first,
+            last,
+            count: buckets.max(1) as i64,
+        }
     }
 
     /// The patterns of the entries at `indices`, the most frequent first.
@@ -542,6 +622,8 @@ pub struct Tail {
     pub path: PathBuf,
     /// How far it was read.
     pub offset: u64,
+    /// The number of the first line read.
+    pub first: usize,
     /// The number of the next line.
     pub line: usize,
     /// Whether its start was left out, being too long.
@@ -550,33 +632,60 @@ pub struct Tail {
     pending: String,
 }
 
+/// How many lines end in the next `length` bytes of a file, read piece by
+/// piece.
+fn line_ends(file: &mut std::fs::File, length: u64) -> std::io::Result<usize> {
+    let mut left = file.take(length);
+    let mut piece = vec![0; 256 * 1024];
+    let mut count = 0;
+    loop {
+        match left.read(&mut piece) {
+            Ok(0) => return Ok(count),
+            Ok(n) => count += piece[..n].iter().filter(|&&b| b == b'\n').count(),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 impl Tail {
-    /// Reads the file, its last [`MOST_BYTES`] at most: the whole lines.
+    /// Reads the file, its last [`MOST_BYTES`] at most: the whole lines. The
+    /// start of a longer one is gone through too, only to count its lines.
     pub fn open(path: &Path) -> std::io::Result<(Tail, String)> {
         let mut file = std::fs::File::open(path)?;
         let len = file.metadata()?.len();
+        let from = len.saturating_sub(MOST_BYTES);
         let mut tail = Tail {
             path: path.to_path_buf(),
+            offset: len,
+            cut: from > 0,
             ..Tail::default()
         };
-        let text = if len > MOST_BYTES {
-            tail.cut = true;
-            file.seek(SeekFrom::Start(len - MOST_BYTES))?;
-            let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes)?;
+        tail.first = line_ends(&mut file, from)?;
+        let mut bytes = Vec::new();
+        // What is added meanwhile is for `read_new`: not taken twice.
+        file.take(len - from).read_to_end(&mut bytes)?;
+        let mut start = 0;
+        if tail.cut
+            && let Some(end) = bytes.iter().position(|&b| b == b'\n')
+        {
             // From the first whole line.
-            let start = bytes.iter().position(|&b| b == b'\n').map_or(0, |p| p + 1);
-            // The lines before are not counted: numbers start at 0 there.
-            String::from_utf8_lossy(&bytes[start..]).into_owned()
-        } else {
-            let mut bytes = Vec::new();
-            file.read_to_end(&mut bytes)?;
-            String::from_utf8_lossy(&bytes).into_owned()
-        };
-        tail.offset = len;
-        let whole = tail.keep_whole(text);
-        tail.line = whole.lines().count();
+            start = end + 1;
+            tail.first += 1;
+        }
+        let whole = tail.keep_whole(String::from_utf8_lossy(&bytes[start..]).into_owned());
+        tail.line = tail.first + whole.lines().count();
         Ok((tail, whole))
+    }
+
+    /// The last line, when its end is not written yet; else nothing.
+    pub fn unfinished(&self) -> &str {
+        &self.pending
+    }
+
+    /// How many lines the file has, the last one ended or not.
+    pub fn lines(&self) -> usize {
+        self.line + usize::from(!self.pending.is_empty())
     }
 
     /// Keeps the end of a line not yet ended for later; gives the rest.
@@ -784,5 +893,54 @@ mod tests {
         assert!(is_log(Path::new("app.log.1")));
         assert!(is_log(Path::new("logs/server.txt")));
         assert!(!is_log(Path::new("src/logging.rs")));
+    }
+
+    #[test]
+    fn each_slice_holds_the_entries_it_counts() {
+        let every_second: String = (0..50)
+            .map(|s| format!("2024-05-01 12:00:{s:02} INFO tick\n"))
+            .collect();
+        for (text, timed) in [
+            (every_second, true),
+            // Positions: no time, or the same for all.
+            ("one\ntwo\nthree\nfour\nfive\n".to_owned(), false),
+            ("2024-05-01 12:00:00 INFO same\n".repeat(7), false),
+        ] {
+            let log = Log::parse(&text, 0);
+            for buckets in [1, 3, 10, 49, 50, 160] {
+                let slices = log.slices(buckets);
+                assert_eq!(slices.timed, timed);
+                let bars = log.histogram(buckets, |_| true);
+                for (k, bar) in bars.iter().enumerate() {
+                    let (first, last) = slices.period(k);
+                    let held = log.entries.iter().enumerate().filter(|(i, e)| {
+                        let at = if timed { e.time.unwrap() } else { *i as i64 };
+                        (first..=last).contains(&at)
+                    });
+                    assert_eq!(
+                        held.count(),
+                        bar.iter().sum::<usize>(),
+                        "{k} of {buckets}: {text}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_line_not_ended_is_read_again_with_its_end() {
+        let mut log = Log::parse("2024-05-01 12:00:00 ERROR boom\n", 0);
+        // It may go on with the entry before.
+        log.append_unfinished("    at ma", 1);
+        assert_eq!((log.entries.len(), log.entries[0].lines), (1, 2));
+        log.append_unfinished("    at main", 1);
+        assert_eq!((log.entries.len(), log.entries[0].lines), (1, 2));
+        log.append("    at main.rs\nINFO on\n", 1);
+        assert_eq!(log.entries.len(), 2);
+        assert!(log.entries[0].text.ends_with("boom\n    at main.rs"));
+        assert_eq!(log.entries[1].line, 2);
+        log.append_unfinished("INFO la", 3);
+        log.append_unfinished("", 3);
+        assert_eq!(log.entries.len(), 2);
     }
 }

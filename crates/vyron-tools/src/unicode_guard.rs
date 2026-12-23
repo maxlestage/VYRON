@@ -216,7 +216,7 @@ fn window(
         Some(t.pw_refresh),
         |ui| {
             if state.root.is_none() {
-                ui.label(RichText::new(t.dg_no_project).color(colors.text_muted));
+                ui.label(RichText::new(t.tm_no_folder).color(colors.text_muted));
                 return;
             }
             ui.label(

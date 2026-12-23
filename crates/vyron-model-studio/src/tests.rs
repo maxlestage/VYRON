@@ -593,3 +593,238 @@ fn a_new_project_is_chosen_named_and_written() {
         )]
     );
 }
+
+/// A ZIP of these entries, stored as Keras writes them; an entry said to
+/// be compressed only has its method changed.
+fn zip(entries: &[(&str, &[u8], bool)]) -> Vec<u8> {
+    let (mut bytes, mut directory) = (Vec::new(), Vec::new());
+    for (name, data, compressed) in entries {
+        let offset = bytes.len() as u32;
+        // Version, flags, method, date and time, checksum, sizes, name.
+        let mut entry = vec![20, 0, 0, 0, u8::from(*compressed) * 8, 0];
+        entry.extend([0; 8]);
+        entry.extend((data.len() as u32).to_le_bytes());
+        entry.extend((data.len() as u32).to_le_bytes());
+        entry.extend((name.len() as u16).to_le_bytes());
+        entry.extend([0; 2]);
+        bytes.extend(b"PK\x03\x04");
+        bytes.extend(&entry);
+        bytes.extend(name.as_bytes());
+        bytes.extend(*data);
+        directory.extend(b"PK\x01\x02\x14\x00");
+        directory.extend(&entry);
+        directory.extend([0; 10]);
+        directory.extend(offset.to_le_bytes());
+        directory.extend(name.as_bytes());
+    }
+    let start = bytes.len() as u32;
+    let count = (entries.len() as u16).to_le_bytes();
+    bytes.extend(&directory);
+    bytes.extend(b"PK\x05\x06\x00\x00\x00\x00");
+    bytes.extend([count, count].concat());
+    bytes.extend((directory.len() as u32).to_le_bytes());
+    bytes.extend(start.to_le_bytes());
+    bytes.extend([0; 2]);
+    bytes
+}
+
+/// What starts an HDF5 file: its signature and the version of its first
+/// block.
+const HDF5: &[u8] = b"\x89HDF\r\n\x1a\n\x00\x00\x00\x00\x00\x08\x08\x00";
+
+/// A `.keras` file with one more layer in its configuration.
+fn keras(layer: &str, compressed: bool) -> Vec<u8> {
+    let config = format!(
+        r#"{{"module": "keras", "class_name": "Sequential", "config": {{"name": "nora", "layers": [{{"module": "keras.layers", "class_name": "Dense", "config": {{"units": 3, "activation": "relu", "kernel_initializer": {{"module": "keras.initializers", "class_name": "GlorotUniform", "config": {{"seed": null}}, "registered_name": null}}}}, "registered_name": null}}{layer}]}}, "registered_name": null}}"#
+    );
+    zip(&[
+        ("metadata.json", br#"{"keras_version": "3.16.0"}"#, false),
+        ("config.json", config.as_bytes(), compressed),
+        ("model.weights.h5", HDF5, false),
+    ])
+}
+
+const LAMBDA: &str = r#", {"module": "keras.layers", "class_name": "Lambda", "config": {"name": "twice", "function": {"class_name": "__lambda__", "config": {"code": "4wEA"}}}, "registered_name": null}"#;
+
+#[test]
+fn a_keras_file_is_told_as_one_and_its_lambda_only_when_it_holds_one() {
+    let folder = Folder::with(&[]);
+    for (name, bytes) in [
+        ("a.keras", keras("", false)),
+        ("b.keras", keras(LAMBDA, false)),
+        ("c.keras", keras(LAMBDA, true)),
+        ("d.h5", HDF5.to_vec()),
+    ] {
+        write(&folder.0, &format!("models/{name}"), &bytes);
+    }
+    let mut stage = studio(Fake::on(&folder.0));
+    stage.wait(|p| p.view.model.is_some());
+    let not_pytorch = ["PyTorch (zip)", "A pickle", "torch.load"];
+    stage.assert_shows(&["Keras (.keras)", "Data only: loading it runs no code."]);
+    stage.assert_hides(&not_pytorch);
+    stage.assert_hides(&["Lambda"]);
+    stage.click("models/b.keras");
+    stage.wait(|p| !p.view.reading());
+    stage.assert_shows(&["Keras (.keras)", "uses Python code of its own: Lambda."]);
+    stage.assert_hides(&not_pytorch);
+    // A configuration that is not read, or an HDF5 file, may hold one: it is
+    // neither said to be there nor to be absent.
+    for (file, format) in [
+        ("models/c.keras", "Keras (.keras)"),
+        ("models/d.h5", "Keras / HDF5"),
+    ] {
+        stage.click(file);
+        stage.wait(|p| !p.view.reading());
+        stage.assert_shows(&[
+            format,
+            "cannot be told: a Keras model can hold a Lambda layer",
+        ]);
+        stage.assert_hides(&not_pytorch);
+        stage.assert_hides(&["Data only"]);
+    }
+}
+
+#[test]
+fn what_a_keras_file_names_outside_keras_is_told() {
+    let dir = folder("keras");
+    let safety = |name: &str, bytes: &[u8]| {
+        let model = models::inspect(&write(&dir, name, bytes))?;
+        Ok::<_, String>((model.format, model.safety))
+    };
+    let named = |module: &str, class: &str, config: &str| {
+        format!(r#", {{"module": {module}, "class_name": "{class}", "config": {config}}}"#)
+    };
+    // Its own class, a function of an old version (`builtins`), a file it
+    // would fetch, and a command.
+    for (module, class, config, expected) in [
+        (
+            r#""nora.layers""#,
+            "Net",
+            "{}",
+            Safety::KerasCode(vec!["nora.layers.Net".into()]),
+        ),
+        ("null", "Net", "{}", Safety::Data),
+        (
+            r#""builtins""#,
+            "__lambda__",
+            "{}",
+            Safety::KerasCode(vec!["Lambda".into()]),
+        ),
+        (r#""builtins""#, "function", r#""my_loss""#, Safety::Data),
+        (
+            r#""keras.utils""#,
+            "function",
+            r#""get_file""#,
+            Safety::KerasCode(vec!["keras.utils.get_file".into()]),
+        ),
+        (
+            r#""os""#,
+            "function",
+            r#""system""#,
+            Safety::Dangerous(vec!["os.system".into()]),
+        ),
+    ] {
+        let bytes = keras(&named(module, class, config), false);
+        let found = safety("a.keras", &bytes);
+        assert_eq!(found, Ok((models::Format::KerasZip, expected)));
+    }
+    // Known by what it holds, whatever its name; not when a pickle is there.
+    let plain = keras("", false);
+    let found = safety("a.bin", &plain);
+    assert_eq!(found, Ok((models::Format::KerasZip, Safety::Data)));
+    let both = zip(&[
+        ("config.json", b"{}", false),
+        ("a/data.pkl", b"cos\nsystem\n(S'ls'\ntR.", false),
+    ]);
+    let found = safety("b.bin", &both).unwrap();
+    assert_eq!(found.1, Safety::Dangerous(vec!["os.system".into()]));
+    // Not by its name alone: a pointer of Git LFS holds no model.
+    for name in ["a.h5", "b.keras"] {
+        assert!(safety(name, b"version https://git-lfs.github.com/spec/v1\n").is_err());
+    }
+    // An HDF5 file may start with a block of its own.
+    let found = safety("b.h5", &[&[0; 1024], HDF5].concat()).unwrap();
+    assert_eq!(found, (models::Format::Keras, Safety::KerasUnread));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn json_arrays_are_compared_by_example_and_lead_to_their_lines() {
+    let folder = Folder::with(&[
+        (
+            "data/train.json",
+            "[\n  {\n    \"text\": \"one\"\n  },\n  {\n    \"text\": \"two\"\n  },\n  {\n    \"text\": \"\"\n  }\n]\n",
+        ),
+        (
+            "data/valid.json",
+            "[\n  {\n    \"text\": \"three\"\n  }\n]\n",
+        ),
+    ]);
+    let mut stage = studio(Fake::on(&folder.0));
+    stage.click("Data");
+    stage.assert_shows(&["Empty example · 1", "No example in common with valid.json."]);
+    // The empty example starts on the eighth line.
+    click_line(&mut stage, "8");
+    let place = (folder.0.join("data").join("train.json"), 7, 0);
+    assert_eq!(stage.host().places, [place]);
+}
+
+#[test]
+fn the_lines_of_a_check_lead_to_the_file_checked_not_to_the_one_typed_since() {
+    let folder = Folder::with(&[("data/train.jsonl", "{\"text\": \"one\"}\n{broken\n")]);
+    let mut stage = studio(Fake::on(&folder.0));
+    stage.click("Data");
+    let train = folder.0.join("data").join("train.jsonl");
+    let typed = folder.0.join("other.jsonl").display().to_string();
+    stage.write(&train.display().to_string(), &typed);
+    assert_eq!(stage.view().data_path, typed);
+    click_line(&mut stage, "2");
+    assert_eq!(stage.host().places, [(train, 1, 0)]);
+}
+
+#[test]
+fn a_loss_that_becomes_infinite_is_not_said_to_be_nan() {
+    let text = r#"{"log_history": [{"step": 1, "loss": 2.0}, {"step": 2, "loss": Infinity}]}"#;
+    let folder = Folder::with(&[("out/trainer_state.json", text)]);
+    let mut stage = studio(Fake::on(&folder.0));
+    stage.click("Training");
+    stage.assert_shows(&["loss becomes infinite at step 2"]);
+    stage.assert_hides(&["NaN"]);
+}
+
+#[test]
+fn the_note_on_lora_tells_the_share_of_the_weights_that_is_counted() {
+    let shape = ModelStudioState::default().shape;
+    // Without activations: 16 bytes for each parameter trained.
+    let state = models::training(&shape, Training::Lora, 0).extra;
+    let share = state / 16.0 / shape.parameters * 100.0;
+    // Adapters of rank 16, as the LoRA kit makes them, on each layer of
+    // Llama 3.1 8B: q, o, k, v, then the three of its feed-forward network.
+    let sides = 2 * (4096 + 4096) + 2 * (4096 + 1024) + 3 * (4096 + 14336);
+    let real = f64::from(16 * sides * 32) / 8.03e9 * 100.0;
+    assert!((share - real).abs() < 0.05, "{share} {real}");
+    for locale in LOCALES {
+        let note = locale.strings().ms_memory_note.replace(',', ".");
+        assert!(note.contains(&format!(" {share:.1} %")), "{note}");
+    }
+}
+
+#[test]
+fn examples_of_the_same_line_share_one_link() {
+    // Three empty examples on the first line, then one on each of twelve
+    // more: thirteen lines, of which twelve have a link.
+    let mut text = r#"[{"text": ""}, {"text": ""}, {"text": ""}"#.to_owned();
+    text.push_str(&",\n{\"text\": \"\"}".repeat(12));
+    text.push(']');
+    let folder = Folder::with(&[("data/train.json", &text)]);
+    let mut stage = studio(Fake::on(&folder.0));
+    stage.click("Data");
+    let links = |stage: &Stage<ModelStudioState>| {
+        let shown = stage.texts();
+        let at = shown.iter().position(|s| s == "Empty example · 15");
+        shown[at.unwrap() + 1..][..13].to_vec()
+    };
+    let mut expected: Vec<String> = (1..=12).map(|l| l.to_string()).collect();
+    expected.push("…".into());
+    assert_eq!(links(&stage), expected);
+}

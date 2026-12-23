@@ -132,6 +132,14 @@ fn row_of(o: &serde_json::Map<String, serde_json::Value>) -> BTreeMap<String, f6
         .collect()
 }
 
+/// Whether objects follow each other with no comma between them, as in
+/// JSON Lines, whatever ends the lines: in one JSON value, they never do.
+fn one_per_line(text: &str) -> bool {
+    let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+    let mut closed = false;
+    lines.any(|l| std::mem::replace(&mut closed, l.ends_with('}')) && l.starts_with('{'))
+}
+
 /// Reads a run from its text.
 pub fn parse(text: &str, path: &Path) -> Result<Run, String> {
     let ext = path
@@ -165,16 +173,21 @@ pub fn parse(text: &str, path: &Path) -> Result<Run, String> {
                     .collect()
             })
             .collect()
-    } else if fixed.trim_start().starts_with('{') && !fixed.trim().contains("}\n{") {
+    } else if fixed.trim_start().starts_with('{') && !one_per_line(&fixed) {
         let v: serde_json::Value = serde_json::from_str(&fixed).map_err(|e| e.to_string())?;
         // trainer_state.json: its `log_history`.
-        let list = v
-            .get("log_history")
-            .and_then(|l| l.as_array())
-            .ok_or("no log_history")?;
-        list.iter()
-            .filter_map(|e| e.as_object().map(row_of))
-            .collect()
+        let list = v.get("log_history").and_then(|l| l.as_array());
+        match (list, &v) {
+            (Some(list), _) => list
+                .iter()
+                .filter_map(|e| e.as_object().map(row_of))
+                .collect(),
+            // JSON Lines with a single line so far.
+            (None, serde_json::Value::Object(o)) if ext == "jsonl" || ext == "ndjson" => {
+                vec![row_of(o)]
+            }
+            _ => return Err("no log_history".to_owned()),
+        }
     } else {
         fixed
             .lines()
@@ -238,8 +251,15 @@ pub fn is_run(path: &Path) -> bool {
 /// What the curves say.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Finding {
-    /// A metric became NaN or infinite: the training broke at this step.
+    /// A metric became NaN: the training broke at this step.
     NotANumber {
+        /// The metric.
+        series: String,
+        /// The first step.
+        step: f64,
+    },
+    /// A metric became infinite: the training broke at this step.
+    Infinite {
         /// The metric.
         series: String,
         /// The first step.
@@ -286,9 +306,11 @@ pub fn diagnose(run: &Run) -> Vec<Finding> {
     let mut out = Vec::new();
     for s in &run.series {
         if let Some(p) = s.points.iter().find(|p| !p.1.is_finite()) {
-            out.push(Finding::NotANumber {
-                series: s.name.clone(),
-                step: p.0,
+            let (series, step) = (s.name.clone(), p.0);
+            out.push(if p.1.is_nan() {
+                Finding::NotANumber { series, step }
+            } else {
+                Finding::Infinite { series, step }
             });
         }
     }
@@ -448,5 +470,28 @@ mod tests {
         assert!(!is_run(Path::new("data.csv")));
         assert!(is_run(Path::new("train_log.jsonl")));
         assert!(!is_run(Path::new("data/train.jsonl")), "a dataset");
+    }
+
+    #[test]
+    fn reads_a_log_of_one_line_or_with_the_line_ends_of_windows() {
+        let log = Path::new("metrics.jsonl");
+        let text = "{\"step\":1,\"loss\":2.0}\r\n{\"step\":2,\"loss\":1.0}\r\n";
+        let points =
+            |text: &str, path: &Path| parse(text, path).unwrap().train().unwrap().points.clone();
+        assert_eq!(points(text, log), [(1.0, 2.0), (2.0, 1.0)]);
+        // The same under the name some tools give it, and with spaces.
+        assert_eq!(points(text, Path::new("metrics.json")).len(), 2);
+        let spaced = text.replace("\r\n", "  \r\n\r\n");
+        assert_eq!(points(&spaced, log).len(), 2);
+        for end in ["", "\n", "\r\n"] {
+            let first = format!("{{\"step\":1,\"loss\":2.0}}{end}");
+            assert_eq!(points(&first, log), [(1.0, 2.0)], "{end:?}");
+        }
+        // The state of a trainer is still one, and still told when it has no
+        // history.
+        let state = "{\r\n\"global_step\": 4,\r\n\"log_history\": [\r\n{\"step\": 3, \"loss\": 1.5}\r\n]\r\n}\r\n";
+        assert_eq!(points(state, Path::new("trainer_state.json")), [(3.0, 1.5)]);
+        let none = parse("{\"best_metric\": 1.0}", Path::new("trainer_state.json"));
+        assert_eq!(none, Err("no log_history".to_owned()));
     }
 }

@@ -85,7 +85,8 @@ pub fn pull_row(
                 egui::Button::new(t.ai_pull),
             )
             .clicked();
-        if (go || enter) && !o.input.trim().is_empty() {
+        // One at a time: the caller closes its window on a name.
+        if (go || enter) && !o.input.trim().is_empty() && o.work.is_none() {
             pull = Some(o.input.trim().to_owned());
         }
     });
@@ -159,6 +160,9 @@ mod tests {
         });
         stage.draw();
         stage.click("Download");
+        stage.write("mistral:7b", "phi4");
+        stage.key(Key::Enter, Modifiers::NONE);
         assert_eq!(stage.host().asked.len(), 2);
+        assert_eq!(stage.view().input, "phi4", "it is kept for later");
     }
 }

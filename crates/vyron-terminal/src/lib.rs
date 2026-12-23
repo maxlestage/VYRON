@@ -206,6 +206,39 @@ impl Colors {
     }
 }
 
+/// The side of the programs of a terminal, held open.
+#[cfg(target_os = "linux")]
+type Held = std::os::fd::OwnedFd;
+#[cfg(not(target_os = "linux"))]
+type Held = ();
+
+/// Opens a terminal and starts its program.
+///
+/// Under Linux, once nobody holds the side of the programs, reading the
+/// other one fails; the emulator then forgets what it had read and not yet
+/// shown, because the window was reading the screen: a short command seemed
+/// to print nothing. Held open here, there is simply nothing more to read.
+#[cfg(target_os = "linux")]
+fn open(options: &tty::Options, size: Size) -> std::io::Result<(tty::Pty, Held)> {
+    use rustix_openpty::rustix::termios::Winsize;
+    let window = Winsize {
+        ws_row: size.lines,
+        ws_col: size.columns,
+        ws_xpixel: size.columns.saturating_mul(size.cell_width),
+        ws_ypixel: size.lines.saturating_mul(size.cell_height),
+    };
+    let pair = rustix_openpty::openpty(None, Some(&window))?;
+    let held = pair.user.try_clone()?;
+    let pty = tty::from_fd(options, 0, pair.controller, pair.user)?;
+    Ok((pty, held))
+}
+
+/// Opens a terminal and starts its program.
+#[cfg(not(target_os = "linux"))]
+fn open(options: &tty::Options, size: Size) -> std::io::Result<(tty::Pty, Held)> {
+    Ok((tty::new(options, size.window(), 0)?, ()))
+}
+
 /// A shell running in a terminal.
 pub struct Session {
     term: Arc<FairMutex<Emulator>>,
@@ -214,6 +247,8 @@ pub struct Session {
     size: Size,
     exited: Option<Option<i32>>,
     directory: Option<PathBuf>,
+    /// The side of the programs, see [`open`].
+    _held: Held,
 }
 
 impl Session {
@@ -239,7 +274,7 @@ impl Session {
             #[cfg(windows)]
             escape_args: true,
         };
-        let pty = tty::new(&options, size.window(), 0)?;
+        let (pty, held) = open(&options, size)?;
         let (events_tx, events) = channel();
         // The emulator reports while it holds the screen locked; the window
         // may be waiting for that lock while it holds its own. Woken from a
@@ -280,6 +315,7 @@ impl Session {
             size,
             exited: None,
             directory: start.directory.clone(),
+            _held: held,
         })
     }
 
@@ -497,6 +533,44 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[cfg(unix)]
+    #[test]
+    fn what_a_short_command_printed_is_kept_while_the_window_reads_the_screen() {
+        let done = std::env::temp_dir().join(format!("vyron-short-{}", std::process::id()));
+        let _ = std::fs::remove_file(&done);
+        let script = format!("echo bonjour; : > '{}'", done.display());
+        let start = Start {
+            directory: None,
+            shell: Some(("/bin/sh".into(), vec!["-c".into(), script])),
+            history: 100,
+        };
+        let size = Size {
+            columns: 20,
+            lines: 3,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let session = Session::start(&start, size, || {}).unwrap();
+        let patience = std::time::Duration::from_secs(20);
+        {
+            // The window holds the screen from the start to past the end,
+            // which cannot be heard of: the emulator waits for the screen.
+            let _screen = session.lock();
+            let from = std::time::Instant::now();
+            while !done.exists() {
+                assert!(from.elapsed() < patience, "the command has not run");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        let _ = std::fs::remove_file(&done);
+        let from = std::time::Instant::now();
+        while !session.line_text(0).starts_with("bonjour") {
+            assert!(from.elapsed() < patience, "{:?}", session.line_text(0));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
     #[test]
     fn runs_a_shell() {
         let start = Start {

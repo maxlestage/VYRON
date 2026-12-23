@@ -465,11 +465,16 @@ pub fn assistant_turn(
             });
     }
     if turn.text.is_empty() {
-        return turn
+        let asked = turn
             .run
             .as_deref_mut()
             .and_then(|run| crate::agent::review(ui, run, index, t, colors))
             .map(Action::Agent);
+        // A run stopped or failed has no summary; it has a cost.
+        if !writing {
+            usage(ui, turn, price, t, colors);
+        }
+        return asked;
     }
     let len = turn.text.len();
     if turn.blocks.as_ref().is_none_or(|(l, _)| *l != len) {
@@ -510,7 +515,15 @@ pub fn assistant_turn(
     {
         action = Some(Action::Agent(asked));
     }
-    if let (Some((input, output, estimated)), false) = (turn.usage, writing) {
+    if !writing {
+        usage(ui, turn, price, t, colors);
+    }
+    action
+}
+
+/// What an answer used, and what it cost when the price is known.
+fn usage(ui: &mut Ui, turn: &Turn, price: Option<Price>, t: &'static Strings, colors: &Palette) {
+    if let Some((input, output, estimated)) = turn.usage {
         let mut text = format!(
             "{}{input} → {output} tokens",
             if estimated { "≈ " } else { "" }
@@ -530,7 +543,6 @@ pub fn assistant_turn(
         ui.label(RichText::new(text).size(11.0).color(colors.text_muted))
             .on_hover_text(hint);
     }
-    action
 }
 
 /// The price of a model: as the provider gave it with its list, or as it

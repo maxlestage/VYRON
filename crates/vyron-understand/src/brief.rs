@@ -410,9 +410,12 @@ pub fn dependencies(deps: &[Dependency], findings: Option<&Findings>, root: &Pat
             weak.dedup();
             behind.sort();
             behind.dedup();
-            if weak.is_empty() {
+            if !f.vulnerabilities_checked {
+                out.push_str("Vulnerabilities not checked: the service gave no answer.\n");
+            } else if weak.is_empty() {
                 out.push_str("No known vulnerability.\n");
-            } else {
+            }
+            if !weak.is_empty() {
                 out.push_str("Known vulnerabilities:\n");
                 out.push_str(&weak.join("\n"));
                 out.push('\n');
@@ -757,7 +760,14 @@ mod tests {
             text,
             "Cargo.toml (Cargo):\nserde 1.0.100, tempfile 3.1.0 (dev)\nUpdates and vulnerabilities not checked: the Dependency Guardian has not run."
         );
+        // Without an answer about the flaws, nothing is said to be safe.
         let mut f = Findings::default();
+        let text = dependencies(&deps, Some(&f), Path::new("/p"));
+        assert!(text.contains("Vulnerabilities not checked"), "{text}");
+        assert!(!text.contains("No known vulnerability"), "{text}");
+        f.vulnerabilities_checked = true;
+        let text = dependencies(&deps, Some(&f), Path::new("/p"));
+        assert!(text.contains("No known vulnerability."), "{text}");
         f.latest.insert(
             (vyron_deps::Ecosystem::Cargo, "serde".into()),
             "1.0.229".into(),

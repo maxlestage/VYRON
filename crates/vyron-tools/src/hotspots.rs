@@ -199,10 +199,10 @@ fn window(
         colors,
         (vyron_panel::icons::FLAME, t.hs_title, &subtitle),
         (1100.0, 680.0),
-        Some(t.dg_reload),
+        Some(t.pw_refresh),
         |ui| {
             if state.root.is_none() {
-                ui.label(RichText::new(t.dg_no_project).color(colors.text_muted));
+                ui.label(RichText::new(t.tm_no_folder).color(colors.text_muted));
                 return;
             }
             ui.horizontal(|ui| {

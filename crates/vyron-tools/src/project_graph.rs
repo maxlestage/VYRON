@@ -3,7 +3,7 @@
 
 use egui::{Color32, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, Ui, Vec2, vec2};
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::host::Host;
@@ -324,10 +324,10 @@ fn window(
         colors,
         (vyron_panel::icons::GRAPH, t.pg_title, &subtitle),
         (1180.0, 700.0),
-        Some(t.dg_reload),
+        Some(t.pw_refresh),
         |ui| {
             if g.root.is_none() {
-                ui.label(RichText::new(t.dg_no_project).color(colors.text_muted));
+                ui.label(RichText::new(t.tm_no_folder).color(colors.text_muted));
                 return;
             }
             if g.reading() {
@@ -400,6 +400,16 @@ fn window(
         ctx.request_repaint();
     }
     closed
+}
+
+/// A file or a folder as it is written: the folder at the root of the
+/// project has an empty path.
+fn place(path: &Path, t: &Strings) -> String {
+    if path.as_os_str().is_empty() {
+        t.rw_root.to_owned()
+    } else {
+        path.display().to_string()
+    }
 }
 
 /// The drawing: links, then dots, then names.
@@ -557,7 +567,10 @@ fn canvas(
                     .components()
                     .map(|c| c.as_os_str().to_string_lossy().into_owned())
                     .collect();
-                parts[parts.len().saturating_sub(2)..].join("/")
+                match parts.as_slice() {
+                    [] => t.rw_root.to_owned(),
+                    all => all[all.len().saturating_sub(2)..].join("/"),
+                }
             } else {
                 node.file
                     .file_name()
@@ -582,7 +595,7 @@ fn canvas(
         response
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .on_hover_ui_at_pointer(|ui| {
-                ui.label(RichText::new(node.file.display().to_string()).strong());
+                ui.label(RichText::new(place(&node.file, t)).strong());
                 ui.label(fill(t.pg_lines, &[&node.lines]));
             });
     }
@@ -613,7 +626,7 @@ fn side_panel(
         .id_salt("vyron-graph-side")
         .auto_shrink([false, false])
         .show(ui, |ui| {
-            let name = |i: usize| layout.graph.nodes[i].file.display().to_string();
+            let name = |i: usize| place(&layout.graph.nodes[i].file, t);
             match g.selected {
                 Some(s) => {
                     ui.label(RichText::new(name(s)).strong());
@@ -686,11 +699,10 @@ fn side_panel(
                     ui.add_space(4.0);
                     ui.horizontal_wrapped(|ui| {
                         for &i in c {
-                            let n = layout.graph.nodes[i]
-                                .file
-                                .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_default();
+                            let n = layout.graph.nodes[i].file.file_name().map_or_else(
+                                || t.rw_root.to_owned(),
+                                |n| n.to_string_lossy().into_owned(),
+                            );
                             if chip(ui, &n, colors.error, colors)
                                 .interact(Sense::click())
                                 .clicked()
@@ -785,5 +797,26 @@ mod tests {
         stage.assert_shows(&["3 lines", "Uses (0)", "Used by (2)", "app", "tools"]);
         stage.click("Files");
         stage.assert_shows(&["4 files · 4 links"]);
+    }
+
+    #[test]
+    fn the_folder_at_the_root_has_a_name() {
+        let folder = Folder::with(&[
+            ("main.py", "import shop.cart\n"),
+            ("shop/cart.py", "import main\n"),
+        ]);
+        let mut stage = Stage::<GraphState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.layout.is_some());
+        stage.click("Folders");
+        // In the drawing, and in the circle both folders make.
+        let named = |stage: &Stage<GraphState>| {
+            let texts = stage.texts();
+            texts.iter().filter(|text| *text == "(root)").count()
+        };
+        stage.assert_shows(&["2 folders · 2 links", "Cycles (1)"]);
+        assert_eq!(named(&stage), 2, "{:?}", stage.texts());
+        stage.write("Find a file…", "shop");
+        stage.assert_shows(&["Uses (1)", "Used by (1)"]);
+        assert_eq!(named(&stage), 4, "{:?}", stage.texts());
     }
 }

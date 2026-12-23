@@ -395,6 +395,14 @@ fn has_version(value: &str) -> bool {
         .any(|w| w.chars().next().is_some_and(|c| c.is_ascii_digit()))
 }
 
+/// The headers that say what a site runs on.
+const TELLING: [&str; 4] = [
+    "X-Powered-By",
+    "X-AspNet-Version",
+    "X-AspNetMvc-Version",
+    "X-Generator",
+];
+
 /// The checks of a page.
 pub fn analyse(page: Page, redirect: Redirect) -> Report {
     let mut checks = Vec::new();
@@ -559,19 +567,8 @@ pub fn analyse(page: Page, redirect: Redirect) -> Report {
     {
         disclosed.push(format!("Server: {v}"));
     }
-    for h in [
-        "x-powered-by",
-        "x-aspnet-version",
-        "x-aspnetmvc-version",
-        "x-generator",
-    ] {
-        if let Some(v) = page.header(h) {
-            let name = match h {
-                "x-powered-by" => "X-Powered-By",
-                "x-aspnet-version" => "X-AspNet-Version",
-                "x-aspnetmvc-version" => "X-AspNetMvc-Version",
-                _ => "X-Generator",
-            };
+    for name in TELLING {
+        if let Some(v) = page.header(name) {
             disclosed.push(format!("{name}: {v}"));
         }
     }
@@ -680,66 +677,87 @@ pub fn wanted(report: &Report) -> Vec<(&'static str, &'static str)> {
     out
 }
 
-/// The configuration that adds the missing headers, for a server.
+/// The configuration that fixes what failed, for a server; empty when it
+/// has nothing to add.
 pub fn snippet(report: &Report, server: Server) -> String {
     let headers = wanted(report);
-    let disclosure = report
-        .failed()
-        .any(|c| c.id == "disclosure" || c.id == "cookie" || c.id == "redirect");
-    let mut out = String::new();
+    let failed = |id: &str| report.failed().any(|c| c.id == id);
+    let disclosure = failed("disclosure");
+    let lines = |line: fn(&str, &str) -> String| -> String {
+        headers.iter().map(|(k, v)| line(k, v)).collect()
+    };
+    // The frame of a configuration is written only around something.
+    let framed = |start: &str, inside: String, end: &str| {
+        if inside.is_empty() {
+            inside
+        } else {
+            format!("{start}{inside}{end}")
+        }
+    };
     match server {
         Server::Nginx => {
-            out.push_str("# In the server { } block\n");
-            for (k, v) in &headers {
-                out.push_str(&format!("add_header {k} \"{v}\" always;\n"));
+            let mut inside = lines(|k, v| format!("add_header {k} \"{v}\" always;\n"));
+            // Its own version, and what the application behind it says.
+            if report.page.header("server").is_some_and(has_version) {
+                inside.push_str("server_tokens off;\n");
             }
-            if disclosure {
-                out.push_str("server_tokens off;\n");
+            for name in TELLING {
+                if report.page.header(name).is_some() {
+                    inside.push_str(&format!(
+                        "proxy_hide_header {name};\nfastcgi_hide_header {name};\n"
+                    ));
+                }
             }
-            if report.redirect != Redirect::ToHttps && report.redirect != Redirect::Unknown {
-                out.push_str("\n# A server { listen 80; } block that sends to HTTPS\nreturn 301 https://$host$request_uri;\n");
+            let mut out = framed("# In the server { } block\n", inside, "");
+            if failed("redirect") {
+                if !out.is_empty() {
+                    out.push('\n');
+                }
+                out.push_str("# A server { listen 80; } block that sends to HTTPS\nreturn 301 https://$host$request_uri;\n");
             }
+            out
         }
         Server::Apache => {
-            out.push_str("# In .htaccess or the <VirtualHost> (mod_headers)\n");
-            for (k, v) in &headers {
-                out.push_str(&format!("Header always set {k} \"{v}\"\n"));
-            }
+            let mut inside = lines(|k, v| format!("Header always set {k} \"{v}\"\n"));
             if disclosure {
-                out.push_str(
+                inside.push_str(
                     "Header always unset X-Powered-By\nServerTokens Prod\nServerSignature Off\n",
                 );
             }
+            framed(
+                "# In .htaccess or the <VirtualHost> (mod_headers)\n",
+                inside,
+                "",
+            )
         }
         Server::Caddy => {
-            out.push_str("# In the site block of the Caddyfile\nheader {\n");
-            for (k, v) in &headers {
-                out.push_str(&format!("\t{k} \"{v}\"\n"));
-            }
+            let mut inside = lines(|k, v| format!("\t{k} \"{v}\"\n"));
             if disclosure {
-                out.push_str("\t-Server\n\t-X-Powered-By\n");
+                inside.push_str("\t-Server\n\t-X-Powered-By\n");
             }
-            out.push_str("}\n");
+            framed(
+                "# In the site block of the Caddyfile\nheader {\n",
+                inside,
+                "}\n",
+            )
         }
         Server::Express => {
-            out.push_str(
-                "// npm install helmet\nimport helmet from \"helmet\";\n\napp.use(helmet());\n",
-            );
+            let mut out = String::new();
+            if !headers.is_empty() {
+                out.push_str(
+                    "// npm install helmet\nimport helmet from \"helmet\";\n\napp.use(helmet());\n",
+                );
+            }
             if disclosure {
                 out.push_str("app.disable(\"x-powered-by\");\n");
             }
-            if report.failed().any(|c| c.id == "cookie") {
+            if failed("cookie") {
                 out.push_str("// Cookies: { secure: true, httpOnly: true, sameSite: \"lax\" }\n");
             }
+            out
         }
-        Server::HeadersFile => {
-            out.push_str("/*\n");
-            for (k, v) in &headers {
-                out.push_str(&format!("  {k}: {v}\n"));
-            }
-        }
+        Server::HeadersFile => framed("/*\n", lines(|k, v| format!("  {k}: {v}\n")), ""),
     }
-    out
 }
 
 #[cfg(test)]
@@ -848,6 +866,77 @@ mod tests {
         assert!(nginx.contains("return 301 https://$host$request_uri;"));
         assert!(snippet(&r, Server::Express).contains("app.disable(\"x-powered-by\");"));
         assert_eq!(Server::of(&r.page), Server::Nginx);
+    }
+
+    /// What a site with every header sends, and these ones too.
+    fn complete(more: &[(&str, &str)]) -> Report {
+        let mut headers = vec![
+            ("Strict-Transport-Security", "max-age=63072000"),
+            (
+                "Content-Security-Policy",
+                "default-src 'self'; frame-ancestors 'none'",
+            ),
+            ("X-Content-Type-Options", "nosniff"),
+            ("Referrer-Policy", "no-referrer"),
+            ("Permissions-Policy", "camera=()"),
+            ("Cross-Origin-Opener-Policy", "same-origin"),
+        ];
+        headers.extend_from_slice(more);
+        analyse(page("https://example.com/", &headers), Redirect::ToHttps)
+    }
+
+    #[test]
+    fn a_site_with_nothing_to_add_has_no_configuration() {
+        let mut r = complete(&[]);
+        // A closed HTTP address is as good as one that sends to HTTPS.
+        for redirect in [Redirect::ToHttps, Redirect::Closed] {
+            r = analyse(r.page, redirect.clone());
+            assert!(r.failed().next().is_none());
+            for server in Server::ALL {
+                assert_eq!(snippet(&r, server), "", "{server:?}, {redirect:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_version_given_away_is_the_only_reason_to_hide_it() {
+        let r = complete(&[("Server", "nginx/1.18.0")]);
+        assert_eq!(
+            snippet(&r, Server::Nginx),
+            "# In the server { } block\nserver_tokens off;\n"
+        );
+        assert!(snippet(&r, Server::Apache).contains("ServerTokens Prod\n"));
+        assert!(snippet(&r, Server::Caddy).contains("\t-Server\n"));
+        assert_eq!(snippet(&r, Server::HeadersFile), "");
+
+        // Its own version is not said: only the application behind it is.
+        let r = complete(&[("Server", "nginx"), ("X-Powered-By", "PHP/8.1.2")]);
+        assert_eq!(
+            snippet(&r, Server::Nginx),
+            "# In the server { } block\nproxy_hide_header X-Powered-By;\nfastcgi_hide_header X-Powered-By;\n"
+        );
+
+        // A cookie is put right by the application, not by these servers.
+        let r = complete(&[("Set-Cookie", "theme=dark; Secure; SameSite=Lax")]);
+        for server in [
+            Server::Nginx,
+            Server::Apache,
+            Server::Caddy,
+            Server::HeadersFile,
+        ] {
+            assert_eq!(snippet(&r, server), "", "{server:?}");
+        }
+        assert_eq!(
+            snippet(&r, Server::Express),
+            "// Cookies: { secure: true, httpOnly: true, sameSite: \"lax\" }\n"
+        );
+
+        // Nor does it hide a version to send HTTP to HTTPS.
+        let r = analyse(r.page, Redirect::Stays(200));
+        assert_eq!(
+            snippet(&r, Server::Nginx),
+            "# A server { listen 80; } block that sends to HTTPS\nreturn 301 https://$host$request_uri;\n"
+        );
     }
 
     #[test]

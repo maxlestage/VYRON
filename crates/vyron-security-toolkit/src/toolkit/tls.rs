@@ -196,10 +196,43 @@ fn provider() -> Arc<CryptoProvider> {
         .unwrap_or_else(|| Arc::new(rustls::crypto::aws_lc_rs::default_provider()))
 }
 
+/// An error of the connection, in the words that `Strings::plain` knows:
+/// each system has its own for the same cause.
+fn cause(e: &std::io::Error) -> String {
+    use std::io::ErrorKind;
+    match e.kind() {
+        ErrorKind::ConnectionRefused => "Connection refused".into(),
+        ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe => {
+            "Connection reset by peer".into()
+        }
+        // What a read that waited too long gives on Unix is `WouldBlock`.
+        ErrorKind::TimedOut | ErrorKind::WouldBlock => "connection timed out".into(),
+        ErrorKind::HostUnreachable | ErrorKind::NetworkUnreachable | ErrorKind::NetworkDown => {
+            "Network is unreachable".into()
+        }
+        _ => e.to_string(),
+    }
+}
+
+/// Whether an error of [`check`] means that the server answered, but that no
+/// TLS connection could be agreed with it: the words of rustls, and those of
+/// a server that hangs up.
+pub fn not_agreed(error: &str) -> bool {
+    [
+        "received corrupt message",
+        "received fatal alert",
+        "peer ",
+        "unexpected end of file",
+    ]
+    .iter()
+    .any(|words| error.starts_with(words))
+}
+
 fn address(host: &str, port: u16) -> Result<SocketAddr, String> {
     let addrs: Vec<SocketAddr> = (host, port)
         .to_socket_addrs()
-        .map_err(|e| e.to_string())?
+        // The same words on every system, for `Strings::plain`.
+        .map_err(|e| format!("failed to lookup address information: {e}"))?
         .collect();
     addrs
         .iter()
@@ -218,7 +251,7 @@ fn handshake(
 ) -> Result<StreamOwned<ClientConnection, TcpStream>, String> {
     let name = ServerName::try_from(host.to_owned()).map_err(|e| e.to_string())?;
     let conn = ClientConnection::new(Arc::new(config), name).map_err(|e| e.to_string())?;
-    let sock = TcpStream::connect_timeout(&to, timeout).map_err(|e| e.to_string())?;
+    let sock = TcpStream::connect_timeout(&to, timeout).map_err(|e| cause(&e))?;
     let _ = sock.set_read_timeout(Some(timeout));
     let _ = sock.set_write_timeout(Some(timeout));
     let mut stream = StreamOwned::new(conn, sock);
@@ -226,7 +259,7 @@ fn handshake(
         stream
             .conn
             .complete_io(&mut stream.sock)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| cause(&e))?;
     }
     Ok(stream)
 }

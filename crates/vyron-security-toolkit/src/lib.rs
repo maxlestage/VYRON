@@ -16,7 +16,7 @@ pub mod toolkit;
 #[path = "../../vyron-panel/tests/stage/mod.rs"]
 mod stage;
 
-use egui::{Color32, Frame, Margin, RichText, ScrollArea, Ui};
+use egui::{Color32, Frame, Id, Margin, RichText, ScrollArea, Ui};
 use std::net::IpAddr;
 use std::time::Duration;
 use toolkit::{Finding, Level, dns, hashes, keys, mail, passwords, ports, subdomains, tls, traces};
@@ -86,7 +86,7 @@ pub struct ToolkitState {
     pub reveal: bool,
     /// How many times it leaked, for its SHA-1.
     pub pwned: Option<(String, Result<u64, String>)>,
-    /// A password made at random.
+    /// A password made at random: kept in memory only, like the one typed.
     pub generated: String,
     /// Its length.
     pub length: usize,
@@ -325,6 +325,21 @@ pub fn warning_text(t: &Strings, id: &str) -> &'static str {
     }
 }
 
+/// Why a check failed, in the language of the interface.
+fn failure_text(t: &Strings, error: &str) -> String {
+    let unknown = [": NXDOMAIN", ": no address"];
+    if let Some(host) = unknown.iter().find_map(|end| error.strip_suffix(end)) {
+        return fill(t.tk_unknown_host, &[&host]);
+    }
+    if tls::not_agreed(error) {
+        return fill(t.tk_tls_not_agreed, &[&error]);
+    }
+    // One cause a line: the names under a domain are asked of two places.
+    let mut causes: Vec<String> = error.lines().map(|line| t.plain(line)).collect();
+    causes.dedup();
+    fill(t.tk_failed, &[&causes.join("\n")])
+}
+
 /// A time, in words: `3 hours`, `centuries`.
 pub fn duration_text(t: &Strings, seconds: f64) -> String {
     let units: [(f64, &str); 5] = [
@@ -505,6 +520,12 @@ pub fn report(s: &ToolkitState, t: &Strings) -> String {
         }
         Tab::Traces => {
             if let Some((name, r)) = &s.traces_report {
+                // A pasted log has no file to name.
+                let name = if name.is_empty() {
+                    t.tk_traces_pasted
+                } else {
+                    name
+                };
                 out.push_str(&format!("# {} — {name}\n\n", t.tk_tab_traces));
                 out.push_str(&fill(
                     t.tk_traces_read,
@@ -622,6 +643,10 @@ fn given<T>(ended: Ended<Result<T, String>>, app: &dyn Host, tab: &str) -> Resul
     task::done_or(ended, &fill(app.strings().task_lost, &[&tab]))
 }
 
+/// The field of the password, and the one of the keys.
+const PASSWORD_FIELD: &str = "vyron-toolkit-password";
+const KEYS_FIELD: &str = "vyron-toolkit-keys-text";
+
 #[derive(Default)]
 struct Asked {
     scan: bool,
@@ -650,6 +675,24 @@ impl ToolkitState {
         self.focus = true;
         if self.target.is_empty() && !site.trim().is_empty() {
             self.target = toolkit::host_of(site);
+        }
+    }
+
+    /// Forgets the passwords and the keys, which may be private, and what
+    /// was read from them.
+    fn forget_secrets(&mut self, ctx: &egui::Context) {
+        self.password.clear();
+        self.generated.clear();
+        self.pwned = None;
+        self.pwned_job = None;
+        self.keys.clear();
+        self.key_items.clear();
+        if self.tab == Tab::Keys {
+            self.ai = None;
+        }
+        // Their fields keep what was typed, for undo.
+        for field in [PASSWORD_FIELD, KEYS_FIELD] {
+            egui::text_edit::TextEditState::default().store(ctx, Id::unique(field));
         }
     }
 
@@ -1001,7 +1044,7 @@ pub fn window(
     }
     if let Some(text) = asked.copy {
         ctx.copy_text(text);
-        host.say(vyron_core::log::Level::Info, t.ws_copied.to_owned());
+        host.say(vyron_core::log::Level::Info, t.gm_copied.to_owned());
     }
     if asked.report {
         let text = report(&*state, t);
@@ -1018,15 +1061,13 @@ pub fn window(
     if header.close {
         let s = &mut *state;
         s.open = false;
-        // The password is not kept once the window is closed.
-        s.password.clear();
-        s.pwned = None;
-        // Nor the keys, which may be private.
-        s.keys.clear();
-        s.key_items.clear();
         if let Some(job) = &mut s.ai {
             job.stop();
         }
+    }
+    // Whatever closed it: the cross, Escape, or a text opened in the editor.
+    if !state.open {
+        state.forget_secrets(ctx);
     }
     header.close
 }
@@ -1064,6 +1105,22 @@ fn target_row(
         }
     });
     go
+}
+
+/// The button of a tab that asks about a domain. An address is not one:
+/// said beside it, as Enter in the field does nothing either.
+fn domain_button(ui: &mut Ui, host: &str, label: &str, t: &Strings, colors: &Palette) -> bool {
+    let address = host.parse::<IpAddr>().is_ok();
+    let clicked = ui
+        .add_enabled(
+            toolkit::valid_host(host) && !address,
+            egui::Button::new(format!("{}  {label}", vyron_panel::icons::SEARCH)),
+        )
+        .clicked();
+    if address {
+        ui.label(RichText::new(t.tk_needs_domain).color(colors.warning));
+    }
+    clicked
 }
 
 /// The findings, each with its advice.
@@ -1288,7 +1345,7 @@ fn tls_tab(
         .show(ui, |ui| {
             match result {
                 Err(e) => {
-                    ui.label(RichText::new(e).color(colors.error));
+                    ui.label(RichText::new(failure_text(t, e)).color(colors.error));
                 }
                 Ok(r) => {
                     ui.add_space(4.0);
@@ -1386,11 +1443,7 @@ fn dns_tab(
             vyron_panel::spinner::spinner(ui);
             false
         } else {
-            ui.add_enabled(
-                toolkit::valid_host(&s.host()),
-                egui::Button::new(format!("{}  {}", vyron_panel::icons::SEARCH, t.tk_check)),
-            )
-            .clicked()
+            domain_button(ui, &s.host(), t.tk_check, t, colors)
         }
     });
     if go && !running {
@@ -1403,7 +1456,7 @@ fn dns_tab(
         .show(ui, |ui| {
             match result {
                 Err(e) => {
-                    ui.label(RichText::new(e).color(colors.error));
+                    ui.label(RichText::new(failure_text(t, e)).color(colors.error));
                 }
                 Ok(d) => {
                     egui::Grid::new("vyron-toolkit-dns-grid")
@@ -1466,11 +1519,7 @@ fn names_tab(
             ui.label(RichText::new(t.tk_searching).color(colors.text_muted));
             false
         } else {
-            ui.add_enabled(
-                toolkit::valid_host(&s.host()),
-                egui::Button::new(format!("{}  {}", vyron_panel::icons::SEARCH, t.tk_find)),
-            )
-            .clicked()
+            domain_button(ui, &s.host(), t.tk_find, t, colors)
         }
     });
     if go && !running {
@@ -1479,7 +1528,7 @@ fn names_tab(
     let Some(result) = &s.names else { return };
     match result {
         Err(e) => {
-            ui.label(RichText::new(e).color(colors.error));
+            ui.label(RichText::new(failure_text(t, e)).color(colors.error));
         }
         Ok(names) => {
             let live = names.iter().filter(|(_, ips)| !ips.is_empty()).count();
@@ -1535,6 +1584,7 @@ fn passwords_tab(
     ui.horizontal(|ui| {
         let r = ui.add(
             egui::TextEdit::singleline(&mut s.password)
+                .id(Id::unique(PASSWORD_FIELD))
                 .password(!s.reveal)
                 .hint_text(t.tk_pw_hint)
                 .desired_width(340.0),
@@ -1605,7 +1655,7 @@ fn passwords_tab(
                     );
                 }
                 Err(e) => {
-                    ui.label(RichText::new(e).color(colors.error));
+                    ui.label(RichText::new(failure_text(t, e)).color(colors.error));
                 }
             }
         }
@@ -1678,6 +1728,8 @@ fn hashes_tab(
                 t.tk_hash_jwt
             } else if g.for_passwords {
                 t.tk_hash_strong
+            } else if g.salted {
+                t.tk_hash_salted
             } else {
                 t.tk_hash_weak
             };
@@ -1756,13 +1808,14 @@ fn hashes_tab(
 }
 
 /// A pasted text, in a box that grows with it.
-fn paste_box(ui: &mut Ui, text: &mut String, hint: &str, focus: bool) -> bool {
+fn paste_box(ui: &mut Ui, id: &str, text: &mut String, hint: &str, focus: bool) -> bool {
     let r = ScrollArea::vertical()
         .id_salt(hint)
         .max_height(170.0)
         .show(ui, |ui| {
             ui.add(
                 egui::TextEdit::multiline(text)
+                    .id(Id::unique(id))
                     .hint_text(hint)
                     .font(egui::TextStyle::Monospace)
                     .desired_rows(6)
@@ -1785,7 +1838,13 @@ fn mail_tab(
 ) {
     intro(ui, t.tk_mail_intro, colors);
     let focus = std::mem::take(&mut s.focus);
-    if paste_box(ui, &mut s.mail, t.tk_mail_hint, focus) {
+    if paste_box(
+        ui,
+        "vyron-toolkit-mail-text",
+        &mut s.mail,
+        t.tk_mail_hint,
+        focus,
+    ) {
         s.headers = mail::parse(&s.mail);
         s.ai = None;
     }
@@ -1890,7 +1949,7 @@ fn keys_tab(
         asked.keys_file = true;
     }
     let focus = std::mem::take(&mut s.focus);
-    if paste_box(ui, &mut s.keys, t.tk_keys_hint, focus) {
+    if paste_box(ui, KEYS_FIELD, &mut s.keys, t.tk_keys_hint, focus) {
         s.key_items = keys::parse(&s.keys);
         s.ai = None;
     }
@@ -1989,7 +2048,13 @@ fn traces_tab(
         }
     });
     let focus = std::mem::take(&mut s.focus);
-    if paste_box(ui, &mut s.traces, t.tk_traces_hint, focus) {
+    if paste_box(
+        ui,
+        "vyron-toolkit-traces-text",
+        &mut s.traces,
+        t.tk_traces_hint,
+        focus,
+    ) {
         s.ai = None;
         s.traces_report =
             (!s.traces.trim().is_empty()).then(|| (String::new(), traces::analyse(&s.traces)));
@@ -2039,12 +2104,10 @@ fn traces_tab(
                         }
                         ui.end_row();
                         for src in r.sources.iter().take(50) {
-                            let worry = if src.failures >= 5 && !src.accepted.is_empty() {
-                                colors.error
-                            } else if src.score() >= 10 {
-                                colors.warning
-                            } else {
-                                colors.text
+                            let worry = match src.worry() {
+                                Level::Bad => colors.error,
+                                Level::Warn => colors.warning,
+                                _ => colors.text,
                             };
                             let ip = ui.label(RichText::new(&src.ip).monospace().color(worry));
                             if let Some(tool) = &src.scanner {

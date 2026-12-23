@@ -1554,6 +1554,13 @@ pub struct Strings {
     pub tk_unknown_host: &'static str,
     /// The host typed is not one.
     pub tk_invalid_target: &'static str,
+    /// The host typed is an address, where a domain is needed.
+    pub tk_needs_domain: &'static str,
+    /// A check failed; the placeholder is why.
+    pub tk_failed: &'static str,
+    /// The server answered without agreeing to TLS; the placeholder is the
+    /// technical reason.
+    pub tk_tls_not_agreed: &'static str,
     /// Level.
     pub tk_bad: &'static str,
     /// Level.
@@ -1833,6 +1840,8 @@ pub struct Strings {
     /// Advice.
     pub tk_hash_weak: &'static str,
     /// Advice.
+    pub tk_hash_salted: &'static str,
+    /// Advice.
     pub tk_hash_jwt: &'static str,
     /// Tab.
     pub tk_tab_mail: &'static str,
@@ -1944,6 +1953,8 @@ pub struct Strings {
     pub tk_traces_reading: &'static str,
     /// Nothing understood.
     pub tk_traces_none: &'static str,
+    /// What a report calls a log that was pasted, not opened.
+    pub tk_traces_pasted: &'static str,
     /// Summary: {} lines read, {} login lines, {} web requests.
     pub tk_traces_read: &'static str,
     /// Title of the list of addresses.
@@ -2058,6 +2069,10 @@ pub struct Strings {
     pub ms_safe_dangerous: &'static str,
     /// Safety: pickle not read entirely.
     pub ms_safe_unread: &'static str,
+    /// Safety: a Keras model with the code {}.
+    pub ms_safe_keras_code: &'static str,
+    /// Safety: a Keras model whose layers are not read.
+    pub ms_safe_keras_unread: &'static str,
     /// Advice about pickle files.
     pub ms_pickle_advice: &'static str,
     /// Stat: format.
@@ -2204,6 +2219,8 @@ pub struct Strings {
     pub ms_read: &'static str,
     /// Finding: NaN in {} at step {}.
     pub ms_r_nan: &'static str,
+    /// Finding: infinite in {} at step {}.
+    pub ms_r_infinite: &'static str,
     /// Finding: overfitting, best at step {} ({}), now {}.
     pub ms_r_overfitting: &'static str,
     /// Finding: loss diverges from {} to {}.
@@ -3252,6 +3269,8 @@ pub struct Strings {
     pub rx_flag_x: &'static str,
     /// Copies the code.
     pub rx_copy: &'static str,
+    /// JavaScript cannot say this part of the pattern.
+    pub rx_no_js: &'static str,
     /// Puts the pattern in the search bar of the file.
     pub rx_use_find: &'static str,
     /// What syntax it is.
@@ -3478,6 +3497,8 @@ pub struct Strings {
     pub po_memory_chart: &'static str,
     /// In an empty chart.
     pub po_waiting: &'static str,
+    /// In the chart of a run that ended before it could be drawn.
+    pub po_too_short: &'static str,
     /// Tooltip of a chart: time, value, processes.
     pub po_at: &'static str,
     /// Title of the table of the heaviest processes.
@@ -4388,6 +4409,8 @@ pub struct Strings {
     pub pt_free_from: &'static str,
     /// Port Monitor: {} is free (copied).
     pub pt_is_free: &'static str,
+    /// Port Monitor: no port is free from this one.
+    pub pt_none_free: &'static str,
     /// Port Monitor: section of the ports asked for.
     pub pt_wanted: &'static str,
     /// Port Monitor: the port asked for is free.
@@ -4420,6 +4443,8 @@ pub struct Strings {
     pub db_read_only_why: &'static str,
     /// Database Studio: a write was refused.
     pub db_read_only_blocks: &'static str,
+    /// Database Studio: a filter held several statements.
+    pub db_filter_one: &'static str,
     /// Database Studio: what it does.
     pub db_intro: &'static str,
     /// Database Studio: nothing found in the project.
@@ -5092,7 +5117,7 @@ pub struct Strings {
     pub tm_intro: &'static str,
     /// Threat Model: subtitle; {} files read, {} routes, {} sensitive files.
     pub tm_summary: &'static str,
-    /// Threat Model: no folder is open.
+    /// A tool that reads a project: no folder is open.
     pub tm_no_folder: &'static str,
     /// Threat Model: the button that reads the project and asks the model.
     pub tm_build: &'static str,
@@ -5146,6 +5171,9 @@ pub struct Strings {
     pub dg_sbom_written: &'static str,
     /// Dependency Guardian: {} = file, {} components, written before any check.
     pub dg_sbom_unchecked: &'static str,
+    /// Dependency Guardian: {} = file, {} components, written after a check
+    /// that got no answer about the vulnerabilities.
+    pub dg_sbom_unanswered: &'static str,
     /// Title of Game Studio.
     pub gm_title: &'static str,
     /// What Game Studio does.

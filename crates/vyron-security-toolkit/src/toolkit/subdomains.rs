@@ -50,12 +50,12 @@ pub fn parse_certspotter(json: &str, domain: &str) -> Vec<String> {
 }
 
 /// The names under a domain, from crt.sh, or Cert Spotter when crt.sh
-/// does not answer.
+/// does not answer. When neither does, why, a line for each.
 pub fn find(domain: &str) -> Result<Vec<String>, String> {
     let d = domain.trim().trim_end_matches('.').to_ascii_lowercase();
     match from_crtsh(&d) {
         Ok(names) => Ok(names),
-        Err(first) => from_certspotter(&d).map_err(|second| format!("{first}; {second}")),
+        Err(first) => from_certspotter(&d).map_err(|second| format!("{first}\n{second}")),
     }
 }
 

@@ -318,7 +318,7 @@ fn window(
     if header.close {
         me.open = false;
     }
-    false
+    header.close
 }
 
 enum Action {
@@ -1173,5 +1173,13 @@ const CONCURRENCY_DATA = [
         std::fs::write(folder.0.join("Cargo.toml"), "[workspace]\n").unwrap();
         stage.click("Last report");
         stage.assert_hides(&["this folder has no Cargo.toml"]);
+    }
+
+    #[test]
+    fn closing_gives_the_keyboard_back_to_the_editor() {
+        let mut stage = Stage::<BuildFlowState>::open(Fake::default());
+        stage.key(egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(!stage.view().is_open());
+        assert!(stage.closed(), "the window is told");
     }
 }

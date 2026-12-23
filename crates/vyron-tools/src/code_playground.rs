@@ -5,7 +5,7 @@ use crate::playground::{self, Ended, Outcome};
 use egui::text::LayoutJob;
 use egui::{Color32, Frame, Key, Margin, Modifiers, RichText, ScrollArea, Ui};
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use vyron_core::i18n::fill;
 use vyron_core::{Language, Strings};
@@ -26,6 +26,8 @@ const KEPT_RUNS: usize = 8;
 pub struct Run {
     /// The language.
     pub language: Language,
+    /// The name of the program started for it.
+    pub program: String,
     /// What it gave.
     pub outcome: Outcome,
 }
@@ -51,7 +53,8 @@ pub struct PlaygroundState {
     /// When the code last changed (the time of egui), for running as you
     /// type.
     edited_at: Option<f64>,
-    job: Option<(Task<Outcome>, Language)>,
+    /// The run going on, its language and its program.
+    job: Option<(Task<Outcome>, Language, String)>,
 }
 
 impl Default for PlaygroundState {
@@ -78,11 +81,8 @@ impl PlaygroundState {
     }
 
     /// The last run of the language shown.
-    pub fn last(&self) -> Option<&Outcome> {
-        self.runs
-            .iter()
-            .find(|r| r.language == self.language)
-            .map(|r| &r.outcome)
+    pub fn last(&self) -> Option<&Run> {
+        self.runs.iter().find(|r| r.language == self.language)
     }
 }
 
@@ -176,6 +176,7 @@ impl PlaygroundState {
         let dir = std::env::temp_dir()
             .join(format!("vyron-playground-{}", std::process::id()))
             .join(runner.file.replace('.', "-"));
+        let name = file_name(&program);
         let job = Task::spawn("vyron-playground", &host.repaint(), move |w| {
             playground::execute(
                 runner,
@@ -187,23 +188,23 @@ impl PlaygroundState {
                 w.stop_flag(),
             )
         });
-        p.job = Some((job, p.language));
+        p.job = Some((job, p.language, name));
         self.keep_snippet(host);
     }
 
     /// Stops the code running.
     fn stop_playground(&mut self) {
-        if let Some((job, _)) = &self.job {
+        if let Some((job, ..)) = &self.job {
             job.stop();
         }
     }
 
     /// Takes what the run gave.
     fn playground_poll(&mut self, host: &mut dyn Host) {
-        if let Some((job, language)) = &mut self.job
+        if let Some((job, language, program)) = &mut self.job
             && let Some(ended) = job.poll()
         {
-            let language = *language;
+            let (language, program) = (*language, std::mem::take(program));
             let p = &mut *self;
             p.job = None;
             let task::Ended::Done(outcome) = ended else {
@@ -214,7 +215,14 @@ impl PlaygroundState {
                 );
                 return;
             };
-            p.runs.insert(0, Run { language, outcome });
+            p.runs.insert(
+                0,
+                Run {
+                    language,
+                    program,
+                    outcome,
+                },
+            );
             p.runs.truncate(KEPT_RUNS);
         }
     }
@@ -253,6 +261,13 @@ impl Tool for PlaygroundState {
 }
 
 pub use vyron_panel::took;
+
+/// The name of a program, without its folder.
+fn file_name(program: &Path) -> String {
+    program
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+}
 
 /// How a run ended, in words, and its colour.
 pub fn status(t: &Strings, o: &Outcome, program: &str, colors: &Palette) -> (String, Color32) {
@@ -348,8 +363,7 @@ fn window(
     let found = runner.and_then(playground::available);
     let program = found
         .as_ref()
-        .and_then(|(_, path)| path.file_name())
-        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        .map_or_else(String::new, |(_, path)| file_name(path));
     let subtitle = if program.is_empty() {
         p.language.name().to_owned()
     } else {
@@ -357,7 +371,9 @@ fn window(
     };
     let last = p.last().cloned();
     let faults = match (&last, runner) {
-        (Some(o), Some(r)) if !o.ok() => playground::error_lines(&o.stderr, r.file),
+        (Some(Run { outcome, .. }), Some(r)) if !outcome.ok() => {
+            playground::error_lines(&outcome.stderr, r.file)
+        }
         _ => BTreeSet::new(),
     };
     let header = modal::show(
@@ -509,7 +525,7 @@ fn window(
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
                     ui.set_width(avail.x - left - 12.0);
-                    output(ui, p, last.as_ref(), &faults, &program, run_keys, t, colors);
+                    output(ui, p, last.as_ref(), &faults, run_keys, t, colors);
                 });
             });
         },
@@ -556,9 +572,8 @@ fn window(
 fn output(
     ui: &mut Ui,
     p: &PlaygroundState,
-    last: Option<&Outcome>,
+    last: Option<&Run>,
     faults: &BTreeSet<usize>,
-    program: &str,
     run_keys: &str,
     t: &Strings,
     colors: &Palette,
@@ -567,18 +582,18 @@ fn output(
         ui.label(RichText::new(t.cp_output).strong());
         if p.running() {
             ui.label(RichText::new(t.cp_running).color(colors.text_muted));
-        } else if let Some(o) = last {
-            let (text, colour) = status(t, o, program, colors);
+        } else if let Some(r) = last {
+            let (text, colour) = status(t, &r.outcome, &r.program, colors);
             chip(ui, &text, colour, colors);
         }
-        if let Some(o) = last
+        if let Some(Run { outcome: o, .. }) = last
             && ui.small_button(t.cp_copy_output).clicked()
         {
             ui.ctx().copy_text(format!("{}{}", o.stdout, o.stderr));
         }
     });
     ui.add_space(4.0);
-    let Some(o) = last else {
+    let Some(Run { outcome: o, .. }) = last else {
         ui.label(RichText::new(fill(t.cp_press_run, &[&run_keys])).color(colors.text_muted));
         return;
     };
@@ -623,7 +638,7 @@ fn output(
         ui.add_space(6.0);
         ui.label(RichText::new(t.cp_runs).size(11.5).color(colors.text_muted));
         for r in p.runs.iter().take(KEPT_RUNS) {
-            let (text, colour) = status(t, &r.outcome, "", colors);
+            let (text, colour) = status(t, &r.outcome, &r.program, colors);
             ui.horizontal(|ui| {
                 ui.label(RichText::new(r.language.name()).size(12.0));
                 ui.label(RichText::new(text).size(12.0).color(colour));
@@ -693,7 +708,11 @@ mod tests {
             took: Duration::from_millis(ms),
             compiled_in: None,
         };
-        Run { language, outcome }
+        Run {
+            language,
+            program: String::new(),
+            outcome,
+        }
     }
 
     #[test]
@@ -778,5 +797,28 @@ mod tests {
         // The whole text: a duration could hold the same figures.
         assert!(stage.texts().iter().any(|t| t == "42"));
         assert!(!stage.texts().iter().any(|t| t == "Hello Nora"));
+    }
+
+    #[test]
+    fn a_program_that_did_not_start_is_named_in_the_last_runs() {
+        let failed = |language, program: &str| {
+            let mut run = run(language, 0, 0, "", "");
+            run.program = program.to_owned();
+            run.outcome.ended = Ended::NotStarted("Permission denied".into());
+            run
+        };
+        let view = PlaygroundState {
+            open: true,
+            language: Language::Ruby,
+            runs: vec![
+                failed(Language::Ruby, "ruby"),
+                failed(Language::JavaScript, "node"),
+            ],
+            ..PlaygroundState::default()
+        };
+        let stage = Stage::of(Fake::default(), view);
+        stage.assert_shows(&["Last runs"]);
+        stage.assert_shows(&["Could not start ruby: Permission denied"]);
+        stage.assert_shows(&["Could not start node: Permission denied"]);
     }
 }

@@ -14,6 +14,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 use std::sync::OnceLock;
 
+/// How many failed logins from an address make an attack: the same number
+/// to say so, to rank it and to block it (and `maxretry` of fail2ban).
+pub const BURST: usize = 5;
+
 /// What a request tried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Attack {
@@ -76,7 +80,19 @@ impl Source {
             + self.probes * 3
             + self.injections * 5
             + usize::from(self.scanner.is_some()) * 10
-            + usize::from(self.failures >= 5 && !self.accepted.is_empty()) * 1000
+            + usize::from(self.failures >= BURST && !self.accepted.is_empty()) * 1000
+    }
+
+    /// How worrying it is: an address whose failed logins make an attack
+    /// is never shown like the others.
+    pub fn worry(&self) -> Level {
+        if self.failures >= BURST && !self.accepted.is_empty() {
+            Level::Bad
+        } else if self.failures >= BURST || self.score() >= 10 {
+            Level::Warn
+        } else {
+            Level::Info
+        }
     }
 }
 
@@ -135,6 +151,25 @@ fn accepted() -> &'static Regex {
 fn access() -> &'static Regex {
     static R: OnceLock<Regex> = OnceLock::new();
     R.get_or_init(|| vyron_core::pattern::fixed(r#"^(\S+) \S+ \S+ \[([^\]]+)\] "([A-Z]+) (\S+)[^"]*" (\d{3}) \S+(?: "[^"]*" "([^"]*)")?"#))
+}
+
+fn iso_time() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| {
+        vyron_core::pattern::fixed(
+            r"^(?:\S+ )?(\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d)(?:[.,]\d+)?(Z|[+-]\d\d:?\d\d)?",
+        )
+    })
+}
+
+/// When a line of a system log was written: `Dec  7 03:12:01`, or an ISO
+/// date (recent rsyslog, `journalctl -o short-iso`) without its fractions
+/// of a second.
+fn stamp(line: &str) -> String {
+    match iso_time().captures(line) {
+        Some(c) => format!("{}{}", &c[1], c.get(2).map_or("", |zone| zone.as_str())),
+        None => line.chars().take(15).collect(),
+    }
 }
 
 /// `%2e%2E/` gives `../`.
@@ -326,7 +361,7 @@ pub fn analyse(text: &str) -> Report {
     let mut counts: BTreeMap<String, [usize; 3]> = BTreeMap::new();
     for (n, line) in text.lines().enumerate() {
         report.lines += 1;
-        let stamp = || line.chars().take(15).collect::<String>();
+        let stamp = || stamp(line);
         if let Some(c) = failed().captures(line) {
             let Some(ip) = valid_ip(&c[2]) else { continue };
             report.auth_lines += 1;
@@ -432,7 +467,7 @@ pub fn analyse(text: &str) -> Report {
 /// What the log shows, the most worrying first.
 pub fn findings(r: &Report) -> Vec<Finding> {
     let mut out = Vec::new();
-    let brute: Vec<&Source> = r.sources.iter().filter(|s| s.failures >= 10).collect();
+    let brute: Vec<&Source> = r.sources.iter().filter(|s| s.failures >= BURST).collect();
     if let Some(top) = brute.iter().max_by_key(|s| s.failures) {
         out.push(Finding::new(
             "trace_bruteforce",
@@ -440,7 +475,7 @@ pub fn findings(r: &Report) -> Vec<Finding> {
             format!("{} × {} ({})", brute.len(), top.ip, top.failures),
         ));
     }
-    for s in r.sources.iter().filter(|s| s.failures >= 5) {
+    for s in r.sources.iter().filter(|s| s.failures >= BURST) {
         if let Some((user, _)) = s.accepted.first() {
             out.push(Finding::new(
                 "trace_breach",
@@ -540,7 +575,7 @@ pub fn findings(r: &Report) -> Vec<Finding> {
 pub fn to_block(r: &Report) -> Vec<String> {
     r.sources
         .iter()
-        .filter(|s| s.failures >= 5 || s.probes >= 3 || s.injections > 0 || s.scanner.is_some())
+        .filter(|s| s.failures >= BURST || s.probes >= 3 || s.injections > 0 || s.scanner.is_some())
         .filter(|s| !is_private(&s.ip))
         .filter(|s| s.ip.parse::<IpAddr>().is_ok())
         .map(|s| s.ip.clone())
@@ -681,6 +716,41 @@ mod tests {
             assert!(ids.contains(&id), "{id} in {ids:?}");
         }
         assert_eq!(r.samples.len(), 3);
+    }
+
+    #[test]
+    fn a_time_is_kept_whole_whatever_its_form() {
+        for (start, last) in [
+            ("Dec  7 03:12:01", "Dec  7 03:12:01"),
+            (
+                "2026-12-07T10:15:42.123456+00:00",
+                "2026-12-07T10:15:42+00:00",
+            ),
+            ("2026-12-07T10:15:42+0100", "2026-12-07T10:15:42+0100"),
+            ("2026-12-07T10:15:42Z", "2026-12-07T10:15:42Z"),
+            ("Mon 2026-12-07 10:15:42 UTC", "2026-12-07 10:15:42"),
+        ] {
+            for what in [
+                "Failed password for root from 203.0.113.50 port 4 ssh2",
+                "Invalid user nora from 203.0.113.50 port 4",
+                "Accepted password for nora from 203.0.113.50 port 4 ssh2",
+            ] {
+                let r = analyse(&format!("{start} vps sshd[8]: {what}\n"));
+                assert_eq!(r.sources[0].last, last, "{start} {what}");
+            }
+        }
+    }
+
+    #[test]
+    fn what_is_blocked_is_what_is_called_an_attack() {
+        for n in 1..=12 {
+            let line = "Dec  7 04:00:01 vps sshd[9]: Failed password for root from 203.0.113.60 port 5 ssh2\n";
+            let r = analyse(&line.repeat(n));
+            let attack = findings(&r).iter().any(|f| f.id == "trace_bruteforce");
+            assert_eq!(attack, !to_block(&r).is_empty(), "{n} failures");
+            let worry = r.sources[0].worry();
+            assert_eq!(attack, worry == Level::Warn, "{n} failures");
+        }
     }
 
     #[test]

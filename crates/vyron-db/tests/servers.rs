@@ -83,7 +83,7 @@ fn exercise(url: &str) {
     } else {
         ("SERIAL", "BYTEA")
     };
-    must(
+    let created = must(
         &mut c,
         &format!(
             "CREATE TABLE vy_customers (
@@ -106,6 +106,7 @@ fn exercise(url: &str) {
              CREATE VIEW vy_big AS SELECT * FROM vy_orders WHERE total > 10;"
         ),
     );
+    assert!(created.iter().all(|r| r.affected == Some(0)), "{created:?}");
 
     // Values that break naive quoting, written as VYRON writes them.
     let names = ["O'Brien", "back\\slash \"quoted\"", "Zoë 日本"];
@@ -190,6 +191,8 @@ fn exercise(url: &str) {
     let rows = must(&mut c, &page);
     assert_eq!(rows[0].rows.len(), 2);
     assert_eq!(rows[0].rows[0][1].shown(), "Zoë 日本");
+    let count = vyron_db::count_sql("vy_customers", "city = 'Lyon' -- all of them");
+    assert_eq!(must(&mut c, &count)[0].rows[0][0].shown(), "3");
     let (rows, error) = c.run("SELECT * FROM vy_customers", 2);
     assert_eq!(error, None);
     assert!(rows[0].more && rows[0].rows.len() == 2);

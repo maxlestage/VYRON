@@ -472,7 +472,7 @@ fn window(
     }
     if let Some(text) = asked.copy {
         ctx.copy_text(text);
-        host.say(vyron_core::log::Level::Info, t.ws_copied.to_owned());
+        host.say(vyron_core::log::Level::Info, t.gm_copied.to_owned());
     }
     if asked.report {
         let text = report(me, t);
@@ -623,63 +623,77 @@ fn issues_tab(
                 let (title, advice) = texts(t, issue.id);
                 let color = severity_colour(issue.severity, colors);
                 let open = s.issue == Some(issue.id);
-                let r = Frame::new()
-                    .fill(mix(
-                        colors.background,
-                        color,
-                        if open { 0.10 } else { 0.05 },
-                    ))
-                    .corner_radius(8)
-                    .inner_margin(Margin::symmetric(10, 6))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            chip(ui, severity_text(t, issue.severity), color, colors);
-                            ui.label(RichText::new(title).strong().color(colors.text));
-                            chip(ui, &format!("CWE-{}", issue.cwe), colors.text_muted, colors);
-                            chip(
-                                ui,
-                                &format!("OWASP {}", issue.owasp),
-                                colors.text_muted,
-                                colors,
-                            );
-                            ui.label(
-                                RichText::new(fill(t.sl_seen, &[&issue.places.len()]))
-                                    .size(11.5)
-                                    .color(colors.text_muted),
-                            );
-                        });
-                        if open {
-                            ui.add(
-                                egui::Label::new(
-                                    RichText::new(advice).size(12.0).color(colors.text),
-                                )
-                                .wrap(),
-                            );
-                            ui.add_space(4.0);
-                            for (url, seen) in issue.places.iter().take(40) {
-                                ui.horizontal_wrapped(|ui| {
-                                    let found = s.exchanges.iter().position(|e| e.url == *url);
-                                    if ui.link(RichText::new(url).monospace().size(11.0)).clicked()
-                                        && let Some(i) = found
-                                    {
-                                        s.selected = Some(i);
-                                        s.tab = Tab::History;
-                                    }
-                                    if !seen.is_empty() {
-                                        ui.label(
-                                            RichText::new(seen)
-                                                .monospace()
-                                                .size(11.0)
-                                                .color(colors.text_muted),
-                                        );
-                                    }
+                // The card takes the clicks before its contents are drawn over
+                // it, so that its links keep theirs.
+                let card = egui::UiBuilder::new().sense(egui::Sense::click());
+                let r = ui
+                    .scope_builder(card, |ui| {
+                        Frame::new()
+                            .fill(mix(
+                                colors.background,
+                                color,
+                                if open { 0.10 } else { 0.05 },
+                            ))
+                            .corner_radius(8)
+                            .inner_margin(Margin::symmetric(10, 6))
+                            .show(ui, |ui| {
+                                ui.set_width(ui.available_width());
+                                ui.horizontal(|ui| {
+                                    chip(ui, severity_text(t, issue.severity), color, colors);
+                                    ui.label(RichText::new(title).strong().color(colors.text));
+                                    chip(
+                                        ui,
+                                        &format!("CWE-{}", issue.cwe),
+                                        colors.text_muted,
+                                        colors,
+                                    );
+                                    chip(
+                                        ui,
+                                        &format!("OWASP {}", issue.owasp),
+                                        colors.text_muted,
+                                        colors,
+                                    );
+                                    ui.label(
+                                        RichText::new(fill(t.sl_seen, &[&issue.places.len()]))
+                                            .size(11.5)
+                                            .color(colors.text_muted),
+                                    );
                                 });
-                            }
-                        }
+                                if open {
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(advice).size(12.0).color(colors.text),
+                                        )
+                                        .wrap(),
+                                    );
+                                    ui.add_space(4.0);
+                                    for (url, seen) in issue.places.iter().take(40) {
+                                        ui.horizontal_wrapped(|ui| {
+                                            let found =
+                                                s.exchanges.iter().position(|e| e.url == *url);
+                                            if ui
+                                                .link(RichText::new(url).monospace().size(11.0))
+                                                .clicked()
+                                                && let Some(i) = found
+                                            {
+                                                s.selected = Some(i);
+                                                s.tab = Tab::History;
+                                            }
+                                            if !seen.is_empty() {
+                                                ui.label(
+                                                    RichText::new(seen)
+                                                        .monospace()
+                                                        .size(11.0)
+                                                        .color(colors.text_muted),
+                                                );
+                                            }
+                                        });
+                                    }
+                                }
+                            });
                     })
                     .response;
-                if r.interact(egui::Sense::click()).clicked() {
+                if r.clicked() {
                     s.issue = if open { None } else { Some(issue.id) };
                 }
                 ui.add_space(4.0);
@@ -1020,6 +1034,14 @@ fn tokens_tab(
     colors: &Palette,
     asked: &mut Asked,
 ) {
+    ScrollArea::vertical()
+        .id_salt("vyron-security-lab-tokens")
+        .auto_shrink([false, false])
+        .show(ui, |ui| tokens(ui, s, t, colors, asked));
+}
+
+/// The cookie to collect, the tokens and what they are worth.
+fn tokens(ui: &mut Ui, s: &mut SecurityLabState, t: &Strings, colors: &Palette, asked: &mut Asked) {
     ui.add(
         egui::Label::new(
             RichText::new(t.sl_tokens_intro)
@@ -1072,12 +1094,19 @@ fn tokens_tab(
             .size(11.5)
             .color(colors.text_muted),
     );
-    ui.add(
-        egui::TextEdit::multiline(&mut s.tokens_text)
-            .font(egui::TextStyle::Monospace)
-            .desired_rows(6)
-            .desired_width(f32::INFINITY),
-    );
+    // The field scrolls on its own: hundreds of tokens would push their
+    // verdict far below.
+    ScrollArea::vertical()
+        .id_salt("vyron-security-lab-pasted")
+        .max_height(170.0)
+        .show(ui, |ui| {
+            ui.add(
+                egui::TextEdit::multiline(&mut s.tokens_text)
+                    .font(egui::TextStyle::Monospace)
+                    .desired_rows(6)
+                    .desired_width(f32::INFINITY),
+            );
+        });
     if ui
         .add_enabled(
             !s.tokens_text.trim().is_empty(),
@@ -1251,6 +1280,68 @@ mod tests {
             "10 tokens, 10 different · length 4–4",
             "The tokens follow each other",
         ]);
+    }
+
+    #[test]
+    fn an_address_of_an_open_issue_leads_to_its_answer() {
+        let (site, mut stage) = visited();
+        let address = format!("{site}/.git/HEAD");
+        stage.click("Git or SVN repository public");
+        stage.click(&address);
+        assert!(stage.view().tab == Tab::History);
+        stage.assert_shows(&[&format!("GET {address}"), "ref: refs/heads/main"]);
+        // What was copied is an answer, not a configuration.
+        stage.click("Copy the answer");
+        let said = stage.host().said.pop().map(|(_, text)| text);
+        assert_eq!(said.as_deref(), Some("Copied to the clipboard."));
+
+        // The rest of the card still folds it.
+        stage.click("Issues (7)");
+        stage.assert_shows(&[&address]);
+        stage.click("Block hidden files in the server");
+        stage.assert_hides(&[&address]);
+        stage.click("Git or SVN repository public");
+        stage.assert_shows(&[&address]);
+        stage.click("CWE-527");
+        stage.assert_hides(&[&address]);
+    }
+
+    #[test]
+    fn many_tokens_leave_their_verdict_in_sight() {
+        let (_, mut stage) = visited();
+        stage.click("Tokens");
+        stage.click("Collect");
+        stage.wait(|p| p.view.tokens.is_some());
+        stage.assert_shows(&[
+            "Guessable: they follow each other or repeat.",
+            "40 tokens, 40 different",
+        ]);
+    }
+
+    #[test]
+    fn the_tokens_scroll_in_a_small_window() {
+        let state = SecurityLabState {
+            tokens_text: "a1b2c3d4\n".repeat(500),
+            tokens: Some(seclab::measure(&["a1b2c3d4".to_owned()])),
+            ..SecurityLabState::default()
+        };
+        // The stage is told closed when the tab takes more than it has.
+        let mut stage = Stage::with(Fake::default(), state, |ui, view, _, t, colors| {
+            if !view.open {
+                return false;
+            }
+            let ctx = ui.ctx().clone();
+            let area = egui::Area::new(egui::Id::unique("small"));
+            let used = area.show(&ctx, |ui| {
+                ui.set_max_size(egui::vec2(900.0, 150.0));
+                tokens_tab(ui, view, t, colors, &mut Asked::default());
+            });
+            used.response.rect.height() > 151.0
+        });
+        stage.view().open = true;
+        stage.draw();
+        stage.assert_shows(&["Samples"]);
+        assert!(!stage.closed(), "the tab goes past its window");
     }
 
     #[test]

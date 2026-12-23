@@ -41,6 +41,8 @@ pub struct ChangelogState {
     pub version: String,
     /// What the Markdown holds.
     pub options: Options,
+    /// Whether the person wrote the version: it is then left as it is.
+    by_hand: bool,
     job: Option<Task<Loaded>>,
 }
 
@@ -72,6 +74,10 @@ impl ChangelogState {
 struct Asked {
     /// Read again from this tag (`Some(None)`: from the first commit).
     since: Option<Option<String>>,
+    /// The commits ticked are not the same.
+    ticked: bool,
+    /// The version was written by hand.
+    version: bool,
     copy: bool,
     write: bool,
 }
@@ -149,9 +155,20 @@ impl ChangelogState {
     /// Takes what was read.
     fn changelog_poll(&mut self, host: &mut dyn Host) {
         if let Some(data) = task::take(&mut self.job, host, |t| t.cw_title) {
+            self.data = Some(data);
+            self.by_hand = false;
+            self.propose_version();
+        }
+    }
+
+    /// Works out the version from the commits ticked, unless the person
+    /// wrote it.
+    fn propose_version(&mut self) {
+        if let Some(data) = &self.data
+            && !self.by_hand
+        {
             self.version =
                 vyron_understand::changelog::next_version(data.since.as_deref(), &data.entries);
-            self.data = Some(data);
         }
     }
 
@@ -180,6 +197,12 @@ impl ChangelogState {
     }
 
     fn act_on_changelog(&mut self, host: &mut dyn Host, asked: Asked) {
+        if asked.version {
+            self.by_hand = true;
+        }
+        if asked.ticked {
+            self.propose_version();
+        }
         if let Some(since) = asked.since {
             self.read_changelog(host, Some(since));
         }
@@ -258,7 +281,7 @@ fn window(
         Some(t.pw_refresh),
         |ui| {
             if state.root.is_none() {
-                ui.label(RichText::new(t.dg_no_project).color(colors.text_muted));
+                ui.label(RichText::new(t.tm_no_folder).color(colors.text_muted));
                 return;
             }
             ui.label(
@@ -302,7 +325,7 @@ fn window(
                 ui.vertical(|ui| {
                     ui.set_width(half);
                     ui.set_max_height(avail.y);
-                    commits(ui, &mut data.entries, t, colors);
+                    asked.ticked |= commits(ui, &mut data.entries, t, colors);
                 });
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
@@ -400,12 +423,14 @@ fn settings(
             .labelled_by(since_label.id);
         ui.add_space(12.0);
         let version_label = ui.label(RichText::new(t.cw_version).color(colors.text_muted));
-        ui.add(
-            egui::TextEdit::singleline(version)
-                .font(egui::TextStyle::Monospace)
-                .desired_width(110.0),
-        )
-        .labelled_by(version_label.id);
+        let field = ui
+            .add(
+                egui::TextEdit::singleline(version)
+                    .font(egui::TextStyle::Monospace)
+                    .desired_width(110.0),
+            )
+            .labelled_by(version_label.id);
+        asked.version |= field.changed();
         let (why, colour) = match vyron_understand::changelog::bump(&data.entries) {
             Bump::Major
                 if data
@@ -431,8 +456,10 @@ fn settings(
     });
 }
 
-/// The commits, by section, each ticked when it goes in.
-fn commits(ui: &mut Ui, entries: &mut [Entry], t: &Strings, colors: &Palette) {
+/// The commits, by section, each ticked when it goes in; `true` when one
+/// was just ticked or unticked.
+fn commits(ui: &mut Ui, entries: &mut [Entry], t: &Strings, colors: &Palette) -> bool {
+    let mut ticked = false;
     ui.label(
         RichText::new(t.cw_commits)
             .size(11.5)
@@ -467,7 +494,7 @@ fn commits(ui: &mut Ui, entries: &mut [Entry], t: &Strings, colors: &Palette) {
                         } else {
                             colors.text_muted
                         });
-                        ui.add(egui::Checkbox::new(&mut e.include, shown));
+                        ticked |= ui.add(egui::Checkbox::new(&mut e.include, shown)).changed();
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             ui.label(
                                 RichText::new(&e.short)
@@ -481,6 +508,7 @@ fn commits(ui: &mut Ui, entries: &mut [Entry], t: &Strings, colors: &Palette) {
                 }
             }
         });
+    ticked
 }
 
 #[cfg(test)]
@@ -608,5 +636,22 @@ mod tests {
         stage.wait(|p| p.view.data.is_some());
         stage.assert_shows(&["0 commits since v1.3.0", "No commit since v1.3.0."]);
         stage.assert_hides(&["Add to CHANGELOG.md", "coupon"]);
+    }
+
+    #[test]
+    fn the_version_follows_the_commits_ticked_until_it_is_written_by_hand() {
+        let folder = shop();
+        let mut stage = Stage::<ChangelogState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.data.is_some());
+        stage.click("cart: Add a coupon field");
+        stage.assert_shows(&["patch: nothing new", "next version v1.2.1"]);
+        assert!(preview(&stage).starts_with("## [v1.2.1] - 20"));
+        stage.click("cart: Add a coupon field");
+        stage.assert_shows(&["minor: new features", "next version v1.3.0"]);
+
+        stage.write("v1.3.0", "v2.0.0-beta");
+        stage.click("cart: Add a coupon field");
+        stage.assert_shows(&["patch: nothing new", "next version v2.0.0-beta"]);
+        assert!(preview(&stage).starts_with("## [v2.0.0-beta] - 20"));
     }
 }

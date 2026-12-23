@@ -161,6 +161,9 @@ pub struct Findings {
     pub latest: HashMap<(Ecosystem, String), String>,
     /// The vulnerabilities of each (ecosystem, name, version used).
     pub advisories: HashMap<(Ecosystem, String, String), Vec<Advisory>>,
+    /// Whether OSV answered about every version used: if not, no advisory
+    /// does not mean no vulnerability.
+    pub vulnerabilities_checked: bool,
     /// What could not be checked.
     pub errors: Vec<String>,
 }
@@ -497,13 +500,18 @@ pub fn check(deps: &[Dependency], sources: &Sources, cancel: &AtomicBool) -> Fin
         };
         let text = response.body_mut().read_to_string().unwrap_or_default();
         let json: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-        for (i, result) in json
+        // One result for each version asked; else it is not an answer.
+        let Some(results) = json
             .get("results")
             .and_then(|r| r.as_array())
-            .into_iter()
-            .flatten()
-            .enumerate()
-        {
+            .filter(|r| r.len() == chunk.len())
+        else {
+            findings
+                .errors
+                .push(format!("{url}: not the answer expected"));
+            return findings;
+        };
+        for (i, result) in results.iter().enumerate() {
             for v in result
                 .get("vulns")
                 .and_then(|v| v.as_array())
@@ -516,6 +524,7 @@ pub fn check(deps: &[Dependency], sources: &Sources, cancel: &AtomicBool) -> Fin
             }
         }
     }
+    findings.vulnerabilities_checked = true;
     // The details of each vulnerability, once.
     let mut seen = HashSet::new();
     let all: Vec<String> = ids
@@ -694,6 +703,7 @@ mod tests {
         assert_eq!(f.latest_of(&deps[3]), Some("v1.4.0"));
         assert_eq!(f.latest_of(&deps[5]), None);
         assert!(f.errors.is_empty(), "{:?}", f.errors);
+        assert!(f.vulnerabilities_checked);
         assert!(f.advisories_of(&deps[0]).is_empty());
         let a = f.advisories_of(&deps[1]);
         assert_eq!(a.len(), 1);
@@ -722,6 +732,28 @@ mod tests {
             "{batch}"
         );
         assert!(!batch.contains("@types/node"), "no version used, no query");
+    }
+
+    #[test]
+    fn vulnerabilities_nobody_answered_about_are_not_said_checked() {
+        let (address, _) = server();
+        // OSV cannot be found; then it answers about three versions, not one.
+        for osv in ["nowhere", "osv"] {
+            let sources = Sources {
+                crates: format!("{address}/crates"),
+                osv: format!("{address}/{osv}"),
+                ..Sources::default()
+            };
+            let deps = [dep(Ecosystem::Cargo, "serde", Some("1.0.200"))];
+            let f = check(&deps, &sources, &AtomicBool::new(false));
+            assert_eq!(f.latest_of(&deps[0]), Some("1.0.228"));
+            assert!(!f.vulnerabilities_checked, "{osv}");
+            assert_eq!(f.errors.len(), 1, "{osv}: {:?}", f.errors);
+            // Without a version used, there is nothing to ask.
+            let deps = [dep(Ecosystem::Cargo, "serde", None)];
+            let f = check(&deps, &sources, &AtomicBool::new(false));
+            assert!(!f.vulnerabilities_checked && f.errors.is_empty());
+        }
     }
 
     #[test]

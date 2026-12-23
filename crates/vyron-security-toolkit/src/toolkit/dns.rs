@@ -103,7 +103,7 @@ pub fn query(name: &str, kind: &str) -> Result<Answer, String> {
                 if let Some(a) = parse(&body, kind) {
                     return Ok(a);
                 }
-                last = "unreadable answer".into();
+                last = "the answer of the server is not valid JSON".into();
             }
             Ok(r) => last = format!("HTTP {}", r.status()),
             Err(e) => last = e.to_string(),

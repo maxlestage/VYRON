@@ -95,6 +95,8 @@ impl GuardianState {
         let root = host.root();
         if root != self.root {
             self.findings = None;
+            // A check still going is about the other project.
+            self.checking = None;
         }
         self.deps = root.as_deref().map(vyron_deps::scan).unwrap_or_default();
         self.root = root;
@@ -125,10 +127,13 @@ impl GuardianState {
         };
         if self.root.as_ref() != Some(&root) {
             self.findings = None;
+            self.checking = None;
             self.deps = vyron_deps::scan(&root);
             self.root = Some(root.clone());
         }
         let g = &*self;
+        // Without an answer about them, no vulnerability found means nothing.
+        let findings = g.findings.as_ref().filter(|f| f.vulnerabilities_checked);
         let project = root.file_name().map_or_else(
             || "project".to_owned(),
             |n| n.to_string_lossy().into_owned(),
@@ -140,7 +145,7 @@ impl GuardianState {
             &project,
             &root,
             &g.deps,
-            g.findings.as_ref(),
+            findings,
             &stamp,
             env!("CARGO_PKG_VERSION"),
         );
@@ -154,12 +159,23 @@ impl GuardianState {
         let file = "sbom.cdx.json";
         match std::fs::write(root.join(file), text) {
             Ok(()) => {
-                let message = if g.findings.is_some() {
-                    fill(t.dg_sbom_written, &[&file, &components.0, &components.1])
+                let (level, message) = if findings.is_some() {
+                    (
+                        vyron_core::log::Level::Info,
+                        fill(t.dg_sbom_written, &[&file, &components.0, &components.1]),
+                    )
+                } else if g.findings.is_some() {
+                    (
+                        vyron_core::log::Level::Warn,
+                        fill(t.dg_sbom_unanswered, &[&file, &components.0]),
+                    )
                 } else {
-                    fill(t.dg_sbom_unchecked, &[&file, &components.0])
+                    (
+                        vyron_core::log::Level::Info,
+                        fill(t.dg_sbom_unchecked, &[&file, &components.0]),
+                    )
                 };
-                host.say(vyron_core::log::Level::Info, message);
+                host.say(level, message);
                 host.refresh_explorer();
             }
             Err(e) => host.say(vyron_core::log::Level::Error, format!("{file}: {e}")),
@@ -168,7 +184,11 @@ impl GuardianState {
 
     /// Takes the findings of the check.
     fn guardian_poll(&mut self, host: &mut dyn Host) {
-        if let Some(findings) = task::take(&mut self.checking, host, |t| t.dg_title) {
+        let stopped = self.checking.as_ref().is_some_and(Task::stopping);
+        // Stopped, it found only a part: the last whole check stays.
+        if let Some(findings) = task::take(&mut self.checking, host, |t| t.dg_title)
+            && !stopped
+        {
             self.findings = Some(findings);
             self.checked_at = now_secs();
         }
@@ -438,6 +458,7 @@ fn window(
         host.open_file(path, line, 0);
     } else if close {
         me.open = false;
+        return true;
     }
     false
 }
@@ -708,6 +729,109 @@ mod tests {
             "RUSTSEC-0000-0042",
         ] {
             assert!(text.contains(part), "{part} is not in {text}");
+        }
+    }
+
+    #[test]
+    fn closing_gives_the_keyboard_back_to_the_editor() {
+        let mut stage = Stage::<GuardianState>::open(Fake::default());
+        stage.key(egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(!stage.view().is_open());
+        assert!(stage.closed(), "the window is told");
+    }
+
+    #[test]
+    fn a_check_that_was_stopped_leaves_what_the_last_whole_one_found() {
+        let folder = project();
+        let (sources, asked) = registries();
+        let mut stage = Stage::<GuardianState>::open(Fake::on(&folder.0));
+        stage.view().sources = Some(sources);
+        let stopped = |stage: &mut Stage<GuardianState>| {
+            // The server notes what it is asked before it answers: it waits.
+            let held = asked.lock().unwrap();
+            stage.click("Check online");
+            stage.assert_shows(&["Checking…"]);
+            stage.click("Stop");
+            drop(held);
+            stage.wait(|p| !p.view.checking());
+        };
+        stopped(&mut stage);
+        stage.assert_shows(&["Check online"]);
+        stage.assert_hides(&["0 vulnerable", "Checked"]);
+
+        stage.click("Check online");
+        stage.wait(|p| p.view.findings.is_some());
+        let whole = stage.view().findings.clone();
+        stopped(&mut stage);
+        assert_eq!(stage.view().findings, whole);
+        stage.assert_shows(&[
+            "1 vulnerable · 2 to update · 1 up to date",
+            "RUSTSEC-0000-0042",
+        ]);
+    }
+
+    #[test]
+    fn a_check_ends_with_the_project_it_was_for() {
+        let (first, second) = (project(), project());
+        let (sources, asked) = registries();
+        // Another project is opened, then shown or only exported.
+        for export in [false, true] {
+            let mut stage = Stage::<GuardianState>::open(Fake::on(&first.0));
+            stage.view().sources = Some(sources.clone());
+            // The server notes what it is asked before it answers: it waits.
+            let held = asked.lock().unwrap();
+            stage.click("Check online");
+            stage.assert_shows(&["Checking…"]);
+            stage.host().root = Some(second.0.clone());
+            stage.wait(|p| {
+                if export {
+                    p.view.export_sbom(&mut p.host);
+                } else {
+                    p.view.show(&mut p.host);
+                }
+                true
+            });
+            drop(held);
+            stage.wait(|p| !p.view.checking());
+            assert_eq!(stage.view().findings, None);
+            stage.assert_shows(&["Check online"]);
+            stage.assert_hides(&["Checked"]);
+        }
+    }
+
+    #[test]
+    fn the_bill_of_materials_claims_nothing_when_no_vulnerability_could_be_asked() {
+        let folder = project();
+        let (sources, _) = registries();
+        // Nobody listens there any more.
+        let gone = {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            format!("http://{}", listener.local_addr().unwrap())
+        };
+        let nobody = Sources {
+            crates: gone.clone(),
+            npm: gone.clone(),
+            pypi: gone.clone(),
+            go: gone.clone(),
+            osv: gone,
+        };
+        // The registries answer, and something that is not OSV in its place.
+        let osv = format!("{}/nowhere", sources.osv);
+        let other = Sources { osv, ..sources };
+        let mut stage = Stage::<GuardianState>::open(Fake::on(&folder.0));
+        for sources in [nobody, other] {
+            stage.view().sources = Some(sources);
+            stage.click("Check online");
+            stage.wait(|p| !p.view.checking());
+            stage.assert_shows(&["did not succeed"]);
+            stage.click("Export the SBOM");
+            assert_eq!(
+                stage.host().said.pop().unwrap().1,
+                "sbom.cdx.json written: 4 components. Their known vulnerabilities could not be \
+                 checked, and are not in it."
+            );
+            let text = std::fs::read_to_string(folder.0.join("sbom.cdx.json")).unwrap();
+            assert!(!text.contains("\"vulnerabilities\""), "{text}");
         }
     }
 }

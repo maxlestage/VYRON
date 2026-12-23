@@ -234,6 +234,17 @@ impl GameStudioState {
         }
     }
 
+    /// The name of the new game (one is given when it is left empty), and
+    /// the folder it is written in.
+    fn new_game(&self) -> (String, PathBuf) {
+        let name = match self.name.trim() {
+            "" => "Star Hunt",
+            name => name,
+        };
+        let dir = PathBuf::from(self.folder.trim()).join(game::slug(name));
+        (name.to_owned(), dir)
+    }
+
     /// Stops reading, and closes.
     fn close(&mut self) {
         self.open = false;
@@ -249,12 +260,7 @@ impl GameStudioState {
         let Some(template) = game::template(engine) else {
             return;
         };
-        let name = if s.name.trim().is_empty() {
-            "Star Hunt".to_owned()
-        } else {
-            s.name.trim().to_owned()
-        };
-        let dir = PathBuf::from(s.folder.trim()).join(game::slug(&name));
+        let (name, dir) = s.new_game();
         match game::create(template, &dir, &name) {
             Ok(files) => {
                 app.say(
@@ -325,7 +331,8 @@ impl GameStudioState {
             let stem = Path::new(&name)
                 .file_stem()
                 .map_or_else(|| "mechanic".into(), |s| s.to_string_lossy().into_owned());
-            path = root.join(format!("{stem}-{n}.{}", engine.extension()));
+            // Beside the one that is there.
+            path.set_file_name(format!("{stem}-{n}.{}", engine.extension()));
             n += 1;
         }
         let written = path
@@ -556,7 +563,7 @@ fn tile(ui: &mut Ui, width: f32, label: &str, value: String, colour: Color32, co
 /// A spinner while the project is read; false when there is nothing yet.
 fn waiting(ui: &mut Ui, state: &GameStudioState, t: &Strings, colors: &Palette) -> bool {
     if state.root.is_none() {
-        ui.label(RichText::new(t.dg_no_project).color(colors.text_muted));
+        ui.label(RichText::new(t.tm_no_folder).color(colors.text_muted));
         return false;
     }
     if state.data.is_none() {
@@ -1193,7 +1200,7 @@ fn new_tab(
             ui.add(egui::TextEdit::singleline(&mut state.folder).desired_width(480.0));
             ui.end_row();
         });
-    let dir = PathBuf::from(state.folder.trim()).join(game::slug(&state.name));
+    let (_, dir) = state.new_game();
     ui.label(
         RichText::new(fill(t.gm_will_create, &[&dir.display()]))
             .size(11.5)
@@ -1423,6 +1430,18 @@ mod tests {
     }
 
     #[test]
+    fn without_a_project_the_studio_does_not_speak_of_dependencies() {
+        let mut host = Fake::default();
+        let mut bench = Bench::default();
+        bench.studio.show(&mut host);
+        let stage = Stage::with(host, bench, |ui, bench, host, t, colors| {
+            window(&mut bench.studio, host, &ui.ctx().clone(), t, colors)
+        });
+        stage.assert_shows(&["Open a project folder first."]);
+        stage.assert_hides(&["dependencies"]);
+    }
+
+    #[test]
     fn the_game_is_summed_up_and_played_in_a_click() {
         let folder = star_hunt();
         let mut stage = opened(&folder.0);
@@ -1590,6 +1609,44 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("{code}\n"));
         assert_eq!(stage.host().places, [(path, 0, 0)]);
         assert!(!stage.view().studio.open);
+    }
+
+    #[test]
+    fn a_mechanic_whose_file_is_there_is_numbered_beside_it() {
+        let folder = star_hunt();
+        let scripts = folder.0.join("scripts");
+        std::fs::create_dir_all(&scripts).unwrap();
+        std::fs::write(scripts.join("dash.gd"), "mine").unwrap();
+        let mut stage = opened(&folder.0);
+        stage.click("AI game designer");
+        stage.host().answer = "File: scripts/dash.gd\n\n```gdscript\nextends Node\n```".into();
+        stage.write("E.g. a double jump", "a dash");
+        stage.click("Write the mechanic");
+        stage.click("Save as scripts/dash.gd");
+        let path = scripts.join("dash-2.gd");
+        assert_eq!(stage.host().places, [(path.clone(), 0, 0)]);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "extends Node\n");
+        let mine = std::fs::read_to_string(scripts.join("dash.gd")).unwrap();
+        assert_eq!(mine, "mine");
+        assert!(!folder.0.join("dash-2.gd").exists());
+    }
+
+    #[test]
+    fn a_game_without_a_name_is_written_where_it_was_said() {
+        let folder = Folder::with(&[("notes/readme.md", "# Notes\n")]);
+        let mut stage = opened(&folder.0.join("notes"));
+        stage.click(&format!("{}  New game", icons::ADD));
+        stage.write("Star Hunt", " ");
+        let announced = "Will be created in ";
+        let shown = stage.texts();
+        let shown = shown.iter().find_map(|s| s.strip_prefix(announced));
+        let dir = PathBuf::from(shown.unwrap());
+        assert_eq!(dir.parent(), Some(folder.0.as_path()));
+        assert!(!dir.exists());
+        stage.click("Create and open the game");
+        assert!(dir.is_dir(), "{:?}", stage.host().said);
+        let (_, said) = stage.host().said.pop().unwrap();
+        assert!(said.ends_with(&dir.display().to_string()), "{said}");
     }
 
     #[test]

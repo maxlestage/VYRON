@@ -647,10 +647,10 @@ mod tests {
         assert_eq!(stage.view().studio.sql, copied);
         stage.click("Run");
         settled(&mut stage);
-        if stage.shows("Run anyway") {
-            stage.click("Run anyway");
-            settled(&mut stage);
-        }
+        // It drops a column: asked first.
+        stage.assert_shows(&["This statement touches every row or deletes data for good."]);
+        stage.click("Run anyway");
+        settled(&mut stage);
         assert_eq!(ask(&path, "SELECT count(*) FROM coupons"), [["0"]]);
         stage.click("Compare");
         stage.assert_shows(&["The two schemas are the same."]);

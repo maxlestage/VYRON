@@ -761,6 +761,10 @@ fn the_hashes_tab_names_a_hash_and_compares_the_checksums_of_a_file() {
     let sums = hashes::sums(b"nora");
     stage.assert_shows(&[&sums.md5]);
     stage.assert_hides(&["setup.bin", "900150983cd24fb0d6963f7d28e17f72"]);
+    // What is copied is a checksum, not a configuration.
+    stage.click(vyron_panel::icons::COPY);
+    let said = stage.host().said.pop().map(|(_, text)| text);
+    assert_eq!(said.as_deref(), Some("Copied to the clipboard."));
 }
 
 #[test]
@@ -907,4 +911,288 @@ fn the_traces_tab_reads_a_log_and_writes_the_rules_that_block() {
     assert!(rules.contains("[sshd]"), "{rules}");
     assert!(!rules.contains("192.168.1.20"), "not the local network");
     assert!(!stage.view().open);
+}
+
+/// A state that holds a password, one made at random, and a private key.
+fn with_secrets(tab: Tab) -> ToolkitState {
+    let label = format!("RSA {} KEY", "PRIVATE");
+    let keys = format!("-----BEGIN {label}-----\nbWFkZSB1cA==\n-----END {label}-----\n");
+    ToolkitState {
+        tab,
+        password: "Valentin75".into(),
+        pwned: Some((passwords::sha1_hex("Valentin75"), Ok(3))),
+        generated: "made-at-random".into(),
+        key_items: keys::parse(&keys),
+        keys,
+        ..Default::default()
+    }
+}
+
+#[track_caller]
+fn assert_forgotten(s: &ToolkitState, how: &str) {
+    assert!(!s.open, "{how}: still open");
+    assert!(s.password.is_empty(), "{how}: the password typed");
+    assert!(s.generated.is_empty(), "{how}: the password made");
+    assert!(s.pwned.is_none(), "{how}: its leaks");
+    assert!(s.keys.is_empty(), "{how}: the keys");
+    assert!(s.key_items.is_empty(), "{how}: what was read of them");
+}
+
+#[test]
+fn whatever_way_the_window_closes_the_secrets_are_forgotten() {
+    let mut stage = kit(Fake::default(), with_secrets(Tab::Passwords));
+    stage.assert_shows(&["made-at-random"]);
+    stage.key(egui::Key::Escape, egui::Modifiers::NONE);
+    assert_forgotten(stage.view(), "Escape");
+    stage.view().show("");
+    stage.draw();
+    stage.assert_hides(&["made-at-random", "Found 3 times"]);
+
+    let mut stage = kit(Fake::default(), with_secrets(Tab::Passwords));
+    stage.click(vyron_panel::icons::CLOSE);
+    assert_forgotten(stage.view(), "the cross");
+
+    let mut stage = kit(Fake::default(), with_secrets(Tab::Keys));
+    stage.click("Report");
+    assert_forgotten(stage.view(), "the report");
+    let report = stage.host().scratch.pop().unwrap();
+    assert!(report.contains("#1 Private key"), "{report}");
+
+    let mut state = with_secrets(Tab::Keys);
+    state.ai = Some(AiJob::answered("Replace this key."));
+    let mut stage = kit(Fake::default(), state);
+    stage.click(en().ms_to_editor);
+    assert_forgotten(stage.view(), "to the editor");
+    assert_eq!(stage.host().scratch, ["Replace this key."]);
+    assert!(stage.view().ai.is_none(), "what the model said of the keys");
+
+    let mut state = with_secrets(Tab::Traces);
+    let line =
+        "Dec  7 03:12:01 vps sshd[8]: Failed password for root from 203.0.113.50 port 4 ssh2\n";
+    state.traces_report = Some(("auth.log".into(), traces::analyse(&line.repeat(12))));
+    let mut stage = kit(Fake::default(), state);
+    stage.click("Open in the editor");
+    assert_forgotten(stage.view(), "the rules");
+    assert!(stage.host().scratch[0].contains("203.0.113.50"));
+}
+
+#[test]
+fn a_secret_forgotten_does_not_come_back_with_undo() {
+    for (tab, hint) in [
+        (Tab::Passwords, "password to measure"),
+        (Tab::Keys, "-----BEGIN CERTIFICATE-----"),
+    ] {
+        let state = ToolkitState {
+            tab,
+            ..Default::default()
+        };
+        let mut stage = kit(Fake::default(), state);
+        stage.write(hint, "Valentin75");
+        let held = |s: &ToolkitState| format!("{}{}", s.password, s.keys);
+        // Long enough for the field to keep it for its undo.
+        stage.draw();
+        assert_eq!(held(stage.view()), "Valentin75");
+        stage.key(egui::Key::Escape, egui::Modifiers::NONE);
+        stage.view().show("");
+        stage.draw();
+        stage.click(hint);
+        stage.key(egui::Key::Z, egui::Modifiers::COMMAND);
+        assert_eq!(held(stage.view()), "", "{tab:?}");
+    }
+}
+
+#[test]
+fn a_leak_looked_for_is_forgotten_with_its_password() {
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let mut state = with_secrets(Tab::Passwords);
+    let work = move |_: &task::Worker<()>| {
+        let _ = wait.recv();
+        Ok(12)
+    };
+    let job = Task::spawn("vyron-test-leak", &Default::default(), work);
+    state.pwned_job = Some((passwords::sha1_hex("Valentin75"), job));
+    let mut stage = kit(Fake::default(), state);
+    stage.key(egui::Key::Escape, egui::Modifiers::NONE);
+    assert!(!stage.view().busy(), "nothing is awaited any more");
+    drop(go);
+    assert_forgotten(stage.view(), "Escape");
+}
+
+#[test]
+fn a_salted_hash_is_not_called_unsalted() {
+    let mut stage = kit(
+        Fake::default(),
+        ToolkitState {
+            tab: Tab::Hashes,
+            ..Default::default()
+        },
+    );
+    let mut shown = "paste a hash".to_owned();
+    for (start, name) in [
+        ("$1$", "MD5 crypt"),
+        ("$apr1$", "Apache MD5"),
+        ("$P$", "phpass"),
+        ("{SSHA}", "LDAP SHA-1"),
+    ] {
+        let hash = format!("{start}{}", "a".repeat(31));
+        stage.write(&shown, &hash);
+        stage.assert_shows(&[name, "Salted, but", "Argon2id"]);
+        stage.assert_hides(&["unsalted", "made to store passwords"]);
+        shown = hash;
+    }
+    // The same one, without the salt.
+    stage.write(&shown, &format!("{{SHA}}{}", "a".repeat(28)));
+    stage.assert_shows(&["LDAP SHA-1", "Fast and unsalted"]);
+}
+
+#[test]
+fn an_address_to_block_is_one_the_log_shows_attacking() {
+    let failures = |n: usize| {
+        "Dec  8 01:00:00 vps sshd[9]: Failed password for root from 203.0.113.60 port 7000 ssh2\n"
+            .repeat(n)
+    };
+    let mut stage = kit(
+        Fake::default(),
+        ToolkitState {
+            tab: Tab::Traces,
+            ..Default::default()
+        },
+    );
+    stage.write("Dec  7 03:12:01", &failures(8));
+    stage.assert_shows(&["Passwords tried in bursts on SSH", "203.0.113.60 (8)"]);
+    stage.assert_hides(&["No trace of an attack"]);
+    // A password mistyped a few times: neither one nor the other.
+    stage.write("Failed password for root", &failures(4));
+    stage.assert_shows(&["No trace of an attack in this log"]);
+    stage.click("Open in the editor");
+    let rules = stage.host().scratch.pop().unwrap();
+    assert!(!rules.contains("203.0.113.60"), "{rules}");
+}
+
+#[test]
+fn when_an_address_was_last_seen_is_shown_whole() {
+    let mut stage = kit(
+        Fake::default(),
+        ToolkitState {
+            tab: Tab::Traces,
+            ..Default::default()
+        },
+    );
+    stage.write(
+        "Dec  7 03:12:01",
+        "2026-12-07T10:15:42.123456+00:00 vps sshd[811]: Failed password for root from 203.0.113.50 port 4 ssh2\n",
+    );
+    assert!(
+        stage
+            .texts()
+            .contains(&"2026-12-07T10:15:42+00:00".to_owned()),
+        "{:#?}",
+        stage.texts()
+    );
+}
+
+#[test]
+fn an_address_has_no_domain_to_ask_about_and_the_tabs_say_so() {
+    for (tab, button) in [(Tab::Dns, "Check"), (Tab::Subdomains, "Search")] {
+        for address in ["192.0.2.4", "[2001:db8::7]"] {
+            let state = ToolkitState {
+                tab,
+                target: "example.com".into(),
+                ..Default::default()
+            };
+            let mut stage = kit(Fake::default(), state);
+            stage.assert_hides(&["This is an address"]);
+            stage.write("example.com", address);
+            stage.assert_shows(&["This is an address: type a domain name"]);
+            stage.click(button);
+            stage.click(address);
+            stage.key(egui::Key::Enter, egui::Modifiers::NONE);
+            assert!(!stage.view().busy());
+        }
+    }
+}
+
+/// The Security Toolkit in French, open on what `state` holds.
+fn kit_in_french(mut state: ToolkitState) -> Stage<ToolkitState> {
+    state.show("");
+    Stage::with(Fake::default(), state, |ui, view, host, _, colors| {
+        view.poll(host);
+        let t = Locale::Fr.strings();
+        window(view, host, &ui.ctx().clone(), t, colors)
+    })
+}
+
+#[test]
+fn what_went_wrong_is_said_in_the_language_of_the_interface() {
+    let on = |tab| ToolkitState {
+        tab,
+        target: "example.com".into(),
+        ..Default::default()
+    };
+    // A real port where nothing listens.
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = closed.local_addr().unwrap().port();
+    drop(closed);
+    let refused = tls::check("127.0.0.1", port, Duration::from_secs(8)).map(|_| ());
+    let mut state = on(Tab::Tls);
+    state.tls = Some(Err(refused.unwrap_err()));
+    let stage = kit_in_french(state);
+    stage.assert_shows(&["connexion refusée : rien ne répond à cette adresse"]);
+    stage.assert_hides(&["os error"]);
+    // One that takes the call and says nothing.
+    let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = silent.local_addr().unwrap().port();
+    let late = tls::check("127.0.0.1", port, Duration::from_millis(100)).map(|_| ());
+    let mut state = on(Tab::Tls);
+    state.tls = Some(Err(late.unwrap_err()));
+    kit_in_french(state).assert_shows(&["pas de réponse à temps"]);
+    // A server that speaks something else.
+    let mut state = on(Tab::Tls);
+    let other = "received corrupt message of type InvalidContentType";
+    state.tls = Some(Err(other.into()));
+    kit_in_french(state).assert_shows(&["Aucune connexion TLS", other]);
+
+    let mut state = on(Tab::Dns);
+    state.dns = Some(Err("io: Connection refused (os error 111)".into()));
+    kit_in_french(state).assert_shows(&["connexion refusée"]);
+    let mut state = on(Tab::Dns);
+    state.dns = Some(Err("nora.example: NXDOMAIN".into()));
+    let stage = kit_in_french(state);
+    stage.assert_shows(&["« nora.example » n'a pas d'adresse : vérifiez le nom."]);
+    stage.assert_hides(&["NXDOMAIN"]);
+
+    // The two sources of the names failed, each its way.
+    let mut state = on(Tab::Subdomains);
+    state.names = Some(Err("timeout: global\nhost not found".into()));
+    let stage = kit_in_french(state);
+    stage.assert_shows(&["pas de réponse à temps", "serveur introuvable"]);
+    stage.assert_hides(&["timeout", "not found"]);
+
+    let mut state = with_secrets(Tab::Passwords);
+    let key = passwords::sha1_hex(&state.password);
+    state.pwned = Some((key, Err("host not found".into())));
+    let stage = kit_in_french(state);
+    stage.assert_shows(&["serveur introuvable"]);
+    stage.assert_hides(&["host not found"]);
+}
+
+#[test]
+fn the_report_of_a_pasted_log_says_what_it_is_of() {
+    let mut stage = kit(
+        Fake::default(),
+        ToolkitState {
+            tab: Tab::Traces,
+            ..Default::default()
+        },
+    );
+    stage.write(
+        "Dec  7 03:12:01",
+        "Dec  8 01:00:00 vps sshd[9]: Failed password for root from 203.0.113.60 port 7000 ssh2\n",
+    );
+    stage.click("Report");
+    let report = stage.host().scratch.pop().unwrap();
+    assert!(
+        report.starts_with("# Attack traces — pasted log\n"),
+        "{report}"
+    );
 }

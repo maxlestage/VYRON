@@ -5,8 +5,9 @@
 
 use regex::RegexBuilder;
 use regex_syntax::ast::{
-    self, Assertion, AssertionKind, Ast, ClassPerlKind, ClassSet, ClassSetItem, ClassUnicodeKind,
-    Flag, FlagsItemKind, GroupKind, RepetitionKind, RepetitionRange,
+    self, Assertion, AssertionKind, Ast, ClassAsciiKind, ClassPerlKind, ClassSet, ClassSetItem,
+    ClassUnicode, ClassUnicodeKind, Flag, FlagsItemKind, GroupKind, Literal, LiteralKind,
+    RepetitionKind, RepetitionRange,
 };
 
 /// The flags of a regular expression.
@@ -416,7 +417,344 @@ fn walk(ast: &Ast, pattern: &str, depth: usize, out: &mut Vec<Piece>) {
     }
 }
 
-/// How to write the pattern in code: Rust, JavaScript, Python.
+/// The scripts JavaScript wants named as such: `\p{Script=Greek}`.
+const SCRIPTS: &[&str] = &[
+    "Arabic",
+    "Armenian",
+    "Bengali",
+    "Cyrillic",
+    "Devanagari",
+    "Georgian",
+    "Greek",
+    "Han",
+    "Hangul",
+    "Hebrew",
+    "Hiragana",
+    "Katakana",
+    "Latin",
+    "Tamil",
+    "Thai",
+];
+
+/// The categories and properties with the same name in JavaScript.
+const PROPERTIES: &[&str] = &[
+    "L",
+    "Lu",
+    "Ll",
+    "Lt",
+    "Lm",
+    "Lo",
+    "M",
+    "Mn",
+    "Mc",
+    "Me",
+    "N",
+    "Nd",
+    "Nl",
+    "No",
+    "P",
+    "Pc",
+    "Pd",
+    "Ps",
+    "Pe",
+    "Pi",
+    "Pf",
+    "Po",
+    "S",
+    "Sm",
+    "Sc",
+    "Sk",
+    "So",
+    "Z",
+    "Zs",
+    "Zl",
+    "Zp",
+    "Letter",
+    "Uppercase_Letter",
+    "Lowercase_Letter",
+    "Mark",
+    "Number",
+    "Decimal_Number",
+    "Punctuation",
+    "Symbol",
+    "Separator",
+    "Alphabetic",
+    "Uppercase",
+    "Lowercase",
+    "White_Space",
+    "Emoji",
+];
+
+/// Writes a pattern read by [`ast`] as JavaScript has it. An error is the
+/// part it has no known equivalent for.
+struct JavaScript<'a> {
+    pattern: &'a str,
+    /// The flags, those set at the start of the pattern with them.
+    flags: Flags,
+    /// Where those were set: `(?i)` at the start.
+    start: Option<ast::Span>,
+    /// Whether it needs the `u` flag.
+    unicode: bool,
+    out: String,
+}
+
+impl JavaScript<'_> {
+    /// The part of the pattern that cannot be written.
+    fn no(&self, span: &ast::Span) -> Result<(), String> {
+        Err(source(self.pattern, span))
+    }
+
+    /// Takes the flags set at the very start, for the whole pattern:
+    /// JavaScript has no others.
+    fn leading_flags(&mut self, ast: &Ast) {
+        let set = match ast {
+            Ast::Flags(set) => set,
+            Ast::Concat(c) if !c.asts.is_empty() => return self.leading_flags(&c.asts[0]),
+            Ast::Alternation(a) if !a.asts.is_empty() => return self.leading_flags(&a.asts[0]),
+            _ => return,
+        };
+        let mut flags = self.flags;
+        for item in &set.flags.items {
+            match item.kind {
+                FlagsItemKind::Flag(Flag::CaseInsensitive) => flags.ignore_case = true,
+                FlagsItemKind::Flag(Flag::MultiLine) => flags.multi_line = true,
+                FlagsItemKind::Flag(Flag::DotMatchesNewLine) => flags.dot_all = true,
+                FlagsItemKind::Flag(Flag::IgnoreWhitespace) => {}
+                _ => return,
+            }
+        }
+        self.flags = flags;
+        self.start = Some(set.span);
+    }
+
+    /// A character, alone or `in_class`.
+    fn character(&mut self, l: &Literal, in_class: bool) {
+        // What has a meaning there; a slash ends the whole pattern.
+        let special = if in_class {
+            matches!(l.c, '\\' | ']' | '[' | '/')
+        } else {
+            "\\^$.*+?()[]{}|/".contains(l.c)
+        };
+        let typed = source(self.pattern, &l.span);
+        match l.c {
+            c if u32::from(c) > 0xffff => {
+                self.unicode = true;
+                if l.kind == LiteralKind::Verbatim {
+                    self.out.push(c);
+                } else {
+                    self.out.push_str(&format!("\\u{{{:x}}}", u32::from(c)));
+                }
+            }
+            c if special => self.out.extend(['\\', c]),
+            // Written by its code, as JavaScript can read it.
+            _ if matches!(
+                typed.as_bytes(),
+                [b'\\', b'x', _, _] | [b'\\', b'u', _, _, _, _]
+            ) && !typed.contains('{') =>
+            {
+                self.out.push_str(&typed);
+            }
+            '\t' => self.out.push_str("\\t"),
+            '\n' => self.out.push_str("\\n"),
+            '\r' => self.out.push_str("\\r"),
+            c if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') => {
+                self.out.push_str(&format!("\\u{:04x}", u32::from(c)));
+            }
+            c => self.out.push(c),
+        }
+    }
+
+    /// `\p{…}`.
+    fn property(&mut self, u: &ClassUnicode) -> Result<(), String> {
+        let name = match &u.kind {
+            ClassUnicodeKind::OneLetter(c) => c.to_string(),
+            ClassUnicodeKind::Named(n) => n.clone(),
+            ClassUnicodeKind::NamedValue { .. } => return self.no(&u.span),
+        };
+        let same = |list: &[&'static str]| {
+            let found = list.iter().find(|p| p.eq_ignore_ascii_case(&name));
+            found.copied()
+        };
+        let written = if let Some(p) = same(PROPERTIES) {
+            p.to_owned()
+        } else if let Some(s) = same(SCRIPTS) {
+            format!("Script={s}")
+        } else {
+            return self.no(&u.span);
+        };
+        self.unicode = true;
+        let letter = if u.is_negated() { 'P' } else { 'p' };
+        self.out.push_str(&format!("\\{letter}{{{written}}}"));
+        Ok(())
+    }
+
+    /// What is between the brackets of a class. `edge` when it is the first
+    /// or the last thing there: a dash is then only a dash.
+    fn item(&mut self, item: &ClassSetItem, edge: bool) -> Result<(), String> {
+        match item {
+            ClassSetItem::Empty(_) => {}
+            ClassSetItem::Literal(l) if l.c == '-' && !edge => self.out.push_str("\\-"),
+            // Right after the bracket, it would mean anything but the rest.
+            ClassSetItem::Literal(l) if l.c == '^' && self.out.ends_with('[') => {
+                self.out.push_str("\\^");
+            }
+            ClassSetItem::Literal(l) => self.character(l, true),
+            ClassSetItem::Range(r) => {
+                for (l, dash) in [(&r.start, "-"), (&r.end, "")] {
+                    if matches!(l.c, '-' | '^') {
+                        self.out.extend(['\\', l.c]);
+                    } else {
+                        self.character(l, true);
+                    }
+                    self.out.push_str(dash);
+                }
+            }
+            ClassSetItem::Ascii(a) if !a.negated => self.out.push_str(match a.kind {
+                ClassAsciiKind::Alnum => "0-9A-Za-z",
+                ClassAsciiKind::Alpha => "A-Za-z",
+                ClassAsciiKind::Ascii => r"\x00-\x7f",
+                ClassAsciiKind::Blank => r"\t ",
+                ClassAsciiKind::Cntrl => r"\x00-\x1f\x7f",
+                ClassAsciiKind::Digit => "0-9",
+                ClassAsciiKind::Graph => "!-~",
+                ClassAsciiKind::Lower => "a-z",
+                ClassAsciiKind::Print => " -~",
+                ClassAsciiKind::Punct => r"!-\/:-@\[-`{-~",
+                ClassAsciiKind::Space => r"\t\n\v\f\r ",
+                ClassAsciiKind::Upper => "A-Z",
+                ClassAsciiKind::Word => "0-9A-Za-z_",
+                ClassAsciiKind::Xdigit => "0-9A-Fa-f",
+            }),
+            ClassSetItem::Ascii(a) => return self.no(&a.span),
+            ClassSetItem::Unicode(u) => self.property(u)?,
+            ClassSetItem::Perl(p) => self.out.push_str(&source(self.pattern, &p.span)),
+            // JavaScript has no class in a class: this one is opened.
+            ClassSetItem::Bracketed(b) if !b.negated => match &b.kind {
+                ClassSet::Item(inner) => self.item(inner, false)?,
+                ClassSet::BinaryOp(op) => return self.no(&op.span),
+            },
+            ClassSetItem::Bracketed(b) => return self.no(&b.span),
+            ClassSetItem::Union(u) => {
+                for (i, inner) in u.items.iter().enumerate() {
+                    let ends = i == 0 || i + 1 == u.items.len();
+                    self.item(inner, edge && ends)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn write(&mut self, ast: &Ast) -> Result<(), String> {
+        match ast {
+            Ast::Empty(_) => {}
+            Ast::Flags(f) if self.start.as_ref() == Some(&f.span) => {}
+            Ast::Flags(f) => return self.no(&f.span),
+            Ast::Literal(l) => self.character(l, false),
+            Ast::Dot(_) => self.out.push('.'),
+            Ast::Assertion(a) => self.out.push_str(match a.kind {
+                AssertionKind::StartLine => "^",
+                AssertionKind::EndLine => "$",
+                AssertionKind::StartText if !self.flags.multi_line => "^",
+                AssertionKind::EndText if !self.flags.multi_line => "$",
+                AssertionKind::StartText => r"(?<![\s\S])",
+                AssertionKind::EndText => r"(?![\s\S])",
+                AssertionKind::WordBoundary => r"\b",
+                AssertionKind::NotWordBoundary => r"\B",
+                _ => return self.no(&a.span),
+            }),
+            Ast::ClassPerl(p) => self.out.push_str(&source(self.pattern, &p.span)),
+            Ast::ClassUnicode(u) => self.property(u)?,
+            Ast::ClassBracketed(b) => {
+                self.out.push_str(if b.negated { "[^" } else { "[" });
+                match &b.kind {
+                    ClassSet::Item(item) => self.item(item, true)?,
+                    ClassSet::BinaryOp(op) => return self.no(&op.span),
+                }
+                self.out.push(']');
+            }
+            Ast::Repetition(r) => {
+                // JavaScript repeats neither a repetition nor an edge.
+                let wrap = matches!(*r.ast, Ast::Repetition(_) | Ast::Assertion(_));
+                self.out.push_str(if wrap { "(?:" } else { "" });
+                self.write(&r.ast)?;
+                self.out.push_str(if wrap { ")" } else { "" });
+                self.out.push_str(&match &r.op.kind {
+                    RepetitionKind::ZeroOrOne => "?".to_owned(),
+                    RepetitionKind::ZeroOrMore => "*".to_owned(),
+                    RepetitionKind::OneOrMore => "+".to_owned(),
+                    RepetitionKind::Range(RepetitionRange::Exactly(n)) => format!("{{{n}}}"),
+                    RepetitionKind::Range(RepetitionRange::AtLeast(n)) => format!("{{{n},}}"),
+                    RepetitionKind::Range(RepetitionRange::Bounded(a, b)) => {
+                        format!("{{{a},{b}}}")
+                    }
+                });
+                self.out.push_str(if r.greedy { "" } else { "?" });
+            }
+            Ast::Group(g) => {
+                match &g.kind {
+                    GroupKind::CaptureIndex(_) => self.out.push('('),
+                    // Its names hold no dot nor bracket.
+                    GroupKind::CaptureName { name, .. }
+                        if name
+                            .name
+                            .chars()
+                            .all(|c| c == '_' || c.is_ascii_digit() || c.is_alphabetic()) =>
+                    {
+                        self.out.push_str(&format!("(?<{}>", name.name));
+                    }
+                    GroupKind::NonCapturing(f) if f.items.is_empty() => self.out.push_str("(?:"),
+                    _ => return self.no(&g.span),
+                }
+                self.write(&g.ast)?;
+                self.out.push(')');
+            }
+            Ast::Alternation(a) => {
+                for (i, one) in a.asts.iter().enumerate() {
+                    self.out.push_str(if i == 0 { "" } else { "|" });
+                    self.write(one)?;
+                }
+            }
+            Ast::Concat(c) => {
+                for one in &c.asts {
+                    self.write(one)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The pattern in JavaScript: its groups named as there, without the spaces
+/// and comments of `x`, which it does not have. The error is the part of
+/// the pattern it has no known equivalent for.
+pub fn javascript(pattern: &str, flags: Flags) -> Result<String, String> {
+    let read = ast::parse::ParserBuilder::new()
+        .ignore_whitespace(flags.verbose)
+        .build()
+        .parse(pattern);
+    let Ok(ast) = read else {
+        // Not a pattern yet: as it is typed.
+        let letters = flags.letters().replace('x', "");
+        return Ok(format!("/{}/g{letters}", pattern.replace('/', "\\/")));
+    };
+    let mut js = JavaScript {
+        pattern,
+        flags,
+        start: None,
+        unicode: false,
+        out: String::new(),
+    };
+    js.leading_flags(&ast);
+    js.write(&ast)?;
+    let letters = js.flags.letters().replace('x', "");
+    let unicode = if js.unicode { "u" } else { "" };
+    // Nothing between the slashes would be a comment.
+    let body = if js.out.is_empty() { "(?:)" } else { &js.out };
+    Ok(format!("/{body}/g{letters}{unicode}"))
+}
+
+/// How to write the pattern in code: Rust, JavaScript, Python. Nothing for
+/// JavaScript when it cannot be: [`javascript`] says why.
 pub fn snippets(pattern: &str, flags: Flags) -> [(&'static str, String); 3] {
     let inline = if flags == Flags::default() {
         String::new()
@@ -425,8 +763,7 @@ pub fn snippets(pattern: &str, flags: Flags) -> [(&'static str, String); 3] {
     };
     let hashes = if pattern.contains('"') { "#" } else { "" };
     let rust = format!("Regex::new(r{hashes}\"{inline}{pattern}\"{hashes})");
-    let js_flags: String = flags.letters().chars().filter(|c| *c != 'x').collect();
-    let js = format!("/{}/g{js_flags}", pattern.replace('/', "\\/"));
+    let js = javascript(pattern, flags).unwrap_or_default();
     let py_flags: Vec<&str> = [
         (flags.ignore_case, "re.I"),
         (flags.multi_line, "re.M"),
@@ -602,5 +939,79 @@ mod tests {
             snippets(r"\d+", Flags::default())[2].1,
             r#"re.compile(r"\d+")"#
         );
+    }
+
+    /// The pattern as JavaScript has it, with these flags.
+    fn js(pattern: &str, letters: &str) -> String {
+        let flags = Flags {
+            ignore_case: letters.contains('i'),
+            multi_line: letters.contains('m'),
+            dot_all: letters.contains('s'),
+            verbose: letters.contains('x'),
+        };
+        let [_, js, _] = snippets(pattern, flags);
+        js.1
+    }
+
+    #[test]
+    fn the_named_groups_are_written_as_javascript_has_them() {
+        assert_eq!(
+            js(r"(?P<year>\d{4})-(?<m>\d\d)", ""),
+            r"/(?<year>\d{4})-(?<m>\d\d)/g"
+        );
+        // A text that only looks like a group.
+        assert_eq!(js(r"\(\?P<year>", ""), r"/\(\?P<year>/g");
+    }
+
+    #[test]
+    fn the_spaces_and_comments_of_a_pattern_are_left_out_of_javascript() {
+        assert_eq!(
+            js("(\\d+) \\  [a-z \\# _]{2, 3}? # a/b\n | \\# $", "xi"),
+            r"/(\d+) [a-z#_]{2,3}?|#$/gi"
+        );
+        assert_eq!(js("# nothing", "x"), "/(?:)/g");
+    }
+
+    #[test]
+    fn javascript_gets_what_it_can_say_and_the_rest_is_told() {
+        for (pattern, letters, expected) in [
+            // Flags at the start are for the whole pattern.
+            ("(?ix) a b | c", "", "/ab|c/gi"),
+            (r"\A\w+\z", "", r"/^\w+$/g"),
+            (r"\A\w+\z", "m", r"/(?<![\s\S])\w+(?![\s\S])/gm"),
+            (
+                r"\p{Lu}\pL\P{greek}",
+                "",
+                r"/\p{Lu}\p{L}\P{Script=Greek}/gu",
+            ),
+            (r"\x{41}\x41\u{1F600}", "", r"/A\x41\u{1f600}/gu"),
+            (
+                r"[\]/^a-z_-][^-\w][+\-*]",
+                "",
+                r"/[\]\/^a-z_-][^-\w][+\-*]/g",
+            ),
+            ("[[:alpha:][0-9-]_]", "", r"/[A-Za-z0-9\-_]/g"),
+            (r"[[\^a]b]", "", r"/[\^ab]/g"),
+            (r"a\/b\-c\#", "", r"/a\/b-c#/g"),
+            (
+                "(?:a+)+^*(a{2}){3,}?b{1,2}{3}",
+                "",
+                "/(?:a+)+(?:^)*(a{2}){3,}?(?:b{1,2}){3}/g",
+            ),
+        ] {
+            assert_eq!(js(pattern, letters), expected, "{pattern}");
+        }
+        for (pattern, part) in [
+            ("[a-z&&[^aeiou]]", "a-z&&[^aeiou]"),
+            ("a(?i)b", "(?i)"),
+            ("a(?i:b)c", "(?i:b)"),
+            (r"\b{start}a", r"\b{start}"),
+            (r"\p{Osage}", r"\p{Osage}"),
+            ("(?<a.b>c)", "(?<a.b>c)"),
+        ] {
+            let told = javascript(pattern, Flags::default());
+            assert_eq!(told, Err(part.to_owned()), "{pattern}");
+            assert_eq!(js(pattern, ""), "", "{pattern}");
+        }
     }
 }

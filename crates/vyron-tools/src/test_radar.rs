@@ -3,7 +3,7 @@
 //! (`vyron-understand`).
 
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
@@ -34,6 +34,8 @@ pub enum Filter {
 
 /// A run going.
 struct Going {
+    /// The project where it started: another one may be open when it ends.
+    root: PathBuf,
     events: Receiver<Event>,
     cancel: Arc<AtomicBool>,
     /// Passed, failed, skipped so far, and the last line read.
@@ -111,11 +113,15 @@ struct Asked {
     goto: Option<(PathBuf, usize)>,
 }
 
+/// The runs kept for a project, when VYRON keeps files.
+fn history_of(host: &dyn Host, root: &Path) -> Option<History> {
+    Some(History::of(&host.kept_file("test-radar")?, root))
+}
+
 impl TestRadarState {
     /// Where the runs of the projects are kept, when VYRON keeps files.
     fn test_history(&self, host: &dyn Host) -> Option<History> {
-        let root = self.root.as_ref()?;
-        Some(History::of(&host.kept_file("test-radar")?, root))
+        history_of(host, self.root.as_ref()?)
     }
 
     /// Opens Test Radar on the project.
@@ -159,8 +165,9 @@ impl TestRadarState {
             return;
         }
         let cancel = Arc::new(AtomicBool::new(false));
-        let events = vyron_understand::test_radar::start(root, command, cancel.clone());
+        let events = vyron_understand::test_radar::start(root.clone(), command, cancel.clone());
         self.going = Some(Going {
+            root,
             events,
             cancel,
             progress: (0, 0, 0, String::new()),
@@ -191,6 +198,7 @@ impl TestRadarState {
         let Some(run) = done else {
             return;
         };
+        let root = std::mem::take(&mut going.root);
         self.going = None;
         let t = host.strings();
         if !run.stopped {
@@ -202,10 +210,14 @@ impl TestRadarState {
                 ),
             );
         }
-        if let Some(history) = self.test_history(host)
+        if let Some(history) = history_of(host, &root)
             && let Err(e) = history.add(&run)
         {
             host.say(Level::Error, e.to_string());
+        }
+        if self.root.as_ref() != Some(&root) {
+            // Kept for its project; the one shown has its own runs.
+            return;
         }
         let mut runs = std::mem::take(&mut self.runs);
         runs.push(run);
@@ -319,7 +331,7 @@ fn window(
         None,
         |ui| {
             if state.root.is_none() {
-                ui.label(RichText::new(t.dg_no_project).color(colors.text_muted));
+                ui.label(RichText::new(t.tm_no_folder).color(colors.text_muted));
                 return;
             }
             ui.label(
@@ -962,5 +974,36 @@ mod tests {
         stage.click("tests/test_cart.py:2");
         let file = folder.0.join("tests/test_cart.py");
         assert_eq!(stage.host().places, [(file, 1, 0)]);
+    }
+
+    #[test]
+    fn a_run_belongs_to_the_project_where_it_started() {
+        let (first, second) = (Folder::with(&[]), Folder::with(&[]));
+        let private = Folder::with(&[]);
+        let of = |folder: &Folder| History::of(&private.0.join("test-radar"), &folder.0);
+        let mut host = Fake::on(&first.0);
+        host.kept = Some(private.0.clone());
+        let mut stage = Stage::<TestRadarState>::open(host);
+        let go_to = |stage: &mut Stage<TestRadarState>, folder: &Folder| {
+            stage.host().root = Some(folder.0.clone());
+            stage.wait(|p| {
+                p.view.show(&mut p.host);
+                true
+            });
+        };
+        // Started without an image drawn: its end is not taken yet when the
+        // project changes.
+        stage.view().command = "echo tests/test_a.py::test_of_a PASSED".to_owned();
+        stage.view().run_tests();
+        go_to(&mut stage, &second);
+        stage.wait(|p| !p.view.running());
+        assert_eq!(of(&second).read(), []);
+        stage.assert_hides(&["runs kept", "test_of_a"]);
+        let kept = of(&first).read();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].command, "echo tests/test_a.py::test_of_a PASSED");
+
+        go_to(&mut stage, &first);
+        stage.assert_shows(&["1 runs kept"]);
     }
 }

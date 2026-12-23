@@ -116,7 +116,10 @@ pub fn question(r: &Report, server: Server, t: &Strings) -> String {
             note_text(t, &c.note)
         ));
     }
-    q.push_str(&format!("\n```\n{}```\n", websec::snippet(r, server)));
+    let text = websec::snippet(r, server);
+    if !text.is_empty() {
+        q.push_str(&format!("\n```\n{text}```\n"));
+    }
     q
 }
 
@@ -461,8 +464,7 @@ fn fix(
     });
     ui.add_space(4.0);
     let text = websec::snippet(r, server);
-    let empty = websec::wanted(r).is_empty() && text.lines().count() <= 2;
-    if empty {
+    if text.is_empty() {
         ui.label(RichText::new(t.ws_fix_none).color(colors.success));
         return;
     }
@@ -594,5 +596,66 @@ mod tests {
                 && asked.contains("- [Bad] Cookie “session”: without HttpOnly, SameSite\n"),
             "{asked}"
         );
+    }
+
+    /// The window on a page with every header, and these ones too.
+    fn complete(more: &[(&str, &str)]) -> Stage<WebSecurityState> {
+        let headers = [
+            ("strict-transport-security", "max-age=63072000"),
+            (
+                "content-security-policy",
+                "default-src 'self'; frame-ancestors 'none'",
+            ),
+            ("x-content-type-options", "nosniff"),
+            ("referrer-policy", "no-referrer"),
+            ("permissions-policy", "camera=()"),
+            ("cross-origin-opener-policy", "same-origin"),
+        ];
+        let page = websec::Page {
+            url: "https://example.com/".into(),
+            status: 200,
+            headers: headers
+                .iter()
+                .chain(more)
+                .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+                .collect(),
+            chain: Vec::new(),
+        };
+        let state = WebSecurityState {
+            open: true,
+            data: Some(Ok(websec::analyse(page, websec::Redirect::ToHttps))),
+            ..WebSecurityState::default()
+        };
+        Stage::of(Fake::default(), state)
+    }
+
+    #[test]
+    fn a_configuration_is_shown_only_when_it_holds_something() {
+        let copy = format!("{}  Copy", vyron_panel::icons::COPY);
+        // The one useful line of nginx.
+        let mut stage = complete(&[("server", "nginx/1.18.0")]);
+        stage.assert_shows(&["server_tokens off;", &copy]);
+        stage.assert_hides(&["No header to add."]);
+        stage.click("_headers");
+        stage.assert_shows(&["No header to add."]);
+        stage.assert_hides(&[&copy]);
+
+        // Nothing for a site that lacks nothing, whatever its server.
+        let mut stage = complete(&[]);
+        for server in Server::ALL {
+            stage.click(server.name());
+            stage.assert_shows(&["No header to add."]);
+            stage.assert_hides(&[&copy]);
+        }
+    }
+
+    #[test]
+    fn the_model_is_not_given_an_empty_configuration() {
+        let mut stage = complete(&[("set-cookie", "theme=dark; Secure; SameSite=Lax")]);
+        stage.assert_shows(&["No header to add."]);
+        stage.click("Explain and prioritise (AI)");
+        let asked = &stage.host().asked[0];
+        assert!(asked.contains("“theme”: without HttpOnly"), "{asked}");
+        assert!(!asked.contains("```"), "{asked}");
     }
 }

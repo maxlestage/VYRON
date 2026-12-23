@@ -109,6 +109,8 @@ pub struct Report {
     pub multi_turn: usize,
     /// How many examples have a system message.
     pub with_system: usize,
+    /// How many examples have a fault.
+    pub faulty: usize,
 }
 
 impl Report {
@@ -126,9 +128,9 @@ impl Report {
         }
     }
 
-    /// How many lines have a fault.
+    /// How many examples have a fault (several may be on one line).
     pub fn faulty(&self) -> usize {
-        self.faults.values().flatten().collect::<HashSet<_>>().len()
+        self.faulty
     }
 }
 
@@ -430,6 +432,7 @@ fn count(
     if !seen.insert(fingerprint(text)) && !text.trim().is_empty() {
         faults.push(Fault::Duplicate);
     }
+    report.faulty += usize::from(!faults.is_empty());
     for f in faults {
         report.faults.entry(f).or_default().push(line);
     }
@@ -448,6 +451,61 @@ fn fingerprint(text: &str) -> u64 {
     h.finish()
 }
 
+/// The examples of a JSON array, each with the line it starts on; `None`
+/// when the array cannot be read to its end.
+fn array_items(text: &str) -> Option<Vec<(usize, serde_json::Value)>> {
+    // What is read next, and its line.
+    let (mut rest, mut line) = (text, 1);
+    let skip_blank = |rest: &mut &str, line: &mut usize| {
+        let next = rest.trim_start_matches([' ', '\t', '\r', '\n']);
+        *line += rest[..rest.len() - next.len()].matches('\n').count();
+        *rest = next;
+    };
+    let mut items = Vec::new();
+    skip_blank(&mut rest, &mut line);
+    rest = rest.strip_prefix('[')?;
+    skip_blank(&mut rest, &mut line);
+    if !rest.starts_with(']') {
+        loop {
+            let mut values = serde_json::Deserializer::from_str(rest).into_iter();
+            let value = values.next()?.ok()?;
+            let (read, after) = rest.split_at(values.byte_offset());
+            items.push((line, value));
+            line += read.matches('\n').count();
+            rest = after;
+            skip_blank(&mut rest, &mut line);
+            let Some(next) = rest.strip_prefix(',') else {
+                break;
+            };
+            rest = next;
+            skip_blank(&mut rest, &mut line);
+        }
+    }
+    rest = rest.strip_prefix(']')?;
+    skip_blank(&mut rest, &mut line);
+    rest.is_empty().then_some(items)
+}
+
+/// The examples of a JSON array or of JSON Lines, each with the line it
+/// starts on, or why it cannot be read.
+fn json_items(text: &str) -> Vec<(usize, Result<serde_json::Value, String>)> {
+    if text.trim_start().starts_with('[') {
+        if let Some(items) = array_items(text) {
+            return items.into_iter().map(|(i, v)| (i, Ok(v))).collect();
+        }
+        // Where it breaks.
+        return match serde_json::from_str::<serde_json::Value>(text) {
+            Ok(_) => Vec::new(),
+            Err(e) => vec![(e.line(), Err(e.to_string()))],
+        };
+    }
+    text.lines()
+        .enumerate()
+        .filter(|(_, l)| !l.trim().is_empty())
+        .map(|(i, l)| (i + 1, serde_json::from_str(l).map_err(|e| e.to_string())))
+        .collect()
+}
+
 /// Checks a data set: JSON Lines, a JSON array, or CSV / TSV. `context`:
 /// the most tokens an example may hold (0: no limit).
 pub fn analyse(text: &str, path: &Path, context: usize) -> Report {
@@ -459,8 +517,8 @@ pub fn analyse(text: &str, path: &Path, context: usize) -> Report {
     let mut report = Report::default();
     let mut seen = HashSet::new();
     if matches!(ext.as_str(), "csv" | "tsv") {
-        let rows = vyron_core::csv::parse_csv(text, vyron_core::csv::separator(text));
-        let Some((head, rows)) = rows.split_first() else {
+        let rows = vyron_core::csv::parse_csv_lines(text, vyron_core::csv::separator(text));
+        let Some(((_, head), rows)) = rows.split_first() else {
             return report;
         };
         let label = head.iter().position(|h| {
@@ -472,7 +530,7 @@ pub fn analyse(text: &str, path: &Path, context: usize) -> Report {
         report.shape = Some(Shape::Table {
             label: label.map(|i| head[i].trim().to_owned()),
         });
-        for (k, row) in rows.iter().enumerate() {
+        for (line, row) in rows {
             let mut faults = Vec::new();
             if let Some(i) = label {
                 let l = row.get(i).map(|s| s.trim()).unwrap_or("");
@@ -492,28 +550,11 @@ pub fn analyse(text: &str, path: &Path, context: usize) -> Report {
             if joined.trim().is_empty() {
                 faults.push(Fault::Empty);
             }
-            count(&mut report, k + 2, &joined, faults, &mut seen, context);
+            count(&mut report, *line, &joined, faults, &mut seen, context);
         }
     } else {
         // JSON Lines, or one array.
-        let trimmed = text.trim_start();
-        let items: Vec<(usize, Result<serde_json::Value, String>)> = if trimmed.starts_with('[') {
-            match serde_json::from_str::<serde_json::Value>(text) {
-                Ok(serde_json::Value::Array(a)) => a
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, v)| (i + 1, Ok(v)))
-                    .collect(),
-                Ok(_) => Vec::new(),
-                Err(e) => vec![(e.line(), Err(e.to_string()))],
-            }
-        } else {
-            text.lines()
-                .enumerate()
-                .filter(|(_, l)| !l.trim().is_empty())
-                .map(|(i, l)| (i + 1, serde_json::from_str(l).map_err(|e| e.to_string())))
-                .collect()
-        };
+        let items = json_items(text);
         // The shape most examples have.
         let mut shapes: HashMap<String, (Shape, usize)> = HashMap::new();
         for (_, v) in &items {
@@ -531,6 +572,7 @@ pub fn analyse(text: &str, path: &Path, context: usize) -> Report {
         for (line, v) in items {
             match v {
                 Err(_) => {
+                    report.faulty += 1;
                     report.faults.entry(Fault::Invalid).or_default().push(line);
                 }
                 Ok(v) => {
@@ -559,22 +601,16 @@ pub fn overlap(train: &str, train_path: &Path, other: &str, other_path: &Path) -
             .extension()
             .is_some_and(|e| e.eq_ignore_ascii_case("csv") || e.eq_ignore_ascii_case("tsv"));
         if csv {
-            vyron_core::csv::parse_csv(text, vyron_core::csv::separator(text))
+            vyron_core::csv::parse_csv_lines(text, vyron_core::csv::separator(text))
                 .iter()
-                .enumerate()
                 .skip(1)
-                .map(|(i, r)| (i + 1, fingerprint(&r.join(" "))))
+                .map(|(line, r)| (*line, fingerprint(&r.join(" "))))
                 .collect()
         } else {
-            text.lines()
-                .enumerate()
-                .filter(|(_, l)| !l.trim().is_empty())
-                .map(|(i, l)| {
-                    let key = serde_json::from_str::<serde_json::Value>(l)
-                        .map(|v| text_of_all(&v))
-                        .unwrap_or_else(|_| l.to_owned());
-                    (i + 1, fingerprint(&key))
-                })
+            // What cannot be read is no example.
+            json_items(text)
+                .into_iter()
+                .filter_map(|(line, v)| Some((line, fingerprint(&text_of_all(&v.ok()?)))))
                 .collect()
         }
     };
@@ -704,5 +740,40 @@ mod tests {
             Some(dir.join("valid.jsonl"))
         );
         assert_eq!(sibling(&dir.join("valid.jsonl")), None);
+    }
+
+    #[test]
+    fn the_examples_of_two_json_arrays_are_compared_not_their_lines() {
+        let (t, v) = (Path::new("train.json"), Path::new("valid.json"));
+        let train = "[\n  {\n    \"text\": \"one\"\n  },\n  {\n    \"text\": \"two\"\n  }\n]\n";
+        let valid = "[\n  {\n    \"text\": \"three\"\n  }\n]\n";
+        assert_eq!(overlap(train, t, valid, v), Vec::<usize>::new());
+        // The same example, written on one line in the other file.
+        let valid = "[\n  {\"text\": \"three\"},\n  {\"text\": \"Two\"}\n]\n";
+        assert_eq!(overlap(train, t, valid, v), [3]);
+    }
+
+    #[test]
+    fn faults_are_at_the_line_where_their_example_starts() {
+        let json = "\n[\n  {\n    \"text\": \"one\"\n  }, {\"text\": \"\"},\n\n  {\n    \"text\": \"\"\n  }\n]\n";
+        let r = analyse(json, Path::new("train.json"), 0);
+        assert_eq!(r.faults[&Fault::Empty], [5, 7]);
+        // One long line: as many faulty examples, all on it.
+        let json = r#"[{"text": "a"}, {"text": ""}, {"text": " "}]"#;
+        let r = analyse(json, Path::new("train.json"), 0);
+        assert_eq!(r.faults[&Fault::Empty], [1, 1]);
+        assert_eq!((r.examples, r.faulty()), (3, 2));
+        // An array cut short: the line where it breaks.
+        let r = analyse("[\n{\"text\": \"a\"},\n{\"text\":", Path::new("t.json"), 0);
+        assert_eq!(r.faults[&Fault::Invalid], [3]);
+        // A cell on two lines, then a blank line.
+        let csv = "text,label\r\n\"one\r\ntwo\",a\r\n\r\nx,\r\n";
+        let r = analyse(csv, Path::new("train.csv"), 0);
+        assert_eq!(r.faults[&Fault::NoLabel], [5]);
+        let valid = "text,label\n\"new\nrow\",a\nx,\n";
+        assert_eq!(
+            overlap(csv, Path::new("train.csv"), valid, Path::new("valid.csv")),
+            [4]
+        );
     }
 }

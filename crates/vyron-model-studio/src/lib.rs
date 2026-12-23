@@ -81,6 +81,8 @@ pub struct ModelStudioState {
     pub data_path: String,
     /// What was found, and the examples shared with its validation set.
     pub data: Option<Result<DataCheck, String>>,
+    /// The file checked: the field may have changed since.
+    data_checked: PathBuf,
     /// The most tokens an example may hold.
     pub data_context: usize,
     /// The run.
@@ -119,6 +121,7 @@ impl Default for ModelStudioState {
             batch: 2048,
             data_path: String::new(),
             data: None,
+            data_checked: PathBuf::new(),
             data_context: 4096,
             run_path: String::new(),
             run: None,
@@ -328,6 +331,7 @@ impl ModelStudioState {
                 Ok((report, shared))
             }
         });
+        s.data_checked = path;
     }
 
     /// Reads the run.
@@ -453,7 +457,7 @@ impl ModelStudioState {
                 };
                 let mut q = format!(
                     "Data set: {}\nShape: {}\nExamples: {}\nTokens: {} (mean {}, longest {})\n",
-                    s.data_path,
+                    s.data_checked.display(),
                     r.shape.as_ref().map_or("?", |s| s.name()),
                     r.examples,
                     r.tokens,
@@ -524,6 +528,8 @@ pub fn safety_text(t: &Strings, s: &Safety) -> String {
         Safety::Unknown(g) => fill(t.ms_safe_unknown, &[&g.join(", ")]),
         Safety::Dangerous(g) => fill(t.ms_safe_dangerous, &[&g.join(", ")]),
         Safety::Unread => t.ms_safe_unread.to_owned(),
+        Safety::KerasCode(g) => fill(t.ms_safe_keras_code, &[&g.join(", ")]),
+        Safety::KerasUnread => t.ms_safe_keras_unread.to_owned(),
     }
 }
 
@@ -557,6 +563,7 @@ pub fn personal_text(t: &Strings, p: Personal) -> &'static str {
 pub fn finding_text(t: &Strings, f: &Finding) -> String {
     match f {
         Finding::NotANumber { series, step } => fill(t.ms_r_nan, &[series, step]),
+        Finding::Infinite { series, step } => fill(t.ms_r_infinite, &[series, step]),
         Finding::Overfitting {
             best_step,
             best,
@@ -895,7 +902,9 @@ fn model_tab(
     // Whether loading it runs code: first, it matters most.
     let (color, icon) = match &m.safety {
         Safety::Data | Safety::Usual => (colors.success, icons::CHECK),
-        Safety::Unknown(_) => (colors.warning, icons::WARNING),
+        Safety::Unknown(_) | Safety::KerasCode(_) | Safety::KerasUnread => {
+            (colors.warning, icons::WARNING)
+        }
         Safety::Dangerous(_) | Safety::Unread => (colors.error, icons::ERROR),
     };
     Frame::new()
@@ -1237,7 +1246,7 @@ fn data_tab(
             );
         });
     }
-    let path = PathBuf::from(s.data_path.trim());
+    let path = &s.data_checked;
     if r.faults.is_empty()
         && r.personal.is_empty()
         && shared.as_ref().is_none_or(|(_, l)| l.is_empty())
@@ -1256,7 +1265,7 @@ fn data_tab(
                 fault_text(t, *f),
                 lines,
                 if warn { colors.warning } else { colors.error },
-                &path,
+                path,
                 colors,
                 asked,
             );
@@ -1271,7 +1280,7 @@ fn data_tab(
                 personal_text(t, *p),
                 lines,
                 colors.warning,
-                &path,
+                path,
                 colors,
                 asked,
             );
@@ -1333,12 +1342,17 @@ fn line_list(
 ) {
     ui.horizontal_wrapped(|ui| {
         chip(ui, &format!("{label} · {}", lines.len()), color, colors);
-        for l in lines.iter().take(12) {
+        // Several examples may be on the same line: one link for them all.
+        // The list may be long and is drawn at each image: not copied.
+        let mut different = lines
+            .chunk_by(|a, b| a == b)
+            .filter_map(|same| same.first());
+        for l in different.by_ref().take(12) {
             if ui.link(RichText::new(l.to_string()).size(11.5)).clicked() {
                 asked.open = Some((path.to_path_buf(), *l));
             }
         }
-        if lines.len() > 12 {
+        if different.next().is_some() {
             ui.label(RichText::new("…").color(colors.text_muted));
         }
     });

@@ -279,7 +279,7 @@ fn window(
     if header.close {
         me.open = false;
     }
-    false
+    header.close
 }
 
 enum Action {
@@ -395,15 +395,16 @@ fn contents(
         .as_secs_f32()
         .max(samples.last().map_or(0.0, |s| s.at))
         .max(1.0);
+    let over = summary.is_some();
     let width = ui.available_width();
     ui.horizontal_top(|ui| {
         let half = (width - 12.0) / 2.0;
         ui.allocate_ui_with_layout(vec2(half, 128.0), Layout::top_down(Align::Min), |ui| {
-            chart(ui, Chart::Cpu, samples, end, t, colors);
+            chart(ui, Chart::Cpu, samples, (end, over), t, colors);
         });
         ui.add_space(4.0);
         ui.allocate_ui_with_layout(vec2(half, 128.0), Layout::top_down(Align::Min), |ui| {
-            chart(ui, Chart::Memory, samples, end, t, colors);
+            chart(ui, Chart::Memory, samples, (end, over), t, colors);
         });
     });
     ui.add_space(8.0);
@@ -629,7 +630,15 @@ enum Chart {
 }
 
 /// The processor or the memory, along the run.
-fn chart(ui: &mut Ui, which: Chart, samples: &[Sample], end: f32, t: &Strings, colors: &Palette) {
+fn chart(
+    ui: &mut Ui,
+    which: Chart,
+    samples: &[Sample],
+    // How long the run is, and whether it is over.
+    (end, over): (f32, bool),
+    t: &Strings,
+    colors: &Palette,
+) {
     let color = match which {
         Chart::Cpu => cpu_color(colors),
         Chart::Memory => memory_color(colors),
@@ -694,7 +703,8 @@ fn chart(ui: &mut Ui, which: Chart, samples: &[Sample], end: f32, t: &Strings, c
         painter.text(
             plot.center(),
             egui::Align2::CENTER_CENTER,
-            t.po_waiting,
+            // Over, no other measure will come.
+            if over { t.po_too_short } else { t.po_waiting },
             FontId::proportional(11.0),
             colors.text_muted,
         );
@@ -1016,5 +1026,40 @@ mod tests {
         stage.click("#1 cargo build");
         stage.assert_shows(&["100 MB", "8.0 s", "200 %"]);
         stage.assert_hides(&["+25 %", "−50 %"]);
+    }
+
+    #[test]
+    fn closing_gives_the_keyboard_back_to_the_editor() {
+        let mut stage = Stage::<ObservatoryState>::open(Fake::default());
+        stage.key(egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(!stage.view().is_open());
+        assert!(stage.closed(), "the window is told");
+    }
+
+    #[test]
+    fn a_run_too_short_to_be_measured_no_longer_says_it_measures() {
+        let run = |samples: Vec<Sample>| Record {
+            command: "echo hi".into(),
+            summary: observatory::summarize(&samples, Vec::new(), Duration::from_millis(5)),
+            samples,
+            output: VecDeque::new(),
+        };
+        let view = ObservatoryState {
+            open: true,
+            runs: vec![run(vec![Sample::default()]), run(Vec::new())],
+            ..ObservatoryState::default()
+        };
+        let mut stage = Stage::of(Fake::default(), view);
+        let told = |stage: &Stage<ObservatoryState>| {
+            stage.assert_hides(&["Measuring…"]);
+            let texts = stage.texts().into_iter();
+            texts
+                .filter(|t| t == "The run was too short to draw it.")
+                .count()
+        };
+        assert_eq!(told(&stage), 2, "in both charts");
+        // One measure does not make a line either.
+        stage.click("#1 echo hi");
+        assert_eq!(told(&stage), 2);
     }
 }

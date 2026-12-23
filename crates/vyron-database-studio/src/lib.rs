@@ -71,6 +71,10 @@ pub enum Purpose {
 enum Job {
     Tables,
     Page(String),
+    /// How many rows match the filter of the page.
+    Count(String),
+    /// Opens the database again, read only or not.
+    Reopen(bool),
     Run(String),
     Plan(String),
     Apply(Vec<String>),
@@ -81,7 +85,12 @@ enum Job {
 enum Reply {
     Opened(Result<Option<vyron_db::tls::Security>, String>),
     Tables(Result<Vec<Table>, String>),
-    Page(Result<Rows, String>),
+    /// The query of the page, and its rows.
+    Page(String, Result<Rows, String>),
+    /// The query that counted, and what it found.
+    Count(String, Option<u64>),
+    /// Whether it is now read only, and what went wrong if it is as before.
+    Reopened(bool, Result<Option<vyron_db::tls::Security>, String>),
     Ran(Vec<Rows>, Option<String>),
     Plan(Result<Vec<Step>, String>),
     Applied(Result<u64, String>),
@@ -151,6 +160,15 @@ pub struct DatabaseStudioState {
     pub offset: usize,
     /// The page of rows shown.
     pub page: Option<Rows>,
+    /// The filter of the page asked for last; `filter` may be being typed.
+    filtered: String,
+    /// How many rows match it, once known.
+    matching: Option<u64>,
+    /// The query of the page asked for last.
+    page_sql: String,
+    /// Whether that page is read again by itself, after a change: it then
+    /// says nothing of the error on screen.
+    reloading: bool,
     /// Cells changed and not yet applied: (row, column) → text.
     pub edits: BTreeMap<(usize, usize), String>,
     /// Rows to delete, not yet applied.
@@ -201,6 +219,10 @@ impl Default for DatabaseStudioState {
             order: None,
             offset: 0,
             page: None,
+            filtered: String::new(),
+            matching: None,
+            page_sql: String::new(),
+            reloading: false,
             edits: BTreeMap::new(),
             deletes: BTreeSet::new(),
             editing: None,
@@ -288,8 +310,21 @@ impl DatabaseStudioState {
         }
     }
 
-    /// Reads the page of the table picked again.
+    /// Reads the page of the table picked, with the filter as it is typed.
     fn read_page(&mut self) {
+        // The window says why, see `one_condition`.
+        if !vyron_db::one_condition(&self.filter) {
+            return;
+        }
+        if self.filtered != self.filter.trim() {
+            self.filtered = self.filter.trim().to_owned();
+            self.matching = None;
+        }
+        self.read_again();
+    }
+
+    /// Reads the page of the table picked again, as it was asked for.
+    fn read_again(&mut self) {
         let Some(table) = self.selected.clone() else {
             return;
         };
@@ -297,8 +332,48 @@ impl DatabaseStudioState {
         self.deletes.clear();
         self.editing = None;
         let order = self.order.as_ref().map(|(c, up)| (c.as_str(), *up));
-        let sql = vyron_db::page_sql(&table, &self.filter, order, self.offset, PAGE);
+        let sql = vyron_db::page_sql(&table, &self.filtered, order, self.offset, PAGE);
+        self.page_sql.clone_from(&sql);
         self.send(Job::Page(sql));
+    }
+
+    /// The query that counts the rows of the filter of the page.
+    fn count_sql(&self) -> String {
+        let table = self.selected.as_deref().unwrap_or_default();
+        vyron_db::count_sql(table, &self.filtered)
+    }
+
+    /// Knows how many rows match the filter: from the page itself when it
+    /// is the last one, else counted, after the page.
+    fn count_matching(&mut self) {
+        let Some(shown) = self.page.as_ref().map(|p| p.rows.len()) else {
+            return;
+        };
+        if self.filtered.is_empty() || self.matching.is_some() {
+            return;
+        }
+        if shown == PAGE {
+            let sql = self.count_sql();
+            self.send(Job::Count(sql));
+        } else if shown > 0 || self.offset == 0 {
+            self.matching = Some((self.offset + shown) as u64);
+        }
+    }
+
+    /// How many rows there are in all, as shown: those of the table, or
+    /// those that match the filter.
+    fn total(&self) -> String {
+        let counted = vyron_db::COUNTED as u64;
+        let total = if self.filtered.is_empty() {
+            self.table().and_then(|t| t.rows)
+        } else {
+            self.matching
+        };
+        match total {
+            Some(n) if !self.filtered.is_empty() && n > counted => format!("{counted}+"),
+            Some(n) => n.to_string(),
+            None => "?".to_owned(),
+        }
     }
 
     /// Picks a table and reads its first page.
@@ -378,12 +453,12 @@ impl DatabaseStudioState {
             }
             s => s,
         };
-        let read_only = self.read_only;
+        let mut read_only = self.read_only;
         let (jobs, inbox) = std::sync::mpsc::channel::<Job>();
         let opened = source.clone();
         let replies = Task::spawn("vyron-database", &app.repaint(), move |w| {
             let tell = |r: Reply| w.send(r);
-            let (mut conn, security) = match Conn::open_secured(&opened, read_only) {
+            let (mut conn, mut security) = match Conn::open_secured(&opened, read_only) {
                 Ok((c, security)) => {
                     tell(Reply::Opened(Ok(security)));
                     (c, security)
@@ -398,11 +473,30 @@ impl DatabaseStudioState {
                     Job::Tables => Reply::Tables(conn.tables()),
                     Job::Page(sql) => {
                         let (mut rows, error) = conn.run(&sql, PAGE);
-                        Reply::Page(match error {
+                        let page = match error {
                             Some(e) => Err(e),
                             None => Ok(rows.pop().unwrap_or_default()),
-                        })
+                        };
+                        Reply::Page(sql, page)
                     }
+                    Job::Count(sql) => {
+                        let (rows, _) = conn.run(&sql, 1);
+                        let found = rows
+                            .last()
+                            .and_then(|r| r.rows.first()?.first()?.shown().parse().ok());
+                        Reply::Count(sql, found)
+                    }
+                    // On this thread: what was asked before is done as it
+                    // was then, and what is asked after as it is now.
+                    Job::Reopen(only) => match Conn::open_secured(&opened, only) {
+                        Ok((again, how)) => {
+                            conn = again;
+                            security = how;
+                            read_only = only;
+                            Reply::Reopened(only, Ok(security))
+                        }
+                        Err(e) => Reply::Reopened(read_only, Err(e)),
+                    },
                     Job::Run(sql) => {
                         let (rows, error) = conn.run(&sql, KEPT);
                         Reply::Ran(rows, error)
@@ -472,26 +566,54 @@ impl DatabaseStudioState {
                     state.busy = 0;
                     state.error = Some(e);
                 }
-                Reply::Tables(Ok(tables)) => {
-                    state.tables = tables;
-                    let keep = state
-                        .selected
-                        .clone()
-                        .filter(|s| state.tables.iter().any(|t| &t.name == s));
-                    match keep.or_else(|| state.tables.first().map(|t| t.name.clone())) {
-                        Some(name) => {
-                            state.selected = None;
-                            state.pick(&name);
-                        }
-                        None => state.selected = None,
+                Reply::Reopened(read_only, done) => {
+                    // The box says how the database is open, whatever was
+                    // asked.
+                    state.read_only = read_only;
+                    match done {
+                        Ok(security) => state.security = security,
+                        Err(e) => state.error = Some(e),
                     }
                 }
-                Reply::Tables(Err(e)) | Reply::Page(Err(e)) | Reply::Plan(Err(e)) => {
-                    state.error = Some(e);
+                Reply::Tables(Ok(tables)) => state.tables_read(tables),
+                // The error of a script that stopped matters more.
+                Reply::Tables(Err(e)) => {
+                    state.error.get_or_insert(e);
                 }
-                Reply::Page(Ok(rows)) => {
-                    state.error = None;
+                // A page nobody waits for any more.
+                Reply::Page(sql, _) if sql != state.page_sql => {}
+                Reply::Page(_, Err(e)) => {
+                    if std::mem::take(&mut state.reloading) {
+                        state.error.get_or_insert(e);
+                    } else {
+                        state.error = Some(e);
+                    }
+                }
+                Reply::Page(_, Ok(rows)) => {
+                    if state.reloading && rows.rows.is_empty() && state.offset > 0 {
+                        // There are fewer pages than before.
+                        state.offset = 0;
+                        state.read_again();
+                        continue;
+                    }
+                    if !std::mem::take(&mut state.reloading) {
+                        state.error = None;
+                    }
+                    // What was changed meanwhile was so on other rows.
+                    state.edits.clear();
+                    state.deletes.clear();
+                    state.editing = None;
                     state.page = Some(rows);
+                    state.count_matching();
+                }
+                Reply::Count(sql, found) => {
+                    if sql == state.count_sql() {
+                        state.matching = found;
+                    }
+                }
+                Reply::Plan(Err(e)) => {
+                    state.plan = None;
+                    state.error = Some(e);
                 }
                 Reply::Ran(rows, error) => {
                     let changed = rows.iter().any(|r| r.affected.is_some())
@@ -508,6 +630,7 @@ impl DatabaseStudioState {
                 }
                 Reply::Applied(Ok(n)) => {
                     app.say(Level::Info, fill(t.db_applied, &[&n]));
+                    state.error = None;
                     state.send(Job::Tables);
                 }
                 Reply::Applied(Err(e)) => {
@@ -539,6 +662,43 @@ impl DatabaseStudioState {
         }
     }
 
+    /// Takes the tables read, and reads the page again: the table picked
+    /// stays with its filter, its order and its page as long as it has the
+    /// columns they need.
+    fn tables_read(&mut self, tables: Vec<Table>) {
+        let before = self.table().cloned();
+        self.tables = tables;
+        self.matching = None;
+        self.reloading = true;
+        let Some(before) = before.filter(|_| self.table().is_some()) else {
+            self.selected = None;
+            match self.tables.first().map(|t| t.name.clone()) {
+                Some(name) => self.pick(&name),
+                None => self.reloading = false,
+            }
+            return;
+        };
+        let gone: Vec<String> = {
+            let now = self.table().map(|t| t.columns.as_slice()).unwrap_or(&[]);
+            before
+                .columns
+                .into_iter()
+                .map(|c| c.name)
+                .filter(|name| !now.iter().any(|c| &c.name == name))
+                .collect()
+        };
+        if self.order.as_ref().is_some_and(|(c, _)| gone.contains(c)) {
+            self.order = None;
+            self.offset = 0;
+        }
+        if gone.iter().any(|c| vyron_db::names(&self.filtered, c)) {
+            self.filter.clear();
+            self.filtered.clear();
+            self.offset = 0;
+        }
+        self.read_again();
+    }
+
     /// Runs the SQL of the editor, asking first when it would lose data.
     fn run_sql(&mut self, confirmed: bool, t: &Strings) {
         let state = self;
@@ -554,9 +714,7 @@ impl DatabaseStudioState {
             state.error = Some(t.db_read_only_blocks.to_owned());
             return;
         }
-        let dangerous = risks
-            .iter()
-            .any(|r| matches!(r, Risk::Everything(_) | Risk::Destroys(_)));
+        let dangerous = risks.iter().any(|r| *r != Risk::Writes);
         if dangerous && !confirmed {
             state.confirm = Some(sql);
             return;
@@ -656,9 +814,16 @@ pub fn window(
     {
         asked.run = Some(false);
     }
+    // Escape in a cell being typed in leaves the cell, not the window.
+    if state.tab == Tab::Data
+        && state.editing.is_some()
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+    {
+        state.editing = None;
+    }
     let subtitle = match &state.source {
         Some(s) => {
-            let n = state.tables.len();
+            let n = state.tables.iter().filter(|t| !t.view).count();
             fill(t.db_summary, &[&s.label(), &n])
         }
         None => String::new(),
@@ -709,16 +874,27 @@ pub fn window(
         },
     );
     if header.refresh {
+        if state.worker.is_some() {
+            state.error = None;
+        }
         state.send(Job::Tables);
+    }
+    if asked.reopen {
+        let read_only = state.read_only;
+        state.send(Job::Reopen(read_only));
     }
     if let Some(source) = asked.connect {
         state.connect(source, app);
     }
+    let picked = asked.pick.is_some();
     if let Some(name) = asked.pick {
         state.pick(&name);
     }
     if asked.page {
         state.read_page();
+    }
+    if !vyron_db::one_condition(&state.filter) && (asked.page || picked) {
+        state.error = Some(t.db_filter_one.to_owned());
     }
     if let Some(confirmed) = asked.run {
         state.run_sql(confirmed, t);
@@ -755,6 +931,8 @@ pub fn window(
 #[derive(Default)]
 struct Asked {
     connect: Option<Source>,
+    /// Open the database again, as “Read only” now says.
+    reopen: bool,
     pick: Option<String>,
     page: bool,
     run: Option<bool>,
@@ -791,8 +969,13 @@ fn connection(
         {
             asked.connect = Some(source);
         }
-        ui.checkbox(&mut state.read_only, t.db_read_only)
-            .on_hover_text(t.db_read_only_why);
+        if ui
+            .checkbox(&mut state.read_only, t.db_read_only)
+            .on_hover_text(t.db_read_only_why)
+            .changed()
+        {
+            asked.reopen = true;
+        }
         if state.busy > 0 {
             spinner::spinner(ui);
         }
@@ -949,10 +1132,10 @@ fn data_tab(
     colors: &Palette,
     asked: &mut Asked,
 ) {
-    let Some(table) = state.table().cloned() else {
+    if state.table().is_none() {
         ui.label(RichText::new(t.db_pick_table).color(colors.text_muted));
         return;
-    };
+    }
     ui.horizontal(|ui| {
         let label = ui.label(RichText::new("WHERE").monospace().color(colors.text_muted));
         let field = ui
@@ -968,7 +1151,7 @@ fn data_tab(
             asked.page = true;
         }
         let shown = state.page.as_ref().map_or(0, |p| p.rows.len());
-        let total = table.rows.map_or(String::from("?"), |n| n.to_string());
+        let total = state.total();
         if ui
             .add_enabled(state.offset > 0, egui::Button::new("◀"))
             .clicked()
@@ -1015,7 +1198,7 @@ fn data_tab(
                     .strong(),
             );
             if ui
-                .button(t.db_apply)
+                .add_enabled(!state.read_only, egui::Button::new(t.db_apply))
                 .on_hover_text(changes.join(";\n"))
                 .clicked()
             {
@@ -1217,14 +1400,11 @@ fn grid(
                                     );
                                     field.request_focus();
                                     let done = ui.input(|i| i.key_pressed(egui::Key::Enter));
-                                    let cancel = ui.input(|i| i.key_pressed(egui::Key::Escape));
-                                    if done || (field.lost_focus() && !cancel) {
+                                    if done || field.lost_focus() {
                                         let text = text.clone();
                                         if text != value.shown() {
                                             s.edits.insert((r, c), text);
                                         }
-                                        s.editing = None;
-                                    } else if cancel {
                                         s.editing = None;
                                     }
                                 }
@@ -1452,19 +1632,27 @@ fn sql_tab(
                     }
                 });
         }
+        // The worst of the script.
         if let Some(r) = vyron_db::statements(&state.sql)
-            .first()
-            .and_then(|s| vyron_db::risk(s))
+            .iter()
+            .filter_map(|s| vyron_db::risk(s))
+            .max()
         {
             let (text, colour) = match r {
                 Risk::Writes => (t.db_risk_writes.to_owned(), colors.warning),
+                Risk::Converts => (t.db_cmp_loses.to_owned(), colors.error),
                 Risk::Everything(v) => (fill(t.db_risk_everything, &[&v]), colors.error),
                 Risk::Destroys(v) => (fill(t.db_risk_destroys, &[&v]), colors.error),
             };
             chip(ui, &text, colour, colors);
         }
     });
-    if let Some(sql) = state.confirm.clone() {
+    // The question is about the SQL as it was: changed, it is asked again
+    // when it is run.
+    if state.confirm.as_deref() != Some(state.sql.trim()) {
+        state.confirm = None;
+    }
+    if state.confirm.is_some() {
         Frame::new()
             .fill(mix(colors.surface, colors.error, 0.14))
             .corner_radius(6)
@@ -1473,7 +1661,7 @@ fn sql_tab(
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(t.db_confirm).color(colors.error).strong());
-                    if ui.button(t.db_run_anyway).clicked() && sql == state.sql.trim() {
+                    if ui.button(t.db_run_anyway).clicked() {
                         asked.run = Some(true);
                     }
                     if ui.button(t.db_cancel).clicked() {
@@ -2077,6 +2265,293 @@ mod tests {
         stage.assert_shows(&["4 rows changed · "]);
         stage.assert_hides(&["This statement touches every row"]);
         assert_eq!(left(), [["0"]]);
+    }
+
+    /// Puts SQL in the editor and runs it.
+    fn run(stage: &mut Stage<Bench>, sql: &str) {
+        stage.view().studio.sql = sql.to_owned();
+        stage.view().studio.tab = Tab::Sql;
+        stage.draw();
+        stage.click("Run");
+        settled(stage);
+    }
+
+    #[test]
+    fn the_risk_shown_is_the_worst_of_the_script() {
+        let folder = Folder::with(&[]);
+        database(&folder, "shop.db", SHOP);
+        let mut stage = opened(&folder, true);
+        stage.click("SQL");
+        stage.write("SELECT …", "SELECT 1; INSERT INTO orders VALUES (1, 1, 1)");
+        stage.assert_shows(&["changes data"]);
+        stage.view().studio.sql =
+            "SELECT 1; DELETE FROM orders; DROP TABLE orders; UPDATE orders SET total = 1".into();
+        stage.draw();
+        stage.assert_shows(&["DROP: lost for good"]);
+        stage.assert_hides(&["changes data", "every row"]);
+        stage.view().studio.sql =
+            "ALTER TABLE orders ALTER COLUMN total TYPE integer; INSERT INTO orders VALUES (1, 1, 1)"
+                .into();
+        stage.draw();
+        stage.assert_shows(&["loses data"]);
+    }
+
+    #[test]
+    fn escape_in_a_cell_leaves_the_cell_then_closes_the_studio() {
+        let folder = Folder::with(&[]);
+        database(&folder, "shop.db", SHOP);
+        let mut stage = opened(&folder, false);
+        stage.draw();
+        stage.click("Nantes");
+        stage.click("Nantes");
+        stage.write("Nantes", "Brest");
+        assert!(stage.view().studio.editing.is_some());
+        stage.key(Key::Escape, Modifiers::NONE);
+        assert!(!stage.closed(), "only the cell is left");
+        assert_eq!(stage.view().studio.editing, None);
+        stage.assert_shows(&["Nantes"]);
+        stage.assert_hides(&["Brest", "changes waiting"]);
+        stage.key(Key::Escape, Modifiers::NONE);
+        assert!(stage.closed());
+    }
+
+    #[test]
+    fn the_error_of_a_script_stays_once_the_tables_are_read_again() {
+        let folder = Folder::with(&[]);
+        let path = database(&folder, "shop.db", SHOP);
+        let mut stage = opened(&folder, false);
+        run(
+            &mut stage,
+            "UPDATE orders SET total = 1 WHERE id = 10; SELECT nope FROM orders;
+             UPDATE orders SET total = 2 WHERE id = 11",
+        );
+        stage.assert_shows(&["1 rows changed", "no such column: nope"]);
+        assert_eq!(
+            ask(&path, "SELECT total FROM orders WHERE id < 12"),
+            [["1"], ["7.25"]]
+        );
+        // Then a page asked for by the person is read, and it goes.
+        stage.click("Data");
+        stage.click("city");
+        settled(&mut stage);
+        stage.assert_hides(&["no such column"]);
+    }
+
+    #[test]
+    fn under_a_filter_the_total_is_that_of_the_rows_that_match() {
+        let folder = Folder::with(&[]);
+        let sql = "CREATE TABLE visits (id INTEGER PRIMARY KEY, page TEXT);
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 700)
+            INSERT INTO visits SELECT i, 'page-' || i FROM n;";
+        let path = database(&folder, "shop.db", sql);
+        let mut stage = opened(&folder, false);
+        stage.write("condition, e.g.", "id = 2");
+        stage.key(Key::Enter, Modifiers::NONE);
+        settled(&mut stage);
+        stage.assert_shows(&["rows 1–1 of 1"]);
+        // More than a page: counted.
+        stage.write("id = 2", "id > 200");
+        stage.key(Key::Enter, Modifiers::NONE);
+        settled(&mut stage);
+        stage.assert_shows(&["rows 1–200 of 500"]);
+        stage.click("▶");
+        settled(&mut stage);
+        stage.assert_shows(&["rows 201–400 of 500"]);
+        // A filter being typed says nothing of the page shown.
+        stage.write("id > 200", "id > 2000");
+        stage.assert_shows(&["rows 201–400 of 500"]);
+        stage.write("id > 2000", "id > 200");
+        // Counted again once the rows may have changed.
+        ask(&path, "DELETE FROM visits WHERE id > 690");
+        stage.view().studio.send(Job::Tables);
+        settled(&mut stage);
+        stage.assert_shows(&["rows 201–400 of 490"]);
+        // Without it, the whole table again.
+        stage.write("id > 200", " ");
+        stage.click("◀");
+        settled(&mut stage);
+        stage.assert_shows(&["rows 1–200 of 690"]);
+        // The count stops at a limit, and says so.
+        let studio = &mut stage.view().studio;
+        studio.filtered = "id > 200".into();
+        studio.matching = Some(vyron_db::COUNTED as u64 + 1);
+        assert_eq!(studio.total(), "10000+");
+        studio.matching = None;
+        assert_eq!(studio.total(), "?");
+    }
+
+    #[test]
+    fn a_filter_runs_nothing_but_itself() {
+        let folder = Folder::with(&[]);
+        let sql = "CREATE TABLE visits (id INTEGER PRIMARY KEY);
+            INSERT INTO visits VALUES (1), (2), (3);";
+        let path = database(&folder, "shop.db", sql);
+        let mut stage = opened(&folder, false);
+        stage.write("condition, e.g.", "id > 1; DELETE FROM visits; --");
+        stage.key(Key::Enter, Modifiers::NONE);
+        settled(&mut stage);
+        stage.assert_shows(&["The filter is a single condition"]);
+        stage.write("id > 1; DELETE FROM visits; --", "id > 1");
+        stage.key(Key::Enter, Modifiers::NONE);
+        settled(&mut stage);
+        stage.assert_shows(&["rows 1–2 of 2"]);
+        stage.assert_hides(&["The filter is a single condition"]);
+        assert_eq!(ask(&path, "SELECT count(*) FROM visits"), [["3"]]);
+    }
+
+    #[test]
+    fn a_plan_that_fails_leaves_none_of_the_query_before() {
+        let folder = Folder::with(&[]);
+        database(&folder, "shop.db", SHOP);
+        let mut stage = opened(&folder, true);
+        stage.click("SQL");
+        stage.write("SELECT …", "SELECT * FROM orders");
+        stage.click("Query plan");
+        settled(&mut stage);
+        stage.assert_shows(&["SCAN orders"]);
+        stage.write("SELECT * FROM orders", "SELECT * FROM nope");
+        stage.click("Query plan");
+        settled(&mut stage);
+        stage.assert_shows(&["no such table: nope"]);
+        stage.assert_hides(&["SCAN orders", "reads all of"]);
+    }
+
+    #[test]
+    fn a_script_leaves_the_table_its_filter_its_order_and_its_page() {
+        let folder = Folder::with(&[]);
+        let sql = format!(
+            "{SHOP} CREATE TABLE visits (id INTEGER PRIMARY KEY, page TEXT, seen INTEGER);
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 250)
+             INSERT INTO visits SELECT i, 'page-' || i, i FROM n;"
+        );
+        database(&folder, "shop.db", &sql);
+        let mut stage = opened(&folder, false);
+        stage.click("visits");
+        settled(&mut stage);
+        stage.write("condition, e.g.", "id > 10");
+        stage.key(Key::Enter, Modifiers::NONE);
+        settled(&mut stage);
+        stage.click("seen");
+        settled(&mut stage);
+        stage.click("▶");
+        settled(&mut stage);
+        stage.assert_shows(&["rows 201–240 of 240", "seen ▲"]);
+        run(
+            &mut stage,
+            "UPDATE visits SET page = 'changed' WHERE id = 215",
+        );
+        stage.click("Data");
+        stage.assert_shows(&["rows 201–240 of 240", "seen ▲", "id > 10", "changed"]);
+        // A condition half typed waits for its Enter.
+        stage.write("id > 10", "id > 10 AND");
+        run(
+            &mut stage,
+            "UPDATE visits SET page = 'again' WHERE id = 215",
+        );
+        stage.click("Data");
+        stage.assert_shows(&["rows 201–240 of 240", "id > 10 AND", "again"]);
+        stage.assert_hides(&["incomplete", "syntax"]);
+        stage.write("id > 10 AND", "id > 10");
+        // The page is no longer there: the first one.
+        run(&mut stage, "DELETE FROM visits WHERE id > 100");
+        stage.click("Data");
+        stage.assert_shows(&["rows 1–90 of 90", "seen ▲", "id > 10"]);
+        // The column of the order goes, and the order with it; not the filter.
+        run(
+            &mut stage,
+            "ALTER TABLE visits RENAME COLUMN seen TO viewed",
+        );
+        stage.click("Data");
+        assert_eq!(stage.view().studio.order, None);
+        stage.assert_shows(&["rows 1–90 of 90", "viewed", "id > 10"]);
+        stage.assert_hides(&["no such column"]);
+        // The column of the filter: the filter too.
+        run(&mut stage, "ALTER TABLE visits RENAME COLUMN id TO number");
+        stage.click("Data");
+        stage.assert_shows(&["rows 1–100 of 100", "condition, e.g."]);
+        stage.assert_hides(&["no such column"]);
+        // The table itself: the first one.
+        run(&mut stage, "DROP TABLE visits");
+        stage.click("Run anyway");
+        settled(&mut stage);
+        stage.click("Data");
+        stage.assert_shows(&["rows 1–3 of 3", "Nora Petit"]);
+    }
+
+    #[test]
+    fn the_question_goes_when_the_sql_is_no_longer_the_one_asked_about() {
+        let folder = Folder::with(&[]);
+        let path = database(&folder, "shop.db", SHOP);
+        let left = || ask(&path, "SELECT count(*) FROM orders");
+        let mut stage = opened(&folder, false);
+        run(&mut stage, "DELETE FROM orders");
+        stage.assert_shows(&["This statement touches every row", "Run anyway"]);
+        stage.write("DELETE FROM orders", "DELETE FROM orders WHERE true");
+        stage.assert_hides(&["This statement touches every row", "Run anyway"]);
+        assert_eq!(left(), [["4"]]);
+        // Written back, it is asked again, not run.
+        stage.write("DELETE FROM orders WHERE true", "DELETE FROM orders");
+        stage.assert_hides(&["Run anyway"]);
+        stage.click("Run");
+        settled(&mut stage);
+        assert_eq!(left(), [["4"]]);
+        stage.click("Run anyway");
+        settled(&mut stage);
+        assert_eq!(left(), [["0"]]);
+    }
+
+    #[test]
+    fn read_only_holds_for_the_connection_as_soon_as_it_is_ticked() {
+        let folder = Folder::with(&[]);
+        let path = database(&folder, "shop.db", SHOP);
+        let city = || ask(&path, "SELECT city FROM customers WHERE id = 2");
+        let update = "UPDATE customers SET city = 'Paris' WHERE id = 2";
+        let mut stage = opened(&folder, false);
+        type_in(&mut stage, "Nantes", "Brest");
+        stage.click("Read only");
+        settled(&mut stage);
+        // The database itself refuses, whatever is sent to it.
+        stage.view().studio.send(Job::Run(update.into()));
+        settled(&mut stage);
+        stage.assert_shows(&["attempt to write a readonly database"]);
+        // The change waiting is kept, and cannot be applied.
+        stage.assert_shows(&["1 changes waiting", "Brest"]);
+        stage.click("Apply (in one transaction)");
+        settled(&mut stage);
+        assert_eq!(city(), [["Nantes"]]);
+        // Unticked, the same connection is one that writes.
+        stage.click("Read only");
+        settled(&mut stage);
+        stage.click("Apply (in one transaction)");
+        settled(&mut stage);
+        assert_eq!(city(), [["Brest"]]);
+        stage.assert_hides(&["changes waiting", "readonly"]);
+    }
+
+    // Windows does not let go of a file that is open.
+    #[cfg(unix)]
+    #[test]
+    fn a_mode_that_cannot_be_had_is_not_said_to_be() {
+        let folder = Folder::with(&[]);
+        let path = database(&folder, "shop.db", SHOP);
+        let mut stage = opened(&folder, false);
+        // The file is no longer where it was: it cannot be opened again.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        stage.click("Read only");
+        settled(&mut stage);
+        assert!(!stage.view().studio.read_only);
+        assert!(stage.view().studio.error.is_some());
+        stage.assert_shows(&["customers"]);
+    }
+
+    #[test]
+    fn the_views_are_not_counted_as_tables() {
+        let folder = Folder::with(&[]);
+        let sql = format!("{SHOP} CREATE VIEW big AS SELECT * FROM orders WHERE total > 20;");
+        database(&folder, "shop.db", &sql);
+        let stage = opened(&folder, true);
+        stage.assert_shows(&["shop.db · 2 tables", "big"]);
     }
 
     #[test]
