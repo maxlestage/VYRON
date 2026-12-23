@@ -199,22 +199,11 @@ impl Aside {
         limits: Limits,
     ) -> Result<Aside, Problem> {
         let real = project.canonicalize()?;
-        // Asked before the place is made, for nothing to be made in the
-        // project, and after, for the links.
-        let inside = |place: &Path| -> Result<(), Problem> {
+        if !make_outside(place, Some(&real))? {
             let place = std::path::absolute(place)?;
-            let there = place.ancestors().find_map(|p| p.canonicalize().ok());
-            if there.is_some_and(|p| p.starts_with(&real)) {
-                return Err(Problem::Disk(format!(
-                    "{} is in the project",
-                    place.display()
-                )));
-            }
-            Ok(())
-        };
-        inside(place)?;
-        std::fs::create_dir_all(place)?;
-        inside(place)?;
+            let why = format!("{} is in the project", place.display());
+            return Err(Problem::Disk(why));
+        }
         let (lock, lock_path) = lock_new(place)?;
         let folder = lock_path.with_extension("");
         let name = real.file_name().unwrap_or("project".as_ref());
@@ -966,6 +955,69 @@ impl Drop for Aside {
             let _ = std::fs::remove_file(&self.lock_path);
         }
     }
+}
+
+/// An empty folder of VYRON, for an agent that is only tried: it has nothing
+/// of any project. It is removed when this is dropped, with all the agent
+/// wrote there: the agent must be stopped before.
+#[derive(Debug)]
+pub(crate) struct Bare {
+    /// Held locked as long as the folder is in use, for [`sweep`].
+    _lock: File,
+    lock_path: PathBuf,
+    folder: PathBuf,
+}
+
+impl Bare {
+    /// Makes one in `place`. `None` when `place` is in `project`, the folder
+    /// open: the agent would work in it.
+    pub(crate) fn make(place: &Path, project: Option<&Path>) -> std::io::Result<Option<Bare>> {
+        let place = std::path::absolute(place)?;
+        // Gone since it was opened, it holds nothing.
+        let real = project.map(|p| p.canonicalize().unwrap_or_else(|_| p.to_owned()));
+        if !make_outside(&place, real.as_deref())? {
+            return Ok(None);
+        }
+        sweep(&place);
+        let (lock, lock_path) = lock_new(&place)?;
+        let bare = Bare {
+            _lock: lock,
+            folder: lock_path.with_extension(""),
+            lock_path,
+        };
+        // From here, it goes away with `bare`.
+        private_folder(&bare.folder)?;
+        Ok(Some(bare))
+    }
+
+    /// The folder.
+    pub(crate) fn path(&self) -> &Path {
+        &self.folder
+    }
+}
+
+impl Drop for Bare {
+    fn drop(&mut self) {
+        if remove(&self.folder) {
+            let _ = std::fs::remove_file(&self.lock_path);
+        }
+    }
+}
+
+/// Makes the folder `place`, unless it would be in the project, given as the
+/// disk has it: whether it is there. Asked before the place is made, for
+/// nothing to be made in the project, and after, for the links.
+fn make_outside(place: &Path, project: Option<&Path>) -> std::io::Result<bool> {
+    let place = std::path::absolute(place)?;
+    let outside = || {
+        let there = place.ancestors().find_map(|p| p.canonicalize().ok());
+        !(there.zip(project)).is_some_and(|(there, project)| there.starts_with(project))
+    };
+    if !outside() {
+        return Ok(false);
+    }
+    std::fs::create_dir_all(&place)?;
+    Ok(outside())
 }
 
 /// Removes the copies that a VYRON stopped short left in `place`, not those

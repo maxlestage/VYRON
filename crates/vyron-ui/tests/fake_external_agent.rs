@@ -1674,6 +1674,406 @@ fn what_cannot_start_leads_to_its_form() {
     assert_eq!(h.state().settings().ai.external, [bench.agent()]);
 }
 
+// ── An agent tried from the settings ────────────────────────────────────
+
+/// With its icon: the text beside it names the button too.
+const CHECK: &str = "  Check";
+const WORKS: &str = "The program answers: VYRON can work with it.";
+const ASKS_TO_SIGN_IN: &str = "needs you to sign in. Choose how:";
+const OLD: &str = "You have changed these settings since: check again.";
+
+/// An agent that nobody signed in to, with one way to.
+fn signed_out(more: Value) -> Value {
+    let ways = json!([{ "id": "key", "name": "With a key", "description": "Reads NORA_KEPT" }]);
+    let mut script = json!({
+        "signed_out": true,
+        "initialize": { "protocolVersion": 1, "authMethods": ways,
+                        "agentInfo": { "name": "a friend of Nora" } },
+        "turn": [],
+    });
+    for (name, value) in more.as_object().unwrap() {
+        script[name] = value.clone();
+    }
+    script
+}
+
+/// Clicks what says this, brought into view: the settings are less tall than
+/// what they hold.
+#[track_caller]
+fn reach(h: &mut Window, text: &str) {
+    let found = h.query_all(by().label_contains(text)).last();
+    let found = found.unwrap_or_else(|| panic!("nothing says {text:?}\n{}", texts(h).join("\n")));
+    found.scroll_to_me();
+    settle(h, 300);
+    click(h, text);
+}
+
+/// Opens the form of the agent there is, in the settings.
+fn edit_agent(h: &mut Window) {
+    click(h, "Open the agent's settings");
+    until(h, "the form", |h| shows(h, "Advanced"));
+}
+
+/// Closes the settings.
+fn close_settings(h: &mut Window) {
+    let close = h.query_all(by().label("Close window")).last();
+    close.expect("the button that closes").click();
+    until(h, "the settings closed", |h| !shows(h, "Advanced"));
+}
+
+/// Clicks on Check, and waits for this.
+#[track_caller]
+fn check(h: &mut Window, what: &str) {
+    reach(h, CHECK);
+    until(h, what, |h| shows(h, what));
+    settle(h, 100);
+}
+
+/// An agent whose sign-in is never over, with a program of its own at work.
+fn waiting() -> Value {
+    signed_out(json!({ "signing": [{ "start": true }, { "hang": true }] }))
+}
+
+/// Checks this agent, up to where it waits for the person.
+fn sign_in_for_long(h: &mut Window, bench: &Bench) {
+    check(h, ASKS_TO_SIGN_IN);
+    reach(h, "Sign in: With a key");
+    until(h, "the agent at work", |_| beats(bench));
+    until(h, "the wait", |h| shows(h, "Waiting for you to sign in ("));
+}
+
+fn an_agent_is_added_checked_and_does_a_task_without_writing_a_file() {
+    let bench = Bench::new(json!([]));
+    let change = CART.replace("one", "ONE");
+    bench.script(signed_out(
+        json!({ "turn": [write("src/cart.rs", &change), say("Done.")] }),
+    ));
+    let mut h = bench.window(|_| {}, Vec::new(), vec2(1400.0, 1400.0));
+    new_agent(&mut h);
+    h.event(Event::Text(AGENT.into()));
+    h.step();
+    fill_in(&mut h, "Program", &bench.agent().program);
+    // A wrong argument is said, with the words of the program.
+    let wrong = bench.seen.join("nothing-here");
+    let wrong = format!("{}\n{}", fake::ARG, wrong.display());
+    fill_in(&mut h, "Arguments", &wrong);
+    check(&mut h, "The program stopped during the check.");
+    reach(&mut h, "Its last messages");
+    settle(&mut h, 100);
+    assert!(shows(&h, "panicked"));
+    assert_eq!(bench.starts(), 0);
+    let args = format!("{}\n{}", fake::ARG, bench.seen.display());
+    fill_in(&mut h, "Arguments", &args);
+    assert!(shows(&h, OLD) && !shows(&h, "The program stopped"));
+    reach(&mut h, "Advanced");
+    fill_in(&mut h, "Variables it may have", "NORA_KEPT\nNORA_FORGOTTEN");
+    check(&mut h, ASKS_TO_SIGN_IN);
+    assert!(shows(&h, "It calls itself: a friend of Nora"));
+    assert!(shows(&h, "does not see these variables: NORA_FORGOTTEN."));
+    assert!(shows(&h, "Reads NORA_KEPT"));
+    assert!(bench.received("authenticate").is_empty(), "not by itself");
+    reach(&mut h, "Sign in: With a key");
+    until(&mut h, "the result", |h| shows(h, WORKS));
+    // Out, signing in, and once more: only this tells that it remembers.
+    assert_eq!(bench.starts(), 3);
+    assert_eq!(bench.received("authenticate").len(), 1);
+    reach(&mut h, "Ask first");
+    assert!(shows(&h, WORKS), "choosing a mode keeps the result");
+    save_agent(&mut h);
+    settle(&mut h, 100);
+    assert!(!shows(&h, "Advanced"), "the list is back");
+    let kept = Settings::load(&bench.paths(), None).settings.ai;
+    let agent = ExternalAgent {
+        keep: vec!["NORA_KEPT".into(), "NORA_FORGOTTEN".into()],
+        ..bench.agent()
+    };
+    assert_eq!(kept.external, [agent]);
+    let text = bench.text("config/config.toml");
+    assert!(text.contains("NORA_KEPT") && !text.contains(KEPT_VALUE));
+
+    let close = h.query_all(by().label("Close window")).last();
+    close.expect("the button that closes").click();
+    settle(&mut h, 100);
+    // A check is not an agreement.
+    ask_and_agree(&mut h, "Shout the first line");
+    until(&mut h, "the changes", |h| shows(h, WRITE));
+    over(&mut h);
+    assert!(shows(&h, "Mode: Ask first"));
+    assert_eq!(bench.text("shop/src/cart.rs"), CART);
+    click(&mut h, WRITE);
+    until(&mut h, "the writing", |h| shows(h, "Undo all"));
+    assert_eq!(bench.text("shop/src/cart.rs"), change);
+    assert_eq!(bench.starts(), 4);
+    assert_eq!(bench.received("session/prompt").len(), 1);
+    assert_eq!(bench.received("authenticate").len(), 1, "a task never does");
+    assert_eq!(bench.copies(), 0);
+    let log = LOG.lock().unwrap().clone();
+    assert!(log.contains("external agent checked: sign in needed"));
+    for private in ["a friend of Nora", "NORA_KEPT", KEPT_VALUE] {
+        assert!(!log.contains(private), "{private} in the log");
+    }
+}
+
+fn a_sign_in_that_is_forgotten_is_said() {
+    let bench = Bench::new(json!([]));
+    bench.script(signed_out(json!({ "forgets": true })));
+    let mut h = bench.open();
+    edit_agent(&mut h);
+    check(&mut h, ASKS_TO_SIGN_IN);
+    reach(&mut h, "Sign in: With a key");
+    until(&mut h, "the result", |h| {
+        assert!(!shows(h, WORKS), "it would not work");
+        shows(h, "but the agent forgets it when it stops")
+    });
+    assert_eq!(bench.starts(), 3);
+    assert!(!shows(&h, "Sign in: With a key"));
+    // The terminal is under the settings: they go, what is typed stays.
+    fill_in(&mut h, "Name", "Helper");
+    h.state_mut()
+        .change_settings(|s| s.layout.bottom_panel = false);
+    reach(&mut h, "Open a terminal");
+    until(&mut h, "the settings closed", |h| !shows(h, "Advanced"));
+    assert!(h.state().settings().layout.bottom_panel);
+    h.state_mut().run(CommandId::ToggleBottomPanel);
+    click(&mut h, "Open the agent's settings");
+    until(&mut h, "the form", |h| shows(h, "Advanced"));
+    save_agent(&mut h);
+    settle(&mut h, 100);
+    let kept = Settings::load(&bench.paths(), None).settings.ai;
+    assert_eq!(kept.external[0].name, "Helper");
+}
+
+/// It opens a session, and refuses the task only: a check goes well, and the
+/// person must still be able to sign in from it.
+fn a_refused_task_leads_to_signing_in() {
+    let bench = Bench::new(json!([]));
+    let mut script = signed_out(json!({}));
+    script["signed_out"] = json!(false);
+    script["prompt"] = json!({ "error": { "code": -32000, "message": "Authentication required" } });
+    bench.script(script);
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "Say hello");
+    until(&mut h, "how to sign in", |h| {
+        shows(h, "Open its settings and click “Check”")
+    });
+    assert_eq!(bench.received("session/prompt").len(), 1);
+    // That of the turn.
+    click(&mut h, "Open the agent's settings");
+    until(&mut h, "the form", |h| shows(h, "Advanced"));
+    check(&mut h, WORKS);
+    assert!(bench.received("authenticate").is_empty(), "not by itself");
+    reach(&mut h, "Sign in: With a key");
+    until(&mut h, "the sign-in", |_| {
+        bench.received("authenticate").len() == 1
+    });
+    until(&mut h, "the result", |h| shows(h, WORKS));
+    settle(&mut h, 100);
+    // Signed in: the ways are there, folded.
+    assert!(shows(&h, "Sign in again, or in another way"));
+    assert!(!shows(&h, "Sign in: With a key"));
+}
+
+/// The address and the code an agent writes are seen while the person signs
+/// in; stopped then, it does not start again.
+fn what_the_agent_writes_to_sign_in_is_seen() {
+    let bench = Bench::new(json!([]));
+    let words = "Open https://example.com/device and type NORA-1234";
+    bench.script(signed_out(json!({
+        "signing": [{ "words": words }, { "start": true }, { "hang": true }],
+    })));
+    let mut h = bench.open();
+    edit_agent(&mut h);
+    sign_in_for_long(&mut h, &bench);
+    until(&mut h, "what to do", |h| shows(h, words));
+    reach(&mut h, "Stop the check");
+    until(&mut h, "the result", |h| shows(h, "Check stopped."));
+    settle(&mut h, 200);
+    assert_eq!(bench.starts(), 2, "out, and signing in");
+    assert!(!beats(&bench));
+    assert_eq!(bench.copies(), 0);
+    assert!(!LOG.lock().unwrap().contains("NORA-1234"));
+}
+
+fn the_settings_of_an_agent_are_never_those_of_another() {
+    let bench = Bench::new(json!([]));
+    let second = ExternalAgent {
+        name: "Second agent".into(),
+        ..bench.agent()
+    };
+    let agents = vec![bench.agent(), second];
+    let mut h = bench.window(|_| {}, agents.clone(), vec2(1400.0, 1400.0));
+    edit_agent(&mut h);
+    assert!(shows(&h, "Edit “Agent of Nora”"));
+    check(&mut h, WORKS);
+    reach(&mut h, "Free (current mode)");
+    close_settings(&mut h);
+    // Another one, then a new one: what was started waits for its own.
+    click(&mut h, "Agent: Agent of Nora");
+    click(&mut h, "Second agent");
+    edit_agent(&mut h);
+    assert!(shows(&h, "Edit “Second agent”") && !shows(&h, "Edit “Agent"));
+    close_settings(&mut h);
+    new_agent(&mut h);
+    assert!(shows(&h, "New agent") && !shows(&h, "Edit “"));
+    h.event(Event::Text("Third agent".into()));
+    h.step();
+    fill_in(&mut h, "Program", &bench.agent().program);
+    save_agent(&mut h);
+    settle(&mut h, 100);
+    let kept = Settings::load(&bench.paths(), None).settings.ai.external;
+    assert_eq!(kept[..2], agents);
+    assert_eq!(kept[2].name, "Third agent");
+}
+
+fn a_check_in_a_folder_not_trusted() {
+    let bench = Bench::new(json!([say("Done.")]));
+    // The agent of the settings, and nothing of the folder.
+    let mut h = bench.open_with(|o| o.trust_folders = true);
+    assert!(h.state().is_restricted());
+    edit_agent(&mut h);
+    check(&mut h, WORKS);
+    assert_eq!(bench.starts(), 1);
+    let place = bench.text("seen/places.txt");
+    assert!(place.starts_with("0 "), "an empty folder: {place}");
+    assert!(!place.contains("shop"), "{place}");
+    close_settings(&mut h);
+    ask(&mut h, "Say hello");
+    until(&mut h, "the refusal", |h| shows(h, KEPT));
+    assert_eq!(bench.starts(), 1);
+}
+
+fn editing_makes_the_result_old() {
+    let bench = Bench::new(json!([]));
+    let mut h = bench.open();
+    edit_agent(&mut h);
+    check(&mut h, WORKS);
+    fill_in(&mut h, "Name", "Helper");
+    assert!(shows(&h, WORKS) && !shows(&h, OLD));
+    let args = format!("{}\n{}\n--more", fake::ARG, bench.seen.display());
+    fill_in(&mut h, "Arguments", &args);
+    assert!(!shows(&h, WORKS) && shows(&h, OLD));
+    // Changed while it works, what comes of it is old too.
+    bench.script(waiting());
+    sign_in_for_long(&mut h, &bench);
+    fill_in(&mut h, "Arguments", &format!("{args}\n--again"));
+    reach(&mut h, "Stop the check");
+    until(&mut h, "the result", |h| shows(h, OLD));
+    assert!(!shows(&h, "Check stopped."));
+    assert!(!beats(&bench));
+    assert_eq!(bench.copies(), 0);
+}
+
+/// Nothing goes on behind settings that nobody sees any more.
+fn closing_the_settings_stops_the_check() {
+    for way in ["closed", "saved", "cancelled", "quit"] {
+        let bench = Bench::new(json!([]));
+        bench.script(waiting());
+        let mut h = bench.open();
+        edit_agent(&mut h);
+        sign_in_for_long(&mut h, &bench);
+        match way {
+            "closed" => close_settings(&mut h),
+            "saved" => save_agent(&mut h),
+            "cancelled" => reach(&mut h, "Cancel"),
+            _ => close(&mut h),
+        }
+        settle(&mut h, 100);
+        assert!(!beats(&bench), "{way}");
+        assert_eq!(h.state().is_closing(), way == "quit", "{way}");
+        // Its thread removes the folder.
+        until(&mut h, "its folder gone", |_| bench.copies() == 0);
+        if way == "closed" {
+            edit_agent(&mut h);
+            assert!(!shows(&h, "Stop the check"));
+        }
+    }
+}
+
+fn the_ending_opens_the_form_of_its_agent() {
+    let bench = Bench::new(json!([]));
+    bench.script(signed_out(json!({})));
+    let second = ExternalAgent {
+        name: "Second agent".into(),
+        ..bench.agent()
+    };
+    let agents = vec![second, bench.agent()];
+    let mut h = bench.window(|_| {}, agents, vec2(1400.0, 1400.0));
+    click(&mut h, "Agent: Second agent");
+    click(&mut h, AGENT);
+    ask_and_agree(&mut h, "Say hello");
+    until(&mut h, "how to sign in", |h| {
+        shows(h, "Open its settings and click “Check”")
+    });
+    // Whichever is chosen since.
+    click(&mut h, "Agent: Agent of Nora");
+    click(&mut h, "Second agent");
+    let settings = |h: &mut Window| {
+        // That of the turn: the one of the panel is above it.
+        click(h, "Open the agent's settings");
+        settle(h, 200);
+    };
+    let named = |h: &Window| {
+        let fields = h.query_all(by().role(Role::TextInput));
+        let mut said = fields.filter_map(|n| n.accesskit_node().value());
+        said.any(|value| value == AGENT)
+    };
+    settings(&mut h);
+    assert!(shows(&h, "Advanced") && named(&h), "{:?}", texts(&h));
+    check(&mut h, ASKS_TO_SIGN_IN);
+    reach(&mut h, "Sign in: With a key");
+    until(&mut h, "the result", |h| shows(h, WORKS));
+    close_settings(&mut h);
+    // Taken away since: the list of those there are.
+    h.state_mut().change_settings(|s| s.ai.remove_agent(AGENT));
+    settings(&mut h);
+    assert!(!shows(&h, "Advanced"));
+    assert!(shows(&h, ADD));
+}
+
+fn the_smallest_window_checks_an_agent() {
+    for locale in Locale::ALL {
+        let bench = Bench::new(json!([]));
+        bench.script(signed_out(json!({})));
+        let t = locale.strings();
+        let size = vec2(640.0, 420.0);
+        let mut h = bench.window(|_| {}, vec![bench.agent()], size);
+        h.state_mut()
+            .change_settings(|s| s.appearance.locale = Some(locale));
+        settle(&mut h, 100);
+        click(&mut h, t.xa_fix);
+        until(&mut h, "the form", |h| shows(h, t.xa_advanced));
+        settle(&mut h, 100);
+        let cross = h.query_all(by().label("Close window")).last();
+        let cross = cross.expect("the button that closes").rect();
+        assert!(cross.top() >= 0.0, "in reach: {cross:?}");
+        let button = format!("  {}", t.xc_check);
+        let see = |h: &mut Window, text: &str| {
+            let found = h.query_all(by().label_contains(text)).last();
+            found.expect(text).scroll_to_me();
+            settle(h, 300);
+            assert_eq!(outside(h, size), [""; 0]);
+        };
+        see(&mut h, t.xc_about);
+        assert!(shows(&h, &button), "the sentence is beside the button");
+        assert_eq!(bench.starts(), 0, "and there before any click");
+        reach(&mut h, &button);
+        until(&mut h, "how to sign in", |h| shows(h, t.xc_sign_in));
+        settle(&mut h, 300);
+        // What came of it is brought into view, from its first words.
+        let said = h.query_all(by().label_contains(t.xc_sign_in)).last();
+        let said = said.unwrap().rect();
+        assert!(said.top() > cross.bottom(), "{said:?}");
+        assert!(said.bottom() < size.y - 60.0, "{said:?}");
+        see(&mut h, t.xc_sign_in_note);
+        let way = t.xc_sign_in_with.replace("{}", "With a key");
+        reach(&mut h, &way);
+        until(&mut h, "the result", |h| shows(h, t.xc_ok));
+        for text in [t.xc_ok_limit, t.xc_modes_about, t.xc_modes_later] {
+            see(&mut h, text);
+        }
+    }
+}
+
 // ── The panel ───────────────────────────────────────────────────────────
 
 fn the_panel_is_for_the_agent_chosen() {
@@ -1985,8 +2385,26 @@ fn no_secret_and_no_question_is_written_anywhere() {
     }
 }
 
+/// What the variable given to an agent holds: never to be seen anywhere.
+const KEPT_VALUE: &str = "a-value-of-nora-5519";
+
+/// Starts this program again with a variable that an agent is given: it
+/// cannot be set in a program that has threads.
+fn with_a_variable() {
+    if std::env::var_os("NORA_KEPT").is_some() {
+        return;
+    }
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(std::env::args_os().skip(1))
+        .env("NORA_KEPT", KEPT_VALUE)
+        .status()
+        .unwrap();
+    std::process::exit(status.code().unwrap_or(1));
+}
+
 fn main() {
     fake::serve_if_asked();
+    with_a_variable();
     tracing::subscriber::set_global_default(Log).unwrap();
     let tests: &[(&str, fn())] = &[
         (
@@ -2128,6 +2546,43 @@ fn main() {
         (
             "what_cannot_start_leads_to_its_form",
             what_cannot_start_leads_to_its_form,
+        ),
+        (
+            "an_agent_is_added_checked_and_does_a_task_without_writing_a_file",
+            an_agent_is_added_checked_and_does_a_task_without_writing_a_file,
+        ),
+        (
+            "a_sign_in_that_is_forgotten_is_said",
+            a_sign_in_that_is_forgotten_is_said,
+        ),
+        (
+            "a_refused_task_leads_to_signing_in",
+            a_refused_task_leads_to_signing_in,
+        ),
+        (
+            "what_the_agent_writes_to_sign_in_is_seen",
+            what_the_agent_writes_to_sign_in_is_seen,
+        ),
+        (
+            "the_settings_of_an_agent_are_never_those_of_another",
+            the_settings_of_an_agent_are_never_those_of_another,
+        ),
+        (
+            "a_check_in_a_folder_not_trusted",
+            a_check_in_a_folder_not_trusted,
+        ),
+        ("editing_makes_the_result_old", editing_makes_the_result_old),
+        (
+            "closing_the_settings_stops_the_check",
+            closing_the_settings_stops_the_check,
+        ),
+        (
+            "the_ending_opens_the_form_of_its_agent",
+            the_ending_opens_the_form_of_its_agent,
+        ),
+        (
+            "the_smallest_window_checks_an_agent",
+            the_smallest_window_checks_an_agent,
         ),
         (
             "the_panel_is_for_the_agent_chosen",

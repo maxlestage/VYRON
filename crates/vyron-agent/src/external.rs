@@ -22,7 +22,9 @@ use std::time::{Duration, Instant};
 
 use vyron_acp::lines::short;
 use vyron_acp::session::{self, Agent, Permission, Session, Tool, method};
-use vyron_acp::{Client, End, Failure, Incoming, Launch, SIGN_IN_NEEDED, UNKNOWN_METHOD, Value};
+use vyron_acp::{
+    Client, End, Failure, Incoming, Launch, SIGN_IN_NEEDED, UNKNOWN_METHOD, Value, WRONG_VERSION,
+};
 use vyron_core::process::unmarked;
 use vyron_security::secrets::mask_text;
 use vyron_security::unicode;
@@ -31,7 +33,10 @@ use vyron_security::veil::{self, Hidden};
 use crate::aside::{self, Aside, LIMITS, Left, Limits, Problem};
 use crate::{Approval, Change, Permit};
 
-pub use vyron_acp::session::{Kind, Mode, Status, Stop};
+mod check;
+
+pub use check::{Check, Checked, Found, TO_SIGN_IN, check};
+pub use vyron_acp::session::{Kind, Mode, SignIn, Status, Stop};
 pub use vyron_acp::{End as Broken, Leash};
 
 /// How long a person has to answer a question, unless the caller says
@@ -337,7 +342,7 @@ pub enum Outcome {
     NoCopy(Problem),
     /// The program could not be started: why.
     NotStarted(String),
-    /// Nobody signed in to the agent: the ways it offers.
+    /// Nobody signed in to the agent: the names of the ways it offers.
     SignInNeeded(Vec<String>),
     /// It speaks another version of the protocol: which. Nothing was sent
     /// to it.
@@ -353,13 +358,13 @@ pub enum Outcome {
     NotWanted,
     /// It did not answer in this time.
     Silent(Duration),
-    /// It answered with an error: its words, secrets masked.
+    /// It answered with an error: its words, ready to be shown.
     Failed(String),
     /// It stopped by itself, or writes something else than the protocol.
     Crashed {
         /// Why nothing more could come.
         why: Broken,
-        /// Its last lines, secrets masked.
+        /// Its last lines, ready to be shown.
         last: String,
     },
 }
@@ -470,13 +475,7 @@ fn talk<S: FnMut(Update)>(
     let Some(folder) = copy.root().to_str() else {
         return failed("the name of the project is not text".into());
     };
-    let launch = Launch {
-        program: task.agent.program.clone(),
-        args: task.agent.args.clone(),
-        folder: copy.root().to_path_buf(),
-        without: secret_variables(&task.agent.keep),
-        with: Vec::new(),
-    };
+    let launch = launch(&task.agent, copy.root());
     // The copy took its time.
     if !task.folder.may_run() {
         return (Outcome::NotTrusted, 0);
@@ -486,33 +485,17 @@ fn talk<S: FnMut(Update)>(
         Err(_) if cancel.load(Ordering::Relaxed) => return (Outcome::Stopped, 0),
         Err(e) => return failed(e.to_string()),
     };
-    let mut talk = Talk {
-        task,
+    let start = Start {
+        agent: &task.agent,
+        folder: Some(&task.folder),
+        patience: task.patience,
         root,
         cancel,
         leash,
         answers,
-        client,
-        send,
-        session: None,
-        prompt: None,
-        mode: None,
-        modes: Vec::new(),
-        told_mode: None,
-        watched: false,
-        asked: 0,
-        waiting: VecDeque::new(),
-        agreed: None,
-        always: Vec::new(),
-        tools: HashMap::new(),
-        shown_tools: 0,
-        more_tools: 0,
-        let_go: HashSet::new(),
-        missed: false,
-        words: Words::default(),
-        room: MAX_WORDS,
     };
-    let outcome = match talk.turn(folder) {
+    let mut talk = Talk::new(start, client, send);
+    let outcome = match talk.turn(folder, &brief(task)) {
         Ok(stop) => Outcome::Answered(stop),
         // Stopped by its leash, it looks like a crash.
         Err(Outcome::Crashed { .. }) if cancel.load(Ordering::Relaxed) => Outcome::Stopped,
@@ -520,6 +503,24 @@ fn talk<S: FnMut(Update)>(
     };
     talk.give_up(&outcome);
     (outcome, talk.more_tools)
+}
+
+/// How an agent is started in this folder: a program with the variables of
+/// VYRON, but for the secrets it was not left.
+fn launch(agent: &External, folder: &Path) -> Launch {
+    Launch {
+        program: agent.program.clone(),
+        args: agent.args.clone(),
+        folder: folder.to_path_buf(),
+        without: secret_variables(&agent.keep),
+        with: Vec::new(),
+        path: None,
+    }
+}
+
+/// The names of these ways to sign in, ready to be shown.
+fn names(ways: &[SignIn]) -> Vec<String> {
+    ways.iter().map(|way| safe_line(&way.name)).collect()
 }
 
 /// The answer to a request of VYRON, with its number.
@@ -578,10 +579,27 @@ struct Words {
     text: String,
 }
 
+/// What an agent just started works with.
+struct Start<'a> {
+    agent: &'a External,
+    folder: Option<&'a TrustedFolder>,
+    patience: Duration,
+    root: PathBuf,
+    cancel: &'a AtomicBool,
+    leash: &'a Leash,
+    answers: &'a Receiver<Answer>,
+}
+
 /// An agent at work.
 struct Talk<'a, S: FnMut(Update)> {
-    task: &'a ExternalTask,
-    /// The copy, as the disk has it.
+    agent: &'a External,
+    /// The project it works for: it is stopped once the person no longer
+    /// trusts it. None when it is only [checked](check()): it has nothing of
+    /// any project then.
+    folder: Option<&'a TrustedFolder>,
+    /// How long the person has to answer a question.
+    patience: Duration,
+    /// The folder it runs in, the copy for a turn, as the disk has it.
     root: PathBuf,
     cancel: &'a AtomicBool,
     leash: &'a Leash,
@@ -620,52 +638,118 @@ struct Talk<'a, S: FnMut(Update)> {
     room: usize,
 }
 
-impl<S: FnMut(Update)> Talk<'_, S> {
-    /// The whole turn, up to the answer of the agent.
-    fn turn(&mut self, folder: &str) -> Result<Stop, Outcome> {
-        let hello = self.ask(method::INITIALIZE, session::initialize(), Some(TO_PRESENT))?;
-        let unread = || Outcome::Crashed {
-            why: End::NotTheProtocol,
-            last: String::new(),
-        };
-        let agent = Agent::read(&hello).ok_or_else(unread)?;
-        if agent.version != session::VERSION {
-            return Err(Outcome::WrongVersion(agent.version));
+/// An answer that is not one of the protocol.
+fn unread() -> Outcome {
+    Outcome::Crashed {
+        why: End::NotTheProtocol,
+        last: String::new(),
+    }
+}
+
+impl<'a, S: FnMut(Update)> Talk<'a, S> {
+    /// The talk with an agent just started, before anything was said.
+    fn new(start: Start<'a>, client: Client, send: S) -> Talk<'a, S> {
+        Talk {
+            agent: start.agent,
+            folder: start.folder,
+            patience: start.patience,
+            root: start.root,
+            cancel: start.cancel,
+            leash: start.leash,
+            answers: start.answers,
+            client,
+            send,
+            session: None,
+            prompt: None,
+            mode: None,
+            modes: Vec::new(),
+            told_mode: None,
+            watched: false,
+            asked: 0,
+            waiting: VecDeque::new(),
+            agreed: None,
+            always: Vec::new(),
+            tools: HashMap::new(),
+            shown_tools: 0,
+            more_tools: 0,
+            let_go: HashSet::new(),
+            missed: false,
+            words: Words::default(),
+            room: MAX_WORDS,
         }
-        let new = session::new_session(folder);
-        let new = match self.ask(method::NEW_SESSION, new, Some(TO_START)) {
-            Err(Outcome::SignInNeeded(_)) => return Err(Outcome::SignInNeeded(agent.sign_in)),
-            answer => answer?,
-        };
-        let session = Session::read(&new).ok_or_else(unread)?;
-        self.session = Some(session.id.clone());
+    }
+
+    /// The whole turn, up to the answer of the agent to these words. It never
+    /// signs in: that may open a browser or keep a key, and is done only on
+    /// a click, by a [check](check()).
+    fn turn(&mut self, folder: &str, words: &str) -> Result<Stop, Outcome> {
+        let agent = self.hello(TO_PRESENT)?;
+        let session = self.open(folder, &agent, TO_START)?;
         self.set_mode(&session)?;
 
-        let words = brief(self.task);
-        let prompt = session::prompt(&session.id, &words);
+        let prompt = session::prompt(&session.id, words);
         let id = self.client.ask(method::PROMPT, prompt, None);
         self.prompt = Some(id);
         let done = match self.answer_to(id) {
-            Err(Outcome::SignInNeeded(_)) => return Err(Outcome::SignInNeeded(agent.sign_in)),
+            Err(Outcome::SignInNeeded(_)) => {
+                return Err(Outcome::SignInNeeded(names(&agent.sign_in)));
+            }
             answer => answer?,
         };
         Ok(Stop::read(&done))
     }
 
-    /// Puts the agent in a mode that asks, or asks the person when it has
-    /// none. The request is not sent unless this goes well.
-    fn set_mode(&mut self, session: &Session) -> Result<(), Outcome> {
+    /// Says hello: who the agent is. One that speaks another version is an
+    /// end.
+    fn hello(&mut self, within: Duration) -> Result<Agent, Outcome> {
+        let hello = self.ask(method::INITIALIZE, session::initialize(), Some(within))?;
+        let agent = Agent::read(&hello).ok_or_else(unread)?;
+        if agent.version != session::VERSION {
+            return Err(Outcome::WrongVersion(agent.version));
+        }
+        Ok(agent)
+    }
+
+    /// Opens a session in this folder, and takes in its modes.
+    fn open(&mut self, folder: &str, agent: &Agent, within: Duration) -> Result<Session, Outcome> {
+        let new = session::new_session(folder);
+        let new = match self.ask(method::NEW_SESSION, new, Some(within)) {
+            Err(Outcome::SignInNeeded(_)) => {
+                return Err(Outcome::SignInNeeded(names(&agent.sign_in)));
+            }
+            answer => answer?,
+        };
+        let session = Session::read(&new).ok_or_else(unread)?;
+        self.session = Some(session.id.clone());
+        self.take_modes(&session);
+        Ok(session)
+    }
+
+    /// Takes in the modes the agent offers, ready to be shown, and the one
+    /// it is in.
+    fn take_modes(&mut self, session: &Session) {
         let modes = session.modes.iter().flat_map(|m| &m.all);
         let modes = modes.map(|m| Mode {
             id: m.id.clone(),
-            name: revealed(&m.name),
+            name: safe_line(&m.name),
+            about: m.about.as_deref().map(safe_line),
         });
         self.modes = modes.collect();
         // What it said meanwhile is newer than its first answer.
         let first = session.modes.as_ref().map(|m| m.current.clone());
         self.mode = self.mode.take().or(first);
+    }
+
+    /// The first mode that asks among those the agent offers in this session.
+    fn asking(&self, session: &Session) -> Option<&'a String> {
         let offered = |mode: &&String| session.set_mode(mode).is_some();
-        let Some(mode) = self.task.agent.asks.iter().find(offered) else {
+        self.agent.asks.iter().find(offered)
+    }
+
+    /// Puts the agent in a mode that asks, or asks the person when it has
+    /// none. The request is not sent unless this goes well.
+    fn set_mode(&mut self, session: &Session) -> Result<(), Outcome> {
+        let Some(mode) = self.asking(session) else {
             return self.agree(About::NeverAsks {
                 modes: self.modes.clone(),
                 current: self.mode.clone(),
@@ -701,13 +785,14 @@ impl<S: FnMut(Update)> Talk<'_, S> {
         let known = named.find(|m| m.id == id).cloned();
         known.unwrap_or_else(|| Mode {
             id: id.to_owned(),
-            name: revealed(&short(id, MAX_INPUT)),
+            name: safe_line(&short(id, MAX_INPUT)),
+            about: None,
         })
     }
 
     /// Tells the person of the mode that asks the agent is in, once.
     fn tell_mode(&mut self) {
-        let asks = &self.task.agent.asks;
+        let asks = &self.agent.asks;
         let Some(id) = self.mode.as_ref().filter(|mode| asks.contains(mode)) else {
             return;
         };
@@ -722,7 +807,7 @@ impl<S: FnMut(Update)> Talk<'_, S> {
     /// Stops the agent if it is no longer in a mode that asks; tells of the
     /// one it is in otherwise.
     fn check_mode(&mut self) -> Result<(), Outcome> {
-        let asks = &self.task.agent.asks;
+        let asks = &self.agent.asks;
         match &self.mode {
             Some(mode) if self.watched && !asks.contains(mode) => {
                 // Not told and waited for: it could act in the meantime.
@@ -761,7 +846,13 @@ impl<S: FnMut(Update)> Talk<'_, S> {
 
     /// Goes on until the answer to this request.
     fn answer_to(&mut self, id: i64) -> Result<Value, Outcome> {
+        self.answer_while(id, || {})
+    }
+
+    /// The same, doing this again and again in the meantime.
+    fn answer_while(&mut self, id: i64, mut each: impl FnMut()) -> Result<Value, Outcome> {
         loop {
+            each();
             let Some((of, result)) = self.next()? else {
                 continue;
             };
@@ -786,10 +877,19 @@ impl<S: FnMut(Update)> Talk<'_, S> {
                     return Err(Outcome::SignInNeeded(Vec::new()));
                 }
                 Err(Failure::Refused {
-                    message, detail, ..
+                    code,
+                    message,
+                    detail,
                 }) => {
+                    // Once a session is open, it speaks the version asked for.
+                    if code == WRONG_VERSION
+                        && self.session.is_none()
+                        && let Some(version) = detail.as_deref().and_then(session::spoken)
+                    {
+                        return Err(Outcome::WrongVersion(version));
+                    }
                     let words: Vec<_> = std::iter::once(message).chain(detail).collect();
-                    return Err(Outcome::Failed(mask_text(&words.join("\n"))));
+                    return Err(Outcome::Failed(safe(&words.join("\n"))));
                 }
             }
         }
@@ -801,7 +901,7 @@ impl<S: FnMut(Update)> Talk<'_, S> {
         if self.cancel.load(Ordering::Relaxed) {
             return Err(Outcome::Stopped);
         }
-        if !self.task.folder.may_run() {
+        if self.folder.is_some_and(|folder| !folder.may_run()) {
             return Err(Outcome::NotTrusted);
         }
         self.hear();
@@ -813,7 +913,7 @@ impl<S: FnMut(Update)> Talk<'_, S> {
             }
             Some(Incoming::Notice { .. }) => {}
             Some(Incoming::End { why, last }) => {
-                let last = mask_text(&last);
+                let last = safe(&last);
                 return Err(Outcome::Crashed { why, last });
             }
             // Nothing came, or nothing will: the end was given before.
@@ -1061,7 +1161,7 @@ impl<S: FnMut(Update)> Talk<'_, S> {
                 }
                 Err(TryRecvError::Empty) => {
                     if let Some((number, Some(since))) = shown
-                        && since.elapsed() >= self.task.patience
+                        && since.elapsed() >= self.patience
                     {
                         self.settle(Approval::Refused);
                         (self.send)(Update::Unanswered(number));
@@ -1228,6 +1328,27 @@ fn pretty(value: &Value) -> String {
         Some(text) => text.to_owned(),
         None => format!("{value:#}"),
     }
+}
+
+/// Words of the agent, to be shown as its own: their secrets masked, and what
+/// cannot be seen in them written out.
+fn safe(text: &str) -> String {
+    revealed(&mask_text(text))
+}
+
+/// A name or a sentence of the agent, for a line where VYRON speaks too: with
+/// line ends, it could look like a sentence of VYRON.
+fn safe_line(text: &str) -> String {
+    let ends = |c: char| {
+        matches!(
+            c,
+            '\n' | '\u{000B}' | '\u{000C}' | '\r' | '\u{0085}' | '\u{2028}' | '\u{2029}'
+        )
+    };
+    let masked = mask_text(text);
+    let lines = masked.split(ends).map(str::trim);
+    let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
+    revealed(&lines.join(" "))
 }
 
 /// A text with the characters that cannot be seen written out, and the

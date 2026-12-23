@@ -8,10 +8,12 @@
 //! nothing here can be written to a log: no type that holds the words of the
 //! agent has a `Debug`.
 
+mod check;
 mod ending;
 mod form;
 mod launch;
 
+pub use check::{Checking, Over, ToCheck};
 pub use form::{Agents, Form, Wants};
 pub use launch::{Blocked, Launch, Stage, blocked, launch};
 
@@ -136,6 +138,26 @@ pub enum Ending {
     Told(engine::Outcome),
     /// Its thread stopped before it could tell.
     Lost,
+}
+
+/// The name of an end, for the log: never what the agent said.
+pub fn outcome_name(outcome: &engine::Outcome) -> &'static str {
+    use engine::Outcome;
+    match outcome {
+        Outcome::Answered(_) => "answered",
+        Outcome::Stopped => "stopped",
+        Outcome::NoCopy(_) => "no copy",
+        Outcome::NotTrusted => "not trusted",
+        Outcome::NotStarted(_) => "not started",
+        Outcome::SignInNeeded(_) => "sign in needed",
+        Outcome::WrongVersion(_) => "wrong version",
+        Outcome::ModeNotSet(_) => "mode not set",
+        Outcome::ModeLeft(_) => "mode left",
+        Outcome::NotWanted => "not wanted",
+        Outcome::Silent(_) => "silent",
+        Outcome::Failed(_) => "failed",
+        Outcome::Crashed { .. } => "crashed",
+    }
 }
 
 /// What a turn leaves: what the engine tells, its changes ready to be read.
@@ -678,10 +700,61 @@ fn small(ui: &mut Ui, text: impl Into<String>, color: Color32) {
     ui.add(Label::new(RichText::new(text).size(12.0).color(color)).wrap());
 }
 
+/// One choice among others, and whether it was just clicked. Its circle has
+/// an edge: on the colour of a card, nobody saw the empty ones.
+fn radio(ui: &mut Ui, on: bool, text: impl Into<String>, colors: &Palette) -> bool {
+    ui.scope(|ui| {
+        let edge = egui::Stroke::new(1.0, colors.text_muted);
+        ui.visuals_mut().widgets.inactive.bg_stroke = edge;
+        ui.radio(on, text.into()).clicked()
+    })
+    .inner
+}
+
+/// The modes an agent offers, by its own words, one of them chosen: the one
+/// just clicked.
+fn mode_rows(
+    ui: &mut Ui,
+    modes: &[engine::Mode],
+    current: Option<&str>,
+    chosen: Option<usize>,
+    t: &Strings,
+    colors: &Palette,
+) -> Option<usize> {
+    let mut clicked = None;
+    for (i, mode) in modes.iter().enumerate() {
+        let mut name = mode.name.clone();
+        if current == Some(mode.id.as_str()) {
+            name = format!("{name} {}", t.xa_never_now);
+        }
+        if radio(ui, chosen == Some(i), name, colors) {
+            clicked = Some(i);
+        }
+        if let Some(about) = mode.about.as_ref().filter(|about| !about.trim().is_empty()) {
+            // Under its name, and not under its button.
+            let left = ui.spacing().icon_width + ui.spacing().icon_spacing;
+            let margin = Margin {
+                left: left as i8,
+                ..Margin::ZERO
+            };
+            Frame::new().inner_margin(margin).show(ui, |ui| {
+                small(ui, about.as_str(), colors.text_muted);
+            });
+        }
+    }
+    clicked
+}
+
 /// The words of a program, whole: they scroll when there are many, and not
 /// because they are at the bottom of the conversation. `salt`
 /// tells them from those of another question, which start from their top.
 fn whole(ui: &mut Ui, salt: impl egui::AsIdSalt, text: &str, colors: &Palette) {
+    words(ui, salt, text, false, colors);
+}
+
+/// The same, from its last lines when `newest`: they stay in view while more
+/// come.
+fn words(ui: &mut Ui, salt: impl egui::AsIdSalt, text: &str, newest: bool, colors: &Palette) {
     Frame::new()
         .fill(colors.surface_alt)
         .corner_radius(6.0)
@@ -693,6 +766,7 @@ fn whole(ui: &mut Ui, salt: impl egui::AsIdSalt, text: &str, colors: &Palette) {
                 .max_height(TALL)
                 .min_scrolled_height(TALL)
                 .auto_shrink([false, true])
+                .stick_to_bottom(newest)
                 .show(ui, |ui| {
                     let text = RichText::new(text).monospace().size(12.0);
                     ui.add(Label::new(text.color(colors.text)).wrap());
@@ -1144,14 +1218,8 @@ impl Card<'_> {
             .max_height(TALL)
             .min_scrolled_height(TALL)
             .show(ui, |ui| {
-                for (i, mode) in modes.iter().enumerate() {
-                    let mut name = mode.name.clone();
-                    if current == Some(mode.id.as_str()) {
-                        name = format!("{name} {}", t.xa_never_now);
-                    }
-                    if ui.radio(*chosen == Some(i), name).clicked() {
-                        *chosen = Some(i);
-                    }
+                if let Some(i) = mode_rows(ui, modes, current, *chosen, t, colors) {
+                    *chosen = Some(i);
                 }
             });
         self.heading(ui, &fill(t.xa_time, &[&self.minutes]));
@@ -1358,6 +1426,7 @@ mod tests {
         engine::Mode {
             id: id.into(),
             name: name.into(),
+            about: None,
         }
     }
 
@@ -1596,7 +1665,13 @@ mod tests {
 
     fn modes() -> About {
         About::NeverAsks {
-            modes: vec![mode("careful", "Careful"), mode("fast", "Fast")],
+            modes: vec![
+                engine::Mode {
+                    about: Some("Waits for a yes".into()),
+                    ..mode("careful", "Careful")
+                },
+                mode("fast", "Fast"),
+            ],
             current: Some("fast".into()),
         }
     }
@@ -1613,6 +1688,7 @@ mod tests {
         stage.assert_shows(&[
             "Fake agent is not set to ask before it acts",
             "Careful",
+            "Waits for a yes",
             "Fast (current mode)",
             "Use this mode",
             "Continue without questions",
@@ -2074,7 +2150,9 @@ mod tests {
 
         // What each button asks.
         let mut stage = over(Outcome::SignInNeeded(Vec::new()), |_| {}).stage();
-        stage.assert_hides(&["Ways to sign in"]);
+        // Its settings would offer nothing to click.
+        stage.assert_shows(&["without saying how"]);
+        stage.assert_hides(&["Ways to sign in", "you can sign in from there"]);
         stage.click(TERMINAL);
         stage.click(FIX);
         let wanted = [Asked::Terminal, Asked::Settings];

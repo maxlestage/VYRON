@@ -4,11 +4,15 @@
 //! It is the agent when it runs with `--fake-agent` and a folder, out of
 //! the project. It reads what to do from `script.json` there, and writes
 //! `starts.txt`, a line for every start, and `received.txt`, every message
-//! it was sent.
+//! it was sent; `places.txt` has, for every start, how much there was in the
+//! folder it runs in, then that folder.
 //!
-//! The script answers `initialize`, `new` and `mode` (`null`: a usual
-//! answer; with `error`: an error; `late` is a step done just before
-//! `mode`), then does each step of `turn`:
+//! The script answers `initialize`, `authenticate`, `new` and `mode` (`null`:
+//! a usual answer; with `error`: an error; `late` is a step, or a list of
+//! them, done just before `mode`, and `signing` before `authenticate`).
+//! With `signed_out`, it opens no session until `authenticate` went well:
+//! `signed.txt` then remembers it for its next starts, unless it `forgets`.
+//! Then it does each step of `turn`:
 //! - `{"tell": update}` tells something of the session;
 //! - `{"ask": [params]}` asks for all these permissions, then waits for the
 //!   answers; `then` is done once for each that is allowed;
@@ -23,6 +27,8 @@
 //! - `{"heavy": update}` tells it with more in it than VYRON reads;
 //! - `{"link": path, "to": …}` makes a link, in the place of another one;
 //! - `{"read": path}` writes the text of a file where it runs to `read.txt`;
+//! - `{"words": text}` writes this for a person, besides its messages;
+//! - `{"until": file}` waits for this file to be in its folder;
 //! - `{"hang": true}` reads nothing more, `{"exit": code}` crashes, with
 //!   `words` as its last ones.
 //!
@@ -56,6 +62,9 @@ pub fn serve_if_asked() {
     if let Some(folder) = after(ARG) {
         let script = std::fs::read_to_string(folder.join("script.json")).unwrap();
         let here = std::env::current_dir().unwrap();
+        let holds = std::fs::read_dir(&here).unwrap().count();
+        let place = format!("{holds} {}", here.display());
+        note(&folder, "places.txt", &place);
         // In a text of JSON, where a path of Windows is written otherwise.
         let here = json!(here.to_str().unwrap()).to_string();
         let script = script.replace("$COPY", here.trim_matches('"'));
@@ -66,6 +75,7 @@ pub fn serve_if_asked() {
             script,
             asked: 0,
             cancelled: false,
+            signed: false,
         };
         agent.serve();
         std::process::exit(0);
@@ -109,6 +119,8 @@ struct Agent {
     script: Value,
     asked: usize,
     cancelled: bool,
+    /// Somebody signed in since it started.
+    signed: bool,
 }
 
 impl Agent {
@@ -129,6 +141,10 @@ impl Agent {
             let message = self.read();
             let usual = match message["method"].as_str() {
                 Some("initialize") => ("initialize", json!({ "protocolVersion": 1 })),
+                Some("authenticate") => {
+                    self.steps("signing");
+                    ("authenticate", json!({}))
+                }
                 Some("session/new") => (
                     "new",
                     json!({
@@ -142,9 +158,7 @@ impl Agent {
                     }),
                 ),
                 Some("session/set_mode" | "session/set_config_option") => {
-                    if let Some(late) = self.script.get("late").cloned() {
-                        self.step(&late);
-                    }
+                    self.steps("late");
                     ("mode", json!({}))
                 }
                 Some("session/prompt") => {
@@ -162,7 +176,17 @@ impl Agent {
             };
             let mut answer = json!({ "jsonrpc": "2.0", "id": message["id"] });
             let given = &self.script[usual.0];
-            if given["error"].is_object() {
+            let is = |name: &str| self.script[name] == true;
+            let remembered = self.folder.join("signed.txt");
+            if usual.0 == "authenticate" && !given["error"].is_object() {
+                self.signed = true;
+                if !is("forgets") {
+                    std::fs::write(&remembered, "").unwrap();
+                }
+            }
+            if usual.0 == "new" && is("signed_out") && !self.signed && !remembered.exists() {
+                answer["error"] = json!({ "code": -32000, "message": "Authentication required" });
+            } else if given["error"].is_object() {
                 answer["error"] = given["error"].clone();
             } else if given.is_null() {
                 answer["result"] = usual.1;
@@ -170,6 +194,19 @@ impl Agent {
                 answer["result"] = given.clone();
             }
             send(&answer);
+        }
+    }
+
+    /// Does what this part of the script says: a step, a list of them, or
+    /// nothing.
+    fn steps(&mut self, part: &str) {
+        let steps = match self.script[part].clone() {
+            Value::Null => Vec::new(),
+            Value::Array(steps) => steps,
+            step => vec![step],
+        };
+        for step in &steps {
+            self.step(step);
         }
     }
 
@@ -233,6 +270,16 @@ impl Agent {
             let words = step["words"].as_str();
             eprintln!("panic: {}", words.unwrap_or("Nora was not found"));
             std::process::exit(code as i32);
+        } else if let Some(words) = step["words"].as_str() {
+            eprintln!("{words}");
+        } else if let Some(file) = step["until"].as_str() {
+            // For a minute, much longer than a test.
+            for _ in 0..6_000 {
+                if self.folder.join(file).exists() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
         } else {
             panic!("{step}");
         }

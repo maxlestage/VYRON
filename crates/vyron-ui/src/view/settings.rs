@@ -330,6 +330,7 @@ pub(super) fn preferences(
                     .show(ui, |ui| {
                         ui.set_width(196.0);
                         ui.set_min_height(height);
+                        ui.set_max_height(height);
                         ui.vertical(|ui| {
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(icons::SEARCH).color(colors.text_muted));
@@ -340,66 +341,73 @@ pub(super) fn preferences(
                                 );
                             });
                             ui.add_space(10.0);
-                            for category in Category::ALL {
-                                let selected =
-                                    prefs.search.is_empty() && prefs.category == category;
-                                let (rect, r) = ui.allocate_exact_size(
-                                    vec2(ui.available_width(), 32.0),
-                                    Sense::click(),
-                                );
-                                let name = category.name(t);
-                                r.widget_info(|| {
-                                    WidgetInfo::selected(Role::Tab, true, selected, name)
+                            // In a low window the parts scroll: all of them
+                            // would push the title and the cross out of it.
+                            ScrollArea::vertical()
+                                .id_salt("vyron-settings-parts")
+                                .auto_shrink(false)
+                                .show(ui, |ui| {
+                                    for category in Category::ALL {
+                                        let selected =
+                                            prefs.search.is_empty() && prefs.category == category;
+                                        let (rect, r) = ui.allocate_exact_size(
+                                            vec2(ui.available_width(), 32.0),
+                                            Sense::click(),
+                                        );
+                                        let name = category.name(t);
+                                        r.widget_info(|| {
+                                            WidgetInfo::selected(Role::Tab, true, selected, name)
+                                        });
+                                        let painter = ui.painter();
+                                        if selected {
+                                            painter.rect_filled(
+                                                rect,
+                                                8.0,
+                                                mix(colors.surface, colors.accent, 0.18),
+                                            );
+                                            painter.rect_filled(
+                                                Rect::from_min_size(
+                                                    rect.left_top() + vec2(0.0, 8.0),
+                                                    vec2(2.5, 16.0),
+                                                ),
+                                                1.5,
+                                                colors.accent,
+                                            );
+                                        } else if r.hovered() {
+                                            painter.rect_filled(
+                                                rect,
+                                                8.0,
+                                                mix(colors.surface, colors.text, 0.05),
+                                            );
+                                        }
+                                        painter.text(
+                                            rect.left_center() + vec2(14.0, 0.0),
+                                            Align2::LEFT_CENTER,
+                                            category.icon(),
+                                            FontId::proportional(15.0),
+                                            if selected {
+                                                colors.accent
+                                            } else {
+                                                colors.text_muted
+                                            },
+                                        );
+                                        painter.text(
+                                            rect.left_center() + vec2(38.0, 0.0),
+                                            Align2::LEFT_CENTER,
+                                            name,
+                                            FontId::proportional(13.0),
+                                            if selected {
+                                                colors.text
+                                            } else {
+                                                mix(colors.text, colors.text_muted, 0.4)
+                                            },
+                                        );
+                                        if r.clicked() {
+                                            prefs.category = category;
+                                            prefs.search.clear();
+                                        }
+                                    }
                                 });
-                                let painter = ui.painter();
-                                if selected {
-                                    painter.rect_filled(
-                                        rect,
-                                        8.0,
-                                        mix(colors.surface, colors.accent, 0.18),
-                                    );
-                                    painter.rect_filled(
-                                        Rect::from_min_size(
-                                            rect.left_top() + vec2(0.0, 8.0),
-                                            vec2(2.5, 16.0),
-                                        ),
-                                        1.5,
-                                        colors.accent,
-                                    );
-                                } else if r.hovered() {
-                                    painter.rect_filled(
-                                        rect,
-                                        8.0,
-                                        mix(colors.surface, colors.text, 0.05),
-                                    );
-                                }
-                                painter.text(
-                                    rect.left_center() + vec2(14.0, 0.0),
-                                    Align2::LEFT_CENTER,
-                                    category.icon(),
-                                    FontId::proportional(15.0),
-                                    if selected {
-                                        colors.accent
-                                    } else {
-                                        colors.text_muted
-                                    },
-                                );
-                                painter.text(
-                                    rect.left_center() + vec2(38.0, 0.0),
-                                    Align2::LEFT_CENTER,
-                                    name,
-                                    FontId::proportional(13.0),
-                                    if selected {
-                                        colors.text
-                                    } else {
-                                        mix(colors.text, colors.text_muted, 0.4)
-                                    },
-                                );
-                                if r.clicked() {
-                                    prefs.category = category;
-                                    prefs.search.clear();
-                                }
-                            }
                         });
                     });
                 // Right: the settings.
@@ -483,7 +491,7 @@ pub(super) fn preferences(
     }
     // After the rest: what it changes of the settings is read again before
     // the next drawing.
-    wb.agents_after();
+    open &= !wb.agents_after();
     if open_file {
         wb.queue.push(CommandId::OpenSettingsFile);
     }

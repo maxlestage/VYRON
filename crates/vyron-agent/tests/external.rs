@@ -4,6 +4,12 @@
 //! This test program is also the agent (`fake::serve_if_asked`): it runs
 //! without the test harness, so that what it writes is only the protocol.
 
+macro_rules! tests {
+    ($($name:ident),* $(,)?) => { vec![$((stringify!($name), $name as fn())),*] };
+}
+
+#[path = "external/check.rs"]
+mod check;
 mod fake;
 
 use serde_json::{Value, json};
@@ -37,7 +43,11 @@ impl Bench {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
-        let dir = std::env::temp_dir().join(name);
+        Bench::at(std::env::temp_dir().join(name))
+    }
+
+    /// One in this folder, which is not there yet.
+    fn at(dir: PathBuf) -> Bench {
         let bench = Bench {
             project: dir.join("shop"),
             place: dir.join("copies"),
@@ -749,6 +759,7 @@ fn an_agent_that_never_asks_is_told_to_the_person_first() {
     let free = || Mode {
         id: "free".into(),
         name: "Free".into(),
+        about: None,
     };
     for (new, offered, current) in [
         (json!({ "sessionId": "nora-1" }), vec![], None),
@@ -790,6 +801,7 @@ fn a_mode_is_offered_with_its_id_and_its_name() {
     let mode = |id: &str, name: &str| Mode {
         id: id.into(),
         name: name.into(),
+        about: None,
     };
     let told = |seen: &Seen| -> Vec<Mode> {
         let modes = seen.updates.iter().filter_map(|u| match u {
@@ -1222,6 +1234,35 @@ fn an_agent_that_cannot_be_talked_to_gets_nothing() {
     }
 }
 
+/// What an agent says when it does not speak the version it is asked for.
+fn refuses_the_version(supported: Value) -> Value {
+    let data = json!({ "requested": 1, "supported": supported });
+    json!({ "error": { "code": -32022, "message": "no such version", "data": data } })
+}
+
+fn an_agent_that_refuses_the_version_says_the_one_it_speaks() {
+    let outcome = |script: Value| {
+        let bench = Bench::new();
+        let seen = turn_of(&bench, &bench.task(&script), |_, _, _| None);
+        seen.ended.outcome
+    };
+    let hello = |supported: Value| {
+        let hello = refuses_the_version(supported);
+        outcome(json!({ "initialize": hello, "turn": [] }))
+    };
+    assert_eq!(hello(json!([2])), Outcome::WrongVersion(2));
+    // Never a version it did not say: the person reads it.
+    for other in [json!(null), json!([1, 2])] {
+        let Outcome::Failed(words) = hello(other) else {
+            panic!("a version was told");
+        };
+        assert!(words.starts_with("no such version"), "{words}");
+    }
+    // Once a session is open, it speaks the version asked for.
+    let late = outcome(json!({ "prompt": refuses_the_version(json!([2])), "turn": [] }));
+    assert!(matches!(late, Outcome::Failed(_)), "{late:?}");
+}
+
 fn without_a_program_or_a_copy_nothing_starts() {
     let bench = Bench::new();
     let mut task = bench.task(&json!({ "turn": [] }));
@@ -1288,6 +1329,7 @@ fn with_variables() {
         .env("NORA_NOTE", token)
         .env("NORA_PLACE", place)
         .env("NORA_PASS", "not for the agent")
+        .env("NORA_EMPTY", "")
         .env("NORA_REDIS", format!("redis://:{word}@r"))
         .env("NORA_BASE", format!("Server=db;User Id=n;Password={word};"))
         .status()
@@ -1295,14 +1337,10 @@ fn with_variables() {
     std::process::exit(status.code().unwrap_or(1));
 }
 
-macro_rules! tests {
-    ($($name:ident),* $(,)?) => { vec![$((stringify!($name), $name as fn())),*] };
-}
-
 fn main() {
     fake::serve_if_asked();
     with_variables();
-    let tests: Vec<(&str, fn())> = tests![
+    let mut tests: Vec<(&str, fn())> = tests![
         a_folder_not_trusted_starts_nothing,
         a_folder_no_longer_trusted_stops_the_agent,
         what_it_writes_without_asking_stays_in_the_copy,
@@ -1333,9 +1371,11 @@ fn main() {
         a_change_of_the_person_after_the_end_is_not_overwritten,
         an_agent_nobody_signed_in_to_says_so,
         an_agent_that_cannot_be_talked_to_gets_nothing,
+        an_agent_that_refuses_the_version_says_the_one_it_speaks,
         without_a_program_or_a_copy_nothing_starts,
         a_secret_of_the_environment_is_passed_only_by_its_name,
     ];
+    tests.extend(check::tests());
     // As the test harness: a name runs only the tests that contain it.
     let (mut filter, mut skip) = (Vec::new(), Vec::new());
     let mut args = std::env::args().skip(1);

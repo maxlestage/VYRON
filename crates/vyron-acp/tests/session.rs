@@ -4,8 +4,8 @@
 use std::path::PathBuf;
 use vyron_acp::json;
 use vyron_acp::session::{
-    Agent, Kind, Permission, Session, Status, Stop, Tool, Update, cancel, cancelled, initialize,
-    method, new_session, prompt, update,
+    Agent, Kind, Permission, Session, SignIn, Status, Stop, Tool, Update, authenticate, cancel,
+    cancelled, initialize, method, new_session, prompt, spoken, update,
 };
 
 fn tell(details: vyron_acp::Value) -> Update {
@@ -60,11 +60,83 @@ fn an_agent_presents_itself() {
     .unwrap();
     assert_eq!(agent.version, 1);
     assert_eq!(agent.name.as_deref(), Some("Agent of Nora"));
-    assert_eq!(agent.sign_in, ["Log in"]);
+    let login = SignIn {
+        id: "login".into(),
+        name: "Log in".into(),
+        about: None,
+    };
+    assert_eq!(agent.sign_in, [login]);
     // Only the version is required; without it, it is no answer.
     let bare = Agent::read(&json!({ "protocolVersion": 2 })).unwrap();
     assert_eq!((bare.version, bare.name), (2, None));
     assert_eq!(Agent::read(&json!({})), None);
+}
+
+#[test]
+fn ways_and_modes_keep_what_they_say() {
+    let agent = Agent::read(&json!({
+        "protocolVersion": 1,
+        "authMethods": [
+            { "id": "web", "name": "With a browser", "description": "Opens a page" },
+            { "id": "key", "name": "With a key", "type": "agent", "description": " " },
+            // VYRON did not say it knows this kind: it may not ask for it.
+            { "id": "term", "name": "In a terminal", "type": "terminal" },
+            { "id": "odd", "name": "Odd", "type": 3 },
+            { "id": "blank", "name": " " },
+            { "name": "Without an id" },
+        ],
+    }))
+    .unwrap();
+    let ways: Vec<_> = (agent.sign_in.iter())
+        .map(|w| (w.id.as_str(), w.name.as_str(), w.about.as_deref()))
+        .collect();
+    let web = ("web", "With a browser", Some("Opens a page"));
+    assert_eq!(ways, [web, ("key", "With a key", None)]);
+    assert_eq!(method::AUTHENTICATE, "authenticate");
+    assert_eq!(authenticate("web"), json!({ "methodId": "web" }));
+
+    let long = "n".repeat(1_000);
+    for session in [
+        json!({ "sessionId": "s", "modes": { "currentModeId": "ask", "availableModes": [
+            { "id": "ask", "name": "Ask first", "description": "Asks before it acts" },
+            { "id": "free", "description": long },
+        ] } }),
+        json!({ "sessionId": "s", "configOptions": [
+            { "id": "how", "category": "mode", "currentValue": "ask", "options": [
+                { "group": "safe", "options": [
+                    { "value": "ask", "name": "Ask first", "description": "Asks before it acts" },
+                ] },
+                { "value": "free", "description": long },
+            ] },
+        ] }),
+    ] {
+        let modes = Session::read(&session).unwrap().modes.unwrap().all;
+        assert_eq!(modes[0].about.as_deref(), Some("Asks before it acts"));
+        assert_eq!(
+            (modes[1].id.as_str(), modes[1].name.as_str()),
+            ("free", "free")
+        );
+        assert!(modes[1].about.as_ref().unwrap().chars().count() <= 301);
+    }
+}
+
+#[test]
+fn a_refused_version_says_the_ones_spoken() {
+    let of = |detail: &str| spoken(detail);
+    assert_eq!(of(r#"{"requested":1,"supported":[2,3]}"#), Some(3));
+    // It speaks the one asked for: what is wrong is something else.
+    assert_eq!(of(r#"{"requested":1,"supported":[1,2]}"#), None);
+    for unread in [
+        "",
+        "not JSON",
+        "{}",
+        r#"{"supported":[]}"#,
+        r#"{"supported":"2"}"#,
+        r#"{"supported":[2,"3"]}"#,
+        "[2]",
+    ] {
+        assert_eq!(of(unread), None, "{unread}");
+    }
 }
 
 #[test]

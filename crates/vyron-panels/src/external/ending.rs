@@ -19,7 +19,7 @@ enum Way {
     Again,
     /// Change how the agent is started.
     Fix,
-    /// Sign in, in a terminal.
+    /// Open the agent in a terminal, to sign in.
     Terminal,
 }
 
@@ -248,14 +248,17 @@ impl End<'_> {
                 Told::trouble(fill(t.xa_not_started, &[&name, &t.plain(why)]), BOTH)
             }
             Outcome::SignInNeeded(offers) => {
-                let mut texts = vec![fill(t.xa_sign_in, &[&name])];
-                if !offers.is_empty() {
-                    texts.push(fill(t.xa_sign_in_ways, &[&offers.join(", ")]));
-                }
+                let mut texts = if offers.is_empty() {
+                    // Nothing could be clicked in its settings.
+                    vec![fill(t.xa_sign_in_none, &[&name])]
+                } else {
+                    let ways = fill(t.xa_sign_in_ways, &[&offers.join(", ")]);
+                    vec![fill(t.xa_sign_in, &[&name]), ways]
+                };
                 texts.push(t.xa_sign_in_key.to_owned());
                 Told {
                     texts,
-                    ways: &[Way::Terminal, Way::Again, Way::Fix],
+                    ways: &[Way::Fix, Way::Terminal, Way::Again],
                     ..Told::default()
                 }
             }

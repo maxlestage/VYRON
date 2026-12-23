@@ -41,7 +41,7 @@ Good to know:
 
 - The installers are not signed by Apple or Microsoft. macOS first refuses to open VYRON: System Settings › Privacy & Security › Open Anyway. Windows may show SmartScreen: More info, then Run anyway.
 - Which file to take and how to install it: https://github.com/maxlestage/VYRON/blob/master/docs/guides/en/install.md
-- Publishing an online project was tried with false servers, not yet on the real sites: check there what arrived.
+- Publishing an online project was tried with fake servers, not yet on the real sites: check there what arrived.
 - What a command run by the agent changes in your files is not in its list.
 - What the agent changed can no longer be undone once VYRON is closed, or another conversation started: review it before.
 - An external agent, which you add yourself, reads its copy of the project as it is: a secret written in your code is not hidden there. It can also act outside that copy. No real external agent has been tried yet.

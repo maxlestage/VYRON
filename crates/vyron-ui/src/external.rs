@@ -98,28 +98,6 @@ fn told(c: &Context, root: &Path) -> String {
     }
 }
 
-/// How a turn ended, for the log: never what the agent said.
-fn outcome_name(end: &Finished) -> &'static str {
-    match &end.outcome {
-        Ending::Lost => "lost",
-        Ending::Told(outcome) => match outcome {
-            Outcome::Answered(_) => "answered",
-            Outcome::Stopped => "stopped",
-            Outcome::NoCopy(_) => "no copy",
-            Outcome::NotTrusted => "not trusted",
-            Outcome::NotStarted(_) => "not started",
-            Outcome::SignInNeeded(_) => "sign in needed",
-            Outcome::WrongVersion(_) => "wrong version",
-            Outcome::ModeNotSet(_) => "mode not set",
-            Outcome::ModeLeft(_) => "mode left",
-            Outcome::NotWanted => "not wanted",
-            Outcome::Silent(_) => "silent",
-            Outcome::Failed(_) => "failed",
-            Outcome::Crashed { .. } => "crashed",
-        },
-    }
-}
-
 /// The home folder of the person.
 fn home() -> Option<PathBuf> {
     directories::UserDirs::new().map(|u| u.home_dir().to_path_buf())
@@ -161,6 +139,14 @@ impl Workbench {
         let sweep = move |_: &_| vyron_agent::aside::sweep(&place);
         let work = Task::spawn("vyron-external-sweep", &self.repaint, sweep);
         self.ai.sweeping = Some(work);
+    }
+
+    /// Where the folders the agents work in go.
+    fn agent_copies(&self) -> PathBuf {
+        match &self.paths {
+            Some(paths) => paths.agent_copies.clone(),
+            None => std::env::temp_dir().join("vyron-agent-copies"),
+        }
     }
 
     // ── Before it starts ────────────────────────────────────────────────
@@ -487,10 +473,7 @@ impl Workbench {
         let task = ExternalTask {
             agent,
             folder,
-            place: match &self.paths {
-                Some(paths) => paths.agent_copies.clone(),
-                None => std::env::temp_dir().join("vyron-agent-copies"),
-            },
+            place: self.agent_copies(),
             exclude: self.config.settings.files.exclude.clone(),
             request: words,
             before,
@@ -588,6 +571,7 @@ impl Workbench {
         self.external_news();
         self.external_waits();
         self.external_checked();
+        self.agents_checked();
     }
 
     /// Takes what the thread of the agent sent.
@@ -626,7 +610,11 @@ impl Workbench {
         let mut again = None;
         if let Some(end) = &run.end {
             let seconds = run.since.elapsed().as_secs();
-            let (how, files) = (outcome_name(end), end.files.len());
+            let how = match &end.outcome {
+                Ending::Told(outcome) => outcome_name(outcome),
+                Ending::Lost => "lost",
+            };
+            let files = end.files.len();
             tracing::info!(target: "agent", "external agent ended: {how}, {seconds} s, {files} files");
             let refused = matches!(end.outcome, Ending::Told(Outcome::NotWanted));
             again = (run.again_with.take())
@@ -801,6 +789,10 @@ impl Workbench {
         if let Some(run) = self.ai.assistant.external_running() {
             run.kill();
         }
+        // The one tried from the settings too.
+        if let Some(form) = &mut self.ai.assistant.agents.form {
+            form.leave();
+        }
     }
 
     // ── What the person does ────────────────────────────────────────────
@@ -818,17 +810,21 @@ impl Workbench {
             Asked::Trust => self.trust_folder(),
             // That of the turn, or the one that could not start.
             Asked::Settings => {
+                let end = run.as_ref().and_then(|run| run.end.as_ref());
+                let signed_out = matches!(
+                    end.map(|end| &end.outcome),
+                    Some(Ending::Told(Outcome::SignInNeeded(_)))
+                );
                 let name = run.map(|run| run.name.clone());
                 let blocked = self.ai.assistant.blocked.as_ref();
                 let name = name.or_else(|| blocked?.agent().map(str::to_owned));
                 self.open_agent(&name.unwrap_or_default());
-            }
-            // Never in the project: it would work there without a copy.
-            Asked::Terminal => {
-                if let Some(home) = home() {
-                    self.terminal_new_in(home);
+                if signed_out && let Some(form) = &mut self.ai.assistant.agents.form {
+                    form.to_sign_in();
                 }
             }
+            // Never in the project: it would work there without a copy.
+            Asked::Terminal => self.agent_terminal(),
             Asked::Files(want) => self.external_files(place, want),
             Asked::Free => {
                 if let Some(run) = run {

@@ -6440,6 +6440,8 @@ pub struct Strings {
     pub xa_not_started: &'static str,
     /// External agent: it needs the person to sign in.
     pub xa_sign_in: &'static str,
+    /// The same, when it offers no way that VYRON can ask for.
+    pub xa_sign_in_none: &'static str,
     /// External agent: the ways it offers to sign in.
     pub xa_sign_in_ways: &'static str,
     /// External agent: how to leave it the variable that holds its key.
@@ -6556,6 +6558,12 @@ pub struct Strings {
     pub xa_add: &'static str,
     /// The button that changes an external agent.
     pub xa_edit: &'static str,
+    /// The title of the form of a new external agent.
+    pub xa_form_new: &'static str,
+    /// The title of the form of an external agent there is: its name.
+    pub xa_form_of: &'static str,
+    /// The form comes back with what was typed in it before.
+    pub xa_form_kept: &'static str,
     /// The button that takes an external agent away.
     pub xa_remove: &'static str,
     /// Asked before an external agent is taken away: its name.
@@ -6604,6 +6612,79 @@ pub struct Strings {
     pub xa_empty: &'static str,
     /// Changes wait to be reviewed: the next copy will not have them.
     pub xa_pending_next: &'static str,
+    /// Tries the agent typed in the form.
+    pub xc_check: &'static str,
+    /// What trying an agent does, beside the button, before any click.
+    pub xc_about: &'static str,
+    /// The check is at work: for how many seconds.
+    pub xc_running: &'static str,
+    /// Stops the check.
+    pub xc_stop: &'static str,
+    /// The agent opened a session.
+    pub xc_ok: &'static str,
+    /// What a check that went well does not say.
+    pub xc_ok_limit: &'static str,
+    /// The name the agent gives itself.
+    pub xc_presents: &'static str,
+    /// The file is not a program.
+    pub xc_not_runnable: &'static str,
+    /// The script of the agent is run by this program, which is not there.
+    pub xc_needs: &'static str,
+    /// The agent would use this file of the open project.
+    pub xc_inside: &'static str,
+    /// The open folder holds the ones of VYRON, where the agent would run.
+    pub xc_too_wide: &'static str,
+    /// The empty folder could not be made: why.
+    pub xc_no_folder: &'static str,
+    /// The variables to give the agent that VYRON does not have: their names.
+    pub xc_missing: &'static str,
+    /// The agent asks who uses it; the ways to sign in are under it.
+    pub xc_sign_in: &'static str,
+    /// The same, when it offers no way.
+    pub xc_sign_in_none: &'static str,
+    /// A button that signs in: the name of the way.
+    pub xc_sign_in_with: &'static str,
+    /// What signing in from VYRON does.
+    pub xc_sign_in_note: &'static str,
+    /// Unfolds the ways to sign in to an agent that answers.
+    pub xc_sign_in_again: &'static str,
+    /// The person is signing in: for how many seconds.
+    pub xc_signing: &'static str,
+    /// The agent refused the sign-in: its words come under it.
+    pub xc_sign_in_failed: &'static str,
+    /// The same, when it says nothing of why.
+    pub xc_sign_in_refused: &'static str,
+    /// The sign-in was not finished in time: how many minutes.
+    pub xc_sign_in_late: &'static str,
+    /// The sign-in worked, and the next start of the agent asks for it again.
+    pub xc_sign_in_forgotten: &'static str,
+    /// The agent refused its mode: its name.
+    pub xc_mode_not_set: &'static str,
+    /// The agent answered with an error: its name, and its words come under
+    /// it.
+    pub xc_failed: &'static str,
+    /// The agent stopped before the check was over.
+    pub xc_crashed: &'static str,
+    /// The agent did not answer: within how many seconds.
+    pub xc_silent: &'static str,
+    /// The person stopped the check.
+    pub xc_stopped: &'static str,
+    /// What is typed is not what was checked any more.
+    pub xc_changed: &'static str,
+    /// The heading of the modes the agent offers.
+    pub xc_modes: &'static str,
+    /// Under it: who describes them, and what VYRON does with the one chosen.
+    pub xc_modes_about: &'static str,
+    /// No mode is chosen now.
+    pub xc_modes_later: &'static str,
+    /// The agent offers no mode.
+    pub xc_modes_none: &'static str,
+    /// The agent offers none of the modes typed or saved.
+    pub xc_mode_gone: &'static str,
+    /// The heading of the agents VYRON knows and found on the computer.
+    pub xc_found_title: &'static str,
+    /// Fills the form for one of them: its name.
+    pub xc_found_use: &'static str,
     /// The heading of how much the model thinks.
     pub ai_level: &'static str,
     /// Said to the model with the file: where the caret is.

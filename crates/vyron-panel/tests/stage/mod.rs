@@ -130,6 +130,13 @@ impl<T: 'static> Stage<T> {
         self.h.run_steps(4);
     }
 
+    /// Makes the window this tall, for a view longer than a screen: in
+    /// VYRON, it scrolls.
+    pub fn tall(&mut self, height: f32) {
+        self.h.set_size(vec2(1280.0, height));
+        self.draw();
+    }
+
     /// The view.
     pub fn view(&mut self) -> &mut T {
         &mut self.h.state_mut().view

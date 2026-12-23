@@ -11,6 +11,7 @@
 pub mod aside;
 pub mod door;
 pub mod external;
+pub mod known;
 pub mod lookup;
 pub mod permit;
 pub mod proof;

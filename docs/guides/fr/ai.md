@@ -41,9 +41,13 @@ Il demande aussi avant de toucher à un fichier dont le contenu s'exécutera : u
 
 Un agent externe est un programme déjà installé sur votre ordinateur, qui sait travailler avec un éditeur (protocole ACP). VYRON n'en installe aucun et n'en choisit aucun pour vous.
 
-1. Dans *Préférences*, *Assistant*, *Agents externes*, choisissez *Ajouter un agent…*. Donnez-lui un nom, indiquez son programme, et les arguments que demande sa notice. Un projet ne peut ni en ajouter, ni en changer un.
-2. Dans l'assistant, allumez *Agent*, puis choisissez-le au-dessus de votre question.
-3. Au premier lancement, lisez ce que VYRON vous dit avant d'accepter.
+1. Dans *Préférences*, *Assistant*, *Agents externes*, choisissez *Ajouter un agent…*. Donnez-lui un nom, puis écrivez le nom de son programme : VYRON le cherche et montre où il l'a trouvé. Sa notice dit quels arguments il faut pour le protocole ACP ; écrivez-en un par ligne. Un projet ne peut ni en ajouter, ni en changer un.
+2. Cliquez sur *Vérifier*. VYRON lance l'agent un moment dans un dossier vide, sans votre projet, et dit ce qui ne va pas : programme introuvable, argument oublié, connexion à faire. Si l'agent demande que vous vous connectiez, choisissez comment.
+3. Choisissez le mode où il demande avant d'agir, d'après ses propres descriptions, puis *Enregistrer*.
+4. Dans l'assistant, allumez *Agent*, puis choisissez-le au-dessus de votre question.
+5. Au premier lancement, lisez ce que VYRON vous dit avant d'accepter.
+
+Une vérification réussie ne dit pas que votre compte ou votre clé sont bons : vous le verrez à votre première demande. VYRON ne garde aucune clé d'agent. Si le vôtre lit une clé dans une variable, ajoutez le nom de cette variable dans *Avancé*. Si l'agent refuse votre compte plus tard, *Vérifier* propose aussi de vous connecter de nouveau. Si VYRON, ouvert depuis le Dock ou le menu, ne voit pas la variable, ouvrez-le depuis votre terminal.
 
 Il travaille dans une copie du projet. La copie protège votre projet, où VYRON n'écrit que ce que vous acceptez, mais pas le reste de votre ordinateur, où l'agent peut lire, modifier ou effacer des fichiers et utiliser Internet, comme tout programme que vous lancez.
 

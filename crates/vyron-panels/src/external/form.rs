@@ -1,14 +1,16 @@
 //! The external agents in the settings: those the person added, and the form
 //! that adds or changes one, so that nobody has a file to write.
 //!
-//! What is typed is looked at here; the window opens the files, and keeps
-//! what is saved.
+//! What is typed is looked at here; the window opens the files, tries the
+//! agent, and keeps what is saved.
 
+use super::check::{Checking, Checks, Given, Over, Shown, ToCheck};
 use super::small;
 use crate::agent::fold;
 use egui::{Align, FontId, Label, Layout, Response, RichText, TextEdit, Ui};
 use std::path::{Path, PathBuf};
 use vyron_agent::external as engine;
+use vyron_agent::known::{self, KNOWN_AGENTS, KnownAgent};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::icons;
@@ -25,8 +27,13 @@ const WIDE: f32 = 460.0;
 pub struct Agents {
     /// The one being added or changed, in place of the list.
     pub form: Option<Form>,
+    /// The forms of the others in which the person typed something, set aside
+    /// while this one is there: one for each agent at most.
+    aside: Vec<Form>,
     /// What a click asks of the window, once it is drawn.
     pub wants: Option<Wants>,
+    /// A terminal can be opened out of the project.
+    pub terminal: bool,
     /// The one about to be taken away, by its name: the person is asked.
     removing: Option<String>,
     /// The settings scroll to this part when they are drawn.
@@ -40,6 +47,11 @@ pub enum Wants {
     Choose,
     /// Save what is typed, if nothing is wrong with it: see [`Form::save`].
     Save,
+    /// Try the agent as typed, signing in first by the way of this id: see
+    /// [`Form::to_check`].
+    Check(Option<String>),
+    /// Open a terminal, where the person signs in to the agent.
+    Terminal,
     /// Take the agent of this name away.
     Remove(String),
 }
@@ -80,12 +92,25 @@ pub struct Form {
     /// It could not be saved: what is wrong is looked for again as the person
     /// types.
     tried: bool,
+    /// The same, but its name was not asked for: it was only checked.
+    checked: bool,
     /// It was refused just now: the first thing wrong is brought into view.
     refused: bool,
     /// Something was typed since it was last looked at.
     changed: bool,
+    /// Something of it is the work of the person: it is not thrown away.
+    touched: bool,
+    /// It was left and comes back so: the person is told.
+    kept: bool,
+    /// The modes are among it. Otherwise those of the settings stay, which a
+    /// turn may change while this form is open.
+    asks_touched: bool,
     /// The keyboard goes to the name.
     focus: bool,
+    /// The agents found on the computer, to fill the form with one.
+    offered: Vec<(&'static KnownAgent, PathBuf)>,
+    /// The agent as tried from here.
+    checks: Checks,
 }
 
 /// The lines typed in a field, without the empty ones.
@@ -121,6 +146,85 @@ impl Form {
     pub fn choose(&mut self, program: &Path) {
         self.program = program.display().to_string();
         self.changed = true;
+        self.touched = true;
+    }
+
+    /// Fills the form for this agent, found there. Nothing starts, nothing
+    /// is saved.
+    fn fill(&mut self, agent: &KnownAgent, program: &Path) {
+        agent.name.clone_into(&mut self.name);
+        self.args = agent.args.join("\n");
+        self.keep = agent.keep.join("\n");
+        self.advanced |= !agent.keep.is_empty();
+        self.choose(program);
+    }
+
+    /// What to check, if nothing is wrong with it; a name is not needed.
+    /// `sign_in` is the way to sign in that was clicked, if one was.
+    pub fn to_check(
+        &mut self,
+        all: &[ExternalAgent],
+        root: Option<&Path>,
+        sign_in: Option<String>,
+    ) -> Option<ToCheck> {
+        self.found = self.find();
+        self.checked = true;
+        self.look_for_wrong(all, root);
+        self.refused = self.bad.iter().any(|bad| *bad != Bad::Name);
+        self.advanced |= self.bad.contains(&Bad::Variable);
+        let program = self.found.clone().filter(|_| !self.refused)?;
+        let typed = self.typed();
+        let agent = engine::External {
+            name: self.called(),
+            program,
+            args: typed.args,
+            keep: typed.keep,
+            asks: typed.asks,
+        };
+        Some(ToCheck::new(agent, self.given(), sign_in))
+    }
+
+    /// A check of it is at work.
+    pub fn check_started(&mut self, check: Checking) {
+        self.checks.start(check);
+    }
+
+    /// Takes what came of the check at work, once it ended.
+    pub fn check_over(&mut self) -> Option<Over> {
+        self.checks.poll()
+    }
+
+    /// The person comes from a task refused because they are not signed in to
+    /// the agent: how to is shown with what comes of a check, whatever it is.
+    pub fn to_sign_in(&mut self) {
+        self.checks.show_ways();
+    }
+
+    /// Nobody looks at the form any more: what it tries is stopped at once.
+    /// What is typed stays.
+    pub fn leave(&mut self) {
+        self.checks.leave();
+    }
+
+    /// The name of the agent in a sentence: that of its program while it has
+    /// none.
+    fn called(&self) -> String {
+        let name = self.name.trim();
+        if !name.is_empty() {
+            return name.to_owned();
+        }
+        let program = Path::new(self.program.trim());
+        let file = program.file_name().unwrap_or(program.as_os_str());
+        file.to_string_lossy().into_owned()
+    }
+
+    /// What of it a check depends on.
+    fn given(&self) -> Given {
+        Given {
+            program: self.program.trim().to_owned(),
+            args: lines(&self.args),
+            keep: lines(&self.keep),
+        }
     }
 
     /// Looks for the program typed, and again for what is wrong once the
@@ -129,9 +233,18 @@ impl Form {
     pub fn look(&mut self, all: &[ExternalAgent], root: Option<&Path>) {
         if std::mem::take(&mut self.changed) {
             self.found = self.find();
-            if self.tried {
-                self.bad = self.wrong(all, root);
+            if self.tried || self.checked {
+                self.look_for_wrong(all, root);
             }
+        }
+    }
+
+    /// Looks for all that is wrong; the name counts once the person tried to
+    /// save.
+    fn look_for_wrong(&mut self, all: &[ExternalAgent], root: Option<&Path>) {
+        self.bad = self.wrong(all, root);
+        if !self.tried {
+            self.bad.retain(|bad| *bad != Bad::Name);
         }
     }
 
@@ -144,15 +257,19 @@ impl Form {
         // Installed since it was typed, or gone.
         self.found = self.find();
         self.tried = true;
-        self.bad = self.wrong(all, root);
+        self.look_for_wrong(all, root);
         // Out of sight, it could not be corrected.
         self.refused = !self.bad.is_empty();
         self.advanced |= self.bad.contains(&Bad::Variable);
         let found = self.found.as_ref().filter(|_| self.bad.is_empty())?;
-        let agent = ExternalAgent {
+        let mut agent = ExternalAgent {
             program: found.display().to_string(),
             ..self.typed()
         };
+        let saved = (self.own(all)).and_then(|i| all.get(i));
+        if let Some(saved) = saved.filter(|_| !self.asks_touched) {
+            agent.asks.clone_from(&saved.asks);
+        }
         Some((self.editing.clone(), agent))
     }
 
@@ -175,13 +292,19 @@ impl Form {
         Some(std::path::absolute(&found).unwrap_or(found))
     }
 
+    /// The place of this agent among those there are, if it is one of them;
+    /// two may have the same name in a file written by hand.
+    fn own(&self, all: &[ExternalAgent]) -> Option<usize> {
+        let name = self.editing.as_ref()?;
+        all.iter().position(|agent| agent.name == *name)
+    }
+
     /// All that is wrong with what is typed.
     fn wrong(&self, all: &[ExternalAgent], root: Option<&Path>) -> Vec<Bad> {
         let mut bad = Vec::new();
         let typed = self.typed();
-        // Itself is not another one; two may have the same name in a file
-        // written by hand.
-        let own = (self.editing.as_ref()).and_then(|name| all.iter().position(|a| a.name == *name));
+        // Itself is not another one.
+        let own = self.own(all);
         let low = typed.name.to_lowercase();
         let taken =
             |(i, a): (usize, &ExternalAgent)| Some(i) != own && a.name.to_lowercase() == low;
@@ -239,11 +362,31 @@ impl Form {
     }
 
     /// Draws the form: what a click asks of the window, and whether the
-    /// person gives it up.
-    fn show(&mut self, ui: &mut Ui, t: &Strings, colors: &Palette) -> (Option<Wants>, bool) {
+    /// person gives it up. `all` are the agents there are; `terminal` is
+    /// whether one can be opened.
+    fn show(
+        &mut self,
+        ui: &mut Ui,
+        all: &[ExternalAgent],
+        terminal: bool,
+        t: &Strings,
+        colors: &Palette,
+    ) -> (Option<Wants>, bool) {
         let muted = colors.text_muted;
         let wide = ui.available_width().min(WIDE);
         let mut wants = None;
+        let mut typed = false;
+        // Whose settings these are: the name in the field can be another one.
+        let of = match &self.editing {
+            Some(name) => fill(t.xa_form_of, &[name]),
+            None => t.xa_form_new.to_owned(),
+        };
+        let of = RichText::new(of).size(13.0).strong().color(colors.text);
+        ui.add(Label::new(of).wrap());
+        if self.kept {
+            small(ui, t.xa_form_kept, muted);
+        }
+        self.offers(ui, all, t, colors);
         let title = |ui: &mut Ui, text: &str| -> egui::Id {
             ui.add_space(4.0);
             ui.label(RichText::new(text).size(12.5).color(colors.text))
@@ -258,7 +401,7 @@ impl Form {
         if std::mem::take(&mut self.focus) {
             r.request_focus();
         }
-        self.changed |= r.changed();
+        typed |= r.changed();
         self.told(ui, t, colors, |bad| *bad == Bad::Name);
 
         let id = title(ui, t.xa_program);
@@ -266,7 +409,7 @@ impl Form {
             let field = TextEdit::singleline(&mut self.program)
                 .hint_text(t.xa_program_hint)
                 .desired_width((wide - 100.0).max(120.0));
-            self.changed |= ui.add(field).labelled_by(id).changed();
+            typed |= ui.add(field).labelled_by(id).changed();
             if ui.button(t.ms_choose).clicked() {
                 wants = Some(Wants::Choose);
             }
@@ -285,7 +428,7 @@ impl Form {
             ui.add(field).labelled_by(id)
         };
         let id = title(ui, t.xa_args);
-        self.changed |= list(ui, &mut self.args, id).changed();
+        typed |= list(ui, &mut self.args, id).changed();
         small(ui, t.xa_args_hint, muted);
         let of_args = |bad: &Bad| matches!(bad, Bad::Argument(_) | Bad::Secret);
         self.told(ui, t, colors, of_args);
@@ -294,14 +437,34 @@ impl Form {
         fold(ui, &mut self.advanced, t.xa_advanced, muted, false);
         if self.advanced {
             let id = title(ui, t.xa_keep);
-            self.changed |= list(ui, &mut self.keep, id).changed();
+            typed |= list(ui, &mut self.keep, id).changed();
             small(ui, t.xa_keep_hint, muted);
             self.told(ui, t, colors, |bad| *bad == Bad::Variable);
             let id = title(ui, t.xa_modes);
-            self.changed |= list(ui, &mut self.asks, id).changed();
+            if list(ui, &mut self.asks, id).changed() {
+                typed = true;
+                self.asks_touched = true;
+            }
             small(ui, t.xa_modes_hint, muted);
         }
-        ui.add_space(6.0);
+        ui.add_space(8.0);
+        let shown = Shown {
+            name: self.called(),
+            given: self.given(),
+            terminal,
+            t,
+            colors,
+        };
+        let (asked, mode) = shown.show(ui, &mut self.checks, &self.asks);
+        wants = wants.or(asked);
+        if let Some(mode) = mode {
+            self.asks = mode;
+            self.asks_touched = true;
+            self.touched = true;
+        }
+        self.changed |= typed;
+        self.touched |= typed;
+        ui.add_space(8.0);
         let mut cancel = false;
         ui.horizontal_wrapped(|ui| {
             if vyron_panel::chrome::primary(ui, true, t.save.to_owned(), colors) {
@@ -311,31 +474,83 @@ impl Form {
         });
         (wants, cancel)
     }
+
+    /// The agents found on the computer that are not among `all` yet: a
+    /// click fills the fields.
+    fn offers(&mut self, ui: &mut Ui, all: &[ExternalAgent], t: &Strings, colors: &Palette) {
+        let new = |(agent, program): &&(&'static KnownAgent, PathBuf)| {
+            let low = agent.name.to_lowercase();
+            !all.iter()
+                .any(|a| a.name.to_lowercase() == low || Path::new(&a.program) == program)
+        };
+        let new: Vec<(&KnownAgent, PathBuf)> = self.offered.iter().filter(new).cloned().collect();
+        if new.is_empty() {
+            return;
+        }
+        small(ui, t.xc_found_title, colors.text);
+        ui.horizontal_wrapped(|ui| {
+            for (agent, program) in &new {
+                let label = fill(t.xc_found_use, &[&agent.name]);
+                let button = ui
+                    .button(label)
+                    .on_hover_text(program.display().to_string());
+                if button.clicked() {
+                    self.fill(agent, program);
+                }
+            }
+        });
+    }
 }
 
 impl Agents {
-    /// Opens the form of a new agent.
+    /// Opens the form of a new agent. As in [`Agents::edit`], the one there is
+    /// goes aside with what the person typed in it, and comes back when it is
+    /// asked for: a click elsewhere does not lose their work, and never opens
+    /// the settings of another agent.
     pub fn add(&mut self) {
-        self.show = true;
-        self.removing = None;
-        self.form = Some(Form {
-            focus: true,
-            ..Form::default()
+        self.set_aside();
+        self.form = self.take_back(None).or_else(|| {
+            Some(Form {
+                focus: true,
+                offered: known::found(KNOWN_AGENTS, vyron_core::process::which),
+                ..Form::default()
+            })
         });
     }
 
     /// Opens the form of this agent, or the list when it is none of them.
     pub fn edit(&mut self, name: &str, all: &[ExternalAgent]) {
+        self.set_aside();
+        self.form = (all.iter().find(|agent| agent.name == name)).map(|agent| {
+            self.take_back(Some(name))
+                .unwrap_or_else(|| Form::of(agent))
+        });
+    }
+
+    /// Makes room for another form, and keeps the one there is if the person
+    /// typed something in it.
+    fn set_aside(&mut self) {
         self.show = true;
         self.removing = None;
-        self.form = all.iter().find(|agent| agent.name == name).map(Form::of);
+        if let Some(mut form) = self.form.take().filter(|form| form.touched) {
+            form.leave();
+            form.kept = true;
+            self.aside.push(form);
+        }
+    }
+
+    /// The form of this agent, or of the new one, if it was set aside.
+    fn take_back(&mut self, editing: Option<&str>) -> Option<Form> {
+        let same = |form: &Form| form.editing.as_deref() == editing;
+        let at = self.aside.iter().position(same)?;
+        Some(self.aside.swap_remove(at))
     }
 
     /// Draws the agents added, or the form of one of them.
     pub fn rows(&mut self, ui: &mut Ui, all: &[ExternalAgent], t: &Strings, colors: &Palette) {
         let top = ui.cursor().min;
         if let Some(form) = &mut self.form {
-            let (wants, cancel) = form.show(ui, t, colors);
+            let (wants, cancel) = form.show(ui, all, self.terminal, t, colors);
             self.wants = wants.or(self.wants.take());
             if cancel {
                 self.form = None;
@@ -362,6 +577,8 @@ impl Agents {
                 ui.horizontal_wrapped(|ui| {
                     if ui.button(t.xa_remove).clicked() {
                         self.wants = Some(Wants::Remove(agent.name.clone()));
+                        // With what was typed about it.
+                        self.take_back(Some(&agent.name));
                         self.removing = None;
                     }
                     if ui.button(t.cancel).clicked() {
@@ -418,6 +635,7 @@ fn program(ui: &mut Ui, path: &str, colors: &Palette) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::check::tests::checked;
     use super::*;
     use crate::stage::{Folder, Stage};
     use vyron_core::Locale;
@@ -430,6 +648,7 @@ mod tests {
         root: Option<PathBuf>,
         saved: Vec<(Option<String>, ExternalAgent)>,
         removed: Vec<String>,
+        to_check: Vec<ToCheck>,
         t: &'static Strings,
         wide: f32,
     }
@@ -441,6 +660,7 @@ mod tests {
             root: None,
             saved: Vec::new(),
             removed: Vec::new(),
+            to_check: Vec::new(),
             t: locale.strings(),
             wide: 560.0,
         }
@@ -457,7 +677,11 @@ mod tests {
                     part.saved.extend(form.save(&part.all, root));
                 }
                 Some(Wants::Remove(name)) => part.removed.push(name),
-                Some(Wants::Choose) | None => {}
+                Some(Wants::Check(way)) => {
+                    let form = part.agents.form.as_mut().unwrap();
+                    part.to_check.extend(form.to_check(&part.all, root, way));
+                }
+                Some(Wants::Choose | Wants::Terminal) | None => {}
             }
             if let Some(form) = &mut part.agents.form {
                 form.look(&part.all, root);
@@ -593,6 +817,222 @@ mod tests {
     }
 
     #[test]
+    fn what_is_typed_is_checked_without_a_name() {
+        let mut stage = drawn(part(Locale::En, vec![nora()]));
+        let t = Locale::En.strings();
+        stage.click(t.xa_add);
+        // Beside the button before any click.
+        stage.assert_shows(&[t.xc_check, t.xc_about]);
+        stage.click(t.xc_check);
+        stage.assert_shows(&[t.xa_bad_program]);
+        stage.assert_hides(&[t.xa_bad_name]);
+        assert!(stage.view().to_check.is_empty());
+        let form = stage.view().agents.form.as_mut().unwrap();
+        form.choose(Path::new(&here()));
+        form.args = "--talk\n--token=of-nora".into();
+        form.keep = "NORA_KEY=1".into();
+        stage.draw();
+        stage.click(t.xc_check);
+        // Never on a command line, nor out of sight.
+        stage.assert_shows(&[t.xa_bad_secret, t.xa_bad_variable]);
+        assert!(stage.view().to_check.is_empty());
+        let form = stage.view().agents.form.as_mut().unwrap();
+        form.args = "--talk".into();
+        form.keep = "NORA_KEY".into();
+        stage.click(t.xc_check);
+        let checked = &stage.view().to_check[0];
+        assert_eq!(checked.agent.program, PathBuf::from(here()));
+        assert_eq!(checked.agent.args, ["--talk"]);
+        assert_eq!(checked.agent.keep, ["NORA_KEY"]);
+        assert!(here().ends_with(&checked.agent.name), "that of its file");
+        assert!(stage.view().saved.is_empty(), "nothing is saved");
+        // Its name is asked for once it is saved.
+        stage.click(t.save);
+        stage.assert_shows(&[t.xa_bad_name]);
+    }
+
+    #[test]
+    fn a_result_is_for_what_was_typed() {
+        let t = Locale::En.strings();
+        let result = |change: fn(&mut Form)| {
+            let mut stage = drawn(part(Locale::En, vec![nora()]));
+            stage.click(t.xa_edit);
+            let form = stage.view().agents.form.as_mut().unwrap();
+            let checked = checked(engine::Found::Ready);
+            form.checks = Checks::told_so(form.given(), Some(checked), false);
+            stage.draw();
+            stage.assert_shows(&[t.xc_ok]);
+            change(stage.view().agents.form.as_mut().unwrap());
+            stage.draw();
+            assert_ne!(stage.shows(t.xc_ok), stage.shows(t.xc_changed));
+            stage.shows(t.xc_ok)
+        };
+        assert!(result(|form| form.name = "Another".into()));
+        assert!(result(|form| form.asks = "free".into()));
+        assert!(result(|form| form.args.push('\n')), "it says the same");
+        assert!(!result(|form| form.program.push('2')));
+        assert!(!result(|form| form.args = "--other".into()));
+        assert!(!result(|form| form.keep.clear()));
+    }
+
+    #[test]
+    fn a_mode_kept_by_a_turn_is_not_taken_back() {
+        let mut meanwhile = [nora()];
+        meanwhile[0].asks = vec!["careful".into()];
+        let mut form = Form::of(&nora());
+        let (_, agent) = form.save(&meanwhile, None).unwrap();
+        assert_eq!(agent.asks, ["careful"]);
+        // Chosen by the person, in the form, it is the one.
+        let mut stage = drawn(part(Locale::En, vec![nora()]));
+        stage.tall(1600.0);
+        let t = Locale::En.strings();
+        stage.click(t.xa_edit);
+        let form = stage.view().agents.form.as_mut().unwrap();
+        let checked = checked(engine::Found::Ready);
+        form.checks = Checks::told_so(form.given(), Some(checked), false);
+        stage.draw();
+        stage.click("Free (current mode)");
+        stage.view().all = meanwhile.to_vec();
+        stage.draw();
+        stage.click(t.save);
+        assert_eq!(stage.view().saved[0].1.asks, ["free"]);
+    }
+
+    #[test]
+    fn what_is_typed_is_not_lost_to_a_click_elsewhere() {
+        let all = [nora()];
+        let mut agents = Agents::default();
+        let name = |agents: &Agents| agents.form.as_ref().map(|form| form.name.clone());
+        agents.edit("Agent of Nora", &all);
+        agents.add();
+        assert_eq!(name(&agents).as_deref(), Some(""), "nothing was typed");
+        agents.edit("Agent of Nora", &all);
+        assert_eq!(name(&agents).as_deref(), Some("Agent of Nora"));
+        agents.edit("Taken away", &all);
+        assert_eq!(name(&agents), None, "the list");
+        agents.add();
+        let form = agents.form.as_mut().unwrap();
+        form.name = "Half typed".into();
+        form.choose(Path::new("/tools/half"));
+        // Another one opens its own form, and never this one.
+        agents.edit("Agent of Nora", &all);
+        assert_eq!(name(&agents).as_deref(), Some("Agent of Nora"));
+        assert!(!agents.form.as_ref().unwrap().kept);
+        agents.add();
+        assert_eq!(name(&agents).as_deref(), Some("Half typed"));
+        assert!(agents.form.as_ref().unwrap().kept);
+    }
+
+    #[test]
+    fn a_form_says_whose_it_is() {
+        let second = ExternalAgent {
+            name: "Second".into(),
+            ..nora()
+        };
+        let mut stage = drawn(part(Locale::En, vec![nora(), second]));
+        stage.tall(1600.0);
+        let t = Locale::En.strings();
+        let of = |name: &str| fill(t.xa_form_of, &[&name]);
+        stage.view().agents.edit("Agent of Nora", &[nora()]);
+        stage.draw();
+        stage.assert_shows(&[&of("Agent of Nora")]);
+        let form = stage.view().agents.form.as_mut().unwrap();
+        form.checks = Checks::told_so(form.given(), Some(checked(engine::Found::Ready)), false);
+        stage.draw();
+        // A click on a mode is work too.
+        stage.click("Free (current mode)");
+        // What was started for one is not told of another, nor saved as it.
+        stage.view().agents.add();
+        stage.draw();
+        stage.assert_shows(&[t.xa_form_new]);
+        stage.assert_hides(&[&of("Agent of Nora"), t.xa_form_kept]);
+        let form = stage.view().agents.form.as_mut().unwrap();
+        form.name = "Third".into();
+        form.choose(Path::new(&here()));
+        stage.draw();
+        stage.click(t.save);
+        let (old, agent) = stage.view().saved.pop().unwrap();
+        assert_eq!((old, agent.name.as_str()), (None, "Third"));
+        let all = stage.view().all.clone();
+        stage.view().agents.edit("Second", &all);
+        stage.draw();
+        stage.assert_shows(&[&of("Second")]);
+        stage.assert_hides(&[t.xa_form_kept]);
+        // Back to the first one, as it was left.
+        stage.view().agents.edit("Agent of Nora", &all);
+        stage.draw();
+        stage.assert_shows(&[&of("Agent of Nora"), t.xa_form_kept]);
+        assert_eq!(stage.view().agents.form.as_ref().unwrap().asks, "free");
+        // Given up, it does not come back.
+        stage.click(t.cancel);
+        stage.view().agents.edit("Agent of Nora", &all);
+        stage.draw();
+        stage.assert_hides(&[t.xa_form_kept]);
+        assert_eq!(stage.view().agents.form.as_ref().unwrap().asks, "ask");
+    }
+
+    /// A sentence that sends to a field says where it is.
+    #[test]
+    fn the_field_of_a_key_is_named_as_on_screen() {
+        for locale in Locale::ALL {
+            let t = locale.strings();
+            for name in [t.xa_advanced, t.xa_keep] {
+                assert!(t.xc_sign_in_note.contains(name), "{locale:?}: {name}");
+            }
+            assert!(t.xa_form_kept.contains(t.cancel), "{locale:?}");
+        }
+    }
+
+    #[test]
+    fn known_agents_only_fill() {
+        static KNOWN: [KnownAgent; 2] = [
+            KnownAgent {
+                name: "Friend of Nora",
+                programs: &["friend"],
+                args: &["--talk"],
+                keep: &["FRIEND_KEY"],
+                source: "https://example.com/friend",
+                checked: "2026-12-23",
+            },
+            KnownAgent {
+                name: "AGENT of Nora",
+                programs: &["nora"],
+                args: &[],
+                keep: &[],
+                source: "https://example.com/nora",
+                checked: "2026-12-23",
+            },
+        ];
+        let mut stage = drawn(part(Locale::En, vec![nora()]));
+        let t = Locale::En.strings();
+        stage.click(t.xa_add);
+        // None is known today: nothing is drawn.
+        stage.assert_hides(&[t.xc_found_title]);
+        let form = stage.view().agents.form.as_mut().unwrap();
+        form.offered = known::found(&KNOWN, |_| Some(here().into()));
+        // Of the same program as the one there is, and one of the same name.
+        stage.draw();
+        stage.assert_hides(&[t.xc_found_title]);
+        stage.view().all[0].program = "/tools/another".into();
+        stage.draw();
+        stage.assert_shows(&[t.xc_found_title, "Fill in for Friend of Nora"]);
+        stage.assert_hides(&["Fill in for AGENT"]);
+        stage.click("Fill in for Friend of Nora");
+        let part = stage.view();
+        assert!(part.saved.is_empty() && part.to_check.is_empty());
+        let form = part.agents.form.as_ref().unwrap();
+        let expected = ExternalAgent {
+            name: "Friend of Nora".into(),
+            program: here(),
+            args: vec!["--talk".into()],
+            keep: vec!["FRIEND_KEY".into()],
+            asks: Vec::new(),
+        };
+        assert_eq!(form.typed(), expected);
+        stage.assert_shows(&[&fill(t.xa_found, &[&here()]), t.xa_keep]);
+    }
+
+    #[test]
     fn one_is_taken_away_only_after_a_yes() {
         let mut stage = drawn(part(Locale::En, vec![nora()]));
         let t = Locale::En.strings();
@@ -638,7 +1078,7 @@ mod tests {
             let form = part.agents.form.as_mut().unwrap();
             form.args = "run.sh\n--token=of-nora".into();
             form.keep = "NORA_KEY=1".into();
-            stage.draw();
+            stage.tall(1600.0);
             stage.click(t.save);
             stage.assert_fits(300.0);
             let argument = fill(t.xa_bad_argument, &[&"run.sh"]);

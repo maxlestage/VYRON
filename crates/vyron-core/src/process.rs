@@ -66,7 +66,8 @@ pub fn which(program: &str) -> Option<PathBuf> {
 }
 
 /// Folders where programs are often installed but that a window opened
-/// from the desktop does not always have in its `PATH`.
+/// from the desktop does not always have in its `PATH`, those of the
+/// managers of versions included.
 pub fn usual_folders() -> Vec<PathBuf> {
     let mut folders = Vec::new();
     let home = std::env::var_os("HOME")
@@ -102,8 +103,14 @@ pub fn usual_folders() -> Vec<PathBuf> {
             folders.push(PathBuf::from(f));
         }
     }
+    // Last: what was found before stays the one found.
+    folders.extend(installed::folders(home.as_deref()));
     folders
 }
+
+mod installed;
+
+pub use installed::{can_run, interpreter};
 
 /// The `PATH` of the computer, then the usual folders it lacks: for a
 /// command that a person would run from their own terminal.

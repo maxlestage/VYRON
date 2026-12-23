@@ -17,8 +17,9 @@ pub mod session;
 pub use serde_json::{Value, json};
 
 use std::collections::{HashMap, VecDeque};
+use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Sender, channel};
@@ -30,6 +31,9 @@ use queue::{Next, Queue};
 
 /// The code of the error of an agent nobody signed in to.
 pub const SIGN_IN_NEEDED: i64 = -32000;
+/// The code of the error of an agent that does not speak the version asked
+/// for: [`session::spoken`] reads which ones it does.
+pub const WRONG_VERSION: i64 = -32022;
 /// The code that answers a request VYRON does not know.
 pub const UNKNOWN_METHOD: i64 = -32601;
 
@@ -62,6 +66,8 @@ pub struct Launch {
     pub without: Vec<String>,
     /// The variables it gets besides.
     pub with: Vec<(String, String)>,
+    /// Its `PATH`, when it is not the [usual one](path_for).
+    pub path: Option<OsString>,
 }
 
 /// Why a request has no result.
@@ -299,6 +305,19 @@ const GIT_PLACES: [&str; 6] = [
     "GIT_NAMESPACE",
 ];
 
+/// The `PATH` an agent gets. The program finds beside it what it was
+/// installed with (Node.js for a script of npm), then what a terminal would
+/// find; never in the folder it works in, where a relative path would lead.
+pub fn path_for(program: &Path) -> std::io::Result<OsString> {
+    let wide = vyron_core::process::wide_path().unwrap_or_default();
+    let folders = (program.parent().map(PathBuf::from).into_iter())
+        .chain(std::env::split_paths(&wide))
+        .filter(|folder| folder.is_absolute());
+    let unusable = "its folder cannot be used";
+    std::env::join_paths(folders)
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, unusable))
+}
+
 /// The command that starts an agent.
 fn command(launch: &Launch) -> std::io::Result<Command> {
     let invalid = |what: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, what);
@@ -312,14 +331,10 @@ fn command(launch: &Launch) -> std::io::Result<Command> {
         command.env_remove(name);
     }
     command.envs(launch.with.iter().map(|(name, value)| (name, value)));
-    // The program finds beside it what it was installed with (Node.js for a
-    // script of npm), then what a terminal would find; never in the folder
-    // it works in, where a relative path would lead.
-    let wide = vyron_core::process::wide_path().unwrap_or_default();
-    let folders = (launch.program.parent().map(PathBuf::from).into_iter())
-        .chain(std::env::split_paths(&wide))
-        .filter(|folder| folder.is_absolute());
-    let path = std::env::join_paths(folders).map_err(|_| invalid("its folder cannot be used"))?;
+    let path = match &launch.path {
+        Some(path) => path.clone(),
+        None => path_for(&launch.program)?,
+    };
     command.env("PATH", path);
     // The shell that started VYRON left where it was.
     command.env("PWD", &here).env_remove("OLDPWD");
@@ -349,6 +364,20 @@ fn keep(last: &Last, line: String) {
         last.pop_front();
     }
     last.push_back(line);
+}
+
+/// The last lines of text of an agent, as they come: it may say there what a
+/// person has to do. They may hold a secret, as [`Incoming::End::last`]. They
+/// can still be read once the agent is gone.
+#[derive(Clone)]
+pub struct Words(Last);
+
+impl Words {
+    /// What it wrote last, up to now.
+    pub fn text(&self) -> String {
+        let last = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        last.iter().cloned().collect::<Vec<_>>().join("\n")
+    }
 }
 
 /// Reads the messages until the end, and says why it is the end.
@@ -651,6 +680,11 @@ impl Client {
         self.sort(next.item);
     }
 
+    /// What it writes besides its messages.
+    pub fn words(&self) -> Words {
+        Words(self.last.clone())
+    }
+
     /// Whether the end came: nothing more will.
     pub fn is_ended(&self) -> bool {
         self.ended
@@ -699,8 +733,7 @@ impl Client {
             let result = Err(Failure::Stopped);
             self.ready.push_back(Incoming::Answer { id, result });
         }
-        let last = self.last.lock().unwrap_or_else(PoisonError::into_inner);
-        let last = last.iter().cloned().collect::<Vec<_>>().join("\n");
+        let last = self.words().text();
         self.ready.push_back(Incoming::End { why, last });
     }
 }

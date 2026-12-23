@@ -8,9 +8,11 @@ use crate::look::Palette;
 use crate::workbench::Workbench;
 use egui::containers::menu::MenuButton;
 use egui::{Align, Button, Label, Layout, RichText, Ui};
+use vyron_agent::external::{Check, Leash};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_panels::external::{not_given, undecided};
+use vyron_panel::task::Task;
+use vyron_panels::external::{ToCheck, not_given, undecided};
 
 impl Workbench {
     /// The name of the external agent the panel is for: the one chosen, while
@@ -136,9 +138,61 @@ impl Workbench {
         self.ai.assistant.agents.edit(name, all);
     }
 
+    /// Starts the agent of the form for a moment, on the click of the
+    /// person: in an empty folder, with nothing of the project. No folder
+    /// has to be trusted for it.
+    fn try_agent(&mut self, to_check: ToCheck) {
+        let check = Check {
+            agent: to_check.agent.clone(),
+            place: self.agent_copies(),
+            project: self.open_root(),
+            sign_in: to_check.sign_in.clone(),
+        };
+        let agents = &mut self.ai.assistant.agents;
+        let Some(form) = &mut agents.form else {
+            return;
+        };
+        agents.terminal = home().is_some();
+        let leash = Leash::default();
+        let held = leash.clone();
+        let work = Task::spawn("vyron-external-try", &self.repaint, move |w| {
+            vyron_agent::external::check(&check, w.stop_flag(), &held, |said| w.send(said))
+        });
+        form.check_started(to_check.started(work, leash));
+    }
+
+    /// Takes what came of an agent tried from the settings. Once they are
+    /// closed, nobody waits for it: it is stopped.
+    pub(super) fn agents_checked(&mut self) {
+        let Some(form) = &mut self.ai.assistant.agents.form else {
+            return;
+        };
+        if self.config.preferences.is_none() {
+            form.leave();
+            return;
+        }
+        let Some(over) = form.check_over() else {
+            return;
+        };
+        let (how, seconds) = (over.how, over.seconds);
+        tracing::info!(target: "agent", "external agent checked: {how}, {seconds} s");
+        if let Some(again) = over.again {
+            self.try_agent(again);
+        }
+    }
+
+    /// A terminal, where an agent that has a screen can be opened. Never in
+    /// the project: it would work there without a copy.
+    pub(super) fn agent_terminal(&mut self) {
+        if let Some(home) = home() {
+            self.terminal_new_in(home);
+        }
+    }
+
     /// After the settings are drawn: does what was asked of the external
-    /// agents there.
-    pub(crate) fn agents_after(&mut self) {
+    /// agents there. Whether the settings are to be closed.
+    pub(crate) fn agents_after(&mut self) -> bool {
+        let mut leaves = false;
         let root = self.open_root();
         let agents = &mut self.ai.assistant.agents;
         let all = &self.config.user.ai.external;
@@ -149,6 +203,18 @@ impl Workbench {
                 {
                     form.choose(&program);
                 }
+            }
+            Some(Wants::Check(way)) => {
+                let form = agents.form.as_mut();
+                let to_check = form.and_then(|f| f.to_check(all, root.as_deref(), way));
+                if let Some(to_check) = to_check {
+                    self.try_agent(to_check);
+                }
+            }
+            Some(Wants::Terminal) => {
+                self.agent_terminal();
+                // They are over it. What is typed waits for them.
+                leaves = true;
             }
             Some(Wants::Save) => {
                 let form = agents.form.as_mut();
@@ -174,5 +240,6 @@ impl Workbench {
         if let Some(form) = &mut self.ai.assistant.agents.form {
             form.look(&self.config.user.ai.external, root.as_deref());
         }
+        leaves
     }
 }

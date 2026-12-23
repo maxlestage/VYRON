@@ -17,6 +17,8 @@ pub const VERSION: i64 = 1;
 pub mod method {
     /// The first thing asked: [`initialize`](super::initialize).
     pub const INITIALIZE: &str = "initialize";
+    /// Signs in to the agent: [`authenticate`](super::authenticate).
+    pub const AUTHENTICATE: &str = "authenticate";
     /// Starts a session: [`new_session`](super::new_session).
     pub const NEW_SESSION: &str = "session/new";
     /// Gives a task: [`prompt`](super::prompt).
@@ -53,6 +55,57 @@ pub fn initialize() -> Value {
     })
 }
 
+/// A way to sign in to an agent, that the agent does itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignIn {
+    /// Its name for the agent, for [`authenticate`].
+    pub id: String,
+    /// Its name for a person.
+    pub name: String,
+    /// What it is, in the words of the agent.
+    pub about: Option<String>,
+}
+
+impl SignIn {
+    /// Reads a way; `None` if VYRON cannot ask for it: it has no name, or it
+    /// is of a kind that VYRON did not say it knows. One that has no kind is
+    /// done by the agent.
+    fn read(way: &Value) -> Option<SignIn> {
+        let kind = &way["type"];
+        if !kind.is_null() && kind != "agent" {
+            return None;
+        }
+        let name = way["name"].as_str().filter(|name| !name.trim().is_empty());
+        Some(SignIn {
+            id: text(&way["id"])?,
+            name: short(name?, MAX_TITLE),
+            about: about(way),
+        })
+    }
+}
+
+/// What an agent says of a way to sign in, or of a mode.
+fn about(value: &Value) -> Option<String> {
+    let said = value["description"].as_str()?;
+    (!said.trim().is_empty()).then(|| short(said, MAX_TITLE))
+}
+
+/// The details of `authenticate`: sign in, by this [way](SignIn::id).
+pub fn authenticate(way: &str) -> Value {
+    json!({ "methodId": way })
+}
+
+/// The highest version an agent speaks, from the detail of its error
+/// [`WRONG_VERSION`](crate::WRONG_VERSION). `None` if it does not say, or if
+/// it speaks [`VERSION`]: the error is about something else then.
+pub fn spoken(detail: &str) -> Option<i64> {
+    let detail: Value = serde_json::from_str(detail).ok()?;
+    let versions = list(&detail["supported"]).iter();
+    let versions: Option<Vec<i64>> = versions.map(Value::as_i64).collect();
+    let versions = versions.filter(|all| !all.contains(&VERSION))?;
+    versions.into_iter().max()
+}
+
 /// What an agent says of itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Agent {
@@ -61,8 +114,8 @@ pub struct Agent {
     pub version: i64,
     /// Its name, if it gives one.
     pub name: Option<String>,
-    /// The ways to sign in to it.
-    pub sign_in: Vec<String>,
+    /// The ways to sign in to it that VYRON can ask for.
+    pub sign_in: Vec<SignIn>,
 }
 
 impl Agent {
@@ -75,8 +128,7 @@ impl Agent {
             name: name.map(|n| short(&n, MAX_TITLE)),
             sign_in: list(&result["authMethods"])
                 .iter()
-                .filter_map(|way| way["name"].as_str())
-                .map(|name| short(name, MAX_TITLE))
+                .filter_map(SignIn::read)
                 .collect(),
         })
     }
@@ -94,6 +146,8 @@ pub struct Mode {
     pub id: String,
     /// Its name for a person.
     pub name: String,
+    /// What it does there, in the words of the agent.
+    pub about: Option<String>,
 }
 
 /// The ways an agent can work, and the one it is in.
@@ -121,7 +175,7 @@ impl Modes {
                 Some(group) => list(group),
                 None => std::slice::from_ref(o),
             })
-            .filter_map(|o| Mode::read(&o["value"], &o["name"]))
+            .filter_map(|o| Mode::read(&o["value"], o))
             .collect();
         Some(Modes {
             current: text(&option["currentValue"])?,
@@ -136,7 +190,7 @@ impl Modes {
             current: text(&modes["currentModeId"])?,
             all: list(&modes["availableModes"])
                 .iter()
-                .filter_map(|m| Mode::read(&m["id"], &m["name"]))
+                .filter_map(|m| Mode::read(&m["id"], m))
                 .collect(),
             option: None,
         })
@@ -144,11 +198,14 @@ impl Modes {
 }
 
 impl Mode {
-    fn read(id: &Value, name: &Value) -> Option<Mode> {
+    fn read(id: &Value, mode: &Value) -> Option<Mode> {
         let id = text(id)?;
-        let name = name.as_str().unwrap_or(&id);
-        let name = short(name, MAX_TITLE);
-        Some(Mode { id, name })
+        let name = mode["name"].as_str().unwrap_or(&id);
+        Some(Mode {
+            name: short(name, MAX_TITLE),
+            about: about(mode),
+            id,
+        })
     }
 }
 

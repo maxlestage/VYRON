@@ -48,6 +48,10 @@ const STARTS: &[&str] = &[
     "playground::execute",
     "proof::run",
     "external::run",
+    "external::check",
+    // The same two, by the name the panels give that module.
+    "engine::run",
+    "engine::check",
     "vyron_update::open_with_system",
 ];
 
@@ -81,7 +85,14 @@ const KNOWN: &[Known] = &[
         file: "vyron-acp/src/lib.rs",
         functions: &["start", "command"],
         settled: false,
-        why: "starts an external agent: `external::run` asks",
+        why: "starts an external agent: `external::run` asks, `external::check` is below",
+    },
+    Known {
+        file: "vyron-agent/src/external/check.rs",
+        functions: &["check_within"],
+        settled: false,
+        why: "starts an external agent in an empty folder VYRON made, with nothing of \
+              the project: the person clicks for it in the settings",
     },
     Known {
         file: "vyron-dap/src/lib.rs",
@@ -259,6 +270,12 @@ const KNOWN: &[Known] = &[
         functions: &["lsp_watch_install"],
         settled: true,
         why: "tries the server that `lsp_install` asked about",
+    },
+    Known {
+        file: "vyron-ui/src/external/agents.rs",
+        functions: &["try_agent"],
+        settled: true,
+        why: "the person clicked Check; a file of the project is refused by `check` itself",
     },
 ];
 
@@ -696,6 +713,8 @@ fn a_tool_that_forgets_is_caught() {
         "fn go(&mut self) { self.running.debug.run = Some(Run::new(file)); }",
         "impl Workbench { fn go(&mut self) { self.start_nvim(); } }",
         "fn go() { let permit = Permit::new(true); agent(permit); }",
+        "fn go() { let found = vyron_agent::external::check(&check, &stop, &leash); }",
+        "fn go() { let found = engine::check(&check, &stop, &leash); }",
         "fn go(ws: &mut Workspace) { ws.run(\"make\", &Permit::new(true), limit, stop); }",
         // Asked too late, in a comment, in words, or by another function.
         "fn go(h: &mut Host) { Command::new(\"make\"); if !h.may_run(&root) { return; } }",

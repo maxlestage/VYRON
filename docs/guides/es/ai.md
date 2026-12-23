@@ -41,9 +41,13 @@ También pregunta antes de tocar un archivo cuyo contenido se ejecutará: un scr
 
 Un agente externo es un programa ya instalado en tu ordenador que sabe trabajar con un editor (protocolo ACP). VYRON no instala ninguno ni elige ninguno por ti.
 
-1. En *Preferencias*, *Asistente*, *Agentes externos*, elige *Añadir un agente…*. Dale un nombre, indica su programa y los argumentos que pide su documentación. Un proyecto no puede añadir ni cambiar ninguno.
-2. En el asistente, activa *Agente* y elígelo encima de tu pregunta.
-3. La primera vez que lo inicies, lee lo que te dice VYRON antes de aceptar.
+1. En *Preferencias*, *Asistente*, *Agentes externos*, elige *Añadir un agente…*. Dale un nombre y escribe el nombre de su programa: VYRON lo busca y muestra dónde lo ha encontrado. Su documentación dice qué argumentos necesita el protocolo ACP; escribe uno por línea. Un proyecto no puede añadir ni cambiar ninguno.
+2. Haz clic en *Comprobar*. VYRON inicia el agente un momento en una carpeta vacía, sin tu proyecto, y dice qué falla: programa no encontrado, argumento olvidado, sesión sin iniciar. Si el agente necesita que inicies sesión, elige cómo.
+3. Elige el modo en el que pregunta antes de actuar, según sus propias descripciones, y luego *Guardar*.
+4. En el asistente, activa *Agente* y elígelo encima de tu pregunta.
+5. La primera vez que lo inicies, lee lo que te dice VYRON antes de aceptar.
+
+Que la comprobación salga bien no dice que tu cuenta o tu clave sean correctas: lo verás en tu primera petición. VYRON no guarda ninguna clave de un agente. Si el tuyo lee una clave de una variable, añade el nombre de esa variable en *Avanzado*. Si el agente rechaza tu cuenta más tarde, *Comprobar* también permite iniciar sesión de nuevo. Si VYRON, abierto desde el Dock o el menú, no ve la variable, ábrelo desde tu terminal.
 
 Trabaja en una copia del proyecto. La copia protege tu proyecto, donde VYRON solo escribe lo que aceptas, pero no el resto de tu ordenador, donde el agente puede leer, cambiar o borrar archivos y usar Internet, como cualquier programa que inicias.
 
