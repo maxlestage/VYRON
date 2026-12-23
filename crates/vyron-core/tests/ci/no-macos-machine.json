@@ -1,0 +1,20 @@
+[
+  {
+    "jobs": [
+      {"name": "Software", "conclusion": "success", "runner_name": "GitHub Actions 1000075345"},
+      {"name": "Site", "conclusion": "success", "runner_name": "GitHub Actions 1000075348"},
+      {"name": "Dependencies", "conclusion": "success", "runner_name": "GitHub Actions 1000075357"},
+      {"name": "Merge into master", "conclusion": "success", "runner_name": "GitHub Actions 1000075378"},
+      {"name": "Build windows-x86_64", "conclusion": "success", "runner_name": "GitHub Actions 1000075380"},
+      {"name": "Build linux-arm64", "conclusion": "success", "runner_name": "GitHub Actions 1000075377"},
+      {"name": "Build linux-x86_64", "conclusion": "success", "runner_name": "GitHub Actions 1000075376"},
+      {"name": "Build macos", "conclusion": "cancelled", "runner_name": ""},
+      {"name": "Size of the programs", "conclusion": "success", "runner_name": "GitHub Actions 1000075439"},
+      {"name": "Measures", "conclusion": "cancelled", "runner_name": "GitHub Actions 1000075438"},
+      {"name": "Installer for Windows", "conclusion": "skipped", "runner_name": null},
+      {"name": "The .msi installs on Windows", "conclusion": "skipped", "runner_name": null},
+      {"name": "Release on GitHub", "conclusion": "skipped", "runner_name": null},
+      {"name": "Measures on the site", "conclusion": "cancelled", "runner_name": null}
+    ]
+  }
+]

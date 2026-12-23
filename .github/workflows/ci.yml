@@ -3,9 +3,12 @@ name: CI
 # Checks and tests the site (written in Rythme with Facile) and tries its
 # static export; checks, lints and tests the VYRON software (Rust) and the
 # extensions that come with it (built again to WebAssembly, the same bytes
-# as those committed); then
+# as those committed), and tests the software on Windows too; then
 # merges the branch into master by itself: nothing to do from a phone but
 # push. A branch whose name starts with wip/ is tested and never merged.
+# macOS holds no merge: its machines are rare, and sometimes none comes. Each
+# commit says where it was checked, and where it was not ("VYRON / macOS",
+# "VYRON / Windows": the systems job). A release waits for everything.
 # After the merge, the site is published on GitHub Pages (pages.yml).
 # VYRON is also built for Linux (x86_64, ARM), Windows and macOS: the programs and their
 # installers (.deb, .rpm, AppImage, .dmg, .msi) are attached to the run (Artifacts);
@@ -79,6 +82,56 @@ jobs:
         run: rustup toolchain install && rustc --version
       - name: No flaw, no yanked version, allowed licenses and sources
         run: cargo deny --all-features check
+      # The extensions that come with VYRON are a workspace of their own,
+      # with the same rules.
+      - name: The same for the extensions that come with VYRON
+        run: cargo deny --manifest-path extensions/Cargo.toml --all-features check
+
+  # What is said of the commit until the systems job knows better. Said
+  # first, it stays when the run is stopped by the next push.
+  unchecked:
+    name: Not checked yet
+    if: github.event_name != 'pull_request' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Not checked yet on macOS and Windows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/say-systems.sh not-yet "$GITHUB_SHA"
+
+  # The same tests as "Software", on Windows. Nothing broken there reaches
+  # master: `merge` waits for this job. It waits for none, so that a push
+  # takes little more time; the packages are built elsewhere.
+  windows:
+    name: Tests on Windows
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    # Twice what it takes without a cache: a first run that is cut would
+    # keep nothing, and the next one would be cut too.
+    timeout-minutes: 75
+    env:
+      # Nobody debugs there: less to build, to link and to keep.
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust (the version of rust-toolchain.toml)
+        shell: bash
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: tests-windows
+          # Never `cache-on-failure` here: what a stopped run had built so far
+          # would be kept, and nothing replaces it before a Cargo file changes.
+          # The script asks for it once everything is built.
+          save-if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+      - name: The tests pass on Windows
+        shell: bash
+        run: scripts/tests-of-system.sh windows
 
   rust:
     name: Software
@@ -323,25 +376,26 @@ jobs:
           archive: false
           retention-days: 30
       # How a program is started, stopped with all it started, and given its
-      # paths, and how VYRON replaces itself, differ on each system: tried on
-      # those the other tests do not run on. Only the crates that do so and
-      # are quick to build: the window is not one. Last: the packages are
+      # paths, and how VYRON replaces itself, differ on each system: tried
+      # here too (Windows has a job of its own). Last: the packages are
       # already kept. A test that hangs does not hold the machine for hours.
-      - name: Programs, files and updates work on this system
-        if: matrix.name == 'windows-x86_64' || matrix.name == 'macos'
+      - name: The tests pass on macOS
+        if: matrix.name == 'macos'
         timeout-minutes: 25
+        shell: bash
         env:
           # Nobody debugs there: less to build, to link and to keep.
           CARGO_PROFILE_DEV_DEBUG: 0
-        run: cargo test --locked --no-fail-fast -p vyron-core -p vyron-filesystem -p vyron-deps -p vyron-lsp -p vyron-dap -p vyron-nvim -p vyron-acp -p vyron-agent -p vyron-forge -p vyron-update
+        run: scripts/tests-of-system.sh macos
 
   # The installer of Windows is made on Linux by wixl (msitools), from the
   # program built on Windows, then tried on Windows: installed, found in
-  # Program Files and in the Start menu, removed.
+  # Program Files and in the Start menu, removed. It is made even when no
+  # macOS machine came.
   msi:
     name: Installer for Windows
     needs: build
-    if: github.event_name != 'pull_request' && github.event_name != 'schedule'
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'schedule' && needs.build.result != 'skipped' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -368,6 +422,9 @@ jobs:
   msi-test:
     name: The .msi installs on Windows
     needs: msi
+    # Without `!cancelled()`, a macOS machine that did not come would skip
+    # this job as well, though the .msi is there.
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.msi.result == 'success' }}
     runs-on: windows-latest
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -439,12 +496,13 @@ jobs:
           retention-days: 90
 
   # A tag vX.Y.Z (scripts/release.sh) becomes a GitHub release once
-  # everything above has passed: the programs (.tar.gz, .zip), the
+  # everything has passed, on each system, the search for known flaws
+  # included: the programs (.tar.gz, .zip), the
   # installers, their SHA256SUMS, and notes written from the commits since
   # the version before. A tag with a - (v0.3.0-beta.1) is a preview.
   release:
     name: Release on GitHub
-    needs: [test, rust, build, msi, msi-test]
+    needs: [test, deny, rust, windows, build, msi, msi-test]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     # The key that signs the updates lives in this environment: its
@@ -516,27 +574,47 @@ jobs:
 
   merge:
     name: Merge into master
-    needs: [test, deny, rust]
+    needs: [test, deny, rust, windows]
     if: github.event_name == 'push' && github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/heads/wip/') && startsWith(github.ref, 'refs/heads/')
     runs-on: ubuntu-latest
     permissions:
       contents: write
       actions: write
+      statuses: write
+    outputs:
+      sha: ${{ steps.merge.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Merge
+        id: merge
         run: |
           # The commits of this repository bear one name.
           git config user.name "Maxime Lestage"
           git config user.email "maxlestage@icloud.com"
           branch="${GITHUB_REF#refs/heads/}"
           git checkout master
-          git merge --no-edit "origin/$branch" -m "Merge $branch into master"
+          before=$(git rev-parse HEAD)
+          # The commit that was tested, not what the branch has become.
+          git merge --no-edit "$GITHUB_SHA" -m "Merge $branch into master"
           git push origin master
+          # An old run started again merges nothing: master is then a commit
+          # it knows nothing of.
+          after=$(git rev-parse HEAD)
+          if [ "$after" != "$before" ]; then echo "sha=$after" >> "$GITHUB_OUTPUT"; fi
+      # A commit made by the merge was not tested itself: said at once, the
+      # systems job comes up to an hour later, or never.
+      - name: A new commit is not checked yet
+        if: steps.merge.outputs.sha && steps.merge.outputs.sha != github.sha
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGED: ${{ steps.merge.outputs.sha }}
+        run: scripts/say-systems.sh not-yet "$MERGED"
       # A push made with GITHUB_TOKEN starts no workflow: they are started here.
       - name: Publish
+        # The merge is done, even when its state could not be said.
+        if: ${{ !cancelled() && steps.merge.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
         # A workflow that has just reached master can take a few seconds to be known.
@@ -563,3 +641,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run pages.yml --ref master --repo "$GITHUB_REPOSITORY"
+
+  # Beside the commit, and the one the merge made: checked on macOS and on
+  # Windows, checked in part, failed, or not checked, when no machine came
+  # for instance. "Re-run failed jobs" tries again, and says it again.
+  systems:
+    name: Where it was checked
+    # `unchecked` only for the order: this job has the last word.
+    needs: [unchecked, windows, build, msi, msi-test, merge]
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Say it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGED: ${{ needs.merge.outputs.sha }}
+        run: scripts/say-systems.sh run "$GITHUB_SHA" "$MERGED"
