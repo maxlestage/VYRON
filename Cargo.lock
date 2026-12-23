@@ -5609,6 +5609,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vyron-acp"
+version = "0.1.0"
+dependencies = [
+ "rustix 1.1.7",
+ "serde",
+ "serde_json",
+ "vyron-core",
+]
+
+[[package]]
 name = "vyron-agent"
 version = "0.1.0"
 dependencies = [

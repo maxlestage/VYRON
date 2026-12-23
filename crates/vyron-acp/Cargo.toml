@@ -1,0 +1,25 @@
+[package]
+name = "vyron-acp"
+description = "Agents that are programs of their own, in VYRON: the Agent Client Protocol (ACP), spoken with a command-line agent VYRON starts, so that its requests go through the same safeguards as the agent of VYRON."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+vyron-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
+[lints]
+workspace = true
+
+[[test]]
+name = "failing_agent"
+harness = false

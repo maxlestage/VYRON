@@ -289,6 +289,12 @@ jobs:
           path: ${{ steps.installers.outputs.dmg_x86_64 }}
           archive: false
           retention-days: 30
+      # How a program is started, stopped with all it started, and given its
+      # paths differs on each system: tried on those the other tests do not
+      # run on. Last: the packages are already kept.
+      - name: Agents start and stop on this system
+        if: matrix.name == 'windows-x86_64' || matrix.name == 'macos'
+        run: cargo test --locked -p vyron-acp
 
   # The installer of Windows is made on Linux by wixl (msitools), from the
   # program built on Windows, then tried on Windows: installed, found in

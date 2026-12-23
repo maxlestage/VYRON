@@ -1,6 +1,6 @@
 # Les chiffres de VYRON
 
-Mesurés le 23/12/2026 sur le commit `64a672b` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
+Mesurés le 23/12/2026 sur le commit `7352add` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
 
 Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires compris). Le **code** est tout fichier `.rs` d'une crate hors de son dossier `tests/` et de ses fichiers `tests.rs` ; les tests écrits dans un module (`mod tests`) restent comptés dans le code, comme dans les audits.
 
@@ -8,15 +8,15 @@ Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires
 
 | Mesure | Valeur |
 |---|---|
-| Commits | 586 |
-| Crates | 32 |
-| Lignes de Rust | 235 732, dont 209 990 de code et 25 742 de tests à part |
+| Commits | 587 |
+| Crates | 33 |
+| Lignes de Rust | 238 917, dont 212 063 de code et 26 854 de tests à part |
 | `vyron-ui` | 49 792 lignes de code, 23 % du code |
-| Fonctions de test | 1 529, dont 20 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
+| Fonctions de test | 1 561, dont 20 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
 | Commandes | 387 |
 | `Workbench` | 32 champs ; `Workbench::run` fait 30 lignes |
-| Fils lancés à la main dans le code du programme (B-01) | 28 |
-| Canaux `mpsc` hors tests | 24 |
+| Fils lancés à la main dans le code du programme (B-01) | 29 |
+| Canaux `mpsc` hors tests | 25 |
 | Fichiers qui configurent un client HTTP (B-02) | 1 |
 
 ## Crate par crate
@@ -25,6 +25,7 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 
 | Crate | Code | Tests à part | Fonctions de test | Fichiers | Fils à la main | Dépend de |
 |---|---:|---:|---:|---:|---:|---|
+| `vyron-acp` | 2 073 | 1 112 | 32 | 4 | 1 | core |
 | `vyron-agent` | 5 414 | 572 | 49 | 8 | 1 | ai, core, filesystem, git, security, understand |
 | `vyron-ai` | 2 328 | 0 | 25 | 5 | 0 | net |
 | `vyron-app` | 504 | 15 | 5 | 5 | 0 | core, settings, ui |

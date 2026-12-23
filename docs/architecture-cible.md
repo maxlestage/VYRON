@@ -66,6 +66,8 @@ Pour chacune : son rôle, sa taille (code, et tests à part quand il y en a), ce
 
 **`vyron-dap`** · le protocole des débogueurs · 1 009 lignes et 572 de tests. Gêne : dépend de `vyron-lsp` pour `which` seulement ; 7 fils écrits à la main. Cible : ne dépend plus que de `vyron-core` (B-10) ; ses fils passent aux tâches communes (B-01). *Fait le 22/12/2026 : il ne dépend que de `vyron-core`, où sont aussi les messages encadrés que les deux protocoles partagent.*
 
+**`vyron-acp`** · le protocole des agents externes (ACP, version 1) : un agent qui est un programme à part, démarré par VYRON, et les messages échangés avec lui · depuis le 23/12/2026 (D-01). Cible : ne dépend que de `vyron-core`, et ne décide de rien ; les garde-fous sont dans `vyron-agent`, qui répondra à ce que l'agent demande.
+
 **`vyron-deps`** · dépendances, versions, vulnérabilités · 1 818 lignes, 10 tests. Passe par `vyron-net` depuis B-02 ; cible : inchangée.
 
 **`vyron-extensions`** · le bac à sable WebAssembly, le catalogue · 2 031 lignes et 1 082 de tests. Va bien : c'est l'un des points forts de VYRON (permissions déclarées, index signé). Dépend de `vyron-update` pour vérifier les signatures : la vérification pourrait vivre dans une petite crate commune, mais le gain est faible, à garder ainsi.
@@ -119,7 +121,7 @@ Cinq couches. Une crate ne dépend que de crates de sa couche ou des couches en 
 2  briques      vyron-panel (sans IA) · vyron-editor-view · vyron-markdown · vyron-nvim-view
                    │
 1  services     vyron-understand · vyron-security · vyron-agent · vyron-lsp · vyron-dap
-                vyron-extensions · vyron-deps · vyron-filesystem · vyron-settings · vyron-highlight
+                vyron-acp · vyron-extensions · vyron-deps · vyron-filesystem · vyron-settings · vyron-highlight
                    │
 0  socle        vyron-core · vyron-editor · vyron-git · vyron-db · vyron-ai · vyron-update
                 vyron-terminal · vyron-nvim · vyron-extension-sdk · vyron-net (B-02)
