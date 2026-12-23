@@ -1100,6 +1100,8 @@ impl Card<'_> {
             }
         });
         if only_no.is_none() {
+            // The box is seen on this card, which has its colour.
+            ui.visuals_mut().widgets.inactive.bg_stroke.color = colors.text_muted;
             ui.checkbox(same, RichText::new(t.xa_same).size(12.0));
         }
         answer

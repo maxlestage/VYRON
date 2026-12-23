@@ -646,40 +646,7 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
     let mut pull = None;
     let ollama = provider.entry.kind == vyron_ai::Kind::Ollama;
     ui.horizontal(|ui| {
-        let text = RichText::new(format!(
-            "{}  {}",
-            provider_name(provider.entry, t),
-            icons::CHEVRON_DOWN
-        ))
-        .size(12.0)
-        .strong();
-        ui.menu_button(text, |ui| {
-            ui.set_min_width(240.0);
-            for entry in CATALOG {
-                let mut badges = Vec::new();
-                if entry.free {
-                    badges.push((t.ai_free, colors.success));
-                }
-                if entry.local {
-                    badges.push((t.ai_local, colors.accent));
-                }
-                let detail = (!entry.key_variable.is_empty())
-                    .then(|| fill(t.ai_key_from, &[&entry.key_variable]));
-                if menu_row(
-                    ui,
-                    entry.id == provider.entry.id,
-                    &provider_name(entry, t),
-                    &badges,
-                    detail.as_deref(),
-                    colors,
-                ) {
-                    chosen_provider = Some(entry.id);
-                    ui.close();
-                }
-            }
-        })
-        .response
-        .on_hover_text(t.ai_provider);
+        // The buttons first: a long name is cut in the room they leave.
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if icon_button(ui, icons::SETTINGS, t.ai_settings, 22.0, false, colors).clicked() {
                 settings = true;
@@ -690,6 +657,39 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
             if icon_button(ui, icons::REFRESH, t.ai_refresh, 22.0, false, colors).clicked() {
                 refresh = true;
             }
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                let words = |s: String| RichText::new(s).size(12.0).strong();
+                let name = words(provider_name(provider.entry, t));
+                let button = egui::Button::new((name, words(icons::CHEVRON_DOWN.to_owned())));
+                egui::containers::menu::MenuButton::from_button(button.truncate())
+                    .ui(ui, |ui| {
+                        ui.set_min_width(240.0);
+                        for entry in CATALOG {
+                            let mut badges = Vec::new();
+                            if entry.free {
+                                badges.push((t.ai_free, colors.success));
+                            }
+                            if entry.local {
+                                badges.push((t.ai_local, colors.accent));
+                            }
+                            let detail = (!entry.key_variable.is_empty())
+                                .then(|| fill(t.ai_key_from, &[&entry.key_variable]));
+                            if menu_row(
+                                ui,
+                                entry.id == provider.entry.id,
+                                &provider_name(entry, t),
+                                &badges,
+                                detail.as_deref(),
+                                colors,
+                            ) {
+                                chosen_provider = Some(entry.id);
+                                ui.close();
+                            }
+                        }
+                    })
+                    .0
+                    .on_hover_text(t.ai_provider);
+            });
         });
     });
     ui.horizontal(|ui| {

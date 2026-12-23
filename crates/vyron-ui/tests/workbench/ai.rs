@@ -1557,3 +1557,33 @@ fn a_question_after_a_task_sends_no_secret_of_it() {
     assert!(!all.contains("Zq8vRt2pLx91"), "{all}");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn the_name_of_a_provider_leaves_room_for_the_buttons_next_to_it() {
+    for locale in [Locale::En, Locale::Fr, Locale::Es] {
+        let t = locale.strings();
+        let mut h = harness(Options::default(), vec![]);
+        h.set_size(egui::vec2(760.0, 640.0));
+        h.state_mut().change_settings(|s| {
+            s.ai.provider = "custom".into();
+            s.appearance.locale = Some(locale);
+        });
+        h.key_press_modifiers(Modifiers::COMMAND, Key::L);
+        h.run();
+        h.run();
+        let first = h.get_by_label(t.ai_refresh).rect();
+        // The one of the panel: the status bar and the page of welcome
+        // name it too.
+        let name = h
+            .query_all_by_label_contains(t.ai_custom)
+            .find(|n| n.rect().y_range().contains(first.center().y))
+            .unwrap();
+        let place = name.rect();
+        assert!(place.right() <= first.left(), "{place:?} {first:?}");
+        // It still opens its menu.
+        name.click();
+        let named = h.query_all_by_label_contains("Ollama").count();
+        h.run();
+        assert!(h.query_all_by_label_contains("Ollama").count() > named);
+    }
+}

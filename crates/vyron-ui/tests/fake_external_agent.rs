@@ -175,7 +175,9 @@ impl Bench {
             label.ends_with("  Agent")
         };
         let agent = h.query_all(by().label_contains("Agent")).find(button);
-        agent.expect("the button of the agent").click();
+        // Not where it is on screen: the models asked for, once there, can
+        // move it between the press and the release.
+        agent.expect("the button of the agent").click_accesskit();
         settle(&mut h, 100);
         h
     }
@@ -199,12 +201,15 @@ fn until(h: &mut Window, what: &str, done: impl Fn(&Window) -> bool) {
     }
 }
 
-/// Draws for a while.
+/// Draws for a while, and at least as many frames as it takes when nothing
+/// slows the computer: a panel that opens is then at its place.
 fn settle(h: &mut Window, millis: u64) {
     let start = Instant::now();
-    while start.elapsed() < Duration::from_millis(millis) {
+    let mut frames = 0;
+    while start.elapsed() < Duration::from_millis(millis) || frames < millis / 10 {
         h.step();
-        std::thread::sleep(Duration::from_millis(10));
+        frames += 1;
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -225,6 +230,21 @@ fn shows(h: &Window, text: &str) -> bool {
 /// Clicks what says this, the last one: the turns go down.
 #[track_caller]
 fn click(h: &mut Window, text: &str) {
+    // Once it is at its place, and not while something moves it.
+    let place = |h: &Window| {
+        h.query_all(by().label_contains(text))
+            .last()
+            .map(|n| n.rect())
+    };
+    let mut last = place(h);
+    for _ in 0..50 {
+        h.step();
+        let now = place(h);
+        if now == last {
+            break;
+        }
+        last = now;
+    }
     match h.query_all(by().label_contains(text)).last() {
         Some(node) => node.click(),
         None => panic!("nothing says {text:?}\n{}", texts(h).join("\n")),
@@ -533,6 +553,34 @@ fn a_program_of_the_project_is_not_an_agent() {
     assert_eq!(bench.starts(), 0);
 }
 
+/// Sends a request that waits for something, and opens the other project
+/// before it is there: nothing starts, and the request is given back. What
+/// it waits for can be there at once; the agent has then started, rightly,
+/// and the request is sent again.
+fn leave_while_it_waits(
+    bench: &Bench,
+    h: &mut Window,
+    text: &str,
+    mut before: impl FnMut(&mut Window),
+) {
+    for _ in 0..50 {
+        before(h);
+        let (turns, starts) = (h.query_all_by_label(text).count(), bench.starts());
+        ask(h, text);
+        if h.query_all_by_label(text).count() > turns {
+            until(h, "the start", |_| bench.starts() > starts);
+            over(h);
+            continue;
+        }
+        h.state_mut().open_folder(bench.other.clone());
+        settle(h, 500);
+        assert!(field(h, text), "{:?}", texts(h));
+        assert_eq!(bench.starts(), starts);
+        return;
+    }
+    panic!("{text:?} never had to wait");
+}
+
 fn another_project_opened_before_the_yes_starts_nothing() {
     let bench = Bench::new(json!([say("Done.")]));
     let mut h = bench.open();
@@ -558,12 +606,7 @@ fn another_project_opened_before_the_yes_starts_nothing() {
     // The files are being saved.
     h.state_mut().open_folder(bench.shop.clone());
     open_file(&mut h, bench.shop.join("src/cart.rs"));
-    type_in(&mut h, "zero\n");
-    ask(&mut h, "Save, then go");
-    h.state_mut().open_folder(bench.other.clone());
-    settle(&mut h, 300);
-    assert!(field(&h, "Save, then go"));
-    assert_eq!(bench.starts(), 1);
+    leave_while_it_waits(&bench, &mut h, "Save, then go", |h| type_in(h, "zero\n"));
 
     // The tools of the project are asked first.
     h.state_mut().open_folder(bench.shop.clone());
@@ -572,11 +615,7 @@ fn another_project_opened_before_the_yes_starts_nothing() {
     h.key_press_modifiers(Modifiers::COMMAND, Key::A);
     h.key_press(Key::Backspace);
     h.step();
-    ask(&mut h, "What of @hotspots then");
-    h.state_mut().open_folder(bench.other.clone());
-    settle(&mut h, 500);
-    assert!(field(&h, "What of @hotspots then"), "{:?}", texts(&h));
-    assert_eq!(bench.starts(), 1);
+    leave_while_it_waits(&bench, &mut h, "What of @hotspots then", |_| {});
 }
 
 fn a_project_closed_before_the_yes_starts_nothing() {
@@ -1709,7 +1748,8 @@ fn a_question_waits_with_the_panel_hidden() {
     let said = || LOG.lock().unwrap().matches(waits).count();
     let before = said();
     until(&mut h, "the status bar", |h| shows(h, waits));
-    assert!(!shows(&h, "Allow this time"));
+    // The panel slides away.
+    until(&mut h, "no question", |h| !shows(h, "Allow this time"));
     settle(&mut h, 300);
     assert_eq!(said(), before + 1, "once, not at each drawing");
     h.state_mut().run(CommandId::ToggleRightSidebar);
