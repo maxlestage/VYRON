@@ -117,6 +117,18 @@ static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
             r"\bglpat-[A-Za-z0-9_-]{20,}\b",
             true,
         ),
+        // Bitbucket and Jira: the token of a person, or of a repository.
+        rule(
+            (What::Token, "Atlassian"),
+            r"\bAT(?:ATT|CTT)[A-Za-z0-9_=-]{20,}",
+            true,
+        ),
+        // 84 letters and digits, these four near the end.
+        rule(
+            (What::Token, "Azure DevOps"),
+            r"\b[A-Za-z0-9]{70,78}AZDO[A-Za-z0-9]{4,8}\b",
+            true,
+        ),
         rule(
             (What::Token, "Slack"),
             r"\bxox[abprs]-[A-Za-z0-9-]{10,}",
@@ -518,7 +530,7 @@ static WORDS: LazyLock<Regex> = LazyLock::new(|| {
     crate::pattern::fixed(concat!(
         r"(?i:passw|passphrase|pwd|secret|token|credential|api[_-]?key|access[_-]?key",
         r"|private[_-]?key|auth[_-]?key|authorization)|://|AKIA|ASIA|gh[pousr]_|github_pat_",
-        r"|glpat-|xox[abprs]-|[sr]k_live_|AIza|sk-|hf_|npm_|SG\.|SK[0-9a-f]{8}|eyJ"
+        r"|glpat-|ATATT|ATCTT|BBDC-|AZDO|xox[abprs]-|[sr]k_live_|AIza|sk-|hf_|npm_|SG\.|SK[0-9a-f]{8}|eyJ"
     ))
 });
 
@@ -591,9 +603,12 @@ static GUESSES: LazyLock<Vec<Guess>> = LazyLock::new(|| {
         // The start of a token, the rest cut with the text: too short for
         // its rule.
         guess(
-            r"\b((?:gh[pousr]_|github_pat_|glpat-|xox[abprs]-|[sr]k_live_|AIza|AKIA|ASIA|hf_|npm_|sk-ant-|sk-proj-)[A-Za-z0-9-]{8,})\s*$",
+            r"\b((?:gh[pousr]_|github_pat_|glpat-|ATATT|ATCTT|xox[abprs]-|[sr]k_live_|AIza|AKIA|ASIA|hf_|npm_|sk-ant-|sk-proj-)[A-Za-z0-9-]{8,})\s*$",
             true,
         ),
+        // A token of Bitbucket on another server: its format is written
+        // nowhere, so it is no finding.
+        guess(r"\b(BBDC-[A-Za-z0-9+/=_-]{20,})", true),
         // The same for a password in an address.
         guess(
             r#"\b[a-z][a-z0-9+.-]*://[^\s:/@]+:([^\s:/@?#"'`<>(){}\[\],;]{4,})$"#,
@@ -713,6 +728,38 @@ mod tests {
         let s = find(&github);
         assert_eq!(s[0].preview, "ghp_A1b2…");
         assert!(s[0].sure);
+    }
+
+    #[test]
+    fn the_tokens_of_atlassian_and_azure_are_hidden() {
+        let drawn = "A1b2C3d4E5".repeat(9);
+        let azure = format!("{}{}{}", &drawn[..76], "AZDO", &drawn[..4]);
+        let atlassian = format!("{}3xQqGZ0{}-_x={}", "ATATT", &drawn[..60], "0A1B2C3D");
+        let of_a_repository = format!("{}3xQqGN0{}=0A1B2C3D", "ATCTT", &drawn[..40]);
+        for (token, service) in [
+            (&atlassian, "Atlassian"),
+            (&of_a_repository, "Atlassian"),
+            (&azure, "Azure DevOps"),
+        ] {
+            // Alone, with no word that names it, and in the middle of a text.
+            assert_eq!(kinds(token), [(What::Token, service)]);
+            assert_eq!(mask_text(token), "••••");
+            assert_eq!(
+                mask_text(&format!("Nora:\n  use {token}, please\nbye")),
+                "Nora:\n  use ••••, please\nbye"
+            );
+        }
+        // One of a server hides too, but is no finding: nobody wrote its
+        // format.
+        let server = format!("{}{}", "BBDC-", &drawn[..44]);
+        assert_eq!(mask_text(&format!("use {server} here")), "use •••• here");
+        assert!(kinds(&server).is_empty());
+        // The start of one, the rest cut with the text.
+        assert_eq!(mask_text(&format!("use {}", &atlassian[..18])), "use ••••");
+        // What only looks like one.
+        for plain in ["an AZDO project", "ATATT", "BBDC-1234", "ATATT-and-so-on"] {
+            assert_eq!(mask_text(plain), plain);
+        }
     }
 
     #[test]

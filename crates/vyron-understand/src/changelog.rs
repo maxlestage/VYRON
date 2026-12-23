@@ -316,10 +316,17 @@ impl Web {
         Some(Web { base, gitlab })
     }
 
+    /// The host of the page.
+    fn host(&self) -> &str {
+        self.base.split('/').nth(2).unwrap_or_default()
+    }
+
     /// The page of a commit.
     pub fn commit(&self, hash: &str) -> String {
         if self.gitlab {
             format!("{}/-/commit/{hash}", self.base)
+        } else if self.host() == "bitbucket.org" {
+            format!("{}/commits/{hash}", self.base)
         } else {
             format!("{}/commit/{hash}", self.base)
         }
@@ -334,7 +341,7 @@ impl Web {
             .map(encode_segment)
             .collect::<Vec<_>>()
             .join("/");
-        let host = self.base.split('/').nth(2).unwrap_or_default();
+        let host = self.host();
         let range = |sep: &str, again: &str| {
             if first == last {
                 format!("{first}")
@@ -599,6 +606,10 @@ mod tests {
         assert_eq!(
             bb.lines("abc", "a.rs", 3, 7),
             "https://bitbucket.org/team/app/src/abc/a.rs#lines-3:7"
+        );
+        assert_eq!(
+            bb.commit("abc"),
+            "https://bitbucket.org/team/app/commits/abc"
         );
         let cb = Web::of("https://codeberg.org/me/app").unwrap();
         assert_eq!(
