@@ -774,7 +774,10 @@ fn quitting_keeps_the_unsaved_changes_for_the_next_launch() {
     assert_eq!(std::fs::read_to_string(&notes).unwrap(), "# Notes\n");
     drop(h);
 
-    let mut h = harness(with_paths(), vec![]);
+    // Its frames are a thousandth of a second apart: two seconds after a
+    // change the texts are kept aside again, and this launch ends without
+    // quitting, as in a crash. A busy computer draws enough frames for that.
+    let mut h = harness_stepped(with_paths(), vec![], 0.001);
     settle(&mut h);
     let docs: Vec<(String, String, bool)> = h
         .state()
