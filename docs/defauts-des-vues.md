@@ -92,6 +92,7 @@ Vu en corrigeant, sans perte ni tromperie grave, à reprendre au fil de l'eau :
 - Decoder : la réponse du modèle reste quand le texte change.
 - Database Studio : un filtre qui finit par un commentaire cache la limite de la page ; lancer un script abandonne les cellules modifiées non envoyées ; « 1 tables ».
 - Log Lens : le comptage des lignes d'un journal de plusieurs gigaoctets ne s'interrompt pas.
+- Fil d'Ariane et plan du fichier : si le serveur de langage répond pendant qu'il prépare encore le projet, le symbole courant manque jusqu'à la modification suivante (vu une fois avec rust-analyzer).
 - Model Studio : le rapport des données précédentes reste jusqu'à « Vérifier ».
 
 ## À décider

@@ -1,0 +1,482 @@
+//! What the servers change: renaming, code actions, formatting, imports.
+
+use super::*;
+
+impl Workbench {
+    /// Before `from` is renamed `to`: asks the servers that care what
+    /// refers to it (imports, `mod`), to change it with the name. False
+    /// when none does: rename at once.
+    pub(crate) fn lsp_will_rename(&mut self, from: &Path, to: &Path) -> bool {
+        if self.language.lsp.file_rename.is_some() {
+            return false;
+        }
+        let folder = from.is_dir();
+        let asked: Vec<usize> = (0..self.language.lsp.servers.len())
+            .filter(|&s| {
+                let server = &self.language.lsp.servers[s];
+                matches!(server.state, ServerState::Ready)
+                    && server.client.is_some()
+                    && proto::filters_match(&server.caps.will_rename, from, folder)
+            })
+            .collect();
+        if asked.is_empty() {
+            return false;
+        }
+        let params = proto::rename_files(&[(from.to_path_buf(), to.to_path_buf())]);
+        for &s in &asked {
+            self.lsp_request(
+                s,
+                "workspace/willRenameFiles",
+                params.clone(),
+                Pending::WillRename,
+            );
+        }
+        self.language.lsp.file_rename = Some(FileRename {
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+            waiting: asked.len(),
+            edits: Vec::new(),
+            since: std::time::Instant::now(),
+        });
+        let t = self.strings();
+        self.say(Level::Info, t.lsp_file_rename_asking.to_owned());
+        true
+    }
+
+    pub(super) fn lsp_will_rename_answered(&mut self, edits: Option<(Encoding, WorkspaceEdits)>) {
+        let Some(r) = &mut self.language.lsp.file_rename else {
+            return;
+        };
+        r.edits.extend(edits);
+        r.waiting = r.waiting.saturating_sub(1);
+        if r.waiting == 0 {
+            self.lsp_finish_file_rename();
+        }
+    }
+
+    /// The servers answered (or took too long): what refers to the file
+    /// changes, then the file is renamed.
+    pub(super) fn lsp_finish_file_rename(&mut self) {
+        let Some(r) = self.language.lsp.file_rename.take() else {
+            return;
+        };
+        // Answers coming later are too late.
+        self.language
+            .lsp
+            .pending
+            .retain(|_, p| !matches!(p, Pending::WillRename));
+        let mut changes = 0;
+        let mut files = 0;
+        for (enc, edits) in &r.edits {
+            let (c, f) = self.lsp_apply_workspace(edits, *enc);
+            changes += c;
+            files += f;
+        }
+        if self.rename_path(&r.from, &r.to) && changes > 0 {
+            let t = self.strings();
+            let name =
+                r.to.file_name()
+                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+            let text = if files == 1 {
+                fill(t.lsp_file_renamed_one, &[&name, &changes])
+            } else {
+                fill(t.lsp_file_renamed, &[&name, &changes, &files])
+            };
+            self.say(Level::Info, text);
+        }
+    }
+
+    /// `from` was renamed `to`: the servers that care hear of it.
+    pub(crate) fn lsp_did_rename(&mut self, from: &Path, to: &Path) {
+        let folder = to.is_dir();
+        let params = proto::rename_files(&[(from.to_path_buf(), to.to_path_buf())]);
+        for server in &self.language.lsp.servers {
+            if matches!(server.state, ServerState::Ready)
+                && proto::filters_match(&server.caps.did_rename, to, folder)
+                && let Some(c) = &server.client
+            {
+                c.notify("workspace/didRenameFiles", params.clone());
+            }
+        }
+    }
+
+    /// Applies a `WorkspaceEdit`: in the open documents, or in the files.
+    /// Returns how many changes, in how many files.
+    pub(super) fn lsp_apply_workspace(
+        &mut self,
+        edits: &[(PathBuf, Vec<TextEdit>)],
+        enc: Encoding,
+    ) -> (usize, usize) {
+        let mut changes = 0;
+        let mut files = 0;
+        for (path, list) in edits {
+            if list.is_empty() {
+                continue;
+            }
+            let path = std::fs::canonicalize(path).unwrap_or(path.clone());
+            files += 1;
+            changes += list.len();
+            if let Some(doc) = self.docs.iter_mut().find(|d| d.is_file(&path)) {
+                let e = doc_edits(doc, list, enc);
+                doc.buffer.apply_edits(&e);
+            } else if let Ok(text) = std::fs::read_to_string(&path) {
+                let new = apply_to_text(&text, list, enc);
+                if let Err(e) = std::fs::write(&path, new) {
+                    self.say(Level::Error, format!("{}: {e}", path.display()));
+                }
+            }
+        }
+        (changes, files)
+    }
+
+    /// Opens the field of the new name of the symbol at the caret.
+    pub(crate) fn lsp_start_rename(&mut self) {
+        // A title of Markdown, without a server: its text, and its links.
+        if let Some(text) = self.markdown_title_at_caret() {
+            let doc = &self.docs[self.active.unwrap_or_default()];
+            self.language.lsp.rename = Some(RenameBox {
+                doc: doc.id,
+                at: doc.buffer.selection().head,
+                text,
+                pos: self.language.caret_anchor,
+                focus: true,
+            });
+            return;
+        }
+        let Some((index, _)) = self.lsp_active(true) else {
+            return;
+        };
+        let doc = &self.docs[index];
+        let at = doc.buffer.selection().head;
+        let word = word_around(doc, at);
+        if word.is_empty() {
+            return;
+        }
+        let text = doc.buffer.rope().slice(word.start, word.end);
+        self.language.lsp.rename = Some(RenameBox {
+            doc: doc.id,
+            at,
+            text,
+            pos: self.language.caret_anchor,
+            focus: true,
+        });
+    }
+
+    pub(super) fn lsp_finish_rename(&mut self, name: String, doc_id: u64, at: usize) {
+        if self.markdown_rename_title(&name, doc_id, at) {
+            return;
+        }
+        let Some((index, s)) = self.lsp_active(true) else {
+            return;
+        };
+        let doc = &self.docs[index];
+        if doc.id != doc_id || name.trim().is_empty() {
+            return;
+        }
+        let enc = self.language.lsp.servers[s].encoding();
+        let path = doc.path.clone().unwrap_or_default();
+        let params = proto::rename(&path, to_lsp(doc, at, enc), name.trim());
+        self.lsp_request(s, "textDocument/rename", params, Pending::Rename);
+    }
+
+    /// Puts the caret on a symbol of the list.
+    /// Lists in the palette what the server offers to do at the caret, or
+    /// for the selection: the fixes of the problems there first.
+    pub(crate) fn lsp_code_actions(&mut self) {
+        use crate::palette::Mode;
+        if self
+            .app
+            .palette
+            .as_ref()
+            .is_some_and(|p| p.mode == Mode::Actions)
+        {
+            self.app.palette = None;
+            return;
+        }
+        // A broken link of Markdown without a server: its own fixes.
+        if self.markdown_link_actions() {
+            return;
+        }
+        let Some((index, s)) = self.lsp_active(true) else {
+            return;
+        };
+        if !self.language.lsp.servers[s].caps.code_actions {
+            let t = self.strings();
+            let name = self.language.lsp.servers[s].spec.name;
+            self.say(Level::Info, fill(t.lsp_cannot_act, &[&name]));
+            return;
+        }
+        let enc = self.language.lsp.servers[s].encoding();
+        let doc = &self.docs[index];
+        let id = doc.id;
+        let path = doc.path.clone().unwrap_or_default();
+        let r = doc.buffer.selection().range();
+        let range = proto::Range {
+            start: to_lsp(doc, r.start, enc),
+            end: to_lsp(doc, r.end, enc),
+        };
+        // The problems on the lines of the selection.
+        let problems: Vec<Value> = self
+            .language
+            .lsp
+            .diagnostics
+            .get(&path)
+            .into_iter()
+            .flatten()
+            .filter(|d| {
+                d.range.start.line <= range.end.line && d.range.end.line >= range.start.line
+            })
+            .map(|d| d.raw.clone())
+            .collect();
+        let params = proto::code_action(&path, range, &problems);
+        self.language.lsp.actions = Some(Actions {
+            doc: id,
+            server: s,
+            list: None,
+        });
+        self.lsp_request(
+            s,
+            "textDocument/codeAction",
+            params,
+            Pending::Actions { doc: id },
+        );
+        self.open_palette(Mode::Actions);
+    }
+
+    /// Does an action of the list: its changes, then its command.
+    pub(crate) fn lsp_run_action(&mut self, i: usize) {
+        let Some(actions) = &self.language.lsp.actions else {
+            return;
+        };
+        let s = actions.server;
+        if s == crate::markdown_links::LOCAL {
+            self.markdown_link_fix(i);
+            return;
+        }
+        let Some(action) = actions.list.as_ref().and_then(|l| l.get(i)).cloned() else {
+            return;
+        };
+        if s < self.language.lsp.servers.len() {
+            self.lsp_do_action(s, action, true);
+        }
+    }
+
+    /// Applies the changes of an action and runs its command; asks the
+    /// server for its changes first when they are not there yet.
+    pub(super) fn lsp_do_action(&mut self, s: usize, action: proto::CodeAction, may_resolve: bool) {
+        let enc = self.language.lsp.servers[s].encoding();
+        if action.edit.is_none() && may_resolve && self.language.lsp.servers[s].caps.resolve_actions
+        {
+            self.lsp_request(s, "codeAction/resolve", action.raw, Pending::Resolve);
+            return;
+        }
+        if let Some(edit) = &action.edit {
+            let edits = proto::workspace_edit(edit);
+            self.lsp_apply_workspace(&edits, enc);
+            let t = self.strings();
+            self.say(Level::Info, fill(t.action_done, &[&action.title]));
+        }
+        if let Some((command, arguments)) = &action.command {
+            let params = proto::execute_command(command, arguments);
+            self.lsp_request(s, "workspace/executeCommand", params, Pending::Command);
+        }
+    }
+
+    /// Asks the server of a document to format it before it is saved;
+    /// false if it cannot (no server ready, no formatting), and the save
+    /// goes on at once.
+    pub(crate) fn lsp_format_before_save(&mut self, index: usize) -> bool {
+        let Some(s) = self.lsp_server_for(index) else {
+            return false;
+        };
+        self.lsp_sync(index, s, true);
+        let server = &self.language.lsp.servers[s];
+        if !matches!(server.state, ServerState::Ready) || !server.caps.formatting {
+            return false;
+        }
+        let doc = &self.docs[index];
+        let path = doc.path.clone().unwrap_or_default();
+        let indent = doc.buffer.indent;
+        let params = proto::formatting(&path, indent.tab_size, indent.insert_spaces);
+        let (id, version) = (doc.id, doc.buffer.version());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        self.language.lsp.format_saves.insert(id, deadline);
+        let pending = Pending::FormatThenSave { doc: id, version };
+        self.lsp_request(s, "textDocument/formatting", params, pending);
+        true
+    }
+
+    /// The formatting before a save came (or failed): the save.
+    pub(super) fn lsp_save_formatted(&mut self, doc: u64) {
+        if self.language.lsp.format_saves.remove(&doc).is_some()
+            && let Some(i) = self.index_of(doc)
+        {
+            self.write(i, true);
+        }
+    }
+
+    /// Saves the documents whose server took too long to format them.
+    pub(crate) fn lsp_format_timeouts(&mut self, ctx: &egui::Context) {
+        if self.language.lsp.format_saves.is_empty() {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let late: Vec<u64> = self
+            .language
+            .lsp
+            .format_saves
+            .iter()
+            .filter(|(_, deadline)| **deadline <= now)
+            .map(|(id, _)| *id)
+            .collect();
+        for doc in late {
+            tracing::warn!("formatting before saving took too long: saved as it is");
+            self.lsp_save_formatted(doc);
+        }
+        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+    }
+
+    pub(crate) fn lsp_format(&mut self) {
+        let Some((index, s)) = self.lsp_active(true) else {
+            return;
+        };
+        if !self.language.lsp.servers[s].caps.formatting {
+            let t = self.strings();
+            let name = self.language.lsp.servers[s].spec.name;
+            self.say(Level::Info, fill(t.lsp_cannot_format, &[&name]));
+            return;
+        }
+        let doc = &self.docs[index];
+        let path = doc.path.clone().unwrap_or_default();
+        let indent = doc.buffer.indent;
+        let params = proto::formatting(&path, indent.tab_size, indent.insert_spaces);
+        let pending = Pending::Format {
+            doc: doc.id,
+            version: doc.buffer.version(),
+        };
+        self.lsp_request(s, "textDocument/formatting", params, pending);
+    }
+
+    /// Formats the lines of the selection, or the line of the caret.
+    pub(crate) fn lsp_format_selection(&mut self) {
+        let Some((index, s)) = self.lsp_active(true) else {
+            return;
+        };
+        if !self.language.lsp.servers[s].caps.range_formatting {
+            let t = self.strings();
+            let name = self.language.lsp.servers[s].spec.name;
+            self.say(Level::Info, fill(t.lsp_cannot_format_range, &[&name]));
+            return;
+        }
+        let enc = self.language.lsp.servers[s].encoding();
+        let doc = &self.docs[index];
+        let rope = doc.buffer.rope();
+        let r = doc.buffer.selection().range();
+        // Whole lines: from the start of the first to the end of the last.
+        let first = rope.char_to_line(r.start);
+        let mut last = rope.char_to_line(r.end);
+        if last > first && rope.line_to_char(last) == r.end {
+            last -= 1;
+        }
+        let start = rope.line_to_char(first);
+        let end = rope.line_to_char(last) + rope.line(last).chars().count();
+        let range = proto::Range {
+            start: to_lsp(doc, start, enc),
+            end: to_lsp(doc, end, enc),
+        };
+        let path = doc.path.clone().unwrap_or_default();
+        let indent = doc.buffer.indent;
+        let params = proto::range_formatting(&path, range, indent.tab_size, indent.insert_spaces);
+        let pending = Pending::Format {
+            doc: doc.id,
+            version: doc.buffer.version(),
+        };
+        self.lsp_request(s, "textDocument/rangeFormatting", params, pending);
+    }
+
+    /// Sorts the imports of the document and removes those not used, with
+    /// the action of its server.
+    pub(crate) fn lsp_organize_imports(&mut self) {
+        let Some((index, s)) = self.lsp_active(true) else {
+            return;
+        };
+        if !self.language.lsp.servers[s].caps.code_actions {
+            let t = self.strings();
+            let name = self.language.lsp.servers[s].spec.name;
+            self.say(Level::Info, fill(t.lsp_cannot_act, &[&name]));
+            return;
+        }
+        let enc = self.language.lsp.servers[s].encoding();
+        let doc = &self.docs[index];
+        let rope = doc.buffer.rope();
+        let range = proto::Range {
+            start: proto::Position::default(),
+            end: to_lsp(doc, rope.len_chars(), enc),
+        };
+        let path = doc.path.clone().unwrap_or_default();
+        let params = proto::code_action_only(&path, range, "source.organizeImports");
+        self.lsp_request(
+            s,
+            "textDocument/codeAction",
+            params,
+            Pending::OrganizeImports,
+        );
+    }
+}
+
+pub(super) fn rename_box(wb: &mut Workbench, ctx: &egui::Context, t: &Strings, colors: &Palette) {
+    let Some(rb) = &mut wb.language.lsp.rename else {
+        return;
+    };
+    let mut done = None;
+    let mut cancel = false;
+    egui::Area::new(Id::unique("vyron-rename"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(rb.pos)
+        .show(ctx, |ui| {
+            popup_frame(colors).show(ui, |ui| {
+                let title = ui.label(
+                    RichText::new(t.lsp_rename_title)
+                        .size(12.0)
+                        .color(colors.text_muted),
+                );
+                let r = ui
+                    .add(
+                        egui::TextEdit::singleline(&mut rb.text)
+                            .desired_width(260.0)
+                            .font(FontId::monospace(13.0)),
+                    )
+                    .labelled_by(title.id);
+                if rb.focus {
+                    r.request_focus();
+                    if let Some(mut state) = egui::TextEdit::load_state(ui.ctx(), r.id) {
+                        let all = egui::text::CCursorRange::two(
+                            egui::text::CCursor::new(0),
+                            egui::text::CCursor::new(rb.text.chars().count()),
+                        );
+                        state.cursor.set_char_range(Some(all));
+                        state.store(ui.ctx(), r.id);
+                    }
+                    rb.focus = false;
+                }
+                if r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                    done = Some((rb.text.clone(), rb.doc, rb.at));
+                } else if ui.input(|i| i.key_pressed(Key::Escape)) || r.lost_focus() {
+                    cancel = true;
+                }
+                ui.label(
+                    RichText::new(t.lsp_rename_hint)
+                        .size(10.5)
+                        .color(colors.text_muted),
+                );
+            });
+        });
+    if let Some((name, doc, at)) = done {
+        wb.language.lsp.rename = None;
+        wb.lsp_finish_rename(name, doc, at);
+        wb.focus_editor = true;
+    } else if cancel {
+        wb.language.lsp.rename = None;
+        wb.focus_editor = true;
+    }
+}
