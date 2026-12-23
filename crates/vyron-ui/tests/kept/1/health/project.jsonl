@@ -1,0 +1,2 @@
+{"day":"2026-12-22","score":74,"steps":[["Secrets",1]],"spots":[{"file":"src/café.rs","commits":12,"lines":400,"authors":2}],"worse":[]}
+{"day":"2026-12-23","score":61,"steps":[["Vulnerable",1],["Failing",1],["Lost",2],["Flaky",1],["MaybeSecrets",1],["Islands",3],["Hot",1],["Behind",4],["Unchecked",0],["Untested",0]],"spots":[{"file":"src/café.rs","commits":12,"lines":400,"authors":2}],"worse":["src/café.rs"]}

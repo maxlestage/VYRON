@@ -51,6 +51,8 @@ pub struct App {
     pub(crate) opened: crate::trust::Opened,
     /// The work of an external agent the person accepted to lose, to quit.
     pub(crate) agent_left: Option<crate::external::Loss>,
+    /// The person asked to leave while files were being written for an agent.
+    pub(crate) agent_leave: Option<crate::external::Leave>,
 }
 
 impl App {
@@ -82,6 +84,7 @@ impl App {
             refused: Vec::new(),
             opened: crate::trust::Opened::new(),
             agent_left: None,
+            agent_leave: None,
         }
     }
 }

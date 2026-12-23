@@ -19,7 +19,8 @@ pub use launch::{Blocked, Launch, Stage, blocked, launch};
 
 use crate::agent::fold;
 use crate::ai::{self, Context};
-use crate::changes::{self, Fate, FileChange, How, May, PAGE};
+use crate::changes::{self, Fate, FileChange, How, Kept, May, PAGE, Rules, Want};
+use crate::writing::{self, Writing};
 use egui::{Color32, Frame, Label, Margin, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -30,6 +31,7 @@ use vyron_agent::{Approval, Permit};
 use vyron_ai::Role;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_filesystem::copies::Keeper;
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::task::Task;
@@ -124,7 +126,7 @@ pub enum News {
 impl News {
     /// What to send of an update. The changes of the last one are read and
     /// cut into lines here, on the thread: see [`changes::proposals`].
-    pub fn of(update: engine::Update, root: &Path, kept: bool) -> News {
+    pub fn of(update: engine::Update, root: &Path, kept: Kept) -> News {
         match update {
             engine::Update::End(ended) => News::Done(Box::new(Finished::of(*ended, root, kept))),
             update => News::Update(update),
@@ -188,8 +190,8 @@ pub struct Finished {
 
 impl Finished {
     /// The end the engine tells, for the project at `root`. `kept` is
-    /// whether the local history is on.
-    pub fn of(ended: engine::Ended, root: &Path, kept: bool) -> Finished {
+    /// what keeps the files it replaces.
+    pub fn of(ended: engine::Ended, root: &Path, kept: Kept) -> Finished {
         Finished {
             outcome: Ending::Told(ended.outcome),
             files: changes::proposals(root, ended.changes, kept),
@@ -322,6 +324,11 @@ pub struct Run {
     /// Neovim is asked for its files before something is done to the changes:
     /// what, and those it has not saved, none when it did not answer.
     pub checking: Option<(changes::Want, Task<Option<Vec<String>>>)>,
+    /// Where a file is copied before it is written, deleted or put back. Set
+    /// by the window when it starts: until then, nowhere.
+    pub copies: Keeper,
+    /// The files being written or put back, in the background.
+    pub writing: Option<Writing>,
     /// When it was asked.
     pub since: Instant,
     /// Something came after the copy.
@@ -353,6 +360,7 @@ impl Run {
             shown: PAGE,
             may: May::Working,
             project: request.project(),
+            writing: false,
         };
         Run {
             name,
@@ -375,6 +383,8 @@ impl Run {
             terminal: false,
             told: None,
             checking: None,
+            copies: Keeper::nowhere(),
+            writing: None,
             since: Instant::now(),
             started: false,
             left_open: false,
@@ -427,7 +437,40 @@ impl Run {
     /// How many of its files are proposed, and wait for the person.
     pub fn waiting_review(&self) -> usize {
         let files = self.end.iter().flat_map(|end| &end.files);
-        files.filter(|f| *f.fate() == Fate::Proposed).count()
+        files.filter(|f| f.undecided()).count()
+    }
+
+    /// How many of its files would be lost with it: proposed, or accepted and
+    /// not written yet.
+    pub fn at_stake(&self) -> usize {
+        let files = self.end.iter().flat_map(|end| &end.files);
+        files.filter(|f| f.at_stake()).count()
+    }
+
+    /// How many others were not written, or not put back, as the person
+    /// asked the last time.
+    pub fn missed(&self) -> usize {
+        let files = self.end.iter().flat_map(|end| &end.files);
+        files.filter(|f| f.not_done() && !f.at_stake()).count()
+    }
+
+    /// Does what a click in its changes asks. What it writes is written in
+    /// the background: [`Run::settle`] says when it is done.
+    pub fn ask(&mut self, want: &Want, rules: &Rules, ctx: &egui::Context) {
+        if let Some(end) = &mut self.end {
+            let changes = (self.request.root.as_path(), end.files.as_mut_slice());
+            writing::ask(&mut self.writing, changes, want, rules, &self.copies, ctx);
+        }
+    }
+
+    /// Takes what came of the files being written. Once it is over, those to
+    /// read again. `lost` is said of the ones nothing came of.
+    pub fn settle(&mut self, lost: &str) -> Option<Vec<PathBuf>> {
+        let files = (self.end.as_mut()).map_or(&mut [][..], |end| end.files.as_mut_slice());
+        let paths = (self.writing.as_mut()?).poll(&self.request.root, files, lost)?;
+        self.writing = None;
+        self.copies.rest();
+        Some(paths)
     }
 
     /// It is over, and left nothing to look at but how it ended.
@@ -525,7 +568,7 @@ impl Run {
             // The thread sends it as `News::Done`, its lines ready.
             Update::End(ended) => {
                 let root = self.request.root.clone();
-                took.text = self.finish(Finished::of(*ended, &root, false));
+                took.text = self.finish(Finished::of(*ended, &root, Kept::Nothing));
             }
         }
     }
@@ -658,9 +701,8 @@ pub fn undecided(turns: &[ai::Turn], root: &Path) -> bool {
     turns.iter().any(|turn| {
         let external = (turn.external.as_deref())
             .is_some_and(|run| run.request.root == root && run.waiting_review() > 0);
-        let proposed = |file: &FileChange| *file.fate() == Fate::Proposed;
         let own = (turn.run.as_deref())
-            .is_some_and(|run| run.root == root && run.files.iter().any(proposed));
+            .is_some_and(|run| run.root == root && run.files.iter().any(FileChange::undecided));
         external || own
     })
 }
@@ -680,11 +722,12 @@ fn decided<'a>(files: impl Iterator<Item = &'a FileChange>) -> String {
     ];
     for file in files {
         let kind = match file.fate() {
-            Fate::Open | Fate::Kept if file.partly() => 1,
-            Fate::Open | Fate::Kept => 0,
+            Fate::Open | Fate::NotUndone(_) | Fate::Kept if file.partly() => 1,
+            // Being written, it was accepted.
+            Fate::Open | Fate::NotUndone(_) | Fate::Kept | Fate::Writing => 0,
             Fate::Refused | Fate::Undone => 2,
             Fate::Failed(_) => 3,
-            Fate::Proposed => 4,
+            Fate::Proposed | Fate::NotWritten(_) => 4,
         };
         kinds[kind].1.push(file.path());
     }
@@ -975,6 +1018,7 @@ pub fn view(
     colors: &Palette,
 ) -> Option<Asked> {
     let minutes = run.minutes();
+    run.how.writing = run.writing.is_some();
     if let Some(end) = &mut run.end {
         let around = ending::End {
             name: &run.name,
@@ -1889,7 +1933,7 @@ mod tests {
         }
         let done = ended(engine::Outcome::Answered(vyron_agent::external::Stop::Done));
         thread
-            .send(News::of(done, Path::new("/nowhere"), true))
+            .send(News::of(done, Path::new("/nowhere"), Kept::Text))
             .unwrap();
         show.thread = None;
         drop(thread);
@@ -1943,8 +1987,9 @@ mod tests {
             path: "a.txt".into(),
             before: Some(b"one\n".to_vec()),
             proposed: Some(vyron_agent::Proposed::Bytes(b"two\n".to_vec())),
+            ..vyron_agent::Change::default()
         }];
-        let news = News::of(engine::Update::End(end), &folder.0, true);
+        let news = News::of(engine::Update::End(end), &folder.0, Kept::Text);
         show.run().take(news);
         assert_eq!(show.run().waiting_review(), 1);
         let mut stage = show.stage();
@@ -1968,7 +2013,7 @@ mod tests {
         end.more_tools = 0;
         change(&mut end);
         let root = std::env::temp_dir().join("shop");
-        let news = News::of(engine::Update::End(end), &root, true);
+        let news = News::of(engine::Update::End(end), &root, Kept::Text);
         show.run().take(news);
         show.run().how.may = May::Yes;
         show.run().again = true;
@@ -1981,6 +2026,7 @@ mod tests {
             path: path.into(),
             before: None,
             proposed: Some(vyron_agent::Proposed::Bytes(b"two\n".to_vec())),
+            ..vyron_agent::Change::default()
         }
     }
 
@@ -2270,7 +2316,7 @@ mod tests {
             end.cut = true;
             end.left = vec![stayed(&long, Why::Name)];
             end.problem = Some(Problem::Gone);
-            let news = News::of(engine::Update::End(end), Path::new("/nowhere"), true);
+            let news = News::of(engine::Update::End(end), Path::new("/nowhere"), Kept::Text);
             show.run().take(news);
             show.run().how.may = May::Yes;
             show.run().again = true;
@@ -2331,7 +2377,7 @@ mod tests {
         std::fs::write(root.join("part.txt"), "1\n2\n3\n4\n5\n6\n7\n8\n9\n").unwrap();
         let took = show
             .run()
-            .take(News::of(engine::Update::End(end), root, true));
+            .take(News::of(engine::Update::End(end), root, Kept::Text));
         show.turn.text = took.text.unwrap();
         show.turn.project = Some(root.to_owned());
         let files = &mut show.run().end.as_mut().unwrap().files;
@@ -2341,8 +2387,14 @@ mod tests {
             shown: PAGE,
             typing: &|path| path == "wait.txt",
             history: None,
+            over: false,
         };
-        assert_eq!(changes::write_accepted(root, files, &rules).len(), 2);
+        let items = changes::act(files, &Want::Write, &rules);
+        assert_eq!(items.len(), 2);
+        let store = crate::stage::Folder::with(&[]);
+        let copies = Keeper::new(store.0.join(vyron_filesystem::copies::FOLDER), root, "");
+        let mut writing = Some(Writing::start(root, items, &copies, &Default::default()));
+        writing::wait_for(&mut writing, root, files);
 
         let mut read = turn(Role::Assistant, "the lines of a key", root);
         read.private.push(root.join(".env"));

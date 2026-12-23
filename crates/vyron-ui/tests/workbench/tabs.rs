@@ -774,9 +774,9 @@ fn quitting_keeps_the_unsaved_changes_for_the_next_launch() {
     assert_eq!(std::fs::read_to_string(&notes).unwrap(), "# Notes\n");
     drop(h);
 
-    // Its frames are a thousandth of a second apart: two seconds after a
-    // change the texts are kept aside again, and this launch ends without
-    // quitting, as in a crash. A busy computer draws enough frames for that.
+    // Its frames are a thousandth of a second apart: it ends without
+    // quitting, as in a crash, before the two seconds after which the texts
+    // are kept aside again.
     let mut h = harness_stepped(with_paths(), vec![], 0.001);
     settle(&mut h);
     let docs: Vec<(String, String, bool)> = h
@@ -796,7 +796,19 @@ fn quitting_keeps_the_unsaved_changes_for_the_next_launch() {
     );
     drop(h);
 
-    // Read once: the launch after, the file is as on the disk.
+    // Never saved: they come back until they are, or are thrown away.
+    let mut h = harness(with_paths(), vec![]);
+    settle(&mut h);
+    assert_eq!(h.state().dirty_count(), 2);
+    h.state_mut().change_settings(|s| s.files.hot_exit = false);
+    h.state_mut().quit();
+    h.run();
+    h.state_mut().answer(vyron_ui::Answer::DontSave);
+    h.run();
+    assert!(h.state().is_closing());
+    drop(h);
+
+    // The launch after, the file is as on the disk.
     let mut h = harness(with_paths(), vec![]);
     settle(&mut h);
     assert!(h.state().documents().iter().all(|d| !d.is_dirty()));
@@ -1586,7 +1598,14 @@ fn a_session_keeps_its_tab_shown_under_the_limit_and_tabs_sort_by_folder_or_type
 fn unsaved_work_comes_back_after_a_crash() {
     let config = temp("config");
     let paths = Paths::under(&config, &config);
-    let kept = paths.state.with_file_name("unsaved.json");
+    // The file of a window: each has its own.
+    let kept = || {
+        let folder = std::fs::read_dir(paths.state.parent().unwrap());
+        folder.into_iter().flatten().flatten().any(|e| {
+            let name = e.file_name().into_string().unwrap();
+            name.starts_with("unsaved-") && name.ends_with(".json")
+        })
+    };
     let with_paths = || Options {
         paths: Some(paths.clone()),
         ..Options::default()
@@ -1598,11 +1617,11 @@ fn unsaved_work_comes_back_after_a_crash() {
     // seconds: it is written in the background, a moment after the change.
     let wait = |h: &mut Harness<'static, Workbench>, there: bool| {
         let start = std::time::Instant::now();
-        while kept.exists() != there && start.elapsed() < std::time::Duration::from_secs(10) {
+        while kept() != there && start.elapsed() < std::time::Duration::from_secs(10) {
             h.run_steps(10);
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
-        kept.exists() == there
+        kept() == there
     };
 
     let mut h = harness(with_paths(), vec![]);
@@ -1612,7 +1631,7 @@ fn unsaved_work_comes_back_after_a_crash() {
     h.run();
     assert!(h.state().active_document().unwrap().is_dirty());
     // Not at once: a moment after the change.
-    assert!(!kept.exists());
+    assert!(!kept());
     assert!(wait(&mut h, true), "the unsaved text is kept aside");
     // VYRON stops on a panic, without quitting: the hook writes a report.
     drop(h);
@@ -1659,5 +1678,5 @@ fn unsaved_work_comes_back_after_a_crash() {
     h.state_mut().answer(vyron_ui::Answer::DontSave);
     h.run();
     assert!(h.state().is_closing());
-    assert!(!kept.exists());
+    assert!(!kept());
 }

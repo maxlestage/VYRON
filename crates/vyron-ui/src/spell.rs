@@ -5,9 +5,41 @@
 //! types, in French, English and Spanish (`vyron-editor-view`'s `spelling`).
 
 use crate::workbench::Workbench;
+use std::path::Path;
 use vyron_core::Language;
 use vyron_core::log::Level;
+use vyron_core::safe_file::{self, Found, Held, How, Parsed};
 pub use vyron_editor_view::spell::*;
+
+/// How the dictionary of the person is kept.
+const HOW: How = How {
+    private: false,
+    previous: true,
+};
+
+/// The dictionary in this file, as its bytes: a line that is not text is
+/// kept too. The error is that of a file not to be written over.
+fn dictionary(file: &Path) -> std::io::Result<Vec<u8>> {
+    match safe_file::read(file, HOW, |bytes| Parsed::Good(bytes.to_vec())) {
+        Found::Good(words) | Found::Previous(words) => Ok(words),
+        Found::Unreadable(e) => Err(e),
+        Found::Damaged(None) => Err(std::io::ErrorKind::InvalidData.into()),
+        Found::Missing | Found::Damaged(Some(_)) | Found::Newer => Ok(Vec::new()),
+    }
+}
+
+/// Adds a word to the dictionary as it is now in its file.
+fn keep_word(file: &Path, word: &str) -> std::io::Result<()> {
+    // Another window may be adding one too.
+    let _held = Held::lock(file, std::time::Duration::from_millis(200));
+    let mut words = dictionary(file)?;
+    if !words.is_empty() && !words.ends_with(b"\n") {
+        words.push(b'\n');
+    }
+    words.extend_from_slice(word.trim().as_bytes());
+    words.push(b'\n');
+    safe_file::write(file, &words, HOW, |there| !there.trim_ascii().is_empty())
+}
 
 impl Workbench {
     /// Keeps the spell checker in step with the settings: its languages,
@@ -22,8 +54,10 @@ impl Workbench {
         let mut c = checker();
         c.set_langs(&langs);
         if first && let Some(paths) = &self.paths {
-            let words = std::fs::read_to_string(personal_file(&paths.settings)).unwrap_or_default();
-            c.set_personal(words.lines().map(str::to_owned));
+            let words = dictionary(&personal_file(&paths.settings)).unwrap_or_default();
+            let lines = words.split(|b| *b == b'\n');
+            let lines = lines.filter_map(|line| std::str::from_utf8(line).ok());
+            c.set_personal(lines.map(|line| line.trim_end_matches('\r').to_owned()));
         }
         drop(c);
         let repaint = self.repaint.clone();
@@ -37,17 +71,12 @@ impl Workbench {
     /// Adds a word to one's own dictionary, kept with the settings.
     pub(crate) fn spell_add(&mut self, word: &str) {
         checker().add(word);
-        if let Some(paths) = &self.paths {
-            let file = personal_file(&paths.settings);
-            let mut words = std::fs::read_to_string(&file).unwrap_or_default();
-            if !words.is_empty() && !words.ends_with('\n') {
-                words.push('\n');
-            }
-            words.push_str(word.trim());
-            words.push('\n');
-            if let Err(e) = std::fs::write(&file, words) {
-                self.say(Level::Error, e.to_string());
-            }
+        if let Some(paths) = &self.paths
+            && let Err(e) = keep_word(&personal_file(&paths.settings), word)
+        {
+            // Until VYRON closes only.
+            self.say(Level::Error, e.to_string());
+            return;
         }
         let t = self.strings();
         self.say(Level::Info, vyron_core::i18n::fill(t.sp_added, &[&word]));
@@ -190,4 +219,34 @@ fn in_known_language(text: &str) -> bool {
     let mut c = checker();
     let known = found.iter().filter(|w| c.check(&w.text)).count();
     known >= 2 && known * 3 >= found.len() * 2
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_word_added_keeps_the_others() {
+        let dir = std::env::temp_dir().join(format!("vyron-dictionary-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = dir.join("dictionary.txt");
+        keep_word(&file, " one ").unwrap();
+        // A line that is not text does not hide those around it.
+        std::fs::write(&file, b"one\n\xff\xfe\ntwo").unwrap();
+        keep_word(&file, "three").unwrap();
+        assert_eq!(
+            std::fs::read(&file).unwrap(),
+            b"one\n\xff\xfe\ntwo\nthree\n"
+        );
+        // Emptied by a full disk: the words before.
+        std::fs::write(&file, "").unwrap();
+        keep_word(&file, "four").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"one\n\xff\xfe\ntwo\nfour\n");
+        // Not readable: nothing is written over it.
+        std::fs::remove_file(&file).unwrap();
+        std::fs::create_dir(&file).unwrap();
+        assert!(keep_word(&file, "five").is_err());
+        assert!(file.is_dir());
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

@@ -38,6 +38,14 @@ pub struct Fake {
     pub kept: Option<PathBuf>,
     /// Whether the project is looked for in Git.
     pub git: bool,
+    /// The folder of the copies of what the agent changes.
+    pub copies: Option<PathBuf>,
+    /// Where the person saves a file.
+    pub save: Option<PathBuf>,
+    /// The files open with changes not saved.
+    pub unsaved: Vec<PathBuf>,
+    /// The files it had read again.
+    pub reloaded: Vec<PathBuf>,
     /// The folders the person has not trusted: nothing runs in them.
     pub held: Vec<PathBuf>,
 }
@@ -162,10 +170,18 @@ impl Host for Fake {
     fn history_dir(&self) -> Option<PathBuf> {
         None
     }
-    fn is_unsaved(&self, _: &Path) -> bool {
-        false
+    fn copies_dir(&self) -> Option<PathBuf> {
+        self.copies.clone()
     }
-    fn reload_from_disk(&mut self, _: &Path) {}
+    fn save_place(&mut self, _: &str) -> Option<PathBuf> {
+        self.save.clone()
+    }
+    fn is_unsaved(&self, path: &Path) -> bool {
+        self.unsaved.iter().any(|p| p == path)
+    }
+    fn reload_from_disk(&mut self, path: &Path) {
+        self.reloaded.push(path.to_path_buf());
+    }
     fn refresh_explorer(&mut self) {}
     fn may_run(&mut self, place: &Path) -> bool {
         let held = self.held.iter().any(|f| place.starts_with(f));

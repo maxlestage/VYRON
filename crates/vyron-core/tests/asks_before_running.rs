@@ -186,6 +186,12 @@ const KNOWN: &[Known] = &[
         why: "a command made by `command`, refused in a folder not trusted",
     },
     Known {
+        file: "vyron-git/src/losable.rs",
+        functions: &["ask"],
+        settled: true,
+        why: "a command made by `git`, that `trusted` refuses in a folder not trusted",
+    },
+    Known {
         file: "vyron-git/src/online/access.rs",
         functions: &["long_until", "kill"],
         settled: true,

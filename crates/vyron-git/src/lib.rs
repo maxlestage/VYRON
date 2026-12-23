@@ -11,6 +11,7 @@ pub mod change;
 pub mod conflict;
 pub mod diff;
 pub mod history;
+pub mod losable;
 pub mod online;
 pub mod sequence;
 pub mod trust;
@@ -18,6 +19,7 @@ pub mod worktree;
 
 pub use blame::{Blame, Commit};
 pub use diff::{DiffLine, Hunk, HunkKind, diff_lines, take_blocks, unified};
+pub use losable::Losable;
 
 use std::borrow::Cow;
 use std::collections::HashSet;

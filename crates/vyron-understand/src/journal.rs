@@ -8,8 +8,8 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::io::Write;
 use std::path::{Path, PathBuf};
+use vyron_core::safe_file;
 
 /// What happened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,16 +80,11 @@ impl Journal {
             .join(format!("{:04}-{:02}.jsonl", date.year(), date.month()))
     }
 
-    /// Writes an event at the end of its month.
+    /// Writes an event at the end of its month, on a line of its own even
+    /// when the last one was cut.
     pub fn append(&self, event: &Event) -> std::io::Result<()> {
-        std::fs::create_dir_all(&self.dir)?;
-        let mut line = serde_json::to_string(event).map_err(std::io::Error::other)?;
-        line.push('\n');
-        std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(self.file_of(event.at))?
-            .write_all(line.as_bytes())
+        let line = serde_json::to_vec(event).map_err(std::io::Error::other)?;
+        safe_file::append_line(&self.file_of(event.at), &line)
     }
 
     /// The events from `from` to `to` (seconds since 1970), oldest first.
@@ -107,12 +102,9 @@ impl Journal {
         }
         let mut out: Vec<Event> = files
             .iter()
-            .filter_map(|f| std::fs::read_to_string(f).ok())
-            .flat_map(|text| {
-                text.lines()
-                    .filter_map(|l| serde_json::from_str::<Event>(l).ok())
-                    .collect::<Vec<_>>()
-            })
+            .filter_map(|f| crate::lines::read::<Event>(f).ok())
+            .flatten()
+            .filter_map(|line| line.says)
             .filter(|e| e.at >= from && e.at <= to)
             .collect();
         out.sort_by_key(|e| e.at);
@@ -374,6 +366,7 @@ pub fn project_name(project: &str) -> String {
 mod tests {
     use super::*;
     use jiff::civil::date;
+    use std::io::Write;
 
     fn utc(y: i16, m: i8, d: i8, h: i8, min: i8) -> i64 {
         date(y, m, d)
@@ -417,6 +410,16 @@ mod tests {
             journal.read(utc(2026, 12, 1, 0, 0), utc(2026, 12, 2, 0, 0)),
             [b]
         );
+        // Cut in the middle, with a byte that is no text: the month is read,
+        // and what comes next too.
+        let month = dir.join("2026-12.jsonl");
+        let mut bytes = std::fs::read(&month).unwrap();
+        bytes.extend_from_slice(b"\xff\xfe\n{\"at\":17");
+        std::fs::write(&month, bytes).unwrap();
+        let c = event(utc(2026, 12, 3, 9, 0), Kind::Note, "", "After the cut");
+        journal.append(&c).unwrap();
+        let all = journal.read(utc(2026, 11, 1, 0, 0), utc(2026, 12, 31, 0, 0));
+        assert_eq!((all.len(), &all[0], &all[2]), (3, &a, &c));
         let line = std::fs::read_to_string(dir.join("2026-11.jsonl")).unwrap();
         assert!(!line.contains("text"), "empty fields are left out: {line}");
         journal.forget().unwrap();

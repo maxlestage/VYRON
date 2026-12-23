@@ -2,10 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs::{File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use vyron_core::safe_file::{self, Found, Held, How, Parsed};
 
 /// The most recent folders kept.
 const RECENT: usize = 10;
@@ -15,6 +15,34 @@ const RECENT_FILES: usize = 20;
 const USED_COMMANDS: usize = 8;
 /// How long another window has to finish writing the file.
 const LOCKED: Duration = Duration::from_millis(200);
+/// The first line of the file, and the last one: a file cut at the end of a
+/// line still reads, with the tabs and the trust gone. For an older VYRON
+/// they are comments.
+const HEAD: &str = "# VYRON: this file ends with the line \"# end\".";
+const END: &str = "# end";
+/// The highest `version` read here. None is written yet.
+const VERSION: i64 = 1;
+/// It lists the folders and the searches of the person: only for them.
+const HOW: How = How {
+    private: true,
+    previous: true,
+};
+
+/// How the state was read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Loaded {
+    /// As it was written, or there was none yet.
+    Fine,
+    /// The file was damaged or gone: this is the copy before it.
+    FromPrevious,
+    /// Neither can be read: the state is empty. Where the damaged file is
+    /// now; none when it could not be moved.
+    Lost(Option<PathBuf>),
+    /// A newer VYRON wrote it: it is left as it is.
+    Newer,
+    /// The system does not let it be read: it is left as it is.
+    Unreadable,
+}
 
 /// What VYRON remembers between two launches.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -68,6 +96,10 @@ pub struct State {
     /// [mark](crate::ExternalAgent::mark) of what they agreed to.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub external_agreed: BTreeMap<String, String>,
+    /// The file is not to be written over: a newer VYRON wrote it, or it
+    /// could not be read. What changes lasts until VYRON closes.
+    #[serde(skip)]
+    pub held: bool,
 }
 
 /// Whether the person agreed to start an external agent.
@@ -204,21 +236,39 @@ pub struct OpenFile {
 }
 
 impl State {
-    /// Reads the state; an empty one when the file is missing or broken.
+    /// Reads the state; an empty one when there is none that can be read.
     pub fn load(path: &Path) -> State {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|text| toml::from_str(&text).ok())
-            .unwrap_or_default()
+        State::open(path).0
     }
 
-    /// Writes the state.
-    pub fn save(&self, path: &Path) -> std::io::Result<()> {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+    /// Reads the state, and says how it went. A damaged file is set aside,
+    /// and the copy before it is read in its place.
+    pub fn open(path: &Path) -> (State, Loaded) {
+        let _held = hold(path);
+        let empty = |held| State {
+            held,
+            ..State::default()
+        };
+        match safe_file::read(path, HOW, parse) {
+            Found::Missing => (State::default(), Loaded::Fine),
+            Found::Good(state) => (state, Loaded::Fine),
+            Found::Previous(state) => (state, Loaded::FromPrevious),
+            Found::Damaged(aside) => {
+                // Not a first launch: no folder is trusted by itself.
+                let state = State {
+                    trusted_folders: Some(Vec::new()),
+                    ..State::default()
+                };
+                (state, Loaded::Lost(aside))
+            }
+            Found::Newer => (empty(true), Loaded::Newer),
+            Found::Unreadable(_) => (empty(true), Loaded::Unreadable),
         }
-        let text = toml::to_string_pretty(self).map_err(std::io::Error::other)?;
-        std::fs::write(path, text)
+    }
+
+    /// Writes the state, whatever the file holds.
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        self.replace(path, false)
     }
 
     /// Changes the Git fields of the file as it is now, whoever wrote it
@@ -226,38 +276,70 @@ impl State {
     /// share the file: one that wrote the fields it read at launch would
     /// lose the tokens another one kept since, with nothing left to erase
     /// them. When the file cannot be written, nothing changes, in memory
-    /// either.
+    /// either: the error is of the kind `Unsupported` when a newer VYRON
+    /// wrote it.
     ///
     /// `change` is for the fields whose name starts with `git_`.
     pub fn change_git(&mut self, path: &Path, change: impl FnOnce(&mut State)) -> io::Result<()> {
-        make_folder(path)?;
-        let _held = Held::lock(path)?;
+        if self.held {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        let _held = Held::lock(path, LOCKED)?;
         let mut there = match read(path)? {
-            Some(state) => state,
-            None => self.clone(),
+            There::Now(state) => state,
+            // The tabs and the folders in memory are newer than its own.
+            There::Before(state) => {
+                let mut mine = self.clone();
+                mine.take_git(state);
+                mine
+            }
+            There::Nothing => self.clone(),
         };
         change(&mut there);
-        there.replace(path)?;
+        // In the copy before too: a cut must not bring back a token
+        // forgotten, nor lose the name of one the keychain still has.
+        there.replace(path, true)?;
         self.take_git(there);
         Ok(())
     }
 
     /// Writes everything but the Git fields: they stay as the file has them,
     /// and are taken back in memory. Only [`State::change_git`] writes them.
+    /// A file that is not to be written over is left as it is.
     pub fn save_but_git(&mut self, path: &Path) -> io::Result<()> {
-        make_folder(path)?;
-        // The rest is worth keeping even if another window is stuck.
-        let _held = Held::lock(path);
-        if let Ok(Some(there)) = read(path) {
-            self.take_git(there);
+        if self.held {
+            return Ok(());
         }
-        self.replace(path)
+        // The rest is worth keeping even if another window is stuck.
+        let _held = Held::lock(path, LOCKED);
+        let mut taken_back = false;
+        match read(path)? {
+            There::Now(there) | There::Before(there) => {
+                taken_back = self.takes_back(&there);
+                self.take_git(there);
+            }
+            There::Nothing => {}
+        }
+        self.replace(path, taken_back)
+    }
+
+    /// Whether something the person had allowed in `there` no longer is: the
+    /// copy before must not allow it again after a cut.
+    fn takes_back(&self, there: &State) -> bool {
+        let mine = self.trusted_folders.as_deref().unwrap_or_default();
+        let mut theirs = there.trusted_folders.iter().flatten();
+        // An agent taken away, or agreed to as it is now: what was agreed to
+        // before no longer holds.
+        let mut agreed = there.external_agreed.iter();
+        theirs.any(|folder| !mine.contains(folder))
+            || agreed.any(|(name, mark)| self.agreed(name, mark) != Agreed::Yes)
     }
 
     /// Takes the Git fields from the file: another window may have changed
     /// them. A file that cannot be read says nothing.
     pub fn refresh_git(&mut self, path: &Path) {
-        if let Ok(Some(there)) = read(path) {
+        let _held = hold(path);
+        if let Ok(There::Now(there) | There::Before(there)) = read(path) {
             self.take_git(there);
         }
     }
@@ -270,15 +352,16 @@ impl State {
         self.git_to_forget = from.git_to_forget;
     }
 
-    /// Writes the state beside the file, then puts it in its place: a file
-    /// half written would lose all it held.
-    fn replace(&self, path: &Path) -> io::Result<()> {
+    /// Writes the state; in the copy before the file too, with `both`.
+    fn replace(&self, path: &Path, both: bool) -> io::Result<()> {
         let text = toml::to_string_pretty(self).map_err(io::Error::other)?;
-        let new = beside(path, "new");
-        std::fs::write(&new, text)?;
-        std::fs::rename(&new, path).inspect_err(|_| {
-            let _ = std::fs::remove_file(&new);
-        })
+        let text = format!("{HEAD}\n{text}{END}\n");
+        if both {
+            safe_file::write_both(path, text.as_bytes(), HOW)
+        } else {
+            let good = |there: &[u8]| matches!(parse(there), Parsed::Good(_));
+            safe_file::write(path, text.as_bytes(), HOW, good)
+        }
     }
 
     /// Puts a folder first among the recent ones.
@@ -409,63 +492,64 @@ impl State {
     }
 }
 
-/// The state in this file; none when there is no file, or when it is not a
-/// state. An empty one is what a full disk leaves.
-fn read(path: &Path) -> io::Result<Option<State>> {
-    match std::fs::read(path) {
-        Ok(bytes) if bytes.trim_ascii().is_empty() => Ok(None),
-        Ok(bytes) => Ok(toml::from_slice(&bytes).ok()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(e),
+/// What is there when the state is to be written.
+enum There {
+    /// The file.
+    Now(State),
+    /// The copy before it only.
+    Before(State),
+    /// Neither: only what is in memory is known.
+    Nothing,
+}
+
+/// The state there. An error means that the file is not to be written over.
+fn read(path: &Path) -> io::Result<There> {
+    match safe_file::read(path, HOW, parse) {
+        Found::Good(state) => Ok(There::Now(state)),
+        Found::Previous(state) => Ok(There::Before(state)),
+        Found::Missing | Found::Damaged(Some(_)) => Ok(There::Nothing),
+        Found::Damaged(None) => Err(io::Error::other(format!(
+            "{} is damaged and cannot be moved",
+            path.display()
+        ))),
+        Found::Newer => Err(io::ErrorKind::Unsupported.into()),
+        Found::Unreadable(e) => Err(e),
     }
 }
 
-fn make_folder(path: &Path) -> io::Result<()> {
-    path.parent().map_or(Ok(()), std::fs::create_dir_all)
+/// The lock for the time of a reading: a damaged file is moved then, and not
+/// the one another window would just have put in its place. No file, no lock.
+fn hold(path: &Path) -> Option<Held> {
+    path.exists()
+        .then(|| Held::lock(path, LOCKED).ok())
+        .flatten()
 }
 
-/// `state.toml.new` beside `state.toml`.
-fn beside(path: &Path, ending: &str) -> PathBuf {
-    let mut name = path.as_os_str().to_owned();
-    name.push(".");
-    name.push(ending);
-    PathBuf::from(name)
-}
-
-/// The lock of the file, `state.lock` beside it, held.
-struct Held(File);
-
-impl Held {
-    fn lock(path: &Path) -> io::Result<Held> {
-        let file = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(path.with_extension("lock"))?;
-        let start = Instant::now();
-        loop {
-            match file.try_lock() {
-                Ok(()) => return Ok(Held(file)),
-                Err(TryLockError::WouldBlock) if start.elapsed() < LOCKED => {
-                    std::thread::sleep(Duration::from_millis(5));
-                }
-                Err(e) => return Err(e.into()),
-            }
-        }
+/// Reads the text of a state file.
+fn parse(bytes: &[u8]) -> Parsed<State> {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return Parsed::Bad;
+    };
+    // Written before there was such a line: good if it reads.
+    let whole = text.lines().next() != Some(HEAD) || text.lines().next_back() == Some(END);
+    let Some(table) = whole.then(|| text.parse::<toml::Table>().ok()).flatten() else {
+        return Parsed::Bad;
+    };
+    let version = table.get("version").and_then(toml::Value::as_integer);
+    if version.is_some_and(|v| v > VERSION) {
+        return Parsed::Newer;
     }
-}
-
-impl Drop for Held {
-    fn drop(&mut self) {
-        // Closing the file is not enough: a program being started at this
-        // moment has it too, for an instant.
-        let _ = self.0.unlock();
+    // A state always holds something: an empty one was cut.
+    if table.is_empty() {
+        return Parsed::Bad;
     }
+    table.try_into().map_or(Parsed::Bad, Parsed::Good)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vyron_core::safe_file::{beside, previous_of};
 
     /// A folder of a test, and the state file in it.
     fn place(name: &str) -> (PathBuf, PathBuf) {
@@ -522,13 +606,13 @@ mod tests {
         a.recent_files.clear();
         a.change_git(&path, keep).unwrap();
         assert_eq!(State::load(&path).recent_files, [Path::new("/a.txt")]);
-        // Nothing is left beside the file but its lock.
+        // Nothing is left beside the file but its lock and the copy before.
         let mut names: Vec<_> = std::fs::read_dir(&dir)
             .unwrap()
             .map(|e| e.unwrap().file_name())
             .collect();
         names.sort();
-        assert_eq!(names, ["state.lock", "state.toml"]);
+        assert_eq!(names, ["state.lock", "state.toml", "state.toml.previous"]);
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -543,18 +627,19 @@ mod tests {
         std::fs::create_dir(beside(&path, "new")).unwrap();
         assert!(s.change_git(&path, keep).is_err());
         assert!(s.git_tokens.is_empty(), "nor in memory");
+        s.remember_file(Path::new("/c.txt"));
         assert!(s.save_but_git(&path).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), before);
         std::fs::remove_dir(beside(&path, "new")).unwrap();
 
         // Another window holds the file, and does not let it go.
-        let held = Held::lock(&path).unwrap();
+        let held = Held::lock(&path, LOCKED).unwrap();
         assert!(s.change_git(&path, keep).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), before);
         // The rest is written all the same.
         s.remember_file(Path::new("/b.txt"));
         s.save_but_git(&path).unwrap();
-        assert_eq!(State::load(&path).recent_files.len(), 2);
+        assert_eq!(State::load(&path).recent_files.len(), 3);
         drop(held);
         s.change_git(&path, keep).unwrap();
         assert_eq!(State::load(&path), s);
@@ -795,7 +880,7 @@ mod tests {
 
     #[test]
     fn reads_back_what_it_writes() {
-        let path = std::env::temp_dir().join(format!("vyron-state-{}.toml", std::process::id()));
+        let (dir, path) = place("back");
         let mut s = State::default();
         s.remember_folder(Path::new("/home/me/project"));
         s.reopen = Some(PathBuf::from("/home/me/project"));
@@ -856,7 +941,222 @@ mod tests {
         s.save(&path).unwrap();
         assert_eq!(State::load(&path), s);
         std::fs::write(&path, "not = [toml").unwrap();
-        assert_eq!(State::load(&path), State::default());
-        let _ = std::fs::remove_file(path);
+        // No folder is trusted by itself after that.
+        let empty = State {
+            trusted_folders: Some(vec![]),
+            ..State::default()
+        };
+        assert_eq!(State::load(&path), empty);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Cuts the file in the middle, as a computer that stops does.
+    fn cut(path: &Path) {
+        let bytes = std::fs::read(path).unwrap();
+        std::fs::write(path, &bytes[..bytes.len() / 2]).unwrap();
+    }
+
+    /// A state with folders, in the file, and the same one with a file more
+    /// after it: there is a copy before.
+    fn written(path: &Path) -> State {
+        let mut s = State::default();
+        s.remember_folder(Path::new("/p/a"));
+        s.remember_folder(Path::new("/p/b"));
+        s.trust(Path::new("/p/a"));
+        s.trust(Path::new("/p/b"));
+        s.remember_session(Session {
+            folder: Some("/p/a".into()),
+            ..Session::default()
+        });
+        s.save_but_git(path).unwrap();
+        s.remember_file(Path::new("/p/a/x.rs"));
+        s.save_but_git(path).unwrap();
+        s
+    }
+
+    #[test]
+    fn a_file_cut_anywhere_loses_no_folder() {
+        let (dir, path) = place("cut");
+        let s = written(&path);
+        let whole = std::fs::read(&path).unwrap();
+        for len in 0..whole.len() {
+            std::fs::write(&path, &whole[..len]).unwrap();
+            let (there, how) = State::open(&path);
+            assert_eq!(there.recent_folders, s.recent_folders, "{len}");
+            assert_eq!(there.trusted_folders, s.trusted_folders, "{len}");
+            assert_eq!(there.sessions, s.sessions, "{len}");
+            // Only the last end of line may miss without anything lost.
+            let fine = len == whole.len() - 1;
+            assert_eq!(how == Loaded::Fine, fine, "{len}: {how:?}");
+            assert_eq!(there.recent_files.len(), usize::from(fine), "{len}");
+        }
+        // The next save puts it right.
+        std::fs::write(&path, b"").unwrap();
+        let (mut there, _) = State::open(&path);
+        there.remember_file(Path::new("/p/b/y.rs"));
+        there.save_but_git(&path).unwrap();
+        assert_eq!(State::open(&path), (there, Loaded::Fine));
+        // Written by the VYRON before this one, without the two lines.
+        let old = toml::to_string_pretty(&s).unwrap();
+        std::fs::write(&path, old).unwrap();
+        assert_eq!(State::open(&path), (s, Loaded::Fine));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_file_of_a_newer_vyron_or_one_not_readable_is_left_alone() {
+        let (dir, path) = place("newer");
+        written(&path);
+        let newer = "version = 2\nrecent_folders = { other = 1 }\n";
+        std::fs::write(&path, newer).unwrap();
+        let (mut s, how) = State::open(&path);
+        assert_eq!(how, Loaded::Newer, "and not the copy before");
+        assert!(s.held && s.recent_folders.is_empty());
+        s.remember_folder(Path::new("/p/c"));
+        s.save_but_git(&path).unwrap();
+        let e = s.change_git(&path, keep).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::Unsupported);
+        assert!(s.git_tokens.is_empty());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
+        // Written while this one was open.
+        let mut open = State::default();
+        open.remember_folder(Path::new("/p/c"));
+        assert!(open.save_but_git(&path).is_err());
+        assert!(open.change_git(&path, keep).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
+        // Version 1 is this one.
+        std::fs::write(&path, "version = 1\njournal_paused = true\n").unwrap();
+        assert!(State::load(&path).journal_paused);
+        // Something that cannot be read: a folder is that everywhere.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let (mut s, how) = State::open(&path);
+        assert_eq!(how, Loaded::Unreadable);
+        s.save_but_git(&path).unwrap();
+        assert!(path.is_dir());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_folder_no_longer_trusted_stays_so_after_a_cut() {
+        let (dir, path) = place("distrust");
+        let mut s = written(&path);
+        assert!(s.distrust(Path::new("/p/a")));
+        s.save_but_git(&path).unwrap();
+        cut(&path);
+        let (there, how) = State::open(&path);
+        assert_eq!(how, Loaded::FromPrevious);
+        assert!(!there.trusts(Path::new("/p/a")));
+        assert!(there.trusts(Path::new("/p/b")));
+        // Taken back while the file was damaged.
+        let mut s = there;
+        s.save_but_git(&path).unwrap();
+        cut(&path);
+        assert!(s.distrust(Path::new("/p/b")));
+        s.save_but_git(&path).unwrap();
+        cut(&path);
+        assert!(!State::load(&path).trusts(Path::new("/p/b")));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_agreement_taken_back_stays_so_after_a_cut() {
+        let (dir, path) = place("agreement");
+        let mut s = written(&path);
+        for name in ["Agent of Nora", "Other"] {
+            s.agree(name, "first".into());
+        }
+        s.save_but_git(&path).unwrap();
+        // Taken away; the other one is agreed to as it is now.
+        s.forget_agent("Agent of Nora");
+        s.agree("Other", "second".into());
+        s.save_but_git(&path).unwrap();
+        cut(&path);
+        let (mut there, how) = State::open(&path);
+        assert_eq!(how, Loaded::FromPrevious);
+        assert_eq!(there.agreed("Agent of Nora", "first"), Agreed::Never);
+        assert_eq!(there.agreed("Other", "first"), Agreed::Changed);
+        assert_eq!(there.agreed("Other", "second"), Agreed::Yes);
+        // Renamed while the file was damaged: its old name says nothing.
+        there.save_but_git(&path).unwrap();
+        cut(&path);
+        there.rename_agent("Other", "New");
+        there.save_but_git(&path).unwrap();
+        cut(&path);
+        let there = State::load(&path);
+        assert_eq!(there.agreed("Other", "second"), Agreed::Never);
+        assert_eq!(there.agreed("New", "second"), Agreed::Yes);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn with_nothing_left_to_read_no_folder_is_trusted() {
+        let (dir, path) = place("lost");
+        written(&path);
+        cut(&path);
+        std::fs::write(previous_of(&path), "").unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        let (mut s, how) = State::open(&path);
+        let Loaded::Lost(Some(aside)) = how else {
+            panic!("{how:?}");
+        };
+        assert_eq!(std::fs::read(aside).unwrap(), bytes);
+        s.remember_folder(Path::new("/p/a"));
+        assert!(!s.trust_known_folders());
+        assert!(!s.trusts(Path::new("/p/a")));
+        s.save_but_git(&path).unwrap();
+        assert_eq!(State::open(&path), (s, Loaded::Fine));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_token_survives_a_cut_and_a_forgotten_one_does_not_come_back() {
+        let (dir, path) = place("tokens");
+        let mut s = written(&path);
+        s.change_git(&path, keep).unwrap();
+        // Damaged once the token is kept, whoever writes next.
+        cut(&path);
+        s.remember_file(Path::new("/later.txt"));
+        s.save_but_git(&path).unwrap();
+        assert!(s.git_tokens.contains_key(SITE));
+        assert_eq!(State::load(&path), s);
+        cut(&path);
+        s.remember_file(Path::new("/last.txt"));
+        s.change_git(&path, |s| s.git_last = None).unwrap();
+        assert!(s.git_tokens.contains_key(SITE));
+        assert_eq!(s.recent_files[0], Path::new("/last.txt"));
+        assert_eq!(State::load(&path), s);
+
+        // A window that never saw the token does not write it away.
+        let mut other = State::default();
+        other.remember_file(Path::new("/other.txt"));
+        cut(&path);
+        other.save_but_git(&path).unwrap();
+        assert!(State::load(&path).git_tokens.contains_key(SITE));
+
+        s.change_git(&path, |s| {
+            s.git_tokens.remove(SITE);
+            s.git_to_forget.insert(SITE.into());
+        })
+        .unwrap();
+        cut(&path);
+        let there = State::load(&path);
+        assert!(there.git_tokens.is_empty());
+        assert!(there.git_to_forget.contains(SITE));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_the_person_can_read_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, path) = place("private");
+        let mut s = written(&path);
+        s.change_git(&path, keep).unwrap();
+        for file in [path.clone(), previous_of(&path)] {
+            let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "{}", file.display());
+        }
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

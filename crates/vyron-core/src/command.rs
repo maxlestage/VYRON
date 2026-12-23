@@ -519,6 +519,9 @@ pub enum CommandId {
     /// Code Timeline: every version of the file (commits and saves), on a
     /// line, compared with the text now; any of them can be put back.
     ShowTimeline,
+    /// The files the agent changed or deleted, with a copy of each as it
+    /// was, to be put back even after VYRON was closed.
+    ShowAgentFiles,
     /// Dependency Guardian: the dependencies of the project, and, when
     /// asked, their updates and known vulnerabilities.
     ShowDependencies,
@@ -858,7 +861,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 389] = [
+    pub const ALL: [CommandId; 390] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1099,6 +1102,7 @@ impl CommandId {
         CommandId::GitStageAll,
         CommandId::GitDiff,
         CommandId::ShowTimeline,
+        CommandId::ShowAgentFiles,
         CommandId::ShowDependencies,
         CommandId::ExportSbom,
         CommandId::ShowRadar,
@@ -1508,6 +1512,7 @@ impl CommandId {
             CommandId::GitStageAll => "git.stage_all",
             CommandId::GitDiff => "git.diff",
             CommandId::ShowTimeline => "file.timeline",
+            CommandId::ShowAgentFiles => "file.agent-files",
             CommandId::ShowDependencies => "project.dependencies",
             CommandId::ExportSbom => "project.export_sbom",
             CommandId::ShowRadar => "project.radar",

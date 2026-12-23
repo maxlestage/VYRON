@@ -8,10 +8,16 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use vyron_core::safe_file;
 
 /// Where the memory of a project is, from its root.
 pub const FILE: &str = ".vyron/memory.json";
+
+/// The error of [`Memory::load`] for a file a newer VYRON wrote: this one
+/// does not know all it holds, and must not write over it.
+pub const NEWER: &str = "written by a newer VYRON";
 
 /// What an entry is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -200,7 +206,16 @@ impl Memory {
     pub fn load(root: &Path) -> Result<Memory, String> {
         match std::fs::read_to_string(path(root)) {
             Ok(text) if text.trim().is_empty() => Ok(Memory::default()),
-            Ok(text) => serde_json::from_str(&text).map_err(|e| e.to_string()),
+            Ok(text) => {
+                let value: serde_json::Value =
+                    serde_json::from_str(&text).map_err(|e| e.to_string())?;
+                let version = value.get("version").and_then(serde_json::Value::as_u64);
+                if version.is_some_and(|v| v > u64::from(first_version())) {
+                    return Err(NEWER.to_owned());
+                }
+                // Read again from the text: the error says where it is.
+                serde_json::from_str(&text).map_err(|e| e.to_string())
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Memory::default()),
             Err(e) => Err(e.to_string()),
         }
@@ -208,7 +223,7 @@ impl Memory {
 
     /// Writes it, indented, so that it reads well in a diff.
     pub fn save(&self, root: &Path) -> std::io::Result<()> {
-        let file = path(root);
+        let file = safe_file::real(&path(root));
         if let Some(dir) = file.parent() {
             std::fs::create_dir_all(dir)?;
         }
@@ -216,8 +231,15 @@ impl Memory {
         text.push('\n');
         // Written aside, then put in place: never half a file.
         let aside = file.with_extension("json.part");
-        std::fs::write(&aside, text)?;
-        std::fs::rename(&aside, &file)
+        let written = std::fs::File::create(&aside).and_then(|mut out| {
+            out.write_all(text.as_bytes())?;
+            out.sync_all()
+        });
+        written
+            .and_then(|()| safe_file::rename(&aside, &file))
+            .inspect_err(|_| {
+                let _ = std::fs::remove_file(&aside);
+            })
     }
 
     /// A number no entry has, from the time in milliseconds.
@@ -587,5 +609,17 @@ mod tests {
             m.about_file("src/discount.rs"),
             "- Warning: Discounts are capped at 50 percent (src/discount.rs:2)\n"
         );
+    }
+
+    #[test]
+    fn a_file_of_a_newer_vyron_is_refused() {
+        let root = std::env::temp_dir().join(format!("vyron-memory-new-{}", std::process::id()));
+        std::fs::create_dir_all(root.join(".vyron")).unwrap();
+        let text = r#"{"version": 2, "entries": {"new": "shape"}}"#;
+        std::fs::write(path(&root), text).unwrap();
+        assert_eq!(Memory::load(&root), Err(NEWER.to_owned()));
+        std::fs::write(path(&root), r#"{"version": 1, "entries": []}"#).unwrap();
+        assert_eq!(Memory::load(&root), Ok(Memory::default()));
+        let _ = std::fs::remove_dir_all(root);
     }
 }

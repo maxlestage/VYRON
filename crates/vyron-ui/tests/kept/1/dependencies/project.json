@@ -1,0 +1,1 @@
+{"at":1798036000,"asked":[["Cargo","serde","1.0.200"],["Cargo","time","0.1.0"]],"latest":[["Cargo","serde","1.0.300"]],"advisories":[[["Cargo","time","0.1.0"],[{"id":"RUSTSEC-2020-0071","summary":"Segfault","severity":null,"fixed":["0.2.23"],"aliases":["CVE-2020-26235"]}]]]}

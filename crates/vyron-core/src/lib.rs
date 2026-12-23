@@ -15,7 +15,9 @@
 //! - [`python`]: the Python of a project, for the notebooks and the debugger;
 //! - [`messages`]: the messages of language servers and debuggers, framed;
 //! - [`csv`]: CSV read as rows of cells;
-//! - [`crash`]: the report written when VYRON panics.
+//! - [`crash`]: the report written when VYRON panics;
+//! - [`safe_file`]: the files VYRON keeps for itself, written so that a cut
+//!   never loses them.
 
 pub mod command;
 pub mod crash;
@@ -35,6 +37,7 @@ mod plain;
 pub mod process;
 pub mod python;
 pub mod regex_lab;
+pub mod safe_file;
 pub mod search;
 pub mod severity;
 pub mod shortcut;

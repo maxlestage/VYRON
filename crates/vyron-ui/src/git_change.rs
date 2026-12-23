@@ -165,7 +165,7 @@ impl Workbench {
             let around = Around {
                 findings,
                 last,
-                runs: runs.map(|h| h.read()).unwrap_or_default(),
+                runs: runs.and_then(|h| h.read().ok()).unwrap_or_default(),
             };
             change::read(&root, &exclude, scope, around, history, w.stop_flag())
         });

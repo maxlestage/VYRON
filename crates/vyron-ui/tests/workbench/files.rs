@@ -271,6 +271,42 @@ fn files_save_themselves_when_asked_to() {
     assert_eq!(h.state().settings().files.auto_save, AutoSave::Off);
 }
 
+/// Another program wrote a file since VYRON last looked at it: nothing saves
+/// over it before the person was told.
+#[test]
+fn what_another_program_just_wrote_is_not_saved_over() {
+    use vyron_settings::AutoSave;
+    for auto in [AutoSave::AfterDelay, AutoSave::Off] {
+        let dir = project();
+        let main = std::fs::canonicalize(dir.join("src/main.rs")).unwrap();
+        let mut h = harness(Options::default(), vec![Some(dir)]);
+        h.state_mut().run(CommandId::OpenFolder);
+        h.state_mut().open_path(main.clone());
+        settle(&mut h);
+        h.state_mut().change_settings(|s| {
+            s.files.auto_save = auto;
+            s.files.auto_save_delay_ms = 0;
+        });
+        std::fs::write(&main, "fn theirs() {}\n").unwrap();
+        let doc = h.state_mut().active_document_mut().unwrap();
+        doc.buffer.insert("// mine ");
+        if auto == AutoSave::Off {
+            h.state_mut().run(CommandId::Save);
+        }
+        h.run_steps(1);
+        settle(&mut h);
+        assert_eq!(std::fs::read_to_string(&main).unwrap(), "fn theirs() {}\n");
+        assert!(h.state().active_document().unwrap().is_dirty());
+        let said = h.state().message().unwrap().text.clone();
+        assert!(said.contains("your changes are not saved"), "{said}");
+        // They know: saved again, it is theirs.
+        h.state_mut().run(CommandId::Save);
+        settle(&mut h);
+        let text = std::fs::read_to_string(&main).unwrap();
+        assert!(text.starts_with("// mine fn main()"), "{text:?}");
+    }
+}
+
 #[test]
 fn files_changed_elsewhere_are_followed() {
     let dir = project();

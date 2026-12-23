@@ -3,7 +3,7 @@
 
 use super::{Asked, Ending, Finished, LINES, TALL, left_out, small, whole};
 use crate::agent::fold;
-use crate::changes::{Fate, How, May, Want};
+use crate::changes::{How, May, Want};
 use egui::{Color32, Label, RichText, ScrollArea, Ui};
 use vyron_agent::aside::Problem;
 use vyron_agent::external::{Broken, Outcome, Stop};
@@ -180,8 +180,7 @@ impl End<'_> {
         }
         let elsewhere = self.how.may == May::Elsewhere;
         // The review has the same button when there is something to write.
-        let waits = |fate: &Fate| matches!(fate, Fate::Proposed | Fate::Open);
-        let offered = end.files.iter().any(|f| waits(f.fate()));
+        let offered = (end.files.iter()).any(|f| f.undecided() || f.is_open());
         let open = elsewhere && !offered && told.ways.contains(&Way::Again);
         let shown = |way: &&Way| match way {
             Way::Again => self.again && !elsewhere,

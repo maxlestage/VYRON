@@ -3,6 +3,8 @@
 //! - [`text`]: from bytes to text and back: UTF-8 (with or without BOM),
 //!   UTF-16, line endings, binary files.
 //! - [`io`]: reading a text file within a size limit, saving atomically.
+//! - [`copies`]: what the agent changes or deletes, kept to be found again.
+//! - [`inside`]: whether a path stays in the project.
 //! - [`tree`]: the folders of a project, as the explorer shows them.
 //! - [`exclude`]: the names hidden from the explorer.
 //! - [`nesting`]: files shown under others (`Cargo.lock` under `Cargo.toml`).
@@ -12,9 +14,11 @@
 //! - [`worker`]: a thread that does all of this away from the interface,
 //!   which never waits for the disk.
 
+pub mod copies;
 pub mod editorconfig;
 pub mod exclude;
 pub mod history;
+pub mod inside;
 pub mod io;
 pub mod nesting;
 pub mod ops;
@@ -27,7 +31,7 @@ pub mod worker;
 
 pub use encoding_rs;
 pub use exclude::Exclude;
-pub use io::{ReadError, read_bytes, read_text, read_text_as, write_atomic};
+pub use io::{ReadError, read_bytes, read_text, read_text_as, replace_atomic, write_atomic};
 pub use nesting::Nesting;
 pub use path_filter::PathFilter;
 pub use text::{Decoded, Encoding, LineEnding};

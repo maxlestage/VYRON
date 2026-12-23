@@ -5,14 +5,17 @@ use crate::document::Document;
 use crate::domains::Domain;
 use crate::keys::Keymap;
 use crate::look;
+use crate::view::Notice;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use vyron_core::i18n::fill;
 use vyron_core::log::{Level, LogBuffer};
+use vyron_core::safe_file::Held;
 use vyron_core::{CommandId, Strings};
 use vyron_editor::Indent;
 use vyron_filesystem::{Exclude, FileTree, Nesting, ReadError, Request, Response, Worker};
+use vyron_settings::state::Loaded as StateRead;
 use vyron_settings::{Paths, Settings, State, Theme, ThemeKind, ThemeSet};
 
 /// The windows the system shows: open a file, open a folder, save as.
@@ -263,6 +266,8 @@ pub struct Workbench {
     /// The tabs: closed, reopened, closed one after the other, `Ctrl+Tab`.
     pub(crate) tabs: crate::domains::tabs::Tabs,
     pub(crate) message: Option<Message>,
+    /// What stays on screen until it was read.
+    pub(crate) notices: Vec<crate::view::Notice>,
     pub(crate) queue: Vec<CommandId>,
     pub(crate) focus_editor: bool,
     /// The time of the frame being drawn, on egui's clock.
@@ -300,16 +305,16 @@ impl Workbench {
             Some(paths) => ThemeSet::load(&paths.themes),
             None => (ThemeSet::built_in(), Vec::new()),
         };
-        let mut state = options
-            .paths
-            .as_ref()
-            .map(|p| {
-                let mut s = State::load(&p.state);
-                s.forget_missing();
-                s
-            })
-            .unwrap_or_default();
-        let migrated = options.trust_folders && state.trust_known_folders();
+        let (mut state, state_read) = match &options.paths {
+            Some(p) => State::open(&p.state),
+            None => (State::default(), StateRead::Fine),
+        };
+        state.forget_missing();
+        // The copy before the first launch with trust is as good as the file
+        // was then. Never when what the person had said cannot be read.
+        let migrated = options.trust_folders
+            && matches!(state_read, StateRead::Fine | StateRead::FromPrevious)
+            && state.trust_known_folders();
         let keys = options
             .paths
             .as_ref()
@@ -356,6 +361,7 @@ impl Workbench {
             project: Default::default(),
             tabs: Default::default(),
             message: None,
+            notices: Vec::new(),
             queue: Vec::new(),
             focus_editor: false,
             now: 0.0,
@@ -371,15 +377,18 @@ impl Workbench {
             wb.save_state();
         }
         // Before any file comes back.
-        wb.refuse_again();
+        let refused_read = wb.refuse_again();
         if let Some(paths) = &wb.paths {
             wb.running.debug.launches = crate::debug::Launches::beside(&paths.state);
         }
         wb.load_settings(theme_problems);
+        wb.tell_state(state_read);
+        wb.tell_lost(refused_read);
         if moved > 0 {
             let t = wb.strings();
             wb.say(Level::Info, fill(t.ai_keys_moved, &[&moved]));
         }
+        wb.with_tool(|w| &mut w.understand.agent_files, |a, host| a.prune(host));
         wb.nvim_init();
         // Before any folder or file is opened: none of them is trusted yet.
         wb.online_start();
@@ -533,6 +542,7 @@ impl Workbench {
             || self.everyday.hex.searching()
             || self.project.search.is_busy()
             || self.understand.timeline.loading()
+            || self.understand.agent_files.is_busy()
             || self.understand.guardian.checking()
             || self.understand.radar.scanning()
             || self.understand.hotspots.reading()
@@ -545,6 +555,7 @@ impl Workbench {
             || self.project.workspaces.working()
             || self.editing.md_links.following()
             || self.app.extensions.compiling()
+            || self.agent_writes()
     }
 
     /// Files being read or written by the files thread.
@@ -584,6 +595,7 @@ impl Workbench {
                 let loaded = Settings::load(paths, project.as_deref());
                 problems.extend(loaded.problems);
                 self.config.settings = loaded.settings;
+                self.settings_emptied(user.emptied);
             }
             None => self.config.settings = self.config.user.clone(),
         }
@@ -595,6 +607,19 @@ impl Workbench {
         }
         self.config.problems = problems;
         self.after_settings_change();
+    }
+
+    /// Says that the last settings are used in the place of an empty file:
+    /// the person may have emptied it to have the defaults.
+    fn settings_emptied(&mut self, emptied: bool) {
+        let said = std::mem::replace(&mut self.config.settings_emptied, emptied);
+        if emptied
+            && !said
+            && let Some(paths) = &self.paths
+        {
+            let file = paths.settings.clone();
+            self.notice(Notice::with(self.strings().sf_settings_empty, file));
+        }
     }
 
     fn after_settings_change(&mut self) {
@@ -621,6 +646,23 @@ impl Workbench {
 
     /// Changes the user's settings, saves them, and applies them.
     pub fn change_settings(&mut self, change: impl FnOnce(&mut Settings)) {
+        // Another window, or the person, may have changed the file since: the
+        // change is made to what it holds now.
+        let mut emptied = false;
+        let held = self
+            .paths
+            .as_ref()
+            .filter(|_| self.config.user_ok)
+            .map(|p| {
+                let held = Held::lock(&p.settings, std::time::Duration::from_millis(200));
+                let now = Settings::load(p, None);
+                self.config.user_ok = now.problems.is_empty();
+                self.config.user = now.settings;
+                emptied = now.emptied;
+                held
+            });
+        // Before the file is written again: nobody would know after.
+        self.settings_emptied(emptied);
         change(&mut self.config.user);
         if let Some(paths) = &self.paths {
             if self.config.user_ok {
@@ -632,8 +674,12 @@ impl Workbench {
                 // The file has a problem: it is not overwritten; the change
                 // applies until VYRON closes.
                 tracing::warn!("the settings file has a problem: the change is not saved");
+                if !std::mem::replace(&mut self.config.settings_unsaved, true) {
+                    self.notice(Notice::new(self.strings().sf_settings_not_saved));
+                }
             }
         }
+        drop(held);
         if self.paths.is_some() && self.config.user_ok {
             self.load_settings(Vec::new());
         } else {
@@ -652,7 +698,13 @@ impl Workbench {
             }
             None => Vec::new(),
         };
+        // Asked for again, it is said again.
+        self.config.settings_emptied = false;
         self.load_settings(theme_problems);
+        if self.config.settings_emptied && self.config.problems.is_empty() {
+            // The band says what was read, and it is not that file.
+            return;
+        }
         let text = if self.config.problems.is_empty() {
             self.strings().settings_reloaded.to_owned()
         } else {
@@ -800,11 +852,53 @@ impl Workbench {
     }
 
     pub(crate) fn save_state(&mut self) {
-        if let Some(paths) = &self.paths
-            && let Err(e) = self.state.save_but_git(&paths.state)
-        {
-            tracing::warn!("could not save {}: {e}", paths.state.display());
+        let Some(path) = self.paths.as_ref().map(|p| p.state.clone()) else {
+            return;
+        };
+        let Err(e) = self.state.save_but_git(&path) else {
+            self.config.state_unsaved = false;
+            return;
+        };
+        tracing::warn!("could not save {}: {e}", path.display());
+        // Said once: it is saved often.
+        if !std::mem::replace(&mut self.config.state_unsaved, true) {
+            let t = self.strings();
+            self.notice(match e.kind() {
+                std::io::ErrorKind::Unsupported => Notice::new(t.sf_state_newer),
+                _ => Notice::with(t.sf_state_not_saved, path),
+            });
         }
+    }
+
+    /// At launch: what else was damaged, the folders refused (unless they
+    /// were read), the keys, the extensions.
+    fn tell_lost(&mut self, refused_read: bool) {
+        let t = self.strings();
+        if !refused_read {
+            self.notice(Notice::new(t.sf_refused_lost));
+        }
+        if let Some(file) = self.config.keys.lost().map(Path::to_path_buf) {
+            self.notice(Notice::with(t.sf_keys_lost, file));
+        }
+        let library = self.app.extensions.library.as_ref();
+        if library.is_some_and(|l| l.from_previous) {
+            self.notice(Notice::new(t.sf_extensions_previous));
+        }
+    }
+
+    /// At launch: what the person must know of how the state was read.
+    fn tell_state(&mut self, read: StateRead) {
+        let Some(path) = self.paths.as_ref().map(|p| p.state.clone()) else {
+            return;
+        };
+        let t = self.strings();
+        self.notice(match read {
+            StateRead::Fine => return,
+            StateRead::FromPrevious => Notice::new(t.sf_state_previous),
+            StateRead::Lost(aside) => Notice::with(t.sf_state_lost, aside.unwrap_or(path)),
+            StateRead::Newer => Notice::new(t.sf_state_newer),
+            StateRead::Unreadable => Notice::new(t.sf_state_closed),
+        });
     }
 
     pub(crate) fn read_dirs(&mut self, dirs: Vec<PathBuf>) {
@@ -1119,7 +1213,7 @@ impl Workbench {
     /// Writes a document that has a file; `tidy` trims it first as the
     /// settings ask.
     pub(crate) fn write(&mut self, index: usize, tidy: bool) -> bool {
-        if self.docs.get(index).is_none_or(|d| d.path.is_none()) {
+        if self.docs.get(index).is_none_or(|d| d.path.is_none()) || !self.may_overwrite(index) {
             return false;
         }
         // Its file is being replaced: this text is that of before.
@@ -1187,6 +1281,9 @@ impl Workbench {
             return false;
         };
         self.docs[index].set_path(path);
+        // What was known is of the other file; for this one, they chose.
+        let id = self.docs[index].id;
+        self.guard.disk.stamps.remove(&id);
         self.save(index)
     }
 
@@ -1577,6 +1674,7 @@ impl Workbench {
         match (question, answer) {
             (Confirm::LeaveAgent(leaving), Answer::DontSave) => self.external_give_up(leaving),
             (Confirm::LeaveAgent(_), Answer::Save | Answer::Cancel) => {
+                self.app.agent_leave = None;
                 self.app.updates.restart = None;
                 self.ask_assistant();
             }
@@ -1725,10 +1823,17 @@ impl Workbench {
                         );
                         self.say(Level::Warn, text);
                     }
+                    Err(ReadError::Binary) if self.guard.unsaved.contains_key(&path) => {}
                     Err(ReadError::Binary) => self.everyday.hex.open(path.clone()),
                     Err(ReadError::Io(e)) => {
                         self.say(Level::Error, fill(t.file_error, &[&name, &e]))
                     }
+                }
+                // Its file could not be read: the text comes back without it.
+                if !self.docs.iter().any(|d| d.is_file(&path))
+                    && let Some(kept) = self.guard.unsaved.remove(&path)
+                {
+                    self.bring_alone(kept);
                 }
             }
             Response::Saved {
@@ -1747,6 +1852,7 @@ impl Workbench {
                         if self.docs[i].buffer.version() == version {
                             self.docs[i].buffer.mark_saved();
                             self.docs[i].format_changed = false;
+                            self.guard.aside.saved(document);
                             // Written as typed: the pages read the file again.
                             self.live_saved(i);
                         }
@@ -1797,15 +1903,14 @@ impl Workbench {
         }
     }
 
-    /// Reads a file again into its open document, if it has no unsaved
-    /// changes (after Git put back its content).
+    /// Reads a file again into its open document (after Git put back its
+    /// content). One with unsaved changes keeps them, and the person is told.
     pub(crate) fn reload_from_disk(&mut self, path: &Path) {
-        if let Some(i) = self
-            .docs
-            .iter()
-            .position(|d| d.path.as_deref() == Some(path) && !d.buffer.is_dirty())
-        {
-            self.reload_document(i);
+        let found = (self.docs.iter()).position(|d| d.path.as_deref() == Some(path));
+        match found {
+            Some(i) if self.docs[i].buffer.is_dirty() => self.look_at_file(i),
+            Some(i) => drop(self.reload_document(i)),
+            None => {}
         }
     }
 
@@ -2053,6 +2158,12 @@ impl Workbench {
             if self.paths.is_some() {
                 self.remember_session();
             }
+            // Before the new program, which looks for them.
+            self.release_unsaved();
+            // What the person accepted of the agent, or undid.
+            let most = std::time::Duration::from_secs(10);
+            vyron_panels::writing::wait(most);
+            self.understand.agent_files.finish(most);
             // After an update: the new program, which reopens the session.
             if let Some(program) = self.app.updates.restart.take()
                 && let Err(e) = std::process::Command::new(&program).spawn()

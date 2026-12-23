@@ -227,7 +227,8 @@ fn shows(h: &Window, text: &str) -> bool {
     h.query_all(by().label_contains(text)).next().is_some()
 }
 
-/// Clicks what says this, the last one: the turns go down.
+/// Clicks what says this, the last one: the turns go down. What it writes is
+/// written after.
 #[track_caller]
 fn click(h: &mut Window, text: &str) {
     // Once it is at its place, and not while something moves it.
@@ -252,6 +253,7 @@ fn click(h: &mut Window, text: &str) {
     for _ in 0..3 {
         h.step();
     }
+    until(h, "the files", |h| !h.state().agent_writes());
 }
 
 /// Whether a field holds this text, and no other.
@@ -1367,6 +1369,251 @@ fn a_deleted_text_is_found_again() {
     let kept = vyron_filesystem::history::versions(&bench.paths().history, &readme);
     let last = kept.last().and_then(|v| v.text());
     assert_eq!(last.as_deref(), Some("# Shop\n"));
+}
+
+/// Puts back the copy of this file, the last one, from the window of the
+/// files the agents touched.
+fn put_back(h: &mut Window, file: &str) {
+    // On the line of its name, which may be in the explorer too.
+    fn button<'h>(h: &'h Window, file: &'h str) -> Option<egui_kittest::Node<'h>> {
+        // Its folder comes after it.
+        let name = file.rsplit('/').next().unwrap_or(file);
+        let names = h.query_all(by().label_contains(name));
+        let lines: Vec<_> = names.map(|n| n.rect().y_range()).collect();
+        let on = |n: &egui_kittest::Node<'_>| {
+            let y = n.rect().center().y;
+            lines.iter().any(|line| line.expand(6.0).contains(y))
+        };
+        h.query_all(by().label("Put back")).find(on)
+    }
+    until(h, "the copies", |h| button(h, file).is_some());
+    settle(h, 100);
+    button(h, file).unwrap().click();
+    let back = format!("{file} is back.");
+    let asks = format!("{file} has changed since. Replace it");
+    until(h, "an answer", |h| shows(h, &back) || shows(h, &asks));
+    if shows(h, &asks) {
+        // What is there now is only replaced after a yes, over the list.
+        settle(h, 100);
+        let yes = h.query_all(by().label("Put back")).next();
+        yes.unwrap().click();
+    }
+    until(h, "the file back", |h| shows(h, &back));
+}
+
+/// What was accepted of an external agent is VYRON's to give back: the
+/// conversation gone and VYRON opened again, its copies are where those of
+/// its own agent are, text or not.
+fn what_was_accepted_is_found_after_a_restart() {
+    let logo = b"\x00\xff\xfeVYRON\r\n\x80\x00";
+    let bench = Bench::new(json!([
+        write("src/cart.rs", "ONE\n"),
+        write("new.txt", "new\n"),
+        { "delete": "logo.bin" },
+        { "delete": "README.md" },
+    ]));
+    std::fs::write(bench.shop.join("logo.bin"), logo).unwrap();
+    let mut h = bench.open();
+    // Without its local history either.
+    (h.state_mut()).change_settings(|s| s.files.local_history = false);
+    ask_and_agree(&mut h, "Tidy the shop");
+    until(&mut h, "the changes", |h| shows(h, WRITE));
+    settle(&mut h, 100);
+    // All of them can be found again: nothing waits for a tick of its own.
+    assert!(!shows(&h, "only as long as this conversation is open"));
+    click(&mut h, WRITE);
+    assert_eq!(bench.text("shop/src/cart.rs"), "ONE\n");
+    assert_eq!(bench.text("shop/new.txt"), "new\n");
+    assert!(!bench.shop.join("logo.bin").exists());
+    assert!(!bench.shop.join("README.md").exists());
+    // Undone: what the agent had made and written goes, as it was asked.
+    click(&mut h, "Undo all");
+    assert_eq!(bench.text("shop/src/cart.rs"), CART);
+    assert_eq!(std::fs::read(bench.shop.join("logo.bin")).unwrap(), logo);
+    assert!(!bench.shop.join("new.txt").exists());
+
+    // Asked again, and accepted: VYRON is closed on it.
+    h.state_mut().run(CommandId::AskAssistant);
+    h.step();
+    ask(&mut h, "Tidy it again");
+    until(&mut h, "the changes", |h| shows(h, WRITE));
+    settle(&mut h, 100);
+    click(&mut h, WRITE);
+    assert!(!bench.shop.join("logo.bin").exists());
+    click(&mut h, "Find these files again later");
+    until(&mut h, "the window", |h| {
+        shows(h, "Files the agent touched")
+    });
+    drop(h);
+
+    let mut h = bench.open();
+    h.state_mut().run(CommandId::ShowAgentFiles);
+    until(&mut h, "the task", |h| shows(h, "Tidy it again"));
+    put_back(&mut h, "logo.bin");
+    assert_eq!(std::fs::read(bench.shop.join("logo.bin")).unwrap(), logo);
+    put_back(&mut h, "src/cart.rs");
+    assert_eq!(bench.text("shop/src/cart.rs"), CART);
+    assert!(!bench.shop.join("README.md").exists(), "one at a time");
+    put_back(&mut h, "README.md");
+    assert_eq!(bench.text("shop/README.md"), "# Shop\n");
+}
+
+/// Undoing an accepted change is not undoing the work done since; and what
+/// VYRON cannot copy, it asks about.
+fn what_has_no_copy_is_asked_about() {
+    let bench = Bench::new(json!([write("src/cart.rs", "ONE\n")]));
+    // A file where the folder of the copies should be.
+    let copies = bench.paths().copies;
+    std::fs::create_dir_all(copies.parent().unwrap()).unwrap();
+    std::fs::write(&copies, "").unwrap();
+    let mut h = bench.open();
+    ask_and_agree(&mut h, "Shout");
+    until(&mut h, "the changes", |h| shows(h, WRITE));
+    settle(&mut h, 100);
+    click(&mut h, WRITE);
+    assert_eq!(bench.text("shop/src/cart.rs"), CART);
+    assert!(shows(&h, "The copies could not be written"));
+    // It still waits for the person: leaving is asked about.
+    click(&mut h, "New conversation");
+    until(&mut h, "the question", |h| {
+        shows(h, Locale::En.strings().xa_leave_title)
+    });
+    click(&mut h, Locale::En.strings().xa_leave_stay);
+    click(&mut h, "Write without a copy");
+    assert_eq!(bench.text("shop/src/cart.rs"), "ONE\n");
+    click(&mut h, "Undo all");
+    assert_eq!(bench.text("shop/src/cart.rs"), CART);
+}
+
+/// Clicks what writes, or puts back, and stops at once: what came of it is
+/// taken at the next frame.
+fn start_writing(h: &mut Window, text: &str) {
+    settle(h, 100);
+    let last = h.query_all(by().label_contains(text)).last();
+    last.expect("the button").click();
+    let start = Instant::now();
+    while !h.state().agent_writes() {
+        assert!(start.elapsed() < Duration::from_secs(60), "never written");
+        h.step();
+    }
+}
+
+/// The person leaves just after the click: what came of it is known first,
+/// and nothing accepted is lost without a word.
+fn leaving_waits_for_the_files_being_written() {
+    for (what, told) in [
+        ("written", None),
+        ("no copy", Some("Changes not reviewed yet: 1.")),
+        ("moved", Some("as you asked: 1.")),
+    ] {
+        let bench = Bench::new(json!([write("src/cart.rs", "ONE\n")]));
+        if what == "no copy" {
+            let copies = bench.paths().copies;
+            std::fs::create_dir_all(copies.parent().unwrap()).unwrap();
+            std::fs::write(&copies, "").unwrap();
+        }
+        let mut h = bench.open();
+        ask_and_agree(&mut h, "Shout");
+        until(&mut h, "the changes", |h| shows(h, WRITE));
+        if what == "moved" {
+            bench.put("shop/src/cart.rs", "of another program\n");
+        }
+        start_writing(&mut h, WRITE);
+        h.state_mut().quit();
+        assert!(!h.state().is_closing(), "{what}");
+        let Some(told) = told else {
+            until(&mut h, "the end", |h| h.state().is_closing());
+            assert_eq!(bench.text("shop/src/cart.rs"), "ONE\n");
+            continue;
+        };
+        until(&mut h, "the question", |h| shows(h, LOST));
+        assert!(shows(&h, told), "{}", texts(&h).join("\n"));
+        assert!(!h.state().is_closing());
+        settle(&mut h, 100);
+        click(&mut h, STAY);
+        assert!(!shows(&h, LOST));
+        if what == "moved" {
+            // Seen now: it is not asked about again.
+            assert_eq!(bench.text("shop/src/cart.rs"), "of another program\n");
+            h.state_mut().quit();
+            assert!(h.state().is_closing());
+        } else {
+            assert_eq!(bench.text("shop/src/cart.rs"), CART);
+            click(&mut h, "Write without a copy");
+            assert_eq!(bench.text("shop/src/cart.rs"), "ONE\n");
+        }
+    }
+}
+
+/// The person types in an open file while it is being written for the agent:
+/// what they accepted stays on the disk until they choose.
+fn what_is_typed_meanwhile_is_not_saved_over_what_was_accepted() {
+    fn focus(h: &mut Window, focused: bool) {
+        let root = egui::ViewportId::ROOT;
+        let window = h.input_mut().viewports.entry(root).or_default();
+        window.focused = Some(focused);
+    }
+    for how in ["delay", "focus", "by hand", "deleted", "undone"] {
+        let does = match how {
+            "deleted" => json!([{ "delete": "a.txt" }]),
+            _ => json!([write("a.txt", "of the agent\n")]),
+        };
+        let bench = Bench::new(does);
+        bench.put("shop/a.txt", "before\n");
+        let mut h = bench.open();
+        focus(&mut h, true);
+        open_file(&mut h, bench.shop.join("a.txt"));
+        ask_and_agree(&mut h, "Shout");
+        until(&mut h, "the changes", |h| shows(h, WRITE));
+        h.state_mut().change_settings(|s| {
+            s.files.auto_save_delay_ms = 0;
+            s.files.auto_save = match how {
+                "focus" => AutoSave::OnFocusChange,
+                "by hand" => AutoSave::Off,
+                _ => AutoSave::AfterDelay,
+            };
+        });
+        let button = if how == "undone" {
+            settle(&mut h, 100);
+            click(&mut h, WRITE);
+            "Undo all"
+        } else {
+            WRITE
+        };
+        start_writing(&mut h, button);
+        type_in(&mut h, "typed ");
+        if how == "focus" {
+            focus(&mut h, false);
+        }
+        if how == "by hand" {
+            h.state_mut().run(CommandId::Save);
+            let said = h.state().message().unwrap().text.clone();
+            assert!(said.contains("is being written for the agent"), "{said}");
+        }
+        let warned = std::cell::Cell::new(false);
+        until(&mut h, "the warning", |h| {
+            let said = h.state().message().map_or("", |m| m.text.as_str());
+            if said.contains("your changes are not saved") || said.contains("was deleted") {
+                warned.set(true);
+            }
+            warned.get() && !h.state().agent_writes()
+        });
+        settle(&mut h, 300);
+        h.state_mut().wait_until_idle();
+        let accepted = match how {
+            "deleted" => "",
+            "undone" => "before\n",
+            _ => "of the agent\n",
+        };
+        assert_eq!(bench.text("shop/a.txt"), accepted, "{how}");
+        assert_eq!(bench.shop.join("a.txt").exists(), how != "deleted");
+        assert_eq!(h.state().dirty_count(), 1, "{how}");
+        // They know: they can save theirs.
+        h.state_mut().run(CommandId::Save);
+        until(&mut h, "the save", |h| h.state().dirty_count() == 0);
+        let typed = bench.text("shop/a.txt");
+        assert!(typed.starts_with("typed "), "{how}: {typed}");
+    }
 }
 
 // ── Online projects ─────────────────────────────────────────────────────
@@ -2518,6 +2765,22 @@ fn main() {
         (
             "a_deleted_text_is_found_again",
             a_deleted_text_is_found_again,
+        ),
+        (
+            "what_was_accepted_is_found_after_a_restart",
+            what_was_accepted_is_found_after_a_restart,
+        ),
+        (
+            "what_has_no_copy_is_asked_about",
+            what_has_no_copy_is_asked_about,
+        ),
+        (
+            "leaving_waits_for_the_files_being_written",
+            leaving_waits_for_the_files_being_written,
+        ),
+        (
+            "what_is_typed_meanwhile_is_not_saved_over_what_was_accepted",
+            what_is_typed_meanwhile_is_not_saved_over_what_was_accepted,
         ),
         (
             "an_online_project_needs_its_own_trust",

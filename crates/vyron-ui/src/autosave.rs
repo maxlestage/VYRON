@@ -16,6 +16,9 @@ pub(crate) struct AutoSaveState {
     seen: HashMap<u64, (u64, f64)>,
     /// The documents being saved by auto save: no message when done.
     pub quiet: HashSet<u64>,
+    /// The documents left while the files of an agent were being written:
+    /// saved once that is over.
+    left: HashSet<u64>,
     /// The document shown at the last frame.
     last_active: Option<u64>,
     /// Whether the window had the focus at the last frame.
@@ -62,9 +65,14 @@ impl Workbench {
         );
         state.last_active = active;
         state.focused = focused;
+        // What is being written for an agent may be one of these: they are
+        // saved once it is known.
+        let writes = self.agent_writes();
         match self.config.settings.files.auto_save {
-            AutoSave::Off => {}
+            AutoSave::Off => self.guard.auto_save.left.clear(),
+            AutoSave::AfterDelay if writes => {}
             AutoSave::AfterDelay => {
+                self.guard.auto_save.left.clear();
                 let delay = self.config.settings.files.auto_save_delay_ms as f64 / 1000.0;
                 let mut wait: Option<f64> = None;
                 for i in 0..self.docs.len() {
@@ -91,9 +99,15 @@ impl Workbench {
             }
             AutoSave::OnFocusChange => {
                 for i in 0..self.docs.len() {
-                    let left = left_window || Some(self.docs[i].id) == left_tab;
+                    let id = self.docs[i].id;
+                    let waited = !writes && self.guard.auto_save.left.remove(&id);
+                    let left = left_window || Some(id) == left_tab || waited;
                     if left && self.can_auto_save(i) {
-                        self.save_quietly(i, true);
+                        if writes {
+                            self.guard.auto_save.left.insert(id);
+                        } else {
+                            self.save_quietly(i, true);
+                        }
                     }
                 }
             }

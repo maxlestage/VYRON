@@ -35,6 +35,13 @@ pub struct Config {
     pub(crate) fonts_set: bool,
     /// The font of the editor in use, as the settings name it.
     pub(crate) editor_font: Option<String>,
+    /// The state could not be written, and the person was told.
+    pub(crate) state_unsaved: bool,
+    /// A change of the settings was not written, and the person was told.
+    pub(crate) settings_unsaved: bool,
+    /// The file of the settings is empty, and the person was told that the
+    /// last ones are used.
+    pub(crate) settings_emptied: bool,
 }
 
 impl Config {
@@ -53,6 +60,9 @@ impl Config {
             applied: None,
             fonts_set: false,
             editor_font: None,
+            state_unsaved: false,
+            settings_unsaved: false,
+            settings_emptied: false,
         }
     }
 }

@@ -4,7 +4,7 @@
 
 ## Settings
 
-`Ctrl+,` opens the preferences, with a search; each setting shows its key. Everything is also in `settings.toml`, which keeps only what differs from the defaults. A project can have its own in `.vyron/settings.toml`, but it never chooses the programs VYRON starts, where the assistant sends code, the keyboard shortcuts nor the updates.
+`Ctrl+,` opens the preferences, with a search; each setting shows its key. Everything is also in `settings.toml`, which keeps only what differs from the defaults: delete it to go back to them all. A project can have its own in `.vyron/settings.toml`, but it never chooses the programs VYRON starts, where the assistant sends code, the keyboard shortcuts nor the updates.
 
 `.editorconfig` files are followed, before the preferences.
 

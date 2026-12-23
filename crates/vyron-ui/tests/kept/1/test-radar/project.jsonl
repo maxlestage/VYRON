@@ -1,0 +1,2 @@
+{"at":1798036000,"command":"cargo test","took_ms":4200,"exit":101,"stopped":false,"state":"1f2e3d4c5b6a7988","results":[{"suite":"src/main.rs","name":"adds","outcome":"Passed","ms":12},{"suite":"src/main.rs","name":"pays","outcome":"Failed","message":"left: 1\nright: 2"},{"suite":"src/main.rs","name":"ships","outcome":"Skipped"}]}
+{"at":1798036600,"command":"cargo test","took_ms":90,"exit":null,"stopped":true,"state":null,"results":[],"tail":"error: could not compile `shop`"}

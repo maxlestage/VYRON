@@ -11,6 +11,7 @@ pub mod fake;
 pub mod host;
 pub mod icons;
 pub mod image;
+pub mod kept;
 pub mod kind;
 pub mod look;
 pub mod modal;

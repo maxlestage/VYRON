@@ -1,0 +1,20 @@
+{
+  "$schema": "https://aka.ms/codetour-schema",
+  "title": "Bienvenue",
+  "description": "La boutique en deux étapes.",
+  "steps": [
+    {
+      "file": "src/main.rs",
+      "line": 3,
+      "title": "Le début",
+      "description": "Tout part d'**ici**.",
+      "pattern": "^\\s*fn main\\(\\)"
+    },
+    {
+      "directory": "src",
+      "description": "Le code."
+    }
+  ],
+  "isPrimary": true,
+  "ref": "main"
+}

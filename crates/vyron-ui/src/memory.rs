@@ -133,6 +133,7 @@ fn now_ms() -> u64 {
 impl Workbench {
     /// Reads the memory of the project again.
     fn memory_load(&mut self) {
+        let newer = self.strings().sf_newer_file;
         let state = &mut self.understand.memory;
         state.generation += 1;
         state.form = None;
@@ -150,7 +151,11 @@ impl Workbench {
             }
             Err(e) => {
                 state.memory = Memory::default();
-                state.error = Some(e);
+                state.error = Some(if e == memory::NEWER {
+                    newer.to_owned()
+                } else {
+                    e
+                });
             }
         }
     }

@@ -131,6 +131,15 @@ impl Host for Workbench {
             .map(|p| p.history.clone())
     }
 
+    fn copies_dir(&self) -> Option<PathBuf> {
+        Some(self.paths.as_ref()?.copies.clone())
+    }
+
+    fn save_place(&mut self, name: &str) -> Option<PathBuf> {
+        let folder = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
+        self.dialogs.save_file(folder.as_deref(), name)
+    }
+
     fn kept_file(&self, name: &str) -> Option<PathBuf> {
         Some(self.paths.as_ref()?.state.with_file_name(name))
     }

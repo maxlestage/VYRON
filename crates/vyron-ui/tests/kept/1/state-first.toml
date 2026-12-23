@@ -1,0 +1,12 @@
+reopen = "/home/nora/shop"
+recent_folders = ["/home/nora/shop"]
+journal_paused = false
+
+[[session]]
+folder = "/home/nora/shop"
+active = 0
+
+[[session.file]]
+path = "/home/nora/shop/src/main.rs"
+line = 3
+column = 1

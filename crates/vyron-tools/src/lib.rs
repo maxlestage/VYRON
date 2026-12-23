@@ -12,6 +12,7 @@ use vyron_core::severity::Severity;
 use vyron_panel::look::Palette;
 use vyron_security::secrets::Secret;
 
+pub mod agent_files;
 pub mod build_flow;
 pub mod changelog_writer;
 pub mod code_playground;

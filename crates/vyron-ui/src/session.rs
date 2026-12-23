@@ -52,8 +52,25 @@ impl Workbench {
                 pinned: doc.pinned,
             });
         }
+        // Closed before the tabs of last time were all read: they stay.
+        let folder = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
+        if let Some(restoring) = &self.files.restoring
+            && let Some(last) = self.state.session(folder.as_deref())
+        {
+            for file in &last.files {
+                let path = std::fs::canonicalize(&file.path).unwrap_or(file.path.clone());
+                if restoring.carets.contains_key(&path) && !files.iter().any(|f| f.path == path) {
+                    files.push(file.clone());
+                }
+                if restoring.active.as_ref() == Some(&path) {
+                    active = files
+                        .iter()
+                        .position(|f| f.path == file.path || f.path == path);
+                }
+            }
+        }
         Session {
-            folder: self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()),
+            folder,
             files,
             active,
             terminals: self.terminal_session(),

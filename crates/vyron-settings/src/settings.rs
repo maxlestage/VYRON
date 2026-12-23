@@ -3,7 +3,12 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use vyron_core::safe_file::{self, Held, How};
 use vyron_core::{CommandId, Locale, Shortcut};
+
+/// The folder of the copies of the agent, under a name nobody else uses: the
+/// searches skip it by its name, `copies::FOLDER` of `vyron-filesystem`.
+const COPIES: &str = "vyron-agent-copies";
 
 /// Where VYRON keeps its files.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +33,9 @@ pub struct Paths {
     /// The copies of the projects external agents work in, there only while
     /// they do. They stay on this computer too.
     pub agent_copies: PathBuf,
+    /// The copies of the files the agent changes or deletes, to find them
+    /// again. They stay on this computer too.
+    pub copies: PathBuf,
 }
 
 impl Paths {
@@ -39,6 +47,7 @@ impl Paths {
         Some(Paths {
             online: dirs.data_local_dir().join("online"),
             agent_copies: dirs.data_local_dir().join("agent-copies"),
+            copies: dirs.data_local_dir().join(COPIES),
             ..Paths::under(dirs.config_dir(), dirs.data_dir())
         })
     }
@@ -55,6 +64,7 @@ impl Paths {
             history: data.join("history"),
             online: data.join("online"),
             agent_copies: data.join("agent-copies"),
+            copies: data.join(COPIES),
         }
     }
 }
@@ -781,6 +791,10 @@ pub struct Loaded {
     pub problems: Vec<String>,
     /// The files read, in order.
     pub sources: Vec<PathBuf>,
+    /// The file of the user is empty, and their last settings, which are not
+    /// the defaults, are used in its place: they may have wanted the
+    /// defaults, and it is to be said.
+    pub emptied: bool,
 }
 
 const HEADER: &str = "\
@@ -854,15 +868,53 @@ fn merge(base: &mut toml::Table, layer: toml::Table) {
     }
 }
 
-fn read_table(path: &Path) -> Result<Option<toml::Table>, String> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => text
-            .parse::<toml::Table>()
-            .map(Some)
-            .map_err(|e| format!("{}: {}", path.display(), e.message())),
+fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("{}: {e}", path.display())),
     }
+}
+
+fn read_table(path: &Path, bytes: &[u8]) -> Result<toml::Table, String> {
+    let text = std::str::from_utf8(bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    text.parse::<toml::Table>()
+        .map_err(|e| format!("{}: {}", path.display(), e.message()))
+}
+
+/// Keeps the settings of the user, which could be read, beside their file.
+/// They are written by hand too, and many editors write in place: the copy
+/// is a file of its own, never another name of the same one.
+fn keep_last_good(path: &Path, bytes: &[u8]) {
+    // An empty file has nothing to keep: it may be one that was cut.
+    if bytes.trim_ascii().is_empty() {
+        return;
+    }
+    let copy = safe_file::previous_of(path);
+    if std::fs::read(&copy).is_ok_and(|there| there == bytes) {
+        return;
+    }
+    // Another window that writes them keeps them itself.
+    let Ok(_held) = Held::lock(path, std::time::Duration::ZERO) else {
+        return;
+    };
+    let private = How {
+        private: true,
+        previous: false,
+    };
+    // Not worth stopping for: the settings themselves were read.
+    let _ = safe_file::write(&copy, bytes, private, |_| true);
+}
+
+/// `table` with the settings of the user of the last time they could be read.
+fn last_good(path: &Path, table: &toml::Table) -> Option<toml::Table> {
+    let copy = safe_file::previous_of(path);
+    let layer = read_table(&copy, &std::fs::read(&copy).ok()?).ok()?;
+    let mut candidate = table.clone();
+    merge(&mut candidate, layer);
+    let settings: Settings = candidate.try_into().ok()?;
+    // What was out of limits there is not in the file any more: not said.
+    toml::Table::try_from(settings.validated().0).ok()
 }
 
 impl Settings {
@@ -875,10 +927,30 @@ impl Settings {
         }
         let mut problems = Vec::new();
         let mut sources = Vec::new();
+        let mut emptied = false;
         let mut table = toml::Table::try_from(Settings::default()).unwrap_or_default();
         for (i, path) in order.into_iter().enumerate() {
-            match read_table(&path) {
-                Ok(Some(mut layer)) => {
+            let bytes = match read_bytes(&path) {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => continue,
+                Err(problem) => {
+                    problems.push(problem);
+                    continue;
+                }
+            };
+            // Emptied by a disk that was full: they come back with the next
+            // change. Whoever wants the defaults takes the file away, and is
+            // told so.
+            if i == 0
+                && bytes.trim_ascii().is_empty()
+                && let Some(before) = last_good(&path, &table)
+            {
+                emptied = before != table;
+                table = before;
+                continue;
+            }
+            match read_table(&path, &bytes) {
+                Ok(mut layer) => {
                     // A project never chooses where the assistant sends the
                     // code, nor which key goes there.
                     if i > 0 {
@@ -901,14 +973,25 @@ impl Settings {
                     merge(&mut candidate, layer);
                     match candidate.clone().try_into::<Settings>() {
                         Ok(_) => {
+                            if i == 0 {
+                                keep_last_good(&path, &bytes);
+                            }
                             table = candidate;
                             sources.push(path);
+                            continue;
                         }
                         Err(e) => problems.push(format!("{}: {}", path.display(), e.message())),
                     }
                 }
-                Ok(None) => {}
                 Err(problem) => problems.push(problem),
+            }
+            // The file of the user has a problem, which was said: they may be
+            // writing it, and it is left as it is. Until it is corrected, the
+            // settings are those of the last time it could be read.
+            if i == 0
+                && let Some(before) = last_good(&path, &table)
+            {
+                table = before;
             }
         }
         let settings: Settings = table.try_into().unwrap_or_default();
@@ -918,6 +1001,7 @@ impl Settings {
             settings,
             problems,
             sources,
+            emptied,
         }
     }
 
@@ -929,10 +1013,8 @@ impl Settings {
         tidy_floats(&mut mine);
         tidy_floats(&mut base);
         let text = toml::to_string_pretty(&diff(&mine, &base)).map_err(std::io::Error::other)?;
-        if let Some(dir) = paths.settings.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(&paths.settings, format!("{HEADER}{text}"))
+        let text = format!("{HEADER}{text}");
+        safe_file::write_both(&paths.settings, text.as_bytes(), How::default())
     }
 
     /// Writes the file of the user, if it does not exist yet: every setting,
@@ -955,13 +1037,8 @@ impl Settings {
                 }
             })
             .collect();
-        if let Some(dir) = paths.settings.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(
-            &paths.settings,
-            format!("{HEADER}{}\n", commented.join("\n")),
-        )?;
+        let text = format!("{HEADER}{}\n", commented.join("\n"));
+        safe_file::write_both(&paths.settings, text.as_bytes(), How::default())?;
         Ok(true)
     }
 
@@ -1122,7 +1199,11 @@ mod tests {
         assert_eq!(loaded.problems.len(), 1);
         std::fs::write(&paths.settings, "[files]\nauto_save = \"sometimes\"\n").unwrap();
         let loaded = Settings::load(&paths, None);
-        assert_eq!(loaded.settings.files.auto_save, AutoSave::Off);
+        assert_eq!(
+            loaded.settings.files.auto_save,
+            AutoSave::OnFocusChange,
+            "as the last time it could be read"
+        );
         assert_eq!(loaded.problems.len(), 1, "an unknown choice is reported");
     }
 
@@ -1390,5 +1471,82 @@ mod tests {
             .unwrap();
         assert_eq!(save.1.to_string(), "Mod+Alt+W");
         assert!(!shortcuts.iter().any(|(c, _)| *c == CommandId::Quit));
+    }
+
+    #[test]
+    fn a_file_cut_in_place_leaves_the_settings_as_they_were() {
+        let dir = temp("cut");
+        let paths = Paths::under(&dir, &dir);
+        let mut s = Settings::default();
+        s.appearance.theme = "VYRON Light".into();
+        s.appearance.locale = Some(Locale::Es);
+        s.save(&paths).unwrap();
+        // Changed by hand, in place, then read.
+        let mut text = std::fs::read_to_string(&paths.settings).unwrap();
+        text.push_str("\n[editor]\ntab_size = 2\n");
+        std::fs::write(&paths.settings, &text).unwrap();
+        s.editor.tab_size = 2;
+        assert_eq!(Settings::load(&paths, None).settings, s);
+        // The same again, stopped in the middle of a word.
+        let cut = &text[..text.find("Light").unwrap()];
+        std::fs::write(&paths.settings, cut).unwrap();
+        for _ in 0..2 {
+            let loaded = Settings::load(&paths, None);
+            assert_eq!(loaded.settings, s);
+            assert_eq!(loaded.problems.len(), 1, "{:?}", loaded.problems);
+        }
+        assert_eq!(std::fs::read_to_string(&paths.settings).unwrap(), cut);
+        // Emptied: nothing is wrong in it, and nothing is lost.
+        std::fs::write(&paths.settings, "").unwrap();
+        let loaded = Settings::load(&paths, None);
+        assert_eq!((&loaded.settings, loaded.problems.len()), (&s, 0));
+        assert!(loaded.emptied, "it is to be said");
+        // The same for a value of the wrong kind, and for the project, which
+        // has no copy.
+        std::fs::write(&paths.settings, "[editor]\ntab_size = \"wide\"\n").unwrap();
+        assert_eq!(Settings::load(&paths, None).settings, s);
+        std::fs::write(&paths.settings, &text).unwrap();
+        let project = dir.join("project");
+        std::fs::create_dir_all(project.join(".vyron")).unwrap();
+        std::fs::write(project.join(".vyron/settings.toml"), "[editor").unwrap();
+        let loaded = Settings::load(&paths, Some(&project));
+        assert_eq!((loaded.settings, loaded.problems.len()), (s, 1));
+        assert_eq!(
+            std::fs::read_dir(project.join(".vyron")).unwrap().count(),
+            1
+        );
+        // Taken away on purpose: the defaults.
+        std::fs::remove_file(&paths.settings).unwrap();
+        let loaded = Settings::load(&paths, None);
+        assert_eq!(loaded.settings, Settings::default());
+        assert!(!loaded.emptied);
+        // Emptied when they were the defaults already: nothing to say.
+        Settings::default().save(&paths).unwrap();
+        std::fs::write(&paths.settings, "").unwrap();
+        assert!(!Settings::load(&paths, None).emptied);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn settings_kept_elsewhere_by_a_link_stay_a_link() {
+        let dir = temp("link");
+        let paths = Paths::under(&dir, &dir);
+        std::fs::create_dir(dir.join("dotfiles")).unwrap();
+        let real = dir.join("dotfiles/vyron.toml");
+        std::fs::write(&real, "").unwrap();
+        std::os::unix::fs::symlink(&real, &paths.settings).unwrap();
+        let mut s = Settings::default();
+        s.editor.tab_size = 3;
+        s.save(&paths).unwrap();
+        let link = std::fs::symlink_metadata(&paths.settings).unwrap();
+        assert!(link.is_symlink());
+        assert!(
+            std::fs::read_to_string(real)
+                .unwrap()
+                .contains("tab_size = 3")
+        );
+        assert_eq!(Settings::load(&paths, None).settings, s);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

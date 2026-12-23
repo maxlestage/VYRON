@@ -1,0 +1,285 @@
+//! What the person decided of the changes of an agent, done on the disk in
+//! the background: writing what is accepted, undoing the rest. Each file is
+//! copied and flushed more than once; the window does not wait for it.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+use crate::changes::{Fate, FileChange, Note, Rules, Want, act, file_change, keep_before};
+use vyron_agent::review::{Unwritten, Written};
+use vyron_agent::{Change, NotReverted, OnDisk};
+use vyron_filesystem::copies::{Keeper, NotKept};
+use vyron_panel::task::{Ended, Repaint, Task};
+
+/// What is done of a change.
+pub enum Work {
+    /// Its pieces accepted are written.
+    Write {
+        /// Each piece, accepted or not.
+        accepted: Vec<bool>,
+        /// The local history, where the text replaced goes too.
+        history: Option<PathBuf>,
+        /// The person was told that nothing keeps what it replaces, and
+        /// accepted it.
+        told: bool,
+    },
+    /// The file goes back as it was.
+    Undo {
+        /// The file as VYRON left it.
+        left: Option<OnDisk>,
+        /// Even when it changed since: what it holds is then copied first.
+        over: bool,
+    },
+}
+
+/// A change, and what is done of it.
+pub struct Item {
+    /// Its place in the list of the task.
+    pub index: usize,
+    /// The change.
+    pub change: Change,
+    /// What is done of it.
+    pub work: Work,
+    /// The person accepts to lose what the file holds now, if it cannot be
+    /// copied.
+    pub sure: bool,
+}
+
+/// What came of an item.
+enum Became {
+    /// Written: the change as it is now, with its lines.
+    Written(Box<FileChange>),
+    /// Anything else, and what the person is told of it.
+    Fate(Fate, Option<Note>),
+}
+
+/// The files being written, or put back.
+pub struct Writing {
+    task: Task<(), (usize, Became)>,
+    /// Those to read again once it is over.
+    paths: Vec<PathBuf>,
+    /// All the files it is about.
+    on: Vec<PathBuf>,
+}
+
+/// How many of these works are under way, in all the windows of the program:
+/// one goes on when its conversation is closed.
+static AT_WORK: AtomicUsize = AtomicUsize::new(0);
+
+/// Counts a work until it ends, however it ends.
+struct Counted;
+
+impl Counted {
+    fn new() -> Counted {
+        AT_WORK.fetch_add(1, Ordering::SeqCst);
+        Counted
+    }
+}
+
+impl Drop for Counted {
+    fn drop(&mut self) {
+        AT_WORK.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Waits for the files being written: before the program closes.
+pub fn wait(within: Duration) {
+    let start = Instant::now();
+    while AT_WORK.load(Ordering::SeqCst) > 0 && start.elapsed() < within {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Does an item, on the disk.
+fn work(root: &Path, item: &Item, copies: &Keeper) -> Became {
+    match &item.work {
+        Work::Write {
+            accepted,
+            history,
+            told,
+        } => write(root, item, accepted, history.as_deref(), *told, copies),
+        Work::Undo { left, over } => undo(root, item, *left, *over, copies),
+    }
+}
+
+/// Writes the pieces accepted of a change. Unless the person is sure, what
+/// it replaces can be found again: in the copies, or in the local history.
+fn write(
+    root: &Path,
+    item: &Item,
+    accepted: &[bool],
+    history: Option<&Path>,
+    told: bool,
+    copies: &Keeper,
+) -> Became {
+    let change = &item.change;
+    let path = root.join(&change.path);
+    // One that changed since is not written: its text is not the last.
+    let there = (change.before.as_deref())
+        .filter(|before| OnDisk::of(&path).ok() == Some(OnDisk::of_bytes(before)));
+    let in_history =
+        accepted.contains(&true) && there.is_some_and(|b| keep_before(history, &path, b));
+    let write = |sure| vyron_agent::review::write(root, change, accepted, copies, sure);
+    let mut done = write(false);
+    let mut kept = true;
+    if let Err(Unwritten::NotKept(why)) = &done {
+        let nowhere = *why == NotKept::Nowhere;
+        if item.sure || told || (nowhere && in_history) {
+            kept = in_history;
+            done = write(true);
+        } else if nowhere && change.proposed == Some(vyron_agent::Proposed::Deleted) {
+            let note = Note::ShortUndo { deleted: true };
+            return Became::Fate(Fate::Proposed, Some(note));
+        }
+    }
+    match done {
+        Ok(Written::Done(change)) => {
+            let mut written = file_change(root, change);
+            written.is_written(accepted.contains(&false), kept);
+            Became::Written(Box::new(written))
+        }
+        Ok(Written::Nothing) => Became::Fate(Fate::Refused, None),
+        Err(Unwritten::NotKept(why)) => Became::Fate(Fate::NotWritten(why), None),
+        Err(why @ (Unwritten::Moved | Unwritten::Already)) => {
+            Became::Fate(Fate::Failed(why.to_string()), Some(Note::Moved))
+        }
+        // It can be tried again.
+        Err(why @ (Unwritten::Disk(_) | Unwritten::NotText)) => {
+            Became::Fate(Fate::Proposed, Some(Note::NotWritten(why.to_string())))
+        }
+    }
+}
+
+/// Puts a file back as it was. What VYRON wrote in it can go; the work of
+/// somebody since is copied first when `over`, and left alone otherwise.
+fn undo(root: &Path, item: &Item, left: Option<OnDisk>, over: bool, copies: &Keeper) -> Became {
+    let change = &item.change;
+    let path = root.join(&change.path);
+    if !over && (left.is_none() || OnDisk::of(&path).ok() != left) {
+        return Became::Fate(Fate::Open, Some(Note::UndoMoved));
+    }
+    // `left` was read a moment after the writing, or at the end of the task:
+    // somebody may have saved in between. Only the copies know what VYRON
+    // wrote, and what else is there does not go without the person's yes.
+    match vyron_agent::revert(root, change, copies, item.sure) {
+        Ok(()) => Became::Fate(Fate::Undone, None),
+        Err(NotReverted::NotKept(why)) => Became::Fate(Fate::NotUndone(why), None),
+        // It can be tried again.
+        Err(NotReverted::Disk(why)) => Became::Fate(Fate::Open, Some(Note::NotWritten(why))),
+        // Its row says that it cannot be undone.
+        Err(NotReverted::Lost) => Became::Fate(Fate::Open, None),
+    }
+}
+
+/// Does what a click asks of these changes: what it writes, in the
+/// background, is then in `under_way`. One work at a time: nothing is done
+/// while there is one.
+pub fn ask(
+    under_way: &mut Option<Writing>,
+    (root, files): (&Path, &mut [FileChange]),
+    want: &Want,
+    rules: &Rules,
+    copies: &Keeper,
+    ctx: &egui::Context,
+) {
+    if under_way.is_some() {
+        return;
+    }
+    let items = act(files, want, rules);
+    if !items.is_empty() {
+        files.iter_mut().for_each(FileChange::seen);
+        *under_way = Some(Writing::start(root, items, copies, ctx));
+    }
+}
+
+impl Writing {
+    /// Does these items in their order; `ctx` is woken when it is over.
+    pub fn start(root: &Path, items: Vec<Item>, copies: &Keeper, ctx: &egui::Context) -> Writing {
+        let repaint = Repaint::default();
+        let _ = repaint.set(ctx.clone());
+        let (root, copies) = (root.to_path_buf(), copies.clone());
+        let on = items.iter().map(|i| root.join(&i.change.path)).collect();
+        let counted = Counted::new();
+        // It does not look at whether it is told to stop: what the person
+        // accepted is written, all of it.
+        let task = Task::spawn("vyron-agent-writes", &repaint, move |w| {
+            let _counted = counted;
+            for item in items {
+                w.send((item.index, work(&root, &item, &copies)));
+            }
+            copies.rest();
+        });
+        Writing {
+            task,
+            paths: Vec::new(),
+            on,
+        }
+    }
+
+    /// The files being written, or put back.
+    pub fn on(&self) -> &[PathBuf] {
+        &self.on
+    }
+
+    /// Once all of it is over, the files to read again: for one whose
+    /// conversation is gone, where nothing is left to say what came of it.
+    pub fn over(&mut self) -> Option<Vec<PathBuf>> {
+        self.task.poll()?;
+        Some(std::mem::take(&mut self.on))
+    }
+
+    /// Puts what is done in `files`. Once all of it is over, the files to
+    /// read again; `lost` is said of those nothing came of.
+    pub fn poll(
+        &mut self,
+        root: &Path,
+        files: &mut [FileChange],
+        lost: &str,
+    ) -> Option<Vec<PathBuf>> {
+        // Asked first: all it sent is there once it ended.
+        let ended = self.task.poll();
+        for (i, became) in self.task.items() {
+            let Some(file) = files.get_mut(i) else {
+                continue;
+            };
+            use Fate::{NotWritten, Proposed, Refused};
+            if !matches!(became, Became::Fate(Refused | NotWritten(_) | Proposed, _)) {
+                self.paths.push(root.join(file.path()));
+            }
+            match became {
+                Became::Written(change) => *file = *change,
+                Became::Fate(fate, note) => file.became(fate, note),
+            }
+        }
+        let ended = ended?;
+        if ended == Ended::Lost {
+            for file in files.iter_mut().filter(|f| *f.fate() == Fate::Writing) {
+                self.paths.push(root.join(file.path()));
+                file.became(Fate::Failed(lost.to_owned()), None);
+            }
+        }
+        Some(std::mem::take(&mut self.paths))
+    }
+}
+
+/// Waits until these files are written, or put back: for the tests.
+#[cfg(test)]
+pub(crate) fn wait_for(
+    under_way: &mut Option<Writing>,
+    root: &Path,
+    files: &mut [FileChange],
+) -> Vec<PathBuf> {
+    let start = Instant::now();
+    loop {
+        let Some(writing) = under_way else {
+            return Vec::new();
+        };
+        if let Some(paths) = writing.poll(root, files, "lost") {
+            *under_way = None;
+            return paths;
+        }
+        assert!(start.elapsed().as_secs() < 60, "still at work");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}

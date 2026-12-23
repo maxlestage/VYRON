@@ -11,6 +11,7 @@
 
 pub mod api;
 pub mod catalog;
+mod kept;
 pub mod library;
 pub mod manifest;
 pub mod online;

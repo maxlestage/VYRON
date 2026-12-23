@@ -81,6 +81,12 @@ pub trait Host {
     /// The folder of the saves kept on this computer, when the settings
     /// keep them.
     fn history_dir(&self) -> Option<PathBuf>;
+    /// The folder of the copies of what the agent changes, when VYRON keeps
+    /// files.
+    fn copies_dir(&self) -> Option<PathBuf>;
+    /// Where the person wants a file of this name saved, from the project
+    /// when one is open.
+    fn save_place(&mut self, name: &str) -> Option<PathBuf>;
     /// Whether a file is open with changes not saved yet.
     fn is_unsaved(&self, path: &Path) -> bool;
     /// Reads again a file a tool changed on disk, if it is open and

@@ -9,6 +9,7 @@
 //! the free ones included: no provider has to know about tools.
 
 pub mod aside;
+mod before_run;
 pub mod door;
 pub mod external;
 pub mod known;
@@ -21,15 +22,18 @@ pub mod semantic;
 pub mod symbols;
 pub mod tools;
 
+pub use before_run::Copying;
 pub use permit::Permit;
 pub use protocol::{Call, parse, words};
-pub use tools::{Change, OnDisk, Proposed, Workspace, counts, revert};
+pub use tools::{Change, NotReverted, OnDisk, Planned, Proposed, Workspace, counts, revert};
 
+use before_run::{Accepted, allowed};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 use vyron_ai::{Event, Level, Message, Provider, Role};
+use vyron_filesystem::copies::{Copied, Keeper, NotKept};
 
 /// The longest a command runs.
 pub const COMMAND_LIMIT: Duration = Duration::from_secs(120);
@@ -86,6 +90,8 @@ pub struct Task {
     /// What the team wrote down about the project: the entries pinned to a
     /// file come when the agent reads it.
     pub memory: Option<vyron_understand::memory::Memory>,
+    /// Where the files are copied before they are changed or deleted.
+    pub copies: Keeper,
 }
 
 /// An action, for the person.
@@ -117,6 +123,15 @@ pub enum Act {
     Run(String),
     /// Runs the tests: the command.
     Test(String),
+}
+
+/// Why the person is asked before a file is changed or deleted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Why {
+    /// It is private: keys, passwords. A copy of it is kept.
+    Private,
+    /// No copy of it could be kept.
+    NotKept(NotKept),
 }
 
 /// The answer of the person to a command.
@@ -181,13 +196,31 @@ pub enum Update {
     /// What came of it: whether it worked, and what the model is told.
     Result(bool, String),
     /// A command waits for the person: run it?
-    Approve(String),
+    Approve {
+        /// The command.
+        command: String,
+        /// What is said of the copies of the files it may change.
+        copies: Copying,
+    },
+    /// A command always allowed runs, and this has no copy, as the person
+    /// was told when they allowed it.
+    NotCopied(Copying),
     /// A file that runs code (a build script, a manifest, a workflow…)
     /// waits for the person: change it? Its path in the project.
     ApproveFile(String),
     /// A private file (`.env`, a key…) waits for the person: read it, and
     /// send it to the model? Its path in the project.
     ApproveRead(String),
+    /// A file waits for the person before it is changed or deleted: it is
+    /// private, or VYRON could not keep a copy of it. Once, or not at all.
+    ApproveTouch {
+        /// Its path in the project.
+        path: String,
+        /// Whether it is deleted.
+        delete: bool,
+        /// Why it is asked.
+        why: Why,
+    },
     /// A file changed on the disk.
     Changed(PathBuf),
     /// No command and no test runs, for the reason given: said once, and the
@@ -223,7 +256,7 @@ Tools:
 - {{"tool":"hotspots","path":"src/cart.rs"}}, {{"tool":"experts","path":"src/cart.rs"}}, {{"tool":"graph","path":"src/cart.rs"}}, {{"tool":"tests","path":"src/cart.rs"}}, {{"tool":"history","path":"src/cart.rs"}}, {{"tool":"dependencies"}}: what the tools of the project know of a file, or of the project without path: how often it changes, who knows it, what uses it and what it uses, its failing or unstable tests, its last commits, the dependencies and their known flaws. Ask them before changing a file others rely on, and be careful where they warn.
 {semantic}- {{"tool":"edit_file","path":"src/main.rs","old":"the exact text","new":"its replacement"}}: replaces a text found once in the file. Copy old exactly as read_file showed it, without the line numbers, with enough lines to be unique.
 - {{"tool":"write_file","path":"src/new.rs","content":"..."}}: writes a whole file, new or not. For long content, leave content out and put the whole file in a fenced block right after the JSON block.
-- {{"tool":"delete_file","path":"old.txt"}}
+- {{"tool":"delete_file","path":"old.txt"}}: deletes a file. VYRON keeps a copy first. Delete a file only when the task needs it.
 {run}- {{"tool":"finish","summary":"What was done, in a few lines."}}: when the work is done, or cannot be done.
 
 Rules:
@@ -372,6 +405,7 @@ pub fn run(
     mut send: impl FnMut(Update),
 ) {
     let mut ws = Workspace::new(&task.root, &task.exclude);
+    ws.set_copies(task.copies.clone());
     if task.review {
         ws.set_review();
     }
@@ -498,17 +532,66 @@ pub fn run(
         }
         Outcome::OutOfSteps
     };
+    ws.copies().rest();
     send(Update::End(outcome, ws.changes()));
 }
 
-/// Tells that a file changed on the disk: not when it is only proposed.
-fn changed(ws: &Workspace, path: &str, send: &mut impl FnMut(Update)) {
-    if ws.reviewing() {
-        return;
-    }
-    if let Ok((full, _)) = ws.resolve(path) {
+/// Makes a change that was planned: its copy first, then the question when
+/// there is one.
+fn touch(
+    ws: &mut Workspace,
+    planned: Planned,
+    answers: &Receiver<Approval>,
+    cancel: &AtomicBool,
+    send: &mut impl FnMut(Update),
+) -> Result<String, String> {
+    let copied = may_touch(ws, &planned, answers, cancel, send)?;
+    let path = planned.path().to_owned();
+    let done = ws.apply(planned, copied)?;
+    // Not on the disk when it is only proposed.
+    if !ws.reviewing()
+        && let Ok((full, _)) = ws.resolve(&path)
+    {
         send(Update::Changed(full));
     }
+    Ok(done)
+}
+
+/// Copies the file about to be changed or deleted, and asks the person when
+/// that cannot be, or when a private file is deleted. One question at most.
+/// The copy; none in review, and when the person accepts the loss.
+fn may_touch(
+    ws: &Workspace,
+    planned: &Planned,
+    answers: &Receiver<Approval>,
+    cancel: &AtomicBool,
+    send: &mut impl FnMut(Update),
+) -> Result<Option<Copied>, String> {
+    let delete = planned.deletes();
+    let mut path = told_apart(ws, planned.path(), is_private)?;
+    let (copied, why) = match ws.keep(planned) {
+        Ok(Some(copied)) if delete && is_private(&path) => (Some(copied), Why::Private),
+        Ok(copied) => return Ok(copied),
+        Err(why) => (None, Why::NotKept(why)),
+    };
+    if planned.link().is_some() && path != planned.path() {
+        // Only the link goes: the person is told both.
+        path = format!("{} → {path}", planned.path());
+    }
+    send(Update::ApproveTouch { path, delete, why });
+    // There is no « always » here: each file is another loss.
+    let answer = approval(answers, cancel, None);
+    if matches!(answer, Some(Approval::Once | Approval::Always)) {
+        return Ok(copied);
+    }
+    if let Some(copied) = copied {
+        // The file is still there: a second one with the keys serves nobody.
+        ws.copies().give_up(copied);
+    }
+    Err(match answer {
+        Some(_) => tools::not_written(planned.path(), delete),
+        None => "Stopped.".into(),
+    })
 }
 
 /// Does an action.
@@ -594,31 +677,27 @@ fn act(
         }
         "edit_file" => {
             let p = need("path")?;
-            allowed_file(ws, &p, answers, cancel, always, send)?;
             let old = need("old")?;
             let new = call.text("new").unwrap_or("").to_owned();
             send(Update::Act(Act::Edit(p.clone())));
-            let done = ws.edit(&p, &old, &new, call.flag("all"))?;
-            changed(ws, &p, send);
-            Ok(done)
+            allowed_file(ws, &p, answers, cancel, always, send)?;
+            let planned = ws.plan_edit(&p, &old, &new, call.flag("all"))?;
+            touch(ws, planned, answers, cancel, send)
         }
         "write_file" => {
             let p = need("path")?;
             let content = need("content")?;
+            send(Update::Act(Act::Write(p.clone(), !ws.has_file(&p))));
             allowed_file(ws, &p, answers, cancel, always, send)?;
-            let new = !ws.has_file(&p);
-            send(Update::Act(Act::Write(p.clone(), new)));
-            let (done, _) = ws.write(&p, &content)?;
-            changed(ws, &p, send);
-            Ok(done)
+            let planned = ws.plan_write(&p, &content)?;
+            touch(ws, planned, answers, cancel, send)
         }
         "delete_file" => {
             let p = need("path")?;
-            allowed_file(ws, &p, answers, cancel, always, send)?;
             send(Update::Act(Act::Delete(p.clone())));
-            let done = ws.delete(&p)?;
-            changed(ws, &p, send);
-            Ok(done)
+            allowed_file(ws, &p, answers, cancel, always, send)?;
+            let planned = ws.plan_delete(&p)?;
+            touch(ws, planned, answers, cancel, send)
         }
         "run" => {
             let command = need("command")?;
@@ -626,10 +705,11 @@ fn act(
             if ws.reviewing() {
                 return Err("No command runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say what to run once they are written.".into());
             }
-            allowed(&command, answers, cancel, always, send)?;
+            allowed(ws, &command, answers, cancel, always, send)?;
             // The answer took its time: the folder may have changed.
             always.may_start(send)?;
             let out = ws.run(&command, &always.permit, COMMAND_LIMIT, cancel);
+            ws.copies().after_command();
             // The command may have changed any file.
             ws.forget_symbols();
             if out.starts_with("Exit code 0") {
@@ -647,9 +727,11 @@ fn act(
             if ws.reviewing() {
                 return Err("No test runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say which tests to run once they are written.".into());
             }
-            allowed(&command, answers, cancel, always, send)?;
+            allowed(ws, &command, answers, cancel, always, send)?;
             always.may_start(send)?;
-            let (run, text) = ws.run_tests(&command, &always.permit, cancel)?;
+            let ran = ws.run_tests(&command, &always.permit, cancel);
+            ws.copies().after_command();
+            let (run, text) = ran?;
             ws.forget_symbols();
             let passed = !run.results.is_empty()
                 && run.count(vyron_understand::test_radar::Outcome::Failed) == 0;
@@ -665,7 +747,8 @@ fn act(
 /// for every command after it.
 #[derive(Debug)]
 struct Allowed {
-    commands: std::collections::HashSet<String>,
+    /// With what the person knew had no copy.
+    commands: std::collections::HashMap<String, Accepted>,
     files: std::collections::HashSet<String>,
     reads: std::collections::HashSet<String>,
     /// Whether a command may run at all, whatever the person says of it.
@@ -691,33 +774,6 @@ impl Allowed {
     fn hold(&mut self, send: &mut impl FnMut(Update)) {
         if !std::mem::replace(&mut self.said, true) {
             send(Update::Held(self.held));
-        }
-    }
-}
-
-/// Asks the person whether a command runs, unless they always allowed it.
-fn allowed(
-    command: &str,
-    answers: &Receiver<Approval>,
-    cancel: &AtomicBool,
-    always: &mut Allowed,
-    send: &mut impl FnMut(Update),
-) -> Result<(), String> {
-    let key = command.trim().to_owned();
-    if always.commands.contains(&key) {
-        return Ok(());
-    }
-    send(Update::Approve(command.to_owned()));
-    match approval(answers, cancel, Some(&always.permit)) {
-        Some(Approval::Once) => Ok(()),
-        Some(Approval::Always) => {
-            always.commands.insert(key);
-            Ok(())
-        }
-        Some(Approval::Refused) => Err("The person refused to run this command. Do not ask for it again: go on without it, or finish.".into()),
-        None => {
-            always.may_start(send)?;
-            Err("Stopped.".into())
         }
     }
 }

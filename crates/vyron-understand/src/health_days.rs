@@ -4,6 +4,7 @@
 //! that get worse. All of it stays on this computer.
 
 use crate::health::{Health, Kind};
+use crate::lines::{self, Line};
 use jiff::ToSpan;
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
@@ -254,14 +255,8 @@ impl Days {
 
     /// The days kept, oldest first.
     pub fn read(&self) -> std::io::Result<Vec<Day>> {
-        let text = match std::fs::read_to_string(&self.file) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-            text => text?,
-        };
-        let mut days: Vec<Day> = text
-            .lines()
-            .filter_map(|l| serde_json::from_str(l).ok())
-            .collect();
+        let lines = lines::read(&self.file)?;
+        let mut days: Vec<Day> = lines.into_iter().filter_map(|line| line.says).collect();
         days.sort_by_key(|d| d.day);
         Ok(days)
     }
@@ -269,20 +264,13 @@ impl Days {
     /// Keeps a day, in the place of what was read before in the same day.
     pub fn keep(&self, day: &Day) -> std::io::Result<()> {
         // A file that cannot be read is left alone, not started again.
-        let mut days = self.read()?;
-        days.retain(|d| d.day != day.day);
-        days.push(day.clone());
-        days.sort_by_key(|d| d.day);
-        let skip = days.len().saturating_sub(MOST_DAYS);
-        let mut text = String::new();
-        for d in &days[skip..] {
-            text.push_str(&serde_json::to_string(d).map_err(std::io::Error::other)?);
-            text.push('\n');
-        }
-        if let Some(dir) = self.file.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        vyron_filesystem::write_atomic(&self.file, text.as_bytes())
+        let mut days = lines::read::<Day>(&self.file)?;
+        days.retain(|line| line.says.as_ref().is_none_or(|d| d.day != day.day));
+        // They are in order; a line that is not understood stays in its place.
+        let later = |line: &Line<Day>| line.says.as_ref().is_some_and(|d| d.day > day.day);
+        let at = days.iter().position(later).unwrap_or(days.len());
+        days.insert(at, Line::new(day.clone())?);
+        lines::write(&self.file, &days, MOST_DAYS)
     }
 }
 
@@ -453,6 +441,8 @@ mod tests {
             days.keep(&day(ago, 10, Vec::new())).unwrap();
         }
         assert_eq!(days.read().unwrap().len(), MOST_DAYS);
+        let text = std::fs::read_to_string(&days.file).unwrap();
+        assert!(text.starts_with("{\"day\":\"20\n"), "the cut line stays");
 
         // A file that cannot be read is not written over.
         std::fs::write(&days.file, [0xff, 0xfe, 0x00]).unwrap();

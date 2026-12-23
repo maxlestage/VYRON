@@ -6,6 +6,7 @@
 //! behind the back of VYRON, or put there without being installed: it is
 //! turned off and runs no more until it is installed again.
 
+use crate::kept::{self, Found, Held};
 use crate::manifest::{MANIFEST, Manifest, ManifestError};
 use crate::sandbox::{Outcome, Reply, Request, RunError, Sandbox};
 use serde::{Deserialize, Serialize};
@@ -197,6 +198,16 @@ struct State {
     installed: BTreeMap<String, Fingerprints>,
 }
 
+impl State {
+    /// Turns an extension on or off.
+    fn turn(&mut self, id: &str, on: bool) {
+        self.disabled.retain(|off| off != id);
+        if !on {
+            self.disabled.push(id.to_owned());
+        }
+    }
+}
+
 /// The fingerprints of the files of an extension.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Fingerprints {
@@ -222,8 +233,16 @@ pub struct Library {
     pub list: Vec<Installed>,
     /// The folders that hold no extension VYRON can run, and why.
     pub broken: Vec<(String, String)>,
+    /// What is turned off was read from the copy of its file, which was
+    /// damaged.
+    pub from_previous: bool,
     /// The fingerprints of what was installed.
     installed: BTreeMap<String, Fingerprints>,
+}
+
+/// Reads the file of what is turned off.
+fn parse(bytes: &[u8]) -> Option<State> {
+    toml::from_slice(bytes).ok()
 }
 
 impl Library {
@@ -234,12 +253,21 @@ impl Library {
             sandbox: Sandbox::new(),
             list: Vec::new(),
             broken: Vec::new(),
+            from_previous: false,
             installed: BTreeMap::new(),
         };
-        let state: State = std::fs::read_to_string(folder.join(STATE))
-            .ok()
-            .and_then(|text| toml::from_str(&text).ok())
-            .unwrap_or_default();
+        let file = folder.join(STATE);
+        // Another window does not write it while it is read.
+        let held = file.exists().then(|| Held::lock(&file));
+        let state = match kept::read(&file, parse) {
+            Found::Good(state) => state,
+            Found::Previous(state) => {
+                library.from_previous = true;
+                state
+            }
+            Found::Missing | Found::Damaged | Found::Unreadable(_) => State::default(),
+        };
+        drop(held);
         let Ok(entries) = std::fs::read_dir(folder) else {
             return library;
         };
@@ -357,7 +385,11 @@ impl Library {
         self.installed.insert(id.clone(), prints);
         self.broken.retain(|(name, _)| name != id);
         self.sort();
-        self.save_state()?;
+        let prints = self.installed.get(id).cloned().unwrap_or_default();
+        self.save_state(|state| {
+            state.installed.insert(id.clone(), prints);
+            state.turn(id, enabled);
+        })?;
         Ok(change)
     }
 
@@ -370,7 +402,10 @@ impl Library {
             .map_err(|e| InstallError::Disk(e.to_string()))?;
         self.list.remove(at);
         self.installed.remove(id);
-        self.save_state()
+        self.save_state(|state| {
+            state.installed.remove(id);
+            state.turn(id, true);
+        })
     }
 
     /// Turns an extension on or off; one that was modified stays off.
@@ -378,22 +413,32 @@ impl Library {
         if let Some(e) = self.list.iter_mut().find(|e| e.manifest.id == id) {
             e.enabled = enabled && !e.modified;
         }
-        self.save_state()
+        let on = self.get(id).is_none_or(|e| e.enabled);
+        self.save_state(|state| state.turn(id, on))
     }
 
-    fn save_state(&self) -> Result<(), InstallError> {
-        let state = State {
-            disabled: self
-                .list
-                .iter()
-                .filter(|e| !e.enabled)
-                .map(|e| e.manifest.id.clone())
-                .collect(),
-            installed: self.installed.clone(),
+    /// Writes what is turned off and what was installed, with a change made
+    /// to the file as it is now: another window may have turned one off
+    /// since. What is off here stays off there.
+    fn save_state(&self, change: impl FnOnce(&mut State)) -> Result<(), InstallError> {
+        let disk = |e: std::io::Error| InstallError::Disk(e.to_string());
+        std::fs::create_dir_all(&self.folder).map_err(disk)?;
+        let file = self.folder.join(STATE);
+        // Worth keeping even if another window is stuck.
+        let _held = Held::lock(&file);
+        let mut state = match kept::read(&file, parse) {
+            Found::Good(state) | Found::Previous(state) => state,
+            Found::Unreadable(e) => return Err(disk(e)),
+            Found::Missing | Found::Damaged => State {
+                disabled: Vec::new(),
+                installed: self.installed.clone(),
+            },
         };
-        std::fs::create_dir_all(&self.folder)
-            .and_then(|()| toml::to_string(&state).map_err(std::io::Error::other))
-            .and_then(|text| std::fs::write(self.folder.join(STATE), text))
-            .map_err(|e| InstallError::Disk(e.to_string()))
+        for off in self.list.iter().filter(|e| !e.enabled) {
+            state.turn(&off.manifest.id, false);
+        }
+        change(&mut state);
+        let text = toml::to_string(&state).map_err(|e| InstallError::Disk(e.to_string()))?;
+        kept::write(&file, text.as_bytes()).map_err(disk)
     }
 }

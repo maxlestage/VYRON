@@ -142,7 +142,7 @@ impl TestRadarState {
             state.command = state.found.first().cloned().unwrap_or_default();
             let runs = self
                 .test_history(host)
-                .map(|h| h.read())
+                .and_then(|h| h.read().ok())
                 .unwrap_or_default();
             if let Some(last) = runs.last()
                 && !last.command.is_empty()
@@ -950,7 +950,7 @@ mod tests {
 
         stage.click("Run the tests");
         stage.wait(|p| !p.view.running());
-        assert_eq!(history.read().len(), 4, "the run is kept");
+        assert_eq!(history.read().unwrap().len(), 4, "the run is kept");
         stage.assert_shows(&["4 tests · 4 runs kept", "just broke", "flaky"]);
         let texts = stage.texts().join("\n");
         assert!(
@@ -1041,9 +1041,9 @@ mod tests {
         stage.view().run_tests(&mut Fake::on(&first.0));
         go_to(&mut stage, &second);
         stage.wait(|p| !p.view.running());
-        assert_eq!(of(&second).read(), []);
+        assert_eq!(of(&second).read().unwrap(), []);
         stage.assert_hides(&["runs kept", "test_of_a"]);
-        let kept = of(&first).read();
+        let kept = of(&first).read().unwrap();
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].command, "echo tests/test_a.py::test_of_a PASSED");
 

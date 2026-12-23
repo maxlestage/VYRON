@@ -445,6 +445,7 @@ impl Domain {
             | CommandId::NextTab
             | CommandId::PreviousTab => Domain::Tabs,
             CommandId::ShowTimeline
+            | CommandId::ShowAgentFiles
             | CommandId::ShowDependencies
             | CommandId::ShowRadar
             | CommandId::ShowGraph

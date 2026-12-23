@@ -5,6 +5,8 @@ use crate::text::{self, Decoded};
 use std::fmt;
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use vyron_core::safe_file;
 
 /// Why a file could not be opened as text.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,8 +62,35 @@ pub fn read_bytes(path: &Path, limit: u64) -> Result<Vec<u8>, ReadError> {
 
 /// Writes a file atomically: the bytes go into a file beside it, which then
 /// takes its place. A crash or a full disk never leaves half a file. The
-/// permissions of the file it replaces are kept.
+/// permissions of the file it replaces are kept, and a link stays a link:
+/// the file it leads to is the one written. A link to nothing is replaced.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_atomic_as(path, bytes, None)
+}
+
+/// As [`write_atomic`], with these permissions on Unix, those the file had
+/// before it was deleted.
+pub fn write_atomic_as(path: &Path, bytes: &[u8], mode: Option<u32>) -> std::io::Result<()> {
+    // Nothing can say where a link to nothing would make a file: the checks
+    // of a path (a link out of the project) look at what is there.
+    if path.exists() {
+        replace_atomic_as(&safe_file::real(path), bytes, mode)
+    } else {
+        replace_atomic_as(path, bytes, mode)
+    }
+}
+
+/// As [`write_atomic`], but a link is replaced, and the file it leads to is
+/// left alone.
+pub fn replace_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    replace_atomic_as(path, bytes, None)
+}
+
+/// As [`replace_atomic`], with these permissions on Unix.
+#[cfg_attr(not(unix), allow(unused_variables))]
+pub fn replace_atomic_as(path: &Path, bytes: &[u8], mode: Option<u32>) -> std::io::Result<()> {
+    // Two threads can write the same file: each has its own beside it.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = path
         .parent()
         .filter(|d| !d.as_os_str().is_empty())
@@ -70,18 +99,33 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         .file_name()
         .ok_or_else(|| std::io::Error::other("the path names no file"))?;
     let temp = dir.join(format!(
-        ".{}.{}.vyron-tmp",
+        ".{}.{}-{}.vyron-tmp",
         name.to_string_lossy(),
-        std::process::id()
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let result = (|| {
-        let mut file = std::fs::File::create(&temp)?;
+        // Those of a folder are not for a file: a link to one is replaced.
+        let before = std::fs::metadata(path).ok().filter(|m| m.is_file());
+        // Left by a VYRON that had the same number.
+        let _ = std::fs::remove_file(&temp);
+        // Private until it has the permissions of the file it replaces: what
+        // is not for everybody is not shown, even for a moment.
+        let mut file = safe_file::create(&temp, before.is_some() || mode.is_some())?;
         file.write_all(bytes)?;
         file.sync_all()?;
-        if let Ok(meta) = std::fs::metadata(path) {
+        drop(file);
+        if let Some(meta) = before {
             std::fs::set_permissions(&temp, meta.permissions())?;
         }
-        std::fs::rename(&temp, path)
+        #[cfg(unix)]
+        if let Some(mode) = mode {
+            use std::os::unix::fs::PermissionsExt;
+            // Not those that run a program as somebody else.
+            let mode = std::fs::Permissions::from_mode(mode & 0o777);
+            std::fs::set_permissions(&temp, mode)?;
+        }
+        safe_file::rename(&temp, path)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&temp);
@@ -152,5 +196,51 @@ mod tests {
             std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
             0o755
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_stays_a_link() {
+        let dir = temp_dir("link");
+        let (real, link) = (dir.join("real.txt"), dir.join("link.txt"));
+        std::fs::write(&real, "one").unwrap();
+        std::os::unix::fs::symlink("real.txt", &link).unwrap();
+        write_atomic(&link, b"two").unwrap();
+        assert!(std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(std::fs::read(&real).unwrap(), b"two");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        // Unless it leads to nothing, or is itself to be replaced.
+        std::fs::remove_file(&real).unwrap();
+        write_atomic(&link, b"three").unwrap();
+        assert!(!std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert!(!real.exists());
+        std::fs::write(&real, "one").unwrap();
+        std::fs::remove_file(&link).unwrap();
+        std::os::unix::fs::symlink("real.txt", &link).unwrap();
+        replace_atomic(&link, b"four").unwrap();
+        assert_eq!(std::fs::read(&real).unwrap(), b"one");
+        assert_eq!(std::fs::read(&link).unwrap(), b"four");
+    }
+
+    #[test]
+    fn two_threads_can_write_the_same_file() {
+        let dir = temp_dir("threads");
+        let file = dir.join("same.txt");
+        std::thread::scope(|scope| {
+            for letter in *b"abcd" {
+                let file = &file;
+                scope.spawn(move || {
+                    for _ in 0..10 {
+                        // Windows can refuse a file asked too often.
+                        let done = write_atomic(file, &[letter; 20_000]);
+                        assert!(done.is_ok() || cfg!(windows), "{done:?}");
+                    }
+                });
+            }
+        });
+        let bytes = std::fs::read(&file).unwrap();
+        assert_eq!(bytes.len(), 20_000);
+        assert!(bytes.iter().all(|b| *b == bytes[0]), "one of them, whole");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
     }
 }

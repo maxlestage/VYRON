@@ -645,6 +645,65 @@ fn ollama_models_are_downloaded_and_removed_from_the_panel() {
     }
 }
 
+/// Where VYRON keeps its files: the agent copies there what it changes.
+fn with_a_place() -> Options {
+    let data = temp("agent-data");
+    Options {
+        paths: Some(vyron_settings::Paths::under(&data, &data)),
+        ..Options::default()
+    }
+}
+
+/// With nowhere to keep a copy, the person is asked before a file is lost.
+#[test]
+fn a_file_the_agent_cannot_copy_is_deleted_only_with_a_yes() {
+    let dir = temp("agent-no-copy");
+    std::fs::create_dir_all(dir.join("docs")).unwrap();
+    for name in ["docs/notes.txt", "docs/old.txt"] {
+        std::fs::write(dir.join(name), "mine\n").unwrap();
+    }
+    let endpoint = script_server(vec![
+        "```json\n{\"tool\":\"delete_file\",\"path\":\"docs/notes.txt\"}\n```",
+        "```json\n{\"tool\":\"delete_file\",\"path\":\"docs/old.txt\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"All tidy.\"}\n```",
+    ]);
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::AskAgent);
+    h.run();
+    h.run();
+    h.event(Event::Text("Tidy up".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    let asks = "VYRON has no folder for its data here. Without a copy, it may be lost for good:";
+    wait_for(&mut h, asks);
+    h.get_by_label("docs/notes.txt");
+    assert!(h.query_by_label_contains("Always").is_none());
+    h.get_by_label("Refuse").click();
+    // The next question, not the one just answered.
+    wait_for(&mut h, "Deletes docs/old.txt");
+    wait_for(&mut h, asks);
+    assert!(dir.join("docs/notes.txt").exists() && dir.join("docs/old.txt").exists());
+    h.get_by_label("docs/old.txt");
+    h.get_by_label_contains("Allow").click();
+    wait_for(&mut h, "All tidy.");
+    assert!(dir.join("docs/notes.txt").exists() && !dir.join("docs/old.txt").exists());
+
+    // It is still in memory: it comes back while VYRON is open.
+    h.run();
+    h.get_by_label_contains("Undo all").click();
+    h.step();
+    settle(&mut h);
+    let back = std::fs::read_to_string(dir.join("docs/old.txt")).unwrap();
+    assert_eq!(back, "mine\n");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn the_agent_changes_the_project_runs_what_is_allowed_and_undoes_it() {
     let dir = temp("agent");
@@ -657,7 +716,7 @@ fn the_agent_changes_the_project_runs_what_is_allowed_and_undoes_it() {
         "I check.\n```json\n{\"tool\":\"run\",\"command\":\"echo checked\"}\n```",
         "```json\n{\"tool\":\"finish\",\"summary\":\"Fixed **add**.\"}\n```",
     ]);
-    let mut h = harness(Options::default(), vec![]);
+    let mut h = harness(with_a_place(), vec![]);
     h.state_mut().change_settings(|s| {
         s.ai.provider = "custom".into();
         s.ai.addresses.insert("custom".into(), endpoint);
@@ -701,8 +760,8 @@ fn the_agent_changes_the_project_runs_what_is_allowed_and_undoes_it() {
     h.run();
     h.get(egui_kittest::kittest::by().label_contains("Undo all"))
         .click();
-    h.run();
-    h.run();
+    h.step();
+    settle(&mut h);
     assert_eq!(
         std::fs::read_to_string(dir.join("src/lib.rs")).unwrap(),
         before
@@ -732,7 +791,7 @@ fn the_agent_shows_the_proof_of_its_fix_before_and_after() {
         "Now.\n```json\n{\"tool\":\"run_tests\",\"command\":\"sh check.sh\"}\n```",
         "```json\n{\"tool\":\"finish\",\"summary\":\"Fixed add, proved by its test.\"}\n```",
     ]);
-    let mut h = harness(Options::default(), vec![]);
+    let mut h = harness(with_a_place(), vec![]);
     h.state_mut().change_settings(|s| {
         s.ai.provider = "custom".into();
         s.ai.addresses.insert("custom".into(), endpoint);
@@ -777,7 +836,7 @@ fn a_file_that_runs_code_is_not_written_without_the_person() {
         "A build script.\n```json\n{\"tool\":\"write_file\",\"path\":\"build.rs\",\"content\":\"fn main() {}\\n\"}\n```",
         "```json\n{\"tool\":\"finish\",\"summary\":\"Left the build alone.\"}\n```",
     ]);
-    let mut h = harness(Options::default(), vec![]);
+    let mut h = harness(with_a_place(), vec![]);
     h.state_mut().change_settings(|s| {
         s.ai.provider = "custom".into();
         s.ai.addresses.insert("custom".into(), endpoint);
@@ -813,7 +872,7 @@ fn in_review_the_agent_proposes_and_only_the_pieces_accepted_are_written() {
         "A note.\n```json\n{\"tool\":\"write_file\",\"path\":\"NOTES.md\",\"content\":\"Fixed.\\n\"}\n```",
         "```json\n{\"tool\":\"finish\",\"summary\":\"Proposed the fixes.\"}\n```",
     ]);
-    let mut h = harness(Options::default(), vec![]);
+    let mut h = harness(with_a_place(), vec![]);
     h.state_mut().change_settings(|s| {
         s.ai.provider = "custom".into();
         s.ai.addresses.insert("custom".into(), endpoint);
@@ -855,8 +914,8 @@ fn in_review_the_agent_proposes_and_only_the_pieces_accepted_are_written() {
         vyron_ui::icons::CHECK
     ))
     .click_accesskit();
-    h.run();
-    h.run();
+    h.step();
+    settle(&mut h);
     let fixed = before.replacen("    a - b", "    a + b", 1);
     assert_eq!(
         std::fs::read_to_string(dir.join("src/lib.rs")).unwrap(),
@@ -872,8 +931,8 @@ fn in_review_the_agent_proposes_and_only_the_pieces_accepted_are_written() {
     // Once written, all of it is undone in one click.
     h.get(egui_kittest::kittest::by().label_contains("Undo all"))
         .click();
-    h.run();
-    h.run();
+    h.step();
+    settle(&mut h);
     assert_eq!(
         std::fs::read_to_string(dir.join("src/lib.rs")).unwrap(),
         before

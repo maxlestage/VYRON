@@ -1,0 +1,7 @@
+version = 1
+url = "file:///home/nora/shop.git"
+kind = "other"
+branch = "main"
+default_branch = "main"
+folder = "shop"
+local = true

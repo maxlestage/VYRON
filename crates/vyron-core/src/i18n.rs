@@ -104,7 +104,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 389],
+    pub commands: [&'static str; 390],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -6543,6 +6543,11 @@ pub struct Strings {
     pub xa_leave_run: &'static str,
     /// External agent, before leaving it: how many changes nobody looked at.
     pub xa_leave_review: &'static str,
+    /// An agent, before leaving it: how many files were not written, or not
+    /// put back, as the person asked.
+    pub xa_leave_missed: &'static str,
+    /// A document not saved: its file is being written for an agent.
+    pub xa_save_later: &'static str,
     /// External agent, before leaving it: the button that loses its work.
     pub xa_leave_go: &'static str,
     /// External agent, before leaving it: the button that goes back to it.
@@ -7578,6 +7583,135 @@ pub struct Strings {
     /// Accounts of online projects: the guide of the online projects.
     pub ac_guide: &'static str,
     // End of online projects.
+    // ── What VYRON keeps ──────────────────────────────────────────────────
+    /// Files VYRON keeps: The state was read from the copy before it.
+    pub sf_state_previous: &'static str,
+    /// Files VYRON keeps: Neither the state nor its copy can be read: where the damaged file is.
+    pub sf_state_lost: &'static str,
+    /// Files VYRON keeps: A newer VYRON wrote the state.
+    pub sf_state_newer: &'static str,
+    /// Files VYRON keeps: The system does not let the state be read.
+    pub sf_state_closed: &'static str,
+    /// Files VYRON keeps: The state cannot be written: its file.
+    pub sf_state_not_saved: &'static str,
+    /// Files VYRON keeps: The settings file has an error: a change is not written.
+    pub sf_settings_not_saved: &'static str,
+    /// Files VYRON keeps: The settings file was empty. The place is that of the file.
+    pub sf_settings_empty: &'static str,
+    /// Files VYRON keeps: The file of the keys cannot be read: where it is now.
+    pub sf_keys_lost: &'static str,
+    /// Files VYRON keeps: The list of the folders refused cannot be read.
+    pub sf_refused_lost: &'static str,
+    /// Files VYRON keeps: The list of the extensions was read from the copy before it.
+    pub sf_extensions_previous: &'static str,
+    /// Files VYRON keeps: Some documents kept aside cannot be read: where they are now.
+    pub sf_unsaved_lost: &'static str,
+    /// Files VYRON keeps: Closes the messages.
+    pub sf_got_it: &'static str,
+    /// Files VYRON keeps: A file of a project was written by a newer VYRON.
+    pub sf_newer_file: &'static str,
+    /// Files the agent touched: A change that cannot be undone, in the place of its button.
+    pub fk_no_undo: &'static str,
+    /// Files the agent touched: Writes a change though what it replaces has no copy.
+    pub fk_write_anyway: &'static str,
+    /// Files the agent touched: A change not undone: what the file holds now has no copy.
+    pub fk_undo_not_kept: &'static str,
+    /// Files the agent touched: Undoes it all the same.
+    pub fk_undo_anyway: &'static str,
+    /// Files the agent touched: The agent asks to delete a private file, whose copy is kept.
+    pub fk_ask_private: &'static str,
+    /// Files the agent touched: The agent asks to delete a file that has no copy: why ({}).
+    pub fk_ask_delete: &'static str,
+    /// Files the agent touched: The agent asks to change a file that has no copy: why ({}).
+    pub fk_ask_change: &'static str,
+    /// Files the agent touched: Why a file has no copy: too large.
+    pub fk_why_large: &'static str,
+    /// Files the agent touched: Why a file has no copy: no room left for the copies.
+    pub fk_why_full: &'static str,
+    /// Files the agent touched: Why a file has no copy: another program writes it.
+    pub fk_why_changing: &'static str,
+    /// Files the agent touched: Why a file has no copy: it cannot be read.
+    pub fk_why_unreadable: &'static str,
+    /// Files the agent touched: Why a file has no copy: a pipe, a device.
+    pub fk_why_not_file: &'static str,
+    /// Files the agent touched: Why a file has no copy: the disk said no, and why ({}).
+    pub fk_why_disk: &'static str,
+    /// Files the agent touched: Why a file has no copy: VYRON keeps nothing on this computer.
+    pub fk_why_nowhere: &'static str,
+    /// Files the agent touched: The title of the window.
+    pub fk_title: &'static str,
+    /// Files the agent touched: What is kept, under the title.
+    pub fk_intro: &'static str,
+    /// Files the agent touched: The search field.
+    pub fk_search: &'static str,
+    /// Files the agent touched: The copies of the folder open.
+    pub fk_here: &'static str,
+    /// Files the agent touched: The copies of the other folders.
+    pub fk_elsewhere: &'static str,
+    /// Files the agent touched: Nothing to find in this folder.
+    pub fk_empty: &'static str,
+    /// Files the agent touched: There are copies, and nothing left to put back.
+    pub fk_as_before: &'static str,
+    /// Files the agent touched: The copies, or some of them, could not be read.
+    pub fk_unread: &'static str,
+    /// Files the agent touched: The copies are being read.
+    pub fk_loading: &'static str,
+    /// Files the agent touched: What the agent did to a file: deleted.
+    pub fk_deleted: &'static str,
+    /// Files the agent touched: What the agent did to a file: changed.
+    pub fk_changed: &'static str,
+    /// Files the agent touched: What the agent did to a file: made, there is nothing to put back.
+    pub fk_made: &'static str,
+    /// Files the agent touched: What was done to a file: a command of the agent touched it.
+    pub fk_by_command: &'static str,
+    /// Files the agent touched: What was done to a file: it was copied, nobody knows what came next.
+    pub fk_perhaps: &'static str,
+    /// Files the agent touched: What was done to a file: it was replaced when another one was put back.
+    pub fk_replaced: &'static str,
+    /// Files the agent touched: Puts a file back in the project.
+    pub fk_put_back: &'static str,
+    /// Files the agent touched: Opens the text of a copy in a new tab.
+    pub fk_look: &'static str,
+    /// Files the agent touched: Saves a copy in a place the person picks.
+    pub fk_save_as: &'static str,
+    /// Files the agent touched: Asked before a file that changed ({}) is replaced by its copy.
+    pub fk_replace: &'static str,
+    /// Files the agent touched: Asked before a copy of another project ({}) goes in the folder open.
+    pub fk_other_folder: &'static str,
+    /// Files the agent touched: No folder is open to put a file back in.
+    pub fk_no_folder: &'static str,
+    /// Files the agent touched: A file ({}) is open with changes not saved: it is not replaced.
+    pub fk_unsaved: &'static str,
+    /// Files the agent touched: The place of a copy ({}) is not in the folder open.
+    pub fk_outside: &'static str,
+    /// Files the agent touched: A file ({}) was put back.
+    pub fk_done: &'static str,
+    /// Files the agent touched: A file ({}) was not put back: why ({}).
+    pub fk_not_done: &'static str,
+    /// Files the agent touched: The bytes of a copy are not the ones that were kept.
+    pub fk_damaged: &'static str,
+    /// Files the agent touched: Copies written by a newer VYRON.
+    pub fk_newer: &'static str,
+    /// Files the agent touched: The space the copies shown take ({}).
+    pub fk_room: &'static str,
+    /// Files the agent touched: Deletes copies.
+    pub fk_forget: &'static str,
+    /// Files the agent touched: Asked before copies are deleted.
+    pub fk_forget_sure: &'static str,
+    /// Files the agent touched: The copies of a task at work are deleted when it is done.
+    pub fk_forget_later: &'static str,
+    /// Files the agent touched: Under the files of a task, opens the window of the copies.
+    pub fk_find_again: &'static str,
+    /// Files the agent touched: Under a command that waits for a yes: what is copied first.
+    pub fk_command: &'static str,
+    /// Files the agent touched: Under a command that waits for a yes: what is not copied ({}).
+    pub fk_command_not: &'static str,
+    /// Files the agent touched: The last of the names not copied: how many more files ({}).
+    pub fk_beyond: &'static str,
+    /// Files the agent touched: Asked after a yes, when files ({}) could not be copied, and why ({}).
+    pub fk_command_failed: &'static str,
+    /// Files the agent touched: Under a command that waits for a yes: nothing can be copied.
+    pub fk_command_unknown: &'static str,
 }
 
 impl Strings {

@@ -98,6 +98,7 @@ fn file_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
         CommandId::ToggleAutoSave,
         CommandId::RevertFile,
         CommandId::ShowTimeline,
+        CommandId::ShowAgentFiles,
         CommandId::CopyRelativePath,
         CommandId::CopyPathAndLine,
     ] {
@@ -423,6 +424,7 @@ fn understand_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
     }
     ui.separator();
     item(ui, wb, t, CommandId::AskAgent);
+    item(ui, wb, t, CommandId::ShowAgentFiles);
 }
 
 /// The tools of VYRON, and its AI.

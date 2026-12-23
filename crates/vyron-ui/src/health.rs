@@ -111,7 +111,7 @@ impl Workbench {
         // Read without Git, the score of a folder not trusted is not its own.
         let whole = !self.app.restricted;
         self.understand.health.job = Some(Task::spawn("vyron-health", &self.repaint, move |w| {
-            let runs = history.map(|h| h.read()).unwrap_or_default();
+            let runs = history.and_then(|h| h.read().ok()).unwrap_or_default();
             let health = vyron_understand::health::scan(
                 &root,
                 &exclude,

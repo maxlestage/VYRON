@@ -123,7 +123,7 @@ fr = typographie.francais({
   ]
   ia_eyebrow: "Intelligence artificielle"
   ia_titre: "Une IA puissante. Jamais obligatoire."
-  ia_lead: "Un assistant qui lit vos fichiers, explique, corrige et teste. Des modifications par l'IA, à accepter ou refuser. Un agent qui mène une tâche seul : chaque commande attend votre accord, et chaque changement se garde ou s'annule avant de fermer VYRON."
+  ia_lead: "Un assistant qui lit vos fichiers, explique, corrige et teste. Des modifications par l'IA, à accepter ou refuser. Un agent qui mène une tâche seul : chaque commande attend votre accord, et chaque fichier qu'il change ou efface se retrouve pendant 30 jours."
   ia_fonctions: ["Suggestions en écrivant (Tab)" "Explication du code" "Correction d'erreurs" "Modifier avec l'IA (Ctrl+Maj+I)" "Différences à accepter ou refuser" "Agent autonome" "Commandes soumises à votre accord" "Chaque changement annulable" "Tokens et prix de chaque réponse" "Modèles Ollama téléchargés depuis VYRON"]
   ia_fournisseurs: "Votre fournisseur, votre modèle"
   ia_autres: "et bien d'autres"
@@ -674,7 +674,7 @@ en = {
   ]
   ia_eyebrow: "Artificial intelligence"
   ia_titre: "Powerful AI. Never mandatory."
-  ia_lead: "An assistant that reads your files, explains, fixes and tests. Edits by the AI, to accept or reject. An agent that carries out a task on its own: every command waits for your approval, and every change can be kept or undone before you close VYRON."
+  ia_lead: "An assistant that reads your files, explains, fixes and tests. Edits by the AI, to accept or reject. An agent that carries out a task on its own: every command waits for your approval, and every file it changes or deletes can be found again for 30 days."
   ia_fonctions: ["Suggestions as you type (Tab)" "Code explanation" "Error fixing" "Edit with AI (Ctrl+Shift+I)" "Diffs to accept or reject" "Autonomous agent" "Commands wait for your approval" "Every change can be undone" "Tokens and price of every answer" "Ollama models downloaded from VYRON"]
   ia_fournisseurs: "Your provider, your model"
   ia_autres: "and many more"
@@ -1225,7 +1225,7 @@ es = {
   ]
   ia_eyebrow: "Inteligencia artificial"
   ia_titre: "Una IA potente. Nunca obligatoria."
-  ia_lead: "Un asistente que lee tus archivos, explica, corrige y prueba. Cambios hechos por la IA, para aceptar o rechazar. Un agente que lleva a cabo una tarea solo: cada comando espera tu permiso, y cada cambio se conserva o se deshace antes de cerrar VYRON."
+  ia_lead: "Un asistente que lee tus archivos, explica, corrige y prueba. Cambios hechos por la IA, para aceptar o rechazar. Un agente que lleva a cabo una tarea solo: cada comando espera tu permiso, y cada archivo que cambia o elimina se puede recuperar durante 30 días."
   ia_fonctions: ["Sugerencias al escribir (Tab)" "Explicación del código" "Corrección de errores" "Modificar con la IA (Ctrl+Mayús+I)" "Diferencias para aceptar o rechazar" "Agente autónomo" "Comandos con tu permiso" "Cada cambio se puede deshacer" "Tokens y precio de cada respuesta" "Modelos de Ollama descargados desde VYRON"]
   ia_fournisseurs: "Tu proveedor, tu modelo"
   ia_autres: "y muchos más"

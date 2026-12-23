@@ -25,6 +25,7 @@ use vyron_agent::external::{
 };
 use vyron_agent::review::{self, Written};
 use vyron_agent::{Approval, Change, Permit, Proposed};
+use vyron_filesystem::copies::{self, Copies, Keeper};
 
 /// A project, a place for its copies and a folder for the agent to write
 /// what it saw, removed at the end.
@@ -66,6 +67,11 @@ impl Bench {
         let full = self.project.join(path);
         std::fs::create_dir_all(full.parent().unwrap()).unwrap();
         std::fs::write(full, text).unwrap();
+    }
+
+    /// Where the files of the project are kept before they change.
+    fn keeper(&self) -> Keeper {
+        Keeper::new(self.dir.join(copies::FOLDER), &self.project, "")
     }
 
     /// The full path of a file of the project itself.
@@ -337,13 +343,25 @@ fn what_it_writes_without_asking_stays_in_the_copy() {
             path: "src/tax/new.rs".into(),
             before: None,
             proposed: Some(Proposed::Bytes(b"tax\n".to_vec())),
+            ..Change::default()
         }
     );
     let cart = &seen.ended.changes[1];
-    let written = review::write(&bench.project, cart, &[false, true]).unwrap();
+    let written =
+        review::write(&bench.project, cart, &[false, true], &bench.keeper(), false).unwrap();
     assert!(matches!(written, Written::Done(_)));
     let cart = std::fs::read_to_string(bench.project.join("src/cart.rs")).unwrap();
     assert_eq!(cart, "one\ntwo\nthree\nfour\n");
+
+    // What it deletes, once accepted, is found again.
+    let old = &seen.ended.changes[0];
+    review::write(&bench.project, old, &[true], &bench.keeper(), false).unwrap();
+    assert!(!bench.project.join("old.txt").exists());
+    let kept = Copies::new(bench.dir.join(copies::FOLDER));
+    let tasks = kept.tasks();
+    let mut files = tasks.iter().flat_map(|t| &t.files);
+    let old = files.find(|f| f.path == "old.txt").unwrap();
+    assert_eq!(kept.content(&old.id).unwrap(), b"old");
 }
 
 /// An agent that asks to write in the project, to run a command and to read
@@ -1195,8 +1213,9 @@ fn a_change_of_the_person_after_the_end_is_not_overwritten() {
     let steps = json!([{ "write": "src/cart.rs", "text": "ONE\n" }]);
     let seen = turn(&bench, steps, Approval::Refused);
     bench.put("src/cart.rs", "of the person\n");
-    let error = review::write(&bench.project, &seen.ended.changes[0], &[true]).unwrap_err();
-    let error = error.to_string();
+    let change = &seen.ended.changes[0];
+    let error = review::write(&bench.project, change, &[true], &bench.keeper(), false);
+    let error = error.unwrap_err().to_string();
     assert!(error.contains("changed on the disk"), "{error}");
 }
 

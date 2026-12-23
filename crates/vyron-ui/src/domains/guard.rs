@@ -15,6 +15,8 @@ pub struct Guard {
     pub(crate) keep_since: Option<f64>,
     /// The documents with changes being kept aside, in the background.
     pub(crate) keeping: Option<vyron_panel::task::Task<std::io::Result<()>>>,
+    /// The file they are in, and those of the windows closed.
+    pub(crate) aside: crate::hot_exit::Aside,
     /// Texts kept aside at the last quit, waiting for their file to be read.
     pub(crate) unsaved: HashMap<PathBuf, crate::hot_exit::Backup>,
     /// Saving without being asked.
@@ -26,9 +28,10 @@ pub struct Guard {
 impl Default for Guard {
     fn default() -> Self {
         Self {
-            kept: crate::hot_exit::signature(&[]),
+            kept: crate::hot_exit::signature([], &HashMap::new()),
             keep_since: None,
             keeping: None,
+            aside: Default::default(),
             unsaved: HashMap::new(),
             auto_save: Default::default(),
             disk: Default::default(),

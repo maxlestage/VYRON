@@ -7,6 +7,7 @@ mod dialogs;
 mod editors;
 mod explorer;
 mod menus;
+mod notices;
 pub(crate) mod online;
 mod online_accounts;
 mod online_publish;
@@ -46,6 +47,8 @@ use self::dialogs::*;
 use self::editors::*;
 use self::explorer::*;
 use self::menus::*;
+pub use self::notices::Notice;
+use self::notices::*;
 use self::palette_items::*;
 pub(crate) use self::settings::open_assistant_settings;
 use self::settings::*;
@@ -78,6 +81,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
         focus_view(wb, ui, t, &colors);
     } else {
         title_bar(wb, ui, t, &colors);
+        notices(wb, ui, t, &colors);
         status_bar(wb, ui, t, &colors);
         activity_bar(wb, ui, t, &colors);
         // The panels slide in and out; dragging one closed hides it.

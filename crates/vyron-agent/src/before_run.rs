@@ -1,0 +1,201 @@
+//! Before a command of the agent runs: the files Git cannot give back are
+//! copied, and the person says yes knowing what is not. No command runs
+//! while something has no copy that the person was not told.
+
+use crate::tools::{ToLose, Workspace, is_built};
+use crate::{Allowed, Approval, Update, approval};
+use std::collections::BTreeSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
+use vyron_filesystem::copies::{Missed, NotKept};
+
+/// What is said of the copies when a command is asked about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Copying {
+    /// The files are copied first, but for these.
+    First {
+        /// Folders, with a `/` at their end, and files too large: the data
+        /// of the person before what a build makes again.
+        not_kept: Vec<String>,
+        /// How many more files are not copied: too many, or too large.
+        beyond: usize,
+    },
+    /// After a yes: these could not be copied.
+    Failed {
+        /// The files.
+        files: Vec<String>,
+        /// Why, for the first of them.
+        why: NotKept,
+    },
+    /// No copy can be kept.
+    Unknown,
+}
+
+impl Copying {
+    fn of(found: &ToLose) -> Copying {
+        if found.unknown {
+            return Copying::Unknown;
+        }
+        Copying::First {
+            not_kept: found.names(),
+            beyond: found.beyond,
+        }
+    }
+
+    /// Whether everything is copied.
+    pub fn is_whole(&self) -> bool {
+        matches!(self, Copying::First { not_kept, beyond: 0 } if not_kept.is_empty())
+    }
+}
+
+/// What the person knew had no copy when they said yes.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Accepted {
+    named: BTreeSet<String>,
+    beyond: bool,
+    unknown: bool,
+    /// The files whose copy failed, and why.
+    failed: Vec<(String, NotKept)>,
+}
+
+impl Accepted {
+    /// Whether nothing new is without a copy. What a build makes again never
+    /// makes a question come back.
+    fn covers(&self, found: &ToLose) -> bool {
+        (self.unknown || !found.unknown)
+            && (self.beyond || found.beyond == 0)
+            && (found.named.iter()).all(|n| is_built(n) || self.named.contains(n))
+    }
+
+    fn add(&mut self, found: &ToLose) {
+        self.named.extend(found.named.iter().cloned());
+        self.beyond |= found.beyond > 0;
+        self.unknown |= found.unknown;
+    }
+}
+
+/// Copies what a command could lose, and asks the person whether it runs,
+/// unless they always allowed it and nothing new is without a copy.
+pub(crate) fn allowed(
+    ws: &Workspace,
+    command: &str,
+    answers: &Receiver<Approval>,
+    cancel: &AtomicBool,
+    always: &mut Allowed,
+    send: &mut impl FnMut(Update),
+) -> Result<(), String> {
+    let key = command.trim();
+    let mut known = always.commands.get(key).cloned();
+    let asked = known.is_none();
+    // The files whose copy failed, and that the person gives up.
+    let mut lost: BTreeSet<String> = BTreeSet::new();
+    let mut failing = Vec::new();
+    let mut found = ws.to_lose(cancel);
+    let missed = loop {
+        // Told first what is known not to be copied, then what could not be.
+        let question = match &known {
+            Some(known) if known.covers(&found) => {
+                let missed = if found.unknown {
+                    Missed::default()
+                } else {
+                    ws.copies().before_command(&found.keep, cancel)
+                };
+                // Told already, for the same reason, and the person always
+                // allows this command: there is nothing new to say.
+                let told = |m: &(String, NotKept)| lost.contains(&m.0) || known.failed.contains(m);
+                let new = missed.0.iter().filter(|m| !told(m)).cloned();
+                let (files, whys): (Vec<_>, Vec<_>) = new.unzip();
+                let Some(why) = whys.into_iter().next() else {
+                    break missed;
+                };
+                failing = missed.0;
+                Copying::Failed { files, why }
+            }
+            _ => Copying::of(&found),
+        };
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Stopped.".into());
+        }
+        send(Update::Approve {
+            command: command.to_owned(),
+            copies: question.clone(),
+        });
+        let answer = match approval(answers, cancel, Some(&always.permit)) {
+            Some(Approval::Refused) => {
+                return Err("The person refused to run this command. Do not ask for it again: go on without it, or finish.".into());
+            }
+            None => {
+                always.may_start(send)?;
+                return Err("Stopped.".into());
+            }
+            Some(answer) => answer,
+        };
+        match question {
+            // There is no « always » here. Under one that was said before, the
+            // same failure is not asked about at each command.
+            Copying::Failed { files, .. } => {
+                lost.extend(files);
+                if let Some(known) = &mut known {
+                    known.failed = std::mem::take(&mut failing);
+                    if let Some(kept) = always.commands.get_mut(key) {
+                        kept.clone_from(known);
+                    }
+                }
+            }
+            _ => {
+                let known = known.get_or_insert_default();
+                known.add(&found);
+                if answer == Approval::Always {
+                    always.commands.insert(key.to_owned(), known.clone());
+                }
+            }
+        }
+        // The answer may have taken an hour.
+        found = ws.to_lose(cancel);
+    };
+    if cancel.load(Ordering::Relaxed) {
+        return Err("Stopped.".into());
+    }
+    let mut copies = Copying::of(&found);
+    if let Copying::First { not_kept, .. } = &mut copies {
+        not_kept.splice(..0, missed.0.into_iter().map(|(file, _)| file));
+    }
+    if !asked && !copies.is_whole() {
+        send(Update::NotCopied(copies));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn found(named: &[&str], beyond: usize) -> ToLose {
+        ToLose {
+            named: named.iter().map(|n| n.to_string()).collect(),
+            beyond,
+            ..ToLose::default()
+        }
+    }
+
+    #[test]
+    fn a_yes_holds_until_something_new_has_no_copy() {
+        let mut yes = Accepted::default();
+        yes.add(&found(&["config/"], 0));
+        assert!(yes.covers(&found(&["config/"], 0)));
+        assert!(yes.covers(&found(&[], 0)));
+        // Made by the command itself, and again by the next one.
+        assert!(yes.covers(&found(&["config/", "target/", "a/node_modules/"], 0)));
+        assert!(!yes.covers(&found(&["config/", "data/"], 0)));
+        assert!(!yes.covers(&found(&[], 3)));
+        yes.add(&found(&[], 1));
+        assert!(yes.covers(&found(&[], 3)));
+        let nowhere = ToLose {
+            unknown: true,
+            ..ToLose::default()
+        };
+        assert!(!yes.covers(&nowhere));
+        yes.add(&nowhere);
+        assert!(yes.covers(&nowhere));
+    }
+}

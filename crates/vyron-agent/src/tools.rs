@@ -5,15 +5,17 @@
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use vyron_core::process::{self, kill_tree};
 use vyron_core::search::Query;
-use vyron_filesystem::text::{decode, encode};
-use vyron_filesystem::{Encoding, Exclude, LineEnding, write_atomic};
+use vyron_filesystem::copies::{self, Keeper};
+use vyron_filesystem::inside::{self, Outside};
+use vyron_filesystem::text::decode;
+use vyron_filesystem::{Encoding, Exclude, LineEnding};
 use vyron_security::secrets::DOTS;
 use vyron_security::veil::Known;
 
@@ -21,6 +23,14 @@ use crate::Permit;
 use crate::lookup::{self, Ask, Lookup, Place};
 use crate::semantic::{self, Semantic};
 use crate::symbols::{self, Symbol};
+
+mod planned;
+mod to_lose;
+
+pub(crate) use inside::{is_git_folder, write_inside};
+pub use planned::{NotReverted, Planned, revert};
+pub(crate) use planned::{is_there, kept_as_private, mode_of, not_written};
+pub(crate) use to_lose::{ToLose, is_built};
 
 /// The largest file read, in bytes.
 pub(crate) const MAX_READ: u64 = 4 * 1024 * 1024;
@@ -56,18 +66,31 @@ pub enum Proposed {
 }
 
 /// A file the agent changed: as it was before.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Change {
     /// The file, relative to the root of the project, with `/`.
     pub path: String,
-    /// Its bytes before the first change; none if the agent made it.
+    /// Its bytes before the first change; none if there was no file, and for
+    /// a link or a file that is `lost`.
     pub before: Option<Vec<u8>>,
+    /// The permissions it had, on Unix.
+    pub mode: Option<u32>,
+    /// Where it led, when the agent deleted a link: only the link went.
+    pub link: Option<PathBuf>,
+    /// There was a file, and its bytes are not here: too large, or not to be
+    /// read. It cannot be undone, and it is not a file the agent made.
+    pub lost: bool,
     /// What the agent proposes, while the disk has not changed yet: the
     /// person reviews it first. None once it is on the disk.
     pub proposed: Option<Proposed>,
 }
 
 impl Change {
+    /// Whether the agent made the file: nothing was there.
+    pub fn made(&self) -> bool {
+        self.before.is_none() && self.link.is_none() && !self.lost
+    }
+
     /// Its text before the first change.
     pub fn before_text(&self) -> Option<String> {
         self.before
@@ -97,7 +120,7 @@ pub(crate) fn clear(path: &Path) -> std::io::Result<()> {
 /// The bytes of a file, or none when there is no file there. One that is
 /// there and cannot be read is an error: taken for no file, it would be
 /// written over.
-pub(crate) fn bytes_of(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+fn bytes_of(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     use std::io::ErrorKind::{NotADirectory, NotFound};
     let error = match std::fs::read(path) {
         Ok(bytes) => return Ok(Some(bytes)),
@@ -136,49 +159,22 @@ impl OnDisk {
     }
 }
 
-/// Puts a file back as it was before the agent: its bytes, or no file if
-/// the agent made it.
-pub fn revert(root: &Path, change: &Change) -> std::io::Result<()> {
-    let path = root.join(&change.path);
-    match &change.before {
-        Some(bytes) => {
-            clear(&path)?;
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            write_atomic(&path, bytes)
-        }
-        None => match std::fs::remove_file(&path) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
-        },
-    }
-}
-
 /// What an agent never looks into: the names of the settings, and those no
 /// project wants looked into.
 pub(crate) fn excluded(names: &[String]) -> Exclude {
     let mut names = names.to_vec();
-    names.extend([".git", "target", "node_modules", ".hg", ".svn"].map(str::to_owned));
+    names.extend(
+        [
+            ".git",
+            "target",
+            "node_modules",
+            ".hg",
+            ".svn",
+            copies::FOLDER,
+        ]
+        .map(str::to_owned),
+    );
     Exclude::new(&names)
-}
-
-/// Whether a name opens the `.git` folder on some system: macOS and Windows
-/// do not tell upper case from lower case, Windows leaves out the points and
-/// spaces at the end and gives a short name, macOS leaves out the characters
-/// nobody sees.
-pub(crate) fn is_git_folder(name: &str) -> bool {
-    let seen: String = name
-        .chars()
-        .filter(|c| {
-            !matches!(c, '\u{200c}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
-                | '\u{206a}'..='\u{206f}' | '\u{feff}')
-        })
-        .collect();
-    // `.git::$INDEX_ALLOCATION` is the folder too, on Windows.
-    let seen = seen.split(':').next().unwrap_or_default();
-    let seen = seen.trim_end_matches(['.', ' ']);
-    seen.eq_ignore_ascii_case(".git") || seen.eq_ignore_ascii_case("git~1")
 }
 
 /// The project, as the agent sees it.
@@ -186,7 +182,10 @@ pub struct Workspace {
     root: PathBuf,
     exclude: Exclude,
     /// The files changed, as they were: in the order of their first change.
-    originals: BTreeMap<String, (usize, Option<Vec<u8>>)>,
+    /// Only what was changed, never what was about to.
+    originals: BTreeMap<String, (usize, Change)>,
+    /// The copies on the disk, made before a file is touched.
+    copies: Keeper,
     /// The definitions of the project, read at the first question about
     /// them, then kept up to date with the changes of the agent.
     symbols: Option<Vec<Symbol>>,
@@ -223,6 +222,9 @@ impl Workspace {
             root: root.canonicalize().unwrap_or_else(|_| root.to_path_buf()),
             exclude: excluded(exclude),
             originals: BTreeMap::new(),
+            // Forgotten by whoever starts the task, the person is asked: no
+            // file is lost.
+            copies: Keeper::nowhere(),
             symbols: None,
             lookup: None,
             semantic: None,
@@ -233,6 +235,16 @@ impl Workspace {
             known: Default::default(),
             tested: BTreeMap::new(),
         }
+    }
+
+    /// Where the files are copied before they are changed or deleted.
+    pub fn set_copies(&mut self, copies: Keeper) {
+        self.copies = copies;
+    }
+
+    /// The copies of the task.
+    pub(crate) fn copies(&self) -> &Keeper {
+        &self.copies
     }
 
     /// A text as the model may read it: its secrets hidden, and known from
@@ -365,15 +377,14 @@ impl Workspace {
             staged.insert(rel.to_owned(), bytes);
             return Ok(());
         }
-        match bytes {
-            Some(b) => {
-                if let Some(dir) = full.parent() {
-                    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-                }
-                write_atomic(full, &b).map_err(|e| e.to_string())
-            }
-            None => std::fs::remove_file(full).map_err(|e| e.to_string()),
-        }
+        let done = match bytes {
+            Some(b) => full
+                .parent()
+                .map_or(Ok(()), std::fs::create_dir_all)
+                .and_then(|()| write_inside(&self.root, full, &b, None)),
+            None => inside::remove(full),
+        };
+        done.map_err(|e| e.to_string())
     }
 
     /// The runs of the tests and the findings on the dependencies, for
@@ -523,18 +534,21 @@ impl Workspace {
         let mut list: Vec<_> = self.originals.iter().collect();
         list.sort_by_key(|(_, (order, _))| *order);
         list.into_iter()
-            .filter_map(|(path, (_, before))| {
+            .filter_map(|(path, (_, original))| {
+                let as_before = |after: &Option<Vec<u8>>| match after {
+                    Some(_) => *after == original.before,
+                    None => original.made(),
+                };
                 let proposed = match self.staged.as_ref().and_then(|s| s.get(path)) {
                     None if self.reviewing() => return None,
                     None => None,
-                    Some(after) if after == before => return None,
+                    Some(after) if as_before(after) => return None,
                     Some(Some(bytes)) => Some(Proposed::Bytes(bytes.clone())),
                     Some(None) => Some(Proposed::Deleted),
                 };
                 Some(Change {
-                    path: path.clone(),
-                    before: before.clone(),
                     proposed,
+                    ..original.clone()
                 })
             })
             .collect()
@@ -555,39 +569,12 @@ impl Workspace {
         } else {
             given.to_path_buf()
         };
-        let mut parts: Vec<String> = Vec::new();
-        for c in relative.components() {
-            match c {
-                Component::Normal(p) => parts.push(p.to_string_lossy().into_owned()),
-                Component::CurDir => {}
-                Component::ParentDir => {
-                    if parts.pop().is_none() {
-                        return Err(format!("{path} is outside the project"));
-                    }
-                }
-                _ => return Err(format!("{path} is outside the project")),
-            }
-        }
-        if parts.iter().any(|p| is_git_folder(p)) {
-            return Err("the .git folder is not for the agent".into());
-        }
-        let full = parts.iter().fold(self.root.clone(), |p, part| p.join(part));
-        // A link must not lead out of the project.
-        let mut existing = full.as_path();
-        while !existing.exists() {
-            match existing.parent() {
-                Some(p) => existing = p,
-                None => break,
-            }
-        }
-        if let Ok(real) = existing.canonicalize() {
-            let Ok(inside) = real.strip_prefix(&self.root) else {
-                return Err(format!("{path} leads outside the project"));
-            };
-            if inside.iter().any(|p| is_git_folder(&p.to_string_lossy())) {
-                return Err("the .git folder is not for the agent".into());
-            }
-        }
+        let (full, relative) = inside::inside(&self.root, &relative).map_err(|why| match why {
+            Outside::Above => format!("{path} is outside the project"),
+            Outside::Leads => format!("{path} leads outside the project"),
+            Outside::Git | Outside::Copies => why.to_string(),
+        })?;
+        let parts: Vec<_> = relative.iter().map(|p| p.to_string_lossy()).collect();
         Ok((full, parts.join("/")))
     }
 
@@ -667,6 +654,10 @@ impl Workspace {
         let meta = std::fs::metadata(full).map_err(|_| format!("{} does not exist", show(rel)))?;
         if meta.is_dir() {
             return Err(format!("{} is a folder: list it", show(rel)));
+        }
+        // A pipe would never end.
+        if !meta.is_file() {
+            return Err(format!("{} is not an ordinary file", show(rel)));
         }
         if meta.len() > MAX_READ {
             return Err(format!(
@@ -1090,111 +1081,6 @@ impl Workspace {
         out.join("\n\n")
     }
 
-    /// Keeps a file as it is, before its first change.
-    fn keep(&mut self, full: &Path, rel: &str) {
-        if !self.originals.contains_key(rel) {
-            let before = std::fs::read(full).ok();
-            let order = self.originals.len();
-            self.originals.insert(rel.to_owned(), (order, before));
-        }
-    }
-
-    /// Writes a whole file. Whether it is new.
-    pub fn write(&mut self, path: &str, content: &str) -> Result<(String, bool), String> {
-        let (full, rel) = self.resolve(path)?;
-        if full.is_dir() {
-            return Err(format!("{} is a folder", show(&rel)));
-        }
-        let (encoding, ending) = match self.read_text(&full, &rel) {
-            Ok((before, encoding, ending)) => {
-                self.keeps_secrets(&before, content)?;
-                (encoding, ending)
-            }
-            Err(_) => (Encoding::Utf8, LineEnding::Lf),
-        };
-        let new = !self.exists(&full, &rel);
-        self.keep(&full, &rel);
-        let text = content.replace("\r\n", "\n");
-        self.put(&full, &rel, Some(encode(&text, encoding, ending)))?;
-        self.reindex(&rel);
-        let lines = text.lines().count();
-        Ok((
-            format!(
-                "{} {} ({lines} lines).",
-                if new { "Created" } else { "Wrote" },
-                show(&rel)
-            ),
-            new,
-        ))
-    }
-
-    /// Replaces a text that is once in a file (or every time, if asked).
-    pub fn edit(&mut self, path: &str, old: &str, new: &str, all: bool) -> Result<String, String> {
-        let (full, rel) = self.resolve(path)?;
-        let (text, encoding, ending) = self.read_text(&full, &rel)?;
-        let old = old.replace("\r\n", "\n");
-        let new = new.replace("\r\n", "\n");
-        if old.is_empty() {
-            return Err("old is empty: give the exact text to replace, or use write_file".into());
-        }
-        let count = text.matches(&old).count();
-        let changed = match count {
-            0 => {
-                // The same lines, but for the spaces at their ends.
-                let Some(range) = loose_find(&text, &old) else {
-                    if old.contains(DOTS) {
-                        return Err(HIDDEN.into());
-                    }
-                    return Err(format!(
-                        "old was not found in {}: read the file again, and copy the text exactly, without the line numbers",
-                        show(&rel)
-                    ));
-                };
-                let mut t = text.clone();
-                t.replace_range(range, &new);
-                t
-            }
-            1 => text.replacen(&old, &new, 1),
-            _ if all => text.replace(&old, &new),
-            n => {
-                return Err(format!(
-                    "old is {n} times in {}: give more lines around it to make it unique, or \"all\": true",
-                    show(&rel)
-                ));
-            }
-        };
-        self.keeps_secrets(&text, &changed)?;
-        if changed == text {
-            return Ok(format!(
-                "{} is unchanged: old and new are the same.",
-                show(&rel)
-            ));
-        }
-        self.keep(&full, &rel);
-        self.put(&full, &rel, Some(encode(&changed, encoding, ending)))?;
-        self.reindex(&rel);
-        let (added, removed) = counts(&text, &changed);
-        Ok(format!("Edited {}: +{added} −{removed} lines.", show(&rel)))
-    }
-
-    /// Deletes a file.
-    pub fn delete(&mut self, path: &str) -> Result<String, String> {
-        let (full, rel) = self.resolve(path)?;
-        if full.is_dir() {
-            return Err(format!(
-                "{} is a folder: only files are deleted",
-                show(&rel)
-            ));
-        }
-        if !self.exists(&full, &rel) {
-            return Err(format!("{} does not exist", show(&rel)));
-        }
-        self.keep(&full, &rel);
-        self.put(&full, &rel, None)?;
-        self.reindex(&rel);
-        Ok(format!("Deleted {}.", show(&rel)))
-    }
-
     /// Runs a command at the root, for `limit` at most: what it printed,
     /// and how it ended. Nothing starts without the `permit`: whoever adds a
     /// tool cannot forget it. The person is asked before, by the agent.
@@ -1480,6 +1366,13 @@ fn size_of(bytes: u64) -> String {
 mod tests {
     use super::*;
 
+    /// Copies beside a project of the tests.
+    fn keeper(root: &Path) -> Keeper {
+        let store = root.with_extension("data").join(copies::FOLDER);
+        let _ = std::fs::remove_dir_all(&store);
+        Keeper::new(store, root, "")
+    }
+
     fn project() -> (PathBuf, Workspace) {
         let dir = std::env::temp_dir().join(format!(
             "vyron-agent-tools-{}-{:?}",
@@ -1496,8 +1389,42 @@ mod tests {
         .unwrap();
         std::fs::write(dir.join("target/debug/out"), "built").unwrap();
         std::fs::write(dir.join("README.md"), "# Demo\r\nA demo.\r\n").unwrap();
-        let ws = Workspace::new(&dir, &[]);
+        let mut ws = Workspace::new(&dir, &[]);
+        ws.set_copies(keeper(&dir));
         (dir, ws)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn undoing_never_writes_through_a_link_out_of_the_project() {
+        use std::os::unix::fs::symlink;
+        let dir = std::env::temp_dir().join(format!("vyron-undo-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let root = dir.join("project");
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        let change = |path: &str| Change {
+            path: path.into(),
+            before: Some(b"before".to_vec()),
+            ..Change::default()
+        };
+        let text = |path: &Path| std::fs::read_to_string(path).unwrap();
+        // A command put links in the place of the files since.
+        for theirs in [dir.join("theirs.txt"), root.join(".git/config")] {
+            std::fs::write(&theirs, "theirs").unwrap();
+            let link = root.join("a.txt");
+            let _ = std::fs::remove_file(&link);
+            symlink(&theirs, &link).unwrap();
+            revert(&root, &change("a.txt"), &keeper(&root), false).unwrap();
+            assert_eq!(text(&theirs), "theirs");
+            assert_eq!(text(&link), "before");
+            assert!(!std::fs::symlink_metadata(&link).unwrap().is_symlink());
+        }
+        // One that stays in the project is the file the agent changed.
+        std::fs::write(root.join("real.txt"), "after").unwrap();
+        symlink("real.txt", root.join("link.txt")).unwrap();
+        revert(&root, &change("link.txt"), &keeper(&root), false).unwrap();
+        assert_eq!(text(&root.join("real.txt")), "before");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
@@ -1640,7 +1567,7 @@ mod tests {
         assert_eq!(paths, ["src/main.rs", "README.md", "src/lib.rs"]);
         assert!(changes[0].before_text().unwrap().contains("let x = 1;"));
         for c in &changes {
-            revert(&dir, c).unwrap();
+            revert(&dir, c, ws.copies(), false).unwrap();
         }
         assert!(
             std::fs::read_to_string(dir.join("src/main.rs"))

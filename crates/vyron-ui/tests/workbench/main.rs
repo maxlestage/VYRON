@@ -1,6 +1,7 @@
 //! The workbench, driven as a person would: clicks, keys, text.
 //! One file per domain, one test binary: linking the workbench once.
 
+mod agent_files;
 mod ai;
 mod ai_secrets;
 mod common;
@@ -8,6 +9,7 @@ mod editing;
 mod files;
 mod git;
 mod interface;
+mod kept;
 mod markdown;
 mod online;
 mod online_accounts;

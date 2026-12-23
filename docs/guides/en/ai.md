@@ -37,6 +37,16 @@ The *Agent* toggle by the question gives it a task. It reads, searches and edits
 
 It also asks before it touches a file whose content will run: a script, a build file, and those of continuous integration (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins and the others). In a folder you did not trust, it reads and changes files but runs nothing; if you open another folder while it works, it runs nothing more either.
 
+Before changing or deleting a file, VYRON keeps a copy of it on your computer, for 30 days at most and within 1 GB. *Files the Agent Touched: Find Them Again* (*File* menu or palette) shows them, even after VYRON was closed: put a file back, look at it or save it elsewhere, and delete the copies whenever you want. They do not leave your computer, but they are not encrypted, not even those of private files.
+
+Before a command, VYRON copies in the same way the project files Git could not give back, and names those it does not copy: dependencies, build folders, files that are too large. When it cannot keep a copy, it asks you before going on. Not covered:
+
+- a command that deletes `.git`, rewrites branches or acts outside the project;
+- a file made while a command runs;
+- what an external agent writes by itself in the project: it works in a copy, but it has the same rights as you.
+
+So read each command before you allow it.
+
 ## Work with an external agent
 
 An external agent is a program already installed on your computer that can work with an editor (ACP protocol). VYRON installs none and chooses none for you.
@@ -55,7 +65,7 @@ The agent asks for your permission as its own settings say: if VYRON does not kn
 
 If the agent writes in the original folder all the same, VYRON does not prevent it, but tells you at the end which files changed without review. It does not tell you about those Git ignores or your settings exclude.
 
-A text you let the agent delete can be found again: create an empty file with the same name in the same place, then open *Code Timeline*, which keeps its last version.
+What you accept is written or deleted in your project once a copy of what it replaces is kept, and you can undo it. Later, even after VYRON was closed, *Files the Agent Touched: Find Them Again* gives it back. If no copy can be kept, nothing is written before you say so.
 
 ## Compare
 

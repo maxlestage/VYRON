@@ -3,13 +3,15 @@
 
 use crate::ai::{Context, Turn};
 use crate::workbench::Workbench;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use vyron_agent::{Outcome, Permit, Task, Update};
 use vyron_ai::Role;
 use vyron_core::i18n::fill;
+use vyron_filesystem::copies::Keeper;
 use vyron_panel::task::{Ended, Task as Work};
 pub use vyron_panels::agent::*;
+use vyron_panels::writing::Writing;
 
 /// How long the agent waits for a language server.
 const LOOKUP_WITHIN: std::time::Duration = std::time::Duration::from_secs(8);
@@ -22,6 +24,12 @@ pub(crate) const PRIVATE: &str =
 pub(crate) fn private(c: &Context) -> bool {
     let file = c.file.as_ref();
     file.is_some_and(|p| crate::ai_private::is_private(p))
+}
+
+/// The files of a turn being written, or put back.
+pub(crate) fn writing_of(turn: &Turn) -> Option<&Writing> {
+    let own = turn.run.as_deref().and_then(|run| run.writing.as_ref());
+    own.or_else(|| turn.external.as_deref()?.writing.as_ref())
 }
 
 impl Workbench {
@@ -136,6 +144,13 @@ impl Workbench {
             &[&crate::ai::provider_name(provider.entry, t)],
         );
         let model = provider.model.clone();
+        // What it changes or deletes is copied first. With nowhere to copy
+        // to, the person is asked each time.
+        let copies = self.paths.as_ref().map_or_else(Keeper::nowhere, |p| {
+            let shown = vyron_security::secrets::mask_text(&request);
+            Keeper::new(p.copies.clone(), &root, &shown)
+        });
+        let kept = copies.clone();
         let updates = Work::spawn("vyron-agent", &self.repaint, move |w| {
             let send = |u: Update| w.send(u);
             if !vyron_ai::choose_model(&mut provider) {
@@ -157,6 +172,7 @@ impl Workbench {
                 review,
                 commands,
                 memory,
+                copies: kept,
             };
             vyron_agent::run(task, w.stop_flag(), &answers, send);
         });
@@ -179,6 +195,8 @@ impl Workbench {
             permit,
             tests: Vec::new(),
             waits: false,
+            copies,
+            writing: None,
         }));
         self.add_turn(turn);
     }
@@ -227,7 +245,7 @@ impl Workbench {
         if let Some(run) = last.and_then(|t| t.run.as_deref_mut()) {
             run.permit.withdraw();
             // Nothing is left to allow.
-            if matches!(run.pending, Some(Ask::Command(_))) {
+            if matches!(run.pending, Some(Ask::Command(..))) {
                 run.pending = None;
             }
         }
@@ -238,11 +256,49 @@ impl Workbench {
         self.ai.assistant.turns.last()?.run.as_deref()
     }
 
+    /// What is being done of the decisions of the person, for either kind of
+    /// agent, that of a conversation they left too.
+    fn writings(&self) -> impl Iterator<Item = &Writing> {
+        let turns = self.ai.assistant.turns.iter();
+        turns.filter_map(writing_of).chain(&self.ai.left_writing)
+    }
+
+    /// Whether what the person decided of a change, of either kind of agent,
+    /// is being done.
+    pub fn agent_writes(&self) -> bool {
+        self.writings().next().is_some()
+    }
+
+    /// Whether this file is one of those being written for an agent, or put
+    /// back.
+    pub(crate) fn agent_writes_to(&self, path: &Path) -> bool {
+        let mut on = self.writings().flat_map(Writing::on);
+        on.any(|file| same_file(file, path))
+    }
+
     /// Takes what came of the task under way.
     pub(crate) fn agent_poll(&mut self) {
         self.agent_follow_trust();
         let t = self.strings();
         let lost = fill(t.task_lost, &[&t.agent]);
+        // What was accepted or undone, in any task of the conversation.
+        let runs = self.ai.assistant.turns.iter_mut();
+        let written: Vec<PathBuf> = runs
+            .filter_map(|t| t.run.as_deref_mut()?.settle(&lost))
+            .flatten()
+            .collect();
+        if !written.is_empty() {
+            self.follow_disk(&written);
+        }
+        let mut left = Vec::new();
+        self.ai.left_writing.retain_mut(|writing| {
+            let over = writing.over();
+            left.extend(over.iter().flatten().cloned());
+            over.is_none()
+        });
+        if !left.is_empty() {
+            self.follow_disk(&left);
+        }
         let Some(turn) = self.ai.assistant.turns.last_mut() else {
             return;
         };
@@ -286,21 +342,23 @@ impl Workbench {
                     run.steps.push(Step::Act(act, None, false));
                 }
                 Update::Result(ok, text) => {
-                    if let Some(Step::Act(_, result, _)) = run.steps.last_mut() {
-                        *result = Some((ok, text));
-                    }
+                    Step::result(&mut run.steps, ok, text);
                 }
                 Update::Held(why) => run.steps.push(Step::Held(why)),
-                Update::Approve(command) if run.permit.may_run() => {
-                    run.pending = Some(vyron_panels::agent::Ask::Command(command));
+                Update::Approve { command, copies } if run.permit.may_run() => {
+                    run.pending = Some(Ask::Command(command, copies));
                 }
                 // Asked while the folder was left: it is refused already.
-                Update::Approve(_) => {}
+                Update::Approve { .. } => {}
+                Update::NotCopied(copies) => run.steps.push(Step::NotCopied(copies)),
                 Update::ApproveFile(path) => {
                     run.pending = Some(vyron_panels::agent::Ask::File(path));
                 }
                 Update::ApproveRead(path) => {
                     run.pending = Some(vyron_panels::agent::Ask::Read(path));
+                }
+                Update::ApproveTouch { path, delete, why } => {
+                    run.pending = Some(vyron_panels::agent::Ask::Touch { path, delete, why });
                 }
                 Update::Changed(path) => {
                     if !run.touched.contains(&path) {
@@ -316,6 +374,8 @@ impl Workbench {
                 Update::End(outcome, changes) => {
                     run.pending = None;
                     run.thinking.clear();
+                    // Lost, it did not say so itself.
+                    run.copies.rest();
                     if let Outcome::Done(summary) = &outcome {
                         turn.text = summary.clone();
                     }
@@ -336,19 +396,29 @@ impl Workbench {
         }
     }
 
-    /// The documents of files changed on the disk follow them.
+    /// The documents of files changed on the disk follow them; those with
+    /// changes of the person keep them, and only the person saves them.
     pub(crate) fn follow_disk(&mut self, paths: &[PathBuf]) {
         for path in paths {
             let found = self
                 .docs
                 .iter()
                 .position(|d| d.path.as_deref().is_some_and(|p| same_file(p, path)));
-            if let Some(i) = found
-                && !self.docs[i].is_dirty()
-                && path.exists()
-            {
-                self.reload_document(i);
+            let Some(i) = found else {
+                continue;
+            };
+            if !self.docs[i].is_dirty() {
+                if path.exists() {
+                    self.reload_document(i);
+                }
+                continue;
             }
+            if !path.exists() {
+                // Deleted as they accepted: it does not come back by itself.
+                let id = self.docs[i].id;
+                self.guard.disk.both.insert(id);
+            }
+            self.look_at_file(i);
         }
         self.git_refresh();
         self.refresh_explorer();
@@ -358,7 +428,7 @@ impl Workbench {
     pub(crate) fn agent_asked(&mut self, asked: Asked) {
         match asked {
             Asked::Open(path) => self.open_path(path),
-            Asked::Reload(paths) => self.follow_disk(&paths),
+            Asked::FindAgain => self.run(vyron_core::CommandId::ShowAgentFiles),
         }
     }
 }
@@ -366,6 +436,16 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The tools of the agent know the copies by the name of their folder.
+    #[test]
+    fn the_copies_are_where_the_agent_never_looks() {
+        let under = vyron_settings::Paths::under("a".as_ref(), "b".as_ref());
+        assert!(vyron_filesystem::copies::holds(&under.copies.join("1")));
+        if let Some(paths) = vyron_settings::Paths::system() {
+            assert!(vyron_filesystem::copies::holds(&paths.copies));
+        }
+    }
 
     #[test]
     fn a_task_whose_work_stops_unexpectedly_ends_saying_so() {
@@ -391,6 +471,8 @@ mod tests {
             permit: Permit::new(true),
             tests: Vec::new(),
             waits: false,
+            copies: Keeper::nowhere(),
+            writing: None,
         }));
         wb.ai.assistant.turns.push(turn);
         let start = std::time::Instant::now();

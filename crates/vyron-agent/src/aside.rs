@@ -590,6 +590,7 @@ impl Aside {
             path: path.to_owned(),
             before,
             proposed: Some(after.map_or(Proposed::Deleted, Proposed::Bytes)),
+            ..Change::default()
         })
     }
 
@@ -1370,6 +1371,7 @@ mod tests {
     use super::*;
     use crate::review::{self, Written};
     use std::sync::atomic::AtomicBool;
+    use vyron_filesystem::copies::{self, Keeper};
 
     static GO: AtomicBool = AtomicBool::new(false);
 
@@ -1419,6 +1421,11 @@ mod tests {
             Aside::make_within(&self.project, &self.place, &[], &GO, limits)
         }
 
+        /// Where the files of the project are kept before they change.
+        fn keeper(&self) -> Keeper {
+            Keeper::new(self.dir.join(copies::FOLDER), &self.project, "")
+        }
+
         /// What is in the place of the copies.
         fn places(&self) -> usize {
             std::fs::read_dir(&self.place).map_or(0, |d| d.count())
@@ -1463,10 +1470,17 @@ mod tests {
         assert!(b.project.join("old.txt").exists());
         assert!(!b.project.join("src/new").exists());
         // One piece of two, then the others whole.
-        let written = review::write(&b.project, &done.changes[1], &[true, false]).unwrap();
+        let written = review::write(
+            &b.project,
+            &done.changes[1],
+            &[true, false],
+            &b.keeper(),
+            false,
+        )
+        .unwrap();
         assert!(matches!(written, Written::Done(_)));
         for i in [0, 2] {
-            review::write(&b.project, &done.changes[i], &[true]).unwrap();
+            review::write(&b.project, &done.changes[i], &[true], &b.keeper(), false).unwrap();
         }
         let now = |p: &str| std::fs::read_to_string(at(&b.project, p)).ok();
         assert_eq!(now("src/cart.rs").unwrap(), "ONE\ntwo\nthree\n");
@@ -1485,9 +1499,19 @@ mod tests {
         let done = copy.compare(&GO).unwrap();
         assert_eq!(paths(&done), ["util", "util/a.rs"]);
         for c in &done.changes {
-            review::write(&b.project, c, &[true]).unwrap();
+            review::write(&b.project, c, &[true], &b.keeper(), false).unwrap();
         }
         assert!(b.project.join("util/a.rs").is_file());
+    }
+
+    #[test]
+    fn the_copies_of_vyron_are_not_given() {
+        let b = Bench::new("store");
+        b.put("data/vyron-agent-copies/1/2/1", "KEY=demo");
+        let copy = b.copy();
+        let store = "data/vyron-agent-copies";
+        assert_eq!(left(copy.left()), [(store, Why::Excluded)]);
+        assert!(!copy.root().join(store).exists());
     }
 
     #[test]
@@ -1567,9 +1591,13 @@ mod tests {
 
     /// Accepts all the changes of a copy, in their order.
     fn accept(b: &Bench, done: &Compared) -> Vec<Change> {
-        let write = |c| match review::write(&b.project, c, &vec![true; review::pieces(c).len()]) {
-            Ok(Written::Done(change)) => change,
-            other => panic!("{}: {other:?}", c.path),
+        let keeper = b.keeper();
+        let write = |c| {
+            let all = vec![true; review::pieces(c).len()];
+            match review::write(&b.project, c, &all, &keeper, false) {
+                Ok(Written::Done(change)) => change,
+                other => panic!("{}: {other:?}", c.path),
+            }
         };
         done.changes.iter().map(write).collect()
     }
@@ -1593,7 +1621,7 @@ mod tests {
             ("one file".into(), "in util".into())
         );
         for change in written.iter().rev() {
-            crate::revert(&b.project, change).unwrap();
+            crate::revert(&b.project, change, &b.keeper(), false).unwrap();
         }
         assert_eq!(
             (now("util"), now("lib/deep/a.rs")),

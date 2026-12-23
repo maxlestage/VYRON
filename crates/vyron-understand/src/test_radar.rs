@@ -2,6 +2,7 @@
 //! (Cargo, pytest, Go, Jest, Vitest), and kept run after run, to see which
 //! ones broke, which are slow, and which pass or fail by chance (flaky).
 
+use crate::lines::{self, Line};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -871,29 +872,19 @@ impl History {
         }
     }
 
-    /// The runs, oldest first.
-    pub fn read(&self) -> Vec<Run> {
-        std::fs::read_to_string(&self.file)
-            .unwrap_or_default()
-            .lines()
-            .filter_map(|l| serde_json::from_str(l).ok())
-            .collect()
+    /// The runs, oldest first. An error when the file cannot be read: it is
+    /// then never written over.
+    pub fn read(&self) -> std::io::Result<Vec<Run>> {
+        let lines = lines::read(&self.file)?;
+        Ok(lines.into_iter().filter_map(|line| line.says).collect())
     }
 
-    /// Adds a run, forgetting the oldest beyond [`MOST_RUNS`].
+    /// Adds a run, forgetting the oldest beyond [`MOST_RUNS`]. A line that
+    /// is not understood, of a newer VYRON perhaps, stays.
     pub fn add(&self, run: &Run) -> std::io::Result<()> {
-        let mut runs = self.read();
-        runs.push(run.clone());
-        let skip = runs.len().saturating_sub(MOST_RUNS);
-        let mut text = String::new();
-        for r in &runs[skip..] {
-            text.push_str(&serde_json::to_string(r).map_err(std::io::Error::other)?);
-            text.push('\n');
-        }
-        if let Some(dir) = self.file.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        std::fs::write(&self.file, text)
+        let mut runs = lines::read(&self.file)?;
+        runs.push(Line::new(run.clone())?);
+        lines::write(&self.file, &runs, MOST_RUNS)
     }
 
     /// Forgets every run.
@@ -1244,7 +1235,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("vyron-test-radar-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let history = History::of(&dir.join("keep"), &dir);
-        assert!(history.read().is_empty());
+        assert!(history.read().unwrap().is_empty());
         for i in 0..(MOST_RUNS + 2) {
             history
                 .add(&Run {
@@ -1253,11 +1244,24 @@ mod tests {
                 })
                 .unwrap();
         }
-        let runs = history.read();
+        let runs = history.read().unwrap();
         assert_eq!(runs.len(), MOST_RUNS);
         assert_eq!(runs[0].at, 2);
+        // A line of a VYRON to come, then a run: both are there.
+        let mut text = std::fs::read_to_string(&history.file).unwrap();
+        text.insert_str(0, "{\"at\": \"a new shape\"}\n");
+        std::fs::write(&history.file, text).unwrap();
+        history.add(&Run::default()).unwrap();
+        let text = std::fs::read_to_string(&history.file).unwrap();
+        assert!(text.starts_with("{\"at\": \"a new shape\"}\n"), "{text}");
+        assert_eq!(history.read().unwrap().len(), MOST_RUNS);
+        // Not readable: said, and left alone.
+        std::fs::write(&history.file, [0xff, 0xfe, 0x00]).unwrap();
+        assert!(history.read().is_err());
+        assert!(history.add(&Run::default()).is_err());
+        assert_eq!(std::fs::read(&history.file).unwrap(), [0xff, 0xfe, 0x00]);
         history.clear().unwrap();
-        assert!(history.read().is_empty());
+        assert!(history.read().unwrap().is_empty());
 
         std::fs::write(dir.join("calc_test.go"), "").unwrap();
         if cfg!(unix) {

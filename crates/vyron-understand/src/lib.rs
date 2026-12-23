@@ -49,6 +49,7 @@ pub mod hotspots;
 pub mod journal;
 pub mod knowledge;
 pub mod last_check;
+mod lines;
 pub mod memory;
 pub mod observatory;
 pub mod pipeline;

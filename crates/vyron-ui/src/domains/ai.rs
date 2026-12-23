@@ -30,6 +30,8 @@ pub struct Ai {
     /// The copies left by external agents that did not end well are being
     /// removed.
     pub(crate) sweeping: Option<vyron_panel::task::Task<usize>>,
+    /// The files still being written of conversations the person left.
+    pub(crate) left_writing: Vec<vyron_panels::writing::Writing>,
 }
 
 impl Workbench {

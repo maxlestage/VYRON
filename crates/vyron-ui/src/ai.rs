@@ -841,7 +841,7 @@ impl Workbench {
     /// work: the person is asked first.
     pub(crate) fn new_conversation(&mut self) {
         if !self.external_asks_first(crate::workbench::Leaving::NewConversation) {
-            self.ai.assistant.clear();
+            self.forget_conversation();
         }
     }
 }

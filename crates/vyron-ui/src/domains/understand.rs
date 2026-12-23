@@ -21,6 +21,8 @@ pub struct Understand {
     pub memory: crate::memory::MemoryState,
     /// Code Timeline: the versions of a file.
     pub timeline: crate::timeline::TimelineState,
+    /// The files the agent touched.
+    pub agent_files: vyron_tools::agent_files::AgentFilesState,
     /// Dependency Guardian.
     pub guardian: crate::guardian::GuardianState,
     /// Code Radar.
@@ -61,6 +63,7 @@ impl Workbench {
             CommandId::SearchByMeaning => self.show_meaning(),
             CommandId::ShowMemory => self.show_memory(None),
             CommandId::ShowTimeline => self.show_tool(|w| &mut w.understand.timeline),
+            CommandId::ShowAgentFiles => self.show_tool(|w| &mut w.understand.agent_files),
             CommandId::ShowDependencies => self.show_tool(|w| &mut w.understand.guardian),
             CommandId::ShowRadar => self.show_tool(|w| &mut w.understand.radar),
             CommandId::ShowHotspots => self.show_tool(|w| &mut w.understand.hotspots),
@@ -84,6 +87,7 @@ impl Workbench {
         self.memory_poll();
         self.meaning_poll();
         self.poll_tool(|w| &mut w.understand.timeline);
+        self.poll_tool(|w| &mut w.understand.agent_files);
         self.poll_tool(|w| &mut w.understand.guardian);
         self.poll_tool(|w| &mut w.understand.radar);
         self.poll_tool(|w| &mut w.understand.hotspots);
@@ -109,6 +113,7 @@ pub(crate) fn windows(
     crate::memory::window(wb, ctx, t, colors);
     crate::meaning::window(wb, ctx, t, colors);
     tool_window(wb, |w| &mut w.understand.timeline, ctx, t, colors);
+    tool_window(wb, |w| &mut w.understand.agent_files, ctx, t, colors);
     tool_window(wb, |w| &mut w.understand.guardian, ctx, t, colors);
     tool_window(wb, |w| &mut w.understand.radar, ctx, t, colors);
     tool_window(wb, |w| &mut w.understand.hotspots, ctx, t, colors);

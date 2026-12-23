@@ -5,7 +5,8 @@
 //! `.http` file sent ([`http`]), the answers of the model read by the AI
 //! tools ([`assist`]), a bug report made ready ([`bug_report`]), the server
 //! of the live preview ([`live`]), what the search by meaning finds
-//! ([`meaning`]). The workbench drives them and draws
+//! ([`meaning`]), what the person accepts of the changes of the agent,
+//! written in the background ([`writing`]). The workbench drives them and draws
 //! them in its window.
 
 pub mod agent;
@@ -14,6 +15,7 @@ pub mod ai_context;
 pub mod assist;
 pub mod bug_report;
 pub mod changes;
+mod copying;
 pub mod debug;
 pub mod debug_launch;
 pub mod extensions;
@@ -29,6 +31,7 @@ pub mod notebook;
 pub mod ollama;
 pub mod terminal;
 pub mod workspaces;
+pub mod writing;
 
 #[cfg(test)]
 #[path = "../../vyron-panel/tests/stage/mod.rs"]

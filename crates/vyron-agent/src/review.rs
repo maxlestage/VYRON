@@ -4,10 +4,11 @@
 
 use std::ops::Range;
 use std::path::Path;
+use vyron_filesystem::copies::{Copied, Doing, Keeper, NotKept, Stamp};
+use vyron_filesystem::inside;
 use vyron_filesystem::text::{decode, encode};
-use vyron_filesystem::write_atomic;
 
-use crate::tools::{Change, Proposed, bytes_of, clear};
+use crate::tools::{Change, Proposed, clear, is_there, kept_as_private, mode_of, write_inside};
 
 /// A piece of a change: lines of the file as it is, replaced by lines
 /// proposed. A file made or deleted is one piece.
@@ -126,6 +127,8 @@ pub enum Unwritten {
     NotText,
     /// The disk said no: its words.
     Disk(String),
+    /// What it replaces could not be copied: the person may still want it.
+    NotKept(NotKept),
 }
 
 impl std::fmt::Display for Unwritten {
@@ -135,6 +138,9 @@ impl std::fmt::Display for Unwritten {
             Unwritten::Moved => "it changed on the disk since the agent read it",
             Unwritten::NotText => "it is not text",
             Unwritten::Disk(why) => why,
+            Unwritten::NotKept(why) => {
+                return write!(f, "what it replaces has no copy: {why}");
+            }
         })
     }
 }
@@ -147,10 +153,29 @@ impl From<std::io::Error> for Unwritten {
     }
 }
 
+/// Why the file at `path` cannot be read, if it is there and cannot be: a
+/// link that leads nowhere, among others.
+fn unreadable(path: &Path) -> Option<std::io::Error> {
+    match std::fs::metadata(path) {
+        Ok(there) if there.is_file() => std::fs::File::open(path).err(),
+        Ok(_) => None,
+        Err(e) => std::fs::symlink_metadata(path).is_ok().then_some(e),
+    }
+}
+
 /// Writes the pieces of a proposed change that were accepted. The file
 /// must still be as the agent read it: if it changed since, nothing is
 /// written.
-pub fn write(root: &Path, change: &Change, accepted: &[bool]) -> Result<Written, Unwritten> {
+///
+/// What it replaces is copied first with `keeper`, on the disk. When it
+/// cannot be, nothing is written, unless the person is `sure`.
+pub fn write(
+    root: &Path,
+    change: &Change,
+    accepted: &[bool],
+    keeper: &Keeper,
+    sure: bool,
+) -> Result<Written, Unwritten> {
     let Some(proposed) = &change.proposed else {
         return Err(Unwritten::Already);
     };
@@ -158,8 +183,13 @@ pub fn write(root: &Path, change: &Change, accepted: &[bool]) -> Result<Written,
         return Ok(Written::Nothing);
     }
     let path = root.join(&change.path);
-    if bytes_of(&path)? != change.before {
-        return Err(Unwritten::Moved);
+    let folder = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+    // A folder is no file: a file can take its place, see `clear`.
+    let as_read =
+        |p: &Path| Ok::<_, std::io::Error>(is_there(p, change)? || folder(p) && change.made());
+    if !as_read(&path)? {
+        // One that is there and cannot be read is not one that changed.
+        return Err(unreadable(&path).map_or(Unwritten::Moved, Unwritten::from));
     }
     let bytes = match proposed {
         Proposed::Deleted => None,
@@ -174,19 +204,64 @@ pub fn write(root: &Path, change: &Change, accepted: &[bool]) -> Result<Written,
         }
         Proposed::Bytes(after) => Some(after.clone()),
     };
-    match &bytes {
-        Some(b) => {
-            clear(&path)?;
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir)?;
-            }
-            write_atomic(&path, b)?;
+    if bytes.is_some() {
+        clear(&path)?;
+        if folder(&path) {
+            return Err(Unwritten::Disk("it is a folder".into()));
         }
-        None => std::fs::remove_file(&path)?,
     }
+    // To be undone, a link deleted is a link. One the agent deleted before it
+    // made a file there goes too: what it leads to is not written.
+    let link = match bytes {
+        None => std::fs::read_link(&path).ok(),
+        Some(_) => change.link.clone(),
+    };
+    let doing = if bytes.is_none() || link.is_some() {
+        Doing::Delete
+    } else {
+        Doing::Change
+    };
+    let private = kept_as_private(root, &change.path);
+    let copied = match keeper.before(&path, &change.path, doing, private) {
+        Ok(copied) => Some(copied),
+        Err(_) if sure => None,
+        Err(why) => return Err(Unwritten::NotKept(why)),
+    };
+    let mode = change.mode.or_else(|| mode_of(&path));
+    // Copying a large file takes a while: it is still as it was read.
+    let same = |copied: &Copied| Stamp::of(&path).ok().as_ref() == Some(&copied.stamp);
+    let still = copied.as_ref().is_none_or(same) && as_read(&path).unwrap_or(false);
+    let done = if still {
+        match &bytes {
+            Some(b) => match &link {
+                Some(to) => inside::replace_link(&path, to, b),
+                None => path
+                    .parent()
+                    .map_or(Ok(()), std::fs::create_dir_all)
+                    .and_then(|()| write_inside(root, &path, b, None)),
+            },
+            None => inside::remove(&path),
+        }
+        .map_err(Unwritten::from)
+    } else {
+        Err(Unwritten::Moved)
+    };
+    if let Err(why) = done {
+        // Should the disk have refused to put things back as they were, the
+        // copy is all that is left: it stays, to be found again.
+        let intact = !still || as_read(&path).unwrap_or(false);
+        if let Some(copied) = copied.filter(|_| intact) {
+            keeper.give_up(copied);
+        }
+        return Err(why);
+    }
+    keeper.did(copied, &change.path, bytes.as_deref());
     Ok(Written::Done(Change {
         path: change.path.clone(),
-        before: change.before.clone(),
+        before: change.before.clone().filter(|_| link.is_none()),
+        mode,
+        link,
+        lost: change.lost,
         proposed: None,
     }))
 }
@@ -204,6 +279,13 @@ mod tests {
         dir
     }
 
+    /// Copies beside the folder of a test.
+    fn keeper(dir: &Path) -> Keeper {
+        let store = dir.with_extension("data").join("vyron-agent-copies");
+        let _ = std::fs::remove_dir_all(&store);
+        Keeper::new(store, dir, "")
+    }
+
     fn proposal(before: Option<&str>, after: Option<&str>) -> Change {
         Change {
             path: "a.txt".into(),
@@ -212,6 +294,7 @@ mod tests {
                 Some(a) => Proposed::Bytes(a.as_bytes().to_vec()),
                 None => Proposed::Deleted,
             }),
+            ..Change::default()
         }
     }
 
@@ -222,7 +305,7 @@ mod tests {
         std::fs::write(dir.join("a.txt"), before).unwrap();
         // The ends of all the lines changed with two of them.
         let change = proposal(Some(before), Some("ONE\ntwo\nthree\nfour\nfive\nSIX\n"));
-        write(&dir, &change, &[true, false]).unwrap();
+        write(&dir, &change, &[true, false], &keeper(&dir), false).unwrap();
         assert_eq!(
             std::fs::read_to_string(dir.join("a.txt")).unwrap(),
             "ONE\r\ntwo\r\nthree\r\nfour\r\nfive\r\nsix\r\n"
@@ -237,7 +320,7 @@ mod tests {
                 new: 0..1
             }]
         );
-        write(&dir, &change, &[true]).unwrap();
+        write(&dir, &change, &[true], &keeper(&dir), false).unwrap();
         assert_eq!(std::fs::read(dir.join("a.txt")).unwrap(), b"one\n");
         // Another encoding is taken whole, or not: half of it would not be
         // text any more.
@@ -262,7 +345,7 @@ mod tests {
         assert_eq!((p[0].old.clone(), p[0].new.clone()), (0..1, 0..1));
         assert_eq!((p[1].old.clone(), p[1].new.clone()), (6..7, 6..8));
         // The first refused, the second accepted.
-        let done = write(dir.as_path(), &change, &[false, true]).unwrap();
+        let done = write(dir.as_path(), &change, &[false, true], &keeper(&dir), false).unwrap();
         let on_disk = std::fs::read_to_string(dir.as_path().join("a.txt")).unwrap();
         assert_eq!(on_disk, "one\ntwo\nthree\nfour\nfive\nsix\nSEVEN\neight\n");
         // Written, it is a change like the others: it can be undone.
@@ -270,7 +353,7 @@ mod tests {
             panic!("nothing written");
         };
         assert_eq!(written.proposed, None);
-        crate::revert(dir.as_path(), &written).unwrap();
+        crate::revert(dir.as_path(), &written, &keeper(&dir), false).unwrap();
         assert_eq!(
             std::fs::read_to_string(dir.as_path().join("a.txt")).unwrap(),
             before
@@ -285,7 +368,7 @@ mod tests {
         std::fs::write(dir.as_path().join("a.txt"), before).unwrap();
         let change = proposal(Some(before), Some(after));
         assert_eq!(pieces(&change).len(), 2);
-        write(dir.as_path(), &change, &[true, false]).unwrap();
+        write(dir.as_path(), &change, &[true, false], &keeper(&dir), false).unwrap();
         assert_eq!(
             std::fs::read_to_string(dir.as_path().join("a.txt")).unwrap(),
             "A\r\nb\r\nc\r\nd\r\ne\r\nf\r\n"
@@ -298,12 +381,12 @@ mod tests {
         let change = proposal(None, Some("new\n"));
         assert_eq!(pieces(&change).len(), 1);
         assert_eq!(
-            write(dir.as_path(), &change, &[false]),
+            write(dir.as_path(), &change, &[false], &keeper(&dir), false),
             Ok(Written::Nothing)
         );
         assert!(!dir.as_path().join("a.txt").exists());
         // Accepted, the file is made.
-        write(dir.as_path(), &change, &[true]).unwrap();
+        write(dir.as_path(), &change, &[true], &keeper(&dir), false).unwrap();
         assert_eq!(
             std::fs::read_to_string(dir.as_path().join("a.txt")).unwrap(),
             "new\n"
@@ -316,7 +399,7 @@ mod tests {
         std::fs::write(dir.as_path().join("a.txt"), "old\nfile\n").unwrap();
         let change = proposal(Some("old\nfile\n"), None);
         assert_eq!(pieces(&change).len(), 1);
-        write(dir.as_path(), &change, &[true]).unwrap();
+        write(dir.as_path(), &change, &[true], &keeper(&dir), false).unwrap();
         assert!(!dir.as_path().join("a.txt").exists());
     }
 
@@ -325,7 +408,7 @@ mod tests {
         let dir = folder("a_file_changed_since_is_not_written");
         std::fs::write(dir.as_path().join("a.txt"), "edited by the person\n").unwrap();
         let change = proposal(Some("one\n"), Some("two\n"));
-        let e = write(dir.as_path(), &change, &[true]).unwrap_err();
+        let e = write(dir.as_path(), &change, &[true], &keeper(&dir), false).unwrap_err();
         let e = e.to_string();
         assert!(e.contains("changed on the disk"), "{e}");
         assert_eq!(
@@ -345,26 +428,35 @@ mod tests {
             proposal(Some("one\n"), None),
             proposal(None, Some("two\n")),
         ] {
-            assert_eq!(write(&dir, &change, &[true]), Err(Unwritten::Moved));
+            assert_eq!(
+                write(&dir, &change, &[true], &keeper(&dir), false),
+                Err(Unwritten::Moved)
+            );
             assert_eq!(std::fs::read(&there).unwrap(), b"of the person\n");
         }
         std::fs::remove_file(&there).unwrap();
         let change = proposal(Some("one\n"), Some("two\n"));
-        assert_eq!(write(&dir, &change, &[true]), Err(Unwritten::Moved));
+        assert_eq!(
+            write(&dir, &change, &[true], &keeper(&dir), false),
+            Err(Unwritten::Moved)
+        );
         assert!(!there.exists());
         // One that is there and cannot be read is not one that is not there.
         #[cfg(unix)]
         {
             std::os::unix::fs::symlink("nowhere", &there).unwrap();
             let change = proposal(None, Some("two\n"));
-            let why = write(&dir, &change, &[true]).unwrap_err();
+            let why = write(&dir, &change, &[true], &keeper(&dir), false).unwrap_err();
             assert!(matches!(why, Unwritten::Disk(_)), "{why:?}");
             assert!(there.symlink_metadata().unwrap().is_symlink());
         }
         // Written once, it is not a second time.
         let mut done = proposal(None, Some("two\n"));
         done.proposed = None;
-        assert_eq!(write(&dir, &done, &[true]), Err(Unwritten::Already));
+        assert_eq!(
+            write(&dir, &done, &[true], &keeper(&dir), false),
+            Err(Unwritten::Already)
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -15,30 +15,72 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+pub(crate) use vyron_core::paths::readable;
+use vyron_core::safe_file::{self, Found, Held, How, Parsed};
 
 /// Where the folders refused are kept, next to what VYRON remembers.
 fn file_of(state: &Path) -> PathBuf {
     state.with_file_name("refused.json")
 }
 
-/// The folders kept in `file`; none when it is missing or broken.
-fn read(file: &Path) -> Vec<PathBuf> {
-    std::fs::read_to_string(file)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+/// How the folders refused are kept.
+const HOW: How = How {
+    private: false,
+    previous: true,
+};
+
+/// Reads the folders refused: a list of names.
+fn parse(bytes: &[u8]) -> Parsed<Vec<PathBuf>> {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return Parsed::Bad;
+    };
+    let version = value.get("version").and_then(serde_json::Value::as_u64);
+    if version.is_some_and(|v| v > 1) {
+        return Parsed::Newer;
+    }
+    serde_json::from_value(value).map_or(Parsed::Bad, Parsed::Good)
 }
 
-/// Writes the folders all at once: a file half written is never read.
-fn write(file: &Path, folders: &[PathBuf]) -> std::io::Result<()> {
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir)?;
+/// The folders kept in `file`; none when it is missing or broken.
+#[cfg(test)]
+fn read(file: &Path) -> Vec<PathBuf> {
+    match safe_file::read(file, HOW, parse) {
+        Found::Good(folders) | Found::Previous(folders) => folders,
+        _ => Vec::new(),
     }
+}
+
+/// Writes the folders in the file and in its copy: a cut must not forget one
+/// refused, nor bring back one trusted since.
+fn write(file: &Path, folders: &[PathBuf]) -> std::io::Result<()> {
     // One whose name cannot be written does not lose the others.
     let names: Vec<&str> = folders.iter().filter_map(|f| f.to_str()).collect();
-    let part = file.with_extension("json.part");
-    std::fs::write(&part, serde_json::to_string(&names)?)?;
-    std::fs::rename(&part, file)
+    safe_file::write_both(file, serde_json::to_string(&names)?.as_bytes(), HOW)
+}
+
+/// Changes the folders in the file as it is now, or as `known` when it was
+/// damaged. One that is not to be written over is left as it is.
+fn change_file(
+    file: &Path,
+    known: &[PathBuf],
+    change: impl Fn(&mut Vec<PathBuf>),
+) -> std::io::Result<()> {
+    let _held = Held::lock(file, Duration::from_millis(200));
+    let (kept, whole) = match safe_file::read(file, HOW, parse) {
+        Found::Good(folders) => (folders, true),
+        Found::Missing => (Vec::new(), true),
+        Found::Previous(folders) => (folders, false),
+        Found::Damaged(Some(_)) => (known.to_vec(), false),
+        Found::Damaged(None) => return Err(std::io::ErrorKind::InvalidData.into()),
+        Found::Newer => return Err(std::io::ErrorKind::Unsupported.into()),
+        Found::Unreadable(e) => return Err(e),
+    };
+    let mut wanted = kept.clone();
+    change(&mut wanted);
+    if wanted == kept && whole {
+        return Ok(());
+    }
+    write(file, &wanted)
 }
 
 fn canonical(path: &Path) -> PathBuf {
@@ -405,32 +447,41 @@ impl Workbench {
     /// Changes the folders refused, here and in the file, which another
     /// window of VYRON may have changed since.
     fn change_refused(&mut self, change: impl Fn(&mut Vec<PathBuf>)) {
+        let known = self.app.refused.clone();
         change(&mut self.app.refused);
         let Some(file) = self.paths.as_ref().map(|p| file_of(&p.state)) else {
             return;
         };
-        let kept = read(&file);
-        let mut wanted = kept.clone();
-        change(&mut wanted);
-        if wanted != kept
-            && let Err(e) = write(&file, &wanted)
-        {
+        if let Err(e) = change_file(&file, &known, change) {
             tracing::warn!("could not save {}: {e}", file.display());
         }
     }
 
     /// At launch, before any file opens: the folders refused before still
     /// are. Those opened lately and never trusted are too, for the versions
-    /// of VYRON that kept no list.
-    pub(crate) fn refuse_again(&mut self) {
+    /// of VYRON that kept no list. False when the list is there and cannot be
+    /// read: the person is to be told.
+    pub(crate) fn refuse_again(&mut self) -> bool {
         if !self.app.trust_folders {
-            return;
+            return true;
         }
-        let mut known = self
-            .paths
-            .as_ref()
-            .map(|p| read(&file_of(&p.state)))
-            .unwrap_or_default();
+        let mut told = true;
+        let mut known = Vec::new();
+        if let Some(file) = self.paths.as_ref().map(|p| file_of(&p.state)) {
+            let _held = file
+                .exists()
+                .then(|| Held::lock(&file, Duration::from_millis(200)));
+            match safe_file::read(&file, HOW, parse) {
+                Found::Good(folders) => known = folders,
+                Found::Previous(folders) => {
+                    // The copy holds the same: nothing is lost.
+                    tracing::warn!("{} was damaged: its copy was read", file.display());
+                    known = folders;
+                }
+                Found::Missing => {}
+                Found::Damaged(_) | Found::Newer | Found::Unreadable(_) => told = false,
+            }
+        }
         known.extend(self.state.recent_folders.iter().cloned());
         known.extend(self.state.sessions.iter().filter_map(|s| s.folder.clone()));
         for folder in known {
@@ -446,13 +497,8 @@ impl Workbench {
                 vyron_git::trust::trust(folder);
             }
         }
+        told
     }
-}
-
-/// A folder as the person knows it: Windows adds `\\?\` to the canonical
-/// ones.
-pub(crate) fn readable(folder: &Path) -> String {
-    vyron_core::process::unmarked(folder).display().to_string()
 }
 
 #[cfg(test)]
@@ -515,6 +561,54 @@ mod tests {
             source: Source::User,
             group: Group::Other,
         }
+    }
+
+    /// Written by VYRON 0.1.0: what was refused stays refused after an update.
+    #[test]
+    fn the_folders_an_older_vyron_refused_are_read() {
+        let dir = std::env::temp_dir().join(format!("vyron-refused-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = file_of(&dir.join("state.toml"));
+        std::fs::write(&file, include_bytes!("../tests/kept/1/refused.json")).unwrap();
+        let folders = ["/home/nora/downloads/tool", "/home/nora/café"].map(PathBuf::from);
+        assert_eq!(read(&file), folders);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_list_cut_forgets_no_folder_refused() {
+        let dir = std::env::temp_dir().join(format!("vyron-refused-cut-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let file = file_of(&dir.join("state.toml"));
+        let [one, two] = ["/home/nora/one", "/home/nora/two"].map(PathBuf::from);
+        let add = |file: &Path, known: &[PathBuf], folder: &PathBuf| {
+            change_file(file, known, |list| list.push(folder.clone()))
+        };
+        add(&file, &[], &one).unwrap();
+        let whole = std::fs::read(&file).unwrap();
+        for len in 0..whole.len() {
+            std::fs::write(&file, &whole[..len]).unwrap();
+            assert_eq!(read(&file), std::slice::from_ref(&one), "{len}");
+        }
+        // The next one is added to them, and puts the file right.
+        add(&file, &[], &two).unwrap();
+        assert_eq!(read(&file), [one.clone(), two.clone()]);
+        // Trusted since: a cut does not bring it back.
+        change_file(&file, &[], |list| list.retain(|f| *f != one)).unwrap();
+        std::fs::write(&file, "[").unwrap();
+        assert_eq!(read(&file), std::slice::from_ref(&two));
+        // Nothing left to read: what is in memory.
+        std::fs::write(&file, "[").unwrap();
+        std::fs::write(safe_file::previous_of(&file), "").unwrap();
+        add(&file, std::slice::from_ref(&two), &one).unwrap();
+        assert_eq!(read(&file), [two, one.clone()]);
+        // A newer VYRON wrote it.
+        let newer = r#"{"version": 2, "folders": []}"#;
+        std::fs::write(&file, newer).unwrap();
+        assert!(add(&file, &[], &one).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), newer);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

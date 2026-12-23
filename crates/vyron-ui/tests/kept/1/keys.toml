@@ -1,0 +1,4 @@
+# The keys of the providers of the assistant of VYRON.
+# Keep this file to yourself.
+
+openai = "words, not a key"

@@ -125,7 +125,10 @@ impl Workbench {
             vyron_understand::test_radar::History::of(&p.state.with_file_name("test-radar"), root)
         });
         vyron_understand::brief::Sources {
-            runs: history.as_ref().map(|h| h.read()).unwrap_or_default(),
+            runs: history
+                .as_ref()
+                .and_then(|h| h.read().ok())
+                .unwrap_or_default(),
             findings: self.understand.guardian.findings.clone(),
             history,
         }

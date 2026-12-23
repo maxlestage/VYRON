@@ -112,45 +112,79 @@ impl Workbench {
         self.guard.disk.stamps.retain(|id, _| open.contains(id));
         self.guard.disk.saved.retain(|id, _| open.contains(id));
         self.guard.disk.both.retain(|id| open.contains(id));
-        let t = self.strings();
         for i in 0..self.docs.len() {
-            let d = &self.docs[i];
-            let (id, dirty) = (d.id, d.is_dirty());
-            let Some(path) = d.path.clone().filter(|_| d.saving.is_none()) else {
-                continue;
-            };
-            let now_on_disk = Stamp::of(&path);
-            let before = self.guard.disk.stamps.get(&id).copied();
-            match (before, now_on_disk) {
-                (_, None) => {
-                    if self.guard.disk.gone.insert(id) {
-                        let name = self.docs[i].title();
-                        self.say(Level::Warn, fill(t.disk_deleted, &[&name]));
-                    }
-                }
-                (None, Some(s)) => {
-                    // Not known yet, or back after being gone.
-                    self.guard.disk.stamps.insert(id, s);
-                    if dirty {
-                        self.guard.disk.both.insert(id);
-                    }
-                    if self.guard.disk.gone.remove(&id) && !dirty {
-                        self.reload_and_say(i);
-                    }
-                }
-                (Some(old), Some(new)) if old != new => {
-                    self.guard.disk.stamps.insert(id, new);
-                    if dirty {
-                        self.guard.disk.both.insert(id);
-                        let name = self.docs[i].title();
-                        self.say(Level::Warn, fill(t.disk_changed_dirty, &[&name]));
-                    } else {
-                        self.reload_and_say(i);
-                    }
-                }
-                _ => {}
-            }
+            self.look_at_file(i);
         }
+    }
+
+    /// Looks at the file of a document: without changes, it follows it; with
+    /// changes, the person is told, and only they save it from then on.
+    pub(crate) fn look_at_file(&mut self, i: usize) {
+        let t = self.strings();
+        let d = &self.docs[i];
+        let (id, dirty) = (d.id, d.is_dirty());
+        let Some(path) = d.path.clone().filter(|_| d.saving.is_none()) else {
+            return;
+        };
+        let now_on_disk = Stamp::of(&path);
+        let before = self.guard.disk.stamps.get(&id).copied();
+        match (before, now_on_disk) {
+            (_, None) => {
+                if self.guard.disk.gone.insert(id) {
+                    let name = self.docs[i].title();
+                    self.say(Level::Warn, fill(t.disk_deleted, &[&name]));
+                }
+            }
+            (None, Some(s)) => {
+                // Not known yet, or back after being gone.
+                self.guard.disk.stamps.insert(id, s);
+                if dirty {
+                    self.guard.disk.both.insert(id);
+                }
+                if self.guard.disk.gone.remove(&id) && !dirty {
+                    self.reload_and_say(i);
+                }
+            }
+            (Some(old), Some(new)) if old != new => {
+                self.guard.disk.stamps.insert(id, new);
+                if dirty {
+                    self.guard.disk.both.insert(id);
+                    let name = self.docs[i].title();
+                    self.say(Level::Warn, fill(t.disk_changed_dirty, &[&name]));
+                } else {
+                    self.reload_and_say(i);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether a document can be written to its file now. Not while VYRON
+    /// writes that file for an agent; nor, the first time, over what somebody
+    /// else wrote since it was read, looked at now and not at the next
+    /// [`EVERY`] seconds: the person is told, and saving again keeps theirs.
+    pub(crate) fn may_overwrite(&mut self, index: usize) -> bool {
+        let Some(d) = self.docs.get(index).filter(|d| d.saving.is_none()) else {
+            return true;
+        };
+        let Some(path) = d.path.clone() else {
+            return true;
+        };
+        let (id, name) = (d.id, d.title());
+        if self.agent_writes_to(&path) {
+            let t = self.strings();
+            self.say(Level::Warn, fill(t.xa_save_later, &[&name]));
+            return false;
+        }
+        if self.guard.disk.both.contains(&id) {
+            return true;
+        }
+        let last = self.guard.disk.stamps.get(&id).copied();
+        let now = Stamp::of(&path);
+        if last.is_some() && now.is_some() && last != now {
+            self.look_at_file(index);
+        }
+        !self.guard.disk.both.contains(&id)
     }
 
     /// Reloads a document that follows its file, and says so if its text

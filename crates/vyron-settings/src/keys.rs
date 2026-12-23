@@ -13,12 +13,22 @@
 //! file.
 
 use std::collections::BTreeMap;
-use std::io::Write;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use vyron_core::safe_file::{self, Found, Held, How, Parsed};
 
 /// The name the keys of VYRON have in the keychain of the system.
 pub const SERVICE: &str = "VYRON";
+
+/// How long another window has to finish writing the file.
+const LOCKED: Duration = Duration::from_millis(200);
+/// No copy before: it would keep a key the person took away.
+const HOW: How = How {
+    private: true,
+    previous: false,
+};
 
 /// A safe place for the keys, outside the files of VYRON.
 pub trait Vault: Send + Sync {
@@ -105,11 +115,17 @@ pub fn git_id(origin: &str) -> String {
     format!("git:{origin}")
 }
 
+/// The new key of each provider; none for one taken away.
+type Changes = BTreeMap<String, Option<String>>;
+
 /// The keys the user gave, by provider.
 #[derive(Clone, Default)]
 pub struct Keys {
     /// The keys of `keys.toml`.
     keys: BTreeMap<String, String>,
+    /// The changes that could not be written there: they last until VYRON
+    /// closes, and go with the next one.
+    unwritten: Changes,
     /// Where they are kept; none: in memory only.
     path: Option<PathBuf>,
     /// The keychain, when there is one that works.
@@ -118,6 +134,8 @@ pub struct Keys {
     seen: Arc<Mutex<BTreeMap<String, Option<String>>>>,
     /// How many keys moved from `keys.toml` to the keychain on opening.
     moved: usize,
+    /// Where the file is, when its keys could not be read.
+    lost: Option<PathBuf>,
 }
 
 impl std::fmt::Debug for Keys {
@@ -137,15 +155,20 @@ fn clean(key: Option<&str>) -> Option<&str> {
 
 impl Keys {
     /// The keys kept in this file: none if it does not exist, or cannot be
-    /// read.
+    /// read. A damaged one is set aside: the next key does not erase it.
     pub fn load(path: &Path) -> Keys {
-        let keys = std::fs::read_to_string(path)
-            .ok()
-            .and_then(|text| toml::from_str::<BTreeMap<String, String>>(&text).ok())
-            .unwrap_or_default();
+        let (keys, lost) = match safe_file::read(path, HOW, parse) {
+            Found::Good(keys) => (keys, None),
+            Found::Damaged(Some(aside)) => (BTreeMap::new(), Some(aside)),
+            Found::Damaged(None) | Found::Unreadable(_) => {
+                (BTreeMap::new(), Some(path.to_path_buf()))
+            }
+            Found::Missing | Found::Previous(_) | Found::Newer => (BTreeMap::new(), None),
+        };
         Keys {
             keys,
             path: Some(path.to_path_buf()),
+            lost,
             ..Keys::default()
         }
     }
@@ -184,11 +207,8 @@ impl Keys {
         if moved.is_empty() {
             return;
         }
-        for provider in &moved {
-            self.keys.remove(provider);
-        }
         // A file left with keys it no longer holds would let them be read.
-        let _ = self.write();
+        let _ = self.change(moved.into_iter().map(|provider| (provider, None)));
     }
 
     fn remember(&self, provider: &str, key: Option<&str>) {
@@ -200,6 +220,12 @@ impl Keys {
     /// How many keys moved from `keys.toml` to the keychain on opening.
     pub fn moved(&self) -> usize {
         self.moved
+    }
+
+    /// Where the file of the keys is, when they could not be read: damaged,
+    /// it was set aside.
+    pub fn lost(&self) -> Option<&Path> {
+        self.lost.as_deref()
     }
 
     /// Whether the keychain of the system is used.
@@ -243,8 +269,8 @@ impl Keys {
                 Ok(()) => {
                     self.remember(provider, key);
                     // Not in the file any more.
-                    if self.keys.remove(provider).is_some() {
-                        self.write()?;
+                    if self.keys.contains_key(provider) {
+                        self.change([(provider.to_owned(), None)])?;
                     }
                     return Ok(key.map(|_| Place::Keychain));
                 }
@@ -255,11 +281,7 @@ impl Keys {
                 Err(_) => {}
             }
         }
-        match key {
-            Some(k) => self.keys.insert(provider.to_owned(), k.to_owned()),
-            None => self.keys.remove(provider),
-        };
-        self.write()?;
+        self.change([(provider.to_owned(), key.map(str::to_owned))])?;
         Ok(key.map(|_| Place::File))
     }
 
@@ -293,42 +315,77 @@ impl Keys {
         }
     }
 
-    /// Writes the keys of the file; with none left, the file goes.
-    fn write(&self) -> std::io::Result<()> {
-        let Some(path) = &self.path else {
+    /// Changes the keys of the file as it is now: another window may have
+    /// changed them since. One that cannot be read is not written over: the
+    /// keys then last until VYRON closes.
+    fn change(
+        &mut self,
+        changes: impl IntoIterator<Item = (String, Option<String>)>,
+    ) -> io::Result<()> {
+        self.unwritten.extend(changes);
+        let Some(path) = self.path.clone() else {
+            self.apply();
             return Ok(());
         };
+        // Worth keeping even if another window is stuck.
+        let _held = Held::lock(&path, LOCKED);
+        let there = match safe_file::read(&path, HOW, parse) {
+            Found::Good(keys) => {
+                self.keys = keys;
+                Ok(())
+            }
+            // The last key was taken away in another window, or the person
+            // deleted the file: those in memory are not to come back.
+            Found::Missing => {
+                self.keys.clear();
+                Ok(())
+            }
+            Found::Unreadable(e) => Err(e),
+            Found::Damaged(None) => Err(io::Error::other(format!(
+                "{} is damaged and cannot be moved",
+                path.display()
+            ))),
+            _ => Ok(()),
+        };
+        let changes = self.unwritten.clone();
+        self.apply();
+        if let Err(e) = there.and_then(|()| self.write(&path)) {
+            self.unwritten = changes;
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// Makes the changes to the keys in memory.
+    fn apply(&mut self) {
+        for (provider, key) in std::mem::take(&mut self.unwritten) {
+            match key {
+                Some(key) => self.keys.insert(provider, key),
+                None => self.keys.remove(&provider),
+            };
+        }
+    }
+
+    /// Writes the keys of the file; with none left, the file goes.
+    fn write(&self, path: &Path) -> io::Result<()> {
         if self.keys.is_empty() && self.vault.is_some() {
             return match std::fs::remove_file(path) {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
                 _ => Ok(()),
             };
         }
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let text = toml::to_string(&self.keys).map_err(std::io::Error::other)?;
-        let mut options = std::fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options.open(path)?;
-        // Made before, by someone else: only the user reads it from now.
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        }
-        file.write_all(
-            format!(
-                "# The keys of the providers of the assistant of VYRON.\n# Keep this file to yourself.\n\n{text}"
-            )
-            .as_bytes(),
-        )
+        let text = toml::to_string(&self.keys).map_err(io::Error::other)?;
+        let text = format!(
+            "# The keys of the providers of the assistant of VYRON.\n# Keep this file to yourself.\n\n{text}"
+        );
+        safe_file::write(path, text.as_bytes(), HOW, |_| false)
     }
+}
+
+/// Reads the keys of a file. The reason one cannot be read is not told: it
+/// would quote the line, and the key on it.
+fn parse(bytes: &[u8]) -> Parsed<BTreeMap<String, String>> {
+    toml::from_slice(bytes).map_or(Parsed::Bad, Parsed::Good)
 }
 
 /// A vault in memory, for the tests: it can be made to fail.
@@ -513,5 +570,100 @@ mod tests {
         let shown = format!("{keys:?}");
         assert!(shown.contains("groq"), "{shown}");
         assert!(!shown.contains("gsk_secret_value"), "{shown}");
+    }
+
+    #[test]
+    fn a_damaged_file_is_set_aside_and_not_erased() {
+        let dir = dir("damaged");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("keys.toml");
+        let damaged = "groq = \"words, not a k";
+        std::fs::write(&path, damaged).unwrap();
+        let mut keys = Keys::load(&path);
+        assert_eq!(keys.get("groq"), None);
+        let aside = keys.lost().unwrap().to_path_buf();
+        assert_ne!(aside, path);
+        keys.set("openai", Some("other words")).unwrap();
+        assert_eq!(std::fs::read_to_string(&aside).unwrap(), damaged);
+        let again = Keys::load(&path);
+        assert_eq!(again.get("openai").as_deref(), Some("other words"));
+        assert_eq!(again.lost(), None);
+        assert!(!safe_file::previous_of(&path).exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            for file in [&aside, &path] {
+                let mode = std::fs::metadata(file).unwrap().permissions().mode();
+                assert_eq!(mode & 0o777, 0o600);
+            }
+        }
+        // One that cannot be read is left alone, and the key serves until
+        // VYRON closes.
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let mut keys = Keys::load(&path);
+        assert_eq!(keys.lost(), Some(path.as_path()));
+        assert!(keys.set("groq", Some("words")).is_err());
+        assert_eq!(keys.get("groq").as_deref(), Some("words"));
+        assert!(path.is_dir());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn two_windows_do_not_erase_each_other() {
+        let dir = dir("two");
+        let path = dir.join("keys.toml");
+        let (mut a, mut b) = (Keys::load(&path), Keys::load(&path));
+        a.set("groq", Some("words")).unwrap();
+        b.set("openai", Some("other words")).unwrap();
+        assert_eq!(Keys::load(&path).get("groq").as_deref(), Some("words"));
+        // One taken away does not come back with the other window.
+        b.set("groq", None).unwrap();
+        a.set("mistral", Some("more words")).unwrap();
+        let there = Keys::load(&path);
+        assert_eq!(there.get("groq"), None);
+        assert_eq!(there.get("openai").as_deref(), Some("other words"));
+        assert_eq!(there.get("mistral").as_deref(), Some("more words"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_last_key_taken_away_does_not_come_back_with_another_window() {
+        let dir = dir("last");
+        let path = dir.join("keys.toml");
+        // The keychain is there and refuses: the file has the keys, and goes
+        // with the last one.
+        let refuses = || {
+            Arc::new(MemoryVault {
+                refuses: true,
+                ..MemoryVault::default()
+            })
+        };
+        Keys::open(&path, refuses())
+            .set("groq", Some("words"))
+            .unwrap();
+        let mut a = Keys::open(&path, refuses());
+        let mut b = Keys::open(&path, refuses());
+        a.set("groq", None).unwrap();
+        assert!(!path.exists());
+        b.set("openai", Some("other words")).unwrap();
+        assert_eq!(b.get("groq"), None);
+        let there = Keys::load(&path);
+        assert_eq!(there.get("groq"), None);
+        assert_eq!(there.get("openai").as_deref(), Some("other words"));
+
+        // A key that could not be written is not lost with it.
+        std::fs::remove_file(&path).unwrap();
+        let blocked = safe_file::beside(&path, "new");
+        std::fs::create_dir(&blocked).unwrap();
+        assert!(b.set("groq", Some("new words")).is_err());
+        assert_eq!(b.get("groq").as_deref(), Some("new words"));
+        std::fs::remove_dir(&blocked).unwrap();
+        b.set("mistral", Some("more words")).unwrap();
+        let there = Keys::load(&path);
+        assert_eq!(there.get("groq").as_deref(), Some("new words"));
+        assert_eq!(there.get("mistral").as_deref(), Some("more words"));
+        assert_eq!(there.get("openai"), None);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

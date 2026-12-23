@@ -342,6 +342,47 @@ fn it_reads_the_project_only_if_allowed_and_nothing_outside() {
 }
 
 #[test]
+fn a_damaged_list_keeps_off_what_was_turned_off() {
+    let dir = folder("damaged");
+    let mut library = Library::open(&dir);
+    library.install(&package("vyron.case")).unwrap();
+    library.install(&package("vyron.encode")).unwrap();
+    library.set_enabled("vyron.case", false).unwrap();
+    let state = dir.join("state.toml");
+    let whole = std::fs::read(&state).unwrap();
+    let on = |library: &Library, id: &str| library.get(id).unwrap().enabled;
+    for len in 0..whole.len() {
+        std::fs::write(&state, &whole[..len]).unwrap();
+        let library = Library::open(&dir);
+        assert!(library.from_previous, "{len}");
+        assert!(!on(&library, "vyron.case"), "{len}");
+        assert!(on(&library, "vyron.encode"), "{len}");
+    }
+    let aside = std::fs::read_dir(&dir).unwrap().flatten();
+    let aside = aside.filter(|e| e.file_name().to_string_lossy().contains(".damaged-"));
+    assert_eq!(aside.count(), 3, "the last ones only");
+    // The next change puts the file right.
+    let mut library = Library::open(&dir);
+    library.set_enabled("vyron.encode", true).unwrap();
+    assert_eq!(std::fs::read(&state).unwrap(), whole);
+    assert!(!Library::open(&dir).from_previous);
+
+    // Two windows: what one turned off, the other does not turn on again.
+    let mut other = Library::open(&dir);
+    library.set_enabled("vyron.encode", false).unwrap();
+    other.set_enabled("vyron.case", true).unwrap();
+    let now = Library::open(&dir);
+    assert!(!on(&now, "vyron.encode") && on(&now, "vyron.case"));
+
+    // Not readable: nothing is written over it.
+    std::fs::remove_file(&state).unwrap();
+    std::fs::create_dir(&state).unwrap();
+    assert!(Library::open(&dir).set_enabled("vyron.case", true).is_err());
+    assert!(state.is_dir());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn what_changes_behind_its_back_runs_no_more() {
     let dir = folder("modified");
     let mut library = Library::open(&dir);

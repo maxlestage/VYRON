@@ -1,23 +1,28 @@
 //! The changes an agent made or proposes, in the panel of the assistant: the
 //! agent of VYRON, and those that are programs of their own. Each file is
 //! read a piece at a time, ticked or not; only what is accepted is written,
-//! and it can be undone as long as nobody changed the file since.
+//! what it replaces is copied first, and it can be undone.
 //!
 //! [`list`] draws, and says what was clicked. It writes nothing: what is
 //! looked at before a writing (the project open, its trust, the text not
-//! saved) is looked at when the person clicks, by the window.
+//! saved) is looked at when the person clicks, by the window. [`act`] then
+//! gives what is to be done on the disk, for [`crate::writing`].
 
 use egui::{Frame, Layout, Margin, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
-use vyron_agent::review::{Piece, Unwritten, Written};
+use vyron_agent::review::Piece;
 use vyron_agent::{Change, OnDisk, Proposed};
 use vyron_core::i18n::fill;
 use vyron_core::{CommandId, Strings};
+use vyron_filesystem::copies::{self, NotKept};
 use vyron_filesystem::history;
 use vyron_filesystem::text::decode;
 use vyron_panel::diff_view::{Row, diff_rows, paint_rows};
 use vyron_panel::icons;
+use vyron_panel::kept::why_text;
 use vyron_panel::look::{Palette, mix};
+
+use crate::writing::{Item, Work};
 
 /// How many files are shown at a time: the list, and each time more are
 /// asked for.
@@ -38,6 +43,12 @@ pub enum Fate {
     Undone,
     /// Could not be written, and will not be: why.
     Failed(String),
+    /// Being written, or put back.
+    Writing,
+    /// Accepted, and not written: what it replaces could not be copied.
+    NotWritten(NotKept),
+    /// Not undone: what the file holds now could not be copied.
+    NotUndone(NotKept),
 }
 
 /// What the person is told of a file, under it.
@@ -91,7 +102,7 @@ pub struct FileChange {
     /// The agent made it, deleted it.
     made: bool,
     deleted: bool,
-    pub(crate) fate: Fate,
+    fate: Fate,
     rows: Vec<Row>,
     /// Its lines are shown.
     open: bool,
@@ -107,6 +118,8 @@ pub struct FileChange {
     written: Option<OnDisk>,
     /// Some of its pieces were refused when it was written.
     partly: bool,
+    /// The last time, what the person asked of it was not done.
+    missed: bool,
 }
 
 impl FileChange {
@@ -143,37 +156,107 @@ impl FileChange {
         }
     }
 
-    /// Writes its pieces accepted: the file to read again, if it was
-    /// written. Nothing accepted refuses it, and an error ends it.
-    pub(crate) fn write(&mut self, root: &Path) -> Option<PathBuf> {
-        match self.put(root) {
-            Ok(path) => return path,
-            Err(why) => {
-                if why == Unwritten::Moved {
-                    self.notes.push(Note::Moved);
-                }
-                self.fate = Fate::Failed(why.to_string());
-            }
-        }
-        None
+    /// What it proposes is not on the disk.
+    fn waits(&self) -> bool {
+        self.change.proposed.is_some() && self.fate != Fate::Refused
     }
 
-    /// Writes its pieces accepted, and becomes the change written; refused
-    /// when there is none.
-    fn put(&mut self, root: &Path) -> Result<Option<PathBuf>, Unwritten> {
-        let accepted: Vec<bool> = self.pieces.iter().map(|p| p.1).collect();
-        match vyron_agent::review::write(root, &self.change, &accepted)? {
-            Written::Done(change) => {
-                let path = root.join(&change.path);
-                *self = file_change(root, change);
-                self.partly = accepted.contains(&false);
-                Ok(Some(path))
-            }
-            Written::Nothing => {
-                self.refuse();
-                Ok(None)
-            }
+    /// The person can still accept its pieces, or refuse them.
+    pub(crate) fn undecided(&self) -> bool {
+        matches!(self.fate, Fate::Proposed | Fate::NotWritten(_))
+    }
+
+    /// What it proposes would be lost with the conversation: the person has
+    /// not decided, or accepted it and it is not written yet.
+    pub(crate) fn at_stake(&self) -> bool {
+        self.undecided() || self.fate == Fate::Writing && self.waits()
+    }
+
+    /// What the person asked of it the last time was not done, or not yet.
+    pub fn not_done(&self) -> bool {
+        self.missed || self.fate == Fate::Writing
+    }
+
+    /// Something else is asked: what was not done before was seen.
+    pub(crate) fn seen(&mut self) {
+        self.missed = false;
+    }
+
+    /// Written, and neither kept nor undone.
+    pub(crate) fn is_open(&self) -> bool {
+        matches!(self.fate, Fate::Open | Fate::NotUndone(_))
+    }
+
+    /// Written, and it can go back as it was.
+    fn can_undo(&self) -> bool {
+        self.is_open() && !self.change.lost
+    }
+
+    /// Takes what came of it, and what is told of that.
+    pub(crate) fn became(&mut self, fate: Fate, note: Option<Note>) {
+        if !matches!(
+            fate,
+            Fate::Proposed | Fate::NotWritten(_) | Fate::Open | Fate::NotUndone(_)
+        ) {
+            self.notes.clear();
         }
+        self.missed = !matches!(fate, Fate::Refused | Fate::Undone | Fate::Writing);
+        self.fate = fate;
+        if note == Some(Note::ShortUndo { deleted: true }) {
+            self.untick();
+        }
+        if let Some(note) = note {
+            self.note(note);
+        }
+    }
+
+    /// It was just written: some of its pieces refused, or not, and whether
+    /// what it replaced can be found again.
+    pub(crate) fn is_written(&mut self, partly: bool, kept: bool) {
+        self.partly = partly;
+        if !kept {
+            self.note(Note::ShortUndo { deleted: false });
+        }
+    }
+
+    /// Hands it over to be written, or put back.
+    fn hand(&mut self, index: usize, work: Work, sure: bool) -> Item {
+        self.notes.retain(Note::lasts);
+        self.fate = Fate::Writing;
+        Item {
+            index,
+            change: self.change.clone(),
+            work,
+            sure,
+        }
+    }
+
+    /// Hands it over to write its pieces accepted; not one with text that is
+    /// not saved.
+    fn hand_to_write(&mut self, index: usize, rules: &Rules, sure: bool) -> Option<Item> {
+        self.notes.retain(Note::lasts);
+        if (rules.typing)(self.path()) {
+            self.note(Note::Typing);
+            return None;
+        }
+        let work = Work::Write {
+            accepted: self.pieces.iter().map(|p| p.1).collect(),
+            history: rules.history.map(Path::to_path_buf),
+            told: (self.notes.iter()).any(|n| matches!(n, Note::ShortUndo { .. })),
+        };
+        Some(self.hand(index, work, sure))
+    }
+
+    /// Hands it over to go back as it was; not one with text that is not
+    /// saved.
+    fn hand_to_undo(&mut self, index: usize, rules: &Rules, sure: bool) -> Option<Item> {
+        self.notes.retain(Note::lasts);
+        if (rules.typing)(self.path()) {
+            self.note(Note::UndoMoved);
+            return None;
+        }
+        let (left, over) = (self.written, rules.over);
+        Some(self.hand(index, Work::Undo { left, over }, sure))
     }
 
     fn refuse(&mut self) {
@@ -213,8 +296,8 @@ fn piece_rows(old: &[&str], new: &[&str], p: &Piece) -> Vec<Row> {
 pub enum Asked {
     /// Open a file.
     Open(PathBuf),
-    /// Files changed on the disk: their documents follow.
-    Reload(Vec<PathBuf>),
+    /// Show the files the agent touched, and their copies.
+    FindAgain,
 }
 
 /// A change, with its lines.
@@ -234,7 +317,7 @@ pub fn file_change(root: &Path, change: Change) -> FileChange {
             })
             .collect();
         return FileChange {
-            made: change.before.is_none(),
+            made: change.made(),
             deleted: *proposed == Proposed::Deleted,
             added,
             removed,
@@ -246,6 +329,7 @@ pub fn file_change(root: &Path, change: Change) -> FileChange {
             notes: Vec::new(),
             written: None,
             partly: false,
+            missed: false,
             change,
         };
     }
@@ -257,11 +341,17 @@ pub fn file_change(root: &Path, change: Change) -> FileChange {
         .ok()
         .map(|b| decode(&b).map_or_else(|_| String::new(), |d| d.text));
     let after = now.clone().unwrap_or_default();
-    let (added, removed) = vyron_agent::counts(&before, &after);
-    let old: Vec<&str> = before.lines().collect();
-    let new: Vec<&str> = after.lines().collect();
+    let (mut added, mut removed) = vyron_agent::counts(&before, &after);
+    let mut old: Vec<&str> = before.lines().collect();
+    let mut new: Vec<&str> = after.lines().collect();
+    if change.lost {
+        // What was there is not known: nothing is to be compared.
+        (added, removed) = (0, 0);
+        old.clear();
+        new.clear();
+    }
     FileChange {
-        made: change.before.is_none(),
+        made: change.made(),
         deleted: now.is_none(),
         added,
         removed,
@@ -273,6 +363,7 @@ pub fn file_change(root: &Path, change: Change) -> FileChange {
         notes: Vec::new(),
         written,
         partly: false,
+        missed: false,
         change,
     }
 }
@@ -284,14 +375,25 @@ fn text_to_keep(bytes: &[u8]) -> Option<String> {
     (text.len() <= history::LARGEST).then_some(text)
 }
 
+/// Where what a file held goes before it is written over, or deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kept {
+    /// In the copies of the files the agent touches.
+    Copied,
+    /// Only its text, in the local history.
+    Text,
+    /// Nowhere.
+    Nothing,
+}
+
 /// The changes an external agent proposes, with what the person has to know
 /// of each. Those that must not be accepted without being seen start
 /// unticked: a file that runs code, and one whose only copy would be lost.
-/// `kept` is whether the local history is on.
+/// `kept` is what keeps the others.
 ///
 /// The lines of large files take a while: this is for the thread of the
 /// agent, and not for the window.
-pub fn proposals(root: &Path, changes: Vec<Change>, kept: bool) -> Vec<FileChange> {
+pub fn proposals(root: &Path, changes: Vec<Change>, kept: Kept) -> Vec<FileChange> {
     // What the workflows run in the project runs code too.
     let leads = vyron_understand::ci::leads(root);
     let runs =
@@ -303,7 +405,10 @@ pub fn proposals(root: &Path, changes: Vec<Change>, kept: bool) -> Vec<FileChang
         };
         let is_text = |bytes: &Vec<u8>| decode(bytes).is_ok_and(|d| !d.lossy);
         let whole = !change.before.iter().chain(after).all(is_text);
-        let to_keep = (change.before.as_ref()).is_none_or(|b| text_to_keep(b).is_some());
+        let to_keep = (change.before.as_ref()).is_none_or(|b| match kept {
+            Kept::Copied => b.len() as u64 <= copies::LARGEST,
+            Kept::Text | Kept::Nothing => text_to_keep(b).is_some(),
+        });
         let mut f = file_change(root, change);
         if whole {
             f.note(Note::Whole);
@@ -312,7 +417,7 @@ pub fn proposals(root: &Path, changes: Vec<Change>, kept: bool) -> Vec<FileChang
             f.note(Note::Runs);
             f.untick();
         }
-        if f.deleted && !(to_keep && kept) {
+        if f.deleted && !(to_keep && kept != Kept::Nothing) {
             f.note(Note::ShortUndo { deleted: true });
             f.untick();
         } else if !to_keep {
@@ -333,11 +438,14 @@ pub struct Rules<'a> {
     pub typing: &'a dyn Fn(&str) -> bool,
     /// The local history, when it is on.
     pub history: Option<&'a Path>,
+    /// Whether an undo puts back a file that changed since VYRON wrote it,
+    /// once what it holds is copied. It is left alone otherwise.
+    pub over: bool,
 }
 
 /// Puts what a file held in the local history, before it goes: whether it is
 /// there to be found again.
-fn keep_before(history: Option<&Path>, path: &Path, before: &[u8]) -> bool {
+pub(crate) fn keep_before(history: Option<&Path>, path: &Path, before: &[u8]) -> bool {
     let (Some(place), Some(text)) = (history, text_to_keep(before)) else {
         return false;
     };
@@ -347,101 +455,83 @@ fn keep_before(history: Option<&Path>, path: &Path, before: &[u8]) -> bool {
             .is_some_and(|last| last == text)
 }
 
-/// Writes what the person accepted of the files shown to them, and gives the
-/// files written, to read again.
+/// Does what a click asks, but for the disk: what is to be written there, or
+/// put back, is handed over. Only when nothing is under way already.
+pub fn act(files: &mut [FileChange], want: &Want, rules: &Rules) -> Vec<Item> {
+    match want {
+        Want::Write => return to_write(files, rules),
+        Want::Undo(which) => return to_undo(files, which, rules),
+        Want::Anyway(i) => {
+            let Some(f) = files.get_mut(*i) else {
+                return Vec::new();
+            };
+            let item = match f.fate {
+                Fate::NotWritten(_) if f.pieces.iter().any(|p| p.1) => {
+                    f.hand_to_write(*i, rules, true)
+                }
+                Fate::NotWritten(_) => {
+                    f.refuse();
+                    None
+                }
+                Fate::NotUndone(_) => f.hand_to_undo(*i, rules, true),
+                _ => None,
+            };
+            return item.into_iter().collect();
+        }
+        Want::RefuseAll => refuse_all(files),
+        Want::KeepAll => keep_all(files),
+        Want::Open(_) | Want::FindAgain | Want::More | Want::OpenProject | Want::Trust => {}
+    }
+    Vec::new()
+}
+
+/// Hands over what the person accepted of the files shown to them.
 ///
 /// Only a file they unticked is refused, and only one that changed since the
 /// agent read it is given up. The others that are not written stay proposed,
 /// with why: one nobody decided on, one with text not saved, one the disk
 /// refused, one whose text would be lost for good.
-pub fn write_accepted(root: &Path, files: &mut [FileChange], rules: &Rules) -> Vec<PathBuf> {
-    let mut paths = Vec::new();
-    for f in files.iter_mut().take(rules.shown) {
+fn to_write(files: &mut [FileChange], rules: &Rules) -> Vec<Item> {
+    let mut items = Vec::new();
+    for (i, f) in files.iter_mut().enumerate().take(rules.shown) {
         if f.fate != Fate::Proposed {
             continue;
         }
-        f.notes.retain(Note::lasts);
         if !f.pieces.iter().any(|p| p.1) {
+            f.notes.retain(Note::lasts);
             if f.touched || f.pieces.is_empty() {
                 f.refuse();
             }
             continue;
         }
-        if (rules.typing)(f.path()) {
-            f.note(Note::Typing);
-            continue;
-        }
-        let path = root.join(f.path());
-        // One that changed since is not written: its text is not the last.
-        let there = (f.change.before.as_deref())
-            .filter(|before| OnDisk::of(&path).ok() == Some(OnDisk::of_bytes(before)));
-        let lost = there.is_some_and(|before| !keep_before(rules.history, &path, before));
-        let told = Note::ShortUndo { deleted: true };
-        if lost && f.deleted && !f.notes.contains(&told) {
-            f.untick();
-            f.note(told);
-            continue;
-        }
-        // Without a local history, the person knows that nothing is kept.
-        let to_keep = there.is_some_and(|before| text_to_keep(before).is_some());
-        let short = lost && (f.deleted || !to_keep || rules.history.is_some());
-        match f.put(root) {
-            Ok(Some(path)) => {
-                if short {
-                    f.note(Note::ShortUndo { deleted: false });
-                }
-                paths.push(path);
-            }
-            Ok(None) => {}
-            Err(why @ (Unwritten::Moved | Unwritten::Already)) => {
-                f.notes = vec![Note::Moved];
-                f.fate = Fate::Failed(why.to_string());
-            }
-            Err(why) => f.note(Note::NotWritten(why.to_string())),
-        }
+        items.extend(f.hand_to_write(i, rules, false));
     }
-    paths
+    items
 }
 
-/// Puts back as they were the files written among `which`, and gives those
-/// to read again. One that is no longer as VYRON left it, or that has text
-/// not saved, is left alone: undoing it would erase the work of somebody.
-pub fn undo(root: &Path, files: &mut [FileChange], which: &[usize], rules: &Rules) -> Vec<PathBuf> {
-    let mut paths = Vec::new();
-    // The last changes first: a file made then changed goes back to nothing.
-    for i in which.iter().rev() {
-        let Some(f) = files.get_mut(*i).filter(|f| f.fate == Fate::Open) else {
-            continue;
-        };
-        f.notes.retain(Note::lasts);
-        let path = root.join(f.path());
-        let same = f.written.is_some() && OnDisk::of(&path).ok() == f.written;
-        if !same || (rules.typing)(f.path()) {
-            f.note(Note::UndoMoved);
-            continue;
-        }
-        match vyron_agent::revert(root, &f.change) {
-            Ok(()) => {
-                f.fate = Fate::Undone;
-                f.notes.clear();
-            }
-            // It can be tried again.
-            Err(e) => f.note(Note::NotWritten(e.to_string())),
-        }
-        paths.push(path);
-    }
-    paths
+/// Hands over the files written among `which`, to go back as they were. The
+/// last changes first: a file made then changed goes back to nothing.
+fn to_undo(files: &mut [FileChange], which: &[usize], rules: &Rules) -> Vec<Item> {
+    let mut which = which.to_vec();
+    which.sort_unstable();
+    let last_first = which.iter().rev();
+    last_first
+        .filter_map(|i| {
+            let f = files.get_mut(*i).filter(|f| f.can_undo())?;
+            f.hand_to_undo(*i, rules, false)
+        })
+        .collect()
 }
 
 /// Refuses every change proposed: nothing is written.
 pub fn refuse_all(files: &mut [FileChange]) {
-    let proposed = files.iter_mut().filter(|f| f.fate == Fate::Proposed);
+    let proposed = files.iter_mut().filter(|f| f.undecided());
     proposed.for_each(FileChange::refuse);
 }
 
 /// Keeps every change written: they are not to undo any more.
 pub fn keep_all(files: &mut [FileChange]) {
-    for f in files.iter_mut().filter(|f| f.fate == Fate::Open) {
+    for f in files.iter_mut().filter(|f| f.is_open()) {
         f.fate = Fate::Kept;
         f.notes.clear();
     }
@@ -471,6 +561,8 @@ pub struct How {
     pub may: May,
     /// The name of their project.
     pub project: String,
+    /// Some are being written, or put back: the buttons wait for the end.
+    pub writing: bool,
 }
 
 /// What a click in the changes asks for.
@@ -486,6 +578,11 @@ pub enum Want {
     KeepAll,
     /// Undo the files of these places.
     Undo(Vec<usize>),
+    /// Write the file of this place, or undo it, though what it holds has no
+    /// copy.
+    Anyway(usize),
+    /// Show the files the agents touched, and their copies.
+    FindAgain,
     /// Show more files.
     More,
     /// Open their project.
@@ -534,9 +631,17 @@ pub fn list(
     if files.is_empty() {
         return None;
     }
-    let count = |fate: Fate| files.iter().filter(|f| f.fate == fate).count();
-    let (open, proposed) = (count(Fate::Open) > 0, count(Fate::Proposed));
+    // One that is being written is counted where it was.
+    let busy = |f: &FileChange| f.fate == Fate::Writing;
+    let (mut proposed, mut open, mut undoable, mut stuck) = (0, false, false, false);
+    for f in files.iter() {
+        proposed += usize::from(f.fate == Fate::Proposed || busy(f) && f.waits());
+        open |= f.is_open() || busy(f) && !f.waits();
+        undoable |= f.can_undo() || busy(f) && !f.waits();
+        stuck |= matches!(f.fate, Fate::NotWritten(_));
+    }
     let writes = how.may == May::Yes;
+    let still = !how.writing;
     let mut want = None;
     Frame::new()
         .fill(colors.surface_alt)
@@ -560,7 +665,7 @@ pub fn list(
                 // What was refused or undone is not a change on the disk.
                 let changed = files
                     .iter()
-                    .filter(|f| !matches!(f.fate, Fate::Refused | Fate::Undone))
+                    .filter(|f| !matches!(f.fate, Fate::Refused | Fate::Undone) && !f.waits())
                     .count();
                 ui.label(
                     RichText::new(fill(t.agent_changes, &[&changed]))
@@ -568,11 +673,12 @@ pub fn list(
                         .size(12.5),
                 );
             }
-            if proposed > 0 || open {
+            if proposed > 0 || open || stuck {
                 want = held(ui, how, t, colors);
             }
             if proposed > 0 {
                 ui.horizontal_wrapped(|ui| {
+                    disabled_unless(ui, still);
                     if writes
                         && ui
                             .button(
@@ -597,6 +703,7 @@ pub fn list(
             }
             if open {
                 ui.horizontal_wrapped(|ui| {
+                    disabled_unless(ui, still);
                     if ui
                         .button(format!("{}  {}", icons::CHECK, t.agent_keep))
                         .clicked()
@@ -604,6 +711,7 @@ pub fn list(
                         want = Some(Want::KeepAll);
                     }
                     if writes
+                        && undoable
                         && ui
                             .button(format!("{}  {}", icons::DISCARD, t.agent_revert_all))
                             .clicked()
@@ -624,6 +732,13 @@ pub fn list(
                     want = Some(Want::More);
                 }
             }
+            // Written, they can be found again once this card is gone.
+            if files.iter().any(|f| f.change.proposed.is_none()) {
+                let again = RichText::new(t.fk_find_again).size(11.5);
+                if ui.add(egui::Link::new(again)).clicked() {
+                    want = Some(Want::FindAgain);
+                }
+            }
             if !open && files.iter().all(|f| f.fate == Fate::Kept) {
                 ui.label(
                     RichText::new(format!("{}  {}", icons::CHECK, t.agent_kept))
@@ -632,6 +747,52 @@ pub fn list(
                 );
             }
         });
+    want
+}
+
+/// Nothing more of `ui` can be clicked while files are written.
+fn disabled_unless(ui: &mut Ui, still: bool) {
+    if !still {
+        ui.disable();
+    }
+}
+
+/// What is told under a file.
+fn told(ui: &mut Ui, text: impl Into<String>, color: egui::Color32) {
+    ui.add(egui::Label::new(RichText::new(text).size(11.5).color(color)).wrap());
+}
+
+/// Under a file that was neither written nor undone, because what it holds
+/// has no copy: why, and what the person can still ask.
+fn no_copy(
+    ui: &mut Ui,
+    f: &mut FileChange,
+    place: (usize, usize),
+    how: &How,
+    t: &Strings,
+    colors: &Palette,
+) -> Option<Want> {
+    let (why, anyway) = match &f.fate {
+        Fate::NotWritten(why) => (why_text(why, t), t.fk_write_anyway),
+        Fate::NotUndone(why) => {
+            let why = format!("{} {}", t.fk_undo_not_kept, why_text(why, t));
+            (why, t.fk_undo_anyway)
+        }
+        _ => return None,
+    };
+    told(ui, why, colors.warning);
+    let mut want = None;
+    ui.push_id(("vyron-agent-anyway", place.0, place.1), |ui| {
+        disabled_unless(ui, !how.writing);
+        ui.horizontal_wrapped(|ui| {
+            if how.may == May::Yes && ui.button(anyway).clicked() {
+                want = Some(Want::Anyway(place.1));
+            }
+            if f.undecided() && ui.button(t.agent_refuse).clicked() {
+                f.refuse();
+            }
+        });
+    });
     want
 }
 
@@ -645,6 +806,7 @@ fn file(
     colors: &Palette,
 ) -> Option<Want> {
     let mut want = None;
+    let still = !how.writing;
     let mut name = format!("{}  +{} −{}", f.change.path, f.added, f.removed);
     if f.made {
         name = format!("{name}  · {}", t.agent_new);
@@ -657,31 +819,32 @@ fn file(
     } else {
         colors.text
     };
-    let absent = f.made && matches!(f.fate, Fate::Proposed | Fate::Refused);
+    let absent = f.made && f.change.proposed.is_some();
     ui.horizontal(|ui| {
         // The buttons first, from the right: the name takes what is left.
         ui.with_layout(Layout::right_to_left(egui::Align::Center), |ui| {
             let small = |text: &str| RichText::new(text).size(11.0).color(colors.text_muted);
             match &f.fate {
+                Fate::Open if f.change.lost || how.may != May::Yes => {}
                 Fate::Open => {
-                    if how.may == May::Yes
-                        && vyron_panel::chrome::icon_button(
-                            ui,
-                            icons::DISCARD,
-                            t.agent_revert,
-                            20.0,
-                            false,
-                            colors,
-                        )
-                        .clicked()
-                    {
+                    let button = |ui: &mut Ui| {
+                        disabled_unless(ui, still);
+                        let (icon, about) = (icons::DISCARD, t.agent_revert);
+                        vyron_panel::chrome::icon_button(ui, icon, about, 20.0, false, colors)
+                    };
+                    if ui.scope(button).inner.clicked() {
                         want = Some(Want::Undo(vec![place.1]));
                     }
                 }
+                Fate::Writing => drop(vyron_panel::spinner::spinner(ui)),
+                Fate::NotWritten(_) | Fate::NotUndone(_) => {
+                    ui.label(RichText::new(icons::WARNING).color(colors.warning));
+                }
                 Fate::Proposed => {
                     let mut all = f.pieces.iter().all(|p| p.1);
+                    let all_of_it = egui::Checkbox::new(&mut all, "");
                     if ui
-                        .checkbox(&mut all, "")
+                        .add_enabled(still, all_of_it)
                         .on_hover_text(t.agent_write_accepted)
                         .changed()
                     {
@@ -728,17 +891,25 @@ fn file(
         } else {
             colors.text_muted
         };
-        let text = RichText::new(text).size(11.5).color(color);
-        ui.add(egui::Label::new(text).wrap());
+        told(ui, text, color);
     }
+    if f.change.lost && f.is_open() {
+        told(ui, t.fk_no_undo, colors.text_muted);
+    }
+    want = no_copy(ui, f, place, how, t, colors).or(want);
     if f.open && !f.pieces.is_empty() {
+        let ticks = f.undecided();
         let n = f.pieces.len();
         for (k, (_, yes, rows)) in f.pieces.iter_mut().enumerate() {
             let title = fill(t.agent_piece, &[&(k + 1), &n]);
-            if f.fate != Fate::Proposed {
-                // Refused, or given up: its lines are nowhere else.
+            if !ticks {
+                // Refused, given up, or being written: its lines are
+                // nowhere else.
                 ui.label(RichText::new(title).color(colors.text_muted));
-            } else if ui.checkbox(yes, title).changed() {
+            } else if ui
+                .add_enabled(still, egui::Checkbox::new(yes, title))
+                .changed()
+            {
                 f.touched = true;
             }
             ScrollArea::both()
@@ -763,7 +934,9 @@ fn file(
 mod tests {
     use super::*;
     use crate::stage::{Folder, Stage};
+    use crate::writing::{Writing, ask, wait_for};
     use vyron_core::Locale;
+    use vyron_filesystem::copies::Keeper;
     use vyron_panel::fake::Fake;
 
     /// The changes on stage, with the window that does what is clicked.
@@ -773,6 +946,10 @@ mod tests {
         how: How,
         typing: Vec<String>,
         history: Option<PathBuf>,
+        over: bool,
+        copies: Keeper,
+        /// Where the copies are: gone with the show.
+        _store: Folder,
         wanted: Vec<Want>,
         t: &'static Strings,
         wide: f32,
@@ -780,6 +957,8 @@ mod tests {
 
     impl Show {
         fn of(root: &Path, files: Vec<FileChange>) -> Show {
+            let store = Folder::with(&[]);
+            let copies = Keeper::new(store.0.join(copies::FOLDER), root, "");
             Show {
                 root: root.to_path_buf(),
                 files,
@@ -787,9 +966,13 @@ mod tests {
                     shown: PAGE,
                     may: May::Yes,
                     project: "shop".into(),
+                    writing: false,
                 },
                 typing: Vec::new(),
                 history: None,
+                over: false,
+                copies,
+                _store: store,
                 wanted: Vec::new(),
                 t: Locale::En.strings(),
                 wide: 560.0,
@@ -802,15 +985,16 @@ mod tests {
                 shown: self.how.shown,
                 typing: &typing,
                 history: self.history.as_deref(),
+                over: self.over,
             };
-            match &want {
-                Want::Write => drop(write_accepted(&self.root, &mut self.files, &rules)),
-                Want::Undo(which) => drop(undo(&self.root, &mut self.files, which, &rules)),
-                Want::RefuseAll => refuse_all(&mut self.files),
-                Want::KeepAll => keep_all(&mut self.files),
-                Want::More => self.how.shown += PAGE,
-                Want::Open(_) | Want::OpenProject | Want::Trust => {}
+            if want == Want::More {
+                self.how.shown += PAGE;
             }
+            let ctx = egui::Context::default();
+            let mut writing: Option<Writing> = None;
+            let changes = (self.root.as_path(), self.files.as_mut_slice());
+            ask(&mut writing, changes, &want, &rules, &self.copies, &ctx);
+            wait_for(&mut writing, &self.root, &mut self.files);
             self.wanted.push(want);
         }
 
@@ -839,6 +1023,7 @@ mod tests {
                 Some(bytes) => Proposed::Bytes(bytes.to_vec()),
                 None => Proposed::Deleted,
             }),
+            ..Change::default()
         }
     }
 
@@ -860,7 +1045,7 @@ mod tests {
         ]);
         let paths = ["a.txt", "build.rs", "tools/deploy/main.js"];
         let changes = paths.map(|p| change(&folder, p, Some(b"two\n")));
-        let files = proposals(&folder.0, changes.into(), true);
+        let files = proposals(&folder.0, changes.into(), Kept::Text);
         let mut stage = Show::of(&folder.0, files).stage();
         stage.assert_shows(&["Changes proposed: 3", "This file can run code"]);
         stage.click(WRITE);
@@ -893,7 +1078,7 @@ mod tests {
         let folder = Folder::with(&[]);
         let names: Vec<String> = (0..PAGE + 3).map(|i| format!("{i:03}.txt")).collect();
         let changes = names.iter().map(|n| change(&folder, n, Some(b"new\n")));
-        let files = proposals(&folder.0, changes.collect(), true);
+        let files = proposals(&folder.0, changes.collect(), Kept::Text);
         let mut show = Show::of(&folder.0, files);
         show.act(Want::Write);
         assert_eq!(read(&folder, "199.txt").as_deref(), Some("new\n"));
@@ -915,7 +1100,7 @@ mod tests {
     fn a_file_being_typed_in_waits() {
         let folder = Folder::with(&[("a.txt", "one\n"), ("b.txt", "one\n")]);
         let changes = ["a.txt", "b.txt"].map(|p| change(&folder, p, Some(b"two\n")));
-        let mut show = Show::of(&folder.0, proposals(&folder.0, changes.into(), true));
+        let mut show = Show::of(&folder.0, proposals(&folder.0, changes.into(), Kept::Text));
         show.typing = vec!["a.txt".into()];
         let mut stage = show.stage();
         stage.click(WRITE);
@@ -931,7 +1116,7 @@ mod tests {
         let files = proposals(
             &folder.0,
             vec![change(&folder, "b.txt", Some(b"three\n"))],
-            true,
+            Kept::Text,
         );
         std::fs::write(folder.0.join("b.txt"), "of the person\n").unwrap();
         stage.view().files = files;
@@ -952,7 +1137,7 @@ mod tests {
     fn what_was_refused_can_still_be_read() {
         let folder = Folder::with(&[("a.txt", "one\n")]);
         let changes = vec![change(&folder, "a.txt", Some(b"two\n"))];
-        let mut stage = Show::of(&folder.0, proposals(&folder.0, changes, true)).stage();
+        let mut stage = Show::of(&folder.0, proposals(&folder.0, changes, Kept::Text)).stage();
         stage.click("Refuse all");
         stage.click("a.txt  +1 −1");
         stage.assert_shows(&["− one", "+ two"]);
@@ -977,7 +1162,7 @@ mod tests {
         // Its folder is a file for now.
         let new = change(&folder, "place/new.txt", Some(b"new\n"));
         std::fs::write(folder.0.join("place"), "in the way").unwrap();
-        let files = proposals(&folder.0, vec![new], true);
+        let files = proposals(&folder.0, vec![new], Kept::Text);
         let mut stage = Show::of(&folder.0, files).stage();
         stage.click(WRITE);
         stage.assert_shows(&["Changes proposed: 1", "VYRON could not write this file"]);
@@ -991,14 +1176,93 @@ mod tests {
     }
 
     #[test]
+    fn what_is_replaced_or_deleted_has_a_copy_and_one_that_has_none_is_asked_for() {
+        let long = "x".repeat(history::LARGEST + 1);
+        let folder = Folder::with(&[("a.txt", "one\n"), ("b.bin", "\0one"), ("c.txt", &long)]);
+        let changes = || {
+            vec![
+                change(&folder, "a.txt", Some(b"two\n")),
+                change(&folder, "b.bin", None),
+                change(&folder, "c.txt", None),
+            ]
+        };
+        let mut show = Show::of(&folder.0, proposals(&folder.0, changes(), Kept::Copied));
+        // All of them can be found again, text or not, long or not.
+        assert!(show.files.iter().all(|f| f.pieces[0].1));
+        assert_eq!(show.files[1].notes(), [Note::Whole]);
+        let keeper = show.copies.clone();
+        show.copies = Keeper::nowhere();
+        // Nothing keeps them at the moment of the writing: nothing is lost.
+        show.act(Want::Write);
+        let nowhere = Fate::NotWritten(NotKept::Nowhere);
+        assert_eq!(
+            show.fates(),
+            [&nowhere, &Fate::Proposed, &Fate::Proposed],
+            "a deletion waits for its own tick"
+        );
+        assert!(["a.txt", "b.bin", "c.txt"].map(|p| read(&folder, p).is_some()) == [true; 3]);
+        let mut stage = show.stage();
+        stage.assert_shows(&["VYRON has no folder for its data here.", "Refuse"]);
+        // Where it cannot be written, it is not even without a copy.
+        stage.view().how.may = May::Untrusted;
+        stage.draw();
+        stage.assert_hides(&["Write without a copy"]);
+        stage.view().how.may = May::Yes;
+        stage.draw();
+        stage.click("Write without a copy");
+        assert_eq!(read(&folder, "a.txt").as_deref(), Some("two\n"));
+        stage.assert_shows(&["VYRON can put the old file back only as long as"]);
+
+        // With the copies, all go, and each has its own.
+        std::fs::write(folder.0.join("a.txt"), "one\n").unwrap();
+        stage.view().files = proposals(&folder.0, changes(), Kept::Copied);
+        stage.view().copies = keeper;
+        stage.draw();
+        stage.click(WRITE);
+        assert_eq!(stage.view().fates(), [&Fate::Open; 3]);
+        assert_eq!(read(&folder, "b.bin"), None);
+        stage.assert_hides(&["VYRON can put the old file back only as long as"]);
+        let store = stage.view()._store.0.join(copies::FOLDER);
+        let tasks = copies::Copies::new(store).tasks();
+        let files = tasks.iter().flat_map(|t| &t.files);
+        let mut kept: Vec<&str> = files.map(|f| f.path.as_str()).collect();
+        kept.sort_unstable();
+        assert_eq!(kept, ["a.txt", "b.bin", "c.txt"]);
+        stage.click("Find these files again later");
+        assert_eq!(stage.view().wanted.last(), Some(&Want::FindAgain));
+        stage.click("Undo all");
+        assert_eq!(read(&folder, "c.txt"), Some(long));
+        assert_eq!(read(&folder, "b.bin").as_deref(), Some("\0one"));
+    }
+
+    #[test]
+    fn nothing_is_clicked_while_files_are_written() {
+        let folder = Folder::with(&[("a.txt", "one\n")]);
+        let changes = vec![change(&folder, "a.txt", Some(b"two\n"))];
+        let mut show = Show::of(&folder.0, proposals(&folder.0, changes, Kept::Copied));
+        show.how.writing = true;
+        let mut stage = show.stage();
+        for button in [WRITE, "Refuse all"] {
+            stage.click(button);
+        }
+        assert!(stage.view().wanted.is_empty());
+        assert_eq!(read(&folder, "a.txt").as_deref(), Some("one\n"));
+        // One being written is still counted among those proposed.
+        stage.view().files[0].became(Fate::Writing, None);
+        stage.draw();
+        stage.assert_shows(&["Changes proposed: 1"]);
+    }
+
+    #[test]
     fn a_deletion_that_cannot_be_kept_waits_for_its_own_tick() {
         let long = "x".repeat(history::LARGEST + 1);
         let folder = Folder::with(&[("a.txt", "one\n"), ("b.bin", "\0one"), ("c.txt", &long)]);
         let kept = Folder::with(&[]);
         let all = ["a.txt", "b.bin", "c.txt"];
         let deletions = || all.map(|p| change(&folder, p, None)).to_vec();
-        let mut show = Show::of(&folder.0, proposals(&folder.0, deletions(), true));
+        let mut show = Show::of(&folder.0, proposals(&folder.0, deletions(), Kept::Text));
         show.history = Some(kept.0.clone());
+        show.copies = Keeper::nowhere();
         let mut stage = show.stage();
         stage.assert_shows(&["This file will be deleted", "This is not text"]);
         stage.click(WRITE);
@@ -1018,10 +1282,11 @@ mod tests {
         assert_eq!(read(&folder, "a.txt").as_deref(), Some("one\n"));
 
         // Without a local history, all of them wait.
-        let show = Show::of(&folder.0, proposals(&folder.0, deletions(), false));
+        let show = Show::of(&folder.0, proposals(&folder.0, deletions(), Kept::Nothing));
         assert!(show.files.iter().all(|f| !f.pieces[0].1));
         // One that is switched off since the agent ended is looked at too.
-        let mut show = Show::of(&folder.0, proposals(&folder.0, deletions(), true));
+        let mut show = Show::of(&folder.0, proposals(&folder.0, deletions(), Kept::Text));
+        show.copies = Keeper::nowhere();
         for _ in 0..2 {
             show.act(Want::Write);
             assert_eq!(show.fates(), [&Fate::Proposed; 3]);
@@ -1037,8 +1302,9 @@ mod tests {
         let folder = Folder::with(&[("a.txt", "one\r\n"), ("b.bin", "\0one")]);
         let kept = Folder::with(&[]);
         let changes = ["a.txt", "b.bin"].map(|p| change(&folder, p, Some(b"two\n")));
-        let mut show = Show::of(&folder.0, proposals(&folder.0, changes.into(), true));
+        let mut show = Show::of(&folder.0, proposals(&folder.0, changes.into(), Kept::Text));
         show.history = Some(kept.0.clone());
+        show.copies = Keeper::nowhere();
         assert_eq!(show.files[0].notes(), []);
         let notes = [Note::Whole, Note::ShortUndo { deleted: false }];
         assert_eq!(show.files[1].notes(), notes);
@@ -1053,7 +1319,7 @@ mod tests {
         std::fs::write(folder.0.join("a.txt"), "one\n").unwrap();
         let stale = change(&folder, "a.txt", None);
         std::fs::write(folder.0.join("a.txt"), "of the person\n").unwrap();
-        show.files = proposals(&folder.0, vec![stale], true);
+        show.files = proposals(&folder.0, vec![stale], Kept::Text);
         show.act(Want::Write);
         assert_eq!(read(&folder, "a.txt").as_deref(), Some("of the person\n"));
         let again = history::versions(&kept.0, &folder.0.join("a.txt"));
@@ -1065,7 +1331,7 @@ mod tests {
         let folder = Folder::with(&[("a.txt", "one\n"), ("b.txt", "one\n")]);
         let changes = || {
             let changes = ["a.txt", "b.txt"].map(|p| change(&folder, p, Some(b"two\n")));
-            proposals(&folder.0, changes.into(), true)
+            proposals(&folder.0, changes.into(), Kept::Text)
         };
         let trust = Locale::En.strings().command(CommandId::TrustFolder);
         for (may, line, button) in [
@@ -1124,7 +1390,7 @@ mod tests {
             change(&folder, "new.txt", Some(b"two\n")),
         ];
         let kept = Folder::with(&[]);
-        let mut show = Show::of(&folder.0, proposals(&folder.0, changes, true));
+        let mut show = Show::of(&folder.0, proposals(&folder.0, changes, Kept::Text));
         show.history = Some(kept.0.clone());
         let mut stage = show.stage();
         stage.click(WRITE);
@@ -1165,7 +1431,7 @@ mod tests {
                 change(&folder, "b.bin", None),
                 change(&folder, "c.txt", Some(b"\0two")),
             ];
-            let files = proposals(&folder.0, changes, true);
+            let files = proposals(&folder.0, changes, Kept::Text);
             let mut show = Show::of(&folder.0, files);
             show.t = locale.strings();
             show.wide = 300.0;
@@ -1177,10 +1443,20 @@ mod tests {
                 .push(file_change(&folder.0, change(&folder, "d.txt", Some(b""))));
             let mut stage = show.stage();
             use May::{Elsewhere, NotHeld, Untrusted, Working, Yes};
-            for may in [Yes, Elsewhere, Untrusted, NotHeld, Working] {
-                stage.view().how.may = may;
-                stage.draw();
-                stage.assert_fits(300.0);
+            let why = || NotKept::Disk("no space left on this disk".into());
+            for fate in [
+                None,
+                Some(Fate::NotWritten(why())),
+                Some(Fate::NotUndone(why())),
+            ] {
+                if let Some(fate) = fate {
+                    stage.view().files[2].became(fate, None);
+                }
+                for may in [Yes, Elsewhere, Untrusted, NotHeld, Working] {
+                    stage.view().how.may = may;
+                    stage.draw();
+                    stage.assert_fits(300.0);
+                }
             }
         }
     }

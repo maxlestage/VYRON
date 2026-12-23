@@ -37,6 +37,16 @@ L'interrupteur *Agent* près de la question lui confie une tâche. Il lit, cherc
 
 Il demande aussi avant de toucher à un fichier dont le contenu s'exécutera : un script, un fichier de build et ceux de l'intégration continue (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins et les autres). Dans un dossier que vous n'avez pas approuvé, il lit et modifie les fichiers mais ne lance rien ; si vous ouvrez un autre dossier pendant qu'il travaille, il ne lance plus rien non plus.
 
+Avant de changer ou d'effacer un fichier, VYRON en garde une copie sur votre ordinateur, 30 jours au plus et dans la limite de 1 Go. *Fichiers touchés par l'agent : les retrouver* (menu *Fichier* ou palette) les montre, même après avoir fermé VYRON : remettez un fichier, regardez-le ou enregistrez-le ailleurs, et effacez les copies quand vous voulez. Elles ne quittent pas votre ordinateur, mais elles ne sont pas chiffrées, celles des fichiers privés non plus.
+
+Avant une commande, VYRON copie de la même façon les fichiers du projet que Git ne pourrait pas rendre, et nomme ceux qu'il ne copie pas : dépendances, dossiers de compilation, fichiers trop gros. Quand il ne peut pas garder une copie, il vous demande avant de continuer. Ne sont pas couverts :
+
+- une commande qui efface `.git`, réécrit des branches ou agit en dehors du projet ;
+- un fichier créé pendant qu'une commande tourne ;
+- ce qu'un agent externe écrit de lui-même dans le projet : il travaille dans une copie, mais il a les mêmes droits que vous.
+
+Lisez donc chaque commande avant de l'autoriser.
+
 ## Travailler avec un agent externe
 
 Un agent externe est un programme déjà installé sur votre ordinateur, qui sait travailler avec un éditeur (protocole ACP). VYRON n'en installe aucun et n'en choisit aucun pour vous.
@@ -55,7 +65,7 @@ L'agent vous demande votre accord selon ses propres réglages : si VYRON ne sait
 
 Si l'agent écrit malgré tout dans le dossier d'origine, VYRON ne l'en empêche pas, mais vous signale à la fin les fichiers changés sans relecture. Il ne signale pas ceux que Git ignore ou que vos réglages excluent.
 
-Un texte que vous avez laissé l'agent supprimer se retrouve : créez un fichier vide du même nom au même endroit, puis ouvrez *Code Timeline*, qui garde sa dernière version.
+Ce que vous acceptez est écrit ou supprimé dans votre projet une fois gardée une copie de ce que cela remplace, et vous pouvez l'annuler. Plus tard, même après avoir fermé VYRON, *Fichiers touchés par l'agent : les retrouver* vous le rend. Si aucune copie ne peut être gardée, rien n'est écrit sans votre accord.
 
 ## Comparer
 

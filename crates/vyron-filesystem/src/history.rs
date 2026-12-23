@@ -50,7 +50,7 @@ fn now_ms() -> i64 {
 pub fn versions(root: &Path, path: &Path) -> Vec<Version> {
     let dir = folder(root, path);
     // Another path with the same hash: not this file's history.
-    if std::fs::read_to_string(dir.join("path")).is_ok_and(|p| Path::new(&p) != path) {
+    if matches!(named(&dir, path), Ok(Named::Other)) {
         return Vec::new();
     }
     let Ok(entries) = std::fs::read_dir(&dir) else {
@@ -71,6 +71,28 @@ pub fn versions(root: &Path, path: &Path) -> Vec<Version> {
     list
 }
 
+/// Whose history a folder holds.
+#[derive(Debug, PartialEq, Eq)]
+enum Named {
+    /// That of the path asked for.
+    Yes,
+    /// The name is missing, or was cut while it was written.
+    Not,
+    /// That of another path with the same hash.
+    Other,
+}
+
+fn named(dir: &Path, path: &Path) -> std::io::Result<Named> {
+    let name = path.to_string_lossy();
+    match std::fs::read(dir.join("path")) {
+        Ok(there) if there == name.as_bytes() => Ok(Named::Yes),
+        Ok(there) if name.as_bytes().starts_with(&there) => Ok(Named::Not),
+        Ok(_) => Ok(Named::Other),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Named::Not),
+        Err(e) => Err(e),
+    }
+}
+
 /// Keeps a version of a file, unless it is the same as the last one kept
 /// or too large. Returns whether a version was added.
 pub fn record(root: &Path, path: &Path, text: &str) -> std::io::Result<bool> {
@@ -83,8 +105,8 @@ pub fn record_at(root: &Path, path: &Path, text: &str, time: i64) -> std::io::Re
         return Ok(false);
     }
     let dir = folder(root, path);
-    if std::fs::read_to_string(dir.join("path")).is_ok_and(|p| Path::new(&p) != path) {
-        // The folder of another path with the same hash: leave it.
+    let named = named(&dir, path)?;
+    if named == Named::Other {
         return Ok(false);
     }
     let list = versions(root, path);
@@ -92,7 +114,10 @@ pub fn record_at(root: &Path, path: &Path, text: &str, time: i64) -> std::io::Re
         return Ok(false);
     }
     std::fs::create_dir_all(&dir)?;
-    std::fs::write(dir.join("path"), path.to_string_lossy().as_bytes())?;
+    if named == Named::Not {
+        let name = path.to_string_lossy();
+        crate::io::write_atomic(&dir.join("path"), name.as_bytes())?;
+    }
     let time = list.last().map_or(time, |last| time.max(last.time + 1));
     crate::io::write_atomic(&dir.join(format!("{time}.txt")), text.as_bytes())?;
     let extra = (list.len() + 1).saturating_sub(KEPT);
@@ -142,6 +167,28 @@ mod tests {
             format!("v{}", KEPT + 4)
         );
         assert!(!record_at(&root, file, &"x".repeat(LARGEST + 1), 9_999_999).unwrap());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_name_cut_does_not_end_the_history() {
+        let root = temp("cut");
+        let file = Path::new("/projects/app/src/main.rs");
+        record_at(&root, file, "one", 1000).unwrap();
+        let named = folder(&root, file).join("path");
+        for cut in ["", "/projects/app/s"] {
+            std::fs::write(&named, cut).unwrap();
+            assert!(!versions(&root, file).is_empty(), "still shown");
+            let text = format!("after {cut}");
+            assert!(record_at(&root, file, &text, 2000).unwrap());
+            assert_eq!(std::fs::read(&named).unwrap(), b"/projects/app/src/main.rs");
+        }
+        assert_eq!(versions(&root, file).len(), 3);
+        // Another path that has the same number is left alone.
+        std::fs::write(&named, "/projects/other.rs").unwrap();
+        assert!(!record_at(&root, file, "four", 9000).unwrap());
+        assert!(versions(&root, file).is_empty());
+        assert_eq!(std::fs::read(&named).unwrap(), b"/projects/other.rs");
         let _ = std::fs::remove_dir_all(&root);
     }
 }

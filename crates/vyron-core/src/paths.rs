@@ -1,7 +1,8 @@
 //! The path of a file being typed in the code: in a string
 //! (`"./assets/lo`), a Markdown link (`](docs/gu`) or a CSS `url(img/`.
 //! The editor lists the files of its folder as one types. And what a
-//! file dropped from the explorer writes in a document.
+//! file dropped from the explorer writes in a document. And a folder as it
+//! is shown to the person.
 
 use crate::language::Language;
 use std::path::{Component, Path};
@@ -199,6 +200,12 @@ pub fn dropped(language: Language, from: &Path, file: &Path) -> String {
     }
 }
 
+/// A folder as the person knows it: Windows adds `\\?\` to the canonical
+/// ones.
+pub fn readable(folder: &Path) -> String {
+    crate::process::unmarked_text(&folder.display().to_string()).into_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -294,5 +301,13 @@ mod tests {
             r#"import _3dLogo from "./3d-logo.svg";"#
         );
         assert_eq!(d(Language::Rust, "/w/data/x.json"), "../data/x.json");
+    }
+
+    #[test]
+    fn a_folder_is_shown_without_the_mark_of_windows() {
+        let shown = |path: &str| readable(Path::new(path));
+        assert_eq!(shown(r"\\?\C:\Users\Nora\shop"), r"C:\Users\Nora\shop");
+        assert_eq!(shown("/home/nora/shop"), "/home/nora/shop");
+        assert_eq!(shown(r"\\?\UNC\disk\shop"), r"\\disk\shop");
     }
 }

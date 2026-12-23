@@ -1,0 +1,782 @@
+//! An example of every file VYRON writes, as each version wrote it: what is
+//! on the computer of someone must still be read after an update.
+//!
+//! `kept/1/` was written by VYRON 0.1.0, in December 2026, before any format
+//! changed. Never write it again: a new format gets a folder of its own,
+//! `kept/2/`, and the tests of `1/` stay. The lists refused, the documents not saved and the
+//! dictionary (`refused.json`, `unsaved.json`, `dictionary.txt`) are written
+//! by functions of the window: a run of them gave the bytes, and the first
+//! two are read by a test beside each (`trust.rs`, `hot_exit.rs`).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use vyron_agent::semantic::{Semantic, pieces};
+use vyron_ai::Provider;
+use vyron_core::Locale;
+use vyron_deps::{Advisory, Dependency, Ecosystem, Findings};
+use vyron_extensions::{Library, Manifest, Package};
+use vyron_git::online::{Access, Address, Copy};
+use vyron_settings::{
+    ClosedFile, GitAccount, Keys, OpenFile, OpenSplit, OpenTerminal, Paths, Session, Settings,
+    State,
+};
+use vyron_understand::health_days::{self, Days};
+use vyron_understand::journal::{self, Event, Journal};
+use vyron_understand::last_check::LastCheck;
+use vyron_understand::memory::{self, Entry, Memory, Pin};
+use vyron_understand::test_radar::{History, Outcome, Run, TestResult, fnv};
+use vyron_understand::tours::{self, Step, Tour};
+
+/// The project of the examples. A Unix path on every system: the tests
+/// compare texts, no such file exists.
+const SHOP: &str = "/home/nora/shop";
+/// When the examples were written: seconds since 1970.
+const AT: i64 = 1_798_036_000;
+
+/// The examples of a version.
+fn kept(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/kept/1")
+        .join(name)
+}
+
+fn temp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("vyron-kept-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// An example, copied where a reader looks for it: reading may move a file.
+fn put(name: &str, to: &Path) {
+    std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+    std::fs::copy(kept(name), to).unwrap();
+}
+
+fn path(p: &str) -> PathBuf {
+    PathBuf::from(p)
+}
+
+fn state() -> State {
+    State {
+        reopen: Some(path(SHOP)),
+        recent_folders: vec![path(SHOP), path("/home/nora/blog")],
+        recent_files: vec![
+            path("/home/nora/shop/src/café.rs"),
+            path("/home/nora/notes.txt"),
+        ],
+        sessions: vec![
+            Session {
+                folder: Some(path(SHOP)),
+                files: vec![
+                    OpenFile {
+                        path: path("/home/nora/shop/src/main.rs"),
+                        line: 12,
+                        column: 4,
+                        bookmarks: vec![3, 40],
+                        pinned: true,
+                    },
+                    OpenFile {
+                        path: path("/home/nora/shop/src/café.rs"),
+                        line: 0,
+                        column: 7,
+                        bookmarks: Vec::new(),
+                        pinned: false,
+                    },
+                ],
+                active: Some(1),
+                terminals: vec![
+                    OpenTerminal {
+                        directory: Some(path("/home/nora/shop/web")),
+                        name: Some("serveur".into()),
+                        shown: true,
+                        ..OpenTerminal::default()
+                    },
+                    OpenTerminal {
+                        shell: Some("/usr/bin/fish".into()),
+                        args: vec!["-l".into()],
+                        beside: true,
+                        ..OpenTerminal::default()
+                    },
+                ],
+                split: Some(OpenSplit {
+                    file: 0,
+                    down: true,
+                    share: 0.25,
+                    chosen: 0,
+                }),
+                closed: vec![ClosedFile {
+                    path: path("/home/nora/shop/README.md"),
+                    line: 2,
+                    column: 7,
+                    place: 1,
+                    pinned: true,
+                    group: 4,
+                }],
+            },
+            Session {
+                folder: None,
+                files: vec![OpenFile {
+                    path: path("/home/nora/notes.txt"),
+                    line: 9,
+                    ..OpenFile::default()
+                }],
+                active: Some(0),
+                ..Session::default()
+            },
+        ],
+        journal_paused: true,
+        searches: vec!["fn main".into(), "a \"quoted\" one".into()],
+        replacements: vec!["run".into()],
+        used_commands: vec!["file.save".into(), "edit.undo".into()],
+        trusted_folders: Some(vec![path(SHOP)]),
+        git_tokens: BTreeMap::from([("https://git.example.com:8443".into(), "nora".into())]),
+        git_accounts: BTreeMap::from([(
+            "https://git.example.com:8443".into(),
+            GitAccount {
+                kind: "gitea".into(),
+                web: "https://git.example.com:8443/tools".into(),
+                login: "nora".into(),
+            },
+        )]),
+        git_last: Some("https://git.example.com:8443".into()),
+        git_to_forget: BTreeSet::from(["https://old.example.com".into()]),
+        // They came after these examples.
+        external_agreed: BTreeMap::new(),
+        held: false,
+    }
+}
+
+/// What a VYRON that knew no trust remembered.
+fn first_state() -> State {
+    State {
+        reopen: Some(path(SHOP)),
+        recent_folders: vec![path(SHOP)],
+        sessions: vec![Session {
+            folder: Some(path(SHOP)),
+            files: vec![OpenFile {
+                path: path("/home/nora/shop/src/main.rs"),
+                line: 3,
+                column: 1,
+                ..OpenFile::default()
+            }],
+            active: Some(0),
+            ..Session::default()
+        }],
+        ..State::default()
+    }
+}
+
+fn settings() -> Settings {
+    let mut s = Settings::default();
+    s.appearance.theme = "VYRON Light".into();
+    s.appearance.locale = Some(Locale::Fr);
+    s.appearance.ui_scale = 1.25;
+    s.appearance.editor_font_size = 15.5;
+    s.appearance.editor_font = "Fira Code".into();
+    s.editor.tab_size = 2;
+    s.editor.insert_spaces = false;
+    s.files.auto_save = vyron_settings::AutoSave::OnFocusChange;
+    s.files.hot_exit = false;
+    s.terminal.shell = "/usr/bin/fish".into();
+    s.ai.provider = "ollama".into();
+    s.keybindings
+        .insert("file.save".into(), "Mod+Shift+S".into());
+    s.keybindings.insert("app.quit".into(), String::new());
+    s
+}
+
+/// A line of each kind.
+fn events() -> Vec<Event> {
+    let event = |after, kind, file: &str, text: &str| Event {
+        at: AT + after,
+        kind,
+        project: SHOP.into(),
+        file: file.into(),
+        text: text.into(),
+    };
+    vec![
+        event(0, journal::Kind::Edit, "src/café.rs", ""),
+        event(60, journal::Kind::Save, "src/café.rs", ""),
+        event(120, journal::Kind::Task, "", "cargo test"),
+        event(180, journal::Kind::Note, "", "Demander à Nora pour l'API"),
+    ]
+}
+
+fn runs() -> Vec<Run> {
+    let result = |name: &str, outcome, ms, message: &str| TestResult {
+        suite: "src/main.rs".into(),
+        name: name.into(),
+        outcome,
+        ms,
+        message: message.into(),
+    };
+    vec![
+        Run {
+            at: AT,
+            command: "cargo test".into(),
+            took_ms: 4200,
+            exit: Some(101),
+            stopped: false,
+            state: Some("1f2e3d4c5b6a7988".into()),
+            results: vec![
+                result("adds", Outcome::Passed, Some(12), ""),
+                result("pays", Outcome::Failed, None, "left: 1\nright: 2"),
+                result("ships", Outcome::Skipped, None, ""),
+            ],
+            tail: String::new(),
+        },
+        Run {
+            at: AT + 600,
+            command: "cargo test".into(),
+            took_ms: 90,
+            exit: None,
+            stopped: true,
+            state: None,
+            results: Vec::new(),
+            tail: "error: could not compile `shop`".into(),
+        },
+    ]
+}
+
+fn days() -> Vec<health_days::Day> {
+    use vyron_understand::health::Kind;
+    let day = |text: &str, score, steps, worse: &[&str]| health_days::Day {
+        day: text.parse().unwrap(),
+        score,
+        steps,
+        spots: vec![health_days::Spot {
+            file: "src/café.rs".into(),
+            commits: 12,
+            lines: 400,
+            authors: 2,
+        }],
+        worse: worse.iter().map(|w| (*w).to_owned()).collect(),
+    };
+    vec![
+        day("2026-12-22", 74, vec![(Kind::Secrets, 1)], &[]),
+        day(
+            "2026-12-23",
+            61,
+            vec![
+                (Kind::Vulnerable, 1),
+                (Kind::Failing, 1),
+                (Kind::Lost, 2),
+                (Kind::Flaky, 1),
+                (Kind::MaybeSecrets, 1),
+                (Kind::Islands, 3),
+                (Kind::Hot, 1),
+                (Kind::Behind, 4),
+                (Kind::Unchecked, 0),
+                (Kind::Untested, 0),
+            ],
+            &["src/café.rs"],
+        ),
+    ]
+}
+
+fn dependencies() -> Vec<Dependency> {
+    [("time", "0.1.0"), ("serde", "1.0.200")]
+        .map(|(name, version)| Dependency {
+            ecosystem: Ecosystem::Cargo,
+            name: name.into(),
+            wanted: version.into(),
+            resolved: Some(version.into()),
+            dev: false,
+            manifest: path("Cargo.toml"),
+            line: 0,
+        })
+        .to_vec()
+}
+
+fn findings() -> Findings {
+    let mut found = Findings {
+        vulnerabilities_checked: true,
+        ..Findings::default()
+    };
+    found
+        .latest
+        .insert((Ecosystem::Cargo, "serde".to_owned()), "1.0.300".to_owned());
+    found.advisories.insert(
+        (Ecosystem::Cargo, "time".to_owned(), "0.1.0".to_owned()),
+        vec![Advisory {
+            id: "RUSTSEC-2020-0071".into(),
+            summary: "Segfault".into(),
+            severity: None,
+            fixed: vec!["0.2.23".into()],
+            aliases: vec!["CVE-2020-26235".into()],
+        }],
+    );
+    found
+}
+
+fn project_memory() -> Memory {
+    let entry = |id, kind, title: &str, body: &str, pin| Entry {
+        id,
+        kind,
+        title: title.into(),
+        body: body.into(),
+        pin,
+        author: "Nora Petit".into(),
+        time: AT,
+    };
+    let mut memory = Memory::default();
+    memory.entries = vec![
+        entry(
+            1_766_500_000_000,
+            memory::Kind::Note,
+            "Les prix sont en centimes",
+            "Jamais en virgule.",
+            Some(Pin {
+                file: "src/café.rs".into(),
+                line: 12,
+                code: "fn price() -> u64 {".into(),
+            }),
+        ),
+        entry(
+            1_766_500_000_001,
+            memory::Kind::Decision,
+            "PostgreSQL",
+            "",
+            None,
+        ),
+        entry(
+            1_766_500_000_002,
+            memory::Kind::Warning,
+            "Do not cache",
+            "",
+            None,
+        ),
+    ];
+    memory
+}
+
+fn tour() -> Tour {
+    let mut other = serde_json::Map::new();
+    other.insert("ref".into(), "main".into());
+    Tour {
+        schema: Some("https://aka.ms/codetour-schema".into()),
+        title: "Bienvenue".into(),
+        description: Some("La boutique en deux étapes.".into()),
+        steps: vec![
+            Step {
+                file: Some("src/main.rs".into()),
+                line: Some(3),
+                title: Some("Le début".into()),
+                description: "Tout part d'**ici**.".into(),
+                pattern: Some(r"^\s*fn main\(\)".into()),
+                ..Step::default()
+            },
+            Step {
+                directory: Some("src".into()),
+                description: "Le code.".into(),
+                ..Step::default()
+            },
+        ],
+        primary: Some(true),
+        other,
+    }
+}
+
+const MANIFESTS: [&str; 2] = [
+    "id = \"test.on\"\nname = \"On\"\nversion = \"1.0.0\"\nauthor = \"Nora Petit\"\nvyron = \">=0.1\"\ndescription = \"Stays on.\"\n\n[[commands]]\nid = \"run\"\ntitle = \"Run\"\n",
+    "id = \"test.off\"\nname = \"Off\"\nversion = \"1.2.0\"\nauthor = \"Nora Petit\"\nvyron = \">=0.1\"\ndescription = \"Turned off.\"\n\n[[commands]]\nid = \"run\"\ntitle = \"Run\"\n",
+];
+
+/// Never run: the library only takes its fingerprint.
+const MODULE: &[u8] = b"not a module";
+
+fn package(manifest: &str) -> Package {
+    Package {
+        manifest: Manifest::parse(manifest).unwrap(),
+        manifest_text: manifest.into(),
+        wasm: MODULE.into(),
+        readme: None,
+    }
+}
+
+/// The server the vectors were asked of.
+const ASKED: &str = "http://127.0.0.1:11434/v1";
+/// The text of a file searched by its meaning.
+const TEXT: &str = "fn price() -> u64 {\n    1200\n}\n";
+
+/// A model of embeddings on this computer, which gives every text the same
+/// vector.
+fn embeddings() -> Provider {
+    use std::io::{BufRead, BufReader, Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for socket in listener.incoming().map_while(Result::ok) {
+            let mut reader = BufReader::new(socket);
+            let (mut length, mut line) = (0, String::new());
+            while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
+                let header = line.to_ascii_lowercase();
+                if let Some(n) = header.strip_prefix("content-length:") {
+                    length = n.trim().parse().unwrap_or(0);
+                }
+                line.clear();
+            }
+            let mut body = vec![0; length];
+            let _ = reader.read_exact(&mut body);
+            let asked: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+            let data: Vec<_> = (0..asked["input"].as_array().map_or(0, Vec::len))
+                .map(|i| serde_json::json!({"index": i, "embedding": [0.5, 0.25, -1.0]}))
+                .collect();
+            let reply = serde_json::json!({ "data": data }).to_string();
+            let _ = write!(
+                reader.get_mut(),
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                reply.len()
+            );
+        }
+    });
+    let mut provider = Provider::new(vyron_ai::find("custom"));
+    provider.endpoint = endpoint;
+    provider.model = "tiny-embed".into();
+    provider
+}
+
+/// A version of a file, and when it was saved, in milliseconds.
+const VERSION: &str = "// été\nfn a() {}\n";
+const SAVED: i64 = 1_766_500_000_000;
+
+/// The name an address has in the file of the vectors.
+fn mark(address: &str) -> String {
+    format!("{:016x}", fnv(address.as_bytes()))
+}
+
+/// How many pieces were sent to find `TEXT` again, with the vectors of
+/// `file`.
+fn sent(provider: &Provider, file: &Path) -> usize {
+    let mut search = Semantic::new(provider.clone(), Some(file.to_path_buf()));
+    let pieces = pieces("src/price.rs", TEXT);
+    let found = search
+        .nearest("price", &pieces, 5, &AtomicBool::new(false), &mut |_, _| {})
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    search.sent
+}
+
+/// Wrote `kept/1/`. Never run it again for this folder: the examples are
+/// worth something because an older VYRON wrote them.
+#[test]
+#[ignore = "the examples are written once"]
+fn write_the_examples() {
+    let dir = temp("write");
+    let shop = Path::new(SHOP);
+    let give = |from: &Path, name: &str| {
+        let to = kept(name);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(from, to).unwrap();
+    };
+    let paths = Paths::under(&dir, &dir);
+
+    state().save(&paths.state).unwrap();
+    give(&paths.state, "state.toml");
+    first_state().save(&paths.state).unwrap();
+    give(&paths.state, "state-first.toml");
+    settings().save(&paths).unwrap();
+    give(&paths.settings, "config.toml");
+    Keys::load(&paths.keys)
+        .set("openai", Some("words, not a key"))
+        .unwrap();
+    give(&paths.keys, "keys.toml");
+
+    let journal = Journal::new(dir.join("journal"));
+    events().iter().for_each(|e| journal.append(e).unwrap());
+    give(&dir.join("journal/2026-12.jsonl"), "journal/2026-12.jsonl");
+    let history = History::of(&dir.join("test-radar"), shop);
+    runs().iter().for_each(|r| history.add(r).unwrap());
+    give(&history.file, "test-radar/project.jsonl");
+    let kept_days = Days::of(&dir.join("health"), shop);
+    days().iter().for_each(|d| kept_days.keep(d).unwrap());
+    give(&kept_days.file, "health/project.jsonl");
+    LastCheck::of(&dir.join("dependencies"), shop)
+        .keep(&dependencies(), &findings(), AT)
+        .unwrap();
+    let id = format!("{:016x}.json", fnv(SHOP.as_bytes()));
+    give(
+        &dir.join("dependencies").join(id),
+        "dependencies/project.json",
+    );
+
+    let provider = embeddings();
+    let vectors = dir.join("vectors.json");
+    assert_eq!(sent(&provider, &vectors), 1);
+    let text = std::fs::read_to_string(&vectors).unwrap();
+    let text = text.replace(&mark(&provider.endpoint), &mark(ASKED));
+    std::fs::write(&vectors, text).unwrap();
+    give(&vectors, "embeddings/project.json");
+
+    let mut library = Library::open(&paths.extensions);
+    for manifest in MANIFESTS {
+        library.install(&package(manifest)).unwrap();
+    }
+    library.set_enabled("test.off", false).unwrap();
+    give(
+        &paths.extensions.join("state.toml"),
+        "extensions/state.toml",
+    );
+
+    project_memory().save(&dir).unwrap();
+    give(&memory::path(&dir), "memory.json");
+    tours::save(&dir, Path::new("welcome.tour"), &tour()).unwrap();
+    give(&dir.join("welcome.tour"), "welcome.tour");
+
+    let file = shop.join("src/café.rs");
+    vyron_filesystem::history::record_at(&paths.history, &file, VERSION, SAVED).unwrap();
+    let folder = vyron_filesystem::history::folder(&paths.history, &file);
+    give(&folder.join("path"), "history/path");
+    give(
+        &folder.join("1766500000000.txt"),
+        "history/1766500000000.txt",
+    );
+
+    // A project of a folder of this computer: its address is made that of
+    // the demonstration.
+    let bare = dir.join("shop.git");
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .args([
+                "-c",
+                "user.name=Nora Petit",
+                "-c",
+                "user.email=nora@example.com",
+            ])
+            .args(["-c", "init.defaultBranch=main"])
+            .args(args)
+            .current_dir(&dir)
+            .status()
+            .unwrap();
+        assert!(done.success());
+    };
+    git(&["init", "-q", "work"]);
+    std::fs::write(dir.join("work/a.txt"), "a\n").unwrap();
+    git(&["-C", "work", "add", "."]);
+    git(&["-C", "work", "commit", "-q", "-m", "One"]);
+    git(&["clone", "-q", "--bare", "work", "shop.git"]);
+    let copy = Copy::open(
+        &paths.online,
+        &Address::for_tests(&bare),
+        "main",
+        &Access::Own,
+        &mut |_| true,
+    )
+    .unwrap();
+    let text = std::fs::read_to_string(copy.dir().join("online.toml")).unwrap();
+    let url = Address::for_tests(&bare).url().to_owned();
+    assert!(text.contains(&url), "{text}");
+    std::fs::write(
+        kept("online.toml"),
+        text.replace(&url, "file:///home/nora/shop.git"),
+    )
+    .unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// None is there without a test that reads it, here or in the module that
+/// writes it, and none is gone.
+#[test]
+fn every_example_is_there() {
+    fn walk(dir: &Path, under: &str, out: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let entry = entry.unwrap();
+            let name = format!("{under}{}", entry.file_name().to_string_lossy());
+            if entry.path().is_dir() {
+                walk(&entry.path(), &format!("{name}/"), out);
+            } else {
+                out.push(name);
+            }
+        }
+    }
+    let mut names = Vec::new();
+    walk(&kept(""), "", &mut names);
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "config.toml",
+            "dependencies/project.json",
+            "dictionary.txt",
+            "embeddings/project.json",
+            "extensions/state.toml",
+            "health/project.jsonl",
+            "history/1766500000000.txt",
+            "history/path",
+            "journal/2026-12.jsonl",
+            "keys.toml",
+            "memory.json",
+            "online.toml",
+            "refused.json",
+            "state-first.toml",
+            "state.toml",
+            "test-radar/project.jsonl",
+            "unsaved.json",
+            "welcome.tour",
+        ]
+    );
+}
+
+#[test]
+fn the_folders_and_the_tabs() {
+    let dir = temp("state");
+    let file = dir.join("state.toml");
+    put("state.toml", &file);
+    assert_eq!(State::load(&file), state());
+    put("state-first.toml", &file);
+    let mut first = State::load(&file);
+    assert_eq!(first, first_state());
+    assert!(first.trust_known_folders(), "they were trusted before");
+    assert!(first.trusts(Path::new(SHOP)));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_settings() {
+    let dir = temp("settings");
+    let paths = Paths::under(&dir, &dir);
+    put("config.toml", &paths.settings);
+    let loaded = Settings::load(&paths, None);
+    assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+    assert_eq!(loaded.settings, settings());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_keys() {
+    let dir = temp("keys");
+    let file = dir.join("keys.toml");
+    put("keys.toml", &file);
+    let key = Keys::load(&file).get("openai");
+    assert_eq!(key.as_deref(), Some("words, not a key"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_dictionary() {
+    let words = std::fs::read_to_string(kept("dictionary.txt")).unwrap();
+    let words: Vec<&str> = words.lines().collect();
+    assert_eq!(words, ["Vyron", "précâblé", "l'hacienda"]);
+}
+
+#[test]
+fn the_journal() {
+    let dir = temp("journal");
+    put("journal/2026-12.jsonl", &dir.join("2026-12.jsonl"));
+    assert_eq!(Journal::new(&dir).read(AT - 60, AT + 600), events());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_runs_of_the_tests() {
+    let dir = temp("tests");
+    let history = History::of(&dir, Path::new(SHOP));
+    put("test-radar/project.jsonl", &history.file);
+    assert_eq!(history.read().unwrap(), runs());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_health_of_the_project() {
+    let dir = temp("health");
+    let kept_days = Days::of(&dir, Path::new(SHOP));
+    put("health/project.jsonl", &kept_days.file);
+    assert_eq!(kept_days.read().unwrap(), days());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_check_of_the_dependencies() {
+    let dir = temp("dependencies");
+    let name = format!("{:016x}.json", fnv(SHOP.as_bytes()));
+    put("dependencies/project.json", &dir.join(name));
+    let read = LastCheck::of(&dir, Path::new(SHOP)).read(&dependencies(), AT + 60);
+    assert_eq!(read, Some((findings(), AT)));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_vectors_of_the_code() {
+    let dir = temp("vectors");
+    let provider = embeddings();
+    // The address of the model is in the file: that of this test is another.
+    let text = std::fs::read_to_string(kept("embeddings/project.json")).unwrap();
+    assert!(text.contains(&mark(ASKED)), "{text}");
+    let file = dir.join("vectors.json");
+    std::fs::write(&file, text.replace(&mark(ASKED), &mark(&provider.endpoint))).unwrap();
+    assert_eq!(sent(&provider, &file), 0, "they are not asked again");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_extensions() {
+    let dir = temp("extensions");
+    for (manifest, id) in MANIFESTS.iter().zip(["test.on", "test.off"]) {
+        let folder = dir.join(id);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("extension.toml"), manifest).unwrap();
+        std::fs::write(folder.join("extension.wasm"), MODULE).unwrap();
+    }
+    put("extensions/state.toml", &dir.join("state.toml"));
+    let library = Library::open(&dir);
+    let on = library.get("test.on").unwrap();
+    assert!(on.enabled && !on.modified);
+    let off = library.get("test.off").unwrap();
+    assert!(!off.enabled && !off.modified);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_memory_of_the_project() {
+    let dir = temp("memory");
+    put("memory.json", &memory::path(&dir));
+    assert_eq!(Memory::load(&dir), Ok(project_memory()));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_tour_of_the_code() {
+    let dir = temp("tour");
+    put("welcome.tour", &dir.join(".tours/welcome.tour"));
+    let found = tours::load(&dir);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].tour, Ok(tour()));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_versions_of_a_file() {
+    let dir = temp("history");
+    let file = Path::new(SHOP).join("src/café.rs");
+    // Windows joins with its own mark: the path kept is a text.
+    let file = PathBuf::from(file.to_string_lossy().replace('\\', "/"));
+    let folder = vyron_filesystem::history::folder(&dir, &file);
+    put("history/path", &folder.join("path"));
+    put(
+        "history/1766500000000.txt",
+        &folder.join("1766500000000.txt"),
+    );
+    let versions = vyron_filesystem::history::versions(&dir, &file);
+    assert_eq!(versions.len(), 1);
+    assert_eq!(versions[0].time, SAVED);
+    assert_eq!(versions[0].text().as_deref(), Some(VERSION));
+    // The path kept is that of the file, and not only one that is ignored.
+    let other = std::fs::read_to_string(folder.join("path")).unwrap();
+    assert_eq!(other, "/home/nora/shop/src/café.rs");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn an_online_project() {
+    let dir = temp("online");
+    let place = dir.join("shop-main");
+    put("online.toml", &place.join("online.toml"));
+    let known = Copy::list(&dir);
+    assert_eq!(known.len(), 1);
+    assert_eq!(known[0].folder, place.join("shop"));
+    assert_eq!(known[0].address.url(), "file:///home/nora/shop.git");
+    assert_eq!(known[0].branch, "main");
+    let _ = std::fs::remove_dir_all(dir);
+}

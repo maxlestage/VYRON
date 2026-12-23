@@ -25,8 +25,14 @@ const SHOWN_BEFORE: usize = 16;
 
 /// The files under `root`, as paths relative to it, without the excluded
 /// names, nor what links point to. The bool says whether the list was cut.
+///
+/// The copies of what the agent changed are never listed: a private file has
+/// no name there that says it is one.
 pub fn list_files(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> (Vec<PathBuf>, bool) {
     let mut files = Vec::new();
+    if crate::copies::holds(root) {
+        return (files, false);
+    }
     let mut dirs = vec![root.to_path_buf()];
     while let Some(dir) = dirs.pop() {
         if cancel.load(Ordering::Relaxed) {
@@ -39,7 +45,7 @@ pub fn list_files(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> (Vec<P
         here.sort_by_key(|e| e.file_name());
         for e in here.into_iter().rev() {
             let name = e.file_name().to_string_lossy().into_owned();
-            if exclude.matches(&name) {
+            if exclude.matches(&name) || crate::copies::is_folder(&name) {
                 continue;
             }
             let Ok(kind) = e.file_type() else {

@@ -4,6 +4,7 @@ use super::*;
 
 /// Focus mode: the code alone, in a column at the middle of the screen.
 pub(super) fn focus_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    notices(wb, ui, t, colors);
     egui::CentralPanel::default()
         .frame(Frame::new().fill(colors.background))
         .show(ui, |ui| {

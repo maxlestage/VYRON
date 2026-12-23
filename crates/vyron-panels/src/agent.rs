@@ -5,15 +5,19 @@ use crate::changes::{self, How, May, Rules, Want};
 use egui::{Frame, Margin, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use vyron_agent::{Act, Approval, Held, Outcome, Permit, Update};
+use vyron_agent::{Act, Approval, Copying, Held, Outcome, Permit, Update, Why};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_filesystem::copies::Keeper;
 use vyron_panel::icons;
+use vyron_panel::kept::why_text;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::task::Task;
 use vyron_understand::test_radar::{Outcome as TestOutcome, Run as TestRun};
 
 pub use crate::changes::{Asked, Fate, FileChange, file_change};
+use crate::copying;
+use crate::writing::{self, Writing};
 
 /// A step, as shown.
 pub enum Step {
@@ -23,17 +27,41 @@ pub enum Step {
     Act(Act, Option<(bool, String)>, bool),
     /// Nothing runs, and why.
     Held(Held),
+    /// A command allowed for good runs: what it may lose has no copy.
+    NotCopied(Copying),
+}
+
+impl Step {
+    /// What came of the last action goes under it.
+    pub fn result(steps: &mut [Step], ok: bool, text: String) {
+        let last = steps.iter_mut().rev().find_map(|s| match s {
+            Step::Act(_, result, _) => Some(result),
+            _ => None,
+        });
+        if let Some(result) = last {
+            *result = Some((ok, text));
+        }
+    }
 }
 
 /// What the agent asks the person.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
-    /// To run this command.
-    Command(String),
+    /// To run this command, and what is copied before it.
+    Command(String, Copying),
     /// To change this file, which runs code (its path in the project).
     File(String),
     /// To read this private file and send it to the model.
     Read(String),
+    /// To change or delete this file: it is private, or it has no copy.
+    Touch {
+        /// Its path in the project.
+        path: String,
+        /// Whether it is deleted.
+        delete: bool,
+        /// Why it is asked.
+        why: Why,
+    },
 }
 
 /// A task of the agent: under way, or done.
@@ -72,24 +100,48 @@ pub struct Run {
     /// Its changes are neither written nor undone for now: another agent
     /// works from the project as it is. Set before each drawing.
     pub waits: bool,
+    /// Where a file is copied before it is changed, deleted or put back.
+    pub copies: Keeper,
+    /// The files being written or put back, in the background.
+    pub writing: Option<Writing>,
 }
 
 /// The most characters of Project Memory told to the model.
 pub const MEMORY_BUDGET: usize = 6000;
 
 impl Run {
-    /// Writes the pieces accepted of every change proposed: the files
-    /// written, to read again.
-    pub fn write_accepted(&mut self) -> Vec<PathBuf> {
-        let mut paths = Vec::new();
-        for f in &mut self.files {
-            if f.fate == Fate::Proposed
-                && let Some(path) = f.write(&self.root)
-            {
-                paths.push(path);
-            }
-        }
-        paths
+    /// Writes the pieces accepted of every change proposed, in the
+    /// background: [`Run::settle`] says when it is done.
+    pub fn write_accepted(&mut self, ctx: &egui::Context) {
+        self.ask(&Want::Write, ctx);
+    }
+
+    /// Does what a click in the changes asks.
+    fn ask(&mut self, want: &Want, ctx: &egui::Context) {
+        let rules = Rules {
+            shown: usize::MAX,
+            typing: &|_| false,
+            history: None,
+            over: true,
+        };
+        let changes = (self.root.as_path(), self.files.as_mut_slice());
+        writing::ask(&mut self.writing, changes, want, &rules, &self.copies, ctx);
+    }
+
+    /// Takes what came of the files being written. Once it is over, those to
+    /// read again. `lost` is said of the ones nothing came of.
+    pub fn settle(&mut self, lost: &str) -> Option<Vec<PathBuf>> {
+        let writing = self.writing.as_mut()?;
+        let paths = writing.poll(&self.root, &mut self.files, lost)?;
+        self.writing = None;
+        self.copies.rest();
+        Some(paths)
+    }
+
+    /// How many files were not written, or not put back, as the person asked
+    /// the last time.
+    pub fn missed(&self) -> usize {
+        self.files.iter().filter(|f| f.not_done()).count()
     }
 
     /// Refuses every change proposed: nothing is written.
@@ -190,6 +242,9 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
                     egui::Label::new(RichText::new(text).color(colors.warning).size(13.0)).wrap(),
                 );
             }
+            Step::NotCopied(copies) => {
+                copying::not_copied(ui, copies, colors.text_muted, t);
+            }
             Step::Act(act, result, open) => {
                 let (icon, text) = act_text(act, t);
                 let text = format!("{icon}  {text}");
@@ -237,9 +292,23 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
     if let Some(ask) = run.pending.clone() {
         let mut answer = None;
         let (intro, shown, always) = match &ask {
-            Ask::Command(command) => (t.agent_approve, command.clone(), t.agent_allow_all),
-            Ask::File(path) => (t.agent_approve_file, path.clone(), t.agent_allow_file_all),
-            Ask::Read(path) => (t.agent_approve_read, path.clone(), t.agent_allow_file_all),
+            // What failed once is not allowed for good.
+            Ask::Command(command, Copying::Failed { .. }) => ("", command, None),
+            Ask::Command(command, _) => (t.agent_approve, command, Some(t.agent_allow_all)),
+            Ask::File(path) => (t.agent_approve_file, path, Some(t.agent_allow_file_all)),
+            Ask::Read(path) => (t.agent_approve_read, path, Some(t.agent_allow_file_all)),
+            Ask::Touch { path, .. } => ("", path, None),
+        };
+        let intro = match &ask {
+            Ask::Touch { delete, why, .. } => touch_text(*delete, why, t),
+            Ask::Command(_, copies @ Copying::Failed { .. }) => copying::failed(copies, t),
+            _ => intro.to_owned(),
+        };
+        // What may be lost for good: no comes first.
+        let no_first = match &ask {
+            Ask::Touch { delete, why, .. } => *delete && *why != Why::Private,
+            Ask::Command(_, copies) => matches!(copies, Copying::Failed { .. }),
+            _ => false,
         };
         let touched: Vec<String> = run
             .touched
@@ -257,18 +326,21 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
-                ui.label(RichText::new(intro).color(colors.text));
+                ui.add(egui::Label::new(RichText::new(intro).color(colors.text)).wrap());
                 Frame::new()
                     .fill(colors.surface_alt)
                     .corner_radius(6.0)
                     .inner_margin(Margin::same(6))
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
-                        ui.add(egui::Label::new(RichText::new(&shown).monospace()).wrap());
+                        ui.add(egui::Label::new(RichText::new(shown).monospace()).wrap());
                     });
+                if let Ask::Command(_, copies) = &ask {
+                    copying::told(ui, copies, t, colors);
+                }
                 // Before a command: what the agent already changed, which
                 // the command may run.
-                if matches!(ask, Ask::Command(_)) && !touched.is_empty() {
+                if matches!(ask, Ask::Command(..)) && !touched.is_empty() {
                     ui.label(
                         RichText::new(fill(t.agent_touched, &[&touched.join(", ")]))
                             .size(12.0)
@@ -276,18 +348,22 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
                     );
                 }
                 ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .button(
-                            RichText::new(format!("{}  {}", icons::CHECK, t.agent_allow)).strong(),
-                        )
-                        .clicked()
-                    {
+                    if no_first && ui.button(RichText::new(t.agent_refuse).strong()).clicked() {
+                        answer = Some(Approval::Refused);
+                    }
+                    let mut allow = RichText::new(format!("{}  {}", icons::CHECK, t.agent_allow));
+                    if !no_first {
+                        allow = allow.strong();
+                    }
+                    if ui.button(allow).clicked() {
                         answer = Some(Approval::Once);
                     }
-                    if ui.button(always).clicked() {
+                    if let Some(always) = always
+                        && ui.button(always).clicked()
+                    {
                         answer = Some(Approval::Always);
                     }
-                    if ui.button(t.agent_refuse).clicked() {
+                    if !no_first && ui.button(t.agent_refuse).clicked() {
                         answer = Some(Approval::Refused);
                     }
                 });
@@ -305,6 +381,19 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
             }
             ui.label(RichText::new(text).size(12.0).color(colors.text_muted));
         });
+    }
+}
+
+/// What is asked before a file is changed or deleted.
+fn touch_text(delete: bool, why: &Why, t: &Strings) -> String {
+    let asks = if delete {
+        t.fk_ask_delete
+    } else {
+        t.fk_ask_change
+    };
+    match why {
+        Why::Private => t.fk_ask_private.to_owned(),
+        Why::NotKept(why) => fill(asks, &[&why_text(why, t)]),
     }
 }
 
@@ -464,34 +553,17 @@ pub fn review(
         shown: usize::MAX,
         may: if run.waits { May::Working } else { May::Yes },
         project: String::new(),
+        writing: run.writing.is_some(),
     };
-    let want = changes::list(ui, &mut run.files, index, &how, t, colors)?;
-    let changed = match want {
+    match changes::list(ui, &mut run.files, index, &how, t, colors)? {
         Want::Open(i) => {
             let file = run.files.get(i)?;
             return Some(Asked::Open(run.root.join(file.path())));
         }
-        Want::Write => run.write_accepted(),
-        Want::Undo(which) => {
-            let rules = Rules {
-                shown: usize::MAX,
-                typing: &|_| false,
-                history: None,
-            };
-            changes::undo(&run.root, &mut run.files, &which, &rules)
-        }
-        Want::RefuseAll => {
-            run.refuse_all();
-            return None;
-        }
-        Want::KeepAll => {
-            changes::keep_all(&mut run.files);
-            return None;
-        }
-        // Asked only where the project is not the one open.
-        Want::More | Want::OpenProject | Want::Trust => return None,
-    };
-    Some(Asked::Reload(changed))
+        Want::FindAgain => return Some(Asked::FindAgain),
+        want => run.ask(&want, &ui.ctx().clone()),
+    }
+    None
 }
 
 #[cfg(test)]
@@ -501,6 +573,7 @@ mod tests {
     use crate::stage::{Folder, Stage};
     use vyron_agent::{Change, Proposed};
     use vyron_ai::Role;
+    use vyron_filesystem::copies::{self, NotKept};
     use vyron_panel::fake::Fake;
     use vyron_understand::test_radar::TestResult;
 
@@ -523,6 +596,8 @@ mod tests {
             permit: Permit::new(true),
             tests: Vec::new(),
             waits: false,
+            copies: Keeper::nowhere(),
+            writing: None,
         };
         (run, answered)
     }
@@ -532,16 +607,79 @@ mod tests {
         Stage::with(Fake::default(), run, |ui, run, host, t, colors| {
             ui.set_max_width(560.0);
             steps(ui, run, 0, t, colors);
-            match review(ui, run, 0, t, colors) {
-                Some(Asked::Open(path)) => host.opened.push(path),
-                Some(Asked::Reload(paths)) => {
-                    let paths = paths.iter().map(|p| p.display().to_string());
-                    host.asked.extend(paths);
-                }
-                None => {}
+            if let Some(Asked::Open(path)) = review(ui, run, 0, t, colors) {
+                host.opened.push(path);
+            }
+            for path in run.settle("lost").into_iter().flatten() {
+                host.asked.push(path.display().to_string());
             }
             false
         })
+    }
+
+    /// Waits for the files being written.
+    fn wait(stage: &mut Stage<Run>) {
+        let start = std::time::Instant::now();
+        while stage.view().writing.is_some() {
+            assert!(start.elapsed().as_secs() < 10, "still at work");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            stage.draw();
+        }
+        stage.draw();
+    }
+
+    /// Where the files of a folder of the tests are copied.
+    fn keeper(folder: &Folder) -> Keeper {
+        let store = folder.0.with_extension("data").join(copies::FOLDER);
+        let _ = std::fs::remove_dir_all(&store);
+        Keeper::new(store, &folder.0, "")
+    }
+
+    #[test]
+    fn a_command_tells_what_has_no_copy() {
+        let list = |names: &[&str]| names.iter().map(|n| n.to_string()).collect();
+        let first = |names: &[&str]| Copying::First {
+            not_kept: list(names),
+            beyond: 0,
+        };
+        let (mut run, answered) = task(&std::env::temp_dir());
+        // Allowed for good, it said what had no copy; what came of it is
+        // under the command all the same.
+        run.steps = vec![
+            Step::Act(Act::Run("make".into()), None, false),
+            Step::NotCopied(first(&["target/"])),
+        ];
+        Step::result(&mut run.steps, true, "Exit code 0".into());
+        run.pending = Some(Ask::Command("rm -r data".into(), first(&[])));
+        let mut stage = on_stage(run);
+        stage.assert_shows(&[
+            "Without a copy: target/.",
+            "VYRON first keeps a copy",
+            "Always",
+        ]);
+        stage.click("make");
+        stage.assert_shows(&["Exit code 0"]);
+
+        let some = first(&["data/", "a/", "b/", "c/"]);
+        stage.view().pending = Some(Ask::Command("rm -r data".into(), some));
+        stage.draw();
+        stage.assert_shows(&["Without a copy: data/, a/, b/, + 1."]);
+
+        // A copy failed after the yes: no comes first, and nothing is allowed
+        // for good.
+        let failed = Copying::Failed {
+            files: list(&["notes.txt"]),
+            why: NotKept::Full,
+        };
+        stage.view().pending = Some(Ask::Command("rm -r data".into(), failed));
+        stage.draw();
+        stage.assert_shows(&[
+            "VYRON could not keep a copy of: notes.txt. The copies already take all the space",
+            "rm -r data",
+        ]);
+        stage.assert_hides(&["Always", "VYRON first keeps", "The agent wants to run"]);
+        stage.click("Refuse");
+        assert_eq!(answered.try_recv(), Ok(Approval::Refused));
     }
 
     #[test]
@@ -563,7 +701,10 @@ mod tests {
             Step::Act(Act::Test("cargo test".into()), None, false),
         ];
         run.touched = vec![root.join("src").join("login.rs"), root.join("Cargo.toml")];
-        run.pending = Some(Ask::Command("cargo test --workspace".into()));
+        run.pending = Some(Ask::Command(
+            "cargo test --workspace".into(),
+            Copying::Unknown,
+        ));
         let mut stage = on_stage(run);
         stage.assert_shows(&[
             "I look at the login first.",
@@ -603,6 +744,7 @@ mod tests {
             .replace("line 19\n", "line nineteen\n");
         let folder = Folder::with(&[("src/a.txt", &before)]);
         let (mut run, _answered) = task(&folder.0);
+        run.copies = keeper(&folder);
         run.outcome = Some(Outcome::Done(String::new()));
         run.files = [
             ("src/a.txt", Some(before.clone()), after.as_str()),
@@ -612,6 +754,7 @@ mod tests {
             path: path.into(),
             before: before.map(String::into_bytes),
             proposed: Some(Proposed::Bytes(after.into())),
+            ..Change::default()
         })
         .map(|c| file_change(&folder.0, c))
         .into();
@@ -638,6 +781,7 @@ mod tests {
         assert_eq!(read("new.md"), None);
 
         stage.click("Write what is accepted");
+        wait(&mut stage);
         let first = before.replace("line 2\n", "line two\n");
         assert_eq!(read("src/a.txt"), Some(first));
         assert_eq!(read("new.md").as_deref(), Some("Hello\n"));
@@ -649,12 +793,163 @@ mod tests {
         assert_eq!(stage.host().opened, [folder.0.join("src/a.txt")]);
 
         stage.click("Undo all");
+        wait(&mut stage);
         assert_eq!(read("src/a.txt"), Some(before));
         assert_eq!(read("new.md"), None);
         let undone = stage.texts().iter().filter(|t| *t == "undone").count();
         assert_eq!(undone, 2);
         stage.assert_hides(&["Undo all"]);
         stage.assert_shows(&["Files changed: 0"]);
+    }
+
+    #[test]
+    fn a_file_without_a_copy_is_asked_for_once() {
+        let root = std::env::temp_dir();
+        let (mut run, answered) = task(&root);
+        let touch = |delete, why| Ask::Touch {
+            path: "notes.txt".into(),
+            delete,
+            why,
+        };
+        run.pending = Some(touch(true, Why::NotKept(NotKept::TooLarge)));
+        let mut stage = on_stage(run);
+        stage.assert_shows(&[
+            "could not keep a copy of it. It is too large. Without a copy, it may be lost for good:",
+            "notes.txt",
+        ]);
+        stage.assert_hides(&["Always"]);
+        // No is the first answer when a file may be lost.
+        let place = |stage: &Stage<Run>, text: &str| {
+            let texts = stage.texts();
+            texts.iter().position(|t| t.contains(text)).unwrap()
+        };
+        assert!(place(&stage, "Refuse") < place(&stage, "Allow"));
+        stage.click("Refuse");
+        assert_eq!(answered.try_recv(), Ok(Approval::Refused));
+
+        stage.view().pending = Some(touch(true, Why::Private));
+        stage.draw();
+        stage.assert_shows(&["delete a private file", "VYRON kept a copy of it:"]);
+        stage.assert_hides(&["Always"]);
+        assert!(place(&stage, "Allow") < place(&stage, "Refuse"));
+
+        let why = NotKept::Disk("no space left".into());
+        stage.view().pending = Some(touch(false, Why::NotKept(why)));
+        stage.draw();
+        stage.assert_shows(&["The agent wants to change this file, and VYRON could not"]);
+        stage.click("Allow");
+        assert_eq!(answered.try_recv(), Ok(Approval::Once));
+    }
+
+    #[test]
+    fn what_cannot_be_copied_is_written_or_undone_only_once_sure() {
+        let folder = Folder::with(&[("a.txt", "one\n")]);
+        // A file where the folder of the copies should be.
+        let store = folder.0.join("no-store");
+        std::fs::write(&store, "").unwrap();
+        let (mut run, _answered) = task(&folder.0);
+        run.copies = Keeper::new(store.join(copies::FOLDER), &folder.0, "");
+        run.outcome = Some(Outcome::Done(String::new()));
+        let change = Change {
+            path: "a.txt".into(),
+            before: Some("one\n".into()),
+            proposed: Some(Proposed::Bytes("two\n".into())),
+            ..Change::default()
+        };
+        run.files = vec![file_change(&folder.0, change)];
+        let read = || std::fs::read_to_string(folder.0.join("a.txt")).unwrap();
+        let mut stage = on_stage(run);
+        stage.click("Write what is accepted");
+        wait(&mut stage);
+        assert_eq!(read(), "one\n");
+        stage.assert_shows(&["The copies could not be written:", "Files changed: 0"]);
+        stage.click("Write without a copy");
+        wait(&mut stage);
+        assert_eq!(read(), "two\n");
+        stage.assert_hides(&["Write without a copy"]);
+
+        // The person works on it after the agent: undoing would lose that.
+        std::fs::write(folder.0.join("a.txt"), "mine\n").unwrap();
+        stage.click("Undo all");
+        wait(&mut stage);
+        assert_eq!(read(), "mine\n");
+        stage.assert_shows(&["could not keep what it holds now."]);
+        stage.click("Undo anyway");
+        wait(&mut stage);
+        assert_eq!(read(), "one\n");
+        stage.assert_shows(&["undone"]);
+    }
+
+    /// What the person saved while the agent went on is in the file when the
+    /// task ends: only the copies know that it is not the agent's.
+    #[test]
+    fn what_was_saved_during_the_task_is_not_undone_unasked() {
+        for full in [false, true] {
+            let folder = Folder::with(&[("a.txt", "one\n")]);
+            let read = || std::fs::read_to_string(folder.0.join("a.txt")).unwrap();
+            let change = |proposed| Change {
+                path: "a.txt".into(),
+                before: Some("one\n".into()),
+                proposed,
+                ..Change::default()
+            };
+            let (mut run, _answered) = task(&folder.0);
+            run.copies = keeper(&folder);
+            if full {
+                // A file where the folder of the copies should be.
+                let store = folder.0.join("no-store");
+                std::fs::write(&store, "").unwrap();
+                run.copies = Keeper::new(store.join(copies::FOLDER), &folder.0, "");
+            }
+            // The agent writes, as it does at work; then the person saves.
+            let of_the_agent = change(Some(Proposed::Bytes("two\n".into())));
+            vyron_agent::review::write(&folder.0, &of_the_agent, &[true], &run.copies, true)
+                .unwrap();
+            std::fs::write(folder.0.join("a.txt"), "two\nmine\n").unwrap();
+            run.outcome = Some(Outcome::Done(String::new()));
+            run.files = vec![file_change(&folder.0, change(None))];
+            let mut stage = on_stage(run);
+            stage.click("Undo all");
+            wait(&mut stage);
+            if full {
+                assert_eq!(read(), "two\nmine\n");
+                stage.assert_shows(&["could not keep what it holds now."]);
+                stage.click("Undo anyway");
+                wait(&mut stage);
+            }
+            assert_eq!(read(), "one\n");
+            stage.assert_shows(&["undone"]);
+        }
+    }
+
+    #[test]
+    fn a_change_whose_file_is_lost_is_not_undone() {
+        let folder = Folder::with(&[("big.bin", "new\n"), ("a.txt", "two\n")]);
+        let (mut run, _answered) = task(&folder.0);
+        run.copies = keeper(&folder);
+        run.outcome = Some(Outcome::Done(String::new()));
+        let lost = Change {
+            path: "big.bin".into(),
+            lost: true,
+            ..Change::default()
+        };
+        let small = Change {
+            path: "a.txt".into(),
+            before: Some("one\n".into()),
+            ..Change::default()
+        };
+        run.files = [lost, small].map(|c| file_change(&folder.0, c)).into();
+        let mut stage = on_stage(run);
+        stage.assert_shows(&["Cannot be undone: no copy", "big.bin  +0 −0"]);
+        // It is not one that the agent made.
+        stage.assert_hides(&["· new"]);
+        stage.click("Undo all");
+        wait(&mut stage);
+        assert!(folder.0.join("big.bin").exists());
+        let text = std::fs::read_to_string(folder.0.join("a.txt")).unwrap();
+        assert_eq!(text, "one\n");
+        stage.assert_hides(&["Undo all"]);
+        stage.assert_shows(&["Cannot be undone: no copy"]);
     }
 
     #[test]

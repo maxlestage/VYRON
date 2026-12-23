@@ -63,6 +63,7 @@ const TOPICS: &[Topic] = &[
             C::ShowTestRadar,
             C::ShowDependencies,
             C::ShowTimeline,
+            C::ShowAgentFiles,
             C::ShowRepoWeight,
             C::ShowTours,
             C::AddTourStep,
@@ -297,6 +298,7 @@ const TOPICS: &[Topic] = &[
         intro: |t| t.gi_timeline,
         commands: &[
             C::ShowTimeline,
+            C::ShowAgentFiles,
             C::CompareWithSaved,
             C::CompareWithClipboard,
             C::CompareWithFile,

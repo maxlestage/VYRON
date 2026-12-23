@@ -310,8 +310,12 @@ impl Workbench {
     pub(super) fn lsp_save_formatted(&mut self, doc: u64) {
         if self.language.lsp.format_saves.remove(&doc).is_some()
             && let Some(i) = self.index_of(doc)
+            && !self.write(i, true)
         {
-            self.write(i, true);
+            // What waited for it does not go on.
+            self.tabs.closing_after_save.remove(&doc);
+            self.app.quit_after_save = false;
+            self.language.lsp.lens_run = None;
         }
     }
 

@@ -124,7 +124,7 @@ pub fn save(root: &Path, path: &Path, tour: &Tour) -> std::io::Result<()> {
     }
     let mut text = serde_json::to_string_pretty(&tour).map_err(std::io::Error::other)?;
     text.push('\n');
-    std::fs::write(full, text)
+    vyron_filesystem::write_atomic(&full, text.as_bytes())
 }
 
 /// Where a new tour with this title is written: `.tours/its-title.tour`,

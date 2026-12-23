@@ -17,10 +17,12 @@ use std::time::{Duration, Instant};
 use vyron_agent::external::{self as engine, About, ExternalTask, Leash, Outcome, TrustedFolder};
 use vyron_agent::{Approval, Permit};
 use vyron_ai::Role;
+use vyron_core::CommandId;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_filesystem::copies::Keeper;
 use vyron_panel::task::Task;
-use vyron_panels::changes::{self, May, PAGE, Rules, Want};
+use vyron_panels::changes::{self, Kept, May, PAGE, Rules, Want};
 pub use vyron_panels::external::*;
 use vyron_settings::{Agreed, ExternalAgent};
 
@@ -32,6 +34,10 @@ const NEOVIM_ANSWERS: Duration = Duration::from_secs(5);
 pub(crate) const PRIVATE: &str =
     "It is a private file: it is not in your copy, do not look for it.";
 
+/// How long the files being written have to be, when the person leaves,
+/// before they are asked.
+const WRITTEN_WITHIN: Duration = Duration::from_secs(10);
+
 /// The work of external agents that quitting, or another conversation, would
 /// lose.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,8 +46,25 @@ pub(crate) struct Loss {
     turns: usize,
     /// One is at work.
     running: bool,
-    /// How many files of theirs wait for the person.
+    /// How many files of theirs wait for the person, or to be written.
     waiting: usize,
+    /// How many files, of any agent, were not written or put back as the
+    /// person asked just before leaving.
+    missed: usize,
+}
+
+/// The person asked to leave while files were being written for an agent, or
+/// put back: what came of them is known first. Kept until they answer, or
+/// until nothing is lost.
+#[derive(Debug)]
+pub(crate) struct Leave {
+    leaving: Leaving,
+    /// They are asked then, at the latest.
+    until: Instant,
+    /// How long the conversation was.
+    turns: usize,
+    /// The turns whose files were being written.
+    places: Vec<usize>,
 }
 
 /// Why nothing starts for the project of a request.
@@ -145,7 +168,8 @@ impl Workbench {
     fn agent_copies(&self) -> PathBuf {
         match &self.paths {
             Some(paths) => paths.agent_copies.clone(),
-            None => std::env::temp_dir().join("vyron-agent-copies"),
+            // Not the name of the store of what the agents touched.
+            None => std::env::temp_dir().join("vyron-agent-work"),
         }
     }
 
@@ -351,6 +375,15 @@ impl Workbench {
                 return self.external_stop_launch(why);
             }
         }
+        // What the person accepted is in the copy, whole.
+        if self.agent_writes() {
+            if let Some(launch) = &mut self.ai.assistant.launch
+                && let Stage::Saving { since, .. } = &mut launch.stage
+            {
+                *since = Instant::now();
+            }
+            return;
+        }
         let docs = self.docs_under(&root);
         // Its tab may have been closed since, its text saved or given up.
         let written = |id: u64| {
@@ -470,6 +503,11 @@ impl Workbench {
             agent.asks.insert(0, mode.clone());
         }
         let name = agent.name.clone();
+        // What it changes or deletes is copied before it is written here.
+        let copies = self.paths.as_ref().map_or_else(Keeper::nowhere, |p| {
+            let shown = vyron_security::secrets::mask_text(&words);
+            Keeper::new(p.copies.clone(), &request.root, &shown)
+        });
         let task = ExternalTask {
             agent,
             folder,
@@ -482,7 +520,12 @@ impl Workbench {
             patience: engine::PATIENCE,
         };
         let neovim = self.nvim_unsaved(&request.root, true);
-        let (root, kept) = (request.root.clone(), self.history_place().is_some());
+        let kept = match self.history_place() {
+            _ if copies.has_place() => Kept::Copied,
+            Some(_) => Kept::Text,
+            None => Kept::Nothing,
+        };
+        let root = request.root.clone();
         let leash = Leash::default();
         let (answers, given) = mpsc::channel();
         let held = leash.clone();
@@ -514,6 +557,7 @@ impl Workbench {
         let mut run = Run::new(name, launch.mark, request, work, answers, leash, permit);
         run.trying = launch.trying;
         run.unsaved_new = never;
+        run.copies = copies;
         let mut turn = Turn::new(Role::Assistant, String::new(), None);
         turn.external = Some(Box::new(run));
         self.add_turn(turn);
@@ -567,11 +611,31 @@ impl Workbench {
     pub(crate) fn external_poll(&mut self) {
         self.ai.sweeping.take_if(|work| work.poll().is_some());
         self.external_follow();
+        self.external_settle();
         self.external_save();
         self.external_news();
         self.external_waits();
         self.external_checked();
         self.agents_checked();
+        self.external_leaves();
+    }
+
+    /// Takes what came of the files being written, or put back, in any turn
+    /// of the conversation.
+    fn external_settle(&mut self) {
+        let t = self.strings();
+        let runs = self.ai.assistant.turns.iter_mut();
+        let written: Vec<PathBuf> = runs
+            .filter_map(|turn| {
+                let run = turn.external.as_deref_mut()?;
+                let lost = fill(t.task_lost, &[&run.name]);
+                run.settle(&lost)
+            })
+            .flatten()
+            .collect();
+        if !written.is_empty() {
+            self.follow_disk(&written);
+        }
     }
 
     /// Takes what the thread of the agent sent.
@@ -738,18 +802,96 @@ impl Workbench {
         let loss = Loss {
             turns: turns.len(),
             running: self.ai.assistant.external_running().is_some(),
-            waiting: runs.map(Run::waiting_review).sum(),
+            waiting: runs.map(Run::at_stake).sum(),
+            missed: self.external_missed(),
         };
-        (loss.running || loss.waiting > 0).then_some(loss)
+        (loss.running || loss.waiting > 0 || loss.missed > 0).then_some(loss)
     }
 
-    /// Asks before the work of an agent is lost: whether it did.
+    /// How many files were not written, or put back, though the person asked
+    /// for it just before leaving: they have not seen it.
+    fn external_missed(&self) -> usize {
+        let places = self.app.agent_leave.iter().flat_map(|l| &l.places);
+        let turns = places.filter_map(|i| self.ai.assistant.turns.get(*i));
+        let missed = |turn: &Turn| {
+            let own = turn.run.as_deref().map_or(0, |run| run.missed());
+            own + turn.external.as_deref().map_or(0, Run::missed)
+        };
+        turns.map(missed).sum()
+    }
+
+    /// Asks before the work of an agent is lost: whether it did, or waits
+    /// for the files being written to know if it has to.
     pub(crate) fn external_asks_first(&mut self, leaving: Leaving) -> bool {
+        if self.external_writes_first(leaving) {
+            return true;
+        }
         let asks = self.external_loss().is_some();
         if asks {
             self.app.confirm = Some(Confirm::LeaveAgent(leaving));
+        } else {
+            self.app.agent_leave = None;
         }
         asks
+    }
+
+    /// Whether files are being written, or put back: the person leaves once
+    /// what came of them is known, see [`Workbench::external_leaves`].
+    fn external_writes_first(&mut self, leaving: Leaving) -> bool {
+        let turns = &self.ai.assistant.turns;
+        let writes = |i: &usize| crate::agent::writing_of(&turns[*i]).is_some();
+        let places: Vec<usize> = (0..turns.len()).filter(writes).collect();
+        if places.is_empty() {
+            return false;
+        }
+        let count = turns.len();
+        self.app.agent_leave.take_if(|l| l.leaving != leaving);
+        let leave = self.app.agent_leave.get_or_insert_with(|| Leave {
+            leaving,
+            until: Instant::now() + WRITTEN_WITHIN,
+            turns: count,
+            places: Vec::new(),
+        });
+        for place in places {
+            if !leave.places.contains(&place) {
+                leave.places.push(place);
+            }
+        }
+        let left = leave.until.saturating_duration_since(Instant::now());
+        if let Some(ctx) = self.repaint.get() {
+            ctx.request_repaint_after(left);
+        }
+        !left.is_zero()
+    }
+
+    /// The files written before leaving: once they are, the person leaves,
+    /// or is asked if something is lost. A disk too slow does not hold them.
+    fn external_leaves(&mut self) {
+        let Some(leave) = &self.app.agent_leave else {
+            return;
+        };
+        let leaving = leave.leaving;
+        let turns = &self.ai.assistant.turns;
+        if leaving == Leaving::NewConversation && turns.len() != leave.turns {
+            // They went on with this one.
+            self.app.agent_leave = None;
+            return;
+        }
+        let writes = |i: &usize| turns.get(*i).and_then(crate::agent::writing_of).is_some();
+        let writes = leave.places.iter().any(writes);
+        match self.app.confirm {
+            // Asked already, it was too long: it may all be written since.
+            Some(Confirm::LeaveAgent(_)) if writes || self.external_loss().is_some() => return,
+            Some(Confirm::LeaveAgent(_)) => self.app.confirm = None,
+            // Another question comes first.
+            Some(_) => return,
+            None if writes && Instant::now() < leave.until => return,
+            None => {}
+        }
+        match leaving {
+            Leaving::Quit => self.quit(),
+            Leaving::NewConversation => self.new_conversation(),
+        }
     }
 
     /// What the question says would be lost.
@@ -757,20 +899,35 @@ impl Workbench {
         let t = self.strings();
         let run = self.ai.assistant.external_running();
         let run = run.map(|run| fill(t.xa_leave_run, &[&run.name]));
-        let waiting = self.external_loss().map_or(0, |loss| loss.waiting);
+        let loss = self.external_loss();
+        let (waiting, missed) = loss.map_or((0, 0), |loss| (loss.waiting, loss.missed));
         let review = (waiting > 0).then(|| fill(t.xa_leave_review, &[&waiting]));
-        let texts: Vec<String> = run.into_iter().chain(review).collect();
+        let missed = (missed > 0).then(|| fill(t.xa_leave_missed, &[&missed]));
+        let texts: Vec<String> = run.into_iter().chain(review).chain(missed).collect();
         texts.join("\n")
+    }
+
+    /// Starts another conversation, nothing of this one being lost, or as the
+    /// person accepted. The files being written go on, and are still waited
+    /// for by what reads or saves them.
+    pub(crate) fn forget_conversation(&mut self) {
+        for turn in &mut self.ai.assistant.turns {
+            let own = turn.run.as_deref_mut().and_then(|run| run.writing.take());
+            let other = (turn.external.as_deref_mut()).and_then(|run| run.writing.take());
+            self.ai.left_writing.extend(own.into_iter().chain(other));
+        }
+        self.ai.assistant.clear();
     }
 
     /// The person accepts to lose it.
     pub(crate) fn external_give_up(&mut self, leaving: Leaving) {
+        self.app.agent_leave = None;
         match leaving {
             Leaving::Quit => {
                 self.app.agent_left = self.external_loss();
                 self.quit_now();
             }
-            Leaving::NewConversation => self.ai.assistant.clear(),
+            Leaving::NewConversation => self.forget_conversation(),
         }
     }
 
@@ -937,8 +1094,12 @@ impl Workbench {
             Want::More => run.how.shown += PAGE,
             Want::OpenProject => self.open_folder(root),
             Want::Trust => self.trust_folder(),
-            Want::Write | Want::Undo(_) => {
-                if run.checking.is_some() || self.may_write(&root) != May::Yes {
+            Want::FindAgain => self.run(CommandId::ShowAgentFiles),
+            Want::Write | Want::Undo(_) | Want::Anyway(_) => {
+                if run.writing.is_some()
+                    || run.checking.is_some()
+                    || self.may_write(&root) != May::Yes
+                {
                     return;
                 }
                 // Neovim says first which files it has not saved.
@@ -977,8 +1138,8 @@ impl Workbench {
         }
     }
 
-    /// Writes what is accepted, or undoes it. `neovim` has the names of the
-    /// files Neovim has not saved; none when it did not say.
+    /// Writes what is accepted, or undoes it, in the background. `neovim` has
+    /// the names of the files Neovim has not saved; none when it did not say.
     fn external_write(&mut self, place: usize, want: &Want, neovim: Option<Vec<String>>) {
         let turn = self.ai.assistant.turns.get(place);
         let Some(run) = turn.and_then(|t| t.external.as_deref()) else {
@@ -990,7 +1151,10 @@ impl Workbench {
             return;
         }
         let typed: Vec<PathBuf> = (self.docs.iter())
-            .filter(|d| d.is_dirty() || d.saving.is_some())
+            .filter(|d| {
+                let formats = &self.language.lsp.format_saves;
+                d.is_dirty() || d.saving.is_some() || formats.contains_key(&d.id)
+            })
             .filter_map(|d| d.path.clone())
             .collect();
         let typing = |path: &str| {
@@ -1008,18 +1172,10 @@ impl Workbench {
             shown: run.how.shown,
             typing: &typing,
             history: history.as_deref(),
+            over: false,
         };
-        let Some(end) = &mut run.end else {
-            return;
-        };
-        let written = match want {
-            Want::Write => changes::write_accepted(&root, &mut end.files, &rules),
-            Want::Undo(which) => changes::undo(&root, &mut end.files, which, &rules),
-            _ => return,
-        };
-        if !written.is_empty() {
-            self.follow_disk(&written);
-        }
+        let ctx = self.repaint.get().cloned().unwrap_or_default();
+        run.ask(want, &rules, &ctx);
     }
 }
 
@@ -1098,5 +1254,116 @@ mod tests {
         wb.app.restricted = false;
         wb.external_ask(name, root, "Shout".into(), None, Vec::new());
         assert!(wb.ai.assistant.launch.as_ref().unwrap().saving());
+    }
+
+    /// A window with a.txt open, where the agent of VYRON proposed a change
+    /// to it that is being written.
+    fn writing(place: &Place) -> (Workbench, PathBuf) {
+        let shop = place.0.join("shop");
+        std::fs::create_dir_all(&shop).unwrap();
+        std::fs::write(shop.join("a.txt"), "one\n").unwrap();
+        let shop = shop.canonicalize().unwrap();
+        let file = shop.join("a.txt");
+        let mut wb = Workbench::new(crate::Options {
+            folder: Some(shop.clone()),
+            files: vec![file.clone()],
+            ..Default::default()
+        });
+        let start = Instant::now();
+        while wb.docs.is_empty() {
+            assert!(start.elapsed() < Duration::from_secs(60), "not opened");
+            std::thread::sleep(Duration::from_millis(2));
+            wb.poll();
+        }
+        let change = vyron_agent::Change {
+            path: "a.txt".into(),
+            before: Some("one\n".into()),
+            proposed: Some(vyron_agent::Proposed::Bytes("two\n".into())),
+            ..Default::default()
+        };
+        let (answers, _) = mpsc::channel();
+        let store = place.0.join(vyron_filesystem::copies::FOLDER);
+        let mut run = crate::agent::Run {
+            steps: Vec::new(),
+            thinking: String::new(),
+            step: 0,
+            most: 1,
+            pending: None,
+            touched: Vec::new(),
+            answers,
+            updates: Task::spawn("vyron-test-agent", &Default::default(), |_| ()),
+            outcome: Some(vyron_agent::Outcome::Done(String::new())),
+            files: vec![changes::file_change(&shop, change)],
+            copies: Keeper::new(store, &shop, ""),
+            root: shop,
+            lookups: None,
+            permit: Permit::new(true),
+            tests: Vec::new(),
+            waits: false,
+            writing: None,
+        };
+        run.write_accepted(&Default::default());
+        let mut turn = Turn::new(Role::Assistant, String::new(), None);
+        turn.run = Some(Box::new(run));
+        wb.ai.assistant.turns.push(turn);
+        assert!(wb.agent_writes());
+        (wb, file)
+    }
+
+    fn poll_until(wb: &mut Workbench, done: impl Fn(&Workbench) -> bool) {
+        let start = Instant::now();
+        while !done(wb) {
+            assert!(start.elapsed() < Duration::from_secs(60), "still waiting");
+            std::thread::sleep(Duration::from_millis(2));
+            wb.poll();
+        }
+    }
+
+    fn place(name: &str) -> Place {
+        let name = format!("vyron-external-{name}-{}", std::process::id());
+        let place = Place(std::env::temp_dir().join(name));
+        let _ = std::fs::remove_dir_all(&place.0);
+        place
+    }
+
+    /// The files are waited for, then the person is asked, and what is
+    /// written meanwhile is not lost any more.
+    #[test]
+    fn a_disk_too_slow_does_not_hold_who_leaves() {
+        let place = place("slow");
+        let (mut wb, file) = writing(&place);
+        wb.quit();
+        wb.external_leaves();
+        assert!(!wb.is_closing() && wb.app.confirm.is_none());
+        // It lasts: what is not written yet would be lost.
+        wb.app.agent_leave.as_mut().unwrap().until = Instant::now();
+        wb.external_leaves();
+        assert_eq!(wb.app.confirm, Some(Confirm::LeaveAgent(Leaving::Quit)));
+        let said = fill(wb.strings().xa_leave_missed, &[&1]);
+        assert_eq!(wb.external_loss_text(), said);
+        assert!(!wb.is_closing());
+        poll_until(&mut wb, Workbench::is_closing);
+        assert_eq!(wb.app.confirm, None);
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "two\n");
+    }
+
+    /// Left all the same, the files go on being written: what is open
+    /// follows them, and is not saved over them.
+    #[test]
+    fn a_conversation_left_still_writes_its_files() {
+        let place = place("left");
+        let (mut wb, file) = writing(&place);
+        wb.new_conversation();
+        assert_eq!(wb.ai.assistant.turns.len(), 1, "it waits for them");
+        wb.app.agent_leave.as_mut().unwrap().until = Instant::now();
+        wb.external_leaves();
+        wb.answer(crate::workbench::Answer::DontSave);
+        assert!(wb.ai.assistant.turns.is_empty() && wb.app.agent_leave.is_none());
+        assert!(wb.agent_writes() && wb.agent_writes_to(&file));
+        assert!(!wb.save(0), "not over what is being written");
+        poll_until(&mut wb, |wb| !wb.agent_writes());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "two\n");
+        assert_eq!(wb.docs[0].buffer.text(), "two\n");
+        assert!(wb.save(0));
     }
 }

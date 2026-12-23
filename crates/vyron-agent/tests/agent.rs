@@ -1,15 +1,20 @@
 //! The agent at work, with a model that follows a script.
 
+#[path = "agent/commands.rs"]
+mod commands;
+#[path = "agent/folder.rs"]
+mod folder;
+#[path = "agent/kept.rs"]
+mod kept;
+
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
-use vyron_agent::{Act, Approval, Held, Outcome, Permit, Task, Update, revert, run};
+use vyron_agent::{Act, Approval, Copying, Held, Outcome, Permit, Task, Update, revert, run};
 use vyron_ai::{Level, Provider};
-
-#[path = "agent/folder.rs"]
-mod folder;
+use vyron_filesystem::copies::{self, Keeper};
 
 /// A model that gives each reply in turn, streamed, and keeps what it was
 /// sent.
@@ -77,11 +82,17 @@ fn project(name: &str) -> PathBuf {
     dir
 }
 
+/// The place of the copies of a project of the tests, beside it.
+fn store(root: &Path) -> PathBuf {
+    root.with_extension("data").join(copies::FOLDER)
+}
+
 fn task(endpoint: &str, root: &Path, request: &str) -> Task {
     let mut provider = Provider::new(vyron_ai::find("custom"));
     provider.endpoint = endpoint.to_owned();
     provider.model = "tiny".into();
     provider.level = Level::Low;
+    let _ = std::fs::remove_dir_all(store(root));
     Task {
         provider,
         root: root.to_path_buf(),
@@ -97,6 +108,18 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         review: false,
         commands: Permit::new(true),
         memory: None,
+        copies: Keeper::new(store(root), root, request),
+    }
+}
+
+/// The question about a command, when everything it may change is copied.
+fn asks(command: &str) -> Update {
+    Update::Approve {
+        command: command.into(),
+        copies: Copying::First {
+            not_kept: Vec::new(),
+            beyond: 0,
+        },
     }
 }
 
@@ -132,7 +155,7 @@ fn the_agent_reads_fixes_checks_and_says_what_it_did() {
         &AtomicBool::new(false),
         &answers,
         |u| {
-            if matches!(u, Update::Approve(_)) {
+            if matches!(u, Update::Approve { .. }) {
                 answer.send(Approval::Once).unwrap();
             }
             updates.push(u);
@@ -144,7 +167,7 @@ fn the_agent_reads_fixes_checks_and_says_what_it_did() {
     assert!(updates.contains(&Update::Act(Act::Read("src/lib.rs".into(), None))));
     assert!(updates.contains(&Update::Act(Act::Edit("src/lib.rs".into()))));
     assert!(updates.contains(&Update::Act(Act::Write("NOTES.md".into(), true))));
-    assert!(updates.contains(&Update::Approve(CHECK.0.into())));
+    assert!(updates.contains(&asks(CHECK.0)));
     assert!(updates.contains(&Update::Usage(100, 20)));
     assert!(
         updates
@@ -176,7 +199,7 @@ fn the_agent_reads_fixes_checks_and_says_what_it_did() {
     let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
     assert_eq!(paths, ["src/lib.rs", "NOTES.md"]);
     for c in changes {
-        revert(&root, c).unwrap();
+        revert(&root, c, &Keeper::new(store(&root), &root, ""), false).unwrap();
     }
     assert!(
         std::fs::read_to_string(root.join("src/lib.rs"))
@@ -203,7 +226,7 @@ fn a_command_refused_is_not_run_and_a_reply_without_action_ends() {
         &AtomicBool::new(false),
         &answers,
         |u| {
-            if matches!(u, Update::Approve(_)) {
+            if matches!(u, Update::Approve { .. }) {
                 answer.send(Approval::Refused).unwrap();
             }
             updates.push(u);
@@ -251,7 +274,7 @@ fn in_review_the_agent_proposes_and_the_disk_waits_for_the_person() {
     assert!(!seen[0].contains("\\\"tool\\\":\\\"run\\\""));
     assert!(seen[2].contains("a + b"), "{}", seen[2]);
     // No command, and the disk as it was.
-    assert!(!updates.iter().any(|u| matches!(u, Update::Approve(_))));
+    assert!(!updates.iter().any(|u| matches!(u, Update::Approve { .. })));
     assert!(!updates.iter().any(|u| matches!(u, Update::Changed(_))));
     assert!(!root.join("ran").exists());
     assert!(
@@ -268,12 +291,13 @@ fn in_review_the_agent_proposes_and_the_disk_waits_for_the_person() {
     assert_eq!(paths, ["src/lib.rs", "NOTES.md", "src/old.rs"]);
     assert!(changes.iter().all(|c| c.proposed.is_some()));
     // The person takes the fix and the note, not the deletion.
+    let keeper = Keeper::new(store(&root), &root, "");
     for c in &changes[..2] {
         let n = vyron_agent::review::pieces(c).len();
-        vyron_agent::review::write(&root, c, &vec![true; n]).unwrap();
+        vyron_agent::review::write(&root, c, &vec![true; n], &keeper, false).unwrap();
     }
     assert_eq!(
-        vyron_agent::review::write(&root, &changes[2], &[false]),
+        vyron_agent::review::write(&root, &changes[2], &[false], &keeper, false),
         Ok(vyron_agent::review::Written::Nothing)
     );
     assert!(
@@ -322,7 +346,7 @@ fn no_command_runs_in_a_project_not_trusted() {
         assert!(reply.contains("does not trust this project yet"));
     }
     // Nor is the person asked: there is nothing to allow.
-    assert!(!updates.iter().any(|u| matches!(u, Update::Approve(_))));
+    assert!(!updates.iter().any(|u| matches!(u, Update::Approve { .. })));
     // They are told why, once, though the model tried twice.
     assert_eq!(held(&updates), [Held::NotTrusted]);
     let text = std::fs::read_to_string(root.join("src/lib.rs")).unwrap();
@@ -370,7 +394,7 @@ fn the_agent_proves_its_fix_with_the_tests_before_and_after() {
     asked.sources.runs = past;
     asked.sources.history = Some(history.clone());
     run(asked, &AtomicBool::new(false), &answers, |u| {
-        if matches!(u, Update::Approve(_)) {
+        if matches!(u, Update::Approve { .. }) {
             answer.send(Approval::Once).unwrap();
         }
         updates.push(u);
@@ -403,7 +427,7 @@ fn the_agent_proves_its_fix_with_the_tests_before_and_after() {
         })
         .collect();
     assert_eq!(tested, [1, 0]);
-    assert_eq!(history.read().len(), 2);
+    assert_eq!(history.read().unwrap().len(), 2);
     let _ = std::fs::remove_dir_all(kept);
     let _ = std::fs::remove_dir_all(root);
 }
@@ -474,8 +498,10 @@ fn always_allows_the_same_command_only() {
         &answers,
         |u| {
             match &u {
-                Update::Approve(c) if c == "echo one" => answer.send(Approval::Always).unwrap(),
-                Update::Approve(_) => answer.send(Approval::Refused).unwrap(),
+                Update::Approve { command, .. } if command == "echo one" => {
+                    answer.send(Approval::Always).unwrap()
+                }
+                Update::Approve { .. } => answer.send(Approval::Refused).unwrap(),
                 _ => {}
             }
             updates.push(u);
@@ -484,16 +510,10 @@ fn always_allows_the_same_command_only() {
     server.join().unwrap();
     let asked: Vec<&Update> = updates
         .iter()
-        .filter(|u| matches!(u, Update::Approve(_)))
+        .filter(|u| matches!(u, Update::Approve { .. }))
         .collect();
     // Asked once for « echo one », and again for another command.
-    assert_eq!(
-        asked,
-        [
-            &Update::Approve("echo one".into()),
-            &Update::Approve("touch two".into())
-        ]
-    );
+    assert_eq!(asked, [&asks("echo one"), &asks("touch two")]);
     assert!(!root.join("two").exists());
     let _ = std::fs::remove_dir_all(root);
 }
@@ -742,7 +762,7 @@ fn a_permit_withdrawn_starts_nothing_more() {
     let permit = asked.commands.clone();
     let mut updates = Vec::new();
     run(asked, &AtomicBool::new(false), &answers, |u| {
-        if let Update::Approve(command) = &u {
+        if let Update::Approve { command, .. } = &u {
             // The folder is left while the person reads the second question.
             if command.contains("late") {
                 permit.withdraw();
@@ -758,7 +778,9 @@ fn a_permit_withdrawn_starts_nothing_more() {
     assert!(!root.join("late").exists() && !root.join("tests").exists());
     assert_eq!(held(&updates), [Held::Withdrawn]);
     // Nothing was asked for the tests: there was nothing left to allow.
-    let questions = updates.iter().filter(|u| matches!(u, Update::Approve(_)));
+    let questions = updates
+        .iter()
+        .filter(|u| matches!(u, Update::Approve { .. }));
     assert_eq!(questions.count(), 2);
     for reply in &seen[3..5] {
         assert!(reply.contains("Do not try again"), "{reply}");
@@ -782,7 +804,7 @@ fn a_question_left_with_its_folder_ends_by_itself() {
     let permit = asked.commands.clone();
     let mut updates = Vec::new();
     run(asked, &AtomicBool::new(false), &answers, |u| {
-        if matches!(u, Update::Approve(_)) {
+        if matches!(u, Update::Approve { .. }) {
             permit.withdraw();
         }
         updates.push(u);

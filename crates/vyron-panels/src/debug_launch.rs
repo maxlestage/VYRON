@@ -7,6 +7,8 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
+use vyron_core::safe_file::{self, Found, Held, How, Parsed};
 
 /// The most programs kept, those debugged lately.
 const KEPT: usize = 200;
@@ -44,12 +46,27 @@ pub struct Launches {
     list: Vec<Launch>,
 }
 
-/// The programs kept in `file`; none when it is missing or broken.
+/// Arguments can hold a password: only the person reads them.
+const HOW: How = How {
+    private: true,
+    previous: false,
+};
+
+/// The programs kept in `file`; none when it is missing, or broken: it is
+/// then set aside. The error is that of a file not to be written over.
+fn look(file: &Path) -> std::io::Result<Vec<Launch>> {
+    let parse = |bytes: &[u8]| serde_json::from_slice(bytes).map_or(Parsed::Bad, Parsed::Good);
+    match safe_file::read(file, HOW, parse) {
+        Found::Good(list) | Found::Previous(list) => Ok(list),
+        Found::Missing | Found::Damaged(Some(_)) => Ok(Vec::new()),
+        Found::Damaged(None) | Found::Newer => Err(std::io::ErrorKind::InvalidData.into()),
+        Found::Unreadable(e) => Err(e),
+    }
+}
+
+/// The programs kept in `file`; none when it cannot be read.
 fn read(file: &Path) -> Vec<Launch> {
-    std::fs::read_to_string(file)
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+    look(file).unwrap_or_default()
 }
 
 /// Puts a program first in a list, or takes it away when nothing is asked.
@@ -88,7 +105,8 @@ impl Launches {
         let Some(file) = &self.file else {
             return Ok(());
         };
-        let before = read(file);
+        let _held = Held::lock(file, Duration::from_millis(200));
+        let before = look(file)?;
         let mut wanted = before.clone();
         put(&mut wanted, launch);
         // One whose path cannot be written does not lose the others.
@@ -97,13 +115,8 @@ impl Launches {
         if wanted == before {
             return Ok(());
         }
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        // All at once: a file half written is never read.
-        let part = file.with_extension("json.part");
-        std::fs::write(&part, serde_json::to_string_pretty(&wanted)?)?;
-        std::fs::rename(&part, file)
+        let text = serde_json::to_string_pretty(&wanted)?;
+        safe_file::write(file, text.as_bytes(), HOW, |_| false)
     }
 }
 

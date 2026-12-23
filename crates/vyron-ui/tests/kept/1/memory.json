@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": 1766500000000,
+      "kind": "note",
+      "title": "Les prix sont en centimes",
+      "body": "Jamais en virgule.",
+      "pin": {
+        "file": "src/café.rs",
+        "line": 12,
+        "code": "fn price() -> u64 {"
+      },
+      "author": "Nora Petit",
+      "time": 1798036000
+    },
+    {
+      "id": 1766500000001,
+      "kind": "decision",
+      "title": "PostgreSQL",
+      "author": "Nora Petit",
+      "time": 1798036000
+    },
+    {
+      "id": 1766500000002,
+      "kind": "warning",
+      "title": "Do not cache",
+      "author": "Nora Petit",
+      "time": 1798036000
+    }
+  ]
+}
