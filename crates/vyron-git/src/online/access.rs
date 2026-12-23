@@ -576,11 +576,18 @@ pub(super) fn fault(err: &str) -> Fault {
         "Couldn't connect",
         "Connection refused",
         "Connection reset",
+        // The words of Windows.
+        "Connection was reset",
+        "Connection was aborted",
         "Connection timed out",
         "Operation timed out",
         "Network is unreachable",
         "No route to host",
         "Empty reply from server",
+        // Cut while the files come. With an answer of the host, Git says
+        // `RPC failed; HTTP`.
+        "RPC failed; curl",
+        "unexpected disconnect",
     ];
     if has(NETWORK) {
         return Fault::Network(line(NETWORK));
@@ -588,7 +595,17 @@ pub(super) fn fault(err: &str) -> Fault {
     if has(&["No space left on device"]) {
         return Fault::Disk(line(&["No space left on device"]));
     }
-    Fault::Git(line(&["fatal: ", "error: "]))
+    // The one that receives says why it stopped, then Git says that it did.
+    const STOPPED: &[&str] = &["unpack-objects failed", "index-pack failed"];
+    let why = err.lines().rfind(|l| {
+        (l.contains("fatal: ") || l.contains("error: ")) && !STOPPED.iter().any(|w| l.contains(w))
+    });
+    match why {
+        Some(why) if has(STOPPED) => {
+            Fault::Git(why.trim().trim_start_matches("fatal: ").to_owned())
+        }
+        _ => Fault::Git(line(&["fatal: ", "error: "])),
+    }
 }
 
 /// The branches of an online project.
@@ -906,6 +923,28 @@ mod tests {
                 )),
             ),
             ("error: one\nfatal: two\n".into(), Fault::Git("two".into())),
+            (
+                "error: RPC failed; curl 56 Recv failure: Connection was reset\n\
+                 fatal: early EOF\nfatal: unpack-objects failed\n"
+                    .into(),
+                Fault::Network(
+                    "error: RPC failed; curl 56 Recv failure: Connection was reset".into(),
+                ),
+            ),
+            (
+                "error: RPC failed; HTTP 500 curl 22 The requested URL returned error: 500\n\
+                 fatal: the remote end hung up unexpectedly\n"
+                    .into(),
+                Fault::Git("the remote end hung up unexpectedly".into()),
+            ),
+            (
+                "fatal: early EOF\nfatal: unpack-objects failed\n".into(),
+                Fault::Git("early EOF".into()),
+            ),
+            (
+                "remote: Total 4\nfatal: unpack-objects failed\n".into(),
+                Fault::Git("unpack-objects failed".into()),
+            ),
         ] {
             assert_eq!(fault(&text), why, "{text}");
         }

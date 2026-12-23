@@ -34,7 +34,9 @@ fn wide(text: &str) -> Vec<u8> {
 
 #[test]
 fn the_same_lines_are_shown_and_block() {
-    let rules: &[u8] = b"*.txt16 text working-tree-encoding=UTF-16\n";
+    // The ends of the lines and the order of the bytes are said too: Windows
+    // and macOS have their own.
+    let rules: &[u8] = b"*.txt16 text eol=lf working-tree-encoding=UTF-16LE-BOM\n";
     let (old, theirs) = (wide("one\nold\n"), wide("one\ntheirs\n"));
     let bench = Bench::new(
         "lines",

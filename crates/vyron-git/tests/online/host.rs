@@ -53,6 +53,10 @@ pub fn git(home: &Path, dir: &Path) -> Command {
         .args(["-c", "user.name=Nora Petit"])
         .args(["-c", "user.email=nora@example.com"])
         .args(["-c", "core.autocrlf=false"])
+        // Else, after a large commit, Git tidies its folder in the background
+        // while the test copies it.
+        .args(["-c", "gc.auto=0"])
+        .args(["-c", "maintenance.auto=false"])
         .args(["-c", "protocol.file.allow=always"]);
     c
 }
@@ -513,5 +517,11 @@ fn answer(shared: &Shared, mut stream: TcpStream) -> std::io::Result<()> {
         wait(shared, &Mood::Stalls);
         return stream.write_all(rest);
     }
-    stream.write_all(body)
+    stream.write_all(body)?;
+    // Closed at once, Windows can drop what is still on its way: the one that
+    // asked closes first.
+    stream.shutdown(std::net::Shutdown::Write)?;
+    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let _ = std::io::copy(&mut reader, &mut std::io::sink());
+    Ok(())
 }
