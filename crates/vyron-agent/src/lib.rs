@@ -194,6 +194,7 @@ Rules:
 - Look before you change: read a file before editing it.
 - To find a function or a type, ask definition or symbols before search.
 - Paths are relative to the root of the project.
+- •••• stands for a secret hidden from you: never write it back. Leave those lines out of old, and change a file that has some with edit_file, not write_file.
 - Small changes, in the style of the code around them. Do only what was asked.
 {after}- When the request is a question, look in the project, then answer with finish.
 - Write your sentences and the summary in {language}."#,
@@ -229,7 +230,8 @@ fn brief(task: &Task, ws: &Workspace) -> String {
     let files = ws.list(".", 1).unwrap_or_default();
     let mut text = format!("Project: {name}\n\nAt its root:\n{files}\n\n");
     if let Some(context) = &task.context {
-        text.push_str(context);
+        // What goes with the request hides its secrets, as the tools do.
+        text.push_str(&vyron_security::secrets::mask_text(context));
         text.push_str("\n\n");
     }
     text.push_str("Request:\n");
@@ -391,6 +393,8 @@ pub fn run(
             if cancel.load(Ordering::Relaxed) {
                 break 'work Outcome::Stopped;
             }
+            // Whatever the tool, the secrets it shows are not for the model.
+            let result = vyron_security::secrets::mask_text(&result);
             send(Update::Result(ok, result.clone()));
             let mut told = format!(
                 "Result of {} ({}):\n{result}",
@@ -654,7 +658,8 @@ pub fn runs_code(path: &str) -> bool {
 
 /// Whether a file of the project is private: what it holds is not for the
 /// model unless the person says so (`.env`, keys, certificates, the files
-/// of credentials of npm, pip, the HTTP client…). The examples of a `.env`
+/// of credentials of npm, pip, the HTTP client, `secrets.yml`,
+/// `credentials.json`…). The examples of a `.env`
 /// (`.env.example`, `.env.sample`, `.env.template`) are not.
 pub fn is_private(path: &str) -> bool {
     let lower = path.replace('\\', "/").to_ascii_lowercase();
@@ -680,6 +685,27 @@ pub fn is_private(path: &str) -> bool {
         ".private.env.json",
         ".tfvars",
     ];
+    // A file of data named after its secrets; code (`secrets.rs`) is not.
+    const DATA: [&str; 10] = [
+        "yml",
+        "yaml",
+        "toml",
+        "json",
+        "ini",
+        "cfg",
+        "conf",
+        "txt",
+        "properties",
+        "xml",
+    ];
+    let bare = name.trim_start_matches('.');
+    let stem = bare.split('.').next().unwrap_or(bare);
+    let data = bare
+        .rsplit_once('.')
+        .is_none_or(|(_, end)| DATA.contains(&end));
+    if data && ["secret", "secrets", "credential", "credentials"].contains(&stem) {
+        return true;
+    }
     NAMES.contains(&name)
         || ENDS.iter().any(|e| name.ends_with(e))
         || name.starts_with("id_rsa")

@@ -237,9 +237,190 @@ pub fn find(line: &str) -> Vec<Secret> {
     found
 }
 
+/// What a secret becomes once masked.
+pub const DOTS: &str = "••••";
+
+/// What the first and last lines of a private key hold.
+const PRIVATE: &str = "PRIVATE KEY";
+/// The least characters in a row of a line of base64 in a private key.
+const BASE64_RUN: usize = 16;
+
+static KEY_BEGINS: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?-----"));
+static KEY_ENDS: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"-----END (?:[A-Z]+ )?PRIVATE KEY(?: BLOCK)?-----"));
+
+/// Whether a text holds enough base64 in a row for a line of a key.
+fn long_base64(text: &str) -> bool {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=')))
+        .any(|run| run.len() >= BASE64_RUN)
+}
+
+/// Whether `head` is what a diff, a quote or a search puts before a line:
+/// `-`, `> `, `12:`, `my docs/key.md:12-`. A search without numbers puts
+/// the name of the file alone, `key.md:` or `key.md-`: the same before the
+/// line with the mark of the key, `marked`; else it is the name of a field.
+fn is_prefix(head: &str, marked: &str) -> bool {
+    let signs = |c: char| matches!(c, ':' | '-' | '+' | '>') || c.is_whitespace();
+    let bare = head.trim_end_matches(signs);
+    if bare.is_empty() {
+        return !head.contains(':');
+    }
+    let name = bare.trim_end_matches(|c: char| c.is_ascii_digit());
+    if name.len() < bare.len()
+        && (name.trim_matches(signs).is_empty() || name.ends_with([':', '-']))
+    {
+        return true;
+    }
+    head.strip_suffix([':', '-'])
+        .and_then(|file| marked.strip_prefix(file))
+        .is_some_and(|rest| rest.starts_with([':', '-']))
+}
+
+/// A line near a private key in two: what is put before it, and the line
+/// itself. Base64 holds none of `:`, `-` and `>`.
+fn prefixed<'a>(line: &'a str, marked: &str) -> (&'a str, &'a str) {
+    let Some(last) = line.rfind([':', '-', '>']) else {
+        // An added line of a diff.
+        let body = line.trim_start_matches(['+', ' ', '\t']);
+        return line.split_at(line.len() - body.len());
+    };
+    let (head, body) = line.split_at(last + 1);
+    if is_prefix(head, marked) {
+        line.split_at(line.len() - body.trim_start().len())
+    } else {
+        ("", line)
+    }
+}
+
+/// What is shown of what stands before the last mark of a key: a quote
+/// that opens, not the end of its base64.
+fn before_end(text: &str) -> String {
+    let (prefix, body) = prefixed(text, text);
+    let shown = if body.contains(|c: char| c.is_ascii_alphanumeric()) {
+        prefix
+    } else {
+        text
+    };
+    mask_values(shown)
+}
+
+/// Whether a line may be the last one of a key, shorter than the others:
+/// base64, with what quotes or comments it in the code around.
+fn only_base64(line: &str) -> bool {
+    line.chars().all(|c| {
+        c.is_ascii_alphanumeric()
+            || c.is_whitespace()
+            || matches!(
+                c,
+                '+' | '/' | '=' | '"' | '\'' | '`' | ',' | ';' | '\\' | '|' | '*' | '#' | '.'
+            )
+    })
+}
+
+/// A header between the first line of a key and its base64.
+fn key_header(line: &str, marked: &str) -> bool {
+    ["Proc-Type:", "DEK-Info:", "Version:", "Comment:", "Hash:"]
+        .iter()
+        .filter_map(|h| line.split_once(h))
+        .any(|(before, _)| !before.contains(char::is_alphabetic) || is_prefix(before, marked))
+}
+
+/// A text with its secrets masked, with as many lines as it had. A private
+/// key is masked whole, down to its last line, even when the text starts
+/// in the middle of it.
+pub fn mask_text(text: &str) -> String {
+    let mut out: Vec<String> = Vec::new();
+    // In a private key: whether its base64 has started.
+    let mut key: Option<bool> = None;
+    // The line where it begins.
+    let mut marked = "";
+    for line in text.split('\n') {
+        if line.contains(ALLOW) {
+            out.push(line.to_owned());
+            continue;
+        }
+        let named = line.contains(PRIVATE);
+        if let Some(started) = key {
+            if let Some(end) = KEY_ENDS.find(line).filter(|_| named) {
+                key = None;
+                let prefix = before_end(&line[..end.start()]);
+                out.push(format!("{prefix}{DOTS}{}", mask(&line[end.end()..])));
+                continue;
+            }
+            let (prefix, body) = prefixed(line, marked);
+            if body.trim().is_empty() {
+                out.push(line.to_owned());
+                continue;
+            }
+            let base64 = only_base64(body) && (started || long_base64(body));
+            if base64 || (!started && key_header(line, marked)) {
+                key = Some(base64);
+                out.push(format!("{prefix}{DOTS}"));
+                continue;
+            }
+            // Not a key after all, or one never finished.
+            key = None;
+        }
+        if !named {
+            out.push(mask_values(line));
+            continue;
+        }
+        if let Some(begin) = KEY_BEGINS.find(line) {
+            let before = mask_values(&line[..begin.start()]);
+            let after = &line[begin.end()..];
+            if let Some(end) = KEY_ENDS.find(after) {
+                out.push(format!("{before}{DOTS}{}", mask(&after[end.end()..])));
+            } else {
+                key = Some(false);
+                marked = line;
+                let after = if long_base64(after) { "" } else { after };
+                out.push(format!("{before}{DOTS}{after}"));
+            }
+        } else if let Some(end) = KEY_ENDS.find(line) {
+            // The end of a key that started before the text.
+            let mut last = true;
+            for above in out.iter_mut().rev() {
+                let (prefix, body) = prefixed(above, line);
+                if body.trim().is_empty() || !only_base64(body) || !(last || long_base64(body)) {
+                    break;
+                }
+                last = false;
+                *above = format!("{prefix}{DOTS}");
+            }
+            let prefix = before_end(&line[..end.start()]);
+            out.push(format!("{prefix}{DOTS}{}", mask(&line[end.end()..])));
+        } else {
+            out.push(mask_values(line));
+        }
+    }
+    out.join("\n")
+}
+
+/// `count` lines of a text from the line `from` (from 0), their secrets
+/// masked: a private key too, even when only its middle is among them.
+pub fn mask_lines(text: &str, from: usize, count: usize) -> Vec<String> {
+    let owned;
+    let whole = if text.contains(PRIVATE) {
+        owned = mask_text(text);
+        &owned
+    } else {
+        text
+    };
+    whole.lines().skip(from).take(count).map(mask).collect()
+}
+
 /// A line with its secrets masked: each value found becomes `••••`, the
-/// rest of the line as it was. What the assistant is sent of a file.
+/// rest of the line as it was. For more than a line, see [`mask_text`].
 pub fn mask(line: &str) -> String {
+    if line.contains(PRIVATE) {
+        return mask_text(line);
+    }
+    mask_values(line)
+}
+
+/// A line with the values of its secrets masked.
+fn mask_values(line: &str) -> String {
     if line.contains(ALLOW) {
         return line.to_owned();
     }
@@ -264,7 +445,7 @@ pub fn mask(line: &str) -> String {
             continue; // Inside a span already masked.
         }
         out.push_str(&line[at..start]);
-        out.push_str("••••");
+        out.push_str(DOTS);
         at = end;
     }
     out.push_str(&line[at..]);
@@ -336,6 +517,130 @@ mod tests {
         let url = format!("postgres://nora:{}@db.internal/shop", "Zq8vRt2pLx");
         assert_eq!(mask(&url), "postgres://nora:••••@db.internal/shop");
         assert_eq!(mask("nothing secret here"), "nothing secret here");
+    }
+
+    /// A private key as a file holds it, made up: its first line, `lines`
+    /// lines of base64 and a short one, its last line.
+    fn a_key(lines: usize) -> String {
+        let kind = "RSA PRIVATE KEY";
+        let body = format!("{}\n", "MIIEq7Zx+/9A".repeat(5)).repeat(lines);
+        format!("-----BEGIN {kind}-----\n{body}Qh4=\n-----END {kind}-----")
+    }
+
+    #[test]
+    fn a_private_key_is_masked_whole() {
+        let hidden = |text: &str| {
+            let masked = mask_text(text);
+            assert_eq!(masked.split('\n').count(), text.split('\n').count());
+            assert!(!masked.contains("Zx+/9A"), "{masked}");
+            assert!(!masked.contains("Qh4="), "{masked}");
+            masked
+        };
+        let key = a_key(4);
+        let file = hidden(&format!("before = 1\n{key}\nafter = 2\n"));
+        assert!(file.starts_with("before = 1\n") && file.ends_with("\nafter = 2\n"));
+        // In a string of the code, in YAML, encrypted, with \r\n.
+        let code = hidden(&format!("const KEY: &str = \"{key}\";\nfn main() {{}}"));
+        assert!(code.starts_with("const KEY: &str = \"••••"));
+        assert!(code.ends_with("\";\nfn main() {}"));
+        let yaml = hidden(&format!(
+            "tls: |\n  {}\nname: shop",
+            key.replace('\n', "\n  ")
+        ));
+        assert!(yaml.ends_with("name: shop"));
+        hidden(&key.replacen(
+            '\n',
+            "\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,0A1B\n\n",
+            1,
+        ));
+        hidden(&key.replace('\n', "\r\n"));
+        hidden(&key.replace('\n', "\\n\" +\n    \""));
+        // In a diff, a quote, what a search printed; whole, or its end only.
+        for before in [
+            "-",
+            "+",
+            " ",
+            "> ",
+            "12:",
+            "12-",
+            "a/key.py:12:",
+            "a/key.py-12-",
+            "key.py:",
+        ] {
+            let shown: Vec<String> = key.lines().map(|l| format!("{before}{l}")).collect();
+            let masked = hidden(&shown.join("\n"));
+            assert!(masked.lines().all(|l| l.starts_with(before)), "{masked}");
+            hidden(&shown[2..].join("\n"));
+        }
+        // Whatever the name of the file is.
+        for file in [
+            "docs/2024-01-05-deploy.md",
+            "my-2-app/key.pem",
+            "my dir/key.pem",
+            "C:\\p\\key.pem",
+        ] {
+            for before in [
+                format!("{file}:7:"),
+                format!("{file}-7-"),
+                format!("{file}:"),
+            ] {
+                let shown: Vec<String> = key.lines().map(|l| format!("{before}{l}")).collect();
+                let masked = hidden(&shown.join("\n"));
+                assert!(masked.lines().all(|l| l.starts_with(&before)), "{masked}");
+                hidden(&shown[2..].join("\n"));
+            }
+        }
+        // With the lines around, a search separates the file otherwise.
+        let lines: Vec<&str> = key.lines().collect();
+        for (mark, line) in [("a/key.pem-", "a/key.pem:"), ("a/key.pem:", "a/key.pem-")] {
+            let mut shown: Vec<String> = key.lines().map(|l| format!("{line}{l}")).collect();
+            shown[0] = format!("{mark}{}", lines[0]);
+            *shown.last_mut().unwrap() = format!("{mark}{}", lines[lines.len() - 1]);
+            hidden(&shown.join("\n"));
+            hidden(&shown[..4].join("\n"));
+            hidden(&shown[2..].join("\n"));
+        }
+        // Code that writes a key holds none.
+        let begin = format!("w(\"-----BEGIN PGP {} BLOCK-----\");", "PRIVATE KEY");
+        let code = "w(\"Version: {VERSION}\");\nw(\"Comment: x\");";
+        assert_eq!(
+            mask_text(&format!("{begin}\n{code}")),
+            format!("w(\"••••\");\n{code}")
+        );
+        // The fields beside a mark are not a key.
+        let mark = |m: &str| format!("-----{m} {}-----", "PRIVATE KEY");
+        let fields =
+            "  parser: parsePkcs8PrivateKey,\n  kind: rsa,\n  size: 2048,\n  label: pkcs8,";
+        assert_eq!(
+            mask_text(&format!(
+                "  begin: \"{}\",\n{fields}\n  end: \"{}\",",
+                mark("BEGIN"),
+                mark("END")
+            )),
+            format!("  begin: \"••••\",\n{fields}\n  end: \"••••\",")
+        );
+        let changed = key.replace('\n', "\n-");
+        let diff = hidden(&format!(
+            "@@ -1,8 +1 @@\n-KEY = \"{changed}\"\n+KEY = read()"
+        ));
+        assert!(diff.ends_with("\n+KEY = read()"));
+        // On one line, as in JSON.
+        let json = format!("{{\"key\": \"{}\"}}", key.replace('\n', "\\n"));
+        assert_eq!(mask(&json), "{\"key\": \"••••\"}");
+        // Cut before its end, or after its start.
+        let lines: Vec<&str> = key.lines().collect();
+        hidden(&lines[..3].join("\n"));
+        hidden(&lines[2..].join("\n"));
+        for from in 0..7 {
+            let shown = mask_lines(&key, from, 2).join("\n");
+            assert!(!shown.contains("Zx+/9A"), "{shown}");
+        }
+        // The name of a key alone hides nothing after it.
+        let rule = format!("const MARK: &str = \"-----BEGIN {}-----\";", "PRIVATE KEY");
+        assert_eq!(
+            mask_text(&format!("{rule}\n\nfn next() {{}}\nreturn")),
+            "const MARK: &str = \"••••\";\n\nfn next() {}\nreturn"
+        );
     }
 
     #[test]

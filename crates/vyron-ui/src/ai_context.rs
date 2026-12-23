@@ -142,6 +142,7 @@ impl Workbench {
             language: String::new(),
             text: format!("({why})"),
             caret: None,
+            file: None,
         };
         match m {
             Mention::File(path) => {
@@ -164,6 +165,7 @@ impl Workbench {
                         language,
                         text: around(&text, 0, self.context_limit() / 2).1,
                         caret: None,
+                        file: Some(full),
                     },
                     None => nothing(label, t.ai_at_unreadable),
                 }
@@ -185,6 +187,7 @@ impl Workbench {
                     language: doc.language.name().to_lowercase(),
                     text: around(&text, 0, MENTION_LIMIT).1,
                     caret: None,
+                    file: doc.path.clone(),
                 }
             }
             Mention::Problems => {
@@ -198,6 +201,7 @@ impl Workbench {
                     language: String::new(),
                     text,
                     caret: None,
+                    file: None,
                 }
             }
             Mention::Diff => {
@@ -208,6 +212,7 @@ impl Workbench {
                         language: "diff".to_owned(),
                         text,
                         caret: None,
+                        file: None,
                     },
                     Some(_) => nothing(label, t.git_clean),
                     None => nothing(label, t.ax_no_repo),
@@ -219,6 +224,7 @@ impl Workbench {
                 language: String::new(),
                 text: String::new(),
                 caret: None,
+                file: None,
             },
             Mention::Terminal => {
                 let label = format!("@{}", t.ai_at_terminal);
@@ -228,6 +234,7 @@ impl Workbench {
                         language: String::new(),
                         text,
                         caret: None,
+                        file: None,
                     },
                     None => nothing(label, t.ai_at_no_terminal),
                 }

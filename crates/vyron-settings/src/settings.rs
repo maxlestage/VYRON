@@ -432,11 +432,14 @@ pub struct AiSettings {
     /// caret, in grey. Off by default: the text around the caret goes to
     /// the provider.
     pub inline: bool,
-    /// The model of embeddings of the provider, for the semantic search
-    /// of the agent (`nomic-embed-text` with Ollama,
-    /// `text-embedding-3-small`…). Empty, by default: no semantic search,
-    /// since the code of the project then goes to the provider.
+    /// The model of embeddings, for the search by meaning of the person
+    /// and of the agent (`embeddinggemma` with Ollama,
+    /// `text-embedding-3-small`…). Empty, by default: no search by meaning,
+    /// since the code of the project then goes to its provider.
     pub embeddings: String,
+    /// The provider of that model, when it is not that of the assistant:
+    /// the code can stay on this computer while the assistant does not.
+    pub embeddings_provider: String,
     /// The agent proposes its changes, and the person accepts or refuses
     /// each piece before anything is written; no command runs then. Off by
     /// default: the agent writes, and every change can be undone.
@@ -455,6 +458,7 @@ impl Default for AiSettings {
             addresses: BTreeMap::new(),
             inline: false,
             embeddings: String::new(),
+            embeddings_provider: String::new(),
             agent_review: false,
         }
     }

@@ -6,6 +6,9 @@
 use regex::Regex;
 use std::sync::LazyLock;
 
+/// The most characters shown of a line.
+pub(crate) const SHOWN_LINE: usize = 160;
+
 /// A definition found in a file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Symbol {
@@ -256,7 +259,14 @@ pub fn definitions(path: &str, text: &str) -> Vec<Symbol> {
                 kind: kind.split_whitespace().next().unwrap_or(kind).to_owned(),
                 path: path.to_owned(),
                 line: i + 1,
-                text: crate::tools::shorten(line.trim(), 160),
+                // A secret is hidden before a long line is cut: its halves
+                // would not be known for one.
+                text: if line.len() > SHOWN_LINE {
+                    let masked = vyron_security::secrets::mask(line.trim());
+                    crate::tools::shorten(&masked, SHOWN_LINE)
+                } else {
+                    line.trim().to_owned()
+                },
             });
             break;
         }

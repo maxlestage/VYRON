@@ -2,11 +2,21 @@
 
 **English** · [Français](../fr/understand-a-project.md) · [Español](../es/understand-a-project.md) · [All guides](../../../README.md#guides)
 
-These tools read the project on your computer. The welcome screen of an open project starts with its health and opens *Hotspots*, *Knowledge Map*, *Project Memory* and the agent in one click. The *Understand* menu gathers all these views; those marked *Tools* are in the menu next to it, and the palette knows them all.
+These tools read the project on your computer. The welcome screen of an open project starts with its health and opens the search by meaning, *Hotspots*, *Knowledge Map*, *Project Memory* and the agent in one click. The *Understand* menu gathers all these views; those marked *Tools* are in the menu next to it, and the palette knows them all.
 
 ## Where to start
 
 *Understand › Project Health* sums it all up, in the order to deal with it: secrets left in the code, dependencies with a known flaw, failing tests, files nobody still around knows… Each step names its files, opens its tool, and a grade from A to E sums it up.
+
+## Ask where something is
+
+*Understand › Search by Meaning*, or the bar under the health of the project: ask a question in your own words, such as “Where is the price of an order computed?”. VYRON shows the excerpts of code nearest in meaning, even when they use none of those words, and one click opens the file at the right line.
+
+This search needs an embedding model, which you choose the first time. With [Ollama](https://ollama.com) on your computer, `ollama pull embeddinggemma` downloads it and your code never leaves it. With another provider, the window says to which address the excerpts go. Either way, private files (`.env`, keys) are left out and the secrets recognized are masked. The first question makes the model read the whole project; the next ones, only what changed.
+
+The first 4,000 excerpts are read, at most 120,000 lines. In a larger project, name a folder in the *In the folder* field.
+
+The agent uses the same model when it searches the project. To stop it, for the agent as for you: *Change model*, then *Stop using a model*.
 
 ## The code and its history
 

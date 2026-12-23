@@ -483,6 +483,45 @@ fn secrets_do_not_reach_the_model() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// Whatever the tool that shows a line of the code: the names, the
+/// definitions, the uses.
+#[test]
+fn no_tool_of_the_agent_shows_a_secret_to_the_model() {
+    let root = project("secrets-tools");
+    let token = format!("ghp_{}", "Q7w8E9r0T1".repeat(4));
+    std::fs::write(
+        root.join("src/config.rs"),
+        format!("pub const TOKEN: &str = \"{token}\";\n"),
+    )
+    .unwrap();
+    let (endpoint, server) = model(vec![
+        "```json\n{\"tool\":\"symbols\",\"query\":\"TOKEN\"}\n```",
+        "```json\n{\"tool\":\"definition\",\"name\":\"TOKEN\"}\n```",
+        "```json\n{\"tool\":\"references\",\"name\":\"TOKEN\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Read.\"}\n```",
+    ]);
+    let (_answer, answers) = mpsc::channel();
+    // The file open in the editor goes with the request.
+    let mut asked = task(&endpoint, &root, "Where is the token?");
+    asked.context = Some(format!("Open in the editor:\nTOKEN = \"{token}\""));
+    run(asked, &AtomicBool::new(false), &answers, |_| {});
+    let seen = server.join().unwrap();
+    assert!(!seen[0].contains(&token), "the request sent the token");
+    for (tool, request) in [("symbols", 1), ("definition", 2), ("references", 3)] {
+        assert!(!seen[request].contains(&token), "{tool} sent the token");
+        assert!(
+            seen[request].contains(&format!("Result of {tool} (done)")),
+            "{}",
+            seen[request]
+        );
+        assert!(
+            seen[request].contains("TOKEN: &str = \\\"••••\\\""),
+            "{tool}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(root);
+}
+
 #[test]
 fn private_files_and_variables_are_known() {
     use vyron_agent::{is_private, private_variable};
@@ -494,6 +533,10 @@ fn private_files_and_variables_are_known() {
         "keys/app.key",
         ".npmrc",
         "http-client.private.env.json",
+        "deploy/secrets.yml",
+        ".streamlit/secrets.toml",
+        "config/credentials.yaml",
+        "config/secrets.production.json",
     ] {
         assert!(is_private(p), "{p}");
     }
@@ -503,6 +546,8 @@ fn private_files_and_variables_are_known() {
         "src/env.rs",
         "README.md",
         "keyboard.rs",
+        "src/secrets.rs",
+        "docs/credentials.md",
     ] {
         assert!(!is_private(p), "{p}");
     }

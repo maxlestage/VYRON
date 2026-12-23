@@ -104,7 +104,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 385],
+    pub commands: [&'static str; 386],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -6058,6 +6058,60 @@ pub struct Strings {
     pub un_knowledge: &'static str,
     /// Welcome: what Project Memory keeps.
     pub un_memory: &'static str,
+    /// Welcome: what the search by meaning does.
+    pub un_meaning: &'static str,
+    /// Search by meaning: its name.
+    pub bm_title: &'static str,
+    /// Search by meaning: what it does.
+    pub bm_intro: &'static str,
+    /// Search by meaning: a question for example.
+    pub bm_hint: &'static str,
+    /// Search by meaning: the folder searched.
+    pub bm_under: &'static str,
+    /// Search by meaning: no folder given.
+    pub bm_under_hint: &'static str,
+    /// Search by meaning: searches.
+    pub bm_search: &'static str,
+    /// Search by meaning: why a model is needed.
+    pub bm_setup: &'static str,
+    /// Search by meaning: the provider of the model.
+    pub bm_provider: &'static str,
+    /// Search by meaning: the model.
+    pub bm_model: &'static str,
+    /// Search by meaning: asks the provider for its models.
+    pub bm_list: &'static str,
+    /// Search by meaning: the provider lists no such model: its name.
+    pub bm_none_listed: &'static str,
+    /// Search by meaning: the model of Ollama is to download first.
+    pub bm_pull: &'static str,
+    /// Search by meaning: the model is chosen.
+    pub bm_use: &'static str,
+    /// Uses no model any more.
+    pub bm_none: &'static str,
+    /// Search by meaning: chooses another model.
+    pub bm_change: &'static str,
+    /// Search by meaning: a model of this computer: its name, its provider.
+    pub bm_local: &'static str,
+    /// Search by meaning: a model elsewhere: its name, its provider, its address.
+    pub bm_remote: &'static str,
+    /// Search by meaning: the files are read.
+    pub bm_reading: &'static str,
+    /// Search by meaning: pieces sent, of how many.
+    pub bm_sending: &'static str,
+    /// Search by meaning: the question is asked.
+    pub bm_asking: &'static str,
+    /// Search by meaning: nothing to search.
+    pub bm_empty: &'static str,
+    /// Search by meaning: the question, and how many pieces were compared.
+    pub bm_found: &'static str,
+    /// The same, for one piece: `{}` is the question.
+    pub bm_found_one: &'static str,
+    /// Search by meaning: how many pieces were read of a larger project.
+    pub bm_left_out: &'static str,
+    /// Search by meaning: how near a piece is.
+    pub bm_near: &'static str,
+    /// Search by meaning: the first and last lines of a piece.
+    pub bm_lines: &'static str,
     /// Welcome: what the agent does.
     pub un_agent_hint: &'static str,
     /// Guide: understanding a project.

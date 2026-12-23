@@ -1820,3 +1820,9 @@ test "copies gathered are in the news, in three languages"
   assert(client.get("/en/").body.contains("Copies gathered") "English")
   assert(client.get("/es/").body.contains("Copias reunidas") "Spanish")
 end
+
+test "the search by meaning is among the exclusives, in three languages"
+  assert(client.get("/exclusives").body.contains("Recherche par le sens") "French")
+  assert(client.get("/en/exclusives").body.contains("Search by meaning") "English")
+  assert(client.get("/es/exclusives").body.contains("Búsqueda por significado") "Spanish")
+end

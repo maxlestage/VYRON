@@ -1,4 +1,5 @@
-//! Understanding the project: its health, its memory, and the tools that
+//! Understanding the project: its health, its memory, the search by
+//! meaning, and the tools that
 //! read it and show what they find (Code Timeline, Dependency Guardian, Code Radar, Hotspots, Project
 //! Graph, Visual Pipeline, Performance Observatory, Build Flow, Knowledge
 //! Map, Test Radar, Changelog Writer, Repo Weight), what they keep, their
@@ -14,6 +15,8 @@ use vyron_panel::look::Palette;
 pub struct Understand {
     /// Project health: what the tools found, in order.
     pub health: crate::health::HealthState,
+    /// The search by meaning.
+    pub meaning: vyron_panels::meaning::Meaning,
     /// Project Memory.
     pub memory: crate::memory::MemoryState,
     /// Code Timeline: the versions of a file.
@@ -47,6 +50,7 @@ impl Workbench {
     pub(crate) fn run_understand(&mut self, command: CommandId) -> bool {
         match command {
             CommandId::ShowProjectHealth => self.show_health(),
+            CommandId::SearchByMeaning => self.show_meaning(),
             CommandId::ShowMemory => self.show_memory(None),
             CommandId::ShowTimeline => self.show_tool(|w| &mut w.understand.timeline),
             CommandId::ShowDependencies => self.show_tool(|w| &mut w.understand.guardian),
@@ -70,6 +74,7 @@ impl Workbench {
     pub(crate) fn understand_poll(&mut self) {
         self.health_poll();
         self.memory_poll();
+        self.meaning_poll();
         self.poll_tool(|w| &mut w.understand.timeline);
         self.poll_tool(|w| &mut w.understand.guardian);
         self.poll_tool(|w| &mut w.understand.radar);
@@ -94,6 +99,7 @@ pub(crate) fn windows(
 ) {
     crate::health::window(wb, ctx, t, colors);
     crate::memory::window(wb, ctx, t, colors);
+    crate::meaning::window(wb, ctx, t, colors);
     tool_window(wb, |w| &mut w.understand.timeline, ctx, t, colors);
     tool_window(wb, |w| &mut w.understand.guardian, ctx, t, colors);
     tool_window(wb, |w| &mut w.understand.radar, ctx, t, colors);

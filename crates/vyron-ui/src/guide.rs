@@ -51,6 +51,7 @@ const TOPICS: &[Topic] = &[
         intro: |t| t.gi_project,
         commands: &[
             C::ShowProjectHealth,
+            C::SearchByMeaning,
             C::ShowHotspots,
             C::ShowKnowledgeMap,
             C::ShowMemory,
@@ -632,41 +633,44 @@ fn row(
     let mut child = ui.new_child(
         egui::UiBuilder::new()
             .max_rect(rect.shrink2(vec2(8.0, 0.0)))
-            .layout(Layout::left_to_right(Align::Center)),
+            .layout(Layout::right_to_left(Align::Center)),
     );
-    child.label(RichText::new(t.command(command)).color(colors.text));
-    child.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        let try_it = ui
-            .add(egui::Button::new(RichText::new(t.guide_try).size(11.5)).small())
-            .on_hover_text(command.id());
-        if try_it.clicked() {
-            *run = Some(command);
+    let ui = &mut child;
+    let try_it = ui
+        .add(egui::Button::new(RichText::new(t.guide_try).size(11.5)).small())
+        .on_hover_text(command.id());
+    if try_it.clicked() {
+        *run = Some(command);
+    }
+    ui.add_space(6.0);
+    match wb.config.keymap.label(command) {
+        Some(keys) => {
+            Frame::new()
+                .fill(mix(colors.surface_alt, colors.background, 0.4))
+                .stroke(egui::Stroke::new(1.0, colors.border))
+                .corner_radius(5)
+                .inner_margin(Margin::symmetric(6, 2))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(keys)
+                            .font(egui::FontId::monospace(11.5))
+                            .color(colors.text),
+                    );
+                });
         }
-        ui.add_space(6.0);
-        match wb.config.keymap.label(command) {
-            Some(keys) => {
-                Frame::new()
-                    .fill(mix(colors.surface_alt, colors.background, 0.4))
-                    .stroke(egui::Stroke::new(1.0, colors.border))
-                    .corner_radius(5)
-                    .inner_margin(Margin::symmetric(6, 2))
-                    .show(ui, |ui| {
-                        ui.label(
-                            RichText::new(keys)
-                                .font(egui::FontId::monospace(11.5))
-                                .color(colors.text),
-                        );
-                    });
-            }
-            None => {
-                ui.label(
-                    RichText::new(t.guide_no_key)
-                        .size(11.0)
-                        .italics()
-                        .color(colors.text_muted),
-                );
-            }
+        None => {
+            ui.label(
+                RichText::new(t.guide_no_key)
+                    .size(11.0)
+                    .italics()
+                    .color(colors.text_muted),
+            );
         }
+    }
+    // The name takes the room left, and is cut there: whole under the pointer.
+    ui.add_space(6.0);
+    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+        ui.add(egui::Label::new(RichText::new(t.command(command)).color(colors.text)).truncate());
     });
 }
 

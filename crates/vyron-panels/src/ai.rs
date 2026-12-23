@@ -9,6 +9,7 @@
 //! The conversation is sent on a thread of its own: the window never waits.
 
 use egui::{CollapsingHeader, Frame, Margin, RichText, Stroke, Ui};
+use std::path::PathBuf;
 use vyron_ai::{CUSTOM, Entry, Event, Level, Message, Model, Price, Role};
 use vyron_core::Strings;
 use vyron_markdown::{self as markdown, Placed};
@@ -30,6 +31,8 @@ pub struct Context {
     pub text: String,
     /// Where the caret is, said to the model: "The caret is on line 12."
     pub caret: Option<String>,
+    /// The file the text is from, when it is from one.
+    pub file: Option<PathBuf>,
 }
 
 impl Context {
@@ -699,6 +702,7 @@ mod tests {
             language: "rust".into(),
             text: "let tax = 5;".into(),
             caret: None,
+            file: None,
         };
         let question = Turn::new(Role::User, "Why is the tax wrong?".into(), Some(context));
         let text = "The rate is **20 %**:\n\n```rust\nlet tax = 20;\n```\n\n\

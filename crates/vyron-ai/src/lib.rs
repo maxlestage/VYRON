@@ -261,18 +261,35 @@ fn chat_url(provider: &Provider) -> String {
     }
 }
 
+/// Whether what is sent to this model stays on this computer: a program made
+/// to run models here, and not one that Ollama passes on to its cloud.
+pub fn stays_here(p: &Provider) -> bool {
+    p.entry.local && is_local(&p.endpoint) && !in_ollama_cloud(p)
+}
+
+/// Whether Ollama runs this model on its own servers (`gpt-oss:120b-cloud`).
+pub fn in_ollama_cloud(p: &Provider) -> bool {
+    let model = p.model.trim();
+    p.entry.id == "ollama" && (model.ends_with("-cloud") || model.ends_with(":cloud"))
+}
+
 /// Whether an address is on this machine.
-fn is_local(endpoint: &str) -> bool {
+pub fn is_local(endpoint: &str) -> bool {
     let rest = endpoint
         .trim()
         .split_once("://")
         .map_or(endpoint, |(_, rest)| rest);
-    let host = rest.split(['/', '?']).next().unwrap_or_default();
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    // A name of a person before the host is not the host.
+    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
     let host = match host.strip_prefix('[') {
         Some(v6) => v6.split(']').next().unwrap_or_default(),
         None => host.rsplit_once(':').map_or(host, |(h, _)| h),
     };
-    host.eq_ignore_ascii_case("localhost") || host.starts_with("127.") || host == "::1"
+    host.eq_ignore_ascii_case("localhost")
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
 }
 
 /// `response`: how long to wait for the answer to begin; `body`: for all
@@ -520,6 +537,12 @@ fn size(bytes: u64) -> String {
     } else {
         format!("{} MB", bytes / (1024 * 1024))
     }
+}
+
+/// Whether a provider can have models of embeddings: its protocol has them,
+/// and its address is not that of the conversation alone.
+pub fn embeds(entry: &Entry) -> bool {
+    entry.kind != Kind::Anthropic && entry.chat_path != Some("")
 }
 
 /// The vectors of texts, by the model of embeddings of the provider
@@ -825,6 +848,9 @@ mod tests {
         assert!(is_local("http://[::1]:8080/v1"));
         assert!(!is_local("https://api.example.com/v1"));
         assert!(!is_local("https://localhost.example.com/v1"));
+        // Names that only look like this machine.
+        assert!(!is_local("http://127.example.com/v1"));
+        assert!(!is_local("http://localhost:80@example.com/v1"));
         let p = Provider::new(find("pollinations"));
         assert_eq!(chat_url(&p), "https://text.pollinations.ai/openai");
         let p = Provider::new(find("ollama"));
@@ -833,6 +859,29 @@ mod tests {
         assert_eq!(chat_url(&p), "https://api.anthropic.com/v1/messages");
         assert_eq!(retry_delay(1, Some("0")), Duration::from_secs(1));
         assert_eq!(retry_delay(2, None), Duration::from_secs(4));
+    }
+
+    #[test]
+    fn a_model_of_the_cloud_does_not_stay_here() {
+        for (id, endpoint, model, here) in [
+            ("ollama", "http://localhost:11434", "embeddinggemma", true),
+            (
+                "ollama",
+                "http://localhost:11434",
+                "gpt-oss:120b-cloud",
+                false,
+            ),
+            ("ollama", "http://localhost:11434", "glm-5:cloud ", false),
+            (
+                "ollama",
+                "http://gpu.example.com:11434",
+                "embeddinggemma",
+                false,
+            ),
+            ("custom", "http://localhost:8080/v1", "embed", false),
+        ] {
+            assert_eq!(stays_here(&provider(id, endpoint, model)), here, "{model}");
+        }
     }
 
     #[test]

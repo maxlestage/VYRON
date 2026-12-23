@@ -2,11 +2,21 @@
 
 [English](../en/understand-a-project.md) · [Français](../fr/understand-a-project.md) · **Español** · [Todas las guías](../../../README.es.md#guías)
 
-Estas herramientas leen el proyecto en tu ordenador. La pantalla de inicio de un proyecto abierto empieza por su salud y abre con un clic *Hotspots*, *Knowledge Map*, *Project Memory* y el agente. El menú *Entender* reúne todas estas vistas; las marcadas *Herramientas* están en el menú de al lado, y la paleta las conoce todas.
+Estas herramientas leen el proyecto en tu ordenador. La pantalla de inicio de un proyecto abierto empieza por su salud y abre con un clic la búsqueda por significado, *Hotspots*, *Knowledge Map*, *Project Memory* y el agente. El menú *Entender* reúne todas estas vistas; las marcadas *Herramientas* están en el menú de al lado, y la paleta las conoce todas.
 
 ## Por dónde empezar
 
 *Entender › Salud del proyecto* lo resume todo, en el orden en que tratarlo: secretos olvidados en el código, dependencias con un fallo conocido, tests que fallan, archivos que ya nadie presente conoce… Cada paso nombra sus archivos, abre su herramienta, y una nota de la A a la E lo resume.
+
+## Preguntar dónde está algo
+
+*Entender › Búsqueda por significado*, o la barra bajo la salud del proyecto: haz una pregunta con tus palabras, como «¿Dónde se calcula el precio de un pedido?». VYRON muestra los fragmentos de código más cercanos por su significado, aunque no usen ninguna de esas palabras, y un clic abre el archivo en la línea correcta.
+
+Esta búsqueda necesita un modelo de *embeddings*, que eliges la primera vez. Con [Ollama](https://ollama.com) en tu ordenador, `ollama pull embeddinggemma` lo descarga y tu código no sale de él. Con otro proveedor, la ventana dice a qué dirección van los fragmentos. En todos los casos, los archivos privados (`.env`, claves) se dejan fuera y los secretos reconocidos se ocultan. La primera pregunta hace que el modelo lea todo el proyecto; las siguientes, solo lo que cambió.
+
+Se leen los 4000 primeros fragmentos, como mucho 120 000 líneas. En un proyecto más grande, indica una carpeta en el campo *En la carpeta*.
+
+El agente usa el mismo modelo cuando busca en el proyecto. Para dejar de usarlo, tanto él como tú: *Cambiar de modelo* y luego *Dejar de usar un modelo*.
 
 ## El código y su historia
 

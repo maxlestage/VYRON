@@ -928,6 +928,7 @@ fn the_welcome_of_a_project_starts_with_what_understands_it() {
     // Its health, then the views, then the first steps.
     let health = h.get_by_label_contains("Health of").rect().top();
     let views = [
+        CommandId::SearchByMeaning,
         CommandId::ShowHotspots,
         CommandId::ShowKnowledgeMap,
         CommandId::ShowMemory,
@@ -945,6 +946,7 @@ fn the_welcome_of_a_project_starts_with_what_understands_it() {
     let opened = |h: &Harness<'static, Workbench>, c: CommandId| {
         let w = h.state();
         match c {
+            CommandId::SearchByMeaning => w.understand.meaning.open,
             CommandId::ShowHotspots => w.understand.hotspots.open,
             CommandId::ShowKnowledgeMap => w.understand.knowledge.open,
             CommandId::ShowMemory => w.understand.memory.open,
@@ -1020,6 +1022,7 @@ fn the_views_that_understand_the_project_have_a_menu_and_the_tools_keep_theirs()
     };
     let understand = [
         CommandId::ShowProjectHealth,
+        CommandId::SearchByMeaning,
         CommandId::ShowHotspots,
         CommandId::ShowKnowledgeMap,
         CommandId::ShowGraph,

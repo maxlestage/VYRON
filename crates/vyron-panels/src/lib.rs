@@ -4,7 +4,8 @@
 //! read or run: the cells of a notebook ([`ipynb`]), the requests of a
 //! `.http` file sent ([`http`]), the answers of the model read by the AI
 //! tools ([`assist`]), a bug report made ready ([`bug_report`]), the server
-//! of the live preview ([`live`]). The workbench drives them and draws
+//! of the live preview ([`live`]), what the search by meaning finds
+//! ([`meaning`]). The workbench drives them and draws
 //! them in its window.
 
 pub mod agent;
@@ -19,6 +20,7 @@ pub mod git_history;
 pub mod http;
 pub mod ipynb;
 pub mod live;
+pub mod meaning;
 pub mod models_compare;
 pub mod notebook;
 pub mod ollama;

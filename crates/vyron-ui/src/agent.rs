@@ -14,6 +14,15 @@ pub use vyron_panels::agent::*;
 /// How long the agent waits for a language server.
 const LOOKUP_WITHIN: std::time::Duration = std::time::Duration::from_secs(8);
 
+/// What the agent is told of a private file, instead of its text.
+const PRIVATE: &str = "It is a private file: read_file asks the person before it shows it.";
+
+/// Whether a text is from a private file.
+fn private(c: &Context) -> bool {
+    let file = c.file.as_ref();
+    file.is_some_and(|p| vyron_agent::is_private(&p.to_string_lossy()))
+}
+
 impl Workbench {
     /// Gives the agent a task: the question being written.
     pub(crate) fn start_agent(
@@ -32,6 +41,17 @@ impl Workbench {
         };
         // The agent reads the files: they are as the editor shows them.
         self.save_all();
+        // A private file is not sent with the task, nor with the questions
+        // after it: the agent asks to read it. Of the others, the secrets
+        // recognized are not for the model.
+        let (mut context, mut mentions) = (context, mentions);
+        for c in context.iter_mut().chain(&mut mentions) {
+            c.text = if private(c) {
+                PRIVATE.to_owned()
+            } else {
+                vyron_security::secrets::mask_text(&c.text)
+            };
+        }
         // What was said before, for a task that goes on from it.
         let mut before = String::new();
         for turn in self.ai.assistant.turns.iter().rev().take(6).rev() {
@@ -66,7 +86,9 @@ impl Workbench {
             extra.push_str("Earlier in this conversation:\n");
             extra.push_str(&before);
         }
-        if let Some(c) = &context {
+        if let Some(c) = context.as_ref().filter(|c| private(c)) {
+            extra.push_str(&format!("Open in the editor: {}. {PRIVATE}\n", c.label));
+        } else if let Some(c) = &context {
             extra.push_str(&format!(
                 "Open in the editor, {}:\n```{}\n{}\n```\n{}",
                 c.label,
@@ -76,6 +98,10 @@ impl Workbench {
             ));
         }
         for m in &mentions {
+            if private(m) {
+                extra.push_str(&format!("Named in the task: {}. {PRIVATE}\n", m.label));
+                continue;
+            }
             extra.push_str("Named in the task, ");
             extra.push_str(&m.block());
         }
@@ -93,17 +119,10 @@ impl Workbench {
         let budget = self.context_limit();
         let exclude = self.config.settings.files.exclude.clone();
         // Search by meaning, with the model of embeddings chosen.
-        let embeddings = self.config.settings.ai.embeddings.trim();
-        let semantic = (!embeddings.is_empty() && provider.entry.kind != vyron_ai::Kind::Anthropic)
-            .then(|| {
-                let mut model = provider.clone();
-                model.model = embeddings.to_owned();
-                let file = self.paths.as_ref().and_then(|p| {
-                    let folder = p.history.parent()?.join("embeddings");
-                    Some(vyron_agent::semantic::file_for(&folder, &task_root))
-                });
-                vyron_agent::semantic::Semantic::new(model, file)
-            });
+        let semantic = self.embeddings_provider().map(|model| {
+            let file = self.embeddings_file(&task_root, &model);
+            vyron_agent::semantic::Semantic::new(model, file)
+        });
         let sources = self.fact_sources(&task_root);
         let review = self.config.settings.ai.agent_review;
         let memory = (!self.understand.memory.memory.entries.is_empty())

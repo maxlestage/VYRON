@@ -49,6 +49,7 @@ impl Workbench {
                 language,
                 text,
                 caret: None,
+                file: doc.path.clone(),
             });
         }
         let rope = doc.buffer.rope();
@@ -69,6 +70,7 @@ impl Workbench {
             language,
             text,
             caret: Some(fill(t.ai_caret, &[&(line + 1)])),
+            file: doc.path.clone(),
         })
     }
 
@@ -108,6 +110,30 @@ impl Workbench {
             key,
             level: Level::parse(&ai.level).unwrap_or_default(),
         }
+    }
+
+    /// Where the model of embeddings of the settings is; none when none is
+    /// chosen, or its provider has none.
+    pub(crate) fn embeddings_provider(&self) -> Option<Provider> {
+        let mut ai = self.config.settings.ai.clone();
+        let model = ai.embeddings.trim().to_owned();
+        if !ai.embeddings_provider.trim().is_empty() {
+            ai.provider = ai.embeddings_provider.trim().to_owned();
+        }
+        let mut provider = self.provider_of(&ai);
+        provider.model = model;
+        (!provider.model.is_empty() && vyron_ai::embeds(provider.entry)).then_some(provider)
+    }
+
+    /// Where the vectors that `provider` makes of the project at `root` are
+    /// kept.
+    pub(crate) fn embeddings_file(
+        &self,
+        root: &std::path::Path,
+        provider: &Provider,
+    ) -> Option<std::path::PathBuf> {
+        let folder = self.paths.as_ref()?.history.parent()?.join("embeddings");
+        Some(vyron_agent::semantic::file_for(&folder, root, provider))
     }
 
     /// Before the key row of the settings is drawn: for the provider of
@@ -223,6 +249,11 @@ impl Workbench {
         if agent {
             self.start_agent(question, context, mentions);
             return;
+        }
+        // The secrets recognized are not for the model.
+        let (mut context, mut mentions) = (context, mentions);
+        for c in context.iter_mut().chain(&mut mentions) {
+            c.text = vyron_security::secrets::mask_text(&c.text);
         }
         let mut turn = Turn::new(Role::User, question, context);
         turn.mentions = mentions;

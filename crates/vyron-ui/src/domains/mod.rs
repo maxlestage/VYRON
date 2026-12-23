@@ -453,6 +453,7 @@ impl Domain {
             | CommandId::ShowChangelogWriter
             | CommandId::ShowRepoWeight
             | CommandId::ShowHotspots
+            | CommandId::SearchByMeaning
             | CommandId::ShowProjectHealth => Domain::Understand,
         }
     }

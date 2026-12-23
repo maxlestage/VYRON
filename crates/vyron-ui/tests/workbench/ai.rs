@@ -3,6 +3,7 @@
 use crate::common::*;
 use egui::{Event, Key, Modifiers};
 use egui_kittest::kittest::Queryable;
+use vyron_core::i18n::fill;
 use vyron_core::{CommandId, Locale};
 use vyron_ui::Options;
 
@@ -1169,4 +1170,390 @@ fn the_tools_of_the_project_tell_the_assistant_about_the_file_in_view() {
         h.query(egui_kittest::kittest::by().label_contains("@experts · src/cart.rs"))
             .is_some()
     );
+}
+
+/// A shop on the disk, open: its prices, who may come in, a secret in the
+/// code and a private file.
+fn a_shop(
+    name: &str,
+) -> (
+    egui_kittest::Harness<'static, vyron_ui::Workbench>,
+    std::path::PathBuf,
+) {
+    let dir = temp(name);
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("src/cart.rs"),
+        "pub struct Cart {\n    items: Vec<Item>,\n}\n\nimpl Cart {\n    pub fn total(&self) -> u32 {\n        self.items.iter().map(|i| i.cents).sum()\n    }\n}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("src/auth.rs"),
+        "// The door.\n\npub fn login(name: &str) -> bool {\n    !name.is_empty()\n}\n",
+    )
+    .unwrap();
+    let token = format!("ghp_{}", "Q7w8E9r0T1".repeat(4));
+    std::fs::write(
+        dir.join("src/config.rs"),
+        format!("pub const TOKEN: &str = \"{token}\";\n"),
+    )
+    .unwrap();
+    std::fs::write(dir.join(".env"), "PASSWORD=Zq8vRt2pLx91\n").unwrap();
+    std::fs::write(dir.join(".env.yaml"), "password: Zq8vRt2pLx91\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.run();
+    (h, dir)
+}
+
+/// The button that searches, as it is named.
+fn search_button() -> String {
+    let icon = vyron_panel::icons::SEARCH;
+    format!("{icon}  {}", Locale::En.strings().bm_search)
+}
+
+/// Until the search by meaning ended.
+fn searched(h: &mut egui_kittest::Harness<'static, vyron_ui::Workbench>) {
+    let start = std::time::Instant::now();
+    h.step();
+    while h.state().understand.meaning.searching() {
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.run();
+}
+
+#[test]
+fn a_question_in_plain_words_opens_the_code_that_answers_it() {
+    let (endpoint, seen) = embeddings_server();
+    let (mut h, dir) = a_shop("meaning");
+    h.state_mut().change_settings(|s| {
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    let s = Locale::En.strings();
+    h.state_mut().run(CommandId::SearchByMeaning);
+    h.run();
+    // No model yet: what it needs, on this computer first.
+    h.get_by_label(s.bm_setup);
+    h.get_by_label("ollama pull embeddinggemma");
+    {
+        let setup = h.state_mut().understand.meaning.setup.as_mut().unwrap();
+        assert_eq!(setup.provider, "ollama");
+        setup.provider = "custom".into();
+        setup.model.clear();
+    }
+    h.run();
+    // The provider tells its models: those of embeddings are offered.
+    h.get_by_label(s.bm_list).click();
+    let start = std::time::Instant::now();
+    while h.query_by_label("tiny-embed").is_none() {
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        h.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(h.query_by_label("tiny-chat").is_none());
+    h.get_by_label("tiny-embed").click();
+    h.run();
+    h.get_by_label_contains(s.bm_use).click();
+    h.run();
+    let ai = &h.state().settings().ai;
+    assert_eq!(
+        (ai.embeddings_provider.as_str(), ai.embeddings.as_str()),
+        ("custom", "tiny-embed")
+    );
+    assert_ne!(ai.provider, "custom", "the assistant keeps its own");
+    // A server on this computer may pass the code on: its address is said.
+    h.get_by_label_contains("/v1): the code searched is sent there");
+    // Nothing went anywhere before a question.
+    assert!(seen.lock().unwrap().is_empty());
+
+    h.run();
+    h.event(Event::Text("how is the price computed?".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    searched(&mut h);
+    // The keyboard is still in the question, for another one.
+    h.event(Event::Text("?".into()));
+    h.run();
+    let asked = "how is the price computed??";
+    assert_eq!(h.state().understand.meaning.question, asked);
+    let answer = h.state().understand.meaning.answer.clone().unwrap();
+    assert_eq!(answer.searched, 3, "the .env files are left out");
+    assert_eq!(answer.hits[0].path, "src/cart.rs");
+    assert_eq!(answer.hits[0].names, ["struct Cart", "fn total"]);
+    let sent = seen.lock().unwrap().concat().join("\n");
+    assert!(!sent.contains("Zq8vRt2pLx91"), "a private file was sent");
+    assert!(!sent.contains("ghp_"), "a secret was sent");
+    assert!(sent.contains("TOKEN: &str = \"••••\""));
+
+    // A second question sends itself only.
+    let before = seen.lock().unwrap().len();
+    h.state_mut().understand.meaning.question = "who may come in?".into();
+    h.run();
+    h.get_by_label(&search_button()).click();
+    searched(&mut h);
+    assert_eq!(
+        seen.lock().unwrap()[before..],
+        [vec!["who may come in?".to_owned()]]
+    );
+    // One click opens the code, on its definition.
+    h.get_by_label_contains("src/auth.rs, lines 1 to 5").click();
+    h.run();
+    settle(&mut h);
+    h.run();
+    assert!(!h.state().understand.meaning.open);
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.title(), "auth.rs");
+    assert_eq!(doc.buffer.position_of(doc.buffer.selection().head), (2, 0));
+
+    // What is not saved yet is searched as it is in the editor.
+    h.event(Event::Text("// The price of the ticket.\n".into()));
+    h.run();
+    h.state_mut().run(CommandId::SearchByMeaning);
+    h.run();
+    assert!(h.state().understand.meaning.answer.is_some(), "still there");
+    h.state_mut().understand.meaning.under = "./src/auth.rs".into();
+    h.run();
+    h.get_by_label(&search_button()).click();
+    searched(&mut h);
+    let sent = seen.lock().unwrap().concat().join("\n");
+    assert!(sent.contains("// The price of the ticket."));
+    let answer = h.state().understand.meaning.answer.clone().unwrap();
+    assert_eq!(answer.searched, 1, "that file only");
+    h.get_by_label(&fill(s.bm_found_one, &[&"who may come in?"]));
+
+    // The code moved since: a click still opens it where it is now.
+    let above = "// New.\n".repeat(30);
+    h.state_mut().understand.meaning.close();
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.set_caret(0, false);
+    doc.buffer.insert(&above);
+    h.run();
+    h.state_mut().run(CommandId::SearchByMeaning);
+    h.run();
+    h.get_by_label_contains("src/auth.rs, lines 1 to ").click();
+    h.run();
+    settle(&mut h);
+    h.run();
+    let doc = h.state().active_document().unwrap();
+    let (line, _) = doc.buffer.position_of(doc.buffer.selection().head);
+    let text = doc.buffer.text();
+    let there = text.lines().nth(line).unwrap_or_default();
+    assert!(line == 30 && there == "// The door.", "{line}: {there}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_search_by_meaning_says_where_the_code_goes_and_what_is_missing() {
+    let (mut h, dir) = a_shop("meaning-remote");
+    let s = Locale::En.strings();
+    h.state_mut().change_settings(|s| {
+        s.ai.embeddings_provider = "custom".into();
+        s.ai.embeddings = "far-embed".into();
+        let there = "https://models.example.com/v1";
+        s.ai.addresses.insert("custom".into(), there.into());
+    });
+    h.state_mut().run(CommandId::SearchByMeaning);
+    h.run();
+    h.get_by_label_contains("https://models.example.com/v1): the code searched is sent there");
+    // A provider that wants a key, without one: asked before anything goes.
+    h.state_mut()
+        .change_settings(|s| s.ai.embeddings_provider = "mistral".into());
+    if std::env::var("MISTRAL_API_KEY").is_err() {
+        h.state_mut().understand.meaning.question = "where?".into();
+        h.run();
+        h.get_by_label(&search_button()).click();
+        h.run();
+        assert!(!h.state().understand.meaning.searching());
+        h.get_by_label(s.l_ai_key);
+        assert!(h.query_by_label(s.bm_list).is_none());
+        // Escape leaves the choice, not the window.
+        h.key_press(Key::Escape);
+        h.run();
+        assert!(h.state().understand.meaning.open);
+        assert!(h.state().understand.meaning.setup.is_none());
+    }
+    // One that cannot be reached: why, in the window.
+    let closed = {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        format!("http://{}/v1", l.local_addr().unwrap())
+    };
+    h.state_mut().change_settings(|s| {
+        s.ai.embeddings_provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), closed);
+    });
+    h.state_mut().understand.meaning.question = "where?".into();
+    h.run();
+    h.get_by_label(&search_button()).click();
+    searched(&mut h);
+    let error = h.state().understand.meaning.error.clone().unwrap();
+    assert!(!error.contains("the model of embeddings failed"), "{error}");
+    // In the words of the person.
+    h.get_by_label_contains(&s.plain(&error));
+    // Another model is one click away; closing leaves nothing running.
+    h.get_by_label_contains(s.bm_change).click();
+    h.run();
+    h.get_by_label(s.bm_setup);
+    // The keyboard writes its name, not in the file behind.
+    h.event(Event::Text("2".into()));
+    h.run();
+    let model = |h: &egui_kittest::Harness<'static, vyron_ui::Workbench>| {
+        let setup = h.state().understand.meaning.setup.as_ref();
+        setup.map(|s| s.model.clone())
+    };
+    assert_eq!(model(&h).as_deref(), Some("far-embed2"));
+    // A server that may want a key has a place for it.
+    h.get_by_label(s.l_ai_key);
+    // A key typed and not added goes with the model chosen.
+    let (keyed, seen) = model_server("");
+    h.state_mut().change_settings(|s| {
+        s.ai.addresses.insert("custom".into(), keyed);
+    });
+    let setup = &mut h.state_mut().understand.meaning.setup;
+    setup.as_mut().unwrap().key = "typed-key".into();
+    h.run();
+    h.get_by_label_contains(s.bm_use).click();
+    h.run();
+    assert_eq!(model(&h), None);
+    h.get_by_label(&search_button()).click();
+    h.run_steps(2);
+    searched(&mut h);
+    assert!(seen.lock().unwrap().join("\n").contains("Bearer typed-key"));
+    h.state_mut()
+        .change_settings(|s| s.ai.embeddings = "far-embed".into());
+    h.run();
+    h.get_by_label_contains(s.bm_change).click();
+    h.run();
+    // Left as it was, then used no more.
+    h.get_by_label(s.cancel).click();
+    h.run();
+    assert_eq!(model(&h), None);
+    assert_eq!(h.state().settings().ai.embeddings, "far-embed");
+    h.get_by_label_contains(s.bm_change).click();
+    h.run();
+    h.get_by_label(s.bm_none).click();
+    h.run();
+    assert_eq!(h.state().settings().ai.embeddings, "");
+    // Ollama on another computer does not keep the code on this one.
+    h.get_by_label_contains("Ollama: your code stays on this computer");
+    h.get_by_label("ollama pull embeddinggemma");
+    // Nor do the models of its cloud.
+    let name = |h: &mut egui_kittest::Harness<'static, vyron_ui::Workbench>, model: &str| {
+        let setup = &mut h.state_mut().understand.meaning.setup;
+        setup.as_mut().unwrap().model = model.into();
+        h.run();
+    };
+    name(&mut h, "gpt-oss:120b-cloud");
+    h.get_by_label_contains("(https://ollama.com): the code searched is sent there");
+    name(&mut h, "embeddinggemma");
+    h.state_mut().change_settings(|s| {
+        let there = "http://gpu.example.com:11434";
+        s.ai.addresses.insert("ollama".into(), there.into());
+    });
+    h.run();
+    h.get_by_label_contains("http://gpu.example.com:11434): the code searched is sent there");
+    assert!(h.query_by_label("ollama pull embeddinggemma").is_none());
+    // Without a model, there is nothing to go back to: Escape closes.
+    h.key_press(Key::Escape);
+    h.run();
+    assert!(!h.state().understand.meaning.open);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// What the model is sent when the person asks something, the file open:
+/// the assistant, or its agent.
+fn sent_with(file: &str, ask: CommandId, question: &str) -> String {
+    let (endpoint, seen) = model_server("Done.");
+    let (mut h, dir) = a_shop("open-secrets");
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_path(dir.join(file));
+    settle(&mut h);
+    h.state_mut().run(CommandId::SelectAll);
+    h.state_mut().run(ask);
+    h.run_steps(3);
+    h.event(Event::Text(question.into()));
+    h.run_steps(2);
+    h.key_press(Key::Enter);
+    let start = std::time::Instant::now();
+    loop {
+        h.step();
+        let sent = seen.lock().unwrap().join("\n");
+        if sent.contains(question) {
+            let _ = std::fs::remove_dir_all(dir);
+            return sent;
+        }
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn a_question_and_a_task_send_no_secret_of_the_file_open() {
+    for ask in [CommandId::AskAssistant, CommandId::AskAgent] {
+        let sent = sent_with("src/config.rs", ask, "What is it?");
+        assert!(sent.contains("TOKEN: &str = "), "{sent}");
+        assert!(!sent.contains("ghp_"), "{sent}");
+    }
+    // The agent asks before it reads a private file, open or not.
+    // Nor what is selected in it, named or not.
+    for question in ["What is it?", "Explain @selection now"] {
+        let sent = sent_with(".env", CommandId::AskAgent, question);
+        assert!(sent.contains("Open in the editor: .env"), "{sent}");
+        assert!(sent.contains("It is a private file"), "{sent}");
+        assert!(!sent.contains("Zq8vRt2pLx91"), "{sent}");
+    }
+}
+
+#[test]
+fn a_question_after_a_task_sends_no_secret_of_it() {
+    let (endpoint, seen) = model_server("Done.");
+    let (mut h, dir) = a_shop("after-a-task");
+    let t = Locale::En.strings();
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_path(dir.join(".env"));
+    settle(&mut h);
+    let until =
+        |h: &mut egui_kittest::Harness<'static, vyron_ui::Workbench>,
+         done: &dyn Fn(&egui_kittest::Harness<'static, vyron_ui::Workbench>) -> bool| {
+            let start = std::time::Instant::now();
+            while !done(h) {
+                assert!(start.elapsed() < std::time::Duration::from_secs(10));
+                h.step();
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+    let asked = |what: &str| seen.lock().unwrap().iter().any(|r| r.contains(what));
+    h.state_mut().run(CommandId::AskAgent);
+    h.run_steps(3);
+    h.event(Event::Text("Fix the login".into()));
+    h.run_steps(2);
+    h.key_press(Key::Enter);
+    until(&mut h, &|_| asked("Fix the login"));
+    // Stopped, then a plain question, on another file.
+    let stop = egui_kittest::kittest::by().label_contains(t.ai_stop);
+    if let Some(button) = h.query(stop) {
+        button.click();
+    }
+    h.run_steps(3);
+    h.state_mut().open_path(dir.join("src/auth.rs"));
+    settle(&mut h);
+    h.get_by_label(&format!("{}  {}", vyron_panel::icons::ROCKET, t.agent))
+        .click();
+    h.run_steps(3);
+    h.event(Event::Text("And what is a door".into()));
+    h.run_steps(2);
+    h.key_press(Key::Enter);
+    until(&mut h, &|_| asked("And what is a door"));
+    let all = seen.lock().unwrap().join("\n");
+    assert!(all.contains("The door."), "{all}");
+    assert!(!all.contains("Zq8vRt2pLx91"), "{all}");
+    let _ = std::fs::remove_dir_all(dir);
 }

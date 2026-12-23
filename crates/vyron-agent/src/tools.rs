@@ -2,7 +2,7 @@
 //! delete files, run a command. Every path stays in the project, and every
 //! file is kept as it was before its first change, to be undone.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -12,13 +12,14 @@ use std::time::{Duration, Instant};
 use vyron_core::search::Query;
 use vyron_filesystem::text::{decode, encode};
 use vyron_filesystem::{Encoding, Exclude, LineEnding, write_atomic};
+use vyron_security::secrets::{DOTS, mask_lines, mask_text};
 
 use crate::lookup::{self, Ask, Lookup, Place};
 use crate::semantic::{self, Semantic};
 use crate::symbols::{self, Symbol};
 
 /// The largest file read, in bytes.
-const MAX_READ: u64 = 4 * 1024 * 1024;
+pub(crate) const MAX_READ: u64 = 4 * 1024 * 1024;
 /// The most lines a read gives, when no range is asked.
 const READ_LINES: usize = 400;
 /// The most characters a read gives.
@@ -295,44 +296,26 @@ impl Workspace {
             );
         }
         let (_, rel) = self.resolve(if path.trim().is_empty() { "." } else { path })?;
-        let under =
-            |p: &str| rel == "." || rel.is_empty() || p == rel || p.starts_with(&format!("{rel}/"));
-        let files = vyron_filesystem::project::list_files(&self.root, &self.exclude, cancel).0;
-        let mut pieces = Vec::new();
-        let mut left_out = false;
-        for f in files {
-            let r = f.to_string_lossy().replace('\\', "/");
-            if !under(&r) || !semantic::worth(&r) {
-                continue;
-            }
-            if let Some(text) = Self::text_of(&self.root.join(&f)) {
-                pieces.extend(semantic::pieces(&r, &text));
-            }
-            if pieces.len() >= semantic::MOST_PIECES {
-                pieces.truncate(semantic::MOST_PIECES);
-                left_out = true;
-                break;
-            }
-        }
+        let under = if rel == "." { "" } else { rel.as_str() };
+        // The agent reads what is on the disk, as its other tools do.
+        let semantic::Gathered { pieces, left_out } =
+            semantic::gather(&self.root, &self.exclude, under, &HashMap::new(), cancel);
         if pieces.is_empty() {
             return Ok("No file of code or text to search there.".into());
         }
         let Some(search) = self.semantic.as_mut() else {
             return Err("no model of embeddings is chosen".into());
         };
-        let found = search.nearest(query, &pieces, SEMANTIC_SHOWN, cancel)?;
+        let found = search
+            .nearest(query, &pieces, SEMANTIC_SHOWN, cancel, &mut |_, _| {})
+            .map_err(|e| format!("the model of embeddings failed: {e}"))?;
         let mut out = Vec::new();
         for (score, i) in found {
             let p = &pieces[i];
             let lines = Self::text_of(&self.root.join(&p.path))
                 .map(|t| {
-                    t.lines()
-                        .enumerate()
-                        .skip(p.start - 1)
-                        .take(SEMANTIC_LINES.min(p.end + 1 - p.start))
-                        .map(|(i, l)| format!("{:>5}  {}", i + 1, shorten(l, 200)))
-                        .collect::<Vec<_>>()
-                        .join("\n")
+                    let count = SEMANTIC_LINES.min(p.end + 1 - p.start);
+                    numbered(&t, p.start, count, 200)
                 })
                 .unwrap_or_default();
             out.push(format!(
@@ -369,7 +352,8 @@ impl Workspace {
             return None;
         }
         let text = Self::text_of(&full)
-            .and_then(|t| t.lines().nth(place.line).map(|l| shorten(l.trim(), 160)))
+            .and_then(|t| mask_lines(&t, place.line, 1).pop())
+            .map(|l| shorten(l.trim(), symbols::SHOWN_LINE))
             .unwrap_or_default();
         Some(Symbol {
             name: place.name.clone(),
@@ -551,8 +535,7 @@ impl Workspace {
     ) -> Result<(String, (usize, usize)), String> {
         let (full, rel) = self.resolve(path)?;
         let (text, ..) = self.read_text(&full, &rel)?;
-        let lines: Vec<&str> = text.lines().collect();
-        let total = lines.len();
+        let total = text.lines().count();
         if total == 0 {
             return Ok((format!("{} is empty", show(&rel)), (0, 0)));
         }
@@ -561,9 +544,9 @@ impl Workspace {
         let width = last.to_string().len();
         let mut out = String::new();
         let mut shown = first - 1;
-        for (i, line) in lines[first - 1..last].iter().enumerate() {
-            // The secrets a file holds are not for the model.
-            let line = vyron_security::secrets::mask(line);
+        // The secrets a file holds are not for the model.
+        let lines = mask_lines(&text, first - 1, last + 1 - first);
+        for (i, line) in lines.iter().enumerate() {
             let row = format!("{:>width$}  {line}\n", first + i);
             if out.len() + row.len() > READ_CHARS {
                 break;
@@ -721,11 +704,17 @@ impl Workspace {
             for m in vyron_filesystem::project::search_text(&decoded.text, q, SEARCH_HITS) {
                 count += 1;
                 if out.len() < SEARCH_HITS {
-                    // A private file is not shown, and secrets are masked.
+                    // A private file is not shown, and secrets are masked:
+                    // in the whole line, before it is cut.
                     let shown = if crate::is_private(&rel) {
                         "(a private file: read it to see it, with the person's yes)".to_owned()
                     } else {
-                        vyron_security::secrets::mask(m.text.trim())
+                        let whole = decoded.text.lines().nth(m.line).unwrap_or_default();
+                        let masked = mask_lines(&decoded.text, m.line, 1).pop();
+                        match masked.filter(|l| l != whole) {
+                            Some(l) => shorten(l.trim(), 220),
+                            None => m.text.trim().to_owned(),
+                        }
                     };
                     out.push(format!("{rel}:{}: {shown}", m.line + 1));
                 }
@@ -743,11 +732,7 @@ impl Workspace {
 
     /// The text of a file of the project, if it is text and not too large.
     fn text_of(full: &Path) -> Option<String> {
-        if std::fs::metadata(full).ok()?.len() > MAX_READ {
-            return None;
-        }
-        let bytes = std::fs::read(full).ok()?;
-        decode(&bytes).ok().map(|d| d.text)
+        semantic::text_of(full)
     }
 
     /// The definitions of the project, read the first time they are asked.
@@ -933,15 +918,7 @@ impl Workspace {
         let mut out = Vec::new();
         for s in defs.iter().take(DEFINITIONS_SHOWN) {
             let lines = Self::text_of(&self.root.join(&s.path))
-                .map(|t| {
-                    t.lines()
-                        .enumerate()
-                        .skip(s.line.saturating_sub(1))
-                        .take(DEFINITION_LINES)
-                        .map(|(i, l)| format!("{:>5}  {l}", i + 1))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                })
+                .map(|t| numbered(&t, s.line.max(1), DEFINITION_LINES, usize::MAX))
                 .unwrap_or_default();
             out.push(format!(
                 "{}:{} ({} {})\n{lines}",
@@ -973,7 +950,10 @@ impl Workspace {
             return Err(format!("{} is a folder", show(&rel)));
         }
         let (encoding, ending) = match self.read_text(&full, &rel) {
-            Ok((_, encoding, ending)) => (encoding, ending),
+            Ok((before, encoding, ending)) => {
+                keeps_secrets(&before, content)?;
+                (encoding, ending)
+            }
             Err(_) => (Encoding::Utf8, LineEnding::Lf),
         };
         let new = !self.exists(&full, &rel);
@@ -1006,6 +986,9 @@ impl Workspace {
             0 => {
                 // The same lines, but for the spaces at their ends.
                 let Some(range) = loose_find(&text, &old) else {
+                    if old.contains(DOTS) {
+                        return Err(HIDDEN.into());
+                    }
                     return Err(format!(
                         "old was not found in {}: read the file again, and copy the text exactly, without the line numbers",
                         show(&rel)
@@ -1024,6 +1007,7 @@ impl Workspace {
                 ));
             }
         };
+        keeps_secrets(&text, &changed)?;
         if changed == text {
             return Ok(format!(
                 "{} is unchanged: old and new are the same.",
@@ -1135,10 +1119,7 @@ impl Workspace {
         }
         let bytes = output.lock().map(|b| b.clone()).unwrap_or_default();
         // The secrets a command prints are not for the model either.
-        let printed: String = plain(&String::from_utf8_lossy(&bytes))
-            .lines()
-            .map(|l| vyron_security::secrets::mask(l) + "\n")
-            .collect();
+        let printed = mask_text(&plain(&String::from_utf8_lossy(&bytes)));
         let printed = shorten(&printed, OUTPUT_CHARS);
         let head = match ended {
             Ok(status) => match status.code() {
@@ -1217,6 +1198,30 @@ fn plain(text: &str) -> String {
         out.push(c);
     }
     out
+}
+
+/// Why a change with `••••` is refused.
+const HIDDEN: &str = "•••• stands for a secret of the file, hidden from you: writing it would erase the real value. Use edit_file on the other lines, and leave those out of old and new";
+
+/// Refuses a text that would put `••••` where a file has a secret: the
+/// model gives back what it was shown.
+fn keeps_secrets(before: &str, after: &str) -> Result<(), String> {
+    let dots = |text: &str| text.matches(DOTS).count();
+    if dots(after) > dots(before) && mask_text(before) != before {
+        return Err(HIDDEN.into());
+    }
+    Ok(())
+}
+
+/// `count` lines of a text from the line `from` (from 1), numbered, their
+/// secrets masked, each cut at `most` characters.
+fn numbered(text: &str, from: usize, count: usize, most: usize) -> String {
+    mask_lines(text, from - 1, count)
+        .iter()
+        .enumerate()
+        .map(|(i, l)| format!("{:>5}  {}", from + i, shorten(l, most)))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// A text of at most `max` characters: its start and, mostly, its end.
@@ -1761,6 +1766,168 @@ mod tests {
             }
         });
         (address, done, server)
+    }
+
+    /// As when the agent reads a file: a secret written in the code is
+    /// masked, a private file is left out.
+    #[test]
+    fn the_search_by_meaning_sends_no_secret() {
+        let token = format!("ghp_{}", "Q7w8E9r0T1".repeat(4));
+        let found = semantic::pieces(
+            "src/config.rs",
+            &format!("pub const NAME: &str = \"Nora\";\npub const TOKEN: &str = \"{token}\";\n"),
+        );
+        assert!(!found[0].text.contains(&token), "{}", found[0].text);
+        assert!(found[0].text.contains("NAME: &str = \"Nora\""));
+        assert!(found[0].text.contains("TOKEN: &str = \"••••\""));
+        assert!(semantic::worth("config/app.yaml"));
+        for private in [".env.yaml", "config/credentials.yaml", "deploy/secrets.yml"] {
+            assert!(!semantic::worth(private), "{private}");
+        }
+        assert!(semantic::worth("src/secrets.rs"));
+        // A private key goes whole, not its first line only.
+        let kind = "PRIVATE KEY";
+        let body = format!("{}\n", "MIIEq7Zx+/9A".repeat(5)).repeat(60);
+        let key = format!(
+            "KEY = \"\"\"-----BEGIN {kind}-----\n{body}-----END {kind}-----\"\"\"\nNAME = 1\n"
+        );
+        let found = semantic::pieces("src/jwt.py", &key);
+        assert!(found.len() > 1);
+        assert!(found.iter().all(|p| !p.text.contains("MIIE")));
+        assert!(found.last().unwrap().text.ends_with("NAME = 1"));
+    }
+
+    #[test]
+    fn a_secret_cut_in_two_is_not_shown() {
+        let (dir, mut ws) = project();
+        let part = |n: usize| "Q7w8E9r0T1".repeat(n);
+        let jwt = format!("eyJ{}.eyJ{}.{}", part(4), part(20), part(6));
+        let kind = "PRIVATE KEY";
+        let body = format!("{}\n", "MIIEq7Zx+/9A".repeat(5)).repeat(6);
+        std::fs::write(
+            dir.join("src/keys.py"),
+            format!(
+                "SERVICE_KEY = \"{jwt}\"\nKEY = \"\"\"-----BEGIN {kind}-----\n{body}-----END {kind}-----\"\"\"\n"
+            ),
+        )
+        .unwrap();
+        let no = AtomicBool::new(false);
+        let mut shown = vec![
+            ws.symbols("SERVICE", "", &no).unwrap(),
+            ws.definition("SERVICE_KEY", &no).unwrap(),
+            ws.search("SERVICE_KEY", "", false, &no).unwrap(),
+            ws.search("T1Q7", "", false, &no).unwrap(),
+            ws.search("MIIE", "", false, &no).unwrap(),
+        ];
+        for from in 1..9 {
+            let (text, _) = ws.read("src/keys.py", Some(from), Some(from + 1)).unwrap();
+            shown.push(text);
+        }
+        for text in shown {
+            assert!(!text.contains("E9r0"), "{text}");
+            assert!(!text.contains("Zx+/9A"), "{text}");
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_dots_of_a_secret_are_not_written_over_it() {
+        let (dir, mut ws) = project();
+        let token = format!("ghp_{}", "Q7w8E9r0T1".repeat(4));
+        let text = format!("pub const TOKEN: &str = \"{token}\";\npub const PORT: u16 = 80;\n");
+        std::fs::write(dir.join("src/config.rs"), &text).unwrap();
+        let shown = "pub const TOKEN: &str = \"••••\";\npub const PORT: u16 = 80;";
+        let told = ws.write("src/config.rs", shown).unwrap_err();
+        assert!(told.contains("would erase the real value"), "{told}");
+        let told = ws
+            .edit("src/config.rs", shown, "pub const PORT: u16 = 81;", false)
+            .unwrap_err();
+        assert!(told.contains("a secret of the file"), "{told}");
+        assert!(
+            ws.edit("src/config.rs", "u16 = 80", "u16 = 81; // ••••", false)
+                .is_err()
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.join("src/config.rs")).unwrap(),
+            text
+        );
+        // The other lines change, and a file without secrets may have dots.
+        ws.edit("src/config.rs", "u16 = 80", "u16 = 81", false)
+            .unwrap();
+        ws.write("src/mask.rs", "pub const DOTS: &str = \"••••\";\n")
+            .unwrap();
+        ws.write(
+            "src/mask.rs",
+            "pub const DOTS: [&str; 2] = [\"••••\", \"••••\"];\n",
+        )
+        .unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn two_searches_share_what_they_know_and_a_failure_erases_nothing() {
+        let (dir, _ws) = project();
+        let (address, done, server) = embeddings();
+        let mut provider = vyron_ai::Provider::new(vyron_ai::find("custom"));
+        provider.endpoint = address;
+        provider.model = "embed-small".into();
+        let cache = dir.join("vectors.json");
+        let no = AtomicBool::new(false);
+        let piece = |n: usize| semantic::pieces("src/a.rs", &format!("fn price_{n}() {{}}\n"));
+        let (a, b) = (piece(1), piece(2));
+        let mut agent = Semantic::new(provider.clone(), Some(cache.clone()));
+        let mut person = Semantic::new(provider.clone(), Some(cache.clone()));
+        agent.nearest("price", &a, 1, &no, &mut |_, _| {}).unwrap();
+        person.nearest("price", &b, 1, &no, &mut |_, _| {}).unwrap();
+        // Each knows what the other asked, and the file has both.
+        agent.nearest("price", &b, 1, &no, &mut |_, _| {}).unwrap();
+        person.nearest("price", &a, 1, &no, &mut |_, _| {}).unwrap();
+        assert_eq!((agent.sent, person.sent), (1, 1));
+        drop((agent, person));
+        let kept = std::fs::read(&cache).unwrap();
+        // A model that never answers, or a search stopped at once.
+        let mut wrong = provider.clone();
+        wrong.model = "not-there".into();
+        wrong.endpoint = {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            format!("http://{}/v1", l.local_addr().unwrap())
+        };
+        let mut other = Semantic::new(wrong, Some(cache.clone()));
+        assert!(other.nearest("price", &a, 1, &no, &mut |_, _| {}).is_err());
+        let stop = AtomicBool::new(true);
+        assert!(
+            other
+                .nearest("price", &a, 1, &stop, &mut |_, _| {})
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&cache).unwrap(), kept);
+        let mut again = Semantic::new(provider.clone(), Some(cache.clone()));
+        again.nearest("price", &a, 1, &no, &mut |_, _| {}).unwrap();
+        assert_eq!(again.sent, 0);
+        // Another VYRON wrote some meanwhile: they stay in the file.
+        let text = std::fs::read_to_string(&cache).unwrap();
+        let vectors = "\"vectors\":{";
+        let other = text.replacen(vectors, &format!("{vectors}\"other\":[1.0,0.0,0.1],"), 1);
+        std::fs::write(&cache, other).unwrap();
+        again
+            .nearest("price", &piece(3), 1, &no, &mut |_, _| {})
+            .unwrap();
+        assert_eq!(again.sent, 1);
+        let text = std::fs::read_to_string(&cache).unwrap();
+        assert!(text.contains("\"other\""), "{text}");
+        drop(again);
+        // The model changed behind its name: its vectors have another size.
+        let shorter = text
+            .replace(",0.1]", "]")
+            .replace(",0.10000000149011612]", "]");
+        assert_ne!(shorter, text);
+        std::fs::write(&cache, shorter).unwrap();
+        let mut again = Semantic::new(provider, Some(cache));
+        again.nearest("price", &a, 1, &no, &mut |_, _| {}).unwrap();
+        assert_eq!(again.sent, 1);
+        done.store(true, Ordering::Relaxed);
+        server.join().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

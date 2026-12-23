@@ -634,6 +634,9 @@ pub enum CommandId {
     ShowHotspots,
     /// Project health: what the tools found, in the order to deal with it.
     ShowProjectHealth,
+    /// Searches the project by meaning: a question in plain words finds the
+    /// code that answers it.
+    SearchByMeaning,
     /// Put back the lines of the last commit in place of the block at the caret.
     RevertChange,
     /// Stages the changed block under the caret only: the rest of the file stays out of the next commit.
@@ -848,7 +851,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 385] = [
+    pub const ALL: [CommandId; 386] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1138,6 +1141,7 @@ impl CommandId {
         CommandId::CompareModels,
         CommandId::ShowHotspots,
         CommandId::ShowProjectHealth,
+        CommandId::SearchByMeaning,
         CommandId::RevertChange,
         CommandId::StageChange,
         CommandId::GitRefresh,
@@ -1543,6 +1547,7 @@ impl CommandId {
             CommandId::CompareModels => "ai.compare_models",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::ShowProjectHealth => "project.health",
+            CommandId::SearchByMeaning => "project.search_by_meaning",
             CommandId::RevertChange => "git.revert_change",
             CommandId::StageChange => "git.stage_change",
             CommandId::GitRefresh => "git.refresh",

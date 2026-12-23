@@ -637,3 +637,75 @@ pub(crate) fn file_server(
     });
     (address, seen)
 }
+
+/// A server of embeddings on this machine, that knows two meanings (money,
+/// and people), in the words of the code and of the questions; and the
+/// texts it was sent, a list a request.
+pub(crate) fn embeddings_server() -> (String, std::sync::Arc<std::sync::Mutex<Vec<Vec<String>>>>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    std::thread::spawn(move || {
+        for socket in listener.incoming() {
+            let Ok(mut socket) = socket else { break };
+            let mut request = Vec::new();
+            let mut buf = [0u8; 8192];
+            let body = loop {
+                let n = socket.read(&mut buf).unwrap_or(0);
+                request.extend_from_slice(&buf[..n]);
+                let head = request.windows(4).position(|w| w == b"\r\n\r\n");
+                if let Some(end) = head {
+                    let length = String::from_utf8_lossy(&request[..end])
+                        .lines()
+                        .find_map(|l| {
+                            l.to_ascii_lowercase()
+                                .strip_prefix("content-length:")
+                                .and_then(|v| v.trim().parse::<usize>().ok())
+                        })
+                        .unwrap_or(0);
+                    if n == 0 || request.len() >= end + 4 + length {
+                        break request[end + 4..].to_vec();
+                    }
+                }
+                if n == 0 {
+                    break Vec::new();
+                }
+            };
+            let reply = if request.starts_with(b"GET ") {
+                r#"{"data":[{"id":"tiny-chat"},{"id":"tiny-embed"}]}"#.to_owned()
+            } else {
+                let asked: serde_json::Value = serde_json::from_slice(&body).unwrap_or_default();
+                let texts: Vec<String> = asked["input"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|t| t.as_str().unwrap_or_default().to_owned())
+                    .collect();
+                let data: Vec<_> = texts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, text)| {
+                        let text = text.to_lowercase();
+                        let has =
+                            |words: &[&str]| f64::from(words.iter().any(|w| text.contains(w)));
+                        let money = has(&["cents", "price"]);
+                        let people = has(&["login", "come in"]);
+                        serde_json::json!({"index": i, "embedding": [money, people, 0.1]})
+                    })
+                    .collect();
+                log.lock().unwrap().push(texts);
+                serde_json::json!({ "data": data }).to_string()
+            };
+            let _ = socket.write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                    reply.len()
+                )
+                .as_bytes(),
+            );
+        }
+    });
+    (endpoint, seen)
+}

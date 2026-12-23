@@ -281,6 +281,8 @@ fn understand_tiles(
     }
     ui.add_space(4.0);
     let gap = 10.0;
+    ask_where(wb, ui, t, colors, width);
+    ui.add_space(gap);
     let columns = [4, 2]
         .into_iter()
         .find(|n| (width + gap) / *n as f32 - gap >= UNDERSTAND_TILE)
@@ -335,6 +337,51 @@ fn understand_tiles(
             }
         });
         ui.add_space(gap);
+    }
+}
+
+/// The search by meaning, as the field its window opens on.
+fn ask_where(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette, width: f32) {
+    let command = CommandId::SearchByMeaning;
+    let (rect, r) = ui.allocate_exact_size(vec2(width, 42.0), Sense::click());
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, t.command(command)));
+    let border = if r.hovered() {
+        mix(colors.border, colors.accent, 0.6)
+    } else {
+        colors.border
+    };
+    let painter = ui.painter_at(rect);
+    painter.rect(
+        rect,
+        12.0,
+        colors.surface,
+        Stroke::new(1.0, border),
+        egui::StrokeKind::Inside,
+    );
+    painter.text(
+        rect.left_center() + vec2(22.0, 0.0),
+        Align2::CENTER_CENTER,
+        icons::SEARCH,
+        FontId::proportional(15.0),
+        colors.accent,
+    );
+    let mut hint = egui::text::LayoutJob::simple_singleline(
+        t.un_meaning.to_owned(),
+        FontId::proportional(13.0),
+        colors.text_muted,
+    );
+    hint.wrap = egui::text::TextWrapping::truncate_at_width((width - 54.0).max(1.0));
+    let hint = painter.layout_job(hint);
+    painter.galley(
+        rect.left_center() + vec2(40.0, -hint.size().y / 2.0),
+        hint,
+        colors.text_muted,
+    );
+    let r = r
+        .on_hover_text(t.command(command))
+        .on_hover_cursor(egui::CursorIcon::PointingHand);
+    if r.clicked() {
+        wb.queue.push(command);
     }
 }
 

@@ -2,11 +2,21 @@
 
 [English](../en/understand-a-project.md) · **Français** · [Español](../es/understand-a-project.md) · [Tous les guides](../../../README.fr.md#guides)
 
-Ces outils lisent le projet sur votre ordinateur. L'accueil d'un projet ouvert commence par sa santé et ouvre en un clic *Hotspots*, *Knowledge Map*, *Project Memory* et l'agent. Le menu *Comprendre* réunit toutes ces vues ; celles marquées *Outils* sont dans le menu voisin, et la palette les connaît toutes.
+Ces outils lisent le projet sur votre ordinateur. L'accueil d'un projet ouvert commence par sa santé et ouvre en un clic la recherche par le sens, *Hotspots*, *Knowledge Map*, *Project Memory* et l'agent. Le menu *Comprendre* réunit toutes ces vues ; celles marquées *Outils* sont dans le menu voisin, et la palette les connaît toutes.
 
 ## Par où commencer
 
 *Comprendre › Santé du projet* résume tout, dans l'ordre où le traiter : des secrets laissés dans le code, des dépendances avec une faille connue, des tests en échec, des fichiers que plus personne de présent ne connaît… Chaque étape nomme ses fichiers, ouvre son outil, et une note de A à E résume l'ensemble.
+
+## Demander où se trouve quelque chose
+
+*Comprendre › Recherche par le sens*, ou la barre sous la santé du projet : posez une question avec vos mots, comme « Où calcule-t-on le prix d'une commande ? ». VYRON montre les extraits de code les plus proches par le sens, même s'ils n'emploient aucun de ces mots, et un clic ouvre le fichier à la bonne ligne.
+
+Cette recherche a besoin d'un modèle de vectorisation (*embeddings*), que vous choisissez la première fois. Avec [Ollama](https://ollama.com) sur votre ordinateur, `ollama pull embeddinggemma` le télécharge et votre code n'en sort pas. Chez un autre fournisseur, la fenêtre dit à quelle adresse partent les extraits. Dans tous les cas, les fichiers privés (`.env`, clés) sont laissés de côté et les secrets reconnus sont masqués. La première question fait lire tout le projet au modèle ; les suivantes, seulement ce qui a changé.
+
+Les 4 000 premiers extraits sont lus, soit au plus 120 000 lignes. Dans un projet plus grand, indiquez un dossier dans le champ *Dans le dossier*.
+
+L'agent se sert du même modèle quand il cherche dans le projet. Pour l'arrêter, pour lui comme pour vous : *Changer de modèle*, puis *Ne plus utiliser de modèle*.
 
 ## Le code et son histoire
 
