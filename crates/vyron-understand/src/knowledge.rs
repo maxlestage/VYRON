@@ -183,8 +183,8 @@ pub fn decay(age: i64) -> f64 {
 /// Builds the map from the commits (paths relative to the repository),
 /// the files of code (relative to the project), where the project is in
 /// the repository (`prefix`), and the time now.
-pub fn build(
-    contributions: &[Contribution],
+pub fn build<'a>(
+    contributions: impl IntoIterator<Item = &'a Contribution>,
     files: Vec<(PathBuf, usize)>,
     prefix: &Path,
     now: i64,

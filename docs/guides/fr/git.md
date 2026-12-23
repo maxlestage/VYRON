@@ -14,6 +14,19 @@ VYRON utilise le `git` de votre ordinateur, avec vos identifiants. Un dossier sa
 
 `Ctrl+Maj+G` ouvre la vue Git : `+` indexe, `−` retire de l'index. Écrivez le message, `Ctrl+Entrée` valide. Le bouton ✦ à côté de *Valider* écrit le message avec l'IA, dans le style de vos derniers commits.
 
+## Comprendre un changement
+
+En haut des modifications, dépliez *Comprendre ce changement* (ou *Comprendre › Git : comprendre ce changement*). Avant de valider, VYRON y dit :
+
+- ce que deviendrait la note de *Santé du projet*, et ce qui la fait bouger ;
+- les secrets que vous alliez valider, avec leur ligne ;
+- les fichiers à regarder de près : ceux qui changent souvent, ceux que plus personne de présent ne connaît, ceux qu'une autre personne connaît surtout, et à qui demander une relecture ;
+- les tests trouvés pour chaque fichier de code.
+
+Si vous avez indexé des modifications, elles seules sont lues. *Depuis main* dit la même chose de tous les commits de votre branche.
+
+Les tests sont trouvés en lisant le code : ceux qui importent le fichier ou portent son nom. VYRON ne mesure pas quelles lignes ils exécutent. La première lecture parcourt tout l'historique et prend quelques secondes dans un grand dépôt ; rien n'est envoyé.
+
 ## Branches et synchronisation
 
 Un clic sur la branche dans la barre d'état liste les branches ; tapez un nouveau nom pour en créer une. Récupérer, tirer et pousser sont en tête de la vue Git.

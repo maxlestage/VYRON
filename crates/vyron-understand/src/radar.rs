@@ -82,7 +82,7 @@ const NEVER_READ: &[&str] = &[
 ];
 
 /// The largest file read.
-const LARGEST: u64 = 1024 * 1024;
+pub(crate) const LARGEST: u64 = 1024 * 1024;
 /// The most files read.
 const MOST_FILES: usize = 30_000;
 /// The most files whose lines Git is asked about.
@@ -148,6 +148,16 @@ pub fn marker_in(line: &str) -> Option<(Kind, String)> {
 /// Reads the project in `root`: its notes and its secrets, and, through
 /// Git, the age of each note. Blocks: run it on a thread.
 pub fn scan(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Radar {
+    let mut radar = read(root, exclude, cancel);
+    if let Some(repo) = vyron_git::Repo::discover(root) {
+        ages(&repo, root, &mut radar.markers, cancel);
+    }
+    radar
+}
+
+/// Reads the project in `root` as [`scan`] does, without the age of its
+/// notes: asking Git for it is most of the time of a scan. Blocks.
+pub fn read(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Radar {
     let (files, mut cut) = vyron_filesystem::project::list_files(root, exclude, cancel);
     let mut radar = Radar::default();
     if files.len() > MOST_FILES {
@@ -157,10 +167,7 @@ pub fn scan(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Radar {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
-        if rel
-            .components()
-            .any(|c| NEVER_READ.contains(&c.as_os_str().to_string_lossy().as_ref()))
-        {
+        if never_read(rel) {
             continue;
         }
         let path = root.join(rel);
@@ -170,48 +177,14 @@ pub fn scan(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Radar {
         let Ok(bytes) = std::fs::read(&path) else {
             continue;
         };
-        if bytes.contains(&0) {
-            continue; // Not a text.
-        }
-        let text = String::from_utf8_lossy(&bytes);
-        radar.files += 1;
-        let lock = is_lock_file(rel);
-        let test_file = secrets::is_test_path(rel);
-        let rust = rel.extension().is_some_and(|e| e == "rs");
-        // The tests of a Rust file: from its `#[cfg(test)]` on.
-        let mut in_tests = false;
-        for (n, line) in text.lines().enumerate() {
-            if rust && line.trim_start().starts_with("#[cfg(test)]") {
-                in_tests = true;
-            }
-            if line.len() > 2_000 {
-                continue; // Minified: not written by hand.
-            }
-            if !lock && let Some((kind, note)) = marker_in(line) {
-                radar.markers.push(Marker {
-                    kind,
-                    text: note,
-                    file: rel.clone(),
-                    line: n,
-                    author: None,
-                    time: None,
-                });
-            }
-            if !lock {
-                for found in secrets::find(line) {
-                    radar.secrets.push(Secret {
-                        file: rel.clone(),
-                        line: n,
-                        in_test: test_file || in_tests,
-                        ..found
-                    });
-                }
-            }
+        if let Some((markers, secrets)) = read_file(rel, &bytes) {
+            radar.files += 1;
+            radar.markers.extend(markers);
+            radar.secrets.extend(secrets);
         }
     }
     radar.cut = cut;
     if let Some(repo) = vyron_git::Repo::discover(root) {
-        ages(&repo, root, &mut radar.markers, cancel);
         let tracked = repo.tracked();
         let prefix = crate::inside(root, repo.root());
         for s in &mut radar.secrets {
@@ -219,6 +192,59 @@ pub fn scan(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Radar {
         }
     }
     radar
+}
+
+/// Whether a file is in a folder written by tools.
+fn never_read(rel: &Path) -> bool {
+    rel.components()
+        .any(|c| NEVER_READ.contains(&c.as_os_str().to_string_lossy().as_ref()))
+}
+
+/// The notes and the secrets of the file `rel`, whose content is `bytes`;
+/// `None` for one that is not read: not a text, too large, written by
+/// tools.
+pub(crate) fn read_file(rel: &Path, bytes: &[u8]) -> Option<(Vec<Marker>, Vec<Secret>)> {
+    if never_read(rel) || bytes.len() as u64 > LARGEST || bytes.contains(&0) {
+        return None;
+    }
+    let (mut markers, mut found) = (Vec::new(), Vec::new());
+    // Lock files are written by tools, and full of hashes.
+    if is_lock_file(rel) {
+        return Some((markers, found));
+    }
+    let text = String::from_utf8_lossy(bytes);
+    let test_file = secrets::is_test_path(rel);
+    let rust = rel.extension().is_some_and(|e| e == "rs");
+    // The tests of a Rust file: from its `#[cfg(test)]` on.
+    let mut in_tests = false;
+    for (n, line) in text.lines().enumerate() {
+        if rust && line.trim_start().starts_with("#[cfg(test)]") {
+            in_tests = true;
+        }
+        if line.len() > 2_000 {
+            continue; // Minified: not written by hand.
+        }
+        if let Some((kind, note)) = marker_in(line) {
+            markers.push(Marker {
+                kind,
+                text: note,
+                file: rel.to_path_buf(),
+                line: n,
+                author: None,
+                time: None,
+            });
+        }
+        for mut secret in secrets::find(line) {
+            secrets::mark_key(&mut secret, line, text.lines().skip(n + 1));
+            found.push(Secret {
+                file: rel.to_path_buf(),
+                line: n,
+                in_test: test_file || in_tests,
+                ..secret
+            });
+        }
+    }
+    Some((markers, found))
 }
 
 /// Lock files are written by tools, and full of hashes.

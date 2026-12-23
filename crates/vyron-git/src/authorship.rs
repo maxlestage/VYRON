@@ -50,10 +50,22 @@ pub fn parse(text: &str) -> Vec<Contribution> {
         .collect()
 }
 
+/// The name and the e-mail of `Nora Petit <nora@example.com>`.
+pub(crate) fn person(text: &str) -> Option<(String, String)> {
+    let (name, rest) = text.trim().split_once('<')?;
+    let email = rest.strip_suffix('>')?;
+    Some((name.trim().to_owned(), email.trim().to_owned()))
+}
+
 impl Repo {
     /// The commits of the branch checked out, the newest first, at most
     /// `limit`, merges left out: who changed how many lines of what.
     pub fn contributions(&self, limit: usize) -> Result<Vec<Contribution>, GitError> {
+        self.contributions_of(&[&format!("-n{limit}")])
+    }
+
+    /// The same for the commits `which` asks for.
+    pub(crate) fn contributions_of(&self, which: &[&str]) -> Result<Vec<Contribution>, GitError> {
         let mut c = self.command();
         c.args([
             "-c",
@@ -64,8 +76,8 @@ impl Repo {
             "--no-color",
             "--numstat",
             "--format=%x1e%aN%x1f%aE%x1f%at",
-            &format!("-n{limit}"),
-        ]);
+        ])
+        .args(which);
         let out = run(c)?;
         Ok(parse(&String::from_utf8_lossy(&out.stdout)))
     }

@@ -634,6 +634,9 @@ pub enum CommandId {
     ShowHotspots,
     /// Project health: what the tools found, in the order to deal with it.
     ShowProjectHealth,
+    /// Shows what the next commit, or the branch, touches, and what the
+    /// score of the project would become.
+    UnderstandChange,
     /// Searches the project by meaning: a question in plain words finds the
     /// code that answers it.
     SearchByMeaning,
@@ -851,7 +854,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 386] = [
+    pub const ALL: [CommandId; 387] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1141,6 +1144,7 @@ impl CommandId {
         CommandId::CompareModels,
         CommandId::ShowHotspots,
         CommandId::ShowProjectHealth,
+        CommandId::UnderstandChange,
         CommandId::SearchByMeaning,
         CommandId::RevertChange,
         CommandId::StageChange,
@@ -1547,6 +1551,7 @@ impl CommandId {
             CommandId::CompareModels => "ai.compare_models",
             CommandId::ShowHotspots => "project.hotspots",
             CommandId::ShowProjectHealth => "project.health",
+            CommandId::UnderstandChange => "git.understand_change",
             CommandId::SearchByMeaning => "project.search_by_meaning",
             CommandId::RevertChange => "git.revert_change",
             CommandId::StageChange => "git.stage_change",

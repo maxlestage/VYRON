@@ -12,6 +12,8 @@ VYRON garde la note de chaque jour où le projet est ouvert, sur votre ordinateu
 
 La fenêtre signale aussi les points chauds qui se dégradent, par rapport à un mois plus tôt (ou au premier jour connu, s'il a au moins une semaine). Un fichier y figure quand deux de ces trois signes sont réunis : il change plus souvent, il a grossi, ou des personnes qui y ont écrit ne sont plus là. Un message le dit une fois, le jour où VYRON le découvre. Se dégrader ne retire pas de points en soi.
 
+Avant de valider, la vue Git dit la même chose de votre seul changement, et ce que la note deviendrait : voir [Comprendre un changement](git.md#comprendre-un-changement).
+
 ## Demander où se trouve quelque chose
 
 *Comprendre › Recherche par le sens*, ou la barre sous la santé du projet : posez une question avec vos mots, comme « Où calcule-t-on le prix d'une commande ? ». VYRON montre les extraits de code les plus proches par le sens, même s'ils n'emploient aucun de ces mots, et un clic ouvre le fichier à la bonne ligne.

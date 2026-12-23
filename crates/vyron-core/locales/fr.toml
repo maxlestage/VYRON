@@ -298,6 +298,7 @@ commands = [
     "IA : comparer des modèles",
     "Hotspots : la carte de chaleur du code",
     "Projet : santé du projet",
+    "Git : comprendre ce changement",
     "Recherche par le sens : demander où se trouve quelque chose",
     "Git : annuler le changement sous le curseur",
     "Git : indexer le changement sous le curseur",
@@ -3453,6 +3454,35 @@ mc_fastest = "le plus rapide"
 mc_cheapest = "le moins cher"
 mc_use = "Utiliser ce modèle"
 mc_using = "L'assistant utilise maintenant {}."
+gc_title = "Comprendre ce changement"
+gc_help = "Les points chauds touchés, le code que plus personne ne connaît, les tests de chaque fichier, et ce que deviendrait la note du projet. Tout est lu sur votre ordinateur."
+gc_reading = "Lecture du changement…"
+gc_reading_first = "Lecture du changement et de tout l'historique : quelques secondes la première fois…"
+gc_nothing = "Rien à comprendre : aucun fichier ne change ici."
+gc_commit = "Prochaine validation"
+gc_branch = "Depuis {}"
+gc_branch_help = "Commits propres à cette branche : {} (depuis qu'elle a quitté {})"
+gc_count = "Fichiers : {} · +{} −{}"
+gc_cut = "Changement très grand : seuls les {} premiers fichiers sont lus."
+gc_score = "Note du projet"
+gc_score_same = "La note ne change pas."
+gc_score_help = "La note de « Santé du projet », sans puis avec ce changement ; ce qui n'en fait pas partie et n'est pas validé n'y compte pas. Les dépendances et le dernier lancement des tests comptent comme aujourd'hui dans les deux cas."
+gc_secrets = "Secrets ajoutés : {}"
+gc_secrets_do = "Retirez-les avant de valider : une fois dans Git, ils restent dans son historique."
+gc_maybe = "à vérifier"
+gc_gone = "supprimé"
+gc_hot = "Point chaud : {} commits en 90 jours, {} lignes"
+gc_alone = "Connu surtout de {} : demandez-lui une relecture"
+gc_lost = "Plus personne de présent ne le connaît (écrit par {})"
+gc_no_test = "Aucun test trouvé"
+gc_tests = "Tests : {}"
+gc_own_tests = "dans le fichier"
+gc_tests_help = "Trouvés en lisant le code : les tests qui importent ce fichier ou portent son nom ; en Go, ceux du même dossier. VYRON ne mesure pas quelles lignes ils exécutent."
+gc_quiet = "Fichiers de code sans rien à signaler : {}"
+gc_others = "Autres fichiers (textes, données, images) : {}"
+gc_outside = "Fichiers non lus ici, hors de ce dossier ou masqués : {}"
+gc_all = "Tout afficher ({})"
+gc_less = "Afficher moins"
 ph_title = "Santé du projet"
 ph_intro = "Ce que Code Radar, Hotspots, Knowledge Map, le Dependency Guardian et Test Radar ont trouvé, dans l'ordre où le traiter."
 ph_reading = "Lecture du projet…"

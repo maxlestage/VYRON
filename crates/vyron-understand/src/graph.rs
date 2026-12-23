@@ -256,8 +256,64 @@ fn first_existing(
 
 // ── Rust ────────────────────────────────────────────────────────────────
 
-/// The crates of the project: their name (with `_`) → their `src`.
-fn rust_crates(root: &Path) -> HashMap<String, PathBuf> {
+/// A crate of the project.
+struct Crate {
+    /// Its `src`, relative to the root.
+    src: PathBuf,
+    /// The names its root gives of other files (`pub use cart::Cart;`),
+    /// each with its path.
+    given: HashMap<String, Vec<String>>,
+}
+
+impl Crate {
+    fn read(root: &Path, src: PathBuf) -> Crate {
+        let text = std::fs::read_to_string(root.join(&src).join("lib.rs")).unwrap_or_default();
+        let mut given = HashMap::new();
+        for c in RUST_USE.captures_iter(&text) {
+            if !c[0].trim_start().starts_with("pub use") {
+                continue;
+            }
+            for (path, name) in expand_named(&c[1]) {
+                let path: Vec<String> = path
+                    .split("::")
+                    .map(|s| s.trim().to_owned())
+                    .skip_while(|s| s == "crate" || s == "self")
+                    .collect();
+                given.insert(name, path);
+            }
+        }
+        Crate { src, given }
+    }
+}
+
+/// The files `segments` names, in another crate of the project: the file
+/// of the module, or the one its root takes the name from.
+fn from_crate(
+    segments: &[String],
+    crates: &HashMap<String, Crate>,
+    set: &HashSet<&Path>,
+) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let Some(found) = segments.first().and_then(|name| crates.get(name)) else {
+        return out;
+    };
+    let rest = &segments[1..];
+    let file = rust_file(&found.src, rest, set);
+    let is_root = file.as_deref() == Some(&*found.src.join("lib.rs"));
+    if is_root && let Some(path) = rest.first().and_then(|name| found.given.get(name)) {
+        // One more crate at most: what it gives comes from it.
+        let (src, path) = match path.first().and_then(|name| crates.get(name)) {
+            Some(other) => (&other.src, &path[1..]),
+            None => (&found.src, &path[..]),
+        };
+        out.extend(rust_file(src, path, set).filter(|f| Some(f) != file.as_ref()));
+    }
+    out.extend(file);
+    out
+}
+
+/// The crates of the project, by their name (with `_`).
+fn rust_crates(root: &Path) -> HashMap<String, Crate> {
     let mut out = HashMap::new();
     let mut dirs = vec![(PathBuf::new(), 0)];
     while let Some((dir, depth)) = dirs.pop() {
@@ -272,7 +328,7 @@ fn rust_crates(root: &Path) -> HashMap<String, PathBuf> {
                     && let Some(v) = v.trim_start().strip_prefix('=')
                 {
                     let name = v.trim().trim_matches('"').replace('-', "_");
-                    out.insert(name, dir.join("src"));
+                    out.insert(name, Crate::read(root, dir.join("src")));
                     break;
                 }
             }
@@ -335,9 +391,22 @@ fn rust_file(src: &Path, path: &[String], set: &HashSet<&Path>) -> Option<PathBu
 
 /// `a::{b, c::{d, e}}` → `a::b`, `a::c::d`, `a::c::e`.
 fn expand(tree: &str) -> Vec<String> {
+    expand_named(tree)
+        .into_iter()
+        .map(|(path, _)| path)
+        .collect()
+}
+
+/// The same, each path with the name it is given: `a::b as c` → `a::b`,
+/// `c`.
+fn expand_named(tree: &str) -> Vec<(String, String)> {
     let tree = tree.trim();
     let Some(open) = tree.find('{') else {
-        return vec![tree.split(" as ").next().unwrap_or(tree).trim().to_owned()];
+        let (path, name) = match tree.split_once(" as ") {
+            Some((path, name)) => (path.trim(), name.trim()),
+            None => (tree, tree.rsplit("::").next().unwrap_or(tree)),
+        };
+        return vec![(path.to_owned(), name.to_owned())];
     };
     let prefix = tree[..open].trim_end_matches("::").trim();
     let inner = tree[open + 1..].trim_end().trim_end_matches('}');
@@ -358,14 +427,20 @@ fn expand(tree: &str) -> Vec<String> {
     parts
         .into_iter()
         .filter(|p| !p.trim().is_empty())
-        .flat_map(expand)
-        .map(|p| {
+        .flat_map(expand_named)
+        .map(|(p, name)| {
             if p == "self" {
-                prefix.to_owned()
+                let last = prefix.rsplit("::").next().unwrap_or(prefix);
+                let name = if name == "self" {
+                    last.to_owned()
+                } else {
+                    name
+                };
+                (prefix.to_owned(), name)
             } else if prefix.is_empty() {
-                p
+                (p, name)
             } else {
-                format!("{prefix}::{p}")
+                (format!("{prefix}::{p}"), name)
             }
         })
         .collect()
@@ -381,12 +456,12 @@ static RUST_USE: LazyLock<Regex> = LazyLock::new(|| {
 fn rust_uses(
     rel: &Path,
     text: &str,
-    crates: &HashMap<String, PathBuf>,
+    crates: &HashMap<String, Crate>,
     set: &HashSet<&Path>,
 ) -> Vec<PathBuf> {
-    let Some((src, module)) = rust_module(rel) else {
-        return Vec::new();
-    };
+    // A test or an example is outside of the `src` of its crate: there,
+    // `crate` is the file itself, and only the other crates are followed.
+    let (src, module) = rust_module(rel).unzip();
     let mut out = Vec::new();
     // `mod x;`: a file next to this one, or in its folder.
     let dir = rel.parent().unwrap_or(Path::new(""));
@@ -416,6 +491,14 @@ fn rust_uses(
             let Some(first) = segments.first() else {
                 continue;
             };
+            let own = matches!(first.as_str(), "crate" | "self" | "super");
+            if !own {
+                out.extend(from_crate(&segments, crates, set));
+                continue;
+            }
+            let (Some(src), Some(module)) = (&src, &module) else {
+                continue;
+            };
             let (base, rest): (PathBuf, Vec<String>) = match first.as_str() {
                 "crate" => (src.clone(), segments[1..].to_vec()),
                 "self" => (
@@ -426,7 +509,7 @@ fn rust_uses(
                         .chain(segments[1..].iter().cloned())
                         .collect(),
                 ),
-                "super" => {
+                _ => {
                     let mut m = module.clone();
                     let mut rest = &segments[..];
                     while rest.first().is_some_and(|s| s == "super") {
@@ -438,10 +521,6 @@ fn rust_uses(
                         m.into_iter().chain(rest.iter().cloned()).collect(),
                     )
                 }
-                name => match crates.get(name) {
-                    Some(other) => (other.clone(), segments[1..].to_vec()),
-                    None => continue,
-                },
             };
             if let Some(f) = rust_file(&base, &rest, set) {
                 out.push(f);
@@ -707,6 +786,42 @@ mod tests {
             ]
         );
         assert_eq!(expand("std::io"), ["std::io"]);
+    }
+
+    #[test]
+    fn the_tests_of_a_rust_crate_use_its_files() {
+        let root = project(&[
+            ("core/Cargo.toml", "[package]\nname = \"my-core\"\n"),
+            (
+                "core/src/lib.rs",
+                "mod cart;\npub mod text;\npub use cart::{Cart, total as sum};\n",
+            ),
+            ("core/src/cart.rs", "pub struct Cart;\n"),
+            ("core/src/text.rs", "pub fn plain() {}\n"),
+            ("core/tests/cart.rs", "use my_core::{Cart, sum};\n"),
+            (
+                "core/tests/all/main.rs",
+                "mod common;\nuse my_core::text;\n",
+            ),
+            ("core/tests/all/common.rs", "use crate::other;\n"),
+            ("app/Cargo.toml", "[package]\nname = \"app\"\n"),
+            ("app/src/lib.rs", "pub use my_core::text as words;\n"),
+            ("app/examples/show.rs", "use app::words;\n"),
+        ]);
+        let g = build(&root, &Exclude::default(), &AtomicBool::new(false));
+        // By the name the root of the crate gives, and by the module.
+        assert!(has(&g, "core/tests/cart.rs", "core/src/cart.rs"));
+        assert!(has(&g, "core/tests/cart.rs", "core/src/lib.rs"));
+        assert!(has(&g, "core/tests/all/main.rs", "core/src/text.rs"));
+        assert!(has(
+            &g,
+            "core/tests/all/main.rs",
+            "core/tests/all/common.rs"
+        ));
+        assert!(!has(&g, "core/tests/all/main.rs", "core/src/cart.rs"));
+        // What a crate gives of another comes from it.
+        assert!(has(&g, "app/examples/show.rs", "core/src/text.rs"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -807,3 +807,326 @@ fn a_folder_not_trusted_runs_nothing_until_it_is() {
     assert_eq!(in_git(&h), Some(true));
     assert_eq!(h.query_all_by_label_contains("Read without Git").count(), 0);
 }
+
+/// A shop in Git: `src/old.rs`, written by Bob who is gone; `src/cart.rs`,
+/// which changes often, and its test. None when there is no git here.
+fn shop_of_a_team(name: &str) -> Option<std::path::PathBuf> {
+    let dir = std::fs::canonicalize(temp(name)).unwrap();
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::create_dir_all(dir.join("tests")).unwrap();
+    git_as(&dir, "Nora Petit", 0, &["init", "-q", "-b", "main"])?;
+    git_as(
+        &dir,
+        "Nora Petit",
+        0,
+        &["config", "user.name", "Nora Petit"],
+    )?;
+    git_as(
+        &dir,
+        "Nora Petit",
+        0,
+        &["config", "user.email", "nora@example.com"],
+    )?;
+    let commit = |who: &str, ago: u64| {
+        git_as(&dir, who, ago, &["add", "-A"]).unwrap();
+        git_as(&dir, who, ago, &["commit", "-q", "-m", "Work on the shop"]).unwrap();
+    };
+    std::fs::write(dir.join("src/old.rs"), "fn old() {}\n".repeat(80)).unwrap();
+    commit("Bob", 400);
+    std::fs::write(dir.join("tests/cart_test.rs"), "fn test() {}\n").unwrap();
+    for i in 0..6 {
+        std::fs::write(dir.join("src/cart.rs"), "fn cart() {}\n".repeat(90 + i)).unwrap();
+        commit("Nora Petit", 20 - i as u64);
+    }
+    Some(dir)
+}
+
+/// Runs git in `dir`, `ago` days ago, signed by `who`.
+fn git_as(dir: &std::path::Path, who: &str, ago: u64, args: &[&str]) -> Option<String> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let date = format!("{} +0000", now - ago * 86_400);
+    let first = who.split(' ').next().unwrap().to_lowercase();
+    let email = format!("{first}@example.com");
+    std::process::Command::new("git")
+        .current_dir(dir)
+        .args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"])
+        .args(args)
+        .env("GIT_AUTHOR_NAME", who)
+        .env("GIT_AUTHOR_EMAIL", &email)
+        .env("GIT_AUTHOR_DATE", &date)
+        .env("GIT_COMMITTER_NAME", who)
+        .env("GIT_COMMITTER_EMAIL", &email)
+        .env("GIT_COMMITTER_DATE", &date)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+}
+
+#[test]
+fn the_git_view_understands_the_next_commit_then_the_branch() {
+    let Some(dir) = shop_of_a_team("change") else {
+        return; // No git here.
+    };
+    git_as(&dir, "Nora Petit", 0, &["switch", "-q", "-c", "basket"]).unwrap();
+    std::fs::write(dir.join("src/new.rs"), "fn new() {}\n").unwrap();
+    git_as(&dir, "Nora Petit", 0, &["add", "-A"]).unwrap();
+    git_as(&dir, "Nora Petit", 0, &["commit", "-q", "-m", "New"]).unwrap();
+
+    std::fs::write(dir.join("src/old.rs"), "fn old() {}\n".repeat(82)).unwrap();
+    std::fs::write(dir.join("src/cart.rs"), "fn cart() {}\n".repeat(99)).unwrap();
+    let token = format!("ghp_{}", "Zq8XwL2mKv9RtYb4NcJd7HfPs1GaUe5Ti0Ox");
+    std::fs::write(dir.join("src/pay.rs"), format!("let t = \"{token}\";\n")).unwrap();
+    std::fs::write(dir.join("NOTES.md"), "Notes\n").unwrap();
+
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowGit);
+    h.run();
+    settle(&mut h);
+    // Folded, nothing is read.
+    let title = "Understand this change";
+    h.get_by_label(title);
+    assert!(h.state().git.change.change().is_none());
+    h.get_by_label(title).click();
+    h.run();
+    settle(&mut h);
+    h.run();
+    h.get_by_label("Files: 4 · +8 −0");
+    h.get_by_label_contains("Nobody still around knows it (written by Bob)");
+    h.get_by_label("Hot spot: 6 commits in 90 days, 99 lines");
+    h.get_by_label("Tests: cart_test.rs");
+    h.get_by_label("Secrets added: 1");
+    h.get_by_label("Other files (texts, data, images): 1");
+    assert!(h.query_by_label_contains(&token).is_none());
+    // What the screen of the health says once committed.
+    let change = h.state().git.change.change().unwrap();
+    let (before, after) = (change.before.score, change.after.score);
+    assert_eq!(before, after + 25);
+    h.get_by_label("−25  Secrets in the code: 1");
+
+    // The branch: its own commit, not what is not committed.
+    h.get_by_label("Since main").click();
+    h.run();
+    settle(&mut h);
+    h.run();
+    h.get_by_label("Files: 1 · +1 −0");
+    h.get_by_label("The score does not change.");
+    h.get_by_label("Next commit").click();
+    h.run();
+    settle(&mut h);
+    h.run();
+
+    // A click opens the line of the secret.
+    h.get_by_label("src/pay.rs:1").click();
+    h.run();
+    settle(&mut h);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.path.as_ref().unwrap().ends_with("pay.rs"));
+
+    // The file changed again: read again by itself.
+    std::fs::write(dir.join("src/pay.rs"), "let t = env();\n").unwrap();
+    h.state_mut().run(CommandId::GitRefresh);
+    settle(&mut h);
+    h.run();
+    settle(&mut h);
+    h.run();
+    assert!(h.query_by_label("Secrets added: 1").is_none());
+    let change = h.state().git.change.change().unwrap();
+    assert_eq!(change.after.score, change.before.score);
+
+    // Committed, only the branch is left to understand.
+    h.state_mut().run(CommandId::GitStageAll);
+    settle(&mut h);
+    git_as(&dir, "Nora Petit", 0, &["commit", "-q", "-m", "All"]).unwrap();
+    h.state_mut().run(CommandId::GitRefresh);
+    settle(&mut h);
+    h.run();
+    settle(&mut h);
+    h.run();
+    h.get_by_label("Since main");
+    h.get_by_label("Files: 5 · +9 −0");
+}
+
+#[test]
+fn a_change_is_understood_from_the_menu_even_with_nothing_changed() {
+    let Some(dir) = shop_of_a_team("change-none") else {
+        return; // No git here.
+    };
+    let mut h = harness(Options::default(), vec![Some(dir)]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::UnderstandChange);
+    h.run();
+    settle(&mut h);
+    h.run();
+    settle(&mut h);
+    h.run();
+    h.get_by_label_contains("Nothing to understand");
+}
+
+/// The section unfolded on `dir`, read.
+fn understood(dir: &std::path::Path) -> Harness<'static, Workbench> {
+    let mut h = harness(Options::default(), vec![Some(dir.to_path_buf())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::UnderstandChange);
+    read_again(&mut h);
+    h
+}
+
+fn read_again(h: &mut Harness<'static, Workbench>) {
+    for _ in 0..3 {
+        h.run();
+        settle(h);
+    }
+    h.run();
+}
+
+#[test]
+fn a_branch_merged_gives_the_next_commit_back() {
+    let Some(dir) = shop_of_a_team("change-merged") else {
+        return; // No git here.
+    };
+    git_as(&dir, "Nora Petit", 0, &["switch", "-q", "-c", "basket"]).unwrap();
+    std::fs::write(dir.join("src/new.rs"), "fn new() {}\n").unwrap();
+    git_as(&dir, "Nora Petit", 0, &["add", "-A"]).unwrap();
+    git_as(&dir, "Nora Petit", 0, &["commit", "-q", "-m", "New"]).unwrap();
+    std::fs::write(dir.join("src/cart.rs"), "fn cart() {}\n".repeat(99)).unwrap();
+    let mut h = understood(&dir);
+    h.get_by_label("Since main").click();
+    read_again(&mut h);
+    h.get_by_label("Files: 1 · +1 −0");
+    // Merged from elsewhere: nothing is left of the branch alone.
+    git_as(&dir, "Nora Petit", 0, &["branch", "-f", "main", "HEAD"]).unwrap();
+    h.state_mut().run(CommandId::GitRefresh);
+    read_again(&mut h);
+    assert!(h.query_by_label("Since main").is_none());
+    h.get_by_label("Files: 1 · +4 −0");
+    assert!(!h.state().git.change.branch);
+}
+
+#[test]
+fn a_change_is_read_again_when_the_tests_have_run() {
+    use vyron_understand::test_radar::{Outcome, Run, TestResult};
+    let Some(dir) = shop_of_a_team("change-tests") else {
+        return; // No git here.
+    };
+    std::fs::write(dir.join("src/cart.rs"), "fn cart() {}\n".repeat(99)).unwrap();
+    let mut h = understood(&dir);
+    let first = h.state().git.change.change().unwrap().clone();
+    // Nothing moved: not read once more.
+    h.run();
+    assert!(!h.state().git.change.reading());
+    h.state_mut().understand.test_radar.runs.push(Run {
+        at: 1_797_000_000,
+        results: vec![TestResult {
+            suite: "cart".into(),
+            name: "total".into(),
+            outcome: Outcome::Passed,
+            ms: None,
+            message: String::new(),
+        }],
+        ..Run::default()
+    });
+    h.run();
+    assert!(h.state().git.change.reading());
+    read_again(&mut h);
+    assert_eq!(h.state().git.change.change().unwrap().files, first.files);
+}
+
+#[test]
+fn coming_back_to_what_is_read_stops_the_other_reading() {
+    let Some(dir) = shop_of_a_team("change-back") else {
+        return; // No git here.
+    };
+    git_as(&dir, "Nora Petit", 0, &["switch", "-q", "-c", "basket"]).unwrap();
+    std::fs::write(dir.join("src/new.rs"), "fn new() {}\n").unwrap();
+    git_as(&dir, "Nora Petit", 0, &["add", "-A"]).unwrap();
+    git_as(&dir, "Nora Petit", 0, &["commit", "-q", "-m", "New"]).unwrap();
+    std::fs::write(dir.join("src/cart.rs"), "fn cart() {}\n".repeat(99)).unwrap();
+    let mut h = understood(&dir);
+    h.state_mut().git.change.branch = true;
+    h.step();
+    h.state_mut().git.change.branch = false;
+    h.step();
+    assert!(!h.state().git.change.reading());
+    h.get_by_label("Files: 1 · +4 −0");
+}
+
+#[test]
+fn a_change_outside_the_folder_opened_is_said() {
+    let Some(dir) = shop_of_a_team("change-outside") else {
+        return; // No git here.
+    };
+    std::fs::write(dir.join("src/cart.rs"), "fn cart() {}\n".repeat(99)).unwrap();
+    let h = understood(&dir.join("tests"));
+    h.get_by_label("Files not read here, outside this folder or hidden: 1");
+    assert!(h.query_by_label_contains("Nothing to understand").is_none());
+}
+
+#[test]
+fn a_change_does_not_widen_the_panel() {
+    let Some(dir) = shop_of_a_team("change-width") else {
+        return; // No git here.
+    };
+    std::fs::create_dir_all(dir.join("configuration")).unwrap();
+    // Only maybe a secret: a chip says it at the end of the line.
+    // Whatever the length of the name, one of them has no room for it.
+    let line = format!("{} = \"Zq8XwL2mKv9RtYb4\"\n", "password");
+    for n in 0..6 {
+        let file = format!("configuration/{}.py", "s".repeat(2 + n * 4));
+        std::fs::write(dir.join(file), &line).unwrap();
+    }
+    let mut h = harness(Options::default(), vec![Some(dir)]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowGit);
+    read_again(&mut h);
+    let title =
+        |h: &Harness<'_, Workbench>| h.get_by_label("Understand this change").rect().width();
+    let before = title(&h);
+    h.get_by_label("Understand this change").click();
+    read_again(&mut h);
+    assert_eq!(h.query_all_by_label("to check").count(), 6);
+    assert!((title(&h) - before).abs() < 12.0, "{before} {}", title(&h));
+}
+
+#[test]
+fn a_branch_that_cannot_be_read_says_why_and_leaves_a_way_back() {
+    let Some(dir) = shop_of_a_team("change-broken") else {
+        return; // No git here.
+    };
+    git_as(&dir, "Nora Petit", 0, &["switch", "-q", "-c", "basket"]).unwrap();
+    std::fs::write(dir.join("src/old.rs"), "fn old() {}\n".repeat(70)).unwrap();
+    git_as(
+        &dir,
+        "Nora Petit",
+        0,
+        &["commit", "-q", "-a", "-m", "Shorter"],
+    )
+    .unwrap();
+    std::fs::write(dir.join("src/cart.rs"), "fn cart() {}\n".repeat(99)).unwrap();
+    let mut h = understood(&dir);
+    // What the file was before the branch is lost.
+    let blob = git_as(&dir, "Nora Petit", 0, &["rev-parse", "main:src/old.rs"]).unwrap();
+    let object = dir.join(".git/objects").join(&blob[..2]).join(&blob[2..]);
+    let aside = dir.join("object");
+    std::fs::rename(&object, &aside).unwrap();
+    h.get_by_label("Since main").click();
+    read_again(&mut h);
+    assert!(h.query_by_label("Since main").is_none());
+    h.get_by_label("Next commit").click();
+    read_again(&mut h);
+    h.get_by_label("Since main").click();
+    read_again(&mut h);
+    // Back, it is read when asked again, with the button of the view too.
+    std::fs::rename(&aside, &object).unwrap();
+    h.state_mut().run(CommandId::GitRefresh);
+    read_again(&mut h);
+    h.get_by_label("Files: 1 · +0 −10");
+}

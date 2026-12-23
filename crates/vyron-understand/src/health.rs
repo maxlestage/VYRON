@@ -26,7 +26,7 @@ pub const MOST: usize = 5;
 /// The period of the hot spots, in days.
 pub const DAYS: u32 = 90;
 /// The commits in [`DAYS`] that make a file hot.
-const HOT_COMMITS: usize = 5;
+pub const HOT_COMMITS: usize = 5;
 /// A hot spot worth a step: this many commits in [`DAYS`]…
 const HOTTEST_COMMITS: usize = 10;
 /// … and this many lines.
@@ -339,7 +339,14 @@ pub fn assess(found: &Found) -> Health {
             .islands()
             .into_iter()
             .filter(|f| hot.contains(f.file.as_path()))
-            .map(|f| file(&f.file, vec![names(f)]))
+            // The one who knows it: the others wrote too little of it.
+            .map(|f| {
+                let owner = f.owner().and_then(|p| k.people.get(p));
+                file(
+                    &f.file,
+                    vec![owner.map_or(String::new(), |p| p.name.clone())],
+                )
+            })
             .collect();
         steps.extend(step(Kind::Islands, islands));
     }
@@ -424,7 +431,7 @@ pub fn scan(
     cancel: &AtomicBool,
 ) -> Health {
     let (radar, hotspots, knowledge, dependencies) = std::thread::scope(|s| {
-        let radar = s.spawn(|| crate::radar::scan(root, exclude, cancel));
+        let radar = s.spawn(|| crate::radar::read(root, exclude, cancel));
         let hotspots = s.spawn(|| crate::hotspots::scan(root, exclude, DAYS, cancel));
         let knowledge = s.spawn(|| crate::knowledge::scan(root, exclude, cancel));
         let dependencies = vyron_deps::scan::scan(root);
@@ -483,6 +490,7 @@ mod tests {
             line,
             column: 0,
             preview: "AKIA…".into(),
+            mark: 0,
             in_git,
             sure,
             in_test: false,
@@ -583,6 +591,16 @@ mod tests {
                 run(&[("total", Outcome::Failed), ("shipping", Outcome::Failed)]),
             ],
         }
+    }
+
+    #[test]
+    fn a_file_one_person_knows_names_that_person_only() {
+        // Léo wrote 20 lines of the 620 of the cart: Nora knows it.
+        let h = assess(&found());
+        let island = h.steps.iter().find(|s| s.kind == Kind::Islands).unwrap();
+        let text = format!("{:?}", island.items);
+        assert!(text.contains("Nora Petit"), "{text}");
+        assert!(!text.contains("Léo Martin"), "{text}");
     }
 
     #[test]

@@ -833,7 +833,12 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         ui.add_space(12.0);
         ScrollArea::vertical()
             .id_salt("vyron-git-stashes")
-            .show(ui, |ui| stashes(wb, ui, t, colors));
+            .show(ui, |ui| {
+                if !status.unborn {
+                    crate::git_change::section(wb, ui, &status, t, colors);
+                }
+                stashes(wb, ui, t, colors);
+            });
         return;
     }
 
@@ -841,6 +846,7 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
     ScrollArea::vertical()
         .id_salt("vyron-git-files")
         .show(ui, |ui| {
+            crate::git_change::section(wb, ui, &status, t, colors);
             if !staged.is_empty() {
                 ui.horizontal(|ui| {
                     section_title(ui, &format!("{}  {}", t.git_staged, staged.len()), colors);
@@ -1445,7 +1451,7 @@ pub fn header_actions(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
         return;
     }
     if small_button(ui, icons::REFRESH, t.git_refresh, colors) {
-        wb.git_refresh();
+        wb.queue.push(CommandId::GitRefresh);
     }
     for (icon, command) in [
         (ARROW_UP, CommandId::GitPush),

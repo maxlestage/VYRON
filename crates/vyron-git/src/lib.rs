@@ -7,6 +7,7 @@
 
 pub mod authorship;
 pub mod blame;
+pub mod change;
 pub mod conflict;
 pub mod diff;
 pub mod history;
@@ -91,6 +92,9 @@ impl FileStatus {
     }
 }
 
+/// The most new files whose date is read to know whether they changed.
+const MOST_LOOKED_AT: usize = 5_000;
+
 /// The state of a repository.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Status {
@@ -110,6 +114,10 @@ pub struct Status {
     pub files: Vec<FileStatus>,
     /// What git is in the middle of: a merge, a rebase…
     pub operation: Option<sequence::Operation>,
+    /// Another number when anything changed since: the commit, what is
+    /// staged, the content of a changed file or of a new one, the branches
+    /// this one may be compared with.
+    pub stamp: u64,
 }
 
 impl Status {
@@ -365,7 +373,38 @@ impl Repo {
         let out = run(c)?;
         let mut status = parse_status(&String::from_utf8_lossy(&out.stdout));
         status.operation = self.operation();
+        status.stamp = self.stamp(&out.stdout, &status);
         Ok(status)
+    }
+
+    /// The number of a status: what git said (with the commit and what is
+    /// staged, by their hashes), when each changed file was written, and
+    /// where the main branches are.
+    fn stamp(&self, said: &[u8], status: &Status) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut h = DefaultHasher::new();
+        said.hash(&mut h);
+        self.bases().hash(&mut h);
+        let mut look = |path: &Path| {
+            if let Ok(meta) = std::fs::symlink_metadata(self.root.join(path)) {
+                meta.len().hash(&mut h);
+                meta.modified().ok().hash(&mut h);
+            }
+        };
+        let mut folder = false;
+        for f in status.unstaged() {
+            look(&f.path);
+            folder |= f.path.as_os_str().to_string_lossy().ends_with('/');
+        }
+        if folder {
+            // Git names a new folder alone, not what is in it.
+            let new = self.untracked().unwrap_or_default();
+            for path in new.iter().take(MOST_LOOKED_AT) {
+                look(path);
+            }
+            new.hash(&mut h);
+        }
+        h.finish()
     }
 
     /// The text of a file in the last commit, or `None` if it is not in it.
@@ -534,15 +573,15 @@ impl Repo {
     /// How many commits changed each file in the last `days` days (paths
     /// relative to the root, as they were named then).
     pub fn churn(&self, days: u32) -> std::collections::HashMap<PathBuf, usize> {
+        self.churn_of(&[&format!("--since={days}.days")])
+    }
+
+    /// The same for the commits `which` asks for.
+    fn churn_of(&self, which: &[&str]) -> std::collections::HashMap<PathBuf, usize> {
         let mut c = self.command();
-        c.args([
-            "log",
-            &format!("--since={days}.days"),
-            "--no-renames",
-            "--name-only",
-            "--format=",
-            "-z",
-        ]);
+        c.arg("log")
+            .args(which)
+            .args(["--no-renames", "--name-only", "--format=", "-z"]);
         let mut map = std::collections::HashMap::new();
         if let Ok(out) = run(c) {
             for p in String::from_utf8_lossy(&out.stdout)

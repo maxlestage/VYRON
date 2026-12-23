@@ -104,7 +104,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 386],
+    pub commands: [&'static str; 387],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -5962,6 +5962,64 @@ pub struct Strings {
     pub mc_use: &'static str,
     /// Compare models: the model the assistant now uses.
     pub mc_using: &'static str,
+    /// Git, the change understood: its title.
+    pub gc_title: &'static str,
+    /// The change understood: what it is.
+    pub gc_help: &'static str,
+    /// The change understood: it is being read.
+    pub gc_reading: &'static str,
+    /// The change understood: it is being read for the first time.
+    pub gc_reading_first: &'static str,
+    /// The change understood: there is none.
+    pub gc_nothing: &'static str,
+    /// The change understood: the next commit, to choose.
+    pub gc_commit: &'static str,
+    /// The change understood: the branch since it left another one ({}), to choose.
+    pub gc_branch: &'static str,
+    /// The change understood: the commits ({}) made since the branch left another one ({}).
+    pub gc_branch_help: &'static str,
+    /// The change understood: its files, the lines added and removed.
+    pub gc_count: &'static str,
+    /// The change understood: only its first files were read.
+    pub gc_cut: &'static str,
+    /// The change understood: the score of the project, before and after.
+    pub gc_score: &'static str,
+    /// The change understood: the score does not change.
+    pub gc_score_same: &'static str,
+    /// The change understood: how both scores are found.
+    pub gc_score_help: &'static str,
+    /// The change understood: the secrets it adds.
+    pub gc_secrets: &'static str,
+    /// The change understood: what to do of its secrets.
+    pub gc_secrets_do: &'static str,
+    /// The change understood: what may be a secret.
+    pub gc_maybe: &'static str,
+    /// The change understood: a file it removes.
+    pub gc_gone: &'static str,
+    /// The change understood: a file that changes often (its commits, its lines).
+    pub gc_hot: &'static str,
+    /// The change understood: a file only another person knows.
+    pub gc_alone: &'static str,
+    /// The change understood: a file nobody still around knows (those who did).
+    pub gc_lost: &'static str,
+    /// The change understood: no test of a file was found.
+    pub gc_no_test: &'static str,
+    /// The change understood: the tests of a file.
+    pub gc_tests: &'static str,
+    /// The change understood: the tests are in the file itself.
+    pub gc_own_tests: &'static str,
+    /// The change understood: how the tests are found.
+    pub gc_tests_help: &'static str,
+    /// The change understood: the files with nothing to say.
+    pub gc_quiet: &'static str,
+    /// The change understood: its files that are not code.
+    pub gc_others: &'static str,
+    /// The change understood: the files changed that are left out ({}).
+    pub gc_outside: &'static str,
+    /// The change understood: show all its files.
+    pub gc_all: &'static str,
+    /// The change understood: show fewer files.
+    pub gc_less: &'static str,
     /// Project health: its title.
     pub ph_title: &'static str,
     /// Project health: what it is.

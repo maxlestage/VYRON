@@ -3,6 +3,9 @@
 //!
 //! - [`health`]: what weighs on the health of the project, brought
 //!   together and ranked, and its score (Project Health).
+//! - [`change`]: a change before its commit or its merge: the hot spots
+//!   and the code nobody knows any more it touches, its tests, and what the
+//!   score would become.
 //! - [`hotspots`]: the files that are big and change often (Hotspots).
 //! - [`knowledge`]: who knows which part of its code, the files only one
 //!   person knows, those nobody still around knows, and its bus factor
@@ -34,6 +37,7 @@
 
 pub mod brief;
 pub mod build_flow;
+pub mod change;
 pub mod changelog;
 pub mod graph;
 pub mod health;

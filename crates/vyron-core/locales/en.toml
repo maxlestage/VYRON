@@ -298,6 +298,7 @@ commands = [
     "AI: Compare Models",
     "Hotspots: Heat Map of the Code",
     "Project: Project Health",
+    "Git: Understand This Change",
     "Search by Meaning: Ask Where Something Is",
     "Git: Revert Change at Caret",
     "Git: Stage Change at Caret",
@@ -3453,6 +3454,35 @@ mc_fastest = "fastest"
 mc_cheapest = "cheapest"
 mc_use = "Use this model"
 mc_using = "The assistant now uses {}."
+gc_title = "Understand this change"
+gc_help = "The hot spots it touches, the code nobody knows any more, the tests of each file, and what the score of the project would become. Everything is read on your computer."
+gc_reading = "Reading the change…"
+gc_reading_first = "Reading the change and the whole history: a few seconds the first time…"
+gc_nothing = "Nothing to understand: no file changes here."
+gc_commit = "Next commit"
+gc_branch = "Since {}"
+gc_branch_help = "Commits of this branch alone: {} (since it left {})"
+gc_count = "Files: {} · +{} −{}"
+gc_cut = "A very large change: only its first {} files are read."
+gc_score = "Project score"
+gc_score_same = "The score does not change."
+gc_score_help = "The score of “Project health”, without then with this change; what is not part of it and not committed does not count. The dependencies and the last run of the tests count as they are today in both."
+gc_secrets = "Secrets added: {}"
+gc_secrets_do = "Take them out before you commit: once in Git, they stay in its history."
+gc_maybe = "to check"
+gc_gone = "removed"
+gc_hot = "Hot spot: {} commits in 90 days, {} lines"
+gc_alone = "Known mostly by {}: ask them for a review"
+gc_lost = "Nobody still around knows it (written by {})"
+gc_no_test = "No test found"
+gc_tests = "Tests: {}"
+gc_own_tests = "in the file"
+gc_tests_help = "Found by reading the code: the tests that import this file or bear its name; in Go, those of the same folder. VYRON does not measure which lines they run."
+gc_quiet = "Code files with nothing to report: {}"
+gc_others = "Other files (texts, data, images): {}"
+gc_outside = "Files not read here, outside this folder or hidden: {}"
+gc_all = "Show all ({})"
+gc_less = "Show less"
 ph_title = "Project Health"
 ph_intro = "What Code Radar, Hotspots, Knowledge Map, the Dependency Guardian and Test Radar found, in the order to deal with it."
 ph_reading = "Reading the project…"

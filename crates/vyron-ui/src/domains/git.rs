@@ -8,6 +8,8 @@ use vyron_core::CommandId;
 pub struct Git {
     /// The state of the repository.
     pub(crate) state: crate::git::GitState,
+    /// The next commit or the branch, understood.
+    pub change: crate::git_change::ChangeState,
     /// Git History: the commits of every branch, as a graph.
     pub history: crate::git_history::GitHistoryState,
 }
@@ -18,10 +20,14 @@ impl Workbench {
         match command {
             CommandId::GitCommit => self.git_commit(),
             CommandId::GitStageAll => self.git_stage_all(),
-            CommandId::GitRefresh => self.git_refresh(),
+            CommandId::GitRefresh => {
+                self.git.change.retry();
+                self.git_refresh();
+            }
             CommandId::GitSwitchBranch => self.git_branches(),
             CommandId::GitStash => self.git_stash_ask(),
             CommandId::GitStashes => self.git_stash_list(),
+            CommandId::UnderstandChange => self.show_change(),
             CommandId::ShowGitHistory => self.show_git_history(),
             CommandId::GitCreateBranch => self.git_new_branch(),
             CommandId::GitFetch | CommandId::GitPull | CommandId::GitPush => self.git_sync(command),

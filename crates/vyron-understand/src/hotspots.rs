@@ -37,6 +37,17 @@ pub struct Hotspots {
 }
 
 impl Hotspots {
+    /// Those of a project in Git, whose files changed that often in the
+    /// last `days` days.
+    pub fn of(mut files: Vec<FileHeat>, days: u32) -> Hotspots {
+        files.sort_by(|a, b| b.lines.cmp(&a.lines).then(a.file.cmp(&b.file)));
+        Hotspots {
+            files,
+            in_git: true,
+            days,
+        }
+    }
+
     /// The most commits of a file.
     pub fn most_commits(&self) -> usize {
         self.files.iter().map(|f| f.commits).max().unwrap_or(0)
@@ -79,6 +90,20 @@ pub fn is_code(path: &Path) -> bool {
         .is_some_and(|e| CODE.contains(&e.to_ascii_lowercase().as_str()))
 }
 
+/// The lines of the file `rel`, whose content is `bytes`; `None` for one
+/// that is not counted: not code, empty, binary, written by tools.
+pub(crate) fn lines_in(rel: &Path, bytes: &[u8]) -> Option<usize> {
+    let by_tools = rel
+        .components()
+        .any(|c| NEVER_READ.contains(&c.as_os_str().to_string_lossy().as_ref()));
+    if by_tools || !is_code(rel) || bytes.contains(&0) {
+        return None;
+    }
+    let lines = bytes.iter().filter(|&&b| b == b'\n').count()
+        + usize::from(bytes.last().is_some_and(|&b| b != b'\n'));
+    (lines > 0).then_some(lines)
+}
+
 /// The files of code among `files` (relative to `root`) and their lines,
 /// the empty, binary and generated ones left out. Blocks.
 pub fn code_files(files: Vec<PathBuf>, root: &Path, cancel: &AtomicBool) -> Vec<(PathBuf, usize)> {
@@ -87,21 +112,10 @@ pub fn code_files(files: Vec<PathBuf>, root: &Path, cancel: &AtomicBool) -> Vec<
         if cancel.load(Ordering::Relaxed) {
             break;
         }
-        if rel
-            .components()
-            .any(|c| NEVER_READ.contains(&c.as_os_str().to_string_lossy().as_ref()))
-        {
-            continue;
-        }
         let Ok(bytes) = std::fs::read(root.join(&rel)) else {
             continue;
         };
-        if bytes.contains(&0) {
-            continue;
-        }
-        let lines = bytes.iter().filter(|&&b| b == b'\n').count()
-            + usize::from(bytes.last().is_some_and(|&b| b != b'\n'));
-        if lines > 0 {
+        if let Some(lines) = lines_in(&rel, &bytes) {
             out.push((rel, lines));
         }
     }

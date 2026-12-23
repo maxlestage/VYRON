@@ -1832,3 +1832,9 @@ test "the health kept day after day is in the news, in three languages"
   assert(client.get("/en/").body.contains("a curve shows it over 90 days") "English")
   assert(client.get("/es/").body.contains("una curva la muestra durante 90 días") "Spanish")
 end
+
+test "a change understood before the commit is in the news, in three languages"
+  assert(client.get("/").body.contains("Comprendre un changement") "French")
+  assert(client.get("/en/").body.contains("Understand a change") "English")
+  assert(client.get("/es/").body.contains("Entender un cambio") "Spanish")
+end

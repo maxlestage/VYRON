@@ -12,6 +12,8 @@ VYRON keeps the score of each day the project is open, on your computer. From th
 
 The window also tells which hot spots are getting worse, compared with a month before (or with the first day known, when it is at least a week old). A file is there when two of these three signs are met: it changes more often, it grew, or people who wrote in it are no longer around. A message says it once, the day VYRON finds it. Getting worse takes no points by itself.
 
+Before you commit, the Git view says the same of your change alone, and what the score would become: see [Understand a change](git.md#understand-a-change).
+
 ## Ask where something is
 
 *Understand › Search by Meaning*, or the bar under the health of the project: ask a question in your own words, such as “Where is the price of an order computed?”. VYRON shows the excerpts of code nearest in meaning, even when they use none of those words, and one click opens the file at the right line.

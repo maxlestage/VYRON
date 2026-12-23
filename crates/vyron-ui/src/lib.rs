@@ -49,6 +49,7 @@ pub mod fold;
 pub mod frames;
 pub use vyron_game_studio as game_studio;
 pub mod git;
+pub mod git_change;
 pub mod git_history;
 pub use vyron_tools::guardian;
 pub mod guide;

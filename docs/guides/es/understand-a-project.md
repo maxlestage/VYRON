@@ -12,6 +12,8 @@ VYRON guarda la nota de cada día en que el proyecto está abierto, en tu ordena
 
 La ventana también señala los puntos calientes que empeoran, comparados con un mes antes (o con el primer día conocido, si tiene al menos una semana). Un archivo aparece cuando se dan dos de estas tres señales: cambia más a menudo, ha crecido, o quienes escribieron en él ya no están. Un mensaje lo dice una vez, el día en que VYRON lo descubre. Empeorar no quita puntos por sí solo.
 
+Antes de confirmar, la vista Git dice lo mismo solo de tu cambio, y en qué quedaría la nota: ve a [Entender un cambio](git.md#entender-un-cambio).
+
 ## Preguntar dónde está algo
 
 *Entender › Búsqueda por significado*, o la barra bajo la salud del proyecto: haz una pregunta con tus palabras, como «¿Dónde se calcula el precio de un pedido?». VYRON muestra los fragmentos de código más cercanos por su significado, aunque no usen ninguna de esas palabras, y un clic abre el archivo en la línea correcta.

@@ -228,7 +228,7 @@ fn tool(tool: Tool, t: &'static Strings) -> (CommandId, &'static str) {
 }
 
 /// The title of a step about `count` things, and what to do.
-fn words(kind: Kind, count: usize, t: &'static Strings) -> (String, &'static str) {
+pub(crate) fn words(kind: Kind, count: usize, t: &'static Strings) -> (String, &'static str) {
     let n = count.to_string();
     let (title, advice) = match kind {
         Kind::Secrets => (t.ph_secrets, t.ph_secrets_do),

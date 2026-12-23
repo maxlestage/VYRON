@@ -504,6 +504,7 @@ impl Workbench {
         self.files_busy()
             || self.git.state.is_busy()
             || self.git.history.reading()
+            || self.git.change.reading()
             || self.files.image.loading()
             || self.everyday.hex.searching()
             || self.project.search.is_busy()
@@ -1556,6 +1557,7 @@ impl Workbench {
     pub fn poll(&mut self) {
         self.project_poll();
         self.git_poll();
+        self.change_poll();
         self.git_history_poll();
         self.ai_poll();
         self.debug_poll();

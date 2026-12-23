@@ -288,6 +288,7 @@ impl Domain {
             | CommandId::GitPush
             | CommandId::GitStash
             | CommandId::GitStashes
+            | CommandId::UnderstandChange
             | CommandId::ShowGitHistory => Domain::Git,
             CommandId::ToggleAutoSave => Domain::Guard,
             CommandId::GoToSymbol

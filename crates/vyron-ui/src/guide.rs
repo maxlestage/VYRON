@@ -51,6 +51,7 @@ const TOPICS: &[Topic] = &[
         intro: |t| t.gi_project,
         commands: &[
             C::ShowProjectHealth,
+            C::UnderstandChange,
             C::SearchByMeaning,
             C::ShowHotspots,
             C::ShowKnowledgeMap,
@@ -267,6 +268,7 @@ const TOPICS: &[Topic] = &[
             C::StageChange,
             C::GitStageAll,
             C::GitCommit,
+            C::UnderstandChange,
             C::GitSwitchBranch,
             C::GitCreateBranch,
             C::GitPull,

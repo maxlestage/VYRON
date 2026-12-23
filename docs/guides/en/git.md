@@ -14,6 +14,19 @@ VYRON uses the `git` of your computer, with your credentials. A folder without a
 
 `Ctrl+Shift+G` opens the Git view: `+` stages, `−` unstages. Write the message, `Ctrl+Enter` commits. The ✦ button beside *Commit* writes the message with the AI, in the style of your recent commits.
 
+## Understand a change
+
+Above the changes, unfold *Understand this change* (or *Understand › Git: Understand This Change*). Before you commit, VYRON tells you there:
+
+- what the score of *Project Health* would become, and what moves it;
+- the secrets you were about to commit, with their line;
+- the files to look at closely: those that change often, those nobody still around knows, those another person knows best, whom to ask for a review;
+- the tests found for each code file.
+
+If you staged changes, only those are read. *Since main* says the same of all the commits of your branch.
+
+The tests are found by reading the code: those that import the file or bear its name. VYRON does not measure which lines they run. The first reading goes through the whole history and takes a few seconds in a large repository; nothing is sent.
+
 ## Branches and sync
 
 A click on the branch in the status bar lists the branches; type a new name to make one. Fetch, pull and push are at the head of the Git view.

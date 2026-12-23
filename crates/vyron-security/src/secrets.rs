@@ -40,6 +40,9 @@ pub struct Secret {
     pub column: usize,
     /// Its first characters, then `…`.
     pub preview: String,
+    /// The number of its whole value: another secret has another one, even
+    /// when both start alike. Never shown, never kept.
+    pub mark: u64,
     /// Whether the file is in Git: then the secret is in its history, and
     /// must be revoked, not only removed.
     pub in_git: bool,
@@ -228,6 +231,7 @@ pub fn find(line: &str) -> Vec<Secret> {
                 line: 0,
                 column: whole.start(),
                 preview: preview(whole.as_str()),
+                mark: mark(&[value.as_str()]),
                 in_git: false,
                 sure: rule.sure,
                 in_test: false,
@@ -450,6 +454,37 @@ fn mask_values(line: &str) -> String {
     }
     out.push_str(&line[at..]);
     out
+}
+
+/// The number of a value, in several parts.
+fn mark(parts: &[&str]) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    parts.hash(&mut h);
+    h.finish()
+}
+
+/// The lines after the first one of a private key that tell it from
+/// another: the very first are the same for all those of a kind.
+const KEY_LINES: usize = 6;
+
+/// Gives a private key found on a line the number of what follows, since
+/// its first line is the same for all: `rest` are the lines after it.
+pub fn mark_key<'a>(key: &mut Secret, line: &'a str, rest: impl Iterator<Item = &'a str>) {
+    if key.what == What::PrivateKey {
+        let start = line.get(key.column..).unwrap_or(line);
+        let mut parts: Vec<&str> = Vec::new();
+        for line in std::iter::once(start).chain(rest.take(KEY_LINES)) {
+            // What follows the key is not the key: a certificate, the rest
+            // of a file that holds it on one line.
+            let end = line.find("-----END");
+            parts.push(line[..end.unwrap_or(line.len())].trim());
+            if end.is_some() {
+                break;
+            }
+        }
+        key.mark = mark(&parts);
+    }
 }
 
 /// The first characters of a secret: enough to find it, not to use it.
