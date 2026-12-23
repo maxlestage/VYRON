@@ -41,31 +41,42 @@ fn a_silent_debugger_runs_out_of_time() {
 }
 
 fn every_request_runs_out_of_time_on_its_own() {
+    const WITHIN: Duration = Duration::from_millis(200);
     let mut session = start("silent");
-    session.set_timeout(Duration::from_millis(200));
-    let first = session.request("threads", json!({}));
-    std::thread::sleep(Duration::from_millis(100));
-    let second = session.request("stackTrace", json!({ "threadId": 1 }));
-    std::thread::sleep(Duration::from_millis(150));
-    let late: Vec<i64> = session
-        .poll()
-        .into_iter()
-        .filter_map(|m| match m {
-            Incoming::TimedOut { request_seq, .. } => Some(request_seq),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(late, vec![first]);
-    std::thread::sleep(Duration::from_millis(150));
-    let late: Vec<i64> = session
-        .poll()
-        .into_iter()
-        .filter_map(|m| match m {
-            Incoming::TimedOut { request_seq, .. } => Some(request_seq),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(late, vec![second]);
+    session.set_timeout(WITHIN);
+    // The deadline of each request is between these two: a busy machine can
+    // sleep much longer than asked, so nothing is said of the time it takes.
+    let mut waiting = Vec::new();
+    for command in ["threads", "stackTrace"] {
+        let before = Instant::now();
+        let seq = session.request(command, json!({ "threadId": 1 }));
+        waiting.push((seq, before + WITHIN, Instant::now() + WITHIN));
+        std::thread::sleep(WITHIN / 2);
+    }
+    while !waiting.is_empty() {
+        let before = Instant::now();
+        let late: Vec<i64> = session
+            .poll()
+            .into_iter()
+            .filter_map(|m| match m {
+                Incoming::TimedOut { request_seq, .. } => Some(request_seq),
+                _ => None,
+            })
+            .collect();
+        let after = Instant::now();
+        for seq in late {
+            // In the order they were asked, each once, none too early.
+            let (first, soonest, _) = waiting.remove(0);
+            assert_eq!(seq, first);
+            assert!(after >= soonest, "{seq} did not have its own time");
+        }
+        // And none is forgotten.
+        for (seq, _, latest) in &waiting {
+            assert!(before < *latest, "{seq} still waits");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(session.next_deadline().is_none());
 }
 
 fn a_late_answer_is_dropped() {

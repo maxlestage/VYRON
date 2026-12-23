@@ -1,6 +1,6 @@
 # Les chiffres de VYRON
 
-Mesurés le 23/12/2026 sur le commit `f59e1b5` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
+Mesurés le 23/12/2026 sur le commit `c38364e` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
 
 Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires compris). Le **code** est tout fichier `.rs` d'une crate hors de son dossier `tests/` et de ses fichiers `tests.rs` ; les tests écrits dans un module (`mod tests`) restent comptés dans le code, comme dans les audits.
 
@@ -8,11 +8,11 @@ Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires
 
 | Mesure | Valeur |
 |---|---|
-| Commits | 601 |
+| Commits | 604 |
 | Crates | 34 |
-| Lignes de Rust | 281 333, dont 241 889 de code et 39 444 de tests à part |
+| Lignes de Rust | 281 880, dont 241 889 de code et 39 991 de tests à part |
 | `vyron-ui` | 60 882 lignes de code, 25 % du code |
-| Fonctions de test | 2 010, dont 38 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
+| Fonctions de test | 2 019, dont 38 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
 | Commandes | 389 |
 | `Workbench` | 33 champs ; `Workbench::run` fait 31 lignes |
 | Fils lancés à la main dans le code du programme (B-01) | 31 |
@@ -29,8 +29,8 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-agent` | 10 042 | 2 758 | 108 | 12 | 1 | acp, ai, core, filesystem, git, security, understand |
 | `vyron-ai` | 2 463 | 0 | 27 | 6 | 0 | net |
 | `vyron-app` | 683 | 171 | 11 | 7 | 0 | core, settings, ui |
-| `vyron-core` | 16 804 | 1 221 | 98 | 26 | 0 | — |
-| `vyron-dap` | 1 988 | 1 211 | 36 | 4 | 5 | core |
+| `vyron-core` | 16 804 | 1 757 | 107 | 26 | 0 | — |
+| `vyron-dap` | 1 988 | 1 222 | 36 | 4 | 5 | core |
 | `vyron-database-studio` | 3 783 | 0 | 32 | 2 | 0 | core, db, filesystem, panel |
 | `vyron-db` | 4 201 | 440 | 32 | 4 | 0 | — |
 | `vyron-deps` | 1 841 | 0 | 11 | 4 | 0 | net |
