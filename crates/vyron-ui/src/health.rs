@@ -6,12 +6,26 @@ use crate::look::{Palette, mix};
 use crate::modal::{self, chip};
 use crate::workbench::Workbench;
 use egui::{Frame, Margin, RichText, ScrollArea, Stroke, Ui};
-use std::path::PathBuf;
+use jiff::civil::Date;
+use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::command::CommandId;
 use vyron_core::i18n::fill;
+use vyron_core::log::Level;
 use vyron_panel::task::{self, Task};
-use vyron_understand::health::{Health, Item, Kind, Step, Tool};
+use vyron_tools::guardian::LAST_CHECKS;
+use vyron_tools::work_journal::day_name;
+use vyron_understand::health::{Health, Item, Kind, MOST, Step, Tool};
+use vyron_understand::health_days::{self, Day, Days, Trend, Worse};
+use vyron_understand::last_check::LastCheck;
+
+/// The folder of VYRON that keeps the days of each project.
+const DAYS_KEPT: &str = "health";
+/// How long after a project is opened its health of the day is read, when
+/// the welcome screen did not show it, in seconds.
+const QUIET_AFTER: f64 = 30.0;
+/// How often a new day is looked for, in seconds.
+const LOOK_EVERY: f64 = 60.0;
 
 /// The health of the project, and its reading.
 #[derive(Default)]
@@ -22,13 +36,26 @@ pub struct HealthState {
     pub root: Option<PathBuf>,
     /// What was found.
     pub data: Option<Health>,
-    job: Option<Task<Health>>,
+    /// Its last days, and what gets worse.
+    pub trend: Trend,
+    job: Option<Task<(Health, Trend)>>,
+    /// Notes that the news of the day was told.
+    telling: Option<Task<()>>,
+    /// The project and the day of the last reading.
+    read_on: Option<(PathBuf, Date)>,
+    /// The project looked at, and when to look at it next.
+    look: Option<(PathBuf, f64)>,
 }
 
 impl HealthState {
     /// Whether the project is being read.
     pub fn reading(&self) -> bool {
         self.job.is_some()
+    }
+
+    /// Whether something is still being read or noted.
+    pub(crate) fn is_busy(&self) -> bool {
+        self.reading() || self.telling.is_some()
     }
 }
 
@@ -44,6 +71,17 @@ impl Workbench {
         }
     }
 
+    /// Another folder, or none, is opened: the reading going on stops, so
+    /// that nothing is told of a project left. It is read again with it.
+    pub(crate) fn leave_health(&mut self) {
+        let h = &mut self.understand.health;
+        if h.job.take().is_some() {
+            // Nothing reads it any more: back in it, it is read anew.
+            h.read_on = None;
+            h.root = None;
+        }
+    }
+
     /// Reads the project again, aside.
     pub(crate) fn read_health(&mut self) {
         // The reading before is told to stop.
@@ -51,29 +89,129 @@ impl Workbench {
         let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         if root != self.understand.health.root {
             self.understand.health.data = None;
+            self.understand.health.trend = Trend::default();
         }
         self.understand.health.root = root.clone();
         let Some(root) = root else {
             return;
         };
+        let today = health_days::today();
+        self.understand.health.read_on = Some((root.clone(), today));
         let exclude = self.explorer.exclude.clone();
-        let findings = self.understand.guardian.findings.clone();
-        let history = self.paths.as_ref().map(|p| {
-            vyron_understand::test_radar::History::of(&p.state.with_file_name("test-radar"), &root)
-        });
+        let guardian = &self.understand.guardian;
+        let findings = guardian
+            .findings
+            .clone()
+            .filter(|_| guardian.root.as_ref() == Some(&root));
+        let kept = |name: &str| self.paths.as_ref().map(|p| p.state.with_file_name(name));
+        let history =
+            kept("test-radar").map(|d| vyron_understand::test_radar::History::of(&d, &root));
+        let last = kept(LAST_CHECKS).map(|d| LastCheck::of(&d, &root));
+        let days = kept(DAYS_KEPT).map(|d| Days::of(&d, &root));
+        // Read without Git, the score of a folder not trusted is not its own.
+        let whole = !self.app.restricted;
         self.understand.health.job = Some(Task::spawn("vyron-health", &self.repaint, move |w| {
             let runs = history.map(|h| h.read()).unwrap_or_default();
-            vyron_understand::health::scan(&root, &exclude, findings, runs, w.stop_flag())
+            let health = vyron_understand::health::scan(
+                &root,
+                &exclude,
+                findings,
+                last.as_ref(),
+                runs,
+                w.stop_flag(),
+            );
+            let before = days.as_ref().map(Days::read).unwrap_or(Ok(Vec::new()));
+            let before = before.unwrap_or_else(|e| {
+                tracing::warn!("could not read the days of the health: {e}");
+                Vec::new()
+            });
+            let trend = health_days::trend(&before, today, whole.then_some(&health));
+            // Stopped, it read only a part.
+            if whole
+                && !w.stopped()
+                && let (Some(days), Some(day)) = (&days, trend.untold())
+                && let Err(e) = days.keep(&day)
+            {
+                tracing::warn!("could not keep the health of the day: {e}");
+            }
+            (health, trend)
         }));
+    }
+
+    /// Reads the health of the day once, aside, when nothing showed it:
+    /// a project opened on its files, or left open the day before.
+    pub(crate) fn health_tick(&mut self, focused: bool) {
+        let Some(tree) = &self.explorer.tree else {
+            return;
+        };
+        let root = tree.root();
+        let h = &mut self.understand.health;
+        match &h.look {
+            Some((looked, at)) if looked == root => {
+                if self.now < *at {
+                    return;
+                }
+            }
+            _ => {
+                h.look = Some((root.to_path_buf(), self.now + QUIET_AFTER));
+                return;
+            }
+        }
+        h.look = Some((root.to_path_buf(), self.now + LOOK_EVERY));
+        if !focused
+            || h.reading()
+            || tree.is_loading()
+            || self.app.restricted
+            || self.paths.is_none()
+        {
+            return;
+        }
+        let today = health_days::today();
+        let read = |(r, day): &(PathBuf, Date)| r == root && *day == today;
+        if !h.read_on.as_ref().is_some_and(read) {
+            self.read_health();
+        }
     }
 
     /// Takes what the reading found.
     pub(crate) fn health_poll(&mut self) {
+        if let Some(telling) = &mut self.understand.health.telling
+            && telling.poll().is_some()
+        {
+            self.understand.health.telling = None;
+        }
         let mut job = self.understand.health.job.take();
         let data = task::take(&mut job, self, |t| t.ph_title);
         self.understand.health.job = job;
-        if data.is_some() {
-            self.understand.health.data = data;
+        let Some((health, trend)) = data else {
+            return;
+        };
+        let t = self.strings();
+        let said = match trend.news.as_slice() {
+            [] => None,
+            [file] => Some(fill(t.ph_worse_said_one, &[file])),
+            files => Some(fill(t.ph_worse_said, &[&files.len()])),
+        };
+        // From here the news is told: it is noted, not to be told again.
+        if said.is_some()
+            && let (Some(paths), Some(root)) = (&self.paths, &self.understand.health.root)
+            && let Some(day) = trend.days.last().cloned()
+        {
+            let days = Days::of(&paths.state.with_file_name(DAYS_KEPT), root);
+            self.understand.health.telling =
+                Some(Task::spawn("vyron-health-told", &self.repaint, move |_| {
+                    if let Err(e) = days.keep(&day) {
+                        tracing::warn!("could not keep the health of the day: {e}");
+                    }
+                }));
+        }
+        self.understand.health.data = Some(health);
+        self.understand.health.trend = trend;
+        // The window says it itself.
+        if let Some(said) = said
+            && !self.understand.health.open
+        {
+            self.say(Level::Warn, said);
         }
     }
 }
@@ -89,10 +227,10 @@ fn tool(tool: Tool, t: &'static Strings) -> (CommandId, &'static str) {
     }
 }
 
-/// The title of a step, and what to do.
-fn words(step: &Step, t: &'static Strings) -> (String, &'static str) {
-    let n = step.count.to_string();
-    let (title, advice) = match step.kind {
+/// The title of a step about `count` things, and what to do.
+fn words(kind: Kind, count: usize, t: &'static Strings) -> (String, &'static str) {
+    let n = count.to_string();
+    let (title, advice) = match kind {
         Kind::Secrets => (t.ph_secrets, t.ph_secrets_do),
         Kind::Vulnerable => (t.ph_vulnerable, t.ph_vulnerable_do),
         Kind::Failing => (t.ph_failing, t.ph_failing_do),
@@ -140,7 +278,7 @@ fn step_card(
     asked: &mut Asked,
 ) {
     let colour = vyron_tools::severity_colour(step.kind.severity(), colors);
-    let (title, advice) = words(step, t);
+    let (title, advice) = words(step.kind, step.count, t);
     Frame::new()
         .fill(mix(colors.surface, colour, if first { 0.10 } else { 0.04 }))
         .stroke(Stroke::new(
@@ -201,8 +339,116 @@ fn step_card(
         });
 }
 
+/// How the score changed since a day before: `−12 since Mon 2026-11-23`.
+fn since(trend: &Trend, t: &'static Strings) -> Option<String> {
+    let (day, change) = trend.since?;
+    let change = crate::health_curve::signed(change);
+    Some(fill(t.ph_since, &[&change, &day_name(t, day)]))
+}
+
+/// The curve of the last days, or when it will begin.
+fn curve(ui: &mut Ui, days: &[Day], t: &'static Strings, colors: &Palette) {
+    if days.len() < 2 {
+        ui.label(
+            RichText::new(t.ph_curve_begins)
+                .size(12.0)
+                .color(colors.text_muted),
+        );
+        return;
+    }
+    ui.label(
+        RichText::new(t.ph_curve)
+            .size(12.0)
+            .strong()
+            .color(colors.text_muted),
+    );
+    crate::health_curve::show(ui, days, t, colors, |kind, count| words(kind, count, t).0);
+}
+
+/// What changed in a hot spot that gets worse: only what is worse.
+fn signs(w: &Worse, t: &'static Strings) -> String {
+    let mut out = Vec::new();
+    for (is, words, before, now) in [
+        (
+            w.busier(),
+            t.ph_worse_commits,
+            w.before.commits,
+            w.now.commits,
+        ),
+        (w.bigger(), t.ph_worse_lines, w.before.lines, w.now.lines),
+        (
+            w.lonelier(),
+            t.ph_worse_authors,
+            w.before.authors,
+            w.now.authors,
+        ),
+    ] {
+        if is {
+            out.push(fill(words, &[&before, &now]));
+        }
+    }
+    out.join(" · ")
+}
+
+/// The hot spots that get worse.
+fn worse_card(
+    ui: &mut Ui,
+    trend: &Trend,
+    t: &'static Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
+    let Some(day) = trend.worse_since.filter(|_| !trend.worse.is_empty()) else {
+        return;
+    };
+    Frame::new()
+        .fill(mix(colors.surface, colors.warning, 0.06))
+        .stroke(Stroke::new(1.0, mix(colors.border, colors.warning, 0.5)))
+        .corner_radius(8)
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(crate::icons::WARNING).color(colors.warning));
+                ui.label(
+                    RichText::new(fill(t.ph_worse, &[&trend.worse.len()]))
+                        .strong()
+                        .size(13.0),
+                );
+            });
+            ui.label(
+                RichText::new(fill(t.ph_worse_do, &[&day_name(t, day)]))
+                    .size(12.0)
+                    .color(colors.text_muted),
+            );
+            for w in trend.worse.iter().take(MOST) {
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let label = RichText::new(&w.now.file).monospace().size(12.0);
+                    if ui.link(label).clicked() {
+                        asked.open = Some((Path::new(&w.now.file).to_path_buf(), 0));
+                    }
+                    ui.label(
+                        RichText::new(signs(w, t))
+                            .size(12.0)
+                            .color(colors.text_muted),
+                    );
+                });
+            }
+            let more = trend.worse.len().saturating_sub(MOST);
+            if more > 0 {
+                ui.label(
+                    RichText::new(fill(t.ph_more, &[&more]))
+                        .size(12.0)
+                        .color(colors.text_muted),
+                );
+            }
+        });
+    ui.add_space(8.0);
+}
+
 /// The grade, the score and what was read.
-fn summary(ui: &mut Ui, h: &Health, t: &'static Strings, colors: &Palette) {
+fn summary(ui: &mut Ui, h: &Health, trend: &Trend, t: &'static Strings, colors: &Palette) {
     ui.horizontal(|ui| {
         let grade = h.grade();
         ui.label(
@@ -212,11 +458,16 @@ fn summary(ui: &mut Ui, h: &Health, t: &'static Strings, colors: &Palette) {
                 .color(vyron_tools::grade_colour(grade, colors)),
         );
         ui.vertical(|ui| {
-            ui.label(
-                RichText::new(fill(t.ph_score, &[&h.score]))
-                    .strong()
-                    .size(14.0),
-            );
+            ui.horizontal(|ui| {
+                ui.label(
+                    RichText::new(fill(t.ph_score, &[&h.score]))
+                        .strong()
+                        .size(14.0),
+                );
+                if let Some(since) = since(trend, t) {
+                    ui.label(RichText::new(since).size(12.0).color(colors.text_muted));
+                }
+            });
             let mut facts = fill(t.ph_facts, &[&h.files, &h.dependencies, &h.runs]);
             if !h.in_git {
                 facts = format!("{facts} · {}", t.ph_not_git);
@@ -242,7 +493,12 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         .unwrap_or_default();
     let reading = wb.understand.health.reading();
     let has_root = wb.understand.health.root.is_some();
+    // The tests keep no file, and a folder not trusted has no day yet.
+    let restricted = wb.is_restricted();
+    let keeps_days =
+        wb.paths.is_some() && (!restricted || !wb.understand.health.trend.days.is_empty());
     let data = wb.understand.health.data.as_ref();
+    let trend = &wb.understand.health.trend;
     let header = modal::show(
         ctx,
         "vyron-project-health",
@@ -272,16 +528,28 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             let Some(h) = data else {
                 return;
             };
-            summary(ui, h, t, colors);
-            ui.add_space(8.0);
-            if h.steps.is_empty() {
-                ui.label(RichText::new(t.ph_all_good).color(colors.success));
-                return;
+            summary(ui, h, trend, t, colors);
+            if restricted {
+                ui.label(
+                    RichText::new(t.ph_restricted)
+                        .size(12.0)
+                        .color(colors.warning),
+                );
             }
+            ui.add_space(8.0);
             ScrollArea::vertical()
                 .id_salt("vyron-health-steps")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    if keeps_days {
+                        curve(ui, &trend.days, t, colors);
+                        ui.add_space(8.0);
+                    }
+                    worse_card(ui, trend, t, colors, &mut asked);
+                    if h.steps.is_empty() {
+                        ui.label(RichText::new(t.ph_all_good).color(colors.success));
+                        return;
+                    }
                     ui.label(RichText::new(t.ph_first).strong().color(colors.accent));
                     step_card(ui, &h.steps[0], true, t, colors, &mut asked);
                     if h.steps.len() > 1 {
@@ -400,7 +668,7 @@ pub fn welcome_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors
                         );
                     }
                     Some(step) => {
-                        let (title, advice) = words(step, t);
+                        let (title, advice) = words(step.kind, step.count, t);
                         let colour = vyron_tools::severity_colour(step.kind.severity(), colors);
                         ui.horizontal_wrapped(|ui| {
                             ui.label(
@@ -413,6 +681,18 @@ pub fn welcome_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors
                         ui.label(RichText::new(advice).size(12.0).color(colors.text_muted));
                     }
                 },
+            }
+            let worse = wb.understand.health.trend.worse.len();
+            if worse > 0 && !wb.understand.health.reading() {
+                ui.label(
+                    RichText::new(format!(
+                        "{}  {}",
+                        crate::icons::WARNING,
+                        fill(t.ph_worse, &[&worse])
+                    ))
+                    .size(12.0)
+                    .color(colors.warning),
+                );
             }
             if wb.is_restricted() {
                 ui.label(
@@ -430,7 +710,6 @@ pub fn welcome_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vyron_core::log::Level;
 
     #[test]
     fn a_reading_that_stops_unexpectedly_says_so_and_may_start_again() {
@@ -438,7 +717,7 @@ mod tests {
         wb.understand.health.job = Some(Task::spawn(
             "vyron-test-lost-health",
             &Default::default(),
-            |_| -> Health { panic!("a bug while reading") },
+            |_| -> (Health, Trend) { panic!("a bug while reading") },
         ));
         let start = std::time::Instant::now();
         while wb.understand.health.reading() {

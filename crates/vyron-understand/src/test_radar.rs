@@ -868,9 +868,8 @@ pub const MOST_RUNS: usize = 60;
 impl History {
     /// The history of a project, in a folder of VYRON.
     pub fn of(dir: &Path, root: &Path) -> History {
-        let name = format!("{:016x}.jsonl", fnv(root.as_os_str().as_encoded_bytes()));
         History {
-            file: dir.join(name),
+            file: dir.join(crate::kept_name(root, "jsonl")),
         }
     }
 

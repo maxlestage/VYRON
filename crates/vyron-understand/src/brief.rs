@@ -410,7 +410,11 @@ pub fn dependencies(deps: &[Dependency], findings: Option<&Findings>, root: &Pat
             weak.dedup();
             behind.sort();
             behind.dedup();
-            if !f.vulnerabilities_checked {
+            if f.ask_again {
+                out.push_str(
+                    "Vulnerabilities to check again: the last check is old, or versions changed since.\n",
+                );
+            } else if !f.vulnerabilities_checked {
                 out.push_str("Vulnerabilities not checked: the service gave no answer.\n");
             } else if weak.is_empty() {
                 out.push_str("No known vulnerability.\n");
@@ -765,6 +769,12 @@ mod tests {
         let text = dependencies(&deps, Some(&f), Path::new("/p"));
         assert!(text.contains("Vulnerabilities not checked"), "{text}");
         assert!(!text.contains("No known vulnerability"), "{text}");
+        // The check kept is old: nothing failed, it is to be done again.
+        f.ask_again = true;
+        let text = dependencies(&deps, Some(&f), Path::new("/p"));
+        assert!(text.contains("to check again"), "{text}");
+        assert!(!text.contains("gave no answer"), "{text}");
+        f.ask_again = false;
         f.vulnerabilities_checked = true;
         let text = dependencies(&deps, Some(&f), Path::new("/p"));
         assert!(text.contains("No known vulnerability."), "{text}");

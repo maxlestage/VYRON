@@ -10,7 +10,7 @@
 
 ## Lo que hace
 
-- **Herramientas que leen tu proyecto**: su salud desde la pantalla de inicio, sus puntos calientes, quién sabe qué, las dependencias, las bases de datos, la seguridad. [Entender un proyecto](docs/guides/es/understand-a-project.md)
+- **Herramientas que leen tu proyecto**: su salud desde la pantalla de inicio y día a día, sus puntos calientes, quién sabe qué, las dependencias, las bases de datos, la seguridad. [Entender un proyecto](docs/guides/es/understand-a-project.md)
 - **Un editor propio**, rápido con archivos grandes: varios cursores, plegado, vista dividida, 70 lenguajes coloreados, 35 temas. [Editar el código](docs/guides/es/edit.md)
 - **Servidores de lenguaje y un depurador** para unos sesenta lenguajes, instalados cuando lo pides. [Lenguajes](docs/guides/es/languages.md), [ejecutar y depurar](docs/guides/es/run-and-debug.md)
 - **Git en el editor**: los cambios en el margen, un solo cambio preparado, el historial, el rebase, los conflictos. [Git](docs/guides/es/git.md)

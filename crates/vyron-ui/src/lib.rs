@@ -82,6 +82,7 @@ mod markdown_tools;
 pub use vyron_editor_view::matching;
 pub mod bug_report;
 pub mod health;
+mod health_curve;
 pub mod meaning;
 pub mod memory;
 pub mod models_compare;

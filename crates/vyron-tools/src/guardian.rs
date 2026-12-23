@@ -13,6 +13,7 @@ use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_understand::last_check::LastCheck;
 
 /// Which dependencies are listed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -69,7 +70,8 @@ pub struct GuardianState {
     pub findings: Option<Findings>,
     /// When it was checked, in seconds since 1970.
     checked_at: i64,
-    checking: Option<Task<Findings>>,
+    /// The dependencies asked about, and what is found.
+    checking: Option<Task<(Vec<Dependency>, Findings)>>,
     /// Which are listed.
     pub filter: Filter,
     /// Where the check asks (others in the tests).
@@ -83,6 +85,9 @@ impl GuardianState {
     }
 }
 
+/// The folder of VYRON that keeps the last check of each project.
+pub const LAST_CHECKS: &str = "dependencies";
+
 fn now_secs() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -93,6 +98,12 @@ impl GuardianState {
     /// Opens Dependency Guardian, reading the manifests of the project.
     fn show_dependencies(&mut self, host: &mut dyn Host) {
         let root = host.root();
+        self.read_project(host, root);
+        self.open = true;
+    }
+
+    /// Reads the manifests of the project, and what its last check found.
+    fn read_project(&mut self, host: &dyn Host, root: Option<PathBuf>) {
         if root != self.root {
             self.findings = None;
             // A check still going is about the other project.
@@ -100,7 +111,26 @@ impl GuardianState {
         }
         self.deps = root.as_deref().map(vyron_deps::scan).unwrap_or_default();
         self.root = root;
-        self.open = true;
+        // What the last check found is still true. It is read against the
+        // versions used now, but a check without an answer stays shown.
+        let unanswered = |f: &Findings| !f.vulnerabilities_checked && !f.ask_again;
+        if !self.findings.as_ref().is_some_and(unanswered)
+            && let Some((mut found, at)) = self
+                .last_check(host)
+                .and_then(|l| l.read(&self.deps, now_secs()))
+        {
+            if let Some(shown) = self.findings.take() {
+                found.errors = shown.errors;
+            }
+            self.findings = Some(found);
+            self.checked_at = at;
+        }
+    }
+
+    /// Where the last check of the project is kept.
+    fn last_check(&self, host: &dyn Host) -> Option<LastCheck> {
+        let root = self.root.as_ref()?;
+        Some(LastCheck::of(&host.kept_file(LAST_CHECKS)?, root))
     }
 
     /// Checks the dependencies online, on a thread.
@@ -111,7 +141,8 @@ impl GuardianState {
         let deps = self.deps.clone();
         let sources = self.sources.clone().unwrap_or_default();
         self.checking = Some(Task::spawn("vyron-guardian", &host.repaint(), move |w| {
-            vyron_deps::check(&deps, &sources, w.stop_flag())
+            let findings = vyron_deps::check(&deps, &sources, w.stop_flag());
+            (deps, findings)
         }));
     }
 
@@ -126,10 +157,7 @@ impl GuardianState {
             return;
         };
         if self.root.as_ref() != Some(&root) {
-            self.findings = None;
-            self.checking = None;
-            self.deps = vyron_deps::scan(&root);
-            self.root = Some(root.clone());
+            self.read_project(host, Some(root.clone()));
         }
         let g = &*self;
         // Without an answer about them, no vulnerability found means nothing.
@@ -164,7 +192,7 @@ impl GuardianState {
                         vyron_core::log::Level::Info,
                         fill(t.dg_sbom_written, &[&file, &components.0, &components.1]),
                     )
-                } else if g.findings.is_some() {
+                } else if g.findings.as_ref().is_some_and(|f| !f.ask_again) {
                     (
                         vyron_core::log::Level::Warn,
                         fill(t.dg_sbom_unanswered, &[&file, &components.0]),
@@ -186,11 +214,22 @@ impl GuardianState {
     fn guardian_poll(&mut self, host: &mut dyn Host) {
         let stopped = self.checking.as_ref().is_some_and(Task::stopping);
         // Stopped, it found only a part: the last whole check stays.
-        if let Some(findings) = task::take(&mut self.checking, host, |t| t.dg_title)
+        if let Some((deps, mut findings)) = task::take(&mut self.checking, host, |t| t.dg_title)
             && !stopped
         {
-            self.findings = Some(findings);
             self.checked_at = now_secs();
+            if let Some(last) = self.last_check(host)
+                && let Err(e) = last.keep(&deps, &findings, self.checked_at)
+            {
+                tracing::warn!("could not keep the check of the dependencies: {e}");
+            }
+            // Without an answer, the flaws known before are still known.
+            if !findings.vulnerabilities_checked
+                && let Some(known) = self.findings.take()
+            {
+                findings.advisories = known.advisories;
+            }
+            self.findings = Some(findings);
         }
     }
 }
@@ -375,6 +414,11 @@ fn window(
                                 .size(11.5)
                                 .color(colors.text_muted),
                         );
+                    }
+                    if let Some(f) = &g.findings
+                        && f.ask_again
+                    {
+                        ui.label(RichText::new(t.dg_again).size(11.5).color(colors.warning));
                     }
                     if let Some(f) = &g.findings
                         && let Some(first) = f.errors.first()
@@ -768,6 +812,109 @@ mod tests {
             "1 vulnerable · 2 to update · 1 up to date",
             "RUSTSEC-0000-0042",
         ]);
+    }
+
+    #[test]
+    fn what_a_check_found_is_still_there_in_the_next_session() {
+        let (folder, private) = (project(), Folder::with(&[]));
+        let (sources, asked) = registries();
+        let open = || {
+            let mut host = Fake::on(&folder.0);
+            host.kept = Some(private.0.clone());
+            Stage::<GuardianState>::open(host)
+        };
+        let mut stage = open();
+        stage.view().sources = Some(sources);
+        stage.click("Check online");
+        stage.wait(|p| p.view.findings.is_some());
+        let found = stage.view().findings.clone();
+        assert!(!found.as_ref().unwrap().advisories.is_empty());
+        drop(stage);
+        // Port Monitor asks "/" to every server of this computer.
+        let count = || asked.lock().unwrap().iter().filter(|p| *p != "/").count();
+        let questions = count();
+
+        let mut stage = open();
+        assert_eq!(stage.view().findings, found);
+        stage.assert_shows(&["1 vulnerable · 2 to update · 1 up to date", "Checked"]);
+        // The health of the project counts the flaw too, without asking
+        // anything online.
+        let last = LastCheck::of(&private.0.join(LAST_CHECKS), &folder.0);
+        let health = vyron_understand::health::scan(
+            &folder.0,
+            &Default::default(),
+            None,
+            Some(&last),
+            Vec::new(),
+            &Default::default(),
+        );
+        use vyron_understand::health::Kind;
+        let has = |kind| health.steps.iter().any(|s| s.kind == kind);
+        assert!(has(Kind::Vulnerable) && !has(Kind::Unchecked));
+        assert_eq!(count(), questions);
+    }
+
+    #[test]
+    fn a_known_flaw_outlives_a_check_without_an_answer_and_new_versions_are_to_be_asked() {
+        use vyron_understand::health::Kind;
+        let (folder, private) = (project(), Folder::with(&[]));
+        let (sources, _) = registries();
+        let mut host = Fake::on(&folder.0);
+        host.kept = Some(private.0.clone());
+        let mut stage = Stage::<GuardianState>::open(host);
+        stage.view().sources = Some(sources.clone());
+        stage.click("Check online");
+        stage.wait(|p| p.view.findings.is_some());
+        let last = LastCheck::of(&private.0.join(LAST_CHECKS), &folder.0);
+        let steps = |findings: Option<Findings>| -> Vec<Kind> {
+            let (none, runs) = (Default::default(), Vec::new());
+            let exclude = Default::default();
+            vyron_understand::health::scan(&folder.0, &exclude, findings, Some(&last), runs, &none)
+                .steps
+                .iter()
+                .map(|s| s.kind)
+                .collect()
+        };
+
+        // OSV does not answer: the flaw stays, here and in the health.
+        let osv = format!("{}/nowhere", sources.osv);
+        stage.view().sources = Some(Sources { osv, ..sources });
+        stage.click("Check online");
+        stage.wait(|p| !p.view.checking());
+        stage.assert_shows(&["did not succeed", "1 vulnerable"]);
+        stage.assert_hides(&["check online again"]);
+        let found = stage.view().findings.clone();
+        assert!(!found.as_ref().unwrap().vulnerabilities_checked);
+        let kinds = steps(found);
+        assert!(kinds.contains(&Kind::Vulnerable) && !kinds.contains(&Kind::Unchecked));
+        drop(stage);
+
+        // Another session, then a version nobody asked about.
+        let mut host = Fake::on(&folder.0);
+        host.kept = Some(private.0.clone());
+        let mut stage = Stage::<GuardianState>::open(host);
+        assert!(
+            stage
+                .view()
+                .findings
+                .as_ref()
+                .unwrap()
+                .vulnerabilities_checked
+        );
+        let manifest = folder.0.join("requirements.txt");
+        let text = std::fs::read_to_string(&manifest).unwrap_or_default();
+        std::fs::write(&manifest, format!("{text}\nflask==1.0.0\n")).unwrap();
+        stage.wait(|p| {
+            p.view.show(&mut p.host);
+            true
+        });
+        stage.assert_shows(&["1 vulnerable", "check online again"]);
+        let kinds = steps(stage.view().findings.clone());
+        assert!(kinds.contains(&Kind::Vulnerable) && kinds.contains(&Kind::Unchecked));
+        // Nothing failed: the bill of materials says to check online.
+        stage.click("Export the SBOM");
+        let said = stage.host().said.pop().unwrap().1;
+        assert!(said.contains("check online to add"), "{said}");
     }
 
     #[test]

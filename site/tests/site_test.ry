@@ -1826,3 +1826,9 @@ test "the search by meaning is among the exclusives, in three languages"
   assert(client.get("/en/exclusives").body.contains("Search by meaning") "English")
   assert(client.get("/es/exclusives").body.contains("Búsqueda por significado") "Spanish")
 end
+
+test "the health kept day after day is in the news, in three languages"
+  assert(client.get("/").body.contains("une courbe la montre sur 90 jours") "French")
+  assert(client.get("/en/").body.contains("a curve shows it over 90 days") "English")
+  assert(client.get("/es/").body.contains("una curva la muestra durante 90 días") "Spanish")
+end

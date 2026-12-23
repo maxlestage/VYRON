@@ -8,6 +8,10 @@ Estas herramientas leen el proyecto en tu ordenador. La pantalla de inicio de un
 
 *Entender › Salud del proyecto* lo resume todo, en el orden en que tratarlo: secretos olvidados en el código, dependencias con un fallo conocido, tests que fallan, archivos que ya nadie presente conoce… Cada paso nombra sus archivos, abre su herramienta, y una nota de la A a la E lo resume.
 
+VYRON guarda la nota de cada día en que el proyecto está abierto, en tu ordenador. A partir del segundo día, una curva la muestra durante 90 días; pasa el ratón por un día para ver qué le costó puntos. Una carpeta en la que no confiaste se lee sin Git: su nota es parcial y no se guarda.
+
+La ventana también señala los puntos calientes que empeoran, comparados con un mes antes (o con el primer día conocido, si tiene al menos una semana). Un archivo aparece cuando se dan dos de estas tres señales: cambia más a menudo, ha crecido, o quienes escribieron en él ya no están. Un mensaje lo dice una vez, el día en que VYRON lo descubre. Empeorar no quita puntos por sí solo.
+
 ## Preguntar dónde está algo
 
 *Entender › Búsqueda por significado*, o la barra bajo la salud del proyecto: haz una pregunta con tus palabras, como «¿Dónde se calcula el precio de un pedido?». VYRON muestra los fragmentos de código más cercanos por su significado, aunque no usen ninguna de esas palabras, y un clic abre el archivo en la línea correcta.

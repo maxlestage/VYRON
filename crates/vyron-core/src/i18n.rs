@@ -3001,6 +3001,8 @@ pub struct Strings {
     pub dg_reload: &'static str,
     /// Checked {} (ago).
     pub dg_checked: &'static str,
+    /// Dependency Guardian: the last check is old, or was about other versions.
+    pub dg_again: &'static str,
     /// Open the manifest at the line.
     pub dg_open: &'static str,
     /// Code Radar: its title.
@@ -6040,6 +6042,28 @@ pub struct Strings {
     pub ph_untested: &'static str,
     /// Project health: what to do when the tests were never run.
     pub ph_untested_do: &'static str,
+    /// Project health: the title of the curve of the last days.
+    pub ph_curve: &'static str,
+    /// Project health: the curve has no two days yet.
+    pub ph_curve_begins: &'static str,
+    /// Project health: the curve in words: how many days, the first and its score, the last and its score.
+    pub ph_curve_words: &'static str,
+    /// Project health: the change of the score, and since which day.
+    pub ph_since: &'static str,
+    /// Project health: hot spots getting worse.
+    pub ph_worse: &'static str,
+    /// Project health: the day the hot spots are compared with, and what to do.
+    pub ph_worse_do: &'static str,
+    /// Project health: the commits of a hot spot, before and now.
+    pub ph_worse_commits: &'static str,
+    /// Project health: the lines of a hot spot, before and now.
+    pub ph_worse_lines: &'static str,
+    /// Project health: the people still around who wrote in a hot spot, before and now.
+    pub ph_worse_authors: &'static str,
+    /// Project health: said once: a hot spot gets worse.
+    pub ph_worse_said_one: &'static str,
+    /// Project health: said once: several hot spots get worse.
+    pub ph_worse_said: &'static str,
     /// Welcome: the card of the health of the project.
     pub ph_welcome: &'static str,
     /// Welcome: open the health of the project.

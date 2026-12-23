@@ -451,6 +451,280 @@ fn the_health_of_the_project_says_what_to_do_first() {
     assert!(!h.state().understand.health.open);
 }
 
+/// A shop in Git, whose basket changed a lot in the last months: 13
+/// commits of two people in 90 days, 480 lines; a third one wrote in it
+/// long ago. False when there is no git here.
+fn shop_with_a_past(dir: &std::path::Path) -> bool {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let git = |args: &[&str], who: &str, ago: u64| {
+        let date = format!("{} +0000", now - ago * 86_400);
+        std::process::Command::new("git")
+            .current_dir(dir)
+            .args(["-c", &format!("user.name={who}")])
+            .args([
+                "-c",
+                &format!("user.email={}@example.com", who.to_lowercase()),
+            ])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", &date)
+            .output()
+            .is_ok_and(|o| o.status.success())
+    };
+    if !git(&["init", "-q"], "Nora", 0) {
+        return false;
+    }
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/shop.rs"), "fn shop() {}\n".repeat(200)).unwrap();
+    let commit = |who: &str, ago: u64, lines: usize| {
+        let text = format!("fn line_{ago}() {{}}\n").repeat(lines);
+        std::fs::write(dir.join("src/cart.rs"), text).unwrap();
+        assert!(git(&["add", "-A"], who, ago));
+        assert!(git(&["commit", "-q", "-m", "Work on the basket"], who, ago));
+    };
+    commit("Ana", 200, 250);
+    commit("Leo", 88, 280);
+    for i in 0..12 {
+        commit("Nora", 60 - i * 5, 300 + usize::try_from(i).unwrap() * 16);
+    }
+    std::fs::write(dir.join("src/cart.rs"), "fn line() {}\n".repeat(480)).unwrap();
+    true
+}
+
+/// The day `ago` days before today: a score, and the basket as it was.
+fn past_day(
+    ago: i32,
+    score: u8,
+    basket: (usize, usize, usize),
+) -> vyron_understand::health_days::Day {
+    use vyron_understand::health::Kind;
+    use vyron_understand::health_days::{Day, Spot, before, today};
+    Day {
+        day: before(today(), ago),
+        score,
+        steps: vec![(Kind::Flaky, 2), (Kind::Untested, 0)],
+        spots: vec![Spot {
+            file: "src/cart.rs".into(),
+            commits: basket.0,
+            lines: basket.1,
+            authors: basket.2,
+        }],
+        worse: Vec::new(),
+    }
+}
+
+#[test]
+fn the_health_keeps_its_days_draws_them_and_tells_the_hot_spot_getting_worse() {
+    use egui_kittest::kittest::NodeT;
+    use vyron_understand::health_days::{Days, today};
+    let dir = std::fs::canonicalize(temp("health-days")).unwrap();
+    if !shop_with_a_past(&dir) {
+        return; // No git here.
+    }
+    let config = temp("health-days-config");
+    let paths = Paths::under(&config, &config);
+    let kept = Days::of(&paths.state.with_file_name("health"), &dir);
+    // Open every five days for three months, but the last ones.
+    for i in 0..15 {
+        let ago = 85 - i * 5;
+        let score = u8::try_from(60 + i).unwrap();
+        let grown = usize::try_from(i).unwrap();
+        kept.keep(&past_day(ago, score, (5 + grown / 3, 280 + grown, 3)))
+            .unwrap();
+    }
+    let open = || {
+        let options = Options {
+            paths: Some(paths.clone()),
+            ..Options::default()
+        };
+        let mut h = harness(options, vec![Some(dir.clone())]);
+        h.state_mut().run(CommandId::OpenFolder);
+        settle(&mut h);
+        h.run();
+        settle(&mut h);
+        h.run();
+        h
+    };
+    let said = |h: &Harness<'static, Workbench>| {
+        let text = h.state().message().map(|m| m.text.clone());
+        text.unwrap_or_default().contains("getting worse")
+    };
+    let mut h = open();
+    // The welcome screen tells it, and a message, once.
+    assert_eq!(
+        h.query_all_by_label_contains("Hot spots getting worse: 1")
+            .count(),
+        1
+    );
+    assert!(said(&h), "{:?}", h.state().message());
+
+    // The window: the curve, the change in a month, what is worse.
+    h.state_mut().run(CommandId::ShowProjectHealth);
+    h.run();
+    let score = h.state().understand.health.data.as_ref().unwrap().score;
+    let curve = h.get_by_label_contains("Score of 16 days");
+    let words = curve.accesskit_node().label().unwrap_or_default();
+    assert!(words.contains("60 out of 100"), "{words}");
+    assert!(words.ends_with(&format!("{score} out of 100")), "{words}");
+    let change = i32::from(score) - 71;
+    assert!(change > 0);
+    h.get_by_label_contains(&format!("+{change} since "));
+    h.get_by_label("commits in 90 days: 8 → 13 · lines: 291 → 480 · authors still around: 3 → 2");
+    // The day under the pointer, with what took its points.
+    let rect = curve.rect();
+    h.hover_at(egui::pos2(rect.left() + 21.0, rect.center().y));
+    h.run_steps(8);
+    h.get_by_label_contains("−10  Unstable tests: 2");
+    // A click opens the file.
+    h.get_all_by_label("src/cart.rs").next().unwrap().click();
+    h.run();
+    settle(&mut h);
+    let doc = h.state().active_document().unwrap();
+    assert!(doc.path.as_ref().unwrap().ends_with("cart.rs"));
+
+    // The day is kept, once, and the next session does not say it again.
+    let days = kept.read().unwrap();
+    assert_eq!(days.len(), 16);
+    let last = days.last().unwrap();
+    assert_eq!((last.day, last.score), (today(), score));
+    assert_eq!(last.worse, ["src/cart.rs"]);
+    drop(h);
+    let _ = std::fs::remove_file(&paths.state);
+    let h = open();
+    assert_eq!(h.state().understand.health.trend.worse.len(), 1);
+    assert!(!said(&h));
+    assert_eq!(kept.read().unwrap().len(), 16);
+}
+
+#[test]
+fn a_hot_spot_getting_worse_is_not_told_in_another_project() {
+    use vyron_understand::health_days::Days;
+    let dir = std::fs::canonicalize(temp("health-left")).unwrap();
+    if !shop_with_a_past(&dir) {
+        return; // No git here.
+    }
+    let other = std::fs::canonicalize(project()).unwrap();
+    let config = temp("health-left-config");
+    let paths = Paths::under(&config, &config);
+    let kept = Days::of(&paths.state.with_file_name("health"), &dir);
+    kept.keep(&past_day(35, 70, (8, 291, 3))).unwrap();
+    let options = Options {
+        paths: Some(paths),
+        ..Options::default()
+    };
+    let folders = vec![Some(dir.clone()), Some(other), Some(dir)];
+    let mut h = harness(options, folders);
+    let told = |h: &Harness<'static, Workbench>| {
+        let text = h.state().message().map(|m| m.text.clone());
+        text.unwrap_or_default().contains("getting worse")
+    };
+    // The folder is listed, then its health is read.
+    let finish = |h: &mut Harness<'static, Workbench>| {
+        for _ in 0..3 {
+            settle(h);
+            h.run();
+        }
+    };
+    // Its reading starts, and another project is opened when it is over
+    // but not told yet.
+    h.state_mut().run(CommandId::OpenFolder);
+    h.state_mut().run(CommandId::ShowProjectHealth);
+    h.state_mut().understand.health.open = false;
+    let start = std::time::Instant::now();
+    while kept.read().unwrap().len() < 2 && start.elapsed().as_secs() < 20 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(kept.read().unwrap()[1].worse, [""; 0], "not told yet");
+    assert!(h.state().understand.health.reading());
+    h.state_mut().run(CommandId::OpenFolder);
+    assert!(!h.state().understand.health.reading());
+    finish(&mut h);
+    assert!(!told(&h), "{:?}", h.state().message());
+    // Told when the project is back.
+    h.state_mut().run(CommandId::OpenFolder);
+    finish(&mut h);
+    assert!(told(&h), "{:?}", h.state().message());
+    assert_eq!(kept.read().unwrap()[1].worse, ["src/cart.rs"]);
+}
+
+#[test]
+fn the_same_folder_opened_again_while_its_health_is_read_is_read_anew() {
+    let dir = std::fs::canonicalize(project()).unwrap();
+    let folders = vec![Some(dir.clone()), Some(dir)];
+    let mut h = harness(Options::default(), folders);
+    h.state_mut().run(CommandId::OpenFolder);
+    h.state_mut().run(CommandId::ShowProjectHealth);
+    h.state_mut().understand.health.open = false;
+    assert!(h.state().understand.health.reading());
+    h.state_mut().run(CommandId::OpenFolder);
+    assert!(!h.state().understand.health.reading());
+    // Shown by the welcome screen.
+    for _ in 0..3 {
+        settle(&mut h);
+        h.run();
+    }
+    assert!(h.state().understand.health.data.is_some());
+}
+
+#[test]
+fn the_health_of_the_day_is_kept_without_being_shown_but_not_without_git() {
+    use vyron_understand::health_days::Days;
+    let dir = std::fs::canonicalize(project()).unwrap();
+    let config = temp("health-quiet-config");
+    let paths = Paths::under(&config, &config);
+    let kept = Days::of(&paths.state.with_file_name("health"), &dir);
+    let open = |trust_folders| {
+        let options = Options {
+            paths: Some(paths.clone()),
+            trust_folders,
+            folder: Some(dir.clone()),
+            files: vec![dir.join("src/main.rs")],
+            ..Options::default()
+        };
+        // A second a frame: more than half a minute goes by.
+        let mut h = harness_stepped(options, vec![], 1.0);
+        for _ in 0..40 {
+            h.run_steps(1);
+        }
+        let start = std::time::Instant::now();
+        while h.state().understand.health.reading() && start.elapsed().as_secs() < 20 {
+            settle(&mut h);
+        }
+        h
+    };
+    // Not trusted: read by nobody, and nothing is kept.
+    let mut h = open(true);
+    assert!(h.state().is_restricted());
+    assert_eq!(kept.read().unwrap(), []);
+    // Even asked for: without Git the score is not the real one.
+    h.state_mut().run(CommandId::ShowProjectHealth);
+    settle(&mut h);
+    h.run();
+    assert!(h.state().understand.health.data.is_some());
+    assert!(
+        h.query_all_by_label("Read without Git while the folder is not trusted: a partial grade.")
+            .count()
+            > 0
+    );
+    assert_eq!(kept.read().unwrap(), []);
+    drop(h);
+    let _ = std::fs::remove_file(&paths.state);
+
+    let mut h = open(false);
+    assert!(h.state().active_document().is_some(), "opened on a file");
+    let days = kept.read().unwrap();
+    assert_eq!(days.len(), 1, "read aside");
+    // With a single day, no curve yet: the window says when it begins.
+    h.state_mut().run(CommandId::ShowProjectHealth);
+    h.run();
+    h.get_by_label_contains("the curve begins with the second one");
+    assert_eq!(h.query_all_by_label_contains("Score of").count(), 0);
+}
+
 #[test]
 fn project_graph_links_the_files_and_finds_the_cycles() {
     let dir = temp("graph");

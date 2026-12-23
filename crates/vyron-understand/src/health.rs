@@ -7,8 +7,10 @@
 //! [`assess`] puts in order what the tools found; [`scan`] runs them, and
 //! blocks: Git can take seconds on a long history.
 
+use crate::health_days::{MOST_SPOTS, Spot};
 use crate::hotspots::Hotspots;
 use crate::knowledge::Knowledge;
+use crate::last_check::LastCheck;
 use crate::radar::Radar;
 use crate::test_radar::{Outcome, Run};
 use std::collections::BTreeSet;
@@ -31,7 +33,9 @@ const HOTTEST_COMMITS: usize = 10;
 const HOTTEST_LINES: usize = 300;
 
 /// What a step is about, in the order in which it is best dealt with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
+)]
 pub enum Kind {
     /// Secrets surely left in the code.
     Secrets,
@@ -79,6 +83,15 @@ impl Kind {
             Kind::Secrets | Kind::Vulnerable | Kind::Failing => Severity::High,
             Kind::Lost | Kind::Flaky | Kind::MaybeSecrets | Kind::Islands => Severity::Medium,
             Kind::Hot | Kind::Behind | Kind::Unchecked | Kind::Untested => Severity::Low,
+        }
+    }
+
+    /// The points it takes from the score.
+    pub fn points(self) -> u32 {
+        match self.severity() {
+            Severity::High => 25,
+            Severity::Medium => 10,
+            Severity::Low => 3,
         }
     }
 
@@ -135,18 +148,24 @@ pub struct Health {
     pub runs: usize,
     /// How many dependencies the manifests name.
     pub dependencies: usize,
+    /// The files that change most, for the days to come
+    /// ([`crate::health_days`]).
+    pub spots: Vec<Spot>,
+}
+
+/// The scores where a grade begins, from the worst: `D`, `C`, `B`, `A`.
+pub const GRADES: [u8; 4] = [40, 60, 75, 90];
+
+/// The grade of a score: `A` (≥ 90) to `E` (< 40).
+pub fn grade(score: u8) -> char {
+    let passed = GRADES.iter().filter(|g| score >= **g).count();
+    ['E', 'D', 'C', 'B', 'A'][passed]
 }
 
 impl Health {
     /// The grade: `A` (≥ 90) to `E` (< 40).
     pub fn grade(&self) -> char {
-        match self.score {
-            90.. => 'A',
-            75..=89 => 'B',
-            60..=74 => 'C',
-            40..=59 => 'D',
-            _ => 'E',
-        }
+        grade(self.score)
     }
 }
 
@@ -353,14 +372,20 @@ pub fn assess(found: &Found) -> Health {
     }
 
     steps.sort_by_key(|s| (s.kind.severity(), s.kind));
-    let lost: u32 = steps
-        .iter()
-        .map(|s| match s.kind.severity() {
-            Severity::High => 25,
-            Severity::Medium => 10,
-            Severity::Low => 3,
+    let lost: u32 = steps.iter().map(|s| s.kind.points()).sum();
+    let spots = found
+        .hotspots
+        .top(MOST_SPOTS)
+        .into_iter()
+        .map(|f| Spot {
+            file: slash(&f.file),
+            commits: f.commits,
+            lines: f.lines,
+            authors: k.file(&f.file).map_or(0, |known| {
+                known.shares.iter().filter(|s| k.active(s.0)).count()
+            }),
         })
-        .sum();
+        .collect();
     Health {
         score: u8::try_from(100u32.saturating_sub(lost)).unwrap_or(0),
         steps,
@@ -368,6 +393,7 @@ pub fn assess(found: &Found) -> Health {
         in_git: found.hotspots.in_git,
         runs: found.runs.len(),
         dependencies: found.dependencies.len(),
+        spots,
     }
 }
 
@@ -386,11 +412,14 @@ fn cmp_versions(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 /// Runs the tools on the project at `root`, side by side, and puts in
-/// order what they found. Blocks.
+/// order what they found. The `last` check of the dependencies answered
+/// comes first, read against the versions used now; without one, the
+/// `findings` of this session are taken. Blocks.
 pub fn scan(
     root: &Path,
     exclude: &Exclude,
     findings: Option<Findings>,
+    last: Option<&LastCheck>,
     runs: Vec<Run>,
     cancel: &AtomicBool,
 ) -> Health {
@@ -406,6 +435,11 @@ pub fn scan(
             dependencies,
         )
     });
+    let now = jiff::Timestamp::now().as_second();
+    let findings = last
+        .and_then(|l| l.read(&dependencies, now))
+        .map(|(found, _)| found)
+        .or(findings);
     assess(&Found {
         radar,
         hotspots,

@@ -10,7 +10,7 @@
 
 ## What it does
 
-- **Tools that read your project**: its health right on the welcome screen, hot spots, who knows what, dependencies, databases, security. [Understand a project](docs/guides/en/understand-a-project.md)
+- **Tools that read your project**: its health right on the welcome screen and day after day, hot spots, who knows what, dependencies, databases, security. [Understand a project](docs/guides/en/understand-a-project.md)
 - **An editor of its own**, fast on big files: several carets, folding, a split view, 70 languages coloured, 35 themes. [Edit code](docs/guides/en/edit.md)
 - **Language servers and a debugger** for some sixty languages, installed when you ask. [Languages](docs/guides/en/languages.md), [run and debug](docs/guides/en/run-and-debug.md)
 - **Git in the editor**: changes in the margin, staging a single change, history, rebase, conflicts. [Git](docs/guides/en/git.md)

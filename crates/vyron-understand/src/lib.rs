@@ -37,9 +37,11 @@ pub mod build_flow;
 pub mod changelog;
 pub mod graph;
 pub mod health;
+pub mod health_days;
 pub mod hotspots;
 pub mod journal;
 pub mod knowledge;
+pub mod last_check;
 pub mod memory;
 pub mod observatory;
 pub mod pipeline;
@@ -49,6 +51,12 @@ pub mod repo_weight;
 pub mod runs;
 pub mod test_radar;
 pub mod tours;
+
+/// The name of the file that keeps something of the project at `root`.
+fn kept_name(root: &std::path::Path, extension: &str) -> String {
+    let id = test_radar::fnv(root.as_os_str().as_encoded_bytes());
+    format!("{id:016x}.{extension}")
+}
 
 use std::path::{Path, PathBuf};
 use vyron_core::pattern;

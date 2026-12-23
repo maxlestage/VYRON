@@ -8,6 +8,10 @@ These tools read the project on your computer. The welcome screen of an open pro
 
 *Understand › Project Health* sums it all up, in the order to deal with it: secrets left in the code, dependencies with a known flaw, failing tests, files nobody still around knows… Each step names its files, opens its tool, and a grade from A to E sums it up.
 
+VYRON keeps the score of each day the project is open, on your computer. From the second day, a curve shows it over 90 days; put the mouse over a day to see what cost it points. A folder you did not trust is read without Git: its score is partial, and is not kept.
+
+The window also tells which hot spots are getting worse, compared with a month before (or with the first day known, when it is at least a week old). A file is there when two of these three signs are met: it changes more often, it grew, or people who wrote in it are no longer around. A message says it once, the day VYRON finds it. Getting worse takes no points by itself.
+
 ## Ask where something is
 
 *Understand › Search by Meaning*, or the bar under the health of the project: ask a question in your own words, such as “Where is the price of an order computed?”. VYRON shows the excerpts of code nearest in meaning, even when they use none of those words, and one click opens the file at the right line.

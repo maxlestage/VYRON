@@ -8,6 +8,10 @@ Ces outils lisent le projet sur votre ordinateur. L'accueil d'un projet ouvert c
 
 *Comprendre › Santé du projet* résume tout, dans l'ordre où le traiter : des secrets laissés dans le code, des dépendances avec une faille connue, des tests en échec, des fichiers que plus personne de présent ne connaît… Chaque étape nomme ses fichiers, ouvre son outil, et une note de A à E résume l'ensemble.
 
+VYRON garde la note de chaque jour où le projet est ouvert, sur votre ordinateur. À partir du deuxième jour, une courbe la montre sur 90 jours ; passez la souris sur un jour pour voir ce qui lui a coûté des points. Un dossier auquel vous n'avez pas fait confiance est lu sans Git : sa note, partielle, n'est pas gardée.
+
+La fenêtre signale aussi les points chauds qui se dégradent, par rapport à un mois plus tôt (ou au premier jour connu, s'il a au moins une semaine). Un fichier y figure quand deux de ces trois signes sont réunis : il change plus souvent, il a grossi, ou des personnes qui y ont écrit ne sont plus là. Un message le dit une fois, le jour où VYRON le découvre. Se dégrader ne retire pas de points en soi.
+
 ## Demander où se trouve quelque chose
 
 *Comprendre › Recherche par le sens*, ou la barre sous la santé du projet : posez une question avec vos mots, comme « Où calcule-t-on le prix d'une commande ? ». VYRON montre les extraits de code les plus proches par le sens, même s'ils n'emploient aucun de ces mots, et un clic ouvre le fichier à la bonne ligne.

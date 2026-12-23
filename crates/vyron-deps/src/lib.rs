@@ -15,13 +15,14 @@ pub mod version;
 pub use scan::scan;
 pub use version::{Behind, Version, behind};
 
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// Where a dependency comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Ecosystem {
     /// Rust: crates.io.
     Cargo,
@@ -87,7 +88,7 @@ impl Dependency {
 }
 
 /// A known vulnerability.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Advisory {
     /// `GHSA-…`, `RUSTSEC-…`, `PYSEC-…`.
     pub id: String,
@@ -164,6 +165,9 @@ pub struct Findings {
     /// Whether OSV answered about every version used: if not, no advisory
     /// does not mean no vulnerability.
     pub vulnerabilities_checked: bool,
+    /// They are only to be asked about again: the check was kept, and it is
+    /// old, or was about other versions. Nothing failed.
+    pub ask_again: bool,
     /// What could not be checked.
     pub errors: Vec<String>,
 }

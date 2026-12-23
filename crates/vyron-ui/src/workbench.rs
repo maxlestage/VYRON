@@ -511,7 +511,7 @@ impl Workbench {
             || self.understand.guardian.checking()
             || self.understand.radar.scanning()
             || self.understand.hotspots.reading()
-            || self.understand.health.reading()
+            || self.understand.health.is_busy()
             || self.understand.project_graph.reading()
             || self.security.secret_history.reading()
             || self.security.threat_model.reading()
@@ -695,6 +695,7 @@ impl Workbench {
         }
         // The tabs closed belong to the folder left.
         self.tabs.closed.clear();
+        self.leave_health();
         let mut tree = FileTree::new(folder.clone());
         let root = tree.needs_reading(&folder);
         self.explorer.tree = Some(tree);
@@ -711,6 +712,7 @@ impl Workbench {
         if self.explorer.tree.is_some() {
             self.remember_session();
         }
+        self.leave_health();
         self.explorer.tree = None;
         self.app.restricted = false;
         self.state.reopen = None;
@@ -1913,6 +1915,7 @@ impl Workbench {
         self.comfort_tick(&ctx);
         let focused = ctx.input(|i| i.focused);
         self.git_tick(focused);
+        self.health_tick(focused);
         crate::view::draw(self, ui);
         for command in std::mem::take(&mut self.queue) {
             self.run(command);
