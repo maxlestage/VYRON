@@ -6,7 +6,9 @@
 //! servers work on them. What the person changed goes back as a commit,
 //! once they have reviewed it: nothing is sent without
 //! [`Review::confirm`](publish::Review::confirm). What others changed is
-//! [brought in](take) over a copy of the person's work put aside first.
+//! [brought in](take) over a copy of the person's work put aside first. A
+//! copy is [taken away](leave) only when nothing that is not published goes
+//! with it.
 //!
 //! The network is that of Git itself, which every host speaks. The folder
 //! of Git is beside the opened folder, and Git is run from their parent:
@@ -16,12 +18,16 @@
 pub mod access;
 pub mod address;
 pub mod copy;
+pub mod history;
+pub mod leave;
 pub mod publish;
 pub mod take;
 
 pub use access::{Access, Remote, Secret, branches};
 pub use address::{Address, BadAddress, Kind};
-pub use copy::{Changed, Copy, Known, Mode, Special, Unpublished};
+pub use copy::{Changed, Copy, Known, Mode, OnDisk, Special};
+pub use history::History;
+pub use leave::{Agreed, Apart, Removed, Unpublished};
 pub use publish::{Confirmed, Past, Published, Review, Sent, Target};
 pub use take::{
     Arrived, Back, Clash, ClashKind, Halfway, How, Incoming, Kept, Look, Side, Sides, Taken, Undo,
@@ -108,6 +114,9 @@ pub enum Fault {
     NoToken,
     /// The project has no commit yet.
     Empty,
+    /// The host answered with a page, and not with a project: often one to
+    /// sign in, of the host or of the network in between.
+    Page,
     /// The project has no such branch.
     NoBranch(String),
     /// Git would not take this name for a branch.
@@ -150,6 +159,18 @@ pub enum Fault {
     Lost,
     /// There is work that is nowhere else.
     Unpublished,
+    /// This folder of the copy cannot be read, so nobody knows what it holds.
+    Unread(PathBuf),
+    /// The Trash of the system did not take the copy: its words. It is where
+    /// it was, whole.
+    Untrashed(String),
+    /// The Trash of the system copied the copy, then could not delete all of
+    /// it here: its words, and where the rest is. What is missing there may
+    /// be in the Trash alone.
+    HalfTrashed(String, PathBuf),
+    /// The copy is there, whole: it was being taken away, and could not get
+    /// its place back. The next sweep puts it back.
+    LeftAside(PathBuf),
     /// Something VYRON does not replace stands where this file of the online
     /// version must go. Nothing was changed.
     InTheWay(PathBuf),
@@ -179,6 +200,12 @@ impl std::fmt::Display for Fault {
             Fault::Switched(b) => return write!(f, "the copy is on another branch: {b}"),
             Fault::Blocked(p, _) => return write!(f, "{} cannot be published", p.display()),
             Fault::InTheWay(p) => return write!(f, "something is where {} has to go", p.display()),
+            Fault::Unread(p) => return write!(f, "{} cannot be read", p.display()),
+            Fault::Untrashed(e) => return write!(f, "the trash did not take the copy: {e}"),
+            Fault::HalfTrashed(e, p) => {
+                return write!(f, "the trash took a part of {}: {e}", p.display());
+            }
+            Fault::LeftAside(p) => return write!(f, "the copy was left in {}", p.display()),
             Fault::Unkept(e) => return write!(f, "the work could not be copied aside: {e}"),
             Fault::Refused(e) => return write!(f, "the host refused: {e}"),
             Fault::Git(e) => return f.write_str(e.trim()),
@@ -192,6 +219,7 @@ impl std::fmt::Display for Fault {
             Fault::OtherHost => "the token is for another host",
             Fault::NoToken => "a token does not work with SSH",
             Fault::Empty => "the project has no commit yet",
+            Fault::Page => "the host answered with a page, not with a project",
             Fault::Cancelled => "stopped",
             Fault::Already(_) => "the project is already open",
             Fault::InUse => "another window uses this copy",

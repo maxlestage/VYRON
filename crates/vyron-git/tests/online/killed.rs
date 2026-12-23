@@ -6,6 +6,7 @@
 
 use super::back::closed;
 use super::clash::torn;
+use super::leave::{All, all, beside, in_trash, trash_of};
 use super::take::{State, all_sorts, copy_gone, look, sides, sorts_bench, state, take, write};
 use super::*;
 use std::collections::BTreeSet;
@@ -24,6 +25,9 @@ fn worker() {
         return;
     };
     let dir = PathBuf::from(dir);
+    if does.starts_with("leave") {
+        return leaves(&does, &dir);
+    }
     let begins = || std::fs::write(dir.join("begun"), "").unwrap();
     if does == "finish" {
         // Opening it ends what was cut.
@@ -50,6 +54,31 @@ fn worker() {
         }
     }
     std::fs::write(dir.join("ended"), "").unwrap();
+}
+
+/// What the other process does with one that it takes away. It writes beside
+/// the copy where it is.
+fn leaves(does: &str, dir: &Path) {
+    let copy = Copy::resume(dir).unwrap();
+    let agreed = Agreed {
+        ignored: vec!["debug.log".into()],
+        apart: vec![],
+    };
+    let mut trash = trash_of(dir.parent().unwrap());
+    // One of another disk copies, then deletes.
+    let mut far = |leaving: &Path| {
+        let to = dir.parent().unwrap().join("trash");
+        let to = to.join(leaving.file_name().unwrap());
+        super::take::copy_folder(leaving, &to);
+        std::fs::remove_dir_all(leaving).map_err(|e| e.to_string())
+    };
+    std::fs::write(beside(dir, "begun"), "").unwrap();
+    let _ = if does == "leave far" {
+        copy.remove(Some(&agreed), false, &mut far)
+    } else {
+        copy.remove(Some(&agreed), false, &mut trash)
+    };
+    std::fs::write(beside(dir, "ended"), "").unwrap();
 }
 
 fn start(does: &str, dir: &Path) -> Child {
@@ -384,4 +413,144 @@ fn again_and_again() {
         }
         closed(copy);
     }
+}
+
+/// Where a copy is after a removal that was killed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Where {
+    Whole,
+    InTrash,
+    Gone,
+}
+
+/// Removes copies of `first`, and kills it at many moments. Each is then where
+/// it was, with all that it had, or in the Trash with all of it, or was
+/// deleted. Gives where they are.
+fn killed_leaving(place: &Path, first: &Path, does: &str) -> Vec<Where> {
+    let wanted = std::env::var("VYRON_KILLS").ok();
+    let moments: u32 = wanted.and_then(|n| n.parse().ok()).unwrap_or(16);
+    let before = all(first);
+    let mut trashed = trash_of(place);
+    let dir = place.join("whole");
+    super::take::copy_folder(first, &dir);
+    let mut child = start(does, &dir);
+    wait(&beside(&dir, "begun"));
+    let begun = Instant::now();
+    assert!(child.wait().unwrap().success(), "{does}");
+    let long = begun.elapsed();
+    assert!(beside(&dir, "ended").exists());
+    let mut found = vec![where_is(&dir, &before, does)];
+    let (mut cut, mut leaving) = (0, 0);
+    for n in 0..moments {
+        let dir = place.join(format!("killed-{n}"));
+        super::take::copy_folder(first, &dir);
+        let child = start(does, &dir);
+        wait(&beside(&dir, "begun"));
+        std::thread::sleep(long * n / moments);
+        kill(child, n % 2 == 1);
+        cut += u32::from(!beside(&dir, "ended").exists());
+        leaving += u32::from(beside(&dir, "leaving").exists());
+        // As at the next start; a Git left alone ends in a moment.
+        let start = Instant::now();
+        let ended = || !beside(&dir, "leaving").exists() && !beside(&dir, "partial").exists();
+        loop {
+            Copy::sweep(place);
+            if ended() {
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(20), "{does}, {n}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let what = format!("{does}, moment {n} of {moments}");
+        let place = where_is(&dir, &before, &what);
+        if place == Where::Whole {
+            // And it can be asked again, or opened.
+            let copy = open_again(&dir);
+            assert!(!beside(&dir, "left").exists(), "{what}");
+            drop(copy);
+            trashed(&dir).unwrap();
+        }
+        found.push(place);
+    }
+    eprintln!("{does}: {long:?}, cut {cut} times of {moments}, {leaving} leaving: {found:?}");
+    assert!(cut > 0, "{does}");
+    found
+}
+
+fn where_is(dir: &Path, before: &All, what: &str) -> Where {
+    let trash = in_trash(dir);
+    // A Trash that was copying when it was killed has half of it: the other
+    // is whole then. If it was deleting, the one in the Trash is.
+    if trash.exists() && all(&trash) == *before {
+        return Where::InTrash;
+    }
+    if dir.exists() {
+        assert!(all(dir) == *before, "{what}");
+        return Where::Whole;
+    }
+    assert!(!trash.exists(), "{what}: half of it in the Trash");
+    Where::Gone
+}
+
+/// A copy with many files, for a removal that takes a while.
+fn to_leave(name: &str) -> (Bench, Copy) {
+    let host = Host::new(name, &[(".gitignore", b"*.log\n")]);
+    for n in 0..400 {
+        let path = format!("folder-{}/file-{n}.txt", n % 20);
+        host.write(&path, Some(path.as_bytes()));
+    }
+    host.commit("Many files");
+    host.send("main");
+    let bench = Bench {
+        host,
+        place: Folder::new("place"),
+    };
+    let copy = bench.open("main");
+    trust::distrust(&copy.folder());
+    (bench, copy)
+}
+
+#[test]
+fn killed_while_it_goes_with_work_in_it() {
+    let (bench, copy) = to_leave("killed-work");
+    write(&copy, "new.txt", b"work\n");
+    write(&copy, "debug.log", b"log\n");
+    let first = closed(copy);
+    let found = killed_leaving(&bench.place.0, &first, "leave");
+    assert!(found.iter().all(|w| *w == Where::Whole), "{found:?}");
+}
+
+#[test]
+fn killed_while_it_goes_to_the_trash() {
+    let (bench, copy) = to_leave("killed-trash");
+    write(&copy, "debug.log", b"log\n");
+    let first = closed(copy);
+    for does in ["leave", "leave far"] {
+        // Only there does a Trash go to another disk, and Windows would keep
+        // here what is read-only.
+        if does == "leave far" && !cfg!(unix) {
+            continue;
+        }
+        let found = killed_leaving(&bench.place.0, &first, does);
+        assert_eq!(found[0], Where::InTrash, "{does}");
+        assert!(!found.contains(&Where::Gone), "{does}: {found:?}");
+        for folder in std::fs::read_dir(&bench.place.0).unwrap() {
+            let folder = folder.unwrap().path();
+            if folder != first && folder != beside(&first, "lock") {
+                let _ = std::fs::remove_dir_all(&folder);
+                let _ = std::fs::remove_file(&folder);
+            }
+        }
+    }
+}
+
+#[test]
+fn killed_while_it_is_deleted() {
+    let (bench, copy) = to_leave("killed-deleted");
+    // Nothing to be asked: the folder may go.
+    assert!(copy.all_unpublished().unwrap().is_empty());
+    let first = closed(copy);
+    let found = killed_leaving(&bench.place.0, &first, "leave");
+    assert_eq!(found[0], Where::Gone);
+    assert!(!found.contains(&Where::InTrash), "{found:?}");
 }

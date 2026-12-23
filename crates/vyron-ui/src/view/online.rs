@@ -5,7 +5,7 @@ use super::online_accounts::{self, Act, Rows};
 use super::*;
 use crate::domains::online::accounts::Screen;
 use crate::domains::online::words::{
-    bad_address, fault_text, kind_name, list as path_list, progress_text, rights,
+    agreed_list, bad_address, fault_text, kind_name, list as path_list, progress_text, rights,
 };
 use crate::domains::online::{Opening, SignIn, TokenField, count_text, full_address, kept_token};
 use vyron_git::online::{Address, BadAddress, Fault, Halfway, Kind};
@@ -440,18 +440,21 @@ fn branches(
         notice(ui, icons::FOLDER, colors.info, &text, colors, |ui| {
             ui.add_space(4.0);
             explain(ui, t.ol_already_help, colors);
-            if let Some(ignored) = &already.ignored {
+            if let Some(also) = &already.also {
                 ui.add_space(6.0);
-                let text = fill(t.ol_again_ignored, &[&path_list(ignored)]);
+                let text = fill(t.ol_again_ignored, &[&agreed_list(also, t)]);
                 let text = RichText::new(text).size(12.0).color(colors.warning);
-                ui.add(egui::Label::new(text).wrap());
+                egui::ScrollArea::vertical()
+                    .id_salt("online-again-also")
+                    .max_height(120.0)
+                    .show(ui, |ui| ui.add(egui::Label::new(text).wrap()));
             }
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
                 if chrome::primary(ui, idle, t.ol_resume.to_owned(), colors) {
                     *ask = Some(Ask::Resume);
                 }
-                let sure = already.ignored.is_some();
+                let sure = already.also.is_some();
                 let again = if sure { t.ol_again_confirm } else { t.ol_again };
                 if ui.add_enabled(idle, Button::new(again)).clicked() {
                     *ask = Some(Ask::Again(sure));

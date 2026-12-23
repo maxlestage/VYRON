@@ -7,6 +7,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use vyron_filesystem::ops::folder_size;
 use vyron_git::Repo;
 
 /// A file, every version of it the history keeps.
@@ -406,29 +407,6 @@ fn matches(path: &str, patterns: &[String]) -> bool {
             p.trim_start_matches('/') == path || p == name
         }
     })
-}
-
-/// The size of everything under a folder.
-fn folder_size(dir: &Path, stop: &AtomicBool) -> u64 {
-    let mut total = 0;
-    let mut todo = vec![dir.to_path_buf()];
-    while let Some(d) = todo.pop() {
-        if stop.load(Ordering::Relaxed) {
-            break;
-        }
-        let Ok(entries) = std::fs::read_dir(&d) else {
-            continue;
-        };
-        for e in entries.flatten() {
-            let Ok(meta) = e.metadata() else { continue };
-            if meta.is_dir() {
-                todo.push(e.path());
-            } else {
-                total += meta.len();
-            }
-        }
-    }
-    total
 }
 
 /// The commit that last added (`A`) or deleted (`D`) a path.

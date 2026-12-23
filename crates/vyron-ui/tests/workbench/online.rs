@@ -798,6 +798,62 @@ fn a_project_already_here_is_resumed_or_taken_again() {
     assert!(bench.folder().join("new.txt").is_file());
 }
 
+#[test]
+fn what_git_ignores_goes_to_the_trash_when_a_project_is_taken_again() {
+    if !can_serve() {
+        return;
+    }
+    let bench = Bench::new("again-ignored");
+    std::fs::write(bench.host.work().join(".gitignore"), "*.log\n").unwrap();
+    bench.host.commit("Logs");
+    bench.host.send("main");
+    let token = made_up_token();
+    let server = Server::new(&bench.host, "git", &token);
+    let mut h = with_token(&bench, &server, &token);
+    let log = bench.folder().join("debug.log");
+    std::fs::write(&log, "log\n").unwrap();
+    ask_for(&mut h, &server, &token);
+    click(&mut h, "Start again from the online version");
+    // Nothing went yet: it is told by its name first.
+    assert!(sees(&h, "will go to the Trash with them: debug.log"));
+    assert!(log.is_file());
+    // One that came since is not in what was agreed to.
+    let other = bench.folder().join("other.log");
+    std::fs::write(&other, "other\n").unwrap();
+    click(&mut h, "Move to Trash and start again");
+    assert!(sees(&h, "Trash with them: debug.log, other.log"));
+    assert!(log.is_file() && other.is_file());
+    click(&mut h, "Move to Trash and start again");
+    assert!(h.state().is_online(), "{}", message(&h));
+    assert!(bench.folder().join("src/lib.rs").is_file());
+    assert!(!log.exists() && !other.exists());
+}
+
+#[test]
+fn a_project_whose_removal_was_cut_comes_back_and_runs_nothing() {
+    let bench = Bench::new("comes-back");
+    let root = bench.paths().online;
+    std::fs::create_dir_all(&root).unwrap();
+    let address = Address::for_tests(&bench.host.bare());
+    let copy = Copy::open(&root, &address, "main", &Access::Own, &mut |_| true).unwrap();
+    let dir = copy.dir().to_path_buf();
+    std::fs::write(copy.folder().join("new.txt"), "work\n").unwrap();
+    drop(copy);
+    let mut leaving = dir.clone().into_os_string();
+    leaving.push(".leaving");
+    std::fs::rename(&dir, &leaving).unwrap();
+    let mut h = bench.window();
+    // Nobody said that it can be trusted.
+    let start = std::time::Instant::now();
+    while vyron_git::trust::allowed(&dir.join("app")) {
+        assert!(start.elapsed() < Duration::from_secs(20), "still trusted");
+        settle(&mut h);
+    }
+    assert!(!Path::new(&leaving).exists());
+    let text = std::fs::read_to_string(dir.join("app/new.txt")).unwrap();
+    assert_eq!(text, "work\n");
+}
+
 /// Opens the window that publishes.
 pub(super) fn publish(h: &mut Window) {
     h.state_mut().run(CommandId::PublishOnline);

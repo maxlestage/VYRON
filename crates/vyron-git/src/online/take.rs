@@ -325,9 +325,9 @@ struct Move {
 
 /// What the disk holds besides the bytes.
 #[derive(Clone, Copy)]
-struct Disk {
-    programs: bool,
-    links: bool,
+pub(super) struct Disk {
+    pub(super) programs: bool,
+    pub(super) links: bool,
 }
 
 /// When a file was last written, as much as the system tells.
@@ -356,7 +356,7 @@ enum Standing {
 }
 
 /// The names in the folders of the disk, when it can give one for another.
-struct Listed {
+pub(super) struct Listed {
     needed: bool,
     folders: HashMap<PathBuf, HashSet<String>>,
 }
@@ -454,7 +454,8 @@ impl Copy {
         on: OnProgress,
     ) -> Result<Found, Fault> {
         const FORMAT: &str = "--format=%H%x1f%P%x1f%an%x1f%at%x1f%s";
-        if !self.is_shallow()? {
+        // A tip that is cut itself would seem to be a branch redone.
+        if self.is_whole(&[tip, BASE])? {
             let out = self.ask(&["rev-list", FORMAT, tip])?;
             return Ok(since(&out, tip, wanted).unwrap_or(Found::Nowhere));
         }
@@ -2011,7 +2012,7 @@ impl Copy {
 
     /// What is at a path under that very name, no link being followed on the
     /// way. `whole`: the names of its folders count too.
-    fn stand(
+    pub(super) fn stand(
         &self,
         path: &[u8],
         whole: bool,
@@ -2391,7 +2392,7 @@ impl Copy {
 
     /// The names Git gives to the bytes of some files, whatever the rules
     /// say. `keep`: it keeps them too.
-    fn hash(&self, files: &[PathBuf], keep: bool) -> Result<Vec<String>, Fault> {
+    pub(super) fn hash(&self, files: &[PathBuf], keep: bool) -> Result<Vec<String>, Fault> {
         let asks = || {
             let mut c = self.git();
             c.args(["hash-object", "--no-filters"]);
@@ -2439,7 +2440,7 @@ impl Copy {
     }
 
     /// The name of the content of a link: where it leads.
-    fn hash_link(&self, link: &Path, keep: bool) -> Result<String, Fault> {
+    pub(super) fn hash_link(&self, link: &Path, keep: bool) -> Result<String, Fault> {
         let to = std::fs::read_link(link)?;
         #[cfg(unix)]
         let to = std::os::unix::ffi::OsStrExt::as_bytes(to.as_os_str()).to_vec();
@@ -2453,7 +2454,7 @@ impl Copy {
         self.id(&run_with_input(c, &to)?.stdout)
     }
 
-    fn disk(&self) -> Result<Disk, Fault> {
+    pub(super) fn disk(&self) -> Result<Disk, Fault> {
         let links = ["config", "--type=bool", "--default=true", "core.symlinks"];
         Ok(Disk {
             programs: self.tells_programs()?,
@@ -2520,7 +2521,7 @@ impl Stamp {
 }
 
 impl Listed {
-    fn new(names: Names) -> Listed {
+    pub(super) fn new(names: Names) -> Listed {
         Listed {
             needed: names.one_case,
             folders: HashMap::new(),
@@ -2596,7 +2597,7 @@ fn in_conflict(stages: &BTreeMap<u8, Tree>) -> Vec<Torn> {
 }
 
 /// A path to show.
-fn told(path: &[u8]) -> PathBuf {
+pub(super) fn told(path: &[u8]) -> PathBuf {
     from_git(path).unwrap_or_else(|| String::from_utf8_lossy(path).into_owned().into())
 }
 
@@ -2618,11 +2619,11 @@ fn is_in(path: &[u8], folder: &[u8]) -> bool {
 }
 
 /// A path as a disk that ignores the case tells it from the others.
-fn folded(path: &[u8]) -> String {
+pub(super) fn folded(path: &[u8]) -> String {
     crate::as_git_writes(&String::from_utf8_lossy(path)).to_lowercase()
 }
 
-fn is_absent(e: &std::io::Error) -> bool {
+pub(super) fn is_absent(e: &std::io::Error) -> bool {
     use std::io::ErrorKind;
     matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
 }

@@ -1,5 +1,6 @@
-//! The light copy of an online project: opening it, coming back to it, what
-//! changed in it, and taking it away.
+//! The light copy of an online project: opening it, coming back to it, and
+//! what changed in it. What keeps it here, and taking it away, are in
+//! [`leave`](super::leave).
 //!
 //! In the folder the caller gives, each copy has:
 //!
@@ -10,9 +11,13 @@
 //!     vyron-git/         the folder of Git, without the history
 //!     app/               the opened folder
 //! ```
+//!
+//! No name of a copy has a dot: what follows one is the ending of something
+//! that goes with it.
 
-use super::access::{armed, clean, fault, is_commit, long, ready};
+use super::access::{Said, armed, clean, fault, is_commit, list, long, ready};
 use super::address::Address;
+use super::leave::{LEAVING, LEFT, forget_lock, is_gone, restore};
 use super::{Access, Fault, Kind, OnProgress, Sides, Step, Why, branches};
 use crate::{Change, run_in_own as run, run_in_own_with_input as run_with_input};
 use serde::{Deserialize, Serialize};
@@ -25,9 +30,9 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 /// The folder of Git, in that of the copy.
-const GIT: &str = "vyron-git";
+pub(super) const GIT: &str = "vyron-git";
 /// What the copy knows of itself.
-const META: &str = "online.toml";
+pub(super) const META: &str = "online.toml";
 /// The newest format of [`META`] this VYRON reads.
 const VERSION: u32 = 2;
 /// The one written as long as nothing asks for the newest: an older VYRON
@@ -160,38 +165,6 @@ pub struct Special {
     pub absent: Vec<PathBuf>,
 }
 
-/// The work of a copy that the host does not have.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Unpublished {
-    /// The files changed.
-    pub files: Vec<PathBuf>,
-    /// The commits made here by hand, put aside ones included.
-    pub commits: usize,
-    /// It is not known whether the last publication arrived.
-    pub pending: bool,
-    /// The folders of other repositories that hold something: VYRON does not
-    /// look in them, and cannot tell whether it is anywhere else.
-    pub inside: Vec<PathBuf>,
-    /// The files and folders Git ignores: they were never to be published,
-    /// but they go away with the copy too. So does what Git keeps of the
-    /// other repositories, whose folders are here too.
-    pub ignored: Vec<PathBuf>,
-    /// How many copies put aside hold work that is nowhere else:
-    /// [`Copy::kept_aside`]. The others are older states of what is here.
-    pub aside: usize,
-}
-
-impl Unpublished {
-    /// Nothing would be lost, what Git ignores apart.
-    pub fn is_empty(&self) -> bool {
-        self.files.is_empty()
-            && self.commits == 0
-            && !self.pending
-            && self.inside.is_empty()
-            && self.aside == 0
-    }
-}
-
 /// A copy found on the disk, not opened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Known {
@@ -206,6 +179,17 @@ pub struct Known {
     /// What others changed is half brought in: [`Copy::resume`] writes the
     /// rest of the files.
     pub halfway: bool,
+}
+
+/// What stands where the copies are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OnDisk {
+    /// Its folder.
+    pub dir: PathBuf,
+    /// The copy, or why VYRON cannot use it: [`Fault::Gone`] when it cannot
+    /// read what the copy says of itself, [`Fault::Newer`] when a newer VYRON
+    /// made it, [`Fault::LeftAside`] while it is being taken away.
+    pub state: Result<Known, Fault>,
 }
 
 /// A publication started, until its end is known.
@@ -417,9 +401,9 @@ impl Meta {
 /// Where Git works for a copy: from the folder that holds both its own and
 /// the opened one, so that nothing in the opened folder tells it what to do.
 #[derive(Debug, Clone)]
-struct Ground {
-    dir: PathBuf,
-    folder: String,
+pub(super) struct Ground {
+    pub(super) dir: PathBuf,
+    pub(super) folder: String,
     odd_names: bool,
 }
 
@@ -525,31 +509,45 @@ impl Ground {
         access: &Access,
         on: OnProgress,
     ) -> Result<(), Fault> {
-        let mut c = armed(self.git(), address, access)?;
-        c.args(["fetch", "--progress", "--no-tags"]);
-        if alone {
-            c.args(["--depth", "1"]);
-        }
-        c.args(["--no-recurse-submodules", "--no-write-fetch-head"])
-            .args(["--no-auto-maintenance", "--", address.url()])
-            .arg(format!("+refs/heads/{branch}:{to}"));
-        let said = long(c, access, Step::Asking, on).inspect_err(|e| {
-            if *e == Fault::Cancelled {
-                self.sweep_fetch();
-            }
-        })?;
+        let depth: &[&str] = if alone { &["--depth", "1"] } else { &[] };
+        let from = format!("refs/heads/{branch}");
+        let said = self.bring(address, &from, to, depth, access, on)?;
         if said.ok {
             return Ok(());
         }
-        if said.err.contains("couldn't find remote ref") {
-            return Err(Fault::NoBranch(branch.to_owned()));
+        if said.err.contains(NO_SUCH_REF) {
+            return Err(no_branch(address, branch, access, on));
         }
         Err(fault(&said.err))
     }
 
+    /// Asks the host for `from`, a name or a commit, and puts it under the
+    /// name `to`. `depth`: how much of the past comes with it.
+    pub(super) fn bring(
+        &self,
+        address: &Address,
+        from: &str,
+        to: &str,
+        depth: &[&str],
+        access: &Access,
+        on: OnProgress,
+    ) -> Result<Said, Fault> {
+        let mut c = armed(self.git(), address, access)?;
+        c.args(["fetch", "--progress", "--no-tags"])
+            .args(depth)
+            .args(["--no-recurse-submodules", "--no-write-fetch-head"])
+            .args(["--no-auto-maintenance", "--", address.url()])
+            .arg(format!("+{from}:{to}"));
+        long(c, access, Step::Asking, on).inspect_err(|e| {
+            if *e == Fault::Cancelled {
+                self.sweep_fetch();
+            }
+        })
+    }
+
     /// Takes away what a fetch killed in the middle leaves: its lock would
     /// stop every later one, and what it had received is of no use.
-    fn sweep_fetch(&self) {
+    pub(super) fn sweep_fetch(&self) {
         let git = self.dir.join(GIT);
         let _ = std::fs::remove_file(git.join("shallow.lock"));
         let packs = std::fs::read_dir(git.join("objects/pack"));
@@ -603,6 +601,19 @@ impl Ground {
     }
 }
 
+/// How Git says that the host has no branch of this name.
+pub(super) const NO_SUCH_REF: &str = "couldn't find remote ref";
+
+/// Why a branch was not found. Git says the same of a web page: the host is
+/// asked what it has.
+pub(super) fn no_branch(address: &Address, branch: &str, access: &Access, on: OnProgress) -> Fault {
+    match list(address, access, on) {
+        Ok(remote) if remote.commit(branch).is_some() => Fault::Page,
+        Ok(_) | Err(Fault::Empty) => Fault::NoBranch(branch.to_owned()),
+        Err(fault) => fault,
+    }
+}
+
 /// From this age on, nobody holds a lock of Git any more.
 const OLD_LOCK: std::time::Duration = std::time::Duration::from_secs(60);
 
@@ -619,7 +630,7 @@ pub(super) struct Names {
 /// the same copy.
 #[derive(Debug)]
 pub struct Copy {
-    ground: Ground,
+    pub(super) ground: Ground,
     address: Address,
     pub(super) meta: Meta,
     /// The programs files would be given to, which are not run.
@@ -629,7 +640,10 @@ pub struct Copy {
     /// For the tests: how many steps a taking in still does before it is cut,
     /// 0 for all of them.
     pub(super) cut: AtomicU32,
-    lock_path: PathBuf,
+    /// For the tests: called at each [moment](super::leave) of a removal,
+    /// with the folder as it is named then.
+    pub(super) moment: Option<fn(u32, &Path)>,
+    pub(super) lock_path: PathBuf,
     /// Held as long as the copy is in use.
     _lock: Held,
 }
@@ -669,6 +683,8 @@ impl Copy {
         let address = remote.address.clone();
         let root = std::path::absolute(root)?;
         std::fs::create_dir_all(&root)?;
+        // One whose removal was cut has the work of the person.
+        restore(&root);
         if let Some(known) = Copy::list(&root)
             .into_iter()
             .find(|k| k.address.url() == address.url() && k.branch == branch)
@@ -724,6 +740,7 @@ impl Copy {
             filters,
             names,
             cut: AtomicU32::new(0),
+            moment: None,
             lock_path: making.lock_path.clone(),
             _lock: lock,
         })
@@ -747,10 +764,10 @@ impl Copy {
             folder: meta.folder.clone(),
             odd_names: meta.odd_names,
         };
-        let folder = ground.dir.join(&ground.folder);
-        if !folder.is_dir() || !ground.dir.join(GIT).join("HEAD").is_file() {
+        if !is_whole(&ground.dir, &ground.folder) {
             return Err(Fault::Gone);
         }
+        let folder = ground.dir.join(&ground.folder);
         // The person may have lost it with a command: Git finds its folder
         // again. One that is there is theirs.
         if std::fs::symlink_metadata(folder.join(".git")).is_err() {
@@ -784,6 +801,7 @@ impl Copy {
             filters,
             names: None,
             cut: AtomicU32::new(0),
+            moment: None,
             lock_path,
             _lock: lock,
         };
@@ -797,43 +815,55 @@ impl Copy {
         Ok(copy)
     }
 
-    /// The copies in `root`, used by a window or not.
+    /// The copies in `root` that can be opened, used by a window or not.
     pub fn list(root: &Path) -> Vec<Known> {
-        let mut found: Vec<Known> = std::fs::read_dir(root)
+        let found = Copy::found(root).into_iter();
+        found.filter_map(|on_disk| on_disk.state.ok()).collect()
+    }
+
+    /// Every copy in `root`, those VYRON cannot use included: the person is
+    /// to know that they are here. One that never was whole is not told, nor
+    /// a folder that is not one of VYRON.
+    pub fn found(root: &Path) -> Vec<OnDisk> {
+        let mut found: Vec<OnDisk> = std::fs::read_dir(root)
             .into_iter()
             .flatten()
             .flatten()
             .map(|e| e.path())
-            .filter(|dir| dir.extension().is_none_or(|e| e != PARTIAL))
-            .filter_map(|dir| {
-                let meta = Meta::read(&dir).ok()?;
-                Some(Known {
-                    folder: dir.join(&meta.folder),
-                    address: meta.address().ok()?,
-                    branch: meta.branch,
-                    halfway: meta.taking.is_some(),
-                    dir,
-                })
+            .filter(|dir| !ends(dir, PARTIAL))
+            .filter(|dir| {
+                // What is left of one the Trash only took a part of has
+                // nothing else to be known by.
+                let is_left = || dir.is_dir() && !is_gone(&beside(dir, LEFT));
+                dir.join(META).exists() || dir.join(GIT).is_dir() || is_left()
+            })
+            .map(|dir| OnDisk {
+                state: if ends(&dir, LEAVING) {
+                    Err(Fault::LeftAside(dir.clone()))
+                } else {
+                    known(&dir)
+                },
+                dir,
             })
             .collect();
         found.sort_by(|a, b| a.dir.cmp(&b.dir));
         found
     }
 
-    /// Takes away what a VYRON stopped in the middle left in `root`: copies
-    /// never finished, never one that is.
+    /// Puts in order what a VYRON stopped in the middle left in `root`. A
+    /// copy it was taking away is put back in its place; one that never was
+    /// whole, or that is all online, is deleted.
     pub fn sweep(root: &Path) {
+        restore(root);
         for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
             let path = entry.path();
-            if path.extension().is_none_or(|e| e != PARTIAL) {
+            if !ends(&path, PARTIAL) {
                 continue;
             }
             let lock_path = path.with_extension(LOCK);
             if let Ok(held) = lock(&lock_path) {
                 let _ = delete_folder(&path);
-                if !path.with_extension("").exists() {
-                    let _ = std::fs::remove_file(&lock_path);
-                }
+                forget_lock(&path.with_extension(""));
                 drop(held);
             }
         }
@@ -1109,104 +1139,6 @@ impl Copy {
         paths.filter_map(|path| from_git(&path)).collect()
     }
 
-    /// The work the host does not have.
-    pub fn unpublished(&self) -> Result<Unpublished, Fault> {
-        let files = self.changed()?.into_iter().map(|c| c.path).collect();
-        let stash = self.ground.ask(&["rev-parse", "-q", "--verify", STASH]);
-        let mut args = vec!["rev-list", "--count", "--branches", "--tags"];
-        // None on a branch just begun, without a commit.
-        if self
-            .ground
-            .ask(&["rev-parse", "-q", "--verify", "HEAD"])
-            .is_ok()
-        {
-            args.push("HEAD");
-        }
-        if stash.is_ok() {
-            args.push(STASH);
-        }
-        args.extend(["--not", BASE, "--remotes=origin"]);
-        let commits = self.ground.line(&args)?;
-        let out = self
-            .ground
-            .ask(&["status", "--porcelain=v2", "-z", "--ignored"])?;
-        let mut ignored: Vec<PathBuf> = out
-            .split(|b| *b == 0)
-            .filter_map(|e| from_git(e.strip_prefix(b"! ")?))
-            .collect();
-        let inside = self.filled_submodules()?;
-        ignored.extend(self.kept_submodules());
-        Ok(Unpublished {
-            files,
-            commits: commits.parse().map_err(|_| Fault::Gone)?,
-            pending: self.is_pending(),
-            inside,
-            ignored,
-            aside: self.meta.loose.len(),
-        })
-    }
-
-    /// The folders of the submodules that are not empty any more. Git is not
-    /// asked what is in them: their settings are not those of VYRON, and
-    /// could have it run something.
-    pub(super) fn filled_submodules(&self) -> Result<Vec<PathBuf>, Fault> {
-        let out = self.ground.ask(&["ls-files", "-s", "-z"])?;
-        let root = self.folder();
-        Ok(out
-            .split(|b| *b == 0)
-            .filter(|e| e.starts_with(b"160000 "))
-            .filter_map(|e| from_git(e.splitn(2, |b| *b == b'\t').nth(1)?))
-            .filter(|path| match std::fs::read_dir(root.join(path)) {
-                Ok(mut entries) => entries.next().is_some(),
-                // A folder that cannot be read may hold something.
-                Err(e) => e.kind() != std::io::ErrorKind::NotFound,
-            })
-            .collect())
-    }
-
-    /// The repositories Git keeps for the submodules, by their names: their
-    /// commits stay there even when their folders were emptied.
-    fn kept_submodules(&self) -> Vec<PathBuf> {
-        let top = self.ground.dir.join(GIT).join("modules");
-        let (mut found, mut left) = (Vec::new(), vec![top.clone()]);
-        while let Some(dir) = left.pop() {
-            if dir != top && dir.join("HEAD").is_file() {
-                found.extend(dir.strip_prefix(&top).ok().map(Path::to_path_buf));
-                continue;
-            }
-            for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
-                if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                    left.push(entry.path());
-                }
-            }
-        }
-        found.sort();
-        found
-    }
-
-    /// Takes the copy away from this computer; the host keeps the project.
-    /// Refused with [`Fault::Unpublished`] while there is work that is
-    /// nowhere else, and then nothing is touched: resume the copy.
-    pub fn remove(self) -> Result<(), Fault> {
-        if self.meta.taking.is_some() || !self.unpublished()?.is_empty() {
-            return Err(Fault::Unpublished);
-        }
-        // First under the name of what is not whole: if a file is in use,
-        // either nothing happens, or the rest is swept later.
-        let gone = beside(&self.ground.dir, PARTIAL);
-        delete_folder(&gone)?;
-        rename(&self.ground.dir, &gone).map_err(|fault| match fault {
-            // It has its folder in the copy, or a file of it open.
-            Fault::Disk(e) if cfg!(windows) => Fault::Used(e),
-            fault => fault,
-        })?;
-        let removed = delete_folder(&gone);
-        if removed.is_ok() {
-            let _ = std::fs::remove_file(&self.lock_path);
-        }
-        removed
-    }
-
     /// A Git command for this copy, for what is not told here.
     pub(super) fn git(&self) -> Command {
         self.ground.git()
@@ -1240,14 +1172,9 @@ impl Copy {
         access: &Access,
         on: OnProgress,
     ) -> Result<(), Fault> {
-        let alone = self.is_shallow()?;
+        let alone = !self.has_history()?;
         self.ground
             .fetch(&self.address, branch, to, alone, access, on)
-    }
-
-    /// Whether the copy lacks the history of the project, or some of it.
-    pub(super) fn is_shallow(&self) -> Result<bool, Fault> {
-        Ok(self.line(&["rev-parse", "--is-shallow-repository"])? == "true")
     }
 
     /// Whether a commit is here with all its files. A fetch stopped in the
@@ -1326,17 +1253,19 @@ impl Copy {
 
     /// Whether Git is in the middle of something here.
     pub(super) fn is_busy(&self) -> bool {
-        const MARKS: &[&str] = &[
-            "MERGE_HEAD",
-            "CHERRY_PICK_HEAD",
-            "REVERT_HEAD",
-            "rebase-merge",
-            "rebase-apply",
-        ];
         let git = self.ground.dir.join(GIT);
-        MARKS.iter().any(|m| git.join(m).exists())
+        BUSY.iter().any(|m| git.join(m).exists())
     }
 }
+
+/// What Git has in its folder while it is in the middle of something.
+pub(super) const BUSY: [&str; 5] = [
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "rebase-merge",
+    "rebase-apply",
+];
 
 /// A number no other passing file of this VYRON has.
 fn next() -> u64 {
@@ -1344,14 +1273,15 @@ fn next() -> u64 {
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
 
-const STASH: &str = "refs/stash";
 const REVIEW: &str = "review-index-";
 /// The folder of the files being put together, in that of Git.
 const WORK: &str = "take-";
 /// The repository the history of a branch is asked in, thrown away after.
-const ASKED: &str = "vyron-asked-";
-const PARTIAL: &str = "partial";
-const LOCK: &str = "lock";
+pub(super) const ASKED: &str = "vyron-asked-";
+/// The ending of a copy that is not whole, or is all online: it is deleted
+/// whenever it is found.
+pub(super) const PARTIAL: &str = "partial";
+pub(super) const LOCK: &str = "lock";
 
 /// The index of a review, apart from that of the person.
 pub(super) struct ReviewIndex(pub(super) PathBuf);
@@ -1391,16 +1321,42 @@ impl Drop for Making {
 }
 
 /// What goes with the folder of a copy: `app-1a2b3c4d.lock`.
-fn beside(dir: &Path, ending: &str) -> PathBuf {
+pub(super) fn beside(dir: &Path, ending: &str) -> PathBuf {
     let mut name = dir.as_os_str().to_owned();
     name.push(".");
     name.push(ending);
     PathBuf::from(name)
 }
 
+/// Whether a path has the ending of [`beside`].
+pub(super) fn ends(path: &Path, ending: &str) -> bool {
+    path.extension().is_some_and(|e| e == ending)
+}
+
+/// Whether a copy still has its folder of Git, and `folder`, the opened one:
+/// without them there is nothing to resume.
+fn is_whole(dir: &Path, folder: &str) -> bool {
+    dir.join(folder).is_dir() && dir.join(GIT).join("HEAD").is_file()
+}
+
+/// What a copy says of itself.
+pub(super) fn known(dir: &Path) -> Result<Known, Fault> {
+    let meta = Meta::read(dir)?;
+    if !is_whole(dir, &meta.folder) {
+        return Err(Fault::Gone);
+    }
+    Ok(Known {
+        folder: dir.join(&meta.folder),
+        address: meta.address()?,
+        branch: meta.branch,
+        halfway: meta.taking.is_some(),
+        dir: dir.to_path_buf(),
+    })
+}
+
 /// The lock of a copy, held.
 #[derive(Debug)]
-struct Held(File);
+pub(super) struct Held(File);
 
 impl Drop for Held {
     fn drop(&mut self) {
@@ -1411,7 +1367,7 @@ impl Drop for Held {
 }
 
 /// Opens and holds the lock of a copy.
-fn lock(path: &Path) -> Result<Held, Fault> {
+pub(super) fn lock(path: &Path) -> Result<Held, Fault> {
     loop {
         let file = File::options()
             .create(true)
@@ -1440,20 +1396,36 @@ fn free_place(
     let id: String = digest[..4].iter().map(|b| format!("{b:02x}")).collect();
     // Dots stay out: what follows one is an ending here.
     let name = folder_name(address.name()).replace('.', "_");
+    free_from(&root.join(format!("{name}-{id}")))
+}
+
+/// The first place from `first` on that is free for a copy, `app-1a2b3c4d`,
+/// `app-1a2b3c4d-2`…, and its lock held. The name of a copy taken away is
+/// not free: what other windows and the state file still say of it would be
+/// believed of the new one.
+pub(super) fn free_from(first: &Path) -> Result<(PathBuf, Held, PathBuf), Fault> {
+    let taken = |dir: &Path| {
+        let names = [dir.to_path_buf(), beside(dir, LEAVING), beside(dir, LEFT)];
+        names.iter().any(|name| !is_gone(name))
+    };
     let mut n = 1;
     loop {
-        let dir = root.join(match n {
-            1 => format!("{name}-{id}"),
-            n => format!("{name}-{id}-{n}"),
-        });
+        let dir = match n {
+            1 => first.to_path_buf(),
+            n => {
+                let mut name = first.as_os_str().to_owned();
+                name.push(format!("-{n}"));
+                PathBuf::from(name)
+            }
+        };
         n += 1;
         // A copy that was published elsewhere since keeps its first name.
-        if dir.exists() {
+        if taken(&dir) {
             continue;
         }
         let path = beside(&dir, LOCK);
         let lock = lock(&path)?;
-        if !dir.exists() {
+        if !taken(&dir) {
             return Ok((dir, lock, path));
         }
     }
@@ -1650,7 +1622,7 @@ pub(super) fn has_drive(path: &[u8]) -> bool {
 }
 
 /// Whether Windows cannot write a name, or reads it as another one.
-fn odd_on_windows(name: &str) -> bool {
+pub(super) fn odd_on_windows(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or_default().trim_end();
     let stem = stem.to_ascii_lowercase();
     let port = |start: &str| {
@@ -2212,7 +2184,13 @@ mod tests {
         let copy = Copy::resume(&place).unwrap();
         assert_eq!(copy.changed().unwrap(), []);
         assert_eq!(copy.special().unwrap().absent.len(), 5);
-        copy.remove().unwrap();
+        // Those that are not here are no work of the person either.
+        assert_eq!(
+            copy.unpublished().unwrap().hidden,
+            <[PathBuf; 0]>::default()
+        );
+        let removed = copy.remove(None, true, &mut |_| Err("no Trash here".into()));
+        assert_eq!(removed, Ok(crate::online::Removed::Deleted));
         delete_folder(&dir).unwrap();
     }
 }

@@ -260,7 +260,7 @@ impl Copy {
 
     /// The same as [`Copy::as_kept`], without those Git cannot keep: one that
     /// is not in its encoding stops all the others.
-    pub(super) fn as_kept_each(
+    pub(in crate::online) fn as_kept_each(
         &self,
         files: &[(Vec<u8>, Option<Mode>)],
     ) -> BTreeMap<Vec<u8>, Entry> {

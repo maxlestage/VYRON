@@ -565,6 +565,9 @@ pub(super) fn fault(err: &str) -> Fault {
     if has(&["returned error: 30"]) {
         return Fault::Elsewhere;
     }
+    if has(&NOT_A_PROJECT) {
+        return Fault::Page;
+    }
     const CERTIFICATE: &[&str] = &["certificate", "SSL peer", "server verification failed"];
     if has(CERTIFICATE) {
         return Fault::Certificate(line(CERTIFICATE));
@@ -645,15 +648,51 @@ pub fn branches(address: &Address, access: &Access, on: OnProgress) -> Result<Re
 
 /// The branches at an address, as it is.
 pub(super) fn list(address: &Address, access: &Access, on: OnProgress) -> Result<Remote, Fault> {
-    let mut c = armed(nowhere(), address, access)?;
-    c.args(["ls-remote", "--symref", "--", address.url()])
-        .args(["HEAD", "refs/heads/*"]);
-    let said = long(c, access, Step::Asking, on)?;
+    let ask = || -> Result<Command, Fault> {
+        let mut c = armed(nowhere(), address, access)?;
+        c.args(["ls-remote", "--symref", "--", address.url()])
+            .args(["HEAD", "refs/heads/*"]);
+        Ok(c)
+    };
+    let said = long(ask()?, access, Step::Asking, on)?;
     if !said.ok {
         return Err(fault(&said.err));
     }
-    read_list(&String::from_utf8_lossy(&said.out), address).ok_or(Fault::Empty)
+    if let Some(remote) = read_list(&String::from_utf8_lossy(&said.out), address) {
+        return Ok(remote);
+    }
+    // Git ends just as well when the answer is a web page. Asked again, it
+    // writes down what it heard; and this answer is the one that counts, as
+    // the page may have been a passing one.
+    let mut c = ask()?;
+    c.env("GIT_TRACE_PACKET", "1");
+    let said = long(c, access, Step::Asking, on)?;
+    let (heard, own): (Vec<&str>, Vec<&str>) = said.err.lines().partition(|l| is_packet(l));
+    if !said.ok {
+        return Err(fault(&own.join("\n")));
+    }
+    let none = if heard.is_empty() {
+        Fault::Page
+    } else {
+        Fault::Empty
+    };
+    read_list(&String::from_utf8_lossy(&said.out), address).ok_or(none)
 }
+
+/// Whether a line is what Git writes down of an exchange:
+/// `10:20:30.123456 pkt-line.c:85   packet:   git< 0000`. A host that
+/// answers with a page has none.
+fn is_packet(line: &str) -> bool {
+    line.split_once(" packet: ")
+        .and_then(|(_, rest)| rest.split_whitespace().next())
+        .is_some_and(|who| who.ends_with(['<', '>']))
+}
+
+/// What Git says of an answer that is not one of a project.
+pub(super) const NOT_A_PROJECT: [&str; 2] = [
+    "not valid: is this a git repository?",
+    "could not determine hash algorithm",
+];
 
 /// Reads `git ls-remote --symref`; none without a branch.
 fn read_list(text: &str, address: &Address) -> Option<Remote> {
@@ -922,6 +961,17 @@ mod tests {
                     "unable to access '{url}': Could not resolve host: git.example.com"
                 )),
             ),
+            (
+                format!("fatal: {url}info/refs not valid: is this a git repository?"),
+                Fault::Page,
+            ),
+            (
+                format!(
+                    "fatal: {url}info/refs not valid: could not determine hash algorithm; \
+                     is this a git repository?"
+                ),
+                Fault::Page,
+            ),
             ("error: one\nfatal: two\n".into(), Fault::Git("two".into())),
             (
                 "error: RPC failed; curl 56 Recv failure: Connection was reset\n\
@@ -947,6 +997,24 @@ mod tests {
             ),
         ] {
             assert_eq!(fault(&text), why, "{text}");
+        }
+    }
+
+    #[test]
+    fn knows_what_git_writes_down_of_an_exchange() {
+        for line in [
+            "21:05:10.123456 pkt-line.c:85             packet:          git< version 2",
+            "21:05:10.123456 pkt-line.c:80             packet:    ls-remote< 0000",
+            "21:05:10.123456 pkt-line.c:80             packet:  upload-pack> 0000",
+        ] {
+            assert!(is_packet(line), "{line}");
+        }
+        for line in [
+            "",
+            "fatal: protocol error: bad packet: 1234",
+            "warning: You appear to have cloned an empty repository.",
+        ] {
+            assert!(!is_packet(line), "{line}");
         }
     }
 

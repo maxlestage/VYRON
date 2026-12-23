@@ -205,6 +205,8 @@ pub enum Mood {
     Stalls,
     /// Answers nothing at all.
     Down,
+    /// Knows only the first way Git spoke, as an old host.
+    Old,
 }
 
 /// A request received.
@@ -466,6 +468,9 @@ fn answer(shared: &Shared, mut stream: TcpStream) -> std::io::Result<()> {
         ("content-encoding", "HTTP_CONTENT_ENCODING"),
         ("git-protocol", "GIT_PROTOCOL"),
     ] {
+        if mood == Mood::Old && name == "git-protocol" {
+            continue;
+        }
         if let Some(value) = header(name) {
             c.env(variable, value);
         }

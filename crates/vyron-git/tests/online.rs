@@ -6,12 +6,18 @@
 mod back;
 #[path = "online/clash.rs"]
 mod clash;
+#[path = "online/history.rs"]
+mod history;
 #[path = "online/host.rs"]
 // Some of it is for the windows of vyron-ui.
 #[allow(dead_code)]
 mod host;
 #[path = "online/killed.rs"]
 mod killed;
+#[path = "online/leave.rs"]
+mod leave;
+#[path = "online/page.rs"]
+mod page;
 #[path = "online/take.rs"]
 mod take;
 
@@ -19,8 +25,8 @@ use host::{Folder, Host, Mood, Server, can_serve, told};
 use std::path::{Path, PathBuf};
 use vyron_git::Change;
 use vyron_git::online::{
-    Access, Address, Changed, Copy, Fault, Kind, Progress, Published, Secret, Sent, Step, Target,
-    Why, branches,
+    Access, Address, Agreed, Changed, Copy, Fault, Kind, Progress, Published, Removed, Secret,
+    Sent, Step, Target, Why, branches,
 };
 use vyron_git::trust;
 
@@ -83,6 +89,16 @@ fn publish(copy: &mut Copy, message: &str, target: Target, access: &Access) -> S
 fn done(sent: Sent) -> Published {
     match sent {
         Sent::Done(done) => done,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Takes a copy away when nothing is to be asked, in place of the one that
+/// comes after it.
+fn removed(copy: Copy) -> Result<(), Fault> {
+    let mut trash = |dir: &Path| panic!("to the Trash: {}", dir.display());
+    match copy.remove(None, true, &mut trash)? {
+        Removed::Deleted => Ok(()),
         other => panic!("{other:?}"),
     }
 }
@@ -768,14 +784,14 @@ fn a_copy_with_unpublished_work_is_not_removed() {
     let work = copy.unpublished().unwrap();
     assert_eq!(work.files, [Path::new("new.txt")]);
     assert_eq!(work.ignored, [Path::new("debug.log")]);
-    assert_eq!(copy.remove(), Err(Fault::Unpublished));
+    assert_eq!(removed(copy), Err(Fault::Unpublished));
     assert!(dir.join("app/new.txt").is_file());
 
     // Work put aside, or committed by hand on another branch, counts too.
     copy = Copy::resume(&dir).unwrap();
     by_hand(&bench, &copy, &["stash", "-q", "-u"]);
     assert_eq!(copy.changed().unwrap(), []);
-    assert_eq!(copy.remove(), Err(Fault::Unpublished));
+    assert_eq!(removed(copy), Err(Fault::Unpublished));
     copy = Copy::resume(&dir).unwrap();
     by_hand(&bench, &copy, &["stash", "drop", "-q"]);
     by_hand(&bench, &copy, &["switch", "-q", "-c", "side"]);
@@ -785,10 +801,28 @@ fn a_copy_with_unpublished_work_is_not_removed() {
         &["commit", "-q", "--allow-empty", "-m", "Side"],
     );
     by_hand(&bench, &copy, &["switch", "-q", "main"]);
-    assert_eq!(copy.remove(), Err(Fault::Unpublished));
+    assert_eq!(removed(copy), Err(Fault::Unpublished));
     copy = Copy::resume(&dir).unwrap();
     by_hand(&bench, &copy, &["branch", "-q", "-D", "side"]);
-    copy.remove().unwrap();
+    // What Git ignores is asked about, then goes to the Trash with the rest.
+    let also = Agreed {
+        ignored: vec!["debug.log".into()],
+        apart: vec![],
+    };
+    let mut none = |_: &Path| panic!("nobody agreed");
+    let answer = copy.remove(None, true, &mut none);
+    assert_eq!(answer, Ok(Removed::Ask(also.clone())));
+    copy = Copy::resume(&dir).unwrap();
+    let trash = Folder::new("trash");
+    let mut take = |dir: &Path| {
+        std::fs::rename(dir, trash.0.join("one")).unwrap();
+        Ok(())
+    };
+    let name = dir.file_name().unwrap().to_str().unwrap().to_owned();
+    let answer = copy.remove(Some(&also), true, &mut take);
+    assert_eq!(answer, Ok(Removed::InTrash(name)));
+    let log = trash.0.join("one/app/debug.log");
+    assert_eq!(std::fs::read_to_string(log).unwrap(), "log\n");
     let left: Vec<_> = std::fs::read_dir(&bench.place.0)
         .unwrap()
         .map(|e| e.unwrap().file_name())
@@ -818,10 +852,10 @@ fn work_in_a_submodule_keeps_the_copy() {
     let work = copy.unpublished().unwrap();
     assert_eq!(work.inside, [Path::new("vendor/lib")]);
     assert!(!work.is_empty());
-    assert_eq!(copy.remove(), Err(Fault::Unpublished));
+    assert_eq!(removed(copy), Err(Fault::Unpublished));
     assert!(inside.is_file());
     std::fs::remove_file(&inside).unwrap();
-    Copy::resume(&dir).unwrap().remove().unwrap();
+    removed(Copy::resume(&dir).unwrap()).unwrap();
 }
 
 #[test]
@@ -1243,7 +1277,7 @@ fn a_commit_made_by_hand_meanwhile_is_kept() {
     assert_eq!(sent.kept, ["one-saved", "one-saved-2"]);
     assert_eq!(by_hand(&bench, &copy, &["rev-parse", "one-saved"]), on_it);
     assert_eq!(by_hand(&bench, &copy, &["rev-parse", "one-saved-2"]), alone);
-    assert_eq!(copy.remove(), Err(Fault::Unpublished));
+    assert_eq!(removed(copy), Err(Fault::Unpublished));
 }
 
 #[test]
@@ -1351,7 +1385,7 @@ fn what_cannot_be_told_is_left_to_the_person() {
         assert_eq!(copy.changed().unwrap().is_empty(), sent);
         // The next turn needs the place.
         by_hand(&bench, &copy, &["checkout", "-q", "--", "."]);
-        copy.remove().unwrap();
+        removed(copy).unwrap();
     }
 }
 

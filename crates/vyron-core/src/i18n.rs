@@ -6982,9 +6982,9 @@ pub struct Strings {
     pub ol_resume: &'static str,
     /// Online projects: Takes the online version.
     pub ol_again: &'static str,
-    /// Online projects: What would be lost: the names.
+    /// Online projects: What goes to the Trash with the copy: the names.
     pub ol_again_ignored: &'static str,
-    /// Online projects: Deletes them.
+    /// Online projects: Puts the copy in the Trash, and starts again.
     pub ol_again_confirm: &'static str,
     /// Online projects: There is work not published.
     pub ol_again_work: &'static str,
@@ -7388,6 +7388,28 @@ pub struct Strings {
     pub ol_f_bad_token: &'static str,
     /// Online projects: The work stopped without an answer.
     pub ol_f_unexpected: &'static str,
+    /// Online projects: The server answered with a page, not with a project.
+    pub ol_f_page: &'static str,
+    /// Online projects: Files Git was told not to look at were changed: their names.
+    pub oh_hidden: &'static str,
+    /// Online projects: Other folders work with this copy (`git worktree`): the folders.
+    pub oh_elsewhere: &'static str,
+    /// Online projects: What goes to the Trash with a copy: a tag, its name.
+    pub oh_a_tag: &'static str,
+    /// Online projects: What goes to the Trash with a copy: notes of Git, their name.
+    pub oh_a_notes: &'static str,
+    /// Online projects: What goes to the Trash with a copy: a file only the index has, its path.
+    pub oh_a_staged: &'static str,
+    /// Online projects: The Trash refused a copy: what the system said.
+    pub oh_f_untrashed: &'static str,
+    /// Online projects: A copy could not be put back in its place.
+    pub oh_f_aside: &'static str,
+    /// Online projects: A folder of a copy cannot be read: its path.
+    pub oh_f_unread: &'static str,
+    /// Online projects: Tags alone lead to commits not known to be online: their names.
+    pub oh_tagged: &'static str,
+    /// Online projects: The Trash copied a copy and could not delete all of it here: what the system said, and where the rest is.
+    pub oh_f_half_trashed: &'static str,
     /// Accounts of online projects: The state could not be written: the token is not kept.
     pub ac_not_written: &'static str,
     /// Accounts of online projects: The token of a site was forgotten: the site.

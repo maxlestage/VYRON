@@ -178,7 +178,7 @@ fn work_only_aside_keeps_the_copy_until_it_is_forgotten() {
     );
     assert!(!copy.unpublished().unwrap().is_empty());
     let dir = copy.dir().to_path_buf();
-    assert_eq!(copy.remove(), Err(Fault::Unpublished));
+    assert_eq!(removed(copy), Err(Fault::Unpublished));
     let mut copy = Copy::resume(&dir).unwrap();
     // Not one that is not there; and only the one that is told.
     copy.forget_aside(40).unwrap();
@@ -187,7 +187,7 @@ fn work_only_aside_keeps_the_copy_until_it_is_forgotten() {
     assert_eq!(loose(&copy), []);
     let refs = by_hand(&bench, &copy, &["for-each-ref", "refs/vyron/aside/4"]);
     assert_eq!(refs, "");
-    copy.remove().unwrap();
+    removed(copy).unwrap();
     assert!(!dir.exists());
 }
 
@@ -217,7 +217,7 @@ fn work_that_comes_and_goes_is_still_told() {
             let one = ("since.txt".into(), "since\n".into());
             assert!(shown(&copy, number).contains(&one));
         }
-        assert_eq!(copy.remove(), Err(Fault::Unpublished));
+        assert_eq!(removed(copy), Err(Fault::Unpublished));
     }
 }
 

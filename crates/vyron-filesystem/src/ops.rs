@@ -98,9 +98,89 @@ pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::rename(from, to)
 }
 
-/// Puts a file or a folder in the trash of the system.
+/// Puts a file or a folder in the trash of the system. When it could not, and
+/// a copy of it is in the trash all the same, the error says where.
 pub fn to_trash(path: &Path) -> Result<(), String> {
-    trash::delete(path).map_err(|e| e.to_string())
+    let since = std::time::SystemTime::now();
+    trash::delete(path).map_err(|e| match hidden_in_trash(path, since) {
+        Some(copy) => format!("{e} ({})", copy.display()),
+        None => e.to_string(),
+    })
+}
+
+/// What a trash of another disk has of `path` after a failure: it copies
+/// first, then deletes. It forgets then where the copy came from, and no
+/// window of the system shows such a copy.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn hidden_in_trash(path: &Path, since: std::time::SystemTime) -> Option<PathBuf> {
+    let name = path.file_name()?;
+    let folders = trash::os_limited::trash_folders().ok()?;
+    folders.iter().find_map(|t| untold_copy(t, name, since))
+}
+
+#[cfg(not(all(unix, not(target_os = "macos"))))]
+fn hidden_in_trash(_: &Path, _: std::time::SystemTime) -> Option<PathBuf> {
+    None
+}
+
+/// In a trash folder, the copy named `name`, or `name.2`…, made since then
+/// and that has no file to say where it came from.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn untold_copy(
+    trash: &Path,
+    name: &std::ffi::OsStr,
+    since: std::time::SystemTime,
+) -> Option<PathBuf> {
+    // The dates of a disk can be a little behind the clock.
+    let since = since.checked_sub(std::time::Duration::from_secs(2))?;
+    for entry in std::fs::read_dir(trash.join("files")).ok()?.flatten() {
+        let found = entry.file_name();
+        let rest = found
+            .as_encoded_bytes()
+            .strip_prefix(name.as_encoded_bytes());
+        let is_named = rest.is_some_and(|rest| match rest {
+            [] => true,
+            [b'.', digits @ ..] => !digits.is_empty() && digits.iter().all(u8::is_ascii_digit),
+            _ => false,
+        });
+        if !is_named {
+            continue;
+        }
+        let mut info = found.clone();
+        info.push(".trashinfo");
+        let is_new = std::fs::symlink_metadata(entry.path())
+            .and_then(|meta| meta.modified())
+            .is_ok_and(|made| made >= since);
+        if is_new && !trash.join("info").join(info).exists() {
+            return Some(entry.path());
+        }
+    }
+    None
+}
+
+/// The size of everything under a folder, in bytes: the links themselves,
+/// not where they lead. What cannot be read is not counted, and once `stop`
+/// is set, only what was counted so far is given.
+pub fn folder_size(dir: &Path, stop: &AtomicBool) -> u64 {
+    let mut total = 0;
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(d) = todo.pop() {
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        let Ok(entries) = std::fs::read_dir(&d) else {
+            continue;
+        };
+        for e in entries.flatten() {
+            let Ok(meta) = e.metadata() else { continue };
+            if meta.is_dir() {
+                todo.push(e.path());
+            } else {
+                total += meta.len();
+            }
+        }
+    }
+    total
 }
 
 /// Where a path was once something above it was renamed: `from` and
@@ -244,6 +324,25 @@ mod tests {
         dir
     }
 
+    #[cfg(all(unix, not(target_os = "macos")))]
+    #[test]
+    fn a_copy_the_trash_does_not_show_is_found() {
+        let trash = temp("untold");
+        for name in ["files/app", "files/app.2", "files/app.toml", "info"] {
+            std::fs::create_dir_all(trash.join(name)).unwrap();
+        }
+        let info = |name: &str| trash.join("info").join(format!("{name}.trashinfo"));
+        std::fs::write(info("app"), "").unwrap();
+        let now = std::time::SystemTime::now();
+        let find = |since| untold_copy(&trash, "app".as_ref(), since);
+        assert_eq!(find(now), Some(trash.join("files/app.2")));
+        // One of another day is not of this time.
+        assert_eq!(find(now + std::time::Duration::from_secs(60)), None);
+        std::fs::write(info("app.2"), "").unwrap();
+        assert_eq!(find(now), None);
+        let _ = std::fs::remove_dir_all(&trash);
+    }
+
     #[test]
     fn new_names_are_checked() {
         let dir = temp("new");
@@ -293,6 +392,27 @@ mod tests {
         assert!(dir.join("docs/notes").is_dir());
         rename(&dir.join("src"), &dir.join("lib")).unwrap();
         assert!(dir.join("lib/ui/view.rs").is_file());
+    }
+
+    #[test]
+    fn the_size_of_a_folder_is_that_of_all_its_files() {
+        let dir = temp("size");
+        std::fs::create_dir_all(dir.join("a/b")).unwrap();
+        std::fs::write(dir.join("one.bin"), [0; 1000]).unwrap();
+        std::fs::write(dir.join("a/b/two.bin"), [0; 234]).unwrap();
+        let go = AtomicBool::new(false);
+        assert_eq!(folder_size(&dir, &go), 1234);
+        assert_eq!(folder_size(&dir.join("not-there"), &go), 0);
+        // What a link leads to is counted where it is.
+        #[cfg(unix)]
+        {
+            let link = dir.join("a/link");
+            std::os::unix::fs::symlink(&dir, &link).unwrap();
+            let own = std::fs::symlink_metadata(&link).unwrap().len();
+            assert_eq!(folder_size(&dir, &go), 1234 + own);
+        }
+        assert_eq!(folder_size(&dir, &AtomicBool::new(true)), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -1706,7 +1706,7 @@ fn a_branch_moved_by_a_command_stops_what_was_cut() {
     let review = copy.review(&["a.txt".into()], &[], "No", new("no"));
     assert_eq!(review.map(|_| ()), moved);
     assert_eq!(state(&bench, &copy), before);
-    assert_eq!(copy.remove(), Err(Fault::Unpublished));
+    assert_eq!(removed(copy), Err(Fault::Unpublished));
     assert!(dir.is_dir());
 }
 

@@ -27,8 +27,8 @@ use vyron_core::log::Level;
 use vyron_core::{CommandId, Strings};
 use vyron_forge as forge;
 use vyron_git::online::{
-    Access, Address, BadAddress, Clash, Copy, Fault, Halfway, Kind, Known, Progress, Remote,
-    Secret, Special, Unpublished, branches,
+    Access, Address, Agreed, BadAddress, Clash, Copy, Fault, Halfway, Kind, Known, Progress,
+    Remote, Removed, Secret, Special, Unpublished, branches,
 };
 use vyron_panel::task::{Ended, Task, Worker};
 use vyron_settings::{GitAccount, Keys, Safe, State, git_id};
@@ -471,15 +471,16 @@ pub(crate) struct Already {
     dir: PathBuf,
     /// The branch it is on.
     pub branch: String,
-    /// What Git ignores in it, that would be lost: to be confirmed.
-    pub ignored: Option<Vec<PathBuf>>,
+    /// What goes to the Trash with it: to be confirmed.
+    pub also: Option<Agreed>,
 }
 
 /// A copy to be taken again from the online version.
 struct Again {
     dir: PathBuf,
-    /// The files Git ignores can go; else they are told first.
-    sure: bool,
+    /// What the person saw, and agreed to let go to the Trash; anything else
+    /// is told first.
+    agreed: Option<Agreed>,
     /// What Neovim has not saved in it.
     unsaved: Option<vyron_nvim::Unsaved>,
 }
@@ -494,8 +495,8 @@ enum Found {
     Branches(Remote),
     Copy(Box<Copy>),
     Already(PathBuf),
-    /// What would be lost.
-    Ignored(PathBuf, Vec<PathBuf>),
+    /// What would go to the Trash with the one there.
+    Asks(PathBuf, Agreed),
 }
 
 impl Opening {
@@ -552,11 +553,25 @@ pub(crate) fn kept_token<'a>(origin: &str, state: &'a State) -> Option<&'a Strin
 
 /// What keeps a copy from being taken away, if anything does.
 fn kept_by(work: &Unpublished) -> Option<Trouble> {
+    // Publishing would not change these commits: the tags are what to look at.
+    if work.files.is_empty() && !work.pending && !work.tagged.is_empty() {
+        let tags: Vec<PathBuf> = work.tagged.iter().map(PathBuf::from).collect();
+        return Some(Trouble::Tagged(words::list(&tags)));
+    }
     if !work.files.is_empty() || work.commits > 0 || work.pending {
         return Some(Trouble::Work);
     }
+    if work.unfinished {
+        return Some(Fault::Unfinished.into());
+    }
+    if !work.hidden.is_empty() {
+        return Some(Trouble::Hidden(words::list(&work.hidden)));
+    }
     if !work.inside.is_empty() {
         return Some(Trouble::Inside(words::list(&work.inside)));
+    }
+    if !work.elsewhere.is_empty() {
+        return Some(Trouble::Elsewhere(words::list(&work.elsewhere)));
     }
     (work.aside > 0).then_some(Trouble::Aside)
 }
@@ -695,11 +710,7 @@ impl Workbench {
             return;
         }
         self.online_places();
-        for place in &self.online.places {
-            if !self.state.trusts_exactly(&place.folder) {
-                vyron_git::trust::distrust(&place.folder);
-            }
-        }
+        self.online_distrust();
         self.online.sweeping = Some(Task::spawn(
             "vyron-online-sweep",
             &self.repaint,
@@ -707,6 +718,15 @@ impl Workbench {
                 Copy::sweep(&root);
             },
         ));
+    }
+
+    /// Nothing is run in the projects here that were not trusted.
+    fn online_distrust(&self) {
+        for place in &self.online.places {
+            if !self.state.trusts_exactly(&place.folder) {
+                vyron_git::trust::distrust(&place.folder);
+            }
+        }
     }
 
     /// Reads again which projects are here.
@@ -1059,7 +1079,12 @@ impl Workbench {
             move |w: &Worker<Progress>| {
                 let open = || -> Result<Found, Trouble> {
                     let (access, _) = way.access(&address, &keys)?;
-                    if let Some(Again { dir, sure, unsaved }) = again {
+                    if let Some(Again {
+                        dir,
+                        agreed,
+                        unsaved,
+                    }) = again
+                    {
                         if let Some(unsaved) = unsaved
                             && unsaved.wait(NEOVIM_ANSWERS).is_none_or(|n| !n.is_empty())
                         {
@@ -1074,14 +1099,16 @@ impl Workbench {
                             return Err(Fault::NoBranch(branch.clone()).into());
                         }
                         let copy = Copy::resume(&dir)?;
-                        let work = copy.unpublished()?;
-                        if let Some(trouble) = kept_by(&work) {
+                        // Looked at here for its reasons to be told one by
+                        // one; the removal looks again by itself.
+                        if let Some(trouble) = kept_by(&copy.all_unpublished()?) {
                             return Err(trouble);
                         }
-                        if !work.ignored.is_empty() && !sure {
-                            return Ok(Found::Ignored(dir, work.ignored));
+                        let mut trash = |path: &Path| vyron_filesystem::ops::to_trash(path);
+                        match copy.remove(agreed.as_ref(), true, &mut trash)? {
+                            Removed::Ask(also) => return Ok(Found::Asks(dir, also)),
+                            Removed::Deleted | Removed::InTrash(_) => {}
                         }
-                        copy.remove()?;
                     }
                     open_copy(&root, &address, &branch, &access, w)
                 };
@@ -1116,13 +1143,14 @@ impl Workbench {
     }
 
     /// Starts again from the online version, in place of the copy already
-    /// here; refused when it has work not published. `sure`: the files Git
-    /// ignores can go.
+    /// here; refused when it has work not published. `sure`: what was shown
+    /// can go to the Trash with it.
     pub(crate) fn online_again(&mut self, sure: bool) {
         let Some(already) = &self.online.opening.already else {
             return;
         };
         let dir = already.dir.clone();
+        let agreed = already.also.clone().filter(|_| sure);
         self.online_places();
         let mut unsaved = None;
         if let Some(folder) = self.online.folder_of(&dir) {
@@ -1163,7 +1191,11 @@ impl Workbench {
                 self.nvim_cd(&base);
             }
         }
-        self.online_bring(Some(Again { dir, sure, unsaved }));
+        self.online_bring(Some(Again {
+            dir,
+            agreed,
+            unsaved,
+        }));
     }
 
     /// Whether a file is under `folder`, which is as the system names it: a
@@ -1214,6 +1246,9 @@ impl Workbench {
             && task.poll().is_some()
         {
             self.online.sweeping = None;
+            // One whose removal was cut is there again.
+            self.online_places();
+            self.online_distrust();
         }
         if let Some(origin) = self.online.forget_wanted.take() {
             self.online_forget(&origin);
@@ -1285,14 +1320,14 @@ impl Workbench {
                 opening.already = Some(Already {
                     dir,
                     branch: opening.branch.clone(),
-                    ignored: None,
+                    also: None,
                 });
             }
-            Ok(Found::Ignored(dir, ignored)) => {
+            Ok(Found::Asks(dir, also)) => {
                 opening.already = Some(Already {
                     dir,
                     branch: opening.branch.clone(),
-                    ignored: Some(ignored),
+                    also: Some(also),
                 });
             }
             Err(e) => {
@@ -1426,6 +1461,9 @@ mod tests {
         work.inside = vec!["vendor/lib".into(), "vendor/other".into()];
         let folders = "vendor/lib, vendor/other".to_owned();
         assert_eq!(kept_by(&work), Some(Trouble::Inside(folders)));
+        work.hidden = vec!["my.conf".into()];
+        let files = "my.conf".to_owned();
+        assert_eq!(kept_by(&work), Some(Trouble::Hidden(files)));
         work.commits = 1;
         assert_eq!(kept_by(&work), Some(Trouble::Work));
         let work = Unpublished {
@@ -1433,5 +1471,30 @@ mod tests {
             ..Unpublished::default()
         };
         assert_eq!(kept_by(&work), Some(Trouble::Aside));
+        let work = Unpublished {
+            elsewhere: vec!["/work/hot".into()],
+            aside: 1,
+            ..Unpublished::default()
+        };
+        let folder = "/work/hot".to_owned();
+        assert_eq!(kept_by(&work), Some(Trouble::Elsewhere(folder)));
+        let mut work = Unpublished {
+            unfinished: true,
+            ..Unpublished::default()
+        };
+        assert_eq!(kept_by(&work), Some(Fault::Unfinished.into()));
+        // Not to be published: they may be the versions of the host.
+        work.commits = 2;
+        work.tagged = vec!["v1.0".into(), "v1.1".into()];
+        let tags = "v1.0, v1.1".to_owned();
+        assert_eq!(kept_by(&work), Some(Trouble::Tagged(tags)));
+        work.files = vec!["a.txt".into()];
+        assert_eq!(kept_by(&work), Some(Trouble::Work));
+        // What the person decides of is asked, not refused.
+        let work = Unpublished {
+            ignored: vec!["debug.log".into()],
+            ..Unpublished::default()
+        };
+        assert_eq!(kept_by(&work), None);
     }
 }

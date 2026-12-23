@@ -6,7 +6,9 @@ use std::time::Duration;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_forge as forge;
-use vyron_git::online::{Address, BadAddress, Fault, Halfway, Kind, Progress, Step, Why};
+use vyron_git::online::{
+    Address, Agreed, Apart, BadAddress, Fault, Halfway, Kind, Progress, Step, Why,
+};
 
 /// What the tokens VYRON asks for are to do: the same one lists the
 /// projects, opens them and publishes.
@@ -32,6 +34,12 @@ pub enum Trouble {
     /// Other projects in it hold files, that may be nowhere else: their
     /// folders.
     Inside(String),
+    /// Files that Git was told not to look at were changed: their names.
+    Hidden(String),
+    /// Tags lead to commits that are not known to be online: their names.
+    Tagged(String),
+    /// Work goes on with it in other folders (`git worktree`): the folders.
+    Elsewhere(String),
     /// Work put aside is nowhere else.
     Aside,
     /// The agent is changing the files.
@@ -73,8 +81,14 @@ impl Trouble {
     pub fn is_sign_in(&self) -> bool {
         matches!(
             self,
-            Trouble::Fault(Fault::SignIn | Fault::Forbidden | Fault::NotFound | Fault::NoToken)
-                | Trouble::Locked
+            Trouble::Fault(
+                Fault::SignIn
+                    | Fault::Forbidden
+                    | Fault::NotFound
+                    | Fault::NoToken
+                    // Often the page where one signs in.
+                    | Fault::Page
+            ) | Trouble::Locked
                 | Trouble::Forgotten
                 | Trouble::NoKeychain
                 | Trouble::BadToken
@@ -98,6 +112,9 @@ impl Trouble {
             Trouble::Unsaved(names) => fill(t.ol_unsaved, &[names]),
             Trouble::Work => t.ol_again_work.to_owned(),
             Trouble::Inside(folders) => fill(t.ol_again_inside, &[folders]),
+            Trouble::Hidden(files) => fill(t.oh_hidden, &[files]),
+            Trouble::Tagged(tags) => fill(t.oh_tagged, &[tags]),
+            Trouble::Elsewhere(folders) => fill(t.oh_elsewhere, &[folders]),
             Trouble::Aside => t.ol_again_aside.to_owned(),
             Trouble::Agent => t.ol_take_agent.to_owned(),
             Trouble::Open => t.ol_again_unsaved.to_owned(),
@@ -199,6 +216,7 @@ pub fn fault_text(fault: &Fault, t: &'static Strings) -> String {
         Fault::OtherHost => t.ol_f_other_host,
         Fault::NoToken => t.ol_f_no_token,
         Fault::Empty => t.ol_f_empty,
+        Fault::Page => t.ol_f_page,
         Fault::NoBranch(name) => return fill(t.ol_f_no_branch, &[name]),
         Fault::BadBranch(name) => return fill(t.ol_f_bad_branch, &[name]),
         Fault::BranchTaken(name) => return fill(t.ol_f_branch_taken, &[name]),
@@ -227,6 +245,12 @@ pub fn fault_text(fault: &Fault, t: &'static Strings) -> String {
         Fault::Halfway(Halfway::Unfinished) => t.ol_f_halfway,
         Fault::Halfway(Halfway::Moved) => t.ol_f_halfway_moved,
         Fault::Unkept(why) => return fill(t.ol_f_unkept, &[&t.plain(why.trim())]),
+        Fault::Unread(path) => return fill(t.oh_f_unread, &[&shown(path)]),
+        Fault::Untrashed(why) => return fill(t.oh_f_untrashed, &[&t.plain(why.trim())]),
+        Fault::HalfTrashed(why, rest) => {
+            return fill(t.oh_f_half_trashed, &[&t.plain(why.trim()), &shown(rest)]);
+        }
+        Fault::LeftAside(_) => t.oh_f_aside,
         Fault::Refused(words) => return fill(t.ol_f_refused, &[&words.trim()]),
         Fault::Git(words) => return fill(t.ol_f_git, &[&t.plain(words.trim())]),
     };
@@ -316,6 +340,20 @@ pub fn list(paths: &[PathBuf]) -> String {
     format!("{}{more}", names.join(", "))
 }
 
+/// All that goes to the Trash with a copy. Nothing is left out: the person
+/// agrees to what they can read.
+pub fn agreed_list(agreed: &Agreed, t: &'static Strings) -> String {
+    let apart = agreed.apart.iter().map(|one| match one {
+        Apart::Tag(name) => fill(t.oh_a_tag, &[name]),
+        Apart::Notes(name) => fill(t.oh_a_notes, &[name]),
+        Apart::Staged(path) => fill(t.oh_a_staged, &[&shown(path)]),
+        Apart::Beside(path) => format!("../{}", shown(path)),
+    });
+    let ignored = agreed.ignored.iter().map(|path| shown(path));
+    let all: Vec<String> = ignored.chain(apart).collect();
+    all.join(", ")
+}
+
 /// A path of the project, written the same on every system.
 pub fn shown(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
@@ -386,6 +424,64 @@ mod tests {
             ] {
                 let text = trouble.text(t);
                 assert!(!text.is_empty() && !text.contains("{}"), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_page_in_place_of_a_project_offers_another_way_to_sign_in() {
+        let trouble = Trouble::Fault(Fault::Page);
+        assert!(trouble.is_sign_in());
+        assert!(!Trouble::Fault(Fault::Empty).is_sign_in());
+        for locale in Locale::ALL {
+            let t = locale.strings();
+            assert_eq!(trouble.text(t), t.ol_f_page);
+            assert_ne!(t.ol_f_page, t.ol_f_empty);
+        }
+    }
+
+    #[test]
+    fn all_that_goes_to_the_trash_is_told() {
+        let agreed = Agreed {
+            ignored: (0..20).map(|n| format!("out/{n}.log").into()).collect(),
+            apart: vec![
+                Apart::Tag("v1.2".into()),
+                Apart::Notes("refs/notes/commits".into()),
+                Apart::Staged("src/old.rs".into()),
+                Apart::Beside("todo.txt".into()),
+            ],
+        };
+        for locale in Locale::ALL {
+            let told = agreed_list(&agreed, locale.strings());
+            for name in ["out/0.log", "out/19.log", "src/old.rs", "../todo.txt"] {
+                assert!(told.contains(name), "{told}");
+            }
+            assert_eq!(told.split(", ").filter(|n| n.contains(" (")).count(), 3);
+            assert!(!told.contains("{}"), "{told}");
+        }
+    }
+
+    #[test]
+    fn why_a_copy_stays_is_told_in_plain_words() {
+        for locale in Locale::ALL {
+            let t = locale.strings();
+            let mut said = Vec::new();
+            for (trouble, name) in [
+                (Trouble::Hidden("a.txt".into()), "a.txt"),
+                (Trouble::Elsewhere("/work/hot".into()), "/work/hot"),
+                (Fault::Unread("app/locked".into()).into(), "app/locked"),
+                (Fault::Untrashed("no room".into()).into(), "no room"),
+                (Fault::LeftAside("app.leaving".into()).into(), "VYRON"),
+                (Trouble::Tagged("v1.0".into()), "v1.0"),
+                (
+                    Fault::HalfTrashed("denied".into(), "/data/app-1".into()).into(),
+                    "/data/app-1",
+                ),
+            ] {
+                let text = trouble.text(t);
+                assert!(text.contains(name) && !text.contains("{}"), "{text}");
+                assert!(!said.contains(&text), "{text}");
+                said.push(text);
             }
         }
     }

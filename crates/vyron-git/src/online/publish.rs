@@ -5,7 +5,7 @@
 //! host is never forced. What is being sent is written down first, so that a
 //! lost answer or a restart never sends the same thing twice.
 
-use super::access::{armed, fault, is_commit, list, long};
+use super::access::{NOT_A_PROJECT, armed, fault, is_commit, list, long};
 use super::copy::{
     BASE, Changed, Copy, Mode, PENDING, Pending, ended, from_git, read_index, spelled, to_git,
 };
@@ -1049,7 +1049,22 @@ fn verdict(out: &str, err: &str, to: &str) -> Verdict {
             "Could not read from remote repository",
             "' not found",
         ];
-        return if never.iter().any(|w| own.contains(w)) {
+        // For a web page, Git tries another way to send, with a program that
+        // first asks whether it can lock, and that some Gits come without. No
+        // page gives a lock, and many servers refuse the question itself.
+        // Said alone, that this program failed proves nothing: it may have
+        // written there before.
+        let never_began = [
+            "no DAV locking support on",
+            "Cannot access URL",
+            "Unable to start PROPFIND request on",
+            "'http-push' is not a git command",
+        ];
+        let page = NOT_A_PROJECT.iter().any(|w| own.contains(w))
+            || own.contains("git-http-push failed") && never_began.iter().any(|w| own.contains(w));
+        return if page {
+            Verdict::NotSent(Fault::Page)
+        } else if never.iter().any(|w| own.contains(w)) {
             Verdict::NotSent(fault(err))
         } else {
             Verdict::Unknown
@@ -1216,6 +1231,38 @@ mod tests {
             "remote: fatal: unable to access 'x': error: 403\nfatal: the remote end hung up",
         ] {
             assert_eq!(verdict("", cut, to), Verdict::Unknown, "{cut}");
+        }
+    }
+
+    #[test]
+    fn a_push_answered_by_a_page_never_began() {
+        let to = "refs/heads/fix";
+        let url = "https://git.example.com/nora/app.git/";
+        let locks = format!("error: no DAV locking support on {url}");
+        let failed = "fatal: git-http-push failed";
+        for page in [
+            format!("{locks}\n{failed}\n"),
+            // To the same question, a refusal: 405, 501, 403…
+            format!("error: Cannot access URL {url}, return code 22\n{failed}\n"),
+            format!("git: 'http-push' is not a git command. See 'git --help'.\n{failed}\n"),
+            format!("fatal: {url}info/refs not valid: is this a git repository?\n"),
+            format!(
+                "fatal: {url}info/refs not valid: could not determine hash algorithm; \
+                 is this a git repository?\n"
+            ),
+        ] {
+            let answer = verdict("", &page, to);
+            assert_eq!(answer, Verdict::NotSent(Fault::Page), "{page}");
+        }
+        for cut in [
+            // It can have written there before it failed.
+            failed.to_owned(),
+            locks.clone(),
+            format!("error: Cannot access URL {url}, return code 22\n"),
+            // Words of the host prove nothing.
+            format!("remote: {locks}\n{failed}\n"),
+        ] {
+            assert_eq!(verdict("", &cut, to), Verdict::Unknown, "{cut}");
         }
     }
 
