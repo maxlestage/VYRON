@@ -8,6 +8,7 @@
 
 pub(crate) mod accounts;
 pub mod publish;
+pub(crate) mod take;
 mod vault;
 pub mod words;
 
@@ -18,6 +19,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
+use take::{Held, Next, Parting};
 use vault::Queue;
 pub(crate) use vault::host;
 use vyron_core::i18n::fill;
@@ -25,8 +27,8 @@ use vyron_core::log::Level;
 use vyron_core::{CommandId, Strings};
 use vyron_forge as forge;
 use vyron_git::online::{
-    Access, Address, BadAddress, Copy, Fault, Kind, Known, Progress, Remote, Secret, Special,
-    Unpublished, branches,
+    Access, Address, BadAddress, Clash, Copy, Fault, Halfway, Kind, Known, Progress, Remote,
+    Secret, Special, Unpublished, branches,
 };
 use vyron_panel::task::{Ended, Task, Worker};
 use vyron_settings::{GitAccount, Keys, Safe, State, git_id};
@@ -70,6 +72,8 @@ pub struct Online {
     pub(crate) accounts: Accounts,
     /// What a VYRON stopped in the middle left is taken away.
     sweeping: Option<Task<()>>,
+    /// What still writes in a project that is not open any more.
+    parting: Vec<Parting>,
     /// The number of the last task that signs in, or of the last order the
     /// person gave about a token.
     turn: u64,
@@ -110,11 +114,18 @@ pub(crate) struct Project {
     /// Why it cannot be held, or looked at.
     pub(crate) trouble: Option<Trouble>,
     resuming: Option<Task<Result<Copy, Fault>>>,
-    /// The person asked to publish: the window comes once it is held.
-    wanted: bool,
+    /// What the person asked for: the window comes once it is held.
+    wanted: Option<Next>,
+    /// The documents held while its files are written.
+    held: Option<Held>,
     looking: Option<Task<Result<Seen, Fault>>>,
     /// The work that is only here, once looked for.
     pub(crate) unpublished: Option<Unpublished>,
+    /// How many files are left to settle since the changes of others are
+    /// here.
+    pub(crate) to_settle: usize,
+    /// Bringing them in was cut short.
+    pub(crate) halfway: Option<Halfway>,
     /// What VYRON does not handle in it.
     pub(crate) special: Special,
     /// Something changed since the last look.
@@ -127,6 +138,8 @@ pub(crate) struct Project {
 /// What a look at the copy finds.
 struct Seen {
     unpublished: Unpublished,
+    clashes: Vec<Clash>,
+    halfway: Option<Halfway>,
     /// Looked for once: it takes longer.
     special: Option<Special>,
 }
@@ -542,7 +555,10 @@ fn kept_by(work: &Unpublished) -> Option<Trouble> {
     if !work.files.is_empty() || work.commits > 0 || work.pending {
         return Some(Trouble::Work);
     }
-    (!work.inside.is_empty()).then(|| Trouble::Inside(words::list(&work.inside)))
+    if !work.inside.is_empty() {
+        return Some(Trouble::Inside(words::list(&work.inside)));
+    }
+    (work.aside > 0).then_some(Trouble::Aside)
 }
 
 /// Opens a copy, for a task.
@@ -585,6 +601,7 @@ impl Online {
             || self.forget_wanted.is_some()
             || self.vault.is_busy()
             || self.accounts.is_busy()
+            || !self.parting.is_empty()
             || self.search_waits()
             || self.list_waits()
             || self.project.as_ref().is_some_and(|p| {
@@ -743,11 +760,11 @@ impl Workbench {
     /// then held. None for the other folders.
     pub(crate) fn online_enter(&mut self, folder: &Path) -> Option<PathBuf> {
         if !self.is_online_folder(folder) {
-            self.online.project = None;
+            self.online_let_go();
             return None;
         }
         let Some(place) = self.online.place_of(folder) else {
-            self.online.project = None;
+            self.online_let_go();
             return Some(folder.to_path_buf());
         };
         let trusted = place.folder.clone();
@@ -770,9 +787,12 @@ impl Workbench {
             copy: None,
             trouble: None,
             resuming: None,
-            wanted: false,
+            wanted: None,
+            held: None,
             looking: None,
             unpublished: None,
+            to_settle: 0,
+            halfway: None,
             special: Special::default(),
             stale: true,
             looked: self.now,
@@ -780,7 +800,7 @@ impl Workbench {
             dir: dir.clone(),
         };
         // The one before lets go of its copy first: it can be the same.
-        self.online.project = None;
+        self.online_let_go();
         project.copy = arrived
             .filter(|c| c.dir() == dir)
             .map(|copy| Arc::new(Mutex::new(copy)));
@@ -803,6 +823,15 @@ impl Workbench {
         }
         p.trouble = None;
         let dir = p.dir.clone();
+        // A bringing in that was cut writes the rest of its files then.
+        let place = self
+            .online
+            .places
+            .iter()
+            .find(|place| place.known.dir == dir);
+        if place.is_some_and(|place| place.known.halfway) {
+            p.held = Some(Held::of(&p.folder));
+        }
         let work = move |w: &Worker<()>| resume(&dir, w);
         p.resuming = Some(Task::spawn("vyron-online-resume", &self.repaint, work));
     }
@@ -818,7 +847,7 @@ impl Workbench {
 
     /// The folder is closed: another window can have the copy.
     pub(crate) fn online_leave(&mut self) {
-        self.online.project = None;
+        self.online_let_go();
     }
 
     /// The folder to trust for the online project open.
@@ -1158,8 +1187,16 @@ impl Workbench {
         })
     }
 
-    /// The documents under `folder` with changes not on the disk yet.
-    fn online_unsaved(&self, folder: &Path) -> Vec<usize> {
+    /// The documents under `folder` with changes not on the disk yet. The
+    /// cells of a notebook reach its text a moment after they are typed: they
+    /// are written in it first.
+    fn online_unsaved(&mut self, folder: &Path) -> Vec<usize> {
+        for i in 0..self.docs.len() {
+            let path = self.docs[i].path.as_ref();
+            if path.is_some_and(|p| self.is_under(p, folder)) {
+                self.notebook_flush(i);
+            }
+        }
         let mine = |p: &PathBuf| self.is_under(p, folder);
         (0..self.docs.len())
             .filter(|i| {
@@ -1184,6 +1221,7 @@ impl Workbench {
         self.online_vault_poll();
         self.online_accounts_poll();
         self.online_opening_poll();
+        self.online_parting_poll();
         self.online_project_poll();
         self.online_publish_poll();
     }
@@ -1291,25 +1329,33 @@ impl Workbench {
             return;
         };
         let mut settle = false;
-        let mut publish = false;
+        let mut begin = None;
+        let mut free = None;
         if let Some(ended) = p.resuming.as_mut().and_then(Task::poll) {
             p.resuming = None;
-            let wanted = std::mem::take(&mut p.wanted);
+            free = p.held.take();
+            let wanted = p.wanted.take();
             match ended {
                 Ended::Done(Ok(copy)) => {
                     copy.branch().clone_into(&mut p.branch);
                     p.publishing.pending = copy.pending_branch().map(str::to_owned);
+                    p.halfway = copy.halfway();
                     settle = copy.is_pending();
-                    publish = wanted;
+                    begin = wanted;
                     p.copy = Some(Arc::new(Mutex::new(copy)));
                 }
                 Ended::Done(Err(fault)) => p.trouble = Some(fault.into()),
                 Ended::Lost => p.trouble = Some(Trouble::Lost),
             }
-            if let Some(trouble) = &p.trouble {
+            let halfway = p.halfway.map(|h| Trouble::Fault(Fault::Halfway(h)));
+            if let Some(trouble) = p.trouble.as_ref().or(halfway.as_ref()) {
                 let text = trouble.text(self.config.settings.locale().strings());
                 self.say(Level::Warn, text);
             }
+        }
+        match free {
+            Some(held) => self.online_free(held),
+            None => self.online_hold_documents(),
         }
         let Some(p) = &mut self.online.project else {
             return;
@@ -1320,6 +1366,13 @@ impl Workbench {
                 Ended::Done(Ok(seen)) => {
                     p.trouble = None;
                     p.unpublished = Some(seen.unpublished);
+                    p.to_settle = seen.clashes.len();
+                    p.halfway = seen.halfway;
+                    // A command, or the editor, can have settled some.
+                    if !p.publishing.is_busy() {
+                        p.publishing.clashes = seen.clashes;
+                        p.publishing.halfway = seen.halfway;
+                    }
                     if let Some(special) = seen.special {
                         p.special = special;
                     }
@@ -1342,8 +1395,12 @@ impl Workbench {
             p.looked = now;
             let first = p.unpublished.is_none();
             p.looking = Some(Task::spawn("vyron-online-look", &self.repaint, move |_| {
-                let copy = held(&copy);
+                let mut copy = held(&copy);
                 Ok(Seen {
+                    // What keeps them from being known is told when it
+                    // matters.
+                    clashes: copy.clashes().unwrap_or_default(),
+                    halfway: copy.halfway(),
                     unpublished: copy.unpublished()?,
                     special: first.then(|| copy.special()).transpose()?,
                 })
@@ -1352,8 +1409,8 @@ impl Workbench {
         if settle {
             self.online_settle();
         }
-        if publish {
-            self.online_publish(None);
+        if let Some(next) = begin {
+            self.online_begin(next);
         }
     }
 }
@@ -1371,5 +1428,10 @@ mod tests {
         assert_eq!(kept_by(&work), Some(Trouble::Inside(folders)));
         work.commits = 1;
         assert_eq!(kept_by(&work), Some(Trouble::Work));
+        let work = Unpublished {
+            aside: 1,
+            ..Unpublished::default()
+        };
+        assert_eq!(kept_by(&work), Some(Trouble::Aside));
     }
 }

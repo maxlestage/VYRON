@@ -6,7 +6,7 @@ use std::time::Duration;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_forge as forge;
-use vyron_git::online::{Address, BadAddress, Fault, Kind, Progress, Step, Why};
+use vyron_git::online::{Address, BadAddress, Fault, Halfway, Kind, Progress, Step, Why};
 
 /// What the tokens VYRON asks for are to do: the same one lists the
 /// projects, opens them and publishes.
@@ -32,6 +32,10 @@ pub enum Trouble {
     /// Other projects in it hold files, that may be nowhere else: their
     /// folders.
     Inside(String),
+    /// Work put aside is nowhere else.
+    Aside,
+    /// The agent is changing the files.
+    Agent,
     /// Documents of the project have changes.
     Open,
     /// A terminal is in its folder.
@@ -94,6 +98,8 @@ impl Trouble {
             Trouble::Unsaved(names) => fill(t.ol_unsaved, &[names]),
             Trouble::Work => t.ol_again_work.to_owned(),
             Trouble::Inside(folders) => fill(t.ol_again_inside, &[folders]),
+            Trouble::Aside => t.ol_again_aside.to_owned(),
+            Trouble::Agent => t.ol_take_agent.to_owned(),
             Trouble::Open => t.ol_again_unsaved.to_owned(),
             Trouble::Terminal => t.ol_again_terminal.to_owned(),
             Trouble::Forge { fault, host, kind } => forge_text(fault, host, *kind, t),
@@ -217,6 +223,10 @@ pub fn fault_text(fault: &Fault, t: &'static Strings) -> String {
         Fault::Changed => t.ol_f_changed,
         Fault::Lost => t.ol_f_lost,
         Fault::Unpublished => t.ol_again_work,
+        Fault::InTheWay(path) => return fill(t.ol_f_in_the_way, &[&shown(path)]),
+        Fault::Halfway(Halfway::Unfinished) => t.ol_f_halfway,
+        Fault::Halfway(Halfway::Moved) => t.ol_f_halfway_moved,
+        Fault::Unkept(why) => return fill(t.ol_f_unkept, &[&t.plain(why.trim())]),
         Fault::Refused(words) => return fill(t.ol_f_refused, &[&words.trim()]),
         Fault::Git(words) => return fill(t.ol_f_git, &[&t.plain(words.trim())]),
     };
@@ -286,6 +296,7 @@ pub fn progress_text(progress: Option<Progress>, address: &Address, t: &'static 
         Step::Asking => fill(t.ol_asking, &[&address.host()]),
         Step::Receiving => t.ol_receiving.to_owned(),
         Step::Writing => t.ol_writing.to_owned(),
+        Step::Joining => t.ol_joining.to_owned(),
         Step::Sending => t.ol_sending.to_owned(),
     };
     match progress.and_then(|p| p.percent) {

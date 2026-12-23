@@ -115,11 +115,14 @@ pub(crate) fn bar(
         return;
     }
     let mut asked = Asked::default();
-    let height = 40.0;
+    // The buttons take several rows in a narrow window: the bar stands on the
+    // height it had in the last image, so that no row falls out of the editor.
+    let known = egui::Id::unique("conflict-bar-height");
+    let height = ui.data(|d| d.get_temp::<f32>(known)).unwrap_or(40.0);
     let top = editor.left_bottom() + vec2((editor.width() - width) / 2.0, -height - 14.0);
     let area = Rect::from_min_size(top, vec2(width, height));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
-    Frame::new()
+    let drawn = Frame::new()
         .fill(colors.surface)
         .stroke(Stroke::new(1.0, mix(colors.border, colors.warning, 0.55)))
         .corner_radius(10)
@@ -194,7 +197,14 @@ pub(crate) fn bar(
                     asked.ai = true;
                 }
             });
-        });
+        })
+        .response
+        .rect
+        .height();
+    if (drawn - height).abs() > 0.5 {
+        ui.data_mut(|d| d.insert_temp(known, drawn));
+        ui.ctx().request_repaint();
+    }
     if let Some(go) = asked.go {
         let target = list[go].clone();
         wb.go_to_conflict(&target);

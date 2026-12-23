@@ -40,6 +40,10 @@ impl Workbench {
     /// The file shown becomes read only, or editable again.
     pub(crate) fn toggle_read_only(&mut self) {
         let t = self.strings();
+        let held = |d: &crate::document::Document| self.online_holds(d.id);
+        if self.active_document().is_some_and(held) {
+            return;
+        }
         let Some(doc) = self.active_document_mut() else {
             return;
         };

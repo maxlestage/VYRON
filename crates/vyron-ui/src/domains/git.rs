@@ -28,7 +28,7 @@ impl Workbench {
                 self.online_refuses(|t| t.ol_no_switch);
             }
             CommandId::GitFetch | CommandId::GitPull if self.is_online() => {
-                self.online_refuses(|t| t.ol_no_pull);
+                self.online_take(command == CommandId::GitPull);
             }
             CommandId::GitPush if self.is_online() => self.online_publish(None),
             CommandId::ShowGitHistory if self.is_online() => {

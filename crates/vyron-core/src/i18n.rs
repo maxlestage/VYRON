@@ -6904,6 +6904,8 @@ pub struct Strings {
     pub ol_again_unsaved: &'static str,
     /// Online projects: Other projects in it hold files: their folders.
     pub ol_again_inside: &'static str,
+    /// Online projects: Work put aside is nowhere else.
+    pub ol_again_aside: &'static str,
     /// Online projects: A terminal is open in it.
     pub ol_again_terminal: &'static str,
     /// Online projects: The host is asked: its name.
@@ -6912,6 +6914,8 @@ pub struct Strings {
     pub ol_receiving: &'static str,
     /// Online projects: The files are written.
     pub ol_writing: &'static str,
+    /// Online projects: What it does: the changes of others and those of the person.
+    pub ol_joining: &'static str,
     /// Online projects: The changes leave.
     pub ol_sending: &'static str,
     /// Online projects: The work is being stopped.
@@ -6946,8 +6950,6 @@ pub struct Strings {
     pub ol_special_absent: &'static str,
     /// Online projects: A document of an online project was saved: its name.
     pub ol_saved: &'static str,
-    /// Online projects: Pull is refused.
-    pub ol_no_pull: &'static str,
     /// Online projects: Switching or making a branch is refused.
     pub ol_no_switch: &'static str,
     /// Online projects: Amend, rebase, revert and cherry-pick are refused.
@@ -7074,6 +7076,116 @@ pub struct Strings {
     pub ol_moved: &'static str,
     /// Online projects: The branch is not online any more: its name.
     pub ol_gone: &'static str,
+    /// Online projects: The same of the main branch, that nothing replaces: its name.
+    pub ol_gone_main: &'static str,
+    /// Online projects: The host no longer has the version the copy started from.
+    pub ol_restarted: &'static str,
+    /// Online projects: Publish on a new branch, beside [`Strings::ol_take`].
+    pub ol_on_new: &'static str,
+    /// Online projects: Brings in what others changed, after a refusal.
+    pub ol_take: &'static str,
+    /// Online projects: The same, always there in the Git view; also the title of its window.
+    pub ol_take_card: &'static str,
+    /// Online projects: What it does first.
+    pub ol_take_help: &'static str,
+    /// Online projects: Goes on from another branch, its own being gone: that branch.
+    pub ol_take_from: &'static str,
+    /// Online projects: The agent is at work: nothing is brought in.
+    pub ol_take_agent: &'static str,
+    /// Online projects: Nothing is new online.
+    pub ol_latest: &'static str,
+    /// Online projects: What is new online: the branch.
+    pub ol_news: &'static str,
+    /// Online projects: The files that differ there.
+    pub ol_news_files: &'static str,
+    /// Online projects: The branch was rewritten online: its name.
+    pub ol_rewritten: &'static str,
+    /// Online projects: What taking it does.
+    pub ol_rewritten_help: &'static str,
+    /// Online projects: It is not known whether the branch was rewritten: its name.
+    pub ol_unknown: &'static str,
+    /// Online projects: The branch is gone, and nothing of it was found in the main one: the branch, the main one twice.
+    pub ol_apart: &'static str,
+    /// Online projects: Takes a version that may have lost something.
+    pub ol_take_new: &'static str,
+    /// Online projects: Leaves everything as it is.
+    pub ol_not_now: &'static str,
+    /// Online projects: What others changed is here.
+    pub ol_took: &'static str,
+    /// Online projects: The copy is on another branch: its name.
+    pub ol_took_left: &'static str,
+    /// Online projects: What was published on the branch now gone: that branch, the new one.
+    pub ol_took_left_work: &'static str,
+    /// Online projects: How many files were written or deleted here.
+    pub ol_took_files: &'static str,
+    /// Online projects: Files where both sides were put together: their names.
+    pub ol_took_joined: &'static str,
+    /// Online projects: The commits made by hand are changes again.
+    pub ol_took_commits: &'static str,
+    /// Online projects: Other projects whose version was changed by hand: their folders.
+    pub ol_took_submodules: &'static str,
+    /// Online projects: Nothing left this computer.
+    pub ol_took_none: &'static str,
+    /// Online projects: From there to the choice of what to publish.
+    pub ol_to_publish_now: &'static str,
+    /// Online projects: Undoes the bringing in.
+    pub ol_put_back: &'static str,
+    /// Online projects: The same, at the second click.
+    pub ol_put_back_sure: &'static str,
+    /// Online projects: It was undone.
+    pub ol_put_back_done: &'static str,
+    /// Online projects: Undoes the undoing.
+    pub ol_forth: &'static str,
+    /// Online projects: The same, at the second click.
+    pub ol_forth_sure: &'static str,
+    /// Online projects: What was brought in is here again.
+    pub ol_forth_done: &'static str,
+    /// Online projects: Files another program was writing: their names.
+    pub ol_back_left: &'static str,
+    /// Online projects: How many files are left to choose for.
+    pub ol_settle: &'static str,
+    /// Online projects: What to do with them.
+    pub ol_settle_help: &'static str,
+    /// Online projects: Once the last of them is settled, nothing being brought in yet.
+    pub ol_settle_all: &'static str,
+    /// Online projects: Why a file is to settle: the same lines changed.
+    pub ol_clash_lines: &'static str,
+    /// Online projects: Its lines cannot be put together.
+    pub ol_clash_whole: &'static str,
+    /// Online projects: Changed here, deleted online.
+    pub ol_clash_deleted_online: &'static str,
+    /// Online projects: Deleted here, changed online.
+    pub ol_clash_deleted_here: &'static str,
+    /// Online projects: Taken out of the project here, changed online.
+    pub ol_clash_taken_out: &'static str,
+    /// Online projects: Ignored by Git here, new online.
+    pub ol_clash_ignored: &'static str,
+    /// Online projects: Keeps the version of the person.
+    pub ol_keep_mine: &'static str,
+    /// Online projects: Keeps the version online.
+    pub ol_keep_online: &'static str,
+    /// Online projects: Deletes a file deleted online.
+    pub ol_delete_too: &'static str,
+    /// Online projects: Leaves deleted a file changed online.
+    pub ol_keep_deleted: &'static str,
+    /// Online projects: Leaves out of the project a file changed online.
+    pub ol_keep_out: &'static str,
+    /// Online projects: Opens a file at its first conflict.
+    pub ol_open_file: &'static str,
+    /// Online projects: Written beside the marks of a conflict, in ASCII: the version of the person.
+    pub ol_side_mine: &'static str,
+    /// Online projects: The same: what both started from.
+    pub ol_side_before: &'static str,
+    /// Online projects: The same: the version online.
+    pub ol_side_online: &'static str,
+    /// Online projects: How many copies of the work are nowhere else.
+    pub ol_aside: &'static str,
+    /// Online projects: What they are.
+    pub ol_aside_help: &'static str,
+    /// Online projects: Lets go of one.
+    pub ol_aside_forget: &'static str,
+    /// Online projects: The same, at the second click.
+    pub ol_aside_forget_sure: &'static str,
     /// Online projects: The new branch exists online: its name.
     pub ol_taken: &'static str,
     /// Online projects: A branch online keeps the name from being used: the name, that branch.
@@ -7166,6 +7278,14 @@ pub struct Strings {
     pub ol_f_no_message: &'static str,
     /// Online projects: The copy changed since the review.
     pub ol_f_changed: &'static str,
+    /// Online projects: Something stands where a file must go: that file.
+    pub ol_f_in_the_way: &'static str,
+    /// Online projects: The work could not be copied aside: why.
+    pub ol_f_unkept: &'static str,
+    /// Online projects: Bringing in stopped in the middle.
+    pub ol_f_halfway: &'static str,
+    /// Online projects: The same, and a command moved the branch since.
+    pub ol_f_halfway_moved: &'static str,
     /// Online projects: Nothing was sent.
     pub ol_f_lost: &'static str,
     /// Online projects: The host refused: its words.

@@ -13,22 +13,26 @@
 
 use super::access::{armed, clean, fault, is_commit, long, ready};
 use super::address::Address;
-use super::{Access, Fault, Kind, OnProgress, Step, Why, branches};
+use super::{Access, Fault, Kind, OnProgress, Sides, Step, Why, branches};
 use crate::{Change, run_in_own as run, run_in_own_with_input as run_with_input};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::ffi::OsString;
 use std::fs::{File, TryLockError};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 /// The folder of Git, in that of the copy.
 const GIT: &str = "vyron-git";
 /// What the copy knows of itself.
 const META: &str = "online.toml";
-/// The format of [`META`].
-const VERSION: u32 = 1;
+/// The newest format of [`META`] this VYRON reads.
+const VERSION: u32 = 2;
+/// The one written as long as nothing asks for the newest: an older VYRON
+/// opens the copy too.
+const FIRST_VERSION: u32 = 1;
 /// An empty folder, given to Git as that of the hooks.
 const NO_HOOKS: &str = "no-hooks";
 /// Where the commit being published is kept.
@@ -59,6 +63,65 @@ impl Mode {
             _ => Mode::File,
         })
     }
+
+    /// As Git writes it.
+    fn digits(self) -> &'static str {
+        match self {
+            Mode::File => "100644",
+            Mode::Executable => "100755",
+            Mode::Link => "120000",
+            Mode::Submodule => "160000",
+        }
+    }
+
+    /// Whether it is a file, that can be run or not.
+    pub(super) fn is_file(self) -> bool {
+        matches!(self, Mode::File | Mode::Executable)
+    }
+}
+
+/// What a tree or an index of Git has under a path.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Entry {
+    pub(super) mode: Mode,
+    /// Its content.
+    pub(super) id: String,
+}
+
+impl Entry {
+    /// The same content, of another kind.
+    pub(super) fn with(&self, mode: Mode) -> Entry {
+        Entry {
+            mode,
+            id: self.id.clone(),
+        }
+    }
+
+    /// Adds it to what `git update-index -z --index-info` reads.
+    pub(super) fn write(&self, stage: u8, path: &[u8], out: &mut Vec<u8>) {
+        let head = format!("{} {} {stage}\t", self.mode.digits(), self.id);
+        out.extend(head.as_bytes());
+        out.extend(path);
+        out.push(0);
+    }
+}
+
+/// Reads `git ls-files -s -z`: the stage, the path and what is there. The
+/// stage is 0 but in a conflict.
+pub(super) fn read_index(out: &[u8]) -> impl Iterator<Item = (u8, &[u8], Entry)> {
+    out.split(|b| *b == 0).filter_map(|entry| {
+        // `100644 <hash> 0\t<path>`
+        let tab = entry.iter().position(|b| *b == b'\t')?;
+        let head = String::from_utf8_lossy(&entry[..tab]);
+        let mut head = head.split(' ');
+        let mode = Mode::read(head.next()?)?;
+        let id = head.next()?.to_owned();
+        Some((
+            head.next()?.parse().ok()?,
+            &entry[tab + 1..],
+            Entry { mode, id },
+        ))
+    })
 }
 
 /// A file that is not as the host has it.
@@ -113,12 +176,19 @@ pub struct Unpublished {
     /// but they go away with the copy too. So does what Git keeps of the
     /// other repositories, whose folders are here too.
     pub ignored: Vec<PathBuf>,
+    /// How many copies put aside hold work that is nowhere else:
+    /// [`Copy::kept_aside`]. The others are older states of what is here.
+    pub aside: usize,
 }
 
 impl Unpublished {
     /// Nothing would be lost, what Git ignores apart.
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty() && self.commits == 0 && !self.pending && self.inside.is_empty()
+        self.files.is_empty()
+            && self.commits == 0
+            && !self.pending
+            && self.inside.is_empty()
+            && self.aside == 0
     }
 }
 
@@ -133,6 +203,9 @@ pub struct Known {
     pub address: Address,
     /// The branch it is on.
     pub branch: String,
+    /// What others changed is half brought in: [`Copy::resume`] writes the
+    /// rest of the files.
+    pub halfway: bool,
 }
 
 /// A publication started, until its end is known.
@@ -168,6 +241,103 @@ pub(super) struct Meta {
     local: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) pending: Option<Pending>,
+    /// What others changed is being brought in: written before the first
+    /// file is touched, for it to be finished after a stop.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) taking: Option<Taking>,
+    /// It was brought in, and can be undone until the next publication.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) settling: Option<Settling>,
+    /// The work put aside that is nowhere else.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) loose: Vec<Loose>,
+    /// The files not to publish unless the person says so: one Git ignored,
+    /// or was told to not look at, until VYRON changed that. As [`spelled`]
+    /// writes them.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(super) unticked: BTreeSet<String>,
+}
+
+/// The journal of a taking in, or of a putting back. Names of Git alone, no
+/// path: one can be anything but text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Taking {
+    /// The commit the copy was at.
+    pub(super) was: String,
+    /// The one of the host it had started from.
+    pub(super) base: String,
+    /// The commit it goes to.
+    pub(super) to: String,
+    /// The one of the host it starts from then.
+    pub(super) to_base: String,
+    /// The commit both sides started from.
+    pub(super) before: String,
+    /// The commit of the host that is brought in.
+    pub(super) online: String,
+    /// The work put aside: the folder before, to the byte.
+    pub(super) aside: u32,
+    /// The tree of the project after, as Git keeps it.
+    pub(super) result: String,
+    /// The tree of the folder after, to the byte.
+    pub(super) written: String,
+    /// The branch of the copy.
+    pub(super) branch: String,
+    /// The one it goes to: another only when its own is gone online.
+    pub(super) to_branch: String,
+    /// Nothing the copy started from was found on that other branch.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(super) apart: bool,
+    /// For a putting back, the work put aside that comes back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) target: Option<u32>,
+    /// It goes forth again, to what was brought in: cut, it is undone as a
+    /// taking in is.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(super) forth: bool,
+    /// The names written beside the marks.
+    pub(super) sides: Sides,
+    /// For a putting back, what can be undone once it is done.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) then: Option<Settling>,
+}
+
+/// What was brought in, while it can be undone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Settling {
+    /// The work put aside that undoing brings back.
+    pub(super) aside: u32,
+    /// The commit the copy was at then.
+    pub(super) was: String,
+    /// The one of the host it had started from.
+    pub(super) base: String,
+    /// The branch it was on.
+    pub(super) branch: String,
+    /// The commit VYRON left the copy at.
+    pub(super) at: String,
+    /// The tree of the project as VYRON left it.
+    pub(super) result: String,
+    /// Undoing goes forth again, not back.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(super) forth: bool,
+    /// The work at `aside` has something of the person that is nowhere else,
+    /// even if they let go of it since.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(super) aside_alone: bool,
+    /// The same of what VYRON left here: it came back from such a copy. Put
+    /// aside again as it was, it is once more nowhere else.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub(super) alone: bool,
+    /// The names written beside the marks.
+    pub(super) sides: Sides,
+}
+
+/// Work put aside that is nowhere else.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(super) struct Loose {
+    /// Its number.
+    pub(super) aside: u32,
+    /// The commit it is shown against.
+    pub(super) against: String,
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref, reason = "the form serde asks")]
@@ -191,7 +361,25 @@ impl Meta {
         let pending = meta.pending.as_ref().is_none_or(|p| {
             is_commit(&p.commit) && is_commit(&p.parent) && crate::valid_branch_name(&p.branch)
         });
+        let settled = |s: &Settling| {
+            let ids = [&s.was, &s.base, &s.at, &s.result];
+            ids.iter().all(|id| is_commit(id)) && crate::valid_branch_name(&s.branch)
+        };
+        let taking = meta.taking.as_ref().is_none_or(|t| {
+            let ids = [
+                &t.was, &t.base, &t.to, &t.to_base, &t.before, &t.online, &t.result, &t.written,
+            ];
+            ids.iter().all(|id| is_commit(id))
+                && crate::valid_branch_name(&t.branch)
+                && crate::valid_branch_name(&t.to_branch)
+                && t.then.as_ref().is_none_or(settled)
+        });
+        let settling = meta.settling.as_ref().is_none_or(settled);
         let sound = pending
+            && taking
+            && settling
+            && meta.loose.iter().all(|l| is_commit(&l.against))
+            && meta.unticked.iter().all(|path| unspelled(path).is_some())
             && meta.folder == folder_name(&meta.folder)
             && crate::valid_branch_name(&meta.branch)
             && crate::valid_branch_name(&meta.default_branch);
@@ -208,6 +396,17 @@ impl Meta {
         file.sync_all()?;
         drop(file);
         rename(&new, &dir.join(META))
+    }
+
+    /// The oldest format that says all there is: a VYRON that does not know
+    /// of files half written must not open the copy as if nothing was.
+    fn format(&self) -> u32 {
+        let plain = self.taking.is_none() && self.settling.is_none();
+        if plain && self.loose.is_empty() && self.unticked.is_empty() {
+            FIRST_VERSION
+        } else {
+            VERSION
+        }
     }
 
     fn address(&self) -> Result<Address, Fault> {
@@ -313,23 +512,32 @@ impl Ground {
         (names, missing)
     }
 
-    /// Brings the last commit of a branch, and it alone, under the name
-    /// `to`. Always so: without a depth, Git would bring all the history of
-    /// a branch merged since.
+    /// Brings a branch under the name `to`. `alone`: its last commit and
+    /// nothing before it, as without a depth Git would bring all the history
+    /// of a branch merged since. A copy that has all its history would lose
+    /// it that way: there, the new commits come with their parents.
     fn fetch(
         &self,
         address: &Address,
         branch: &str,
         to: &str,
+        alone: bool,
         access: &Access,
         on: OnProgress,
     ) -> Result<(), Fault> {
         let mut c = armed(self.git(), address, access)?;
-        c.args(["fetch", "--progress", "--depth", "1", "--no-tags"])
-            .args(["--no-recurse-submodules", "--no-write-fetch-head"])
+        c.args(["fetch", "--progress", "--no-tags"]);
+        if alone {
+            c.args(["--depth", "1"]);
+        }
+        c.args(["--no-recurse-submodules", "--no-write-fetch-head"])
             .args(["--no-auto-maintenance", "--", address.url()])
             .arg(format!("+refs/heads/{branch}:{to}"));
-        let said = long(c, access, Step::Asking, on)?;
+        let said = long(c, access, Step::Asking, on).inspect_err(|e| {
+            if *e == Fault::Cancelled {
+                self.sweep_fetch();
+            }
+        })?;
         if said.ok {
             return Ok(());
         }
@@ -338,15 +546,73 @@ impl Ground {
         }
         Err(fault(&said.err))
     }
+
+    /// Takes away what a fetch killed in the middle leaves: its lock would
+    /// stop every later one, and what it had received is of no use.
+    fn sweep_fetch(&self) {
+        let git = self.dir.join(GIT);
+        let _ = std::fs::remove_file(git.join("shallow.lock"));
+        let packs = std::fs::read_dir(git.join("objects/pack"));
+        for entry in packs.into_iter().flatten().flatten() {
+            if entry.file_name().to_string_lossy().starts_with("tmp_") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+
+    /// Takes away the locks of names and settings that a Git killed with the
+    /// computer leaves: they would stop everything that comes after. Git holds
+    /// one for less than a second; one that is younger than a minute can be of
+    /// a command of the person. That of the index is not one of them: a commit
+    /// holds it while its message is written.
+    fn sweep_locks(&self) {
+        let git = self.dir.join(GIT);
+        let mut found: Vec<PathBuf> = ["HEAD.lock", "config.lock", "packed-refs.lock"]
+            .map(|name| git.join(name))
+            .to_vec();
+        let mut folders = vec![git.join("refs")];
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                    folders.push(entry.path());
+                } else if entry.path().extension().is_some_and(|e| e == "lock") {
+                    found.push(entry.path());
+                }
+            }
+        }
+        for lock in found {
+            let date = std::fs::symlink_metadata(&lock).and_then(|m| m.modified());
+            let age = date.ok().and_then(|d| d.elapsed().ok());
+            if age.is_some_and(|age| age > OLD_LOCK) {
+                let _ = std::fs::remove_file(lock);
+            }
+        }
+    }
+
+    /// What the disk does to names, as Git saw it when it made its folder.
+    fn names(&self) -> Result<Names, Fault> {
+        Ok(Names {
+            one_case: self.line(&[
+                "config",
+                "--type=bool",
+                "--default=false",
+                "core.ignorecase",
+            ])? == "true",
+            windows: cfg!(windows),
+        })
+    }
 }
+
+/// From this age on, nobody holds a lock of Git any more.
+const OLD_LOCK: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// What the disk does to names.
 #[derive(Debug, Clone, Copy)]
-struct Names {
+pub(super) struct Names {
     /// `README` and `readme` are one file.
-    one_case: bool,
+    pub(super) one_case: bool,
     /// The rules of Windows.
-    windows: bool,
+    pub(super) windows: bool,
 }
 
 /// An online project on the disk. While it exists, no other window can open
@@ -358,6 +624,11 @@ pub struct Copy {
     pub(super) meta: Meta,
     /// The programs files would be given to, which are not run.
     filters: Vec<String>,
+    /// What the disk does to names, when a test says it.
+    names: Option<Names>,
+    /// For the tests: how many steps a taking in still does before it is cut,
+    /// 0 for all of them.
+    pub(super) cut: AtomicU32,
     lock_path: PathBuf,
     /// Held as long as the copy is in use.
     _lock: Held,
@@ -380,7 +651,7 @@ impl Copy {
         Copy::open_with(root, address, branch, access, None, on)
     }
 
-    fn open_with(
+    pub(super) fn open_with(
         root: &Path,
         address: &Address,
         branch: &str,
@@ -421,14 +692,14 @@ impl Copy {
         let sha256 = commit.len() == 64;
         let filters = prepare(&ground, &address, branch, sha256)?;
         let tracking = format!("refs/remotes/origin/{branch}");
-        ground.fetch(&address, branch, &tracking, access, on)?;
+        ground.fetch(&address, branch, &tracking, true, access, on)?;
         // The branch may have moved since the list: what came is the base.
         let commit = ground.line(&["rev-parse", "--verify", &tracking])?;
         ground.ask(&["update-ref", &format!("refs/heads/{branch}"), &commit])?;
         ground.ask(&["update-ref", BASE, &commit])?;
         fill(&mut ground, names, access, on)?;
         let meta = Meta {
-            version: VERSION,
+            version: FIRST_VERSION,
             url: address.url().to_owned(),
             kind: address.kind(),
             branch: branch.to_owned(),
@@ -437,6 +708,10 @@ impl Copy {
             odd_names: ground.odd_names,
             local: address.url().starts_with("file://"),
             pending: None,
+            taking: None,
+            settling: None,
+            loose: Vec::new(),
+            unticked: BTreeSet::new(),
         };
         meta.write(&making.dir)?;
         rename(&making.dir, &dir)?;
@@ -447,6 +722,8 @@ impl Copy {
             address,
             meta,
             filters,
+            names,
+            cut: AtomicU32::new(0),
             lock_path: making.lock_path.clone(),
             _lock: lock,
         })
@@ -454,7 +731,7 @@ impl Copy {
 
     /// Opens a copy made before, from its folder. Nothing is asked of the
     /// host. When a publication was cut short, [`Copy::is_pending`] says so:
-    /// [settle](Copy::settle) it.
+    /// [settle](Copy::settle) it. When a taking in was, it is ended here.
     pub fn resume(dir: &Path) -> Result<Copy, Fault> {
         ready()?;
         let dir = std::path::absolute(dir)?;
@@ -479,24 +756,45 @@ impl Copy {
         if std::fs::symlink_metadata(folder.join(".git")).is_err() {
             std::fs::write(folder.join(".git"), pointer())?;
         }
-        // What a review cut short left.
+        // What a review, a fetch or a taking in cut short left.
         for entry in std::fs::read_dir(ground.dir.join(GIT))?.flatten() {
-            if entry.file_name().to_string_lossy().starts_with(REVIEW) {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if name.starts_with(REVIEW) {
                 let _ = std::fs::remove_file(entry.path());
+            } else if name.starts_with(WORK) {
+                let _ = delete_folder(&entry.path());
             }
         }
+        for entry in std::fs::read_dir(&ground.dir)?.flatten() {
+            if entry.file_name().to_string_lossy().starts_with(ASKED) {
+                let _ = delete_folder(&entry.path());
+            }
+        }
+        ground.sweep_fetch();
+        ground.sweep_locks();
         let (filters, missing) = ground.quiet_filters();
         for (key, value) in missing {
             ground.set(&key, &value)?;
         }
-        Ok(Copy {
+        let mut copy = Copy {
             ground,
             address,
             meta,
             filters,
+            names: None,
+            cut: AtomicU32::new(0),
             lock_path,
             _lock: lock,
-        })
+        };
+        if copy.meta.taking.is_some() {
+            // Cut in the middle. If it cannot be ended now, the copy opens
+            // all the same, and `halfway` says it.
+            let _ = copy.finish_taking();
+        } else {
+            copy.sweep_taking();
+        }
+        Ok(copy)
     }
 
     /// The copies in `root`, used by a window or not.
@@ -513,6 +811,7 @@ impl Copy {
                     folder: dir.join(&meta.folder),
                     address: meta.address().ok()?,
                     branch: meta.branch,
+                    halfway: meta.taking.is_some(),
                     dir,
                 })
             })
@@ -598,22 +897,32 @@ impl Copy {
     /// The files that are not as the host has them, in the order of their
     /// paths, new ones included; not those Git ignores.
     pub fn changed(&self) -> Result<Vec<Changed>, Fault> {
-        let out = self.ground.ask(&[
-            "status",
-            "--porcelain=v2",
-            "-z",
-            "-uall",
-            "--no-renames",
-            "--ignore-submodules=all",
-        ])?;
+        self.changed_in(None)
+    }
+
+    /// The same as an index `within` would tell it, in place of that of the
+    /// person.
+    pub(super) fn changed_in(&self, within: Option<&Path>) -> Result<Vec<Changed>, Fault> {
+        let mut c = self.ground.git();
+        if let Some(index) = within {
+            c.env("GIT_INDEX_FILE", index);
+        }
+        c.args(["status", "--porcelain=v2", "-z", "-uall"])
+            .args(["--no-renames", "--ignore-submodules=all"]);
+        let out = run(c)?.stdout;
         let root = self.folder();
         let mut found: BTreeMap<PathBuf, Changed> = BTreeMap::new();
         let same = self.same_bytes(&out);
+        let programs = self.tells_programs()?;
         for entry in out.split(|b| *b == 0).filter(|e| !e.is_empty()) {
             if same.contains(entry) {
                 continue;
             }
-            if let Some(changed) = read_status(entry, &root) {
+            if let Some(mut changed) = read_status(entry, &root) {
+                // On such a disk, all the files can look like programs.
+                if !programs && entry[0] == b'?' && changed.mode == Mode::Executable {
+                    changed.mode = Mode::File;
+                }
                 // Out of Git and still there: said twice, it is one file.
                 // Said once, Git ignores it from now on, and the person
                 // took it out of the project.
@@ -641,6 +950,12 @@ impl Copy {
             c.binary = matches!(c.mode, Mode::File | Mode::Executable) && is_binary(&path);
         }
         Ok(list)
+    }
+
+    /// Whether the disk tells which files are programs.
+    pub(super) fn tells_programs(&self) -> Result<bool, Fault> {
+        let answer = self.line(&["config", "--type=bool", "--default=true", "core.fileMode"])?;
+        Ok(answer == "true")
     }
 
     /// Those of the entries of `git status` whose file is, byte for byte, the
@@ -701,14 +1016,35 @@ impl Copy {
     }
 
     /// Those of `paths` that a program would change on their way.
-    fn filtered(
+    pub(super) fn filtered(
         &self,
         paths: &[Vec<u8>],
         within: Option<&Path>,
     ) -> Result<BTreeMap<Vec<u8>, Why>, Fault> {
         let mut found = BTreeMap::new();
+        for (path, name) in self.attributes(paths, &["filter"], within)? {
+            let why = match name.as_ref() {
+                "lfs" => Why::Lfs,
+                // Without its program, Git would send it as it is: what is
+                // meant to be encrypted would leave in clear.
+                n if self.filters.iter().any(|f| f == n) || n.contains("crypt") => Why::Filter,
+                _ => continue,
+            };
+            found.insert(path, why);
+        }
+        Ok(found)
+    }
+
+    /// What `.gitattributes` says of `paths`, for each of `names` it speaks
+    /// of. The rules are those of the folder, or of the index `within`.
+    pub(super) fn attributes(
+        &self,
+        paths: &[Vec<u8>],
+        names: &[&str],
+        within: Option<&Path>,
+    ) -> Result<Vec<(Vec<u8>, String)>, Fault> {
         if paths.is_empty() {
-            return Ok(found);
+            return Ok(Vec::new());
         }
         let mut c = self.ground.git();
         if let Some(index) = within {
@@ -718,21 +1054,14 @@ impl Copy {
         if within.is_some() {
             c.arg("--cached");
         }
-        c.arg("filter");
+        c.args(names);
         let out = run_with_input(c, &ended(paths))?.stdout;
         let fields: Vec<&[u8]> = out.split(|b| *b == 0).collect();
-        for [path, _, name] in fields.as_chunks::<3>().0 {
-            let name = String::from_utf8_lossy(name);
-            let why = match name.as_ref() {
-                "lfs" => Why::Lfs,
-                // Without its program, Git would send it as it is: what is
-                // meant to be encrypted would leave in clear.
-                n if self.filters.iter().any(|f| f == n) || n.contains("crypt") => Why::Filter,
-                _ => continue,
-            };
-            found.insert(path.to_vec(), why);
-        }
-        Ok(found)
+        let said = fields.as_chunks::<3>().0.iter();
+        Ok(said
+            .filter(|[_, _, value]| *value != b"unspecified")
+            .map(|[path, _, value]| (path.to_vec(), String::from_utf8_lossy(value).into_owned()))
+            .collect())
     }
 
     /// What in the project is not an ordinary file, for the person to know.
@@ -772,6 +1101,14 @@ impl Copy {
         self.ground.ask(&["cat-file", "blob", id])
     }
 
+    /// The files that are not to be published unless the person says so: Git
+    /// ignored them here, or was told to not look at them, until what others
+    /// changed came. One published is not told any more.
+    pub fn unticked(&self) -> Vec<PathBuf> {
+        let paths = self.meta.unticked.iter().filter_map(|p| unspelled(p));
+        paths.filter_map(|path| from_git(&path)).collect()
+    }
+
     /// The work the host does not have.
     pub fn unpublished(&self) -> Result<Unpublished, Fault> {
         let files = self.changed()?.into_iter().map(|c| c.path).collect();
@@ -805,13 +1142,14 @@ impl Copy {
             pending: self.is_pending(),
             inside,
             ignored,
+            aside: self.meta.loose.len(),
         })
     }
 
     /// The folders of the submodules that are not empty any more. Git is not
     /// asked what is in them: their settings are not those of VYRON, and
     /// could have it run something.
-    fn filled_submodules(&self) -> Result<Vec<PathBuf>, Fault> {
+    pub(super) fn filled_submodules(&self) -> Result<Vec<PathBuf>, Fault> {
         let out = self.ground.ask(&["ls-files", "-s", "-z"])?;
         let root = self.folder();
         Ok(out
@@ -850,7 +1188,7 @@ impl Copy {
     /// Refused with [`Fault::Unpublished`] while there is work that is
     /// nowhere else, and then nothing is touched: resume the copy.
     pub fn remove(self) -> Result<(), Fault> {
-        if !self.unpublished()?.is_empty() {
+        if self.meta.taking.is_some() || !self.unpublished()?.is_empty() {
             return Err(Fault::Unpublished);
         }
         // First under the name of what is not whole: if a file is in use,
@@ -886,7 +1224,12 @@ impl Copy {
         self.ground.set(key, value)
     }
 
-    pub(super) fn save(&self) -> Result<(), Fault> {
+    pub(super) fn sweep_locks(&self) {
+        self.ground.sweep_locks();
+    }
+
+    pub(super) fn save(&mut self) -> Result<(), Fault> {
+        self.meta.version = self.meta.format();
         self.meta.write(&self.ground.dir)
     }
 
@@ -897,14 +1240,88 @@ impl Copy {
         access: &Access,
         on: OnProgress,
     ) -> Result<(), Fault> {
-        self.ground.fetch(&self.address, branch, to, access, on)
+        let alone = self.is_shallow()?;
+        self.ground
+            .fetch(&self.address, branch, to, alone, access, on)
+    }
+
+    /// Whether the copy lacks the history of the project, or some of it.
+    pub(super) fn is_shallow(&self) -> Result<bool, Fault> {
+        Ok(self.line(&["rev-parse", "--is-shallow-repository"])? == "true")
+    }
+
+    /// Whether a commit is here with all its files. A fetch stopped in the
+    /// middle can leave one without them.
+    pub(super) fn has_whole(&self, commit: &str) -> bool {
+        self.ask(&["rev-list", "--objects", "--quiet", "--no-walk", commit])
+            .is_ok()
+    }
+
+    /// Runs Git on an index that is not the one of the person.
+    pub(super) fn on_index(
+        &self,
+        index: &Path,
+        args: &[&str],
+        input: &[u8],
+    ) -> Result<Vec<u8>, Fault> {
+        let mut c = self.git();
+        c.env("GIT_INDEX_FILE", index).args(args);
+        Ok(run_with_input(c, input)?.stdout)
+    }
+
+    /// What the disk does to names.
+    pub(super) fn names(&self) -> Result<Names, Fault> {
+        self.names.map_or_else(|| self.ground.names(), Ok)
+    }
+
+    /// Has Git take the names Windows cannot write, that stay off the disk.
+    pub(super) fn allow_odd_names(&mut self) {
+        self.ground.odd_names = true;
+        self.meta.odd_names = true;
     }
 
     /// A new index for a review: removed when dropped.
     pub(super) fn review_index(&self) -> ReviewIndex {
-        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        ReviewIndex(self.ground.dir.join(GIT).join(format!("{REVIEW}{n}")))
+        ReviewIndex(self.git_dir().join(format!("{REVIEW}{}", next())))
+    }
+
+    /// The folder of Git.
+    pub(super) fn git_dir(&self) -> PathBuf {
+        self.ground.dir.join(GIT)
+    }
+
+    /// A new folder to put files together in.
+    pub(super) fn work(&self) -> Result<Passing, Fault> {
+        let folder = Passing(self.git_dir().join(format!("{WORK}{}", next())));
+        delete_folder(&folder.0)?;
+        std::fs::create_dir(&folder.0)?;
+        Ok(folder)
+    }
+
+    /// A new repository that knows nothing, beside that of the copy, to ask
+    /// the host in: [`Copy::git_asking`] works there.
+    pub(super) fn asking(&self) -> Result<Passing, Fault> {
+        let folder = Passing(self.ground.dir.join(format!("{ASKED}{}", next())));
+        delete_folder(&folder.0)?;
+        let format = self.line(&["rev-parse", "--show-object-format"])?;
+        let mut c = self.git_asking(&folder);
+        c.args(["init", "-q", "--bare", "--template="])
+            .arg(format!("--object-format={format}"));
+        run(c)?;
+        Ok(folder)
+    }
+
+    /// Git in a repository made by [`Copy::asking`], that runs nothing
+    /// either.
+    pub(super) fn git_asking(&self, folder: &Passing) -> Command {
+        let mut c = crate::git(&self.ground.dir);
+        clean(&mut c);
+        let mut hooks = OsString::from("core.hooksPath=");
+        hooks.push(self.git_dir().join(NO_HOOKS));
+        let mut dir = OsString::from("--git-dir=");
+        dir.push(&folder.0);
+        c.arg("-c").arg(hooks).args(["-c", "gc.auto=0"]).arg(dir);
+        c
     }
 
     /// Whether Git is in the middle of something here.
@@ -921,8 +1338,18 @@ impl Copy {
     }
 }
 
+/// A number no other passing file of this VYRON has.
+fn next() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 const STASH: &str = "refs/stash";
 const REVIEW: &str = "review-index-";
+/// The folder of the files being put together, in that of Git.
+const WORK: &str = "take-";
+/// The repository the history of a branch is asked in, thrown away after.
+const ASKED: &str = "vyron-asked-";
 const PARTIAL: &str = "partial";
 const LOCK: &str = "lock";
 
@@ -935,6 +1362,15 @@ impl Drop for ReviewIndex {
         let mut lock = self.0.clone().into_os_string();
         lock.push(".lock");
         let _ = std::fs::remove_file(lock);
+    }
+}
+
+/// A folder for a moment: removed when dropped.
+pub(super) struct Passing(pub(super) PathBuf);
+
+impl Drop for Passing {
+    fn drop(&mut self) {
+        let _ = delete_folder(&self.0);
     }
 }
 
@@ -1140,16 +1576,7 @@ fn fill(
 ) -> Result<(), Fault> {
     let names = match names {
         Some(names) => names,
-        None => Names {
-            // Git looked at the disk when it made its folder.
-            one_case: ground.line(&[
-                "config",
-                "--type=bool",
-                "--default=false",
-                "core.ignorecase",
-            ])? == "true",
-            windows: cfg!(windows),
-        },
+        None => ground.names()?,
     };
     if names.one_case || names.windows {
         let out = ground.ask(&["ls-tree", "-r", "-z", "--name-only", "HEAD"])?;
@@ -1181,7 +1608,7 @@ fn fill(
 
 /// The paths this disk cannot hold beside the others, and whether one of
 /// them has a name it cannot write at all.
-fn not_written(paths: &[&[u8]], names: Names) -> (Vec<Vec<u8>>, bool) {
+pub(super) fn not_written(paths: &[&[u8]], names: Names) -> (Vec<Vec<u8>>, bool) {
     let mut files: HashSet<String> = HashSet::new();
     let mut folders: HashSet<String> = HashSet::new();
     let (mut absent, mut odd) = (Vec::new(), false);
@@ -1218,7 +1645,7 @@ fn not_written(paths: &[&[u8]], names: Names) -> (Vec<Vec<u8>>, bool) {
 
 /// Whether a path begins as one of Windows with its drive, `a:b`. Git takes
 /// none there, not even to leave it aside.
-fn has_drive(path: &[u8]) -> bool {
+pub(super) fn has_drive(path: &[u8]) -> bool {
     matches!(path, [drive, b':', ..] if drive.is_ascii_alphabetic())
 }
 
@@ -1301,7 +1728,9 @@ fn read_status(entry: &[u8], root: &Path) -> Option<Changed> {
             raw
         }
         b'u' => {
-            let (_, raw) = fields(10)?;
+            // `u XY sub m1 m2 m3 mW h1 h2 h3 path`
+            let (head, raw) = fields(10)?;
+            changed.mode = Mode::read(&head[6]).unwrap_or(Mode::File);
             changed.change = Change::Conflict;
             changed.blocked = Some(Why::Conflict);
             raw
@@ -1323,7 +1752,7 @@ fn read_status(entry: &[u8], root: &Path) -> Option<Changed> {
     Some(changed)
 }
 
-fn mode_of(meta: &std::fs::Metadata) -> Mode {
+pub(super) fn mode_of(meta: &std::fs::Metadata) -> Mode {
     if meta.is_symlink() {
         return Mode::Link;
     }
@@ -1335,7 +1764,7 @@ fn mode_of(meta: &std::fs::Metadata) -> Mode {
 }
 
 /// Whether a file is not text, as Git tells it: from its beginning.
-fn is_binary(path: &Path) -> bool {
+pub(super) fn is_binary(path: &Path) -> bool {
     use std::io::Read;
     let mut start = Vec::new();
     File::open(path)
@@ -1379,6 +1808,32 @@ pub(super) fn to_git(path: &Path) -> Option<Vec<u8>> {
     (!out.is_empty()).then_some(out)
 }
 
+/// A path in a text, whatever its bytes: `%` and those that are no text are
+/// written `%25`.
+pub(super) fn spelled(path: &[u8]) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    for part in path.utf8_chunks() {
+        out.push_str(&part.valid().replace('%', "%25"));
+        for byte in part.invalid() {
+            let _ = write!(out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+/// The path [`spelled`] wrote; none when it did not.
+fn unspelled(text: &str) -> Option<Vec<u8>> {
+    let mut parts = text.split('%');
+    let mut path = parts.next()?.as_bytes().to_vec();
+    for part in parts {
+        let code = part.get(..2)?;
+        path.push(u8::from_str_radix(code, 16).ok()?);
+        path.extend(part.as_bytes().get(2..)?);
+    }
+    (!path.is_empty()).then_some(path)
+}
+
 /// The paths, each ended by a zero.
 pub(super) fn ended(paths: &[Vec<u8>]) -> Vec<u8> {
     let mut out = Vec::new();
@@ -1391,7 +1846,7 @@ pub(super) fn ended(paths: &[Vec<u8>]) -> Vec<u8> {
 
 /// Renames, with a little patience on Windows, where another program can
 /// hold a file for a moment.
-fn rename(from: &Path, to: &Path) -> Result<(), Fault> {
+pub(super) fn rename(from: &Path, to: &Path) -> Result<(), Fault> {
     let mut left = if cfg!(windows) { 20 } else { 0 };
     loop {
         match std::fs::rename(from, to) {
@@ -1405,7 +1860,7 @@ fn rename(from: &Path, to: &Path) -> Result<(), Fault> {
 
 /// Removes a folder and all it holds, if it is there. Git makes its files
 /// read-only, which stops Windows; a read-only folder stops the others.
-fn delete_folder(folder: &Path) -> Result<(), Fault> {
+pub(super) fn delete_folder(folder: &Path) -> Result<(), Fault> {
     let gone = || std::fs::symlink_metadata(folder).is_err();
     if gone() || std::fs::remove_dir_all(folder).is_ok() || gone() {
         return Ok(());
@@ -1536,6 +1991,10 @@ mod tests {
             odd_names: false,
             local: false,
             pending: None,
+            taking: None,
+            settling: None,
+            loose: Vec::new(),
+            unticked: BTreeSet::new(),
         };
         meta.write(&dir).unwrap();
         assert_eq!(Meta::read(&dir), Ok(meta.clone()));
@@ -1551,11 +2010,105 @@ mod tests {
         newer.version = VERSION + 1;
         newer.write(&dir).unwrap();
         assert_eq!(Meta::read(&dir), Err(Fault::Newer));
+        // What is half done, or only here: an older VYRON must say no.
+        assert_eq!(meta.format(), FIRST_VERSION);
+        let id = "a1".repeat(20);
+        let sides = Sides {
+            mine: "your version".into(),
+            before: "before".into(),
+            online: "online".into(),
+        };
+        let taking = Taking {
+            was: id.clone(),
+            base: id.clone(),
+            to: id.clone(),
+            to_base: id.clone(),
+            before: id.clone(),
+            online: id.clone(),
+            aside: 3,
+            result: id.clone(),
+            written: id.clone(),
+            branch: "fix".into(),
+            to_branch: "main".into(),
+            apart: true,
+            target: None,
+            forth: false,
+            sides: sides.clone(),
+            then: None,
+        };
+        let settling = Settling {
+            aside: 3,
+            was: id.clone(),
+            base: id.clone(),
+            branch: "fix".into(),
+            at: id.clone(),
+            result: id.clone(),
+            forth: true,
+            sides,
+            aside_alone: true,
+            alone: false,
+        };
+        let loose = Loose {
+            aside: 2,
+            against: id.clone(),
+        };
+        let mut half = meta.clone();
+        half.unticked.insert("a.txt".into());
+        assert_eq!(half.format(), VERSION);
+        let mut half = meta.clone();
+        half.taking = Some(taking);
+        assert_eq!(half.format(), VERSION);
+        half.taking.as_mut().unwrap().then = Some(settling.clone());
+        half.settling = Some(settling);
+        half.loose = vec![loose.clone(), loose];
+        half.unticked = BTreeSet::from([spelled(b"50%25 \xff.txt"), "é.txt".into()]);
+        half.write(&dir).unwrap();
+        assert_eq!(Meta::read(&dir), Ok(half.clone()));
+        type Spoil = fn(&mut Meta);
+        let spoil: [Spoil; 9] = [
+            |m| m.taking.as_mut().unwrap().to = "--all".into(),
+            |m| m.taking.as_mut().unwrap().written = "HEAD".into(),
+            |m| m.taking.as_mut().unwrap().to_branch = "-x".into(),
+            |m| {
+                let taking = m.taking.as_mut().unwrap();
+                taking.then.as_mut().unwrap().was = "HEAD".into();
+            },
+            |m| m.settling.as_mut().unwrap().at = "HEAD".into(),
+            |m| m.settling.as_mut().unwrap().result = String::new(),
+            |m| m.settling.as_mut().unwrap().branch = "a..b".into(),
+            |m| m.loose[1].against = "main".into(),
+            |m| {
+                m.unticked.insert("50%".into());
+            },
+        ];
+        for spoil in spoil {
+            let mut bad = half.clone();
+            spoil(&mut bad);
+            bad.write(&dir).unwrap();
+            assert_eq!(Meta::read(&dir), Err(Fault::Gone));
+        }
         // A folder of this computer, without the mark of the tests.
         let mut local = meta;
         local.url = "file:///srv/app.git".into();
         assert_eq!(local.address(), Err(Fault::Gone));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_path_is_written_whatever_its_bytes() {
+        for path in [
+            &b"src/lib.rs"[..],
+            b"100%.txt",
+            b"%41",
+            b"\xff\xe9 \n",
+            "é".as_bytes(),
+        ] {
+            assert_eq!(unspelled(&spelled(path)).as_deref(), Some(path));
+        }
+        assert_eq!(spelled("é%\u{fffd}".as_bytes()), "é%25\u{fffd}");
+        for text in ["", "%", "%4", "%zz", "a%é"] {
+            assert_eq!(unspelled(text), None, "{text}");
+        }
     }
 
     /// Makes, without writing them on the disk, files whose names it may

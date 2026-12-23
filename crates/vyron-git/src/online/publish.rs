@@ -6,7 +6,9 @@
 //! lost answer or a restart never sends the same thing twice.
 
 use super::access::{armed, fault, is_commit, list, long};
-use super::copy::{BASE, Changed, Copy, Mode, PENDING, Pending, ended, from_git, to_git};
+use super::copy::{
+    BASE, Changed, Copy, Mode, PENDING, Pending, ended, from_git, read_index, spelled, to_git,
+};
 use super::{Access, Fault, OnProgress, Remote, Step, Why};
 use crate::{Change, LogCommit, parse_log, run_in_own_with_input as run_with_input};
 use std::collections::HashMap;
@@ -138,6 +140,10 @@ pub enum Sent {
     /// The host does not let this branch be changed this way, with its own
     /// words: nothing was sent.
     Protected(String),
+    /// The project does not have the version the copy started from any more:
+    /// the host cannot take work made on it, not even on a new branch.
+    /// Nothing was sent.
+    Restarted,
     /// Nothing was sent.
     NotSent(Fault),
     /// It is not known: the host could not be asked, and this says why, or
@@ -155,6 +161,8 @@ enum Verdict {
     /// The host could not write the branch: it may just have changed.
     Clash(String),
     Protected(String),
+    /// What the copy started from is gone from the host.
+    Restarted,
     NotSent(Fault),
     Unknown,
 }
@@ -184,6 +192,9 @@ impl Copy {
     /// the files nor what the person staged change.
     ///
     /// Without a path, the commits made by hand are sent alone, if there are.
+    ///
+    /// Refused while a file is in conflict, chosen or not, or still has its
+    /// marks.
     pub fn review(
         &self,
         paths: &[PathBuf],
@@ -191,13 +202,11 @@ impl Copy {
         message: &str,
         target: Target,
     ) -> Result<Review, Fault> {
-        if self.is_pending() {
-            return Err(Fault::Pending);
-        }
-        if self.is_busy() {
-            return Err(Fault::Unfinished);
-        }
+        // Half brought in, the old files would leave over the new ones.
+        self.idle()?;
         let parent = self.head()?;
+        // Ticked or not: what leaves would go against what is not chosen.
+        self.all_settled()?;
         let branch = match &target {
             Target::Current => self.meta.branch.clone(),
             Target::New(name) if !crate::valid_branch_name(name) => {
@@ -265,7 +274,7 @@ impl Copy {
             }
             Some(self.identity().ok_or(Fault::NoIdentity)?)
         };
-        Ok(Review {
+        let review = Review {
             dir: self.dir().to_path_buf(),
             parent,
             tree,
@@ -277,11 +286,13 @@ impl Copy {
             message: message.to_owned(),
             target,
             branch,
-        })
+        };
+        self.no_marks(&review)?;
+        Ok(review)
     }
 
     /// The branches of the copy, and the commit each is at.
-    fn locals(&self) -> Result<Vec<(String, String)>, Fault> {
+    pub(super) fn locals(&self) -> Result<Vec<(String, String)>, Fault> {
         let format = "--format=%(objectname) %(refname:lstrip=2)";
         let out = self.line(&["for-each-ref", format, "refs/heads"])?;
         Ok(out
@@ -333,8 +344,22 @@ impl Copy {
         Ok(past)
     }
 
+    /// Refuses while something is not finished here.
+    pub(super) fn idle(&self) -> Result<(), Fault> {
+        if self.is_pending() {
+            return Err(Fault::Pending);
+        }
+        if let Some(halfway) = self.halfway() {
+            return Err(Fault::Halfway(halfway));
+        }
+        if self.is_busy() {
+            return Err(Fault::Unfinished);
+        }
+        Ok(())
+    }
+
     /// The commit the copy is at, on its own branch.
-    fn head(&self) -> Result<String, Fault> {
+    pub(super) fn head(&self) -> Result<String, Fault> {
         let on = self
             .line(&["symbolic-ref", "-q", "--short", "HEAD"])
             .unwrap_or_default();
@@ -353,58 +378,69 @@ impl Copy {
         paths: &[PathBuf],
         executable: &[PathBuf],
     ) -> Result<String, Fault> {
-        let on_index = |args: &[&str], paths: &[Vec<u8>]| -> Result<Vec<u8>, Fault> {
-            let mut c = self.git();
-            c.env("GIT_INDEX_FILE", index).args(args);
-            Ok(run_with_input(c, &ended(paths))?.stdout)
-        };
-        on_index(&["read-tree", parent], &[])?;
-        let (mut gone, mut there, mut programs) = (Vec::new(), Vec::new(), Vec::new());
-        for changed in self.changed()? {
-            if !paths.contains(&changed.path) {
-                continue;
-            }
+        let mut changes = self.changed()?;
+        changes.retain(|c| paths.contains(&c.path));
+        for changed in &mut changes {
             if let Some(why) = changed.blocked {
-                return Err(Fault::Blocked(changed.path, why));
+                return Err(Fault::Blocked(changed.path.clone(), why));
             }
+            if executable.contains(&changed.path) && changed.mode == Mode::File {
+                changed.mode = Mode::Executable;
+            }
+        }
+        self.snapshot(index, parent, &changes)
+    }
+
+    /// Puts what `changes` tells, whatever keeps it from being published, in
+    /// Git over the commit or the tree `parent`, with the index `index`, that
+    /// is not the one of the person. Returns the tree this makes.
+    pub(super) fn snapshot(
+        &self,
+        index: &Path,
+        parent: &str,
+        changes: &[Changed],
+    ) -> Result<String, Fault> {
+        let on_index = |args: &[&str], input: &[u8]| self.on_index(index, args, input);
+        on_index(&["read-tree", parent], &[])?;
+        let (mut gone, mut there) = (Vec::new(), Vec::new());
+        let mut modes = HashMap::new();
+        for changed in changes {
             let Some(path) = to_git(&changed.path) else {
-                return Err(Fault::Blocked(changed.path, Why::Name));
+                return Err(Fault::Blocked(changed.path.clone(), Why::Name));
             };
             if changed.change == Change::Deleted {
                 gone.push(path);
-                continue;
+            } else {
+                modes.insert(path.clone(), changed.mode);
+                there.push(path);
             }
-            if executable.contains(&changed.path) && changed.mode == Mode::File {
-                programs.push(path.clone());
-            }
-            there.push(path);
         }
         // Those deleted first: a file can have taken the place of a folder.
         if !gone.is_empty() {
-            on_index(&["update-index", "--force-remove", "-z", "--stdin"], &gone)?;
+            let args = ["update-index", "--force-remove", "-z", "--stdin"];
+            on_index(&args, &ended(&gone))?;
         }
         if !there.is_empty() {
-            on_index(
-                &[
-                    "update-index",
-                    "--add",
-                    "--remove",
-                    "--replace",
-                    "-z",
-                    "--stdin",
-                ],
-                &there,
-            )?;
-        }
-        if !programs.is_empty() {
-            on_index(&["update-index", "--chmod=+x", "-z", "--stdin"], &programs)?;
+            let args = ["update-index", "--add", "--remove", "--replace"];
+            on_index(&[&args[..], &["-z", "--stdin"]].concat(), &ended(&there))?;
+            // Not every disk holds the right to run, or a link: what was told
+            // of it by hand is in the index of the person alone.
+            let mut others = Vec::new();
+            for (_, path, entry) in read_index(&on_index(&["ls-files", "-s", "-z"], &[])?) {
+                if let Some(mode) = modes.get(path).filter(|m| **m != entry.mode) {
+                    entry.with(*mode).write(0, path, &mut others);
+                }
+            }
+            if !others.is_empty() {
+                on_index(&["update-index", "-z", "--index-info"], &others)?;
+            }
         }
         let tree = on_index(&["write-tree"], &[])?;
         Ok(String::from_utf8_lossy(&tree).trim().to_owned())
     }
 
     /// The files that differ between two commits, or trees.
-    fn compare(&self, from: &str, to: &str) -> Result<Vec<Changed>, Fault> {
+    pub(super) fn compare(&self, from: &str, to: &str) -> Result<Vec<Changed>, Fault> {
         let raw = self.ask(&["diff-tree", "-r", "-z", "--raw", "--no-renames", from, to])?;
         let counts = self.ask(&[
             "diff-tree",
@@ -469,10 +505,18 @@ impl Copy {
             .filter(|f| f.mode != Mode::Submodule)
             .flat_map(|f| f.before.iter().chain(&f.after))
             .collect();
-        if ids.is_empty() {
+        self.sizes_of(ids.into_iter().map(String::as_str))
+    }
+
+    /// The size of each of these contents.
+    pub(super) fn sizes_of<'a>(
+        &self,
+        ids: impl Iterator<Item = &'a str>,
+    ) -> Result<HashMap<String, u64>, Fault> {
+        let input: String = ids.map(|i| format!("{i}\n")).collect();
+        if input.is_empty() {
             return Ok(HashMap::new());
         }
-        let input: String = ids.iter().map(|i| format!("{i}\n")).collect();
         let mut c = self.git();
         c.args(["cat-file", "--batch-check=%(objectname) %(objectsize)"]);
         let out = run_with_input(c, input.as_bytes())?.stdout;
@@ -494,9 +538,13 @@ impl Copy {
         if self.is_pending() {
             return Err(Fault::Pending);
         }
+        if let Some(halfway) = self.halfway() {
+            return Err(Fault::Halfway(halfway));
+        }
         if review.dir != self.dir() || self.head()? != review.parent {
             return Err(Fault::Changed);
         }
+        self.all_settled()?;
         let new = matches!(review.target, Target::New(_));
         let known = if new {
             self.line(&["rev-parse", "--verify", BASE])?
@@ -540,15 +588,7 @@ impl Copy {
                 return Err(e);
             }
         };
-        c.args(["push", "--porcelain", "--progress", "--no-verify"])
-            .args(["--no-follow-tags", "--recurse-submodules=no"]);
-        if new {
-            // Nothing expected there: refused if the branch exists. This is
-            // the only use of this option, and it never replaces anything.
-            c.arg(format!("--force-with-lease={to}:"));
-        }
-        c.args(["--", self.address().url()])
-            .arg(format!("{commit}:{to}"));
+        c.args(push_args(self.address().url(), &commit, &to, new));
         let said = match long(c, access, Step::Sending, on) {
             Ok(said) => said,
             // Stopped on the way: the host may have it all.
@@ -569,6 +609,7 @@ impl Copy {
             Verdict::Rejected => Sent::Moved,
             Verdict::Clash(words) => self.clash(words, access, on),
             Verdict::Protected(words) => Sent::Protected(words),
+            Verdict::Restarted => Sent::Restarted,
             Verdict::NotSent(fault) => Sent::NotSent(fault),
         };
         self.forget();
@@ -576,7 +617,7 @@ impl Copy {
     }
 
     /// The commit a branch is at on the host, if it is there.
-    fn on_host(
+    pub(super) fn on_host(
         &self,
         branch: &str,
         access: &Access,
@@ -590,7 +631,7 @@ impl Copy {
     }
 
     /// Whether `commit` is one the copy has, and `of` follows it.
-    fn is_behind(&self, commit: &str, of: &str) -> bool {
+    pub(super) fn is_behind(&self, commit: &str, of: &str) -> bool {
         self.ask(&["merge-base", "--is-ancestor", commit, of])
             .is_ok()
     }
@@ -734,10 +775,9 @@ impl Copy {
         on: OnProgress,
     ) -> Result<bool, Fault> {
         const SEEN: &str = "refs/vyron/seen";
-        let object = format!("{there}^{{commit}}");
         // Not brought again when it is here: at this depth, Git would forget
         // what comes before it.
-        if self.ask(&["cat-file", "-e", &object]).is_err() {
+        if !self.has_whole(there) {
             self.fetch(branch, SEEN, access, on)?;
             let _ = self.ask(&["update-ref", "-d", SEEN]);
         }
@@ -842,6 +882,16 @@ impl Copy {
         Ok(kept)
     }
 
+    /// Has the settings of the copy name the branch it is on, for the Git of
+    /// the person.
+    pub(super) fn set_branch(&self, branch: &str) -> Result<(), Fault> {
+        let here = format!("refs/heads/{branch}");
+        let fetched = format!("+{here}:refs/remotes/origin/{branch}");
+        self.set(&format!("branch.{branch}.remote"), "origin")?;
+        self.set(&format!("branch.{branch}.merge"), &here)?;
+        self.set("remote.origin.fetch", &fetched)
+    }
+
     /// The host has the commit: the copy goes on from it, on its branch. The
     /// files are not touched. Done again after a stop, it ends the same.
     /// `online`: the branch is still there.
@@ -871,16 +921,7 @@ impl Copy {
         self.ask(&["update-ref", &here, &commit])?;
         self.ask(&["update-ref", &there, &commit])?;
         self.ask(&["symbolic-ref", "HEAD", &here])?;
-        for (key, value) in [
-            (format!("branch.{branch}.remote"), "origin"),
-            (format!("branch.{branch}.merge"), here.as_str()),
-            (
-                "remote.origin.fetch".to_owned(),
-                format!("+{here}:{there}").as_str(),
-            ),
-        ] {
-            self.set(&key, value)?;
-        }
+        self.set_branch(&branch)?;
         // What was published is not a change any more; what else the person
         // staged stays so.
         let sent = self.ask(&[
@@ -903,6 +944,12 @@ impl Copy {
         self.ask(&["update-ref", BASE, &commit])?;
         self.meta.branch = branch.clone();
         self.meta.pending = None;
+        // Others can see it now: what was brought in is not undone any more.
+        self.meta.settling = None;
+        // The person ticked them: they are files as any other from now on.
+        for path in sent.split(|b| *b == 0) {
+            self.meta.unticked.remove(&spelled(path));
+        }
         self.save()?;
         let _ = self.ask(&["update-ref", "-d", PENDING]);
         let first = self.default_branch();
@@ -927,7 +974,10 @@ fn clashes<'a>(remote: &'a Remote, branch: &str) -> Option<&'a str> {
 
 /// Among `names`, the one that keeps a branch `wanted` from being beside it:
 /// the same, or `fix` for `fix/login`, or the other way.
-fn in_the_way<'a>(names: impl IntoIterator<Item = &'a String>, wanted: &str) -> Option<&'a str> {
+pub(super) fn in_the_way<'a>(
+    names: impl IntoIterator<Item = &'a String>,
+    wanted: &str,
+) -> Option<&'a str> {
     let above = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|r| r.starts_with('/'));
     names
         .into_iter()
@@ -938,7 +988,7 @@ fn in_the_way<'a>(names: impl IntoIterator<Item = &'a String>, wanted: &str) -> 
 /// A name for the branch that keeps what was on `name`: `fix/login` gives
 /// `fix-login-saved`, then `fix-login-saved-2`. It can be beside `to` and all
 /// of `names`.
-fn free_name(name: &str, to: &str, names: &[String]) -> String {
+pub(super) fn free_name(name: &str, to: &str, names: &[String]) -> String {
     let base = format!("{}-saved", name.replace('/', "-"));
     let mut n = 1;
     loop {
@@ -951,6 +1001,28 @@ fn free_name(name: &str, to: &str, names: &[String]) -> String {
         }
         n += 1;
     }
+}
+
+/// What a push is given to send `commit` to the branch `to`. Nothing here can
+/// replace what the host has.
+fn push_args(url: &str, commit: &str, to: &str, new: bool) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "push",
+        "--porcelain",
+        "--progress",
+        "--no-verify",
+        "--no-follow-tags",
+        "--recurse-submodules=no",
+    ]
+    .map(str::to_owned)
+    .to_vec();
+    if new {
+        // Nothing expected there: refused if the branch exists. This is the
+        // only use of this option, and it never replaces anything.
+        args.push(format!("--force-with-lease={to}:"));
+    }
+    args.extend(["--".to_owned(), url.to_owned(), format!("{commit}:{to}")]);
+    args
 }
 
 /// Reads what `git push --porcelain` said of the branch `to`.
@@ -995,6 +1067,10 @@ fn verdict(out: &str, err: &str, to: &str) -> Verdict {
     let reason = said
         .split_once('(')
         .map_or(said, |(_, r)| r.trim_end().trim_end_matches(')'));
+    // The copy has no history: the host must have the commit it started from.
+    if reason.contains("shallow update not allowed") {
+        return Verdict::Restarted;
+    }
     let words = host_words(err, reason);
     let low = words.to_lowercase();
     let has = |list: &[&str]| list.iter().any(|w| low.contains(w));
@@ -1004,7 +1080,10 @@ fn verdict(out: &str, err: &str, to: &str) -> Verdict {
         "must be made through a pull request",
         "must use a pull request",
         "permission denied to update branch",
-    ]) {
+    ])
+        // Such a rule can also refuse what is sent, and not where it goes.
+        || (has(&["repository rule violations"]) && !has(&["secret"]))
+    {
         Verdict::Protected(words)
     } else if has(&[
         "cannot lock ref",
@@ -1078,9 +1157,46 @@ mod tests {
             said(&line("!", "[remote rejected] (failed to update ref)"), ""),
             Verdict::Clash(_)
         ));
+        // Of the copy, that has no history.
+        let l = line("!", "[remote rejected] (shallow update not allowed)");
+        assert_eq!(said(&l, ""), Verdict::Restarted);
+        // The rules of the large sites, for a branch.
+        let l = line(
+            "!",
+            "[remote rejected] (push declined due to repository rule violations)",
+        );
+        for words in [
+            "Changes must be made through a pull request.",
+            "error: GH013: Repository rule violations found for refs/heads/fix.",
+            "Cannot update this protected ref: main is protected",
+        ] {
+            let answer = said(&l, &format!("remote: {words}\n"));
+            assert!(matches!(answer, Verdict::Protected(_)), "{words}");
+        }
+        // And for what is in the files: another branch would not help.
+        let words = "remote: - Push cannot contain secrets\n";
+        let answer = said(&l, words);
+        assert!(matches!(answer, Verdict::NotSent(Fault::Refused(_))));
         // Of another branch: it says nothing of this one.
         let other = format!("*\t{id}:refs/heads/other/refs/heads\t[new branch]");
         assert_eq!(said(&other, ""), Verdict::Unknown);
+    }
+
+    #[test]
+    fn nothing_is_ever_forced() {
+        let to = "refs/heads/fix";
+        for new in [false, true] {
+            let args = push_args("https://git.example.com/app", "1234", to, new);
+            for arg in &args {
+                let forced = arg == "--force" || arg == "-f" || arg.starts_with('+');
+                assert!(!forced && !arg.contains(":+"), "{args:?}");
+                // With an empty value, it only says that nothing is there.
+                let lease = arg.starts_with("--force-");
+                assert!(!lease || new && arg == "--force-with-lease=refs/heads/fix:");
+            }
+            assert_eq!(args.iter().any(|a| a.starts_with("--force")), new);
+            assert_eq!(args.last().unwrap(), "1234:refs/heads/fix");
+        }
     }
 
     #[test]

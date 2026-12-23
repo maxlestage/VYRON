@@ -43,7 +43,8 @@ Choose a branch: the project opens like a folder.
 - **What is on your computer**: a light copy, without the history, that VYRON looks after. You have nothing to clone nor to keep up to date. Your code runs here, not on the server.
 - **What is not published exists only here.** Saving writes on this computer. The title of the window says how many files are not published.
 - **Publish**: *File › Publish…*. Tick the files, read the differences, say what you changed, choose a new branch or that of the project. VYRON shows what will leave, and points out passwords and private files. It then opens in your browser the page where the branch is proposed.
-- **Nothing is overwritten**: if someone changed the branch meanwhile, VYRON stops and offers a new branch.
+- **Nothing is overwritten**: if someone changed the branch meanwhile, VYRON stops and lets you choose: bring these changes in, or publish on a new branch.
+- **Bring in what changed online**: the button is in the Git view (or *Git: Pull*). Your work is copied aside first, then put together with that of the others. If the two do not go together, VYRON shows the files to settle: you keep your version, the online one, or you open the file. *Put my work back as it was* undoes it all, until the next publication. If the branch was rewritten online, VYRON asks you before it changes anything.
 - **Restricted mode**: until you trust the project, nothing it holds runs.
 
 To open a project by its address, VYRON uses what Git already uses, or an access token; the list of your projects takes a token. It is the same one for a whole site: it lists, opens and publishes. A token goes to the keychain of your computer, or is kept only until VYRON closes; never in a file. Give it these rights, and no more:
@@ -56,7 +57,9 @@ To open a project by its address, VYRON uses what Git already uses, or an access
 
 *Accounts…*, in the same window, shows the sites connected and forgets them: VYRON then erases the token from this computer. It still exists on the site; a link leads to the page where it is deleted. In the keychain of the system, a token is under the name `VYRON`, with `git:` and the address of the site, for example `git:https://git.example.com`.
 
-What VYRON does not do yet: bring the changes of the others into the copy (publish, then open the project again), show the history, download the large files of Git LFS and the submodules. Git 2.31 or later is needed.
+What VYRON does not do yet: show the history, download the large files of Git LFS and the submodules. Git 2.31 or later is needed.
+
+The last ten copies of your work put aside stay in the project, under the names `refs/vyron/aside/` of Git.
 
 ## Put aside, look back
 

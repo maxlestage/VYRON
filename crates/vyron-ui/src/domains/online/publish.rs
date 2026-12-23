@@ -1,7 +1,9 @@
 //! Publishing the changes of the online project open: the choice of the
 //! files, the message and the branch, the check of what will be sent, the
-//! sending, and what the host answered.
+//! sending, and what the host answered. What it shows while the changes of
+//! others are brought in is in [`take`](super::take).
 
+use super::take::{Did, Next};
 use super::words::Trouble;
 use super::{Accepted, SignIn, held};
 use crate::workbench::Workbench;
@@ -10,7 +12,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_git::online::{Changed, Copy, Fault, Mode, Progress, Published, Review, Sent, Target};
+use vyron_git::online::{
+    Back, Changed, Clash, Copy, Fault, Halfway, Incoming, Kept, Look, Mode, Progress, Published,
+    Review, Sent, Step, Taken, Target, Undo,
+};
 use vyron_git::{Change, DiffLine, diff_lines, unified};
 use vyron_panel::diff_view::split_lines;
 use vyron_panel::task::{Ended, Task, Worker};
@@ -31,8 +36,26 @@ pub(crate) struct Publishing {
     pub commits: usize,
     /// What the person ticked or not; the others follow the rule.
     ticks: BTreeMap<PathBuf, bool>,
+    /// The files that Git did not show the person before: ticked only by
+    /// them.
+    unticked: BTreeSet<PathBuf>,
     /// The new files to mark as programs, where the disk does not tell.
     pub programs: BTreeSet<PathBuf>,
+    /// What is left to settle since the changes of others are here.
+    pub clashes: Vec<Clash>,
+    /// Whether bringing them in, or undoing it, can be undone; and whether
+    /// the person clicked for it once.
+    pub undo: Option<Undo>,
+    pub undo_asked: bool,
+    /// Bringing them in was cut short.
+    pub halfway: Option<Halfway>,
+    /// The copies put aside whose work is nowhere else, whether they are
+    /// unfolded, and the one the person clicked once to forget.
+    pub aside: Vec<Kept>,
+    pub aside_open: bool,
+    pub forget_asked: Option<u32>,
+    /// The first branch of the project, once known.
+    pub main: String,
     /// The message.
     pub message: String,
     /// On a new branch.
@@ -69,9 +92,13 @@ pub(crate) struct Publishing {
     pub selected: Option<(PathBuf, Part)>,
     shown: Option<Shown>,
     reading: Option<Task<Shown>>,
+    /// What to do once the documents are saved.
+    pub(super) next: Next,
+    /// What was begun last, to be tried again.
+    pub again: Next,
     /// Where the work is.
     pub progress: Option<Progress>,
-    job: Option<Task<Answer, Progress>>,
+    pub(super) job: Option<Task<Answer, Progress>>,
     /// The number of that task, and whether it signs in with a token.
     turn: u64,
     with_token: bool,
@@ -97,6 +124,20 @@ pub(crate) enum Stage {
     Done(Published),
     /// It is not known whether the host has it, and why.
     Unsure(Option<Fault>),
+    /// The host is asked what is new.
+    Asking,
+    /// Something is, and nothing was changed here yet.
+    New(Arc<Incoming>),
+    /// Nothing is.
+    Latest,
+    /// The files of the project are being written.
+    Taking,
+    /// What others changed is here.
+    Taken(Arc<Taken>),
+    /// The work was put back there.
+    PutBack(Undo, Arc<Back>),
+    /// It could not be brought in: the refusal or the trouble says why.
+    NotTaken,
 }
 
 /// Where a file shown comes from.
@@ -110,6 +151,8 @@ pub(crate) enum Part {
     Earlier,
     /// Of one of them, by its place in [`Review::past`].
     Past(usize),
+    /// Of a copy put aside, by its number.
+    Aside(u32),
 }
 
 /// A file with something to look at before it is published.
@@ -153,10 +196,10 @@ pub(crate) enum Differences {
 /// What a task gives, and the branch it is not known about yet once it is
 /// over. Read by the task, that holds the copy: the window could find it
 /// held by a look for changes, and then name another branch.
-type Answer = (Reply, Option<String>);
+pub(super) type Answer = (Reply, Option<String>);
 
 /// What a task found, or did.
-enum Reply {
+pub(super) enum Reply {
     Listed(Result<Listing, Fault>),
     Frozen(Result<(Review, Vec<Warning>), Fault>),
     /// None: there was nothing to know.
@@ -167,14 +210,54 @@ enum Reply {
     Decided(Result<Option<Published>, Fault>),
     /// Neovim could not save these files, or did not answer.
     Unsaved(String),
+    /// What is new online, the first branch of the project, and the sign-in
+    /// the host accepted.
+    Looked(Result<Look, Fault>, String, Option<Accepted>),
+    /// Something was done to the files here, and how the copy is since.
+    Did(Did, Option<Listing>),
 }
 
-struct Listing {
-    files: Vec<Changed>,
+/// How the copy is.
+pub(super) struct Listing {
+    pub files: Vec<Changed>,
     commits: usize,
     unknown: bool,
-    /// The copy is on the first branch of the project.
-    first: bool,
+    /// The branch it is on, and the first one of the project.
+    pub branch: String,
+    main: String,
+    pub clashes: Vec<Clash>,
+    undo: Option<Undo>,
+    pub halfway: Option<Halfway>,
+    aside: Vec<Kept>,
+    unticked: Vec<PathBuf>,
+}
+
+impl Listing {
+    /// Looks at the copy, for a task.
+    pub fn of(copy: &mut Copy) -> Result<Listing, Fault> {
+        let clashes = match copy.clashes() {
+            Err(Fault::Pending) => return Err(Fault::Pending),
+            // What keeps them from being known keeps from publishing too, and
+            // is told then.
+            other => other.unwrap_or_default(),
+        };
+        let aside = copy.kept_aside().unwrap_or_else(|fault| {
+            tracing::warn!("online project, work kept aside: {fault}");
+            Vec::new()
+        });
+        Ok(Listing {
+            files: copy.changed()?,
+            commits: copy.unpublished()?.commits,
+            unknown: copy.identity().is_none(),
+            branch: copy.branch().to_owned(),
+            main: copy.default_branch().to_owned(),
+            clashes,
+            undo: copy.undo(),
+            halfway: copy.halfway(),
+            aside,
+            unticked: copy.unticked(),
+        })
+    }
 }
 
 impl Publishing {
@@ -193,6 +276,75 @@ impl Publishing {
         self.job.is_some() && self.stage == Stage::Sending && self.with_token
     }
 
+    /// Whether what runs can be stopped: not once files are being written.
+    pub fn can_stop(&self) -> bool {
+        let step = self.progress.map(|p| p.step);
+        self.stage != Stage::Taking || step == Some(Step::Joining)
+    }
+
+    /// Whether the window shows what others changed, and not what leaves.
+    pub fn is_taking(&self) -> bool {
+        match self.stage {
+            Stage::Saving => !matches!(self.next, Next::List),
+            Stage::Asking
+            | Stage::New(_)
+            | Stage::Latest
+            | Stage::Taking
+            | Stage::Taken(_)
+            | Stage::PutBack(..)
+            | Stage::NotTaken => true,
+            _ => false,
+        }
+    }
+
+    /// The window was closed: what it told is not told again.
+    pub fn closed(&mut self) {
+        let told = matches!(
+            self.stage,
+            Stage::Done(_)
+                | Stage::New(_)
+                | Stage::Latest
+                | Stage::Taken(_)
+                | Stage::PutBack(..)
+                | Stage::NotTaken
+        );
+        if told && self.job.is_none() {
+            self.stage = Stage::Saving;
+        }
+    }
+
+    /// Keeps how the copy is.
+    pub(super) fn keep(&mut self, list: Listing) {
+        self.files = list.files;
+        self.commits = list.commits;
+        self.unknown = list.unknown;
+        self.clashes = list.clashes;
+        self.undo = list.undo;
+        self.halfway = list.halfway;
+        self.aside = list.aside;
+        self.unticked = list.unticked.into_iter().collect();
+        // On the first branch of the project, a new one is offered.
+        if !self.chosen {
+            self.new = list.branch == list.main;
+        }
+        self.main = list.main;
+        let there = self.selected.as_ref().is_some_and(|(path, part)| {
+            let files = match part {
+                Part::Now => &self.files,
+                Part::Aside(n) => match self.aside.iter().find(|k| k.number == *n) {
+                    Some(kept) => &kept.files,
+                    None => return false,
+                },
+                _ => return false,
+            };
+            files.iter().any(|f| f.path == *path)
+        });
+        if !there {
+            self.selected = self.files.first().map(|f| (f.path.clone(), Part::Now));
+        }
+        self.shown = None;
+    }
+
     /// Asks what runs to stop.
     pub fn stop(&self) {
         if let Some(job) = &self.job {
@@ -201,14 +353,15 @@ impl Publishing {
     }
 
     /// Whether a file goes: those the person ticked, and those they did not
-    /// touch unless they cannot go, or usually hold secrets.
+    /// touch unless they cannot go, usually hold secrets, or were not shown by
+    /// Git until something was brought in.
     pub fn is_ticked(&self, file: &Changed) -> bool {
         file.blocked.is_none()
             && self
                 .ticks
                 .get(&file.path)
                 .copied()
-                .unwrap_or_else(|| !is_private(&file.path))
+                .unwrap_or_else(|| !is_private(&file.path) && !self.unticked.contains(&file.path))
     }
 
     /// Ticks a file, or not.
@@ -221,8 +374,17 @@ impl Publishing {
         self.files.iter().filter(|f| self.is_ticked(f)).count()
     }
 
+    /// Whether the branch `on` is gone and there is no main one to go on from:
+    /// it is that one, or is not known.
+    pub fn is_main_gone(&self, on: &str) -> bool {
+        self.main.is_empty() || self.main == on
+    }
+
     /// What is missing before the check: nothing, or a sentence to come.
     pub fn is_ready(&self) -> bool {
+        if !self.clashes.is_empty() || self.halfway.is_some() || self.job.is_some() {
+            return false;
+        }
         let files = self.ticked();
         let who = !self.unknown || !self.name.trim().is_empty() && self.email.contains('@');
         let branch = !self.new || !self.branch.trim().is_empty();
@@ -246,6 +408,8 @@ impl Publishing {
         self.review = None;
         self.warnings.clear();
         self.looked = false;
+        self.undo_asked = false;
+        self.forget_asked = None;
         if let Some((path, part)) = self.selected.take()
             && matches!(part, Part::Now | Part::Frozen)
         {
@@ -255,9 +419,28 @@ impl Publishing {
 
     /// To be published on a new branch, the one it was meant for not being
     /// possible.
-    fn on_new_branch(&mut self) {
+    pub(super) fn on_new_branch(&mut self) {
         self.new = true;
         self.chosen = true;
+    }
+}
+
+/// The trouble a fault makes: it names the branch to go back to, not the
+/// one the copy is on.
+pub(super) fn named(fault: Fault, branch: &str) -> Trouble {
+    match fault {
+        Fault::Switched(_) => Trouble::Fault(Fault::Switched(branch.to_owned())),
+        fault => Trouble::Fault(fault),
+    }
+}
+
+/// What Neovim could not save, for a task: it was asked to.
+pub(super) fn left_by_neovim(unsaved: Option<vyron_nvim::Unsaved>) -> Option<String> {
+    match unsaved?.wait(super::NEOVIM_ANSWERS) {
+        // It waits for a key, or is too busy.
+        None => Some("Neovim".to_owned()),
+        Some(names) if names.is_empty() => None,
+        Some(names) => Some(names.join(", ")),
     }
 }
 
@@ -413,22 +596,34 @@ impl Workbench {
     /// Opens the window that publishes, with a message already typed
     /// elsewhere. The documents of the project are saved first.
     pub(crate) fn online_publish(&mut self, message: Option<String>) {
+        if let Some(p) = &mut self.online.project
+            && let Some(message) = message.filter(|m| !m.trim().is_empty())
+        {
+            p.publishing.message = message;
+        }
+        self.online_begin(Next::List);
+    }
+
+    /// Does this in the window, once the documents of the project are saved
+    /// if it needs them to be.
+    pub(super) fn online_begin(&mut self, next: Next) {
         let t = self.strings();
         let Some(p) = &mut self.online.project else {
             self.say(Level::Info, t.ol_not_online.to_owned());
             return;
         };
-        let w = &mut p.publishing;
-        if let Some(message) = message.filter(|m| !m.trim().is_empty()) {
-            w.message = message;
-        }
         if p.copy.is_none() {
             // Tried again if it was not possible: that can be over.
-            p.wanted = true;
+            p.wanted = Some(next);
             self.say(Level::Info, t.ol_not_ready.to_owned());
             self.online_hold();
             return;
         }
+        if next.writes() && self.ai.assistant.agent_running() {
+            self.online_trouble(Trouble::Agent);
+            return;
+        }
+        let w = &mut p.publishing;
         w.open = true;
         // What is being done goes on; what is not known is shown again.
         if w.job.is_some() || matches!(w.stage, Stage::Unsure(_)) {
@@ -439,40 +634,59 @@ impl Workbench {
         w.stage = Stage::Saving;
         w.trouble = None;
         w.refused = None;
-        let folder = p.folder.clone();
-        for index in self.online_unsaved(&folder) {
-            self.save(index);
+        w.again = next.clone();
+        let saved = next.needs_saved();
+        w.next = next;
+        if saved {
+            let folder = p.folder.clone();
+            for index in self.online_unsaved(&folder) {
+                self.save(index);
+            }
         }
+        self.online_saved();
     }
 
-    /// Once the documents are saved, looks for the changes.
+    /// Once the documents are saved, does what was waiting for it. The window
+    /// closed, only the look for what to publish is of no use any more.
     fn online_saved(&mut self) {
         let Some(p) = &self.online.project else {
             return;
         };
-        if !p.publishing.open || p.publishing.stage != Stage::Saving || p.publishing.job.is_some() {
+        let w = &p.publishing;
+        if w.stage != Stage::Saving || w.job.is_some() || !w.open && matches!(w.next, Next::List) {
             return;
         }
         let folder = p.folder.clone();
-        let formats = &self.language.lsp.format_saves;
-        let mut saving = self
-            .docs
-            .iter()
-            .filter(|d| d.saving.is_some() || formats.contains_key(&d.id));
-        if saving.any(|d| d.path.as_ref().is_some_and(|p| self.is_under(p, &folder))) {
-            return;
-        }
-        let left: Vec<String> = self
-            .online_unsaved(&folder)
-            .into_iter()
-            .map(|i| self.docs[i].title())
-            .collect();
-        if !left.is_empty() {
-            self.online_not_saved(left.join(", "));
-            return;
+        let saved = w.next.needs_saved();
+        if saved {
+            let formats = &self.language.lsp.format_saves;
+            let mut saving = self
+                .docs
+                .iter()
+                .filter(|d| d.saving.is_some() || formats.contains_key(&d.id));
+            if saving.any(|d| d.path.as_ref().is_some_and(|p| self.is_under(p, &folder))) {
+                return;
+            }
+            let left: Vec<String> = self
+                .online_unsaved(&folder)
+                .into_iter()
+                .map(|i| self.docs[i].title())
+                .collect();
+            if !left.is_empty() {
+                self.online_not_saved(left.join(", "));
+                return;
+            }
         }
         // Neovim has its own files, and saves them too.
-        self.online_list(self.nvim_unsaved(&folder, true));
+        let unsaved = saved.then(|| self.nvim_unsaved(&folder, true)).flatten();
+        let next = match &mut self.online.project {
+            Some(p) => std::mem::take(&mut p.publishing.next),
+            None => return,
+        };
+        match next {
+            Next::List => self.online_list(unsaved),
+            next => self.online_do(next, unsaved),
+        }
     }
 
     /// Files could not be saved: what is on the disk is not what the person
@@ -481,6 +695,7 @@ impl Workbench {
         if let Some(p) = &mut self.online.project {
             p.publishing.open = false;
             p.publishing.stage = Stage::Saving;
+            p.publishing.next = Next::List;
         }
         let t = self.strings();
         self.say(Level::Warn, Trouble::Unsaved(names).text(t));
@@ -488,28 +703,14 @@ impl Workbench {
 
     /// Looks for the changes to choose from, once Neovim saved its files.
     fn online_list(&mut self, unsaved: Option<vyron_nvim::Unsaved>) {
-        self.online_task(Stage::Reading, |copy, _| {
-            match unsaved.map(|u| u.wait(super::NEOVIM_ANSWERS)) {
-                // It waits for a key, or is too busy.
-                Some(None) => return Reply::Unsaved("Neovim".to_owned()),
-                Some(Some(names)) if !names.is_empty() => {
-                    return Reply::Unsaved(names.join(", "));
-                }
-                _ => {}
-            }
-            Reply::Listed((|| {
-                Ok(Listing {
-                    files: copy.changed()?,
-                    commits: copy.unpublished()?.commits,
-                    unknown: copy.identity().is_none(),
-                    first: copy.branch() == copy.default_branch(),
-                })
-            })())
+        self.online_task(Stage::Reading, |copy, _| match left_by_neovim(unsaved) {
+            Some(names) => Reply::Unsaved(names),
+            None => Reply::Listed(Listing::of(copy)),
         });
     }
 
     /// Starts a task on the copy, the window being at `stage` meanwhile.
-    fn online_task(
+    pub(super) fn online_task(
         &mut self,
         stage: Stage,
         work: impl FnOnce(&mut Copy, &Worker<Progress>) -> Reply + Send + 'static,
@@ -518,7 +719,7 @@ impl Workbench {
     }
 
     /// The same, for a task that may sign in with a token.
-    fn online_task_as(
+    pub(super) fn online_task_as(
         &mut self,
         stage: Stage,
         with_token: bool,
@@ -680,15 +881,20 @@ impl Workbench {
             w.progress = Some(progress);
         }
         let Some(ended) = job.poll() else {
+            // Those opened since cannot be typed in either.
+            self.online_hold_documents();
             return;
         };
         w.job = None;
         w.progress = None;
-        // The faults name the branch to go back to, not the one it is on.
-        let named = |fault: Fault, branch: &str| match fault {
-            Fault::Switched(_) => Trouble::Fault(Fault::Switched(branch.to_owned())),
-            fault => Trouble::Fault(fault),
+        // The documents first: they are read again before anything else.
+        if let Some(held) = p.held.take() {
+            self.online_free(held);
+        }
+        let Some(p) = &mut self.online.project else {
+            return;
         };
+        let w = &mut p.publishing;
         let (reply, pending) = match ended {
             Ended::Done(answer) => answer,
             Ended::Lost => (Reply::Stopped(Trouble::Lost), w.pending.clone()),
@@ -696,17 +902,28 @@ impl Workbench {
         match reply {
             Reply::Listed(Ok(list)) => {
                 w.stage = Stage::Choosing;
-                w.unknown = list.unknown;
-                w.commits = list.commits;
-                w.files = list.files;
-                if !w.chosen {
-                    w.new = list.first;
+                if let Some(halfway) = list.halfway {
+                    // Nothing can be published before that is ended.
+                    w.stage = Stage::NotTaken;
+                    w.refused = None;
+                    w.trouble = Some(Trouble::Fault(Fault::Halfway(halfway)));
                 }
-                let there = |s: &(PathBuf, Part)| w.files.iter().any(|f| f.path == s.0);
-                if !w.selected.as_ref().is_some_and(there) {
-                    w.selected = w.files.first().map(|f| (f.path.clone(), Part::Now));
+                self.online_here(list);
+            }
+            Reply::Looked(look, main, accepted) => {
+                w.main = main;
+                if let Some(accepted) = accepted {
+                    w.sign_in.text.clear();
+                    w.sign_in.other = false;
+                    self.online_accept(accepted);
                 }
-                w.shown = None;
+                self.online_looked(look, pending);
+            }
+            Reply::Did(did, now) => {
+                if let Some(list) = now {
+                    self.online_here(list);
+                }
+                self.online_did(did, pending);
             }
             Reply::Frozen(Ok((review, warnings))) => {
                 w.stage = Stage::Checking;
@@ -734,19 +951,29 @@ impl Workbench {
             }
             Reply::Stopped(trouble) => {
                 // Before anything was sent; or it is still not known.
+                let taking = w.is_taking();
                 if pending.is_some() {
                     w.stage = Stage::Unsure(None);
                     w.pending = pending;
                 } else {
                     w.back();
+                    if taking {
+                        w.stage = Stage::NotTaken;
+                    }
                 }
+                let closed = !w.open && taking;
+                let text = trouble.text(self.config.settings.locale().strings());
                 w.sign_in_open |= trouble.is_sign_in();
                 let forgotten = trouble == Trouble::Forgotten;
                 w.sign_in.other |= forgotten || trouble == Trouble::NoKeychain;
                 w.trouble = Some(trouble);
+                p.stale |= taking;
                 if forgotten {
                     let (origin, turn) = (p.address.origin().to_owned(), w.turn);
                     self.online_token_gone(&origin, turn);
+                }
+                if closed {
+                    self.say(Level::Warn, text);
                 }
             }
             Reply::Decided(Ok(Some(done))) => {
@@ -820,7 +1047,10 @@ impl Workbench {
         };
         w.back();
         match &sent {
-            Sent::Moved | Sent::Gone | Sent::Protected(_) => w.on_new_branch(),
+            // Bringing the changes in comes first, or a new branch: the person
+            // chooses.
+            Sent::Moved => {}
+            Sent::Gone | Sent::Protected(_) => w.on_new_branch(),
             Sent::NameTaken(taken) => {
                 w.on_new_branch();
                 w.branch = other_name(&on, taken);
@@ -939,6 +1169,10 @@ impl Workbench {
         }
         let list: &[Changed] = match (key.1, &w.review) {
             (Part::Now, _) => &w.files,
+            (Part::Aside(n), _) => match w.aside.iter().find(|kept| kept.number == n) {
+                Some(kept) => &kept.files,
+                None => return,
+            },
             (Part::Frozen, Some(r)) => r.files(),
             (Part::Earlier, Some(r)) => r.earlier(),
             (Part::Past(i), Some(r)) => match r.past().get(i) {

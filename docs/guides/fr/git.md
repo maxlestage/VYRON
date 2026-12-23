@@ -43,7 +43,8 @@ Choisissez une branche : le projet s'ouvre comme un dossier.
 - **Ce qui est sur votre ordinateur** : une copie légère, sans l'historique, que VYRON range pour vous. Vous n'avez rien à cloner ni à tenir à jour. Votre code s'exécute ici, pas sur le serveur.
 - **Ce qui n'est pas publié n'existe qu'ici.** Enregistrer écrit sur cet ordinateur. Le titre de la fenêtre dit combien de fichiers ne sont pas publiés.
 - **Publier** : *Fichier › Publier…*. Cochez les fichiers, lisez les différences, dites ce que vous avez changé, choisissez une nouvelle branche ou celle du projet. VYRON montre ce qui va partir, et signale les mots de passe et les fichiers privés. Il ouvre ensuite dans votre navigateur la page où proposer la branche.
-- **Rien n'est écrasé** : si quelqu'un a changé la branche entre-temps, VYRON s'arrête et propose une nouvelle branche.
+- **Rien n'est écrasé** : si quelqu'un a changé la branche entre-temps, VYRON s'arrête et vous laisse choisir : reprendre ces changements, ou publier sur une nouvelle branche.
+- **Reprendre ce qui a changé en ligne** : le bouton est dans la vue Git (ou *Git : tirer (pull)*). Votre travail est d'abord copié à part, puis réuni avec celui des autres. Si les deux ne vont pas ensemble, VYRON montre les fichiers à régler : vous gardez votre version, celle en ligne, ou vous ouvrez le fichier. *Remettre mon travail comme avant* annule tout, jusqu'à la prochaine publication. Si la branche a été réécrite en ligne, VYRON vous le demande avant de changer quoi que ce soit.
 - **Mode restreint** : tant que vous n'approuvez pas le projet, rien de ce qu'il contient ne s'exécute.
 
 Pour ouvrir un projet par son adresse, VYRON utilise ce que Git utilise déjà, ou un jeton d'accès ; pour la liste de vos projets, il faut un jeton. C'est le même pour tout un site : il sert à lister, à ouvrir et à publier. Un jeton va dans le trousseau de votre ordinateur, ou n'est gardé que jusqu'à la fermeture ; jamais dans un fichier. Donnez-lui ces droits, et pas plus :
@@ -56,7 +57,9 @@ Pour ouvrir un projet par son adresse, VYRON utilise ce que Git utilise déjà, 
 
 *Comptes…*, dans la même fenêtre, montre les sites connectés et les oublie : VYRON efface alors le jeton de cet ordinateur. Il existe toujours sur le site ; un lien mène à la page où le supprimer. Dans le trousseau du système, un jeton est au nom de `VYRON`, avec `git:` suivi de l'adresse du site, par exemple `git:https://git.exemple.fr`.
 
-Ce que VYRON ne fait pas encore : ramener les changements des autres dans la copie (publiez, puis rouvrez le projet), montrer l'historique, télécharger les gros fichiers de Git LFS et les sous-modules. Il faut Git 2.31 ou plus récent.
+Ce que VYRON ne fait pas encore : montrer l'historique, télécharger les gros fichiers de Git LFS et les sous-modules. Il faut Git 2.31 ou plus récent.
+
+Les dix dernières copies de votre travail mises à part restent dans le projet, sous les noms `refs/vyron/aside/` de Git.
 
 ## Mettre de côté, regarder en arrière
 

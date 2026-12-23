@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 use vyron_core::CommandId;
-use vyron_git::online::{Access, Address, Copy};
+use vyron_git::online::{Access, Address, Copy, Look, Secret, Sides};
 use vyron_settings::{MemoryVault, Paths, Vault};
 use vyron_ui::{Options, Workbench};
 
@@ -245,7 +245,7 @@ pub(super) fn sees(h: &Window, text: &str) -> bool {
 }
 
 /// The text drawn, that of the differences too.
-fn drawn(h: &Window) -> String {
+pub(super) fn drawn(h: &Window) -> String {
     fn read(shape: &egui::Shape, found: &mut String) {
         match shape {
             egui::Shape::Text(text) => {
@@ -390,12 +390,32 @@ fn a_branch_that_moved_is_not_overwritten() {
     click(&mut h, "Publish 1 file to app, branch main");
     assert!(sees(&h, "Someone changed the branch main"));
     assert_eq!(bench.host.says(&["rev-parse", "main"]), theirs);
-    // The message is still there, and a new branch is chosen.
+    // The message is still there, and a new branch is one click away.
+    click(&mut h, "Publish on a new branch");
     click(&mut h, "Check before publishing");
     click(&mut h, "Publish 1 file to app, branch mine");
     assert!(sees(&h, "Published on the branch mine."));
     assert!(bench.host.has("mine"));
     assert_eq!(bench.host.says(&["rev-parse", "main"]), theirs);
+}
+
+#[test]
+fn a_version_gone_online_is_told_in_plain_words() {
+    let bench = Bench::new("restarted");
+    let mut h = bench.opened();
+    bench.change(&mut h, "// Nora\n");
+    // A colleague began the whole history again.
+    bench.host.git(&["switch", "-q", "--orphan", "again"]);
+    std::fs::write(bench.host.work().join("other.txt"), "theirs\n").unwrap();
+    bench.host.commit("Another history");
+    bench.host.rewrite("again:main");
+    publish(&mut h);
+    write(&mut h, "What did you change?", "Mine");
+    click(&mut h, "Check before publishing");
+    click(&mut h, "branch mine");
+    assert!(sees(&h, "no longer has the version you started from"));
+    assert!(!drawn(&h).contains("shallow"));
+    assert!(!bench.host.has("mine"));
 }
 
 #[test]
@@ -431,8 +451,6 @@ fn what_would_change_the_history_is_refused_with_what_to_do() {
             settle(&mut h);
         }
         for (command, says) in [
-            (CommandId::GitPull, "cannot bring the latest changes"),
-            (CommandId::GitFetch, "cannot bring the latest changes"),
             (CommandId::GitSwitchBranch, "stays on its branch"),
             (CommandId::GitCreateBranch, "stays on its branch"),
             (CommandId::ShowGitHistory, "without its history"),
@@ -1808,4 +1826,44 @@ fn what_neovim_has_not_saved_is_saved_or_stops_the_publication() {
         message(&h)
     );
     assert!(!sees(&h, "What did you change?"));
+}
+
+#[test]
+fn work_only_kept_aside_keeps_the_copy() {
+    if !can_serve() {
+        return;
+    }
+    let bench = Bench::new("only-aside");
+    let token = made_up_token();
+    let server = Server::new(&bench.host, "git", &token);
+    let mut h = with_token(&bench, &server, &token);
+    let folder = bench.folder();
+    h.state_mut().run(CommandId::CloseFolder);
+    settle(&mut h);
+    std::fs::write(bench.host.work().join("new.txt"), "new\n").unwrap();
+    bench.host.commit("New");
+    bench.host.send("main");
+    {
+        let mut copy = Copy::resume(folder.parent().unwrap()).unwrap();
+        let address = Address::parse(&server.url("app.git")).unwrap();
+        let secret = Secret::new(&token).unwrap();
+        let access = Access::token(&address, None, secret).unwrap();
+        let on = &mut |_| true;
+        let Look::New(new) = copy.look(None, &access, on).unwrap() else {
+            panic!("nothing new");
+        };
+        let sides = Sides {
+            mine: "mine".into(),
+            before: "before".into(),
+            online: "online".into(),
+        };
+        copy.take(new, &sides, on).unwrap();
+        std::fs::write(folder.join("since.txt"), "since\n").unwrap();
+        copy.put_back().unwrap();
+        assert!(copy.changed().unwrap().is_empty());
+    }
+    ask_for(&mut h, &server, &token);
+    click(&mut h, "Start again from the online version");
+    assert!(sees(&h, "keeps aside work"), "{}", message(&h));
+    assert!(folder.is_dir());
 }

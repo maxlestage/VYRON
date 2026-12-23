@@ -2,6 +2,7 @@
 //! where, then exactly what will be sent, then what the server answered.
 
 use super::online::{choice, explain, notice, sign_in, working};
+use super::online_take::{self, clash_list, kept_aside, put_back};
 use super::*;
 use crate::domains::online::publish::{Differences, Part, Publishing, Stage, Warning};
 use crate::domains::online::words::{
@@ -9,15 +10,15 @@ use crate::domains::online::words::{
 };
 use crate::domains::online::{TokenField, count_text};
 use vyron_git::Change;
-use vyron_git::online::{Address, Changed, Kind, Published, Sent};
+use vyron_git::online::{Address, Changed, Kind, Published, Sent, Side};
 use vyron_panel::{chrome, modal};
-use vyron_panels::git::change_color;
+use vyron_panels::git::{ARROW_DOWN, change_color};
 
 /// Under this width, the differences go under the choices.
 const TWO_COLUMNS: f32 = 720.0;
 
 /// What is asked in the window.
-enum Ask {
+pub(super) enum Ask {
     Check,
     Send,
     Back,
@@ -27,14 +28,28 @@ enum Ask {
     Again,
     Close,
     Page(String),
+    /// The changes of others, or those of another branch.
+    Take,
+    TakeFrom(String),
+    /// What the window shows of them.
+    Bring,
+    /// What was not possible, or was cut short.
+    Same,
+    Finish,
+    PutBack,
+    /// A new branch, instead of bringing them in.
+    OnNew,
+    Choose(PathBuf, Side),
+    Open(PathBuf),
+    Forget(u32),
 }
 
 /// What the window shows of the project.
-struct Project {
-    address: Address,
+pub(super) struct Project {
+    pub address: Address,
     /// `github.com/nora/app`.
     full: String,
-    branch: String,
+    pub branch: String,
     /// How many files are still only here.
     left: usize,
 }
@@ -58,13 +73,17 @@ pub(super) fn window(
         left: p.count(),
     };
     let mut ask = None;
-    let title = t.command(CommandId::PublishOnline);
+    let (icon, title) = if w.is_taking() {
+        (ARROW_DOWN, t.ol_take_card)
+    } else {
+        (icons::SEND, t.command(CommandId::PublishOnline))
+    };
     let header = modal::show(
         ctx,
         "vyron-online-publish",
         t,
         colors,
-        (icons::SEND, title.trim_end_matches('…'), ""),
+        (icon, title.trim_end_matches('…'), ""),
         (980.0, 660.0),
         None,
         |ui| {
@@ -79,12 +98,30 @@ pub(super) fn window(
                 Stage::Reading | Stage::Freezing => waiting(ui, t.ol_looking, colors),
                 Stage::Choosing => choosing(wb, ui, &mut w, &project, &mut ask, t, colors),
                 Stage::Checking => checking(ui, &mut w, &project, &mut ask, t, colors),
-                Stage::Sending => {
-                    ui.add_space((ui.available_height() * 0.3).min(160.0));
+                Stage::Sending | Stage::Asking | Stage::Taking => {
                     let text = progress_text(w.progress, &project.address, t);
+                    if !w.can_stop() {
+                        waiting(ui, &text, colors);
+                        return;
+                    }
+                    ui.add_space((ui.available_height() * 0.3).min(160.0));
                     if working(ui, &text, w.stopping(), t, colors) {
                         ask = Some(Ask::Stop);
                     }
+                }
+                Stage::New(incoming) => {
+                    online_take::arrived(ui, &w, &incoming, &project, &mut ask, t, colors);
+                }
+                Stage::Latest => online_take::latest(ui, &mut ask, t, colors),
+                Stage::Taken(taken) => {
+                    online_take::taken(ui, &mut w, &taken, &mut ask, t, colors);
+                }
+                Stage::PutBack(undo, back) => {
+                    let done = (undo, &*back);
+                    online_take::was_put_back(ui, &mut w, done, &mut ask, t, colors);
+                }
+                Stage::NotTaken => {
+                    online_take::not_taken(wb, ui, &mut w, &project, &mut ask, t, colors);
                 }
                 Stage::Done(done) => finished(ui, &done, &project, &mut ask, t, colors),
                 Stage::Unsure(why) => {
@@ -98,9 +135,7 @@ pub(super) fn window(
         w.open = false;
         w.sign_in.text.clear();
         TokenField::Publishing.empty(ctx);
-        if matches!(w.stage, Stage::Done(_)) {
-            w.stage = Stage::Saving;
-        }
+        w.closed();
     }
     if let Some(p) = wb.online.project_mut() {
         p.publishing = w;
@@ -122,6 +157,22 @@ pub(super) fn window(
                 p.publishing.stop();
             }
         }
+        Some(Ask::Take) => wb.online_take(true),
+        Some(Ask::TakeFrom(branch)) => wb.online_take_from(branch),
+        Some(Ask::Bring) => wb.online_bring_in(),
+        Some(Ask::Same) => wb.online_take_again(),
+        Some(Ask::Finish) => wb.online_finish_taking(),
+        Some(Ask::PutBack) => wb.online_put_back(),
+        Some(Ask::OnNew) => wb.online_on_new(),
+        Some(Ask::Choose(path, side)) => wb.online_side(path, side),
+        Some(Ask::Open(path)) => {
+            if let Some(p) = wb.online.project_mut() {
+                p.publishing.open = false;
+                p.publishing.closed();
+            }
+            wb.online_open_clash(&path);
+        }
+        Some(Ask::Forget(number)) => wb.online_forget_aside(number),
         Some(Ask::Close) | None => {}
     }
 }
@@ -235,7 +286,7 @@ fn differences(ui: &mut Ui, w: &Publishing, t: &'static Strings, colors: &Palett
 
 /// A file of a list: ticked or not when it can be, and selected to see its
 /// differences.
-fn file_row(
+pub(super) fn file_row(
     ui: &mut Ui,
     file: &Changed,
     ticked: Option<&mut bool>,
@@ -319,10 +370,10 @@ fn choosing(
     t: &'static Strings,
     colors: &Palette,
 ) {
-    if w.files.is_empty() && w.commits == 0 {
+    if w.files.is_empty() && w.commits == 0 && w.clashes.is_empty() && w.aside.is_empty() {
         // It is not that all is published: it is not known.
         if w.trouble.is_some() || w.refused.is_some() {
-            refused(ui, w, project, t, colors);
+            refused(ui, w, project, ask, t, colors);
             if ui.button(t.ol_try_again).clicked() {
                 *ask = Some(Ask::Again);
             }
@@ -333,12 +384,15 @@ fn choosing(
             ui.label(RichText::new(icons::PASS).size(30.0).color(colors.success));
             ui.add_space(6.0);
             ui.add(egui::Label::new(t.ol_nothing).wrap());
+            ui.add_space(14.0);
+            put_back(ui, w, ask, t, colors);
         });
         return;
     }
     w.sign_in.follow(&project.address, &wb.online, &wb.state);
     halves(ui, w, 44.0, t, colors, |ui, w| {
-        refused(ui, w, project, t, colors);
+        refused(ui, w, project, ask, t, colors);
+        clash_list(ui, w, ask, t, colors);
         // What is to be changed comes first.
         let failed = w.trouble.as_ref().is_some_and(Trouble::is_sign_in);
         if failed {
@@ -346,6 +400,7 @@ fn choosing(
             ui.add_space(12.0);
         }
         choose_files(ui, w, t, colors);
+        kept_aside(ui, w, ask, t, colors);
         if w.commits > 0 {
             explain(ui, &fill(t.ol_commits, &[&w.commits]), colors);
             ui.add_space(8.0);
@@ -387,11 +442,14 @@ fn choosing(
         }
         let count = format!("{} / {}", w.ticked(), w.files.len());
         ui.label(RichText::new(count).size(12.0).color(colors.text_muted));
+        ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+            put_back(ui, w, ask, t, colors);
+        });
     });
 }
 
 /// How to sign in, folded as long as it is not needed.
-fn connection(
+pub(super) fn connection(
     wb: &mut Workbench,
     ui: &mut Ui,
     w: &mut Publishing,
@@ -424,7 +482,22 @@ fn connection(
 }
 
 /// Why the last try was not possible, and what to do.
-fn refused(ui: &mut Ui, w: &Publishing, project: &Project, t: &'static Strings, colors: &Palette) {
+pub(super) fn refused(
+    ui: &mut Ui,
+    w: &Publishing,
+    project: &Project,
+    ask: &mut Option<Ask>,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    // What went wrong since does not take the way out away.
+    if w.refused.is_some()
+        && let Some(trouble) = &w.trouble
+    {
+        let text = trouble.text(t);
+        notice(ui, icons::WARNING, colors.warning, &text, colors, |_| {});
+        ui.add_space(8.0);
+    }
     let mut says = None;
     let (branch, new) = match &w.refused_on {
         Some((branch, new)) => (branch.as_str(), *new),
@@ -432,7 +505,11 @@ fn refused(ui: &mut Ui, w: &Publishing, project: &Project, t: &'static Strings, 
     };
     let text = match (&w.refused, &w.trouble) {
         (Some(Sent::Moved), _) => fill(t.ol_moved, &[&branch]),
+        (Some(Sent::Gone), _) if w.is_main_gone(&project.branch) => {
+            fill(t.ol_gone_main, &[&branch])
+        }
         (Some(Sent::Gone), _) => fill(t.ol_gone, &[&branch]),
+        (Some(Sent::Restarted), _) => t.ol_restarted.to_owned(),
         (Some(Sent::Protected(words)), _) => {
             says = Some(words.trim()).filter(|w| !w.is_empty());
             let text = if new {
@@ -452,6 +529,37 @@ fn refused(ui: &mut Ui, w: &Publishing, project: &Project, t: &'static Strings, 
             ui.add_space(4.0);
             explain(ui, &fill(t.ol_host_says, &[&words]), colors);
         }
+        let take = match &w.refused {
+            Some(Sent::Moved | Sent::Restarted) => Some((t.ol_take.to_owned(), Ask::Take)),
+            // The main branch is the one that is gone, or is not known.
+            Some(Sent::Gone) if w.is_main_gone(&project.branch) => None,
+            Some(Sent::Gone) => {
+                let text = fill(t.ol_take_from, &[&w.main]);
+                Some((text, Ask::TakeFrom(w.main.clone())))
+            }
+            _ => None,
+        };
+        // A host that has not the version this work starts from takes it on
+        // no branch. Where the person chooses it, it can be chosen already.
+        let on_new = matches!(w.refused, Some(Sent::Moved | Sent::Gone))
+            && !(w.new && w.stage == Stage::Choosing);
+        if take.is_none() && !on_new {
+            return;
+        }
+        if take.is_some() {
+            explain(ui, t.ol_take_help, colors);
+        }
+        ui.add_space(8.0);
+        ui.horizontal_wrapped(|ui| {
+            if let Some((text, take)) = take
+                && chrome::primary(ui, !w.is_busy(), text, colors)
+            {
+                *ask = Some(take);
+            }
+            if on_new && ui.button(t.ol_on_new).clicked() {
+                *ask = Some(Ask::OnNew);
+            }
+        });
     });
     ui.add_space(10.0);
 }

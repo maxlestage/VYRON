@@ -1122,6 +1122,12 @@ impl Workbench {
         if self.docs.get(index).is_none_or(|d| d.path.is_none()) {
             return false;
         }
+        // Its file is being replaced: this text is that of before.
+        if self.online_holds(self.docs[index].id) {
+            let t = self.strings();
+            self.say(Level::Info, t.ol_writing.to_owned());
+            return false;
+        }
         let config = self.editorconfig_of(&self.docs[index]);
         let files = &self.config.settings.files;
         let (trim, final_newline) = (

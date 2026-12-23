@@ -310,11 +310,24 @@ const GRACE: Duration = Duration::from_secs(2);
 /// Runs a command that can be long: it tells where it is, and stops when
 /// the person asks.
 pub(super) fn long(
-    mut command: Command,
+    command: Command,
     access: &Access,
     step: Step,
     on: OnProgress,
 ) -> Result<Said, Fault> {
+    long_until(command, access, step, on, None)?.ok_or(Fault::Cancelled)
+}
+
+/// The same, and Git is stopped as soon as it complains with the words
+/// `stop`: none then. For what it says before it brings far more than was
+/// asked.
+pub(super) fn long_until(
+    mut command: Command,
+    access: &Access,
+    step: Step,
+    on: OnProgress,
+    stop: Option<&str>,
+) -> Result<Option<Said>, Fault> {
     // At the head of a group: the programs Git starts are stopped with it.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
@@ -345,7 +358,13 @@ pub(super) fn long(
     let mut ended = None;
     loop {
         match receiver.recv_timeout(BEAT) {
-            Ok((true, bytes)) => lines.add(&bytes, &mut now),
+            Ok((true, bytes)) => {
+                lines.add(&bytes, &mut now);
+                if stop.is_some_and(|words| lines.say(words)) {
+                    kill(&mut child);
+                    return Ok(None);
+                }
+            }
             Ok((false, bytes)) => out.extend(bytes),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
@@ -376,7 +395,7 @@ pub(super) fn long(
         std::thread::sleep(Duration::from_millis(5));
     };
     let err = access.mask(&lines.end());
-    Ok(Said { ok, out, err })
+    Ok(Some(Said { ok, out, err }))
 }
 
 /// Reads a pipe on a thread of its own. Nobody waits for it: it ends with
@@ -451,6 +470,11 @@ impl Lines {
                 _ => {}
             }
         }
+    }
+
+    /// Whether a whole line holds these words.
+    fn say(&self, words: &str) -> bool {
+        String::from_utf8_lossy(&self.kept).contains(words)
     }
 
     fn end(mut self) -> String {

@@ -5,11 +5,12 @@ use super::online_accounts::{self, Act, Rows};
 use super::*;
 use crate::domains::online::accounts::Screen;
 use crate::domains::online::words::{
-    bad_address, kind_name, list as path_list, progress_text, rights,
+    bad_address, fault_text, kind_name, list as path_list, progress_text, rights,
 };
 use crate::domains::online::{Opening, SignIn, TokenField, count_text, full_address, kept_token};
-use vyron_git::online::{Address, BadAddress, Kind};
+use vyron_git::online::{Address, BadAddress, Fault, Halfway, Kind};
 use vyron_panel::{chrome, modal};
+use vyron_panels::git::ARROW_DOWN;
 
 /// The kinds of server one can choose, the last for the others.
 const KINDS: [Kind; 7] = [
@@ -645,6 +646,11 @@ pub(crate) fn card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     {
         apart.push(fill(t.ol_inside, &[&path_list(&work.inside)]));
     }
+    let to_settle = p.to_settle;
+    let halfway = p.halfway.filter(|_| !p.publishing.is_busy());
+    let undo_asked = p.publishing.undo_asked;
+    let mut finish = false;
+    let mut back = false;
     let known = p.unpublished.as_ref().map(|u| (u.files.len(), u.commits));
     // Without the rest of the Git view, the button to publish is here.
     let alone = wb.is_restricted();
@@ -673,6 +679,31 @@ pub(crate) fn card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                 again = ui.button(t.ol_try_again).clicked();
                 return;
             }
+            if let Some(halfway) = halfway {
+                let text = fault_text(&Fault::Halfway(halfway), t);
+                let text = RichText::new(text).size(12.0).color(colors.warning);
+                ui.add(egui::Label::new(text).wrap());
+                ui.add_space(4.0);
+                ui.horizontal_wrapped(|ui| {
+                    // The branch changed since: it can only go back.
+                    finish = halfway == Halfway::Unfinished && ui.button(t.ol_try_again).clicked();
+                    let text = if undo_asked {
+                        t.ol_put_back_sure
+                    } else {
+                        t.ol_put_back
+                    };
+                    back = ui.button(text).clicked();
+                });
+                return;
+            }
+            if to_settle > 0 {
+                let text = fill(t.ol_settle, &[&to_settle]);
+                let text = RichText::new(text).strong().color(colors.warning);
+                let r = ui.add(Button::new(text).frame(false));
+                if r.on_hover_text(t.ol_settle_help).clicked() {
+                    wb.queue.push(CommandId::PublishOnline);
+                }
+            }
             match known {
                 None => explain(ui, t.ol_looking, colors),
                 Some((0, 0)) => explain(ui, t.ol_clean, colors),
@@ -689,8 +720,18 @@ pub(crate) fn card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
             for text in &apart {
                 explain(ui, text, colors);
             }
+            ui.add_space(6.0);
+            let pull = CommandId::GitPull;
+            let text = RichText::new(format!("{ARROW_DOWN}  {}", t.ol_take_card));
+            if ui
+                .add(Button::new(text).wrap())
+                .on_hover_text(t.ol_take_help)
+                .clicked()
+            {
+                wb.queue.push(pull);
+            }
             if alone {
-                ui.add_space(6.0);
+                ui.add_space(4.0);
                 let publish = CommandId::PublishOnline;
                 let text = format!("{}  {}", icons::SEND, t.command(publish));
                 if chrome::primary(ui, true, text, colors) {
@@ -701,6 +742,16 @@ pub(crate) fn card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     ui.add_space(8.0);
     if again {
         wb.online_retry();
+    }
+    if finish {
+        wb.online_finish_taking();
+    }
+    if back {
+        if undo_asked {
+            wb.online_put_back();
+        } else if let Some(p) = wb.online.project_mut() {
+            p.publishing.undo_asked = true;
+        }
     }
 }
 
@@ -717,24 +768,32 @@ pub(super) fn status(
         return;
     };
     let commits = p.unpublished.as_ref().map_or(0, |u| u.commits);
+    // Nothing can be published before they are settled.
+    let settle = p.to_settle > 0;
     let text = match (p.count(), commits) {
+        _ if settle => fill(t.ol_settle, &[&p.to_settle]),
         (0, 0) => return,
         (0, n) => fill(t.ol_commits, &[&n]),
         (n, _) => fill(t.ol_to_publish, &[&n]),
     };
+    let (icon, color, help) = if settle {
+        (icons::WARNING, colors.warning, t.ol_settle_help)
+    } else {
+        (icons::SEND, colors.info, t.ol_card_help)
+    };
     if room <= 40.0 {
         return;
     }
-    let text = RichText::new(format!("{}  {text}", icons::SEND))
+    let text = RichText::new(format!("{icon}  {text}"))
         .size(11.5)
-        .color(colors.info);
+        .color(color);
     let height = ui.available_height();
     let r = ui
         .allocate_ui(vec2(room * 0.6, height), |ui| {
             ui.add(Button::new(text).frame(false).truncate())
         })
         .inner
-        .on_hover_text(t.ol_card_help);
+        .on_hover_text(help);
     if r.clicked() {
         wb.queue.push(CommandId::PublishOnline);
     }

@@ -10,6 +10,7 @@ mod menus;
 pub(crate) mod online;
 mod online_accounts;
 mod online_publish;
+mod online_take;
 mod palette_items;
 mod settings;
 mod settings_editor;

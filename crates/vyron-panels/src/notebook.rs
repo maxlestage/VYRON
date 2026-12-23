@@ -91,6 +91,30 @@ impl NotebookView {
         }
     }
 
+    /// Reads the cells again, others having written the file: what was not
+    /// written from the old ones is let go, for it would take their work
+    /// away. What runs goes on in its cell, wherever that is now.
+    pub fn read_again(&mut self, doc: &Document) {
+        let old = self.nb.take();
+        self.changed_at = None;
+        self.version = None;
+        self.editing = None;
+        self.read(doc);
+        let now = self.nb.as_ref().map_or(&[][..], |nb| &nb.cells);
+        self.selected = self.selected.min(now.len().saturating_sub(1));
+        let place = |i: usize| {
+            let source = &old.as_ref()?.cells.get(i)?.source;
+            let is_it = |c: &Cell| c.kind == CellKind::Code && c.source == *source;
+            if now.get(i).is_some_and(is_it) {
+                return Some(i);
+            }
+            now.iter().position(is_it)
+        };
+        // Gone, it runs to its end all the same: what it says has no cell.
+        self.running = self.running.map(|i| place(i).unwrap_or(usize::MAX));
+        self.queue = self.queue.iter().filter_map(|i| place(*i)).collect();
+    }
+
     /// Writes the cells in the document.
     pub fn write(&mut self, doc: &mut Document) {
         if self.changed_at.take().is_none() {
@@ -356,6 +380,43 @@ mod tests {
 
     /// A picture of one pixel.
     const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+    #[test]
+    fn cells_read_again_drop_the_old_ones_and_follow_what_runs() {
+        let book = |sources: &[&str]| {
+            let cells = sources.iter().map(|source| {
+                json!({"cell_type": "code", "metadata": {}, "execution_count": null,
+                       "source": [source], "outputs": []})
+            });
+            let cells: Vec<_> = cells.collect();
+            json!({"nbformat": 4, "nbformat_minor": 5, "metadata": {}, "cells": cells}).to_string()
+        };
+        let mut doc = Document::untitled(1, "sales.ipynb".into());
+        doc.buffer.load(&book(&["a", "b", "c"]));
+        let mut view = NotebookView::default();
+        view.read(&doc);
+        // Not written yet when others write the file.
+        view.changed(0.0);
+        view.running = Some(1);
+        view.queue = VecDeque::from([2, 0]);
+        view.selected = 2;
+        let new = book(&["new", "b"]);
+        doc.buffer.load(&new);
+        view.read_again(&doc);
+        view.write(&mut doc);
+        assert_eq!(doc.buffer.text(), new);
+        assert_eq!(view.nb.as_ref().map(|nb| nb.cells.len()), Some(2));
+        assert_eq!((view.running, view.selected), (Some(1), 1));
+        assert!(view.queue.is_empty());
+        // Its cell moves, then is gone: it still runs.
+        doc.buffer.load(&book(&["b", "new"]));
+        view.read_again(&doc);
+        assert_eq!(view.running, Some(0));
+        doc.buffer.load(&book(&["new"]));
+        view.read_again(&doc);
+        assert!(view.busy());
+        assert!(view.running.is_some_and(|i| i > 0));
+    }
 
     #[test]
     fn a_notebook_shows_what_each_cell_gave() {

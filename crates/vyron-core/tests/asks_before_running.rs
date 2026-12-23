@@ -176,9 +176,21 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-git/src/online/access.rs",
-        functions: &["long", "kill"],
+        functions: &["long_until", "kill"],
         settled: true,
         why: "a command in a copy that VYRON made, and the end of one",
+    },
+    Known {
+        file: "vyron-git/src/online/take.rs",
+        functions: &["bring_out"],
+        settled: true,
+        why: "`git cat-file` reads what Git keeps, as it is: no filter, no hook",
+    },
+    Known {
+        file: "vyron-git/src/online/take/clash.rs",
+        functions: &["marked"],
+        settled: true,
+        why: "`git cat-file` too, to look for the marks of a conflict",
     },
     Known {
         file: "vyron-security/src/secret_history.rs",

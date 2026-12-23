@@ -2,10 +2,18 @@
 //! repositories in folders, and against a small server that wants a token.
 //! Nothing leaves this computer.
 
+#[path = "online/back.rs"]
+mod back;
+#[path = "online/clash.rs"]
+mod clash;
 #[path = "online/host.rs"]
 // Some of it is for the windows of vyron-ui.
 #[allow(dead_code)]
 mod host;
+#[path = "online/killed.rs"]
+mod killed;
+#[path = "online/take.rs"]
+mod take;
 
 use host::{Folder, Host, Mood, Server, can_serve, told};
 use std::path::{Path, PathBuf};
@@ -29,10 +37,12 @@ struct Bench {
 
 impl Bench {
     fn new(name: &str, files: &[(&str, &[u8])]) -> Bench {
-        Bench {
+        let bench = Bench {
             host: Host::new(name, files),
             place: Folder::new("place"),
-        }
+        };
+        take::watch(&bench);
+        bench
     }
 
     fn address(&self) -> Address {

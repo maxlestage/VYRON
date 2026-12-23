@@ -5,7 +5,8 @@
 //! The files are real ones, so the search, the terminal and the language
 //! servers work on them. What the person changed goes back as a commit,
 //! once they have reviewed it: nothing is sent without
-//! [`Review::confirm`](publish::Review::confirm).
+//! [`Review::confirm`](publish::Review::confirm). What others changed is
+//! [brought in](take) over a copy of the person's work put aside first.
 //!
 //! The network is that of Git itself, which every host speaks. The folder
 //! of Git is beside the opened folder, and Git is run from their parent:
@@ -16,11 +17,15 @@ pub mod access;
 pub mod address;
 pub mod copy;
 pub mod publish;
+pub mod take;
 
 pub use access::{Access, Remote, Secret, branches};
 pub use address::{Address, BadAddress, Kind};
 pub use copy::{Changed, Copy, Known, Mode, Special, Unpublished};
 pub use publish::{Confirmed, Past, Published, Review, Sent, Target};
+pub use take::{
+    Arrived, Back, Clash, ClashKind, Halfway, How, Incoming, Kept, Look, Side, Sides, Taken, Undo,
+};
 
 use std::path::PathBuf;
 
@@ -35,6 +40,8 @@ pub enum Step {
     Writing,
     /// The changes leave.
     Sending,
+    /// The changes of others and those of the person are put together.
+    Joining,
 }
 
 /// Where a long call is. It is told several times a second, even when
@@ -143,6 +150,13 @@ pub enum Fault {
     Lost,
     /// There is work that is nowhere else.
     Unpublished,
+    /// Something VYRON does not replace stands where this file of the online
+    /// version must go. Nothing was changed.
+    InTheWay(PathBuf),
+    /// What others changed is half brought in.
+    Halfway(Halfway),
+    /// The work of the person could not be copied aside. Nothing was changed.
+    Unkept(String),
     /// The host refused, with its own words.
     Refused(String),
     /// What Git said otherwise.
@@ -164,6 +178,8 @@ impl std::fmt::Display for Fault {
             Fault::BadName(p) => return write!(f, "git cannot hold {} here", p.display()),
             Fault::Switched(b) => return write!(f, "the copy is on another branch: {b}"),
             Fault::Blocked(p, _) => return write!(f, "{} cannot be published", p.display()),
+            Fault::InTheWay(p) => return write!(f, "something is where {} has to go", p.display()),
+            Fault::Unkept(e) => return write!(f, "the work could not be copied aside: {e}"),
             Fault::Refused(e) => return write!(f, "the host refused: {e}"),
             Fault::Git(e) => return f.write_str(e.trim()),
             Fault::SignIn => "the host asks who you are",
@@ -189,6 +205,8 @@ impl std::fmt::Display for Fault {
             Fault::Changed => "the copy changed since the review",
             Fault::Lost => "the connection was lost, nothing was sent",
             Fault::Unpublished => "there is unpublished work",
+            Fault::Halfway(Halfway::Unfinished) => "the changes are half brought in",
+            Fault::Halfway(Halfway::Moved) => "the branch moved while the changes were brought in",
         };
         f.write_str(text)
     }

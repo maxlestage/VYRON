@@ -28,6 +28,19 @@ impl Workbench {
         }
     }
 
+    /// Reads the cells of a notebook again if they are not those of its
+    /// document any more, its file having been written by others.
+    pub(crate) fn notebook_read_again(&mut self, index: usize) {
+        let Some(doc) = self.docs.get(index) else {
+            return;
+        };
+        if let Some(view) = self.files.notebooks.get_mut(&doc.id)
+            && view.version != Some(doc.buffer.version())
+        {
+            view.read_again(doc);
+        }
+    }
+
     /// Each frame: what the Pythons said, and the cells written once they
     /// settle.
     pub(crate) fn notebook_tick(&mut self, ctx: &egui::Context) {
@@ -38,6 +51,11 @@ impl Workbench {
         let t = self.strings();
         let mut said = None;
         let ids: Vec<u64> = self.files.notebooks.keys().copied().collect();
+        let held: Vec<u64> = ids
+            .iter()
+            .copied()
+            .filter(|id| self.online_holds(*id))
+            .collect();
         for id in ids {
             let Some(index) = self.docs.iter().position(|d| d.id == id) else {
                 // Its document is closed: its Python goes with it.
@@ -47,6 +65,11 @@ impl Workbench {
             let Some(view) = self.files.notebooks.get_mut(&id) else {
                 continue;
             };
+            // Its file is being replaced: what the Python says waits.
+            if held.contains(&id) {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                continue;
+            }
             if view.poll(now).is_some() {
                 said = Some(t.nb_stopped);
             }
@@ -76,6 +99,9 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
         return;
     };
     let doc_id = wb.docs[index].id;
+    // Nothing is typed in the cells of a file that is not written.
+    let locked = wb.docs[index].buffer.is_read_only();
+    let held = wb.online_holds(doc_id);
     let now = ui.input(|i| i.time);
     let font_size = wb.settings().appearance.editor_font_size;
     let wake: Wake = std::sync::Arc::new(wb.waker());
@@ -350,8 +376,11 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                                                 job.wrap.max_width = wrap;
                                                 ui.fonts_mut(|f| f.layout_job(job))
                                             };
+                                        let mut fixed = cell.source.as_str();
+                                        let text: &mut dyn egui::TextBuffer =
+                                            if locked { &mut fixed } else { &mut cell.source };
                                         let r = ui.add(
-                                            TextEdit::multiline(&mut cell.source)
+                                            TextEdit::multiline(text)
                                                 .id(id)
                                                 .code_editor()
                                                 .frame(Frame::new())
@@ -368,7 +397,9 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                                             r.request_focus();
                                             view.focus = None;
                                         }
-                                        if r.changed() {
+                                        // What is typed in a fixed text is
+                                        // told as a change all the same.
+                                        if r.changed() && !locked {
                                             changed = true;
                                         }
                                         if r.lost_focus() && kind == CellKind::Markdown {
@@ -402,6 +433,19 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     // A cell is code of the folder, and its Python may be the one it holds
     // (`.venv`): nothing runs before the folder is trusted.
     let runs = |ask: &Ask| matches!(ask, Ask::Run(_) | Ask::RunAll);
+    if locked {
+        let changes = |ask: &Ask| !matches!(ask, Ask::Stop | Ask::Json) && (held || !runs(ask));
+        if asks.iter().any(changes) {
+            asks.retain(|ask| !changes(ask));
+            let title = wb.docs[index].title();
+            let text = if held {
+                t.ol_writing.to_owned()
+            } else {
+                fill(t.read_only_refused, &[&title])
+            };
+            wb.say(vyron_core::log::Level::Info, text);
+        }
+    }
     if asks.iter().any(runs) {
         let path = wb.docs[index].path.clone();
         if path.is_some_and(|p| !wb.may_run_in(&p)) {

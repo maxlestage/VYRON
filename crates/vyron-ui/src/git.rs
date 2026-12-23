@@ -1520,8 +1520,12 @@ pub fn header_actions(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
     if small_button(ui, icons::REFRESH, t.git_refresh, colors) {
         wb.queue.push(CommandId::GitRefresh);
     }
-    // Of all these, an online project has only its window to publish.
+    // Of all these, an online project has only its window to publish, that
+    // brings in too.
     if wb.is_online() {
+        if small_button(ui, ARROW_DOWN, t.ol_take_card, colors) {
+            wb.queue.push(CommandId::GitPull);
+        }
         return;
     }
     for (icon, command) in [

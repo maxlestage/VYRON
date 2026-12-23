@@ -45,6 +45,9 @@ pub fn git(home: &Path, dir: &Path) -> Command {
     }
     c.current_dir(dir)
         .env("GIT_CONFIG_GLOBAL", home.join("no-config"))
+        // Git knows that one since 2.32 only: before, it looks at home.
+        .env("HOME", home)
+        .env_remove("XDG_CONFIG_HOME")
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .stdin(Stdio::null())
         .args(["-c", "user.name=Nora Petit"])
@@ -56,7 +59,11 @@ pub fn git(home: &Path, dir: &Path) -> Command {
 
 /// What it prints; the test stops if it fails.
 pub fn told(home: &Path, dir: &Path, args: &[&str]) -> String {
-    let out = git(home, dir).args(args).output().unwrap();
+    ran(git(home, dir), args)
+}
+
+fn ran(mut c: Command, args: &[&str]) -> String {
+    let out = c.args(args).output().unwrap();
     assert!(
         out.status.success(),
         "git {args:?}: {}",
@@ -119,12 +126,42 @@ impl Host {
 
     /// The colleague runs Git.
     pub fn git(&self, args: &[&str]) -> String {
-        told(&self.home.0, &self.work(), args)
+        let mut c = git(&self.home.0, &self.work());
+        // For a hook to know who sends.
+        c.env("COLLEAGUE", "1");
+        ran(c, args)
     }
 
     /// The colleague sends `what`.
     pub fn send(&self, what: &str) {
         self.git(&["push", "-q", "../app.git", what]);
+    }
+
+    /// The colleague sends `what` over what is there: the only place of the
+    /// tests where something is replaced by force.
+    pub fn rewrite(&self, what: &str) {
+        self.git(&["push", "-q", "--force", "../app.git", what]);
+    }
+
+    /// The colleague writes a file, or deletes it with nothing.
+    pub fn write(&self, path: &str, content: Option<&[u8]>) {
+        let path = self.work().join(path);
+        match content {
+            Some(content) => {
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, content).unwrap();
+            }
+            None => std::fs::remove_file(path).unwrap(),
+        }
+    }
+
+    /// The colleague changes `files` and publishes them on `main`.
+    pub fn change(&self, message: &str, files: &[(&str, Option<&[u8]>)]) {
+        for (path, content) in files {
+            self.write(path, *content);
+        }
+        self.commit(message);
+        self.send("main");
     }
 
     /// What the host itself says.
@@ -159,6 +196,9 @@ pub enum Mood {
     /// Waits for another mood before it takes what is sent, and answers the
     /// rest meanwhile.
     Holds,
+    /// Gives the beginning of the files asked for, then waits for another
+    /// mood.
+    Stalls,
     /// Answers nothing at all.
     Down,
 }
@@ -183,6 +223,8 @@ struct Shared {
     public: AtomicBool,
     mood: Mutex<Mood>,
     seen: Mutex<Vec<Seen>>,
+    /// How many bytes were answered.
+    given: AtomicU64,
     over: AtomicBool,
 }
 
@@ -214,6 +256,7 @@ impl Server {
             public: AtomicBool::new(false),
             mood: Mutex::default(),
             seen: Mutex::default(),
+            given: AtomicU64::new(0),
             over: AtomicBool::new(false),
         });
         let address = listener.local_addr().unwrap();
@@ -225,7 +268,7 @@ impl Server {
                     break;
                 }
                 let stream = stream.unwrap();
-                if *with.mood.lock().unwrap() == Mood::Holds {
+                if matches!(*with.mood.lock().unwrap(), Mood::Holds | Mood::Stalls) {
                     // One that waits must not keep the others waiting.
                     let with = with.clone();
                     aside.push(std::thread::spawn(move || {
@@ -272,6 +315,11 @@ impl Server {
         self.shared.public.store(true, Ordering::SeqCst);
     }
 
+    /// How many bytes it answered since the start.
+    pub fn given(&self) -> u64 {
+        self.shared.given.load(Ordering::SeqCst)
+    }
+
     pub fn seen(&self) -> Vec<Seen> {
         self.shared.seen.lock().unwrap().clone()
     }
@@ -293,13 +341,13 @@ fn basic(user: &str, token: &str) -> String {
     format!("Basic {both}")
 }
 
-/// Waits for another mood, or for the end of the test.
-fn wait(shared: &Shared) -> Mood {
+/// Waits for another mood than `held`, or for the end of the test.
+fn wait(shared: &Shared, held: &Mood) -> Mood {
     let start = Instant::now();
     loop {
         let mood = shared.mood.lock().unwrap().clone();
         let over = shared.over.load(Ordering::SeqCst);
-        if mood != Mood::Holds || over || start.elapsed() > Duration::from_secs(20) {
+        if mood != *held || over || start.elapsed() > Duration::from_secs(20) {
             return mood;
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -364,7 +412,7 @@ fn answer(shared: &Shared, mut stream: TcpStream) -> std::io::Result<()> {
     };
     let sends = method == "POST" && path.ends_with("git-receive-pack");
     let mood = if sends {
-        wait(shared)
+        wait(shared, &Mood::Holds)
     } else {
         shared.mood.lock().unwrap().clone()
     };
@@ -424,6 +472,8 @@ fn answer(shared: &Shared, mut stream: TcpStream) -> std::io::Result<()> {
         .stderr(Stdio::null())
         .spawn()?;
     let mut stdin = child.stdin.take().unwrap();
+    // The list of the branches is asked the same way.
+    let files = body.windows(13).any(|w| w == b"command=fetch");
     let writing = std::thread::spawn(move || {
         let _ = stdin.write_all(&body);
     });
@@ -456,5 +506,12 @@ fn answer(shared: &Shared, mut stream: TcpStream) -> std::io::Result<()> {
         "Content-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     )?;
+    shared.given.fetch_add(body.len() as u64, Ordering::SeqCst);
+    if files && mood == Mood::Stalls {
+        let (first, rest) = body.split_at(body.len() / 2);
+        stream.write_all(first)?;
+        wait(shared, &Mood::Stalls);
+        return stream.write_all(rest);
+    }
     stream.write_all(body)
 }

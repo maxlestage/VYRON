@@ -118,7 +118,7 @@ fr = typographie.francais({
   outils_lead: "VYRON n'invente pas de nouveaux shells : il les orchestre. Et il intègre un vrai Git et un vrai débogueur."
   outils: [
     ["terminal" "Terminal" "Plusieurs terminaux en onglets ou côte à côte, le shell de votre choix (Bash, Zsh, PowerShell…), la recherche dans la sortie, et vos onglets rouverts au lancement suivant." ["Onglets" "Shell au choix" "Recherche" "Onglets rouverts"]]
-    ["branche" "Git" "Commit, push, pull, branches, rebase interactif, cherry-pick, stash, conflits et historique, avec le git de votre ordinateur. Un projet en ligne se choisit dans la liste des vôtres (GitHub, GitLab, Gitea, Forgejo) ou s'ouvre par son adresse, et se publie sans le cloner." ["GitHub" "GitLab" "Conflits" "Différences"]]
+    ["branche" "Git" "Commit, push, pull, branches, rebase interactif, cherry-pick, stash, conflits et historique, avec le git de votre ordinateur. Un projet en ligne se choisit dans la liste des vôtres (GitHub, GitLab, Gitea, Forgejo) ou s'ouvre par son adresse, et se publie sans le cloner, même quand d'autres l'ont changé entre-temps." ["GitHub" "GitLab" "Conflits" "Différences"]]
     ["insecte" "Débogueur" "Points d'arrêt, pas à pas, pile d'appels, variables, arrêt là où le programme plante et une console pour évaluer une expression, en Rust, C, C++, Python et Rythme." ["DAP" "Pas à pas" "Pile d'appels" "Exceptions"]]
   ]
   ia_eyebrow: "Intelligence artificielle"
@@ -669,7 +669,7 @@ en = {
   outils_lead: "VYRON does not reinvent shells: it orchestrates them. And it builds in a real Git and a real debugger."
   outils: [
     ["terminal" "Terminal" "Several terminals in tabs or side by side, the shell you choose (Bash, Zsh, PowerShell…), search in the output, and your tabs opened again at the next launch." ["Tabs" "Your shell" "Search" "Tabs reopened"]]
-    ["branche" "Git" "Commit, push, pull, branches, interactive rebase, cherry-pick, stash, conflicts and history, with the git of your computer. An online project is chosen in the list of yours (GitHub, GitLab, Gitea, Forgejo) or opens from its address, and is published without cloning it." ["GitHub" "GitLab" "Conflicts" "Diffs"]]
+    ["branche" "Git" "Commit, push, pull, branches, interactive rebase, cherry-pick, stash, conflicts and history, with the git of your computer. An online project is chosen in the list of yours (GitHub, GitLab, Gitea, Forgejo) or opens from its address, and is published without cloning it, even when others have changed it in the meantime." ["GitHub" "GitLab" "Conflicts" "Diffs"]]
     ["insecte" "Debugger" "Breakpoints, stepping, call stack, variables, a stop where the program crashes and a console to evaluate an expression, in Rust, C, C++, Python and Rythme." ["DAP" "Stepping" "Call stack" "Exceptions"]]
   ]
   ia_eyebrow: "Artificial intelligence"
@@ -1220,7 +1220,7 @@ es = {
   outils_lead: "VYRON no reinventa los shells: los orquesta. E integra un Git de verdad y un depurador de verdad."
   outils: [
     ["terminal" "Terminal" "Varios terminales en pestañas o lado a lado, el shell que elijas (Bash, Zsh, PowerShell…), búsqueda en la salida, y tus pestañas abiertas de nuevo en el siguiente arranque." ["Pestañas" "Shell a elegir" "Búsqueda" "Pestañas de vuelta"]]
-    ["branche" "Git" "Commit, push, pull, ramas, rebase interactivo, cherry-pick, stash, conflictos e historial, con el git de tu ordenador. Un proyecto en línea se elige en la lista de los tuyos (GitHub, GitLab, Gitea, Forgejo) o se abre con su dirección, y se publica sin clonarlo." ["GitHub" "GitLab" "Conflictos" "Diferencias"]]
+    ["branche" "Git" "Commit, push, pull, ramas, rebase interactivo, cherry-pick, stash, conflictos e historial, con el git de tu ordenador. Un proyecto en línea se elige en la lista de los tuyos (GitHub, GitLab, Gitea, Forgejo) o se abre con su dirección, y se publica sin clonarlo, aunque otros lo hayan cambiado mientras tanto." ["GitHub" "GitLab" "Conflictos" "Diferencias"]]
     ["insecte" "Depurador" "Puntos de interrupción, paso a paso, pila de llamadas, variables, parada donde el programa falla y una consola para evaluar una expresión, en Rust, C, C++, Python y Rythme." ["DAP" "Paso a paso" "Pila de llamadas" "Excepciones"]]
   ]
   ia_eyebrow: "Inteligencia artificial"
