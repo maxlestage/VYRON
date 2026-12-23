@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   The installer of VYRON for Windows, built by wixl (msitools):
-    wixl -a x64 -D Version=0.1.0 -D Source=DIR -o vyron.msi vyron.wxs
+    wixl -a x64 -D Version=0.1.0 -D Label=0.1.0 -D Source=DIR -o vyron.msi vyron.wxs
+  Label is the version with the commit of a trial package (0.1.0-abc1234).
   DIR holds vyron.exe, vyron.ico, README.md, LICENSE and the licenses of
   the fonts. The UpgradeCode never changes: a newer version replaces the
   older one.
@@ -11,7 +12,7 @@
            Manufacturer="Maxime Nathan Lestage"
            UpgradeCode="3eb9212b-1bce-4464-aa04-6b9c18d9fdc7">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"
-             Description="VYRON $(var.Version)"
+             Description="VYRON $(var.Label)"
              Manufacturer="Maxime Nathan Lestage"/>
     <!-- A preview and its stable version have the same number (a .msi takes
          numbers alone): the stable one replaces the preview. -->

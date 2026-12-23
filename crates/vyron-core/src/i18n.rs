@@ -1470,6 +1470,16 @@ pub struct Strings {
 
     // About.
     pub about_text: &'static str,
+    /// The commit VYRON was built from: its short hash, its date.
+    pub about_commit: &'static str,
+    /// The same, for a program built on the computer of someone.
+    pub about_commit_local: &'static str,
+    /// When the commit is not known.
+    pub about_commit_unknown: &'static str,
+    /// Button: copy the version and the commit.
+    pub about_copy: &'static str,
+    /// Said once they are copied.
+    pub about_copied: &'static str,
     pub clear: &'static str,
     pub no_problems: &'static str,
     /// The interface language follows the system.
@@ -6384,6 +6394,26 @@ pub struct Strings {
     pub breakpoint_help: &'static str,
     /// Why the program stopped: a breakpoint, a step, a pause, an exception, its start.
     pub dbg_reasons: [&'static str; 5],
+    /// The Python environment of the project no longer starts: its folder, the command that makes it again.
+    pub dbg_environment: &'static str,
+    /// The program is stopped on an error (the state of the session).
+    pub dbg_on_error: &'static str,
+    /// What an error is: forbidden memory, stopped itself, impossible calculation, unknown instruction, stack full, panic of Rust, exception of C++ thrown, any other.
+    pub dbg_faults: [&'static str; 8],
+    /// The program is stopped, without a call stack to show.
+    pub dbg_no_stack: &'static str,
+    /// The label of the arguments of a program: its name.
+    pub dbg_arguments: &'static str,
+    /// An example of arguments, in their empty field.
+    pub dbg_arguments_hint: &'static str,
+    /// The arguments typed while the program runs.
+    pub dbg_next_launch: &'static str,
+    /// The choice to stop at the errors the program catches too.
+    pub dbg_every_error: &'static str,
+    /// The debugger has no way to do that.
+    pub dbg_every_unknown: &'static str,
+    /// A quote is missing in the arguments: which.
+    pub dbg_quote_open: &'static str,
     /// Bug report: what the window says first.
     pub br_intro: &'static str,
     /// Bug report: the field of the description.

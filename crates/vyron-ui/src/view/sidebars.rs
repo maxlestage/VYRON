@@ -101,21 +101,6 @@ pub(super) fn sidebar_header(
     });
 }
 
-pub(super) fn coming(ui: &mut Ui, t: &Strings, phase: usize, colors: &Palette) {
-    ui.add_space(8.0);
-    Frame::new()
-        .fill(mix(colors.surface_alt, colors.accent, 0.06))
-        .stroke(Stroke::new(1.0, mix(colors.border, colors.accent, 0.2)))
-        .corner_radius(10)
-        .inner_margin(Margin::same(12))
-        .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(RichText::new(icons::ROCKET).color(colors.accent));
-                ui.label(RichText::new(t.coming(phase)).color(colors.text_muted));
-            });
-        });
-}
-
 pub(super) fn left_sidebar(
     wb: &mut Workbench,
     ui: &mut Ui,
@@ -145,7 +130,6 @@ pub(super) fn left_sidebar(
             LeftView::Projects => {
                 sidebar_header(ui, t.projects, colors, |_| {});
                 recent_list(wb, ui, t, colors);
-                coming(ui, t, 4, colors);
             }
         });
 }
@@ -260,11 +244,9 @@ pub(super) fn right_sidebar(
                 RightView::Ai => crate::ai::view(wb, ui, t, colors),
                 RightView::Docs => {
                     ui.label(RichText::new(t.docs_text).color(colors.text_muted));
-                    coming(ui, t, 3, colors);
                 }
                 RightView::Tools => {
                     ui.label(RichText::new(t.tools_text).color(colors.text_muted));
-                    coming(ui, t, 4, colors);
                 }
                 RightView::Inspector => inspector(wb, ui, t, colors),
                 RightView::Outline => crate::outline::view(wb, ui, t, colors),

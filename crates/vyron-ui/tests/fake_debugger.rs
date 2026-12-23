@@ -5,7 +5,11 @@
 //! - one that answers the call stack of an older stop after that of the
 //!   newer one: the older answer is dropped;
 //! - when the first scope is empty, the next one opens;
-//! - Pause names a thread of the program, that the debugger gives.
+//! - Pause names a thread of the program, that the debugger gives;
+//! - one that hears nothing while the program runs is told all the same,
+//!   and a program that runs is not ended for an answer that never came;
+//! - an error is told in words where the program stopped, whatever the
+//!   debugger says of it; the arguments typed reach the program.
 //!
 //! This test program is also the debugger: it runs without the test
 //! harness, so that what it writes is only the protocol.
@@ -35,6 +39,16 @@ fn project_of(
     scenario: &str,
     within: Duration,
 ) -> (PathBuf, Harness<'static, Workbench>) {
+    project_with(kind, "main.c", scenario, within)
+}
+
+/// The same, with this file.
+fn project_with(
+    kind: Kind,
+    file: &str,
+    scenario: &str,
+    within: Duration,
+) -> (PathBuf, Harness<'static, Workbench>) {
     let dir = std::env::temp_dir().join(format!(
         "vyron-ui-fake-dap-{scenario}-{}",
         std::process::id()
@@ -42,13 +56,13 @@ fn project_of(
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let dir = std::fs::canonicalize(&dir).unwrap();
-    std::fs::write(dir.join("main.c"), PROGRAM).unwrap();
+    std::fs::write(dir.join(file), PROGRAM).unwrap();
     std::fs::write(dir.join("fake-dap.txt"), scenario).unwrap();
     let adapter = dir.join(format!("fake-dap{}", std::env::consts::EXE_SUFFIX));
     std::fs::copy(std::env::current_exe().unwrap(), &adapter).unwrap();
     let mut wb = Workbench::new(Options {
         folder: Some(dir.clone()),
-        files: vec![dir.join("main.c")],
+        files: vec![dir.join(file)],
         ..Options::default()
     });
     wb.change_settings(|s| {
@@ -175,12 +189,79 @@ fn the_next_scope_opens_when_the_first_is_empty() {
 }
 
 /// GDB 16 and later start the program at `configurationDone`, and refuse it
-/// before `launch`: GDB 17 never stopped at a breakpoint.
+/// before `launch`: GDB 17 never stopped at a breakpoint. GDB 14 does not
+/// refuse it, but then never starts the program.
 fn gdb_is_asked_to_launch_before_the_configuration_ends() {
-    let (dir, mut h) = project_of(Kind::Gdb, "gdb", Duration::from_secs(5));
+    for scenario in ["gdb", "gdb-14"] {
+        let (dir, mut h) = project_of(Kind::Gdb, scenario, Duration::from_secs(5));
+        h.state_mut().run(CommandId::StartDebugging);
+        until(&mut h, "the stop", |h| shows(h, "Paused: breakpoint"));
+        assert!(!shows(&h, "launch or attach not specified"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// GDB 15 hears nothing while the program runs. What the person asks
+/// meanwhile is told all the same: the program pauses for it and goes on,
+/// without a word. And it runs longer than any answer is waited for.
+fn what_is_asked_while_the_program_runs_is_told_to_gdb() {
+    let within = Duration::from_secs(1);
+    let (dir, mut h) = project_with(Kind::Gdb, "main.cpp", "gdb-runs", within);
     h.state_mut().run(CommandId::StartDebugging);
-    until(&mut h, "the stop", |h| shows(h, "Paused: breakpoint"));
-    assert!(!shows(&h, "launch or attach not specified"));
+    until(&mut h, "it runs", |h| shows(h, "Running"));
+    settle(&mut h, 1500);
+    assert!(!shows(&h, "did not answer"));
+    assert!(!shows(&h, "Debugging session ended."));
+
+    h.get_by_label("Also stop on the errors the program catches")
+        .click();
+    until(&mut h, "the errors", |h| {
+        shows(h, "filters [\"throw\"]") && shows(h, "goes on")
+    });
+    assert!(shows(&h, "asked while it runs"));
+    h.state_mut().run(CommandId::ToggleBreakpoint);
+    until(&mut h, "the breakpoint", |h| {
+        shows(h, "breakpoints [{\"line\":1}]")
+            && h.query_all(by().label_contains("goes on")).count() == 2
+    });
+    settle(&mut h, 200);
+    assert!(shows(&h, "Running"));
+    assert!(!shows(&h, "Paused"));
+
+    // A pause of the person stays one.
+    h.state_mut().run(CommandId::PauseDebugging);
+    until(&mut h, "the pause", |h| shows(h, "Paused: pause"));
+    settle(&mut h, 200);
+    assert!(shows(&h, "Paused: pause"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The program runs: it is not ended because the debugger never answered
+/// the end of the configuration.
+fn a_program_that_runs_is_not_ended_for_a_missing_answer() {
+    let (dir, mut h) = project("no-configured", Duration::from_millis(500));
+    h.state_mut().run(CommandId::StartDebugging);
+    until(&mut h, "it runs", |h| shows(h, "Running"));
+    settle(&mut h, 1000);
+    assert!(shows(&h, "Running"));
+    assert!(!shows(&h, "Debugging session ended."));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// What an exception says may hold anything, the name of a signal too.
+fn an_error_that_names_a_signal_is_told_as_it_is() {
+    let (dir, mut h) = project_of(
+        Kind::Debugpy,
+        "crash-names-a-signal",
+        Duration::from_secs(20),
+    );
+    h.state_mut().run(CommandId::StartDebugging);
+    until(&mut h, "the stop", |h| shows(h, "Stopped on an error"));
+    until(&mut h, "its line", |h| {
+        the_error_of_the_editor(h).is_some_and(|(_, said)| {
+            said == "CalledProcessError: './shop' died with <Signals.SIGINT: 2>."
+        })
+    });
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -198,9 +279,169 @@ fn a_refused_configuration_ends_the_session() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Types in the field of the arguments, in the panel of the debugger.
+fn type_arguments(h: &mut Harness<'static, Workbench>, text: &str) {
+    h.state_mut().run(CommandId::ShowDebugger);
+    settle(h, 100);
+    let field = egui::Id::unique("vyron-debug-arguments");
+    h.ctx.memory_mut(|m| m.request_focus(field));
+    h.step();
+    h.event(egui::Event::Text(text.to_owned()));
+    h.step();
+}
+
+fn the_error_of_the_editor(h: &Harness<'static, Workbench>) -> Option<(usize, String)> {
+    let doc = h.state().active_document()?;
+    doc.view.inline_error.clone()
+}
+
+/// The program gets the arguments as they were typed, quotes and spaces,
+/// and stops on its error: told in the panel, and at its line.
+fn an_error_is_told_where_it_is_with_the_arguments_given() {
+    let (dir, mut h) = project("crash", Duration::from_secs(20));
+    type_arguments(&mut h, r#"--name "Nora Petit" 'say "hi"' C:\shop\ "" *"#);
+    h.state_mut().run(CommandId::StartDebugging);
+    until(&mut h, "the stop", |h| shows(h, "Stopped on an error"));
+    until(&mut h, "its line", |h| shows(h, "where = stop1"));
+    for arg in [
+        "[--name]",
+        "[Nora Petit]",
+        "[say \"hi\"]",
+        r"[C:\shop\]",
+        "[]",
+        "[*]",
+    ] {
+        assert!(shows(&h, arg), "{arg}");
+    }
+    // The errors it catches are not asked for.
+    assert!(shows(&h, "filters [\"uncaught\"]"));
+    let said = "ValueError: no price for 'Nora Petit'";
+    assert!(h.query_all(by().label_contains(said)).next().is_some());
+    assert_eq!(the_error_of_the_editor(&h), Some((3, said.to_owned())));
+    // It goes on: the error is no longer where it was.
+    h.state_mut().run(CommandId::StepOver);
+    until(&mut h, "the step", |h| shows(h, "where = stop2"));
+    assert_eq!(the_error_of_the_editor(&h), None);
+    h.state_mut().run(CommandId::StopDebugging);
+    settle(&mut h, 100);
+    let doc = h.state().active_document().unwrap();
+    assert!(
+        doc.view.inline_values.is_empty(),
+        "values left in the editor"
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// lldb-dap only knows the signal, and cuts what the program writes.
+fn what_the_program_wrote_says_its_error() {
+    let (dir, mut h) = project("crash-written", Duration::from_secs(20));
+    h.state_mut().run(CommandId::StartDebugging);
+    until(&mut h, "the error", |h| {
+        the_error_of_the_editor(h)
+            .is_some_and(|(_, said)| said == "std::out_of_range: no such shelf")
+    });
+    assert!(shows(&h, "The program stopped itself (SIGABRT)"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The debugger that tells more only when asked, and GDB, which gives the
+/// number of the signal.
+fn an_error_without_a_word_is_asked_about() {
+    for (kind, scenario, said) in [
+        (Kind::Lldb, "crash-info", "KeyError: 'total'"),
+        (
+            Kind::Gdb,
+            "crash-signal",
+            "Access to forbidden memory (SIGSEGV)",
+        ),
+    ] {
+        let (dir, mut h) = project_of(kind, scenario, Duration::from_secs(20));
+        h.state_mut().run(CommandId::StartDebugging);
+        until(&mut h, "the error", |h| {
+            the_error_of_the_editor(h).is_some_and(|(_, told)| told == said)
+        });
+        assert!(shows(&h, "Stopped on an error"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// Nothing is known of the error, nor of its place: the panel says it.
+fn an_error_without_a_call_stack_is_told() {
+    let (dir, mut h) = project("crash-no-stack", Duration::from_secs(20));
+    h.state_mut().run(CommandId::StartDebugging);
+    until(&mut h, "the stop", |h| shows(h, "it gave no call stack"));
+    assert!(shows(&h, "Stopped on an error"));
+    assert!(shows(&h, "The program met an error"));
+    assert!(!shows(&h, "Debugging session ended."));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A debugger without filters is not asked for them: some refuse to start.
+fn a_debugger_without_filters_is_not_asked_for_them() {
+    let (dir, mut h) = project("crash-no-filters", Duration::from_secs(20));
+    h.state_mut().run(CommandId::StartDebugging);
+    until(&mut h, "the stop", |h| shows(h, "Stopped on an error"));
+    settle(&mut h, 200);
+    assert!(!shows(&h, "filters asked of a debugger that has none"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A quote never closed: the program does not start with other arguments
+/// than those meant.
+fn a_quote_left_open_does_not_start_the_program() {
+    let (dir, mut h) = project("breakpoints", Duration::from_secs(20));
+    type_arguments(&mut h, "--name \"Nora");
+    h.state_mut().run(CommandId::StartDebugging);
+    settle(&mut h, 300);
+    assert!(
+        h.query_all(by().label_contains("quote is missing in the arguments"))
+            .next()
+            .is_some()
+    );
+    assert!(!shows(&h, "Debugging session ended."));
+    assert!(!shows(&h, "Starting"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 7] = [
+    let tests: [(&str, fn()); 16] = [
+        (
+            "what_is_asked_while_the_program_runs_is_told_to_gdb",
+            what_is_asked_while_the_program_runs_is_told_to_gdb,
+        ),
+        (
+            "a_program_that_runs_is_not_ended_for_a_missing_answer",
+            a_program_that_runs_is_not_ended_for_a_missing_answer,
+        ),
+        (
+            "an_error_that_names_a_signal_is_told_as_it_is",
+            an_error_that_names_a_signal_is_told_as_it_is,
+        ),
+        (
+            "an_error_is_told_where_it_is_with_the_arguments_given",
+            an_error_is_told_where_it_is_with_the_arguments_given,
+        ),
+        (
+            "what_the_program_wrote_says_its_error",
+            what_the_program_wrote_says_its_error,
+        ),
+        (
+            "an_error_without_a_word_is_asked_about",
+            an_error_without_a_word_is_asked_about,
+        ),
+        (
+            "an_error_without_a_call_stack_is_told",
+            an_error_without_a_call_stack_is_told,
+        ),
+        (
+            "a_debugger_without_filters_is_not_asked_for_them",
+            a_debugger_without_filters_is_not_asked_for_them,
+        ),
+        (
+            "a_quote_left_open_does_not_start_the_program",
+            a_quote_left_open_does_not_start_the_program,
+        ),
         (
             "the_next_scope_opens_when_the_first_is_empty",
             the_next_scope_opens_when_the_first_is_empty,

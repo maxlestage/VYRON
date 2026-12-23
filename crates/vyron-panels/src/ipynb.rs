@@ -534,32 +534,6 @@ fn event_of(line: &str, count: &mut u64) -> Option<Event> {
     Some(Event::Done { count: done })
 }
 
-/// The Python to run the cells of a notebook in `dir`: the virtual
-/// environment of the project first, then the one of the computer.
-pub fn python_for(dir: &Path) -> Option<PathBuf> {
-    let mut d = Some(dir);
-    while let Some(here) = d {
-        for venv in [".venv", "venv", "env"] {
-            let p = if cfg!(windows) {
-                here.join(venv).join("Scripts").join("python.exe")
-            } else {
-                here.join(venv).join("bin").join("python")
-            };
-            if p.is_file() {
-                return Some(p);
-            }
-        }
-        d = here.parent();
-    }
-    // On Windows, `python3` is often the stub that opens the Store.
-    let names = if cfg!(windows) {
-        ["python", "python3"]
-    } else {
-        ["python3", "python"]
-    };
-    names.into_iter().find_map(vyron_core::process::find)
-}
-
 /// A Python running the cells of one notebook.
 pub struct Kernel {
     child: Child,
@@ -575,7 +549,7 @@ impl Kernel {
         dir: &Path,
         wake: impl Fn() + Send + Sync + Clone + 'static,
     ) -> Result<Kernel, String> {
-        let python = python_for(dir).ok_or("python")?;
+        let python = vyron_core::python::python_for(dir).ok_or("python")?;
         let mut command = Command::new(&python);
         command
             .args(["-u", "-c", DRIVER])

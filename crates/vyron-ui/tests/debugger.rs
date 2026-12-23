@@ -20,9 +20,14 @@ fn folder(name: &str) -> PathBuf {
 }
 
 fn harness(dir: &std::path::Path) -> Harness<'static, Workbench> {
+    harness_on(dir, "count.c")
+}
+
+/// The window with one file of a folder open.
+fn harness_on(dir: &std::path::Path, file: &str) -> Harness<'static, Workbench> {
     let mut wb = Workbench::new(Options {
         folder: Some(dir.to_path_buf()),
-        files: vec![dir.join("count.c")],
+        files: vec![dir.join(file)],
         ..Options::default()
     });
     wb.change_settings(|s| {
@@ -184,5 +189,102 @@ fn a_c_program_stops_at_its_breakpoint() {
         h.query(by().label_contains("exited with code 0")).is_some()
     });
     assert!(h.query_all_by_label("10").next().is_some());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Types the arguments of the program in the panel, starts it, and waits
+/// until it stops on its error: told at its line, with what it was given.
+fn stops_on_its_error(name: &str, file: &str, text: &str, line: usize, said: &str) {
+    let dir = folder(name);
+    std::fs::write(dir.join(file), text).unwrap();
+    let mut h = harness_on(&dir, file);
+    h.state_mut().run(CommandId::ShowDebugger);
+    h.run();
+    let field = egui::Id::unique("vyron-debug-arguments");
+    h.ctx.memory_mut(|m| m.request_focus(field));
+    h.step();
+    h.event(Event::Text("--name \"Nora Petit\"".into()));
+    h.step();
+    h.key_press(Key::F5);
+    until(&mut h, "the error", |h| {
+        let error = &h.state().active_document().unwrap().view.inline_error;
+        error.as_ref().is_some_and(|(_, told)| told.contains(said))
+    });
+    let error = h
+        .state()
+        .active_document()
+        .unwrap()
+        .view
+        .inline_error
+        .clone();
+    assert_eq!(error.map(|(at, _)| at + 1), Some(line));
+    assert_eq!(caret_line(&h) + 1, line);
+    assert!(
+        h.query(by().label_contains("Stopped on an error"))
+            .is_some()
+    );
+    until(&mut h, "what it was given", |h| {
+        h.query_all_by_label("given Nora Petit").next().is_some()
+    });
+    h.key_press_modifiers(Modifiers::SHIFT, Key::F5);
+    until(&mut h, "the end", |h| {
+        h.query(by().label_contains("Debugging session ended"))
+            .is_some()
+    });
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "needs Python with debugpy"]
+fn a_python_program_stops_on_its_error() {
+    stops_on_its_error(
+        "python-error",
+        "price.py",
+        "import sys\n\nprint(\"given\", sys.argv[2])\nprices = {\"tea\": 3}\nprint(prices[sys.argv[2]])\n",
+        5,
+        "KeyError: 'Nora Petit'",
+    );
+}
+
+#[test]
+#[ignore = "needs a C++ compiler and lldb-dap or gdb"]
+fn a_cpp_program_stops_on_its_error() {
+    stops_on_its_error(
+        "cpp-error",
+        "price.cpp",
+        "#include <iostream>\n#include <vector>\n\nint main(int count, char** given) {\n    std::cout << \"given \" << given[2] << std::endl;\n    std::vector<int> prices{3};\n    return prices.at(count);\n}\n",
+        7,
+        "out_of_range: ",
+    );
+}
+
+/// The box ticked while the program runs acts at once, with GDB too, which
+/// hears nothing while a program runs.
+#[test]
+#[ignore = "needs a C++ compiler and lldb-dap or gdb"]
+fn a_running_cpp_program_stops_on_the_errors_it_catches_once_asked() {
+    let dir = folder("cpp-runs");
+    let text = "#include <chrono>\n#include <iostream>\n#include <stdexcept>\n#include <thread>\n\nint main() {\n    std::cout << \"open\" << std::endl;\n    for (int i = 0; i < 1200; i++) {\n        try {\n            throw std::runtime_error(\"none\");\n        } catch (const std::exception&) {\n        }\n        std::this_thread::sleep_for(std::chrono::milliseconds(50));\n    }\n}\n";
+    std::fs::write(dir.join("runs.cpp"), text).unwrap();
+    let mut h = harness_on(&dir, "runs.cpp");
+    h.key_press(Key::F5);
+    until(&mut h, "it runs", |h| {
+        h.query_all_by_label("open").next().is_some()
+    });
+    h.get_by_label("Also stop on the errors the program catches")
+        .click();
+    until(&mut h, "the error", |h| {
+        let error = &h.state().active_document().unwrap().view.inline_error;
+        error.as_ref().is_some_and(|(line, _)| line + 1 == 10)
+    });
+    assert!(
+        h.query(by().label_contains("Stopped on an error"))
+            .is_some()
+    );
+    h.key_press_modifiers(Modifiers::SHIFT, Key::F5);
+    until(&mut h, "the end", |h| {
+        h.query(by().label_contains("Debugging session ended"))
+            .is_some()
+    });
     let _ = std::fs::remove_dir_all(dir);
 }

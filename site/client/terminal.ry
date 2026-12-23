@@ -16,7 +16,7 @@ fn _sortie(t commande) = do
     ["pwd"] -> [["out" "/home/dev/vyron"]]
     ["whoami"] -> [["out" "dev"]]
     ["date"] -> [["out" "2026-12-23"]]
-    ["vyron" "--version"] -> [["out" "vyron 0.1.0"] ["dim" "rustc 1.100.1 · egui · wgpu · wasmtime"]]
+    ["vyron" "--version"] -> [["out" "VYRON 0.1.0 (a3f9c21, 2026-12-23)"] ["dim" "rustc 1.100.1 · egui · wgpu · wasmtime"]]
     ["cargo" "build"] -> [
       ["out" "   Compiling vyron-core v0.1.0"]
       ["out" "   Compiling vyron-editor v0.1.0"]

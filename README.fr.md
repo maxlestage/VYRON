@@ -4,15 +4,17 @@
 
 ![Le logo de VYRON](assets/icons/vyron-128.png)
 
-**VYRON** est un éditeur de code écrit en Rust, pour Linux, Windows et macOS. Il vous aide à écrire, lancer et comprendre le code, n'a besoin d'aucun autre programme, et garde votre travail sur votre ordinateur.
+**VYRON** est un éditeur de code écrit en Rust, pour Linux, Windows et macOS. Il vous aide à écrire, lancer et comprendre le code, ne dépend d'aucun autre éditeur, et garde votre travail sur votre ordinateur.
 
-**Site :** https://maxlestage.github.io/VYRON/ · **Téléchargement :** [les versions publiées](https://github.com/maxlestage/VYRON/releases), puis [l'installer](docs/guides/fr/install.md)
+**Site :** https://maxlestage.github.io/VYRON/ · **Essayer :** [installer une version d'essai](docs/guides/fr/install.md)
+
+VYRON s'utilise déjà, mais aucune version officielle n'est encore publiée : chaque modification donne une version d'essai. La [feuille de route](docs/feuille-de-route-4.0.md) compte dix phases ; la première, la phase 0, est en cours : finir ce qui est commencé et corriger les défauts connus.
 
 ## Ce qu'il fait
 
 - **Des outils qui lisent votre projet** : sa santé dès l'accueil et jour après jour, ses points chauds, qui sait quoi, les dépendances, les bases de données, la sécurité. [Comprendre un projet](docs/guides/fr/understand-a-project.md)
-- **Un éditeur bien à lui**, rapide sur les gros fichiers : plusieurs curseurs, repliage, vue divisée, 70 langages colorés, 35 thèmes. [Éditer le code](docs/guides/fr/edit.md)
-- **Des serveurs de langage et un débogueur** pour une soixantaine de langages, installés quand vous le demandez. [Langages](docs/guides/fr/languages.md), [lancer et déboguer](docs/guides/fr/run-and-debug.md)
+- **Un éditeur bien à lui**, rapide sur les gros fichiers : plusieurs curseurs, repliage, vue divisée, 76 langages colorés, 35 thèmes. [Éditer le code](docs/guides/fr/edit.md)
+- **Des serveurs de langage** pour une soixantaine de langages, installés quand vous le demandez, **et un débogueur** pour Rust, C, C++, Python et Rythme. [Langages](docs/guides/fr/languages.md), [lancer et déboguer](docs/guides/fr/run-and-debug.md)
 - **Git dans l'éditeur** : les modifications dans la marge, une seule modification indexée, l'historique, le rebase, les conflits. Un projet en ligne se choisit dans la liste des vôtres (GitHub, GitLab, Gitea, Forgejo) ou s'ouvre par son adresse, et se publie sans le cloner. [Git](docs/guides/fr/git.md)
 - **L'IA de votre choix**, gratuite, locale ou payante, et un agent qui prouve ses corrections par les tests. [IA](docs/guides/fr/ai.md)
 - **De l'aide partout** : `F1` ouvre le guide intégré à VYRON, en français, en anglais ou en espagnol.

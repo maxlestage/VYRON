@@ -1171,6 +1171,11 @@ palette_hint = "Escribe el nombre de un comando…"
 no_results = "Ningún comando coincide."
 files_no_match = "Ningún archivo coincide."
 about_text = "El entorno de desarrollo de nueva generación, escrito exclusivamente en Rust. Rápido, estable, extensible y utilizable sin conexión."
+about_commit = "Commit {} del {}"
+about_commit_local = "Commit {} del {}. Compilado a mano: este VYRON puede contener otros cambios."
+about_commit_unknown = "Commit desconocido: este VYRON se compiló sin el historial de sus fuentes."
+about_copy = "Copiar la versión"
+about_copied = "Versión copiada."
 clear = "Borrar"
 no_problems = "Ningún problema."
 system_language = "Idioma del sistema"
@@ -3666,7 +3671,7 @@ dbg_adapter_closed = "El depurador se detuvo: {}"
 dbg_exited = "El programa terminó con el código {}."
 dbg_ended = "Sesión de depuración terminada."
 dbg_no_answer = "El depurador no respondió a «{}» en {} s."
-dbg_idle = "Pon puntos de interrupción con un clic en el margen (o F9) y luego inicia la depuración con F5 en un archivo Rust, C, C++, Python o Rythme: VYRON compila lo necesario y se detiene en cada punto de interrupción."
+dbg_idle = "Pon puntos de interrupción con un clic en el margen (o F9) y luego inicia la depuración con F5 en un archivo Rust, C, C++, Python o Rythme: VYRON compila lo necesario y se detiene en cada punto de interrupción y donde el programa falla."
 dbg_idle_short = "Listo (F5 para iniciar)"
 dbg_building = "Compilando…"
 dbg_starting_short = "Iniciando…"
@@ -3677,7 +3682,7 @@ dbg_variables = "Variables"
 dbg_breakpoints = "Puntos de interrupción"
 dbg_evaluate = "Evaluar una expresión…  (Intro)"
 gt_debug = "Depuración"
-gi_debug = "Un clic en el margen pone un punto de interrupción. F5 compila e inicia el archivo activo (Rust con Cargo, C y C++ con el compilador, Python con debugpy, Rythme con su propio depurador) bajo lldb-dap, GDB, debugpy o Rythme; el programa se detiene en los puntos de interrupción, la línea se ilumina en el editor y el panel inferior muestra la pila de llamadas, las variables y una consola para evaluar expresiones."
+gi_debug = "Un clic en el margen pone un punto de interrupción. F5 compila e inicia el archivo activo (Rust con Cargo, C y C++ con el compilador, Python con debugpy, Rythme con su propio depurador) bajo lldb-dap, GDB, debugpy o Rythme; el programa se detiene en los puntos de interrupción y donde falla, la línea se ilumina en el editor y el panel inferior muestra la pila de llamadas, las variables y una consola para evaluar expresiones."
 breakpoint_help = "Clic: poner o quitar un punto de interrupción"
 dbg_reasons = [
     "punto de interrupción",
@@ -3686,6 +3691,25 @@ dbg_reasons = [
     "excepción",
     "inicio",
 ]
+dbg_environment = "El entorno de Python del proyecto ({}) ya no arranca. Para rehacerlo, antes de reinstalar tus paquetes en él: {}"
+dbg_on_error = "Detenido en un error"
+dbg_faults = [
+    "Acceso a una zona de memoria prohibida",
+    "El programa se detuvo por sí mismo",
+    "Cálculo imposible, como una división entre cero",
+    "Instrucción desconocida para el procesador",
+    "Memoria de la pila llena: seguramente una función se llama sin fin",
+    "El programa entró en pánico",
+    "Excepción de C++ lanzada aquí",
+    "El programa encontró un error",
+]
+dbg_no_stack = "El depurador no sabe en qué lugar del código: no dio ninguna pila de llamadas."
+dbg_arguments = "Argumentos de {}"
+dbg_arguments_hint = "--port 8080 \"dos palabras\""
+dbg_next_launch = "en el próximo inicio"
+dbg_every_error = "Detenerse también en los errores que el programa captura"
+dbg_every_unknown = "Este depurador no sabe detenerse en los errores que el programa captura."
+dbg_quote_open = "Falta una comilla {} en los argumentos del programa."
 br_intro = "VYRON no envía nada por sí solo: el informe se abre como una nueva incidencia en GitHub, en tu navegador, donde lo relees antes de enviarlo. No contiene ningún texto de tus archivos."
 br_what = "¿Qué ha pasado?"
 br_hint = "¿Qué estabas haciendo, qué pasó, qué esperabas?"

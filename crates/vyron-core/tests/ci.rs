@@ -85,6 +85,25 @@ fn only_the_dependencies_are_checked_every_day() {
     assert!(group.contains("github.event_name == 'schedule'"), "{group}");
 }
 
+/// Two trial packages of the same version are of two commits: each
+/// artifact of the CI that holds a program says which.
+#[test]
+fn every_package_is_named_after_its_version_and_commit() {
+    let text = workflow("ci.yml");
+    let names: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("name: vyron-"))
+        .collect();
+    // Two sent, two taken back.
+    assert_eq!(names.len(), 4, "{names:?}");
+    for name in names {
+        assert!(
+            name.starts_with("${{ steps.packages.outputs.version }}-"),
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn a_job_that_would_run_every_day_is_seen() {
     let jobs = jobs(

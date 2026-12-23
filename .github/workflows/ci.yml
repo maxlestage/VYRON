@@ -99,7 +99,7 @@ jobs:
         run: scripts/database-servers.sh "$RUNNER_TEMP/databases" >> "$GITHUB_ENV"
       - name: The tests pass
         run: cargo test --workspace --locked
-      - name: Real language servers and debuggers (clangd 22, pyright, rust-analyzer, gdb, Rythme)
+      - name: Real language servers and debuggers (clangd 22, pyright, rust-analyzer, gdb, debugpy, Rythme)
         run: |
           curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -111,10 +111,14 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q clangd-22 gdb
           sudo ln -sf /usr/bin/clangd-22 /usr/local/bin/clangd
           npm install -g pyright@1.1.414
+          # The system refuses that pip adds to its own Python.
+          python3 -m venv "$RUNNER_TEMP/debugpy"
+          "$RUNNER_TEMP/debugpy/bin/python" -m pip install -q debugpy==1.8.23
           # rust-analyzer reads the standard library from its sources: without
           # them, it knows nothing of `std` (no import of `HashMap`).
           rustup component add rust-analyzer rust-src
           clangd --version && pyright --version && command -v pyright-langserver && rust-analyzer --version && gdb --version
+          "$RUNNER_TEMP/debugpy/bin/python" -c 'import debugpy; print("debugpy", debugpy.__version__)'
       # One test at a time: several rust-analyzer started at once by the same
       # test program get in each other's way (one of them finds nothing).
       # rust-analyzer writes what it does to a file, that a failed test shows.
@@ -123,6 +127,8 @@ jobs:
           RA_LOG: warn,rust_analyzer::reload=info,project_model=info
           RA_LOG_FILE: ${{ runner.temp }}/rust-analyzer.log
         run: |
+          # The Python that has debugpy, before that of the system.
+          export PATH="$RUNNER_TEMP/debugpy/bin:$PATH"
           cargo test --locked --no-fail-fast -p vyron-ui --test language_servers --test debugger -- --ignored --test-threads=1
           cargo test --locked -p vyron-dap --test real -- --ignored --test-threads=1
       - name: The extensions that come with VYRON pass their checks and tests
@@ -177,9 +183,21 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ matrix.name }}
+      # What the names of the packages say: 0.1.0-abc1234, or 0.1.0 alone
+      # for a release.
+      - name: The version of the packages
+        id: packages
+        shell: bash
+        run: echo "version=$(scripts/package-version.sh)" >> "$GITHUB_OUTPUT"
       - name: Build
         shell: bash
+        env:
+          # The program says which commit it is, and the date of the commit
+          # (crates/vyron-app/build.rs).
+          VYRON_COMMIT: ${{ github.sha }}
         run: |
+          VYRON_COMMIT_DATE=$(git log -1 --format=%cs)
+          export VYRON_COMMIT_DATE
           targets="--target ${{ matrix.target }}"
           if [ -n "${{ matrix.target2 }}" ]; then targets="$targets --target ${{ matrix.target2 }}"; fi
           cargo build --release --locked -p vyron-app $targets
@@ -196,13 +214,13 @@ jobs:
           if [ -n "${{ matrix.target2 }}" ]; then pack "${{ matrix.target2 }}" "${{ matrix.package2 }}"; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: vyron-${{ matrix.package || matrix.name }}
+          name: vyron-${{ steps.packages.outputs.version }}-${{ matrix.package || matrix.name }}
           path: dist/vyron-${{ matrix.package || matrix.name }}
           retention-days: 30
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.package2
         with:
-          name: vyron-${{ matrix.package2 }}
+          name: vyron-${{ steps.packages.outputs.version }}-${{ matrix.package2 }}
           path: dist/vyron-${{ matrix.package2 }}
           retention-days: 30
       # The installers, each one its own artifact, not zipped: .deb, .rpm and
@@ -262,17 +280,17 @@ jobs:
               codesign --verify --deep --strict "$RUNNER_TEMP/$arch/VYRON.app"
               plutil -lint "$RUNNER_TEMP/$arch/VYRON.app/Contents/Info.plist"
               test -L "$RUNNER_TEMP/$arch/Applications"
-              if [ $arch = arm64 ]; then "$RUNNER_TEMP/$arch/VYRON.app/Contents/MacOS/vyron" --version; fi
+              if [ $arch = arm64 ]; then "$RUNNER_TEMP/$arch/VYRON.app/Contents/MacOS/vyron" --version | grep -F "(${GITHUB_SHA:0:7}, "; fi
               hdiutil detach "$RUNNER_TEMP/$arch"
             done
           else
             sudo apt-get install -y -q "./${{ steps.installers.outputs.deb }}"
-            vyron --version
+            vyron --version | grep -F "(${GITHUB_SHA:0:7}, "
             test -f /usr/share/applications/vyron.desktop
             sudo apt-get remove -y -q vyron
             rpm -qip "${{ steps.installers.outputs.rpm }}"
             test "$(rpm -qlp "${{ steps.installers.outputs.rpm }}" | grep -c '^/usr/bin/vyron$')" = 1
-            APPIMAGE_EXTRACT_AND_RUN=1 "./${{ steps.installers.outputs.appimage }}" --version
+            APPIMAGE_EXTRACT_AND_RUN=1 "./${{ steps.installers.outputs.appimage }}" --version | grep -F "(${GITHUB_SHA:0:7}, "
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.installers.outputs.deb
@@ -327,9 +345,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The version of the packages
+        id: packages
+        run: echo "version=$(scripts/package-version.sh)" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: vyron-windows-x86_64
+          name: vyron-${{ steps.packages.outputs.version }}-windows-x86_64
           path: dist/vyron-windows-x86_64
       - name: wixl
         run: sudo apt-get update -q && sudo apt-get install -y -q wixl
@@ -397,9 +418,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The version of the packages
+        id: packages
+        run: echo "version=$(scripts/package-version.sh)" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: vyron-linux-x86_64
+          name: vyron-${{ steps.packages.outputs.version }}-linux-x86_64
           path: package
       - name: A screen, and a graphics card made of software
         run: sudo apt-get update -q && sudo apt-get install -y -q xvfb xdotool mesa-vulkan-drivers libgl1-mesa-dri libegl1 libxkbcommon-x11-0
@@ -440,6 +464,10 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           mkdir release
+          # The folder in an archive has no version in its name.
+          for name in linux-x86_64 linux-arm64 macos-arm64 macos-x86_64 windows-x86_64; do
+            mv "artifacts/vyron-$version-$name" "artifacts/vyron-$name"
+          done
           for name in linux-x86_64 linux-arm64 macos-arm64 macos-x86_64; do
             chmod +x "artifacts/vyron-$name/vyron"
             tar -C artifacts -czf "release/vyron-$version-$name.tar.gz" "vyron-$name"

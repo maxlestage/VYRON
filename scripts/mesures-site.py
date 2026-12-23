@@ -299,7 +299,7 @@ def main():
             parser.error(f"{tool} is needed")
     program = str(Path(asked.program).resolve())
     commit = asked.commit or subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
-    version = subprocess.check_output([program, "--version"], text=True).split()[-1]
+    version = subprocess.check_output([program, "--version"], text=True).split()[1]
     folder = Path(os.environ.get("MESURES_DIR", ROOT / "target/mesures")).resolve()
     measures = {
         "version": version,

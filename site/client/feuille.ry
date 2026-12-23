@@ -3,8 +3,9 @@
 
 type Message = Choisir(i) | Suivante | Precedente | Lecture | Tic
 
-## Which criteria of a first professional version each phase brings closer.
-liens = [[11] [0] [2 3] [1 4 6] [5] [7] [8] [] [] [9 10]]
+## Which criteria of a first professional version each phase brings closer:
+## all of them are met or are the work of phase 0.
+liens = [[10 11] [] [] [] [] [] [] [] [] []]
 
 ## The phase shown first: the one being built now.
 fn _actuelle(etats) = unwrap_or(etats.index_of(1) 0)
@@ -28,7 +29,7 @@ fn _noeud(etat [i [titre _]]) = do
   classe = "fr-node" + (if i == etat.sel then " sel" else "") + (if e == 1 then " now" else "") + (if e == 2 then " done" else "")
   li([
     button({type: "button" class: classe style: {"--i": i} on_click: Choisir(i) "aria-pressed": (if i == etat.sel then "true" else "false")}, [
-      span({class: "fr-num"}, [text(i + 1)])
+      span({class: "fr-num"}, [text(i)])
       span({class: "fr-name"}, [titre])
     ])
   ])
@@ -49,9 +50,9 @@ fn view(etat) = do
     ])
     div({class: "fr-card" key: text(i) "aria-live": "polite"}, [
       div({class: "fr-head"}, [
-        span({class: "fr-big" "aria-hidden": "true"}, [if i < 9 then "0{i + 1}" else text(i + 1)])
+        span({class: "fr-big" "aria-hidden": "true"}, ["0{i}"])
         div([
-          span({class: "fr-status" + (if e == 1 then " now" else if e == 2 then " done" else "")}, ["{t.phase} {i + 1} / {total} · {_statut(t e)}"])
+          span({class: "fr-status" + (if e == 1 then " now" else if e == 2 then " done" else "")}, ["{t.phase} {i} · {_statut(t e)}"])
           h3([titre])
         ])
       ])

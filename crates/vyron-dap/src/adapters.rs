@@ -11,6 +11,7 @@ use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 use vyron_core::Language;
 use vyron_core::process::{kill_tree, no_window, which};
+use vyron_core::python;
 
 /// The debuggers VYRON knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -36,14 +37,26 @@ impl Kind {
         }
     }
 
-    /// Whether `launch` waits for the breakpoints: GDB 15 starts the program
-    /// as soon as it is asked, so it is asked once they are set; GDB 16 and
-    /// later start it at `configurationDone`, which they refuse before
-    /// `launch`, so `launch` goes between the two. The others are asked at
-    /// once, and set the breakpoints when they say they are ready
-    /// (`initialized`).
+    /// Whether `launch` waits for the breakpoints: GDB may start the program
+    /// as soon as it is asked, so it is asked once they are set. The others
+    /// are asked at once, and set the breakpoints when they say they are
+    /// ready (`initialized`).
     pub fn launches_last(self) -> bool {
         self == Kind::Gdb
+    }
+
+    /// Whether `launch` waits for the answer to `configurationDone` too,
+    /// from what the debugger can do (its answer to `initialize`).
+    ///
+    /// GDB 15 starts the program at `launch`: `configurationDone` sent after
+    /// it often waits until the program stops, and all that is asked next
+    /// with it. GDB 16 and later start the program at `configurationDone`,
+    /// which they refuse before `launch`: refused, it is sent again after
+    /// it. GDB 14 starts it there too, but does not refuse it when it comes
+    /// too early, and never starts the program then: it is the one that
+    /// cannot cancel a request.
+    pub fn configures_first(self, capabilities: &Value) -> bool {
+        self == Kind::Gdb && capabilities["supportsCancelRequest"] == true
     }
 
     /// The context of what is typed in the console: an expression to
@@ -87,7 +100,15 @@ pub enum Problem {
         /// The debugger.
         adapter: &'static str,
         /// The command that installs it.
-        install: &'static str,
+        install: String,
+    },
+    /// The virtual environment of the project no longer starts: its folder,
+    /// and the command that makes it again.
+    Environment {
+        /// Its folder, as the person knows it.
+        folder: String,
+        /// The command.
+        remake: String,
     },
     /// A file of an application of Facile, the web framework of Rythme:
     /// it only runs with `facile`, which has no debugger.
@@ -133,35 +154,81 @@ pub fn initialize_arguments(kind: Kind, locale: &str) -> Value {
     })
 }
 
-/// The arguments of `launch` for a program.
-pub fn launch_arguments(kind: Kind, program: &Path, cwd: &Path) -> Value {
+/// The arguments of `launch` for a program, which is given `args`.
+pub fn launch_arguments(kind: Kind, program: &Path, args: &[String], cwd: &Path) -> Value {
     match kind {
         Kind::Lldb | Kind::Rythme => json!({
-            "program": program, "args": [], "cwd": cwd, "stopOnEntry": false,
+            "program": program, "args": args, "cwd": cwd, "stopOnEntry": false,
         }),
-        Kind::Gdb => json!({ "program": program, "args": [], "cwd": cwd }),
+        Kind::Gdb => json!({ "program": program, "args": args, "cwd": cwd }),
+        // Without `subProcess`, the Pythons the program starts run on their
+        // own: debugpy would hold each of them until it is debugged too, in
+        // a session of its own, and the program would wait for ever.
         Kind::Debugpy => json!({
-            "program": program, "args": [], "cwd": cwd,
+            "program": program, "args": args, "cwd": cwd,
             "console": "internalConsole", "justMyCode": true, "redirectOutput": true,
+            "subProcess": false,
         }),
     }
 }
 
 /// The places LLVM and Xcode put `lldb-dap` outside `PATH`.
-const LLDB_PLACES: [&str; 6] = [
+const LLDB_PLACES: [&str; 5] = [
     "/opt/homebrew/opt/llvm/bin/lldb-dap",
     "/usr/local/opt/llvm/bin/lldb-dap",
     "/Library/Developer/CommandLineTools/usr/bin/lldb-dap",
     "/Applications/Xcode.app/Contents/Developer/usr/bin/lldb-dap",
-    "/usr/lib/llvm-19/bin/lldb-dap",
-    "/usr/lib/llvm-18/bin/lldb-dap",
+    "C:\\Program Files\\LLVM\\bin\\lldb-dap.exe",
 ];
+
+/// The `lldb-dap` of the newest LLVM in `folder`, where Debian and Ubuntu
+/// keep each version in a folder of its own, `llvm-19`.
+fn newest_llvm(folder: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(folder)
+        .ok()?
+        .filter_map(|entry| {
+            let name = entry.ok()?.file_name();
+            let version: u32 = name.to_str()?.strip_prefix("llvm-")?.parse().ok()?;
+            let bin = folder.join(name).join("bin");
+            // It was named `lldb-vscode` before LLVM 18.
+            ["lldb-dap", "lldb-vscode"]
+                .map(|program| bin.join(program))
+                .into_iter()
+                .find(|p| p.is_file())
+                .map(|p| (version, p))
+        })
+        .max()
+        .map(|(_, program)| program)
+}
+
+/// The number of the version in the first line of `gdb --version`: `GNU gdb
+/// (Ubuntu 15.1-1ubuntu1) 15.1` is 15.
+fn gdb_version(line: &str) -> Option<u32> {
+    let last = line.split_whitespace().last()?;
+    last.split('.').next()?.parse().ok()
+}
+
+/// Whether a GDB speaks the protocol of the debuggers: since version 14.
+fn gdb_speaks(program: &Path) -> bool {
+    let said = no_window(&mut Command::new(program))
+        .arg("--version")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    let version = said.ok().and_then(|out| {
+        let text = String::from_utf8_lossy(&out.stdout).into_owned();
+        gdb_version(text.lines().next()?)
+    });
+    // A version written another way: it is tried.
+    version.is_none_or(|v| v >= 14)
+}
 
 /// The debugger of compiled programs: lldb-dap, else GDB.
 pub fn native() -> Result<Adapter, Problem> {
     let lldb = which("lldb-dap")
         .or_else(|| which("lldb-vscode"))
-        .or_else(|| LLDB_PLACES.iter().map(PathBuf::from).find(|p| p.is_file()));
+        .or_else(|| LLDB_PLACES.iter().map(PathBuf::from).find(|p| p.is_file()))
+        .or_else(|| newest_llvm(Path::new("/usr/lib")));
     if let Some(program) = lldb {
         return Ok(Adapter {
             kind: Kind::Lldb,
@@ -169,7 +236,7 @@ pub fn native() -> Result<Adapter, Problem> {
             args: Vec::new(),
         });
     }
-    if let Some(program) = which("gdb") {
+    if let Some(program) = which("gdb").filter(|p| gdb_speaks(p)) {
         return Ok(Adapter {
             kind: Kind::Gdb,
             program,
@@ -184,43 +251,150 @@ pub fn native() -> Result<Adapter, Problem> {
             "winget install LLVM.LLVM"
         } else {
             "sudo apt install lldb   # or: sudo dnf install lldb"
-        },
+        }
+        .to_owned(),
     })
 }
 
-/// The interpreter of Python.
-fn python() -> Option<PathBuf> {
-    if cfg!(windows) {
-        which("python").or_else(|| which("py"))
-    } else {
-        which("python3").or_else(|| which("python"))
-    }
+/// What a Python says when it is asked for debugpy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    /// It has it.
+    Here,
+    /// It does not.
+    Missing,
+    /// It does not, and the system refuses that `pip` adds to it.
+    Managed,
+    /// It does not start.
+    Broken,
 }
 
-/// The debugger of Python: debugpy, run by the interpreter of the machine.
-pub fn debugpy() -> Result<Adapter, Problem> {
-    let missing = Problem::Missing {
-        adapter: "debugpy",
-        install: "python3 -m pip install debugpy",
-    };
-    let Some(program) = python() else {
-        return Err(missing);
-    };
-    let installed = no_window(&mut Command::new(&program))
-        .args(["-c", "import debugpy"])
+/// Runs the adapter of debugpy, as `-m debugpy.adapter` does, but without
+/// looking for modules in the folder it runs in, that of the project: a
+/// `random.py` there took the place of the one of Python, and the adapter
+/// did not start. `sys` comes with Python itself, never from a file.
+const DEBUGPY_ADAPTER: &str = "\
+import sys
+sys.path = [p for p in sys.path if p]
+import runpy
+runpy.run_module('debugpy.adapter', run_name='__main__', alter_sys=True)
+";
+
+/// Asks a Python whether it has debugpy.
+fn ask_for_debugpy(python: &Path) -> Asked {
+    // Not in the folder VYRON runs in either (see `DEBUGPY_ADAPTER`).
+    const QUESTION: &str = "\
+import sys
+sys.path = [p for p in sys.path if p]
+import importlib.util, os, sysconfig
+if importlib.util.find_spec('debugpy'):
+    sys.exit(0)
+mark = os.path.join(sysconfig.get_path('stdlib'), 'EXTERNALLY-MANAGED')
+sys.exit(4 if sys.prefix == sys.base_prefix and os.path.exists(mark) else 3)
+";
+    let code = no_window(&mut Command::new(python))
+        .args(["-c", QUESTION])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .is_ok_and(|s| s.success());
-    if !installed {
-        return Err(missing);
+        .ok()
+        .and_then(|status| status.code());
+    match code {
+        Some(0) => Asked::Here,
+        Some(3) => Asked::Missing,
+        Some(4) => Asked::Managed,
+        _ => Asked::Broken,
     }
-    Ok(Adapter {
+}
+
+/// A path to type in a terminal open in `top`: shorter when it is there,
+/// and in quotes when it has a space.
+fn typed(path: &Path, top: &Path) -> String {
+    let shown = path.strip_prefix(top).unwrap_or(path).display().to_string();
+    if shown.contains(' ') {
+        format!("\"{shown}\"")
+    } else {
+        shown
+    }
+}
+
+/// The commands that make a virtual environment in the project and put
+/// debugpy there.
+fn new_environment() -> String {
+    if cfg!(windows) {
+        "python -m venv .venv; .venv\\Scripts\\python -m pip install debugpy".to_owned()
+    } else {
+        "python3 -m venv .venv && .venv/bin/python -m pip install debugpy".to_owned()
+    }
+}
+
+/// The debugger of Python for a file of `folder`, and the Python that runs
+/// it: that of the environment of the project when it has one, else that of
+/// the computer. debugpy may come from either: it does not need to be in
+/// the environment.
+pub fn debugpy(folder: &Path, top: &Path) -> Result<(Adapter, PathBuf), Problem> {
+    let environment = python::environment_for(folder, top);
+    let adapter = |program: PathBuf| Adapter {
         kind: Kind::Debugpy,
         program,
-        args: vec!["-m".into(), "debugpy.adapter".into()],
-    })
+        args: vec!["-c".into(), DEBUGPY_ADAPTER.into()],
+    };
+    let missing = |install: String| Problem::Missing {
+        adapter: "debugpy",
+        install,
+    };
+    let of_computer = python::of_computer();
+    if let Some(environment) = environment {
+        let own = python::python_in(&environment);
+        match ask_for_debugpy(&own) {
+            Asked::Here => return Ok((adapter(own.clone()), own)),
+            Asked::Broken => {
+                let folder = typed(&environment, top);
+                let python = if cfg!(windows) { "python" } else { "python3" };
+                return Err(Problem::Environment {
+                    remake: format!("{python} -m venv --clear {folder}"),
+                    folder,
+                });
+            }
+            Asked::Missing | Asked::Managed => {}
+        }
+        return match of_computer {
+            Some(other) if ask_for_debugpy(&other) == Asked::Here => Ok((adapter(other), own)),
+            _ => {
+                // An environment made by uv has no pip.
+                let by_uv = std::fs::read_to_string(environment.join("pyvenv.cfg"))
+                    .is_ok_and(|text| text.lines().any(|l| l.starts_with("uv =")));
+                let python = typed(&own, top);
+                Err(missing(if by_uv {
+                    format!("uv pip install --python {python} debugpy")
+                } else if cfg!(windows) && python.starts_with('"') {
+                    // PowerShell runs what is in quotes only when told.
+                    format!("& {python} -m pip install debugpy")
+                } else {
+                    format!("{python} -m pip install debugpy")
+                }))
+            }
+        };
+    }
+    let no_python = || Problem::Missing {
+        adapter: "Python",
+        install: if cfg!(any(windows, target_os = "macos")) {
+            "https://www.python.org/downloads/"
+        } else {
+            "sudo apt install python3 python3-venv   # or: sudo dnf install python3"
+        }
+        .to_owned(),
+    };
+    let own = of_computer.ok_or_else(no_python)?;
+    match ask_for_debugpy(&own) {
+        Asked::Here => Ok((adapter(own.clone()), own)),
+        Asked::Missing if cfg!(windows) => Err(missing("python -m pip install debugpy".to_owned())),
+        Asked::Missing => Err(missing("python3 -m pip install debugpy".to_owned())),
+        Asked::Managed => Err(missing(new_environment())),
+        // On Windows, the stub that opens the Store.
+        Asked::Broken => Err(no_python()),
+    }
 }
 
 /// The debugger of Rythme: the language brings its own.
@@ -232,7 +406,8 @@ pub fn rythme() -> Result<Adapter, Problem> {
                 "powershell -c \"irm https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.ps1 | iex\""
             } else {
                 "curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh"
-            },
+            }
+            .to_owned(),
         });
     };
     Ok(Adapter {
@@ -265,7 +440,33 @@ pub fn root_with(file: &Path, marker: &str, top: Option<&Path>) -> Option<PathBu
     None
 }
 
-/// Gets ready to debug a file: finds the debugger and builds what must be
+/// Whether VYRON debugs programs of this language.
+pub fn debugs(language: Language) -> bool {
+    matches!(
+        language,
+        Language::Rust | Language::C | Language::Cpp | Language::Python | Language::Rythme
+    )
+}
+
+/// The program a file belongs to, known before it is built: what the person
+/// asks of it (its arguments) is kept under this name. Any file of a package
+/// of Rust stands for its program; elsewhere, a file is its program.
+pub fn program_of(file: &Path, language: Language, top: Option<&Path>) -> PathBuf {
+    if language != Language::Rust {
+        return file.to_path_buf();
+    }
+    let Some(root) = root_with(file, "Cargo.toml", top) else {
+        return file.to_path_buf();
+    };
+    let own = ["src/bin", "examples", "tests", "benches"];
+    if own.iter().any(|dir| file.starts_with(root.join(dir))) {
+        return file.to_path_buf();
+    }
+    let main = root.join("src").join("main.rs");
+    if main.is_file() { main } else { root }
+}
+
+/// Gets ready to debug a file, whose program is given `args`: finds the debugger and builds what must be
 /// built, telling on `say` what the build writes. Blocks: run it on a
 /// thread of its own. When `cancel` becomes true, the build is stopped
 /// and [`Problem::Cancelled`] comes back.
@@ -273,6 +474,7 @@ pub fn prepare(
     file: &Path,
     language: Language,
     top: Option<&Path>,
+    args: &[String],
     say: &mut dyn FnMut(String),
     cancel: &AtomicBool,
 ) -> Result<Plan, Problem> {
@@ -284,7 +486,7 @@ pub fn prepare(
             let program = cargo_build(&root, file, say, cancel)?;
             let cwd = top.map(Path::to_path_buf).unwrap_or(root);
             Ok(Plan {
-                launch: launch_arguments(adapter.kind, &program, &cwd),
+                launch: launch_arguments(adapter.kind, &program, args, &cwd),
                 adapter,
                 cwd,
             })
@@ -293,21 +495,28 @@ pub fn prepare(
             let adapter = native()?;
             let program = compile(file, language == Language::Cpp, say, cancel)?;
             Ok(Plan {
-                launch: launch_arguments(adapter.kind, &program, &folder),
+                launch: launch_arguments(adapter.kind, &program, args, &folder),
                 adapter,
                 cwd: folder,
             })
         }
         Language::Rythme if in_facile(file, top) => Err(Problem::Facile),
-        Language::Python | Language::Rythme => {
-            let adapter = if language == Language::Python {
-                debugpy()?
-            } else {
-                rythme()?
-            };
-            let cwd = top.map(Path::to_path_buf).unwrap_or(folder);
+        Language::Python => {
+            let cwd = top.map_or_else(|| folder.clone(), Path::to_path_buf);
+            let (adapter, python) = debugpy(&folder, &cwd)?;
+            let mut launch = launch_arguments(adapter.kind, file, args, &cwd);
+            launch["python"] = json!([python]);
             Ok(Plan {
-                launch: launch_arguments(adapter.kind, file, &cwd),
+                launch,
+                adapter,
+                cwd,
+            })
+        }
+        Language::Rythme => {
+            let adapter = rythme()?;
+            let cwd = top.map_or(folder, Path::to_path_buf);
+            Ok(Plan {
+                launch: launch_arguments(adapter.kind, file, args, &cwd),
                 adapter,
                 cwd,
             })
@@ -417,7 +626,7 @@ fn cargo_build(
 ) -> Result<PathBuf, Problem> {
     let cargo = which("cargo").ok_or(Problem::Missing {
         adapter: "cargo",
-        install: "https://rustup.rs",
+        install: "https://rustup.rs".to_owned(),
     })?;
     let mut command = Command::new(cargo);
     command
@@ -476,9 +685,13 @@ fn compile(
             adapter: if cpp { "c++" } else { "cc" },
             install: if cfg!(target_os = "macos") {
                 "xcode-select --install"
+            } else if cfg!(windows) {
+                // GCC, with a GDB that goes with it.
+                "winget install BrechtSanders.WinLibs.POSIX.UCRT"
             } else {
-                "sudo apt install build-essential"
-            },
+                "sudo apt install build-essential   # or: sudo dnf install gcc-c++"
+            }
+            .to_owned(),
         })?;
     // A folder for each file: two files of the same name never meet.
     let key = {
@@ -620,6 +833,7 @@ mod tests {
                 &dir.join(file),
                 Language::Rythme,
                 Some(&dir),
+                &[],
                 &mut |_| {},
                 &AtomicBool::new(false),
             );
@@ -631,11 +845,150 @@ mod tests {
 
     #[test]
     fn what_launch_says() {
-        let a = launch_arguments(Kind::Debugpy, Path::new("/p/a.py"), Path::new("/p"));
+        let args = ["two words".to_owned()];
+        let a = launch_arguments(Kind::Debugpy, Path::new("/p/a.py"), &args, Path::new("/p"));
         assert_eq!(a["program"], "/p/a.py");
         assert_eq!(a["console"], "internalConsole");
-        let b = launch_arguments(Kind::Lldb, Path::new("/p/a"), Path::new("/p"));
+        assert_eq!(a["subProcess"], false);
+        for kind in [Kind::Lldb, Kind::Gdb, Kind::Debugpy, Kind::Rythme] {
+            let launch = launch_arguments(kind, Path::new("/p/a"), &args, Path::new("/p"));
+            assert_eq!(launch["args"], json!(["two words"]), "{kind:?}");
+        }
+        let b = launch_arguments(Kind::Lldb, Path::new("/p/a"), &[], Path::new("/p"));
         assert_eq!(b["stopOnEntry"], false);
         assert_eq!(initialize_arguments(Kind::Gdb, "fr")["adapterID"], "gdb");
+    }
+
+    #[test]
+    fn the_files_of_a_package_share_its_program() {
+        let dir = std::env::temp_dir().join(format!("vyron-dap-program-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src/bin")).unwrap();
+        std::fs::write(dir.join("Cargo.toml"), "[package]").unwrap();
+        let of = |file: &str| program_of(&dir.join(file), Language::Rust, Some(&dir));
+        assert_eq!(of("src/lib.rs"), dir, "a program without a name yet");
+        std::fs::write(dir.join("src/main.rs"), "").unwrap();
+        assert_eq!(of("src/main.rs"), dir.join("src/main.rs"));
+        assert_eq!(of("src/shop/stock.rs"), dir.join("src/main.rs"));
+        assert_eq!(of("src/bin/extra.rs"), dir.join("src/bin/extra.rs"));
+        let python = dir.join("src/a.py");
+        assert_eq!(program_of(&python, Language::Python, Some(&dir)), python);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_newest_debugger_of_the_system_is_chosen() {
+        let dir = std::env::temp_dir().join(format!("vyron-dap-llvm-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (folder, program) in [
+            ("llvm-9/bin", "lldb-vscode"),
+            ("llvm-21/bin", "lldb-dap"),
+            ("llvm-22/bin", "clang"),
+        ] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            std::fs::write(dir.join(folder).join(program), "").unwrap();
+        }
+        assert_eq!(newest_llvm(&dir), Some(dir.join("llvm-21/bin/lldb-dap")));
+        assert_eq!(newest_llvm(&dir.join("llvm-9")), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(newest_llvm(&dir), None);
+        // GDB speaks the protocol since its version 14.
+        let versions = [
+            ("GNU gdb (Ubuntu 15.1-1ubuntu1~24.04.1) 15.1", Some(15)),
+            (
+                "GNU gdb (GDB) Red Hat Enterprise Linux 10.2-13.el9",
+                Some(10),
+            ),
+            ("something else", None),
+        ];
+        for (line, version) in versions {
+            assert_eq!(gdb_version(line), version, "{line}");
+        }
+    }
+
+    /// A project of Python with a virtual environment, named `.venv`.
+    fn python_project(name: &str) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("vyron-dap-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let environment = dir.join(".venv");
+        let own = python::python_in(&environment);
+        std::fs::create_dir_all(own.parent().unwrap()).unwrap();
+        std::fs::write(environment.join("pyvenv.cfg"), "version = 3.14\n").unwrap();
+        (dir, own)
+    }
+
+    #[test]
+    fn a_broken_environment_is_told_with_how_to_make_it_again() {
+        let (dir, own) = python_project("broken");
+        let broken = |problem: Option<Problem>| match problem {
+            Some(Problem::Environment { folder, remake }) => {
+                assert_eq!(folder, ".venv");
+                assert!(remake.ends_with(" -m venv --clear .venv"), "{remake}");
+            }
+            other => panic!("{other:?}"),
+        };
+        // Its Python is gone, as after an update of the system.
+        let plan = prepare(
+            &dir.join("a.py"),
+            Language::Python,
+            Some(&dir),
+            &[],
+            &mut |_| {},
+            &AtomicBool::new(false),
+        );
+        broken(plan.err());
+        // It is there, and is not a program.
+        std::fs::write(&own, "nothing").unwrap();
+        broken(debugpy(&dir, &dir).err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_environment_without_debugpy_borrows_it_or_says_how_to_add_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, own) = python_project("bare");
+        // A Python that says it lacks debugpy.
+        std::fs::write(&own, "#!/bin/sh\nexit 3\n").unwrap();
+        std::fs::set_permissions(&own, std::fs::Permissions::from_mode(0o755)).unwrap();
+        // A program that another test starts right now may hold the file
+        // open for writing: it cannot run until then.
+        while Command::new(&own).status().is_err() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        for (config, command) in [
+            (
+                "version = 3.14\n",
+                ".venv/bin/python -m pip install debugpy",
+            ),
+            (
+                "uv = 0.9.0\n",
+                "uv pip install --python .venv/bin/python debugpy",
+            ),
+        ] {
+            std::fs::write(dir.join(".venv/pyvenv.cfg"), config).unwrap();
+            match debugpy(&dir, &dir) {
+                // That of the computer debugs the Python of the project.
+                Ok((adapter, python)) => {
+                    assert_eq!(python, own);
+                    assert_ne!(adapter.program, own);
+                }
+                Err(problem) => assert_eq!(
+                    problem,
+                    Problem::Missing {
+                        adapter: "debugpy",
+                        install: command.to_owned()
+                    }
+                ),
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_path_is_shown_as_it_is_typed_in_the_project() {
+        let top = Path::new("shop");
+        assert_eq!(typed(&top.join("venv"), top), "venv");
+        assert_eq!(typed(Path::new("my envs"), top), "\"my envs\"");
     }
 }

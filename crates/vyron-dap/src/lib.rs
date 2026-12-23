@@ -5,12 +5,16 @@
 //! `rythme dap` for Rythme. A [`Session`] starts an adapter, writes to it and reads
 //! from it on threads of their own, and hands what came to the interface,
 //! which asks again each frame. [`adapters`] knows which adapter goes with
-//! which language, how to start it, and how to build the program to debug.
+//! which language, how to start it, and how to build the program to debug;
+//! [`arguments`] cuts what the person types for that program, and
+//! [`faults`] says which error it stopped on.
 //!
 //! The messages are framed as those of the language servers: a
 //! `Content-Length` header, then JSON.
 
 pub mod adapters;
+pub mod arguments;
+pub mod faults;
 
 pub use serde_json::{Value, json};
 

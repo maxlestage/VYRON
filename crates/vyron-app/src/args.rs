@@ -10,7 +10,7 @@ pub enum Action {
     Run(Vec<PathBuf>),
     /// Prints the help.
     Help,
-    /// Prints the version.
+    /// Prints the version and its commit.
     Version,
 }
 
@@ -22,7 +22,7 @@ Usage: vyron [PATH]...
 
   PATH            a folder to open as the project, or files to open
   -h, --help      print this help
-  -V, --version   print the version
+  -V, --version   print the version, its commit and the date
 
 Settings: the config.toml file in VYRON's settings folder
 (Preferences → Open the file). Log: VYRON_LOG=debug for details.

@@ -38,6 +38,7 @@ const STARTS: &[&str] = &[
     "Kernel::start",
     "adapters::prepare",
     "adapters::debugpy",
+    "adapters::native",
     "adapters::run_build",
     "vyron_lsp::starts",
     "test_radar::run",
@@ -87,9 +88,15 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-dap/src/adapters.rs",
-        functions: &["debugpy", "run_build", "cargo_build", "compile"],
+        functions: &[
+            "gdb_speaks",
+            "ask_for_debugpy",
+            "run_build",
+            "cargo_build",
+            "compile",
+        ],
         settled: false,
-        why: "builds what is debugged: `start_debugging_file` asks",
+        why: "chooses the debugger and builds what is debugged: `start_debugging_file` asks",
     },
     Known {
         file: "vyron-lsp/src/lib.rs",

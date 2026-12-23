@@ -1171,6 +1171,11 @@ palette_hint = "Tapez le nom d'une commande…"
 no_results = "Aucune commande ne correspond."
 files_no_match = "Aucun fichier ne correspond."
 about_text = "L'environnement de développement de nouvelle génération, écrit exclusivement en Rust. Rapide, stable, extensible, et utilisable hors ligne."
+about_commit = "Commit {} du {}"
+about_commit_local = "Commit {} du {}. Compilé à la main : ce VYRON peut contenir d'autres changements."
+about_commit_unknown = "Commit inconnu : ce VYRON a été compilé sans l'historique de ses sources."
+about_copy = "Copier la version"
+about_copied = "Version copiée."
 clear = "Effacer"
 no_problems = "Aucun problème."
 system_language = "Langue du système"
@@ -3666,7 +3671,7 @@ dbg_adapter_closed = "Le débogueur s'est arrêté : {}"
 dbg_exited = "Le programme s'est terminé avec le code {}."
 dbg_ended = "Session de débogage terminée."
 dbg_no_answer = "Le débogueur n'a pas répondu à « {} » en {} s."
-dbg_idle = "Posez des points d'arrêt d'un clic dans la marge (ou F9), puis lancez le débogage avec F5 sur un fichier Rust, C, C++, Python ou Rythme : VYRON compile ce qu'il faut, puis s'arrête à chaque point d'arrêt."
+dbg_idle = "Posez des points d'arrêt d'un clic dans la marge (ou F9), puis lancez le débogage avec F5 sur un fichier Rust, C, C++, Python ou Rythme : VYRON compile ce qu'il faut, puis s'arrête à chaque point d'arrêt, et là où le programme plante."
 dbg_idle_short = "Prêt (F5 pour lancer)"
 dbg_building = "Compilation…"
 dbg_starting_short = "Démarrage…"
@@ -3677,7 +3682,7 @@ dbg_variables = "Variables"
 dbg_breakpoints = "Points d'arrêt"
 dbg_evaluate = "Évaluer une expression…  (Entrée)"
 gt_debug = "Débogage"
-gi_debug = "Un clic dans la marge pose un point d'arrêt. F5 compile et lance le fichier actif (Rust avec Cargo, C et C++ avec le compilateur, Python avec debugpy, Rythme avec son propre débogueur) sous lldb-dap, GDB, debugpy ou Rythme ; le programme s'arrête aux points d'arrêt, la ligne s'allume dans l'éditeur, et le panneau du bas montre la pile d'appels, les variables et une console où évaluer des expressions."
+gi_debug = "Un clic dans la marge pose un point d'arrêt. F5 compile et lance le fichier actif (Rust avec Cargo, C et C++ avec le compilateur, Python avec debugpy, Rythme avec son propre débogueur) sous lldb-dap, GDB, debugpy ou Rythme ; le programme s'arrête aux points d'arrêt et là où il plante, la ligne s'allume dans l'éditeur, et le panneau du bas montre la pile d'appels, les variables et une console où évaluer des expressions."
 breakpoint_help = "Clic : poser ou retirer un point d'arrêt"
 dbg_reasons = [
     "point d'arrêt",
@@ -3686,6 +3691,25 @@ dbg_reasons = [
     "exception",
     "début",
 ]
+dbg_environment = "L'environnement Python du projet ({}) ne démarre plus. Pour le refaire, avant d'y réinstaller vos paquets : {}"
+dbg_on_error = "Arrêté sur une erreur"
+dbg_faults = [
+    "Accès à une zone de mémoire interdite",
+    "Le programme s'est arrêté de lui-même",
+    "Calcul impossible, comme une division par zéro",
+    "Instruction inconnue du processeur",
+    "Mémoire de la pile pleine : une fonction s'appelle sans doute sans fin",
+    "Le programme a paniqué",
+    "Exception C++ lancée ici",
+    "Le programme a rencontré une erreur",
+]
+dbg_no_stack = "Le débogueur ne sait pas à quel endroit du code : il n'a donné aucune pile d'appels."
+dbg_arguments = "Arguments de {}"
+dbg_arguments_hint = "--port 8080 \"deux mots\""
+dbg_next_launch = "au prochain lancement"
+dbg_every_error = "S'arrêter aussi sur les erreurs que le programme rattrape"
+dbg_every_unknown = "Ce débogueur ne sait pas s'arrêter sur les erreurs que le programme rattrape."
+dbg_quote_open = "Il manque un guillemet {} dans les arguments du programme."
 br_intro = "VYRON n'envoie rien de lui-même : le rapport s'ouvre comme un nouveau ticket sur GitHub, dans votre navigateur, où vous le relisez avant de l'envoyer. Aucun texte de vos fichiers n'y figure."
 br_what = "Que s'est-il passé ?"
 br_hint = "Que faisiez-vous, que s'est-il passé, qu'attendiez-vous ?"

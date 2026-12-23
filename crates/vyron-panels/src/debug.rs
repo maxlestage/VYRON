@@ -8,6 +8,7 @@
 //! program and stops at the breakpoints; F10, F11 and Shift+F11 go a step
 //! further, F5 again lets the program go on, Shift+F5 stops it.
 
+use crate::debug_launch::{Launch, Launches};
 use egui::{FontId, RichText, Sense, Ui};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -15,7 +16,8 @@ use std::time::Duration;
 use vyron_core::i18n::fill;
 use vyron_core::{CommandId, Strings};
 use vyron_dap::adapters::{self, Kind, Plan, Problem};
-use vyron_dap::{Session, Value};
+use vyron_dap::faults::{self, Cause, Fault};
+use vyron_dap::{Session, Value, json};
 use vyron_editor::Rope;
 use vyron_editor_view::debug::Breakpoints;
 use vyron_panel::icons;
@@ -105,6 +107,12 @@ pub enum Pending {
     Scopes(u64),
     /// The variables of a scope or a value, at a stop (its epoch).
     Variables(u64, i64),
+    /// The errors to stop at.
+    Errors,
+    /// A pause: who asked is in [`Run::pausing`].
+    Pause,
+    /// More about the error the program stopped on (the number of the stop).
+    Fault(u64),
     /// An expression typed in the console.
     Evaluate,
     /// The threads of the program; then pause one, when asked.
@@ -114,6 +122,16 @@ pub enum Pending {
     },
     /// A request whose answer says nothing to show.
     Other,
+}
+
+/// Who asked for the pause that comes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pausing {
+    /// The person: the program stays stopped.
+    Person,
+    /// VYRON, to tell the debugger what it only hears when the program is
+    /// stopped: the program goes on at once.
+    Vyron,
 }
 
 /// Where a session is.
@@ -175,6 +193,27 @@ pub struct Run {
     pub epoch: u64,
     /// The threads of the program known, the last one stopped first.
     pub threads: Vec<i64>,
+    /// The arguments of the program.
+    pub args: Vec<String>,
+    /// It also stops at the errors the program catches.
+    pub every_error: bool,
+    /// What the debugger can do: its answer to the first request.
+    pub capabilities: Value,
+    /// How many times the program stopped or went on.
+    pub stop: u64,
+    /// The error the program is stopped on.
+    pub fault: Option<Fault>,
+    /// The frame where the error is told.
+    pub fault_frame: usize,
+    /// The program is stopped, and the debugger has no call stack to show.
+    pub no_stack: bool,
+    /// The program was asked to pause, and did not stop yet.
+    pub pausing: Option<Pausing>,
+    /// The files whose breakpoints the debugger refused to hear, because
+    /// the program ran.
+    pub untold: Vec<PathBuf>,
+    /// The same, for the errors to stop at.
+    pub errors_untold: bool,
 }
 
 impl Run {
@@ -197,6 +236,16 @@ impl Run {
             open: HashSet::new(),
             epoch: 0,
             threads: Vec::new(),
+            args: Vec::new(),
+            every_error: false,
+            capabilities: Value::Null,
+            stop: 0,
+            fault: None,
+            fault_frame: 0,
+            no_stack: false,
+            pausing: None,
+            untold: Vec::new(),
+            errors_untold: false,
         }
     }
 
@@ -211,6 +260,17 @@ impl Run {
         self.plan.as_ref().map(|p| p.adapter.kind)
     }
 
+    /// Whether the program was seen running: it has a thread.
+    pub fn started(&self) -> bool {
+        !self.threads.is_empty()
+    }
+
+    /// Asks the program to pause, for whom.
+    pub fn pause(&mut self, thread: i64, who: Pausing) {
+        self.pausing = Some(who);
+        self.ask("pause", json!({ "threadId": thread }), Pending::Pause);
+    }
+
     /// Sends a request, and remembers what it was for.
     pub fn ask(&mut self, command: &str, arguments: Value, what: Pending) {
         if let Some(s) = self.session.as_mut() {
@@ -222,6 +282,10 @@ impl Run {
     /// Forgets what the last stop showed: frames, scopes, variables.
     pub fn forget_stop(&mut self) {
         self.epoch += 1;
+        self.stop += 1;
+        self.fault = None;
+        self.fault_frame = 0;
+        self.no_stack = false;
         self.frames.clear();
         self.frame = 0;
         self.scopes.clear();
@@ -238,12 +302,21 @@ pub struct Debugger {
     pub run: Option<Run>,
     /// The console.
     pub console: Vec<Said>,
+    /// Who wrote the last line of the console, when that line is not ended.
+    pub unended: Option<Voice>,
     /// The expression being typed in the console.
     pub input: String,
     /// The file and the line where the program stopped.
     pub location: Option<(PathBuf, usize)>,
     /// The values written in the editor must be found again.
     pub values_dirty: bool,
+    /// What the person asks of each program: its arguments.
+    pub launches: Launches,
+    /// The file whose program the panel shows the arguments of, and that
+    /// program.
+    pub target: Option<(PathBuf, PathBuf)>,
+    /// The arguments being typed for that program, not kept yet.
+    pub typed: Option<Launch>,
     /// The adapter to use whatever the language, and how long a request
     /// waits for its answer (tests).
     pub adapter: Option<(adapters::Adapter, PathBuf, Duration)>,
@@ -288,9 +361,10 @@ impl Debugger {
         )
     }
 
-    /// Writes a line in the console of the debugger.
+    /// Writes lines in the console of the debugger.
     pub fn say(&mut self, kind: Voice, text: impl Into<String>) {
         let text: String = text.into();
+        self.unended = None;
         for line in text.trim_end_matches('\n').split('\n') {
             self.console.push(Said {
                 kind,
@@ -301,6 +375,80 @@ impl Debugger {
             self.console.drain(..self.console.len() - 5000);
         }
     }
+
+    /// Writes what the program or the debugger wrote: it comes in pieces,
+    /// and one may start in the middle of a line.
+    pub fn output(&mut self, kind: Voice, text: &str) {
+        let mut text = text;
+        if self.unended == Some(kind)
+            && let Some(last) = self.console.last_mut()
+        {
+            let (end, rest) = text.split_once('\n').unwrap_or((text, ""));
+            last.text.push_str(end.trim_end_matches('\r'));
+            if end.len() == text.len() {
+                return;
+            }
+            text = rest;
+            self.unended = None;
+        }
+        if !text.is_empty() {
+            self.say(kind, text);
+            self.unended = (!text.ends_with('\n')).then_some(kind);
+        }
+    }
+
+    /// The error the program is stopped on, in words: those the program
+    /// wrote itself, when the debugger only knows a signal.
+    pub fn fault_text(&self, t: &Strings) -> Option<String> {
+        let fault = self.run.as_ref()?.fault.as_ref()?;
+        // Where an exception is thrown, what the program wrote is older.
+        let written = matches!(fault.cause, Cause::Abort | Cause::Panic).then(|| {
+            let of_program = |s: &&Said| matches!(s.kind, Voice::Out | Voice::Err);
+            let lines = self.console.iter().filter(of_program);
+            faults::written(lines.map(|s| s.text.as_str()))
+        });
+        Some(written.flatten().unwrap_or_else(|| fault_words(t, fault)))
+    }
+}
+
+/// What the person reads of an error, as the debugger tells it.
+pub fn fault_words(t: &Strings, fault: &Fault) -> String {
+    let words = match fault.cause {
+        Cause::Memory => 0,
+        Cause::Abort => 1,
+        Cause::Arithmetic => 2,
+        Cause::Instruction => 3,
+        Cause::StackFull => 4,
+        Cause::Panic => 5,
+        Cause::Thrown => 6,
+        Cause::Other => 7,
+    };
+    let words = t.dbg_faults[words];
+    match (fault.cause, fault.said.as_str()) {
+        (_, "") | (Cause::Panic | Cause::Thrown, _) => words.to_owned(),
+        (Cause::Other, said) => said.to_owned(),
+        (_, said) => format!("{words} ({said})"),
+    }
+}
+
+/// The frame to show at an error: the first one in a file of the person,
+/// under `root`. The libraries they call are above it, and may have their
+/// sources on the computer too.
+pub fn own_frame(frames: &[StackFrame], root: &Path) -> Option<usize> {
+    // The folders of a project whose code the person did not write.
+    const OTHERS: [&str; 6] = [".venv", "venv", "env", "site-packages", "vendor", "target"];
+    let root = std::fs::canonicalize(root).ok()?;
+    frames.iter().position(|f| {
+        let Some(path) = f.path.as_ref().filter(|p| p.is_file()) else {
+            return false;
+        };
+        let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
+        path.strip_prefix(&root).is_ok_and(|inside| {
+            !inside
+                .components()
+                .any(|c| OTHERS.iter().any(|o| c.as_os_str() == *o))
+        })
+    })
 }
 
 /// What the person sees of a problem.
@@ -308,6 +456,7 @@ pub fn problem_text(t: &Strings, problem: &Problem) -> String {
     match problem {
         Problem::Unsupported(language) => fill(t.dbg_unsupported, &[&language.name()]),
         Problem::Missing { adapter, install } => fill(t.dbg_missing, &[adapter, install]),
+        Problem::Environment { folder, remake } => fill(t.dbg_environment, &[folder, remake]),
         Problem::Build(_) => t.dbg_build_failed.to_owned(),
         Problem::Facile => t.dbg_facile.to_owned(),
         Problem::NoProgram => t.dbg_no_program.to_owned(),
@@ -517,6 +666,99 @@ mod tests {
                 (4, "s = 40".to_owned()),
             ]
         );
+    }
+
+    #[test]
+    fn what_the_program_writes_in_pieces_is_put_together() {
+        let mut debug = Debugger::default();
+        debug.output(Voice::Out, "one\r\ntw");
+        debug.output(Voice::Out, "o");
+        debug.output(Voice::Out, "\r\n\nthree\n");
+        debug.output(Voice::Out, "fo");
+        // Another voice does not end the line of the first.
+        debug.output(Voice::Err, "no");
+        debug.output(Voice::Out, "ur");
+        debug.say(Voice::Info, "ended");
+        debug.output(Voice::Out, "five\n");
+        let lines: Vec<&str> = debug.console.iter().map(|s| s.text.as_str()).collect();
+        assert_eq!(
+            lines,
+            ["one", "two", "", "three", "fo", "no", "ur", "ended", "five"]
+        );
+    }
+
+    #[test]
+    fn an_error_is_shown_where_the_person_wrote_the_code() {
+        let dir = std::env::temp_dir().join(format!("vyron-own-frame-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let project = dir.join("shop");
+        let package = project.join(".venv/lib/pack.py");
+        let library = dir.join("lib/vector.h");
+        let own = project.join("src/price.py");
+        for file in [&package, &library, &own] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "").unwrap();
+        }
+        let frame = |path: Option<&PathBuf>| StackFrame {
+            id: 0,
+            name: "f".into(),
+            path: path.cloned(),
+            line: 0,
+            column: 0,
+        };
+        let gone = project.join("gone.py");
+        let frames = [
+            frame(None),
+            frame(Some(&library)),
+            frame(Some(&package)),
+            frame(Some(&gone)),
+            frame(Some(&own)),
+        ];
+        assert_eq!(own_frame(&frames, &project), Some(4));
+        assert_eq!(own_frame(&frames[..4], &project), None);
+        assert_eq!(own_frame(&[], &project), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn an_error_is_told_in_words() {
+        let t = vyron_core::Locale::En.strings();
+        let words = |cause, said: &str| {
+            fault_words(
+                t,
+                &Fault {
+                    cause,
+                    said: said.into(),
+                },
+            )
+        };
+        assert_eq!(
+            words(Cause::Memory, "SIGSEGV"),
+            "Access to forbidden memory (SIGSEGV)"
+        );
+        assert_eq!(words(Cause::Other, "KeyError: 'tea'"), "KeyError: 'tea'");
+        assert_eq!(words(Cause::Other, ""), "The program met an error");
+        assert_eq!(
+            words(Cause::Thrown, "C++ Throw"),
+            "C++ exception thrown here"
+        );
+        let mut debug = Debugger::default();
+        assert_eq!(debug.fault_text(t), None);
+        let mut run = Run::new(PathBuf::from("main.rs"));
+        run.fault = Some(Fault {
+            cause: Cause::Panic,
+            said: String::new(),
+        });
+        debug.run = Some(run);
+        assert_eq!(debug.fault_text(t).as_deref(), Some("The program panicked"));
+        debug.output(Voice::Out, "thread 'main' panicked at src/main.rs:2:5:\n");
+        debug.output(Voice::Out, "no price for tea\n");
+        assert_eq!(debug.fault_text(t).as_deref(), Some("no price for tea"));
+        // It goes on: the error is past.
+        if let Some(run) = &mut debug.run {
+            run.forget_stop();
+        }
+        assert_eq!(debug.fault_text(t), None);
     }
 
     #[test]

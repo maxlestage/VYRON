@@ -76,7 +76,7 @@ fn explorer(lang) = do
   ])
 end
 
-## Where VYRON stands: ten segments, the first one being built.
+## Where VYRON stands: the ten phases, from 0 to 9, the one being built lit.
 fn avancement(t lang) = section({class: "section progress-band" "aria-labelledby": "titre-avancement"}, [
   div({class: "wrap"}, [
     a({class: "pb-card reveal" href: textes.lien(lang "/roadmap")}, [
@@ -86,7 +86,7 @@ fn avancement(t lang) = section({class: "section progress-band" "aria-labelledby
       ])
       ol({class: "pb-bar"} t.phases.enumerate.map(fn([i [titre _]])
         e = textes.etats[i]
-        li({class: "pb-seg" + (if e == 2 then " done" else if e == 1 then " now" else "") style: {"--i": i}}, [span({class: "pb-fill"}, []) span({class: "pb-label"}, [span({class: "pb-num"}, [text(i + 1)]) span({class: "pb-sep"}, [" · "]) titre])])
+        li({class: "pb-seg" + (if e == 2 then " done" else if e == 1 then " now" else "") style: {"--i": i}}, [span({class: "pb-fill"}, []) span({class: "pb-label"}, [span({class: "pb-num"}, [text(i)]) span({class: "pb-sep"}, [" · "]) titre])])
       end))
       p({class: "pb-now"}, [t.en_cours_liste + (if lang == "fr" then "\u{a0}: " else ": ") t.phases.enumerate.filter(fn([i _]) = textes.etats[i] == 1).map(fn([_ [titre _]]) = titre).join(", ")])
       span({class: "pb-go"}, [t.road_eyebrow icones.fleche])

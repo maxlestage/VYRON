@@ -12,6 +12,7 @@ pub(super) fn about(
         return;
     }
     let mut open = true;
+    let mut copy = false;
     egui::Window::new(t.command(CommandId::About))
         .id(Id::unique("vyron-about"))
         .open(&mut open)
@@ -38,11 +39,33 @@ pub(super) fn about(
                     ))
                     .color(colors.text_muted),
                 );
+                ui.label(
+                    RichText::new(commit_line(t, vyron_core::origin::get()))
+                        .size(12.0)
+                        .color(colors.text_muted),
+                );
                 ui.add_space(8.0);
                 ui.label(t.about_text);
+                ui.add_space(8.0);
+                copy = ui
+                    .button(format!("{}  {}", icons::COPY, t.about_copy))
+                    .clicked();
             });
         });
     wb.app.about = open;
+    if copy {
+        ctx.copy_text(vyron_core::origin::identity());
+        wb.say(Level::Info, t.about_copied.to_owned());
+    }
+}
+
+/// The commit VYRON was built from, in the words of the person.
+fn commit_line(t: &Strings, origin: Option<vyron_core::origin::Origin>) -> String {
+    match origin {
+        Some(o) if o.local => fill(t.about_commit_local, &[&o.short(), &o.date]),
+        Some(o) => fill(t.about_commit, &[&o.short(), &o.date]),
+        None => t.about_commit_unknown.to_owned(),
+    }
 }
 
 pub(super) fn confirm(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
@@ -97,5 +120,34 @@ pub(super) fn confirm(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strin
     }
     if let Some(answer) = answer {
         wb.answer(answer);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vyron_core::Locale;
+    use vyron_core::origin::Origin;
+
+    #[test]
+    fn the_commit_is_said_in_each_language_and_so_is_an_unknown_one() {
+        let origin = |local| Origin {
+            commit: "0123456789abcdef0123456789abcdef01234567",
+            date: "2026-12-23",
+            local,
+        };
+        let line = |locale: Locale, origin| commit_line(locale.strings(), origin);
+        assert_eq!(
+            line(Locale::Fr, Some(origin(false))),
+            "Commit 0123456 du 2026-12-23"
+        );
+        for locale in Locale::ALL {
+            let given = line(locale, Some(origin(false)));
+            let local = line(locale, Some(origin(true)));
+            let unknown = line(locale, None);
+            assert!(given.contains("0123456") && given.contains("2026-12-23"));
+            assert!(local.starts_with(&given) && local.len() > given.len());
+            assert!(!unknown.contains("{}") && !unknown.contains("0123456"));
+        }
     }
 }

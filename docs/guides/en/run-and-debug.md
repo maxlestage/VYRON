@@ -29,6 +29,26 @@ group = "run"   # build, test, run or other
 3. When it stops, the *Debug* panel shows the variables, the call stack and a console; the values are also written at the end of the lines.
 4. `F10`, `F11`, `Shift+F11` step over, into, out; `F6` pauses, `Shift+F5` stops.
 
+### When the program crashes
+
+It stops by itself where the error happened, without a breakpoint: an exception that nothing catches in Python or C++, an access to forbidden memory or a division by zero in C, a `panic!` in Rust, an error in Rythme. The reason is written at the end of the line and at the top of the panel, and you can look at the variables.
+
+In Python and C++, tick *Also stop on the errors the program catches* to see each error as soon as it is thrown. It takes effect at once, even while the program runs; with GDB, VYRON pauses it for a moment to do so, then lets it go on.
+
+### Give arguments to the program
+
+Type them in the *Arguments of…* field of the *Debug* panel, before `F5`. VYRON remembers them for each program of each project, in its own files and not in your project: do not put a password there.
+
+- An argument with spaces goes between quotes: `--name "Nora Petit"` or `--name 'Nora Petit'`.
+- A `\` stays a `\`, as in `C:\shop\prices.csv`. Write `\"` to give a quote to the program. Between quotes, double the `\` at the end: `"C:\my prices\\"`.
+- Everything else arrives as it is: `*`, `$HOME` and `~` are not replaced. It is the same on Linux, macOS and Windows.
+
+### Python
+
+VYRON runs your program with the environment of the project (`.venv`, `venv` or `env`, beside the file or higher in the project), otherwise with the Python of the computer. The debugger, `debugpy`, can be installed in either; if it is missing, VYRON gives the command to type. If the environment no longer starts, for example after an update of Python, it tells you and gives the command that makes it again.
+
+The other Python programs that yours starts run normally, without stopping at the breakpoints.
+
 ## Tests
 
 *Understand › Test Radar* (`Ctrl+Alt+Q`) runs the tests and keeps their history: the test that just broke, the flaky ones, the slowest.

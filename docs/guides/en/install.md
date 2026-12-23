@@ -6,7 +6,7 @@ VYRON runs on Linux (x86_64 and ARM), Windows and macOS (Apple silicon and Intel
 
 ## Get it
 
-Releases are on the [releases page](https://github.com/maxlestage/VYRON/releases), with their notes and a `SHA256SUMS` file. Between releases, each run of the `CI` workflow on GitHub carries the same files, under Artifacts.
+Releases will be on the [releases page](https://github.com/maxlestage/VYRON/releases), with their notes and a `SHA256SUMS` file; the first one is not out yet. Meanwhile, each run of the `CI` workflow on GitHub carries the same files, under Artifacts. The names of these trial packages also hold their commit, the exact state of the code: `vyron_0.1.0-abc1234_amd64.deb`.
 
 | System | File | How |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ The list of files of a version is signed with the key of VYRON and each file is 
 
 This list expires a year after it is signed: a version whose list expired is not offered; download VYRON from its website then.
 
-A newer package can also be installed by hand, the same way as the first. `vyron --version` says which one you have. To remove it: `sudo apt remove vyron`, `sudo dnf remove vyron`, Settings › Apps on Windows, or the bin on macOS.
+A newer package can also be installed by hand, the same way as the first. *Help › About VYRON*, or `vyron --version`, says which one you have: the version, the commit and its date. To remove it: `sudo apt remove vyron`, `sudo dnf remove vyron`, Settings › Apps on Windows, or the bin on macOS.
 
 Your settings stay in your settings folder (`~/.config/vyron` on Linux, `~/Library/Application Support/dev.vyron.VYRON` on macOS).
 

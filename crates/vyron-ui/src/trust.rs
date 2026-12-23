@@ -475,7 +475,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         for (file, text) in files {
-            std::fs::write(dir.join(file), text).unwrap();
+            let file = dir.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
         }
         let mut wb = Workbench::new(Options {
             trust_folders: true,
@@ -591,6 +593,40 @@ mod tests {
         wb.run(CommandId::StartDebugging);
         refused(&mut wb);
         assert!(wb.running.debug.run.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The Python of an environment is a program of the project: even to
+    /// ask it whether it has debugpy starts it.
+    #[cfg(unix)]
+    #[test]
+    fn the_environment_of_a_project_waits_for_the_folder_to_be_trusted() {
+        use std::os::unix::fs::PermissionsExt;
+        let (mut wb, dir) = stranger(
+            "debug-venv",
+            &[
+                ("a.py", "x = 1\n"),
+                (".venv/bin/python", "#!/bin/sh\ntouch \"$0.ran\"\nexit 3\n"),
+            ],
+        );
+        let python = dir.join(".venv/bin/python");
+        std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let ran = dir.join(".venv/bin/python.ran");
+        let _ = wb.repaint.set(egui::Context::default());
+        wb.run(CommandId::StartDebugging);
+        refused(&mut wb);
+        // What a frame of the window does.
+        wb.debug_poll();
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(!ran.exists(), "nothing of the project ran");
+        wb.trust_folder();
+        wb.run(CommandId::StartDebugging);
+        let start = std::time::Instant::now();
+        while !ran.exists() {
+            assert!(start.elapsed().as_secs() < 20, "it is used once trusted");
+            wb.debug_poll();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

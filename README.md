@@ -4,15 +4,17 @@
 
 ![The VYRON logo](assets/icons/vyron-128.png)
 
-**VYRON** is a code editor written in Rust, for Linux, Windows and macOS. It helps you write, run and understand code, needs no other program, and keeps your work on your computer.
+**VYRON** is a code editor written in Rust, for Linux, Windows and macOS. It helps you write, run and understand code, depends on no other editor, and keeps your work on your computer.
 
-**Site:** https://maxlestage.github.io/VYRON/ · **Download:** [the releases](https://github.com/maxlestage/VYRON/releases), then [install it](docs/guides/en/install.md)
+**Site:** https://maxlestage.github.io/VYRON/ · **Try it:** [install a test build](docs/guides/en/install.md)
+
+VYRON already works, but no official release is out yet: every change makes a test build. The [roadmap](docs/feuille-de-route-4.0.md) (in French) has ten phases; the first one, phase 0, is in progress: finishing what is started and fixing the known defects.
 
 ## What it does
 
 - **Tools that read your project**: its health right on the welcome screen and day after day, hot spots, who knows what, dependencies, databases, security. [Understand a project](docs/guides/en/understand-a-project.md)
-- **An editor of its own**, fast on big files: several carets, folding, a split view, 70 languages coloured, 35 themes. [Edit code](docs/guides/en/edit.md)
-- **Language servers and a debugger** for some sixty languages, installed when you ask. [Languages](docs/guides/en/languages.md), [run and debug](docs/guides/en/run-and-debug.md)
+- **An editor of its own**, fast on big files: several carets, folding, a split view, 76 languages coloured, 35 themes. [Edit code](docs/guides/en/edit.md)
+- **Language servers** for some sixty languages, installed when you ask, **and a debugger** for Rust, C, C++, Python and Rythme. [Languages](docs/guides/en/languages.md), [run and debug](docs/guides/en/run-and-debug.md)
 - **Git in the editor**: changes in the margin, staging a single change, history, rebase, conflicts. An online project is chosen in the list of yours (GitHub, GitLab, Gitea, Forgejo) or opens from its address, and is published without cloning it. [Git](docs/guides/en/git.md)
 - **AI of your choice**, free, local or paid, and an agent that proves its fixes with the tests. [AI](docs/guides/en/ai.md)
 - **Help everywhere**: `F1` opens the guide inside VYRON, in French, English or Spanish.

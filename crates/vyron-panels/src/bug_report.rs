@@ -137,7 +137,7 @@ pub fn crash_excerpt(report: &str) -> String {
 /// The version and the system.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Facts {
-    /// The version of VYRON.
+    /// The version of VYRON, with its commit.
     pub version: String,
     /// The system (`linux`, `macos`, `windows`).
     pub os: String,
@@ -149,7 +149,7 @@ impl Facts {
     /// Those of this program.
     pub fn here() -> Facts {
         Facts {
-            version: vyron_core::VERSION.to_owned(),
+            version: vyron_core::origin::version(),
             os: std::env::consts::OS.to_owned(),
             arch: std::env::consts::ARCH.to_owned(),
         }

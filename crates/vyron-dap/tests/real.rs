@@ -1,10 +1,11 @@
 //! Sessions with the real debuggers of the machine. Ignored by default:
 //! `cargo test -p vyron-dap --test real -- --ignored`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vyron_core::Language;
 use vyron_dap::adapters::{self, Kind};
+use vyron_dap::faults::{self, Cause, Fault};
 use vyron_dap::{Incoming, Session, Value, json};
 
 /// Waits for an event, or the answer to a request, keeping the rest.
@@ -55,6 +56,38 @@ fn event(session: &mut Session, seen: &mut Vec<Incoming>, name: &str) -> Value {
     }
 }
 
+/// The end of the configuration, and `launch` when it was not asked yet,
+/// in the order of VYRON (see `Kind::configures_first`), for a debugger that
+/// can do `able`. Gives the number of `launch`; the answers are all there
+/// but that one.
+fn configured(
+    session: &mut Session,
+    seen: &mut Vec<Incoming>,
+    kind: Kind,
+    able: &Value,
+    launch: &Value,
+    launched: Option<i64>,
+) -> i64 {
+    if !kind.configures_first(able) {
+        let launched = launched.unwrap_or_else(|| session.request("launch", launch.clone()));
+        let done = session.request("configurationDone", json!({}));
+        answer(session, seen, done);
+        return launched;
+    }
+    let done = session.request("configurationDone", json!({}));
+    let heard = wait_for(
+        session,
+        seen,
+        |m| matches!(m, Incoming::Response { request_seq, .. } if *request_seq == done),
+    );
+    let launched = session.request("launch", launch.clone());
+    if let Incoming::Response { result: Err(_), .. } = heard {
+        let done = session.request("configurationDone", json!({}));
+        answer(session, seen, done);
+    }
+    launched
+}
+
 #[test]
 #[ignore = "needs a C compiler and lldb-dap or gdb"]
 fn a_c_program_stops_at_a_breakpoint_and_shows_its_variables() {
@@ -64,16 +97,23 @@ fn a_c_program_stops_at_a_breakpoint_and_shows_its_variables() {
 #[test]
 #[ignore = "needs a C compiler and gdb 14 or later"]
 fn gdb_does_the_same() {
-    let Some(program) = vyron_core::process::which("gdb") else {
-        eprintln!("no gdb here");
+    let Some(gdb) = gdb() else {
         return;
     };
-    let gdb = adapters::Adapter {
+    debug_c(Some(gdb), "gdb");
+}
+
+/// GDB, when it is here: VYRON takes lldb-dap first.
+fn gdb() -> Option<adapters::Adapter> {
+    let Some(program) = vyron_core::process::which("gdb") else {
+        eprintln!("no gdb here");
+        return None;
+    };
+    Some(adapters::Adapter {
         kind: Kind::Gdb,
         program,
         args: vec!["--interpreter=dap".into(), "-q".into()],
-    };
-    debug_c(Some(gdb), "gdb");
+    })
 }
 
 /// Debugs a small C program, with a given debugger or the first found.
@@ -91,13 +131,14 @@ fn debug_c(adapter: Option<adapters::Adapter>, name: &str) {
         &file,
         Language::C,
         Some(&dir),
+        &[],
         &mut |l| said.push(l),
         &Default::default(),
     )
     .unwrap_or_else(|p| panic!("{p:?}"));
     if let Some(adapter) = adapter {
         let program = plan.launch["program"].as_str().unwrap().to_owned();
-        plan.launch = adapters::launch_arguments(adapter.kind, Path::new(&program), &plan.cwd);
+        plan.launch = adapters::launch_arguments(adapter.kind, Path::new(&program), &[], &plan.cwd);
         plan.adapter = adapter;
     }
     stops_and_shows_total(plan, &file, 8);
@@ -119,6 +160,7 @@ fn a_rythme_program_stops_at_a_breakpoint_and_shows_its_variables() {
         &file,
         Language::Rythme,
         Some(&dir),
+        &[],
         &mut |_| {},
         &Default::default(),
     )
@@ -138,7 +180,7 @@ fn stops_and_shows_total(plan: adapters::Plan, file: &Path, line: usize) {
         "initialize",
         adapters::initialize_arguments(plan.adapter.kind, "en"),
     );
-    answer(&mut session, &mut seen, init);
+    let able = answer(&mut session, &mut seen, init);
     let kind = plan.adapter.kind;
     let launch = (!kind.launches_last()).then(|| session.request("launch", plan.launch.clone()));
     event(&mut session, &mut seen, "initialized");
@@ -155,12 +197,7 @@ fn stops_and_shows_total(plan: adapters::Plan, file: &Path, line: usize) {
         Some(1),
         "{set}"
     );
-    // As VYRON does: GDB is asked to launch once the breakpoints are set,
-    // and before `configurationDone`, which GDB 16 and later refuse before
-    // `launch` (and answer `launch` only once the configuration is done).
-    let launch = launch.unwrap_or_else(|| session.request("launch", plan.launch.clone()));
-    let done = session.request("configurationDone", json!({}));
-    answer(&mut session, &mut seen, done);
+    let launch = configured(&mut session, &mut seen, kind, &able, &plan.launch, launch);
     answer(&mut session, &mut seen, launch);
 
     let stopped = event(&mut session, &mut seen, "stopped");
@@ -201,4 +238,423 @@ fn stops_and_shows_total(plan: adapters::Plan, file: &Path, line: usize) {
     answer(&mut session, &mut seen, go);
     let exited = event(&mut session, &mut seen, "exited");
     assert_eq!(exited["exitCode"], 0);
+}
+
+/// The arguments given to the programs that stop on an error: a space,
+/// quotes, a backslash at the end, nothing, and what a shell would replace.
+const TYPED: &str = r#""Nora Petit" 'say "hi"' C:\shop\ "" $HOME *"#;
+
+/// What a program that writes each of them on a line writes.
+const GIVEN: [&str; 6] = [
+    "[Nora Petit]",
+    "[say \"hi\"]",
+    r"[C:\shop\]",
+    "[]",
+    "[$HOME]",
+    "[*]",
+];
+
+/// A folder with one program in it, its file and its folder.
+fn program(name: &str, file: &str, text: &str) -> (PathBuf, PathBuf) {
+    let dir = std::env::temp_dir().join(format!("vyron-dap-error-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = std::fs::canonicalize(&dir).unwrap();
+    let file = dir.join(file);
+    std::fs::write(&file, text).unwrap();
+    (dir, file)
+}
+
+/// Gets a program ready with the arguments of `TYPED`.
+fn ready(dir: &Path, file: &Path, adapter: Option<adapters::Adapter>) -> adapters::Plan {
+    let args = vyron_dap::arguments::split(TYPED).unwrap();
+    let mut plan = adapters::prepare(
+        file,
+        Language::from_path(file),
+        Some(dir),
+        &args,
+        &mut |l| eprintln!("{l}"),
+        &Default::default(),
+    )
+    .unwrap_or_else(|p| panic!("{p:?}"));
+    if let Some(adapter) = adapter {
+        let program = plan.launch["program"].as_str().unwrap().to_owned();
+        plan.launch =
+            adapters::launch_arguments(adapter.kind, Path::new(&program), &args, &plan.cwd);
+        plan.adapter = adapter;
+    }
+    plan
+}
+
+/// A session where VYRON asks to stop at the errors, as it does in its
+/// window, up to the end of the configuration.
+struct Errors {
+    session: Session,
+    seen: Vec<Incoming>,
+    kind: Kind,
+    /// What the program and the debugger wrote.
+    wrote: String,
+}
+
+impl Errors {
+    fn start(plan: adapters::Plan, language: Language, every: bool) -> Errors {
+        eprintln!("debugger: {:?}", plan.adapter);
+        let kind = plan.adapter.kind;
+        let mut session =
+            Session::start(&plan.adapter.program, &plan.adapter.args, &plan.cwd, || {}).unwrap();
+        let mut seen = Vec::new();
+        let init = session.request("initialize", adapters::initialize_arguments(kind, "en"));
+        let able = answer(&mut session, &mut seen, init);
+        let launch =
+            (!kind.launches_last()).then(|| session.request("launch", plan.launch.clone()));
+        event(&mut session, &mut seen, "initialized");
+        let functions: Vec<Value> = faults::functions(language)
+            .iter()
+            .map(|f| json!({ "name": f }))
+            .collect();
+        if !functions.is_empty() {
+            session.request(
+                "setFunctionBreakpoints",
+                json!({ "breakpoints": functions }),
+            );
+        }
+        if let Some(asked) = faults::exception_breakpoints(&able, every) {
+            session.request("setExceptionBreakpoints", asked);
+        }
+        configured(&mut session, &mut seen, kind, &able, &plan.launch, launch);
+        Errors {
+            session,
+            seen,
+            kind,
+            wrote: String::new(),
+        }
+    }
+
+    /// The error of the next stop, and the line of `file` it is told at.
+    fn next(&mut self, file: &Path) -> (Fault, i64) {
+        let Errors { session, seen, .. } = self;
+        let stopped = event(session, seen, "stopped");
+        let thread = stopped["threadId"].as_i64().unwrap_or(1);
+        let trace = session.request("stackTrace", json!({ "threadId": thread, "levels": 64 }));
+        let trace = answer(session, seen, trace);
+        let frames = trace["stackFrames"].as_array().unwrap();
+        let mut fault = faults::of_stop(self.kind, &stopped)
+            .or_else(|| faults::of_function(frames[0]["name"].as_str()?))
+            .unwrap_or_else(|| panic!("not an error: {stopped} {trace}"));
+        if self.kind == Kind::Gdb && fault.cause == Cause::Other {
+            let number = session.request(
+                "evaluate",
+                json!({ "expression": faults::SIGNAL_NUMBER, "frameId": frames[0]["id"],
+                    "context": self.kind.console_context() }),
+            );
+            let number = answer(session, seen, number);
+            fault = faults::of_signal(number["result"].as_str().unwrap()).unwrap();
+        }
+        let line = frames
+            .iter()
+            .find(|f| {
+                f["source"]["path"]
+                    .as_str()
+                    .is_some_and(|p| Path::new(p) == file)
+            })
+            .unwrap_or_else(|| panic!("no line of {}: {trace}", file.display()))["line"]
+            .as_i64()
+            .unwrap();
+        // What was written may come after the stop.
+        let wait = Instant::now() + Duration::from_millis(500);
+        while let Some(left) = wait.checked_duration_since(Instant::now()) {
+            seen.extend(session.wait(left));
+        }
+        self.read();
+        (fault, line)
+    }
+
+    /// Takes what was written out of what came.
+    fn read(&mut self) {
+        self.seen.retain(|m| match m {
+            Incoming::Event { event, body } if event == "output" => {
+                // debugpy tells its version there, not the person.
+                if body["category"] != "telemetry" {
+                    self.wrote += body["output"].as_str().unwrap_or_default();
+                }
+                false
+            }
+            _ => true,
+        });
+    }
+
+    /// The program was given the arguments as they were typed.
+    fn was_given_all(&self) {
+        let lines: Vec<&str> = self.wrote.lines().map(str::trim_end).collect();
+        for given in GIVEN {
+            assert!(lines.contains(&given), "{given} not in {:?}", self.wrote);
+        }
+    }
+
+    fn goes_on(&mut self) {
+        self.session.request("continue", json!({ "threadId": 1 }));
+    }
+}
+
+const PYTHON: &str = "import sys\n\n\ndef price(text):\n    return int(text)\n\n\nfor given in sys.argv[1:]:\n    print(f\"[{given}]\")\nprint(\"prefix\", sys.prefix)\ntry:\n    price(\"none\")\nexcept ValueError:\n    print(\"caught\")\nprice(sys.argv[1])\n";
+
+#[test]
+#[ignore = "needs Python with debugpy"]
+fn a_python_program_stops_on_the_error_nothing_catches() {
+    let (dir, file) = program("python", "price.py", PYTHON);
+    let mut run = Errors::start(ready(&dir, &file, None), Language::Python, false);
+    let (fault, line) = run.next(&file);
+    assert_eq!(
+        fault.said,
+        "ValueError: invalid literal for int() with base 10: 'Nora Petit'"
+    );
+    assert_eq!(line, 5);
+    assert!(run.wrote.contains("caught"), "{}", run.wrote);
+    run.was_given_all();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore = "needs Python with debugpy"]
+fn a_python_program_stops_on_each_error_when_asked() {
+    let (dir, file) = program("python-each", "price.py", PYTHON);
+    let mut run = Errors::start(ready(&dir, &file, None), Language::Python, true);
+    let (fault, line) = run.next(&file);
+    assert_eq!(
+        fault.said,
+        "ValueError: invalid literal for int() with base 10: 'none'"
+    );
+    assert_eq!(line, 5);
+    assert!(!run.wrote.contains("caught"), "{}", run.wrote);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The error of a program it started names a signal: it is told as it is.
+#[test]
+#[ignore = "needs Python with debugpy, on Linux or macOS"]
+fn a_python_error_that_names_a_signal_is_told_as_it_is() {
+    let (dir, file) = program(
+        "python-signal",
+        "shop.py",
+        "import subprocess\n\nsubprocess.run([\"sh\", \"-c\", \"kill -SEGV $$\"], check=True)\n",
+    );
+    let mut run = Errors::start(ready(&dir, &file, None), Language::Python, false);
+    let (fault, line) = run.next(&file);
+    assert_eq!((fault.cause, line), (Cause::Other, 3), "{fault:?}");
+    assert!(
+        fault.said.starts_with("CalledProcessError: Command") && fault.said.contains("SIGSEGV"),
+        "{fault:?}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The files of the project are not the modules of Python: the debugger
+/// took them for those, and did not start.
+#[test]
+#[ignore = "needs Python with debugpy"]
+fn a_project_with_a_file_named_as_a_module_of_python_is_debugged() {
+    let (dir, file) = program(
+        "python-names",
+        "price.py",
+        "print(\"started\")\nint(\"none\")\n",
+    );
+    std::fs::write(dir.join("random.py"), "price = 3\n").unwrap();
+    std::fs::write(dir.join("sysconfig.py"), "raise SystemExit(9)\n").unwrap();
+    let mut run = Errors::start(ready(&dir, &file, None), Language::Python, false);
+    let (fault, line) = run.next(&file);
+    assert!(fault.said.starts_with("ValueError"), "{fault:?}");
+    assert_eq!(line, 2);
+    assert!(run.wrote.contains("started"), "{}", run.wrote);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The environment of the project runs the program, even without debugpy
+/// in it: that of the computer is used.
+#[test]
+#[ignore = "needs Python with debugpy"]
+fn a_python_program_runs_in_the_environment_of_its_project() {
+    let (dir, file) = program("python-environment", "price.py", PYTHON);
+    let python = vyron_core::python::of_computer().unwrap();
+    let made = std::process::Command::new(python)
+        .args(["-m", "venv", "--without-pip", ".venv"])
+        .current_dir(&dir)
+        .status()
+        .unwrap();
+    assert!(made.success());
+    let mut run = Errors::start(ready(&dir, &file, None), Language::Python, false);
+    run.next(&file);
+    let own = format!("prefix {}", dir.join(".venv").display());
+    assert!(run.wrote.contains(&own), "{own} not in {}", run.wrote);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// debugpy holds each Python the program starts, until it is debugged too:
+/// the program waited for ever.
+#[test]
+#[ignore = "needs Python with debugpy"]
+fn a_python_program_that_starts_another_ends() {
+    let (dir, file) = program(
+        "python-other",
+        "two.py",
+        "import subprocess\nimport sys\n\nsubprocess.run([sys.executable, \"-c\", \"pass\"], check=True)\nprint(\"both ended\")\n",
+    );
+    let mut run = Errors::start(ready(&dir, &file, None), Language::Python, false);
+    let exited = event(&mut run.session, &mut run.seen, "exited");
+    assert_eq!(exited["exitCode"], 0);
+    run.read();
+    assert!(run.wrote.contains("both ended"), "{}", run.wrote);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+const CPP: &str = "#include <iostream>\n#include <stdexcept>\n#include <vector>\n\nint price(const std::vector<int>& shelf, int at) {\n    return shelf.at(at);\n}\n\nint main(int count, char** given) {\n    for (int i = 1; i < count; i++) std::cout << \"[\" << given[i] << \"]\" << std::endl;\n    try {\n        throw std::runtime_error(\"none\");\n    } catch (const std::exception&) {\n        std::cout << \"caught\" << std::endl;\n    }\n    return price({1, 2}, 9);\n}\n";
+
+/// Stops at the exception nothing catches, then, asked again, at each.
+fn debug_cpp(adapter: Option<adapters::Adapter>, name: &str) {
+    let (dir, file) = program(name, "price.cpp", CPP);
+    let mut run = Errors::start(ready(&dir, &file, adapter.clone()), Language::Cpp, false);
+    let (fault, line) = run.next(&file);
+    assert_eq!((fault.cause, line), (Cause::Abort, 6), "{fault:?}");
+    let written = faults::written(run.wrote.lines()).unwrap();
+    assert!(written.contains("out_of_range"), "{written}");
+    assert!(run.wrote.contains("caught"), "{}", run.wrote);
+    run.was_given_all();
+    drop(run);
+
+    let mut run = Errors::start(ready(&dir, &file, adapter), Language::Cpp, true);
+    let (fault, line) = run.next(&file);
+    assert_eq!((fault.cause, line), (Cause::Thrown, 12), "{fault:?}");
+    assert!(!run.wrote.contains("caught"), "{}", run.wrote);
+    run.goes_on();
+    let (fault, line) = run.next(&file);
+    assert_eq!((fault.cause, line), (Cause::Thrown, 6), "{fault:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore = "needs a C++ compiler and lldb-dap or gdb"]
+fn a_cpp_program_stops_on_its_exceptions() {
+    debug_cpp(None, "cpp");
+}
+
+#[test]
+#[ignore = "needs a C++ compiler and gdb 14 or later"]
+fn a_cpp_program_stops_on_its_exceptions_with_gdb() {
+    if let Some(gdb) = gdb() {
+        debug_cpp(Some(gdb), "cpp-gdb");
+    }
+}
+
+/// A program that runs on: GDB answers all that is asked before it stops,
+/// and once it is paused, hears which errors to stop at.
+#[test]
+#[ignore = "needs a C++ compiler and gdb 14 or later"]
+fn gdb_is_told_things_while_the_program_runs() {
+    let Some(gdb) = gdb() else {
+        return;
+    };
+    let text = "#include <chrono>\n#include <stdexcept>\n#include <thread>\n\nint main() {\n    for (int i = 0; i < 600; i++) {\n        try {\n            throw std::runtime_error(\"none\");\n        } catch (const std::exception&) {\n        }\n        std::this_thread::sleep_for(std::chrono::milliseconds(50));\n    }\n}\n";
+    // The answer that got lost was only lost now and then.
+    for i in 0..5 {
+        let (dir, file) = program(&format!("cpp-gdb-runs-{i}"), "runs.cpp", text);
+        let plan = ready(&dir, &file, Some(gdb.clone()));
+        let mut run = Errors::start(plan, Language::Cpp, false);
+        let Errors { session, seen, .. } = &mut run;
+        let thread = event(session, seen, "thread")["threadId"].clone();
+        std::thread::sleep(Duration::from_millis(200));
+        let pause = session.request("pause", json!({ "threadId": thread }));
+        answer(session, seen, pause);
+        let stopped = event(session, seen, "stopped");
+        assert_eq!(faults::reason(Kind::Gdb, &stopped), "pause");
+        let every = session.request("setExceptionBreakpoints", json!({ "filters": ["throw"] }));
+        answer(session, seen, every);
+        let go = session.request("continue", json!({ "threadId": thread }));
+        answer(session, seen, go);
+        let (fault, line) = run.next(&file);
+        assert_eq!((fault.cause, line), (Cause::Thrown, 8), "{fault:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Two crashes of C: forbidden memory, a division by zero.
+fn debug_crash(adapter: Option<adapters::Adapter>, name: &str) {
+    let text = "#include <stdio.h>\n\nint main(int count, char** given) {\n    int* none = NULL;\n    if (count == 7) return *none;\n    return count / (count - 1);\n}\n";
+    let (dir, file) = program(name, "crash.c", text);
+    let mut plan = ready(&dir, &file, adapter);
+    let mut run = Errors::start(plan.clone(), Language::C, false);
+    let (fault, line) = run.next(&file);
+    assert_eq!((fault.cause, line), (Cause::Memory, 5), "{fault:?}");
+    assert_eq!(fault.said, "SIGSEGV");
+    // On an Arm, a division by zero gives zero.
+    if cfg!(target_arch = "x86_64") {
+        plan.launch["args"] = json!([]);
+        let (fault, line) = Errors::start(plan, Language::C, false).next(&file);
+        assert_eq!((fault.cause, line), (Cause::Arithmetic, 6), "{fault:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore = "needs a C compiler and lldb-dap or gdb, on Linux"]
+fn a_c_program_stops_where_it_crashes() {
+    debug_crash(None, "c");
+}
+
+#[test]
+#[ignore = "needs a C compiler and gdb 14 or later, on Linux"]
+fn a_c_program_stops_where_it_crashes_with_gdb() {
+    if let Some(gdb) = gdb() {
+        debug_crash(Some(gdb), "c-gdb");
+    }
+}
+
+/// A panic of Rust is not a signal: it ends the program by itself.
+fn debug_panic(adapter: Option<adapters::Adapter>, name: &str) {
+    let (dir, _) = program(
+        name,
+        "Cargo.toml",
+        "[package]\nname = \"price\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n",
+    );
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let file = dir.join("src/main.rs");
+    std::fs::write(
+        &file,
+        "fn price(shelf: &[i32], at: usize) -> i32 {\n    shelf[at]\n}\n\nfn main() {\n    for given in std::env::args().skip(1) {\n        println!(\"[{given}]\");\n    }\n    println!(\"{}\", price(&[1, 2], std::env::args().count()));\n}\n",
+    )
+    .unwrap();
+    let mut run = Errors::start(ready(&dir, &file, adapter), Language::Rust, false);
+    let (fault, line) = run.next(&file);
+    assert_eq!((fault.cause, line), (Cause::Panic, 2), "{fault:?}");
+    assert_eq!(
+        faults::written(run.wrote.lines()).as_deref(),
+        Some("index out of bounds: the len is 2 but the index is 7")
+    );
+    run.was_given_all();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore = "needs lldb-dap or gdb"]
+fn a_rust_program_stops_where_it_panics() {
+    debug_panic(None, "rust");
+}
+
+#[test]
+#[ignore = "needs gdb 14 or later"]
+fn a_rust_program_stops_where_it_panics_with_gdb() {
+    if let Some(gdb) = gdb() {
+        debug_panic(Some(gdb), "rust-gdb");
+    }
+}
+
+#[test]
+#[ignore = "needs Rythme"]
+fn a_rythme_program_stops_on_its_error() {
+    let text = "fn price(shelf, at)\n  shelf[at]\nend\n\nprint(args())\nprint(price([1 2], len(args())))\n";
+    let (dir, file) = program("rythme", "price.ry", text);
+    let mut run = Errors::start(ready(&dir, &file, None), Language::Rythme, false);
+    let (fault, line) = run.next(&file);
+    assert_eq!(line, 2);
+    assert!(fault.said.contains("out of range"), "{fault:?}");
+    assert!(run.wrote.contains("\"Nora Petit\""), "{}", run.wrote);
+    let _ = std::fs::remove_dir_all(&dir);
 }

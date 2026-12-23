@@ -181,6 +181,44 @@ fn the_palette_puts_the_commands_used_lately_first() {
     assert!(saved.contains("view.toggle_theme"), "{saved}");
 }
 
+/// The caret is still in the field: nothing else says the typing is over.
+#[test]
+fn the_arguments_being_typed_are_kept_when_vyron_closes() {
+    let dir = temp("debug-arguments");
+    let paths = Paths::under(&dir.join("vyron"), &dir.join("vyron"));
+    std::fs::create_dir_all(dir.join("shop")).unwrap();
+    let file = dir.join("shop").join("main.py");
+    std::fs::write(&file, "print(1)\n").unwrap();
+    let open = || {
+        let mut h = harness(
+            Options {
+                paths: Some(paths.clone()),
+                files: vec![file.clone()],
+                ..Options::default()
+            },
+            vec![],
+        );
+        settle(&mut h);
+        h.state_mut().run(CommandId::ShowDebugger);
+        h.run();
+        h
+    };
+    let mut h = open();
+    let field = egui::Id::unique("vyron-debug-arguments");
+    h.ctx.memory_mut(|m| m.request_focus(field));
+    h.run();
+    h.event(Event::Text("--port 8080".into()));
+    h.run();
+    h.state_mut().quit();
+    h.run();
+    assert!(h.state().is_closing());
+    drop(h);
+    let h = open();
+    assert!(h.query_all_by_value("--port 8080").next().is_some());
+    drop(h);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn panels_toggle_and_are_remembered() {
     let config = temp("config");
@@ -513,6 +551,40 @@ fn a_bug_report_shows_what_it_sends_and_opens_github() {
     assert!(!h.state().app.bug_report.open);
     let said = &h.state().message().expect("a message").text;
     assert!(said.contains("open in your browser"), "{said}");
+}
+
+#[test]
+fn the_about_window_says_which_commit_it_is_and_copies_it() {
+    vyron_core::origin::set(vyron_core::origin::Origin {
+        commit: "0123456789abcdef0123456789abcdef01234567",
+        date: "2026-12-23",
+        local: false,
+    });
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::About);
+    h.run();
+    h.get_by_label("Commit 0123456 of 2026-12-23");
+    h.get_by_label_contains("Copy the version").click();
+    h.step();
+    let copied = h
+        .output()
+        .platform_output
+        .commands
+        .iter()
+        .find_map(|c| match c {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        })
+        .expect("copied");
+    let version = vyron_core::VERSION;
+    let start = format!("VYRON {version} (0123456, 2026-12-23) · ");
+    assert!(copied.starts_with(&start), "{copied}");
+    // The bug report says it too, without being asked.
+    h.state_mut().run(CommandId::ReportBug);
+    h.run();
+    let body = h.state().app.bug_report.report().body;
+    let line = format!("**VYRON** {version} (0123456, 2026-12-23) · ");
+    assert!(body.contains(&line), "{body}");
 }
 
 /// The titles of the menus of the title bar, in French.

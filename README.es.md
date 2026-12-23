@@ -4,15 +4,17 @@
 
 ![El logotipo de VYRON](assets/icons/vyron-128.png)
 
-**VYRON** es un editor de código escrito en Rust, para Linux, Windows y macOS. Te ayuda a escribir, ejecutar y entender el código, no necesita ningún otro programa y guarda tu trabajo en tu ordenador.
+**VYRON** es un editor de código escrito en Rust, para Linux, Windows y macOS. Te ayuda a escribir, ejecutar y entender el código, no depende de ningún otro editor y guarda tu trabajo en tu ordenador.
 
-**Sitio:** https://maxlestage.github.io/VYRON/ · **Descarga:** [las versiones publicadas](https://github.com/maxlestage/VYRON/releases), y luego [instálalo](docs/guides/es/install.md)
+**Sitio:** https://maxlestage.github.io/VYRON/ · **Pruébalo:** [instala una versión de prueba](docs/guides/es/install.md)
+
+VYRON ya se usa, pero todavía no hay ninguna versión oficial publicada: cada cambio da una versión de prueba. La [hoja de ruta](docs/feuille-de-route-4.0.md) (en francés) cuenta diez fases; la primera, la fase 0, está en curso: acabar lo empezado y corregir los defectos conocidos.
 
 ## Lo que hace
 
 - **Herramientas que leen tu proyecto**: su salud desde la pantalla de inicio y día a día, sus puntos calientes, quién sabe qué, las dependencias, las bases de datos, la seguridad. [Entender un proyecto](docs/guides/es/understand-a-project.md)
-- **Un editor propio**, rápido con archivos grandes: varios cursores, plegado, vista dividida, 70 lenguajes coloreados, 35 temas. [Editar el código](docs/guides/es/edit.md)
-- **Servidores de lenguaje y un depurador** para unos sesenta lenguajes, instalados cuando lo pides. [Lenguajes](docs/guides/es/languages.md), [ejecutar y depurar](docs/guides/es/run-and-debug.md)
+- **Un editor propio**, rápido con archivos grandes: varios cursores, plegado, vista dividida, 76 lenguajes coloreados, 35 temas. [Editar el código](docs/guides/es/edit.md)
+- **Servidores de lenguaje** para unos sesenta lenguajes, instalados cuando lo pides, **y un depurador** para Rust, C, C++, Python y Rythme. [Lenguajes](docs/guides/es/languages.md), [ejecutar y depurar](docs/guides/es/run-and-debug.md)
 - **Git en el editor**: los cambios en el margen, un solo cambio preparado, el historial, el rebase, los conflictos. Un proyecto en línea se elige en la lista de los tuyos (GitHub, GitLab, Gitea, Forgejo) o se abre con su dirección, y se publica sin clonarlo. [Git](docs/guides/es/git.md)
 - **La IA que elijas**, gratuita, local o de pago, y un agente que prueba sus correcciones con los tests. [IA](docs/guides/es/ai.md)
 - **Ayuda en todas partes**: `F1` abre la guía dentro de VYRON, en francés, inglés o español.

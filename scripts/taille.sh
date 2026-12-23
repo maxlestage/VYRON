@@ -5,7 +5,7 @@
 #   scripts/taille.sh packages
 #
 # where `packages` holds a folder per package, as the CI makes them
-# (packages/vyron-linux-x86_64/vyron). Prints each one (and adds it to the
+# (packages/vyron-0.1.0-abc1234-linux-x86_64/vyron). Prints each one (and adds it to the
 # summary of the CI job), and fails when a program is more than 3 % bigger.
 # A package that is not there was not built: said, and passed over.
 set -euo pipefail
@@ -18,9 +18,11 @@ failed=0
 
 while read -r name known; do
   case "$name" in '' | '#'*) continue ;; esac
-  program="$packages/vyron-$name/vyron"
-  [ -f "$program" ] || program="$program.exe"
-  if [ ! -f "$program" ]; then
+  program=
+  for file in "$packages"/vyron-*"$name"/vyron "$packages"/vyron-*"$name"/vyron.exe; do
+    if [ -f "$file" ]; then program=$file; fi
+  done
+  if [ -z "$program" ]; then
     echo "$name: not built"
     continue
   fi

@@ -1,7 +1,7 @@
 //! Crash reports: when VYRON panics, a report is written in the log folder.
 //!
 //! [`install`] puts a panic hook in place at launch. Each panic writes a
-//! `crash-<milliseconds>.txt` file: the version, the system, the thread, the
+//! `crash-<milliseconds>.txt` file: the version, its commit, the system, the thread, the
 //! message, the place in the code and the backtrace. Nothing else is in it,
 //! no text of the documents. At the next launch, [`pending`] finds the
 //! newest report not read yet, and [`mark_read`] marks it read.
@@ -38,6 +38,7 @@ pub fn install(folder: PathBuf) {
 pub fn report(message: &str, place: &str, thread: &str, backtrace: &str) -> String {
     format!(
         "{} {} crash report\n\
+         Commit: {}\n\
          System: {} {}\n\
          Thread: {thread}\n\
          Message: {message}\n\
@@ -46,6 +47,7 @@ pub fn report(message: &str, place: &str, thread: &str, backtrace: &str) -> Stri
          Backtrace:\n{backtrace}\n",
         crate::NAME,
         crate::VERSION,
+        crate::origin::get().map_or("unknown".to_owned(), |o| o.to_string()),
         std::env::consts::OS,
         std::env::consts::ARCH,
     )

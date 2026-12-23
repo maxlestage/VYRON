@@ -1162,7 +1162,7 @@ button.mg-mark:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1
 .platform.yes .platform-state { color: var(--green) !important; background: rgba(62,240,160,.1); }
 .platform.no { border-style: dashed; }
 .platform.no .platform-icon { opacity: .45; filter: grayscale(1); }
-.platform.no .platform-state { color: var(--red) !important; background: rgba(255,92,122,.1); }
+.platform.no .platform-state { color: var(--muted) !important; background: rgba(255,255,255,.06); }
 
 /* ── Roadmap ───────────────────────────────────────────────────────── */
 
@@ -1676,8 +1676,8 @@ body { font-size: 17px; }
 .dl-state p { margin: 12px 0 16px; color: #b3bae0; }
 .dl-ring { position: relative; display: grid; place-items: center; width: 120px; height: 120px; }
 .dl-arc { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--pp) * 1%), rgba(255,255,255,.08) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 10px), #000 calc(100% - 9px)); mask: radial-gradient(farthest-side, transparent calc(100% - 10px), #000 calc(100% - 9px)); animation: dl-fill 2.2s .4s var(--ease) both; }
-/* Seven phases of ten done. */
-@keyframes dl-fill { from { --pp: 0; } to { --pp: 70; } }
+/* Up to the share of the criteria met, which the page gives (`--pp`). */
+@keyframes dl-fill { from { --pp: 0; } }
 .dl-ring strong { font: 800 1.5rem var(--mono); }
 .dl-split { margin-top: 50px; align-items: start; }
 .steps { display: grid; gap: 12px; margin-top: 18px; }
@@ -2081,7 +2081,6 @@ body { font-size: 17px; }
   .vt-line.l2, .vt-line.l3 { opacity: 1; }
   .viz-git path { stroke-dashoffset: 0; }
   .ex-spark path { stroke-dashoffset: 0; }
-  .dl-arc { --pp: 70; }
   .pb-seg.now .pb-fill { transform: scaleX(.4); }
   .section-title { background: none; color: var(--text); }
   .ph-scene span { opacity: .5; }

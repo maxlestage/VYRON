@@ -64,6 +64,7 @@ impl Lines<'_> {
                 !many && *at == lit.selection.head && !folds.is_hidden(caret_line)
             });
         let values = std::mem::take(&mut doc.view.inline_values);
+        let error = doc.view.inline_error.take();
         let pins = std::mem::take(&mut doc.pins.marks);
         let notes = Notes {
             language,
@@ -78,6 +79,7 @@ impl Lines<'_> {
             pins: &pins,
             marks: doc.view.marks.clone(),
             values: &values,
+            error: error.as_ref(),
             blame: doc.view.blame.clone(),
             ghost: ghost.is_some().then_some(caret_line),
         };
@@ -171,6 +173,7 @@ impl Lines<'_> {
         }
 
         doc.view.inline_values = values;
+        doc.view.inline_error = error;
         doc.pins.marks = pins;
 
         if let (Some((_, text)), Some(caret)) = (&ghost, caret_rect) {

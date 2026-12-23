@@ -14,6 +14,7 @@ pub mod ai_context;
 pub mod assist;
 pub mod bug_report;
 pub mod debug;
+pub mod debug_launch;
 pub mod extensions;
 pub mod git;
 pub mod git_history;

@@ -29,6 +29,26 @@ group = "run"   # build, test, run u other
 3. Cuando se detiene, el panel *Depuración* muestra las variables, la pila de llamadas y una consola; los valores también se escriben al final de las líneas.
 4. `F10`, `F11`, `Mayús+F11` pasan por encima, entran, salen; `F6` pausa, `Mayús+F5` detiene.
 
+### Cuando el programa falla
+
+Se detiene solo donde ocurrió el error, sin punto de interrupción: una excepción que nada captura en Python o C++, un acceso a memoria prohibida o una división entre cero en C, un `panic!` en Rust, un error en Rythme. El motivo se escribe al final de la línea y arriba en el panel, y puedes mirar las variables.
+
+En Python y C++, marca *Detenerse también en los errores que el programa captura* para ver cada error en cuanto se lanza. Actúa enseguida, incluso mientras el programa se ejecuta; con GDB, VYRON lo pausa un instante para ello y luego lo reanuda.
+
+### Dar argumentos al programa
+
+Escríbelos en el campo *Argumentos de…* del panel *Depuración*, antes de `F5`. VYRON los recuerda para cada programa de cada proyecto, en sus propios archivos y no en tu proyecto: no pongas ahí una contraseña.
+
+- Un argumento con espacios va entre comillas: `--nombre "Nora Petit"` o `--nombre 'Nora Petit'`.
+- Una `\` sigue siendo una `\`, como en `C:\tienda\precios.csv`. Escribe `\"` para dar una comilla al programa. Entre comillas, duplica la `\` del final: `"C:\mis precios\\"`.
+- Todo lo demás llega tal cual: `*`, `$HOME` y `~` no se sustituyen. Es igual en Linux, macOS y Windows.
+
+### Python
+
+VYRON ejecuta tu programa con el entorno del proyecto (`.venv`, `venv` o `env`, junto al archivo o más arriba en el proyecto), y si no con el Python del ordenador. El depurador, `debugpy`, puede estar instalado en uno u otro; si falta, VYRON da el comando que hay que escribir. Si el entorno ya no arranca, por ejemplo tras una actualización de Python, te lo dice y da el comando que lo rehace.
+
+Los otros programas de Python que inicia el tuyo se ejecutan normalmente, sin detenerse en los puntos de interrupción.
+
 ## Los tests
 
 *Entender › Test Radar* (`Ctrl+Alt+Q`) ejecuta los tests y guarda su historia: el test que acaba de romperse, los inestables, los más lentos.

@@ -29,6 +29,26 @@ group = "run"   # build, test, run ou other
 3. Quand il s'arrête, le panneau *Débogage* montre les variables, la pile d'appels et une console ; les valeurs s'écrivent aussi au bout des lignes.
 4. `F10`, `F11`, `Maj+F11` passent par-dessus, entrent, sortent ; `F6` met en pause, `Maj+F5` arrête.
 
+### Quand le programme plante
+
+Il s'arrête de lui-même là où l'erreur s'est produite, sans point d'arrêt : une exception que rien ne rattrape en Python ou en C++, un accès interdit à la mémoire ou une division par zéro en C, un `panic!` en Rust, une erreur en Rythme. La raison est écrite au bout de la ligne et en haut du panneau, et vous pouvez regarder les variables.
+
+En Python et en C++, cochez *S'arrêter aussi sur les erreurs que le programme rattrape* pour voir chaque erreur dès qu'elle est lancée. La case agit aussitôt, même pendant que le programme tourne ; avec GDB, VYRON le met en pause un court instant pour cela, puis le relance.
+
+### Donner des arguments au programme
+
+Tapez-les dans le champ *Arguments de…* du panneau *Débogage*, avant `F5`. VYRON les retient pour chaque programme de chaque projet, dans ses propres fichiers et non dans votre projet : n'y mettez pas de mot de passe.
+
+- Un argument qui contient des espaces va entre guillemets : `--nom "Nora Petit"` ou `--nom 'Nora Petit'`.
+- Un `\` reste un `\`, comme dans `C:\boutique\prix.csv`. Écrivez `\"` pour donner un guillemet au programme. Entre guillemets, doublez le `\` de la fin : `"C:\mes prix\\"`.
+- Tout le reste arrive tel quel : `*`, `$HOME` et `~` ne sont pas remplacés. C'est pareil sur Linux, macOS et Windows.
+
+### Python
+
+VYRON lance votre programme avec l'environnement du projet (`.venv`, `venv` ou `env`, à côté du fichier ou plus haut dans le projet), sinon avec le Python de l'ordinateur. Le débogueur, `debugpy`, peut être installé dans l'un ou dans l'autre ; s'il manque, VYRON donne la commande à taper. Si l'environnement ne démarre plus, par exemple après une mise à jour de Python, il vous le dit et donne la commande qui le refait.
+
+Les autres programmes Python que le vôtre démarre tournent normalement, sans s'arrêter aux points d'arrêt.
+
 ## Les tests
 
 *Comprendre › Test Radar* (`Ctrl+Alt+Q`) lance les tests et garde leur histoire : le test qui vient de casser, les instables, les plus lents.

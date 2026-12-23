@@ -422,7 +422,7 @@ fn plateformes(t) = bloc("plateformes" "" [
 ])
 
 fn _etat_plateforme(t oui) = do
-  icone = if oui then icones.coche else icones.croix
+  icone = if oui then icones.coche else icones.horloge
   texte = if oui then t.oui else t.non
   span({class: "platform-state"}, [icone texte])
 end
@@ -430,7 +430,7 @@ end
 fn _etiquette_phase(t i) = do
   e = textes.etats[i]
   etat = if e == 2 then t.terminee else if e == 1 then t.en_cours else t.a_venir
-  "{t.phase} {i + 1} · {etat}"
+  "{t.phase} {i} · {etat}"
 end
 
 # ── Roadmap ─────────────────────────────────────────────────────────────
@@ -442,7 +442,7 @@ fn feuille(t) = bloc("feuille-de-route" "" [
     ..t.phases.enumerate.map(fn([i [titre texte]])
       e = textes.etats[i]
       li({class: "phase reveal" + (if e == 2 then " done" else if e == 1 then " now" else "")}, [
-        span({class: "phase-dot"}, [text(i + 1)])
+        span({class: "phase-dot"}, [text(i)])
         div({class: "phase-card"}, [
           span({class: "phase-label"}, [_etiquette_phase(t i)])
           h3([titre])

@@ -26,6 +26,8 @@ pub(super) struct Notes<'a> {
     pub marks: Arc<Vec<crate::lsp::Mark>>,
     /// The values of the variables of each line, while debugging.
     pub values: &'a [(usize, String)],
+    /// The error the program debugged stopped on: its line, and what it is.
+    pub error: Option<&'a (usize, String)>,
     /// Who last changed the line of the caret.
     pub blame: Option<(usize, String, String)>,
     /// The line of a suggestion: nothing is written at its end.
@@ -266,6 +268,18 @@ impl End<'_> {
         }
     }
 
+    /// While debugging: the error the program stopped on, at this line.
+    fn error(&mut self, said: &str) {
+        let options = self.f.options;
+        let color = self.f.colors.error;
+        let text = self.painter.layout_no_wrap(
+            said.to_owned(),
+            FontId::proportional(options.font_size * 0.82),
+            color,
+        );
+        self.pill(self.f.char_w * 2.0, text, color.gamma_multiply(0.14), color);
+    }
+
     /// While debugging: the values of the variables of the line.
     fn values(&self, said: &str) {
         let (painter, tail, ty) = (self.painter, self.x, self.y);
@@ -346,9 +360,15 @@ pub(super) fn show(
         end.lenses(n, lenses, pills);
     }
     end.pins(n, notes.pins, pills);
-    let told = end.problems(line, &notes.marks, notes.ghost == Some(n));
+    let error = notes.error.filter(|(at, _)| *at == n);
+    if let Some((_, said)) = error {
+        end.error(said);
+    }
+    // The error of the program comes before what the language server says.
+    let silent = notes.ghost == Some(n) || error.is_some();
+    let told = end.problems(line, &notes.marks, silent);
     end.spelling(line, spans, notes.language);
-    if told {
+    if told && error.is_none() {
         return;
     }
     if let Ok(i) = notes.values.binary_search_by_key(&n, |(l, _)| *l) {

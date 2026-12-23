@@ -15,7 +15,22 @@
 //! - `breakpoints`: stops at each breakpoint set, in the order of the
 //!   lines, then the program ends;
 //! - `empty-locals`: stops at once, outside of the functions: `Locals` is
-//!   empty, the variables are in `Globals`.
+//!   empty, the variables are in `Globals`;
+//! - `gdb`: as GDB 16 and later, which start the program at
+//!   `configurationDone` and refuse it before `launch`; `gdb-14` starts it
+//!   there too, and says nothing when `launch` did not come;
+//! - `gdb-runs`: as GDB 15, which starts the program at `launch`: the
+//!   end of the configuration sent after it is never answered, nor anything
+//!   else then; while the program runs, it hears only `pause`;
+//! - `no-configured`: the program runs, but `configurationDone` is never
+//!   answered;
+//! - `crash…`: writes the arguments of the program and the filters asked,
+//!   then stops on an error: `crash` names it, and catches some before,
+//!   `crash-written` has the program write it in pieces, `crash-info` tells
+//!   it only when asked, `crash-signal` as GDB does, by a number to ask;
+//!   `crash-no-stack` names nothing, no thread, and has no call stack;
+//!   `crash-names-a-signal` has the name of one in its message;
+//!   `crash-no-filters` cannot be asked to stop at the errors.
 
 #![allow(dead_code)]
 
@@ -119,11 +134,13 @@ fn serve(scenario: &str) {
     let mut out = Out { seq: 0 };
     let mut stops = 0;
     let mut held: Option<Value> = None;
-    // "gdb": the launch asked, answered once the configuration is done.
+    // "gdb", "gdb-14": the launch asked, answered once the configuration is done.
     let mut launch: Option<Value> = None;
     // The breakpoints set (file, line), and the one stopped at.
     let mut placed_at: Vec<(Value, i64)> = Vec::new();
     let mut at: Option<(Value, i64)> = None;
+    // "gdb-runs": the program was started, and runs.
+    let (mut started, mut runs) = (false, false);
     while let Some(request) = read(&mut input) {
         let command = request["command"].as_str().unwrap_or_default().to_owned();
         match scenario {
@@ -135,20 +152,144 @@ fn serve(scenario: &str) {
             }
             _ => {}
         }
+        if scenario == "gdb-runs" {
+            match command.as_str() {
+                "configurationDone" if started => loop {
+                    // Until VYRON gives up: it closes the pipe, or kills.
+                    if read(&mut input).is_none() {
+                        return;
+                    }
+                },
+                "launch" => {
+                    (started, runs) = (true, true);
+                    out.answer(&request, json!({}));
+                    out.event("thread", json!({ "reason": "started", "threadId": THREAD }));
+                    continue;
+                }
+                "pause" => {
+                    out.answer(&request, json!({}));
+                    out.stopped("pause");
+                    runs = false;
+                    continue;
+                }
+                "continue" => {
+                    let line = "goes on\n";
+                    out.event("output", json!({ "category": "stdout", "output": line }));
+                    runs = true;
+                }
+                "setExceptionBreakpoints" | "setBreakpoints" => {
+                    let asked = &request["arguments"];
+                    let line = if runs {
+                        "asked while it runs\n".to_owned()
+                    } else if command == "setBreakpoints" {
+                        format!("breakpoints {}\n", asked["breakpoints"])
+                    } else {
+                        format!("filters {}\n", asked["filters"])
+                    };
+                    out.event("output", json!({ "category": "stdout", "output": line }));
+                }
+                _ => {}
+            }
+            if runs && !matches!(command.as_str(), "continue" | "disconnect") {
+                out.refuse(&request, "notStopped");
+                continue;
+            }
+        }
         match command.as_str() {
             "initialize" => {
-                out.answer(
-                    &request,
-                    json!({ "supportsConfigurationDoneRequest": true }),
-                );
+                let mut able = json!({ "supportsConfigurationDoneRequest": true });
+                able["supportsCancelRequest"] = json!(matches!(scenario, "gdb" | "gdb-runs"));
+                if scenario == "gdb-runs" {
+                    able["exceptionBreakpointFilters"] =
+                        json!([{ "filter": "throw", "label": "C++ exceptions, when thrown" }]);
+                }
+                if scenario.starts_with("crash") && scenario != "crash-no-filters" {
+                    able["exceptionBreakpointFilters"] = json!([
+                        { "filter": "raised", "label": "Raised", "default": false },
+                        { "filter": "uncaught", "label": "Uncaught", "default": true },
+                    ]);
+                }
+                able["supportsExceptionInfoRequest"] = json!(scenario == "crash-info");
+                out.answer(&request, able);
                 out.event("initialized", json!({}));
             }
             "launch" if scenario == "hang-launch" => {}
-            // As GDB 16 and later: the program starts once the
-            // configuration is done, and that comes after `launch`.
-            "launch" if scenario == "gdb" => launch = Some(request),
+            "launch" if scenario.starts_with("crash") => {
+                out.answer(&request, json!({}));
+                for arg in request["arguments"]["args"].as_array().into_iter().flatten() {
+                    let line = format!("[{}]\n", arg.as_str().unwrap_or("?"));
+                    out.event("output", json!({ "category": "stdout", "output": line }));
+                }
+            }
+            "setExceptionBreakpoints" if scenario == "crash-no-filters" => {
+                let line = "filters asked of a debugger that has none\n";
+                out.event("output", json!({ "category": "stdout", "output": line }));
+                out.refuse(&request, "setExceptionBreakpoints is unknown");
+            }
+            "setExceptionBreakpoints" if scenario.starts_with("crash") => {
+                let line = format!("filters {}\n", request["arguments"]["filters"]);
+                out.event("output", json!({ "category": "stdout", "output": line }));
+                out.answer(&request, json!({}));
+            }
+            "exceptionInfo" => out.answer(
+                &request,
+                json!({ "exceptionId": "KeyError", "description": "'total'", "breakMode": "unhandled" }),
+            ),
+            "evaluate" if scenario == "crash-signal" => {
+                out.answer(&request, json!({ "result": "11", "variablesReference": 0 }));
+            }
+            "configurationDone" if scenario.starts_with("crash") => {
+                out.answer(&request, json!({}));
+                stops += 1;
+                let mut stopped = json!({ "reason": "exception", "threadId": THREAD });
+                match scenario {
+                    "crash" | "crash-no-filters" => {
+                        stopped["text"] = json!("ValueError");
+                        stopped["description"] = json!("no price for 'Nora Petit'");
+                    }
+                    "crash-names-a-signal" => {
+                        stopped["text"] = json!("CalledProcessError");
+                        stopped["description"] =
+                            json!("'./shop' died with <Signals.SIGINT: 2>.");
+                    }
+                    "crash-signal" => stopped["reason"] = json!("signal"),
+                    "crash-no-stack" => stopped = json!({ "reason": "exception" }),
+                    "crash-written" => {
+                        stopped["description"] = json!("signal SIGABRT");
+                        for piece in [
+                            "terminate called after throwing an instance of 'std::out_of",
+                            "_range'\r\n",
+                        ] {
+                            let body = json!({ "category": "stdout", "output": piece });
+                            out.event("output", body);
+                        }
+                    }
+                    _ => {}
+                }
+                out.event("stopped", stopped);
+                if scenario == "crash-written" {
+                    // What it wrote last comes after the stop, as with GDB.
+                    let line = "  what():  no such shelf\r\n";
+                    out.event("output", json!({ "category": "stdout", "output": line }));
+                }
+            }
+            "stackTrace" if scenario == "crash-no-stack" => {
+                out.answer(&request, json!({ "stackFrames": [], "totalFrames": 0 }));
+            }
+            // The program starts once the configuration is done, and that
+            // comes after `launch`.
+            "launch" if matches!(scenario, "gdb" | "gdb-14") => launch = Some(request),
+            "configurationDone" if scenario == "gdb-14" && launch.is_none() => {
+                out.answer(&request, json!({}));
+            }
             "configurationDone" if scenario == "gdb" && launch.is_none() => {
                 out.refuse(&request, "launch or attach not specified");
+            }
+            "configurationDone" if scenario == "no-configured" => {
+                out.event(
+                    "thread",
+                    json!({ "reason": "started", "threadId": THREAD }),
+                );
             }
             "configurationDone" if scenario == "refuse-configuration" => {
                 out.refuse(&request, "the breakpoints could not be read");
@@ -202,7 +343,7 @@ fn serve(scenario: &str) {
                 if let Some(launch) = launch.take() {
                     out.answer(&launch, json!({}));
                 }
-                if scenario != "running" {
+                if !matches!(scenario, "running" | "gdb-runs") {
                     stops += 1;
                     out.stopped("breakpoint");
                 }

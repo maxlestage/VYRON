@@ -91,7 +91,7 @@ test "the islands are on their pages"
   assert(tools.contains("data-component=\"terminal\"") "the terminal")
   assert(tools.contains("data-component=\"debogueur\"") "the debugger")
   assert(tools.contains("data-component=\"git\"") "the Git graph")
-  assert(client.get("/en/tools").body.contains("Branch, commit, merge.") "the Git graph in English")
+  assert(client.get("/en/tools").body.contains("Branch, commit, look back.") "the Git graph in English")
   roadmap = client.get("/es/roadmap").body
   assert(roadmap.contains("data-component=\"feuille\"") "the interactive roadmap")
   assert(roadmap.contains("Fase") "the phases in Spanish")
@@ -627,12 +627,30 @@ test "the download page shows how to try a test build and how to build VYRON, in
   assert(client.get("/es/download").body.contains("Una versión de prueba con cada cambio.") "in Spanish")
   for l in ["fr" "en" "es"] do
     t = contenu.contenu(l).installer
-    assert_eq(t.systemes.map(fn(s) = s.fichier), ["vyron_0.1.0_amd64.deb" "vyron_0.1.0_arm64.deb" "VYRON-0.1.0-x86_64.msi" "VYRON-0.1.0-arm64.dmg" "VYRON-0.1.0-x86_64.dmg"])
+    assert_eq(t.systemes.map(fn(s) = s.fichier), ["vyron_0.1.0-…_amd64.deb" "vyron_0.1.0-…_arm64.deb" "VYRON-0.1.0-…-x86_64.msi" "VYRON-0.1.0-…-arm64.dmg" "VYRON-0.1.0-…-x86_64.dmg"])
     assert(t.systemes[0].commandes[0].contains("apt install") "the .deb is installed with apt")
     assert(t.systemes[0].note.contains(".rpm") and t.systemes[0].note.contains("AppImage") "the other Linux installers")
     assert(t.systemes[3].commandes.contains("xattr -cr /Applications/VYRON.app") "the quarantine of macOS")
     assert(t.systemes[0].note.contains("glibc 2.39") "the C library the Linux build needs")
     assert(t.url.starts_with("https://github.com/maxlestage/VYRON/actions/workflows/ci.yml") "the runs of the CI")
+  end
+end
+
+# The names hold the commit: a folder may have several builds, whose names
+# say nothing of which came last.
+test "the install commands take the file downloaded last"
+  for l in ["fr" "en" "es"] do
+    systemes = contenu.contenu(l).installer.systemes
+    assert_eq(systemes.map(fn(s) = s.commandes[0]), [
+      "sudo apt install \"./$(ls -t vyron_*_amd64.deb | head -1)\""
+      "sudo apt install \"./$(ls -t vyron_*_arm64.deb | head -1)\""
+      "Start-Process (Get-Item .\\VYRON-*-x86_64.msi | Sort-Object LastWriteTime | Select-Object -Last 1).FullName"
+      "open \"$(ls -t VYRON-*-arm64.dmg | head -1)\""
+      "open \"$(ls -t VYRON-*-x86_64.dmg | head -1)\""
+    ])
+    for s in systemes.take(2) do
+      assert(s.note.contains("sudo dnf install \"./$(ls -t vyron-*.rpm | head -1)\"") "the .rpm, in {l}")
+    end
   end
 end
 
@@ -809,9 +827,9 @@ end
 
 test "the site says where VYRON stands"
   home = client.get("/").body
-  assert(home.contains("pb-seg done") "the phases done, on the home page")
-  assert(home.contains("pb-seg now") "the phase being built")
-  assert(home.contains("7 / 10") "how many phases are done")
+  assert(home.contains("pb-seg now") "the phase being built, on the home page")
+  assert(home.contains("Phase 0") "which one it is")
+  assert(not home.contains("pb-seg done") "no phase of the roadmap 4.0 is done yet")
   assert(client.get("/news").body.contains("href=\"/ai#ia\"") "the agent, among what is new")
   assert(client.get("/news").body.contains("href=\"/extensions#extensions\"") "the extensions, among what is new")
   roadmap = client.get("/roadmap").body
@@ -819,7 +837,7 @@ test "the site says where VYRON stands"
   assert(roadmap.contains("li class=\"reveal todo\"") "the criteria still to meet")
   assert(client.get("/en/roadmap").body.contains("Autonomous agent") "the agent, in English")
   assert(client.get("/es/roadmap").body.contains("Permisos pedidos antes de instalar") "the extensions, in Spanish")
-  assert(client.get("/es/download").body.contains("7/10") "the download page knows it too")
+  assert(client.get("/es/download").body.contains("10/12") "the download page counts the criteria met")
   assert(client.get("/en/ai").body.contains("Edit with AI") "the AI page tells what it does")
 end
 
@@ -1054,8 +1072,8 @@ test "the SBOM is on the roadmap and among the exclusives"
   assert(client.get("/exclusives").body.contains("et le SBOM CycloneDX export") "French, among the exclusives")
 end
 
-test "the FAQ knows the 70 languages"
-  assert(client.get("/en/faq").body.contains("Highlighting covers 70 languages") "English")
+test "the FAQ knows the 76 languages"
+  assert(client.get("/en/faq").body.contains("Highlighting covers 76 languages") "English")
   assert(client.get("/faq").body.contains("GDScript, GLSL, HLSL et WGSL") "French, with the games")
 end
 
@@ -1159,6 +1177,43 @@ end
 test "the first figures of the home page are the measures, not old targets"
   accueil = client.get("/").body
   for id in ["@vide" "@million"] do assert(accueil.contains("<strong>" + text(mesures.annonce("fr" mesures.dernieres id))) "the measure {id}") end
+end
+
+test "the figures of the site are those of the code of VYRON"
+  source = fn(chemin) = unwrap(read("../crates/" + chemin))
+  entre = fn(texte avant) = unwrap(parse_int(texte.split(avant)[1].split("]")[0]))
+  commandes = entre(source("vyron-core/src/command.rs") "pub const ALL: [CommandId; ")
+  # Every language but the plain text is coloured.
+  colores = entre(source("vyron-core/src/language.rs") "pub const ALL: [Language; ") - 1
+  themes = len(unwrap(list_folder("../themes")))
+  rubriques = len(source("vyron-ui/src/guide.rs").split("\n    Topic \{")) - 1
+  for l in textes.langues do
+    t = textes.textes(l)
+    c = contenu.contenu(l)
+    assert(commandes >= unwrap(parse_int(t.chiffres[0][0])) "{commandes} commands, in {l}")
+    assert_eq(t.chiffres[1][0] text(colores))
+    assert(c.apercu_points[1].contains(" {colores} ") "{colores} languages coloured, in {l}")
+    assert_eq(t.chiffres[2][0] text(themes))
+    assert(t.guide_points[0].contains(" {rubriques} ") "{rubriques} topics in the guide, in {l}")
+    assert_eq(len(t.suite_outils) unwrap(parse_int(t.chiffres[5][0])))
+  end
+  assert_eq(len(sections.crates) 34)
+  assert(textes.textes("en").crates_titre.contains("thirty-four") "the crates, in words")
+end
+
+test "the site promises no index of the text, no phase of the old roadmap and no telephone version today"
+  for l in textes.langues do
+    for chemin in ["/" ..contenu.ordre] do
+      page = client.get(textes.lien(l chemin)).body
+      for absent in ["7 / 10" "7/10" "Sept phases" "Seven phases" "Siete fases" "crémental : un fichier" "existing index" "index existant" "índice existente" "thirty-three" "trente-trois" "treinta y tres"] do
+        assert(not page.contains(absent) "{absent} on {chemin} in {l}")
+      end
+    end
+    phases = textes.textes(l).phases
+    assert_eq([len(phases) len(textes.etats) len(textes.textes(l).faits)] [10 10 10])
+    assert_eq(textes.etats.index_of(1) Some(0))
+  end
+  assert(client.get("/roadmap").body.contains("Rien n") "a phase not started says so")
 end
 
 test "the crates of the architecture page are the folders of the repository"

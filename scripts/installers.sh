@@ -6,7 +6,8 @@
 #   scripts/installers.sh windows EXE OUT        a .msi
 #
 # ARCH is x86_64 or aarch64. The installers are written in OUT, named after
-# the version of the workspace (Cargo.toml) and the architecture.
+# the version (scripts/package-version.sh: a trial one has its commit) and
+# the architecture.
 #
 # Needs, for Linux: dpkg-deb, rpmbuild and appimagetool (APPIMAGETOOL, its
 # path, or in the PATH); for macOS: codesign and hdiutil; for Windows: wixl
@@ -16,16 +17,17 @@ HERE=$(pwd)
 cd "$(dirname "$0")/.."
 
 VERSION=$(sed -n '/^\[workspace.package\]/,/^\[/s/^version = "\(.*\)"/\1/p' Cargo.toml)
-# A preview (0.3.0-beta.1) as each system writes it: Debian and RPM put a
-# version with ~ before the same one without; a .app and a .msi take numbers
-# alone. The names of the files keep the version as it is.
-PKG_VERSION=${VERSION/-/\~}
+# A .app and a .msi take numbers alone, without the word of a preview
+# (0.3.0-beta.1).
 NUM_VERSION=${VERSION%%-*}
+# What the names of the files say, and what Debian and RPM compare.
+LABEL=$(scripts/package-version.sh)
+PKG_VERSION=$(scripts/package-version.sh system)
 SUMMARY="A code editor that helps you write, run and understand code"
 DOCS=(README.md LICENSE crates/vyron-ui/fonts/SymbolsNerdFont-LICENSE
       crates/vyron-ui/fonts/Inter-LICENSE.txt crates/vyron-ui/fonts/JetBrainsMono-LICENSE.txt)
 
-usage() { sed -n '2,15p' scripts/installers.sh >&2; exit 2; }
+usage() { sed -n '2,16p' scripts/installers.sh >&2; exit 2; }
 # Copies a file with its mode, making the folders on the way (install -D,
 # which macOS does not have).
 put() { mkdir -p "$(dirname "$3")"; cp "$2" "$3"; chmod "$1" "$3"; }
@@ -79,7 +81,7 @@ Description: $SUMMARY
  language servers and tools that read the project: what changes most,
  who knows which code, which tests fail.
 EOF
-    dpkg-deb --root-owner-group -Zxz --build "$root" "$out/vyron_${VERSION}_${deb_arch}.deb" >/dev/null
+    dpkg-deb --root-owner-group -Zxz --build "$root" "$out/vyron_${LABEL}_${deb_arch}.deb" >/dev/null
 
     # .rpm: the same tree; rpm finds the libraries of the C library itself.
     local tree=$work/rpm-tree top=$work/rpm
@@ -113,7 +115,7 @@ cp -a $tree/. %{buildroot}/
 %doc /usr/share/doc/vyron
 EOF
     rpmbuild -bb --quiet --target "$arch" --define "_topdir $top" "$top/SPECS/vyron.spec" >/dev/null
-    cp "$top"/RPMS/*/vyron-*.rpm "$out/vyron-${VERSION}-1.${arch}.rpm"
+    cp "$top"/RPMS/*/vyron-*.rpm "$out/vyron-${LABEL}-1.${arch}.rpm"
 
     # AppImage: one file that runs without installing.
     local app=$work/VYRON.AppDir
@@ -129,7 +131,7 @@ EOF
     local runtime=()
     if [ -n "${APPIMAGE_RUNTIME:-}" ]; then runtime=(--runtime-file "$APPIMAGE_RUNTIME"); fi
     ARCH=$arch APPIMAGE_EXTRACT_AND_RUN=1 "$tool" --no-appstream "${runtime[@]}" "$app" \
-        "$out/VYRON-${VERSION}-${arch}.AppImage" >/dev/null 2>"$work/appimagetool.log" \
+        "$out/VYRON-${LABEL}-${arch}.AppImage" >/dev/null 2>"$work/appimagetool.log" \
         || { cat "$work/appimagetool.log" >&2; exit 1; }
 }
 
@@ -154,7 +156,7 @@ macos() {
     # program that is not sealed at all.
     codesign --force --deep --sign - "$app"
     ln -s /Applications "$work/dmg/Applications"
-    local dmg=$out/VYRON-${VERSION}-${arch}.dmg
+    local dmg=$out/VYRON-${LABEL}-${arch}.dmg
     # hdiutil sometimes finds the disk still busy: it is tried again.
     for attempt in 1 2 3 4 5; do
         hdiutil create -quiet -volname VYRON -srcfolder "$work/dmg" -ov -format UDZO "$dmg" && return
@@ -170,8 +172,8 @@ windows() {
     cp "$exe" "$work/vyron.exe"
     cp assets/icons/vyron.ico "$work/vyron.ico"
     for doc in "${DOCS[@]}"; do cp "$doc" "$work/"; done
-    wixl -a x64 -D Version="$NUM_VERSION" -D Source="$work" \
-        -o "$out/VYRON-${VERSION}-x86_64.msi" packaging/windows/vyron.wxs
+    wixl -a x64 -D Version="$NUM_VERSION" -D Label="$LABEL" -D Source="$work" \
+        -o "$out/VYRON-${LABEL}-x86_64.msi" packaging/windows/vyron.wxs
 }
 
 case ${1:-} in

@@ -10,8 +10,18 @@ mod logging;
 use eframe::egui;
 use std::process::ExitCode;
 use vyron_core::log::LogBuffer;
+use vyron_core::origin::{self, Origin};
 use vyron_settings::Paths;
 use vyron_ui::{Options, Workbench};
+
+/// The commit this program is built from, as `build.rs` found it; an empty
+/// one is not known.
+const COMMIT: Origin = Origin {
+    commit: env!("VYRON_BUILT_COMMIT"),
+    date: env!("VYRON_BUILT_DATE"),
+    // Not given by the CI: read from the folder it was built in.
+    local: !matches!(env!("VYRON_BUILT_GIVEN").as_bytes(), b"true"),
+};
 
 struct App {
     workbench: Workbench,
@@ -29,6 +39,8 @@ impl eframe::App for App {
 }
 
 fn main() -> ExitCode {
+    // First: the version asked, the log, a crash report say it.
+    origin::set(COMMIT);
     let paths = match args::parse(std::env::args_os().skip(1)) {
         Ok(args::Action::Run(paths)) => paths,
         Ok(args::Action::Help) => {
@@ -36,7 +48,7 @@ fn main() -> ExitCode {
             return ExitCode::SUCCESS;
         }
         Ok(args::Action::Version) => {
-            println!("{} {}", vyron_core::NAME, vyron_core::VERSION);
+            println!("{} {}", vyron_core::NAME, origin::version());
             return ExitCode::SUCCESS;
         }
         Err(e) => {
@@ -55,7 +67,7 @@ fn main() -> ExitCode {
     tracing::info!(
         "{} {} — {}",
         vyron_core::NAME,
-        vyron_core::VERSION,
+        origin::version(),
         std::env::consts::OS
     );
     if settings.is_none() {

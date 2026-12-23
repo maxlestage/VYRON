@@ -111,7 +111,7 @@ fn telechargement(lang) = do
   c = contenu.contenu(lang)
   sections.bloc("installer" "section-download" [
     div({class: "dl-state reveal"}, [
-      div({class: "dl-ring" "aria-hidden": "true"}, [span({class: "dl-arc"}, []) strong(["{textes.terminees}/10"])])
+      div({class: "dl-ring" "aria-hidden": "true"}, [span({class: "dl-arc" style: {"--pp": textes.remplis * 100 // len(textes.atteints)}}, []) strong(["{textes.remplis}/{len(textes.atteints)}"])])
       div([
         h2({id: "titre-installer"}, [c.dl_etat_titre])
         p([c.dl_etat_texte])
@@ -262,7 +262,7 @@ fn parcours_route(lang) = do
   ])
 end
 
-## Phase 1 in progress: a real screenshot of VYRON, and what already works.
+## VYRON today: a real screenshot, and what already works.
 fn apercu_phase1(lang) = do
   c = contenu.contenu(lang)
   sections.bloc("phase-1" "" [

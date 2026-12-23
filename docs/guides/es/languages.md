@@ -2,7 +2,7 @@
 
 [English](../en/languages.md) · [Français](../fr/languages.md) · **Español** · [Todas las guías](../../../README.es.md#guías)
 
-VYRON colorea por sí mismo unos 70 lenguajes, de Rust, Python y TypeScript a SQL, Dockerfile, GDScript y WGSL. El JSON se lee sin ningún servidor: los errores se explican, `Mayús+Alt+F` le da formato.
+VYRON colorea por sí mismo 76 lenguajes, de Rust, Python y TypeScript a SQL, Dockerfile, GDScript y WGSL. El JSON se lee sin ningún servidor: los errores se explican, `Mayús+Alt+F` le da formato.
 
 ## Los servidores de lenguaje
 

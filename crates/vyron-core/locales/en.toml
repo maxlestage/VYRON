@@ -1171,6 +1171,11 @@ palette_hint = "Type the name of a command…"
 no_results = "No command matches."
 files_no_match = "No file matches."
 about_text = "The next-generation development environment, written exclusively in Rust. Fast, stable, extensible, and usable offline."
+about_commit = "Commit {} of {}"
+about_commit_local = "Commit {} of {}. Built by hand: this VYRON may hold other changes."
+about_commit_unknown = "Unknown commit: this VYRON was built without the history of its sources."
+about_copy = "Copy the version"
+about_copied = "Version copied."
 clear = "Clear"
 no_problems = "No problems."
 system_language = "System language"
@@ -3666,7 +3671,7 @@ dbg_adapter_closed = "The debugger stopped: {}"
 dbg_exited = "The program exited with code {}."
 dbg_ended = "Debugging session ended."
 dbg_no_answer = "The debugger did not answer “{}” within {} s."
-dbg_idle = "Put breakpoints with a click in the margin (or F9), then start debugging with F5 on a Rust, C, C++, Python or Rythme file: VYRON builds what it must, then stops at each breakpoint."
+dbg_idle = "Put breakpoints with a click in the margin (or F9), then start debugging with F5 on a Rust, C, C++, Python or Rythme file: VYRON builds what it must, then stops at each breakpoint, and where the program crashes."
 dbg_idle_short = "Ready (F5 to start)"
 dbg_building = "Building…"
 dbg_starting_short = "Starting…"
@@ -3677,7 +3682,7 @@ dbg_variables = "Variables"
 dbg_breakpoints = "Breakpoints"
 dbg_evaluate = "Evaluate an expression…  (Enter)"
 gt_debug = "Debugging"
-gi_debug = "A click in the margin puts a breakpoint. F5 builds and starts the active file (Rust with Cargo, C and C++ with the compiler, Python with debugpy, Rythme with its own debugger) under lldb-dap, GDB, debugpy or Rythme; the program stops at the breakpoints, the line lights up in the editor, and the bottom panel shows the call stack, the variables and a console to evaluate expressions."
+gi_debug = "A click in the margin puts a breakpoint. F5 builds and starts the active file (Rust with Cargo, C and C++ with the compiler, Python with debugpy, Rythme with its own debugger) under lldb-dap, GDB, debugpy or Rythme; the program stops at the breakpoints and where it crashes, the line lights up in the editor, and the bottom panel shows the call stack, the variables and a console to evaluate expressions."
 breakpoint_help = "Click: put or take away a breakpoint"
 dbg_reasons = [
     "breakpoint",
@@ -3686,6 +3691,25 @@ dbg_reasons = [
     "exception",
     "entry",
 ]
+dbg_environment = "The Python environment of the project ({}) no longer starts. To make it again, before you reinstall your packages in it: {}"
+dbg_on_error = "Stopped on an error"
+dbg_faults = [
+    "Access to forbidden memory",
+    "The program stopped itself",
+    "Impossible calculation, such as a division by zero",
+    "Instruction unknown to the processor",
+    "Stack memory full: a function probably calls itself without end",
+    "The program panicked",
+    "C++ exception thrown here",
+    "The program met an error",
+]
+dbg_no_stack = "The debugger does not know where in the code: it gave no call stack."
+dbg_arguments = "Arguments of {}"
+dbg_arguments_hint = "--port 8080 \"two words\""
+dbg_next_launch = "at the next start"
+dbg_every_error = "Also stop on the errors the program catches"
+dbg_every_unknown = "This debugger cannot stop on the errors the program catches."
+dbg_quote_open = "A {} quote is missing in the arguments of the program."
 br_intro = "VYRON sends nothing by itself: the report opens as a new issue on GitHub, in your browser, where you read it again before sending it. No text of your files is in it."
 br_what = "What happened?"
 br_hint = "What were you doing, what happened, what did you expect?"

@@ -360,6 +360,9 @@ impl Workbench {
         }
         // Before any file comes back.
         wb.refuse_again();
+        if let Some(paths) = &wb.paths {
+            wb.running.debug.launches = crate::debug::Launches::beside(&paths.state);
+        }
         wb.load_settings(theme_problems);
         if moved > 0 {
             let t = wb.strings();
@@ -2002,6 +2005,8 @@ impl Workbench {
         self.update_title(&ctx);
         if self.app.closing && !self.app.close_sent {
             self.app.close_sent = true;
+            // What is being typed for the program to debug.
+            self.keep_debug_arguments();
             if self.paths.is_some() {
                 self.remember_session();
             }
