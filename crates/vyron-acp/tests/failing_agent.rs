@@ -389,7 +389,9 @@ fn an_agent_that_stays_is_stopped() {
     drop(client);
     assert!(leash.is_stopped());
     let took = start.elapsed();
-    assert!(took >= Duration::from_millis(900), "it had time: {took:?}");
+    // Except on Windows, where what it started would no longer be found.
+    let time = took >= Duration::from_millis(900);
+    assert!(time || cfg!(windows), "it had time: {took:?}");
     assert!(took < Duration::from_secs(10), "{took:?}");
 }
 

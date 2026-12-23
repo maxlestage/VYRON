@@ -12,11 +12,11 @@ fn _sortie(t commande) = do
     [] -> []
     ["help"] -> [["info" t.aide_titre] ..t.aide.map(fn([c d]) = ["aide" "  {c} — {d}"])]
     ["clear"] -> []
-    ["ls"] -> [["dir" "crates/  extensions/  themes/  assets/  tests/  benchmarks/"] ["out" "Cargo.toml  Cargo.lock  rust-toolchain.toml  README.md  LICENSE"]]
+    ["ls"] -> [["dir" "assets/  crates/  docs/  extensions/  packaging/  scripts/  site/  themes/  vendor/"] ["out" "Cargo.toml  Cargo.lock  deny.toml  rust-toolchain.toml  README.md  LICENSE"]]
     ["pwd"] -> [["out" "/home/dev/vyron"]]
     ["whoami"] -> [["out" "dev"]]
-    ["date"] -> [["out" "2026-12-04"]]
-    ["vyron" "--version"] -> [["out" "vyron 0.1.0-dev (phase 1/10 · fondations)"] ["dim" "rustc 1.91 · egui · tokio · wasmtime"]]
+    ["date"] -> [["out" "2026-12-23"]]
+    ["vyron" "--version"] -> [["out" "vyron 0.1.0"] ["dim" "rustc 1.100.1 · egui · wgpu · wasmtime"]]
     ["cargo" "build"] -> [
       ["out" "   Compiling vyron-core v0.1.0"]
       ["out" "   Compiling vyron-editor v0.1.0"]
@@ -49,7 +49,7 @@ fn _executer(etat commande) = do
     with_effects({..etat saisie: "" lignes: [..etat.lignes ["cmd" c]] attente: _sortie(etat.t c) historique: [..etat.historique c] pos: len(etat.historique) + 1}, [after(140 Ligne)])
 end
 
-fn _dernieres(l) = l.drop(max(0 len(l) - 12))
+fn _dernieres(l) = l.drop(max(0 len(l) - 60))
 
 fn _rappel(etat pos) = do
   n = len(etat.historique)
@@ -86,13 +86,13 @@ fn view(etat) = do
       span({class: "term-tabs"}, [span({class: "on"}, ["zsh"]) span(["bash"]) span(["pwsh"])])
       span({class: "term-path"}, ["~/vyron"])
     ])
-    div({class: "term-body" "aria-live": "polite"}, [
+    div({class: "term-body" tabindex: "0"}, [div({class: "term-flux" "aria-live": "polite"}, [
       ..etat.lignes.map(fn(l) = _ligne(l))
       div({class: "tm-line tm-input"}, [
         span({class: "tm-prompt" "aria-hidden": "true"}, ["~/vyron ❯ "])
         h("input" {type: "text" value: etat.saisie placeholder: t.placeholder "aria-label": t.placeholder autocomplete: "off" autocapitalize: "off" spellcheck: "false" enterkeyhint: "send" on_input: Tape on_keydown: Touche})
       ])
-    ])
+    ])])
     div({class: "term-chips"}, [
       span({class: "term-try"}, [t.essayez])
       ..["help" "cargo build" "cargo test" "git status" "git log" "vyron --version" "ls" "clear"].map(fn(c) = button({type: "button" class: "chip" on_click: Lancer(c)}, [c]))

@@ -8,6 +8,7 @@ use contenu
 use accueil
 use produit
 use pages
+use nouveautes
 use mise_en_page
 
 fn _accueil(lang) = fn(req) = accueil.page_accueil(lang)
@@ -21,7 +22,7 @@ fn introuvable(req) = pages.introuvable(if starts_with(req.path "/en/") then "en
 
 fn robots(req) = "User-agent: *\nAllow: /\nSitemap: {mise_en_page.site}/sitemap.xml\n"
 
-chemins = ["/" ..contenu.ordre "/legal" "/privacy"]
+chemins = ["/" ..contenu.ordre "/news" "/legal" "/privacy"]
 
 fn sitemap(req) = do
   urls = chemins.flat_map(fn(c) = textes.langues.map(fn(l) = textes.lien(l c)))
@@ -43,6 +44,7 @@ fn _routes(a) = textes.langues.fold(a fn(acc lang)
   avec_produit = contenu.ordre.fold(acc fn(b chemin) = b |> on_get(textes.lien(lang chemin) _produit(lang chemin)))
   avec_produit
     |> on_get(textes.lien(lang "/") _accueil(lang))
+    |> on_get(textes.lien(lang "/news") _page(nouveautes.page_nouveautes lang))
     |> on_get(textes.lien(lang "/legal") _page(pages.mentions lang))
     |> on_get(textes.lien(lang "/privacy") _page(pages.vie_privee lang))
     |> on_get(textes.lien(lang "/offline") _page(pages.hors_ligne lang))

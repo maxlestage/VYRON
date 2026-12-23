@@ -14,6 +14,7 @@ use ../client/perdu
 use ../pages as site_pages
 use ../contenu
 use ../mesures
+use ../sections
 use ../textes
 
 test "the home page answers in French, English and Spanish"
@@ -96,7 +97,7 @@ test "the islands are on their pages"
   assert(client.get("/performance").body.contains("data-component=\"budget\"") "the frame budget")
   assert(client.get("/en/exclusives").body.contains("data-component=\"timeline\"") "the Code Timeline")
   assert(client.get("/es/exclusives").body.contains("src/config.rs") "the Code Timeline shows its file")
-  assert(client.get("/en/performance").body.contains("Every keystroke fits in a frame.") "the frame budget in English")
+  assert(client.get("/en/performance").body.contains("Why only what changes is highlighted.") "the frame budget in English")
   assert(client.get("/es/extensions").body.contains("data-component=\"extensions\"") "the extension manager")
 end
 
@@ -161,13 +162,13 @@ end
 test "the roadmap shows a real screenshot of VYRON, in three languages"
   fr = client.get("/roadmap").body
   assert(client.get("/en/roadmap").body.contains("/static/img/vyron-editor-1280.webp") "the screenshot")
-  assert(fr.contains("cran de VYRON : l") "a French description of it")
+  assert(fr.contains("cran de VYRON : l") "a French description of it")
   assert(fr.contains("VYRON tourne déjà.") "its title")
   assert(client.get("/en/roadmap").body.contains("Screenshot of VYRON") "in English")
   assert(client.get("/es/roadmap").body.contains("Captura de pantalla de VYRON") "in Spanish")
   assert_eq(client.get("/static/img/vyron-editor-720.webp").status 200)
   assert(client.get("/roadmap").body.contains("rechercher dans tout le projet") "the search of the project")
-  assert(client.get("/roadmap").body.contains("Serveurs de langage : erreurs en direct") "the language servers in French")
+  assert(client.get("/roadmap").body.contains("Serveurs de langage : erreurs en direct") "the language servers in French")
   assert(client.get("/en/roadmap").body.contains("Help everywhere: F1 guide") "the help in English")
   assert(client.get("/es/roadmap").body.contains("Varios cursores") "the multiple cursors in Spanish")
 end
@@ -293,7 +294,7 @@ test "several carets can be tried on the features, in three languages"
   page = client.get("/features").body
   assert(page.contains("data-component=\"curseurs\"") "the island of the carets")
   assert(page.contains("Occurrence suivante") "its buttons in French")
-  assert(page.contains("Curseurs : 1") "one caret at first")
+  assert(page.contains("Curseurs : 1") "one caret at first")
   assert(client.get("/en/features").body.contains("Next occurrence") "in English")
   assert(client.get("/es/features").body.contains("Siguiente aparición") "in Spanish")
 end
@@ -325,7 +326,7 @@ end
 test "the F1 guide is on the questions page, with the real shortcuts, in three languages"
   page = client.get("/faq").body
   assert(page.contains("data-component=\"guide\"") "the island of the guide")
-  assert(page.contains("Perdu ? Appuyez sur F1.") "its title in French")
+  assert(page.contains("Perdu ? Appuyez sur F1.") "its title in French")
   assert(page.contains("Ouvrir un dossier…") "the first topic open")
   assert(client.get("/en/faq").body.contains("Lost? Press F1.") "in English")
   assert(client.get("/es/faq").body.contains("¿Te pierdes? Pulsa F1.") "in Spanish")
@@ -388,19 +389,20 @@ end
 
 test "the home page shows what is new, each with a link to its demo"
   fr = client.get("/").body
-  assert(fr.contains("Tout juste livré, à essayer ici.") "the news in French")
-  assert(fr.contains("href=\"/tools#git-marge\"") "the link to Git in the margin")
-  assert(fr.contains("href=\"/faq#guide\"") "the link to the guide")
-  assert(client.get("/en/").body.contains("href=\"/en/features#comprendre\"") "the links in English")
-  assert(client.get("/es/").body.contains("Recién llegado, para probar aquí.") "in Spanish")
-  assert(fr.contains("href=\"/download#essayer\"") "the link to the test builds")
-  assert(fr.contains("href=\"/performance#taille\"") "the link to the huge files")
+  assert(fr.contains("Tout juste livré.") "the news in French")
+  toutes = client.get("/news").body
+  assert(toutes.contains("href=\"/tools#git-marge\"") "the link to Git in the margin")
+  assert(toutes.contains("href=\"/faq#guide\"") "the link to the guide")
+  assert(client.get("/en/news").body.contains("href=\"/en/features#comprendre\"") "the links in English")
+  assert(client.get("/es/").body.contains("Recién llegado.") "in Spanish")
+  assert(toutes.contains("href=\"/download#essayer\"") "the link to the test builds")
+  assert(toutes.contains("href=\"/performance#taille\"") "the link to the huge files")
 end
 
 test "the news tells of Neovim, in three languages"
-  assert(client.get("/").body.contains("Neovim, si vous le voulez") "French")
-  assert(client.get("/en/").body.contains("Neovim, if you want it") "English")
-  assert(client.get("/es/").body.contains("Neovim, si lo quieres") "Spanish")
+  assert(client.get("/news").body.contains("Neovim, si vous le voulez") "French")
+  assert(client.get("/en/news").body.contains("Neovim, if you want it") "English")
+  assert(client.get("/es/news").body.contains("Neovim, si lo quieres") "Spanish")
 end
 
 test "every card of what is new leads to a place that exists on its page"
@@ -467,7 +469,7 @@ end
 test "the performance page shows the opening time by file size, in three languages"
   fr = client.get("/performance").body
   assert(fr.contains("data-component=\"taille\"") "the island")
-  assert(fr.contains("Et quand le fichier grossit ?") "its title in French")
+  assert(fr.contains("Et quand le fichier grossit ?") "its title in French")
   assert(fr.contains("1 million de lignes") "the sizes")
   assert(client.get("/en/performance").body.contains("And when the file grows?") "in English")
   assert(client.get("/es/performance").body.contains("¿Y cuando el archivo crece?") "in Spanish")
@@ -533,7 +535,7 @@ test "the performance texts take every figure from the measures"
     assert_eq(tailles.tailles.map(fn(x) = x.ms) [421 450 1234 0])
     assert_eq(tailles.tailles[2].temps mesures.nombre(l 1234))
     assert_eq(tailles.tailles[2].memoire mesures.nombre(l 1259))
-    assert_eq(lignes_repos(l t) (if l == "en" then "0.2%" else "0,2 %"))
+    assert_eq(lignes_repos(l t) (if l == "en" then "0.2%" else "0,2\u{a0}%"))
     assert(tailles.tailles[0].note.contains("190") "the memory of the empty window")
     assert(tailles.tailles[1].note.contains("421") "the time of the file before")
     assert(tailles.tailles[3].message.contains("165.6") "the size as VYRON says it")
@@ -542,7 +544,7 @@ test "the performance texts take every figure from the measures"
     assert_eq(len(lignes) 7)
     assert(lignes.all(fn(x) = len(x) == len(t.travail.colonnes)) "a cell for each column")
     assert_eq(lignes[0].drop(3) ["—" "—" "—"])
-    assert_eq(lignes[1].drop(4) [mesures.nombre(l 2.9) + " ms" mesures.nombre(l 4.25) + " ms"])
+    assert_eq(lignes[1].drop(4) [mesures.nombre(l 2.9) + "\u{a0}ms" mesures.nombre(l 4.25) + "\u{a0}ms"])
     origine = mesures.origine(l t fausses)
     assert(origine.contains("GitHub") and origine.contains("Processor 9, 4 ") "the machine, and whose")
     chez_soi = mesures.origine(l t {..fausses machine: {..fausses.machine github: false processeur: ""}})
@@ -566,9 +568,9 @@ test "the pages show the measures of the file, and the table of VYRON at work"
     assert(page.contains(mesures.date(l m.date)) "the day of the measures")
     for ligne in mesures.lignes(l t m) do for c in ligne do assert(page.contains(c) "{l}: {c}") end end
     million = mesures.nombre(l m.ouvertures.find(fn(o) = o.nom == "l1m").unwrap.ms) + " ms"
-    accueil = client.get(textes.lien(l "/")).body
-    assert(accueil.contains(million) "the home page announces the same time")
-    assert(not accueil.contains("@million") "written")
+    annonces = client.get(textes.lien(l "/news")).body
+    assert(annonces.contains(million) "the news page announces the same time")
+    assert(not annonces.contains("@million") "written")
   end
 end
 
@@ -760,8 +762,8 @@ test "the site says where VYRON stands"
   assert(home.contains("pb-seg done") "the phases done, on the home page")
   assert(home.contains("pb-seg now") "the phase being built")
   assert(home.contains("7 / 10") "how many phases are done")
-  assert(home.contains("href=\"/ai#ia\"") "the agent, among what is new")
-  assert(home.contains("href=\"/extensions#extensions\"") "the extensions, among what is new")
+  assert(client.get("/news").body.contains("href=\"/ai#ia\"") "the agent, among what is new")
+  assert(client.get("/news").body.contains("href=\"/extensions#extensions\"") "the extensions, among what is new")
   roadmap = client.get("/roadmap").body
   assert(roadmap.contains("Déjà dans VYRON") "what already works")
   assert(roadmap.contains("li class=\"reveal todo\"") "the criteria still to meet")
@@ -772,22 +774,22 @@ test "the site says where VYRON stands"
 end
 
 test "Visual Pipeline is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("comme sur GitHub ou GitLab mais dans l") "French")
+  assert(client.get("/news").body.contains("comme sur GitHub ou GitLab mais dans l") "French")
   assert(client.get("/en/roadmap").body.contains("Visual Pipeline: the workflows of GitHub Actions") "English, on the roadmap")
   assert(client.get("/en/roadmap").body.contains("Visual Pipeline live: the last run on GitHub") "Live, on the roadmap")
-  assert(client.get("/es/").body.contains("cada job unido a los que espera") "Spanish")
+  assert(client.get("/es/news").body.contains("cada job unido a los que espera") "Spanish")
 end
 
 test "Project Memory is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("au bout des lignes qu") "French")
+  assert(client.get("/news").body.contains("au bout des lignes qu") "French")
   assert(client.get("/en/roadmap").body.contains("Project Memory: notes, decisions and warnings pinned") "English, on the roadmap")
-  assert(client.get("/es/").body.contains("El asistente los lee antes de responder") "Spanish")
+  assert(client.get("/es/news").body.contains("El asistente los lee antes de responder") "Spanish")
 end
 
 test "Project Graph is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("les cycles d") "French")
+  assert(client.get("/news").body.contains("les cycles d") "French")
   assert(client.get("/en/roadmap").body.contains("Project Graph: what uses what in the project") "English, on the roadmap")
-  assert(client.get("/es/").body.contains("Cada archivo unido a los que usa") "Spanish")
+  assert(client.get("/es/news").body.contains("Cada archivo unido a los que usa") "Spanish")
 end
 
 test "The welcome screen of a project starts with its health"
@@ -797,182 +799,204 @@ test "The welcome screen of a project starts with its health"
 end
 
 test "Hotspots is in VYRON, on the news, the roadmap and the exclusives"
-  assert(client.get("/").body.contains("aussi rouge qu") "French")
+  assert(client.get("/news").body.contains("aussi rouge qu") "French")
   assert(client.get("/en/roadmap").body.contains("Hotspots: the heat map of the code") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("El mapa de calor del código") "Spanish, with the exclusives")
 end
 
 test "Code Radar is in VYRON, on the news, the roadmap and the exclusives"
-  assert(client.get("/").body.contains("datés par Git, et les secrets oubliés") "French")
+  assert(client.get("/news").body.contains("datés par Git, et les secrets oubliés") "French")
   assert(client.get("/en/roadmap").body.contains("Code Radar: the TODOs, FIXMEs and HACKs") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("los secretos olvidados en el código") "Spanish, with the exclusives")
 end
 
 test "Dependency Guardian is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("leurs vulnérabilités connues, vérifiées sur OSV") "French")
-  assert(client.get("/en/").body.contains("checked on OSV: only names and versions leave") "English")
+  assert(client.get("/news").body.contains("leurs vulnérabilités connues, vérifiées sur OSV") "French")
+  assert(client.get("/en/news").body.contains("checked on OSV: only names and versions leave") "English")
   assert(client.get("/es/roadmap").body.contains("Dependency Guardian: las dependencias de Cargo") "Spanish, on the roadmap")
 end
 
 test "the Code Timeline is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("histoire de chaque fichier sur une frise") "French")
-  assert(client.get("/en/").body.contains("The story of each file on one line") "English")
+  assert(client.get("/news").body.contains("histoire de chaque fichier sur une frise") "French")
+  assert(client.get("/en/news").body.contains("The story of each file on one line") "English")
   assert(client.get("/es/roadmap").body.contains("Code Timeline: cada versión de un archivo") "Spanish")
   assert(client.get("/en/roadmap").body.contains("Code Timeline: every version of a file") "English, on the roadmap")
 end
 
 test "Regex Lab is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("essayée sur la sélection ou le fichier") "French")
+  assert(client.get("/news").body.contains("essayée sur la sélection ou le fichier") "French")
   assert(client.get("/en/roadmap").body.contains("Regex Lab: a regular expression tried live") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("explicada pieza a pieza") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Regex Lab, the HTTP client") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Regex Lab") "Regex Lab among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("HTTP Client") "HTTP Client among the exclusives")
 end
 
 test "the HTTP client is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Une requête qui a besoin du jeton") "French")
+  assert(client.get("/news").body.contains("Une requête qui a besoin du jeton") "French")
   assert(client.get("/en/roadmap").body.contains("HTTP client: .http and .rest files sent from the editor") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("con entornos y respuestas encadenadas") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("the HTTP client, Code Tours") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("HTTP Client") "HTTP Client among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Code Tours") "Code Tours among the exclusives")
 end
 
 test "Code Tours is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Une visite guidée du projet pour qui arrive") "French")
+  assert(client.get("/news").body.contains("Une visite guidée du projet pour qui arrive") "French")
   assert(client.get("/en/roadmap").body.contains("Code Tours: guided walks through the code") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("escritos en el repositorio y compartidos con Git") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Code Tours, Performance Observatory") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Code Tours") "Code Tours among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Performance Observatory") "Performance Observatory among the exclusives")
 end
 
 test "Performance Observatory is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Une compilation ou des tests lancés sous observation") "French")
+  assert(client.get("/news").body.contains("Une compilation ou des tests lancés sous observation") "French")
   assert(client.get("/en/roadmap").body.contains("Performance Observatory: a command measured with its processes") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("medidos con todos sus procesos") "Spanish, among the exclusives")
-  assert(client.get("/es/faq").body.contains("Code Tours, Performance Observatory") "the FAQ knows it")
+  assert(client.get("/es/exclusives").body.contains("Code Tours") "Code Tours among the exclusives")
+  assert(client.get("/es/exclusives").body.contains("Performance Observatory") "Performance Observatory among the exclusives")
 end
 
 test "Build Flow is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("La compilation Rust sur une ligne de temps, crate par crate") "French")
+  assert(client.get("/news").body.contains("La compilation Rust sur une ligne de temps, crate par crate") "French")
   assert(client.get("/en/roadmap").body.contains("Build Flow: the Rust build crate by crate") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("con su ruta crítica y pistas para acortarla") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Performance Observatory, Build Flow,") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Performance Observatory") "Performance Observatory among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Build Flow") "Build Flow among the exclusives")
 end
 
 test "Parallel Workspaces is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Plusieurs branches ouvertes en même temps, chacune dans son dossier") "French")
+  assert(client.get("/news").body.contains("Plusieurs branches ouvertes en même temps, chacune dans son dossier") "French")
   assert(client.get("/en/roadmap").body.contains("Parallel Workspaces: several branches open at once") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("cada una en su carpeta (un worktree de Git)") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Build Flow, Parallel Workspaces,") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Build Flow") "Build Flow among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Parallel Workspaces") "Parallel Workspaces among the exclusives")
 end
 
 test "Knowledge Map is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Qui connaît quelle partie du code, d") "French")
+  assert(client.get("/news").body.contains("Qui connaît quelle partie du code, d") "French")
   assert(client.get("/en/roadmap").body.contains("Knowledge Map: who knows which part of the code") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("el conocimiento que se fue con quienes ya no están") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Parallel Workspaces, Knowledge Map") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Parallel Workspaces") "Parallel Workspaces among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Knowledge Map") "Knowledge Map among the exclusives")
 end
 
 test "Log Lens is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("un histogramme où") "French")
+  assert(client.get("/news").body.contains("un histogramme où") "French")
   assert(client.get("/en/roadmap").body.contains("Log Lens: logs made readable, filtered, grouped") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("Logs hechos legibles: niveles, horas y trazas de pila") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Knowledge Map, Log Lens") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Knowledge Map") "Knowledge Map among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Log Lens") "Log Lens among the exclusives")
 end
 
 test "Data Viewer is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Les CSV, TSV et JSON en tableaux") "French")
+  assert(client.get("/news").body.contains("Les CSV, TSV et JSON en tableaux") "French")
   assert(client.get("/en/roadmap").body.contains("Data Viewer: CSV and JSON as tables") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("Los CSV y JSON como tablas que ordenar y filtrar") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Log Lens, Data Viewer") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Log Lens") "Log Lens among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Data Viewer") "Data Viewer among the exclusives")
 end
 
 test "Env Inspector is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Les fichiers .env compar") "French")
+  assert(client.get("/news").body.contains("Les fichiers .env compar") "French")
   assert(client.get("/en/roadmap").body.contains("Env Inspector: the .env files checked against the code") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("secretos expuestos a Git") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Data Viewer, Env Inspector") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Data Viewer") "Data Viewer among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Env Inspector") "Env Inspector among the exclusives")
 end
 
 test "Work Journal is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Le journal de vos journées, gardé sur votre ordinateur") "French")
+  assert(client.get("/news").body.contains("Le journal de vos journées, gardé sur votre ordinateur") "French")
   assert(client.get("/en/roadmap").body.contains("Work Journal: the diary of your days kept on your computer") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("y el resumen del día listo para pegar") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Env Inspector, Work Journal") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Env Inspector") "Env Inspector among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Work Journal") "Work Journal among the exclusives")
 end
 
 test "Code Playground is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Un bout de code essayé tout de suite, dans quinze langages") "French")
+  assert(client.get("/news").body.contains("Un bout de code essayé tout de suite, dans quinze langages") "French")
   assert(client.get("/en/roadmap").body.contains("Code Playground: a piece of code run at once in fifteen languages") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("en quince lenguajes, sin proyecto ni archivo") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Work Journal, Code Playground") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Work Journal") "Work Journal among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Code Playground") "Code Playground among the exclusives")
 end
 
 test "Unicode Guard is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Les caractères qui trompent : Trojan Source") "French")
+  assert(client.get("/news").body.contains("Les caractères qui trompent : Trojan Source") "French")
   assert(client.get("/en/roadmap").body.contains("Unicode Guard: the invisible, bidirectional or disguised characters") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("Trojan Source incluido, encontrados y corregidos") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Code Playground, Unicode Guard") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Code Playground") "Code Playground among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Unicode Guard") "Unicode Guard among the exclusives")
 end
 
 test "Test Radar is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Les tests lancés et lus en direct") "French")
+  assert(client.get("/news").body.contains("Les tests lancés et lus en direct") "French")
   assert(client.get("/en/roadmap").body.contains("Test Radar: tests run and read live, their history") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("los inestables y los más lentos detectados") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Unicode Guard, Test Radar") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Unicode Guard") "Unicode Guard among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Test Radar") "Test Radar among the exclusives")
 end
 
 test "Color Studio is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Toutes les couleurs du code en une palette") "French")
+  assert(client.get("/news").body.contains("Toutes les couleurs du code en une palette") "French")
   assert(client.get("/en/roadmap").body.contains("Color Studio: every colour of the code in one palette") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("sus colores casi iguales y el contraste") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Test Radar, Color Studio") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Test Radar") "Test Radar among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Color Studio") "Color Studio among the exclusives")
 end
 
 test "Changelog Writer is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Le journal de la prochaine version écrit à partir des commits") "French")
+  assert(client.get("/news").body.contains("Le journal de la prochaine version écrit à partir des commits") "French")
   assert(client.get("/en/roadmap").body.contains("Changelog Writer: the notes of the next release written from the commits") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("ordenados en un registro de cambios") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Color Studio, Changelog Writer") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Color Studio") "Color Studio among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Changelog Writer") "Changelog Writer among the exclusives")
 end
 
 test "Repo Weight is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Ce qui alourdit le dépôt Git, tout l") "French")
+  assert(client.get("/news").body.contains("Ce qui alourdit le dépôt Git, tout l") "French")
   assert(client.get("/en/roadmap").body.contains("Repo Weight: what makes the Git repository heavy, history included") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("y los consejos para aligerar el repositorio") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Changelog Writer, Repo Weight") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Changelog Writer") "Changelog Writer among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Repo Weight") "Repo Weight among the exclusives")
 end
 
 test "Port Monitor is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Les ports ouverts, le processus derrière chacun") "French")
+  assert(client.get("/news").body.contains("Les ports ouverts, le processus derrière chacun") "French")
   assert(client.get("/en/roadmap").body.contains("Port Monitor: the open ports, their processes") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("mientras otro proceso lo ocupa") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Repo Weight, Port Monitor") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Repo Weight") "Repo Weight among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Port Monitor") "Port Monitor among the exclusives")
 end
 
 test "Database Studio is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Les bases SQLite, PostgreSQL et MySQL du projet : tables modifiables") "French")
+  assert(client.get("/news").body.contains("Les bases SQLite, PostgreSQL et MySQL du projet : tables modifiables") "French")
   assert(client.get("/en/roadmap").body.contains("SQLite and PostgreSQL databases, changed in transactions") "English, on the roadmap")
-  assert(client.get("/es/exclusives").body.contains("SQL escrito por la IA a partir de una frase. Dos esquemas") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Port Monitor, Database Studio") "the FAQ knows it")
+  assert(client.get("/es/exclusives").body.contains("SQLite, PostgreSQL, MySQL y MariaDB en el editor") "Spanish, among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Port Monitor") "Port Monitor among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Database Studio") "Database Studio among the exclusives")
 end
 
 test "Security Scanner is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("Les failles du code avec leur CWE") "French")
+  assert(client.get("/news").body.contains("Les failles du code avec leur CWE") "French")
   assert(client.get("/en/roadmap").body.contains("Security Scanner: the weaknesses of the code by CWE and OWASP Top 10") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("y un arreglo propuesto por la IA, exportable en SARIF") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Database Studio, Security Scanner") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Database Studio") "Database Studio among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Security Scanner") "Security Scanner among the exclusives")
 end
 
 test "Decoder is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("les JWT lus et vérifiés, les empreintes reconnues") "French")
+  assert(client.get("/news").body.contains("les JWT lus et vérifiés, les empreintes reconnues") "French")
   assert(client.get("/en/roadmap").body.contains("Decoder: encodings taken off layer by layer, JWTs checked") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("las capas de codificación caen una a una") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Security Scanner, Decoder") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Security Scanner") "Security Scanner among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Decoder") "Decoder among the exclusives")
 end
 
 test "Web Security Check is in VYRON, on the news and the roadmap"
-  assert(client.get("/").body.contains("avec la configuration nginx, Apache ou Caddy qui corrige") "French")
+  assert(client.get("/news").body.contains("avec la configuration nginx, Apache ou Caddy qui corrige") "French")
   assert(client.get("/en/roadmap").body.contains("Web Security Check: the security headers, cookies and CORS of a site graded") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("una puntuación de A a F y la configuración lista para copiar") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Decoder, Web Security Check") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Decoder") "Decoder among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Web Security Check") "Web Security Check among the exclusives")
 end
 
 test "the SBOM is on the roadmap and among the exclusives"
@@ -986,64 +1010,72 @@ test "the FAQ knows the 70 languages"
 end
 
 test "Game Studio is in VYRON, on the news, the roadmap and the FAQ"
-  assert(client.get("/").body.contains("scènes en arbre, sprites animés, assets inutilisés") "French, on the news")
+  assert(client.get("/news").body.contains("scènes en arbre, sprites animés, assets inutilisés") "French, on the news")
   assert(client.get("/en/roadmap").body.contains("Game Studio: a Godot, macroquad, LÖVE, Phaser or Pygame game made in a click") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("sprite sheets animadas sin lanzar el juego") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Web Security Check, Game Studio") "the FAQ knows it")
+  assert(client.get("/en/exclusives").body.contains("Web Security Check") "Web Security Check among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Game Studio") "Game Studio among the exclusives")
 end
 
 test "the AI tools are on the news, the roadmap, the exclusives and the FAQ"
-  assert(client.get("/").body.contains("vos changements relus par") "French, on the news")
+  assert(client.get("/news").body.contains("vos changements relus par") "French, on the news")
   assert(client.get("/en/roadmap").body.contains("AI everywhere: AI Shell, AI Review, AI Translate") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("antes de ejecutarlo. El último error del terminal, explicado.") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Game Studio, AI Shell, AI Review, AI Translate") "the FAQ knows them")
+  assert(client.get("/en/exclusives").body.contains("Game Studio") "Game Studio among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("AI Shell") "AI Shell among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("AI Review") "AI Review among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("AI Translate") "AI Translate among the exclusives")
 end
 
 test "the security of infrastructure, history and threats is on the site"
-  assert(client.get("/").body.contains("Compose, Kubernetes, Terraform et GitHub Actions audités") "French, on the news")
+  assert(client.get("/news").body.contains("Compose, Kubernetes, Terraform et GitHub Actions audités") "French, on the news")
   assert(client.get("/en/roadmap").body.contains("Secret History in the Git history, Threat Model STRIDE by the AI") "English, on the roadmap")
   assert(client.get("/es/exclusives").body.contains("Guardado como THREAT_MODEL.md.") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("AI Translate, Secret History, Threat Model") "the FAQ knows them")
+  assert(client.get("/en/exclusives").body.contains("AI Translate") "AI Translate among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Secret History") "Secret History among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Threat Model") "Threat Model among the exclusives")
 end
 
 test "MySQL, the schema comparison and the data audit are on the site"
-  assert(client.get("/").body.contains("Bases de données, comparées et auditées") "French, on the news")
+  assert(client.get("/news").body.contains("Bases de données, comparées et auditées") "French, on the news")
   assert(client.get("/en/roadmap").body.contains("Databases: MySQL and MariaDB, two schemas compared") "English, on the roadmap")
-  assert(client.get("/es/exclusives").body.contains("la auditoría encuentra datos personales, contraseñas en claro y tarjetas bancarias.") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("and MySQL, schema comparison and the audit in Database Studio;") "the FAQ knows them")
+  assert(client.get("/es/exclusives").body.contains("esquemas comparados, datos personales señalados.") "Spanish, among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("SQLite, PostgreSQL, MySQL and MariaDB in the editor") "English, among the exclusives")
 end
 
 test "the encrypted connections of Database Studio are on the site"
-  assert(client.get("/exclusives").body.contains("Connexions chiffrées (TLS), leur état affiché") "French, among the exclusives")
+  assert(client.get("/roadmap").body.contains("connexions chiffrées (TLS) et vérifiées") "French, on the roadmap")
   assert(client.get("/en/roadmap").body.contains("Databases: encrypted (TLS) and verified connections") "English, on the roadmap")
-  assert(client.get("/es/exclusives").body.contains("cada motor probado contra servidores reales") "Spanish, among the exclusives")
+  assert(client.get("/es/roadmap").body.contains("conexiones cifradas (TLS) y verificadas") "Spanish, on the roadmap")
 end
 
 test "readable JSON is in the news, in three languages"
-  assert(client.get("/").body.contains("JSON lisible, sans serveur") "in French")
-  assert(client.get("/en").body.contains("Readable JSON, no server") "in English")
-  assert(client.get("/es").body.contains("JSON legible, sin servidor") "in Spanish")
+  assert(client.get("/news").body.contains("JSON lisible, sans serveur") "in French")
+  assert(client.get("/en/news").body.contains("Readable JSON, no server") "in English")
+  assert(client.get("/es/news").body.contains("JSON legible, sin servidor") "in Spanish")
 end
 
 test "Security Lab and Model Studio are on the site, in three languages"
-  assert(client.get("/").body.contains("Security Lab, plus simple que Burp") "French, on the news")
-  assert(client.get("/en").body.contains("Model Studio") "English, on the news")
+  assert(client.get("/news").body.contains("Security Lab, plus simple que Burp") "French, on the news")
+  assert(client.get("/en/news").body.contains("Model Studio") "English, on the news")
   assert(client.get("/en/roadmap").body.contains("Security Lab: your site audited without attacks") "English, on the roadmap")
-  assert(client.get("/es/exclusives").body.contains("Crea, entrena y entiende tus modelos de IA") "Spanish, among the exclusives")
-  assert(client.get("/en/faq").body.contains("Threat Model, Security Lab, Model Studio") "the FAQ knows them")
+  assert(client.get("/es/exclusives").body.contains("Tus modelos de IA leídos sin ejecutar nada") "Spanish, among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Threat Model") "Threat Model among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Security Lab") "Security Lab among the exclusives")
+  assert(client.get("/en/exclusives").body.contains("Model Studio") "Model Studio among the exclusives")
 end
 
 test "Security Toolkit, the spell checker and the language picker are on the site, in three languages"
-  assert(client.get("/").body.contains("esprit de Kali en défense") "French, on the news")
-  assert(client.get("/en").body.contains("Spell checker in French, English and Spanish") "English, on the news")
-  assert(client.get("/es").body.contains("Tu idioma, tu IA, desde el inicio") "Spanish, on the news")
+  assert(client.get("/news").body.contains("esprit de Kali en défense") "French, on the news")
+  assert(client.get("/en/news").body.contains("Spell checker in French, English and Spanish") "English, on the news")
+  assert(client.get("/es/news").body.contains("Tu idioma, tu IA, desde el inicio") "Spanish, on the news")
   assert(client.get("/en/roadmap").body.contains("Security Toolkit: ports, TLS, DNS and e-mail") "English, on the roadmap")
-  assert(client.get("/exclusives").body.contains("une distribution de sécurité, en plus simple") "French, among the exclusives")
-  assert(client.get("/es/faq").body.contains("Security Toolkit, el corrector ortográfico") "the FAQ knows them")
+  assert(client.get("/exclusives").body.contains("une distribution de sécurité, plus simples et toujours en défense") "French, among the exclusives")
+  assert(client.get("/es/exclusives").body.contains("Security Toolkit") "Security Toolkit among the exclusives")
   exclusives = client.get("/en/exclusives").body
-  assert(exclusives.contains("headers of a doubtful e-mail read to unmask phishing") "the e-mail headers")
-  assert(exclusives.contains("attack traces in your servers") "the attack traces")
-  assert(client.get("/es").body.contains("correos de phishing desenmascarados") "Spanish, on the news")
+  assert(exclusives.contains("passwords, doubtful e-mails") "the e-mails")
+  assert(exclusives.contains("attack traces in your logs") "the attack traces")
+  assert(client.get("/es/news").body.contains("correos de phishing desenmascarados") "Spanish, on the news")
 end
 
 test "the home page shows the figures, the security suite and the AI everywhere, in three languages"
@@ -1052,15 +1084,67 @@ test "the home page shows the figures, the security suite and the AI everywhere,
   assert(fr.contains("id=\"suite\"") "the security suite")
   assert(fr.contains("id=\"ia-partout\"") "the AI everywhere")
   assert(fr.contains("Une suite de sécurité entière, dans votre éditeur.") "French suite")
-  assert_eq(len(fr.split("suite-card reveal")) - 1 16)
-  assert(fr.contains("<table class=\"cmp\">") "the comparison")
   en = client.get("/en/").body
   assert(en.contains("A whole security suite, in your editor.") "English suite")
   assert(en.contains("Free by default.") "English AI")
-  es = client.get("/es/").body
-  assert(es.contains("class=\"langs-strip reveal\"") "the languages")
+  assert(client.get("/es/ai").body.contains("class=\"langs-strip reveal\"") "the languages of the interface, on the AI page")
+  securite = client.get("/security").body
+  assert_eq(len(securite.split("suite-card reveal")) - 1 16)
+  assert(securite.contains("<table class=\"cmp cmp-list\">") "the comparison")
   assert(client.get("/en/security").body.contains("Compared with the usual tools") "the security page has the suite")
   assert(client.get("/es/ai").body.contains("id=\"ia-partout\"") "the AI page has the places")
+end
+
+test "the home page sums up: the whole suite and its table are on their own page"
+  for l in textes.langues do
+    accueil = client.get(textes.lien(l "/")).body
+    assert_eq(len(accueil.split("suite-card reveal")) - 1 4)
+    assert(not accueil.contains("<table") "no table on the home page")
+    assert(accueil.contains("href=\"{textes.lien(l "/security")}\"") "the link to the whole suite")
+    assert(accueil.contains("href=\"{textes.lien(l "/download")}\"") "the way to get VYRON")
+    assert_eq(len(accueil.split("class=\"news-card")) - 1 6)
+  end
+end
+
+test "the first figures of the home page are the measures, not old targets"
+  accueil = client.get("/").body
+  for id in ["@vide" "@million"] do assert(accueil.contains("<strong>" + text(mesures.annonce("fr" mesures.dernieres id))) "the measure {id}") end
+end
+
+test "the crates of the architecture page are the folders of the repository"
+  page = client.get("/en/architecture").body
+  assert_eq(sections.crates.sort unwrap(list_folder("../crates")).filter(fn(n) = file_exists("../crates/{n}/Cargo.toml")).map(fn(n) = if n.starts_with("vyron-") then slice(n 6) else n).sort)
+  for absent in ["Tree-sitter" "tree-sitter" "gitoxide"] do assert(not page.contains(absent) "{absent} is not used by VYRON") end
+end
+
+test "the menu is a popover, on every page"
+  for c in ["/" "/features" "/legal"] do
+    page = client.get(c).body
+    assert(page.contains("popovertarget=\"menu-mobile\"") "the button of the menu on {c}")
+    assert(page.contains("popover=\"auto\"") "the menu on {c}")
+    assert(page.contains("popovertargetaction=\"hide\"") "the way to close it on {c}")
+  end
+end
+
+test "the style sheet keeps clear of what Safari draws badly"
+  css = client.get("/static/css/site.css").body
+  noms = css.lines.filter(fn(l) = l.trim.starts_with("@keyframes ")).map(fn(l) = l.trim.split(" ")[1])
+  for nom in noms do assert_eq(noms.filter(fn(x) = x == nom) [nom]) end
+  assert(not css.contains("counter-reset: n") "a number counted by CSS stays at 0 in Safari")
+  assert(not css.contains("preserve-3d") "layers in 3D come out scattered in Safari")
+  assert(not css.contains("drop-in .8s .9s") "the header does not wait on every page")
+  assert(not css.contains(": reveal linear both") "a block that has arrived is a plain block again")
+  assert(css.contains("@media print") "the pages can be printed")
+end
+
+test "the buttons do not keep the grey look of the browser"
+  # The rule of the switch had been removed by mistake, and the cross of the
+  # menu had never had a background: both came out as plain grey buttons.
+  css = client.get("/static/css/site.css").body.lines.map(fn(l) = l.trim)
+  for c in ["btn-ghost" "menu-toggle" "menu-close" "xm-switch"] do
+    regles = css.filter(fn(l) = l.starts_with(".{c} \{") and l.contains("background"))
+    assert(regles != [] "a background for .{c}")
+  end
 end
 
 test "the progress bar at the top is drawn by a static script, allowed by the CSP"
@@ -1078,841 +1162,841 @@ test "the intro is remembered by a static script, allowed by the CSP"
 end
 
 test "the @ mentions, the project rules and the merge conflicts are in the news, in three languages"
-  assert(client.get("/").body.contains("Conflits de fusion résolus") "French")
-  assert(client.get("/en/").body.contains("@ in the assistant, and the project rules") "English")
-  assert(client.get("/es/").body.contains("Conflictos de fusión resueltos con un clic") "Spanish")
+  assert(client.get("/news").body.contains("Conflits de fusion résolus") "French")
+  assert(client.get("/en/news").body.contains("@ in the assistant, and the project rules") "English")
+  assert(client.get("/es/news").body.contains("Conflictos de fusión resueltos con un clic") "Spanish")
 end
 
 test "Emmet is in the news and in the settings, in three languages"
-  assert(client.get("/").body.contains("Emmet : du HTML et du CSS en une touche") "French")
-  assert(client.get("/en/").body.contains("Emmet: HTML and CSS in one key") "English")
-  assert(client.get("/es/").body.contains("Emmet: HTML y CSS con una tecla") "Spanish")
+  assert(client.get("/news").body.contains("Emmet : du HTML et du CSS en une touche") "French")
+  assert(client.get("/en/news").body.contains("Emmet: HTML and CSS in one key") "English")
+  assert(client.get("/es/news").body.contains("Emmet: HTML y CSS con una tecla") "Spanish")
 end
 
 test "the selection that grows is in the news, in three languages"
-  assert(client.get("/").body.contains("Étendre la sélection pas à pas") "French")
-  assert(client.get("/en/").body.contains("Expand the selection step by step") "English")
-  assert(client.get("/es/").body.contains("Expandir la selección paso a paso") "Spanish")
+  assert(client.get("/news").body.contains("Étendre la sélection pas à pas") "French")
+  assert(client.get("/en/news").body.contains("Expand the selection step by step") "English")
+  assert(client.get("/es/news").body.contains("Expandir la selección paso a paso") "Spanish")
 end
 
 test "the snippets are in the news, in three languages"
-  assert(client.get("/").body.contains("Snippets à remplir avec Tab") "French")
-  assert(client.get("/en/").body.contains("Snippets filled in with Tab") "English")
-  assert(client.get("/es/").body.contains("Fragmentos que se rellenan con Tab") "Spanish")
+  assert(client.get("/news").body.contains("Snippets à remplir avec Tab") "French")
+  assert(client.get("/en/news").body.contains("Snippets filled in with Tab") "English")
+  assert(client.get("/es/news").body.contains("Fragmentos que se rellenan con Tab") "Spanish")
 end
 
 test "the bookmarks are in the news, in three languages"
-  assert(client.get("/").body.contains("Ctrl+F2 pose un ruban dans la marge") "French")
-  assert(client.get("/en/").body.contains("Ctrl+F2 puts a ribbon in the margin") "English")
-  assert(client.get("/es/").body.contains("Ctrl+F2 pone una cinta en el margen") "Spanish")
+  assert(client.get("/news").body.contains("Ctrl+F2 pose un ruban dans la marge") "French")
+  assert(client.get("/en/news").body.contains("Ctrl+F2 puts a ribbon in the margin") "English")
+  assert(client.get("/es/news").body.contains("Ctrl+F2 pone una cinta en el margen") "Spanish")
 end
 
 test "the lines from the keyboard are in the news, in three languages"
-  assert(client.get("/").body.contains("Les lignes au clavier") "French")
-  assert(client.get("/en/").body.contains("Lines from the keyboard") "English")
-  assert(client.get("/es/").body.contains("Las líneas con el teclado") "Spanish")
+  assert(client.get("/news").body.contains("Les lignes au clavier") "French")
+  assert(client.get("/en/news").body.contains("Lines from the keyboard") "English")
+  assert(client.get("/es/news").body.contains("Las líneas con el teclado") "Spanish")
 end
 
 test "the inlay hints are in the news and the settings, in three languages"
-  assert(client.get("/").body.contains("Indications dans le code") "French")
-  assert(client.get("/en/").body.contains("Inlay hints") "English")
-  assert(client.get("/es/").body.contains("Indicaciones en el código") "Spanish")
+  assert(client.get("/news").body.contains("Indications dans le code") "French")
+  assert(client.get("/en/news").body.contains("Inlay hints") "English")
+  assert(client.get("/es/news").body.contains("Indicaciones en el código") "Spanish")
   for l in ["fr" "en" "es"] do
     assert(contenu.contenu(l).reglages.reglages.any(fn(r) = r.cle == "editor.inlay_hints" and r.defaut == 1) "the setting")
   end
 end
 
 test "the symbols of the project are in the news, in three languages"
-  assert(client.get("/").body.contains("Symboles de tout le projet") "French")
-  assert(client.get("/en/").body.contains("Symbols of the whole project") "English")
-  assert(client.get("/es/").body.contains("Símbolos de todo el proyecto") "Spanish")
+  assert(client.get("/news").body.contains("Symboles de tout le projet") "French")
+  assert(client.get("/en/news").body.contains("Symbols of the whole project") "English")
+  assert(client.get("/es/news").body.contains("Símbolos de todo el proyecto") "Spanish")
 end
 
 test "tidy code is in the news, in three languages"
-  assert(client.get("/").body.contains("Ranger le code") "French")
-  assert(client.get("/en/").body.contains("Tidy code") "English")
-  assert(client.get("/es/").body.contains("Código ordenado") "Spanish")
+  assert(client.get("/news").body.contains("Ranger le code") "French")
+  assert(client.get("/en/news").body.contains("Tidy code") "English")
+  assert(client.get("/es/news").body.contains("Código ordenado") "Spanish")
 end
 
 test "the places of a variable are in the news, in three languages"
-  assert(client.get("/").body.contains("La même variable, pas le même mot") "French")
-  assert(client.get("/en/").body.contains("The same variable, not the same word") "English")
-  assert(client.get("/es/").body.contains("La misma variable, no la misma palabra") "Spanish")
+  assert(client.get("/news").body.contains("La même variable, pas le même mot") "French")
+  assert(client.get("/en/news").body.contains("The same variable, not the same word") "English")
+  assert(client.get("/es/news").body.contains("La misma variable, no la misma palabra") "Spanish")
 end
 
 test "the calls of a function are in the news, in three languages"
-  assert(client.get("/").body.contains("Qui appelle cette fonction") "French")
-  assert(client.get("/en/").body.contains("Who calls this function") "English")
-  assert(client.get("/es/").body.contains("Quién llama a esta función") "Spanish")
+  assert(client.get("/news").body.contains("Qui appelle cette fonction") "French")
+  assert(client.get("/en/news").body.contains("Who calls this function") "English")
+  assert(client.get("/es/news").body.contains("Quién llama a esta función") "Spanish")
 end
 
 test "semantic highlighting is a setting and in the news, in three languages"
-  assert(client.get("/").body.contains("Coloration sémantique") "French")
-  assert(client.get("/en/").body.contains("Semantic highlighting") "English")
-  assert(client.get("/es/").body.contains("Coloreado semántico") "Spanish")
+  assert(client.get("/news").body.contains("Coloration sémantique") "French")
+  assert(client.get("/en/news").body.contains("Semantic highlighting") "English")
+  assert(client.get("/es/news").body.contains("Coloreado semántico") "Spanish")
   for l in ["fr" "en" "es"] do
     assert(contenu.contenu(l).reglages.reglages.any(fn(r) = r.cle == "editor.semantic_highlighting") l)
   end
 end
 
 test "the links in the code are in the news, in three languages"
-  assert(client.get("/").body.contains("Liens dans le code") "French")
-  assert(client.get("/en/").body.contains("Links in the code") "English")
-  assert(client.get("/es/").body.contains("Enlaces en el código") "Spanish")
+  assert(client.get("/news").body.contains("Liens dans le code") "French")
+  assert(client.get("/en/news").body.contains("Links in the code") "English")
+  assert(client.get("/es/news").body.contains("Enlaces en el código") "Spanish")
 end
 
 test "word wrap is a setting and in the news, in three languages"
-  assert(client.get("/").body.contains("Retour à la ligne") "French")
-  assert(client.get("/en/").body.contains("Word wrap") "English")
-  assert(client.get("/es/").body.contains("Ajuste de línea") "Spanish")
+  assert(client.get("/news").body.contains("Retour à la ligne") "French")
+  assert(client.get("/en/news").body.contains("Word wrap") "English")
+  assert(client.get("/es/news").body.contains("Ajuste de línea") "Spanish")
   for l in ["fr" "en" "es"] do
     assert(contenu.contenu(l).reglages.reglages.any(fn(r) = r.cle == "editor.word_wrap") l)
   end
 end
 
 test "the cases of names are in the news, in three languages"
-  assert(client.get("/").body.contains("Noms dans toutes les casses") "French")
-  assert(client.get("/en/").body.contains("Names in every case") "English")
-  assert(client.get("/es/").body.contains("Nombres en todas las formas") "Spanish")
+  assert(client.get("/news").body.contains("Noms dans toutes les casses") "French")
+  assert(client.get("/en/news").body.contains("Names in every case") "English")
+  assert(client.get("/es/news").body.contains("Nombres en todas las formas") "Spanish")
 end
 
 test "the colors in the code are in the news, in three languages"
-  assert(client.get("/").body.contains("Couleurs dans le code") "French")
-  assert(client.get("/en/").body.contains("Colors in the code") "English")
-  assert(client.get("/es/").body.contains("Colores en el código") "Spanish")
+  assert(client.get("/news").body.contains("Couleurs dans le code") "French")
+  assert(client.get("/en/news").body.contains("Colors in the code") "English")
+  assert(client.get("/es/news").body.contains("Colores en el código") "Spanish")
 end
 
 test "the strip of the whole file is in the news, in three languages"
-  assert(client.get("/").body.contains("Tout le fichier sur une bande") "French")
-  assert(client.get("/en/").body.contains("The whole file on one strip") "English")
-  assert(client.get("/es/").body.contains("Todo el archivo en una franja") "Spanish")
+  assert(client.get("/news").body.contains("Tout le fichier sur une bande") "French")
+  assert(client.get("/en/news").body.contains("The whole file on one strip") "English")
+  assert(client.get("/es/news").body.contains("Todo el archivo en una franja") "Spanish")
 end
 
 test "the columns from the keyboard are in the news, in three languages"
-  assert(client.get("/").body.contains("Colonnes au clavier") "French")
-  assert(client.get("/en/").body.contains("Columns from the keyboard") "English")
-  assert(client.get("/es/").body.contains("Columnas con el teclado") "Spanish")
+  assert(client.get("/news").body.contains("Colonnes au clavier") "French")
+  assert(client.get("/en/news").body.contains("Columns from the keyboard") "English")
+  assert(client.get("/es/news").body.contains("Columnas con el teclado") "Spanish")
 end
 
 test "the clipboard history is in the news, in three languages"
-  assert(client.get("/").body.contains("Historique du presse-papiers") "French")
-  assert(client.get("/en/").body.contains("Clipboard history") "English")
-  assert(client.get("/es/").body.contains("Historial del portapapeles") "Spanish")
+  assert(client.get("/news").body.contains("Historique du presse-papiers") "French")
+  assert(client.get("/en/news").body.contains("Clipboard history") "English")
+  assert(client.get("/es/news").body.contains("Historial del portapapeles") "Spanish")
 end
 
 test "the keyboard macros are in the news, in three languages"
-  assert(client.get("/").body.contains("Macros clavier") "French")
-  assert(client.get("/en/").body.contains("Keyboard macros") "English")
-  assert(client.get("/es/").body.contains("Macros de teclado") "Spanish")
+  assert(client.get("/news").body.contains("Macros clavier") "French")
+  assert(client.get("/en/news").body.contains("Keyboard macros") "English")
+  assert(client.get("/es/news").body.contains("Macros de teclado") "Spanish")
 end
 
 test "a server for every language is in the news, in three languages"
-  assert(client.get("/").body.contains("Un serveur pour chaque langage") "French")
-  assert(client.get("/en/").body.contains("A server for every language") "English")
-  assert(client.get("/es/").body.contains("Un servidor para cada lenguaje") "Spanish")
+  assert(client.get("/news").body.contains("Un serveur pour chaque langage") "French")
+  assert(client.get("/en/news").body.contains("A server for every language") "English")
+  assert(client.get("/es/news").body.contains("Un servidor para cada lenguaje") "Spanish")
   assert(client.get("/languages").body.contains("Soixante-trois langages") "the languages page says how many")
   assert(client.get("/en/languages").body.contains("Terraform") "the servers are listed")
 end
 
 test "the peek and staging one change are in the news, in three languages"
-  assert(client.get("/").body.contains("Aperçu de la définition") "French")
-  assert(client.get("/").body.contains("Indexer un seul changement") "French")
-  assert(client.get("/en/").body.contains("Peek definition") "English")
-  assert(client.get("/en/").body.contains("Stage one change") "English")
-  assert(client.get("/es/").body.contains("Vistazo a la definición") "Spanish")
-  assert(client.get("/es/").body.contains("Preparar un solo cambio") "Spanish")
+  assert(client.get("/news").body.contains("Aperçu de la définition") "French")
+  assert(client.get("/news").body.contains("Indexer un seul changement") "French")
+  assert(client.get("/en/news").body.contains("Peek definition") "English")
+  assert(client.get("/en/news").body.contains("Stage one change") "English")
+  assert(client.get("/es/news").body.contains("Vistazo a la definición") "Spanish")
+  assert(client.get("/es/news").body.contains("Preparar un solo cambio") "Spanish")
 end
 
 test "the notebooks are in the news, in three languages"
-  assert(client.get("/").body.contains("Les notebooks Jupyter") "French")
-  assert(client.get("/en/").body.contains("Jupyter notebooks") "English")
-  assert(client.get("/es/").body.contains("Los notebooks de Jupyter") "Spanish")
+  assert(client.get("/news").body.contains("Les notebooks Jupyter") "French")
+  assert(client.get("/en/news").body.contains("Jupyter notebooks") "English")
+  assert(client.get("/es/news").body.contains("Los notebooks de Jupyter") "Spanish")
 end
 
 test "the live preview is in the news, in three languages"
-  assert(client.get("/").body.contains("Aperçu web en direct") "French")
-  assert(client.get("/en/").body.contains("Live Preview") "English")
-  assert(client.get("/es/").body.contains("Vista previa web en vivo") "Spanish")
+  assert(client.get("/news").body.contains("Aperçu web en direct") "French")
+  assert(client.get("/en/news").body.contains("Live Preview") "English")
+  assert(client.get("/es/news").body.contains("Vista previa web en vivo") "Spanish")
 end
 
 test "renaming a file with its imports is in the news, in three languages"
-  assert(client.get("/").body.contains("Renommer un fichier, ses imports suivent") "French")
-  assert(client.get("/en/").body.contains("Rename a file, its imports follow") "English")
-  assert(client.get("/es/").body.contains("Renombra un archivo, sus imports siguen") "Spanish")
+  assert(client.get("/news").body.contains("Renommer un fichier, ses imports suivent") "French")
+  assert(client.get("/en/news").body.contains("Rename a file, its imports follow") "English")
+  assert(client.get("/es/news").body.contains("Renombra un archivo, sus imports siguen") "Spanish")
 end
 
 test "code lenses are in the news, in three languages"
-  assert(client.get("/").body.contains("Lentilles de code") "French")
-  assert(client.get("/en/").body.contains("Code lenses") "English")
-  assert(client.get("/es/").body.contains("Lentes de código") "Spanish")
+  assert(client.get("/news").body.contains("Lentilles de code") "French")
+  assert(client.get("/en/news").body.contains("Code lenses") "English")
+  assert(client.get("/es/news").body.contains("Lentes de código") "Spanish")
 end
 
 test "git stash is in the news, in three languages"
-  assert(client.get("/").body.contains("Mettre de côté avec Git") "French")
-  assert(client.get("/en/").body.contains("Put changes aside with Git") "English")
-  assert(client.get("/es/").body.contains("Aparta cambios con Git") "Spanish")
+  assert(client.get("/news").body.contains("Mettre de côté avec Git") "French")
+  assert(client.get("/en/news").body.contains("Put changes aside with Git") "English")
+  assert(client.get("/es/news").body.contains("Aparta cambios con Git") "Spanish")
 end
 
 test "git history is in the news, in three languages"
-  assert(client.get("/").body.contains("Historique Git en graphe") "French")
-  assert(client.get("/en/").body.contains("Git history as a graph") "English")
-  assert(client.get("/es/").body.contains("Historial de Git en grafo") "Spanish")
+  assert(client.get("/news").body.contains("Historique Git en graphe") "French")
+  assert(client.get("/en/news").body.contains("Git history as a graph") "English")
+  assert(client.get("/es/news").body.contains("Historial de Git en grafo") "Spanish")
 end
 
 test "the interactive rebase is in the news, in three languages"
-  assert(client.get("/").body.contains("Rebase interactif") "French")
-  assert(client.get("/en/").body.contains("Interactive rebase") "English")
-  assert(client.get("/es/").body.contains("Rebase interactivo") "Spanish")
+  assert(client.get("/news").body.contains("Rebase interactif") "French")
+  assert(client.get("/en/news").body.contains("Interactive rebase") "English")
+  assert(client.get("/es/news").body.contains("Rebase interactivo") "Spanish")
 end
 
 test "comparing files is in the news, in three languages"
-  assert(client.get("/").body.contains("Comparer deux fichiers") "French")
-  assert(client.get("/en/").body.contains("Compare two files") "English")
-  assert(client.get("/es/").body.contains("Comparar dos archivos") "Spanish")
+  assert(client.get("/news").body.contains("Comparer deux fichiers") "French")
+  assert(client.get("/en/news").body.contains("Compare two files") "English")
+  assert(client.get("/es/news").body.contains("Comparar dos archivos") "Spanish")
 end
 
 test "the image viewer is in the news, in three languages"
-  assert(client.get("/").body.contains("Visionneuse d") "French")
-  assert(client.get("/en/").body.contains("Image viewer") "English")
-  assert(client.get("/es/").body.contains("Visor de imágenes") "Spanish")
+  assert(client.get("/news").body.contains("Visionneuse d") "French")
+  assert(client.get("/en/news").body.contains("Image viewer") "English")
+  assert(client.get("/es/news").body.contains("Visor de imágenes") "Spanish")
 end
 
 test "the hex viewer is in the news, in three languages"
-  assert(client.get("/").body.contains("Visionneuse hexadécimale") "French")
-  assert(client.get("/en/").body.contains("Hex viewer") "English")
-  assert(client.get("/es/").body.contains("Visor hexadecimal") "Spanish")
+  assert(client.get("/news").body.contains("Visionneuse hexadécimale") "French")
+  assert(client.get("/en/news").body.contains("Hex viewer") "English")
+  assert(client.get("/es/news").body.contains("Visor hexadecimal") "Spanish")
 end
 
 test "the type hierarchy is in the news, in three languages"
-  assert(client.get("/").body.contains("Hiérarchie des types") "French")
-  assert(client.get("/en/").body.contains("Type hierarchy") "English")
-  assert(client.get("/es/").body.contains("Jerarquía de tipos") "Spanish")
+  assert(client.get("/news").body.contains("Hiérarchie des types") "French")
+  assert(client.get("/en/news").body.contains("Type hierarchy") "English")
+  assert(client.get("/es/news").body.contains("Jerarquía de tipos") "Spanish")
 end
 
 test "writing markdown is in the news, in three languages"
-  assert(client.get("/").body.contains("crire en Markdown") "French")
-  assert(client.get("/en/").body.contains("Writing Markdown") "English")
-  assert(client.get("/es/").body.contains("Escribir en Markdown") "Spanish")
+  assert(client.get("/news").body.contains("crire en Markdown") "French")
+  assert(client.get("/en/news").body.contains("Writing Markdown") "English")
+  assert(client.get("/es/news").body.contains("Escribir en Markdown") "Spanish")
 end
 
 test "encodings are in the news, in three languages"
-  assert(client.get("/").body.contains("Encodages et fins de ligne") "French")
-  assert(client.get("/en/").body.contains("Encodings and line endings") "English")
-  assert(client.get("/es/").body.contains("Codificaciones y finales de l") "Spanish")
+  assert(client.get("/news").body.contains("Encodages et fins de ligne") "French")
+  assert(client.get("/en/news").body.contains("Encodings and line endings") "English")
+  assert(client.get("/es/news").body.contains("Codificaciones y finales de l") "Spanish")
 end
 
 test "pictures in markdown are in the news, in three languages"
-  assert(client.get("/").body.contains("Images en Markdown") "French")
-  assert(client.get("/en/").body.contains("Pictures in Markdown") "English")
-  assert(client.get("/es/").body.contains("genes en Markdown") "Spanish")
+  assert(client.get("/news").body.contains("Images en Markdown") "French")
+  assert(client.get("/en/news").body.contains("Pictures in Markdown") "English")
+  assert(client.get("/es/news").body.contains("genes en Markdown") "Spanish")
 end
 
 test "rulers are in the news, in three languages"
-  assert(client.get("/").body.contains("gles verticales") "French")
-  assert(client.get("/en/").body.contains("Rulers in the editor") "English")
-  assert(client.get("/es/").body.contains("Reglas verticales") "Spanish")
+  assert(client.get("/news").body.contains("gles verticales") "French")
+  assert(client.get("/en/news").body.contains("Rulers in the editor") "English")
+  assert(client.get("/es/news").body.contains("Reglas verticales") "Spanish")
 end
 
 test "filtered search is in the news, in three languages"
-  assert(client.get("/").body.contains("Recherche filtr") "French")
-  assert(client.get("/en/").body.contains("Filtered search") "English")
-  assert(client.get("/es/").body.contains("squeda filtrada") "Spanish")
+  assert(client.get("/news").body.contains("Recherche filtr") "French")
+  assert(client.get("/en/news").body.contains("Filtered search") "English")
+  assert(client.get("/es/news").body.contains("squeda filtrada") "Spanish")
 end
 
 test "preserve case is in the news, in three languages"
-  assert(client.get("/").body.contains("Remplacer en gardant la casse") "French")
-  assert(client.get("/en/").body.contains("Replace and keep the case") "English")
-  assert(client.get("/es/").body.contains("Reemplazar conservando may") "Spanish")
+  assert(client.get("/news").body.contains("Remplacer en gardant la casse") "French")
+  assert(client.get("/en/news").body.contains("Replace and keep the case") "English")
+  assert(client.get("/es/news").body.contains("Reemplazar conservando may") "Spanish")
 end
 
 test "pinned tabs are in the news, in three languages"
-  assert(client.get("/").body.contains("Onglets épinglés") "French")
-  assert(client.get("/en/").body.contains("Pinned tabs") "English")
-  assert(client.get("/es/").body.contains("as fijadas") "Spanish")
+  assert(client.get("/news").body.contains("Onglets épinglés") "French")
+  assert(client.get("/en/news").body.contains("Pinned tabs") "English")
+  assert(client.get("/es/news").body.contains("as fijadas") "Spanish")
 end
 
 test "relative line numbers are in the news, in three languages"
-  assert(client.get("/").body.contains("Numéros de ligne relatifs") "French")
-  assert(client.get("/en/").body.contains("Relative line numbers") "English")
-  assert(client.get("/es/").body.contains("Números de línea relativos") "Spanish")
+  assert(client.get("/news").body.contains("Numéros de ligne relatifs") "French")
+  assert(client.get("/en/news").body.contains("Relative line numbers") "English")
+  assert(client.get("/es/news").body.contains("Números de línea relativos") "Spanish")
 end
 
 test "the editor font is in the news, in three languages"
-  assert(client.get("/").body.contains("diteur au choix") "French")
-  assert(client.get("/en/").body.contains("Choose the editor font") "English")
-  assert(client.get("/es/").body.contains("Elige la fuente del editor") "Spanish")
+  assert(client.get("/news").body.contains("diteur au choix") "French")
+  assert(client.get("/en/news").body.contains("Choose the editor font") "English")
+  assert(client.get("/es/news").body.contains("Elige la fuente del editor") "Spanish")
 end
 
 test "completion from words is in the news, in three languages"
-  assert(client.get("/").body.contains("Complétion par les mots") "French")
-  assert(client.get("/en/").body.contains("Completion from words") "English")
-  assert(client.get("/es/").body.contains("Completado por palabras") "Spanish")
+  assert(client.get("/news").body.contains("Complétion par les mots") "French")
+  assert(client.get("/en/news").body.contains("Completion from words") "English")
+  assert(client.get("/es/news").body.contains("Completado por palabras") "Spanish")
 end
 
 test "the selection lighting its twins is in the news, in three languages"
-  assert(client.get("/").body.contains("claire ses doubles") "French")
-  assert(client.get("/en/").body.contains("The selection lights its twins") "English")
-  assert(client.get("/es/").body.contains("La selección ilumina sus copias") "Spanish")
+  assert(client.get("/news").body.contains("claire ses doubles") "French")
+  assert(client.get("/en/news").body.contains("The selection lights its twins") "English")
+  assert(client.get("/es/news").body.contains("La selección ilumina sus copias") "Spanish")
 end
 
 test "cursor undo is in the news, in three languages"
-  assert(client.get("/").body.contains("Annuler un déplacement du curseur") "French")
-  assert(client.get("/en/").body.contains("Cursor undo") "English")
-  assert(client.get("/es/").body.contains("Deshacer un movimiento del cursor") "Spanish")
+  assert(client.get("/news").body.contains("Annuler un déplacement du curseur") "French")
+  assert(client.get("/en/news").body.contains("Cursor undo") "English")
+  assert(client.get("/es/news").body.contains("Deshacer un movimiento del cursor") "Spanish")
 end
 
 test "drag and drop of text is in the news, in three languages"
-  assert(client.get("/").body.contains("Glisser-déposer du texte") "French")
-  assert(client.get("/en/").body.contains("Drag and drop text") "English")
-  assert(client.get("/es/").body.contains("Arrastrar y soltar texto") "Spanish")
+  assert(client.get("/news").body.contains("Glisser-déposer du texte") "French")
+  assert(client.get("/en/news").body.contains("Drag and drop text") "English")
+  assert(client.get("/es/news").body.contains("Arrastrar y soltar texto") "Spanish")
 end
 
 test "the line height is in the news, in three languages"
-  assert(client.get("/").body.contains("Hauteur de ligne réglable") "French")
-  assert(client.get("/en/").body.contains("Adjustable line height") "English")
-  assert(client.get("/es/").body.contains("Altura de línea ajustable") "Spanish")
+  assert(client.get("/news").body.contains("Hauteur de ligne réglable") "French")
+  assert(client.get("/en/news").body.contains("Adjustable line height") "English")
+  assert(client.get("/es/news").body.contains("Altura de línea ajustable") "Spanish")
 end
 
 test "the lit block guide is in the news, in three languages"
-  assert(client.get("/").body.contains("Le guide du bloc") "French")
-  assert(client.get("/en/").body.contains("The block guide lit") "English")
-  assert(client.get("/es/").body.contains("La guía del bloque iluminada") "Spanish")
+  assert(client.get("/news").body.contains("Le guide du bloc") "French")
+  assert(client.get("/en/news").body.contains("The block guide lit") "English")
+  assert(client.get("/es/news").body.contains("La guía del bloque iluminada") "Spanish")
 end
 
 test "the cursor style is in the news, in three languages"
-  assert(client.get("/").body.contains("Forme du curseur") "French")
-  assert(client.get("/en/").body.contains("Cursor style") "English")
-  assert(client.get("/es/").body.contains("Forma del cursor") "Spanish")
+  assert(client.get("/news").body.contains("Forme du curseur") "French")
+  assert(client.get("/en/news").body.contains("Cursor style") "English")
+  assert(client.get("/es/news").body.contains("Forma del cursor") "Spanish")
 end
 
 test "the recent folders are in the news, in three languages"
-  assert(client.get("/").body.contains("Dossiers récents") "French")
-  assert(client.get("/en/").body.contains("Recent folders") "English")
-  assert(client.get("/es/").body.contains("Carpetas recientes") "Spanish")
+  assert(client.get("/news").body.contains("Dossiers récents") "French")
+  assert(client.get("/en/news").body.contains("Recent folders") "English")
+  assert(client.get("/es/news").body.contains("Carpetas recientes") "Spanish")
 end
 
 test "editorconfig is in the news, in three languages"
-  assert(client.get("/").body.contains("EditorConfig suivi") "French")
-  assert(client.get("/en/").body.contains("EditorConfig followed") "English")
-  assert(client.get("/es/").body.contains("EditorConfig respetado") "Spanish")
+  assert(client.get("/news").body.contains("EditorConfig suivi") "French")
+  assert(client.get("/en/news").body.contains("EditorConfig followed") "English")
+  assert(client.get("/es/news").body.contains("EditorConfig respetado") "Spanish")
 end
 
 test "the word parts are in the news, in three languages"
-  assert(client.get("/").body.contains("Parties de mots") "French")
-  assert(client.get("/en/").body.contains("Word parts") "English")
-  assert(client.get("/es/").body.contains("Partes de palabras") "Spanish")
+  assert(client.get("/news").body.contains("Parties de mots") "French")
+  assert(client.get("/en/news").body.contains("Word parts") "English")
+  assert(client.get("/es/news").body.contains("Partes de palabras") "Spanish")
 end
 
 test "pasting at the right depth is in the news, in three languages"
-  assert(client.get("/").body.contains("Coller au bon niveau") "French")
-  assert(client.get("/en/").body.contains("Paste at the right depth") "English")
-  assert(client.get("/es/").body.contains("Pegar al nivel correcto") "Spanish")
+  assert(client.get("/news").body.contains("Coller au bon niveau") "French")
+  assert(client.get("/en/news").body.contains("Paste at the right depth") "English")
+  assert(client.get("/es/news").body.contains("Pegar al nivel correcto") "Spanish")
 end
 
 test "the natural sort is in the news, in three languages"
-  assert(client.get("/").body.contains("Tri naturel des lignes") "French")
-  assert(client.get("/en/").body.contains("Natural line sorting") "English")
-  assert(client.get("/es/").body.contains("Orden natural de líneas") "Spanish")
+  assert(client.get("/news").body.contains("Tri naturel des lignes") "French")
+  assert(client.get("/en/news").body.contains("Natural line sorting") "English")
+  assert(client.get("/es/news").body.contains("Orden natural de líneas") "Spanish")
 end
 
 test "the preview tabs are in the news, in three languages"
-  assert(client.get("/").body.contains("empile plus les onglets") "French")
-  assert(client.get("/en/").body.contains("Preview tabs") "English")
-  assert(client.get("/es/").body.contains("Pestañas de vista previa") "Spanish")
+  assert(client.get("/news").body.contains("empile plus les onglets") "French")
+  assert(client.get("/en/news").body.contains("Preview tabs") "English")
+  assert(client.get("/es/news").body.contains("Pestañas de vista previa") "Spanish")
 end
 
 test "the clickable breadcrumbs are in the news, in three languages"
-  assert(client.get("/").body.contains("descendez, remontez") "French")
-  assert(client.get("/en/").body.contains("Clickable breadcrumbs") "English")
-  assert(client.get("/es/").body.contains("Ruta de navegación clicable") "Spanish")
+  assert(client.get("/news").body.contains("descendez, remontez") "French")
+  assert(client.get("/en/news").body.contains("Clickable breadcrumbs") "English")
+  assert(client.get("/es/news").body.contains("Ruta de navegación clicable") "Spanish")
 end
 
 test "the room around the caret is in the news, in three languages"
-  assert(client.get("/").body.contains("air autour du curseur") "French")
-  assert(client.get("/en/").body.contains("Room around the caret") "English")
-  assert(client.get("/es/").body.contains("Aire alrededor del cursor") "Spanish")
+  assert(client.get("/news").body.contains("air autour du curseur") "French")
+  assert(client.get("/en/news").body.contains("Room around the caret") "English")
+  assert(client.get("/es/news").body.contains("Aire alrededor del cursor") "Spanish")
 end
 
 test "copying files in the explorer is in the news, in three languages"
-  assert(client.get("/").body.contains("Copier-coller de fichiers") "French")
-  assert(client.get("/en/").body.contains("Copy and paste files") "English")
-  assert(client.get("/es/").body.contains("Copiar y pegar archivos") "Spanish")
+  assert(client.get("/news").body.contains("Copier-coller de fichiers") "French")
+  assert(client.get("/en/news").body.contains("Copy and paste files") "English")
+  assert(client.get("/es/news").body.contains("Copiar y pegar archivos") "Spanish")
 end
 
 test "the last edit location is in the news, in three languages"
-  assert(client.get("/").body.contains("Dernier endroit modifié") "French")
-  assert(client.get("/en/").body.contains("Last edit location") "English")
-  assert(client.get("/es/").body.contains("Último lugar editado") "Spanish")
+  assert(client.get("/news").body.contains("Dernier endroit modifié") "French")
+  assert(client.get("/en/news").body.contains("Last edit location") "English")
+  assert(client.get("/es/news").body.contains("Último lugar editado") "Spanish")
 end
 
 test "the explorer at the keyboard is in the news, in three languages"
-  assert(client.get("/").body.contains("explorateur au clavier") "French")
-  assert(client.get("/en/").body.contains("The explorer at the keyboard") "English")
-  assert(client.get("/es/").body.contains("El explorador con el teclado") "Spanish")
+  assert(client.get("/news").body.contains("explorateur au clavier") "French")
+  assert(client.get("/en/news").body.contains("The explorer at the keyboard") "English")
+  assert(client.get("/es/news").body.contains("El explorador con el teclado") "Spanish")
 end
 
 test "quitting without losing anything is in the news, in three languages"
-  assert(client.get("/").body.contains("Quitter sans rien perdre") "French")
-  assert(client.get("/en/").body.contains("Quit without losing anything") "English")
-  assert(client.get("/es/").body.contains("Salir sin perder nada") "Spanish")
+  assert(client.get("/news").body.contains("Quitter sans rien perdre") "French")
+  assert(client.get("/en/news").body.contains("Quit without losing anything") "English")
+  assert(client.get("/es/news").body.contains("Salir sin perder nada") "Spanish")
 end
 
 test "compact folders are in the news, in three languages"
-  assert(client.get("/").body.contains("Dossiers compacts") "French")
-  assert(client.get("/en/").body.contains("Compact folders") "English")
-  assert(client.get("/es/").body.contains("Carpetas compactas") "Spanish")
+  assert(client.get("/news").body.contains("Dossiers compacts") "French")
+  assert(client.get("/en/news").body.contains("Compact folders") "English")
+  assert(client.get("/es/news").body.contains("Carpetas compactas") "Spanish")
 end
 
 test "tabs by use are in the news, in three languages"
-  assert(client.get("/").body.contains("Onglets par usage") "French")
-  assert(client.get("/en/").body.contains("Tabs by use") "English")
-  assert(client.get("/es/").body.contains("Pestañas por uso") "Spanish")
+  assert(client.get("/news").body.contains("Onglets par usage") "French")
+  assert(client.get("/en/news").body.contains("Tabs by use") "English")
+  assert(client.get("/es/news").body.contains("Pestañas por uso") "Spanish")
 end
 
 test "folding by level is in the news, in three languages"
-  assert(client.get("/").body.contains("Replier par niveau") "French")
-  assert(client.get("/en/").body.contains("Fold by level") "English")
-  assert(client.get("/es/").body.contains("Plegar por nivel") "Spanish")
+  assert(client.get("/news").body.contains("Replier par niveau") "French")
+  assert(client.get("/en/news").body.contains("Fold by level") "English")
+  assert(client.get("/es/news").body.contains("Plegar por nivel") "Spanish")
 end
 
 test "finding in the terminal is in the news, in three languages"
-  assert(client.get("/").body.contains("Chercher dans le terminal") "French")
-  assert(client.get("/en/").body.contains("Find in the terminal") "English")
-  assert(client.get("/es/").body.contains("Buscar en el terminal") "Spanish")
+  assert(client.get("/news").body.contains("Chercher dans le terminal") "French")
+  assert(client.get("/en/news").body.contains("Find in the terminal") "English")
+  assert(client.get("/es/news").body.contains("Buscar en el terminal") "Spanish")
 end
 
 test "naming terminals is in the news, in three languages"
-  assert(client.get("/").body.contains("Nommer ses terminaux") "French")
-  assert(client.get("/en/").body.contains("Name your terminals") "English")
-  assert(client.get("/es/").body.contains("Pon nombre a tus terminales") "Spanish")
+  assert(client.get("/news").body.contains("Nommer ses terminaux") "French")
+  assert(client.get("/en/news").body.contains("Name your terminals") "English")
+  assert(client.get("/es/news").body.contains("Pon nombre a tus terminales") "Spanish")
 end
 
 test "the split terminal is in the news, in three languages"
-  assert(client.get("/").body.contains("Terminal divisé") "French")
-  assert(client.get("/en/").body.contains("Split terminal") "English")
-  assert(client.get("/es/").body.contains("Terminal dividido") "Spanish")
+  assert(client.get("/news").body.contains("Terminal divisé") "French")
+  assert(client.get("/en/news").body.contains("Split terminal") "English")
+  assert(client.get("/es/news").body.contains("Terminal dividido") "Spanish")
 end
 
 test "choosing the shell is in the news, in three languages"
-  assert(client.get("/").body.contains("Choisir son shell") "French")
-  assert(client.get("/en/").body.contains("Pick your shell") "English")
-  assert(client.get("/es/").body.contains("Elige tu shell") "Spanish")
+  assert(client.get("/news").body.contains("Choisir son shell") "French")
+  assert(client.get("/en/news").body.contains("Pick your shell") "English")
+  assert(client.get("/es/news").body.contains("Elige tu shell") "Spanish")
 end
 
 test "terminals found again are in the news, in three languages"
-  assert(client.get("/").body.contains("Terminaux retrouvés") "French")
-  assert(client.get("/en/").body.contains("Terminals found again") "English")
-  assert(client.get("/es/").body.contains("Terminales recuperados") "Spanish")
+  assert(client.get("/news").body.contains("Terminaux retrouvés") "French")
+  assert(client.get("/en/news").body.contains("Terminals found again") "English")
+  assert(client.get("/es/news").body.contains("Terminales recuperados") "Spanish")
 end
 
 test "pictures on hover are in the news, in three languages"
-  assert(client.get("/").body.contains("Images au survol") "French")
-  assert(client.get("/en/").body.contains("Pictures on hover") "English")
-  assert(client.get("/es/").body.contains("Imágenes al pasar el ratón") "Spanish")
+  assert(client.get("/news").body.contains("Images au survol") "French")
+  assert(client.get("/en/news").body.contains("Pictures on hover") "English")
+  assert(client.get("/es/news").body.contains("Imágenes al pasar el ratón") "Spanish")
 end
 
 test "completed paths are in the news, in three languages"
-  assert(client.get("/").body.contains("Chemins complétés") "French")
-  assert(client.get("/en/").body.contains("Paths completed") "English")
-  assert(client.get("/es/").body.contains("Rutas completadas") "Spanish")
+  assert(client.get("/news").body.contains("Chemins complétés") "French")
+  assert(client.get("/en/news").body.contains("Paths completed") "English")
+  assert(client.get("/es/news").body.contains("Rutas completadas") "Spanish")
 end
 
 test "files dragged into the code are in the news, in three languages"
-  assert(client.get("/").body.contains("Fichiers glissés dans le code") "French")
-  assert(client.get("/en/").body.contains("Files dragged into the code") "English")
-  assert(client.get("/es/").body.contains("Archivos arrastrados al código") "Spanish")
-  assert(client.get("/").body.contains("&lt;img&gt; en HTML") "the tag is shown, not drawn")
+  assert(client.get("/news").body.contains("Fichiers glissés dans le code") "French")
+  assert(client.get("/en/news").body.contains("Files dragged into the code") "English")
+  assert(client.get("/es/news").body.contains("Archivos arrastrados al código") "Spanish")
+  assert(client.get("/news").body.contains("&lt;img&gt; en HTML") "the tag is shown, not drawn")
 end
 
 test "the editor split down is in the news, in three languages"
-  assert(client.get("/").body.contains("Éditeur divisé vers le bas") "French")
-  assert(client.get("/en/").body.contains("Editor split down") "English")
-  assert(client.get("/es/").body.contains("Editor dividido hacia abajo") "Spanish")
+  assert(client.get("/news").body.contains("Éditeur divisé vers le bas") "French")
+  assert(client.get("/en/news").body.contains("Editor split down") "English")
+  assert(client.get("/es/news").body.contains("Editor dividido hacia abajo") "Spanish")
 end
 
 test "the split editor kept is in the news, in three languages"
-  assert(client.get("/").body.contains("Éditeur divisé retrouvé") "French")
-  assert(client.get("/en/").body.contains("Split editor kept") "English")
-  assert(client.get("/es/").body.contains("Editor dividido recuperado") "Spanish")
+  assert(client.get("/news").body.contains("Éditeur divisé retrouvé") "French")
+  assert(client.get("/en/news").body.contains("Split editor kept") "English")
+  assert(client.get("/es/news").body.contains("Editor dividido recuperado") "Spanish")
 end
 
 test "the read-only files are in the news, in three languages"
-  assert(client.get("/").body.contains("Fichiers en lecture seule") "French")
-  assert(client.get("/en/").body.contains("Read-only files") "English")
-  assert(client.get("/es/").body.contains("Archivos de solo lectura") "Spanish")
+  assert(client.get("/news").body.contains("Fichiers en lecture seule") "French")
+  assert(client.get("/en/news").body.contains("Read-only files") "English")
+  assert(client.get("/es/news").body.contains("Archivos de solo lectura") "Spanish")
 end
 
 test "the editor text zoom is in the news, in three languages"
-  assert(client.get("/").body.contains("Zoom du texte") "French")
-  assert(client.get("/en/").body.contains("Editor text zoom") "English")
-  assert(client.get("/es/").body.contains("Zoom del texto del editor") "Spanish")
+  assert(client.get("/news").body.contains("Zoom du texte") "French")
+  assert(client.get("/en/news").body.contains("Editor text zoom") "English")
+  assert(client.get("/es/news").body.contains("Zoom del texto del editor") "Spanish")
 end
 
 test "the search history is in the news, in three languages"
-  assert(client.get("/").body.contains("Historique des recherches") "French")
-  assert(client.get("/en/").body.contains("Search history") "English")
-  assert(client.get("/es/").body.contains("Historial de búsquedas") "Spanish")
+  assert(client.get("/news").body.contains("Historique des recherches") "French")
+  assert(client.get("/en/news").body.contains("Search history") "English")
+  assert(client.get("/es/news").body.contains("Historial de búsquedas") "Spanish")
 end
 
 test "the recent files are in the news, in three languages"
-  assert(client.get("/").body.contains("Fichiers récents") "French")
-  assert(client.get("/en/").body.contains("Recent files") "English")
-  assert(client.get("/es/").body.contains("Archivos recientes") "Spanish")
+  assert(client.get("/news").body.contains("Fichiers récents") "French")
+  assert(client.get("/en/news").body.contains("Recent files") "English")
+  assert(client.get("/es/news").body.contains("Archivos recientes") "Spanish")
 end
 
 test "the recent commands are in the news, in three languages"
-  assert(client.get("/").body.contains("Commandes récentes") "French")
-  assert(client.get("/en/").body.contains("Recent commands") "English")
-  assert(client.get("/es/").body.contains("Comandos recientes") "Spanish")
+  assert(client.get("/news").body.contains("Commandes récentes") "French")
+  assert(client.get("/en/news").body.contains("Recent commands") "English")
+  assert(client.get("/es/news").body.contains("Comandos recientes") "Spanish")
 end
 
 test "copy with colors is in the news, in three languages"
-  assert(client.get("/").body.contains("Copier avec les couleurs") "French")
-  assert(client.get("/en/").body.contains("Copy with Colors") "English")
-  assert(client.get("/es/").body.contains("Copiar con los colores") "Spanish")
+  assert(client.get("/news").body.contains("Copier avec les couleurs") "French")
+  assert(client.get("/en/news").body.contains("Copy with Colors") "English")
+  assert(client.get("/es/news").body.contains("Copiar con los colores") "Spanish")
 end
 
 test "the word count is in the news, in three languages"
-  assert(client.get("/").body.contains("Compter les mots") "French")
-  assert(client.get("/en/").body.contains("Word count") "English")
-  assert(client.get("/es/").body.contains("Contar las palabras") "Spanish")
+  assert(client.get("/news").body.contains("Compter les mots") "French")
+  assert(client.get("/en/news").body.contains("Word count") "English")
+  assert(client.get("/es/news").body.contains("Contar las palabras") "Spanish")
 end
 
 test "encoding the selection is in the news, in three languages"
-  assert(client.get("/").body.contains("Encoder la sélection") "French")
-  assert(client.get("/en/").body.contains("Encode the selection") "English")
-  assert(client.get("/es/").body.contains("Codificar la selección") "Spanish")
+  assert(client.get("/news").body.contains("Encoder la sélection") "French")
+  assert(client.get("/en/news").body.contains("Encode the selection") "English")
+  assert(client.get("/es/news").body.contains("Codificar la selección") "Spanish")
 end
 
 test "inserting a value is in the news, in three languages"
-  assert(client.get("/").body.contains("Insérer une valeur") "French")
-  assert(client.get("/en/").body.contains("Insert a value") "English")
-  assert(client.get("/es/").body.contains("Insertar un valor") "Spanish")
+  assert(client.get("/news").body.contains("Insérer une valeur") "French")
+  assert(client.get("/en/news").body.contains("Insert a value") "English")
+  assert(client.get("/es/news").body.contains("Insertar un valor") "Spanish")
 end
 
 test "rewrapping a paragraph is in the news, in three languages"
-  assert(client.get("/").body.contains("Reformater le paragraphe") "French")
-  assert(client.get("/en/").body.contains("Rewrap a paragraph") "English")
-  assert(client.get("/es/").body.contains("Reajustar un párrafo") "Spanish")
+  assert(client.get("/news").body.contains("Reformater le paragraphe") "French")
+  assert(client.get("/en/news").body.contains("Rewrap a paragraph") "English")
+  assert(client.get("/es/news").body.contains("Reajustar un párrafo") "Spanish")
 end
 
 test "calculating in the text is in the news, in three languages"
-  assert(client.get("/").body.contains("Calculer dans le texte") "French")
-  assert(client.get("/en/").body.contains("Calculate in the text") "English")
-  assert(client.get("/es/").body.contains("Calcular en el texto") "Spanish")
+  assert(client.get("/news").body.contains("Calculer dans le texte") "French")
+  assert(client.get("/en/news").body.contains("Calculate in the text") "English")
+  assert(client.get("/es/news").body.contains("Calcular en el texto") "Spanish")
 end
 
 test "toggling quotes is in the news, in three languages"
-  assert(client.get("/").body.contains("Changer les guillemets") "French")
-  assert(client.get("/en/").body.contains("Toggle quotes") "English")
-  assert(client.get("/es/").body.contains("Cambiar las comillas") "Spanish")
+  assert(client.get("/news").body.contains("Changer les guillemets") "French")
+  assert(client.get("/en/news").body.contains("Toggle quotes") "English")
+  assert(client.get("/es/news").body.contains("Cambiar las comillas") "Spanish")
 end
 
 test "the link to the lines is in the news, in three languages"
-  assert(client.get("/").body.contains("Le lien des lignes") "French")
-  assert(client.get("/en/").body.contains("A link to the lines") "English")
-  assert(client.get("/es/").body.contains("El enlace de las líneas") "Spanish")
+  assert(client.get("/news").body.contains("Le lien des lignes") "French")
+  assert(client.get("/en/news").body.contains("A link to the lines") "English")
+  assert(client.get("/es/news").body.contains("El enlace de las líneas") "Spanish")
 end
 
 test "sorting JSON keys is in the news, in three languages"
-  assert(client.get("/").body.contains("Trier les clés JSON") "French")
-  assert(client.get("/en/").body.contains("Sort JSON keys") "English")
-  assert(client.get("/es/").body.contains("Ordenar las claves JSON") "Spanish")
+  assert(client.get("/news").body.contains("Trier les clés JSON") "French")
+  assert(client.get("/en/news").body.contains("Sort JSON keys") "English")
+  assert(client.get("/es/news").body.contains("Ordenar las claves JSON") "Spanish")
 end
 
 test "aligning on equals signs is in the news, in three languages"
-  assert(client.get("/").body.contains("Aligner sur = ou :") "French")
-  assert(client.get("/en/").body.contains("Align on = or :") "English")
-  assert(client.get("/es/").body.contains("Alinear en = o :") "Spanish")
+  assert(client.get("/news").body.contains("Aligner sur = ou :") "French")
+  assert(client.get("/en/news").body.contains("Align on = or :") "English")
+  assert(client.get("/es/news").body.contains("Alinear en = o :") "Spanish")
 end
 
 test "keeping the lines found is in the news, in three languages"
-  assert(client.get("/").body.contains("Garder les lignes trouvées") "French")
-  assert(client.get("/en/").body.contains("Keep the lines found") "English")
-  assert(client.get("/es/").body.contains("Conservar las líneas encontradas") "Spanish")
+  assert(client.get("/news").body.contains("Garder les lignes trouvées") "French")
+  assert(client.get("/en/news").body.contains("Keep the lines found") "English")
+  assert(client.get("/es/news").body.contains("Conservar las líneas encontradas") "Spanish")
 end
 
 test "blank lines and swapped case are in the news, in three languages"
-  assert(client.get("/").body.contains("Lignes vides et casse inversée") "French")
-  assert(client.get("/en/").body.contains("Blank lines and swapped case") "English")
-  assert(client.get("/es/").body.contains("Líneas vacías y mayúsculas invertidas") "Spanish")
+  assert(client.get("/news").body.contains("Lignes vides et casse inversée") "French")
+  assert(client.get("/en/news").body.contains("Blank lines and swapped case") "English")
+  assert(client.get("/es/news").body.contains("Líneas vacías y mayúsculas invertidas") "Spanish")
 end
 
 test "toggling a value is in the news, in three languages"
-  assert(client.get("/").body.contains("Basculer la valeur") "French")
-  assert(client.get("/en/").body.contains("Toggle the value") "English")
-  assert(client.get("/es/").body.contains("Alternar el valor") "Spanish")
+  assert(client.get("/news").body.contains("Basculer la valeur") "French")
+  assert(client.get("/en/news").body.contains("Toggle the value") "English")
+  assert(client.get("/es/news").body.contains("Alternar el valor") "Spanish")
 end
 
 test "converting numbers is in the news, in three languages"
-  assert(client.get("/").body.contains("Nombres en hexadécimal et en binaire") "French")
-  assert(client.get("/en/").body.contains("Numbers in hex and binary") "English")
-  assert(client.get("/es/").body.contains("Números en hexadecimal y en binario") "Spanish")
+  assert(client.get("/news").body.contains("Nombres en hexadécimal et en binaire") "French")
+  assert(client.get("/en/news").body.contains("Numbers in hex and binary") "English")
+  assert(client.get("/es/news").body.contains("Números en hexadecimal y en binario") "Spanish")
 end
 
 test "copying as a Markdown code block is in the news, in three languages"
-  assert(client.get("/").body.contains("Copier en bloc de code Markdown") "French")
-  assert(client.get("/en/").body.contains("Copy as a Markdown code block") "English")
-  assert(client.get("/es/").body.contains("Copiar como bloque de código Markdown") "Spanish")
+  assert(client.get("/news").body.contains("Copier en bloc de code Markdown") "French")
+  assert(client.get("/en/news").body.contains("Copy as a Markdown code block") "English")
+  assert(client.get("/es/news").body.contains("Copiar como bloque de código Markdown") "Spanish")
 end
 
 test "deleting to the edge of the line is in the news, in three languages"
-  assert(client.get("/").body.contains("bord de la ligne") "French")
-  assert(client.get("/en/").body.contains("Delete to the edge of the line") "English")
-  assert(client.get("/es/").body.contains("Borrar hasta el borde de la línea") "Spanish")
+  assert(client.get("/news").body.contains("bord de la ligne") "French")
+  assert(client.get("/en/news").body.contains("Delete to the edge of the line") "English")
+  assert(client.get("/es/news").body.contains("Borrar hasta el borde de la línea") "Spanish")
 end
 
 test "removing accents and transposing is in the news, in three languages"
-  assert(client.get("/").body.contains("Retirer les accents, transposer deux lettres") "French")
-  assert(client.get("/en/").body.contains("Remove accents, transpose two letters") "English")
-  assert(client.get("/es/").body.contains("Quitar los acentos, transponer dos letras") "Spanish")
+  assert(client.get("/news").body.contains("Retirer les accents, transposer deux lettres") "French")
+  assert(client.get("/en/news").body.contains("Remove accents, transpose two letters") "English")
+  assert(client.get("/es/news").body.contains("Quitar los acentos, transponer dos letras") "Spanish")
 end
 
 test "splitting into lines is in the news, in three languages"
-  assert(client.get("/").body.contains("Un argument par ligne") "French")
-  assert(client.get("/en/").body.contains("One argument per line") "English")
-  assert(client.get("/es/").body.contains("Un argumento por línea") "Spanish")
+  assert(client.get("/news").body.contains("Un argument par ligne") "French")
+  assert(client.get("/en/news").body.contains("One argument per line") "English")
+  assert(client.get("/es/news").body.contains("Un argumento por línea") "Spanish")
 end
 
 test "escaping a string is in the news, in three languages"
-  assert(client.get("/").body.contains("Échapper une chaîne") "French")
-  assert(client.get("/en/").body.contains("Escape a string") "English")
-  assert(client.get("/es/").body.contains("Escapar una cadena") "Spanish")
+  assert(client.get("/news").body.contains("Échapper une chaîne") "French")
+  assert(client.get("/en/news").body.contains("Escape a string") "English")
+  assert(client.get("/es/news").body.contains("Escapar una cadena") "Spanish")
 end
 
 
 test "adding up a column is in the news, in three languages"
-  assert(client.get("/").body.contains("Additionner une colonne") "French")
-  assert(client.get("/en/").body.contains("Add up a column") "English")
-  assert(client.get("/es/").body.contains("Sumar una columna") "Spanish")
+  assert(client.get("/news").body.contains("Additionner une colonne") "French")
+  assert(client.get("/en/news").body.contains("Add up a column") "English")
+  assert(client.get("/es/news").body.contains("Sumar una columna") "Spanish")
 end
 
 test "wrapping with a tag is in the news, in three languages"
-  assert(client.get("/").body.contains("Entourer d") "French")
-  assert(client.get("/en/").body.contains("Wrap with a tag") "English")
-  assert(client.get("/es/").body.contains("Envolver en una etiqueta") "Spanish")
+  assert(client.get("/news").body.contains("Entourer d") "French")
+  assert(client.get("/en/news").body.contains("Wrap with a tag") "English")
+  assert(client.get("/es/news").body.contains("Envolver en una etiqueta") "Spanish")
 end
 
 test "removing a tag is in the news, in three languages"
-  assert(client.get("/").body.contains("Retirer une balise") "French")
-  assert(client.get("/en/").body.contains("Remove a tag") "English")
-  assert(client.get("/es/").body.contains("Quitar una etiqueta") "Spanish")
+  assert(client.get("/news").body.contains("Retirer une balise") "French")
+  assert(client.get("/en/news").body.contains("Remove a tag") "English")
+  assert(client.get("/es/news").body.contains("Quitar una etiqueta") "Spanish")
 end
 
 test "copying the path and the line is in the news, in three languages"
-  assert(client.get("/").body.contains("Le chemin et la ligne") "French")
-  assert(client.get("/en/").body.contains("The path and the line") "English")
-  assert(client.get("/es/").body.contains("La ruta y la línea") "Spanish")
+  assert(client.get("/news").body.contains("Le chemin et la ligne") "French")
+  assert(client.get("/en/news").body.contains("The path and the line") "English")
+  assert(client.get("/es/news").body.contains("La ruta y la línea") "Spanish")
 end
 
 test "sorting a CSV by column is in the news, in three languages"
-  assert(client.get("/").body.contains("Trier un CSV par colonne") "French")
-  assert(client.get("/en/").body.contains("Sort a CSV by column") "English")
-  assert(client.get("/es/").body.contains("Ordenar un CSV por columna") "Spanish")
+  assert(client.get("/news").body.contains("Trier un CSV par colonne") "French")
+  assert(client.get("/en/news").body.contains("Sort a CSV by column") "English")
+  assert(client.get("/es/news").body.contains("Ordenar un CSV por columna") "Spanish")
 end
 
 test "aligning the columns is in the news, in three languages"
-  assert(client.get("/").body.contains("Un CSV lisible") "French")
-  assert(client.get("/en/").body.contains("A readable CSV") "English")
-  assert(client.get("/es/").body.contains("Un CSV legible") "Spanish")
+  assert(client.get("/news").body.contains("Un CSV lisible") "French")
+  assert(client.get("/en/news").body.contains("A readable CSV") "English")
+  assert(client.get("/es/news").body.contains("Un CSV legible") "Spanish")
 end
 
 test "the Markdown table from a CSV is in the news, in three languages"
-  assert(client.get("/").body.contains("Du CSV au tableau Markdown") "French")
-  assert(client.get("/en/").body.contains("From CSV to a Markdown table") "English")
-  assert(client.get("/es/").body.contains("Del CSV a la tabla Markdown") "Spanish")
+  assert(client.get("/news").body.contains("Du CSV au tableau Markdown") "French")
+  assert(client.get("/en/news").body.contains("From CSV to a Markdown table") "English")
+  assert(client.get("/es/news").body.contains("Del CSV a la tabla Markdown") "Spanish")
 end
 
 test "the rows and columns of a table are in the news, in three languages"
-  assert(client.get("/").body.contains("Un tableau qui grandit") "French")
-  assert(client.get("/en/").body.contains("A table that grows") "English")
-  assert(client.get("/es/").body.contains("Una tabla que crece") "Spanish")
+  assert(client.get("/news").body.contains("Un tableau qui grandit") "French")
+  assert(client.get("/en/news").body.contains("A table that grows") "English")
+  assert(client.get("/es/news").body.contains("Una tabla que crece") "Spanish")
 end
 
 test "Tab in a table is in the news, in three languages"
-  assert(client.get("/").body.contains("Tab dans un tableau") "French")
-  assert(client.get("/en/").body.contains("Tab in a table") "English")
-  assert(client.get("/es/").body.contains("Tab en una tabla") "Spanish")
+  assert(client.get("/news").body.contains("Tab dans un tableau") "French")
+  assert(client.get("/en/news").body.contains("Tab in a table") "English")
+  assert(client.get("/es/news").body.contains("Tab en una tabla") "Spanish")
 end
 
 test "aligning and moving a column is in the news, in three languages"
-  assert(client.get("/").body.contains("Des colonnes à leur place") "French")
-  assert(client.get("/en/").body.contains("Columns in their place") "English")
-  assert(client.get("/es/").body.contains("Columnas en su sitio") "Spanish")
+  assert(client.get("/news").body.contains("Des colonnes à leur place") "French")
+  assert(client.get("/en/news").body.contains("Columns in their place") "English")
+  assert(client.get("/es/news").body.contains("Columnas en su sitio") "Spanish")
 end
 
 test "sorting a Markdown table is in the news, in three languages"
-  assert(client.get("/").body.contains("Trier un tableau Markdown") "French")
-  assert(client.get("/en/").body.contains("Sort a Markdown table") "English")
-  assert(client.get("/es/").body.contains("Ordenar una tabla Markdown") "Spanish")
+  assert(client.get("/news").body.contains("Trier un tableau Markdown") "French")
+  assert(client.get("/en/news").body.contains("Sort a Markdown table") "English")
+  assert(client.get("/es/news").body.contains("Ordenar una tabla Markdown") "Spanish")
 end
 
 test "ticking a task in the preview is in the news, in three languages"
-  assert(client.get("/").body.contains("Cocher une tâche dans") "French")
-  assert(client.get("/en/").body.contains("Tick a task in the preview") "English")
-  assert(client.get("/es/").body.contains("Marcar una tarea en la vista previa") "Spanish")
+  assert(client.get("/news").body.contains("Cocher une tâche dans") "French")
+  assert(client.get("/en/news").body.contains("Tick a task in the preview") "English")
+  assert(client.get("/es/news").body.contains("Marcar una tarea en la vista previa") "Spanish")
 end
 
 test "renumbering a list is in the news, in three languages"
-  assert(client.get("/").body.contains("Renuméroter une liste") "French")
-  assert(client.get("/en/").body.contains("Renumber a list") "English")
-  assert(client.get("/es/").body.contains("Renumerar una lista") "Spanish")
+  assert(client.get("/news").body.contains("Renuméroter une liste") "French")
+  assert(client.get("/en/news").body.contains("Renumber a list") "English")
+  assert(client.get("/es/news").body.contains("Renumerar una lista") "Spanish")
 end
 
 test "footnotes are in the news, in three languages"
-  assert(client.get("/").body.contains("Notes de bas de page") "French")
-  assert(client.get("/en/").body.contains("A command puts a note at the word") "English")
-  assert(client.get("/es/").body.contains("Notas al pie") "Spanish")
+  assert(client.get("/news").body.contains("Notes de bas de page") "French")
+  assert(client.get("/en/news").body.contains("A command puts a note at the word") "English")
+  assert(client.get("/es/news").body.contains("Notas al pie") "Spanish")
 end
 
 test "checked links are in the news, in three languages"
-  assert(client.get("/").body.contains("Liens vérifiés") "French")
-  assert(client.get("/en/").body.contains("Links checked") "English")
-  assert(client.get("/es/").body.contains("Enlaces comprobados") "Spanish")
+  assert(client.get("/news").body.contains("Liens vérifiés") "French")
+  assert(client.get("/en/news").body.contains("Links checked") "English")
+  assert(client.get("/es/news").body.contains("Enlaces comprobados") "Spanish")
 end
 
 test "fixing a link is in the news, in three languages"
-  assert(client.get("/").body.contains("Un lien réparé en un geste") "French")
-  assert(client.get("/en/").body.contains("A link fixed in one go") "English")
-  assert(client.get("/es/").body.contains("Un enlace arreglado de un gesto") "Spanish")
+  assert(client.get("/news").body.contains("Un lien réparé en un geste") "French")
+  assert(client.get("/en/news").body.contains("A link fixed in one go") "English")
+  assert(client.get("/es/news").body.contains("Un enlace arreglado de un gesto") "Spanish")
 end
 
 test "links following files are in the news, in three languages"
-  assert(client.get("/").body.contains("Les liens suivent les fichiers") "French")
-  assert(client.get("/en/").body.contains("Links follow the files") "English")
-  assert(client.get("/es/").body.contains("Los enlaces siguen a los archivos") "Spanish")
+  assert(client.get("/news").body.contains("Les liens suivent les fichiers") "French")
+  assert(client.get("/en/news").body.contains("Links follow the files") "English")
+  assert(client.get("/es/news").body.contains("Los enlaces siguen a los archivos") "Spanish")
 end
 
 test "completed anchors are in the news, in three languages"
-  assert(client.get("/").body.contains("Les ancres complétées") "French")
-  assert(client.get("/en/").body.contains("Anchors completed") "English")
-  assert(client.get("/es/").body.contains("Anclas completadas") "Spanish")
+  assert(client.get("/news").body.contains("Les ancres complétées") "French")
+  assert(client.get("/en/news").body.contains("Anchors completed") "English")
+  assert(client.get("/es/news").body.contains("Anclas completadas") "Spanish")
 end
 
 test "a link leading to its title is in the news, in three languages"
-  assert(client.get("/").body.contains("Un lien mène à son titre") "French")
-  assert(client.get("/en/").body.contains("A link leads to its title") "English")
-  assert(client.get("/es/").body.contains("Un enlace lleva a su título") "Spanish")
+  assert(client.get("/news").body.contains("Un lien mène à son titre") "French")
+  assert(client.get("/en/news").body.contains("A link leads to its title") "English")
+  assert(client.get("/es/news").body.contains("Un enlace lleva a su título") "Spanish")
 end
 
 test "the links to a title are in the news, in three languages"
-  assert(client.get("/").body.contains("Qui mène à ce titre") "French")
-  assert(client.get("/en/").body.contains("What leads to this title") "English")
-  assert(client.get("/es/").body.contains("Qué lleva a este título") "Spanish")
+  assert(client.get("/news").body.contains("Qui mène à ce titre") "French")
+  assert(client.get("/en/news").body.contains("What leads to this title") "English")
+  assert(client.get("/es/news").body.contains("Qué lleva a este título") "Spanish")
 end
 
 test "renaming a title is in the news, in three languages"
-  assert(client.get("/").body.contains("Un titre renommé partout") "French")
-  assert(client.get("/en/").body.contains("A title renamed everywhere") "English")
-  assert(client.get("/es/").body.contains("Un título renombrado en todas partes") "Spanish")
+  assert(client.get("/news").body.contains("Un titre renommé partout") "French")
+  assert(client.get("/en/news").body.contains("A title renamed everywhere") "English")
+  assert(client.get("/es/news").body.contains("Un título renombrado en todas partes") "Spanish")
 end
 
 test "saving as it is is in the news, in three languages"
-  assert(client.get("/").body.contains("Enregistrer tel quel") "French")
-  assert(client.get("/en/").body.contains("Save as it is") "English")
-  assert(client.get("/es/").body.contains("Guardar tal cual") "Spanish")
+  assert(client.get("/news").body.contains("Enregistrer tel quel") "French")
+  assert(client.get("/en/news").body.contains("Save as it is") "English")
+  assert(client.get("/es/news").body.contains("Guardar tal cual") "Spanish")
 end
 
 test "recentering on the caret is in the news, in three languages"
-  assert(client.get("/").body.contains("Recentrer sur le curseur") "French")
-  assert(client.get("/en/").body.contains("Recenter on the caret") "English")
-  assert(client.get("/es/").body.contains("Recentrar en el cursor") "Spanish")
+  assert(client.get("/news").body.contains("Recentrer sur le curseur") "French")
+  assert(client.get("/en/news").body.contains("Recenter on the caret") "English")
+  assert(client.get("/es/news").body.contains("Recentrar en el cursor") "Spanish")
 end
 
 test "paragraph by paragraph is in the news, in three languages"
-  assert(client.get("/").body.contains("De paragraphe en paragraphe") "French")
-  assert(client.get("/en/").body.contains("Paragraph by paragraph") "English")
-  assert(client.get("/es/").body.contains("De párrafo en párrafo") "Spanish")
+  assert(client.get("/news").body.contains("De paragraphe en paragraphe") "French")
+  assert(client.get("/en/news").body.contains("Paragraph by paragraph") "English")
+  assert(client.get("/es/news").body.contains("De párrafo en párrafo") "Spanish")
 end
 
 test "moving a paragraph is in the news, in three languages"
-  assert(client.get("/").body.contains("Déplacer un paragraphe") "French")
-  assert(client.get("/en/").body.contains("Move a paragraph") "English")
-  assert(client.get("/es/").body.contains("Mover un párrafo") "Spanish")
+  assert(client.get("/news").body.contains("Déplacer un paragraphe") "French")
+  assert(client.get("/en/news").body.contains("Move a paragraph") "English")
+  assert(client.get("/es/news").body.contains("Mover un párrafo") "Spanish")
 end
 
 test "tabs from the keyboard are in the news, in three languages"
-  assert(client.get("/").body.contains("Les onglets au clavier") "French")
-  assert(client.get("/en/").body.contains("Tabs from the keyboard") "English")
-  assert(client.get("/es/").body.contains("Las pestañas con el teclado") "Spanish")
+  assert(client.get("/news").body.contains("Les onglets au clavier") "French")
+  assert(client.get("/en/news").body.contains("Tabs from the keyboard") "English")
+  assert(client.get("/es/news").body.contains("Las pestañas con el teclado") "Spanish")
 end
 
 test "a tab by its number is in the news, in three languages"
-  assert(client.get("/").body.contains("Un onglet par son numéro") "French")
-  assert(client.get("/en/").body.contains("A tab by its number") "English")
-  assert(client.get("/es/").body.contains("Una pestaña por su número") "Spanish")
+  assert(client.get("/news").body.contains("Un onglet par son numéro") "French")
+  assert(client.get("/en/news").body.contains("A tab by its number") "English")
+  assert(client.get("/es/news").body.contains("Una pestaña por su número") "Spanish")
 end
 
 test "a closed tab back in its place is in the news, in three languages"
-  assert(client.get("/").body.contains("Un onglet fermé revient à sa place") "French")
-  assert(client.get("/en/").body.contains("A closed tab back in its place") "English")
-  assert(client.get("/es/").body.contains("Una pestaña cerrada vuelve a su lugar") "Spanish")
+  assert(client.get("/news").body.contains("Un onglet fermé revient à sa place") "French")
+  assert(client.get("/en/news").body.contains("A closed tab back in its place") "English")
+  assert(client.get("/es/news").body.contains("Una pestaña cerrada vuelve a su lugar") "Spanish")
 end
 
 test "tabs closed together are in the news, in three languages"
-  assert(client.get("/").body.contains("Les onglets fermés ensemble reviennent ensemble") "French")
-  assert(client.get("/en/").body.contains("Tabs closed together come back together") "English")
-  assert(client.get("/es/").body.contains("Las pestañas cerradas juntas vuelven juntas") "Spanish")
+  assert(client.get("/news").body.contains("Les onglets fermés ensemble reviennent ensemble") "French")
+  assert(client.get("/en/news").body.contains("Tabs closed together come back together") "English")
+  assert(client.get("/es/news").body.contains("Las pestañas cerradas juntas vuelven juntas") "Spanish")
 end
 
 test "closed tabs kept between launches are in the news, in three languages"
-  assert(client.get("/").body.contains("Les onglets fermés gardés d") "French")
-  assert(client.get("/en/").body.contains("Closed tabs kept from one launch to the next") "English")
-  assert(client.get("/es/").body.contains("Las pestañas cerradas se conservan de un inicio a otro") "Spanish")
+  assert(client.get("/news").body.contains("Les onglets fermés gardés d") "French")
+  assert(client.get("/en/news").body.contains("Closed tabs kept from one launch to the next") "English")
+  assert(client.get("/es/news").body.contains("Las pestañas cerradas se conservan de un inicio a otro") "Spanish")
 end
 
 test "tabs to the left closing is in the news, in three languages"
-  assert(client.get("/").body.contains("Les onglets à gauche se ferment aussi") "French")
-  assert(client.get("/en/").body.contains("Tabs to the left close too") "English")
-  assert(client.get("/es/").body.contains("Las pestañas a la izquierda también se cierran") "Spanish")
+  assert(client.get("/news").body.contains("Les onglets à gauche se ferment aussi") "French")
+  assert(client.get("/en/news").body.contains("Tabs to the left close too") "English")
+  assert(client.get("/es/news").body.contains("Las pestañas a la izquierda también se cierran") "Spanish")
 end
 
 test "closed tabs counted are in the news, in three languages"
-  assert(client.get("/").body.contains("Les onglets fermés comptés") "French")
-  assert(client.get("/en/").body.contains("Closed tabs counted") "English")
-  assert(client.get("/es/").body.contains("Las pestañas cerradas contadas") "Spanish")
+  assert(client.get("/news").body.contains("Les onglets fermés comptés") "French")
+  assert(client.get("/en/news").body.contains("Closed tabs counted") "English")
+  assert(client.get("/es/news").body.contains("Las pestañas cerradas contadas") "Spanish")
 end
 
 test "closed tabs on the welcome screen are in the news, in three languages"
-  assert(client.get("/").body.contains("onglets fermés à") "French")
-  assert(client.get("/en/").body.contains("Closed tabs on the welcome screen") "English")
-  assert(client.get("/es/").body.contains("Las pestañas cerradas en la bienvenida") "Spanish")
+  assert(client.get("/news").body.contains("onglets fermés à") "French")
+  assert(client.get("/en/news").body.contains("Closed tabs on the welcome screen") "English")
+  assert(client.get("/es/news").body.contains("Las pestañas cerradas en la bienvenida") "Spanish")
 end
 
 test "a limit of tabs is in the news, in three languages"
-  assert(client.get("/").body.contains("Une limite d") "French")
-  assert(client.get("/en/").body.contains("A limit of tabs") "English")
-  assert(client.get("/es/").body.contains("Un límite de pestañas") "Spanish")
+  assert(client.get("/news").body.contains("Une limite d") "French")
+  assert(client.get("/en/news").body.contains("A limit of tabs") "English")
+  assert(client.get("/es/news").body.contains("Un límite de pestañas") "Spanish")
 end
 
 test "words sorted are in the news, in three languages"
-  assert(client.get("/").body.contains("Des mots triés") "French")
-  assert(client.get("/en/").body.contains("Words sorted") "English")
-  assert(client.get("/es/").body.contains("Palabras ordenadas") "Spanish")
+  assert(client.get("/news").body.contains("Des mots triés") "French")
+  assert(client.get("/en/news").body.contains("Words sorted") "English")
+  assert(client.get("/es/news").body.contains("Palabras ordenadas") "Spanish")
 end
 
 test "line by line is in the news, in three languages"
-  assert(client.get("/").body.contains("Ligne par ligne") "French")
-  assert(client.get("/en/").body.contains("Line by line") "English")
-  assert(client.get("/es/").body.contains("Línea a línea") "Spanish")
+  assert(client.get("/news").body.contains("Ligne par ligne") "French")
+  assert(client.get("/en/news").body.contains("Line by line") "English")
+  assert(client.get("/es/news").body.contains("Línea a línea") "Spanish")
 end
 
 test "inside the brackets is in the news, in three languages"
-  assert(client.get("/").body.contains("Entre les parenthèses") "French")
-  assert(client.get("/en/").body.contains("Inside the brackets") "English")
-  assert(client.get("/es/").body.contains("Dentro de los corchetes") "Spanish")
+  assert(client.get("/news").body.contains("Entre les parenthèses") "French")
+  assert(client.get("/en/news").body.contains("Inside the brackets") "English")
+  assert(client.get("/es/news").body.contains("Dentro de los corchetes") "Spanish")
 end
 
 test "the selection in a new file is in the news, in three languages"
-  assert(client.get("/").body.contains("La sélection dans un nouveau fichier") "French")
-  assert(client.get("/en/").body.contains("The selection in a new file") "English")
-  assert(client.get("/es/").body.contains("La selección en un archivo nuevo") "Spanish")
+  assert(client.get("/news").body.contains("La sélection dans un nouveau fichier") "French")
+  assert(client.get("/en/news").body.contains("The selection in a new file") "English")
+  assert(client.get("/es/news").body.contains("La selección en un archivo nuevo") "Spanish")
 end
 
 test "copies gathered are in the news, in three languages"
-  assert(client.get("/").body.contains("Des copies rassemblées") "French")
-  assert(client.get("/en/").body.contains("Copies gathered") "English")
-  assert(client.get("/es/").body.contains("Copias reunidas") "Spanish")
+  assert(client.get("/news").body.contains("Des copies rassemblées") "French")
+  assert(client.get("/en/news").body.contains("Copies gathered") "English")
+  assert(client.get("/es/news").body.contains("Copias reunidas") "Spanish")
 end
 
 test "the search by meaning is among the exclusives, in three languages"
@@ -1931,4 +2015,37 @@ test "a change understood before the commit is in the news, in three languages"
   assert(client.get("/").body.contains("Comprendre un changement") "French")
   assert(client.get("/en/").body.contains("Understand a change") "English")
   assert(client.get("/es/").body.contains("Entender un cambio") "Spanish")
+end
+
+test "the home page shows a few of the latest features, the news page all of them, by theme"
+  for l in ["fr" "en" "es"] do
+    c = contenu.contenu(l)
+    accueil = client.get(textes.lien(l "/")).body
+    assert_eq(len(accueil.split("class=\"news-card\"")) - 1 len(contenu.a_la_une(l)))
+    assert(len(contenu.a_la_une(l)) <= 9 "a few, not the whole list")
+    assert(accueil.contains("href=\"{textes.lien(l "/news")}\"") "the way to all of them")
+    page = client.get(textes.lien(l "/news")).body
+    for n in c.nouveautes do assert(c.nouv_groupes.any(fn([cle _]) = cle == n.groupe) "{n.titre}: a theme of the page") end
+    for [cle _] in c.nouv_groupes do assert(page.contains("id=\"theme-{cle}\"") "the theme {cle}") end
+    rangees = c.nouv_groupes.map(fn([cle _]) = len(c.nouveautes.filter(fn(n) = n.groupe == cle)))
+    assert_eq(sum(rangees) len(c.nouveautes))
+    assert_eq(len(page.split("<details")) - 1 len(c.nouv_groupes))
+  end
+  assert(client.get("/sitemap.xml").body.contains("/es/news</loc>") "in the sitemap")
+end
+
+test "in French, no sign falls alone at the start of a line"
+  for chemin in ["/" "/news" "/legal" "/privacy" "/offline" ..contenu.ordre] do
+    page = client.get(chemin).body
+    for signe in [" :" " ;" " ?" " !" " »" " %"] do for suite in [" " "<" "." ","] do
+      seul = page.split(signe + suite)
+      assert(len(seul) == 1 "{chemin}: {signe} in …{slice(seul[0] -40)}")
+    end end
+  end
+end
+
+test "a long list appears whole, and the icon of a security tool keeps its distance"
+  css = client.get("/static/css/site.css").body
+  assert(css.contains("--from: calc(min(var(--i, 0), 4) * 18px)") "the wait of a list is bounded")
+  assert(css.contains(".tool-card:not(.suite-card) \{ padding-top: 0; \}") "only the cards that begin with a drawing")
 end

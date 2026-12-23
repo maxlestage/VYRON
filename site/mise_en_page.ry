@@ -10,7 +10,7 @@ site = unwrap_or(env("SITE_URL") "")
 
 depot = "https://github.com/maxlestage/VYRON"
 
-version = "0.1.0-dev"
+version = "0.1.0"
 
 fn _absolue(chemin) = if site == "" then None else Some(site + chemin)
 
@@ -30,7 +30,7 @@ fn entete(lang actuel) = do
       div({class: "header-actions"}, [
         _langues(lang actuel "lang-switch")
         a({class: "btn btn-ghost btn-sm gh" href: depot rel: "noopener" "aria-label": t.github}, [icones.github span({class: "gh-label"}, ["GitHub"])])
-        a({class: "menu-toggle" href: "#menu-mobile" "aria-label": t.menu "aria-controls": "menu-mobile"}, [span({class: "burger"}, [h("i") h("i") h("i")])])
+        button({class: "menu-toggle" type: "button" popovertarget: "menu-mobile" "aria-label": t.menu}, [span({class: "burger"}, [h("i") h("i") h("i")])])
       ])
     ])
     div({class: "scroll-progress" "aria-hidden": "true"}, [])
@@ -39,11 +39,12 @@ end
 
 fn menu_mobile(lang actuel) = do
   t = textes.textes(lang)
-  nav({class: "menu-mobile" id: "menu-mobile" "aria-label": t.menu}, [
+  nav({class: "menu-mobile" id: "menu-mobile" popover: "auto" "aria-label": t.menu}, [
     div({class: "menu-head"}, [
       marque(lang)
-      a({class: "menu-close" href: "#menu-ferme" "aria-label": t.fermer}, [icones.croix])
+      button({class: "menu-close" type: "button" popovertarget: "menu-mobile" popovertargetaction: "hide" "aria-label": t.fermer}, [icones.croix])
     ])
+    _langues(lang actuel "lang-switch big")
     div({class: "menu-links"}, [
       a({href: textes.lien(lang "/") "aria-current": (if actuel == "/" then "page" else ()) style: {"--i": 0 "--h": 262}}, [span({class: "menu-ico"}, [icones.logo]) contenu.contenu(lang).accueil])
       ..contenu.ordre.enumerate.map(fn([i c])
@@ -51,7 +52,6 @@ fn menu_mobile(lang actuel) = do
         a({href: textes.lien(lang c) "aria-current": (if c == actuel then "page" else ()) style: {"--i": i + 1 "--h": pg.teinte}}, [span({class: "menu-ico"}, [icones.icone(pg.icone)]) pg.nom])
       end)
     ])
-    _langues(lang actuel "lang-switch big")
     a({class: "btn btn-primary" href: depot rel: "noopener"}, [icones.github t.github])
   ])
 end
@@ -69,26 +69,26 @@ fn pied(lang actuel) = do
   footer({class: "site-footer"}, [
     div({class: "footer-aurora" "aria-hidden": "true"}, [span([]) span([]) span([])])
     div({class: "wrap"}, [
-      div({class: "footer-cta reveal"}, [
+      if actuel == "/" or actuel == "/download" then "" else div({class: "footer-cta reveal"}, [
         div([
-          p({class: "eyebrow"}, ["VYRON · The IDE that understands your code."])
+          p({class: "eyebrow" lang: "en"}, ["VYRON · The IDE that understands your code."])
           p({class: "footer-cta-text"}, [t.final_texte])
         ])
-        a({class: "btn btn-primary" href: depot rel: "noopener"}, [icones.github t.suivre icones.fleche])
+        a({class: "btn btn-primary" href: l("/download")}, [icones.telecharger t.essayer_version])
       ])
       div({class: "footer-top"}, [
         div({class: "footer-brand"}, [
           marque(lang)
           p([t.footer_texte])
           div({class: "footer-badges"}, [
-            span({class: "pill"}, ["🦀 100 % Rust"])
+            span({class: "pill"}, ["🦀 " + (if lang == "en" then "100%" else "100\u{a0}%") + " Rust"])
             span({class: "pill"}, ["v{version}"])
             span({class: "pill live"}, [span({class: "pulse-dot"}, []) t.statut])
           ])
           div({class: "socials"}, [
             a({href: depot "aria-label": "GitHub" rel: "noopener"}, [icones.github])
             a({href: depot + "/issues" "aria-label": t.liens_dev[1][1] rel: "noopener"}, [icones.bulle])
-            a({href: depot + "/commits/master.atom" "aria-label": "RSS" rel: "noopener"}, [icones.flux])
+            a({href: depot + "/commits/master.atom" "aria-label": "RSS" rel: "noopener"}, [icones.rss])
             a({href: l("/roadmap") "aria-label": t.road_eyebrow}, [icones.horloge])
           ])
         ])
@@ -98,7 +98,8 @@ fn pied(lang actuel) = do
           h3([c.footer_cols.ressources])
           ul([
             ..c.footer_ressources.map(fn(x) = li([a({href: l(x)}, [contenu.page_info(lang x).nom])]))
-            ..t.liens_site.map(fn([x y]) = li([a({href: (if x == "/sitemap.xml" or x == "/manifest.webmanifest" then x else l(x))}, [y])]))
+            li([a({href: l("/news")}, [c.nouv_toutes])])
+            ..t.liens_site.map(fn([x y]) = li([a({href: l(x)}, [y])]))
           ])
         ])
         _colonne(c.footer_cols.developpeurs t.liens_dev.map(fn([x y]) = [depot + x y]))
@@ -113,7 +114,7 @@ fn pied(lang actuel) = do
         span({class: "fp"}, [icones.fenetres "Windows 10 / 11"])
         span({class: "fp"}, [icones.pingouin "Linux"])
       ])
-      div({class: "footer-install"}, [icones.telecharger span([t.installer])])
+      p({class: "footer-install"}, [t.installer])
       p({class: "footer-giant" "aria-hidden": "true"}, ["VYRON"])
       div({class: "footer-bottom"}, [
         span(["© {annee} Maxime Nathan Lestage · VYRON · " t.droits])
@@ -126,9 +127,6 @@ fn pied(lang actuel) = do
     ])
   ])
 end
-
-## The menu of phones is shown while the address ends with #menu-mobile (CSS
-## `:target`): a link of the menu changes the address, which closes it.
 
 ## A whole page of the site.
 fn document(lang actuel reglages corps) = do

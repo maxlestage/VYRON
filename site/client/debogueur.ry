@@ -1,5 +1,5 @@
 # The debugger of VYRON, to try: a small Rust program, two breakpoints (one
-# with a condition), and the buttons of a real debugger: continue, step over,
+# in the loop), and the buttons of a real debugger: continue, step over,
 # step into, step out, restart. The variables and the call stack follow.
 
 type Message = Continuer | PasDessus | Entrer | Sortir | Redemarrer
@@ -20,8 +20,8 @@ code = [
   "\}"
 ]
 
-## The breakpoints: [line condition] ("" when there is none).
-points = [[11 ""] [4 "price > 10.0"]]
+## The breakpoints: [line condition] ("" when there is none, as in VYRON).
+points = [[11 ""] [4 ""]]
 
 ## The run of the program, step after step: the line, the depth of the call,
 ## whether a breakpoint stops there, the variables.
@@ -30,7 +30,7 @@ etapes = [
   {ligne: 11 prof: 0 arret: true vars: [["prices" "[4.5, 12.0, 26.0]"]]}
   {ligne: 2 prof: 1 arret: false vars: [["prices" "&[f64; 3]"]]}
   {ligne: 3 prof: 1 arret: false vars: [["sum" "0.0"]]}
-  {ligne: 4 prof: 1 arret: false vars: [["sum" "0.0"] ["price" "4.5"]]}
+  {ligne: 4 prof: 1 arret: true vars: [["sum" "0.0"] ["price" "4.5"]]}
   {ligne: 3 prof: 1 arret: false vars: [["sum" "4.5"]]}
   {ligne: 4 prof: 1 arret: true vars: [["sum" "4.5"] ["price" "12.0"]]}
   {ligne: 3 prof: 1 arret: false vars: [["sum" "16.5"]]}
@@ -108,7 +108,7 @@ fn view(etat) = do
       ])
       div({class: "dbg-panel console"}, [
         h("h3", [t.console])
-        p([if i == fin then "total = 42.5" else if i >= 1 then "› {t.condition} price > 10.0" else "› cargo run"])
+        p([if i == fin then "total = 42.5" else if e.arret then "› {t.condition} main.rs:{e.ligne}" else "› cargo run"])
       ])
     ])
   ])

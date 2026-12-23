@@ -23,9 +23,9 @@ fn update(etat message) = match message
   Fin -> etat
 end
 
-fn _ms(x) = do
+fn _ms(x virgule) = do
   r = round(x * 10) / 10
-  if r >= 100 then text(round(x)) else text(r)
+  if r >= 100 then text(round(x)) else replace(text(r) "." virgule)
 end
 
 fn _lignes(n) = if n >= 1000000 then "1 M" else if n >= 1000 then "{n // 1000} k" else text(n)
@@ -50,14 +50,14 @@ fn view(etat) = do
       ])
     ])
     div({class: "fb-frame" style: {"--budget": "{budget / echelle * 100}%"}}, [
-      div({class: "fb-bar" key: "f{etat.frappe}"}, etapes.enumerate.map(fn([k [cle cout]]) = span({class: "fb-part p{k}" style: {"--w": "{cout / echelle * 100}%" "--k": k} title: "{t.etapes[cle]} · {_ms(cout)} ms"}, [])))
-      span({class: (if budget / echelle < 0.5 then "fb-limit droite" else "fb-limit") "aria-hidden": "true"}, [span(["{_ms(budget)} ms"])])
+      div({class: "fb-bar" key: "f{etat.frappe}"}, etapes.enumerate.map(fn([k [cle cout]]) = span({class: "fb-part p{k}" style: {"--w": "{cout / echelle * 100}%" "--k": k} title: "{t.etapes[cle]} · {_ms(cout t.virgule)} ms"}, [])))
+      span({class: (if budget / echelle < 0.5 then "fb-limit droite" else "fb-limit") "aria-hidden": "true"}, [span(["{_ms(budget t.virgule)} ms"])])
       if etat.frappe > 0 then span({class: "fb-key" key: "k{etat.frappe}" "aria-hidden": "true"}, []) else span([])
     ])
-    ul({class: "fb-legend"} etapes.enumerate.map(fn([k [cle cout]]) = li({class: "p{k}"}, [span({class: "fb-sw"}, []) t.etapes[cle] strong(["{_ms(cout)} ms"])])))
+    ul({class: "fb-legend"} etapes.enumerate.map(fn([k [cle cout]]) = li({class: "p{k}"}, [span({class: "fb-sw"}, []) t.etapes[cle] strong(["{_ms(cout t.virgule)} ms"])])))
     div({class: "fb-verdict" role: "status"}, [
       strong([if tient then t.tient else t.deborde])
-      span([if tient then "{_ms(total)} ms / {_ms(budget)} ms · {t.marge} {_ms(budget - total)} ms" else "{_ms(total)} ms / {_ms(budget)} ms · {t.perdues} {perdues}"])
+      span([if tient then "{_ms(total t.virgule)} ms / {_ms(budget t.virgule)} ms · {t.marge} {_ms(budget - total t.virgule)} ms" else "{_ms(total t.virgule)} ms / {_ms(budget t.virgule)} ms · {t.perdues} {perdues}"])
     ])
     div({class: "fb-actions"}, [button({type: "button" class: "btn btn-primary btn-sm btn-shine" on_click: Taper}, [t.taper])])
     p({class: "fb-note"}, [t.note])

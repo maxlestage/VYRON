@@ -1,0 +1,37 @@
+# Everything VYRON has learned, sorted by theme: the home page shows a few.
+# The themes are closed at first: the page fits in two screens of a phone.
+
+use textes
+use contenu
+use mesures
+use mise_en_page
+
+fn _theme(lang c cle nom) = do
+  liste = c.nouveautes.filter(fn(n) = n.groupe == cle)
+  h("details", {class: "news-theme" id: "theme-" + cle}, [
+    h("summary", [h2([nom]) span({class: "news-count"}, [text(len(liste))])])
+    ul({class: "news-list"} liste.map(fn(n) = li([
+      a({href: textes.lien(lang n.chemin) + "#" + n.ancre}, [
+        strong([n.titre])
+        span([mesures.annonce(lang mesures.dernieres n.texte)])
+      ])
+    ])))
+  ])
+end
+
+## The page, in a language.
+fn page_nouveautes(lang) = do
+  c = contenu.contenu(lang)
+  mise_en_page.document(lang "/news" mise_en_page.reglages({title: Some("{c.nouv_toutes} · VYRON") description: Some(c.nouv_page_titre)}) [
+    section({class: "section page-simple"}, [
+      div({class: "wrap"}, [
+        div({class: "section-intro center"}, [
+          span({class: "eyebrow"}, [span({class: "eyebrow-line"}, []) c.nouv_eyebrow])
+          h1({class: "section-title"}, [c.nouv_page_titre])
+          p({class: "section-lead"}, [c.nouv_page_lead])
+        ])
+        ..c.nouv_groupes.map(fn([cle nom]) = _theme(lang c cle nom))
+      ])
+    ])
+  ])
+end

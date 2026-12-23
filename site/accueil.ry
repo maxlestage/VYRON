@@ -16,28 +16,27 @@ fn heros(t lang) = section({class: "hero" "aria-labelledby": "titre-heros"}, [
     div({class: "aurora"}, [span([]) span([]) span([]) span([])])
     div({class: "stars"}, (0..36).map(fn(i) = span({style: {"--i": i "--x": "{i * 37 % 100}%" "--y": "{i * 61 % 100}%" "--d": "{2 + i % 5}s"}}, [])))
     div({class: "floor"}, [])
-    div({class: "beam"}, [])
   ])
   div({class: "wrap hero-inner"}, [
     a({class: "badge" href: textes.lien(lang "/roadmap")}, [span({class: "badge-tag"}, [span({class: "pulse-dot"}, []) t.badge]) span([t.badge_texte]) icones.fleche])
     p({class: "hero-over"}, [span({class: "typing" style: {"--n": len(t.hero_sur)}}, [t.hero_sur])])
     h1({class: "hero-title" id: "titre-heros"}, [
-      span({class: "sr-only"}, ["VYRON — The IDE that understands your code."])
+      span({class: "sr-only" lang: "en"}, ["VYRON — The IDE that understands your code."])
       span({class: "letters" "aria-hidden": "true" "data-text": "VYRON"} chars("VYRON").enumerate.map(fn([i c]) = span({style: {"--i": i}}, [c])))
     ])
-    p({class: "hero-tagline" "aria-hidden": "true"}, [span(["Code"]) span(["without"]) span({class: "grad"}, ["limits."])])
+    p({class: "hero-tagline" lang: "en" "aria-hidden": "true"}, [span(["The IDE that"]) span(["understands"]) span({class: "grad"}, ["your code."])])
+    if t.slogan_traduit == "" then "" else p({class: "hero-traduit"}, [t.slogan_traduit])
     p({class: "lead"}, [raw(t.hero_lead)])
     div({class: "cta"}, [
-      a({class: "btn btn-primary btn-shine" href: textes.lien(lang "/features")}, [t.decouvrir icones.bas])
-      a({class: "btn btn-ghost" href: mise_en_page.depot rel: "noopener"}, [icones.github t.github])
+      a({class: "btn btn-primary btn-shine" href: textes.lien(lang "/features")}, [t.decouvrir icones.fleche])
+      a({class: "btn btn-ghost" href: textes.lien(lang "/download")}, [icones.telecharger t.telecharger])
     ])
-    ul({class: "hero-chips"} t.hero_puces.enumerate.map(fn([i [valeur unite texte]]) = li({style: {"--i": i}}, [strong([sections.compteur(valeur) unite]) span([texte])])))
+    ul({class: "hero-chips"} t.hero_puces.enumerate.map(fn([i [valeur unite texte]]) = li({style: {"--i": i}}, [strong([mesures.annonce(lang mesures.dernieres valeur) (if unite == "" or unite == "%" and lang == "en" then unite else "\u{a0}" + unite)]) span([texte])])))
   ])
   div({class: "wrap hero-editor"}, [
     div({class: "editor-glow" "aria-hidden": "true"}, [])
     island(editeur.component {fichiers: coloration.fichiers textes: t.editeur})
   ])
-  a({class: "scroll-hint" href: "#vision" "aria-label": t.defiler}, [span({class: "mouse"}, [h("i")]) span({class: "scroll-text"}, [t.defiler])])
 ])
 
 fn defile(t) = div({class: "marquee" "aria-label": t.langages_defile}, [
@@ -89,12 +88,14 @@ fn avancement(t lang) = section({class: "section progress-band" "aria-labelledby
         e = textes.etats[i]
         li({class: "pb-seg" + (if e == 2 then " done" else if e == 1 then " now" else "") style: {"--i": i}}, [span({class: "pb-fill"}, []) span({class: "pb-label"}, [span({class: "pb-num"}, [text(i + 1)]) span({class: "pb-sep"}, [" · "]) titre])])
       end))
+      p({class: "pb-now"}, [t.en_cours_liste + (if lang == "fr" then "\u{a0}: " else ": ") t.phases.enumerate.filter(fn([i _]) = textes.etats[i] == 1).map(fn([_ [titre _]]) = titre).join(", ")])
       span({class: "pb-go"}, [t.road_eyebrow icones.fleche])
     ])
   ])
 ])
 
-## What VYRON has just learned, each with its demo on the site.
+## A few of the latest features, each with its demo on the site; the others
+## are on a page of their own.
 fn nouveautes(lang) = do
   c = contenu.contenu(lang)
   section({class: "section section-news" id: "nouveautes" "aria-labelledby": "titre-nouveautes"}, [
@@ -104,16 +105,30 @@ fn nouveautes(lang) = do
         h2({class: "section-title reveal" id: "titre-nouveautes" style: {"--i": 1}}, [c.nouv_titre])
         p({class: "section-lead reveal" style: {"--i": 2}}, [c.nouv_lead])
       ])
-      ul({class: "news-grid"} c.nouveautes.enumerate.map(fn([i n]) = li({class: "reveal" style: {"--i": i}}, [
+      ul({class: "news-grid"} contenu.a_la_une(lang).enumerate.map(fn([i n]) = li({class: "reveal" style: {"--i": i % 3}}, [
           a({class: "news-card" href: textes.lien(lang n.chemin) + "#" + n.ancre}, [
             span({class: "card-icon" "aria-hidden": "true"}, [icones.icone(n.icone)])
             strong({class: "news-name"}, [n.titre])
             span({class: "news-text"}, [mesures.annonce(lang mesures.dernieres n.texte)])
-            span({class: "news-go"}, [c.nouv_essayer icones.fleche])
+            span({class: "news-go"}, [(if n.ancre == "exclusives" then c.nouv_voir else c.nouv_essayer) icones.fleche])
           ])
         ])))
+      p({class: "news-more"}, [a({class: "btn btn-ghost" href: textes.lien(lang "/news")}, ["{c.nouv_toutes} ({len(c.nouveautes)})" icones.fleche])])
     ])
   ])
+end
+
+## VYRON itself, in a real screenshot: touched, it opens in full size.
+fn capture(lang) = do
+  c = contenu.contenu(lang)
+  section({class: "section section-capture" id: "capture" "aria-labelledby": "titre-capture"}, [div({class: "wrap"}, [
+    div({class: "section-intro center"}, [
+      span({class: "eyebrow reveal"}, [span({class: "eyebrow-line"}, []) c.apercu_eyebrow])
+      h2({class: "section-title reveal" id: "titre-capture"}, [c.apercu_titre])
+      p({class: "section-lead reveal"}, [c.apercu_lead])
+    ])
+    sections.capture(c.apercu_img c.apercu_alt c.apercu_legende "VYRON — factures/src/main.rs" "0.1")
+  ])])
 end
 
 ## The page, in a language.
@@ -134,11 +149,12 @@ fn page_accueil(lang) = do
   mise_en_page.document(lang "/" mise_en_page.reglages({json_ld: ld intro: true}) [
     heros(t lang)
     defile(t)
+    capture(lang)
     sections.vision(t)
     sections.chiffres(t)
+    sections.ia_courte(t)
+    sections.suite_courte(t)
     explorer(lang)
-    sections.suite(t)
-    sections.ia_partout(t)
     avancement(t lang)
     nouveautes(lang)
     sections.final(t)

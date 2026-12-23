@@ -56,7 +56,7 @@ fn view(etat) = do
     div({class: "pal-input"}, [
       span({class: "pal-chevron" "aria-hidden": "true"}, ["›"])
       h("input" {type: "text" value: etat.q placeholder: t.placeholder "aria-label": t.placeholder autocomplete: "off" spellcheck: "false" on_input: Tape on_keydown: Touche})
-      h("kbd", ["Ctrl Shift P"])
+      h("kbd", [t.raccourci])
     ])
     if trouvees == [] then p({class: "pal-empty"}, [t.aucune]) else ul({class: "pal-list"} trouvees.take(7).enumerate.map(fn([i c]) = _commande(etat i c)))
     div({class: "pal-foot"}, [

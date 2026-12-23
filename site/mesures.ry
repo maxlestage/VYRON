@@ -90,7 +90,7 @@ fn tailles(lang t m) = do
 end
 
 fn _case(lang ligne cle unite) = match ligne.get(cle)
-  Some(x) -> nombre(lang x) + (if unite == "%" and lang == "en" then "%" else " " + unite)
+  Some(x) -> nombre(lang x) + (if unite == "%" and lang == "en" then "%" else "\u{a0}" + unite)
   None -> "—"
 end
 
@@ -103,8 +103,11 @@ end)
 ## How the opening times were taken.
 fn lead(lang t m) = dire(t.mesure_lead [["n" nombre(lang m.lancements)]])
 
-## The time of the million lines, for the texts that announce it.
-fn annonce(lang m texte) = dire(texte [["million" nombre(lang _nommee(m.ouvertures "l1m").ms)]])
+## The opening times, for the texts that announce them.
+fn annonce(lang m texte) = dire(texte [
+  ["million" nombre(lang _nommee(m.ouvertures "l1m").ms)]
+  ["vide" nombre(lang _nommee(m.ouvertures "vide").ms)]
+])
 
 ## Which build was measured, where and when.
 fn origine(lang t m) = dire((if m.machine.github then t.mesure_note_ci else t.mesure_note) [

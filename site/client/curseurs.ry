@@ -96,7 +96,7 @@ fn _morceau(etat k [s x d]) =
     choisi = etat.sel.contains([k d])
     vu = if choisi and trim(etat.saisie) != "" then trim(etat.saisie) else x
     classe = if choisi then "cu-w on" else if x == etat.mot then "cu-w same" else "cu-w"
-    fragment([button({type: "button" class: classe tabindex: "-1" "aria-pressed": (if choisi then "true" else "false") on_click: Clic([k d x])}, [vu])] + (if choisi then [span({class: "cu-caret" "aria-hidden": "true"}, [])] else []))
+    fragment([button({type: "button" class: classe "aria-pressed": (if choisi then "true" else "false") on_click: Clic([k d x])}, [vu])] + (if choisi then [span({class: "cu-caret" "aria-hidden": "true"}, [])] else []))
   end
   else if s == "w" and _mots_cles.contains(x) then span({class: "tk-k"}, [x])
   else if s == "w" and _types.contains(x) then span({class: "tk-t"}, [x])

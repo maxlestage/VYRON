@@ -86,7 +86,7 @@ fn _controle(etat i r v) = match r.sorte
     h("output" {class: "rg-val"}, [_montrer(etat r v)])
     button({type: "button" class: "rg-step" "aria-label": etat.t.plus title: etat.t.plus disabled: v >= r.max on_click: Plus(i)}, ["+"])
   ])
-  "choix" -> button({type: "button" class: "rg-choice" "aria-label": r.titre + " : " + _montrer(etat r v) on_click: Choix(i)}, [_montrer(etat r v) span({class: "rg-caret" "aria-hidden": "true"}, ["▾"])])
+  "choix" -> button({type: "button" class: "rg-choice" "aria-label": r.titre + "\u{a0}: " + _montrer(etat r v) on_click: Choix(i)}, [_montrer(etat r v) span({class: "rg-caret" "aria-hidden": "true"}, ["▾"])])
   _ -> h("code" {class: "rg-fixed"}, [r.fixe])
 end
 
@@ -100,7 +100,7 @@ fn _ligne(etat i) = do
       span({class: "rg-help"}, [r.aide])
       h("code" {class: "rg-key"}, [r.cle])
     ])
-    div({class: "rg-ctl"}, [_controle(etat i r v)] + (if change then [button({type: "button" class: "rg-reset" title: etat.t.retablir "aria-label": etat.t.retablir + " : " + r.titre on_click: Retablir(i)}, ["↺"])] else []))
+    div({class: "rg-ctl"}, [_controle(etat i r v)] + (if change then [button({type: "button" class: "rg-reset" title: etat.t.retablir "aria-label": etat.t.retablir + "\u{a0}: " + r.titre on_click: Retablir(i)}, ["↺"])] else []))
   ])
 end
 

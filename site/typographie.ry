@@ -1,0 +1,22 @@
+# French puts a space before « : ; ? ! % » and inside its quotes. An ordinary
+# space there lets the sign fall alone at the start of a line: it becomes one
+# that never breaks, everywhere in the texts.
+
+_insecable = "\u{a0}"
+
+fn _avant(s) = replace_all(s " ([:;?!%»])([\\s<.,)»]|$)" _insecable + "$1$2")
+
+# Twice: in « ainsi » : the space after the first sign is that of the second.
+fn _signes(s) = s
+  |> _avant
+  |> _avant
+  |> replace_all("« " "«" + _insecable)
+
+## The same texts, in a text, a list, a record or a dict of them.
+fn francais(x) = match type_of(x)
+  "Text" -> _signes(x)
+  "List" -> x.map(francais)
+  "Record" -> map_values(x francais)
+  "Dict" -> map_values(x francais)
+  _ -> x
+end
