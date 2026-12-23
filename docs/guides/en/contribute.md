@@ -24,7 +24,9 @@ cargo test --workspace
 cargo deny check
 ```
 
-Every push checks the formatting, the dependencies (`cargo deny`: no known flaw, no yanked version, the licenses and sources of `deny.toml`), runs Clippy and the tests (some drive the window: clicks, keys, typing), then builds VYRON and its installers for Linux, Windows and macOS. `scripts/mesures.sh path/to/vyron` measures processor, memory and frame times on test files; `scripts/mesures-site.py` makes the figures of the website's performance page (`site/mesures.json`), which the CI replaces with those of each build; `scripts/chiffres.sh > docs/chiffres.md` counts again the commits, crates, lines and tests.
+Every push checks the formatting, the dependencies (`cargo deny`: no known flaw, no yanked version, the licenses and sources of `deny.toml`), runs Clippy and the tests (some drive the window: clicks, keys, typing), then builds VYRON and its installers for Linux, Windows and macOS.
+
+`scripts/mesures.sh path/to/vyron` measures processor, memory and frame times on test files; `scripts/mesures-site.py` makes the figures of the website's performance page (`site/mesures.json`), which the CI replaces with those of each build; `scripts/chiffres.sh > docs/chiffres.md` counts again the commits, crates, lines and tests.
 
 The CI is red when a program is more than 3 % bigger than the size kept in `packaging/tailles.txt`: when it has a reason to grow, write its new size there.
 
