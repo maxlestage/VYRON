@@ -16,6 +16,7 @@ use ../contenu
 use ../mesures
 use ../sections
 use ../textes
+use ../installable
 
 test "the home page answers in French, English and Spanish"
   fr = client.get("/")
@@ -126,8 +127,18 @@ end
 test "a page is there when the network is not"
   for c in ["/offline" "/en/offline" "/es/offline"] do assert_eq(client.get(c).status 200) end
   assert(client.get("/en/offline").body.contains("You are offline.") "English offline page")
-  sw = client.get("/sw.js").body
-  assert(sw.contains("const OFFLINE = \"/offline\"") "the service worker falls back on it")
+  r = client.get("/sw.js")
+  assert_eq(r.status 200)
+  sw = r.body
+  assert(sw.contains("const PREFIX = \"vyron-\";") "its caches have the name of the site")
+  assert(sw.contains("name.startsWith(PREFIX) && name !== CACHE") "only these caches are deleted")
+  [_ secours] = unwrap(captures(sw "\nconst OFFLINE = (.*);"))
+  assert_eq(unwrap(parse_json(secours)) {default: "/offline" en: "/en/offline" es: "/es/offline"})
+  [_ liste] = unwrap(captures(sw "\nconst PRECACHE = (\\[.*\\]);"))
+  garde = unwrap(parse_json(liste))
+  assert(not liste.contains(" ") "on one line without spaces, for scripts/export-pages.sh")
+  for c in site_pages.a_garder do assert(garde.contains(c) c) end
+  for c in garde do assert_eq([c client.get(c).status] [c 200]) end
 end
 
 test "the site is an installable application"
@@ -135,6 +146,15 @@ test "the site is an installable application"
   assert_eq(manifest.status 200)
   assert_eq(manifest.json.short_name "VYRON")
   assert_eq(len(manifest.json.icons) 3)
+  assert_eq([manifest.json.id manifest.json.start_url manifest.json.scope] [installable.identifiant "/" "/"])
+  for l in ["fr" "en" "es"] do
+    adresse = textes.lien(l "/manifest.webmanifest")
+    m = client.get(adresse).json
+    assert_eq([m.lang m.id m.display] [l installable.identifiant "standalone"])
+    for image in m.icons + m.screenshots do assert_eq(client.get("/" + remove_prefix(image.src "../")).status 200) end
+    for raccourci in m.shortcuts do assert_eq(client.get(textes.lien(l "/" + raccourci.url)).status 200) end
+    assert(client.get(textes.lien(l "/legal")).body.contains("rel=\"manifest\" href=\"{adresse}\"") "the pages in {l} name their manifest")
+  end
   assert_eq(client.get("/sw.js").status 200)
   assert_eq(client.get("/static/img/icon-512.png").status 200)
   assert(client.get("/").body.contains("rel=\"manifest\"") "pages link the manifest")
@@ -160,7 +180,7 @@ test "the footer is signed and says the project is independent, in the three lan
     t = textes.textes(l)
     page = client.get(chemin).body
     assert(t.signature.contains("Maxime Nathan Lestage") "the author in {l}")
-    assert(page.contains("<p class=\"footer-author\">" + t.signature) "the signature in {l}")
+    assert(page.contains("<p class=\"footer-sign\">" + t.signature) "the signature in {l}")
     assert(page.contains("<p class=\"footer-notice\">" + t.independant) "the notice in {l}")
   end
 end
@@ -697,12 +717,32 @@ test "the footer is complete in every language: the same links, each with a name
     c = contenu.contenu(l)
     assert_eq(t.liens_site.map(fn([x _]) = x), fr.liens_site.map(fn([x _]) = x))
     assert_eq(t.liens_dev.map(fn([x _]) = x), fr.liens_dev.map(fn([x _]) = x))
-    assert_eq(t.liens_eco.map(fn([x _]) = x), fr.liens_eco.map(fn([x _]) = x))
+    assert_eq(t.projets.map(fn([x _]) = x), fr.projets.map(fn([x _]) = x))
     assert_eq(c.footer_produit + c.footer_technologie + c.footer_ressources, cfr.footer_produit + cfr.footer_technologie + cfr.footer_ressources)
   end
   for l in ["fr" "en" "es"] do
     t = textes.textes(l)
-    assert(not (t.liens_site + t.liens_dev + t.liens_eco).any(fn([_ y]) = trim(y) == "") "a name for every link in {l}")
+    assert(not (t.liens_site + t.liens_dev + t.projets).any(fn([_ y]) = trim(y) == "") "a name for every link in {l}")
+  end
+end
+
+test "the footer of every page: the author, the independence of the project, the way to install and back to the top"
+  attendus = {
+    fr: ["© 2026 Maxime Nathan Lestage. Tous droits réservés." "VYRON est un projet indépendant" "Conçu et développé par Maxime Nathan Lestage" "Retour en haut de la page"]
+    en: ["© 2026 Maxime Nathan Lestage. All rights reserved." "VYRON is an independent project" "Designed and developed by Maxime Nathan Lestage" "Back to top"]
+    es: ["© 2026 Maxime Nathan Lestage. Todos los derechos reservados." "VYRON es un proyecto independiente" "Diseñado y desarrollado por Maxime Nathan Lestage" "Volver arriba"]
+  }
+  for l in ["fr" "en" "es"] do
+    for chemin in ["/" "/news" "/legal" "/privacy" "/offline" ..contenu.ordre] do
+      page = client.get(textes.lien(l chemin)).body
+      assert(not page.contains("id=\"top\"") "no element takes the address of the top")
+      pied = page.split("<footer")[1]
+      for texte in unwrap(get(attendus l)) do assert_eq(len(pied.split(">" + texte)) + len(pied.split("aria-label=\"" + texte + "\"")) 3) end
+      for [nom _] in textes.textes(l).projets do assert(pied.contains("href=\"https://maxlestage.github.io/{nom}/\"") "{nom} in {l}{chemin}") end
+      for cible in ["#top" "/sitemap.xml" "https://github.com/maxlestage/VYRON/blob/master/LICENSE" textes.lien(l "/legal")] do assert(pied.contains("href=\"{cible}\"") "{cible} in {l}{chemin}") end
+      assert(pied.contains("<summary") "how to install the site")
+      assert(not page.contains("RYFORGE") "no link to a project that is not public")
+    end
   end
 end
 
@@ -2039,7 +2079,8 @@ test "the home page shows a few of the latest features, the news page all of the
     for [cle _] in c.nouv_groupes do assert(page.contains("id=\"theme-{cle}\"") "the theme {cle}") end
     rangees = c.nouv_groupes.map(fn([cle _]) = len(c.nouveautes.filter(fn(n) = n.groupe == cle)))
     assert_eq(sum(rangees) len(c.nouveautes))
-    assert_eq(len(page.split("<details")) - 1 len(c.nouv_groupes))
+    # The footer has one more: how to install the site.
+    assert_eq(len(page.split("<footer")[0].split("<details")) - 1 len(c.nouv_groupes))
   end
   assert(client.get("/sitemap.xml").body.contains("/es/news</loc>") "in the sitemap")
 end

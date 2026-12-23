@@ -6,13 +6,14 @@ use mise_en_page
 use contenu
 use client/perdu
 
-fn _simple(lang chemin titre lead sections) = mise_en_page.document(lang chemin mise_en_page.reglages({title: Some("{titre} · VYRON")}) [
+## A page of texts, each with its title, its anchor, and a link after it if it has one.
+fn _simple(lang chemin titre lead sections ancres) = mise_en_page.document(lang chemin mise_en_page.reglages({title: Some("{titre} · VYRON")}) [
   section({class: "section page-simple"}, [
     div({class: "wrap narrow"}, [
       span({class: "eyebrow reveal"}, [span({class: "eyebrow-line"}, []) "VYRON"])
       h1({class: "section-title reveal" style: {"--i": 1}}, [titre])
       p({class: "section-lead reveal" style: {"--i": 2}}, [lead])
-      div({class: "prose"} sections.enumerate.map(fn([i [sous_titre texte]]) = article({class: "card reveal" style: {"--i": i}}, [h2([sous_titre]) p([texte])])))
+      div({class: "prose"} sections.enumerate.map(fn([i [sous_titre texte ..lien]]) = article({class: "card reveal" id: ancres[i] style: {"--i": i}}, [h2([sous_titre]) p([texte ..lien.map(fn([adresse nom]) = a({class: "prose-link" href: adresse rel: "noopener"}, [nom]))])])))
       p([a({class: "btn btn-ghost" href: textes.lien(lang "/")}, ["← " textes.textes(lang).accueil])])
     ])
   ])
@@ -20,12 +21,12 @@ fn _simple(lang chemin titre lead sections) = mise_en_page.document(lang chemin 
 
 fn mentions(lang) = do
   t = textes.textes(lang)
-  _simple(lang "/legal" t.mentions t.mentions_lead t.mentions_texte)
+  _simple(lang "/legal" t.mentions t.mentions_lead t.mentions_texte ["editeur" "hebergement" "licence"])
 end
 
 fn vie_privee(lang) = do
   t = textes.textes(lang)
-  _simple(lang "/privacy" t.confidentialite t.vie_privee_lead t.vie_privee_texte)
+  _simple(lang "/privacy" t.confidentialite t.vie_privee_lead t.vie_privee_texte ["traceurs" "stockage" "journaux"])
 end
 
 ## The pages of VYRON as small links, each in its color.
@@ -72,22 +73,18 @@ fn introuvable(lang) = do
   ])
 end
 
-## What the service worker shows when there is no network and the page was never visited.
 ## What the service worker keeps from the start, in every language: each page
 ## and the offline one, so that the pages it lists as available really are.
 a_garder = textes.langues.flat_map(fn(l) = ["/" ..contenu.ordre "/offline"].map(fn(c) = textes.lien(l c)))
 
-## Offline, the service worker shows the French page whatever the address: for
-## an address in English or Spanish, it goes to the offline page of that
-## language, which puts the address back, so that “Try again” loads it again.
-hors_ligne_aiguillage = _aiguillage("offline" "offline")
-
+## What the service worker shows, in the language of the address, when there is
+## no network and no copy of the page: the address does not change, so that
+## “Try again” loads it again.
 fn hors_ligne(lang) = do
   t = textes.textes(lang)
   autres = textes.langues.filter(fn(l) = l != lang).map(fn(l) = textes.textes(l))
   mise_en_page.document(lang "/offline" mise_en_page.reglages({title: Some("{t.hors_ligne_titre} · VYRON")}) [
     section({class: "section not-found offline"}, [
-      if lang == "fr" then hors_ligne_aiguillage else retour
       div({class: "wrap narrow center"}, [
         div({class: "off-orb" "aria-hidden": "true"}, [span({class: "off-wave w1"}, []) span({class: "off-wave w2"}, []) span({class: "off-wave w3"}, []) span({class: "off-core"}, [icones.logo])])
         h1({class: "section-title"}, [t.hors_ligne_titre])
