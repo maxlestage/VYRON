@@ -92,7 +92,7 @@ fr = typographie.francais({
   rust_lead: "C'est la contrainte fondatrice : tout le code applicatif de VYRON est écrit en Rust. L'interface, l'édition, l'analyse, le terminal, Git, le débogueur, l'IA, les réglages et les mises à jour."
   rust_pile: [["Interface graphique" "egui · wgpu"] ["Édition de texte" "Moteur maison"] ["Coloration" "Moteur maison"] ["Langages" "LSP · DAP"] ["Sérialisation" "Serde"] ["SQLite" "rusqlite"] ["Réseau" "ureq · rustls"] ["Extensions" "WASM · Wasmtime"] ["Git" "Le git de votre machine"] ["Journaux" "tracing"]]
   rust_note: "Les dépendances transitives sont auditées. Les compilateurs, débogueurs et outils externes des langages restent utilisables : ils ne sont pas du code applicatif VYRON."
-  crates_titre: "Un monorepo, trente-trois crates."
+  crates_titre: "Un monorepo, trente-quatre crates."
   crates_lead: "Chaque crate a une responsabilité claire et des interfaces documentées : faible couplage, tâches lourdes en arrière-plan, aucune interface bloquée."
   principes: ["Séparation stricte des responsabilités" "Architecture événementielle" "Concurrence maîtrisée" "API internes documentées" "Tests unitaires et d'intégration" "Dépendances auditées"]
   ui_eyebrow: "Interface"
@@ -535,6 +535,8 @@ fr = typographie.francais({
   statut: "En construction · 7 phases sur 10"
   fait_avec: "Site écrit en Rythme avec Facile"
   droits: "Tous droits réservés."
+  signature: "Conçu et développé par Maxime Nathan Lestage"
+  independant: "VYRON est un projet indépendant. Les noms et marques cités appartiennent à leurs propriétaires."
   haut: "Haut de page"
   mentions: "Mentions légales"
   confidentialite: "Confidentialité"
@@ -636,7 +638,7 @@ en = {
   rust_lead: "This is the founding constraint: all of VYRON's application code is written in Rust. The interface, editing, analysis, terminal, Git, debugger, AI, settings and updates."
   rust_pile: [["User interface" "egui · wgpu"] ["Text editing" "Our own engine"] ["Highlighting" "Our own engine"] ["Languages" "LSP · DAP"] ["Serialization" "Serde"] ["SQLite" "rusqlite"] ["Network" "ureq · rustls"] ["Extensions" "WASM · Wasmtime"] ["Git" "Your machine's git"] ["Logs" "tracing"]]
   rust_note: "Transitive dependencies are audited. The compilers, debuggers and external tools of each language remain usable: they are not VYRON application code."
-  crates_titre: "One monorepo, thirty-three crates."
+  crates_titre: "One monorepo, thirty-four crates."
   crates_lead: "Each crate has one clear responsibility and documented interfaces: loose coupling, heavy work in the background, never a blocked interface."
   principes: ["Strict separation of concerns" "Event-driven architecture" "Controlled concurrency" "Documented internal APIs" "Unit and integration tests" "Audited dependencies"]
   ui_eyebrow: "Interface"
@@ -1079,6 +1081,8 @@ en = {
   statut: "Under construction · 7 phases of 10"
   fait_avec: "Site written in Rythme with Facile"
   droits: "All rights reserved."
+  signature: "Designed and developed by Maxime Nathan Lestage"
+  independant: "VYRON is an independent project. The names and trademarks mentioned belong to their owners."
   haut: "Back to top"
   mentions: "Legal notice"
   confidentialite: "Privacy"
@@ -1180,7 +1184,7 @@ es = {
   rust_lead: "Es la restricción fundacional: todo el código de la aplicación VYRON está escrito en Rust. La interfaz, la edición, el análisis, el terminal, Git, el depurador, la IA, los ajustes y las actualizaciones."
   rust_pile: [["Interfaz gráfica" "egui · wgpu"] ["Edición de texto" "Motor propio"] ["Resaltado" "Motor propio"] ["Lenguajes" "LSP · DAP"] ["Serialización" "Serde"] ["SQLite" "rusqlite"] ["Red" "ureq · rustls"] ["Extensiones" "WASM · Wasmtime"] ["Git" "El git de tu equipo"] ["Registros" "tracing"]]
   rust_note: "Las dependencias transitivas se auditan. Los compiladores, depuradores y herramientas externas de cada lenguaje siguen siendo utilizables: no son código de la aplicación VYRON."
-  crates_titre: "Un monorepo, treinta y tres crates."
+  crates_titre: "Un monorepo, treinta y cuatro crates."
   crates_lead: "Cada crate tiene una responsabilidad clara e interfaces documentadas: bajo acoplamiento, trabajo pesado en segundo plano, nunca una interfaz bloqueada."
   principes: ["Separación estricta de responsabilidades" "Arquitectura orientada a eventos" "Concurrencia controlada" "API internas documentadas" "Pruebas unitarias y de integración" "Dependencias auditadas"]
   ui_eyebrow: "Interfaz"
@@ -1623,6 +1627,8 @@ es = {
   statut: "En construcción · 7 fases de 10"
   fait_avec: "Sitio escrito en Rythme con Facile"
   droits: "Todos los derechos reservados."
+  signature: "Diseñado y desarrollado por Maxime Nathan Lestage"
+  independant: "VYRON es un proyecto independiente. Los nombres y las marcas citados pertenecen a sus propietarios."
   haut: "Volver arriba"
   mentions: "Aviso legal"
   confidentialite: "Privacidad"

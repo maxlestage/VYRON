@@ -1252,6 +1252,10 @@ button.mg-mark:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1
   animation: giant 7s linear infinite; user-select: none;
 }
 @keyframes giant { from { background-position: 150% 0; } to { background-position: -150% 0; } }
+.footer-sign { display: grid; gap: 10px; margin-top: 24px; }
+.footer-author { display: flex; align-items: center; gap: 10px; color: var(--text); font-weight: 600; font-size: clamp(.86rem, 3.5vw, 1.02rem); text-wrap: balance; }
+.footer-author::before { content: ""; flex: none; width: 24px; height: 3px; border-radius: 3px; background: var(--grad); }
+.footer-notice { color: var(--muted); font-size: .88rem; }
 .footer-bottom { display: grid; gap: 14px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--line); font-size: .82rem; color: var(--dim); }
 .made { color: var(--muted); }
 .footer-bottom-links { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
@@ -1396,6 +1400,10 @@ button.mg-mark:focus-visible { outline: 2px solid var(--cyan); outline-offset: 1
   .road-line { left: 27px; }
   .phase-dot { left: -64px; width: 56px; height: 56px; top: 10px; font-size: 1rem; }
   .footer-top { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .footer-sign { grid-template-columns: auto 1fr; align-items: center; gap: 32px; }
+  .footer-author { gap: 14px; }
+  .footer-author::before { width: 32px; }
+  .footer-notice { text-align: right; }
   .footer-bottom { grid-template-columns: 1fr auto auto; align-items: center; }
 }
 @media (min-width: 1080px) {

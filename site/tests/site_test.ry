@@ -155,6 +155,16 @@ test "the footer links the three languages and the legal pages"
   assert(page.contains("hreflang=\"en\" lang=\"en\"") "language switch")
 end
 
+test "the footer is signed and says the project is independent, in the three languages"
+  for [l chemin] in [["fr" "/"] ["en" "/en/"] ["es" "/es/"]] do
+    t = textes.textes(l)
+    page = client.get(chemin).body
+    assert(t.signature.contains("Maxime Nathan Lestage") "the author in {l}")
+    assert(page.contains("<p class=\"footer-author\">" + t.signature) "the signature in {l}")
+    assert(page.contains("<p class=\"footer-notice\">" + t.independant) "the notice in {l}")
+  end
+end
+
 test "the server says it is well"
   assert_eq(client.get("/health").json.status "ok")
 end
