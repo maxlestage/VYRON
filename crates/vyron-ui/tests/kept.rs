@@ -773,6 +773,10 @@ fn an_online_project() {
     let dir = temp("online");
     let place = dir.join("shop-main");
     put("online.toml", &place.join("online.toml"));
+    // What a copy has beside this file: without them it is not offered.
+    std::fs::create_dir_all(place.join("shop")).unwrap();
+    std::fs::create_dir_all(place.join("vyron-git")).unwrap();
+    std::fs::write(place.join("vyron-git/HEAD"), "ref: refs/heads/main\n").unwrap();
     let known = Copy::list(&dir);
     assert_eq!(known.len(), 1);
     assert_eq!(known[0].folder, place.join("shop"));

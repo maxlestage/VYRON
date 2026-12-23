@@ -180,6 +180,9 @@ pub(crate) fn excluded(names: &[String]) -> Exclude {
 /// The project, as the agent sees it.
 pub struct Workspace {
     root: PathBuf,
+    /// The root as the person opened it: through a link, or by a short name
+    /// of Windows. The model may write its paths so.
+    opened: PathBuf,
     exclude: Exclude,
     /// The files changed, as they were: in the order of their first change.
     /// Only what was changed, never what was about to.
@@ -220,6 +223,7 @@ impl Workspace {
     pub fn new(root: &Path, exclude: &[String]) -> Workspace {
         Workspace {
             root: root.canonicalize().unwrap_or_else(|_| root.to_path_buf()),
+            opened: root.to_path_buf(),
             exclude: excluded(exclude),
             originals: BTreeMap::new(),
             // Forgotten by whoever starts the task, the person is asked: no
@@ -562,6 +566,7 @@ impl Workspace {
         let relative = if given.is_absolute() {
             given
                 .strip_prefix(&self.root)
+                .or_else(|_| given.strip_prefix(&self.opened))
                 .map_err(|_| {
                     format!("{path} is outside the project: give a path relative to its root")
                 })?

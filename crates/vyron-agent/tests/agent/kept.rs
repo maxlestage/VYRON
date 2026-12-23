@@ -573,3 +573,31 @@ fn the_copies_are_not_for_the_model() {
     assert!(!texts.contains(copies::FOLDER), "{texts}");
     clean(&root);
 }
+
+/// The project was opened through a link: a path written so is one of it, and
+/// what is closed to the model stays closed.
+#[cfg(unix)]
+#[test]
+fn a_path_is_read_as_the_project_was_opened() {
+    let root = project("opened");
+    let link = root.with_extension("link");
+    let _ = std::fs::remove_file(&link);
+    std::os::unix::fs::symlink(&root, &link).unwrap();
+    let ws = Workspace::new(&link, &[]);
+    let read = |path: PathBuf| ws.read(&path.to_string_lossy(), None, None);
+    assert!(read(link.join("src/lib.rs")).unwrap().0.contains("a - b"));
+    let real = root.canonicalize().unwrap();
+    assert!(read(real.join("src/lib.rs")).unwrap().0.contains("a - b"));
+    let beside = root.with_extension("beside.txt");
+    std::fs::write(&beside, "mine\n").unwrap();
+    for path in [
+        beside.clone(),
+        link.join("../").join(beside.file_name().unwrap()),
+        link.join(".git/config"),
+    ] {
+        assert!(read(path.clone()).is_err(), "{path:?}");
+    }
+    let _ = std::fs::remove_file(&link);
+    let _ = std::fs::remove_file(&beside);
+    clean(&root);
+}
