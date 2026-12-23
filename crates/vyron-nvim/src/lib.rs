@@ -308,6 +308,50 @@ if config ~= '' then
 end
 "#;
 
+/// The names of the changed buffers whose file is under a folder, each path
+/// as the disk has it: a link may lead there.
+const UNSAVED: &str = r#"
+local folder, write = ...
+local real = (vim.uv or vim.loop).fs_realpath
+local plain = function(path) return (path:gsub('\\', '/')) end
+folder = plain(real(folder) or folder)
+local left = {}
+for _, b in ipairs(vim.api.nvim_list_bufs()) do
+  local name = vim.api.nvim_buf_get_name(b)
+  local file = vim.api.nvim_buf_get_option(b, 'buftype') == ''
+  if name ~= '' and file and vim.api.nvim_buf_get_option(b, 'modified') then
+    local dir = vim.fn.fnamemodify(name, ':p:h')
+    dir = plain(real(dir) or dir)
+    if dir == folder or dir:sub(1, #folder + 1) == folder .. '/' then
+      if write then
+        pcall(vim.api.nvim_buf_call, b, function() vim.cmd('silent write') end)
+      end
+      if vim.api.nvim_buf_get_option(b, 'modified') then
+        left[#left + 1] = vim.fn.fnamemodify(name, ':t')
+      end
+    end
+  end
+end
+return left
+"#;
+
+/// The answer of [`Neovim::unsaved`], once it comes.
+pub struct Unsaved(Receiver<Answer>);
+
+impl Unsaved {
+    /// Waits for it; none when Neovim did not answer in time.
+    pub fn wait(self, within: std::time::Duration) -> Option<Vec<String>> {
+        let answer = self.0.recv_timeout(within).ok()?.ok()?;
+        let names = answer.as_array().map(Vec::as_slice).unwrap_or_default();
+        Some(
+            names
+                .iter()
+                .filter_map(|n| n.as_str().map(str::to_owned))
+                .collect(),
+        )
+    }
+}
+
 /// A path of Windows as WSL sees it: `C:\a\b` → `/mnt/c/a/b`.
 pub fn wsl_path(path: &Path) -> String {
     let text = path.to_string_lossy().replace('\\', "/");
@@ -828,6 +872,17 @@ impl Neovim {
             "nvim_exec_lua",
             vec![lua.into(), Value::Array(vec![self.path_arg(dir)])],
         );
+    }
+
+    /// The files under `folder` with changes that are not on the disk; with
+    /// `write`, those that remain once Neovim wrote what it could. Neovim
+    /// may be waiting for a key: a task reads the answer, never the window.
+    pub fn unsaved(&self, folder: &Path, write: bool) -> Unsaved {
+        let args = vec![self.path_arg(folder), write.into()];
+        Unsaved(
+            self.client
+                .request("nvim_exec_lua", vec![UNSAVED.into(), Value::Array(args)]),
+        )
     }
 
     /// Runs Lua and waits for its result, a second at most (for tests).

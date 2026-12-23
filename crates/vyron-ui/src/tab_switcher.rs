@@ -169,13 +169,13 @@ pub(crate) fn show(wb: &mut Workbench, ctx: &egui::Context, colors: &Palette) {
                             colors.text,
                         );
                         // The folder of the file, relative to the project.
-                        let folder = doc.path.as_deref().and_then(|p| p.parent()).map(|p| {
-                            root.as_deref()
-                                .and_then(|r| p.strip_prefix(r).ok())
-                                .unwrap_or(p)
-                                .display()
-                                .to_string()
-                        });
+                        let folder =
+                            doc.path.as_deref().and_then(|p| p.parent()).map(|p| {
+                                match root.as_deref().and_then(|r| p.strip_prefix(r).ok()) {
+                                    Some(rel) => rel.display().to_string(),
+                                    None => wb.shown_path(p),
+                                }
+                            });
                         if let Some(folder) = folder.filter(|f| !f.is_empty()) {
                             painter.text(
                                 name_at + vec2(width + 12.0, 0.0),

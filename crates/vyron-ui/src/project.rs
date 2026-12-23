@@ -280,7 +280,7 @@ impl Workbench {
         let level = match done.failed.first() {
             Some((path, why)) => {
                 text.push_str(" · ");
-                text.push_str(&fill(t.replace_failed, &[&path.display(), why]));
+                text.push_str(&fill(t.replace_failed, &[&self.shown_path(path), why]));
                 Level::Warn
             }
             None => Level::Info,
@@ -586,7 +586,7 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                     FontId::proportional(11.0),
                     colors.text_muted,
                 );
-                let r = r.on_hover_text(file.path.display().to_string());
+                let r = r.on_hover_text(wb.shown_path(&file.path));
                 if r.clicked() {
                     if folded {
                         wb.project.search.folded.remove(&file.path);

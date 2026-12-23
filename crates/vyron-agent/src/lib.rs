@@ -75,6 +75,9 @@ pub struct Task {
     /// The changes wait for the person: the agent writes nothing, it
     /// proposes, and runs no command.
     pub review: bool,
+    /// Commands may run, once the person allows each. Not in a project of a
+    /// server the person does not trust yet: even its tests are its code.
+    pub commands: bool,
     /// What the team wrote down about the project: the entries pinned to a
     /// file come when the agent reads it.
     pub memory: Option<vyron_understand::memory::Memory>,
@@ -205,7 +208,7 @@ Rules:
             ""
         },
         language = task.language,
-        run = if review {
+        run = if review || !task.commands {
             String::new()
         } else {
             format!(
@@ -215,6 +218,8 @@ Rules:
         },
         after = if review {
             "- The person reviews your changes before they are written: they are proposed, not on the disk yet. read_file shows them; search, symbols and the tools of the project see the files as they are on the disk. No command runs: finish once the changes are proposed.\n"
+        } else if !task.commands {
+            "- No command and no test runs here: the person does not trust this project yet. Finish, and say what to run once they do.\n"
         } else {
             "- To fix a bug or a failing test, prove it: run_tests before you change anything, to see what fails, then again after, to see it pass; say both in the summary. A test Test Radar calls unstable may fail by chance: run it again before you believe it.\n- After changes, build or test when the project has a way to, and fix what fails.\n"
         },
@@ -334,7 +339,10 @@ pub fn run(
         Message::new(Role::System, system(&task, searches)),
         Message::new(Role::User, brief(&task, &ws)),
     ];
-    let mut always = Allowed::default();
+    let mut always = Allowed {
+        none: !task.commands,
+        ..Allowed::default()
+    };
     let mut idle = 0;
     let mut last: Option<Call> = None;
     let outcome = 'work: {
@@ -440,6 +448,9 @@ fn act(
     always: &mut Allowed,
     send: &mut impl FnMut(Update),
 ) -> Result<String, String> {
+    if always.none && matches!(call.tool.as_str(), "run" | "run_tests") {
+        return Err("No command and no test runs here: the person does not trust this project yet. Finish, and say what to run once they do.".into());
+    }
     let path = call.text("path").unwrap_or("").to_owned();
     let need = |name: &str| -> Result<String, String> {
         call.text(name)
@@ -582,6 +593,9 @@ struct Allowed {
     commands: std::collections::HashSet<String>,
     files: std::collections::HashSet<String>,
     reads: std::collections::HashSet<String>,
+    /// Not one command, whatever the person says: the project is not
+    /// trusted.
+    none: bool,
 }
 
 /// Asks the person whether a command runs, unless they always allowed it.

@@ -86,6 +86,10 @@ pub trait Host {
     fn reload_from_disk(&mut self, path: &Path);
     /// Reads the folders of the explorer again.
     fn refresh_explorer(&mut self);
+    /// Whether a tool may run what `folder` holds: the person trusts it. A
+    /// tool that runs the tests or a command of a project asks it first, and
+    /// says `trust_first` when it may not.
+    fn may_run(&self, folder: &Path) -> bool;
     /// Runs a command in a new tab of the terminal.
     fn run_in_terminal(&mut self, title: String, command: String);
     /// Sends the HTTP request under the caret of the document shown.

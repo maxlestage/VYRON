@@ -102,7 +102,10 @@ impl Workbench {
                     self.say(Level::Warn, fill(t.file_lossy, &[&name]));
                 }
             }
-            Err(e) => self.say(Level::Error, fill(t.file_error, &[&path.display(), &e])),
+            Err(e) => self.say(
+                Level::Error,
+                fill(t.file_error, &[&self.shown_path(&path), &e]),
+            ),
         }
     }
 

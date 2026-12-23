@@ -44,6 +44,9 @@ impl Workbench {
             }
             CommandId::ShowTours => self.show_tours(),
             CommandId::AddTourStep => self.tour_add_step(),
+            CommandId::ShowWorkspaces if self.is_online() => {
+                self.online_refuses(|t| t.ol_no_workspace);
+            }
             CommandId::ShowWorkspaces => self.show_workspaces(),
             _ => return false,
         }

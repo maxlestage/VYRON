@@ -8,6 +8,7 @@ mod files;
 mod git;
 mod interface;
 mod markdown;
+mod online;
 mod search;
 mod tabs;
 mod terminal;

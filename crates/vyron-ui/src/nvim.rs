@@ -277,6 +277,13 @@ impl Workbench {
         }
     }
 
+    /// The files under `folder` that Neovim has not saved, once a task waits
+    /// for them; with `write`, those it could not. None without Neovim.
+    pub(crate) fn nvim_unsaved(&self, folder: &Path, write: bool) -> Option<vyron_nvim::Unsaved> {
+        let view = self.app.nvim.view.as_ref()?;
+        Some(view.nvim.unsaved(folder, write))
+    }
+
     /// Asks Neovim to quit before VYRON closes, as Neovide does: it asks
     /// about its buffers not saved. Whether it was asked.
     pub(crate) fn nvim_quit_first(&mut self) -> bool {

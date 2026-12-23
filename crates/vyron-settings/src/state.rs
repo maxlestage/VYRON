@@ -1,6 +1,7 @@
 //! What VYRON remembers between two launches.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The most recent folders kept.
@@ -42,6 +43,11 @@ pub struct State {
     /// VYRON first ran: the folders opened before are then trusted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trusted_folders: Option<Vec<PathBuf>>,
+    /// The Git hosts whose token is in the keychain, by their origin, with
+    /// the name that goes with it (empty: the usual one). Never the token.
+    /// Here and not in the settings, which a project can change.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub git_tokens: BTreeMap<String, String>,
 }
 
 /// The tabs of a folder, as they were left.
@@ -199,6 +205,25 @@ impl State {
             .is_some_and(|list| list.iter().any(|f| folder.starts_with(f)))
     }
 
+    /// Whether this very folder was trusted, and not only one holding it.
+    /// For the online projects: they are side by side in a folder of VYRON,
+    /// and trusting it must not trust them all.
+    pub fn trusts_exactly(&self, folder: &Path) -> bool {
+        self.trusted_folders
+            .as_ref()
+            .is_some_and(|list| list.iter().any(|f| f == folder))
+    }
+
+    /// Takes back the trust in this very folder. Says whether it was there.
+    pub fn distrust(&mut self, folder: &Path) -> bool {
+        let Some(list) = &mut self.trusted_folders else {
+            return false;
+        };
+        let before = list.len();
+        list.retain(|f| f != folder);
+        list.len() < before
+    }
+
     /// Trusts `folder`, and what it holds.
     pub fn trust(&mut self, folder: &Path) {
         let list = self.trusted_folders.get_or_insert_with(Vec::new);
@@ -274,6 +299,22 @@ mod tests {
         let text = toml::to_string_pretty(&s).unwrap();
         let back: State = toml::from_str(&text).unwrap();
         assert!(back.trusts(Path::new("/p/c")));
+    }
+
+    #[test]
+    fn an_online_project_is_trusted_by_its_own_name_only() {
+        let mut s = State::default();
+        assert!(!s.trusts_exactly(Path::new("/data/online/a")));
+        s.trust(Path::new("/data"));
+        assert!(s.trusts(Path::new("/data/online/a")));
+        assert!(!s.trusts_exactly(Path::new("/data/online/a")));
+        s.trust(Path::new("/data/online/a"));
+        assert!(s.trusts_exactly(Path::new("/data/online/a")));
+        assert!(!s.trusts_exactly(Path::new("/data/online/a/src")));
+        assert!(!s.trusts_exactly(Path::new("/data/online/b")));
+        assert!(s.distrust(Path::new("/data/online/a")));
+        assert!(!s.distrust(Path::new("/data/online/a")));
+        assert!(!s.trusts_exactly(Path::new("/data/online/a")));
     }
 
     #[test]
@@ -394,6 +435,8 @@ mod tests {
         let mut s = State::default();
         s.remember_folder(Path::new("/home/me/project"));
         s.reopen = Some(PathBuf::from("/home/me/project"));
+        s.git_tokens
+            .insert("https://git.example.com:8443".into(), "nora".into());
         s.remember_session(Session {
             folder: Some(PathBuf::from("/home/me/project")),
             files: vec![OpenFile {

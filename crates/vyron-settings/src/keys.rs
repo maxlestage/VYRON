@@ -7,6 +7,10 @@
 //!
 //! The keys found in `keys.toml` move to the keychain when it works: each
 //! is written there, read back, and only then taken out of the file.
+//!
+//! The tokens of the Git hosts are in the keychain or nowhere: they go
+//! through [`Keys::keep_safe`] and [`Keys::read_safe`], which never use the
+//! file.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -68,6 +72,37 @@ pub enum Place {
     Keychain,
     /// In `keys.toml`, which only the user can read.
     File,
+}
+
+/// What the keychain answers for a secret kept there and nowhere else.
+///
+/// No `Debug`: the secret would show in a message.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Safe {
+    /// The secret.
+    Found(String),
+    /// The keychain holds none by this name.
+    Absent,
+    /// The keychain is there but does not answer: it is locked, or refused.
+    Locked,
+    /// This computer has no keychain that works.
+    NoKeychain,
+}
+
+/// Why a secret could not be kept in the keychain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotKept {
+    /// The keychain refused it: it is locked.
+    Locked,
+    /// This computer has no keychain that works.
+    NoKeychain,
+}
+
+/// The name of the token of a Git host in the keychain. `origin` is its
+/// scheme, its name and its port: the token of a host is not that of
+/// another one.
+pub fn git_id(origin: &str) -> String {
+    format!("git:{origin}")
 }
 
 /// The keys the user gave, by provider.
@@ -228,6 +263,36 @@ impl Keys {
         Ok(key.map(|_| Place::File))
     }
 
+    /// Keeps a secret in the keychain, or forgets it (`None`, or empty).
+    /// Never in the file: with no keychain, it is not kept. The keychain may
+    /// take time to answer: not to be called while drawing.
+    pub fn keep_safe(&self, id: &str, secret: Option<&str>) -> Result<(), NotKept> {
+        let vault = self.vault.as_ref().ok_or(NotKept::NoKeychain)?;
+        let secret = clean(secret);
+        vault.set(id, secret).map_err(|_| NotKept::Locked)?;
+        // Some keychains say yes and keep nothing.
+        match vault.get(id) {
+            Ok(kept) if clean(kept.as_deref()) == secret => Ok(()),
+            _ => Err(NotKept::Locked),
+        }
+    }
+
+    /// Reads a secret kept with [`Keys::keep_safe`]. A keychain that is
+    /// locked is told apart from one that does not hold it. The keychain may
+    /// take time to answer: not to be called while drawing.
+    pub fn read_safe(&self, id: &str) -> Safe {
+        let Some(vault) = &self.vault else {
+            return Safe::NoKeychain;
+        };
+        match vault.get(id) {
+            Ok(found) => match clean(found.as_deref()) {
+                Some(secret) => Safe::Found(secret.to_owned()),
+                None => Safe::Absent,
+            },
+            Err(_) => Safe::Locked,
+        }
+    }
+
     /// Writes the keys of the file; with none left, the file goes.
     fn write(&self) -> std::io::Result<()> {
         let Some(path) = &self.path else {
@@ -275,6 +340,8 @@ pub struct MemoryVault {
     pub missing: bool,
     /// Whether it refuses to keep keys.
     pub refuses: bool,
+    /// Whether it refuses to read them too.
+    pub locked: bool,
 }
 
 impl Vault for MemoryVault {
@@ -283,12 +350,15 @@ impl Vault for MemoryVault {
     }
 
     fn get(&self, provider: &str) -> Result<Option<String>, String> {
+        if self.locked {
+            return Err("locked".into());
+        }
         let keys = self.keys.lock().map_err(|e| e.to_string())?;
         Ok(keys.get(provider).cloned())
     }
 
     fn set(&self, provider: &str, key: Option<&str>) -> Result<(), String> {
-        if self.refuses {
+        if self.refuses || self.locked {
             return Err("locked".into());
         }
         let mut keys = self.keys.lock().map_err(|e| e.to_string())?;
@@ -397,6 +467,42 @@ mod tests {
         assert_eq!(keys.set("openai", Some("sk-3")).unwrap(), Some(Place::File));
         assert_eq!(Keys::load(&path).get("openai").as_deref(), Some("sk-3"));
         assert_eq!(refuses.get("openai").unwrap(), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_token_of_a_git_host_is_in_the_keychain_or_nowhere() {
+        let dir = dir("safe");
+        let path = dir.join("keys.toml");
+        let id = git_id("https://git.example.com");
+        assert_eq!(id, "git:https://git.example.com");
+
+        let vault = Arc::new(MemoryVault::default());
+        let keys = Keys::open(&path, vault.clone());
+        assert!(keys.read_safe(&id) == Safe::Absent);
+        assert_eq!(keys.keep_safe(&id, Some(" one ")), Ok(()));
+        assert!(keys.read_safe(&id) == Safe::Found("one".into()));
+        assert_eq!(vault.get(&id).unwrap().as_deref(), Some("one"));
+        assert_eq!(keys.keep_safe(&id, None), Ok(()));
+        assert!(keys.read_safe(&id) == Safe::Absent);
+
+        // Locked, or not there: said, and never the file in its place.
+        for (missing, refuses, locked, kept, read) in [
+            (true, false, false, NotKept::NoKeychain, Safe::NoKeychain),
+            (false, true, false, NotKept::Locked, Safe::Absent),
+            (false, false, true, NotKept::Locked, Safe::Locked),
+        ] {
+            let vault = Arc::new(MemoryVault {
+                missing,
+                refuses,
+                locked,
+                ..MemoryVault::default()
+            });
+            let keys = Keys::open(&path, vault);
+            assert_eq!(keys.keep_safe(&id, Some("two")), Err(kept));
+            assert!(keys.read_safe(&id) == read);
+            assert!(!path.exists());
+        }
         let _ = std::fs::remove_dir_all(dir);
     }
 

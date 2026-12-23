@@ -247,6 +247,8 @@ fn understand_tiles(
             t.un_agent_hint,
         ),
     ];
+    // The first two read the history: an online project has none.
+    let tiles = if wb.is_online() { &tiles[2..] } else { &tiles };
     let guide = format!("{}  {}", icons::BOOK, t.gt_project);
     let link = |ui: &mut Ui| {
         ui.add(Button::new(RichText::new(&guide).size(12.0).color(colors.accent)).frame(false))
@@ -396,11 +398,12 @@ pub(super) fn start_tiles(
     let tiles = [
         (CommandId::NewFile, icons::NEW_FILE, colors.accent),
         (CommandId::OpenFolder, icons::FOLDER_OPENED, colors.success),
-        (CommandId::OpenFile, icons::FILES, colors.info),
+        (CommandId::OpenOnlineProject, icons::GLOBE, colors.info),
+        (CommandId::OpenFile, icons::FILES, colors.accent),
         (CommandId::CommandPalette, icons::SEARCH, colors.warning),
     ];
-    let columns = if width > 700.0 {
-        4
+    let columns = if width > 760.0 {
+        5
     } else if width > 380.0 {
         2
     } else {
@@ -412,18 +415,23 @@ pub(super) fn start_tiles(
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
             for &(command, icon, tint) in row {
+                // Alone on its line, a tile takes all of it.
+                let tile_w = if row.len() < columns { width } else { tile_w };
                 let (rect, r) = ui.allocate_exact_size(vec2(tile_w, 92.0), Sense::click());
                 let title = t.command(command);
                 r.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
                 tile(ui, rect, r.hovered(), icon, tint, colors);
                 let painter = ui.painter();
-                painter.text(
-                    rect.left_top() + vec2(14.0, 54.0),
-                    Align2::LEFT_TOP,
-                    title,
-                    strong(13.5),
+                // On two lines at most: the tiles are narrow.
+                let mut name = egui::text::LayoutJob::simple(
+                    title.to_owned(),
+                    strong(13.0),
                     colors.text,
+                    tile_w - 22.0,
                 );
+                name.wrap.max_rows = 2;
+                let name = painter.layout_job(name);
+                painter.galley(rect.left_top() + vec2(14.0, 52.0), name, colors.text);
                 if let Some(keys) = wb.config.keymap.label(command) {
                     painter.text(
                         rect.right_top() + vec2(-14.0, 22.0),
@@ -433,6 +441,11 @@ pub(super) fn start_tiles(
                         colors.text_muted,
                     );
                 }
+                let r = if command == CommandId::OpenOnlineProject {
+                    r.on_hover_text(t.ol_welcome)
+                } else {
+                    r
+                };
                 if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
                     wb.queue.push(command);
                 }
@@ -475,14 +488,7 @@ pub(super) fn closed_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, 
         });
         ui.add_space(6.0);
         for path in closed.iter().take(6) {
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let parent = path
-                .parent()
-                .map(|p| p.display().to_string())
-                .unwrap_or_default();
+            let (name, parent) = wb.shown_names(path);
             let (rect, r) =
                 ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::click());
             r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
@@ -518,7 +524,7 @@ pub(super) fn closed_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, 
                 colors.text_muted,
             );
             let r = r
-                .on_hover_text(path.display().to_string())
+                .on_hover_text(wb.shown_path(path))
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
             if r.clicked() {
                 wb.reopen_closed_file(path);

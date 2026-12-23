@@ -399,12 +399,20 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
 
     // What was asked, once the cells are drawn.
     let busy = view.busy();
+    let runs = asks.iter().any(|a| matches!(a, Ask::Run(_) | Ask::RunAll));
+    // The Python of a project is a program it holds.
+    let path = wb.docs[index].path.clone();
+    let may_run = !runs || path.is_none_or(|p| wb.may_run(&p));
+    if !may_run {
+        wb.say(vyron_core::log::Level::Warn, t.trust_first.to_owned());
+    }
     for ask in asks {
         let doc = &wb.docs[index];
         let Some(view) = wb.files.notebooks.get_mut(&doc_id) else {
             continue;
         };
         match ask {
+            Ask::Run(_) | Ask::RunAll if !may_run => {}
             Ask::Run(i) => view.run(i, doc, wake.clone(), now),
             Ask::RunAll => {
                 let code: Vec<usize> = view.nb.as_ref().map_or(Vec::new(), |nb| {

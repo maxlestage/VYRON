@@ -125,6 +125,7 @@ impl Workbench {
         });
         let sources = self.fact_sources(&task_root);
         let review = self.config.settings.ai.agent_review;
+        let commands = !self.online_restricted();
         let memory = (!self.understand.memory.memory.entries.is_empty())
             .then(|| self.understand.memory.memory.clone());
         let no_model = fill(
@@ -160,6 +161,7 @@ impl Workbench {
                 semantic,
                 sources,
                 review,
+                commands,
                 memory,
             };
             vyron_agent::run(task, w.stop_flag(), &answers, send);

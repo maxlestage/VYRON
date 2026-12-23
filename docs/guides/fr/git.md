@@ -31,6 +31,26 @@ Les tests sont trouvés en lisant le code : ceux qui importent le fichier ou por
 
 Un clic sur la branche dans la barre d'état liste les branches ; tapez un nouveau nom pour en créer une. Récupérer, tirer et pousser sont en tête de la vue Git.
 
+## Un projet en ligne, sans le cloner
+
+*Fichier › Ouvrir un projet en ligne…* prend l'adresse d'un projet de GitHub, GitLab, Gitea, Forgejo ou d'un autre serveur Git. Choisissez une branche : le projet s'ouvre comme un dossier.
+
+- **Ce qui est sur votre ordinateur** : une copie légère, sans l'historique, que VYRON range pour vous. Vous n'avez rien à cloner ni à tenir à jour. Votre code s'exécute ici, pas sur le serveur.
+- **Ce qui n'est pas publié n'existe qu'ici.** Enregistrer écrit sur cet ordinateur. Le titre de la fenêtre dit combien de fichiers ne sont pas publiés.
+- **Publier** : *Fichier › Publier…*. Cochez les fichiers, lisez les différences, dites ce que vous avez changé, choisissez une nouvelle branche ou celle du projet. VYRON montre ce qui va partir, et signale les mots de passe et les fichiers privés. Il ouvre ensuite dans votre navigateur la page où proposer la branche.
+- **Rien n'est écrasé** : si quelqu'un a changé la branche entre-temps, VYRON s'arrête et propose une nouvelle branche.
+- **Mode restreint** : tant que vous n'approuvez pas le projet, rien de ce qu'il contient ne s'exécute.
+
+Pour vous connecter, VYRON utilise ce que Git utilise déjà, ou un jeton d'accès. Un jeton va dans le trousseau de votre ordinateur, ou n'est gardé que jusqu'à la fermeture ; jamais dans un fichier. Donnez-lui le moins de droits possible :
+
+| Serveur | Droits du jeton |
+| --- | --- |
+| GitHub | *Fine-grained token*, ce projet seulement, *Contents* en lecture et écriture (*Workflows* aussi pour changer les fichiers de GitHub Actions) |
+| GitLab | `write_repository` (`read_repository` pour lire seulement) |
+| Gitea, Forgejo | `repository` en lecture et écriture |
+
+Ce que VYRON ne fait pas encore : ramener les changements des autres dans la copie (publiez, puis rouvrez le projet), montrer l'historique, télécharger les gros fichiers de Git LFS et les sous-modules. Il faut Git 2.31 ou plus récent.
+
 ## Mettre de côté, regarder en arrière
 
 - La case en tête des modifications les met de côté (`git stash`) ; *Mis de côté* les réapplique.

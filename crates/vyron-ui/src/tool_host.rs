@@ -174,7 +174,17 @@ impl Host for Workbench {
         Workbench::refresh_explorer(self);
     }
 
+    fn may_run(&self, folder: &Path) -> bool {
+        Workbench::may_run(self, folder)
+    }
+
     fn run_in_terminal(&mut self, title: String, command: String) {
+        // The commands of the tools run what the project holds.
+        if self.app.restricted {
+            let t = self.strings();
+            self.say(Level::Warn, t.trust_first.to_owned());
+            return;
+        }
         self.terminal_task(title, command);
     }
 

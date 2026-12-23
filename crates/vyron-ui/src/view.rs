@@ -7,6 +7,8 @@ mod dialogs;
 mod editors;
 mod explorer;
 mod menus;
+pub(crate) mod online;
+mod online_publish;
 mod palette_items;
 mod settings;
 mod settings_editor;
@@ -107,6 +109,8 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::git_history::window(wb, &ctx, t, &colors);
     crate::bug_report::window(wb, &ctx, t, &colors);
     crate::updates::window(wb, &ctx, t, &colors);
+    online::window(wb, &ctx, t, &colors);
+    online_publish::window(wb, &ctx, t, &colors);
     crate::domains::project::windows(wb, &ctx, t, &colors);
     crate::compare::window(wb, &ctx, t, &colors);
     crate::image_view::window(wb, &ctx, t, &colors);

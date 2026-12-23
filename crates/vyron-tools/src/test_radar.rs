@@ -233,7 +233,12 @@ impl TestRadarState {
             self.stop_tests();
         }
         if asked.run {
-            self.run_tests();
+            // The tests of a project are its code.
+            if self.root.as_deref().is_none_or(|r| host.may_run(r)) {
+                self.run_tests();
+            } else {
+                host.say(Level::Warn, host.strings().trust_first.to_owned());
+            }
         }
         if asked.clear {
             if let Some(history) = self.test_history(host)
@@ -885,6 +890,20 @@ mod tests {
                 .collect(),
             ..Run::default()
         }
+    }
+
+    #[test]
+    fn the_tests_of_a_project_not_trusted_do_not_run() {
+        let folder = Folder::with(&[("tests/test_cart.py", "def test_total(): pass\n")]);
+        let mut host = Fake::on(&folder.0);
+        host.untrusted = true;
+        let mut stage = Stage::<TestRadarState>::open(host);
+        stage.view().command = "echo ran> it-ran".to_owned();
+        stage.click("Run the tests");
+        assert!(!stage.view().running());
+        let t = stage.host().strings();
+        assert_eq!(stage.host().said, [(Level::Warn, t.trust_first.to_owned())]);
+        assert!(!folder.0.join("it-ran").exists());
     }
 
     #[test]

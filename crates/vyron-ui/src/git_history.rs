@@ -149,6 +149,9 @@ impl Workbench {
 
     /// Runs the interactive rebase prepared.
     fn git_history_rebase(&mut self) {
+        if self.online_refuses(|t| t.ol_no_rewrite) {
+            return;
+        }
         let t = self.strings();
         let Some(plan) = &self.git.history.plan else {
             return;
@@ -213,6 +216,9 @@ impl Workbench {
     /// Runs an action on the commit chosen; the history is read again
     /// after it.
     fn git_history_act(&mut self, action: Risky) {
+        if self.online_refuses(|t| t.ol_no_rewrite) {
+            return;
+        }
         let Some(hash) = self.git.history.selected.clone() else {
             return;
         };
@@ -242,6 +248,9 @@ impl Workbench {
 
     /// Makes a branch at the commit chosen, and checks it out.
     fn git_history_branch(&mut self) {
+        if self.online_refuses(|t| t.ol_no_switch) {
+            return;
+        }
         let t = self.strings();
         let name = self.git.history.branch_name.trim().to_owned();
         let Some(hash) = self.git.history.selected.clone() else {

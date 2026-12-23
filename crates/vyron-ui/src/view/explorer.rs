@@ -8,14 +8,7 @@ pub(super) fn recent_list(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: 
         ui.label(RichText::new(t.welcome_no_recent).color(colors.text_muted));
     }
     for folder in recent.into_iter().take(8) {
-        let name = folder
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let parent = folder
-            .parent()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default();
+        let (name, parent) = wb.shown_names(&folder);
         let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &name));
         let painter = ui.painter();
@@ -48,7 +41,7 @@ pub(super) fn recent_list(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: 
             colors.text_muted,
         );
         let r = r
-            .on_hover_text(folder.display().to_string())
+            .on_hover_text(wb.shown_path(&folder))
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         if r.clicked() {
             wb.open_folder(folder);
@@ -91,7 +84,12 @@ pub(super) fn restricted_banner(
                     .color(colors.warning),
             );
             ui.add_space(4.0);
-            ui.add(egui::Label::new(RichText::new(t.trust_banner).color(colors.text)).wrap());
+            let why = if wb.is_online() {
+                t.ol_trust
+            } else {
+                t.trust_banner
+            };
+            ui.add(egui::Label::new(RichText::new(why).color(colors.text)).wrap());
             ui.add_space(8.0);
             let trust = t.command(CommandId::TrustFolder);
             if ui
@@ -202,6 +200,7 @@ pub(super) fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, col
         recent_list(wb, ui, t, colors);
         return;
     };
+    let root_name = wb.project_name().unwrap_or_default();
     let mut root_action = None;
     let mut root_drop = Vec::new();
     let clip = wb.explorer.file_clip.as_ref();
@@ -209,10 +208,11 @@ pub(super) fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, col
         ui.add_space(4.0);
         let r = ui.add(
             egui::Label::new(
-                RichText::new(format!("{}  {}", icons::FOLDER_OPENED, tree.name()))
+                RichText::new(format!("{}  {}", icons::FOLDER_OPENED, root_name))
                     .font(strong(12.5))
                     .color(colors.text),
             )
+            .truncate()
             .sense(Sense::click()),
         );
         let root = tree.root();
@@ -360,8 +360,8 @@ pub(super) fn open_editors(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings,
                         Some(root) => p
                             .strip_prefix(root)
                             .map(|r| r.display().to_string())
-                            .unwrap_or_else(|_| p.display().to_string()),
-                        None => p.display().to_string(),
+                            .unwrap_or_else(|_| wb.shown_path(p)),
+                        None => wb.shown_path(p),
                     })
                     .unwrap_or_default();
                 let (rect, r) =

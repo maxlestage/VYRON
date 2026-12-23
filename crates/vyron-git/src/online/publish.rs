@@ -1,0 +1,1135 @@
+//! Publishing the changes of an online project.
+//!
+//! What is sent is what was reviewed: the content is frozen in Git when the
+//! review is made, and typing after it changes nothing. The branch of the
+//! host is never forced. What is being sent is written down first, so that a
+//! lost answer or a restart never sends the same thing twice.
+
+use super::access::{armed, fault, is_commit, list, long};
+use super::copy::{BASE, Changed, Copy, Mode, PENDING, Pending, ended, from_git, to_git};
+use super::{Access, Fault, OnProgress, Remote, Step, Why};
+use crate::{Change, LogCommit, parse_log, run_in_own_with_input as run_with_input};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+/// Where the changes go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// A branch that does not exist yet on the host.
+    New(String),
+    /// The branch the copy is on.
+    Current,
+}
+
+/// What would be sent, to show to the person. It is frozen: what they write
+/// from now on is not in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Review {
+    dir: PathBuf,
+    /// The commit the copy is at.
+    parent: String,
+    tree: String,
+    files: Vec<Changed>,
+    earlier: Vec<Changed>,
+    past: Vec<Past>,
+    commits: Vec<LogCommit>,
+    author: Option<String>,
+    message: String,
+    target: Target,
+    branch: String,
+}
+
+/// What one of several commits made by hand changes. It can be read online
+/// once they are sent, even when a later one takes it away.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Past {
+    /// The first line of its message.
+    pub subject: String,
+    /// The files it changes.
+    pub files: Vec<Changed>,
+}
+
+impl Review {
+    /// The files of this publication, before and after:
+    /// [`Copy::content`] gives their content.
+    pub fn files(&self) -> &[Changed] {
+        &self.files
+    }
+
+    /// The commits made here by hand and never sent: they go too.
+    pub fn commits(&self) -> &[LogCommit] {
+        &self.commits
+    }
+
+    /// The files these commits change, all together.
+    pub fn earlier(&self) -> &[Changed] {
+        &self.earlier
+    }
+
+    /// The same commits one by one, when there are several: what one adds
+    /// and another takes away is not in [`Review::earlier`].
+    pub fn past(&self) -> &[Past] {
+        &self.past
+    }
+
+    /// The name and the address the commit is signed with; none when no
+    /// commit is made, those made by hand being sent alone.
+    pub fn author(&self) -> Option<&str> {
+        self.author.as_deref()
+    }
+
+    /// The message, as it was typed.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    /// Where it goes.
+    pub fn target(&self) -> &Target {
+        &self.target
+    }
+
+    /// The branch it goes to.
+    pub fn branch(&self) -> &str {
+        &self.branch
+    }
+
+    /// The person agrees. Only the button that says what is sent, and where,
+    /// calls this.
+    pub fn confirm(self) -> Confirmed {
+        Confirmed(self)
+    }
+}
+
+/// A review the person agreed to: the only thing [`Copy::publish`] takes.
+#[derive(Debug)]
+pub struct Confirmed(Review);
+
+/// What was published.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Published {
+    /// The commit.
+    pub commit: String,
+    /// The branch it is on. The copy is on it too, from now on.
+    pub branch: String,
+    /// The page that proposes this branch to the project, when it is not its
+    /// first one and the host is known.
+    pub propose: Option<String>,
+    /// The page of the branch, when the host is known.
+    pub page: Option<String>,
+    /// The branches of this computer that keep what the person did meanwhile
+    /// with Git: their commits are not in what was sent.
+    pub kept: Vec<String>,
+}
+
+/// How a publication ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Sent {
+    /// The host has it.
+    Done(Published),
+    /// The branch has commits the copy does not have: nothing was sent.
+    /// Publishing to a new branch is always possible.
+    Moved,
+    /// The branch is not on the host any more: nothing was sent.
+    Gone,
+    /// The host already has this branch: nothing was sent. It has the name
+    /// that was asked, or one that cannot be beside it: `fix` and
+    /// `fix/login`.
+    NameTaken(String),
+    /// The host does not let this branch be changed this way, with its own
+    /// words: nothing was sent.
+    Protected(String),
+    /// Nothing was sent.
+    NotSent(Fault),
+    /// It is not known: the host could not be asked, and this says why, or
+    /// what it has is something else. [`Copy::settle`] asks again, and
+    /// [`Copy::decide`] is for the person to say.
+    Unsure(Option<Fault>),
+}
+
+/// What Git said of a push.
+#[derive(Debug, PartialEq, Eq)]
+enum Verdict {
+    Sent,
+    /// Refused here: the branch is not as expected.
+    Rejected,
+    /// The host could not write the branch: it may just have changed.
+    Clash(String),
+    Protected(String),
+    NotSent(Fault),
+    Unknown,
+}
+
+impl Copy {
+    /// Where to publish when the person has not chosen: a new branch, named
+    /// after `message`, while the copy is on the first branch of the project;
+    /// the branch it is on otherwise.
+    pub fn suggested_target(&self, message: &str) -> Target {
+        if self.meta.branch != self.default_branch() {
+            return Target::Current;
+        }
+        let line = message.trim().lines().next().unwrap_or_default();
+        let short: String = line.to_lowercase().chars().take(40).collect();
+        let slug = crate::worktree::slug(&short);
+        let name = if crate::valid_branch_name(&slug) && slug != self.meta.branch {
+            slug
+        } else {
+            "changes".to_owned()
+        };
+        Target::New(name)
+    }
+
+    /// Freezes the files `paths`, among those of [`Copy::changed`], and says
+    /// what would be sent. `executable`: those of them to mark as programs,
+    /// for the systems whose disk does not tell. Nothing leaves, and neither
+    /// the files nor what the person staged change.
+    ///
+    /// Without a path, the commits made by hand are sent alone, if there are.
+    pub fn review(
+        &self,
+        paths: &[PathBuf],
+        executable: &[PathBuf],
+        message: &str,
+        target: Target,
+    ) -> Result<Review, Fault> {
+        if self.is_pending() {
+            return Err(Fault::Pending);
+        }
+        if self.is_busy() {
+            return Err(Fault::Unfinished);
+        }
+        let parent = self.head()?;
+        let branch = match &target {
+            Target::Current => self.meta.branch.clone(),
+            Target::New(name) if !crate::valid_branch_name(name) => {
+                return Err(Fault::BadBranch(name.clone()));
+            }
+            Target::New(name) => {
+                // One made by hand would be lost, or would stop the copy
+                // from having the new one. That of the copy leaves its name.
+                let locals = self.locals()?;
+                let own = &self.meta.branch;
+                let names = locals.iter().map(|(name, _)| name);
+                if let Some(taken) = in_the_way(names, name).filter(|n| *n != own || *n == name) {
+                    return Err(Fault::BranchTaken(taken.to_owned()));
+                }
+                name.clone()
+            }
+        };
+        let range = format!("{BASE}..{parent}");
+        let log = self.ask(&[
+            "log",
+            "--no-color",
+            "--no-show-signature",
+            "--format=%H%x1f%h%x1f%an%x1f%at%x1f%s%x1f%b%x1e",
+            &range,
+        ])?;
+        let commits = parse_log(&String::from_utf8_lossy(&log));
+        let index = self.review_index();
+        let tree = self.freeze(&index.0, &parent, paths, executable)?;
+        let mut files = self.compare(&parent, &tree)?;
+        self.block(&mut files, Some(&index.0))?;
+        let mut earlier = if commits.is_empty() {
+            Vec::new()
+        } else {
+            self.compare(BASE, &parent)?
+        };
+        self.block(&mut earlier, Some(&index.0))?;
+        let past = if commits.len() > 1 {
+            self.past(&range)?
+        } else {
+            Vec::new()
+        };
+        if let Some((path, why)) = files
+            .iter()
+            .chain(&earlier)
+            .find_map(|f| Some((f.path.clone(), f.blocked?)))
+        {
+            return Err(Fault::Blocked(path, why));
+        }
+        // It would leave in clear, or without its content, all the same.
+        let past_files = past.iter().flat_map(|p| &p.files);
+        if let Some((path, why)) = past_files
+            .filter_map(|f| Some((&f.path, f.blocked?)))
+            .find(|(_, why)| matches!(why, Why::Lfs | Why::Filter))
+        {
+            return Err(Fault::Blocked(path.clone(), why));
+        }
+        let author = if files.is_empty() {
+            if commits.is_empty() {
+                return Err(Fault::Nothing);
+            }
+            None
+        } else {
+            if message.trim().is_empty() {
+                return Err(Fault::NoMessage);
+            }
+            Some(self.identity().ok_or(Fault::NoIdentity)?)
+        };
+        Ok(Review {
+            dir: self.dir().to_path_buf(),
+            parent,
+            tree,
+            files,
+            earlier,
+            past,
+            commits,
+            author,
+            message: message.to_owned(),
+            target,
+            branch,
+        })
+    }
+
+    /// The branches of the copy, and the commit each is at.
+    fn locals(&self) -> Result<Vec<(String, String)>, Fault> {
+        let format = "--format=%(objectname) %(refname:lstrip=2)";
+        let out = self.line(&["for-each-ref", format, "refs/heads"])?;
+        Ok(out
+            .lines()
+            .filter_map(|l| l.split_once(' '))
+            .map(|(id, name)| (name.to_owned(), id.to_owned()))
+            .collect())
+    }
+
+    /// What each commit of `range` changes, those the host has apart.
+    fn past(&self, range: &str) -> Result<Vec<Past>, Fault> {
+        let format = "--format=%H%x1f%P%x1f%s%x1e";
+        let mut args = vec!["log", "--no-color", "--no-show-signature", format, range];
+        args.extend(["--not", "--remotes=origin"]);
+        let out = self.ask(&args)?;
+        let mut nothing = None;
+        let mut past = Vec::new();
+        for entry in String::from_utf8_lossy(&out).split('\x1e') {
+            let fields: Vec<&str> = entry.trim_start().splitn(3, '\x1f').collect();
+            let [commit, parents, subject] = fields[..] else {
+                continue;
+            };
+            // Of a merge, all it brings: one of those sides may be from here.
+            let from = match (parents.split(' ').next(), &nothing) {
+                (Some(parent), _) if !parent.is_empty() => parent.to_owned(),
+                (_, Some(tree)) => String::clone(tree),
+                // A first commit has all its files.
+                (_, None) => {
+                    let mut c = self.git();
+                    c.arg("mktree");
+                    let tree = run_with_input(c, b"")?.stdout;
+                    let tree = String::from_utf8_lossy(&tree).trim().to_owned();
+                    nothing.insert(tree).clone()
+                }
+            };
+            let mut files = self.compare(&from, commit)?;
+            // By the rules it had then.
+            let index = self.review_index();
+            let mut c = self.git();
+            c.env("GIT_INDEX_FILE", &index.0)
+                .args(["read-tree", commit]);
+            run_with_input(c, b"")?;
+            self.block(&mut files, Some(&index.0))?;
+            past.push(Past {
+                subject: subject.to_owned(),
+                files,
+            });
+        }
+        Ok(past)
+    }
+
+    /// The commit the copy is at, on its own branch.
+    fn head(&self) -> Result<String, Fault> {
+        let on = self
+            .line(&["symbolic-ref", "-q", "--short", "HEAD"])
+            .unwrap_or_default();
+        if on != self.meta.branch {
+            return Err(Fault::Switched(on));
+        }
+        self.line(&["rev-parse", "--verify", "HEAD^{commit}"])
+    }
+
+    /// Puts the content of `paths` in Git, over the commit `parent`, with an
+    /// index of its own. Returns the tree this makes.
+    fn freeze(
+        &self,
+        index: &Path,
+        parent: &str,
+        paths: &[PathBuf],
+        executable: &[PathBuf],
+    ) -> Result<String, Fault> {
+        let on_index = |args: &[&str], paths: &[Vec<u8>]| -> Result<Vec<u8>, Fault> {
+            let mut c = self.git();
+            c.env("GIT_INDEX_FILE", index).args(args);
+            Ok(run_with_input(c, &ended(paths))?.stdout)
+        };
+        on_index(&["read-tree", parent], &[])?;
+        let (mut gone, mut there, mut programs) = (Vec::new(), Vec::new(), Vec::new());
+        for changed in self.changed()? {
+            if !paths.contains(&changed.path) {
+                continue;
+            }
+            if let Some(why) = changed.blocked {
+                return Err(Fault::Blocked(changed.path, why));
+            }
+            let Some(path) = to_git(&changed.path) else {
+                return Err(Fault::Blocked(changed.path, Why::Name));
+            };
+            if changed.change == Change::Deleted {
+                gone.push(path);
+                continue;
+            }
+            if executable.contains(&changed.path) && changed.mode == Mode::File {
+                programs.push(path.clone());
+            }
+            there.push(path);
+        }
+        // Those deleted first: a file can have taken the place of a folder.
+        if !gone.is_empty() {
+            on_index(&["update-index", "--force-remove", "-z", "--stdin"], &gone)?;
+        }
+        if !there.is_empty() {
+            on_index(
+                &[
+                    "update-index",
+                    "--add",
+                    "--remove",
+                    "--replace",
+                    "-z",
+                    "--stdin",
+                ],
+                &there,
+            )?;
+        }
+        if !programs.is_empty() {
+            on_index(&["update-index", "--chmod=+x", "-z", "--stdin"], &programs)?;
+        }
+        let tree = on_index(&["write-tree"], &[])?;
+        Ok(String::from_utf8_lossy(&tree).trim().to_owned())
+    }
+
+    /// The files that differ between two commits, or trees.
+    fn compare(&self, from: &str, to: &str) -> Result<Vec<Changed>, Fault> {
+        let raw = self.ask(&["diff-tree", "-r", "-z", "--raw", "--no-renames", from, to])?;
+        let counts = self.ask(&[
+            "diff-tree",
+            "-r",
+            "-z",
+            "--numstat",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            from,
+            to,
+        ])?;
+        let binary: Vec<&[u8]> = counts
+            .split(|b| *b == 0)
+            .filter_map(|l| l.strip_prefix(b"-\t-\t"))
+            .collect();
+        let mut fields = raw.split(|b| *b == 0);
+        let mut found = Vec::new();
+        while let (Some(head), Some(path)) = (fields.next(), fields.next()) {
+            // `:100644 100755 <hash> <hash> M`
+            let head = String::from_utf8_lossy(head);
+            let head: Vec<&str> = head.trim_start_matches(':').split(' ').collect();
+            let [was, is, before, after, _] = head[..] else {
+                continue;
+            };
+            let (was, is) = (Mode::read(was), Mode::read(is));
+            let kind = |m: Mode| match m {
+                Mode::Executable => Mode::File,
+                m => m,
+            };
+            let change = match (was, is) {
+                (None, _) => Change::Added,
+                (_, None) => Change::Deleted,
+                (Some(a), Some(b)) if kind(a) != kind(b) => Change::TypeChanged,
+                _ => Change::Modified,
+            };
+            let mode = is.or(was).unwrap_or(Mode::File);
+            found.push(Changed {
+                path: from_git(path).unwrap_or_default(),
+                change,
+                mode,
+                binary: binary.contains(&path),
+                blocked: (mode == Mode::Submodule).then_some(Why::Submodule),
+                before: was.map(|_| before.to_owned()),
+                after: is.map(|_| after.to_owned()),
+                before_size: None,
+                after_size: None,
+            });
+        }
+        let sizes = self.sizes(&found)?;
+        for f in &mut found {
+            let size = |id: &Option<String>| id.as_ref().and_then(|i| sizes.get(i).copied());
+            (f.before_size, f.after_size) = (size(&f.before), size(&f.after));
+        }
+        Ok(found)
+    }
+
+    /// The size of each content the files name.
+    fn sizes(&self, files: &[Changed]) -> Result<HashMap<String, u64>, Fault> {
+        let ids: Vec<&String> = files
+            .iter()
+            .filter(|f| f.mode != Mode::Submodule)
+            .flat_map(|f| f.before.iter().chain(&f.after))
+            .collect();
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let input: String = ids.iter().map(|i| format!("{i}\n")).collect();
+        let mut c = self.git();
+        c.args(["cat-file", "--batch-check=%(objectname) %(objectsize)"]);
+        let out = run_with_input(c, input.as_bytes())?.stdout;
+        Ok(String::from_utf8_lossy(&out)
+            .lines()
+            .filter_map(|l| l.split_once(' '))
+            .filter_map(|(id, size)| Some((id.to_owned(), size.parse().ok()?)))
+            .collect())
+    }
+
+    /// Sends what the person agreed to, once. When the answer is lost, the
+    /// host is asked what it has, and nothing is sent again.
+    pub fn publish(&mut self, confirmed: Confirmed, access: &Access, on: OnProgress) -> Sent {
+        self.send(confirmed.0, access, on)
+            .unwrap_or_else(Sent::NotSent)
+    }
+
+    fn send(&mut self, review: Review, access: &Access, on: OnProgress) -> Result<Sent, Fault> {
+        if self.is_pending() {
+            return Err(Fault::Pending);
+        }
+        if review.dir != self.dir() || self.head()? != review.parent {
+            return Err(Fault::Changed);
+        }
+        let new = matches!(review.target, Target::New(_));
+        let known = if new {
+            self.line(&["rev-parse", "--verify", BASE])?
+        } else {
+            // Asked first: a branch deleted on the host would be made again
+            // without a word.
+            match self.on_host(&review.branch, access, on)? {
+                None => return Ok(Sent::Gone),
+                // Moved back, it does not have the commits the copy started
+                // from any more: they would go there again without a word.
+                Some(there)
+                    if !self.is_behind(BASE, &there) || !self.is_behind(&there, &review.parent) =>
+                {
+                    return Ok(Sent::Moved);
+                }
+                Some(there) => there,
+            }
+        };
+        let commit = if review.files.is_empty() {
+            review.parent.clone()
+        } else {
+            self.commit(&review)?
+        };
+        self.ask(&["update-ref", PENDING, &commit])?;
+        self.meta.pending = Some(Pending {
+            commit: commit.clone(),
+            parent: known,
+            branch: review.branch.clone(),
+            new,
+            arrived: false,
+        });
+        if let Err(e) = self.save() {
+            self.forget();
+            return Err(e);
+        }
+        let to = format!("refs/heads/{}", review.branch);
+        let mut c = match armed(self.git(), self.address(), access) {
+            Ok(c) => c,
+            Err(e) => {
+                self.forget();
+                return Err(e);
+            }
+        };
+        c.args(["push", "--porcelain", "--progress", "--no-verify"])
+            .args(["--no-follow-tags", "--recurse-submodules=no"]);
+        if new {
+            // Nothing expected there: refused if the branch exists. This is
+            // the only use of this option, and it never replaces anything.
+            c.arg(format!("--force-with-lease={to}:"));
+        }
+        c.args(["--", self.address().url()])
+            .arg(format!("{commit}:{to}"));
+        let said = match long(c, access, Step::Sending, on) {
+            Ok(said) => said,
+            // Stopped on the way: the host may have it all.
+            Err(Fault::Cancelled) => return Ok(Sent::Unsure(Some(Fault::Cancelled))),
+            Err(e) => {
+                self.forget();
+                return Err(e);
+            }
+        };
+        let out = access.mask(&String::from_utf8_lossy(&said.out));
+        let sent = match verdict(&out, &said.err, &to) {
+            Verdict::Sent => return Ok(self.finish_or_say(true)),
+            Verdict::Unknown => {
+                let ended = self.ended(true, access, on);
+                return Ok(ended.unwrap_or(Sent::Unsure(None)));
+            }
+            Verdict::Rejected if new => Sent::NameTaken(review.branch),
+            Verdict::Rejected => Sent::Moved,
+            Verdict::Clash(words) => self.clash(words, access, on),
+            Verdict::Protected(words) => Sent::Protected(words),
+            Verdict::NotSent(fault) => Sent::NotSent(fault),
+        };
+        self.forget();
+        Ok(sent)
+    }
+
+    /// The commit a branch is at on the host, if it is there.
+    fn on_host(
+        &self,
+        branch: &str,
+        access: &Access,
+        on: OnProgress,
+    ) -> Result<Option<String>, Fault> {
+        match list(self.address(), access, on) {
+            Ok(remote) => Ok(remote.commit(branch).map(str::to_owned)),
+            Err(Fault::Empty) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Whether `commit` is one the copy has, and `of` follows it.
+    fn is_behind(&self, commit: &str, of: &str) -> bool {
+        self.ask(&["merge-base", "--is-ancestor", commit, of])
+            .is_ok()
+    }
+
+    /// Makes the commit of a review, with the message as it was typed and
+    /// nothing added.
+    fn commit(&self, review: &Review) -> Result<String, Fault> {
+        let mut c = self.git();
+        c.args(["-c", "i18n.commitEncoding=UTF-8", "commit-tree"])
+            .args([&review.tree, "-p", &review.parent]);
+        let signs = self
+            .line(&["config", "--type=bool", "--default=false", "commit.gpgSign"])
+            .is_ok_and(|v| v == "true");
+        if signs {
+            c.arg("-S");
+        }
+        c.args(["-F", "-"]);
+        let out = run_with_input(c, review.message.as_bytes())?;
+        let commit = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        if is_commit(&commit) {
+            Ok(commit)
+        } else {
+            Err(Fault::Git(commit))
+        }
+    }
+
+    /// The host could not write the branch: because another one is there, or
+    /// for a reason of its own.
+    fn clash(&self, words: String, access: &Access, on: OnProgress) -> Sent {
+        let (Some(pending), Ok(remote)) =
+            (self.meta.pending.as_ref(), list(self.address(), access, on))
+        else {
+            return Sent::NotSent(Fault::Refused(words));
+        };
+        if pending.new
+            && let Some(taken) = clashes(&remote, &pending.branch)
+        {
+            return Sent::NameTaken(taken.to_owned());
+        }
+        if !pending.new && remote.commit(&pending.branch) != Some(pending.parent.as_str()) {
+            return Sent::Moved;
+        }
+        Sent::NotSent(Fault::Refused(words))
+    }
+
+    /// Asks the host how a publication ended, when the answer was lost or
+    /// VYRON was closed. Nothing is sent. None when there is nothing to know.
+    pub fn settle(&mut self, access: &Access, on: OnProgress) -> Option<Sent> {
+        self.ended(false, access, on)
+    }
+
+    /// How the last publication ended. `now`: it was sent a moment ago, and
+    /// nobody had the time to do anything of it.
+    fn ended(&mut self, now: bool, access: &Access, on: OnProgress) -> Option<Sent> {
+        let pending = self.meta.pending.clone()?;
+        if pending.arrived {
+            return Some(self.finish_or_say(true));
+        }
+        let remote = match list(self.address(), access, on) {
+            Ok(remote) => Some(remote),
+            Err(Fault::Empty) => None,
+            Err(e) => return Some(Sent::Unsure(Some(e))),
+        };
+        let there = remote.as_ref().and_then(|r| r.commit(&pending.branch));
+        let sent = match there {
+            Some(id) if id == pending.commit => return Some(self.finish_or_say(true)),
+            None if pending.new => {
+                let merged = match &remote {
+                    Some(remote) if !now => self.merged(remote, &pending, access, on),
+                    _ => Ok(Some(false)),
+                };
+                match merged {
+                    Ok(Some(true)) => return Some(self.finish_or_say(false)),
+                    Ok(Some(false)) => Sent::NotSent(Fault::Lost),
+                    Ok(None) => return Some(Sent::Unsure(None)),
+                    Err(e) => return Some(Sent::Unsure(Some(e))),
+                }
+            }
+            None => Sent::Gone,
+            Some(id) if id == pending.parent => {
+                if pending.new {
+                    Sent::NameTaken(pending.branch)
+                } else {
+                    Sent::NotSent(Fault::Lost)
+                }
+            }
+            // Someone went on from there, or it is something else.
+            Some(id) => {
+                return Some(
+                    match self.has_it(&pending.branch, id, &pending, access, on) {
+                        Ok(true) => self.finish_or_say(true),
+                        Ok(false) => Sent::Unsure(None),
+                        Err(e) => Sent::Unsure(Some(e)),
+                    },
+                );
+            }
+        };
+        self.forget();
+        Some(sent)
+    }
+
+    /// Whether a new branch the host does not have was there, and was merged
+    /// then deleted since, as many projects do. None when it cannot be told:
+    /// only a project where nothing moved tells that it never came.
+    fn merged(
+        &self,
+        remote: &Remote,
+        pending: &Pending,
+        access: &Access,
+        on: OnProgress,
+    ) -> Result<Option<bool>, Fault> {
+        let own = self.meta.branch.as_str();
+        let mut names = vec![own];
+        if remote.default != own {
+            names.push(&remote.default);
+        }
+        let mut told = true;
+        for name in names {
+            let there = remote.commit(name);
+            if name == own && there == Some(pending.parent.as_str()) {
+                continue;
+            }
+            told = false;
+            if let Some(there) = there
+                && self.has_it(name, there, pending, access, on)?
+            {
+                return Ok(Some(true));
+            }
+        }
+        Ok(told.then_some(false))
+    }
+
+    /// Whether the commit `there`, that the branch `branch` of the host is
+    /// at, has every published file as it was sent.
+    fn has_it(
+        &self,
+        branch: &str,
+        there: &str,
+        pending: &Pending,
+        access: &Access,
+        on: OnProgress,
+    ) -> Result<bool, Fault> {
+        const SEEN: &str = "refs/vyron/seen";
+        let object = format!("{there}^{{commit}}");
+        // Not brought again when it is here: at this depth, Git would forget
+        // what comes before it.
+        if self.ask(&["cat-file", "-e", &object]).is_err() {
+            self.fetch(branch, SEEN, access, on)?;
+            let _ = self.ask(&["update-ref", "-d", SEEN]);
+        }
+        let names = |a: &str, b: &str| -> Result<Vec<Vec<u8>>, Fault> {
+            let out = self.ask(&["diff-tree", "-r", "-z", "--name-only", "--no-renames", a, b])?;
+            Ok(out
+                .split(|b| *b == 0)
+                .filter(|p| !p.is_empty())
+                .map(<[u8]>::to_vec)
+                .collect())
+        };
+        let other = names(&pending.commit, there)?;
+        let sent = names(&pending.parent, &pending.commit)?;
+        // Commits that change no file leave no trace to look for.
+        Ok(!sent.is_empty() && !sent.iter().any(|p| other.contains(p)))
+    }
+
+    /// The person looked at the host, and says whether the last publication
+    /// is there. For when it cannot be told. When it is, what was published.
+    pub fn decide(&mut self, sent: bool) -> Result<Option<Published>, Fault> {
+        let Some(pending) = &self.meta.pending else {
+            return Ok(None);
+        };
+        // The host itself said it before: the copy may be halfway.
+        if sent || pending.arrived {
+            return self.finish(true).map(Some);
+        }
+        self.forget();
+        Ok(None)
+    }
+
+    /// Nothing was sent: the copy is as before.
+    fn forget(&mut self) {
+        self.meta.pending = None;
+        // Were it not written, the host would be asked again next time, and
+        // would say the same.
+        let _ = self.save();
+        let _ = self.ask(&["update-ref", "-d", PENDING]);
+    }
+
+    fn finish_or_say(&mut self, online: bool) -> Sent {
+        match self.finish(online) {
+            Ok(done) => Sent::Done(done),
+            // It is there, but the copy could not follow: next time.
+            Err(e) => Sent::Unsure(Some(e)),
+        }
+    }
+
+    /// Frees the name of the branch `to` for `commit`, and lets go of the
+    /// branch the copy was on. What the person did there since the review is
+    /// in no commit sent: it stays, on a branch of its own. Returns the
+    /// names of those branches.
+    fn make_way(&self, to: &str, commit: &str) -> Result<Vec<String>, Fault> {
+        let own = &self.meta.branch;
+        let locals = self.locals()?;
+        let mut names: Vec<String> = locals.iter().map(|(name, _)| name.clone()).collect();
+        let (mut kept, mut saves, mut leaves) = (Vec::new(), String::new(), String::new());
+        let mut keep = |name: &str, id: &str| {
+            // Done again after a stop, or on a branch the person made: there
+            // already.
+            let stays = |n: &str| n != own && in_the_way([&n.to_owned()], to).is_none();
+            if let Some((there, _)) = locals.iter().find(|(n, i)| i == id && stays(n)) {
+                kept.push(there.clone());
+                return;
+            }
+            let name = free_name(name, to, &names);
+            saves.push_str(&format!("create refs/heads/{name} {id}\n"));
+            names.push(name.clone());
+            kept.push(name);
+        };
+        for (name, id) in &locals {
+            let mine = name == own || name == to;
+            if !mine && in_the_way([name], to).is_none() {
+                continue;
+            }
+            if !mine || !self.is_behind(id, commit) {
+                keep(name, id);
+            }
+            if name != to {
+                leaves.push_str(&format!("delete refs/heads/{name} {id}\n"));
+            }
+        }
+        // On no branch at all, the commits have no other name.
+        if self.line(&["symbolic-ref", "-q", "HEAD"]).is_err() {
+            let id = self.line(&["rev-parse", "--verify", "HEAD^{commit}"])?;
+            let named = locals.iter().any(|(_, i)| *i == id);
+            if !named && !self.is_behind(&id, commit) {
+                keep(own, &id);
+            }
+        }
+        let change = |text: &str| -> Result<(), Fault> {
+            let mut c = self.git();
+            c.args(["update-ref", "--stdin"]);
+            run_with_input(c, text.as_bytes())?;
+            Ok(())
+        };
+        // First what keeps the work; and a branch that moves right now is
+        // not let go.
+        change(&saves)?;
+        self.ask(&["update-ref", "--no-deref", "HEAD", commit])?;
+        change(&leaves)?;
+        Ok(kept)
+    }
+
+    /// The host has the commit: the copy goes on from it, on its branch. The
+    /// files are not touched. Done again after a stop, it ends the same.
+    /// `online`: the branch is still there.
+    fn finish(&mut self, online: bool) -> Result<Published, Fault> {
+        let Some(pending) = &mut self.meta.pending else {
+            return Err(Fault::Nothing);
+        };
+        // Known from now on, whatever happens to that branch on the host.
+        pending.arrived = true;
+        let pending = pending.clone();
+        self.save()?;
+        let Pending {
+            commit,
+            parent,
+            branch,
+            ..
+        } = pending;
+        let here = format!("refs/heads/{branch}");
+        let there = format!("refs/remotes/origin/{branch}");
+        // On no branch for a moment: the old one leaves its name first, as
+        // `fix` and `fix/login` cannot both be there.
+        let kept = self.make_way(&branch, &commit)?;
+        if self.meta.branch != branch {
+            let old = format!("refs/remotes/origin/{}", self.meta.branch);
+            let _ = self.ask(&["update-ref", "-d", &old]);
+        }
+        self.ask(&["update-ref", &here, &commit])?;
+        self.ask(&["update-ref", &there, &commit])?;
+        self.ask(&["symbolic-ref", "HEAD", &here])?;
+        for (key, value) in [
+            (format!("branch.{branch}.remote"), "origin"),
+            (format!("branch.{branch}.merge"), here.as_str()),
+            (
+                "remote.origin.fetch".to_owned(),
+                format!("+{here}:{there}").as_str(),
+            ),
+        ] {
+            self.set(&key, value)?;
+        }
+        // What was published is not a change any more; what else the person
+        // staged stays so.
+        let sent = self.ask(&[
+            "diff-tree",
+            "-r",
+            "-z",
+            "--name-only",
+            "--no-renames",
+            &parent,
+            &commit,
+        ])?;
+        if !sent.is_empty() {
+            let mut c = self.git();
+            c.args(["reset", "-q", "--pathspec-from-file=-"])
+                .arg("--pathspec-file-nul");
+            run_with_input(c, &sent)?;
+            // It says no when a file is changed: only the dates matter.
+            let _ = self.ask(&["update-index", "-q", "--refresh"]);
+        }
+        self.ask(&["update-ref", BASE, &commit])?;
+        self.meta.branch = branch.clone();
+        self.meta.pending = None;
+        self.save()?;
+        let _ = self.ask(&["update-ref", "-d", PENDING]);
+        let first = self.default_branch();
+        Ok(Published {
+            propose: (online && branch != first)
+                .then(|| self.address().propose_page(first, &branch))
+                .flatten(),
+            page: online
+                .then(|| self.address().branch_page(&branch))
+                .flatten(),
+            commit,
+            branch,
+            kept,
+        })
+    }
+}
+
+/// The branch of the host that keeps it from having a new one of this name.
+fn clashes<'a>(remote: &'a Remote, branch: &str) -> Option<&'a str> {
+    in_the_way(&remote.branches, branch)
+}
+
+/// Among `names`, the one that keeps a branch `wanted` from being beside it:
+/// the same, or `fix` for `fix/login`, or the other way.
+fn in_the_way<'a>(names: impl IntoIterator<Item = &'a String>, wanted: &str) -> Option<&'a str> {
+    let above = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|r| r.starts_with('/'));
+    names
+        .into_iter()
+        .map(String::as_str)
+        .find(|n| *n == wanted || above(n, wanted) || above(wanted, n))
+}
+
+/// A name for the branch that keeps what was on `name`: `fix/login` gives
+/// `fix-login-saved`, then `fix-login-saved-2`. It can be beside `to` and all
+/// of `names`.
+fn free_name(name: &str, to: &str, names: &[String]) -> String {
+    let base = format!("{}-saved", name.replace('/', "-"));
+    let mut n = 1;
+    loop {
+        let name = match n {
+            1 => base.clone(),
+            n => format!("{base}-{n}"),
+        };
+        if name != to && in_the_way(names, &name).is_none() {
+            return name;
+        }
+        n += 1;
+    }
+}
+
+/// Reads what `git push --porcelain` said of the branch `to`.
+fn verdict(out: &str, err: &str, to: &str) -> Verdict {
+    let ending = format!(":{to}");
+    let line = out.lines().find_map(|l| {
+        let mut parts = l.splitn(3, '\t');
+        let (flag, names, said) = (parts.next()?, parts.next()?, parts.next()?);
+        names.ends_with(&ending).then_some((flag, said))
+    });
+    let Some((flag, said)) = line else {
+        // Before anything was sent, Git says it could not even begin. What
+        // the host has it print does not count.
+        let own: String = err
+            .lines()
+            .filter(|l| !l.trim_start().starts_with("remote:"))
+            .map(|l| format!("{l}\n"))
+            .collect();
+        let never = [
+            "unable to access",
+            "could not read Username",
+            "could not read Password",
+            "Authentication failed",
+            "Could not read from remote repository",
+            "' not found",
+        ];
+        return if never.iter().any(|w| own.contains(w)) {
+            Verdict::NotSent(fault(err))
+        } else {
+            Verdict::Unknown
+        };
+    };
+    if flag != "!" {
+        return Verdict::Sent;
+    }
+    if said.starts_with("[rejected]") {
+        return Verdict::Rejected;
+    }
+    if !said.starts_with("[remote rejected]") {
+        return Verdict::Unknown;
+    }
+    let reason = said
+        .split_once('(')
+        .map_or(said, |(_, r)| r.trim_end().trim_end_matches(')'));
+    let words = host_words(err, reason);
+    let low = words.to_lowercase();
+    let has = |list: &[&str]| list.iter().any(|w| low.contains(w));
+    if has(&[
+        "protected branch",
+        "is protected",
+        "must be made through a pull request",
+        "must use a pull request",
+        "permission denied to update branch",
+    ]) {
+        Verdict::Protected(words)
+    } else if has(&[
+        "cannot lock ref",
+        "failed to update ref",
+        "reference already exists",
+        "incorrect old value",
+    ]) {
+        Verdict::Clash(words)
+    } else {
+        Verdict::NotSent(Fault::Refused(words))
+    }
+}
+
+/// The most lines shown of what a host says.
+const MOST_WORDS: usize = 20;
+
+/// What the host said, then its reason.
+fn host_words(err: &str, reason: &str) -> String {
+    let mut lines: Vec<String> = err
+        .lines()
+        .filter_map(|l| l.trim_start().strip_prefix("remote:"))
+        .map(|l| l.chars().filter(|c| !c.is_control()).collect::<String>())
+        .map(|l| l.trim().to_owned())
+        .filter(|l| !l.is_empty())
+        .take(MOST_WORDS)
+        .collect();
+    if !lines.iter().any(|l| l.contains(reason)) {
+        lines.push(reason.to_owned());
+    }
+    lines.join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn said(line: &str, err: &str) -> Verdict {
+        let out = format!("To https://git.example.com/nora/app.git\n{line}\nDone\n");
+        verdict(&out, err, "refs/heads/fix")
+    }
+
+    #[test]
+    fn reads_how_a_push_ended() {
+        let id = "1".repeat(40);
+        let line = |flag: &str, said: &str| format!("{flag}\t{id}:refs/heads/fix\t{said}");
+        assert_eq!(said(&line("*", "[new branch]"), ""), Verdict::Sent);
+        assert_eq!(said(&line(" ", "1111111..2222222"), ""), Verdict::Sent);
+        for why in ["stale info", "fetch first", "non-fast-forward"] {
+            let l = line("!", &format!("[rejected] ({why})"));
+            assert_eq!(said(&l, ""), Verdict::Rejected);
+        }
+        let l = line("!", "[remote rejected] (protected branch hook declined)");
+        assert_eq!(
+            said(
+                &l,
+                "remote: error: GH006: Protected branch update failed.   \nremote:\n"
+            ),
+            Verdict::Protected(
+                "error: GH006: Protected branch update failed.\nprotected branch hook declined"
+                    .into()
+            )
+        );
+        let l = line("!", "[remote rejected] (pre-receive hook declined)");
+        assert_eq!(
+            said(&l, "remote: \u{1b}[31mA key is in this file\n"),
+            Verdict::NotSent(Fault::Refused(
+                "[31mA key is in this file\npre-receive hook declined".into()
+            ))
+        );
+        assert!(matches!(
+            said(&line("!", "[remote rejected] (failed to update ref)"), ""),
+            Verdict::Clash(_)
+        ));
+        // Of another branch: it says nothing of this one.
+        let other = format!("*\t{id}:refs/heads/other/refs/heads\t[new branch]");
+        assert_eq!(said(&other, ""), Verdict::Unknown);
+    }
+
+    #[test]
+    fn a_push_that_never_began_is_told_from_one_cut() {
+        let to = "refs/heads/fix";
+        let url = "https://git.example.com/nora/app.git/";
+        let refused =
+            format!("fatal: unable to access '{url}': The requested URL returned error: 403");
+        assert_eq!(
+            verdict("", &refused, to),
+            Verdict::NotSent(Fault::Forbidden)
+        );
+        for cut in [
+            "error: RPC failed; HTTP 502 curl 22 The requested URL returned error: 502",
+            "fatal: the remote end hung up unexpectedly",
+            // Words of the host prove nothing.
+            "remote: fatal: unable to access 'x': error: 403\nfatal: the remote end hung up",
+        ] {
+            assert_eq!(verdict("", cut, to), Verdict::Unknown, "{cut}");
+        }
+    }
+
+    #[test]
+    fn two_branches_that_cannot_both_be_there() {
+        let address = super::super::Address::parse("https://git.example.com/nora/app").unwrap();
+        let remote = Remote {
+            address,
+            default: "main".into(),
+            branches: vec!["main".into(), "fix/login".into()],
+            commits: Vec::new(),
+        };
+        for (name, taken) in [
+            ("main", "main"),
+            ("fix", "fix/login"),
+            ("fix/login/again", "fix/login"),
+        ] {
+            assert_eq!(clashes(&remote, name), Some(taken), "{name}");
+        }
+        for name in ["fix/other", "maine", "fixes"] {
+            assert_eq!(clashes(&remote, name), None, "{name}");
+        }
+    }
+
+    #[test]
+    fn what_is_kept_has_a_name_of_its_own() {
+        let names = |list: &[&str]| -> Vec<String> { list.iter().map(|n| n.to_string()).collect() };
+        assert_eq!(free_name("main", "fix", &names(&["main"])), "main-saved");
+        let there = names(&["fix/login", "fix-login-saved", "fix-login-saved-2/x"]);
+        assert_eq!(free_name("fix/login", "fix", &there), "fix-login-saved-3");
+        assert_eq!(free_name("a", "a-saved", &names(&["a"])), "a-saved-2");
+    }
+}

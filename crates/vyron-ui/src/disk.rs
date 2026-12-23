@@ -160,7 +160,7 @@ impl Workbench {
                 Some(changed)
             }
             Err(e) => {
-                let text = fill(t.file_error, &[&path.display(), &e]);
+                let text = fill(t.file_error, &[&self.shown_path(&path), &e]);
                 self.say(Level::Error, text);
                 None
             }

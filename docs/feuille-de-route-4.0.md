@@ -2,7 +2,7 @@
 
 *VYRON — Beyond the IDE.*
 
-**Où on en est** : 0/15 de vos premiers travaux · **en cours** : P0-01 · **ensuite** : P0-02. *Cette ligne change avec chaque ligne du journal, en bas.*
+**Où on en est** : 0/15 de vos premiers travaux · **en cours** : P0-01 (écrit ; reste à publier à la main sur chaque site), P0-02, P0-04, P0-07 à P0-09, P0-17 · **ensuite** : P0-03. *Cette ligne change avec chaque ligne du journal, en bas.*
 
 Cette feuille de route suit [la vision de la plateforme](architecture/vision-plateforme.md), votre document du 23/12/2026. Il décide de l'ambition, des domaines, des règles et de l'ordre des phases ; cette page le découpe en travaux assez petits pour être faits, prouvés et livrés un par un. Sa ligne : **faire évoluer ce qui existe, jamais réécrire**.
 
@@ -58,11 +58,11 @@ Finir la 3.0, corriger ce qui peut vous nuire, préparer une première version.
 
 **Critère de sortie, le vôtre** : aucun problème critique connu dans les parcours principaux. *Ce qui le prouvera* : P0-01 à P0-13 cochés, et la suite de tests complète verte sur les trois systèmes. P0-14 et P0-15 s'ajoutent à votre critère, parce qu'une première version en a besoin : un programme qu'on peut reconnaître, et un chemin de publication déjà parcouru. P0-16 à P0-21 ne retiennent pas la sortie ; ils peuvent avancer à côté de la phase 1.
 
-**L'ordre** : D-01, votre premier travail, passe après P0-01, déjà commencé à votre demande, et après les défauts P0-02 à P0-08, parce que les agents externes s'appuient sur les mêmes garde-fous. La suite des projets en ligne vient ensuite ; votre décision 2 peut l'avancer.
+**L'ordre** : D-01, votre premier travail, passe après P0-01, déjà commencé à votre demande, et après les défauts P0-02 à P0-08, parce que les agents externes s'appuient sur les mêmes garde-fous. La suite des projets en ligne avance en même temps que les agents externes, comme vous l'avez décidé.
 
 ### En cours
 
-- [ ] **P0-01 · Projets en ligne : ouvrir, modifier, publier sans cloner.** *Ce qui change* : vous donnez l'adresse d'un dépôt GitHub, GitLab, Gitea ou Forgejo ; il s'ouvre, vous modifiez, vous publiez sur une nouvelle branche après avoir relu. VYRON garde une copie légère sur l'ordinateur : ce qui n'est pas publié n'existe que là, et l'écran le dit. *Déjà là* : l'étude est faite, le travail est commencé. *Fait quand* : les essais automatiques passent avec un faux serveur, le jeton n'apparaît dans aucun fichier ni journal, et une publication à la main réussit sur chaque type de site. Il faudra vos comptes, ou des comptes d'essai ; sans eux, le point reste ouvert et le site concerné est marqué « non essayé ». *Taille* : moyenne, déjà découpée.
+- [ ] **P0-01 · Projets en ligne : ouvrir, modifier, publier sans cloner.** *Ce qui change* : vous donnez l'adresse d'un dépôt GitHub, GitLab, Gitea ou Forgejo ; il s'ouvre, vous modifiez, vous publiez sur une nouvelle branche après avoir relu. VYRON garde une copie légère sur l'ordinateur : ce qui n'est pas publié n'existe que là, et l'écran le dit. *Déjà là* : l'étude est faite, le travail est commencé. *Fait quand* : les essais automatiques passent avec un faux serveur, le jeton n'apparaît dans aucun fichier ni journal, et une publication à la main réussit sur chaque type de site. Il faudra vos comptes, ou des comptes d'essai ; sans eux, le point reste ouvert et le site concerné est marqué « non essayé ». *Taille* : moyenne, déjà découpée. *Où on en est* : tout est écrit et relu, et les essais avec un faux serveur passent. De vrais projets publics de GitHub, GitLab et Gitea s'ouvrent. Reste la publication à la main : les quatre sont « non essayés » pour publier, et Forgejo aussi pour ouvrir.
 
 ### Ce qui peut vous nuire aujourd'hui
 
@@ -94,7 +94,7 @@ Finir la 3.0, corriger ce qui peut vous nuire, préparer une première version.
 
 La suite des projets en ligne, que vous avez demandée, puis le débogueur.
 
-- [ ] **P0-16 · Publier sur la branche en cours et reprendre ce que d'autres ont changé.** *Ce qui change* : si la branche a bougé sur le serveur, VYRON fait entrer ces changements, montre les conflits et n'écrase rien. *Déjà là* : P0-01 et l'éditeur de conflits. *Fait quand* : les tests couvrent des changements séparés, les mêmes lignes, une branche réécrite et une branche protégée ; votre travail est copié à part avant toute reprise. *Taille* : moyenne.
+- [ ] **P0-16 · Publier sur la branche en cours et reprendre ce que d'autres ont changé.** *Ce qui change* : si la branche a bougé sur le serveur, VYRON fait entrer ces changements, montre les conflits et n'écrase rien. *Déjà là* : P0-01 et l'éditeur de conflits. *Fait quand* : les tests couvrent des changements séparés, les mêmes lignes, une branche réécrite et une branche protégée ; votre travail est copié à part avant toute reprise. *Taille* : moyenne. *À traiter ici aussi* : quand la branche de départ a été réécrite sur le serveur, celui-ci peut refuser même une nouvelle branche, avec un message brut de Git.
 - [ ] **P0-17 · Choisir un projet dans la liste des vôtres.** *Ce qui change* : vous connectez un compte GitHub, GitLab ou Gitea et choisissez au lieu de taper une adresse. *Déjà là* : le trousseau du système et le client web unique. La crate `vyron-forge` naît ici : c'est son premier usage. *Fait quand* : une même série d'essais passe sur trois faux serveurs (refus, trop de demandes, plusieurs pages, renvoi vers une autre adresse) ; oublier un compte efface son jeton. *Taille* : moyenne.
 - [ ] **P0-18 · Retrouver et ranger ses projets en ligne.** *Ce qui change* : une fenêtre liste vos projets en ligne avec leur taille, les met à jour et les retire. Elle peut aussi récupérer l'historique complet quand vous le demandez, ce qui rend Hotspots, Knowledge Map et l'auteur de chaque ligne utilisables sur ces projets. *Déjà là* : les copies de P0-01, ouvertes sans leur historique. *Fait quand* : VYRON refuse de retirer un projet qui contient du travail non publié, y compris un document pas encore enregistré ; et après avoir récupéré l'historique d'un projet d'essai, Hotspots s'affiche. *Taille* : petite.
 - [ ] **P0-19 · Les très gros projets, et les très gros fichiers.** *Ce qui change* : on voit l'arborescence sans tout télécharger, on choisit ses dossiers, et l'on télécharge un fichier LFS quand on en a besoin. *Déjà là* : la technique a été essayée pendant l'étude, sauf pour LFS. *Fait quand* : une publication partielle ne perd aucun autre fichier, et un fichier non téléchargé n'est jamais montré comme vide. *Taille* : moyenne.
@@ -374,14 +374,10 @@ Les principaux travaux vus par l'audit et qui n'ont pas de point ci-dessus. Ils 
 Répondez quand vous voulez, par le numéro. **« 3 oui » veut dire : je prends la réponse conseillée** ; sinon, dites-le avec vos mots. En attendant, le travail continue comme indiqué. Elles sont dans l'ordre où elles serviront.
 
 **1. L'agent peut-il effacer un fichier ordinaire sans demander, s'il est toujours récupérable ?**
-- Conseillé : oui, avec P0-05 ; il demande quand la copie est impossible.
-- En attendant : il efface sans demander, comme aujourd'hui.
-- À trancher avant : P0-05.
+- *Tranché le 23/12/2026* : oui, quand c'est utile à la tâche ; il demande quand la copie est impossible (P0-05).
 
 **2. Après les défauts : les agents externes d'abord, ou la suite des projets en ligne d'abord ?**
-- Conseillé : les agents externes, votre premier travail. La suite des projets en ligne (P0-16 à P0-20) avance ensuite.
-- En attendant : cet ordre-là.
-- À trancher avant : P0-09.
+- *Tranché le 23/12/2026* : les deux, en même temps.
 
 **3. Qui a le droit d'utiliser VYRON ?** La licence actuelle n'autorise que l'évaluation privée, alors que le site invite à télécharger.
 - Conseillé : usage gratuit de VYRON Desktop, code non réutilisable. À faire relire si l'enjeu est commercial.
@@ -440,4 +436,4 @@ Répondez quand vous voulez, par le numéro. **« 3 oui » veut dire : je prends
 
 | Date | Point | Avant | Après | Commit |
 |---|---|---|---|---|
-|  |  |  |  |  |
+| 23/12/2026 | P0-01, étape 1 | Il fallait cloner un projet pour y travailler. | Un projet s'ouvre par son adresse, se modifie et se publie sur une branche, après relecture. Essayé pour ouvrir : un projet de GitHub, un de GitLab, un de Gitea (34, 55 et 4 Mo sur l'ordinateur). Publier : avec un faux serveur seulement. 30 défauts trouvés à la relecture et aux essais, corrigés. | « Un projet en ligne s'ouvre par son adresse » |

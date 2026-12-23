@@ -11,6 +11,7 @@ pub mod change;
 pub mod conflict;
 pub mod diff;
 pub mod history;
+pub mod online;
 pub mod sequence;
 pub mod trust;
 pub mod worktree;
@@ -191,8 +192,15 @@ fn trusted(command: &Command) -> Result<(), GitError> {
     }
 }
 
-fn run(mut command: Command) -> Result<Output, GitError> {
+fn run(command: Command) -> Result<Output, GitError> {
     trusted(&command)?;
+    run_in_own(command)
+}
+
+/// Runs git in a folder that VYRON made and that holds no repository of
+/// the person. The list of the folders not trusted does not count there: a
+/// folder above it can be in it, the home of the person for one.
+fn run_in_own(mut command: Command) -> Result<Output, GitError> {
     let out = command
         .output()
         .map_err(|e| GitError::Missing(e.to_string()))?;
@@ -217,6 +225,16 @@ fn run_with_input(command: Command, input: &[u8]) -> Result<Output, GitError> {
     }
 }
 
+/// The same in a folder of VYRON, as [`run_in_own`].
+fn run_in_own_with_input(command: Command, input: &[u8]) -> Result<Output, GitError> {
+    let out = feed(command, input)?;
+    if out.status.success() {
+        Ok(out)
+    } else {
+        Err(failure(&out))
+    }
+}
+
 /// What git said against it.
 fn failure(out: &Output) -> GitError {
     GitError::Failed(String::from_utf8_lossy(&out.stderr).into_owned())
@@ -224,10 +242,14 @@ fn failure(out: &Output) -> GitError {
 
 /// Runs git with `input` on its standard input, however it ends. An error
 /// when it ended well, or with 1, without having read everything.
-fn fed(mut command: Command, input: &[u8]) -> Result<Output, GitError> {
+fn fed(command: Command, input: &[u8]) -> Result<Output, GitError> {
+    trusted(&command)?;
+    feed(command, input)
+}
+
+fn feed(mut command: Command, input: &[u8]) -> Result<Output, GitError> {
     use std::io::Write;
     use std::process::Stdio;
-    trusted(&command)?;
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

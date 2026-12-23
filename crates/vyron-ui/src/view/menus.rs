@@ -72,6 +72,7 @@ fn file_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
         CommandId::MoveSelectionToNewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
+        CommandId::OpenOnlineProject,
         CommandId::OpenRecent,
     ] {
         item(ui, wb, t, c);
@@ -82,7 +83,7 @@ fn file_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
             ui.weak(t.welcome_no_recent);
         }
         for folder in recent {
-            if ui.button(folder.display().to_string()).clicked() {
+            if ui.button(wb.shown_path(&folder)).clicked() {
                 wb.open_folder(folder);
                 ui.close();
             }
@@ -101,6 +102,10 @@ fn file_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
         CommandId::CopyPathAndLine,
     ] {
         item(ui, wb, t, c);
+    }
+    if wb.is_online() {
+        ui.separator();
+        item(ui, wb, t, CommandId::PublishOnline);
     }
     ui.separator();
     for c in [

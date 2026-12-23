@@ -90,10 +90,7 @@ pub(super) fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, co
                 if width >= MIN_COMMAND_CENTER {
                     let r = ui.interact(center, Id::unique("vyron-command-center"), Sense::click());
                     let what = wb
-                        .explorer
-                        .tree
-                        .as_ref()
-                        .map(FileTree::name)
+                        .project_name()
                         .unwrap_or_else(|| vyron_core::NAME.to_owned());
                     r.widget_info(|| {
                         WidgetInfo::labeled(
@@ -130,13 +127,16 @@ pub(super) fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, co
                         FontId::proportional(13.0),
                         colors.text_muted,
                     );
-                    painter.text(
-                        center.left_center() + vec2(34.0, 0.0),
-                        Align2::LEFT_CENTER,
-                        &what,
-                        strong(12.5),
-                        mix(colors.text_muted, colors.text, 0.45),
-                    );
+                    // A long name stops before the shortcut: the branch of an
+                    // online project is part of it.
+                    let keys = if width >= 300.0 { 104.0 } else { 0.0 };
+                    let color = mix(colors.text_muted, colors.text, 0.45);
+                    let mut job =
+                        egui::text::LayoutJob::simple_singleline(what, strong(12.5), color);
+                    job.wrap = egui::text::TextWrapping::truncate_at_width(width - 46.0 - keys);
+                    let name = painter.layout_job(job);
+                    let at = center.left_center() + vec2(34.0, -name.size().y / 2.0);
+                    painter.galley(at, name, color);
                     if let Some(label) = wb.config.keymap.label(CommandId::CommandPalette)
                         && width >= 300.0
                     {

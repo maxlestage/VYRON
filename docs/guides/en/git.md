@@ -31,6 +31,26 @@ The tests are found by reading the code: those that import the file or bear its 
 
 A click on the branch in the status bar lists the branches; type a new name to make one. Fetch, pull and push are at the head of the Git view.
 
+## An online project, without cloning it
+
+*File › Open an Online Project…* takes the address of a project of GitHub, GitLab, Gitea, Forgejo or another Git server. Choose a branch: the project opens like a folder.
+
+- **What is on your computer**: a light copy, without the history, that VYRON looks after. You have nothing to clone nor to keep up to date. Your code runs here, not on the server.
+- **What is not published exists only here.** Saving writes on this computer. The title of the window says how many files are not published.
+- **Publish**: *File › Publish…*. Tick the files, read the differences, say what you changed, choose a new branch or that of the project. VYRON shows what will leave, and points out passwords and private files. It then opens in your browser the page where the branch is proposed.
+- **Nothing is overwritten**: if someone changed the branch meanwhile, VYRON stops and offers a new branch.
+- **Restricted mode**: until you trust the project, nothing it holds runs.
+
+To sign in, VYRON uses what Git already uses, or an access token. A token goes to the keychain of your computer, or is kept only until VYRON closes; never in a file. Give it as few rights as you can:
+
+| Server | Rights of the token |
+| --- | --- |
+| GitHub | *Fine-grained token*, this project only, *Contents* in read and write (*Workflows* too, to change the files of GitHub Actions) |
+| GitLab | `write_repository` (`read_repository` to read only) |
+| Gitea, Forgejo | `repository` in read and write |
+
+What VYRON does not do yet: bring the changes of the others into the copy (publish, then open the project again), show the history, download the large files of Git LFS and the submodules. Git 2.31 or later is needed.
+
 ## Put aside, look back
 
 - The box at the head of the changes puts them aside (`git stash`); *Stashes* applies them again.

@@ -120,6 +120,11 @@ impl ObservatoryState {
             state.error = Some(t.po_no_folder.to_owned());
             return;
         };
+        // A command of a project runs its code.
+        if !host.may_run(&root) {
+            state.error = Some(t.trust_first.to_owned());
+            return;
+        }
         match observatory::observe(&command, &root) {
             Ok(run) => {
                 state.error = None;
@@ -930,6 +935,22 @@ mod tests {
     /// Whether a line of the output on screen is `line`.
     fn wrote(stage: &Stage<ObservatoryState>, line: &str) -> bool {
         stage.texts().iter().any(|t| t.trim() == line)
+    }
+
+    #[test]
+    fn a_project_not_trusted_is_not_observed() {
+        let folder = Folder::with(&[(
+            ".vyron/tasks.toml",
+            "[[task]]\nname = \"pack\"\ncommand = \"echo ran> it-ran\"\ngroup = \"build\"\n",
+        )]);
+        let mut host = Fake::on(&folder.0);
+        host.untrusted = true;
+        let mut stage = Stage::<ObservatoryState>::open(host);
+        stage.click("Observe");
+        assert!(!stage.view().running());
+        let t = stage.host().strings();
+        stage.assert_shows(&[t.trust_first]);
+        assert!(!folder.0.join("it-ran").exists());
     }
 
     #[test]

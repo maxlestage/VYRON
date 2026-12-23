@@ -433,14 +433,7 @@ fn recent_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> Fo
         return (Vec::new(), Some(t.no_recent.to_owned()));
     }
     let named = |path: &PathBuf, folder: bool| {
-        let name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| path.display().to_string());
-        let parent = path
-            .parent()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default();
+        let (name, parent) = wb.shown_names(path);
         (name, parent, path.clone(), folder)
     };
     let shown: Vec<(String, String, PathBuf, bool)> = folders
@@ -483,16 +476,7 @@ fn closed_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> Fo
         .closed_tabs()
         .into_iter()
         .map(|tab| {
-            let name = tab
-                .path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| tab.path.display().to_string());
-            let parent = tab
-                .path
-                .parent()
-                .map(|p| p.display().to_string())
-                .unwrap_or_default();
+            let (name, parent) = wb.shown_names(&tab.path);
             (name, parent, tab.path.clone())
         })
         .collect();

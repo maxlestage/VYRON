@@ -38,6 +38,8 @@ pub struct Fake {
     pub kept: Option<PathBuf>,
     /// Whether the project is looked for in Git.
     pub git: bool,
+    /// Whether the project is not trusted: nothing it holds may run.
+    pub untrusted: bool,
 }
 
 impl Fake {
@@ -159,6 +161,10 @@ impl Host for Fake {
     }
     fn reload_from_disk(&mut self, _: &Path) {}
     fn refresh_explorer(&mut self) {}
+    fn may_run(&self, _: &Path) -> bool {
+        !self.untrusted
+    }
+
     fn run_in_terminal(&mut self, title: String, command: String) {
         self.terminal.push((title, command));
     }

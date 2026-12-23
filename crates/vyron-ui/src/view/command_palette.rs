@@ -5,7 +5,7 @@ use super::*;
 /// The menu a command belongs to, shown before its name.
 pub(super) fn category_of(command: CommandId, t: &'static Strings) -> &'static str {
     match command.id().split('.').next().unwrap_or_default() {
-        "file" => t.menu_file,
+        "file" | "online" => t.menu_file,
         "edit" => t.menu_edit,
         "view" => t.menu_view,
         "explorer" => t.explorer,

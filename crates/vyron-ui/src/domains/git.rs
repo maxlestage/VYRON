@@ -24,6 +24,16 @@ impl Workbench {
                 self.git.change.retry();
                 self.git_refresh();
             }
+            CommandId::GitSwitchBranch | CommandId::GitCreateBranch if self.is_online() => {
+                self.online_refuses(|t| t.ol_no_switch);
+            }
+            CommandId::GitFetch | CommandId::GitPull if self.is_online() => {
+                self.online_refuses(|t| t.ol_no_pull);
+            }
+            CommandId::GitPush if self.is_online() => self.online_publish(None),
+            CommandId::ShowGitHistory if self.is_online() => {
+                self.online_refuses(|t| t.ol_no_history);
+            }
             CommandId::GitSwitchBranch => self.git_branches(),
             CommandId::GitStash => self.git_stash_ask(),
             CommandId::GitStashes => self.git_stash_list(),

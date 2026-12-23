@@ -19,6 +19,10 @@ impl Workbench {
         if servers::for_language(language).is_empty() {
             return None;
         }
+        // Nor a file of a folder not trusted, opened alone.
+        if !self.may_run(&path) {
+            return None;
+        }
         let Some((spec, program)) = self.lsp_find(language) else {
             if self.language.lsp.told.insert(language) {
                 tracing::info!("no language server for {}", language.name());
@@ -542,6 +546,13 @@ impl Workbench {
 
     /// Stops the servers; they start again as files need them.
     pub(crate) fn lsp_restart(&mut self) {
+        self.lsp_stop();
+        let t = self.strings();
+        self.say(Level::Info, t.lsp_restarted.to_owned());
+    }
+
+    /// The same, without a word.
+    pub(crate) fn lsp_stop(&mut self) {
         self.language.lsp.servers.clear();
         self.language.lsp.by_path.clear();
         self.language.lsp.pending.clear();
@@ -556,8 +567,6 @@ impl Workbench {
         self.language.lsp.generation += 1;
         self.language.lsp.menu = None;
         self.language.lsp.card = None;
-        let t = self.strings();
-        self.say(Level::Info, t.lsp_restarted.to_owned());
     }
 }
 

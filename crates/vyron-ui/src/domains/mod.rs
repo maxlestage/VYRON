@@ -15,6 +15,7 @@ pub mod guard;
 pub mod language;
 pub mod layout;
 pub mod navigation;
+pub mod online;
 pub mod project;
 pub mod running;
 pub mod security;
@@ -51,6 +52,8 @@ pub(crate) enum Domain {
     Layout,
     /// Moving and selecting in the document in front.
     Navigation,
+    /// The projects opened without cloning them.
+    Online,
     /// Going to a file, searching the project, tours, workspaces.
     Project,
     /// The terminals, the tasks, the debugger, HTTP requests.
@@ -291,6 +294,7 @@ impl Domain {
             | CommandId::UnderstandChange
             | CommandId::ShowGitHistory => Domain::Git,
             CommandId::ToggleAutoSave => Domain::Guard,
+            CommandId::OpenOnlineProject | CommandId::PublishOnline => Domain::Online,
             CommandId::GoToSymbol
             | CommandId::GoToSymbolInProject
             | CommandId::TriggerSuggest
@@ -479,6 +483,7 @@ mod tests {
             Domain::Language => include_str!("language.rs"),
             Domain::Layout => include_str!("layout.rs"),
             Domain::Navigation => include_str!("navigation.rs"),
+            Domain::Online => include_str!("online.rs"),
             Domain::Project => include_str!("project.rs"),
             Domain::Running => include_str!("running.rs"),
             Domain::Security => include_str!("security.rs"),

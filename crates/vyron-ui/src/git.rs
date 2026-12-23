@@ -27,6 +27,7 @@ impl Workbench {
     /// Reads the repository again soon.
     pub(crate) fn git_refresh(&mut self) {
         self.git.state.stale = true;
+        self.online_look();
     }
 
     /// Starts reading the state of the repository, if it is time.
@@ -60,6 +61,9 @@ impl Workbench {
             .iter()
             .filter_map(|d| Some((d.path.clone()?, d.git.commit.clone())))
             .collect();
+        // An online project has no history: git would name for each line the
+        // person of the last commit, who may not have written it.
+        let history = !self.is_online();
         let wake = self.waker();
         self.git.state.job = Some(Job::start(
             move |_| {
@@ -91,7 +95,10 @@ impl Workbench {
                     .filter(|(p, c)| p.starts_with(repo.root()) && (c.is_none() || *c != commit))
                     .map(|(p, _)| {
                         let text = repo.head_text(&p);
-                        let blame = text.as_ref().and_then(|_| repo.blame(&p));
+                        let blame = text
+                            .as_ref()
+                            .filter(|_| history)
+                            .and_then(|_| repo.blame(&p));
                         (p, text, blame)
                     })
                     .collect();
@@ -125,7 +132,7 @@ impl Workbench {
                     self.say(Level::Error, fill(t.git_failed, &[&e]));
                 }
             }
-            self.git.state.stale = true;
+            self.git_refresh();
             // A pull, a stash, a switch of branch changed files.
             self.check_disk_soon();
             if let Some(path) = self.git.state.reload.take() {
@@ -296,6 +303,10 @@ impl Workbench {
     pub(crate) fn git_commit(&mut self) {
         let t = self.strings();
         let message = self.git.state.message.trim().to_owned();
+        if self.is_online() {
+            self.online_publish(Some(message));
+            return;
+        }
         if message.is_empty() && !self.git.state.amend {
             self.say(Level::Warn, t.git_message_empty.to_owned());
             return;
@@ -368,6 +379,9 @@ impl Workbench {
 
     /// Checks out a branch of the list.
     pub(crate) fn git_switch(&mut self, index: usize) {
+        if self.online_refuses(|t| t.ol_no_switch) {
+            return;
+        }
         let Some(branch) = self.git.state.branches.get(index).cloned() else {
             return;
         };
@@ -389,6 +403,9 @@ impl Workbench {
 
     /// Makes a branch and checks it out.
     pub(crate) fn git_create_branch(&mut self, name: String) {
+        if self.online_refuses(|t| t.ol_no_switch) {
+            return;
+        }
         let t = self.strings();
         if !vyron_git::valid_branch_name(&name) {
             self.say(Level::Warn, t.branch_bad_name.to_owned());
@@ -670,6 +687,13 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         explain(ui, t.git_no_folder);
         return;
     }
+    let online = wb.is_online();
+    if online {
+        crate::view::online::card(wb, ui, t, colors);
+        if wb.is_restricted() {
+            return;
+        }
+    }
     if wb.git.state.available == Some(false) {
         ui.label(RichText::new(t.git_missing).color(colors.warning));
         explain(ui, t.git_missing_help);
@@ -702,43 +726,45 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         return;
     };
 
-    // The branch.
-    ui.horizontal(|ui| {
-        let label = wb.git.state.branch_label().unwrap_or_default();
-        // A long name is cut short: the help keeps its room.
-        let room = (ui.available_width() - 22.0 - ui.spacing().item_spacing.x).max(30.0);
-        let down = egui::Layout::left_to_right(egui::Align::Center);
-        ui.allocate_ui_with_layout(vec2(room, 22.0), down, |ui| {
-            ui.add(
-                egui::Label::new(
-                    RichText::new(format!("{}  {label}", icons::BRANCH)).color(colors.text),
+    // The branch: the card of an online project says it already.
+    if !online {
+        ui.horizontal(|ui| {
+            let label = wb.git.state.branch_label().unwrap_or_default();
+            // A long name is cut short: the help keeps its room.
+            let room = (ui.available_width() - 22.0 - ui.spacing().item_spacing.x).max(30.0);
+            let down = egui::Layout::left_to_right(egui::Align::Center);
+            ui.allocate_ui_with_layout(vec2(room, 22.0), down, |ui| {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(format!("{}  {label}", icons::BRANCH)).color(colors.text),
+                    )
+                    .truncate(),
                 )
-                .truncate(),
-            )
-            .on_hover_text(format!(
-                "{label}\n{}",
-                match &status.upstream {
-                    Some(u) => fill(t.git_upstream, &[u, &status.ahead, &status.behind]),
-                    None => t.git_no_upstream.to_owned(),
+                .on_hover_text(format!(
+                    "{label}\n{}",
+                    match &status.upstream {
+                        Some(u) => fill(t.git_upstream, &[u, &status.ahead, &status.behind]),
+                        None => t.git_no_upstream.to_owned(),
+                    }
+                ));
+            });
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if icon_button(
+                    ui,
+                    icons::QUESTION,
+                    t.git_help_title,
+                    22.0,
+                    wb.git.state.help,
+                    colors,
+                )
+                .clicked()
+                {
+                    wb.git.state.help = !wb.git.state.help;
                 }
-            ));
+            });
         });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if icon_button(
-                ui,
-                icons::QUESTION,
-                t.git_help_title,
-                22.0,
-                wb.git.state.help,
-                colors,
-            )
-            .clicked()
-            {
-                wb.git.state.help = !wb.git.state.help;
-            }
-        });
-    });
-    if wb.git.state.help {
+    }
+    if wb.git.state.help && !online {
         Frame::new()
             .fill(mix(colors.surface, colors.accent, 0.08))
             .corner_radius(8)
@@ -758,14 +784,24 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
     let staged: Vec<_> = status.staged().cloned().collect();
     let unstaged: Vec<_> = status.unstaged().cloned().collect();
     let id = Id::unique("vyron-git-message");
+    // An online project is published, in a window that asks the rest.
+    let hint = if wb.is_online() {
+        t.ol_message_hint
+    } else {
+        t.git_message_hint
+    };
     let r = ui.add(
         TextEdit::multiline(&mut wb.git.state.message)
-            .hint_text(t.git_message_hint)
+            .hint_text(hint)
             .desired_rows(2)
             .desired_width(f32::INFINITY)
             .id(id),
     );
-    let r = r.on_hover_text(t.git_message_help);
+    let r = r.on_hover_text(if wb.is_online() {
+        t.ol_message
+    } else {
+        t.git_message_help
+    });
     if r.has_focus() && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter))
     {
         wb.git_commit();
@@ -773,22 +809,26 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
     ui.add_space(4.0);
     ui.horizontal(|ui| {
         let busy = wb.git.state.action.is_some();
-        let label = if staged.is_empty() && !unstaged.is_empty() {
+        let label = if online {
+            t.command(CommandId::PublishOnline)
+        } else if staged.is_empty() && !unstaged.is_empty() {
             t.git_commit_all
         } else {
             t.git_commit
         };
-        let button = egui::Button::new(
-            RichText::new(format!("{}  {label}", icons::CHECK)).color(colors.accent_text),
-        )
-        .fill(colors.accent)
-        // Room left for the button of the assistant, and the space before
-        // it: a pixel more and the panel would grow at each frame.
-        .min_size(vec2(
-            ui.available_width() - 28.0 - ui.spacing().item_spacing.x - 1.0,
-            28.0,
-        ));
-        let help = if staged.is_empty() {
+        let icon = if online { icons::SEND } else { icons::CHECK };
+        let button =
+            egui::Button::new(RichText::new(format!("{icon}  {label}")).color(colors.accent_text))
+                .fill(colors.accent)
+                // Room left for the button of the assistant, and the space before
+                // it: a pixel more and the panel would grow at each frame.
+                .min_size(vec2(
+                    ui.available_width() - 28.0 - ui.spacing().item_spacing.x - 1.0,
+                    28.0,
+                ));
+        let help = if online {
+            t.ol_card_help
+        } else if staged.is_empty() {
             t.git_commit_all_help
         } else {
             t.git_commit_help
@@ -811,11 +851,16 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
             wb.ai_commit_message();
         }
     });
-    ui.checkbox(
-        &mut wb.git.state.amend,
-        RichText::new(t.git_amend).size(12.0),
-    )
-    .on_hover_text(t.git_amend_help);
+    // What an online project published cannot be redone from here.
+    if online {
+        wb.git.state.amend = false;
+    } else {
+        ui.checkbox(
+            &mut wb.git.state.amend,
+            RichText::new(t.git_amend).size(12.0),
+        )
+        .on_hover_text(t.git_amend_help);
+    }
     if wb.git.state.amend && wb.git.state.message.is_empty() {
         explain(ui, t.git_amend_keep);
     }
@@ -1452,6 +1497,10 @@ pub fn header_actions(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
     }
     if small_button(ui, icons::REFRESH, t.git_refresh, colors) {
         wb.queue.push(CommandId::GitRefresh);
+    }
+    // Of all these, an online project has only its window to publish.
+    if wb.is_online() {
+        return;
     }
     for (icon, command) in [
         (ARROW_UP, CommandId::GitPush),

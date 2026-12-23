@@ -150,7 +150,7 @@ impl Workbench {
 
     /// Debugs a file: saves, builds, starts.
     fn start_debugging_file(&mut self, file: PathBuf) {
-        if self.app.restricted {
+        if !self.may_run(&file) {
             let t = self.strings();
             self.say(vyron_core::log::Level::Warn, t.trust_first.to_owned());
             return;
@@ -163,7 +163,7 @@ impl Workbench {
     }
 
     /// Ends the session.
-    fn stop_debugging(&mut self) {
+    pub(crate) fn stop_debugging(&mut self) {
         self.running.debug.values_dirty = true;
         if self.running.debug.run.take().is_some() {
             let t = self.strings();

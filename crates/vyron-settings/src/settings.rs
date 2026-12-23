@@ -22,6 +22,9 @@ pub struct Paths {
     pub extensions: PathBuf,
     /// The local history of the files saved, for the Code Timeline.
     pub history: PathBuf,
+    /// The copies of the online projects. They stay on this computer: they
+    /// do not follow the person to another one, as the other data can.
+    pub online: PathBuf,
 }
 
 impl Paths {
@@ -30,7 +33,10 @@ impl Paths {
     /// `%APPDATA%\vyron\VYRON` on Windows.
     pub fn system() -> Option<Paths> {
         let dirs = directories::ProjectDirs::from("dev", "vyron", "VYRON")?;
-        Some(Paths::under(dirs.config_dir(), dirs.data_dir()))
+        Some(Paths {
+            online: dirs.data_local_dir().join("online"),
+            ..Paths::under(dirs.config_dir(), dirs.data_dir())
+        })
     }
 
     /// The files of VYRON under two folders (also used by the tests).
@@ -43,6 +49,7 @@ impl Paths {
             keys: config.join("keys.toml"),
             extensions: data.join("extensions"),
             history: data.join("history"),
+            online: data.join("online"),
         }
     }
 }

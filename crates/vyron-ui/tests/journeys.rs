@@ -161,7 +161,11 @@ fn type_text(h: &mut Harness<'static, Workbench>, what: &str) {
 /// debugger of the journey.
 fn fake_in(dir: &Path, name: &str) -> PathBuf {
     let program = dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+    // Close to a gigabyte: another name for it, where the disk can.
+    let me = std::env::current_exe().unwrap();
+    if std::fs::hard_link(&me, &program).is_err() {
+        std::fs::copy(&me, &program).unwrap();
+    }
     program
 }
 
@@ -235,8 +239,13 @@ fn rename_a_name_everywhere() {
     // On `Basket` of `basket::Basket::new()`, at once: F2, the new name.
     go_to(&mut h, "4:32");
     h.key_press(Key::F2);
-    h.run();
-    assert!(shows(&h, "New name"), "the field of the new name");
+    // Pressed again if the server was not there yet.
+    until(&mut h, "the field of the new name", |h| {
+        if !shows(h, "New name") {
+            h.key_press(Key::F2);
+        }
+        shows(h, "New name")
+    });
     type_text(&mut h, "Cart");
     h.key_press(Key::Enter);
     until(&mut h, "the renaming", |h| said(h).contains("Renamed"));

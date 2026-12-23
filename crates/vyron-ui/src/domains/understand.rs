@@ -49,6 +49,14 @@ impl Workbench {
     /// Runs a command of the domain; false when it is not one.
     pub(crate) fn run_understand(&mut self, command: CommandId) -> bool {
         match command {
+            // They read the history: an online project has none.
+            CommandId::ShowHotspots
+            | CommandId::ShowKnowledgeMap
+            | CommandId::ShowChangelogWriter
+                if self.is_online() =>
+            {
+                self.online_refuses(|t| t.ol_no_history);
+            }
             CommandId::ShowProjectHealth => self.show_health(),
             CommandId::SearchByMeaning => self.show_meaning(),
             CommandId::ShowMemory => self.show_memory(None),

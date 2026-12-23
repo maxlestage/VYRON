@@ -49,6 +49,7 @@ serde_json.workspace = true
 jiff.workspace = true
 
 [dev-dependencies]
+base64.workspace = true
 egui_kittest.workspace = true
 wat = "1.264.0"
 

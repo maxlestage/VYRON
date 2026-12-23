@@ -1,0 +1,212 @@
+//! Projects opened by their address, without a repository to clone or to
+//! look after.
+//!
+//! VYRON keeps a light copy, without the history, in a folder of its own.
+//! The files are real ones, so the search, the terminal and the language
+//! servers work on them. What the person changed goes back as a commit,
+//! once they have reviewed it: nothing is sent without
+//! [`Review::confirm`](publish::Review::confirm).
+//!
+//! The network is that of Git itself, which every host speaks. The folder
+//! of Git is beside the opened folder, and Git is run from their parent:
+//! the opened folder can stay in the list of [`trust`](crate::trust), and
+//! nothing the repository brings is ever run.
+
+pub mod access;
+pub mod address;
+pub mod copy;
+pub mod publish;
+
+pub use access::{Access, Remote, Secret, branches};
+pub use address::{Address, BadAddress, Kind};
+pub use copy::{Changed, Copy, Known, Mode, Special, Unpublished};
+pub use publish::{Confirmed, Past, Published, Review, Sent, Target};
+
+use std::path::PathBuf;
+
+/// What takes time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// The host is asked, or gets ready.
+    Asking,
+    /// The files come.
+    Receiving,
+    /// The files are written on the disk.
+    Writing,
+    /// The changes leave.
+    Sending,
+}
+
+/// Where a long call is. It is told several times a second, even when
+/// nothing moved, for the person to be able to stop it at any time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Progress {
+    /// What it does.
+    pub step: Step,
+    /// How much of this step is done, out of 100, when Git tells.
+    pub percent: Option<u8>,
+}
+
+/// Told where a call is; it answers whether to go on.
+pub type OnProgress<'a> = &'a mut dyn FnMut(Progress) -> bool;
+
+/// Why a file cannot be published.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Why {
+    /// It is kept by Git LFS, which VYRON does not send.
+    Lfs,
+    /// A program changes it on its way to Git, and that program is not run.
+    Filter,
+    /// It is another repository, that this one points to.
+    Submodule,
+    /// It is a repository of its own, inside the project.
+    Repository,
+    /// It is in conflict.
+    Conflict,
+    /// This system cannot write its name, or has another file of that name.
+    Name,
+}
+
+/// What went wrong. The texts inside are what Git or the system said: they
+/// never hold a token.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Fault {
+    /// Git is not installed, or cannot be run.
+    NoGit(String),
+    /// Git is older than 2.31: its version.
+    OldGit(String),
+    /// The host cannot be reached.
+    Network(String),
+    /// The certificate of the host is not accepted.
+    Certificate(String),
+    /// The host does not know the person, or refused the token. Many hosts
+    /// say the same of a project that does not exist.
+    SignIn,
+    /// The person has no right to do that there.
+    Forbidden,
+    /// There is no such project, or the person cannot see it.
+    NotFound,
+    /// The project has another address now.
+    Elsewhere,
+    /// SSH does not know this host yet: the person must accept it once.
+    HostKey,
+    /// The host does not show the key SSH knows it by: it may be another one
+    /// in its place.
+    HostChanged,
+    /// The host refused the SSH key of the person, or found none.
+    SshKey,
+    /// The token is not for this host.
+    OtherHost,
+    /// A token does not work with an SSH address.
+    NoToken,
+    /// The project has no commit yet.
+    Empty,
+    /// The project has no such branch.
+    NoBranch(String),
+    /// Git would not take this name for a branch.
+    BadBranch(String),
+    /// The copy already has a branch of this name.
+    BranchTaken(String),
+    /// The person stopped it.
+    Cancelled,
+    /// The disk said no.
+    Disk(String),
+    /// Another program uses the files of the copy.
+    Used(String),
+    /// Git cannot hold a file of this name on Windows.
+    BadName(PathBuf),
+    /// This project is already open there, on this branch: resume it.
+    Already(PathBuf),
+    /// Another window uses this copy.
+    InUse,
+    /// The copy is not there any more, or not whole.
+    Gone,
+    /// A newer VYRON made this copy.
+    Newer,
+    /// It is not known yet whether the last changes were sent: settle first.
+    Pending,
+    /// The copy is on another branch than its own (empty when on none).
+    Switched(String),
+    /// A merge or the like is not finished.
+    Unfinished,
+    /// This file cannot be published.
+    Blocked(PathBuf, Why),
+    /// Nothing to publish.
+    Nothing,
+    /// The message is empty.
+    NoMessage,
+    /// Git does not know the name and the address of the person.
+    NoIdentity,
+    /// The copy changed since the review: review again.
+    Changed,
+    /// The connection was lost, and nothing was sent.
+    Lost,
+    /// There is work that is nowhere else.
+    Unpublished,
+    /// The host refused, with its own words.
+    Refused(String),
+    /// What Git said otherwise.
+    Git(String),
+}
+
+impl std::fmt::Display for Fault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text = match self {
+            Fault::NoGit(e) => return write!(f, "git cannot be run: {e}"),
+            Fault::OldGit(v) => return write!(f, "git {v} is too old: 2.31 is needed"),
+            Fault::Network(e) => return write!(f, "the host cannot be reached: {e}"),
+            Fault::Certificate(e) => return write!(f, "the certificate is not accepted: {e}"),
+            Fault::NoBranch(b) => return write!(f, "there is no branch {b}"),
+            Fault::BadBranch(b) => return write!(f, "{b} cannot be the name of a branch"),
+            Fault::BranchTaken(b) => return write!(f, "the branch {b} is already here"),
+            Fault::Disk(e) => return write!(f, "the disk said no: {e}"),
+            Fault::Used(e) => return write!(f, "another program uses the copy: {e}"),
+            Fault::BadName(p) => return write!(f, "git cannot hold {} here", p.display()),
+            Fault::Switched(b) => return write!(f, "the copy is on another branch: {b}"),
+            Fault::Blocked(p, _) => return write!(f, "{} cannot be published", p.display()),
+            Fault::Refused(e) => return write!(f, "the host refused: {e}"),
+            Fault::Git(e) => return f.write_str(e.trim()),
+            Fault::SignIn => "the host asks who you are",
+            Fault::Forbidden => "the host does not allow it",
+            Fault::NotFound => "there is no such project",
+            Fault::Elsewhere => "the project has another address now",
+            Fault::HostKey => "this host is not known yet",
+            Fault::HostChanged => "this host is not the one known by this name",
+            Fault::SshKey => "the host refused the SSH key",
+            Fault::OtherHost => "the token is for another host",
+            Fault::NoToken => "a token does not work with SSH",
+            Fault::Empty => "the project has no commit yet",
+            Fault::Cancelled => "stopped",
+            Fault::Already(_) => "the project is already open",
+            Fault::InUse => "another window uses this copy",
+            Fault::Gone => "the copy is not there any more",
+            Fault::Newer => "a newer VYRON made this copy",
+            Fault::Pending => "the last publication is not settled",
+            Fault::Unfinished => "a merge is not finished",
+            Fault::Nothing => "nothing to publish",
+            Fault::NoMessage => "the message is empty",
+            Fault::NoIdentity => "git does not know your name and address",
+            Fault::Changed => "the copy changed since the review",
+            Fault::Lost => "the connection was lost, nothing was sent",
+            Fault::Unpublished => "there is unpublished work",
+        };
+        f.write_str(text)
+    }
+}
+
+impl std::error::Error for Fault {}
+
+impl From<crate::GitError> for Fault {
+    fn from(e: crate::GitError) -> Fault {
+        match e {
+            crate::GitError::Missing(e) => Fault::NoGit(e),
+            crate::GitError::Failed(e) => Fault::Git(e.trim().to_owned()),
+        }
+    }
+}
+
+impl From<std::io::Error> for Fault {
+    fn from(e: std::io::Error) -> Fault {
+        Fault::Disk(e.to_string())
+    }
+}

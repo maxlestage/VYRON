@@ -379,7 +379,7 @@ pub(super) fn breadcrumbs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     let mut places: Vec<PathBuf> = Vec::new();
     match (&doc.path, &wb.explorer.tree) {
         (Some(path), Some(tree)) if path.starts_with(tree.root()) => {
-            parts.push(tree.name());
+            parts.push(wb.project_name().unwrap_or_else(|| tree.name()));
             places.push(tree.root().to_path_buf());
             if let Ok(rel) = path.strip_prefix(tree.root()) {
                 let mut at = tree.root().to_path_buf();

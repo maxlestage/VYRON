@@ -281,7 +281,7 @@ pub(super) fn inspector(wb: &Workbench, ui: &mut Ui, t: &Strings, colors: &Palet
     // widens the panel; the whole path on hover.
     let (shown, full) = match &doc.path {
         Some(p) => {
-            let full = p.display().to_string();
+            let full = wb.shown_path(p);
             let relative = wb
                 .explorer
                 .tree

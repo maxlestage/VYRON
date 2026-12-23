@@ -269,6 +269,8 @@ pub struct Workbench {
     pub navigation: crate::domains::navigation::Navigation,
     /// The language servers and the completion.
     pub(crate) language: crate::domains::language::Languages,
+    /// The projects opened by their address, without cloning them.
+    pub(crate) online: crate::domains::online::Online,
 }
 
 impl Workbench {
@@ -350,6 +352,7 @@ impl Workbench {
             git: Default::default(),
             running: Default::default(),
             navigation: Default::default(),
+            online: Default::default(),
             language: Default::default(),
         };
         if migrated {
@@ -361,6 +364,8 @@ impl Workbench {
             wb.say(Level::Info, fill(t.ai_keys_moved, &[&moved]));
         }
         wb.nvim_init();
+        // Before any folder or file is opened: none of them is trusted yet.
+        wb.online_start();
         if options.folder.is_none() && options.files.is_empty() && wb.paths.is_some() {
             wb.restore_last_session();
         }
@@ -502,6 +507,7 @@ impl Workbench {
     /// Whether files are still being read or written.
     pub fn is_busy(&self) -> bool {
         self.files_busy()
+            || self.online.is_busy()
             || self.git.state.is_busy()
             || self.git.history.reading()
             || self.git.change.reading()
@@ -680,15 +686,22 @@ impl Workbench {
             self.say(Level::Error, text);
             return;
         }
+        // An online project is opened by its own folder, not the one that
+        // keeps it, and trusted by its own name.
+        let folder = self.online_folder(folder);
         tracing::info!("opening the folder {}", folder.display());
+        let online = self.online_enter(&folder);
         // Before anything reads the folder: git must not run in it, nor
         // its language servers start, until the person trusts it.
-        self.app.restricted = self.app.trust_folders && !self.state.trusts(&folder);
+        self.app.restricted = match &online {
+            Some(project) => !self.state.trusts_exactly(project),
+            None => self.app.trust_folders && !self.state.trusts(&folder),
+        };
         if self.app.restricted {
             tracing::info!("{} is not trusted: restricted mode", folder.display());
-            vyron_git::trust::distrust(&folder);
+            vyron_git::trust::distrust(online.as_ref().unwrap_or(&folder));
         } else {
-            vyron_git::trust::trust(&folder);
+            vyron_git::trust::trust(online.as_ref().unwrap_or(&folder));
         }
         self.nvim_cd(&folder);
         if self.explorer.tree.is_some() {
@@ -714,6 +727,7 @@ impl Workbench {
             self.remember_session();
         }
         self.leave_health();
+        self.online_leave();
         self.explorer.tree = None;
         self.app.restricted = false;
         self.state.reopen = None;
@@ -727,9 +741,10 @@ impl Workbench {
         let Some(folder) = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) else {
             return;
         };
-        self.state.trust(&folder);
+        let trusted = self.online_trusts().unwrap_or_else(|| folder.clone());
+        self.state.trust(&trusted);
         self.save_state();
-        vyron_git::trust::trust(&folder);
+        vyron_git::trust::trust(&trusted);
         self.app.restricted = false;
         self.git_refresh();
         // Its health was read without git: a better grade than the real one.
@@ -738,6 +753,20 @@ impl Workbench {
         }
         let t = self.strings();
         self.say(Level::Info, t.trust_done.to_owned());
+    }
+
+    /// Whether VYRON may start a program for what is at `path`: a server or
+    /// a debugger can run what the project holds. A file opened alone, or
+    /// that stays open once its folder is closed, is not trusted for that.
+    pub(crate) fn may_run(&self, path: &Path) -> bool {
+        if self.app.restricted {
+            return false;
+        }
+        let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        match self.online_place(&path) {
+            Some(project) => self.state.trusts_exactly(project),
+            None => vyron_git::trust::allowed(&path),
+        }
     }
 
     /// Whether the folder open is not trusted yet.
@@ -1557,6 +1586,7 @@ impl Workbench {
     pub fn poll(&mut self) {
         self.project_poll();
         self.git_poll();
+        self.online_poll();
         self.change_poll();
         self.git_history_poll();
         self.ai_poll();
@@ -1613,7 +1643,7 @@ impl Workbench {
                     self.restored(None);
                     self.place_reopened();
                 }
-                let name = path.display().to_string();
+                let name = self.shown_path(&path);
                 match result {
                     Ok(decoded) => {
                         if decoded.lossy {
@@ -1681,7 +1711,12 @@ impl Workbench {
                         self.memory_saved(i);
                         if !self.guard.auto_save.quiet.remove(&document) {
                             let title = self.docs[i].title();
-                            self.say(Level::Info, fill(t.saved, &[&title]));
+                            // Of an online project: here, and nowhere else.
+                            let saved = match self.online_trusts() {
+                                Some(folder) if path.starts_with(&folder) => t.ol_saved,
+                                _ => t.saved,
+                            };
+                            self.say(Level::Info, fill(saved, &[&title]));
                         }
                         if self.paths.as_ref().is_some_and(|p| p.settings == path)
                             || path.ends_with(".vyron/settings.toml")
@@ -1709,7 +1744,10 @@ impl Workbench {
                         self.tabs.closing_after_save.remove(&document);
                         self.app.quit_after_save = false;
                         self.language.lsp.lens_run = None;
-                        self.say(Level::Error, fill(t.save_error, &[&path.display(), &e]));
+                        self.say(
+                            Level::Error,
+                            fill(t.save_error, &[&self.shown_path(&path), &e]),
+                        );
                     }
                 }
             }
@@ -1752,6 +1790,7 @@ impl Workbench {
             Domain::Language => self.run_language(command),
             Domain::Layout => self.run_layout(command),
             Domain::Navigation => self.run_navigation(command),
+            Domain::Online => self.run_online(command),
             Domain::Project => self.run_project(command),
             Domain::Running => self.run_running(command),
             Domain::Security => self.run_security(command),
@@ -1917,6 +1956,7 @@ impl Workbench {
         self.comfort_tick(&ctx);
         let focused = ctx.input(|i| i.focused);
         self.git_tick(focused);
+        self.online_tick(focused);
         self.health_tick(focused);
         crate::view::draw(self, ui);
         for command in std::mem::take(&mut self.queue) {
@@ -2227,9 +2267,7 @@ impl Workbench {
             let dirty = if doc.is_dirty() { "● " } else { "" };
             parts.push(format!("{dirty}{}", doc.title()));
         }
-        if let Some(tree) = &self.explorer.tree {
-            parts.push(tree.name());
-        }
+        parts.extend(self.project_title());
         parts.push(vyron_core::NAME.to_owned());
         let title = parts.join(" — ");
         if title != self.app.title {

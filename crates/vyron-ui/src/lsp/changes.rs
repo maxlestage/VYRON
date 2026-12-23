@@ -122,7 +122,7 @@ impl Workbench {
             } else if let Ok(text) = std::fs::read_to_string(&path) {
                 let new = apply_to_text(&text, list, enc);
                 if let Err(e) = std::fs::write(&path, new) {
-                    self.say(Level::Error, format!("{}: {e}", path.display()));
+                    self.say(Level::Error, format!("{}: {e}", self.shown_path(&path)));
                 }
             }
         }

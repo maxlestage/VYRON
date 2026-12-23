@@ -104,7 +104,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 387],
+    pub commands: [&'static str; 389],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -6424,6 +6424,374 @@ pub struct Strings {
     pub lsp_working: &'static str,
     pub search_results_one: &'static str,
     pub search_results_one_file: &'static str,
+    // Online projects.
+    /// Online projects: What opening an online project does.
+    pub ol_intro: &'static str,
+    /// Online projects: What the tile of the welcome screen adds.
+    pub ol_welcome: &'static str,
+    /// Online projects: The topic of the guide.
+    pub ol_guide: &'static str,
+    /// Online projects: The field of the address.
+    pub ol_address: &'static str,
+    /// Online projects: What the field takes.
+    pub ol_address_help: &'static str,
+    /// Online projects: The software of a server not known.
+    pub ol_server: &'static str,
+    /// Online projects: Why the software is asked.
+    pub ol_server_help: &'static str,
+    /// Online projects: Another software.
+    pub ol_server_other: &'static str,
+    /// Online projects: Gitea or its sibling.
+    pub ol_gitea: &'static str,
+    /// Online projects: How the person signs in.
+    pub ol_signin: &'static str,
+    /// Online projects: The sign-in Git already has.
+    pub ol_own: &'static str,
+    /// Online projects: What it means.
+    pub ol_own_help: &'static str,
+    /// Online projects: An SSH address.
+    pub ol_own_ssh: &'static str,
+    /// Online projects: A token.
+    pub ol_token: &'static str,
+    /// Online projects: The field of the token.
+    pub ol_token_field: &'static str,
+    /// Online projects: The rights of a token of GitHub.
+    pub ol_rights_github: &'static str,
+    /// Online projects: The rights of a token of GitLab.
+    pub ol_rights_gitlab: &'static str,
+    /// Online projects: The rights of a token of Gitea or Forgejo.
+    pub ol_rights_gitea: &'static str,
+    /// Online projects: The rights of a token elsewhere.
+    pub ol_rights_other: &'static str,
+    /// Online projects: The field of the name of the person on the server.
+    pub ol_user: &'static str,
+    /// Online projects: Keeps the token in the keychain.
+    pub ol_keep: &'static str,
+    /// Online projects: The token is not kept.
+    pub ol_keep_not: &'static str,
+    /// Online projects: No keychain on this computer.
+    pub ol_no_keychain: &'static str,
+    /// Online projects: The keychain refused the token.
+    pub ol_not_kept: &'static str,
+    /// Online projects: A token is in the keychain: the host.
+    pub ol_token_kept: &'static str,
+    /// Online projects: A token was given in this session: the host.
+    pub ol_token_given: &'static str,
+    /// Online projects: Gives another token.
+    pub ol_token_other: &'static str,
+    /// Online projects: Forgets the token.
+    pub ol_token_forget: &'static str,
+    /// Online projects: The token was forgotten.
+    pub ol_token_forgotten: &'static str,
+    /// Online projects: The keychain did not forget the token.
+    pub ol_forget_locked: &'static str,
+    /// Online projects: Asks for the branches.
+    pub ol_see_branches: &'static str,
+    /// Online projects: The branch to open.
+    pub ol_branch: &'static str,
+    /// Online projects: The filter of the branches.
+    pub ol_branch_find: &'static str,
+    /// Online projects: The first branch of the project.
+    pub ol_branch_default: &'static str,
+    /// Online projects: The filter finds nothing.
+    pub ol_branch_none: &'static str,
+    /// Online projects: Opens a branch: the project, the branch.
+    pub ol_open_button: &'static str,
+    /// Online projects: The project is already here: the project, the branch.
+    pub ol_already: &'static str,
+    /// Online projects: The two ways.
+    pub ol_already_help: &'static str,
+    /// Online projects: Goes on with the copy.
+    pub ol_resume: &'static str,
+    /// Online projects: Takes the online version.
+    pub ol_again: &'static str,
+    /// Online projects: What would be lost: the names.
+    pub ol_again_ignored: &'static str,
+    /// Online projects: Deletes them.
+    pub ol_again_confirm: &'static str,
+    /// Online projects: There is work not published.
+    pub ol_again_work: &'static str,
+    /// Online projects: Documents of the project have changes.
+    pub ol_again_unsaved: &'static str,
+    /// Online projects: Other projects in it hold files: their folders.
+    pub ol_again_inside: &'static str,
+    /// Online projects: A terminal is open in it.
+    pub ol_again_terminal: &'static str,
+    /// Online projects: The host is asked: its name.
+    pub ol_asking: &'static str,
+    /// Online projects: The files come.
+    pub ol_receiving: &'static str,
+    /// Online projects: The files are written.
+    pub ol_writing: &'static str,
+    /// Online projects: The changes leave.
+    pub ol_sending: &'static str,
+    /// Online projects: The work is being stopped.
+    pub ol_stopping: &'static str,
+    /// Online projects: A project was opened: its name.
+    pub ol_opened: &'static str,
+    /// Online projects: The banner of a project not trusted.
+    pub ol_trust: &'static str,
+    /// Online projects: The title of the card of the Git view.
+    pub ol_card: &'static str,
+    /// Online projects: What it means.
+    pub ol_card_help: &'static str,
+    /// Online projects: Nothing to publish.
+    pub ol_clean: &'static str,
+    /// Online projects: The changes are being looked for.
+    pub ol_looking: &'static str,
+    /// Online projects: One file not published.
+    pub ol_unpublished_one: &'static str,
+    /// Online projects: Files not published: how many.
+    pub ol_unpublished: &'static str,
+    /// Online projects: The status bar: how many files are not published.
+    pub ol_to_publish: &'static str,
+    /// Online projects: Commits made by hand, not published: how many.
+    pub ol_commits: &'static str,
+    /// Online projects: Files kept by Git LFS: how many.
+    pub ol_special_lfs: &'static str,
+    /// Online projects: Submodules: how many.
+    pub ol_special_submodules: &'static str,
+    /// Online projects: Other projects in it hold files: their folders.
+    pub ol_inside: &'static str,
+    /// Online projects: Files this system cannot write: how many.
+    pub ol_special_absent: &'static str,
+    /// Online projects: A document of an online project was saved: its name.
+    pub ol_saved: &'static str,
+    /// Online projects: Pull is refused.
+    pub ol_no_pull: &'static str,
+    /// Online projects: Switching or making a branch is refused.
+    pub ol_no_switch: &'static str,
+    /// Online projects: Amend, rebase, revert and cherry-pick are refused.
+    pub ol_no_rewrite: &'static str,
+    /// Online projects: The history cannot be shown.
+    pub ol_no_history: &'static str,
+    /// Online projects: A workspace cannot be made.
+    pub ol_no_workspace: &'static str,
+    /// Online projects: Publish outside an online project.
+    pub ol_not_online: &'static str,
+    /// Online projects: The copy is being opened.
+    pub ol_not_ready: &'static str,
+    /// Online projects: Tries again.
+    pub ol_try_again: &'static str,
+    /// Online projects: Documents could not be saved: their names.
+    pub ol_unsaved: &'static str,
+    /// Online projects: The documents are being saved.
+    pub ol_saving: &'static str,
+    /// Online projects: The files to publish.
+    pub ol_files: &'static str,
+    /// Online projects: Ticks them all.
+    pub ol_all: &'static str,
+    /// Online projects: Ticks none.
+    pub ol_none: &'static str,
+    /// Online projects: There is nothing to publish.
+    pub ol_nothing: &'static str,
+    /// Online projects: No file is chosen.
+    pub ol_choose_file: &'static str,
+    /// Online projects: Marks a new file as a program.
+    pub ol_program: &'static str,
+    /// Online projects: The field of the message.
+    pub ol_message: &'static str,
+    /// Online projects: The hint of the message.
+    pub ol_message_hint: &'static str,
+    /// Online projects: Where it goes.
+    pub ol_where: &'static str,
+    /// Online projects: A new branch.
+    pub ol_new_branch: &'static str,
+    /// Online projects: What it means.
+    pub ol_new_branch_help: &'static str,
+    /// Online projects: The field of its name.
+    pub ol_new_branch_name: &'static str,
+    /// Online projects: The branch the copy is on: its name.
+    pub ol_current: &'static str,
+    /// Online projects: What it means.
+    pub ol_current_help: &'static str,
+    /// Online projects: Git does not know the person.
+    pub ol_identity: &'static str,
+    /// Online projects: The name of the person.
+    pub ol_name: &'static str,
+    /// Online projects: The address of the person.
+    pub ol_email: &'static str,
+    /// Online projects: Goes to the check.
+    pub ol_check: &'static str,
+    /// Online projects: Back to the choice.
+    pub ol_back: &'static str,
+    /// Online projects: What the check shows.
+    pub ol_checked: &'static str,
+    /// Online projects: The name written with it.
+    pub ol_signed: &'static str,
+    /// Online projects: The commits made by hand go too.
+    pub ol_by_hand: &'static str,
+    /// Online projects: The files of these commits.
+    pub ol_by_hand_files: &'static str,
+    /// Online projects: Publishes one file: the project, the branch.
+    pub ol_send_one: &'static str,
+    /// Online projects: Publishes files: how many, the project, the branch.
+    pub ol_send: &'static str,
+    /// Online projects: Publishes the commits alone: the project, the branch.
+    pub ol_send_commits: &'static str,
+    /// Online projects: The title of the warnings.
+    pub ol_warning: &'static str,
+    /// Online projects: Why.
+    pub ol_warning_help: &'static str,
+    /// Online projects: A secret in a file: the file, the line, its beginning.
+    pub ol_warning_secret: &'static str,
+    /// Online projects: A private file: its name.
+    pub ol_warning_private: &'static str,
+    /// Online projects: The same in one of the commits made by hand: the warning, its message.
+    pub ol_warning_commit: &'static str,
+    /// Online projects: The person looked.
+    pub ol_warning_ok: &'static str,
+    /// Online projects: The mark of a private file, not ticked.
+    pub ol_private_mark: &'static str,
+    /// Online projects: Why a file cannot be published.
+    pub ol_why_lfs: &'static str,
+    /// Online projects: Why a file cannot be published.
+    pub ol_why_filter: &'static str,
+    /// Online projects: Why a file cannot be published.
+    pub ol_why_submodule: &'static str,
+    /// Online projects: Why a file cannot be published.
+    pub ol_why_repository: &'static str,
+    /// Online projects: Why a file cannot be published.
+    pub ol_why_conflict: &'static str,
+    /// Online projects: Why a file cannot be published.
+    pub ol_why_name: &'static str,
+    /// Online projects: A file that is not text: its sizes before and after.
+    pub ol_binary: &'static str,
+    /// Online projects: There is no file, before or after.
+    pub ol_no_file: &'static str,
+    /// Online projects: A file too large to be shown: its size.
+    pub ol_too_large: &'static str,
+    /// Online projects: A link: where it leads.
+    pub ol_link: &'static str,
+    /// Online projects: Only the way the file is stored changes.
+    pub ol_same_text: &'static str,
+    /// Online projects: A file cannot be read: why.
+    pub ol_unreadable: &'static str,
+    /// Online projects: Published: the branch.
+    pub ol_done: &'static str,
+    /// Online projects: The copy is on this branch now.
+    pub ol_done_here: &'static str,
+    /// Online projects: Commits made meanwhile stay on a branch here: the branch, twice.
+    pub ol_kept: &'static str,
+    /// Online projects: Opens the page that proposes the branch.
+    pub ol_propose: &'static str,
+    /// Online projects: The same on GitLab.
+    pub ol_propose_gitlab: &'static str,
+    /// Online projects: What happens then.
+    pub ol_propose_help: &'static str,
+    /// Online projects: Opens the page of the branch.
+    pub ol_see_page: &'static str,
+    /// Online projects: The branch moved: its name.
+    pub ol_moved: &'static str,
+    /// Online projects: The branch is not online any more: its name.
+    pub ol_gone: &'static str,
+    /// Online projects: The new branch exists online: its name.
+    pub ol_taken: &'static str,
+    /// Online projects: A branch online keeps the name from being used: the name, that branch.
+    pub ol_taken_near: &'static str,
+    /// Online projects: The branch is protected: its name.
+    pub ol_protected: &'static str,
+    /// Online projects: A new branch is refused: its name.
+    pub ol_protected_new: &'static str,
+    /// Online projects: The words of the host.
+    pub ol_host_says: &'static str,
+    /// Online projects: It is not known whether it arrived.
+    pub ol_unsure: &'static str,
+    /// Online projects: What to do.
+    pub ol_unsure_help: &'static str,
+    /// Online projects: Asks the host.
+    pub ol_ask_again: &'static str,
+    /// Online projects: The person saw them.
+    pub ol_arrived: &'static str,
+    /// Online projects: The person did not see them.
+    pub ol_arrived_not: &'static str,
+    /// Online projects: The last publication arrived: the branch.
+    pub ol_settled: &'static str,
+    /// Online projects: The last publication did not arrive.
+    pub ol_settled_not: &'static str,
+    /// Online projects: Why a text is not an address.
+    pub ol_bad_unreadable: &'static str,
+    /// Online projects: Why a text is not an address.
+    pub ol_bad_not_secure: &'static str,
+    /// Online projects: Why a text is not an address.
+    pub ol_bad_folder: &'static str,
+    /// Online projects: Why a text is not an address.
+    pub ol_bad_no_project: &'static str,
+    /// Online projects: Git is not there.
+    pub ol_f_no_git: &'static str,
+    /// Online projects: Git is too old: its version.
+    pub ol_f_old_git: &'static str,
+    /// Online projects: The host cannot be reached.
+    pub ol_f_network: &'static str,
+    /// Online projects: The certificate is not accepted.
+    pub ol_f_certificate: &'static str,
+    /// Online projects: The sign-in is refused.
+    pub ol_f_sign_in: &'static str,
+    /// Online projects: No right.
+    pub ol_f_forbidden: &'static str,
+    /// Online projects: No such project.
+    pub ol_f_not_found: &'static str,
+    /// Online projects: The project moved.
+    pub ol_f_elsewhere: &'static str,
+    /// Online projects: SSH does not know the host.
+    pub ol_f_host_key: &'static str,
+    /// Online projects: SSH knows the host by another key.
+    pub ol_f_host_changed: &'static str,
+    /// Online projects: The host refuses the SSH key.
+    pub ol_f_ssh_key: &'static str,
+    /// Online projects: The token is for another host.
+    pub ol_f_other_host: &'static str,
+    /// Online projects: A token does not work with SSH.
+    pub ol_f_no_token: &'static str,
+    /// Online projects: The project is empty.
+    pub ol_f_empty: &'static str,
+    /// Online projects: No such branch: its name.
+    pub ol_f_no_branch: &'static str,
+    /// Online projects: A bad name: the name.
+    pub ol_f_bad_branch: &'static str,
+    /// Online projects: The copy has this branch: its name.
+    pub ol_f_branch_taken: &'static str,
+    /// Online projects: The person stopped it.
+    pub ol_f_cancelled: &'static str,
+    /// Online projects: The disk said no: why.
+    pub ol_f_disk: &'static str,
+    /// Online projects: Another program uses the files of the project.
+    pub ol_f_used: &'static str,
+    /// Online projects: Windows cannot have a file of the project: its name.
+    pub ol_f_bad_name: &'static str,
+    /// Online projects: Another window has the copy.
+    pub ol_f_in_use: &'static str,
+    /// Online projects: The copy is damaged.
+    pub ol_f_gone: &'static str,
+    /// Online projects: A newer VYRON made it.
+    pub ol_f_newer: &'static str,
+    /// Online projects: The last publication is not settled.
+    pub ol_f_pending: &'static str,
+    /// Online projects: The copy is on another branch: the one it should be on.
+    pub ol_f_switched: &'static str,
+    /// Online projects: A merge is not finished.
+    pub ol_f_unfinished: &'static str,
+    /// Online projects: A file cannot leave: its name, why.
+    pub ol_f_blocked: &'static str,
+    /// Online projects: No message.
+    pub ol_f_no_message: &'static str,
+    /// Online projects: The copy changed since the review.
+    pub ol_f_changed: &'static str,
+    /// Online projects: Nothing was sent.
+    pub ol_f_lost: &'static str,
+    /// Online projects: The host refused: its words.
+    pub ol_f_refused: &'static str,
+    /// Online projects: What Git said.
+    pub ol_f_git: &'static str,
+    /// Online projects: The keychain is locked.
+    pub ol_f_locked: &'static str,
+    /// Online projects: The token is not in the keychain.
+    pub ol_f_forgotten: &'static str,
+    /// Online projects: The token holds a space.
+    pub ol_f_bad_token: &'static str,
+    /// Online projects: The work stopped without an answer.
+    pub ol_f_unexpected: &'static str,
+    // End of online projects.
 }
 
 impl Strings {

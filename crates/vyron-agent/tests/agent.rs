@@ -92,6 +92,7 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         semantic: None,
         sources: Default::default(),
         review: false,
+        commands: true,
         memory: None,
     }
 }
@@ -268,6 +269,36 @@ fn in_review_the_agent_proposes_and_the_disk_waits_for_the_person() {
         "add adds.\n"
     );
     assert!(root.join("src/old.rs").exists());
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn no_command_runs_in_a_project_not_trusted() {
+    let root = project("untrusted");
+    let (endpoint, server) = model(vec![
+        "I check.\n```json\n{\"tool\":\"run\",\"command\":\"cargo test\"}\n```",
+        "The tests.\n```json\n{\"tool\":\"run_tests\",\"command\":\"cargo test\"}\n```",
+        "I fix it.\n```json\n{\"tool\":\"edit_file\",\"path\":\"src/lib.rs\",\"old\":\"    a - b\",\"new\":\"    a + b\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Fixed.\"}\n```",
+    ]);
+    let (_answer, answers) = mpsc::channel();
+    let mut updates = Vec::new();
+    let mut asked = task(&endpoint, &root, "Fix add");
+    asked.commands = false;
+    run(asked, &AtomicBool::new(false), &answers, |u| {
+        updates.push(u)
+    });
+    let seen = server.join().unwrap();
+
+    // The model is not offered the commands, and is told why when it tries.
+    assert!(!seen[0].contains("\\\"tool\\\":\\\"run"), "{}", seen[0]);
+    for reply in &seen[1..3] {
+        assert!(reply.contains("does not trust this project yet"));
+    }
+    // Nor is the person asked: there is nothing to allow.
+    assert!(!updates.iter().any(|u| matches!(u, Update::Approve(_))));
+    let text = std::fs::read_to_string(root.join("src/lib.rs")).unwrap();
+    assert!(text.contains("a + b"));
     let _ = std::fs::remove_dir_all(root);
 }
 

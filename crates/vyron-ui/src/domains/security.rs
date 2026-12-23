@@ -32,6 +32,9 @@ impl Workbench {
             CommandId::ShowSecurityScanner => self.show_tool(|w| &mut w.security.scanner),
             CommandId::ShowDecoder => self.show_tool(|w| &mut w.security.decoder),
             CommandId::ShowWebSecurity => self.show_tool(|w| &mut w.security.web),
+            CommandId::ShowSecretHistory if self.is_online() => {
+                self.online_refuses(|t| t.ol_no_history);
+            }
             CommandId::ShowSecretHistory => self.show_tool(|w| &mut w.security.secret_history),
             CommandId::ShowThreatModel => self.show_tool(|w| &mut w.security.threat_model),
             CommandId::ShowSecurityLab => {

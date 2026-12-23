@@ -5798,6 +5798,11 @@ dependencies = [
 name = "vyron-git"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "rustix 1.1.7",
+ "serde",
+ "sha2 0.11.3",
+ "toml",
  "unicode-normalization",
 ]
 
@@ -6005,6 +6010,7 @@ name = "vyron-ui"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "base64 0.23.1",
  "directories",
  "egui",
  "egui_kittest",

@@ -20,6 +20,8 @@ pub enum CommandId {
     OpenFile,
     /// Choose a folder and open it as the project.
     OpenFolder,
+    /// Open a project by its address on a Git host, without cloning it.
+    OpenOnlineProject,
     /// A folder opened before, chosen by its name.
     OpenRecent,
     /// Save the active document.
@@ -656,6 +658,8 @@ pub enum CommandId {
     GitPull,
     /// Sends the commits of the branch.
     GitPush,
+    /// Send the changes of an online project to its host, once reviewed.
+    PublishOnline,
     /// Puts the changes aside (git stash): the files go back to the last commit.
     GitStash,
     /// Lists the changes put aside, to bring one back.
@@ -854,12 +858,13 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 387] = [
+    pub const ALL: [CommandId; 389] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
+        CommandId::OpenOnlineProject,
         CommandId::OpenRecent,
         CommandId::Save,
         CommandId::SaveAs,
@@ -1154,6 +1159,7 @@ impl CommandId {
         CommandId::GitFetch,
         CommandId::GitPull,
         CommandId::GitPush,
+        CommandId::PublishOnline,
         CommandId::GitStash,
         CommandId::GitStashes,
         CommandId::ShowGitHistory,
@@ -1267,6 +1273,7 @@ impl CommandId {
             CommandId::MoveSelectionToNewFile => "file.move_selection_to_new",
             CommandId::OpenFile => "file.open",
             CommandId::OpenFolder => "file.open_folder",
+            CommandId::OpenOnlineProject => "online.open",
             CommandId::OpenRecent => "file.open_recent",
             CommandId::Save => "file.save",
             CommandId::SaveAs => "file.save_as",
@@ -1561,6 +1568,7 @@ impl CommandId {
             CommandId::GitFetch => "git.fetch",
             CommandId::GitPull => "git.pull",
             CommandId::GitPush => "git.push",
+            CommandId::PublishOnline => "online.publish",
             CommandId::GitStash => "git.stash",
             CommandId::GitStashes => "git.stashes",
             CommandId::ShowGitHistory => "git.history",

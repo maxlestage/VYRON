@@ -63,7 +63,7 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = 16.0;
                 let small = |s: String, c: Color32| RichText::new(s).size(11.5).color(c);
-                let folder = wb.explorer.tree.as_ref().map(FileTree::name);
+                let folder = wb.project_name();
                 // The left keeps out of the right of the bar (as wide as at
                 // the last frame): long names stop with an ellipsis, and the
                 // least useful items give way in a small window.
@@ -115,6 +115,9 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                     }
                 }
                 match wb.git.state.branch_label() {
+                    // The name of an online project says its branch: what
+                    // is not published yet is worth more.
+                    _ if wb.is_online() => crate::view::online::status(wb, ui, t, colors, room(ui)),
                     Some(branch) => {
                         let changes = wb.git.state.status.as_ref().map_or(0, |s| s.files.len());
                         let text = if changes > 0 {

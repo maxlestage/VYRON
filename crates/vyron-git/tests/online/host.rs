@@ -1,0 +1,383 @@
+//! A host for the tests: a repository in a folder, and a small server in
+//! front of `git http-backend` that wants a token.
+
+use base64::Engine;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+
+/// A folder of a test, that goes away with it.
+pub struct Folder(pub PathBuf);
+
+impl Folder {
+    pub fn new(name: &str) -> Folder {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let dir = std::env::temp_dir().join(format!(
+            "vyron-online-{name}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // No configuration of the person in the repositories of the host.
+        std::fs::write(dir.join("no-config"), "").unwrap();
+        Folder(dir)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// Git for the host and for what a colleague does.
+pub fn git(home: &Path, dir: &Path) -> Command {
+    let mut c = Command::new("git");
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().to_uppercase().starts_with("GIT_") {
+            c.env_remove(name);
+        }
+    }
+    c.current_dir(dir)
+        .env("GIT_CONFIG_GLOBAL", home.join("no-config"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .stdin(Stdio::null())
+        .args(["-c", "user.name=Nora Petit"])
+        .args(["-c", "user.email=nora@example.com"])
+        .args(["-c", "core.autocrlf=false"])
+        .args(["-c", "protocol.file.allow=always"]);
+    c
+}
+
+/// What it prints; the test stops if it fails.
+pub fn told(home: &Path, dir: &Path, args: &[&str]) -> String {
+    let out = git(home, dir).args(args).output().unwrap();
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim_end().to_owned()
+}
+
+/// The repository of the host, `app.git`, and the folder `work` where a
+/// colleague changes it.
+pub struct Host {
+    pub home: Folder,
+}
+
+impl Host {
+    /// With `files`, over a first commit: the copies must not have it.
+    pub fn new(name: &str, files: &[(&str, &[u8])]) -> Host {
+        let host = Host {
+            home: Folder::new(name),
+        };
+        let work = host.work();
+        std::fs::create_dir_all(&work).unwrap();
+        told(&host.home.0, &work, &["init", "-q", "-b", "main"]);
+        std::fs::write(work.join("README.md"), "Before\n").unwrap();
+        host.commit("The first commit");
+        for (path, content) in files {
+            let path = work.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, content).unwrap();
+        }
+        std::fs::write(work.join("README.md"), "The app\n").unwrap();
+        host.commit("The app");
+        told(
+            &host.home.0,
+            &host.home.0,
+            &["clone", "-q", "--bare", "work", "app.git"],
+        );
+        for (key, value) in [
+            ("http.receivepack", "true"),
+            ("uploadpack.allowFilter", "true"),
+        ] {
+            told(&host.home.0, &host.bare(), &["config", key, value]);
+        }
+        host
+    }
+
+    pub fn work(&self) -> PathBuf {
+        self.home.0.join("work")
+    }
+
+    pub fn bare(&self) -> PathBuf {
+        self.home.0.join("app.git")
+    }
+
+    /// The colleague makes a commit of all there is.
+    pub fn commit(&self, message: &str) {
+        self.git(&["add", "-A"]);
+        self.git(&["commit", "-q", "-m", message]);
+    }
+
+    /// The colleague runs Git.
+    pub fn git(&self, args: &[&str]) -> String {
+        told(&self.home.0, &self.work(), args)
+    }
+
+    /// The colleague sends `what`.
+    pub fn send(&self, what: &str) {
+        self.git(&["push", "-q", "../app.git", what]);
+    }
+
+    /// What the host itself says.
+    pub fn says(&self, args: &[&str]) -> String {
+        told(&self.home.0, &self.bare(), args)
+    }
+
+    /// Whether the host has this branch.
+    pub fn has(&self, branch: &str) -> bool {
+        self.says(&["for-each-ref", "--format=%(refname)"])
+            .lines()
+            .any(|l| l == format!("refs/heads/{branch}"))
+    }
+}
+
+/// How the server behaves.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Mood {
+    /// As it should.
+    #[default]
+    Good,
+    /// Sends everything to this address.
+    Redirects(String),
+    /// Wants `.git` in the address, and sends there.
+    WantsEnding,
+    /// Takes what is sent, and does not answer.
+    CutsAfter,
+    /// The same, then answers nothing at all.
+    Leaves,
+    /// Hangs up on what is sent, without taking it.
+    CutsBefore,
+    /// Answers nothing at all.
+    Down,
+}
+
+/// A request received.
+#[derive(Debug, Clone)]
+pub struct Seen {
+    pub line: String,
+    pub authorization: Option<String>,
+}
+
+struct Shared {
+    home: PathBuf,
+    /// `Basic …`, the only one accepted.
+    wanted: String,
+    mood: Mutex<Mood>,
+    seen: Mutex<Vec<Seen>>,
+    over: AtomicBool,
+}
+
+pub struct Server {
+    pub address: SocketAddr,
+    shared: Arc<Shared>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+/// Whether this computer has the program the server needs.
+pub fn can_serve() -> bool {
+    let out = Command::new("git").arg("--exec-path").output().unwrap();
+    let dir = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
+    let name = format!("git-http-backend{}", std::env::consts::EXE_SUFFIX);
+    let there = dir.join(name).is_file();
+    if !there {
+        eprintln!("git http-backend is not on this computer: not tested");
+    }
+    there
+}
+
+impl Server {
+    pub fn new(host: &Host, user: &str, token: &str) -> Server {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let basic = base64::engine::general_purpose::STANDARD.encode(format!("{user}:{token}"));
+        let shared = Arc::new(Shared {
+            home: host.home.0.clone(),
+            wanted: format!("Basic {basic}"),
+            mood: Mutex::default(),
+            seen: Mutex::default(),
+            over: AtomicBool::new(false),
+        });
+        let address = listener.local_addr().unwrap();
+        let with = shared.clone();
+        let thread = std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                if with.over.load(Ordering::SeqCst) {
+                    break;
+                }
+                // One at a time: Git waits for each answer.
+                let _ = answer(&with, stream.unwrap());
+            }
+        });
+        Server {
+            address,
+            shared,
+            thread: Some(thread),
+        }
+    }
+
+    pub fn url(&self, path: &str) -> String {
+        format!("http://{}/{path}", self.address)
+    }
+
+    pub fn set(&self, mood: Mood) {
+        *self.shared.mood.lock().unwrap() = mood;
+    }
+
+    pub fn seen(&self) -> Vec<Seen> {
+        self.shared.seen.lock().unwrap().clone()
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.shared.over.store(true, Ordering::SeqCst);
+        let _ = TcpStream::connect(self.address);
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn answer(shared: &Shared, mut stream: TcpStream) -> std::io::Result<()> {
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let mut line = String::new();
+    reader.read_line(&mut line)?;
+    let line = line.trim_end().to_owned();
+    let mut headers: Vec<(String, String)> = Vec::new();
+    loop {
+        let mut header = String::new();
+        reader.read_line(&mut header)?;
+        match header.trim_end().split_once(':') {
+            Some((name, value)) => {
+                headers.push((name.to_lowercase(), value.trim().to_owned()));
+            }
+            None => break,
+        }
+    }
+    let header = |name: &str| {
+        let found = headers.iter().find(|(n, _)| n == name);
+        found.map(|(_, v)| v.clone())
+    };
+    if line.is_empty() {
+        return Ok(());
+    }
+    shared.seen.lock().unwrap().push(Seen {
+        line: line.clone(),
+        authorization: header("authorization"),
+    });
+    if header("expect").is_some() {
+        stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
+    }
+    let mut body = Vec::new();
+    if header("transfer-encoding").is_some_and(|v| v == "chunked") {
+        loop {
+            let mut size = String::new();
+            reader.read_line(&mut size)?;
+            let size = usize::from_str_radix(size.trim(), 16).unwrap_or(0);
+            let mut chunk = vec![0; size + 2];
+            reader.read_exact(&mut chunk)?;
+            if size == 0 {
+                break;
+            }
+            body.extend(&chunk[..size]);
+        }
+    } else if let Some(size) = header("content-length") {
+        body = vec![0; size.parse().unwrap_or(0)];
+        reader.read_exact(&mut body)?;
+    }
+    let mut parts = line.split(' ');
+    let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    let simple = |stream: &mut TcpStream, status: &str, more: &str| {
+        write!(
+            stream,
+            "HTTP/1.1 {status}\r\n{more}Content-Length: 0\r\nConnection: close\r\n\r\n"
+        )
+    };
+    let mood = shared.mood.lock().unwrap().clone();
+    let sends = method == "POST" && path.ends_with("git-receive-pack");
+    match &mood {
+        Mood::Down => return Ok(()),
+        Mood::CutsBefore if sends => return Ok(()),
+        Mood::Redirects(to) => {
+            let more = format!("Location: {to}{target}\r\n");
+            return simple(&mut stream, "302 Found", &more);
+        }
+        Mood::WantsEnding if !path.contains(".git/") => {
+            let more = format!("Location: {}\r\n", target.replacen("/info", ".git/info", 1));
+            return simple(&mut stream, "301 Moved Permanently", &more);
+        }
+        _ => {}
+    }
+    if header("authorization").as_ref() != Some(&shared.wanted) {
+        let more = "WWW-Authenticate: Basic realm=\"test\"\r\n";
+        return simple(&mut stream, "401 Unauthorized", more);
+    }
+    let mut c = git(&shared.home, &shared.home);
+    c.arg("http-backend")
+        .env("GIT_PROJECT_ROOT", &shared.home)
+        .env("GIT_HTTP_EXPORT_ALL", "1")
+        .env("REQUEST_METHOD", method)
+        .env("PATH_INFO", path)
+        .env("QUERY_STRING", query)
+        .env("REMOTE_USER", "nora")
+        .env("REMOTE_ADDR", "127.0.0.1")
+        .env("CONTENT_LENGTH", body.len().to_string())
+        // For a hook that would say what it should not.
+        .env("SEEN_AUTHORIZATION", &shared.wanted);
+    for (name, variable) in [
+        ("content-type", "CONTENT_TYPE"),
+        ("content-encoding", "HTTP_CONTENT_ENCODING"),
+        ("git-protocol", "GIT_PROTOCOL"),
+    ] {
+        if let Some(value) = header(name) {
+            c.env(variable, value);
+        }
+    }
+    let mut child = c
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let mut stdin = child.stdin.take().unwrap();
+    let writing = std::thread::spawn(move || {
+        let _ = stdin.write_all(&body);
+    });
+    let out = child.wait_with_output()?;
+    let _ = writing.join();
+    if sends && mood == Mood::Leaves {
+        *shared.mood.lock().unwrap() = Mood::Down;
+        return Ok(());
+    }
+    if sends && mood == Mood::CutsAfter {
+        return Ok(());
+    }
+    let end = out
+        .stdout
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .unwrap_or(out.stdout.len());
+    let head = String::from_utf8_lossy(&out.stdout[..end]).into_owned();
+    let body = out.stdout.get(end + 4..).unwrap_or_default();
+    let status = head
+        .lines()
+        .find_map(|l| l.strip_prefix("Status: "))
+        .unwrap_or("200 OK");
+    write!(stream, "HTTP/1.1 {status}\r\n")?;
+    for line in head.lines().filter(|l| !l.starts_with("Status: ")) {
+        write!(stream, "{line}\r\n")?;
+    }
+    write!(
+        stream,
+        "Content-Length: {}\r\nConnection: close\r\n\r\n",
+        body.len()
+    )?;
+    stream.write_all(body)
+}

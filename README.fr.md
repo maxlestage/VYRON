@@ -13,7 +13,7 @@
 - **Des outils qui lisent votre projet** : sa santé dès l'accueil et jour après jour, ses points chauds, qui sait quoi, les dépendances, les bases de données, la sécurité. [Comprendre un projet](docs/guides/fr/understand-a-project.md)
 - **Un éditeur bien à lui**, rapide sur les gros fichiers : plusieurs curseurs, repliage, vue divisée, 70 langages colorés, 35 thèmes. [Éditer le code](docs/guides/fr/edit.md)
 - **Des serveurs de langage et un débogueur** pour une soixantaine de langages, installés quand vous le demandez. [Langages](docs/guides/fr/languages.md), [lancer et déboguer](docs/guides/fr/run-and-debug.md)
-- **Git dans l'éditeur** : les modifications dans la marge, une seule modification indexée, l'historique, le rebase, les conflits. [Git](docs/guides/fr/git.md)
+- **Git dans l'éditeur** : les modifications dans la marge, une seule modification indexée, l'historique, le rebase, les conflits. Un projet en ligne s'ouvre par son adresse et se publie sans le cloner. [Git](docs/guides/fr/git.md)
 - **L'IA de votre choix**, gratuite, locale ou payante, et un agent qui prouve ses corrections par les tests. [IA](docs/guides/fr/ai.md)
 - **De l'aide partout** : `F1` ouvre le guide intégré à VYRON, en français, en anglais ou en espagnol.
 

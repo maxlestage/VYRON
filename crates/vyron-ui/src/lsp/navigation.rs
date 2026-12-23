@@ -504,7 +504,7 @@ pub(super) fn peek_card(
                             .strong()
                             .color(colors.text),
                     )
-                    .on_hover_text(peek.path.display().to_string());
+                    .on_hover_text(wb.shown_path(&peek.path));
                     if peek.others > 0 {
                         ui.label(
                             RichText::new(fill(t.peek_others, &[&peek.others]))
