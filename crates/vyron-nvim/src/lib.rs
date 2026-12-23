@@ -417,6 +417,8 @@ pub struct Neovim {
     error: Option<String>,
     current: Option<PathBuf>,
     exited: bool,
+    /// Asked to quit, and it did not say that it stays.
+    leaving: bool,
     size: (usize, usize),
     focused: Option<bool>,
 }
@@ -550,7 +552,7 @@ impl Neovim {
             client.notify("nvim_set_var", vec!["neovide".into(), true.into()]);
         }
         // Before 0.11, `rpcnotify(0, …)` only reaches the channels that subscribed.
-        for event in ["vyron_var", "vyron_vars", "vyron_buf"] {
+        for event in ["vyron_var", "vyron_vars", "vyron_buf", "vyron_stays"] {
             client.notify("nvim_subscribe", vec![event.into()]);
         }
         client.notify("nvim_exec_lua", vec![WATCH.into(), Value::Array(vec![])]);
@@ -623,6 +625,7 @@ impl Neovim {
             error: None,
             current: None,
             exited: false,
+            leaving: false,
             size: (cols, rows),
             focused: None,
         })
@@ -652,6 +655,9 @@ impl Neovim {
                             .and_then(Value::as_str)
                             .filter(|p| !p.is_empty())
                             .map(PathBuf::from);
+                        changed = true;
+                    } else if method == "vyron_stays" {
+                        self.leaving = false;
                         changed = true;
                     } else if method == "neovide.quit" {
                         self.requests.push(WindowRequest::Quit);
@@ -897,13 +903,28 @@ impl Neovim {
     /// what to do with the buffers that are not saved.
     /// Connected to a Neovim running elsewhere, VYRON lets go of it, as
     /// Neovide does: it keeps running.
+    ///
+    /// Until it is answered, [`Neovim::leaving`] is true, and asking again
+    /// does nothing: the keys would answer the question on screen.
     pub fn quit(&mut self) {
         if self.child.is_none() {
             self.client.notify("nvim_ui_detach", vec![]);
             self.exited = true;
-        } else {
-            self.input("<C-\\><C-n>:confirm qa<CR>");
+        } else if !self.leaving {
+            self.leaving = true;
+            // What follows the question runs only if the person cancels:
+            // nothing else tells that Neovim stays.
+            self.input(
+                "<C-\\><C-n><Cmd>lua pcall(vim.cmd, 'confirm qa') \
+                 vim.rpcnotify(0, 'vyron_stays')<CR>",
+            );
         }
+    }
+
+    /// Whether Neovim was asked to quit, and did not say yet that it stays:
+    /// its question may be on screen.
+    pub fn leaving(&self) -> bool {
+        self.leaving
     }
 }
 

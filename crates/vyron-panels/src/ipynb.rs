@@ -586,11 +586,7 @@ impl Kernel {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x0800_0000);
-        }
+        vyron_core::process::no_window(&mut command);
         let mut child = command.spawn().map_err(|e| e.to_string())?;
         let stdin = child.stdin.take().ok_or("stdin")?;
         let stdout = child.stdout.take().ok_or("stdout")?;

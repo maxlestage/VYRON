@@ -451,6 +451,11 @@ fn a_program_is_replaced_and_an_installer_is_saved() {
         let mode = std::fs::metadata(&program).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o755);
     }
+    // On Windows, the old one waits there until the new one starts.
+    if cfg!(windows) {
+        assert_eq!(std::fs::read(old_program(&program)).unwrap(), b"old");
+        settle_old(&program);
+    }
     // Nothing left beside it.
     let mut names: Vec<String> = std::fs::read_dir(&dir)
         .unwrap()
@@ -508,6 +513,169 @@ fn a_program_is_replaced_and_an_installer_is_saved() {
         )
         .is_err()
     );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A folder of its own for a test, empty.
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("vyron-update-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// The files of a folder and what they hold, by name.
+fn files_of(dir: &Path) -> Vec<(String, String)> {
+    let mut files: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| {
+            let path = e.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            (name, std::fs::read_to_string(path).unwrap())
+        })
+        .collect();
+    files.sort();
+    files
+}
+
+fn held(files: &[(&str, &str)]) -> Vec<(String, String)> {
+    let owned = |(name, text): &(&str, &str)| ((*name).to_owned(), (*text).to_owned());
+    files.iter().map(owned).collect()
+}
+
+/// The exchange as Windows needs it, on any system, where each renaming
+/// whose number (from 0) is in `broken` fails, as when an antivirus holds
+/// the file.
+fn exchange_with(dir: &Path, broken: &[usize]) -> Result<(), UpdateError> {
+    let target = dir.join("vyron.exe");
+    std::fs::write(&target, "before").unwrap();
+    let fresh = write_fresh(dir, "vyron.exe", b"after").unwrap();
+    let step = std::cell::Cell::new(0);
+    exchange(&fresh, &target, Some(&old_program(&target)), &|from, to| {
+        let n = step.replace(step.get() + 1);
+        if broken.contains(&n) {
+            return Err(std::io::Error::other(format!("step {n} is refused")));
+        }
+        std::fs::rename(from, to)
+    })
+}
+
+#[test]
+fn a_program_that_runs_is_exchanged_and_the_old_one_waits() {
+    let dir = folder("exchange");
+    // Even with the old program of an update before still there.
+    std::fs::write(dir.join("vyron.old.exe"), "older").unwrap();
+    exchange_with(&dir, &[]).unwrap();
+    let wanted = held(&[("vyron.exe", "after"), ("vyron.old.exe", "before")]);
+    assert_eq!(files_of(&dir), wanted);
+    // The new one starts: the old one goes.
+    settle_old(&dir.join("vyron.exe"));
+    assert_eq!(files_of(&dir), held(&[("vyron.exe", "after")]));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_update_that_fails_leaves_the_program_at_its_place() {
+    let dir = folder("back");
+    for step in [0, 1] {
+        assert_eq!(
+            exchange_with(&dir, &[step]),
+            Err(UpdateError::Install(format!("step {step} is refused")))
+        );
+        // The program is there, and nothing else is left.
+        assert_eq!(files_of(&dir), held(&[("vyron.exe", "before")]));
+    }
+    // Where the program can be replaced at once, too.
+    let target = dir.join("vyron.exe");
+    let fresh = write_fresh(&dir, "vyron.exe", b"after").unwrap();
+    let refused = |_: &Path, _: &Path| Err(std::io::Error::other("refused"));
+    assert!(exchange(&fresh, &target, None, &refused).is_err());
+    assert_eq!(files_of(&dir), held(&[("vyron.exe", "before")]));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_program_that_cannot_come_back_is_said_where_and_repairs_itself() {
+    let dir = folder("moved");
+    let old = dir.join("vyron.old.exe");
+    let error = exchange_with(&dir, &[1, 2]).unwrap_err();
+    assert_eq!(
+        error,
+        UpdateError::Moved {
+            why: "step 1 is refused".into(),
+            program: old.clone(),
+        }
+    );
+    assert!(error.to_string().contains(&old.display().to_string()));
+    assert_eq!(files_of(&dir), held(&[("vyron.old.exe", "before")]));
+    // An update that starts from there never removes the only program, and
+    // while it fails, still says where that one is.
+    let target = dir.join("vyron.exe");
+    let fresh = write_fresh(&dir, "vyron.exe", b"after").unwrap();
+    let refused = |_: &Path, _: &Path| Err(std::io::Error::other("still held"));
+    assert_eq!(
+        exchange(&fresh, &target, Some(&old), &refused),
+        Err(UpdateError::Moved {
+            why: "still held".into(),
+            program: old.clone(),
+        })
+    );
+    assert_eq!(files_of(&dir), held(&[("vyron.old.exe", "before")]));
+    // Opened from there, it takes its name back, and is updated at it.
+    settle_old(&old);
+    assert_eq!(files_of(&dir), held(&[("vyron.exe", "before")]));
+    assert_eq!(place_now(old), target);
+    assert_eq!(place_now(target.clone()), target);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_second_try_repairs_a_program_that_could_not_come_back() {
+    let dir = folder("again");
+    let old = dir.join("vyron.old.exe");
+    assert!(exchange_with(&dir, &[1, 2]).is_err());
+    assert_eq!(files_of(&dir), held(&[("vyron.old.exe", "before")]));
+    // Nothing is held any more: the same session tries again.
+    let target = dir.join("vyron.exe");
+    let fresh = write_fresh(&dir, "vyron.exe", b"after").unwrap();
+    let rename = |from: &Path, to: &Path| std::fs::rename(from, to);
+    exchange(&fresh, &target, Some(&old), &rename).unwrap();
+    let wanted = held(&[("vyron.exe", "after"), ("vyron.old.exe", "before")]);
+    assert_eq!(files_of(&dir), wanted);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_old_program_opened_beside_the_new_one_changes_nothing() {
+    let dir = folder("both");
+    std::fs::write(dir.join("vyron.exe"), "after").unwrap();
+    std::fs::write(dir.join("vyron.old.exe"), "before").unwrap();
+    let old = dir.join("vyron.old.exe");
+    settle_old(&old);
+    assert_eq!(files_of(&dir).len(), 2);
+    assert_eq!(place_now(old.clone()), old);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_update_never_finished_is_removed_later() {
+    let dir = folder("unfinished");
+    let program = dir.join("vyron");
+    std::fs::write(&program, "before").unwrap();
+    write_fresh(&dir, "vyron", b"aft").unwrap();
+    // Not ours, whatever they look like.
+    std::fs::write(dir.join(".vyron.notes.new"), "kept").unwrap();
+    std::fs::write(dir.join(".other.0123456789abcdef01234567.new"), "kept").unwrap();
+    // Just written: another VYRON may still be at it.
+    remove_unfinished(&program, LEFT_FOR);
+    assert_eq!(files_of(&dir).len(), 4);
+    remove_unfinished(&program, Duration::ZERO);
+    let wanted = [
+        (".other.0123456789abcdef01234567.new", "kept"),
+        (".vyron.notes.new", "kept"),
+        ("vyron", "before"),
+    ];
+    assert_eq!(files_of(&dir), held(&wanted));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use vyron_core::Language;
-use vyron_core::process::{kill_tree, which};
+use vyron_core::process::{kill_tree, no_window, which};
 
 /// A way to run a snippet: a program and its arguments, where `{file}` is
 /// the snippet and `{bin}` the program it is compiled to.
@@ -271,6 +271,7 @@ fn run_command(
         .stderr(Stdio::piped());
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
+    no_window(&mut command);
     let start = Instant::now();
     let mut child = match command.spawn() {
         Ok(c) => c,

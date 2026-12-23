@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// The releases of VYRON, newest first.
 pub const RELEASES_URL: &str = "https://api.github.com/repos/maxlestage/VYRON/releases?per_page=30";
@@ -180,6 +181,14 @@ pub enum UpdateError {
     Tampered(String),
     /// The update could not be put in place: why.
     Install(String),
+    /// The update could not be put in place, and the program that was moved
+    /// aside for it could not come back.
+    Moved {
+        /// Why the update could not be put in place.
+        why: String,
+        /// Where the program is now.
+        program: PathBuf,
+    },
     /// The manifest of the newest release is too old to be believed:
     /// which release.
     Expired(String),
@@ -199,6 +208,9 @@ impl fmt::Display for UpdateError {
             UpdateError::TooBig(name) => write!(f, "{name}: too big"),
             UpdateError::Tampered(name) => write!(f, "{name}: not the file of the manifest"),
             UpdateError::Install(why) => write!(f, "install: {why}"),
+            UpdateError::Moved { why, program } => {
+                write!(f, "install: {why}; VYRON is now {}", program.display())
+            }
             UpdateError::Expired(tag) => write!(f, "{tag}: its manifest expired"),
         }
     }
@@ -378,7 +390,7 @@ pub enum Install {
 impl Install {
     /// How the VYRON that runs was installed.
     pub fn here() -> Install {
-        let exe = std::env::current_exe().unwrap_or_default();
+        let exe = place_now(std::env::current_exe().unwrap_or_default());
         let program_files = ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
             .iter()
             .filter_map(std::env::var_os)
@@ -453,7 +465,8 @@ pub enum Applied {
 
 /// Puts a downloaded update in place: the program replaced (the old one
 /// keeps running until VYRON starts again), or the installer saved in
-/// `downloads`.
+/// `downloads`. After an error, the program is still at its place, but for
+/// [`UpdateError::Moved`].
 pub fn apply(
     install: &Install,
     file: &File,
@@ -475,17 +488,12 @@ pub fn apply(
                 let _ = std::fs::remove_file(&fresh);
                 return Err(fail(e));
             }
-            if cfg!(windows) {
-                // A program that runs cannot be replaced on Windows, but it
-                // can be renamed: the old one goes when VYRON starts again.
-                let old = old_program(target);
-                let _ = std::fs::remove_file(&old);
-                std::fs::rename(target, &old).map_err(fail)?;
-            }
-            if let Err(e) = std::fs::rename(&fresh, target) {
-                let _ = std::fs::remove_file(&fresh);
-                return Err(fail(e));
-            }
+            // A program that runs cannot be replaced on Windows, but it can
+            // be renamed: the old one goes when VYRON starts again.
+            let old = cfg!(windows).then(|| old_program(target));
+            exchange(&fresh, target, old.as_deref(), &|from, to| {
+                std::fs::rename(from, to)
+            })?;
             Ok(Applied::Restart(target.clone()))
         }
         Install::Installer(_) => {
@@ -504,6 +512,50 @@ pub fn apply(
     }
 }
 
+/// Puts `fresh` at the place of the program `target`, which is first moved
+/// to `old` where a program that runs cannot be replaced. If a step fails,
+/// the program comes back to its place, and `fresh` is removed. The steps
+/// go through `rename`: the tests make any of them fail, on any system.
+///
+/// After [`UpdateError::Moved`] the only program left is `old`: the next
+/// try does not touch it, and puts `fresh` at the empty place.
+fn exchange(
+    fresh: &Path,
+    target: &Path,
+    old: Option<&Path>,
+    rename: &dyn Fn(&Path, &Path) -> std::io::Result<()>,
+) -> Result<(), UpdateError> {
+    let fail = |e: std::io::Error| UpdateError::Install(e.to_string());
+    let put = || {
+        let Some(old) = old else {
+            return rename(fresh, target).map_err(fail);
+        };
+        let moved = |why: std::io::Error| UpdateError::Moved {
+            why: why.to_string(),
+            program: old.to_path_buf(),
+        };
+        if !target.exists() && old.exists() {
+            return rename(fresh, target).map_err(moved);
+        }
+        // It takes the place of the one of an update before, never removed
+        // first: it could be the only program left.
+        rename(target, old).map_err(fail)?;
+        let Err(why) = rename(fresh, target) else {
+            return Ok(());
+        };
+        // Better the version before than none.
+        match rename(old, target) {
+            Ok(()) => Err(fail(why)),
+            Err(_) => Err(moved(why)),
+        }
+    };
+    let done = put();
+    if done.is_err() {
+        let _ = std::fs::remove_file(fresh);
+    }
+    done
+}
+
 /// Writes `bytes` in a new file of `folder`, of a name no one can guess,
 /// made by this call alone (never a file or a link already there), and on
 /// the disk before it is renamed: only the owner can touch it meanwhile.
@@ -515,7 +567,7 @@ fn write_fresh(folder: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathB
         .fill(&mut random)
         .map_err(|_| std::io::Error::other("no randomness"))?;
     let tag: String = random.iter().map(|b| format!("{b:02x}")).collect();
-    let fresh = folder.join(format!(".{name}.{tag}.new"));
+    let fresh = folder.join(format!(".{name}.{tag}{FRESH_END}"));
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -533,18 +585,92 @@ fn write_fresh(folder: &Path, name: &str, bytes: &[u8]) -> std::io::Result<PathB
     Ok(fresh)
 }
 
+/// How the name of a file being written ends.
+const FRESH_END: &str = ".new";
+
+/// How old a file being written is when nothing writes it any more.
+const LEFT_FOR: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// How the name of a program replaced on Windows ends.
+const OLD_END: &str = ".old.exe";
+
 /// Where the program replaced on Windows waits to be removed.
 pub fn old_program(target: &Path) -> PathBuf {
     target.with_extension("old.exe")
 }
 
-/// Removes what an update left behind: the old program on Windows. Called
-/// when VYRON starts.
+/// The place an old program had: `vyron.exe` for `vyron.old.exe`, none for
+/// a program that is not an old one.
+fn place_of(old: &Path) -> Option<PathBuf> {
+    let name = old.file_name()?.to_str()?;
+    let stem = name.strip_suffix(OLD_END).filter(|s| !s.is_empty())?;
+    Some(old.with_file_name(format!("{stem}.exe")))
+}
+
+/// Where the program that runs is now: started as an old one, it may have
+/// been put back to its place since, and the system still says the name it
+/// had.
+fn place_now(exe: PathBuf) -> PathBuf {
+    match place_of(&exe) {
+        Some(place) if !exe.exists() && place.exists() => place,
+        _ => exe,
+    }
+}
+
+/// Repairs and removes what an update left behind. Called when VYRON
+/// starts, before [`Install::here`].
 pub fn clean_after_update() {
     if cfg!(windows)
         && let Ok(exe) = std::env::current_exe()
     {
-        let _ = std::fs::remove_file(old_program(&exe));
+        settle_old(&exe);
+    }
+    if let Install::Program(program) | Install::AppImage(program) = Install::here() {
+        remove_unfinished(&program, LEFT_FOR);
+    }
+}
+
+/// The old program, once VYRON runs from `exe`. Normally `exe` is the new
+/// one: the old one is removed. But an update cut short (the computer
+/// stopped, or see [`UpdateError::Moved`]) leaves the old one alone, opened
+/// by hand: it takes its name back, and the shortcuts work again.
+fn settle_old(exe: &Path) {
+    match place_of(exe) {
+        Some(place) if !place.exists() => {
+            let _ = std::fs::rename(exe, place);
+        }
+        // Both are there: the person opened the old one on purpose.
+        Some(_) => {}
+        None => {
+            let _ = std::fs::remove_file(old_program(exe));
+        }
+    }
+}
+
+/// Removes the updates of `program` never finished (VYRON closed while it
+/// wrote one), of `age` at least: another VYRON may be writing a newer one.
+fn remove_unfinished(program: &Path, age: Duration) {
+    let (Some(folder), Some(name)) = (program.parent(), program.file_name()) else {
+        return;
+    };
+    let start = format!(".{}.", name.to_string_lossy());
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.filter_map(Result::ok) {
+        // Exactly the names of `write_fresh`: any other file is not ours.
+        let ours = entry.file_name().to_str().is_some_and(|n| {
+            n.strip_prefix(&start)
+                .and_then(|n| n.strip_suffix(FRESH_END))
+                .is_some_and(|t| t.len() == 24 && t.bytes().all(|b| b.is_ascii_hexdigit()))
+        });
+        let left = || {
+            let written = entry.metadata().and_then(|m| m.modified()).ok()?;
+            Some(written.elapsed().ok()? >= age)
+        };
+        if ours && left() == Some(true) {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
 }
 
@@ -569,7 +695,8 @@ fn safe_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '~' | '+'))
 }
 
-/// Opens an installer with the program the system gives it: the `.dmg`
+/// Opens an installer with the program the system gives it, which shows its
+/// own window: the `.dmg`
 /// in the Finder, the `.msi` with Windows Installer, the `.deb` or `.rpm`
 /// with the software center.
 pub fn open_with_system(path: &Path) -> std::io::Result<()> {

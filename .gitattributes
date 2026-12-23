@@ -1,0 +1,4 @@
+# Every file is the same on every system, to the byte: Git for Windows would
+# otherwise turn the ends of lines into its own, and what reads the files of
+# the repository (tests, texts, extensions signed by their bytes) would differ.
+* -text

@@ -147,6 +147,21 @@ fn a_real_neovim_with_a_configuration_written_for_neovide() {
     wait(&mut nvim, "the question", |n| {
         n.screen().text().contains("Save changes")
     });
+    assert!(nvim.leaving());
+    // Asked again meanwhile, the question is not answered by itself.
+    nvim.quit();
+    wait(&mut nvim, "the whole question", |n| {
+        n.screen().text().trim_end().ends_with("(C)ancel:")
+    });
+    // Cancelled: it says that it stays, and takes keys as before.
+    nvim.input("C");
+    wait(&mut nvim, "Neovim stays", |n| !n.leaving());
+    assert!(!nvim.exited());
+    assert_eq!(nvim.lua("return vim.fn.mode()"), Ok("n".into()));
+    nvim.quit();
+    wait(&mut nvim, "the question again", |n| {
+        n.screen().text().contains("Save changes")
+    });
     // Do not save, neither the file nor the new buffer: one question each.
     let start = Instant::now();
     let mut answered = 0;

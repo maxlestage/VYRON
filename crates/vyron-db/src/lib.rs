@@ -652,6 +652,19 @@ pub fn one_condition(filter: &str) -> bool {
     statements(&format!("{filter}\n1")).len() < 2
 }
 
+/// A filter that leaves alone what is written after it: SQLite lets a
+/// `/* …` without its end go on to the end of the query, page limit
+/// included.
+fn ended(filter: &str) -> String {
+    let filter = filter.trim();
+    let ends = |end: &str| statements(&format!("{filter}{end}\n;1")).len() > 1;
+    if !ends("") && ends(" */") {
+        format!("{filter} */")
+    } else {
+        filter.to_owned()
+    }
+}
+
 /// The query of a page of a table.
 pub fn page_sql(
     table: &str,
@@ -662,7 +675,12 @@ pub fn page_sql(
 ) -> String {
     let mut sql = format!("SELECT * FROM {}", ident(table));
     if !filter.trim().is_empty() {
-        sql.push_str(&format!(" WHERE {}", filter.trim()));
+        sql.push_str(&format!(" WHERE {}", ended(filter)));
+        // On a line of its own, what follows is not in the comment the
+        // filter may end with (`#` in MySQL).
+        if filter.contains("--") || filter.contains('#') {
+            sql.push('\n');
+        }
     }
     if let Some((column, up)) = order {
         sql.push_str(&format!(
@@ -685,7 +703,7 @@ pub fn count_sql(table: &str, filter: &str) -> String {
     format!(
         "SELECT count(*) FROM (SELECT 1 FROM {} WHERE {}\nLIMIT {}) AS matching",
         ident(table),
-        filter.trim(),
+        ended(filter),
         COUNTED + 1
     )
 }
@@ -1983,6 +2001,31 @@ mod tests {
         }
         assert_eq!(risk("ANALYZE TABLE t"), Some(Risk::Writes));
         assert_eq!(risk("ANALYZE"), Some(Risk::Writes));
+    }
+
+    #[test]
+    fn the_limit_of_a_page_is_not_in_the_comment_of_its_filter() {
+        let order = Some(("name", true));
+        for filter in [
+            "age > 3",
+            "age > 3 -- all",
+            "age > 3 # all",
+            "age > 3 /* all */",
+            "age > 3 /* all",
+            "name = '/* no' -- all",
+            "name = '-- no'",
+        ] {
+            let sql = page_sql("users", filter, order, 0, 100);
+            let last = sql.lines().last().unwrap_or_default();
+            assert!(last.ends_with(" ORDER BY \"name\" ASC LIMIT 100 OFFSET 0"));
+            let before = last.trim_end_matches(" ORDER BY \"name\" ASC LIMIT 100 OFFSET 0");
+            assert!(!before.contains("-- all") && !before.contains('#'), "{sql}");
+            // The condition is cut nowhere.
+            assert!(sql.contains(filter), "{sql}");
+        }
+        assert!(page_sql("users", "age > 3 /* all", order, 0, 100).contains("/* all */"));
+        // What is in quotes is not a comment.
+        assert!(!page_sql("users", "name = '/* no'", None, 0, 100).contains("*/"));
     }
 
     #[test]

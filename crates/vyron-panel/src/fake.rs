@@ -38,8 +38,8 @@ pub struct Fake {
     pub kept: Option<PathBuf>,
     /// Whether the project is looked for in Git.
     pub git: bool,
-    /// Whether the project is not trusted: nothing it holds may run.
-    pub untrusted: bool,
+    /// The folders the person has not trusted: nothing runs in them.
+    pub held: Vec<PathBuf>,
 }
 
 impl Fake {
@@ -167,10 +167,14 @@ impl Host for Fake {
     }
     fn reload_from_disk(&mut self, _: &Path) {}
     fn refresh_explorer(&mut self) {}
-    fn may_run(&self, _: &Path) -> bool {
-        !self.untrusted
+    fn may_run(&mut self, place: &Path) -> bool {
+        let held = self.held.iter().any(|f| place.starts_with(f));
+        if held {
+            let text = self.strings().trust_first.to_owned();
+            self.say(Level::Warn, text);
+        }
+        !held
     }
-
     fn run_in_terminal(&mut self, title: String, command: String) {
         self.terminal.push((title, command));
     }

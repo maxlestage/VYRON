@@ -5,7 +5,9 @@
 //! - one that keeps its own copy of the documents: whatever the changes,
 //!   its copy is the text of the editor, and only what changed is sent;
 //! - one that colors the names and gives hints: on a big file, it is asked
-//!   about the lines shown only, its answer read whole otherwise.
+//!   about the lines shown only, its answer read whole otherwise;
+//! - one that still reads the project when it is asked the symbols: asked
+//!   again, they come without a key pressed.
 //!
 //! This test program is also the server (see `fake`): it runs without the
 //! test harness, so that what it writes is only the protocol.
@@ -490,9 +492,24 @@ fn a_lens_not_resolved_yet_is_asked_again() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The symbols of a file, asked while the server still reads the project:
+/// refused, then none. The breadcrumbs end with the symbol of the caret all
+/// the same, without waiting for the next change of the text.
+fn the_symbol_of_the_caret_comes_once_the_server_has_read_the_project() {
+    let (dir, mut h) = mirrored_with("preparing", "preparing", 3);
+    let start = Instant::now();
+    while h.query_by_label("nora").is_none() {
+        assert!(start.elapsed() < Duration::from_secs(20), "no symbol");
+        h.step();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(h.state().active_document().unwrap().buffer.version(), 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 9] = [
+    let tests: [(&str, fn()); 10] = [
         (
             "a_version_of_rust_without_its_server_is_told_and_offered",
             a_version_of_rust_without_its_server_is_told_and_offered,
@@ -525,6 +542,10 @@ fn main() {
         (
             "a_lens_not_resolved_yet_is_asked_again",
             a_lens_not_resolved_yet_is_asked_again,
+        ),
+        (
+            "the_symbol_of_the_caret_comes_once_the_server_has_read_the_project",
+            the_symbol_of_the_caret_comes_once_the_server_has_read_the_project,
         ),
     ];
     // A name given on the command line runs only the tests that contain it.

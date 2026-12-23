@@ -10,17 +10,25 @@ name: CI
 # VYRON is also built for Linux (x86_64, ARM), Windows and macOS: the programs and their
 # installers (.deb, .rpm, AppImage, .dmg, .msi) are attached to the run (Artifacts);
 # for a tag vX.Y.Z (scripts/release.sh), to a GitHub release as well.
+# Every day, the dependencies alone are checked again (the deny job): a flaw
+# can be published while nobody pushes.
 
 on:
   push:
   pull_request:
   workflow_dispatch:
+  # For the deny job only: every other job keeps out of it, which
+  # crates/vyron-core/tests/ci.rs checks.
+  schedule:
+    - cron: "23 4 * * *"
 
 permissions:
   contents: read
 
+# The check of the day has a group of its own: it runs on master, and must
+# not cancel what a push started there.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}${{ github.event_name == 'schedule' && '-daily' || '' }}
   cancel-in-progress: true
 
 env:
@@ -30,6 +38,7 @@ env:
 jobs:
   test:
     name: Site
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -73,6 +82,7 @@ jobs:
 
   rust:
     name: Software
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -145,7 +155,7 @@ jobs:
   build:
     name: Build ${{ matrix.name }}
     needs: rust
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.event_name != 'schedule'
     strategy:
       fail-fast: false
       matrix:
@@ -295,11 +305,17 @@ jobs:
           archive: false
           retention-days: 30
       # How a program is started, stopped with all it started, and given its
-      # paths differs on each system: tried on those the other tests do not
-      # run on. Last: the packages are already kept.
-      - name: Agents start and stop on this system
+      # paths, and how VYRON replaces itself, differ on each system: tried on
+      # those the other tests do not run on. Only the crates that do so and
+      # are quick to build: the window is not one. Last: the packages are
+      # already kept. A test that hangs does not hold the machine for hours.
+      - name: Programs, files and updates work on this system
         if: matrix.name == 'windows-x86_64' || matrix.name == 'macos'
-        run: cargo test --locked -p vyron-acp
+        timeout-minutes: 25
+        env:
+          # Nobody debugs there: less to build, to link and to keep.
+          CARGO_PROFILE_DEV_DEBUG: 0
+        run: cargo test --locked --no-fail-fast -p vyron-core -p vyron-filesystem -p vyron-deps -p vyron-lsp -p vyron-dap -p vyron-nvim -p vyron-acp -p vyron-agent -p vyron-forge -p vyron-update
 
   # The installer of Windows is made on Linux by wixl (msitools), from the
   # program built on Windows, then tried on Windows: installed, found in
@@ -307,7 +323,7 @@ jobs:
   msi:
     name: Installer for Windows
     needs: build
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -359,7 +375,7 @@ jobs:
   size:
     name: Size of the programs
     needs: build
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.build.result != 'skipped' }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'schedule' && needs.build.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -376,7 +392,7 @@ jobs:
   measures:
     name: Measures
     needs: build
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.build.result != 'skipped' }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'schedule' && needs.build.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -510,7 +526,7 @@ jobs:
   publish-measures:
     name: Measures on the site
     needs: [measures, merge]
-    if: ${{ !cancelled() && needs.measures.result == 'success' && (needs.merge.result == 'success' || github.ref == 'refs/heads/master') }}
+    if: ${{ !cancelled() && github.event_name != 'schedule' && needs.measures.result == 'success' && (needs.merge.result == 'success' || github.ref == 'refs/heads/master') }}
     runs-on: ubuntu-latest
     permissions:
       actions: write

@@ -447,9 +447,16 @@ pub fn audit_tab(
         }
         ui.vertical(|ui| {
             ui.label(
-                RichText::new(fill(t.db_audit_read, &[&audit.tables, &audit.rows]))
-                    .size(11.5)
-                    .color(colors.text_muted),
+                RichText::new(fill(
+                    if audit.tables == 1 {
+                        t.db_audit_read_one
+                    } else {
+                        t.db_audit_read
+                    },
+                    &[&audit.tables, &audit.rows],
+                ))
+                .size(11.5)
+                .color(colors.text_muted),
             );
             ui.horizontal(|ui| {
                 if ui

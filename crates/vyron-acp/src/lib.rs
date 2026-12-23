@@ -352,11 +352,7 @@ fn command(launch: &Launch) -> std::io::Result<Command> {
         // At the head of a group of its own: all of it can be stopped.
         command.process_group(0);
     }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // No console window.
-    }
+    vyron_core::process::no_window(&mut command);
     Ok(command)
 }
 

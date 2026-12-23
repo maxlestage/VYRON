@@ -15,8 +15,13 @@ use vyron_nvim::NeovideConfig;
 pub(crate) struct NvimState {
     /// The running Neovim and its view.
     pub(crate) view: Option<NvimView>,
-    /// Starts once the window is up.
+    /// Starts once the window is up, and nothing makes it wait.
     pending: bool,
+    /// Running, but the editor is VYRON's: a folder not trusted was opened.
+    /// It comes back once nothing makes it wait.
+    aside: bool,
+    /// What it was last said to wait for.
+    said: Option<Wait>,
     /// Its version was told.
     announced: bool,
     /// The file of its current buffer, as the explorer shows it.
@@ -33,6 +38,18 @@ pub(crate) struct NvimState {
     pub(crate) font_size: f32,
     /// The `'background'` last given to Neovim, for `neovide_theme`.
     theme: Option<&'static str>,
+}
+
+/// What Neovim waits for before it takes the place of VYRON's editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wait {
+    /// The folder open is not trusted.
+    Trust,
+    /// Documents have changes not saved: Neovim reads the files from the
+    /// disk, so what was typed would be out of sight.
+    Unsaved,
+    /// Such documents are still being read, at launch.
+    Restoring,
 }
 
 /// The clipboard of the computer, for the plugins; in memory when there is
@@ -81,9 +98,87 @@ impl Workbench {
         }
     }
 
-    /// Whether the editor is a real Neovim.
+    /// Whether the editor is a real Neovim. In a folder not trusted it is
+    /// VYRON's own: the plugins of Neovim start Git and the language
+    /// servers in the folder of what they open. A Neovim already running
+    /// is set aside, and comes back with the next folder trusted; only the
+    /// question it asks before it exits is shown meanwhile.
     pub fn neovim_running(&self) -> bool {
-        self.app.nvim.view.is_some()
+        let nvim = &self.app.nvim;
+        nvim.view
+            .as_ref()
+            .is_some_and(|view| !nvim.aside || view.nvim.leaving())
+    }
+
+    /// Sets Neovim aside: a folder not trusted opens.
+    pub(crate) fn nvim_set_aside(&mut self) {
+        self.app.nvim.aside = self.app.nvim.view.is_some();
+    }
+
+    /// What Neovim must wait for, if anything.
+    fn nvim_wait(&self) -> Option<Wait> {
+        let opening = &self.files.opening;
+        if self.app.restricted {
+            Some(Wait::Trust)
+        } else if self.dirty_count() > 0 {
+            Some(Wait::Unsaved)
+        } else if self.guard.unsaved.keys().any(|p| opening.contains(p)) {
+            Some(Wait::Restoring)
+        } else {
+            None
+        }
+    }
+
+    /// Says what Neovim waits for, once.
+    fn nvim_say_wait(&mut self, wait: Wait) {
+        if self.app.nvim.said.replace(wait) == Some(wait) {
+            return;
+        }
+        let t = self.strings();
+        match wait {
+            Wait::Trust => self.say(Level::Warn, t.trust_first.to_owned()),
+            Wait::Unsaved => self.say(Level::Warn, t.nvim_unsaved.to_owned()),
+            Wait::Restoring => {}
+        }
+    }
+
+    /// Starts the Neovim asked for, or brings back the one set aside, once
+    /// nothing makes it wait.
+    pub(crate) fn nvim_settle(&mut self) {
+        // Turned off in the preferences while it waited.
+        self.app.nvim.pending &= self.config.settings.neovim.enabled;
+        let start = self.app.nvim.pending && self.repaint.get().is_some();
+        let back = self.app.nvim.aside && self.app.nvim.view.is_some();
+        if !start && !back {
+            return;
+        }
+        if let Some(wait) = self.nvim_wait() {
+            // Set aside for a folder not trusted: its banner says so.
+            if start || wait != Wait::Trust {
+                self.nvim_say_wait(wait);
+            }
+            return;
+        }
+        self.app.nvim.said = None;
+        self.app.nvim.aside = false;
+        if start {
+            self.start_nvim();
+            return;
+        }
+        if let Some(view) = &mut self.app.nvim.view {
+            view.focused_once = false;
+            // Files it holds were perhaps written here meanwhile.
+            view.nvim.command("checktime");
+        }
+        if let Some(root) = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) {
+            self.nvim_cd(&root);
+        }
+        // On what is shown, unless its folder was refused.
+        if let Some(path) = self.active_document().and_then(|d| d.path.clone())
+            && !self.is_held(&path)
+        {
+            self.nvim_open(&path);
+        }
     }
 
     /// Where Neovim is, if it was found.
@@ -94,12 +189,23 @@ impl Workbench {
     /// Edits with Neovim, or goes back to the editor of VYRON (Neovim asks
     /// about its buffers not saved, then exits).
     pub(crate) fn toggle_neovim(&mut self) {
+        if self.app.nvim.view.is_some() && !self.neovim_running() {
+            // It comes back first; why it cannot is said again. Set aside,
+            // what it asks before it exits would not be seen.
+            self.nvim_settle();
+            if let Some(wait) = self.nvim_wait() {
+                self.app.nvim.said = None;
+                self.nvim_say_wait(wait);
+                return;
+            }
+        }
         if let Some(view) = &mut self.app.nvim.view {
             view.nvim.quit();
             self.change_settings(|s| s.neovim.enabled = false);
         } else {
             self.change_settings(|s| s.neovim.enabled = true);
             self.app.nvim.pending = true;
+            self.app.nvim.said = None;
         }
     }
 
@@ -129,6 +235,7 @@ impl Workbench {
         let files = self
             .active_document()
             .and_then(|d| d.path.clone())
+            .filter(|p| !self.is_held(p))
             .into_iter()
             .collect();
         let repaint = self.repaint.clone();
@@ -172,9 +279,7 @@ impl Workbench {
 
     /// Takes what Neovim sent; notices when it exits.
     pub(crate) fn nvim_poll(&mut self) {
-        if self.app.nvim.pending && self.repaint.get().is_some() {
-            self.start_nvim();
-        }
+        self.nvim_settle();
         let Some(view) = &mut self.app.nvim.view else {
             return;
         };
@@ -185,12 +290,17 @@ impl Workbench {
         let current = view.nvim.current_file().map(Path::to_path_buf);
         if view.nvim.exited() {
             self.app.nvim.view = None;
+            self.app.nvim.aside = false;
             self.app.nvim.fonts = None;
             self.say(Level::Info, self.strings().nvim_exited.to_owned());
             if std::mem::take(&mut self.app.nvim.quit_after) {
                 self.quit();
             }
             return;
+        }
+        if !view.nvim.leaving() {
+            // Its question was cancelled: VYRON stays too.
+            self.app.nvim.quit_after = false;
         }
         for request in requests {
             match request {
@@ -258,8 +368,16 @@ impl Workbench {
         }
     }
 
-    /// Opens a file in Neovim, when it is the editor.
+    /// Opens a file in Neovim, when it is the editor. One of a folder that
+    /// was refused is not opened, and why is said. Set aside, it opens
+    /// nothing, even while its question is shown: VYRON's editor does.
     pub(crate) fn nvim_open(&mut self, path: &Path) -> bool {
+        if self.app.nvim.aside || self.app.nvim.view.is_none() {
+            return false;
+        }
+        if !self.may_run_in(path) {
+            return true;
+        }
         match &mut self.app.nvim.view {
             Some(view) => {
                 view.nvim.open(path);
@@ -270,9 +388,11 @@ impl Workbench {
         }
     }
 
-    /// Follows the folder of the project in Neovim (`:cd`).
+    /// Follows the folder of the project in Neovim (`:cd`), once trusted.
     pub(crate) fn nvim_cd(&self, dir: &Path) {
-        if let Some(view) = &self.app.nvim.view {
+        if !self.app.nvim.aside
+            && let Some(view) = &self.app.nvim.view
+        {
             view.nvim.cd(dir);
         }
     }
@@ -290,6 +410,8 @@ impl Workbench {
         match &mut self.app.nvim.view {
             Some(view) => {
                 view.nvim.quit();
+                // The keys answer its question, even if it was set aside.
+                view.focused_once = false;
                 self.app.nvim.quit_after = true;
                 true
             }
@@ -352,6 +474,9 @@ impl Workbench {
 
     /// The file of the current buffer of Neovim.
     pub(crate) fn nvim_file(&self) -> Option<&Path> {
+        if !self.neovim_running() {
+            return None;
+        }
         self.app.nvim.view.as_ref()?.nvim.current_file()
     }
 }

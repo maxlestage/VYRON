@@ -828,3 +828,69 @@ fn examples_of_the_same_line_share_one_link() {
     expected.push("…".into());
     assert_eq!(links(&stage), expected);
 }
+
+#[test]
+fn a_report_goes_with_the_file_it_is_about() {
+    let dir = folder("stale");
+    let first = write(&dir, "data/first.jsonl", b"{bad\n");
+    let second = write(&dir, "data/second.jsonl", b"{\"text\": \"Nora Petit\"}\n");
+    let state = |loss: &str| format!(r#"{{"log_history": [{{"step": 1, "{loss}": 1.0}}]}}"#);
+    let run = write(&dir, "a/trainer_state.json", state("loss").as_bytes());
+    let other = write(&dir, "b/trainer_state.json", state("eval_loss").as_bytes());
+    let weights = write(&dir, "nora.safetensors", &safetensors());
+    let t = Locale::En.strings();
+    let mut stage = studio(Fake {
+        root: Some(dir.clone()),
+        active: Some(first.clone()),
+        ..Default::default()
+    });
+    let show = |stage: &mut Stage<ModelStudioState>, path: &Path| {
+        stage.host().active = Some(path.to_path_buf());
+        stage.wait(|p| {
+            p.view.show(&mut p.host);
+            true
+        });
+    };
+    let bad = fault_text(t, Fault::Invalid);
+    let told = |file: &str| format!("These results are those of {file}.");
+    stage.assert_shows(&[bad]);
+    stage.assert_hides(&["These results"]);
+    // Another file named in the field: the report before says whose it is.
+    let name = first.display().to_string();
+    stage.write(&name, &second.display().to_string());
+    stage.assert_shows(&[bad, &told("first.jsonl")]);
+    stage.write(&second.display().to_string(), &name);
+    stage.assert_hides(&["These results"]);
+    // Opened again on another file, it is that one that is read.
+    show(&mut stage, &second);
+    stage.assert_hides(&[bad, "These results"]);
+    stage.assert_shows(&[t.ms_examples, t.ms_data_clean]);
+
+    // The curves of a run, the same.
+    show(&mut stage, &run);
+    assert!(
+        stage
+            .view()
+            .run
+            .as_ref()
+            .is_some_and(|r| { r.as_ref().is_ok_and(|r| r.get("loss").is_some()) })
+    );
+    show(&mut stage, &other);
+    assert!(
+        stage
+            .view()
+            .run
+            .as_ref()
+            .is_some_and(|r| { r.as_ref().is_ok_and(|r| r.get("eval_loss").is_some()) })
+    );
+    stage.write(&other.display().to_string(), &run.display().to_string());
+    stage.assert_shows(&[&told("trainer_state.json")]);
+    // And what a file of weights holds.
+    show(&mut stage, &weights);
+    stage.wait(|p| !p.view.reading());
+    stage.assert_hides(&["These results"]);
+    let missing = dir.join("other.safetensors").display().to_string();
+    stage.write(&weights.display().to_string(), &missing);
+    stage.assert_shows(&[&told("nora.safetensors")]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

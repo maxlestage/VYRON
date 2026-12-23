@@ -8,7 +8,9 @@ The welcome screen opens a folder, a file or a new file, and lists the recent fo
 
 The next launch picks up where you left off: the folder, its tabs, each caret, the split editor and the terminals. *Pick up where you left off*, in the preferences, turns it off.
 
-A folder never opened in VYRON opens in **restricted mode**: you read and edit its files, but nothing it holds runs (not Git, not the language servers, not its tasks, not the debugger), since a booby-trapped repository can start a program as soon as its status is read. The banner of the explorer says so; *Trust This Folder* starts everything and remembers it, for the folder and what it holds. The folders opened before this version stay trusted.
+A folder never opened in VYRON opens in **restricted mode**: you read and edit its files, but nothing it holds runs (not Git, not the language servers, not its tasks, its tests, its builds or its notebooks, not the debugger, not Neovim), since a booby-trapped repository can start a program as soon as its status is read.
+
+Test Radar, Build Flow, the Performance Observatory, the Code Playground, the live preview and the studios wait too, and say so. The terminal stays yours: what you type in it runs. The banner of the explorer says so; *Trust This Folder* starts everything and remembers it, for the folder and what it holds. The folders opened before this version stay trusted.
 
 ## Three keys to remember
 

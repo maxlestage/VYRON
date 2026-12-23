@@ -61,6 +61,10 @@ impl Workbench {
                 return;
             }
         };
+        // The scripts of its pages would run in the browser.
+        if !self.may_run_in(&root) {
+            return;
+        }
         // The one running is kept when it already serves this page.
         let keep = self.files.live.as_ref().is_some_and(|l| match &file {
             Some(f) => l.server.serves(f),

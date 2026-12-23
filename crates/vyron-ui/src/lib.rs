@@ -135,6 +135,7 @@ pub use vyron_tools::threat_model;
 pub use vyron_tools::timeline;
 mod toggle_value;
 pub mod tours;
+mod trust;
 pub use vyron_tools::unicode_guard;
 pub mod updates;
 pub mod view;

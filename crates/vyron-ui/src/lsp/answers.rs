@@ -262,12 +262,15 @@ impl Workbench {
                 return self.lsp_symbol_marks_answered(doc, version, caret, enc, &v, ctx);
             }
             Pending::Outline { doc, version } => {
+                let early = self.language.lsp.servers[s].busy().is_some();
                 if let Some(o) = &mut self.language.lsp.outline
                     && o.doc == doc
                     && o.version == version
                 {
                     o.list = Some(Arc::new(proto::symbols(&v)));
                     o.pending = false;
+                    o.early = early;
+                    o.refused = 0;
                     ctx.request_repaint();
                 }
             }

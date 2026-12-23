@@ -130,6 +130,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     }
     crate::lsp::draw(wb, &ctx, t, &colors);
     crate::guide::window(wb, &ctx, t, &colors);
+    message_over_window(wb, &ctx, &colors);
 }
 
 /// The space between two islands.

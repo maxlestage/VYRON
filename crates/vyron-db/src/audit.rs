@@ -155,8 +155,9 @@ impl Audit {
 
     /// The report, as Markdown.
     pub fn markdown(&self, database: &str) -> String {
+        let tables = if self.tables == 1 { "table" } else { "tables" };
         let mut out = format!(
-            "# Database audit — {database}\n\n{} tables, {} rows read (a sample of each table).\n\n| Severity | What | Where | In the sample | Example |\n|---|---|---|---|---|\n",
+            "# Database audit — {database}\n\n{} {tables}, {} rows read (a sample of each table).\n\n| Severity | What | Where | In the sample | Example |\n|---|---|---|---|---|\n",
             self.tables, self.rows
         );
         for i in &self.issues {

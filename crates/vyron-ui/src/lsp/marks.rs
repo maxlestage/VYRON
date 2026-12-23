@@ -156,6 +156,10 @@ impl Workbench {
     /// Runs the command line of a lens once the files are saved: what runs
     /// is what the person sees.
     pub(super) fn lens_start(&mut self, label: String, line: String) {
+        let path = self.active_document().and_then(|d| d.path.clone());
+        if path.is_some_and(|p| !self.may_run_in(&p)) {
+            return;
+        }
         let dirty: Vec<usize> = (0..self.docs.len())
             .filter(|i| self.docs[*i].is_dirty() && self.docs[*i].path.is_some())
             .collect();

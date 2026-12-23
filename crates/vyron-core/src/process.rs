@@ -1,5 +1,5 @@
-//! The programs of the computer: where one is, and how to stop one with
-//! all it started.
+//! The programs of the computer: where one is, how to start one without a
+//! window, and how to stop one with all it started.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -110,6 +110,22 @@ pub fn wide_path() -> Option<std::ffi::OsString> {
     std::env::join_paths(folders).ok()
 }
 
+/// Has a program that works in the background open no window: on Windows,
+/// VYRON has no console to lend, and a program of the command line would
+/// open one of its own, black, over what the person types. What it starts
+/// shares that hidden console. A program with a window still shows it;
+/// elsewhere, this does nothing. It replaces the creation flags already
+/// set: called last, or alone.
+pub fn no_window(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
 /// Stops a program and every program it started.
 pub fn kill_tree(child: &mut std::process::Child) {
     let pid = child.id().to_string();
@@ -121,7 +137,7 @@ pub fn kill_tree(child: &mut std::process::Child) {
             .stderr(Stdio::null())
             .status();
     } else if cfg!(windows) {
-        let _ = Command::new("taskkill")
+        let _ = no_window(&mut Command::new("taskkill"))
             .args(["/T", "/F", "/PID", &pid])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -155,17 +171,81 @@ mod tests {
         assert!(usual_folders().iter().all(|f| wide.contains(f)));
     }
 
-    #[cfg(unix)]
+    // `sh` and the folders of `PATH` of a Unix have no meaning on Windows:
+    // it has its own programs, named without their ending.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_is_found_without_its_ending() {
+        let cmd = find("cmd").expect("cmd is on every Windows");
+        assert!(cmd.is_file() && cmd.is_absolute());
+        assert!(cmd.to_string_lossy().to_lowercase().ends_with("cmd.exe"));
+        assert_eq!(which("cmd.exe").as_deref(), Some(cmd.as_path()));
+        assert_eq!(find("no-such-program-of-nora-petit"), None);
+        assert_eq!(which("no-such-program-of-nora-petit"), None);
+    }
+
+    /// Where VYRON starts a program: each file does it without a black
+    /// window on Windows, or is here with the reason.
+    #[test]
+    fn no_program_of_the_background_opens_a_window() {
+        const SHOWN: [(&str, &str); 2] = [
+            ("vyron-update/src/lib.rs", "the installer has its window"),
+            ("vyron-ui/src/workbench.rs", "the new VYRON has its window"),
+        ];
+        let mut starting = 0;
+        for (path, text) in crate::pattern::tests::every_source() {
+            // The tests of a file start what they want.
+            let mut code = text;
+            if let Some(tests) = code.find("mod tests {") {
+                let end = code[tests..].find("\n}").map_or(code.len(), |n| tests + n);
+                code.replace_range(tests..end, "");
+            }
+            if !code.contains("Command::new(") {
+                continue;
+            }
+            starting += 1;
+            let hidden = code.contains("no_window(") || code.contains("creation_flags(");
+            let shown = SHOWN
+                .iter()
+                .any(|(file, _)| Path::new(&path).ends_with(file));
+            assert!(
+                hidden != shown,
+                "{path}: a program started there needs `no_window`, or a reason in SHOWN"
+            );
+        }
+        assert!(starting >= 10, "only {starting} files start a program");
+    }
+
+    #[test]
+    fn a_program_without_a_window_still_answers() {
+        let mut command = if cfg!(windows) {
+            Command::new("cmd")
+        } else {
+            Command::new("sh")
+        };
+        command.args([if cfg!(windows) { "/C" } else { "-c" }, "echo Nora"]);
+        let out = no_window(&mut command).output().unwrap();
+        assert!(out.status.success());
+        assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "Nora");
+    }
+
     #[test]
     fn a_program_is_stopped_with_what_it_started() {
         use std::io::{BufRead, BufReader, Read};
         // A shell that starts a second program and waits for it, at the
         // head of a group of its own, as the callers start theirs. Both
         // hold the pipe: it ends when the last of them is gone.
-        let mut command = Command::new("sh");
-        command
-            .args(["-c", "sleep 30 & echo started; wait"])
-            .stdout(Stdio::piped());
+        let mut command = if cfg!(windows) {
+            let mut c = Command::new("cmd");
+            c.args(["/C", "echo started& ping -n 30 127.0.0.1"]);
+            c
+        } else {
+            let mut c = Command::new("sh");
+            c.args(["-c", "sleep 30 & echo started; wait"]);
+            c
+        };
+        no_window(&mut command).stdout(Stdio::piped());
+        #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let mut child = command.spawn().unwrap();
         let mut out = BufReader::new(child.stdout.take().unwrap());
@@ -173,6 +253,10 @@ mod tests {
         let mut line = String::new();
         out.read_line(&mut line).unwrap();
         assert_eq!(line.trim(), "started");
+        // `cmd` says so just before.
+        if cfg!(windows) {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
         let start = std::time::Instant::now();
         kill_tree(&mut child);
         // Were the second program still there, the pipe would stay open

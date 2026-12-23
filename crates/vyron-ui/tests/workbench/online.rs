@@ -1101,6 +1101,11 @@ fn what_neovim_has_not_saved_is_saved_or_stops_the_publication() {
     h.state_mut()
         .change_settings(|s| s.neovim.args = vec!["--clean".into(), "-n".into()]);
     h.state_mut().run(CommandId::ToggleNeovim);
+    // Its plugins run what the project holds: it waits for the trust.
+    h.run_steps(5);
+    assert!(h.state().neovim_screen().is_none());
+    assert!(message(&h).contains("not trusted yet"), "{}", message(&h));
+    h.state_mut().run(CommandId::TrustFolder);
     until(&mut h, "Neovim starts", |wb| {
         wb.neovim_screen().is_some_and(|s| s.contains('~'))
     });

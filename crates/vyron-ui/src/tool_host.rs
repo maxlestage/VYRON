@@ -178,8 +178,8 @@ impl Host for Workbench {
         Workbench::refresh_explorer(self);
     }
 
-    fn may_run(&self, folder: &Path) -> bool {
-        Workbench::may_run(self, folder)
+    fn may_run(&mut self, place: &Path) -> bool {
+        self.may_run_in(place)
     }
 
     fn run_in_terminal(&mut self, title: String, command: String) {

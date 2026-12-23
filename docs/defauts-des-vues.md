@@ -2,7 +2,7 @@
 
 Relevés le 22/12/2026 en écrivant un test par outil, par panneau et par écran de studio (B-11 de [la feuille de route 3.0](feuille-de-route-3.0.md)), puis vérifiés un par un dans le code. Aucun n'a été corrigé pendant B-11, qui n'ajoutait que des tests.
 
-**Tous sont corrigés depuis le 23/12/2026** (B-13), chacun avec un test, ainsi que quatre autres trouvés en relisant les corrections (54 à 57).
+**Tous sont corrigés depuis le 23/12/2026** (B-13), chacun avec un test, ainsi que quatre autres trouvés en relisant les corrections (54 à 57), puis ce qu'elles avaient laissé de côté (58 à 67).
 
 *Essayé* : reproduit par un essai. *Lu* : vu dans le code, puis reproduit avant d'être corrigé.
 
@@ -82,18 +82,20 @@ Relevés le 22/12/2026 en écrivant un test par outil, par panneau et par écran
 | 55 | Database Studio | `EXPLAIN ANALYZE DELETE …`, qui efface vraiment, part sans confirmation ; « Plan d'exécution » d'une telle requête aussi | essayé |
 | 56 | Database Studio | un filtre qui contient `;` peut lancer une seconde requête | essayé |
 | 57 | Terminal, sous Linux | une commande très courte paraît parfois n'avoir rien affiché : sa sortie est perdue si la fenêtre lit l'écran quand elle se termine | essayé |
+| 58 | Build Flow, Observatory | une tâche en cours quand on change de projet est rangée dans le nouveau | essayé |
+| 59 | Observatory | les tuiles d'un essai trop court affichent 0 comme une mesure | essayé |
+| 60 | Decoder | la réponse du modèle reste quand le texte change | essayé |
+| 61 | Database Studio | un filtre qui finit par un commentaire cache la limite de la page | essayé |
+| 62 | Database Studio | lancer un script abandonne les cellules modifiées non envoyées | essayé |
+| 63 | Database Studio | « 1 tables » | essayé |
+| 64 | Log Lens | le comptage des lignes d'un journal de plusieurs gigaoctets ne s'interrompt pas | essayé |
+| 65 | Fil d'Ariane, plan du fichier | si le serveur de langage refuse ou ne sait pas encore répondre pendant qu'il prépare le projet, le symbole courant manque jusqu'à la modification suivante | essayé |
+| 66 | Model Studio | rouvert sur un autre fichier, il montre encore le rapport du précédent | essayé |
+| 67 | Model Studio | quand un autre fichier est saisi, rien ne dit que le rapport affiché est celui du précédent | essayé |
 
 ## Ce qui reste
 
-Vu en corrigeant, sans perte ni tromperie grave, à reprendre au fil de l'eau :
-
-- Dependency Guardian, Build Flow et Observatory : une tâche en cours quand on change de projet est rangée dans le nouveau.
-- Observatory : les tuiles d'un essai trop court affichent 0 comme une mesure.
-- Decoder : la réponse du modèle reste quand le texte change.
-- Database Studio : un filtre qui finit par un commentaire cache la limite de la page ; lancer un script abandonne les cellules modifiées non envoyées ; « 1 tables ».
-- Log Lens : le comptage des lignes d'un journal de plusieurs gigaoctets ne s'interrompt pas.
-- Fil d'Ariane et plan du fichier : si le serveur de langage répond pendant qu'il prépare encore le projet, le symbole courant manque jusqu'à la modification suivante (vu une fois avec rust-analyzer).
-- Model Studio : le rapport des données précédentes reste jusqu'à « Vérifier ».
+Rien de connu : ce qui était noté ici est corrigé (58 à 67), chacun avec un test. Pour Dependency Guardian, la vérification en cours s'arrêtait déjà avec son projet : un test le gardait.
 
 ## À décider
 

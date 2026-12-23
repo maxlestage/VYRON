@@ -44,6 +44,9 @@ pub struct App {
     pub(crate) trust_folders: bool,
     /// The folder open is not trusted: nothing it holds runs.
     pub(crate) restricted: bool,
+    /// The folders opened and not trusted, those of the launches before
+    /// too: what they hold does not run, once they are closed either.
+    pub(crate) refused: Vec<std::path::PathBuf>,
 }
 
 impl App {
@@ -72,6 +75,7 @@ impl App {
             close_sent: false,
             trust_folders,
             restricted: false,
+            refused: Vec::new(),
         }
     }
 }

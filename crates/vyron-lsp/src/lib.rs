@@ -121,11 +121,7 @@ pub fn starts(program: &Path, root: &Path) -> bool {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000); // No console window.
-    }
+    vyron_core::process::no_window(&mut command);
     let Ok(mut child) = command.spawn() else {
         return false;
     };

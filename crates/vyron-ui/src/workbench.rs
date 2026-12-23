@@ -358,6 +358,8 @@ impl Workbench {
         if migrated {
             wb.save_state();
         }
+        // Before any file comes back.
+        wb.refuse_again();
         wb.load_settings(theme_problems);
         if moved > 0 {
             let t = wb.strings();
@@ -699,7 +701,8 @@ impl Workbench {
         };
         if self.app.restricted {
             tracing::info!("{} is not trusted: restricted mode", folder.display());
-            vyron_git::trust::distrust(online.as_ref().unwrap_or(&folder));
+            self.refuse_folder(online.as_ref().unwrap_or(&folder));
+            self.nvim_set_aside();
         } else {
             vyron_git::trust::trust(online.as_ref().unwrap_or(&folder));
         }
@@ -718,6 +721,8 @@ impl Workbench {
         self.save_state();
         self.load_settings(Vec::new());
         self.layout.left = LeftView::Explorer;
+        // A Neovim set aside comes back first: the files open in it.
+        self.nvim_settle();
         self.restore_session(Some(&folder));
     }
 
@@ -744,6 +749,7 @@ impl Workbench {
         let trusted = self.online_trusts().unwrap_or_else(|| folder.clone());
         self.state.trust(&trusted);
         self.save_state();
+        self.no_longer_refuse(&trusted);
         vyron_git::trust::trust(&trusted);
         self.app.restricted = false;
         self.git_refresh();
@@ -753,20 +759,6 @@ impl Workbench {
         }
         let t = self.strings();
         self.say(Level::Info, t.trust_done.to_owned());
-    }
-
-    /// Whether VYRON may start a program for what is at `path`: a server or
-    /// a debugger can run what the project holds. A file opened alone, or
-    /// that stays open once its folder is closed, is not trusted for that.
-    pub(crate) fn may_run(&self, path: &Path) -> bool {
-        if self.app.restricted {
-            return false;
-        }
-        let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-        match self.online_place(&path) {
-            Some(project) => self.state.trusts_exactly(project),
-            None => vyron_git::trust::allowed(&path),
-        }
     }
 
     /// Whether the folder open is not trusted yet.
@@ -2113,8 +2105,7 @@ impl Workbench {
         let focused = ctx.memory(|m| m.focused());
         let text_field_focused = focused.is_some() && focused != editor;
         let in_terminal = focused == Some(crate::terminal::focus_id());
-        let in_nvim =
-            self.app.nvim.view.is_some() && focused == Some(crate::nvim_view::screen_id());
+        let in_nvim = self.neovim_running() && focused == Some(crate::nvim_view::screen_id());
         let mac = ctx.os() == egui::os::OperatingSystem::Mac;
         let bindings = self.config.keymap.bindings().to_vec();
         for (command, shortcut) in bindings {
@@ -2256,7 +2247,9 @@ impl Workbench {
 
     fn update_title(&mut self, ctx: &egui::Context) {
         let mut parts = Vec::new();
-        if let Some(view) = &self.app.nvim.view {
+        if self.neovim_running()
+            && let Some(view) = &self.app.nvim.view
+        {
             let title = &view.nvim.screen().title;
             if !title.is_empty() {
                 parts.push(title.clone());

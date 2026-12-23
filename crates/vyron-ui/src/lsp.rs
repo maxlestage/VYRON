@@ -126,6 +126,36 @@ pub(crate) fn draw(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings,
 mod tests {
     use super::*;
 
+    /// The Run button above a test is code of the folder as much as a task.
+    #[test]
+    fn a_lens_runs_nothing_in_a_folder_not_trusted() {
+        let dir = std::env::temp_dir().join(format!("vyron-lens-held-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a_test.ry");
+        std::fs::write(&file, "x = 1\n").unwrap();
+        let mut wb = Workbench::new(crate::Options {
+            trust_folders: true,
+            ..Default::default()
+        });
+        wb.open_folder(dir.clone());
+        wb.open_path(file);
+        wb.wait_until_idle();
+        wb.docs[0].buffer.insert("y = 2\n");
+        wb.lens_start("first".into(), "echo first".into());
+        wb.wait_until_idle();
+        wb.lens_poll();
+        assert!(wb.running.terminal.tabs.is_empty());
+        let said = wb.message().map(|m| m.text.clone());
+        assert_eq!(said.as_deref(), Some(wb.strings().trust_first));
+        // Trusted: it runs.
+        wb.trust_folder();
+        wb.lens_start("first".into(), "echo first".into());
+        wb.wait_until_idle();
+        wb.lens_poll();
+        assert_eq!(wb.running.terminal.tabs.len(), 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
     /// What a lens runs reads the files on the disk: it starts after the
     /// changes of the editor are there, and not at all if they are not.
     #[test]

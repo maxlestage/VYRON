@@ -21,14 +21,13 @@ impl Workbench {
     /// Reads the tasks of the open folder; says why when there are none.
     fn find_tasks(&mut self) -> bool {
         let t = self.strings();
-        if self.app.restricted {
-            self.say(Level::Warn, t.trust_first.to_owned());
-            return false;
-        }
         let Some(root) = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) else {
             self.say(Level::Info, t.tasks_no_folder.to_owned());
             return false;
         };
+        if !self.may_run_in(&root) {
+            return false;
+        }
         let (list, problem) = tasks::detect(&root);
         if let Some(problem) = problem {
             self.say(
@@ -90,13 +89,10 @@ impl Workbench {
     /// Runs a task in its own terminal.
     pub(crate) fn run_task(&mut self, task: Task) {
         // The tasks of a folder are its programs: not before it is trusted.
-        if self.app.restricted {
-            let t = self.strings();
-            self.say(Level::Warn, t.trust_first.to_owned());
+        if !self.terminal_task(task.title(), task.command.clone()) {
             return;
         }
         self.journal_record(vyron_understand::journal::Kind::Task, None, &task.title());
-        self.terminal_task(task.title(), task.command.clone());
         self.running.tasks.last = Some(task);
     }
 }

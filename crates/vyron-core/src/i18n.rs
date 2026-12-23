@@ -2059,6 +2059,9 @@ pub struct Strings {
     pub ms_reading: &'static str,
     /// A file could not be read: {} the error.
     pub ms_failed: &'static str,
+    /// Model Studio: another file was typed since; {} the file read, {} the
+    /// button that reads the one typed.
+    pub ms_other_file: &'static str,
     /// Safety: only data.
     pub ms_safe_data: &'static str,
     /// Safety: pickle with usual globals.
@@ -2931,6 +2934,8 @@ pub struct Strings {
     pub nvim_started: &'static str,
     /// Neovim: it exited.
     pub nvim_exited: &'static str,
+    /// Neovim: it does not cover documents with changes not saved.
+    pub nvim_unsaved: &'static str,
     /// Neovim: a problem.
     pub nvim_error: &'static str,
     /// Preferences: the title of the Neovim section.
@@ -3523,6 +3528,8 @@ pub struct Strings {
     pub po_waiting: &'static str,
     /// In the chart of a run that ended before it could be drawn.
     pub po_too_short: &'static str,
+    /// Tooltip of a figure of a run that ended before it was measured.
+    pub po_not_measured: &'static str,
     /// Tooltip of a chart: time, value, processes.
     pub po_at: &'static str,
     /// Title of the table of the heaviest processes.
@@ -4455,6 +4462,8 @@ pub struct Strings {
     pub db_title: &'static str,
     /// Database Studio: {} the database, {} its tables.
     pub db_summary: &'static str,
+    /// Database Studio: {} the database, with {} (one) table.
+    pub db_summary_one: &'static str,
     /// Database Studio: label of the address.
     pub db_address: &'static str,
     /// Database Studio: hint of the address.
@@ -4531,6 +4540,8 @@ pub struct Strings {
     pub db_audit_personal: &'static str,
     /// Database Studio: {} tables and {} rows read.
     pub db_audit_read: &'static str,
+    /// Database Studio: {} (one) table and {} rows read.
+    pub db_audit_read_one: &'static str,
     /// Database Studio: copies the audit as Markdown.
     pub db_audit_copy: &'static str,
     /// Database Studio: asks the model how to protect the data.
@@ -4625,6 +4636,9 @@ pub struct Strings {
     pub db_no_key: &'static str,
     /// Database Studio: {} changes waiting.
     pub db_pending: &'static str,
+    /// Database Studio: {} changes waiting whose row or column went with a
+    /// script.
+    pub db_left_out: &'static str,
     /// Database Studio: apply the changes.
     pub db_apply: &'static str,
     /// Database Studio: discard the changes.
@@ -5920,8 +5934,11 @@ pub struct Strings {
     pub trust_status: &'static str,
     /// The folder is now trusted.
     pub trust_done: &'static str,
-    /// A task or the debugger waits for the folder to be trusted.
+    /// Something of the folder would run, and waits for it to be trusted.
     pub trust_first: &'static str,
+    /// The same, for a file of a folder that is not open any more: {} the
+    /// folder.
+    pub trust_reopen: &'static str,
     /// Runs the command.
     pub agent_allow: &'static str,
     /// Runs it, and the next ones.
@@ -6406,6 +6423,9 @@ pub struct Strings {
     pub up_installer: &'static str,
     /// Updates: something failed, with why.
     pub up_failed: &'static str,
+    /// Updates: it failed and the program could not come back to its place:
+    /// why, then where it is.
+    pub up_moved: &'static str,
     /// Updates: a release not signed with the key of VYRON, with its tag.
     pub up_bad_signature: &'static str,
     /// Updates: no file for this system.

@@ -20,7 +20,8 @@ fn a_panic_writes_a_report() {
     );
     assert!(text.contains("Thread: worker\n"));
     assert!(
-        text.contains("Place: crates/vyron-core/tests/crash.rs:"),
+        // As the compiler names it, with the separators of the system.
+        text.contains(concat!("Place: ", file!(), ":")),
         "{text}"
     );
     assert!(text.contains("Backtrace:\n"));

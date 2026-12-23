@@ -66,6 +66,8 @@ pub struct ModelStudioState {
     pub model_path: String,
     /// What it holds.
     pub model: Option<Result<Model, String>>,
+    /// The file read: the field may have changed since.
+    model_read: PathBuf,
     model_job: Option<Task<Result<Model, String>>>,
     /// The parameters, as written (`8b`).
     pub params: String,
@@ -89,6 +91,8 @@ pub struct ModelStudioState {
     pub run_path: String,
     /// Its curves.
     pub run: Option<Result<Run, String>>,
+    /// The file read: the field may have changed since.
+    run_read: PathBuf,
     /// The curves hidden.
     pub hidden: HashSet<String>,
     /// The project to make.
@@ -107,6 +111,7 @@ impl Default for ModelStudioState {
             found: Default::default(),
             model_path: String::new(),
             model: None,
+            model_read: PathBuf::new(),
             model_job: None,
             params: "8b".to_owned(),
             shape: Shape {
@@ -125,6 +130,7 @@ impl Default for ModelStudioState {
             data_context: 4096,
             run_path: String::new(),
             run: None,
+            run_read: PathBuf::new(),
             hidden: HashSet::new(),
             kit: Kit::Ollama,
             name: String::new(),
@@ -137,6 +143,21 @@ impl ModelStudioState {
     /// Whether a file of weights is being read.
     pub fn reading(&self) -> bool {
         self.model_job.is_some()
+    }
+
+    /// Whether what is known of the weights is about the file of the field.
+    fn model_known(&self) -> bool {
+        self.model.is_some() && self.model_read == Path::new(self.model_path.trim())
+    }
+
+    /// Whether the report is about the data set of the field.
+    fn data_known(&self) -> bool {
+        self.data.is_some() && self.data_checked == Path::new(self.data_path.trim())
+    }
+
+    /// Whether the curves are those of the run of the field.
+    fn run_known(&self) -> bool {
+        self.run.is_some() && self.run_read == Path::new(self.run_path.trim())
     }
 }
 
@@ -256,9 +277,10 @@ impl ModelStudioState {
             |p: &str| std::fs::metadata(p.trim()).is_ok_and(|m| m.is_file() && m.len() < 32 << 20);
         let s = &*self;
         let (model, data, run) = (
-            s.model.is_none() && !s.reading() && !s.model_path.trim().is_empty(),
-            s.data.is_none() && small(&s.data_path),
-            s.run.is_none() && !s.run_path.trim().is_empty(),
+            !(s.model_known() || s.reading() && s.model_read == Path::new(s.model_path.trim()))
+                && !s.model_path.trim().is_empty(),
+            !s.data_known() && small(&s.data_path),
+            !s.run_known() && !s.run_path.trim().is_empty(),
         );
         if model {
             self.inspect_model(app);
@@ -277,6 +299,7 @@ impl ModelStudioState {
         if path.as_os_str().is_empty() {
             return;
         }
+        self.model_read.clone_from(&path);
         self.model_job = Some(Task::spawn(
             "vyron-model-studio",
             &app.repaint(),
@@ -337,7 +360,8 @@ impl ModelStudioState {
     /// Reads the run.
     fn read_run(&mut self) {
         let s = &mut *self;
-        s.run = Some(ml_runs::read(Path::new(s.run_path.trim())));
+        s.run_read = PathBuf::from(s.run_path.trim());
+        s.run = Some(ml_runs::read(&s.run_read));
         s.ai = None;
         // Values of another scale than the losses are hidden at first: the
         // learning rate would flatten every curve.
@@ -743,6 +767,25 @@ fn muted(ui: &mut Ui, text: &str, colors: &Palette) {
     ui.add(egui::Label::new(RichText::new(text).size(12.0).color(colors.text_muted)).wrap());
 }
 
+/// Says that what follows is about the file `read`, and not about the one
+/// typed since, which the button `action` reads.
+fn other_file(ui: &mut Ui, read: &Path, action: &str, t: &Strings, colors: &Palette) {
+    let name = read.file_name().map_or_else(
+        || read.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    ui.add_space(4.0);
+    ui.label(
+        RichText::new(format!(
+            "{}  {}",
+            icons::WARNING,
+            fill(t.ms_other_file, &[&name, &action])
+        ))
+        .color(colors.warning),
+    )
+    .on_hover_text(read.display().to_string());
+}
+
 fn heading(ui: &mut Ui, text: &str, colors: &Palette) {
     ui.add_space(6.0);
     ui.label(RichText::new(text).strong().size(13.5).color(colors.text));
@@ -889,6 +932,9 @@ fn model_tab(
             ui.label(t.ms_reading);
         });
         return;
+    }
+    if s.model.is_some() && !s.model_known() {
+        other_file(ui, &s.model_read, t.ms_inspect, t, colors);
     }
     let m = match &s.model {
         None => return,
@@ -1197,11 +1243,14 @@ fn data_tab(
             )
             .labelled_by(l.id)
             .changed()
-            && s.data.is_some()
+            && s.data_known()
         {
             asked.analyse = true;
         }
     });
+    if s.data.is_some() && !s.data_known() {
+        other_file(ui, &s.data_checked, t.ms_check, t, colors);
+    }
     let (r, shared) = match &s.data {
         None => return,
         Some(Err(e)) => {
@@ -1390,6 +1439,9 @@ fn runs_tab(
         asked,
     ) {
         asked.read_run = true;
+    }
+    if s.run.is_some() && !s.run_known() {
+        other_file(ui, &s.run_read, t.ms_read, t, colors);
     }
     let run = match &s.run {
         None => return,

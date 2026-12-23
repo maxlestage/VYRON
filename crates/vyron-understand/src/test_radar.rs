@@ -719,6 +719,7 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
     }
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut shell, 0);
+    vyron_core::process::no_window(&mut shell);
     let start = Instant::now();
     let mut done = Run {
         at,

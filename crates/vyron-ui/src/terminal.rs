@@ -171,9 +171,15 @@ impl Workbench {
     }
 
     /// Runs a task in a terminal of its own, in the folder of the project:
-    /// the terminal of its last run, if still there, is replaced.
-    pub(crate) fn terminal_task(&mut self, title: String, command: String) {
-        let mut tab = Tab::new(self.terminal_folder());
+    /// the terminal of its last run, if still there, is replaced. False,
+    /// and nothing runs, while the folder is not trusted: the tasks, the
+    /// lenses and the studios all come through here.
+    pub(crate) fn terminal_task(&mut self, title: String, command: String) -> bool {
+        let folder = self.terminal_folder();
+        if folder.as_ref().is_some_and(|f| !self.may_run_in(f)) {
+            return false;
+        }
+        let mut tab = Tab::new(folder);
         tab.shell = self.default_shell();
         tab.task = Some(title);
         tab.pending.push(command);
@@ -194,6 +200,7 @@ impl Workbench {
             self.change_settings(|s| s.layout.bottom_panel = true);
         }
         self.running.terminal.focus = true;
+        true
     }
 
     /// Opens the search bar of the terminal, or gives it the keyboard.
@@ -359,15 +366,26 @@ impl Workbench {
         if text.trim().is_empty() {
             return;
         }
+        // A line of a file is code of its folder, even once it is closed.
+        let path = self.active_document().and_then(|d| d.path.clone());
+        if path.is_some_and(|p| !self.may_run_in(&p)) {
+            return;
+        }
         self.terminal_run(text);
     }
 
-    /// Shows the terminal and runs a command in it.
-    pub(crate) fn terminal_run(&mut self, text: String) {
+    /// Shows the terminal and runs a command in it; false, and nothing
+    /// runs, while the folder open is not trusted. What the person types in
+    /// the terminal is theirs, and not concerned.
+    pub(crate) fn terminal_run(&mut self, text: String) -> bool {
+        let folder = self.terminal_folder();
+        if folder.is_some_and(|f| !self.may_run_in(&f)) {
+            return false;
+        }
         self.show_terminal();
         let t = &mut self.running.terminal;
         let Some(tab) = t.tabs.get_mut(t.active) else {
-            return;
+            return false;
         };
         match &tab.session {
             Some(s) if s.exited().is_none() => {
@@ -384,6 +402,7 @@ impl Workbench {
             }
             None => tab.pending.push(text),
         }
+        true
     }
 
     /// What a program of the terminal asked to copy, as the settings say:

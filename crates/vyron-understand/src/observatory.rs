@@ -13,6 +13,7 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use vyron_core::process::no_window;
 
 /// How often the processes are measured.
 pub const EVERY: Duration = Duration::from_millis(250);
@@ -142,7 +143,7 @@ pub fn observe(command: &str, dir: &Path) -> std::io::Result<Run> {
         c.arg("-c").arg(command);
         c
     };
-    let mut child = shell
+    let mut child = no_window(&mut shell)
         .current_dir(dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

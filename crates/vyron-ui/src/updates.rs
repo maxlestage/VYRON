@@ -320,6 +320,9 @@ fn describe(e: &UpdateError, t: &Strings) -> String {
         }
         UpdateError::NoFile => t.up_no_file.to_owned(),
         UpdateError::Expired(tag) => fill(t.up_expired, &[&tag.trim_start_matches('v')]),
+        UpdateError::Moved { why, program } => {
+            fill(t.up_moved, &[&why, &program.display().to_string()])
+        }
         other => fill(t.up_failed, &[&other.to_string()]),
     }
 }
@@ -523,5 +526,24 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
         wb.app.updates.open = false;
         wb.app.updates.asked = false;
         wb.focus_editor = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_moved_aside_is_said_where_in_every_language() {
+        let e = UpdateError::Moved {
+            why: "refused".into(),
+            program: PathBuf::from("vyron.old.exe"),
+        };
+        for locale in vyron_core::Locale::ALL {
+            let said = describe(&e, locale.strings());
+            assert!(said.contains("(refused)"), "{said}");
+            assert!(said.contains("vyron.old.exe"), "{said}");
+            assert!(!said.contains("{}"), "{said}");
+        }
     }
 }

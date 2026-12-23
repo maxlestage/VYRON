@@ -100,9 +100,15 @@ impl BuildFlowState {
     /// Opens Build Flow, with the last report of the project.
     fn show_build_flow(&mut self, host: &mut dyn Host) {
         let root = host.root();
+        // A build just over is still that of the project it was started in.
+        self.build_flow_poll(host);
         let state = &mut *self;
         state.open = true;
         if state.root != root {
+            // One still going is not that of the project shown now.
+            if let Some(live) = state.live.take() {
+                live.run.stop();
+            }
             state.root = root;
             state.report = None;
             state.selected = None;
@@ -145,6 +151,10 @@ impl BuildFlowState {
             state.error = Some(t.bf_no_folder.to_owned());
             return;
         };
+        // The build scripts of the project, and its macros, would run.
+        if !host.may_run(&root) {
+            return;
+        }
         match observatory::observe(state.profile.command(), &root) {
             Ok(run) => {
                 state.error = None;
@@ -1093,6 +1103,60 @@ const CONCURRENCY_DATA = [
     /// How many times a crate is on screen: in the chart, in the slowest.
     fn times(stage: &Stage<BuildFlowState>, name: &str) -> usize {
         stage.texts().iter().filter(|t| *t == name).count()
+    }
+
+    #[test]
+    fn a_folder_not_trusted_is_not_built() {
+        // Its `build.rs` would run.
+        let folder = Folder::with(&[("Cargo.toml", "[package]\nname = \"shop\"\n")]);
+        let mut host = Fake::on(&folder.0);
+        host.held = vec![folder.0.clone()];
+        let mut stage = Stage::<BuildFlowState>::open(host);
+        stage.wait(|p| {
+            p.view.build_flow_build(&mut p.host);
+            true
+        });
+        assert!(!stage.view().building());
+        let said = stage.host().said.pop().map(|(_, text)| text);
+        assert_eq!(said.as_deref(), Some(stage.host().strings().trust_first));
+    }
+
+    #[test]
+    fn a_build_is_not_shown_as_that_of_another_project() {
+        let first = Folder::with(&[("Cargo.toml", ""), ("cargo-timing.html", REPORT)]);
+        let second = Folder::with(&[("Cargo.toml", "")]);
+        let mut stage = Stage::<BuildFlowState>::open(Fake::on(&first.0));
+        let report = first.0.join("cargo-timing.html");
+        let command = format!("echo Timing report saved to {}", report.display());
+        let live = |run| Live {
+            run,
+            output: VecDeque::new(),
+            started: Instant::now(),
+            saved: None,
+            compiled: 0,
+        };
+        let go_to = |stage: &mut Stage<BuildFlowState>, folder: &Folder| {
+            stage.host().root = Some(folder.0.clone());
+            stage.wait(|p| {
+                Tool::show(&mut p.view, &mut p.host);
+                true
+            });
+        };
+        // Its end is not taken yet when the project changes.
+        stage.view().live = Some(live(observatory::observe(&command, &first.0).unwrap()));
+        go_to(&mut stage, &second);
+        stage.wait(|p| !p.view.building());
+        assert!(stage.view().report.is_none());
+        stage.assert_hides(&["dev · rustc 1.97.0", "geometry"]);
+        // The other way round, one that would last is stopped at once.
+        let long = if cfg!(windows) {
+            "ping -n 30 127.0.0.1"
+        } else {
+            "sleep 30"
+        };
+        stage.view().live = Some(live(observatory::observe(long, &second.0).unwrap()));
+        go_to(&mut stage, &first);
+        assert!(!stage.view().building());
     }
 
     #[test]

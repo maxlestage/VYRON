@@ -2180,8 +2180,9 @@ mod tests {
 
     #[test]
     fn the_lenses_of_rythme_run_a_file_or_one_test() {
+        // A path read from an address keeps its slashes, which Windows takes.
         let file = if cfg!(windows) {
-            "C:\\a\\l.ry"
+            "C:/a/l.ry"
         } else {
             "/a/l.ry"
         };

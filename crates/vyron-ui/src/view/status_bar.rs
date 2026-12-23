@@ -99,7 +99,9 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                         wb.queue.push(CommandId::ShowExplorer);
                     }
                 }
-                if let Some(view) = &wb.app.nvim.view {
+                if wb.neovim_running()
+                    && let Some(view) = &wb.app.nvim.view
+                {
                     // The mode of Neovim, and its version.
                     let mode = view.nvim.screen().current_mode().name;
                     let shown = mode.split('_').next().unwrap_or_default().to_uppercase();
@@ -221,11 +223,7 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                 }
                 match &wb.message {
                     Some(m) => {
-                        let (icon, color) = match m.level {
-                            Level::Error => (icons::ERROR, colors.error),
-                            Level::Warn => (icons::WARNING, colors.warning),
-                            _ => (icons::INFO, colors.text),
-                        };
+                        let (icon, color) = level_look(m.level, colors);
                         ui.label(small(icon.to_owned(), color));
                         ui.add_space(-12.0);
                         // One line in the bar: the rest of a long message
@@ -467,4 +465,51 @@ fn status_right(
     }
     let (line, col) = doc.buffer.caret_position();
     ui.label(small(fill(t.line_col, &[&(line + 1), &(col + 1)])));
+}
+
+/// The icon and the colour of a message.
+fn level_look(level: Level, colors: &Palette) -> (&'static str, Color32) {
+    match level {
+        Level::Error => (icons::ERROR, colors.error),
+        Level::Warn => (icons::WARNING, colors.warning),
+        _ => (icons::INFO, colors.text),
+    }
+}
+
+/// A warning or an error, over the window of a tool that hides the status
+/// bar: a button that refuses must say why where the person looks.
+pub(super) fn message_over_window(wb: &Workbench, ctx: &egui::Context, colors: &Palette) {
+    let Some(m) = &wb.message else { return };
+    if !matches!(m.level, Level::Error | Level::Warn) || !vyron_panel::modal::is_shown(ctx) {
+        return;
+    }
+    let (icon, color) = level_look(m.level, colors);
+    let width = (ctx.content_rect().width() - 80.0).clamp(120.0, 640.0);
+    egui::Area::new(Id::unique("vyron-message-over"))
+        .order(egui::Order::Tooltip)
+        .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -24.0))
+        .interactable(false)
+        .show(ctx, |ui| {
+            Frame::new()
+                .fill(mix(colors.surface, color, 0.12))
+                .stroke(Stroke::new(1.0, color))
+                .corner_radius(10)
+                .shadow(ui.visuals().popup_shadow)
+                .inner_margin(Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    ui.set_max_width(width);
+                    ui.horizontal_top(|ui| {
+                        ui.label(RichText::new(icon).size(14.0).color(color));
+                        // The start of a long one: all of it is in the output.
+                        let mut job = egui::text::LayoutJob::simple(
+                            m.text.trim().to_owned(),
+                            egui::FontId::proportional(13.0),
+                            colors.text,
+                            ui.available_width(),
+                        );
+                        job.wrap.max_rows = 6;
+                        ui.label(job);
+                    });
+                });
+        });
 }

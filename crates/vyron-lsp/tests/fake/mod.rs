@@ -119,6 +119,10 @@ fn diagnostic(uri: &Value) -> Value {
 /// - `lens`: offers one code lens on the first line, resolved only the
 ///   second time it is asked: the first time it answers `content
 ///   modified`, as a server still reading the project does;
+/// - `preparing`: says it is reading the project once a file is open, and
+///   lists the symbols of the file (`nora`, the whole of it) only the third
+///   time it is asked: the first time it answers `content modified`, the
+///   second time it knows none, and then says it has read the project;
 /// - `no-component`: says that the version of Rust has no such server, as
 ///   rustup does, until `fake-lsp-added.txt` is there;
 /// - `rename`: renames a name everywhere in the `.rs` files of the folder
@@ -173,6 +177,9 @@ pub fn serve(scenario: &str) {
             }
             if scenario == "lens" {
                 capabilities["codeLensProvider"] = json!({ "resolveProvider": true });
+            }
+            if scenario == "preparing" {
+                capabilities["documentSymbolProvider"] = json!(true);
             }
             if scenario != "hang-init" {
                 answer(&mut out, json!({ "capabilities": capabilities }));
@@ -240,6 +247,43 @@ pub fn serve(scenario: &str) {
                             &mut out,
                             json!({ "range": range, "command":
                                 { "title": "3 references", "command": "fake.references" } }),
+                        );
+                    }
+                }
+                _ => answer(&mut out, Value::Null),
+            }
+            continue;
+        }
+        if scenario == "preparing" {
+            let progress = |value: Value| {
+                json!({ "jsonrpc": "2.0", "method": "$/progress",
+                    "params": { "token": "reading", "value": value } })
+            };
+            match method.as_str() {
+                "textDocument/didOpen" => {
+                    let begin = json!({ "kind": "begin", "title": "Reading" });
+                    send(&mut out, &progress(begin));
+                }
+                "textDocument/documentSymbol" => {
+                    symbol_asks += 1;
+                    if symbol_asks == 1 {
+                        send(
+                            &mut out,
+                            &json!({ "jsonrpc": "2.0", "id": id, "error":
+                                { "code": -32801, "message": "content modified" } }),
+                        );
+                    } else if symbol_asks == 2 {
+                        answer(&mut out, json!([]));
+                        std::thread::sleep(std::time::Duration::from_millis(200));
+                        send(&mut out, &progress(json!({ "kind": "end" })));
+                    } else {
+                        let start = json!({ "line": 0, "character": 0 });
+                        let end = json!({ "line": 1000, "character": 0 });
+                        answer(
+                            &mut out,
+                            json!([{ "name": "nora", "kind": 12,
+                                "range": { "start": start, "end": end },
+                                "selectionRange": { "start": start, "end": start } }]),
                         );
                     }
                 }

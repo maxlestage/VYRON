@@ -9,6 +9,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use vyron_core::process::{kill_tree, no_window};
 use vyron_core::search::Query;
 use vyron_filesystem::text::{decode, encode};
 use vyron_filesystem::{Encoding, Exclude, LineEnding, write_atomic};
@@ -1173,6 +1174,7 @@ impl Workspace {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
+        no_window(&mut cmd);
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => return format!("The command could not start: {e}"),
@@ -1191,7 +1193,7 @@ impl Workspace {
         if let Err(e) = read {
             // A computer that cannot start a thread: the command is not
             // left running unread.
-            stop(&mut child);
+            kill_tree(&mut child);
             return format!("The command could not be read: {e}");
         }
         let start = Instant::now();
@@ -1202,11 +1204,11 @@ impl Workspace {
                 Err(e) => break Err(e.to_string()),
             }
             if cancel.load(Ordering::Relaxed) {
-                stop(&mut child);
+                kill_tree(&mut child);
                 break Err("Stopped.".into());
             }
             if start.elapsed() > limit {
-                stop(&mut child);
+                kill_tree(&mut child);
                 break Err(format!(
                     "Stopped after {} s, the limit: a command must end by itself.",
                     limit.as_secs()
@@ -1214,9 +1216,9 @@ impl Workspace {
             }
             std::thread::sleep(Duration::from_millis(30));
         };
-        for r in readers {
-            let _ = r.join();
-        }
+        // A program it left behind can hold its output open: the end of it
+        // may never come.
+        let held = !all_read(&readers, LAST_WORDS);
         let bytes = output.lock().map(|b| b.clone()).unwrap_or_default();
         // The secrets a command prints are not for the model either.
         let printed = self.hide(&plain(&String::from_utf8_lossy(&bytes)));
@@ -1229,12 +1231,32 @@ impl Workspace {
             },
             Err(e) => e,
         };
-        if printed.trim().is_empty() {
+        let mut said = if printed.trim().is_empty() {
             format!("{head}\nIt printed nothing.")
         } else {
             format!("{head}\n{printed}")
+        };
+        if held {
+            if !said.ends_with('\n') {
+                said.push('\n');
+            }
+            said.push_str(LEFT_BEHIND);
         }
+        said
     }
+}
+
+/// Waits until the readers of a command that ended have read all it
+/// printed, for `most` at most: whether they have.
+fn all_read(readers: &[std::thread::JoinHandle<()>], most: Duration) -> bool {
+    let start = Instant::now();
+    while !readers.iter().all(|r| r.is_finished()) {
+        if start.elapsed() > most {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    true
 }
 
 /// Reads a pipe into the output, on a thread of its own; an error when the
@@ -1262,19 +1284,12 @@ fn pipe(
         })
 }
 
-/// Stops a command and what it started.
-fn stop(child: &mut std::process::Child) {
-    #[cfg(unix)]
-    {
-        let _ = Command::new("kill")
-            .args(["-s", "KILL", "--", &format!("-{}", child.id())])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    let _ = child.kill();
-    let _ = child.wait();
-}
+/// How long the output of a command is still read once it ended.
+const LAST_WORDS: Duration = Duration::from_secs(2);
+
+/// What the model is told of a command whose output is still held.
+const LEFT_BEHIND: &str =
+    "A program it started still runs: what it prints from now on is not read.";
 
 /// A text without the escape sequences of terminals.
 fn plain(text: &str) -> String {
@@ -1567,14 +1582,62 @@ mod tests {
         );
         assert!(out.starts_with("Exit code 3 (failure)."), "{out}");
         assert!(out.contains("hello") && out.contains("oops"), "{out}");
-        if cfg!(unix) {
-            let start = Instant::now();
-            let out = ws.run("sleep 30", Duration::from_millis(300), &cancel);
-            assert!(out.starts_with("Stopped after"), "{out}");
-            assert!(start.elapsed() < Duration::from_secs(5));
-        }
+        let start = Instant::now();
+        let out = ws.run(LONG, Duration::from_millis(300), &cancel);
+        assert!(out.starts_with("Stopped after"), "{out}");
+        assert!(start.elapsed() < Duration::from_secs(10));
         assert_eq!(shorten("abcdefghij", 20), "abcdefghij");
         assert!(shorten(&"x".repeat(100), 10).contains("90 characters left out"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A shell that starts a program, which holds its output for half a
+    /// minute, and waits for it.
+    const LONG: &str = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 & echo over"
+    } else {
+        "sleep 30; echo over"
+    };
+
+    #[test]
+    fn stop_ends_a_command_with_the_program_it_waits_for() {
+        let (dir, ws) = project();
+        let cancel = AtomicBool::new(false);
+        let start = Instant::now();
+        let out = std::thread::scope(|s| {
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_millis(500));
+                cancel.store(true, Ordering::Relaxed);
+            });
+            ws.run(LONG, Duration::from_secs(60), &cancel)
+        });
+        assert!(out.starts_with("Stopped."), "{out}");
+        assert!(!out.contains("over"), "{out}");
+        // Nothing it started was left behind to hold its output.
+        assert!(!out.contains(LEFT_BEHIND), "{out}");
+        assert!(start.elapsed() < Duration::from_secs(10));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_program_left_behind_is_not_waited_for() {
+        let (dir, ws) = project();
+        // The shell ends at once; what it started keeps its output open.
+        let command = if cfg!(windows) {
+            "start /b ping -n 20 127.0.0.1 & echo started"
+        } else {
+            "sleep 20 & echo started"
+        };
+        let start = Instant::now();
+        let out = ws.run(command, Duration::from_secs(60), &AtomicBool::new(false));
+        assert!(
+            start.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            start.elapsed()
+        );
+        assert!(out.starts_with("Exit code 0 (success)."), "{out}");
+        assert!(out.contains("started"), "{out}");
+        assert!(out.ends_with(LEFT_BEHIND), "{out}");
         let _ = std::fs::remove_dir_all(dir);
     }
 

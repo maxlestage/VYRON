@@ -1700,7 +1700,10 @@ mod tests {
     fn a_name_of_the_same_file_is_not_a_deletion() {
         let b = Bench::new("same-file");
         let copy = b.copy();
-        std::fs::hard_link(b.project.join("README.md"), b.project.join("Readme.md")).unwrap();
+        // The disk of a Mac is such a disk already: the name is taken there.
+        if !b.project.join("Readme.md").exists() {
+            std::fs::hard_link(b.project.join("README.md"), b.project.join("Readme.md")).unwrap();
+        }
         std::fs::rename(copy.root().join("README.md"), copy.root().join("Readme.md")).unwrap();
         let done = copy.compare(&GO).unwrap();
         assert_eq!(done.changes, []);

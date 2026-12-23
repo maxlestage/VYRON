@@ -7,6 +7,7 @@ use regex::Regex;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// How serious an entry is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -633,12 +634,15 @@ pub struct Tail {
 }
 
 /// How many lines end in the next `length` bytes of a file, read piece by
-/// piece.
-fn line_ends(file: &mut std::fs::File, length: u64) -> std::io::Result<usize> {
+/// piece; an error once told to stop.
+fn line_ends(file: &mut std::fs::File, length: u64, stop: &AtomicBool) -> std::io::Result<usize> {
     let mut left = file.take(length);
     let mut piece = vec![0; 256 * 1024];
     let mut count = 0;
     loop {
+        if stop.load(Ordering::Relaxed) {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
         match left.read(&mut piece) {
             Ok(0) => return Ok(count),
             Ok(n) => count += piece[..n].iter().filter(|&&b| b == b'\n').count(),
@@ -650,8 +654,9 @@ fn line_ends(file: &mut std::fs::File, length: u64) -> std::io::Result<usize> {
 
 impl Tail {
     /// Reads the file, its last [`MOST_BYTES`] at most: the whole lines. The
-    /// start of a longer one is gone through too, only to count its lines.
-    pub fn open(path: &Path) -> std::io::Result<(Tail, String)> {
+    /// start of a longer one is gone through too, only to count its lines:
+    /// it may take long, and ends with an error once told to stop.
+    pub fn open(path: &Path, stop: &AtomicBool) -> std::io::Result<(Tail, String)> {
         let mut file = std::fs::File::open(path)?;
         let len = file.metadata()?.len();
         let from = len.saturating_sub(MOST_BYTES);
@@ -661,7 +666,7 @@ impl Tail {
             cut: from > 0,
             ..Tail::default()
         };
-        tail.first = line_ends(&mut file, from)?;
+        tail.first = line_ends(&mut file, from, stop)?;
         let mut bytes = Vec::new();
         // What is added meanwhile is for `read_new`: not taken twice.
         file.take(len - from).read_to_end(&mut bytes)?;
@@ -871,7 +876,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("app.log");
         std::fs::write(&path, "INFO one\nINFO tw").unwrap();
-        let (mut tail, text) = Tail::open(&path).unwrap();
+        let (mut tail, text) = Tail::open(&path, &AtomicBool::new(false)).unwrap();
         assert_eq!(text, "INFO one\n");
         assert_eq!(tail.read_new().unwrap(), Some((String::new(), 1)));
         use std::io::Write;
@@ -893,6 +898,22 @@ mod tests {
         assert!(is_log(Path::new("app.log.1")));
         assert!(is_log(Path::new("logs/server.txt")));
         assert!(!is_log(Path::new("src/logging.rs")));
+    }
+
+    #[test]
+    fn counting_the_lines_of_a_long_log_stops_when_asked() {
+        let dir = std::env::temp_dir().join(format!("vyron-long-log-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("app.log");
+        let line = "INFO tick\n";
+        let count = MOST_BYTES as usize / line.len() + 1000;
+        std::fs::write(&path, line.repeat(count)).unwrap();
+        let (tail, _) = Tail::open(&path, &AtomicBool::new(false)).unwrap();
+        assert!(tail.cut);
+        assert_eq!(tail.lines(), count);
+        let stopped = Tail::open(&path, &AtomicBool::new(true)).unwrap_err();
+        assert_eq!(stopped.kind(), std::io::ErrorKind::Interrupted);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

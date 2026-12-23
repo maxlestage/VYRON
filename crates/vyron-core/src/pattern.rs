@@ -18,7 +18,7 @@ pub fn fixed(pattern: &str) -> Regex {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use regex::Regex;
     use std::path::Path;
 
@@ -56,6 +56,7 @@ mod tests {
         None
     }
 
+    /// The files of Rust under `dir`, by path, and their text.
     fn sources(dir: &Path, out: &mut Vec<(String, String)>) {
         for entry in std::fs::read_dir(dir).unwrap().flatten() {
             let path = entry.path();
@@ -68,9 +69,8 @@ mod tests {
         }
     }
 
-    #[test]
-    fn every_fixed_pattern_compiles() {
-        // Every crate of VYRON: the sources beside this one's.
+    /// The sources of every crate of VYRON: those beside this one's.
+    pub(crate) fn every_source() -> Vec<(String, String)> {
         let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut files = Vec::new();
         for entry in std::fs::read_dir(crates).unwrap().flatten() {
@@ -79,6 +79,12 @@ mod tests {
                 sources(&src, &mut files);
             }
         }
+        files
+    }
+
+    #[test]
+    fn every_fixed_pattern_compiles() {
+        let files = every_source();
         let mut checked = 0;
         for (path, text) in &files {
             if Path::new(path).ends_with("vyron-core/src/pattern.rs") {

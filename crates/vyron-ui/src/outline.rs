@@ -21,17 +21,22 @@ impl Workbench {
             return;
         }
         let (id, version) = (doc.id, doc.buffer.version());
+        let early = |o: &Outline| o.doc == id && o.early;
+        let again = self.language.lsp.outline.as_ref().is_some_and(early)
+            && !self.lsp_server_preparing(index);
         if let Some(o) = &self.language.lsp.outline
             && o.doc == id
         {
             let since = self.now - o.asked;
             let wait = if o.unavailable { RETRY } else { PAUSE };
-            if o.version == version && !o.unavailable || o.pending && since < PATIENCE {
+            if o.version == version && !o.unavailable && !again || o.pending && since < PATIENCE {
                 return;
             }
-            let unavailable = o.unavailable;
+            // Refused, it is asked again without waiting for anything to
+            // happen: a few times only.
+            let soon = !o.unavailable || o.refused > 0;
             if since < wait {
-                if !unavailable || self.lsp_server_starting(index) {
+                if soon || self.lsp_server_starting(index) {
                     ctx.request_repaint_after(std::time::Duration::from_secs_f64(
                         wait - since + 0.05,
                     ));
@@ -39,15 +44,14 @@ impl Workbench {
                 return;
             }
         }
-        let old = self
-            .language
-            .lsp
-            .outline
-            .take()
-            .filter(|o| o.doc == id)
-            .and_then(|o| o.list);
+        let old = self.language.lsp.outline.take().filter(|o| o.doc == id);
         let mut outline = Outline::new(id, version, self.now);
-        outline.list = old;
+        if let Some(old) = old {
+            outline.list = old.list;
+            if old.version == version {
+                outline.refused = old.refused;
+            }
+        }
         match self.lsp_outline_request(index) {
             Some(enc) => {
                 outline.enc = enc;

@@ -13,6 +13,10 @@ pub const PAUSE: f64 = 0.6;
 /// How long to wait before asking again a server that is not ready.
 pub const RETRY: f64 = 2.0;
 
+/// How many times a server that refuses is asked about the same text: one
+/// that always does is then left alone until the text changes.
+pub const TRIES: u32 = 5;
+
 /// How long an answer is awaited before asking again.
 pub const PATIENCE: f64 = 10.0;
 
@@ -30,6 +34,11 @@ pub struct Outline {
     pub pending: bool,
     /// No server can give them, for now.
     pub unavailable: bool,
+    /// Answered while the server was still reading the project: maybe not
+    /// all of them, to be asked again once it has.
+    pub early: bool,
+    /// How many times the server refused to answer about this text.
+    pub refused: u32,
     /// When they were last asked.
     pub asked: f64,
     /// The symbol of the caret the panel last brought into view.
@@ -46,6 +55,8 @@ impl Outline {
             list: None,
             pending: false,
             unavailable: false,
+            early: false,
+            refused: 0,
             asked: now,
             shown: None,
         }

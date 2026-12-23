@@ -159,8 +159,15 @@ impl PlaygroundState {
         host.focus_editor();
     }
 
-    /// Runs the code shown.
+    /// Runs the code shown. Not while the project, or the file shown, is
+    /// not trusted: the code may be taken from it, kept from the last time
+    /// even.
     pub(crate) fn run_playground(&mut self, host: &mut dyn Host) {
+        let places = [host.root(), host.active_path()];
+        if places.into_iter().flatten().any(|p| !host.may_run(&p)) {
+            self.edited_at = None;
+            return;
+        }
         self.stop_playground();
         let p = &mut *self;
         p.edited_at = None;
@@ -697,6 +704,33 @@ mod tests {
             .map(|s| &text[s.byte_range.start.0..s.byte_range.end.0])
             .collect();
         assert_eq!(marked.trim(), "b = a +");
+    }
+
+    #[test]
+    fn the_code_of_a_folder_not_trusted_does_not_run() {
+        let folder = Folder::with(&[("a.py", "print(1)\n")]);
+        let mut host = Fake::on(&folder.0);
+        host.held = vec![folder.0.clone()];
+        let mut p = PlaygroundState {
+            code: "print(1)".to_owned(),
+            ..PlaygroundState::default()
+        };
+        p.run_playground(&mut host);
+        assert!(!p.running());
+        assert_eq!(host.said.len(), 1, "said once");
+        assert_eq!(host.said[0].1, t().trust_first);
+        // The folder closed, its file is still the one shown.
+        host.root = None;
+        host.active = Some(folder.0.join("a.py"));
+        p.run_playground(&mut host);
+        assert!(!p.running());
+        assert_eq!(host.said.len(), 2);
+        // Trusted: nothing is said, and it runs where there is a Python.
+        host.held.clear();
+        p.run_playground(&mut host);
+        assert_eq!(host.said.len(), 2);
+        let python = playground::runner(Language::Python).and_then(playground::available);
+        assert_eq!(p.running(), python.is_some());
     }
 
     /// A run that ended with this code.

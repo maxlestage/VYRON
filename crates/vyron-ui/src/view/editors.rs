@@ -453,7 +453,9 @@ pub(super) fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
     let panel = egui::CentralPanel::default()
         .frame(Frame::new())
         .show(ui, |ui| {
-            if let Some(view) = &mut wb.app.nvim.view {
+            if wb.neovim_running()
+                && let Some(view) = &mut wb.app.nvim.view
+            {
                 // Neovim draws everything: its windows, tabs and status lines.
                 let bg = view.nvim.screen().background;
                 let fill = Color32::from_rgb((bg >> 16) as u8, (bg >> 8) as u8, bg as u8);
@@ -502,7 +504,7 @@ pub(super) fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             });
         });
     // A file dragged from the explorer and let go over the editor opens.
-    if wb.app.nvim.view.is_none()
+    if !wb.neovim_running()
         && let Some(path) = dropped_on(ui.ctx(), panel.response.rect, colors)
     {
         wb.open_path_kept(path);

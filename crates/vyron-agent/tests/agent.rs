@@ -97,6 +97,20 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
     }
 }
 
+/// A command that ends well once `add` adds, and the model that asks for
+/// it: what looks for a text has another name on Windows.
+const CHECK: (&str, &str) = if cfg!(windows) {
+    (
+        "findstr + src\\lib.rs",
+        "I check it.\n```json\n{\"tool\":\"run\",\"command\":\"findstr + src\\\\lib.rs\"}\n```",
+    )
+} else {
+    (
+        "grep -c 'a + b' src/lib.rs",
+        "I check it.\n```json\n{\"tool\":\"run\",\"command\":\"grep -c 'a + b' src/lib.rs\"}\n```",
+    )
+};
+
 #[test]
 fn the_agent_reads_fixes_checks_and_says_what_it_did() {
     let root = project("fix");
@@ -105,7 +119,7 @@ fn the_agent_reads_fixes_checks_and_says_what_it_did() {
         "I read the function.\n```json\n{\"tool\":\"read_file\",\"path\":\"src/lib.rs\"}\n```",
         "It subtracts: I fix it.\n```json\n{\"tool\":\"edit_file\",\"path\":\"src/lib.rs\",\"old\":\"    a - b\",\"new\":\"    a + b\"}\n```",
         "I add a note.\n```json\n{\"tool\":\"write_file\",\"path\":\"NOTES.md\"}\n```\n```markdown\n# Notes\nadd adds.\n```",
-        "I check it.\n```json\n{\"tool\":\"run\",\"command\":\"grep -c 'a + b' src/lib.rs\"}\n```",
+        CHECK.1,
         "```json\n{\"tool\":\"finish\",\"summary\":\"add now adds; a note says so.\"}\n```",
     ]);
     let (answer, answers) = mpsc::channel();
@@ -127,7 +141,7 @@ fn the_agent_reads_fixes_checks_and_says_what_it_did() {
     assert!(updates.contains(&Update::Act(Act::Read("src/lib.rs".into(), None))));
     assert!(updates.contains(&Update::Act(Act::Edit("src/lib.rs".into()))));
     assert!(updates.contains(&Update::Act(Act::Write("NOTES.md".into(), true))));
-    assert!(updates.contains(&Update::Approve("grep -c 'a + b' src/lib.rs".into())));
+    assert!(updates.contains(&Update::Approve(CHECK.0.into())));
     assert!(updates.contains(&Update::Usage(100, 20)));
     assert!(
         updates

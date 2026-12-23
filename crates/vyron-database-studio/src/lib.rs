@@ -166,6 +166,8 @@ pub struct DatabaseStudioState {
     matching: Option<u64>,
     /// The query of the page asked for last.
     page_sql: String,
+    /// How many pages were asked for and did not come yet.
+    pages: usize,
     /// Whether that page is read again by itself, after a change: it then
     /// says nothing of the error on screen.
     reloading: bool,
@@ -224,6 +226,7 @@ impl Default for DatabaseStudioState {
             filtered: String::new(),
             matching: None,
             page_sql: String::new(),
+            pages: 0,
             reloading: false,
             edits: BTreeMap::new(),
             deletes: BTreeSet::new(),
@@ -268,6 +271,11 @@ impl DatabaseStudioState {
         let (Some(table), Some(page)) = (self.table(), &self.page) else {
             return Vec::new();
         };
+        // A script may have changed the key since the page was read: without
+        // the whole of it, no row can be told from the others.
+        if !table.key().iter().all(|k| page.columns.contains(&k.name)) {
+            return Vec::new();
+        }
         let engine = self.engine();
         let key_of = |r: usize| -> Vec<(String, Value)> {
             table
@@ -306,10 +314,12 @@ impl DatabaseStudioState {
     }
 
     fn send(&mut self, job: Job) {
+        let page = matches!(job, Job::Page(_));
         if let Some(w) = &self.worker
             && w.jobs.send(job).is_ok()
         {
             self.busy += 1;
+            self.pages += usize::from(page);
         }
     }
 
@@ -323,17 +333,86 @@ impl DatabaseStudioState {
             self.filtered = self.filter.trim().to_owned();
             self.matching = None;
         }
+        self.forget_changes();
         self.read_again();
     }
 
-    /// Reads the page of the table picked again, as it was asked for.
+    /// Forgets the changes waiting: sent, or about other rows than those to
+    /// come.
+    fn forget_changes(&mut self) {
+        self.edits.clear();
+        self.deletes.clear();
+        self.editing = None;
+    }
+
+    /// Gives the changes waiting to the same rows of another page, found by
+    /// their key: a script may have moved them. Says how many have no row
+    /// or no column any more.
+    fn keep_changes(&mut self, rows: &Rows) -> usize {
+        let before = self.edits.len() + self.deletes.len();
+        let edits = std::mem::take(&mut self.edits);
+        let deletes = std::mem::take(&mut self.deletes);
+        let editing = self.editing.take();
+        let (Some(page), Some(table)) = (&self.page, self.table()) else {
+            return before;
+        };
+        let place = |list: &[String], name: &str| list.iter().position(|c| c == name);
+        // Where each column of the key is, in both pages.
+        let key: Option<Vec<(usize, usize)>> = table
+            .key()
+            .iter()
+            .map(|k| {
+                Some((
+                    place(&page.columns, &k.name)?,
+                    place(&rows.columns, &k.name)?,
+                ))
+            })
+            .collect();
+        let Some(key) = key.filter(|k| !k.is_empty()) else {
+            return before;
+        };
+        let row = |r: usize| {
+            let old = page.rows.get(r)?;
+            rows.rows
+                .iter()
+                .position(|new| key.iter().all(|&(a, b)| old.get(a) == new.get(b)))
+        };
+        let cell =
+            |r: usize, c: usize| Some((row(r)?, place(&rows.columns, page.columns.get(c)?)?));
+        let edits: BTreeMap<(usize, usize), String> = edits
+            .into_iter()
+            .filter_map(|((r, c), text)| Some((cell(r, c)?, text)))
+            .collect();
+        let deletes: BTreeSet<usize> = deletes.into_iter().filter_map(row).collect();
+        let editing = editing.and_then(|(r, c, text)| {
+            let (r, c) = cell(r, c)?;
+            Some((r, c, text))
+        });
+        let left = before - edits.len() - deletes.len();
+        self.edits = edits;
+        self.deletes = deletes;
+        self.editing = editing;
+        left
+    }
+
+    /// Says how many changes waiting could not be kept, if any did not:
+    /// after the error of the script, not instead of it.
+    fn say_left_out(&mut self, left: usize, t: &Strings) {
+        if left > 0 {
+            let told = fill(t.db_left_out, &[&left]);
+            self.error = Some(match self.error.take() {
+                Some(e) => format!("{e}\n{told}"),
+                None => told,
+            });
+        }
+    }
+
+    /// Reads the page of the table picked again, as it was asked for. The
+    /// changes waiting are kept until it comes.
     fn read_again(&mut self) {
         let Some(table) = self.selected.clone() else {
             return;
         };
-        self.edits.clear();
-        self.deletes.clear();
-        self.editing = None;
         let order = self.order.as_ref().map(|(c, up)| (c.as_str(), *up));
         let sql = vyron_db::page_sql(&table, &self.filtered, order, self.offset, PAGE);
         self.page_sql.clone_from(&sql);
@@ -525,6 +604,8 @@ impl DatabaseStudioState {
         state.tables.clear();
         state.selected = None;
         state.page = None;
+        state.pages = 0;
+        state.forget_changes();
         state.results.clear();
         state.plan = None;
         state.error = None;
@@ -559,6 +640,9 @@ impl DatabaseStudioState {
         for reply in replies {
             let state = &mut *self;
             state.busy = state.busy.saturating_sub(1);
+            if matches!(reply, Reply::Page(..)) {
+                state.pages = state.pages.saturating_sub(1);
+            }
             match reply {
                 Reply::Opened(Ok(security)) => {
                     state.security = security;
@@ -578,13 +662,13 @@ impl DatabaseStudioState {
                         Err(e) => state.error = Some(e),
                     }
                 }
-                Reply::Tables(Ok(tables)) => state.tables_read(tables),
+                Reply::Tables(Ok(tables)) => state.tables_read(tables, t),
                 // The error of a script that stopped matters more.
                 Reply::Tables(Err(e)) => {
                     state.error.get_or_insert(e);
                 }
-                // A page nobody waits for any more.
-                Reply::Page(sql, _) if sql != state.page_sql => {}
+                // A page nobody waits for any more: another was asked since.
+                Reply::Page(sql, _) if state.pages > 0 || sql != state.page_sql => {}
                 Reply::Page(_, Err(e)) => {
                     if std::mem::take(&mut state.reloading) {
                         state.error.get_or_insert(e);
@@ -599,13 +683,14 @@ impl DatabaseStudioState {
                         state.read_again();
                         continue;
                     }
-                    if !std::mem::take(&mut state.reloading) {
+                    if std::mem::take(&mut state.reloading) {
+                        let left = state.keep_changes(&rows);
+                        state.say_left_out(left, t);
+                    } else {
                         state.error = None;
+                        // What was changed meanwhile was so on other rows.
+                        state.forget_changes();
                     }
-                    // What was changed meanwhile was so on other rows.
-                    state.edits.clear();
-                    state.deletes.clear();
-                    state.editing = None;
                     state.page = Some(rows);
                     state.count_matching();
                 }
@@ -634,6 +719,7 @@ impl DatabaseStudioState {
                 Reply::Applied(Ok(n)) => {
                     app.say(Level::Info, fill(t.db_applied, &[&n]));
                     state.error = None;
+                    state.forget_changes();
                     state.send(Job::Tables);
                 }
                 Reply::Applied(Err(e)) => {
@@ -672,12 +758,15 @@ impl DatabaseStudioState {
     /// Takes the tables read, and reads the page again: the table picked
     /// stays with its filter, its order and its page as long as it has the
     /// columns they need.
-    fn tables_read(&mut self, tables: Vec<Table>) {
+    fn tables_read(&mut self, tables: Vec<Table>, t: &Strings) {
         let before = self.table().cloned();
         self.tables = tables;
         self.matching = None;
         self.reloading = true;
         let Some(before) = before.filter(|_| self.table().is_some()) else {
+            let left = self.edits.len() + self.deletes.len();
+            self.forget_changes();
+            self.say_left_out(left, t);
             self.selected = None;
             match self.tables.first().map(|t| t.name.clone()) {
                 Some(name) => self.pick(&name),
@@ -837,7 +926,12 @@ pub fn window(
     let subtitle = match &state.source {
         Some(s) => {
             let n = state.tables.iter().filter(|t| !t.view).count();
-            fill(t.db_summary, &[&s.label(), &n])
+            let words = if n == 1 {
+                t.db_summary_one
+            } else {
+                t.db_summary
+            };
+            fill(words, &[&s.label(), &n])
         }
         None => String::new(),
     };
@@ -2489,6 +2583,124 @@ mod tests {
         settled(&mut stage);
         stage.click("Data");
         stage.assert_shows(&["rows 1–3 of 3", "Nora Petit"]);
+    }
+
+    #[test]
+    fn a_filter_that_ends_with_a_comment_keeps_the_page_short() {
+        let folder = Folder::with(&[]);
+        let sql = format!(
+            "{SHOP} CREATE TABLE visits (id INTEGER PRIMARY KEY);
+             WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 250)
+             INSERT INTO visits SELECT i FROM n;"
+        );
+        database(&folder, "shop.db", &sql);
+        let mut stage = opened(&folder, true);
+        stage.click("visits");
+        settled(&mut stage);
+        let mut before = "condition, e.g.".to_owned();
+        for filter in ["id > 10 -- all", "id > 10 /* all", "id > 10 /* all */"] {
+            stage.write(&before, filter);
+            stage.key(Key::Enter, Modifiers::NONE);
+            settled(&mut stage);
+            stage.assert_shows(&["rows 1–200 of 240"]);
+            before = filter.to_owned();
+        }
+    }
+
+    #[test]
+    fn a_script_leaves_the_cells_changed_and_not_sent() {
+        let folder = Folder::with(&[]);
+        let path = database(&folder, "shop.db", SHOP);
+        let city = || ask(&path, "SELECT city FROM customers ORDER BY id");
+        let mut stage = opened(&folder, false);
+        type_in(&mut stage, "Nantes", "Brest");
+        // The rows move: the change stays with its own.
+        run(
+            &mut stage,
+            "INSERT INTO customers VALUES (0, 'Lea Morel', NULL, 'Metz')",
+        );
+        stage.click("Data");
+        stage.assert_shows(&["1 changes waiting", "Brest", "Metz"]);
+        stage.assert_hides(&["Nantes", "Changes left out"]);
+        // So does it when the tables are read again.
+        stage.view().studio.send(Job::Tables);
+        settled(&mut stage);
+        stage.assert_shows(&["1 changes waiting", "Brest"]);
+        stage.click("Apply (in one transaction)");
+        settled(&mut stage);
+        assert_eq!(city(), [["Metz"], ["Lyon"], ["Brest"], ["Lyon"]]);
+        // Sent, it no longer waits.
+        stage.assert_hides(&["changes waiting", "Changes left out"]);
+    }
+
+    #[test]
+    fn a_change_to_a_row_no_longer_there_is_said_to_be_left_out() {
+        let folder = Folder::with(&[]);
+        let sql = format!("{SHOP} CREATE TABLE visits (id INTEGER PRIMARY KEY, page TEXT);");
+        let path = database(&folder, "shop.db", &sql);
+        let mut stage = opened(&folder, false);
+        type_in(&mut stage, "Nantes", "Brest");
+        // A script that fails leaves it, and its row.
+        run(&mut stage, "DELETE FROM customers WHERE id = 2");
+        stage.click("Data");
+        stage.assert_shows(&["FOREIGN KEY constraint failed", "1 changes waiting"]);
+        run(
+            &mut stage,
+            "DELETE FROM orders WHERE customer_id = 2; DELETE FROM customers WHERE id = 2",
+        );
+        stage.click("Data");
+        stage.assert_shows(&["no longer on this page: 1"]);
+        stage.assert_hides(&["changes waiting", "Brest"]);
+
+        // Nor is a row found without the whole of its key.
+        type_in(&mut stage, "nora@example.com", "petit@example.com");
+        run(
+            &mut stage,
+            "ALTER TABLE customers RENAME COLUMN id TO number",
+        );
+        stage.click("Data");
+        stage.assert_shows(&["no longer on this page: 1"]);
+        stage.assert_hides(&["changes waiting", "petit@example.com"]);
+        let left = ask(&path, "SELECT email FROM customers ORDER BY number");
+        assert_eq!(left[0], ["nora@example.com"]);
+
+        // Nor when its table goes.
+        type_in(&mut stage, "Nora Petit", "Nora P.");
+        run(&mut stage, "DROP TABLE orders; DROP TABLE customers");
+        stage.click("Run anyway");
+        settled(&mut stage);
+        stage.click("Data");
+        stage.assert_shows(&["no longer on this page: 1", "page"]);
+        stage.assert_hides(&["changes waiting"]);
+    }
+
+    #[test]
+    fn pages_that_come_one_after_the_other_leave_the_changes_too() {
+        let folder = Folder::with(&[]);
+        database(&folder, "shop.db", SHOP);
+        let mut stage = opened(&folder, false);
+        type_in(&mut stage, "Nantes", "Brest");
+        for _ in 0..3 {
+            stage.view().studio.send(Job::Tables);
+        }
+        settled(&mut stage);
+        stage.assert_shows(&["1 changes waiting", "Brest"]);
+    }
+
+    #[test]
+    fn a_single_table_is_counted_as_one() {
+        let folder = Folder::with(&[]);
+        database(
+            &folder,
+            "shop.db",
+            "CREATE TABLE visits (id INTEGER PRIMARY KEY)",
+        );
+        let mut stage = opened(&folder, true);
+        assert!(stage.texts().iter().any(|t| t == "shop.db · 1 table"));
+        stage.click("Audit");
+        stage.click("Audit the database");
+        settled(&mut stage);
+        stage.assert_shows(&["1 table, 0 rows read"]);
     }
 
     #[test]

@@ -5,7 +5,7 @@ use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use std::path::Path;
-use vyron_core::CommandId;
+use vyron_core::{CommandId, Locale};
 use vyron_settings::Paths;
 use vyron_ui::{Options, Workbench};
 
@@ -202,6 +202,88 @@ fn neovim_mode_edits_with_a_real_neovim() {
             .starts_with("fn main"),
         "nothing saved"
     );
+}
+
+#[test]
+fn a_neovim_set_aside_gives_the_window_back_and_hides_nothing_typed() {
+    if vyron_nvim::find_program("", &vyron_nvim::NeovideConfig::default()).is_none() {
+        eprintln!("no nvim: skipped");
+        return;
+    }
+    let known = std::fs::canonicalize(project()).unwrap();
+    let stranger = std::fs::canonicalize(temp("nvim-aside")).unwrap();
+    let file = stranger.join("a.txt");
+    std::fs::write(&file, "on the disk\n").unwrap();
+    let options = Options {
+        trust_folders: true,
+        folder: Some(known.clone()),
+        ..Default::default()
+    };
+    let mut h = harness(options, vec![]);
+    settle(&mut h);
+    h.state_mut().run(CommandId::TrustFolder);
+    h.state_mut()
+        .change_settings(|s| s.neovim.args = vec!["--clean".into(), "-n".into()]);
+    h.state_mut().run(CommandId::ToggleNeovim);
+    until(&mut h, "Neovim starts", |wb| {
+        wb.neovim_screen().is_some_and(|s| s.contains('~'))
+    });
+    // A buffer not saved, then a folder not trusted: VYRON's own editor.
+    h.get_by_role_and_label(Role::MultilineTextInput, "Neovim")
+        .click();
+    h.step();
+    h.event(Event::Text("inotes of Nora".into()));
+    h.key_press(Key::Escape);
+    until(&mut h, "the typed text", |wb| {
+        wb.neovim_screen()
+            .is_some_and(|s| s.contains("notes of Nora"))
+    });
+    h.state_mut().open_folder(stranger.clone());
+    settle(&mut h);
+    assert!(!h.state().neovim_running());
+
+    // Closing the window: Neovim is shown for its question, and cancelled,
+    // it gives the window back.
+    h.state_mut().run(CommandId::Quit);
+    until(&mut h, "the question", |wb| {
+        wb.neovim_running()
+            && wb
+                .neovim_screen()
+                .is_some_and(|s| s.contains("Save changes"))
+    });
+    h.event(Event::Text("C".into()));
+    until(&mut h, "it is set aside again", |wb| !wb.neovim_running());
+    h.state_mut().open_path(file.clone());
+    settle(&mut h);
+    let shown = h.state().active_document().and_then(|d| d.path.clone());
+    assert_eq!(shown.as_deref(), Some(file.as_path()));
+
+    // Typed here, then trusted: Neovim waits for it to be saved.
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.insert("typed here\n");
+    h.state_mut().run(CommandId::TrustFolder);
+    h.step();
+    h.step();
+    assert!(!h.state().neovim_running(), "the text typed is still shown");
+    let said = h.state().message().map(|m| m.text.clone());
+    assert_eq!(said.as_deref(), Some(Locale::En.strings().nvim_unsaved));
+    h.state_mut().run(CommandId::Save);
+    until(&mut h, "Neovim comes back on it", |wb| {
+        wb.neovim_running() && wb.neovim_screen().is_some_and(|s| s.contains("typed here"))
+    });
+
+    // The question cancelled before is forgotten: turned off, Neovim
+    // exits, and VYRON stays.
+    h.state_mut().run(CommandId::ToggleNeovim);
+    until(&mut h, "the question", |wb| {
+        wb.neovim_screen()
+            .is_some_and(|s| s.contains("Save changes"))
+    });
+    h.event(Event::Text("N".into()));
+    until(&mut h, "Neovim exits", |wb| wb.neovim_screen().is_none());
+    let said = h.state().message().map(|m| m.text.clone());
+    assert_eq!(said.as_deref(), Some(Locale::En.strings().nvim_exited));
+    assert!(!h.state().is_closing());
 }
 
 #[test]
@@ -3781,6 +3863,35 @@ fn a_notebook_shows_its_cells_runs_them_and_saves() {
 }
 
 #[test]
+fn the_cells_of_a_folder_not_trusted_do_not_run() {
+    let dir = temp("notebook-held");
+    let path = dir.join("sales.ipynb");
+    let cell = r#"{"cell_type": "code", "metadata": {}, "execution_count": null,
+        "outputs": [], "source": ["print(6 * 7)"]}"#;
+    let text = format!(
+        r#"{{"cells": [{cell}], "metadata": {{"kernelspec": {{"name": "python3",
+        "display_name": "Python 3", "language": "python"}}}}, "nbformat": 4, "nbformat_minor": 5}}"#
+    );
+    std::fs::write(&path, text).unwrap();
+    let options = Options {
+        trust_folders: true,
+        folder: Some(dir.clone()),
+        files: vec![path],
+        ..Options::default()
+    };
+    let mut h = harness(options, Vec::new());
+    settle(&mut h);
+    assert!(h.state().is_restricted());
+    h.get_by_label_contains("Run All").click();
+    settle(&mut h);
+    let said = h.state().message().map(|m| m.text.clone());
+    assert_eq!(said.as_deref(), Some(Locale::En.strings().trust_first));
+    // No Python was started for it: not even looked for.
+    h.get_by_label(Locale::En.strings().nb_not_started);
+    assert!(h.query_by_label("[*]").is_none());
+}
+
+#[test]
 fn the_live_preview_serves_the_page_as_it_is_typed() {
     let dir = temp("live-preview");
     let page = dir.join("index.html");
@@ -4138,4 +4249,48 @@ fn a_request_is_sent_from_a_file_of_requests_only_and_its_failure_is_said_plainl
         .change_settings(|s| s.appearance.locale = Some(vyron_core::Locale::Fr));
     h.run();
     h.get_by_label_contains("La requête n'a pas pu partir : l'adresse");
+}
+
+#[test]
+fn a_tool_that_refuses_says_why_over_its_window() {
+    let dir = temp("refusal-seen");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    )
+    .unwrap();
+    let mut h = harness(
+        Options {
+            paths: Some(Paths::under(&dir.join("cfg"), &dir.join("cfg"))),
+            trust_folders: true,
+            folder: Some(dir.clone()),
+            ..Options::default()
+        },
+        Vec::new(),
+    );
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowTestRadar);
+    settle(&mut h);
+    let said = |h: &Harness<'static, Workbench>| {
+        h.query_all_by_label_contains("not trusted yet")
+            .map(|n| n.rect())
+            .collect::<Vec<_>>()
+    };
+    let before = said(&h).len();
+    h.get_by_label_contains("Run the tests").click();
+    h.step();
+    h.step();
+    let text = h.state().message().expect("it says why").text.clone();
+    assert!(text.contains("not trusted yet"), "{text}");
+    // The status bar is under the window of the tool: once more, above it.
+    let shown = said(&h);
+    assert_eq!(shown.len(), before + 2, "{shown:?}");
+    let bar = shown.iter().map(|r| r.top()).fold(0.0, f32::max);
+    assert!(shown.iter().any(|r| r.bottom() < bar), "{shown:?}");
+    // Not over the editor, where the status bar is seen.
+    h.key_press(Key::Escape);
+    h.step();
+    h.step();
+    assert_eq!(said(&h).len(), before + 1);
 }

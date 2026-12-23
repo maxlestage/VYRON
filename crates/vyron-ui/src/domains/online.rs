@@ -529,6 +529,12 @@ impl Workbench {
         self.online.place_of(path).map(|p| p.folder.as_path())
     }
 
+    /// The name of the online project `path` is in, `nora/app · main`.
+    pub(crate) fn online_label(&self, path: &Path) -> Option<String> {
+        let known = &self.online.place_of(path)?.known;
+        Some(format!("{} · {}", known.address.full_name(), known.branch))
+    }
+
     /// Whether `folder` is where the online projects are kept, or in it.
     fn is_online_folder(&self, folder: &Path) -> bool {
         self.online

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 use std::time::Duration;
+use vyron_core::process::no_window;
 
 /// A socket listening, as the system tells it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -254,12 +255,7 @@ pub fn sockets() -> Vec<Socket> {
 /// What a command prints, without a window or a prompt.
 fn quiet(command: &mut Command) -> Option<String> {
     command.stdin(Stdio::null()).stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
-    let out = command.output().ok()?;
+    let out = no_window(command).output().ok()?;
     Some(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -501,12 +497,7 @@ fn quiet_status(command: &mut Command) -> bool {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
-    command.status().is_ok_and(|s| s.success())
+    no_window(command).status().is_ok_and(|s| s.success())
 }
 
 /// The first port from `from` that nothing listens on.

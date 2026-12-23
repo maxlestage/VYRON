@@ -28,6 +28,17 @@ pub fn chip(ui: &mut Ui, text: &str, color: Color32, colors: &Palette) -> egui::
         .response
 }
 
+/// Where the last frame that drew such a window is kept.
+fn last_shown() -> Id {
+    Id::unique("vyron-modal-last-shown")
+}
+
+/// Whether such a window was drawn in this frame: it covers the bottom of
+/// the screen, where the messages of VYRON are.
+pub fn is_shown(ctx: &egui::Context) -> bool {
+    ctx.data(|d| d.get_temp::<u64>(last_shown())) == Some(ctx.cumulative_frame_nr())
+}
+
 /// Shows a window: `icon` and `title` on top, then `subtitle` in grey,
 /// with a refresh button when `refresh` is given. The contents fill a box
 /// of at most `width` × `height`.
@@ -43,6 +54,8 @@ pub fn show(
     add: impl FnOnce(&mut Ui),
 ) -> Header {
     let mut header = Header::default();
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|d| d.insert_temp(last_shown(), frame));
     let screen = ctx.content_rect();
     let size = vec2(
         width.min(screen.width() - 40.0),

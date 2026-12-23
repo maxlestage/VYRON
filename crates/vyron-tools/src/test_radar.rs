@@ -154,12 +154,15 @@ impl TestRadarState {
         self.open = true;
     }
 
-    /// Runs the tests with the command chosen.
-    fn run_tests(&mut self) {
-        self.stop_tests();
+    /// Runs the tests with the command chosen, if the project may run.
+    fn run_tests(&mut self, host: &mut dyn Host) {
         let Some(root) = self.root.clone() else {
             return;
         };
+        if !host.may_run(&root) {
+            return;
+        }
+        self.stop_tests();
         let command = self.command.trim().to_owned();
         if command.is_empty() {
             return;
@@ -233,12 +236,7 @@ impl TestRadarState {
             self.stop_tests();
         }
         if asked.run {
-            // The tests of a project are its code.
-            if self.root.as_deref().is_none_or(|r| host.may_run(r)) {
-                self.run_tests();
-            } else {
-                host.say(Level::Warn, host.strings().trust_first.to_owned());
-            }
+            self.run_tests(host);
         }
         if asked.clear {
             if let Some(history) = self.test_history(host)
@@ -896,7 +894,7 @@ mod tests {
     fn the_tests_of_a_project_not_trusted_do_not_run() {
         let folder = Folder::with(&[("tests/test_cart.py", "def test_total(): pass\n")]);
         let mut host = Fake::on(&folder.0);
-        host.untrusted = true;
+        host.held = vec![folder.0.clone()];
         let mut stage = Stage::<TestRadarState>::open(host);
         stage.view().command = "echo ran> it-ran".to_owned();
         stage.click("Run the tests");
@@ -996,6 +994,29 @@ mod tests {
     }
 
     #[test]
+    fn the_tests_of_a_folder_not_trusted_do_not_run() {
+        let (folder, other) = (Folder::with(&[]), Folder::with(&[]));
+        let mut host = Fake::on(&folder.0);
+        host.held = vec![folder.0.clone()];
+        let mut stage = Stage::<TestRadarState>::open(host);
+        stage.view().command = "echo tests/test_a.py::test_of_a PASSED".to_owned();
+        stage.draw();
+        stage.click("Run");
+        assert!(!stage.view().running());
+        let refused = (Level::Warn, vyron_core::Locale::En.strings().trust_first);
+        assert_eq!(stage.host().said, [(refused.0, refused.1.to_owned())]);
+        // Another project is opened under the window, which still shows
+        // the first: its tests are still those of a folder not trusted.
+        stage.host().root = Some(other.0.clone());
+        stage.click("Run");
+        assert!(!stage.view().running());
+        // Trusted: they run.
+        stage.host().held.clear();
+        stage.click("Run");
+        stage.wait(|p| p.view.runs.len() == 1);
+    }
+
+    #[test]
     fn a_run_belongs_to_the_project_where_it_started() {
         let (first, second) = (Folder::with(&[]), Folder::with(&[]));
         let private = Folder::with(&[]);
@@ -1013,7 +1034,7 @@ mod tests {
         // Started without an image drawn: its end is not taken yet when the
         // project changes.
         stage.view().command = "echo tests/test_a.py::test_of_a PASSED".to_owned();
-        stage.view().run_tests();
+        stage.view().run_tests(&mut Fake::on(&first.0));
         go_to(&mut stage, &second);
         stage.wait(|p| !p.view.running());
         assert_eq!(of(&second).read(), []);

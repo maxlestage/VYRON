@@ -7,7 +7,7 @@ use egui::{
     Align, Color32, FontId, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense, Shape,
     Stroke, TextEdit, Ui, Widget, pos2, vec2,
 };
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
@@ -54,8 +54,11 @@ pub struct ObservatoryState {
     pub open: bool,
     /// The command to observe.
     pub command: String,
-    /// The runs of this session, the last one last.
+    /// The runs of this session in the project, the last one last.
     pub runs: Vec<Record>,
+    /// Those of the projects opened before: only the runs of one project
+    /// are compared together.
+    elsewhere: HashMap<PathBuf, Vec<Record>>,
     /// The run shown; the last one when none was chosen.
     pub shown: Option<usize>,
     /// The tasks of the project, offered as commands.
@@ -90,11 +93,26 @@ impl ObservatoryState {
     /// Opens the Performance Observatory, with the tasks of the project.
     fn show_observatory(&mut self, host: &mut dyn Host) {
         let root = host.root();
+        // A run just over is still that of the project it was started in.
+        self.observatory_poll(host);
         let state = &mut *self;
         state.open = true;
         state.focus = true;
         state.error = None;
         if state.root != root {
+            // One still going would be measured in the wrong project.
+            if let Some(live) = state.live.take() {
+                live.run.stop();
+            }
+            let runs = std::mem::take(&mut state.runs);
+            if let Some(before) = state.root.take() {
+                state.elsewhere.insert(before, runs);
+            }
+            state.runs = root
+                .as_ref()
+                .and_then(|root| state.elsewhere.remove(root))
+                .unwrap_or_default();
+            state.shown = None;
             state.root = root.clone();
             state.tasks.clear();
         }
@@ -120,9 +138,7 @@ impl ObservatoryState {
             state.error = Some(t.po_no_folder.to_owned());
             return;
         };
-        // A command of a project runs its code.
         if !host.may_run(&root) {
-            state.error = Some(t.trust_first.to_owned());
             return;
         }
         match observatory::observe(&command, &root) {
@@ -470,7 +486,7 @@ fn tile(
     delta: Option<f64>,
     t: &Strings,
     colors: &Palette,
-) {
+) -> egui::Response {
     Frame::new()
         .fill(colors.background)
         .corner_radius(10)
@@ -501,7 +517,8 @@ fn tile(
                     }
                 });
             });
-        });
+        })
+        .response
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -520,6 +537,16 @@ fn tiles(
         (Some(s), Some(b)) => change(f(&b.summary), f(s)),
         _ => None,
     };
+    // Without a measure, zero would pass for one, and a change from it too.
+    let measured = !samples.is_empty();
+    let compared = measured && before.is_some_and(|b| !b.samples.is_empty());
+    let figure = |value: String| if measured { value } else { "—".to_owned() };
+    let changed = |f: fn(&Summary) -> f64| delta(f).filter(|_| compared);
+    let why = |tile: egui::Response| {
+        if !measured && summary.is_some() {
+            tile.on_hover_text(t.po_not_measured);
+        }
+    };
     let count = 6.0;
     let width = (ui.available_width() - 8.0 * (count - 1.0)) / count;
     ui.horizontal(|ui| {
@@ -533,97 +560,40 @@ fn tiles(
             t,
             colors,
         );
-        match summary {
-            Some(s) => {
-                tile(
-                    ui,
-                    width,
-                    (t.po_cpu_peak, format!("{:.0} %", s.peak_cpu)),
+        let figures = match summary {
+            Some(s) => [
+                (t.po_cpu_peak, format!("{:.0} %", s.peak_cpu), None),
+                (t.po_cpu_average, format!("{:.0} %", s.average_cpu), None),
+                (
+                    t.po_cpu_time,
+                    duration(Duration::from_millis(s.cpu_time)),
+                    changed(|s| s.cpu_time as f64),
+                ),
+                (
+                    t.po_memory_peak,
+                    bytes(s.peak_memory),
+                    changed(|s| s.peak_memory as f64),
+                ),
+                (
+                    t.po_disk,
+                    format!("{} · {}", bytes(s.read), bytes(s.written)),
                     None,
-                    t,
-                    colors,
-                );
-                tile(
-                    ui,
-                    width,
-                    (t.po_cpu_average, format!("{:.0} %", s.average_cpu)),
+                ),
+            ],
+            None => [
+                (t.po_cpu_now, format!("{:.0} %", now.cpu), None),
+                (t.po_cpu_peak, format!("{:.0} %", peak(|s| s.cpu)), None),
+                (t.po_memory_now, bytes(now.memory), None),
+                (
+                    t.po_memory_peak,
+                    bytes(samples.iter().map(|s| s.memory).max().unwrap_or(0)),
                     None,
-                    t,
-                    colors,
-                );
-                tile(
-                    ui,
-                    width,
-                    (t.po_cpu_time, duration(Duration::from_millis(s.cpu_time))),
-                    delta(|s| s.cpu_time as f64),
-                    t,
-                    colors,
-                );
-                tile(
-                    ui,
-                    width,
-                    (t.po_memory_peak, bytes(s.peak_memory)),
-                    delta(|s| s.peak_memory as f64),
-                    t,
-                    colors,
-                );
-                tile(
-                    ui,
-                    width,
-                    (
-                        t.po_disk,
-                        format!("{} · {}", bytes(s.read), bytes(s.written)),
-                    ),
-                    None,
-                    t,
-                    colors,
-                );
-            }
-            None => {
-                tile(
-                    ui,
-                    width,
-                    (t.po_cpu_now, format!("{:.0} %", now.cpu)),
-                    None,
-                    t,
-                    colors,
-                );
-                tile(
-                    ui,
-                    width,
-                    (t.po_cpu_peak, format!("{:.0} %", peak(|s| s.cpu))),
-                    None,
-                    t,
-                    colors,
-                );
-                tile(
-                    ui,
-                    width,
-                    (t.po_memory_now, bytes(now.memory)),
-                    None,
-                    t,
-                    colors,
-                );
-                tile(
-                    ui,
-                    width,
-                    (
-                        t.po_memory_peak,
-                        bytes(samples.iter().map(|s| s.memory).max().unwrap_or(0)),
-                    ),
-                    None,
-                    t,
-                    colors,
-                );
-                tile(
-                    ui,
-                    width,
-                    (t.po_processes, now.processes.to_string()),
-                    None,
-                    t,
-                    colors,
-                );
-            }
+                ),
+                (t.po_processes, now.processes.to_string(), None),
+            ],
+        };
+        for (label, value, delta) in figures {
+            why(tile(ui, width, (label, figure(value)), delta, t, colors));
         }
     });
 }
@@ -756,14 +726,17 @@ fn heaviest(ui: &mut Ui, summary: Option<&Summary>, end: f32, t: &Strings, color
         );
         return;
     };
-    ui.label(
-        RichText::new(fill(
-            t.po_started,
-            &[&summary.started, &summary.peak_processes],
-        ))
-        .size(11.0)
-        .color(colors.text_muted),
-    );
+    // Never measured, a run would have had none at once.
+    if summary.peak_processes > 0 {
+        ui.label(
+            RichText::new(fill(
+                t.po_started,
+                &[&summary.started, &summary.peak_processes],
+            ))
+            .size(11.0)
+            .color(colors.text_muted),
+        );
+    }
     ui.add_space(4.0);
     let most = summary.heaviest.first().map_or(1, |p| p.cpu_time.max(1)) as f32;
     let total = summary.cpu_time.max(1) as f32;
@@ -944,12 +917,15 @@ mod tests {
             "[[task]]\nname = \"pack\"\ncommand = \"echo ran> it-ran\"\ngroup = \"build\"\n",
         )]);
         let mut host = Fake::on(&folder.0);
-        host.untrusted = true;
+        host.held = vec![folder.0.clone()];
         let mut stage = Stage::<ObservatoryState>::open(host);
         stage.click("Observe");
         assert!(!stage.view().running());
         let t = stage.host().strings();
-        stage.assert_shows(&[t.trust_first]);
+        assert_eq!(
+            stage.host().said,
+            [(vyron_core::log::Level::Warn, t.trust_first.to_owned())]
+        );
         assert!(!folder.0.join("it-ran").exists());
     }
 
@@ -978,6 +954,109 @@ mod tests {
         stage.click("#1 echo packing");
         stage.assert_shows(&["echo packing && exit 3 · failed (code 3)"]);
         assert!(wrote(&stage, "packing") && !wrote(&stage, "welcome"));
+    }
+
+    #[test]
+    fn nothing_is_observed_in_a_folder_not_trusted() {
+        let folder = Folder::with(&[]);
+        let mut host = Fake::on(&folder.0);
+        host.held = vec![folder.0.clone()];
+        let mut stage = Stage::<ObservatoryState>::open(host);
+        stage.view().command = "echo welcome".to_owned();
+        stage.draw();
+        stage.click("Observe");
+        assert!(!stage.view().running() && stage.view().runs.is_empty());
+        let said = stage.host().said.pop().map(|(_, text)| text);
+        assert_eq!(said.as_deref(), Some(stage.host().strings().trust_first));
+        // Trusted: it runs.
+        stage.host().held.clear();
+        stage.click("Observe");
+        stage.wait(|p| p.view.runs.len() == 1);
+    }
+
+    #[test]
+    fn a_run_belongs_to_the_project_where_it_started() {
+        let (first, second) = (Folder::with(&[]), Folder::with(&[]));
+        let mut stage = Stage::<ObservatoryState>::open(Fake::on(&first.0));
+        let run = |stage: &mut Stage<ObservatoryState>, command: &str| {
+            stage.view().command = command.to_owned();
+            stage.draw();
+            stage.click("Observe");
+        };
+        let go_to = |stage: &mut Stage<ObservatoryState>, folder: &Folder| {
+            stage.host().root = Some(folder.0.clone());
+            stage.wait(|p| {
+                p.view.show(&mut p.host);
+                true
+            });
+        };
+        run(&mut stage, "echo welcome");
+        stage.wait(|p| p.view.runs.len() == 1);
+        // Still going when the project changes: it stops there.
+        run(
+            &mut stage,
+            if cfg!(windows) {
+                "ping -n 30 127.0.0.1"
+            } else {
+                "sleep 30"
+            },
+        );
+        assert!(stage.view().running());
+        go_to(&mut stage, &second);
+        assert!(!stage.view().running());
+        assert!(stage.view().runs.is_empty());
+        stage.assert_hides(&["echo welcome · succeeded", "welcome"]);
+        // Its own runs are compared together, and are there again after.
+        run(&mut stage, "echo hello");
+        stage.wait(|p| p.view.runs.len() == 1);
+        go_to(&mut stage, &first);
+        assert_eq!(stage.view().runs.len(), 1);
+        stage.assert_shows(&["echo welcome · succeeded"]);
+        assert!(!wrote(&stage, "hello"));
+    }
+
+    #[test]
+    fn what_was_not_measured_is_not_said_to_be_zero() {
+        let run = |samples: Vec<Sample>| {
+            let process = observatory::Process {
+                name: "echo".into(),
+                peak_memory: 2 << 20,
+                ..Default::default()
+            };
+            let mut summary =
+                observatory::summarize(&samples, vec![(process, 0, 0)], Duration::from_millis(5));
+            summary.code = Some(0);
+            Record {
+                command: "echo hi".into(),
+                samples,
+                output: VecDeque::new(),
+                summary,
+            }
+        };
+        let measured = Sample {
+            at: 0.3,
+            cpu: 40.0,
+            memory: 3 << 20,
+            processes: 1,
+            ..Sample::default()
+        };
+        let view = ObservatoryState {
+            open: true,
+            runs: vec![run(vec![measured]), run(Vec::new())],
+            ..ObservatoryState::default()
+        };
+        let mut stage = Stage::of(Fake::default(), view);
+        let nothing =
+            |stage: &Stage<ObservatoryState>| stage.texts().iter().filter(|t| *t == "—").count();
+        // All but how long it lasted; nor is it 100 % less than before.
+        assert_eq!(nothing(&stage), 5, "{:?}", stage.texts());
+        stage.assert_shows(&["5 ms"]);
+        stage.assert_hides(&["0 B", "−100 %", "at most 0 at once"]);
+        assert!(!stage.texts().iter().any(|t| t == "0 %"));
+        // One measure is enough for the figures.
+        stage.click("#1 echo hi");
+        assert_eq!(nothing(&stage), 0);
+        stage.assert_shows(&["40 %", "3.00 MB", "at most 1 at once"]);
     }
 
     #[test]

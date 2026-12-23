@@ -50,12 +50,20 @@ impl Workbench {
     }
 
     /// Installs a server in the terminal, and looks for it until it is
-    /// there.
+    /// there. Not in a folder not trusted: installers read the settings it
+    /// holds (`.npmrc`, `.cargo/config.toml`), and the server would not
+    /// start there.
     pub(crate) fn lsp_install(&mut self, language: Language, name: &'static str, cmd: String) {
+        let path = self.active_document().and_then(|d| d.path.clone());
+        if path.is_some_and(|p| !self.may_run_in(&p)) {
+            return;
+        }
         let try_in = self
             .lsp_missing_component()
             .map(|(s, _)| (s.program.clone(), s.root.clone()));
-        self.terminal_run(cmd);
+        if !self.terminal_run(cmd) {
+            return;
+        }
         let now = self.repaint.get().map_or(0.0, |c| c.input(|i| i.time));
         self.language.lsp.installing = Some(Installing {
             language,

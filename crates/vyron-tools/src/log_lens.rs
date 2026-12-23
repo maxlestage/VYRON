@@ -159,9 +159,8 @@ impl LogLensState {
             return;
         };
         let exclude = host.exclude();
-        let job = Task::spawn("vyron-log-files", &host.repaint(), move |_| {
-            let stop = std::sync::atomic::AtomicBool::new(false);
-            let (files, _) = vyron_filesystem::project::list_files(&root, &exclude, &stop);
+        let job = Task::spawn("vyron-log-files", &host.repaint(), move |w| {
+            let (files, _) = vyron_filesystem::project::list_files(&root, &exclude, w.stop_flag());
             let mut logs: Vec<PathBuf> = files
                 .into_iter()
                 .filter(|f| crate::logs::is_log(f))
@@ -183,8 +182,9 @@ impl LogLensState {
         }
         self.path = Some(path.clone());
         self.error = None;
-        let job = Task::spawn("vyron-log-lens", &host.repaint(), move |_| {
-            let read = Tail::open(&path)
+        // The one before, if it still goes on, stops with its task.
+        let job = Task::spawn("vyron-log-lens", &host.repaint(), move |w| {
+            let read = Tail::open(&path, w.stop_flag())
                 .map(|(tail, text)| {
                     let mut log = Log::parse(&text, tail.first);
                     log.append_unfinished(tail.unfinished(), tail.line);
@@ -433,6 +433,11 @@ fn window(
     } else if header.close {
         me.open = false;
         closed = true;
+    }
+    if !me.open {
+        // A log of several gigabytes takes long to read, for nobody now: it
+        // is read again when the window opens.
+        me.job = None;
     }
     closed
 }
@@ -976,6 +981,40 @@ mod tests {
         stage.click("Open at line 2");
         assert_eq!(stage.host().places, [(folder.0.join("server.log"), 1, 0)]);
         assert!(!stage.view().is_open());
+    }
+
+    #[test]
+    fn closing_stops_a_reading_that_would_take_long() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let folder = Folder::with(&[("server.log", "2024-05-01 12:00:00 INFO ready\n")]);
+        let mut stage = reading(&folder);
+        // A log of several gigabytes: its lines are counted until told to
+        // stop.
+        let told = Arc::new(AtomicBool::new(false));
+        let tell = told.clone();
+        let path = folder.0.join("server.log");
+        stage.view().job = Some(Task::spawn("vyron-test-log", &stage.host().repaint(), {
+            move |w| {
+                while !w.stopped() {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                tell.store(true, Ordering::Relaxed);
+                (path, Err("stopped".to_owned()))
+            }
+        }));
+        stage.key(egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(!stage.view().is_open());
+        assert!(!stage.view().reading());
+        stage.wait(|_| told.load(Ordering::Relaxed));
+        // Open again, the log is read again.
+        stage.wait(|p| {
+            p.view.show(&mut p.host);
+            true
+        });
+        stage.wait(|p| !p.view.reading());
+        stage.assert_shows(&["Entries: 1 · lines: 1", "ready"]);
+        stage.assert_hides(&["stopped"]);
     }
 
     #[test]

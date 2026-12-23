@@ -146,6 +146,13 @@ impl DecoderState {
         self.focus = true;
     }
 
+    /// Forgets what was made from the text before, now that it changed: its
+    /// encoding, and the answer about it. An answer still on its way stops.
+    fn forget_made(&mut self) {
+        self.encoded = None;
+        self.ai = None;
+    }
+
     /// Takes what the model answers.
     fn decoder_poll(&mut self, _host: &mut dyn Host) {
         if let Some(job) = &mut self.ai {
@@ -227,6 +234,7 @@ fn window(
                 .hint_text(t.dc_input_hint)
                 .desired_rows(4)
                 .desired_width(f32::INFINITY);
+            let mut changed = false;
             ScrollArea::vertical()
                 .id_salt("vyron-decoder-input")
                 .max_height(110.0)
@@ -235,11 +243,11 @@ fn window(
                     if std::mem::take(&mut state.focus) {
                         r.request_focus();
                     }
-                    if r.changed() {
-                        // It was made from the text before.
-                        state.encoded = None;
-                    }
+                    changed = r.changed();
                 });
+            if changed {
+                state.forget_made();
+            }
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(t.dc_encode).color(colors.text_muted));
@@ -334,7 +342,7 @@ fn window(
     }
     if let Some(input) = asked.input {
         me.input = input;
-        me.encoded = None;
+        me.forget_made();
     }
     if asked.ai {
         me.ask_decoder_ai(host);
@@ -614,6 +622,36 @@ mod tests {
         stage.write(HINT, &"a".repeat(65_546));
         // As `sha256sum` gives it.
         stage.assert_shows(&["60a6f1743f9405aa728afbe26ac3b294914341e6aa867f4542c5c116cb816a4f"]);
+    }
+
+    #[test]
+    fn an_answer_goes_with_the_text_it_was_about() {
+        let host = Fake {
+            answer: "The name of a person.".to_owned(),
+            ..Fake::default()
+        };
+        let explain = host.strings().sc_explain_ai;
+        let answer = ["The name of a person."];
+        let mut stage = Stage::<DecoderState>::open(host);
+        let inner = "name=Nora%20Petit";
+        let ask = |stage: &mut Stage<DecoderState>| {
+            stage.click(explain);
+            stage.assert_shows(&answer);
+        };
+        stage.write(HINT, "abc");
+        ask(&mut stage);
+        // Another text typed.
+        stage.write("abc", &decoder::encode(Step::Base64, inner));
+        stage.assert_hides(&answer);
+        ask(&mut stage);
+        // A layer taken as the input.
+        stage.click("Use as input");
+        assert_eq!(stage.view().input, inner);
+        stage.assert_hides(&answer);
+        ask(&mut stage);
+        // Nothing any more.
+        stage.click("Clear");
+        stage.assert_hides(&answer);
     }
 
     #[test]

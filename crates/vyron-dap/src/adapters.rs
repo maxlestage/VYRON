@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 use vyron_core::Language;
-use vyron_core::process::which;
+use vyron_core::process::{kill_tree, no_window, which};
 
 /// The debuggers VYRON knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -206,7 +206,7 @@ pub fn debugpy() -> Result<Adapter, Problem> {
     let Some(program) = python() else {
         return Err(missing);
     };
-    let installed = Command::new(&program)
+    let installed = no_window(&mut Command::new(&program))
         .args(["-c", "import debugpy"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -330,11 +330,7 @@ pub fn run_build(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x0800_0000);
-    }
+    no_window(&mut command);
     // A group of its own: what the build starts (build scripts, the
     // compiler) stops with it.
     #[cfg(unix)]
@@ -410,33 +406,6 @@ fn read_lines(
             }
         })
         .map(drop)
-}
-
-/// Stops a program and every program it started.
-fn kill_tree(child: &mut std::process::Child) {
-    let pid = child.id().to_string();
-    if cfg!(unix) {
-        // It leads a process group of its own: the whole group goes.
-        let _ = Command::new("kill")
-            // The POSIX form: `kill -KILL -<pid>` of procps does nothing.
-            .args(["-s", "KILL", "--", &format!("-{pid}")])
-            .stderr(Stdio::null())
-            .status();
-    } else if cfg!(windows) {
-        let mut command = Command::new("taskkill");
-        command
-            .args(["/T", "/F", "/PID", &pid])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x0800_0000);
-        }
-        let _ = command.status();
-    }
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 /// Builds a Cargo project for debugging and gives its program.

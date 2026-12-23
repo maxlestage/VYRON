@@ -19,16 +19,17 @@ impl Workbench {
         if servers::for_language(language).is_empty() {
             return None;
         }
-        // Nor a file of a folder not trusted, opened alone.
-        if !self.may_run(&path) {
-            return None;
-        }
         let Some((spec, program)) = self.lsp_find(language) else {
             if self.language.lsp.told.insert(language) {
                 tracing::info!("no language server for {}", language.name());
             }
             return None;
         };
+        // A file of a folder refused stays open once it is closed: still
+        // no server for it.
+        if self.is_held(&path) {
+            return None;
+        }
         let top = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         let root = servers::root_for(&path, spec, top.as_deref());
         let found = self
@@ -329,12 +330,17 @@ impl Workbench {
                                         d.view.symbol_marks.waiting = false;
                                     }
                                 }
-                                // Asked again at the next pause.
+                                // Asked again a little later: the text may
+                                // not change for a long time.
                                 Pending::Outline { doc, .. } => {
+                                    let early = self.language.lsp.servers[s].busy().is_some();
                                     if let Some(o) = &mut self.language.lsp.outline
                                         && o.doc == doc
                                     {
                                         o.pending = false;
+                                        o.early = early;
+                                        o.refused += 1;
+                                        o.unavailable = o.refused < crate::outline::TRIES;
                                     }
                                 }
                                 // The palette stops waiting: nothing to offer.
@@ -542,6 +548,15 @@ impl Workbench {
     pub(crate) fn lsp_server_starting(&mut self, index: usize) -> bool {
         self.lsp_server_for(index)
             .is_some_and(|s| self.language.lsp.servers[s].state == ServerState::Starting)
+    }
+
+    /// Whether the server of the document is starting, or still at work on
+    /// the project: what it says may not be all it will know.
+    pub(crate) fn lsp_server_preparing(&mut self, index: usize) -> bool {
+        self.lsp_server_for(index).is_some_and(|s| {
+            let server = &self.language.lsp.servers[s];
+            server.state == ServerState::Starting || server.busy().is_some()
+        })
     }
 
     /// Stops the servers; they start again as files need them.
