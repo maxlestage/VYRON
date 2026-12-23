@@ -2150,17 +2150,10 @@ mod tests {
         .unwrap();
         copy.set_identity("Nora Petit", "nora@example.com").unwrap();
         // In the order of Git, the first one of a name is kept.
-        let absent: Vec<String> = copy
-            .special()
-            .unwrap()
-            .absent
-            .iter()
-            .map(|p| p.to_string_lossy().into_owned())
-            .collect();
-        assert_eq!(
-            absent,
-            [names[1], "aux.txt", "d/foo", "folder/in", "readme"]
-        );
+        // Compared as paths: Windows writes them with its own mark.
+        let absent = copy.special().unwrap().absent;
+        let wanted = [names[1], "aux.txt", "d/foo", "folder/in", "readme"];
+        assert_eq!(absent, wanted.map(PathBuf::from));
         assert!(copy.folder().join("d/Foo").is_file());
         assert!(!copy.folder().join("aux.txt").exists());
         // Not here, but not deleted.

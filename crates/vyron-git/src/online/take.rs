@@ -31,7 +31,8 @@
 use super::access::{armed, is_commit, long_until};
 use super::copy::{
     BASE, Changed, Copy, Entry, Loose, Mode, Names, Settling, Taking, delete_folder, from_git,
-    has_drive, is_binary, mode_of, not_written, read_index, rename, spelled, to_git,
+    has_drive, is_binary, mode_of, not_written, odd_on_windows, read_index, rename, spelled,
+    to_git,
 };
 use super::publish::in_the_way;
 use super::{Access, Fault, OnProgress, Progress, Step, Why};
@@ -2018,6 +2019,12 @@ impl Copy {
         whole: bool,
         listed: &mut Listed,
     ) -> Result<Option<Metadata>, Fault> {
+        // Windows would answer for something else, a device or the file of a
+        // shorter name, or refuse the question: such a name never comes here.
+        let odd = |name: &[u8]| odd_on_windows(&String::from_utf8_lossy(name));
+        if cfg!(windows) && path.split(|b| *b == b'/').any(odd) {
+            return Ok(None);
+        }
         let root = self.folder();
         for folder in above(path) {
             let folder = root.join(on_disk(folder)?);
@@ -3059,6 +3066,9 @@ mod tests {
             ("keep", "another\n"),
             ("aux.txt", "aux\n"),
             (odd, "odd\n"),
+            ("nul.txt", "a device\n"),
+            ("what?.txt", "a mark\n"),
+            ("con/in", "in a device\n"),
             ("new.txt", "new\n"),
         ];
         bench.publish(&online);
@@ -3079,7 +3089,8 @@ mod tests {
             absent.sort();
             absent
         };
-        let mut wanted = [odd, "aux.txt", "keep"].map(PathBuf::from);
+        let mut wanted =
+            [odd, "aux.txt", "con/in", "keep", "nul.txt", "what?.txt"].map(PathBuf::from);
         wanted.sort();
         assert_eq!(absent(&mut bench), wanted);
 
@@ -3094,7 +3105,7 @@ mod tests {
         ];
         assert_eq!(bench.files(), wanted.map(owned));
         assert_eq!(bench.changed(), [("a.txt".into(), Change::Modified)]);
-        assert_eq!(absent(&mut bench).len(), 2);
+        assert_eq!(absent(&mut bench).len(), 5);
     }
 
     #[test]
