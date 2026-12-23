@@ -337,9 +337,26 @@ pub fn welcome_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors
         .inner_margin(Margin::same(12))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
+            // In a narrow window, the grade and the button go under the name.
+            let narrow = ui.available_width() < 300.0;
+            let layout = if narrow {
+                egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true)
+            } else {
+                egui::Layout::left_to_right(egui::Align::Center)
+            };
+            let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+            ui.allocate_ui_with_layout(row, layout, |ui| {
                 ui.label(RichText::new(crate::icons::PULSE).color(colors.accent));
-                ui.label(RichText::new(fill(t.ph_welcome, &[&name])).strong());
+                let title = egui::Label::new(RichText::new(fill(t.ph_welcome, &[&name])).strong());
+                if narrow {
+                    ui.add(title);
+                } else {
+                    // A long name leaves their room to the grade and the button.
+                    ui.scope(|ui| {
+                        ui.set_max_width(ui.available_width() - 190.0);
+                        ui.add(title.truncate());
+                    });
+                }
                 if let Some(h) = &wb.understand.health.data
                     && !wb.understand.health.reading()
                 {
@@ -351,11 +368,13 @@ pub fn welcome_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors
                         colors,
                     );
                 }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(t.ph_welcome_open).clicked() {
-                        open = true;
-                    }
-                });
+                if narrow {
+                    open = ui.button(t.ph_welcome_open).clicked();
+                } else {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        open = ui.button(t.ph_welcome_open).clicked();
+                    });
+                }
             });
             match (&wb.understand.health.data, wb.understand.health.reading()) {
                 (_, true) | (None, _) => {
@@ -394,6 +413,13 @@ pub fn welcome_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors
                         ui.label(RichText::new(advice).size(12.0).color(colors.text_muted));
                     }
                 },
+            }
+            if wb.is_restricted() {
+                ui.label(
+                    RichText::new(t.ph_restricted)
+                        .size(12.0)
+                        .color(colors.warning),
+                );
             }
         });
     if open {

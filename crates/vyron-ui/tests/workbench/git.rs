@@ -779,6 +779,14 @@ fn a_folder_not_trusted_runs_nothing_until_it_is() {
         .unwrap_or_default();
     assert!(said.contains("not trusted"), "{said}");
 
+    // Its health was read without git, and the welcome screen says so.
+    let in_git = |h: &Harness<'static, Workbench>| {
+        let data = h.state().understand.health.data.as_ref();
+        data.map(|d| d.in_git)
+    };
+    assert_eq!(in_git(&h), Some(false));
+    h.get_by_label("Read without Git while the folder is not trusted: a partial grade.");
+
     // Trusted: git runs, the monitor of the repository still not.
     h.get_by_label("Trust This Folder").click();
     h.run();
@@ -791,4 +799,11 @@ fn a_folder_not_trusted_runs_nothing_until_it_is() {
     assert_eq!(h.state().git_branch().as_deref(), Some("main"));
     assert!(!trap.exists(), "the program of the repository ran");
     assert_eq!(h.query_all_by_label_contains("Restricted mode").count(), 0);
+    // Its health is read again, with git this time.
+    while h.state().understand.health.reading() && start.elapsed().as_secs() < 20 {
+        settle(&mut h);
+    }
+    h.run();
+    assert_eq!(in_git(&h), Some(true));
+    assert_eq!(h.query_all_by_label_contains("Read without Git").count(), 0);
 }

@@ -516,11 +516,12 @@ fn a_bug_report_shows_what_it_sends_and_opens_github() {
 }
 
 /// The titles of the menus of the title bar, in French.
-const MENUS_FR: [&str; 7] = [
+const MENUS_FR: [&str; 8] = [
     "Fichier",
     "Édition",
     "Sélection",
     "Affichage",
+    "Comprendre",
     "Outils",
     "Débogage",
     "Aide",
@@ -542,7 +543,12 @@ fn every_menu_shows_whatever_the_width_of_the_window() {
     let mut h = harness(Options::default(), vec![]);
     h.state_mut()
         .change_settings(|s| s.appearance.locale = Some(Locale::Fr));
-    for width in [1440.0, 1220.0, 1000.0, 860.0, 700.0] {
+    // Around the width where they are gathered, each one: no search missing.
+    let around = (860..=920).map(|w| w as f32);
+    for width in [1440.0, 1220.0, 1000.0, 860.0, 700.0]
+        .into_iter()
+        .chain(around)
+    {
         h.set_size(egui::vec2(width, 760.0));
         h.run();
         let center = command_center(&h, "Palette de commandes");
@@ -554,6 +560,11 @@ fn every_menu_shows_whatever_the_width_of_the_window() {
                     .find(|r| r.top() < 44.0)
             })
             .collect();
+        // Eight menus fit in a window of 1000, with the search.
+        assert!(
+            width < 1000.0 || titles.len() == MENUS_FR.len(),
+            "gathered at {width}"
+        );
         if titles.len() == MENUS_FR.len() {
             for (title, r) in MENUS_FR.iter().zip(&titles) {
                 assert!(r.right() <= width, "{title} cut at {width}: {r:?}");
@@ -579,7 +590,7 @@ fn every_menu_shows_whatever_the_width_of_the_window() {
                 c.right() <= width - 120.0,
                 "the search over the buttons at {width}"
             ),
-            None => assert!(width < 1000.0, "no search in the title bar at {width}"),
+            None => assert!(width < 860.0, "no search in the title bar at {width}"),
         }
     }
 }
@@ -888,4 +899,221 @@ fn escape_in_the_palette_gives_the_keyboard_back_to_the_text() {
     h.run();
     let doc = h.state().active_document().unwrap();
     assert_eq!(doc.buffer.text(), "xNora\n");
+}
+
+/// A project of one file, open on its welcome screen.
+fn on_the_welcome_of_a_project(name: &str) -> Harness<'static, Workbench> {
+    let dir = temp(name);
+    std::fs::write(dir.join("main.rs"), "fn main() {}\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir)]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.run();
+    settle(&mut h);
+    h.run();
+    h
+}
+
+#[test]
+fn the_welcome_of_a_project_starts_with_what_understands_it() {
+    let mut h = on_the_welcome_of_a_project("understand-first");
+    let s = Locale::En.strings();
+    let top = |h: &Harness<'static, Workbench>, label: &str| {
+        h.query_all_by_label(label)
+            .map(|n| n.rect())
+            .filter(|r| r.top() > 44.0 && r.left() > 300.0)
+            .map(|r| r.top())
+            .fold(f32::INFINITY, f32::min)
+    };
+    // Its health, then the views, then the first steps.
+    let health = h.get_by_label_contains("Health of").rect().top();
+    let views = [
+        CommandId::ShowHotspots,
+        CommandId::ShowKnowledgeMap,
+        CommandId::ShowMemory,
+        CommandId::AskAgent,
+    ];
+    for c in views {
+        let view = top(&h, s.command(c));
+        assert!(view > health, "{c:?} under the health");
+        assert!(view < top(&h, "New File"), "{c:?} before the first steps");
+        assert!(view.is_finite(), "{c:?} is on the screen");
+    }
+    // The name of VYRON does not push the health down.
+    assert!(health < 120.0, "at the top: {health}");
+    // One click opens each.
+    let opened = |h: &Harness<'static, Workbench>, c: CommandId| {
+        let w = h.state();
+        match c {
+            CommandId::ShowHotspots => w.understand.hotspots.open,
+            CommandId::ShowKnowledgeMap => w.understand.knowledge.open,
+            CommandId::ShowMemory => w.understand.memory.open,
+            // The assistant, in the mode of the agent.
+            _ => {
+                let on = Some(egui::accesskit::Toggled::True);
+                h.query_all_by_label_contains(s.agent)
+                    .any(|n| n.accesskit_node().toggled() == on)
+            }
+        }
+    };
+    for c in views {
+        let mut h = on_the_welcome_of_a_project("understand-click");
+        assert!(!opened(&h, c), "{c:?} is closed at first");
+        h.get_by_label(s.command(c)).click();
+        h.run();
+        settle(&mut h);
+        assert!(opened(&h, c), "{c:?} after a click");
+    }
+    // Without a project, the logo and the first steps.
+    let h2 = harness(Options::default(), vec![]);
+    h2.get_by_label("The IDE that understands your code.");
+    assert!(
+        h2.query_by_label(s.command(CommandId::ShowHotspots))
+            .is_none()
+    );
+    // The guide that explains them, from there.
+    h.get_by_label_contains("Understand a project").click();
+    h.run();
+    h.get_by_label("VYRON guide");
+    h.get_by_label(s.gi_project.split("\n\n").next().unwrap());
+}
+
+#[test]
+fn the_guide_to_understand_a_project_speaks_three_languages() {
+    for (locale, title, menu) in [
+        (Locale::En, "Understand a project", "Understand"),
+        (Locale::Fr, "Comprendre un projet", "Comprendre"),
+        (Locale::Es, "Entender un proyecto", "Entender"),
+    ] {
+        let mut h = harness(Options::default(), vec![]);
+        h.state_mut()
+            .change_settings(|s| s.appearance.locale = Some(locale));
+        h.state_mut().run(CommandId::ShowGuide);
+        h.run();
+        h.get_by_label_contains(title).click();
+        h.run();
+        let s = locale.strings();
+        assert!(s.gi_project.contains(menu), "it names the menu");
+        for paragraph in s.gi_project.split("\n\n") {
+            h.get_by_label(paragraph);
+        }
+        h.get_by_label(s.command(CommandId::ShowProjectHealth));
+    }
+}
+
+#[test]
+fn the_views_that_understand_the_project_have_a_menu_and_the_tools_keep_theirs() {
+    let s = Locale::En.strings();
+    let shown = |title: &str, commands: &[CommandId]| {
+        let mut h = harness(Options::default(), vec![]);
+        h.set_size(egui::vec2(1440.0, 1200.0));
+        h.run();
+        h.query_all_by_label(title)
+            .find(|n| n.rect().top() < 44.0)
+            .unwrap_or_else(|| panic!("the menu {title}"))
+            .click();
+        h.run();
+        commands
+            .iter()
+            .filter(|c| h.query_all_by_label_contains(s.command(**c)).count() > 0)
+            .count()
+    };
+    let understand = [
+        CommandId::ShowProjectHealth,
+        CommandId::ShowHotspots,
+        CommandId::ShowKnowledgeMap,
+        CommandId::ShowGraph,
+        CommandId::ShowRadar,
+        CommandId::ShowTestRadar,
+        CommandId::ShowDependencies,
+        CommandId::ShowTimeline,
+        CommandId::ShowRepoWeight,
+        CommandId::ShowMemory,
+        CommandId::PinNote,
+        CommandId::ShowTours,
+        CommandId::AddTourStep,
+        CommandId::AskAgent,
+    ];
+    assert_eq!(shown("Understand", &understand), understand.len());
+    let tools = [
+        CommandId::ShowPipeline,
+        CommandId::ShowObservatory,
+        CommandId::ShowBuildFlow,
+        CommandId::ShowWorkspaces,
+        CommandId::ShowLogLens,
+        CommandId::ShowDataViewer,
+        CommandId::ShowEnvInspector,
+        CommandId::ShowWorkJournal,
+        CommandId::ShowCodePlayground,
+        CommandId::ShowUnicodeGuard,
+        CommandId::ShowColorStudio,
+        CommandId::ShowChangelogWriter,
+        CommandId::ShowPortMonitor,
+        CommandId::ShowDatabaseStudio,
+        CommandId::ShowSecurityScanner,
+        CommandId::ShowDecoder,
+        CommandId::ShowWebSecurity,
+        CommandId::ShowSecretHistory,
+        CommandId::ShowThreatModel,
+        CommandId::ShowSecurityLab,
+        CommandId::ShowSecurityToolkit,
+        CommandId::ShowGameStudio,
+        CommandId::ShowModelStudio,
+        CommandId::ShowRegexLab,
+        CommandId::SendHttpRequest,
+        CommandId::ShowExtensions,
+    ];
+    assert_eq!(shown("Tools", &tools), tools.len());
+}
+
+#[test]
+fn the_tiles_of_a_project_hold_their_words_in_a_narrow_window() {
+    for (width, locale) in [
+        (640.0, Locale::Fr),
+        (720.0, Locale::Es),
+        (720.0, Locale::En),
+    ] {
+        let mut h = on_the_welcome_of_a_project("understand-narrow");
+        h.state_mut().change_settings(|s| {
+            s.appearance.locale = Some(locale);
+            s.layout.right_sidebar = true;
+        });
+        h.set_size(egui::vec2(width, 760.0));
+        h.run();
+        h.run();
+        let s = locale.strings();
+        let rect = |label: &str| h.get_by_label_contains(label).rect();
+        let title = rect(&s.menu_understand.to_uppercase());
+        let guide = rect(s.gt_project);
+        assert!(
+            !title.intersects(guide),
+            "the guide over the title at {width}: {title:?} {guide:?}"
+        );
+        // The whole card of the health is as wide as the tiles.
+        let open = rect(s.ph_welcome_open);
+        assert!(
+            open.right() <= rect(s.command(CommandId::AskAgent)).right(),
+            "{open:?}"
+        );
+        // The title of the explorer stops where its buttons start.
+        let explorer = h
+            .query_all_by_label(&s.explorer.to_uppercase())
+            .map(|n| n.rect())
+            .next()
+            .unwrap();
+        let button = h
+            .query_all_by_label(s.ex_new_file)
+            .map(|n| n.rect())
+            .find(|r| r.top() < 100.0)
+            .unwrap();
+        assert!(explorer.right() <= button.left(), "{explorer:?} {button:?}");
+        // A tile is as tall as its words, whatever its width.
+        let tile = rect(s.command(CommandId::AskAgent));
+        let words = (tile.width() - 28.0).max(1.0);
+        let lines = (s.un_agent_hint.chars().count() as f32 * 5.0 / words).ceil();
+        assert!(
+            tile.height() >= 52.0 + lines * 13.0,
+            "{lines} lines in {tile:?} at {width}"
+        );
+    }
 }

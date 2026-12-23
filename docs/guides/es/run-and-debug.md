@@ -31,7 +31,7 @@ group = "run"   # build, test, run u other
 
 ## Los tests
 
-*Herramientas › Test Radar* (`Ctrl+Alt+Q`) ejecuta los tests y guarda su historia: el test que acaba de romperse, los inestables, los más lentos.
+*Entender › Test Radar* (`Ctrl+Alt+Q`) ejecuta los tests y guarda su historia: el test que acaba de romperse, los inestables, los más lentos.
 
 ## Probar, previsualizar, medir
 

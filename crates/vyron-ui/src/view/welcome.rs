@@ -3,23 +3,8 @@
 use super::*;
 
 pub(super) fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    // A soft light behind the logo.
-    let rect = ui.max_rect();
-    let glow_center = pos2(
-        rect.center().x,
-        rect.top() + (rect.height() * 0.17).clamp(80.0, 150.0),
-    );
-    for (r, a) in [(300.0, 4u8), (210.0, 6), (140.0, 8), (90.0, 10)] {
-        ui.painter().circle_filled(
-            glow_center,
-            r,
-            Color32::from_rgba_unmultiplied(
-                colors.accent.r(),
-                colors.accent.g(),
-                colors.accent.b(),
-                a,
-            ),
-        );
+    if wb.explorer.tree.is_none() {
+        glow(ui, colors);
     }
     ScrollArea::vertical()
         .id_salt("vyron-welcome")
@@ -28,56 +13,30 @@ pub(super) fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             let room = ui.available_width();
             let width = (room - 36.0).clamp(0.0, 880.0);
             let margin = ((room - width) / 2.0).max(0.0);
-            ui.add_space((ui.available_height() * 0.07).clamp(18.0, 64.0));
-            ui.vertical_centered(|ui| {
-                let (r, _) = ui.allocate_exact_size(vec2(96.0, 96.0), Sense::hover());
-                crate::logo::paint(ui.painter(), r, true);
-                ui.add_space(14.0);
-                ui.label(
-                    RichText::new(vyron_core::NAME)
-                        .font(strong(40.0))
-                        .color(colors.text)
-                        .extra_letter_spacing(8.0),
-                );
-                ui.label(
-                    RichText::new(vyron_core::TAGLINE)
-                        .size(17.0)
-                        .color(colors.text_muted),
-                );
-                ui.add_space(6.0);
-                let keys = wb.config.keymap.label(CommandId::ShowGuide).unwrap_or("F1");
-                let guide = ui.add(
-                    Button::new(
-                        RichText::new(format!(
-                            "{}  {}",
-                            icons::BOOK,
-                            fill(t.welcome_guide, &[&keys])
-                        ))
-                        .size(13.0)
-                        .color(colors.accent),
-                    )
-                    .frame(false),
-                );
-                if guide
-                    .on_hover_cursor(egui::CursorIcon::PointingHand)
-                    .clicked()
-                {
-                    wb.queue.push(CommandId::ShowGuide);
-                }
-                ui.add_space(8.0);
-                language_and_ai(wb, ui, t, colors);
-            });
-            ui.add_space(22.0);
+            let project = wb.explorer.tree.is_some();
+            if project {
+                ui.add_space(22.0);
+            } else {
+                hero(wb, ui, t, colors);
+                ui.add_space(22.0);
+            }
             ui.horizontal(|ui| {
                 ui.add_space(margin);
                 ui.vertical(|ui| {
                     ui.set_max_width(width);
-                    start_tiles(wb, ui, t, colors, width);
-                    ui.add_space(14.0);
-                    if wb.explorer.tree.is_some() {
+                    // A project starts with what understands it.
+                    if project {
                         crate::health::welcome_card(wb, ui, t, colors);
-                        ui.add_space(14.0);
+                        ui.add_space(16.0);
+                        understand_tiles(wb, ui, t, colors, width);
+                        ui.add_space(8.0);
                     }
+                    start_tiles(wb, ui, t, colors, width);
+                    if project {
+                        ui.add_space(4.0);
+                        language_and_ai(wb, ui, t, colors);
+                    }
+                    ui.add_space(14.0);
                     if width > 620.0 {
                         ui.columns(2, |cols| {
                             closed_card(wb, &mut cols[0], t, colors);
@@ -103,6 +62,70 @@ pub(super) fn welcome(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             });
             ui.add_space(24.0);
         });
+}
+
+/// A soft light behind the logo.
+fn glow(ui: &Ui, colors: &Palette) {
+    let rect = ui.max_rect();
+    let glow_center = pos2(
+        rect.center().x,
+        rect.top() + (rect.height() * 0.17).clamp(80.0, 150.0),
+    );
+    for (r, a) in [(300.0, 4u8), (210.0, 6), (140.0, 8), (90.0, 10)] {
+        ui.painter().circle_filled(
+            glow_center,
+            r,
+            Color32::from_rgba_unmultiplied(
+                colors.accent.r(),
+                colors.accent.g(),
+                colors.accent.b(),
+                a,
+            ),
+        );
+    }
+}
+
+/// The logo, the name and the guide, while no project is open.
+fn hero(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    ui.add_space((ui.available_height() * 0.07).clamp(18.0, 64.0));
+    ui.vertical_centered(|ui| {
+        let (r, _) = ui.allocate_exact_size(vec2(96.0, 96.0), Sense::hover());
+        crate::logo::paint(ui.painter(), r, true);
+        ui.add_space(14.0);
+        ui.label(
+            RichText::new(vyron_core::NAME)
+                .font(strong(40.0))
+                .color(colors.text)
+                .extra_letter_spacing(8.0),
+        );
+        ui.label(
+            RichText::new(vyron_core::TAGLINE)
+                .size(17.0)
+                .color(colors.text_muted),
+        );
+        ui.add_space(6.0);
+        let keys = wb.config.keymap.label(CommandId::ShowGuide).unwrap_or("F1");
+        let guide = ui.add(
+            Button::new(
+                RichText::new(format!(
+                    "{}  {}",
+                    icons::BOOK,
+                    fill(t.welcome_guide, &[&keys])
+                ))
+                .size(13.0)
+                .color(colors.accent),
+            )
+            .frame(false),
+        );
+        if guide
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            wb.queue.push(CommandId::ShowGuide);
+        }
+        ui.add_space(8.0);
+        language_and_ai(wb, ui, t, colors);
+    });
 }
 
 /// The language of the interface and the model that helps everywhere, at
@@ -153,6 +176,168 @@ pub(super) fn language_and_ai(
     });
 }
 
+/// The frame and the icon of a tile.
+fn tile(ui: &Ui, rect: Rect, hovered: bool, icon: &str, tint: Color32, colors: &Palette) {
+    let (fill, border) = if hovered {
+        (
+            mix(colors.surface, tint, 0.08),
+            mix(colors.border, tint, 0.5),
+        )
+    } else {
+        (colors.surface, mix(colors.border, colors.surface, 0.3))
+    };
+    let painter = ui.painter();
+    painter.rect(
+        rect,
+        14.0,
+        fill,
+        Stroke::new(1.0, border),
+        egui::StrokeKind::Inside,
+    );
+    let badge = Rect::from_min_size(rect.left_top() + vec2(14.0, 14.0), vec2(30.0, 30.0));
+    painter.rect_filled(badge, 9.0, tint.gamma_multiply(0.16));
+    painter.text(
+        badge.center(),
+        Align2::CENTER_CENTER,
+        icon,
+        FontId::proportional(16.0),
+        tint,
+    );
+}
+
+/// The narrowest tile that shows the name of a view and what it does.
+const UNDERSTAND_TILE: f32 = 196.0;
+
+/// The views that understand the project, one click away, and the topic of
+/// the guide that explains them.
+fn understand_tiles(
+    wb: &mut Workbench,
+    ui: &mut Ui,
+    t: &'static Strings,
+    colors: &Palette,
+    width: f32,
+) {
+    let tiles = [
+        (
+            CommandId::ShowHotspots,
+            icons::FLAME,
+            colors.error,
+            t.hs_title,
+            t.un_hotspots,
+        ),
+        (
+            CommandId::ShowKnowledgeMap,
+            icons::PEOPLE,
+            colors.info,
+            t.km_title,
+            t.un_knowledge,
+        ),
+        (
+            CommandId::ShowMemory,
+            icons::PINNED,
+            colors.warning,
+            t.pm_title,
+            t.un_memory,
+        ),
+        (
+            CommandId::AskAgent,
+            icons::ROCKET,
+            colors.accent,
+            t.agent,
+            t.un_agent_hint,
+        ),
+    ];
+    let guide = format!("{}  {}", icons::BOOK, t.gt_project);
+    let link = |ui: &mut Ui| {
+        ui.add(Button::new(RichText::new(&guide).size(12.0).color(colors.accent)).frame(false))
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+    };
+    let measure = |ui: &Ui, text: String, font| {
+        let galley = ui.painter().layout_no_wrap(text, font, colors.text);
+        galley.size().x
+    };
+    // The title spaces its letters: a little more than what is measured.
+    let both = measure(ui, t.menu_understand.to_uppercase(), strong(10.5)) * 1.2
+        + measure(ui, guide.clone(), FontId::proportional(12.0))
+        + 24.0;
+    let clicked = if both <= width {
+        ui.horizontal(|ui| {
+            ui.set_width(width);
+            section_title(ui, t.menu_understand, colors);
+            ui.with_layout(Layout::right_to_left(Align::Center), link)
+                .inner
+        })
+        .inner
+    } else {
+        section_title(ui, t.menu_understand, colors);
+        link(ui)
+    };
+    if clicked {
+        wb.app.guide = Some(crate::guide::GuideState {
+            topic: crate::guide::PROJECT,
+            ..Default::default()
+        });
+    }
+    ui.add_space(4.0);
+    let gap = 10.0;
+    let columns = [4, 2]
+        .into_iter()
+        .find(|n| (width + gap) / *n as f32 - gap >= UNDERSTAND_TILE)
+        .unwrap_or(1);
+    let tile_w = (width + gap) / columns as f32 - gap;
+    let hint_of = |ui: &Ui, hint: &str| {
+        ui.painter().layout(
+            hint.to_owned(),
+            FontId::proportional(11.5),
+            colors.text_muted,
+            (tile_w - 28.0).max(1.0),
+        )
+    };
+    // As tall as the longest of what they say, when it is narrow.
+    let height = tiles
+        .iter()
+        .map(|tile| hint_of(ui, tile.4).size().y + 64.0)
+        .fold(92.0, f32::max);
+    for row in tiles.chunks(columns) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for &(command, icon, tint, title, hint) in row {
+                let (rect, r) = ui.allocate_exact_size(vec2(tile_w, height), Sense::click());
+                r.widget_info(|| WidgetInfo::labeled(Role::Button, true, t.command(command)));
+                tile(ui, rect, r.hovered(), icon, tint, colors);
+                let painter = ui.painter_at(rect.shrink(8.0));
+                let mut name = egui::text::LayoutJob::simple_singleline(
+                    title.to_owned(),
+                    strong(13.5),
+                    colors.text,
+                );
+                name.wrap = egui::text::TextWrapping::truncate_at_width(tile_w - 68.0);
+                let name = painter.layout_job(name);
+                painter.galley(
+                    rect.left_top() + vec2(54.0, 29.0 - name.size().y / 2.0),
+                    name,
+                    colors.text,
+                );
+                painter.galley(
+                    rect.left_top() + vec2(14.0, 52.0),
+                    hint_of(ui, hint),
+                    colors.text_muted,
+                );
+                let keys = wb.config.keymap.label(command);
+                let r = match keys {
+                    Some(keys) => r.on_hover_text(format!("{}  ({keys})", t.command(command))),
+                    None => r.on_hover_text(t.command(command)),
+                };
+                if r.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                    wb.queue.push(command);
+                }
+            }
+        });
+        ui.add_space(gap);
+    }
+}
+
 /// The first steps, as large tiles: new file, open a folder, find anything.
 pub(super) fn start_tiles(
     wb: &mut Workbench,
@@ -183,37 +368,8 @@ pub(super) fn start_tiles(
                 let (rect, r) = ui.allocate_exact_size(vec2(tile_w, 92.0), Sense::click());
                 let title = t.command(command);
                 r.widget_info(|| WidgetInfo::labeled(Role::Button, true, title));
-                let hovered = r.hovered();
+                tile(ui, rect, r.hovered(), icon, tint, colors);
                 let painter = ui.painter();
-                let fill = if hovered {
-                    mix(colors.surface, tint, 0.08)
-                } else {
-                    colors.surface
-                };
-                painter.rect(
-                    rect,
-                    14.0,
-                    fill,
-                    Stroke::new(
-                        1.0,
-                        if hovered {
-                            mix(colors.border, tint, 0.5)
-                        } else {
-                            mix(colors.border, colors.surface, 0.3)
-                        },
-                    ),
-                    egui::StrokeKind::Inside,
-                );
-                let badge =
-                    Rect::from_min_size(rect.left_top() + vec2(14.0, 14.0), vec2(30.0, 30.0));
-                painter.rect_filled(badge, 9.0, tint.gamma_multiply(0.16));
-                painter.text(
-                    badge.center(),
-                    Align2::CENTER_CENTER,
-                    icon,
-                    FontId::proportional(16.0),
-                    tint,
-                );
                 painter.text(
                     rect.left_top() + vec2(14.0, 54.0),
                     Align2::LEFT_TOP,

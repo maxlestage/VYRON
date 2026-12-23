@@ -88,10 +88,15 @@ pub(super) fn sidebar_header(
     ui.horizontal(|ui| {
         ui.set_min_height(30.0);
         ui.add_space(4.0);
-        section_title(ui, title, colors);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 2.0;
+            let gap = std::mem::replace(&mut ui.spacing_mut().item_spacing.x, 2.0);
             actions(ui);
+            // The title takes what the buttons leave, cut short if needed.
+            ui.add_space(gap);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                section_title(ui, title, colors);
+            });
         });
     });
 }

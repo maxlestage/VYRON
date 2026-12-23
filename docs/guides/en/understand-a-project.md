@@ -2,11 +2,11 @@
 
 **English** · [Français](../fr/understand-a-project.md) · [Español](../es/understand-a-project.md) · [All guides](../../../README.md#guides)
 
-These tools read the project on your computer. They live in the *Tools* menu and the palette.
+These tools read the project on your computer. The welcome screen of an open project starts with its health and opens *Hotspots*, *Knowledge Map*, *Project Memory* and the agent in one click. The *Understand* menu gathers all these views; those marked *Tools* are in the menu next to it, and the palette knows them all.
 
 ## Where to start
 
-*Tools › Project Health* sums it all up, in the order to deal with it: secrets left in the code, dependencies with a known flaw, failing tests, files nobody still around knows… Each step names its files, opens its tool, and a grade from A to E sums it up.
+*Understand › Project Health* sums it all up, in the order to deal with it: secrets left in the code, dependencies with a known flaw, failing tests, files nobody still around knows… Each step names its files, opens its tool, and a grade from A to E sums it up.
 
 ## The code and its history
 
@@ -22,11 +22,11 @@ These tools read the project on your computer. They live in the *Tools* menu and
 ## Dependencies and builds
 
 - *Dependency Guardian* (`Ctrl+Alt+G`): each dependency, its latest version and its known flaws; *Export the SBOM* writes a CycloneDX file.
-- *Visual Pipeline*: the CI of the project drawn as a graph, with its last run on GitHub.
-- *Changelog Writer* (`Ctrl+Alt+Y`): the commits since the last tag, sorted into a changelog.
+- *Visual Pipeline* (*Tools*): the CI of the project drawn as a graph, with its last run on GitHub.
+- *Changelog Writer* (*Tools*, `Ctrl+Alt+Y`): the commits since the last tag, sorted into a changelog.
 
 ## Share what you know
 
 - *Project Memory* (`Ctrl+Alt+M`): notes and decisions, for the project or pinned to a line (`Ctrl+Alt+K`), kept in `.vyron/memory.json`. The assistant reads them.
 - *Code Tours* (`Ctrl+Alt+O`): a walk through the code, step by step, kept in `.tours/`.
-- *Work Journal* (`Ctrl+Alt+A`): your days, kept on your computer; the stand-up is written for you.
+- *Work Journal* (*Tools*, `Ctrl+Alt+A`): your days, kept on your computer; the stand-up is written for you.

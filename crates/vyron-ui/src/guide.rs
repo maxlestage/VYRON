@@ -46,6 +46,27 @@ const TOPICS: &[Topic] = &[
         ],
     },
     Topic {
+        icon: icons::PULSE,
+        title: |t| t.gt_project,
+        intro: |t| t.gi_project,
+        commands: &[
+            C::ShowProjectHealth,
+            C::ShowHotspots,
+            C::ShowKnowledgeMap,
+            C::ShowMemory,
+            C::PinNote,
+            C::AskAgent,
+            C::ShowGraph,
+            C::ShowRadar,
+            C::ShowTestRadar,
+            C::ShowDependencies,
+            C::ShowTimeline,
+            C::ShowRepoWeight,
+            C::ShowTours,
+            C::AddTourStep,
+        ],
+    },
+    Topic {
         icon: icons::EDIT,
         title: |t| t.gt_write,
         intro: |t| t.gi_write,
@@ -556,6 +577,9 @@ const TOPICS: &[Topic] = &[
         ],
     },
 ];
+
+/// The index of the topic « Understand a project ».
+pub(crate) const PROJECT: usize = 1;
 
 /// The index of the list of every shortcut.
 pub(crate) const ALL: usize = TOPICS.len();

@@ -39,12 +39,13 @@ pub(super) fn menu(ui: &mut Ui, title: &str, add: impl FnOnce(&mut Ui)) {
 }
 
 /// The titles of the menus of the title bar, in their order.
-pub(super) fn menu_titles(t: &Strings) -> [&str; 7] {
+pub(super) fn menu_titles(t: &Strings) -> [&str; 8] {
     [
         t.menu_file,
         t.menu_edit,
         t.menu_selection,
         t.menu_view,
+        t.menu_understand,
         t.tools,
         t.debug,
         t.menu_help,
@@ -56,7 +57,8 @@ pub(super) fn menus(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings) {
     menu(ui, t.menu_edit, |ui| edit_menu(ui, wb, t));
     menu(ui, t.menu_selection, |ui| selection_menu(ui, wb, t));
     menu(ui, t.menu_view, |ui| view_menu(ui, wb, t));
-    // The exclusive features, apart: the View menu stays short.
+    // What understands the project comes before the other tools.
+    menu(ui, t.menu_understand, |ui| understand_menu(ui, wb, t));
     menu(ui, t.tools, |ui| tools_menu(ui, wb, t));
     menu(ui, t.debug, |ui| debug_menu(ui, wb, t));
     menu(ui, t.menu_help, |ui| help_menu(ui, wb, t));
@@ -386,6 +388,36 @@ fn view_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
     }
 }
 
+/// What understands the project: its health first, then the views that read
+/// it, what the team knows of it, and the agent.
+fn understand_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
+    item(ui, wb, t, CommandId::ShowProjectHealth);
+    ui.separator();
+    for c in [
+        CommandId::ShowHotspots,
+        CommandId::ShowKnowledgeMap,
+        CommandId::ShowGraph,
+        CommandId::ShowRadar,
+        CommandId::ShowTestRadar,
+        CommandId::ShowDependencies,
+        CommandId::ShowTimeline,
+        CommandId::ShowRepoWeight,
+    ] {
+        item(ui, wb, t, c);
+    }
+    ui.separator();
+    for c in [
+        CommandId::ShowMemory,
+        CommandId::PinNote,
+        CommandId::ShowTours,
+        CommandId::AddTourStep,
+    ] {
+        item(ui, wb, t, c);
+    }
+    ui.separator();
+    item(ui, wb, t, CommandId::AskAgent);
+}
+
 /// The tools of VYRON, and its AI.
 fn tools_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
     menu(ui, t.menu_ai, |ui| {
@@ -423,34 +455,18 @@ fn tools_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
     });
     ui.separator();
     for c in [
-        CommandId::ShowProjectHealth,
-        CommandId::ShowRadar,
-        CommandId::ShowHotspots,
-        CommandId::ShowGraph,
-        CommandId::ShowMemory,
-        CommandId::PinNote,
-        CommandId::ShowTours,
-        CommandId::AddTourStep,
-    ] {
-        item(ui, wb, t, c);
-    }
-    ui.separator();
-    for c in [
         CommandId::ShowPipeline,
         CommandId::ShowObservatory,
         CommandId::ShowBuildFlow,
         CommandId::ShowWorkspaces,
-        CommandId::ShowKnowledgeMap,
         CommandId::ShowLogLens,
         CommandId::ShowDataViewer,
         CommandId::ShowEnvInspector,
         CommandId::ShowWorkJournal,
         CommandId::ShowCodePlayground,
         CommandId::ShowUnicodeGuard,
-        CommandId::ShowTestRadar,
         CommandId::ShowColorStudio,
         CommandId::ShowChangelogWriter,
-        CommandId::ShowRepoWeight,
         CommandId::ShowPortMonitor,
         CommandId::ShowDatabaseStudio,
         CommandId::ShowSecurityScanner,
@@ -470,9 +486,7 @@ fn tools_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
         item(ui, wb, t, c);
     }
     ui.separator();
-    for c in [CommandId::ShowDependencies, CommandId::ShowExtensions] {
-        item(ui, wb, t, c);
-    }
+    item(ui, wb, t, CommandId::ShowExtensions);
 }
 
 /// Debug: run, step, breakpoints.

@@ -6044,8 +6044,24 @@ pub struct Strings {
     pub ph_welcome: &'static str,
     /// Welcome: open the health of the project.
     pub ph_welcome_open: &'static str,
+    /// Welcome: the health was read without git, the folder not being trusted.
+    pub ph_restricted: &'static str,
     /// Guide: Project health.
     pub gi_health: &'static str,
+    /// Menu: the views that understand the project.
+    pub menu_understand: &'static str,
+    /// Guide: the topic about understanding a project.
+    pub gt_project: &'static str,
+    /// Welcome: what Hotspots shows.
+    pub un_hotspots: &'static str,
+    /// Welcome: what Knowledge Map shows.
+    pub un_knowledge: &'static str,
+    /// Welcome: what Project Memory keeps.
+    pub un_memory: &'static str,
+    /// Welcome: what the agent does.
+    pub un_agent_hint: &'static str,
+    /// Guide: understanding a project.
+    pub gi_project: &'static str,
     /// The keys moved from keys.toml to the keychain of the system.
     pub ai_keys_moved: &'static str,
     /// The key is kept in the keychain of the system.

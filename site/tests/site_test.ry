@@ -696,6 +696,12 @@ test "Project Graph is in VYRON, on the news and the roadmap"
   assert(client.get("/es/").body.contains("Cada archivo unido a los que usa") "Spanish")
 end
 
+test "The welcome screen of a project starts with its health"
+  assert(client.get("/").body.contains("un projet commence par elle et ouvre en un clic") "French")
+  assert(client.get("/en/").body.contains("The welcome screen of a project starts with it") "English")
+  assert(client.get("/es/").body.contains("La pantalla de inicio de un proyecto empieza por ella") "Spanish")
+end
+
 test "Hotspots is in VYRON, on the news, the roadmap and the exclusives"
   assert(client.get("/").body.contains("aussi rouge qu") "French")
   assert(client.get("/en/roadmap").body.contains("Hotspots: the heat map of the code") "English, on the roadmap")

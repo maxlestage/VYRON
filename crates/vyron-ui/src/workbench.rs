@@ -729,6 +729,10 @@ impl Workbench {
         vyron_git::trust::trust(&folder);
         self.app.restricted = false;
         self.git_refresh();
+        // Its health was read without git: a better grade than the real one.
+        if self.understand.health.root.as_ref() == Some(&folder) {
+            self.read_health();
+        }
         let t = self.strings();
         self.say(Level::Info, t.trust_done.to_owned());
     }

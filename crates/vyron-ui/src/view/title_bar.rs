@@ -6,6 +6,9 @@ use super::*;
 /// the focus mode), with their margin.
 pub(super) const TITLE_BUTTONS: f32 = 150.0;
 
+/// The room between the logo and the menus.
+const AFTER_LOGO: f32 = 4.0;
+
 /// The narrowest search of the title bar worth showing.
 pub(super) const MIN_COMMAND_CENTER: f32 = 160.0;
 
@@ -25,11 +28,14 @@ pub(super) fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, co
                 if resp.on_hover_text(t.command(CommandId::About)).clicked() {
                     wb.queue.push(CommandId::About);
                 }
-                ui.add_space(4.0);
+                ui.add_space(AFTER_LOGO);
                 // The menus, side by side when they fit with the search;
                 // else gathered in one.
                 let font = egui::TextStyle::Button.resolve(ui.style());
-                let pad = 2.0 * ui.spacing().button_padding.x + ui.spacing().item_spacing.x;
+                // A menu bar draws its titles with a padding of its own.
+                let mut style = (**ui.style()).clone();
+                egui::containers::menu::menu_style(&mut style);
+                let pad = 2.0 * style.spacing.button_padding.x + style.spacing.item_spacing.x;
                 let titles: f32 = menu_titles(t)
                     .iter()
                     .map(|title| {
@@ -42,7 +48,9 @@ pub(super) fn title_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, co
                     .sum();
                 let compact = full.width()
                     < (r.right() - full.left())
+                        + AFTER_LOGO
                         + titles
+                        + 1.0
                         + 16.0
                         + MIN_COMMAND_CENTER
                         + TITLE_BUTTONS;
