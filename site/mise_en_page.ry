@@ -56,16 +56,24 @@ fn menu_mobile(lang actuel) = do
   ])
 end
 
-fn _colonne(titre liens) = div({class: "footer-col"}, [
+## A column of links of the footer, with its title, as a navigation of its own.
+fn _colonne(titre liens) = nav({class: "footer-col" "aria-label": titre}, [
   h3([titre])
   ul(liens.map(fn([href texte]) = li([a({href}, [texte])])))
+])
+
+## How to install the site on a device: without any script, the browser opens it.
+fn _installation(t) = h("details" {class: "footer-install"}, [
+  h("summary" [icones.telecharger span([t.installer_titre])])
+  p([t.installer])
+  dl(t.installer_etapes.flat_map(fn([appareil geste]) = [dt([appareil]) dd([geste])]))
 ])
 
 fn pied(lang actuel) = do
   t = textes.textes(lang)
   c = contenu.contenu(lang)
   l = fn(x) = textes.lien(lang x)
-  annee = "2026"
+  du_site = fn(chemins) = chemins.map(fn(x) = [l(x) contenu.page_info(lang x).nom])
   footer({class: "site-footer"}, [
     div({class: "footer-aurora" "aria-hidden": "true"}, [span([]) span([]) span([])])
     div({class: "wrap"}, [
@@ -92,37 +100,38 @@ fn pied(lang actuel) = do
             a({href: l("/roadmap") "aria-label": t.road_eyebrow}, [icones.horloge])
           ])
         ])
-        _colonne(c.footer_cols.produit c.footer_produit.map(fn(x) = [l(x) contenu.page_info(lang x).nom]))
-        _colonne(c.footer_cols.technologie c.footer_technologie.map(fn(x) = [l(x) contenu.page_info(lang x).nom]))
-        div({class: "footer-col"}, [
-          h3([c.footer_cols.ressources])
-          ul([
-            ..c.footer_ressources.map(fn(x) = li([a({href: l(x)}, [contenu.page_info(lang x).nom])]))
-            li([a({href: l("/news")}, [c.nouv_toutes])])
-            ..t.liens_site.map(fn([x y]) = li([a({href: l(x)}, [y])]))
-          ])
-        ])
+        _colonne(c.footer_cols.produit du_site(c.footer_produit))
+        _colonne(c.footer_cols.technologie du_site(c.footer_technologie))
         _colonne(c.footer_cols.developpeurs t.liens_dev.map(fn([x y]) = [depot + x y]))
-        div({class: "footer-col"}, [
-          h3([c.footer_cols.ecosysteme])
-          ul(t.liens_eco.map(fn([nom role]) = li([a({href: "https://github.com/maxlestage/" + nom rel: "noopener"}, [nom " " small([role])])])))
+        _colonne(c.footer_cols.auteur t.projets.map(fn([nom role]) = ["https://maxlestage.github.io/{nom}/" [nom " " small([role])]]))
+        div({class: "footer-pair"}, [
+          _colonne(c.footer_cols.ressources du_site(c.footer_ressources) + [[l("/news") c.nouv_toutes] ["/sitemap.xml" t.plan]])
+          _colonne(c.footer_cols.legal t.liens_site.map(fn([x y]) = [l(x) y]) + [[depot + "/blob/master/LICENSE" t.licence]])
         ])
       ])
-      div({class: "footer-platforms"}, [
-        span({class: "fp"}, [icones.apple "macOS · Apple Silicon"])
-        span({class: "fp"}, [icones.apple "macOS · Intel"])
-        span({class: "fp"}, [icones.fenetres "Windows 10 / 11"])
-        span({class: "fp"}, [icones.pingouin "Linux"])
+      div({class: "footer-tools"}, [
+        div({class: "footer-about"}, [
+          nav({class: "footer-langs" "aria-label": t.langue}, [
+            span([t.langue])
+            div({class: "lang-switch big"} textes.langues.map(fn(x) = a({href: textes.lien(x actuel) hreflang: x lang: x "aria-current": (if x == lang then "true" else ())}, [textes.textes(x).nom_langue])))
+          ])
+          div({class: "footer-platforms"}, [
+            span({class: "fp"}, [icones.apple "macOS · Apple Silicon"])
+            span({class: "fp"}, [icones.apple "macOS · Intel"])
+            span({class: "fp"}, [icones.fenetres "Windows 10 / 11"])
+            span({class: "fp"}, [icones.pingouin "Linux"])
+          ])
+          p({class: "made"}, [t.fait_avec])
+        ])
+        _installation(t)
       ])
-      p({class: "footer-install"}, [t.installer])
       p({class: "footer-giant" "aria-hidden": "true"}, ["VYRON"])
-      div({class: "footer-bottom"}, [
-        span(["© {annee} Maxime Nathan Lestage · VYRON · " t.droits])
-        span({class: "made"}, [t.fait_avec])
-        div({class: "footer-bottom-links"}, [
-          _langues(lang actuel "lang-switch")
-          a({class: "top-link" href: "#haut"}, [icones.haut t.haut])
-        ])
+      div({class: "footer-end"}, [
+        p([t.droits])
+        # No element has this id: the browser then goes to the very top.
+        a({class: "footer-up" href: "#top" "aria-label": t.haut title: t.haut}, [icones.haut])
+        p({class: "footer-notice"}, [t.independant])
+        p({class: "footer-sign"}, [t.signature])
       ])
     ])
   ])
@@ -141,6 +150,9 @@ fn document(lang actuel reglages corps) = do
     locale: t.locale
     theme_color: "#05060b"
     icon: "/static/img/favicon.svg"
+    manifest: textes.lien(lang "/manifest.webmanifest")
+    # The page goes under the notch of a phone; the style sheet keeps the texts out of it.
+    head: [raw("<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover\">\n<link rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"/static/img/apple-touch-icon.png\">\n")]
     alternates: {fr: textes.lien("fr" actuel) en: textes.lien("en" actuel) es: textes.lien("es" actuel) "x-default": textes.lien("fr" actuel)}
     css: ["/static/css/site.css"]
     js: ["/static/js/progress.js"]
@@ -157,7 +169,6 @@ fn document(lang actuel reglages corps) = do
     div({class: "shell" style: {"--h": reglages.teinte}}, [
       div({class: "bg-grid" "aria-hidden": "true"}, [])
       div({class: "bg-noise" "aria-hidden": "true"}, [])
-      span({id: "haut"}, [])
       entete(lang actuel)
       menu_mobile(lang actuel)
       main({id: "contenu"} corps)

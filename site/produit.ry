@@ -171,10 +171,10 @@ fn a_propos(lang) = do
     sections.vision(t)
     sections.bloc("ecosysteme" "" [
       div({class: "section-intro center"}, [h2({class: "section-title reveal" id: "titre-ecosysteme"}, [c.ecosysteme_titre])])
-      div({class: "grid grid-3"} c.ecosysteme.enumerate.map(fn([i [nom texte]]) = a({class: "card eco-card reveal" href: "https://github.com/maxlestage/" + nom rel: "noopener" style: {"--i": i}}, [
+      div({class: "grid grid-3"} c.ecosysteme.enumerate.map(fn([i [nom texte]]) = a({class: "card eco-card reveal" href: "https://maxlestage.github.io/{nom}/" rel: "noopener" style: {"--i": i}}, [
           span({class: "eco-name"}, [nom])
           p([texte])
-          span({class: "pc-go"}, ["GitHub" icones.fleche])
+          span({class: "pc-go"}, [c.ouvrir icones.fleche])
         ])))
     ])
   ])

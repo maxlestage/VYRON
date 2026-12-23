@@ -10,6 +10,7 @@ use produit
 use pages
 use nouveautes
 use mise_en_page
+use installable
 
 fn _accueil(lang) = fn(req) = accueil.page_accueil(lang)
 
@@ -33,12 +34,6 @@ end
 
 fn sante(req) = {status: "ok" site: "VYRON" langage: "Rythme" framework: "Facile"}
 
-icones_pwa = [
-  {src: "/static/img/icon-192.png" sizes: "192x192"}
-  {src: "/static/img/icon-512.png" sizes: "512x512"}
-  {src: "/static/img/icon-maskable-512.png" sizes: "512x512" purpose: :maskable}
-]
-
 ## Every page in every language: the home page, the pages of VYRON, the legal pages.
 fn _routes(a) = textes.langues.fold(a fn(acc lang)
   avec_produit = contenu.ordre.fold(acc fn(b chemin) = b |> on_get(textes.lien(lang chemin) _produit(lang chemin)))
@@ -48,6 +43,7 @@ fn _routes(a) = textes.langues.fold(a fn(acc lang)
     |> on_get(textes.lien(lang "/legal") _page(pages.mentions lang))
     |> on_get(textes.lien(lang "/privacy") _page(pages.vie_privee lang))
     |> on_get(textes.lien(lang "/offline") _page(pages.hors_ligne lang))
+    |> on_get(textes.lien(lang "/manifest.webmanifest") installable.manifeste(lang))
 end)
 
 app("VYRON")
@@ -56,21 +52,11 @@ app("VYRON")
   |> on_get("/robots.txt" robots)
   |> on_get("/sitemap.xml" sitemap)
   |> on_get("/health" sante)
+  |> on_get("/sw.js" installable.travailleur)
   |> not_found(introuvable)
-  |> pwa({
-    name: "VYRON — The IDE that understands your code."
-    short_name: "VYRON"
-    description: textes.fr.description
-    theme_color: "#05060b"
-    background_color: "#05060b"
-    start_url: "/"
-    display: "standalone"
-    lang: "fr"
-    offline: "/offline"
-    categories: ["developer" "productivity"]
-    icons: icones_pwa
-    precache: ["/static/css/site.css" "/static/img/favicon.svg" ..pages.a_garder]
-  })
+  # The tags of an application in every page, and the script that registers the
+  # worker. The manifests and the worker themselves are those of installable.ry.
+  |> pwa({name: "VYRON" short_name: "VYRON" theme_color: "#05060b"})
   |> assets("/static" "public")
   |> middleware(mw.shield())
   |> middleware(mw.cache_control("public, max-age=300"))

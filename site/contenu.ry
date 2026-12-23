@@ -123,7 +123,7 @@ fr = typographie.francais({
   ]
   ambitions_titre: "Les ambitions de VYRON"
   ecosysteme_titre: "Le même écosystème"
-  ecosysteme: [["Rythme" "Le langage de programmation, que VYRON prend en charge nativement."] ["Facile" "Le framework web de Rythme, qui sert ce site."] ["RYFORGE" "Le buildpack qui met les applications Rythme en ligne."]]
+  ecosysteme: [["Rythme" "Le langage de programmation, que VYRON prend en charge nativement."] ["Facile" "Le framework web de Rythme, qui sert ce site."] ["HOSTRIX" "La plateforme qui héberge des applications web sur votre propre serveur."]]
   essai_eyebrow: "À vous"
   essai_titre: "Essayez le terminal et le débogueur."
   essai_lead: "Tapez une commande, ou avancez pas à pas dans un programme Rust."
@@ -567,7 +567,7 @@ fr = typographie.francais({
     descriptions: ["Change la casse des identifiants : camelCase, snake_case, kebab-case." "Encode et décode la sélection : Base64, URL, entités HTML." "Écrit du faux texte à l'endroit du curseur." "Compte les mots, les lignes et les caractères du document."]
     perm_textes: {"editor.read": "lire le texte de l'éditeur" "editor.write": "remplacer la sélection" "project.read": "lire les fichiers du projet" "notify": "afficher un message"}
   }
-  footer_cols: {produit: "Produit" technologie: "Technologie" ressources: "Ressources" developpeurs: "Développeurs" ecosysteme: "Écosystème"}
+  footer_cols: {produit: "Produit" technologie: "Technologie" ressources: "Ressources" developpeurs: "Développeurs" auteur: "Du même auteur" legal: "Légal"}
   footer_produit: ["/features" "/exclusives" "/performance" "/security" "/download" "/roadmap"]
   footer_technologie: ["/architecture" "/languages" "/tools" "/ai" "/extensions"]
   footer_ressources: ["/faq" "/about"]
@@ -655,7 +655,7 @@ en = {
   ]
   ambitions_titre: "The ambitions of VYRON"
   ecosysteme_titre: "The same ecosystem"
-  ecosysteme: [["Rythme" "The programming language, which VYRON supports natively."] ["Facile" "The web framework of Rythme, which serves this site."] ["RYFORGE" "The buildpack that puts Rythme applications online."]]
+  ecosysteme: [["Rythme" "The programming language, which VYRON supports natively."] ["Facile" "The web framework of Rythme, which serves this site."] ["HOSTRIX" "The platform that hosts web applications on your own server."]]
   essai_eyebrow: "Your turn"
   essai_titre: "Try the terminal and the debugger."
   essai_lead: "Type a command, or step through a Rust program."
@@ -1099,7 +1099,7 @@ en = {
     descriptions: ["Changes the case of identifiers: camelCase, snake_case, kebab-case." "Encodes and decodes the selection: Base64, URL, HTML entities." "Writes placeholder text at the caret." "Counts the words, lines and characters of the document."]
     perm_textes: {"editor.read": "read the text of the editor" "editor.write": "replace the selection" "project.read": "read the files of the project" "notify": "show a message"}
   }
-  footer_cols: {produit: "Product" technologie: "Technology" ressources: "Resources" developpeurs: "Developers" ecosysteme: "Ecosystem"}
+  footer_cols: {produit: "Product" technologie: "Technology" ressources: "Resources" developpeurs: "Developers" auteur: "By the same author" legal: "Legal"}
   footer_produit: ["/features" "/exclusives" "/performance" "/security" "/download" "/roadmap"]
   footer_technologie: ["/architecture" "/languages" "/tools" "/ai" "/extensions"]
   footer_ressources: ["/faq" "/about"]
@@ -1187,7 +1187,7 @@ es = {
   ]
   ambitions_titre: "Las ambiciones de VYRON"
   ecosysteme_titre: "El mismo ecosistema"
-  ecosysteme: [["Rythme" "El lenguaje de programación, que VYRON admite de forma nativa."] ["Facile" "El framework web de Rythme, que sirve este sitio."] ["RYFORGE" "El buildpack que pone en línea las aplicaciones Rythme."]]
+  ecosysteme: [["Rythme" "El lenguaje de programación, que VYRON admite de forma nativa."] ["Facile" "El framework web de Rythme, que sirve este sitio."] ["HOSTRIX" "La plataforma que aloja aplicaciones web en tu propio servidor."]]
   essai_eyebrow: "Tu turno"
   essai_titre: "Prueba el terminal y el depurador."
   essai_lead: "Escribe un comando o avanza paso a paso por un programa en Rust."
@@ -1631,7 +1631,7 @@ es = {
     descriptions: ["Cambia el formato de los identificadores: camelCase, snake_case, kebab-case." "Codifica y decodifica la selección: Base64, URL, entidades HTML." "Escribe texto de relleno donde está el cursor." "Cuenta las palabras, líneas y caracteres del documento."]
     perm_textes: {"editor.read": "leer el texto del editor" "editor.write": "reemplazar la selección" "project.read": "leer los archivos del proyecto" "notify": "mostrar un mensaje"}
   }
-  footer_cols: {produit: "Producto" technologie: "Tecnología" ressources: "Recursos" developpeurs: "Desarrolladores" ecosysteme: "Ecosistema"}
+  footer_cols: {produit: "Producto" technologie: "Tecnología" ressources: "Recursos" developpeurs: "Desarrolladores" auteur: "Del mismo autor" legal: "Legal"}
   footer_produit: ["/features" "/exclusives" "/performance" "/security" "/download" "/roadmap"]
   footer_technologie: ["/architecture" "/languages" "/tools" "/ai" "/extensions"]
   footer_ressources: ["/faq" "/about"]

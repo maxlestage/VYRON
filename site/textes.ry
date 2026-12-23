@@ -528,14 +528,21 @@ fr = typographie.francais({
   ambitions: ["La puissance d'un IDE professionnel" "La flexibilité d'un éditeur extensible" "La rapidité de Rust" "L'IA intégrée" "Un écosystème indépendant" "Une expérience desktop cohérente"]
   suivre: "Suivre le projet"
   footer_texte: "L'environnement de développement de nouvelle génération, écrit exclusivement en Rust. Rapide, stable, extensible, hors ligne."
-  liens_dev: [["" "Dépôt GitHub"] ["/issues" "Signaler un problème"] ["/discussions" "Discussions"] ["/blob/master/README.md" "README"] ["/blob/master/LICENSE" "Licence"] ["/commits/master" "Historique"]]
-  liens_eco: [["Rythme" "le langage"] ["Facile" "le framework web"] ["RYFORGE" "le buildpack"]]
+  liens_dev: [["" "Code source"] ["/issues" "Signaler un problème"] ["/tree/master/docs/guides" "Guides d'utilisation"] ["/blob/master/README.md" "README"] ["/commits/master" "Historique"]]
+  # The other projects of the author, each with its own site, and what it is.
+  projets: [["Rythme" "langage"] ["Facile" "framework web"] ["FERRO" "paquets"] ["RYVEX" "compilateur"] ["HOSTRIX" "hébergement"] ["RUNIX" "CI/CD"]]
+  plan: "Plan du site"
+  licence: "Licence"
   liens_site: [["/legal" "Mentions légales"] ["/privacy" "Confidentialité"]]
-  installer: "Installez ce site comme une application : il fonctionne aussi hors ligne."
+  installer: "Ce site s'ouvre alors comme une application, en plein écran, même hors ligne."
+  installer_titre: "Installer l'application"
+  installer_etapes: [["iPhone et iPad" "Dans Safari : Partager, puis « Sur l'écran d'accueil »."] ["Android" "Dans Chrome : le menu ⋮, puis « Installer l'application »."] ["Ordinateur" "Dans Chrome ou Edge : l'icône d'installation, dans la barre d'adresse."]]
   statut: "En construction · 7 phases sur 10"
   fait_avec: "Site écrit en Rythme avec Facile"
-  droits: "Tous droits réservés."
-  haut: "Haut de page"
+  droits: "© 2026 Maxime Nathan Lestage. Tous droits réservés."
+  independant: "VYRON est un projet indépendant, sans lien avec GitHub, Ollama ou JetBrains. Les noms et marques cités appartiennent à leurs propriétaires."
+  signature: "Conçu et développé par Maxime Nathan Lestage"
+  haut: "Retour en haut de la page"
   mentions: "Mentions légales"
   confidentialite: "Confidentialité"
   introuvable_titre: "Cette page n'existe pas."
@@ -549,14 +556,14 @@ fr = typographie.francais({
   accueil: "Retour à l'accueil"
   mentions_lead: "Qui publie ce site, et qui l'héberge."
   mentions_texte: [
-    ["Éditeur" "Ce site présente VYRON, un projet de Maxime Nathan Lestage. Pour toute question : la page des problèmes du dépôt GitHub du projet."]
+    ["Éditeur" "Ce site présente VYRON, un projet de Maxime Nathan Lestage. Pour toute question, écrivez sur la page du projet : " ["https://github.com/maxlestage/VYRON/issues" "les problèmes, sur GitHub"]]
     ["Hébergement" "Le site est construit avec Facile, le framework web de Rythme, et publié sur GitHub Pages (GitHub, Inc., 88 Colin P Kelly Jr St, San Francisco, CA 94107, États-Unis)."]
-    ["Propriété intellectuelle" "Le nom VYRON, son logo et les textes de ce site appartiennent à leur auteur. Le code du site est publié dans le dépôt du projet."]
+    ["Propriété intellectuelle" "Le nom VYRON, son logo et les textes de ce site appartiennent à leur auteur. Le code se lit dans le dépôt du projet ; il ne peut être ni copié ni réutilisé sans l'accord écrit de l'auteur. " ["https://github.com/maxlestage/VYRON/blob/master/LICENSE" "Lire la licence"]]
   ]
   vie_privee_lead: "Ce que ce site garde de vous : rien."
   vie_privee_texte: [
     ["Aucun traceur" "Ce site n'utilise ni cookie publicitaire, ni outil de mesure d'audience, ni police ou script chargés depuis un autre site."]
-    ["Stockage local" "Le thème que vous essayez peut être gardé dans votre navigateur (localStorage). Le service worker garde une copie des pages pour qu'elles fonctionnent hors ligne. Rien de cela ne quitte votre appareil."]
+    ["Stockage local" "Le thème que vous essayez peut être gardé dans votre navigateur (localStorage). Le navigateur retient aussi, jusqu'à la fermeture de l'onglet, que l'animation d'accueil a été jouée (sessionStorage). Le service worker garde une copie des pages pour qu'elles fonctionnent hors ligne. Rien de cela ne quitte votre appareil."]
     ["Journaux techniques" "L'hébergeur peut garder des journaux techniques (adresse IP, date, page demandée) pour la sécurité du service, pendant une durée limitée."]
   ]
 })
@@ -1072,13 +1079,20 @@ en = {
   ambitions: ["The power of a professional IDE" "The flexibility of an extensible editor" "The speed of Rust" "Built-in AI" "An independent ecosystem" "A consistent desktop experience"]
   suivre: "Follow the project"
   footer_texte: "The next-generation development environment, written exclusively in Rust. Fast, stable, extensible, offline."
-  liens_dev: [["" "GitHub repository"] ["/issues" "Report an issue"] ["/discussions" "Discussions"] ["/blob/master/README.md" "README"] ["/blob/master/LICENSE" "License"] ["/commits/master" "History"]]
-  liens_eco: [["Rythme" "the language"] ["Facile" "the web framework"] ["RYFORGE" "the buildpack"]]
+  liens_dev: [["" "Source code"] ["/issues" "Report an issue"] ["/tree/master/docs/guides" "User guides"] ["/blob/master/README.md" "README"] ["/commits/master" "History"]]
+  # The other projects of the author, each with its own site, and what it is.
+  projets: [["Rythme" "language"] ["Facile" "web framework"] ["FERRO" "packages"] ["RYVEX" "compiler"] ["HOSTRIX" "hosting"] ["RUNIX" "CI/CD"]]
+  plan: "Sitemap"
+  licence: "License"
   liens_site: [["/legal" "Legal notice"] ["/privacy" "Privacy"]]
-  installer: "Install this site as an app: it works offline too."
+  installer: "This site then opens like an app, full screen, even offline."
+  installer_titre: "Install the app"
+  installer_etapes: [["iPhone and iPad" "In Safari: Share, then “Add to Home Screen”."] ["Android" "In Chrome: the ⋮ menu, then “Install app”."] ["Computer" "In Chrome or Edge: the install icon in the address bar."]]
   statut: "Under construction · 7 phases of 10"
   fait_avec: "Site written in Rythme with Facile"
-  droits: "All rights reserved."
+  droits: "© 2026 Maxime Nathan Lestage. All rights reserved."
+  independant: "VYRON is an independent project, not affiliated with GitHub, Ollama or JetBrains. The names and trademarks quoted belong to their owners."
+  signature: "Designed and developed by Maxime Nathan Lestage"
   haut: "Back to top"
   mentions: "Legal notice"
   confidentialite: "Privacy"
@@ -1093,14 +1107,14 @@ en = {
   accueil: "Back to the home page"
   mentions_lead: "Who publishes this site, and who hosts it."
   mentions_texte: [
-    ["Publisher" "This site presents VYRON, a project by Maxime Nathan Lestage. For any question: the issues page of the project's GitHub repository."]
+    ["Publisher" "This site presents VYRON, a project by Maxime Nathan Lestage. For any question, write on the page of the project: " ["https://github.com/maxlestage/VYRON/issues" "the issues, on GitHub"]]
     ["Hosting" "The site is built with Facile, the web framework of Rythme, and published on GitHub Pages (GitHub, Inc., 88 Colin P Kelly Jr St, San Francisco, CA 94107, USA)."]
-    ["Intellectual property" "The VYRON name, its logo and the texts of this site belong to their author. The code of the site is published in the project's repository."]
+    ["Intellectual property" "The VYRON name, its logo and the texts of this site belong to their author. The code can be read in the project's repository; it may not be copied or reused without the author's written permission. " ["https://github.com/maxlestage/VYRON/blob/master/LICENSE" "Read the license"]]
   ]
   vie_privee_lead: "What this site keeps about you: nothing."
   vie_privee_texte: [
     ["No trackers" "This site uses no advertising cookies, no analytics tools, and no fonts or scripts loaded from another site."]
-    ["Local storage" "The theme you try may be kept in your browser (localStorage). The service worker keeps a copy of the pages so that they work offline. None of it leaves your device."]
+    ["Local storage" "The theme you try may be kept in your browser (localStorage). The browser also remembers, until the tab is closed, that the opening animation has been played (sessionStorage). The service worker keeps a copy of the pages so that they work offline. None of it leaves your device."]
     ["Technical logs" "The host may keep technical logs (IP address, date, requested page) for the security of the service, for a limited time."]
   ]
 }
@@ -1616,13 +1630,20 @@ es = {
   ambitions: ["La potencia de un IDE profesional" "La flexibilidad de un editor extensible" "La rapidez de Rust" "La IA integrada" "Un ecosistema independiente" "Una experiencia de escritorio coherente"]
   suivre: "Seguir el proyecto"
   footer_texte: "El entorno de desarrollo de nueva generación, escrito exclusivamente en Rust. Rápido, estable, extensible, sin conexión."
-  liens_dev: [["" "Repositorio GitHub"] ["/issues" "Informar de un problema"] ["/discussions" "Discusiones"] ["/blob/master/README.md" "README"] ["/blob/master/LICENSE" "Licencia"] ["/commits/master" "Historial"]]
-  liens_eco: [["Rythme" "el lenguaje"] ["Facile" "el framework web"] ["RYFORGE" "el buildpack"]]
+  liens_dev: [["" "Código fuente"] ["/issues" "Informar de un problema"] ["/tree/master/docs/guides" "Guías de uso"] ["/blob/master/README.md" "README"] ["/commits/master" "Historial"]]
+  # The other projects of the author, each with its own site, and what it is.
+  projets: [["Rythme" "lenguaje"] ["Facile" "framework web"] ["FERRO" "paquetes"] ["RYVEX" "compilador"] ["HOSTRIX" "alojamiento"] ["RUNIX" "CI/CD"]]
+  plan: "Mapa del sitio"
+  licence: "Licencia"
   liens_site: [["/legal" "Aviso legal"] ["/privacy" "Privacidad"]]
-  installer: "Instala este sitio como una aplicación: también funciona sin conexión."
+  installer: "Este sitio se abre entonces como una aplicación, a pantalla completa, incluso sin conexión."
+  installer_titre: "Instalar la aplicación"
+  installer_etapes: [["iPhone y iPad" "En Safari: Compartir y luego «Añadir a pantalla de inicio»."] ["Android" "En Chrome: el menú ⋮ y luego «Instalar aplicación»."] ["Ordenador" "En Chrome o Edge: el icono de instalación, en la barra de direcciones."]]
   statut: "En construcción · 7 fases de 10"
   fait_avec: "Sitio escrito en Rythme con Facile"
-  droits: "Todos los derechos reservados."
+  droits: "© 2026 Maxime Nathan Lestage. Todos los derechos reservados."
+  independant: "VYRON es un proyecto independiente, sin relación con GitHub, Ollama o JetBrains. Los nombres y marcas citados pertenecen a sus propietarios."
+  signature: "Diseñado y desarrollado por Maxime Nathan Lestage"
   haut: "Volver arriba"
   mentions: "Aviso legal"
   confidentialite: "Privacidad"
@@ -1637,14 +1658,14 @@ es = {
   accueil: "Volver al inicio"
   mentions_lead: "Quién publica este sitio y quién lo aloja."
   mentions_texte: [
-    ["Editor" "Este sitio presenta VYRON, un proyecto de Maxime Nathan Lestage. Para cualquier pregunta: la página de incidencias del repositorio GitHub del proyecto."]
+    ["Editor" "Este sitio presenta VYRON, un proyecto de Maxime Nathan Lestage. Para cualquier pregunta, escribe en la página del proyecto: " ["https://github.com/maxlestage/VYRON/issues" "las incidencias, en GitHub"]]
     ["Alojamiento" "El sitio está construido con Facile, el framework web de Rythme, y publicado en GitHub Pages (GitHub, Inc., 88 Colin P Kelly Jr St, San Francisco, CA 94107, EE. UU.)."]
-    ["Propiedad intelectual" "El nombre VYRON, su logotipo y los textos de este sitio pertenecen a su autor. El código del sitio se publica en el repositorio del proyecto."]
+    ["Propiedad intelectual" "El nombre VYRON, su logotipo y los textos de este sitio pertenecen a su autor. El código se puede leer en el repositorio del proyecto; no se puede copiar ni reutilizar sin el permiso escrito del autor. " ["https://github.com/maxlestage/VYRON/blob/master/LICENSE" "Leer la licencia"]]
   ]
   vie_privee_lead: "Lo que este sitio guarda de ti: nada."
   vie_privee_texte: [
     ["Sin rastreadores" "Este sitio no usa cookies publicitarias, ni herramientas de medición de audiencia, ni fuentes o scripts cargados desde otro sitio."]
-    ["Almacenamiento local" "El tema que pruebas puede guardarse en tu navegador (localStorage). El service worker guarda una copia de las páginas para que funcionen sin conexión. Nada de ello sale de tu dispositivo."]
+    ["Almacenamiento local" "El tema que pruebas puede guardarse en tu navegador (localStorage). El navegador también recuerda, hasta que se cierra la pestaña, que la animación de inicio ya se ha mostrado (sessionStorage). El service worker guarda una copia de las páginas para que funcionen sin conexión. Nada de ello sale de tu dispositivo."]
     ["Registros técnicos" "El alojamiento puede conservar registros técnicos (dirección IP, fecha, página solicitada) para la seguridad del servicio, durante un tiempo limitado."]
   ]
 }
