@@ -545,7 +545,9 @@ impl Repo {
             return Ok(());
         }
         let mut c = self.command();
-        c.args(args).arg("--");
+        // These are names, not patterns: `:a` is a file, and `[id].js` is not
+        // `i.js` too.
+        c.arg("--literal-pathspecs").args(args).arg("--");
         for p in paths {
             c.arg(slash(p));
         }
@@ -1490,6 +1492,52 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
         trust::distrust(&dir);
         assert!(ask(&["a.log"]).is_err());
         trust::trust(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A page of a web project is often named `[id].js`, which is also a
+    /// pattern: `i.js` must not be staged with it, still less lose its text.
+    #[test]
+    fn a_name_is_not_a_pattern() {
+        if !available() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("vyron-git-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        init(&dir).unwrap();
+        let repo = Repo::discover(&dir).unwrap();
+        let mut names = vec!["[id].js"];
+        // Windows has no such name.
+        if cfg!(unix) {
+            names.push(":a");
+        }
+        let write = |text: &str| {
+            for name in names.iter().chain(&["i.js"]) {
+                std::fs::write(dir.join(name), text).unwrap();
+            }
+        };
+        let own: Vec<PathBuf> = names.iter().map(PathBuf::from).collect();
+        let staged = || {
+            let status = repo.status().unwrap();
+            let mut staged: Vec<PathBuf> = status.staged().map(|f| f.path.clone()).collect();
+            staged.sort_by_key(|path| own.iter().position(|p| p == path));
+            staged
+        };
+        write("one");
+        repo.stage(&own).unwrap();
+        assert_eq!(staged(), own);
+        repo.stage(&["i.js".into()]).unwrap();
+        repo.unstage(&own, true).unwrap();
+        assert_eq!(staged(), [PathBuf::from("i.js")]);
+        repo.stage(&own).unwrap();
+        write("two");
+        repo.discard(&own).unwrap();
+        let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+        for name in &names {
+            assert_eq!(read(name), "one", "{name}");
+        }
+        assert_eq!(read("i.js"), "two");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

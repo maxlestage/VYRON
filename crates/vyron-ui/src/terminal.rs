@@ -181,6 +181,10 @@ impl Workbench {
         }
         let mut tab = Tab::new(folder);
         tab.shell = self.default_shell();
+        if let Some(why) = self.why_elsewhere(&tab) {
+            self.say(Level::Warn, why);
+            return false;
+        }
         tab.task = Some(title);
         tab.run_when_ready(command);
         let t = &mut self.running.terminal;
@@ -201,6 +205,15 @@ impl Workbench {
         }
         self.running.terminal.focus = true;
         true
+    }
+
+    /// Why the shell of a terminal would not work in its folder; none when it
+    /// does.
+    fn why_elsewhere(&self, tab: &Tab) -> Option<String> {
+        if tab.stays_in_its_folder() {
+            return None;
+        }
+        self.strings().no_shell_in(tab.directory.as_deref()?)
     }
 
     /// Opens the search bar of the terminal, or gives it the keyboard.
@@ -383,23 +396,29 @@ impl Workbench {
             return false;
         }
         self.show_terminal();
+        let t = &self.running.terminal;
+        let Some(tab) = t.tabs.get(t.active) else {
+            return false;
+        };
+        // Its shell ended: a new one runs it, now. Kept for this one, it
+        // would run whenever the shell is started again, long after.
+        if tab.exited().is_some() {
+            let folder = tab.directory.clone();
+            self.terminal_open(folder);
+        }
+        let t = &self.running.terminal;
+        let why = t.tabs.get(t.active).and_then(|tab| self.why_elsewhere(tab));
+        if let Some(why) = why {
+            self.say(Level::Warn, why);
+            return false;
+        }
         let t = &mut self.running.terminal;
         let Some(tab) = t.tabs.get_mut(t.active) else {
             return false;
         };
         match &tab.session {
-            Some(s) if s.exited().is_none() => {
-                s.run_line(&text);
-            }
-            // Its shell ended: a new one runs it, now. Kept for this one, it
-            // would run whenever the shell is started again, long after.
-            Some(_) => {
-                let folder = tab.directory.clone();
-                self.terminal_open(folder);
-                let t = &mut self.running.terminal;
-                t.tabs[t.active].run_when_ready(text);
-            }
-            None => tab.run_when_ready(text),
+            Some(s) if s.exited().is_none() => s.run_line(&text),
+            _ => tab.run_when_ready(text),
         }
         true
     }

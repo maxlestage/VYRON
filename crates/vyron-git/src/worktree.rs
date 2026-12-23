@@ -181,6 +181,29 @@ pub fn suggested_path(main: &Path, branch: &str) -> PathBuf {
     path
 }
 
+/// A path as Git takes it to make a folder: on Windows, without the `\\?\` of
+/// the paths of the disk, from which it cannot make one. The rest of VYRON
+/// has `plain` of `vyron-core` for this, which this crate does not depend on.
+fn for_git(path: &Path) -> PathBuf {
+    if cfg!(windows)
+        && let Some(path) = path.to_str().and_then(without_mark)
+    {
+        return path.into();
+    }
+    path.to_path_buf()
+}
+
+/// The path of a drive or of a share without its mark, when it has one. Too
+/// long, or with a reserved name, Git refuses it with the mark or without.
+fn without_mark(path: &str) -> Option<String> {
+    let rest = path.strip_prefix(r"\\?\")?;
+    if let Some(share) = rest.strip_prefix(r"UNC\") {
+        return Some(format!(r"\\{share}"));
+    }
+    let drive = matches!(rest.as_bytes(), [d, b':', b'\\', ..] if d.is_ascii_alphabetic());
+    drive.then(|| rest.to_owned())
+}
+
 impl Repo {
     /// The worktrees of the repository, its own first.
     pub fn worktrees(&self) -> Result<Vec<Worktree>, GitError> {
@@ -199,6 +222,7 @@ impl Repo {
         new: bool,
         base: Option<&str>,
     ) -> Result<(), GitError> {
+        let path = for_git(path);
         let mut c = self.command();
         c.args(["worktree", "add"]);
         if new {
@@ -220,7 +244,7 @@ impl Repo {
         if force {
             c.arg("--force");
         }
-        c.arg(path);
+        c.arg(for_git(path));
         run(c).map(|_| ())
     }
 
@@ -317,5 +341,38 @@ mod tests {
         repo.remove_worktree(&path, true).unwrap();
         assert_eq!(repo.worktrees().unwrap().len(), 1);
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_worktree_is_made_beside_a_folder_as_the_disk_names_it() {
+        if !crate::available() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("vyron-wt-disk-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("app")).unwrap();
+        let main = dir.join("app").canonicalize().unwrap();
+        crate::init(&main).unwrap();
+        let mut c = git(&main);
+        c.args(["-c", "user.name=T", "-c", "user.email=t@example.com"]);
+        c.args(["commit", "-q", "--allow-empty", "-m", "First"]);
+        run(c).unwrap();
+        let repo = Repo::discover(&main).unwrap();
+        let path = suggested_path(&main, "x");
+        repo.add_worktree(&path, "x", true, None).unwrap();
+        assert!(path.join(".git").is_file());
+        repo.remove_worktree(&path, false).unwrap();
+        assert!(!path.exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn git_reads_the_paths_without_the_mark_of_windows() {
+        let usual = |path| without_mark(path);
+        assert_eq!(usual(r"\\?\C:\a\b").as_deref(), Some(r"C:\a\b"));
+        assert_eq!(usual(r"\\?\UNC\srv\x").as_deref(), Some(r"\\srv\x"));
+        assert_eq!(usual(r"\\?\Volume{1}\a"), None);
+        assert_eq!(usual(r"C:\a"), None);
+        assert_eq!(usual("/home/nora/shop"), None);
     }
 }

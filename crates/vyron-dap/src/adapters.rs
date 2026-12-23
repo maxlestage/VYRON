@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 use vyron_core::Language;
-use vyron_core::process::{kill_tree, no_window, which};
+use vyron_core::process::{kill_tree, no_window, plain, unmarked, which};
 use vyron_core::python;
 
 /// The debuggers VYRON knows.
@@ -156,6 +156,7 @@ pub fn initialize_arguments(kind: Kind, locale: &str) -> Value {
 
 /// The arguments of `launch` for a program, which is given `args`.
 pub fn launch_arguments(kind: Kind, program: &Path, args: &[String], cwd: &Path) -> Value {
+    let cwd = plain(cwd);
     match kind {
         Kind::Lldb | Kind::Rythme => json!({
             "program": program, "args": args, "cwd": cwd, "stopOnEntry": false,
@@ -631,7 +632,7 @@ fn cargo_build(
     let mut command = Command::new(cargo);
     command
         .args(["build", "--message-format=json-render-diagnostics"])
-        .current_dir(root);
+        .current_dir(plain(root));
     let lines = run_build(command, say, cancel)?;
     let messages: Vec<Value> = lines
         .iter()
@@ -658,10 +659,17 @@ pub fn pick_executable(messages: &[Value], file: &Path) -> Option<PathBuf> {
             Some((exe, src, manifest.parent()?.to_path_buf()))
         })
         .collect();
+    // Cargo names its files from the folder it runs in: on Windows, without
+    // the mark that the file has.
+    let file = unmarked(file);
     programs
         .iter()
-        .find(|(_, src, _)| src == file)
-        .or_else(|| programs.iter().find(|(_, _, dir)| file.starts_with(dir)))
+        .find(|(_, src, _)| unmarked(src) == file)
+        .or_else(|| {
+            programs
+                .iter()
+                .find(|(_, _, dir)| file.starts_with(unmarked(dir)))
+        })
         .or_else(|| programs.first())
         .map(|(exe, _, _)| exe.clone())
 }
@@ -723,7 +731,7 @@ fn compile(
         .arg("-o")
         .arg(&program);
     if let Some(dir) = file.parent() {
-        command.current_dir(dir);
+        command.current_dir(plain(dir));
     }
     run_build(command, say, cancel)?;
     Ok(program)
@@ -768,6 +776,17 @@ mod tests {
             exe("/w/core/src/lib.rs"),
             Some("/w/target/debug/app".into())
         );
+        // The file has the mark of the paths of the disk, Cargo writes none.
+        #[cfg(windows)]
+        for (file, name) in [(r"src\bin\two.rs", "two"), (r"src\other.rs", "one")] {
+            let messages = [
+                artifact("one", r"C:\w\src\main.rs", r"C:\w\Cargo.toml", "bin"),
+                artifact("two", r"C:\w\src\bin\two.rs", r"C:\w\Cargo.toml", "bin"),
+            ];
+            let file = Path::new(r"\\?\C:\w").join(file);
+            let exe = pick_executable(&messages, &file);
+            assert_eq!(exe, Some(format!("/w/target/debug/{name}").into()));
+        }
         assert_eq!(pick_executable(&messages[..1], Path::new("/w/a.rs")), None);
     }
 

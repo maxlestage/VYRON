@@ -162,6 +162,10 @@ impl TestRadarState {
         if !host.may_run(&root) {
             return;
         }
+        if let Some(why) = host.strings().no_shell_in(&root) {
+            host.say(Level::Warn, why);
+            return;
+        }
         self.stop_tests();
         let command = self.command.trim().to_owned();
         if command.is_empty() {

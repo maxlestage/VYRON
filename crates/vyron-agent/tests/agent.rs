@@ -8,6 +8,9 @@ use std::sync::mpsc;
 use vyron_agent::{Act, Approval, Held, Outcome, Permit, Task, Update, revert, run};
 use vyron_ai::{Level, Provider};
 
+#[path = "agent/folder.rs"]
+mod folder;
+
 /// A model that gives each reply in turn, streamed, and keeps what it was
 /// sent.
 fn model(replies: Vec<&'static str>) -> (String, std::thread::JoinHandle<Vec<String>>) {
@@ -750,12 +753,8 @@ fn a_permit_withdrawn_starts_nothing_more() {
     });
     let seen = server.join().unwrap();
     // Allowed for good, the first one ran twice; the others never did.
-    // (`cmd` does not start in a folder written `\\?\C:\…`, as canonical ones
-    // are: there, the file is not where the test looks.)
-    if cfg!(unix) {
-        let ran = std::fs::read_to_string(root.join("ran")).unwrap();
-        assert_eq!(ran.lines().count(), 2);
-    }
+    let ran = std::fs::read_to_string(root.join("ran")).unwrap();
+    assert_eq!(ran.lines().count(), 2);
     assert!(!root.join("late").exists() && !root.join("tests").exists());
     assert_eq!(held(&updates), [Held::Withdrawn]);
     // Nothing was asked for the tests: there was nothing left to allow.

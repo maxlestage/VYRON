@@ -452,11 +452,7 @@ impl Workbench {
 /// A folder as the person knows it: Windows adds `\\?\` to the canonical
 /// ones.
 pub(crate) fn readable(folder: &Path) -> String {
-    let path = folder.display().to_string();
-    match path.strip_prefix(r"\\?\") {
-        Some(plain) if !plain.starts_with("UNC") => plain.to_owned(),
-        _ => path,
-    }
+    vyron_core::process::unmarked(folder).display().to_string()
 }
 
 #[cfg(test)]

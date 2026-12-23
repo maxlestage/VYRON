@@ -6,14 +6,14 @@
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-use vyron_core::process::no_window;
+use vyron_core::process;
 
 /// How often the processes are measured.
 pub const EVERY: Duration = Duration::from_millis(250);
@@ -134,17 +134,7 @@ pub fn cores() -> usize {
 
 /// Runs `command` in `dir`, through the shell of the system, and watches it.
 pub fn observe(command: &str, dir: &Path) -> std::io::Result<Run> {
-    let mut shell = if cfg!(windows) {
-        let mut c = Command::new("cmd");
-        c.arg("/C").arg(command);
-        c
-    } else {
-        let mut c = Command::new("sh");
-        c.arg("-c").arg(command);
-        c
-    };
-    let mut child = no_window(&mut shell)
-        .current_dir(dir)
+    let mut child = process::shell(command, dir)?
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -645,6 +635,23 @@ mod tests {
         assert_eq!(summary.code, Some(3));
         assert!(!summary.ok() && !summary.stopped);
         assert!(summary.started >= 1, "{summary:?}");
+    }
+
+    #[test]
+    fn a_command_runs_in_the_folder_as_the_disk_names_it() {
+        let dir = std::env::temp_dir().join(format!("vyron-observed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let run = observe("echo ran> \"its mark.txt\"", &dir).unwrap();
+        let start = Instant::now();
+        while !run.events().iter().any(|e| matches!(e, Event::Done(_))) {
+            assert!(start.elapsed() < Duration::from_secs(30), "not over");
+            thread::sleep(Duration::from_millis(20));
+        }
+        let mark = std::fs::read_to_string(dir.join("its mark.txt")).unwrap();
+        assert_eq!(mark.trim(), "ran");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

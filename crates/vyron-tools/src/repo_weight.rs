@@ -839,8 +839,7 @@ mod tests {
     /// The folder as Git takes it: on Windows, its real path starts with a
     /// mark that Git does not read.
     fn root(folder: &Folder) -> PathBuf {
-        let path = folder.0.display().to_string();
-        PathBuf::from(path.strip_prefix(r"\\?\").unwrap_or(&path))
+        vyron_core::process::plain(&folder.0)
     }
 
     /// Runs Git in the folder, in the name of Nora Petit.

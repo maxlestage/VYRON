@@ -155,6 +155,10 @@ impl BuildFlowState {
         if !host.may_run(&root) {
             return;
         }
+        if let Some(why) = t.no_shell_in(&root) {
+            state.error = Some(why);
+            return;
+        }
         match observatory::observe(state.profile.command(), &root) {
             Ok(run) => {
                 state.error = None;

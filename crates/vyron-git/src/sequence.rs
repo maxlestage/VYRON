@@ -145,7 +145,7 @@ impl Repo {
             if has_markers(&text) {
                 return Err(GitError::Failed(format!("conflict: {}", slash(&f.path))));
             }
-            solved.push(self.root.join(&f.path));
+            solved.push(f.path.clone());
         }
         if !solved.is_empty() {
             self.stage(&solved)?;
@@ -434,6 +434,31 @@ mod tests {
         repo.operation_continue(op).unwrap();
         assert_eq!(repo.operation(), None);
         assert_eq!(subjects(&repo), ["second", "third", "first"]);
+    }
+
+    /// Git reads a name that starts with `:` as one of its patterns, unless
+    /// it is told not to. Windows has no such name.
+    #[cfg(unix)]
+    #[test]
+    fn a_solved_file_is_staged_whatever_its_name() {
+        let Some((repo, h)) = repo_with(
+            "names",
+            &[
+                (":a", "one\n", "first"),
+                (":a", "two\n", "second"),
+                (":a", "three\n", "third"),
+            ],
+        ) else {
+            return;
+        };
+        let steps = [step(&h[2], Action::Pick)];
+        assert!(repo.rebase_interactive(Some(&h[0]), &steps).is_err());
+        let op = repo.operation().unwrap();
+        std::fs::write(repo.root().join(":a"), "three\n").unwrap();
+        repo.operation_continue(op).unwrap();
+        assert_eq!(repo.operation(), None);
+        assert_eq!(subjects(&repo), ["third", "first"]);
+        let _ = std::fs::remove_dir_all(repo.root());
     }
 
     fn todo_of(steps: &[Step]) -> Result<String, PlanError> {

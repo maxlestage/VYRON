@@ -1,5 +1,12 @@
 //! The programs of the computer: where one is, how to start one without a
-//! window, and how to stop one with all it started.
+//! window, how to give a command to the shell, and how to stop a program with
+//! all it started.
+
+mod folder;
+mod shell;
+
+pub use folder::{plain, unmarked, unmarked_text};
+pub use shell::{shell, shell_starts_in};
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

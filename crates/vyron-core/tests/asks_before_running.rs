@@ -44,6 +44,7 @@ const STARTS: &[&str] = &[
     "test_radar::run",
     "test_radar::start",
     "observatory::observe",
+    "process::shell",
     "playground::execute",
     "proof::run",
     "external::run",
@@ -191,6 +192,12 @@ const KNOWN: &[Known] = &[
         functions: &["kill_tree"],
         settled: true,
         why: "ends a program",
+    },
+    Known {
+        file: "vyron-core/src/process/shell.rs",
+        functions: &["shell"],
+        settled: false,
+        why: "makes the command of a shell: those that start it ask",
     },
     Known {
         file: "vyron-tools/src/ports.rs",
@@ -669,6 +676,8 @@ fn a_tool_that_forgets_is_caught() {
         "fn build(c: &mut Command) { let child = c.spawn(); }",
         "impl Tool { fn go(&mut self) { let run = observatory::observe(&line, &root); } }",
         "fn go() { let events = vyron_understand::test_radar::start(root, line, stop); }",
+        "fn go() { vyron_core::process::shell(line, root)?.output(); }",
+        "use vyron_core::process::shell;",
         "fn go(tab: &mut Tab) { tab.run_when_ready(line); }",
         "fn go(s: &Session) { s.paste(cmd); s.write(b\"\\r\".to_vec()); }",
         "fn go(s: &Session) { s.run_line(cmd); }",
@@ -701,6 +710,7 @@ fn a_tool_that_asks_or_starts_nothing_is_left_alone() {
         "fn go() { let r = r#\"a \"Command::new\" b\"#; let l: &'static str = \"\"; }",
         "fn go() { Command::new(\"make\"); }",
         "use std::process::Command;",
+        "fn go() { if !vyron_core::process::shell_starts_in(root) { return; } }",
         "fn go() { std::thread::Builder::new().spawn(|| {}); MyCommand::new(1); }",
     ]
     .iter()

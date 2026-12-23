@@ -8,6 +8,7 @@ use crate::workbench::Workbench;
 use std::path::{Path, PathBuf};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::process::{plain, unmarked};
 use vyron_nvim::NeovideConfig;
 
 /// Neovim in the window.
@@ -50,6 +51,17 @@ enum Wait {
     Unsaved,
     /// Such documents are still being read, at launch.
     Restoring,
+}
+
+/// A file as the explorer names it, whose top is `root`. Neovim is given
+/// paths without the mark `\\?\` of Windows, and says them so.
+fn as_shown(file: &Path, root: Option<&Path>) -> PathBuf {
+    let own = root.and_then(|root| {
+        let file = unmarked(file);
+        let inside = file.strip_prefix(unmarked(root)).ok()?;
+        Some(root.join(inside))
+    });
+    own.unwrap_or_else(|| file.to_path_buf())
 }
 
 /// The clipboard of the computer, for the plugins; in memory when there is
@@ -236,6 +248,7 @@ impl Workbench {
             .active_document()
             .and_then(|d| d.path.clone())
             .filter(|p| !self.is_held(p))
+            .map(|p| plain(&p))
             .into_iter()
             .collect();
         let repaint = self.repaint.clone();
@@ -246,7 +259,7 @@ impl Workbench {
         let config = vyron_nvim::Config {
             program,
             args: neovim.args.clone(),
-            cwd: self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()),
+            cwd: self.explorer.tree.as_ref().map(|t| plain(t.root())),
             files,
             neovide: neovim.neovide_compatible,
             size: (120, 40),
@@ -287,7 +300,8 @@ impl Workbench {
         let requests = view.nvim.take_requests();
         let version = view.nvim.version().map(String::from);
         let error = view.nvim.error().map(String::from);
-        let current = view.nvim.current_file().map(Path::to_path_buf);
+        let root = self.explorer.tree.as_ref().map(|t| t.root());
+        let current = view.nvim.current_file().map(|f| as_shown(f, root));
         if view.nvim.exited() {
             self.app.nvim.view = None;
             self.app.nvim.aside = false;
@@ -380,7 +394,7 @@ impl Workbench {
         }
         match &mut self.app.nvim.view {
             Some(view) => {
-                view.nvim.open(path);
+                view.nvim.open(&plain(path));
                 view.focused_once = false;
                 true
             }
@@ -393,7 +407,7 @@ impl Workbench {
         if !self.app.nvim.aside
             && let Some(view) = &self.app.nvim.view
         {
-            view.nvim.cd(dir);
+            view.nvim.cd(&plain(dir));
         }
     }
 
@@ -401,7 +415,7 @@ impl Workbench {
     /// for them; with `write`, those it could not. None without Neovim.
     pub(crate) fn nvim_unsaved(&self, folder: &Path, write: bool) -> Option<vyron_nvim::Unsaved> {
         let view = self.app.nvim.view.as_ref()?;
-        Some(view.nvim.unsaved(folder, write))
+        Some(view.nvim.unsaved(&plain(folder), write))
     }
 
     /// Asks Neovim to quit before VYRON closes, as Neovide does: it asks
@@ -477,6 +491,33 @@ impl Workbench {
         if !self.neovim_running() {
             return None;
         }
-        self.app.nvim.view.as_ref()?.nvim.current_file()
+        // Taken by `nvim_poll`, before each image.
+        self.app.nvim.followed.as_deref()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_of_neovim_is_the_one_of_the_explorer() {
+        for (said, root, shown) in [
+            ("/shop/src/a.rs", "/shop", "/shop/src/a.rs"),
+            ("/other/a.rs", "/shop", "/other/a.rs"),
+        ] {
+            let named = as_shown(Path::new(said), Some(Path::new(root)));
+            assert_eq!(named, Path::new(shown));
+        }
+        let alone = Path::new("/shop/a.rs");
+        assert_eq!(as_shown(alone, None), alone);
+        #[cfg(windows)]
+        assert_eq!(
+            as_shown(
+                Path::new("C:/shop/src/a.rs"),
+                Some(Path::new(r"\\?\C:\shop"))
+            ),
+            Path::new(r"\\?\C:\shop\src\a.rs")
+        );
     }
 }

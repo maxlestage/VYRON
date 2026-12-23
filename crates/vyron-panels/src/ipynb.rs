@@ -553,7 +553,7 @@ impl Kernel {
         let mut command = Command::new(&python);
         command
             .args(["-u", "-c", DRIVER])
-            .current_dir(dir)
+            .current_dir(vyron_core::process::plain(dir))
             .env("PYTHONIOENCODING", "utf-8")
             .env("PYTHONUNBUFFERED", "1")
             .env("MPLBACKEND", "Agg")

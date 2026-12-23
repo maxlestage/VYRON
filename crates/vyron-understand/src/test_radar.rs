@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
@@ -675,7 +675,6 @@ pub fn code_state(root: &Path) -> Option<String> {
 /// `cancel` is set.
 pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Event>) -> Run {
     let at = jiff::Timestamp::now().as_second();
-    let state = code_state(root);
     let json: PathBuf = std::env::temp_dir().join(format!(
         "vyron-tests-{}-{}.json",
         std::process::id(),
@@ -683,17 +682,22 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
     ));
     let _ = std::fs::remove_file(&json);
     let line = command.replace("{json}", &json.to_string_lossy());
-    let mut shell = if cfg!(windows) {
-        let mut c = Command::new("cmd");
-        c.args(["/C", &line]);
-        c
-    } else {
-        let mut c = Command::new("sh");
-        c.args(["-c", &line]);
-        c
+    let mut done = Run {
+        at,
+        command: command.to_owned(),
+        ..Run::default()
     };
+    // Before Git reads the state of the code: where the shell does not go,
+    // nothing at all starts.
+    let mut shell = match vyron_core::process::shell(&line, root) {
+        Ok(shell) => shell,
+        Err(e) => {
+            done.tail = e.to_string();
+            return done;
+        }
+    };
+    done.state = code_state(root);
     shell
-        .current_dir(root)
         .env("CARGO_TERM_COLOR", "never")
         .env("NO_COLOR", "1")
         .env("FORCE_COLOR", "0")
@@ -719,14 +723,7 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
     }
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut shell, 0);
-    vyron_core::process::no_window(&mut shell);
     let start = Instant::now();
-    let mut done = Run {
-        at,
-        command: command.to_owned(),
-        state,
-        ..Run::default()
-    };
     let mut child = match shell.spawn() {
         Ok(c) => c,
         Err(e) => {
@@ -1289,6 +1286,25 @@ mod tests {
             assert!(broken.tail.contains("could not compile"));
         }
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_tests_run_in_the_folder_as_the_disk_names_it() {
+        let dir = std::env::temp_dir().join(format!("vyron-radar-in-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let done = run(
+            &dir,
+            "echo ran> \"its mark.txt\"",
+            &AtomicBool::new(false),
+            &tx,
+        );
+        assert_eq!(done.exit, Some(0), "{}", done.tail);
+        let mark = std::fs::read_to_string(dir.join("its mark.txt")).unwrap();
+        assert_eq!(mark.trim(), "ran");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     fn read_rythme(command: &str, text: &str) -> Vec<TestResult> {

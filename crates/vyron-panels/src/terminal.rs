@@ -5,6 +5,7 @@
 use egui::{Align2, Color32, FontId, Id, Key, Modifiers, Pos2, Rect, Stroke, pos2, vec2};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+use vyron_core::process::{plain, shell_starts_in};
 use vyron_panel::look::{Palette, mix};
 use vyron_terminal::engine::index::{Column, Line, Point, Side};
 use vyron_terminal::engine::term::TermMode;
@@ -91,6 +92,18 @@ impl Tab {
         self.waiting.push(line);
     }
 
+    /// Whether its shell works in its folder. `cmd` does not in a share, nor
+    /// where the path is too long: it goes to the folder of Windows, where a
+    /// line of the project must not run.
+    pub fn stays_in_its_folder(&self) -> bool {
+        let program = self
+            .shell
+            .as_ref()
+            .map(|s| shells::program_name(&s.program));
+        !program.is_some_and(|name| name.eq_ignore_ascii_case("cmd"))
+            || self.directory.as_deref().is_none_or(shell_starts_in)
+    }
+
     /// The lines that wait for the shell, to be run.
     pub fn waiting(&self) -> &[String] {
         &self.waiting
@@ -169,7 +182,7 @@ impl Tab {
     /// How to start its shell.
     pub fn start(&self) -> Start {
         Start {
-            directory: self.directory.clone(),
+            directory: self.directory.as_deref().map(plain),
             shell: self
                 .shell
                 .as_ref()
@@ -781,6 +794,31 @@ mod tests {
         geometry: Option<Geometry>,
         offset: usize,
         copied: Option<String>,
+    }
+
+    /// Only `cmd` leaves a folder of the network for the one of Windows.
+    #[test]
+    fn a_shell_that_would_leave_its_folder_is_known() {
+        for (program, folder, stays) in [
+            (
+                r"C:\Windows\System32\CMD.EXE",
+                r"\\server\share\shop",
+                false,
+            ),
+            ("cmd", r"\\?\UNC\server\share\shop", false),
+            ("cmd", r"\\?\C:\shop", true),
+            ("pwsh.exe", r"\\server\share\shop", true),
+        ] {
+            let mut tab = Tab::new(Some(folder.into()));
+            tab.shell = Some(Shell {
+                name: program.into(),
+                program: program.into(),
+                args: Vec::new(),
+            });
+            let expected = stays || !cfg!(windows);
+            assert_eq!(tab.stays_in_its_folder(), expected, "{program} {folder}");
+        }
+        assert!(Tab::new(None).stays_in_its_folder());
     }
 
     #[test]

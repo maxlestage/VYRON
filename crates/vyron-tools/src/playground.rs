@@ -363,6 +363,7 @@ pub fn execute(
     limit: Duration,
     cancel: &AtomicBool,
 ) -> Outcome {
+    let dir = &vyron_core::process::plain(dir);
     let mut out = execute_in(runner, found, code, stdin, dir, limit, cancel);
     let mut prefixes = vec![format!("{}{}", dir.display(), std::path::MAIN_SEPARATOR)];
     if let Ok(real) = std::fs::canonicalize(dir) {

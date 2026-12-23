@@ -281,8 +281,7 @@ fn a_trapped_folder_leaves_no_trace_until_it_is_trusted() {
     nothing_runs(&mut h, &dir);
 
     // The traps are real: trusted, each command leaves its trace. Not looked
-    // at on Windows, where `cmd` does not start in a folder written `\\?\C:\…`
-    // and would leave it elsewhere.
+    // at on Windows yet: these tests do not run there.
     if cfg!(windows) {
         let _ = std::fs::remove_dir_all(dir);
         return;

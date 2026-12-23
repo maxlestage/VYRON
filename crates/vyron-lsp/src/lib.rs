@@ -117,7 +117,7 @@ pub fn starts(program: &Path, root: &Path) -> bool {
     let mut command = Command::new(program);
     command
         .arg("--version")
-        .current_dir(root)
+        .current_dir(vyron_core::process::plain(root))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -179,7 +179,8 @@ impl Client {
         let mut command = Command::new(program);
         command
             .args(args)
-            .current_dir(root)
+            // Often a script of `cmd`, which leaves the folder it does not take.
+            .current_dir(vyron_core::process::plain(root))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

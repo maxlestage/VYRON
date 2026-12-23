@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use vyron_acp::lines::short;
 use vyron_acp::session::{self, Agent, Permission, Session, Tool, method};
 use vyron_acp::{Client, End, Failure, Incoming, Launch, SIGN_IN_NEEDED, UNKNOWN_METHOD, Value};
+use vyron_core::process::unmarked;
 use vyron_security::secrets::mask_text;
 use vyron_security::unicode;
 use vyron_security::veil::{self, Hidden};
@@ -1287,8 +1288,9 @@ fn leads(root: &Path, path: &Path) -> Option<String> {
     // The agent was started in the copy: a relative path most likely starts
     // there.
     let said = root.join(path);
-    let full = usual(on_disk(&said)?);
-    (full != usual(said)).then(|| full.display().to_string())
+    let full = on_disk(&said)?;
+    let full = unmarked(&full);
+    (full != unmarked(&said)).then(|| full.display().to_string())
 }
 
 /// The path of a file as the disk has it, all links followed, whether the
@@ -1328,22 +1330,6 @@ fn on_disk(path: &Path) -> Option<PathBuf> {
         return Some(full);
     }
     None
-}
-
-/// A path as a person writes it: on Windows, without the prefix the disk
-/// gives it.
-fn usual(path: PathBuf) -> PathBuf {
-    if cfg!(windows)
-        && let Some(text) = path.to_str()
-    {
-        if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
-            return PathBuf::from(format!(r"\\{share}"));
-        }
-        if let Some(text) = text.strip_prefix(r"\\?\") {
-            return PathBuf::from(text);
-        }
-    }
-    path
 }
 
 /// The variables of VYRON kept from the agent: those that hold a secret, by

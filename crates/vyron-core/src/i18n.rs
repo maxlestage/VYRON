@@ -3510,6 +3510,9 @@ pub struct Strings {
     pub po_running: &'static str,
     /// When no folder is open.
     pub po_no_folder: &'static str,
+    /// Why no command runs in the folder of the project, on Windows: the
+    /// folder.
+    pub shell_no_folder: &'static str,
     /// The command could not be started: the reason.
     pub po_error: &'static str,
     /// How many cores the machine has.

@@ -6,11 +6,11 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap};
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use vyron_core::process::{kill_tree, no_window};
+use vyron_core::process::{self, kill_tree};
 use vyron_core::search::Query;
 use vyron_filesystem::text::{decode, encode};
 use vyron_filesystem::{Encoding, Exclude, LineEnding, write_atomic};
@@ -1208,17 +1208,11 @@ impl Workspace {
         if !permit.may_run() {
             return NO_PERMIT.into();
         }
-        let mut cmd = if cfg!(windows) {
-            let mut c = Command::new("cmd");
-            c.args(["/C", command]);
-            c
-        } else {
-            let mut c = Command::new("sh");
-            c.args(["-c", command]);
-            c
+        let mut cmd = match process::shell(command, &self.root) {
+            Ok(cmd) => cmd,
+            Err(e) => return format!("The command could not start: {e}"),
         };
-        cmd.current_dir(&self.root)
-            .stdin(Stdio::null())
+        cmd.stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .env("CI", "1")
@@ -1239,7 +1233,6 @@ impl Workspace {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
-        no_window(&mut cmd);
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(e) => return format!("The command could not start: {e}"),
@@ -2279,7 +2272,7 @@ mod tests {
     fn the_tools_of_the_project_answer_about_a_file() {
         let (dir, mut ws) = project();
         let git = |args: &[&str]| {
-            let ok = Command::new("git")
+            let ok = std::process::Command::new("git")
                 .args(args)
                 .current_dir(&dir)
                 .env("GIT_CONFIG_GLOBAL", "/dev/null")

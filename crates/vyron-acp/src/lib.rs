@@ -18,7 +18,7 @@ pub use serde_json::{Value, json};
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Sender, channel};
@@ -299,29 +299,13 @@ const GIT_PLACES: [&str; 6] = [
     "GIT_NAMESPACE",
 ];
 
-/// A path as programs expect it: on Windows, without the prefix that a path
-/// made canonical has, and that many do not know.
-fn usual(path: &Path) -> PathBuf {
-    if cfg!(windows)
-        && let Some(path) = path.to_str()
-    {
-        if let Some(share) = path.strip_prefix(r"\\?\UNC\") {
-            return PathBuf::from(format!(r"\\{share}"));
-        }
-        if let Some(path) = path.strip_prefix(r"\\?\") {
-            return PathBuf::from(path);
-        }
-    }
-    path.to_owned()
-}
-
 /// The command that starts an agent.
 fn command(launch: &Launch) -> std::io::Result<Command> {
     let invalid = |what: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, what);
     if !launch.program.is_absolute() || !launch.folder.is_absolute() {
         return Err(invalid("the program and the folder need a full path"));
     }
-    let here = usual(&launch.folder);
+    let here = vyron_core::process::plain(&launch.folder);
     let mut command = Command::new(&launch.program);
     command.args(&launch.args).current_dir(&here);
     for name in &launch.without {
@@ -1077,7 +1061,10 @@ mod tests {
             (r"C:\Nora", r"C:\Nora"),
         ] {
             let expected = if cfg!(windows) { expected } else { given };
-            assert_eq!(usual(Path::new(given)), Path::new(expected));
+            assert_eq!(
+                vyron_core::process::plain(std::path::Path::new(given)),
+                std::path::Path::new(expected)
+            );
         }
     }
 

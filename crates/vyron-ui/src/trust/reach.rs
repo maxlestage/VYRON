@@ -130,12 +130,8 @@ fn is_whole(folder: &Path) -> bool {
 /// and `nora`, and Windows writes a path in two ways, with `\\?\` or not.
 fn folded(path: &Path) -> PathBuf {
     if cfg!(any(windows, target_os = "macos")) {
-        let text = path.to_string_lossy().to_lowercase();
-        let text = match text.strip_prefix(r"\\?\unc\") {
-            Some(share) => format!(r"\\{share}"),
-            None => text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned(),
-        };
-        PathBuf::from(text)
+        let path = vyron_core::process::unmarked(path);
+        PathBuf::from(path.to_string_lossy().to_lowercase())
     } else {
         path.to_path_buf()
     }
@@ -453,6 +449,24 @@ mod tests {
         for folder in [r"D:\shop", r"\\?\UNC\server\share\shop"] {
             assert!(!is_wide(Path::new(folder), home), "{folder}");
         }
+    }
+
+    /// A folder trusted under one of its names is trusted under the other,
+    /// even when programs only take the long one.
+    #[cfg(windows)]
+    #[test]
+    fn the_two_ways_to_write_a_folder_are_compared_as_one() {
+        let deep = format!(r"C:\{}\shop", "a".repeat(300));
+        for (marked, usual) in [
+            (r"\\?\C:\Shop", r"c:\shop"),
+            (r"\\?\UNC\Server\share\shop", r"\\server\share\shop"),
+            (r"\\?\C:\shop\aux", r"C:\shop\aux"),
+            (&format!(r"\\?\{deep}"), &deep),
+        ] {
+            assert_eq!(folded(Path::new(marked)), folded(Path::new(usual)));
+        }
+        let other = folded(Path::new(r"\\?\D:\shop"));
+        assert_ne!(other, folded(Path::new(r"C:\shop")));
     }
 
     #[cfg(target_os = "macos")]

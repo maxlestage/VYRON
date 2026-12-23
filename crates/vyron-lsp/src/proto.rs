@@ -4,6 +4,7 @@
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
+use vyron_core::process::unmarked_text;
 
 // ── Positions ──────────────────────────────────────────────────────────
 
@@ -96,13 +97,8 @@ pub fn position_json(p: Position) -> Value {
 
 /// The address of a file: `file:///home/me/a%20b.rs`.
 pub fn uri(path: &Path) -> String {
-    let mut text = path.to_string_lossy().replace('\\', "/");
     // Windows writes canonical paths `\\?\C:\x`, and `\\?\UNC\server\x`.
-    if let Some(rest) = text.strip_prefix("//?/UNC/") {
-        text = format!("//{rest}");
-    } else if let Some(rest) = text.strip_prefix("//?/") {
-        text = rest.to_owned();
-    }
+    let text = unmarked_text(&path.to_string_lossy()).replace('\\', "/");
     let mut out = String::from(if text.starts_with("//") {
         "file:" // `//server/x`: the server is the host.
     } else {
@@ -163,7 +159,7 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
         "clientInfo": { "name": "VYRON" },
         "locale": locale,
         "rootUri": uri(root),
-        "rootPath": root.to_string_lossy(),
+        "rootPath": unmarked_text(&root.to_string_lossy()),
         "workspaceFolders": [{ "uri": uri(root), "name": name }],
         "capabilities": {
             "general": { "positionEncodings": ["utf-8", "utf-16"] },
@@ -2290,6 +2286,10 @@ mod tests {
     fn addresses() {
         assert_eq!(uri(Path::new(r"\\?\C:\x\a b.rs")), "file:///C:/x/a%20b.rs");
         assert_eq!(uri(Path::new(r"\\?\UNC\srv\x\y.rs")), "file://srv/x/y.rs");
+        // Too long for programs without the mark: an address never has it.
+        let long = "a".repeat(300);
+        let marked = format!(r"\\?\C:\{long}\y.rs");
+        assert_eq!(uri(Path::new(&marked)), format!("file:///C:/{long}/y.rs"));
         let p = Path::new("/home/me/a b/é.rs");
         let u = uri(p);
         assert_eq!(u, "file:///home/me/a%20b/%C3%A9.rs");

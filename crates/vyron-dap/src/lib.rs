@@ -145,7 +145,7 @@ impl Session {
         let mut command = Command::new(program);
         command
             .args(args)
-            .current_dir(cwd)
+            .current_dir(vyron_core::process::plain(cwd))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
