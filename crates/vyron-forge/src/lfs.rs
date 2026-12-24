@@ -707,7 +707,8 @@ mod tests {
             part: Vec::new(),
             at: 0,
             heard: Instant::now(),
-            quiet: BEAT * 2,
+            // Longer than a slow computer can sleep in a single wait.
+            quiet: Duration::from_secs(3600),
             received: &received,
         };
         give.send(Ok(vec![1, 2, 3])).unwrap();
@@ -718,10 +719,9 @@ mod tests {
         // First it may still come.
         let kind = |content: &mut Content| content.read(&mut [0]).unwrap_err().kind();
         assert_eq!(kind(&mut content), ErrorKind::Interrupted);
-        let start = Instant::now();
-        while kind(&mut content) == ErrorKind::Interrupted {
-            assert!(start.elapsed() < Duration::from_secs(10));
-        }
+        assert_eq!(kind(&mut content), ErrorKind::Interrupted);
+        // Quiet for as long as it may be: it is left.
+        content.quiet = content.heard.elapsed();
         assert_eq!(kind(&mut content), ErrorKind::TimedOut);
         give.send(Err(ErrorKind::ConnectionReset)).unwrap();
         assert_eq!(kind(&mut content), ErrorKind::ConnectionReset);
