@@ -32,6 +32,16 @@ impl Props {
         self.indent_with_tabs.is_some() || self.indent_size.is_some() || self.tab_width.is_some()
     }
 
+    /// Whether all of the indentation is said: another program that reads
+    /// these files fills what is not in its own way.
+    pub fn sets_whole_indent(&self) -> bool {
+        match self.indent_with_tabs {
+            Some(true) => true,
+            Some(false) => self.indent_size.is_some_and(|w| (1..=32).contains(&w)),
+            None => false,
+        }
+    }
+
     /// The columns of one level of indentation, with tabs or spaces.
     pub fn width(&self, tabs: bool) -> Option<usize> {
         let width = if tabs {
@@ -447,6 +457,26 @@ mod tests {
 
         let none = Props::default();
         assert!(!none.sets_indent());
+        assert!(!none.sets_whole_indent());
+        let whole = |pairs: &[(&str, &str)]| {
+            let mut props = Props::default();
+            pairs
+                .iter()
+                .for_each(|(key, value)| props.apply(key, value));
+            assert!(props.sets_indent());
+            props.sets_whole_indent()
+        };
+        let spaces = ("indent_style", "space");
+        assert!(whole(&[("indent_style", "tab")]));
+        assert!(whole(&[spaces, ("indent_size", "2")]));
+        assert!(!whole(&[spaces]));
+        assert!(!whole(&[("indent_size", "4")]));
+        assert!(!whole(&[("tab_width", "8")]));
+        assert!(!whole(&[
+            spaces,
+            ("indent_size", "tab"),
+            ("tab_width", "3")
+        ]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

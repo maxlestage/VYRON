@@ -1,7 +1,8 @@
 //! Test Radar: the tests of the project run from VYRON, read as they pass
-//! (Cargo, pytest, Go, Jest, Vitest), and kept run after run, to see which
+//! (Cargo, pytest, Go, Jest, Vitest, bats), and kept run after run, to see which
 //! ones broke, which are slow, and which pass or fail by chance (flaky).
 
+use crate::bats;
 use crate::lines::{self, Line};
 use crate::outputs::Output;
 use regex::Regex;
@@ -73,7 +74,7 @@ pub struct Run {
     /// The tests.
     pub results: Vec<TestResult>,
     /// The end of the output, when no test was found in it (it did not
-    /// build, the command is wrong).
+    /// build, the command is wrong); or what ShellCheck said after them.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tail: String,
 }
@@ -98,6 +99,8 @@ pub enum Kind {
     Js,
     /// `rythme test`, or `facile test` for a web application of Facile.
     Rythme,
+    /// `bats`, for the scripts of a shell.
+    Bats,
 }
 
 /// A way to run the tests of a project.
@@ -160,6 +163,12 @@ pub fn suggest(root: &Path) -> Vec<Suggestion> {
         out.push(Suggestion {
             kind: Kind::Pytest,
             command: format!("{} {words}", python::command_for(root, root)),
+        });
+    }
+    if let Some(command) = bats::command(root) {
+        out.push(Suggestion {
+            kind: Kind::Bats,
+            command,
         });
     }
     out
@@ -298,6 +307,8 @@ pub struct Reader {
     unittest: Option<PathBuf>,
     /// Its test whose result comes on a later line.
     unittest_test: Option<(String, String)>,
+    /// What bats writes, when it runs: other tools write the like (TAP).
+    bats: Option<bats::Reader>,
     /// The last lines, in case no test is found.
     tail: Vec<String>,
 }
@@ -370,7 +381,10 @@ const MOST_MESSAGE: usize = 16 * 1024;
 impl Reader {
     /// A reader for the output of `command`, run in `root`.
     pub fn of(command: &str, root: &Path) -> Reader {
-        let mut reader = Reader::default();
+        let mut reader = Reader {
+            bats: bats::Reader::of(command, &folder_of(command, root)),
+            ..Reader::default()
+        };
         if let Some(c) = UNITTEST_COMMAND.captures(command) {
             // `-t` names the folder of the packages, else `-s` that of the
             // tests: a module is a file from there.
@@ -450,6 +464,15 @@ impl Reader {
         self.tail.push(line.to_owned());
         if self.tail.len() > 80 {
             self.tail.remove(0);
+        }
+        // Another runner may write in the same output: the rest is its own,
+        // and what one of its failures says until bats starts.
+        if let Some(bats) = &mut self.bats
+            && (self.collecting.is_none() || bats::is_plan(line))
+            && bats.line(line, &mut self.results)
+        {
+            self.collecting = None;
+            return;
         }
         // The output of a failure, until its section ends.
         if let Some((i, section)) = self.collecting {
@@ -879,7 +902,8 @@ impl Reader {
         });
     }
 
-    /// The tests found, and the end of the output if there were none.
+    /// The tests found, and the end of the output if there were none; with
+    /// those of bats, what ShellCheck said after them.
     pub fn finish(mut self) -> (Vec<TestResult>, String) {
         name_examples(&mut self.results);
         for r in &mut self.results {
@@ -894,7 +918,7 @@ impl Reader {
         let tail = if self.results.is_empty() {
             self.tail.join("\n")
         } else {
-            String::new()
+            self.bats.map(|b| b.said.join("\n")).unwrap_or_default()
         };
         (self.results, tail)
     }
@@ -906,7 +930,7 @@ impl Reader {
 }
 
 /// Adds a line to what a test said, which has a limit.
-fn keep(said: &mut String, line: &str) {
+pub(crate) fn keep(said: &mut String, line: &str) {
     if said.len() < MOST_MESSAGE {
         said.push_str(line);
         said.push('\n');
@@ -1256,15 +1280,14 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
     let (mut results, tail) = reader.finish();
     place_in_go(&mut results, root);
     place_from(&mut results, command, root);
+    done.tail = tail;
     if let Ok(text) = std::fs::read_to_string(&json) {
         results.extend(read_js(&text, root));
         let _ = std::fs::remove_file(&json);
+        if !results.is_empty() {
+            done.tail.clear();
+        }
     }
-    done.tail = if results.is_empty() {
-        tail
-    } else {
-        String::new()
-    };
     done.results = results;
     done
 }
@@ -1474,7 +1497,7 @@ pub fn analyse(runs: &[Run]) -> Vec<Stats> {
 
 static PLACE: LazyLock<Regex> = LazyLock::new(|| {
     crate::pattern::fixed(
-        r"((?:\b[A-Za-z]:[/\\])?[A-Za-z0-9_.\-/\\]+\.(?:rs|ry|py|go|js|ts|jsx|tsx|mjs|cjs|mts|cts|rb|java|kt|cs|cpp|cc|c|h|hpp|swift|dart|php)):(\d+)",
+        r"((?:\b[A-Za-z]:[/\\])?[A-Za-z0-9_.\-/\\]+\.(?:rs|ry|py|go|js|ts|jsx|tsx|mjs|cjs|mts|cts|rb|java|kt|cs|cpp|cc|c|h|hpp|swift|dart|php|sh|bash|zsh|ksh|bats)):(\d+)",
     )
 });
 
@@ -2441,6 +2464,62 @@ Ran 7 tests in 0.001s
             places(" --> app.ry:1:3", &dir),
             [(PathBuf::from("app.ry"), 1)]
         );
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// Written by bats 1.13.0: a test that passes does not say its file.
+    #[test]
+    fn reads_bats() {
+        let dir = std::env::temp_dir().join(format!("vyron-test-bats-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("tests")).unwrap();
+        let cart = "#!/usr/bin/env bats\n\n@test \"adds two\" {\n  true\n}\n\n\
+                    @test 'fails here' {\n  false\n}\n";
+        std::fs::write(dir.join("tests/cart.bats"), cart).unwrap();
+        let till = "@test \"adds two\" {\n  true\n}\n@test \"a \\\"word\\\"\" { true; }\n";
+        std::fs::write(dir.join("tests/till.bats"), till).unwrap();
+        assert_eq!(
+            suggest(&dir)
+                .iter()
+                .map(|s| s.command.as_str())
+                .collect::<Vec<_>>(),
+            match cfg!(windows) && process::which("bats").is_none() {
+                true => Vec::new(),
+                false => vec!["bats --timing -r tests"],
+            }
+        );
+        let said = "1..4\nok 1 adds two in 2ms\nnot ok 2 fails here in 12ms\n\
+                    # (in test file tests/cart.bats, line 8)\n#   `false' failed\n# said hi\n\
+                    ok 3 adds two in 1ms\nok 4 a \"word\" in 1ms # skip later\n";
+        let mut reader = Reader::of("bats --timing -r tests", &dir);
+        said.lines().for_each(|line| reader.line(line));
+        let (found, tail) = reader.finish();
+        let of = |r: &TestResult| (r.suite.clone(), r.name.clone(), r.outcome, r.ms);
+        let is = |suite: &str, name: &str, outcome, ms| {
+            (suite.to_owned(), name.to_owned(), outcome, Some(ms))
+        };
+        assert_eq!(
+            found.iter().map(of).collect::<Vec<_>>(),
+            [
+                is("tests/cart.bats", "adds two", Outcome::Passed, 2),
+                is("tests/cart.bats", "fails here", Outcome::Failed, 12),
+                is("tests/till.bats", "adds two", Outcome::Passed, 1),
+                is("tests/till.bats", "a \"word\"", Outcome::Skipped, 1),
+            ]
+        );
+        assert_eq!(tail, "");
+        assert_eq!(
+            found[1].message,
+            "(in test file tests/cart.bats:8)\n  `false' failed\nsaid hi"
+        );
+        assert_eq!(
+            places(&found[1].message, &dir),
+            [(PathBuf::from("tests/cart.bats"), 8)]
+        );
+        // From another folder, and another tool that writes the same way.
+        let mut reader = Reader::of("cd shop && node --test", &dir);
+        said.lines().for_each(|line| reader.line(line));
+        assert!(reader.finish().0.is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
 

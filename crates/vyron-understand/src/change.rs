@@ -775,9 +775,10 @@ impl Place<'_> {
 
 // ── The tests of a file ─────────────────────────────────────────────────
 
-/// The code no test is expected for: styles, pages, scripts.
+/// The code no test is expected for: styles, pages, scripts. Those a script
+/// has for bats are said all the same.
 const NOT_TESTED: &[&str] = &[
-    "css", "scss", "sass", "less", "html", "sql", "sh", "bash", "zsh", "ps1", "tf",
+    "css", "scss", "sass", "less", "html", "sql", "sh", "bash", "zsh", "ksh", "ps1", "tf",
 ];
 
 /// The names many files bear: alike, they say nothing.
@@ -791,6 +792,7 @@ fn is_test(rel: &Path) -> bool {
         return is_test_path(&rel.with_file_name("x.rs"));
     }
     is_test_path(rel)
+        || rel.extension().is_some_and(|e| e == "bats")
         || matches!(stem, "test" | "tests" | "conftest")
         || by_class(stem).is_some_and(|_| is_class_language(rel))
 }
@@ -850,6 +852,7 @@ fn family(rel: &Path) -> &str {
         "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "vue" | "svelte" => "js",
         "c" | "h" | "cc" | "cpp" | "hpp" => "c",
         "kt" | "kts" | "java" => "java",
+        "sh" | "bash" | "zsh" | "ksh" | "bats" => "sh",
         other => other,
     }
 }
@@ -938,10 +941,13 @@ impl TestsByFile {
     /// The tests of a file; `own` when it holds some.
     fn tests_of(&self, rel: &Path, own: bool) -> Tests {
         let ext = rel.extension().and_then(|e| e.to_str()).unwrap_or_default();
-        if is_test(rel) || NOT_TESTED.contains(&ext) {
+        if is_test(rel) {
             return Tests::NotAsked;
         }
         let files = self.tests.get(rel).cloned().unwrap_or_default();
+        if NOT_TESTED.contains(&ext) && (files.is_empty() || family(rel) != "sh") {
+            return Tests::NotAsked;
+        }
         if own || !files.is_empty() {
             Tests::Found { own, files }
         } else {
@@ -1519,6 +1525,9 @@ mod tests {
             "rust/src/radar.rs",
             "rust/src/test_radar.rs",
             "rust/tests/test_radar.rs",
+            "sh/cart.sh",
+            "sh/till.sh",
+            "sh/tests/cart.bats",
         ]
         .iter()
         .map(|f| (PathBuf::from(f), 1))
@@ -1559,5 +1568,9 @@ mod tests {
         assert_eq!(of("site/page.css"), "NotAsked");
         assert_eq!(of("rust/src/radar.rs"), "rust/tests/test_radar.rs");
         assert_eq!(of("rust/src/test_radar.rs"), "Nothing");
+        // A script is not asked for tests, but those it has are said.
+        assert_eq!(of("sh/cart.sh"), "sh/tests/cart.bats");
+        assert_eq!(of("sh/till.sh"), "NotAsked");
+        assert_eq!(of("sh/tests/cart.bats"), "NotAsked");
     }
 }

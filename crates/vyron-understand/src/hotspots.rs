@@ -67,7 +67,8 @@ const CODE: &[&str] = &[
     "rs", "py", "js", "jsx", "ts", "tsx", "mjs", "cjs", "go", "java", "kt", "kts", "swift", "c",
     "h", "cc", "cpp", "hpp", "cs", "rb", "php", "dart", "scala", "lua", "ex", "exs", "erl", "hs",
     "ml", "fs", "clj", "zig", "nim", "vue", "svelte", "css", "scss", "sass", "less", "html", "sql",
-    "sh", "bash", "zsh", "ps1", "ry", "r", "jl", "pl", "m", "mm", "groovy", "tf", "elm",
+    "sh", "bash", "zsh", "ksh", "bats", "ps1", "ry", "r", "jl", "pl", "m", "mm", "groovy", "tf",
+    "elm",
 ];
 
 /// Folders written by tools.

@@ -10,7 +10,7 @@ A program that wants to write to your clipboard asks first.
 
 ## Tasks
 
-VYRON finds what the project knows how to do: `Cargo.toml`, the scripts of `package.json`, a `Makefile`, a `justfile`, `go.mod`, a Python project (`pyproject.toml`, `requirements.txt`, `manage.py`…), `rythme.toml`, a Facile application (`app.ry`).
+VYRON finds what the project knows how to do: `Cargo.toml`, the scripts of `package.json`, a `Makefile`, a `justfile`, `go.mod`, a Python project (`pyproject.toml`, `requirements.txt`, `manage.py`…), `rythme.toml`, a Facile application (`app.ry`), and last the shell scripts at the root and in `scripts` whose first line says what runs them (`#!/bin/sh`).
 
 - `Ctrl+Shift+B` builds; *Run Test Task* runs the tests; *Run Task…* lists everything; *Rerun Last Task* runs the last one again.
 - Your own tasks go in `.vyron/tasks.toml`:
@@ -68,6 +68,8 @@ The other Python programs that yours starts run normally, without stopping at th
 *Understand › Test Radar* (`Ctrl+Alt+Q`) runs the tests and keeps their history: the test that just broke, the flaky ones, the slowest. It uses `cargo test` in Rust, `rythme test` (or `facile test`) in Rythme, `go test` in Go; in Python, pytest or `unittest` with the environment of the project.
 
 For a single test of Rust, Rythme, Go or Python, click *Run the test* at the end of its line: it runs in the terminal.
+
+Shell scripts are tested with bats, when the project has `.bats` files. To check a script, the agent reads it with `bash -n`, and with ShellCheck when it is installed: it never runs the script itself for that. Windows has no shell of this kind: Git for Windows brings one, and VYRON uses it.
 
 ## Try, preview, measure
 

@@ -1056,3 +1056,36 @@ fn rythme_is_checked_and_formatted_with_its_server() {
     );
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// With ShellCheck and shfmt the script is checked and formatted; without
+/// them the person is told. Nothing to try without the server: these three
+/// are not among what the machines of the project install.
+#[test]
+#[ignore = "needs bash-language-server"]
+fn a_script_is_checked_and_formatted_or_what_is_missing_is_said() {
+    if vyron_core::process::which("bash-language-server").is_none() {
+        eprintln!("bash-language-server is not here: nothing was tried");
+        return;
+    }
+    let (mut h, dir) = opened(
+        "bash",
+        &[(
+            "deploy.sh",
+            "#!/bin/sh\nif true; then\n  total = 3\n  echo   Nora\nfi\n",
+        )],
+    );
+    let said = h.state().message().map(|m| m.text.clone());
+    let said = said.unwrap_or_default();
+    if let Some((names, line)) = vyron_core::shfmt::missing(&["shellcheck", "shfmt"]) {
+        assert!(said.contains(&names) && said.contains(&line), "{said}");
+    } else {
+        assert!(!said.contains("ShellCheck"), "nothing is missing: {said}");
+        let file = dir.join("deploy.sh");
+        finds_a_mistake_and_formats(
+            &mut h,
+            &file,
+            "#!/bin/sh\nif true; then\n  total = 3\n  echo Nora\nfi\n",
+        );
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}

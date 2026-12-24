@@ -1,5 +1,6 @@
 //! The proof of a fix: the agent runs the tests about what it changes,
-//! before and after, and reads what Test Radar knows of them.
+//! before and after, and reads what Test Radar knows of them. A script of a
+//! shell is checked too, without running it ([`shell`]).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -7,7 +8,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use vyron_core::python;
 use vyron_core::rust::{self, Target};
+use vyron_core::script::quote;
+use vyron_understand::bats;
 use vyron_understand::test_radar::{self, Kind, Outcome, Run};
+
+pub mod shell;
 
 /// The longest the tests run.
 pub const LIMIT: Duration = Duration::from_secs(300);
@@ -40,6 +45,9 @@ pub fn command(root: &Path, path: Option<&str>) -> Option<String> {
         return all.into_iter().next().map(|s| s.command);
     };
     let rel = Path::new(path);
+    if shell::is_script(root, rel) {
+        return shell::command(root, rel, &vyron_core::script::place);
+    }
     let own = match runner_of(rel) {
         // Its language is tested from the folder of its own project (a
         // site, a service, a tool), which may not be the one open.
@@ -130,6 +138,12 @@ pub fn command(root: &Path, path: Option<&str>) -> Option<String> {
             let name = stem.trim_end_matches(".test").trim_end_matches(".spec");
             format!("{} {}", found.command, quote(name))
         }
+        // A folder of tests; those of a script are in [`shell`].
+        Kind::Bats => {
+            let tests = root.join(rel).is_dir() && bats::has_tests(root, path);
+            let alone = tests.then(|| bats::alone(root, &quote(path))).flatten();
+            alone.unwrap_or(found.command)
+        }
     })
 }
 
@@ -163,6 +177,12 @@ fn folder_of_tests<'a>(root: &Path, rel: &'a Path, kind: Kind) -> Option<&'a Pat
         Kind::Pytest => python::tests_folder(root, rel),
         // The root when it can: its tool knows of its packages.
         Kind::Js if tests(Path::new("")) => Some(Path::new("")),
+        // Not from the folder of the tests: they name the scripts from above.
+        Kind::Bats => above().find(|dir| {
+            let inside =
+                |c: std::path::Component| matches!(c.as_os_str().to_str(), Some("test" | "tests"));
+            !dir.components().any(inside) && bats::is_tested(&root.join(dir))
+        }),
         Kind::Go | Kind::Rythme | Kind::Js => above().find(|dir| tests(dir)),
     }
 }
@@ -231,22 +251,6 @@ fn cargo(root: &Path, rel: &Path, command: &str) -> String {
     out
 }
 
-/// A word of a command, quoted when it needs to be. The names of files are
-/// those of the project: `sh` would run what is after a `$` or a backquote.
-fn quote(word: &str) -> String {
-    if !word.is_empty()
-        && word
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_-./:".contains(c))
-    {
-        word.to_owned()
-    } else if !cfg!(windows) && word.contains(['$', '`', '"', '\\']) {
-        format!("'{}'", word.replace('\'', r"'\''"))
-    } else {
-        format!("\"{}\"", word.replace('"', ""))
-    }
-}
-
 /// Runs the tests, for `limit` at most: the run, and whether the limit
 /// stopped it.
 pub fn run(root: &Path, command: &str, cancel: &AtomicBool, limit: Duration) -> (Run, bool) {
@@ -271,7 +275,8 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, limit: Duration) -> 
             }
             false
         });
-        let run = test_radar::run(root, command, &stop, &events);
+        let mut run = test_radar::run(root, command, &stop, &events);
+        shell::read(&mut run);
         done.store(true, Ordering::Relaxed);
         let timed_out = watch.join().unwrap_or(false);
         (run, timed_out)
@@ -398,7 +403,13 @@ pub fn report(run: &Run, first: Option<&Run>, history: &[Run], timed_out: bool) 
             ));
         }
     }
-    out.push_str(&radar(run, history));
+    if shell::is_checked(run) {
+        out.push_str("These checks only read the script: they did not run it.\n");
+    }
+    // Test Radar does not keep the checks.
+    if let Some(run) = shell::tests_of(run) {
+        out.push_str(&radar(&run, history));
+    }
     out.trim_end().to_owned()
 }
 
@@ -777,6 +788,41 @@ mod tests {
             !top.join("PWNED").exists() && !inner.join("PWNED").exists(),
             "{command}"
         );
+        let _ = std::fs::remove_dir_all(top);
+    }
+
+    /// A script is read, never run: only a person says when it may.
+    #[cfg(unix)]
+    #[test]
+    fn a_script_of_a_shell_is_checked_and_never_run() {
+        let top = folder("shell");
+        std::fs::create_dir_all(top.join("scripts")).unwrap();
+        std::fs::write(top.join("Cargo.toml"), "[package]\nname = \"shop\"\n").unwrap();
+        let write = |name: &str, text: &str| std::fs::write(top.join(name), text).unwrap();
+        write("scripts/deploy.sh", "#!/bin/sh\ntouch RAN\nif true; then\n");
+        write("scripts/tidy", "#!/bin/sh\ntouch RAN\n");
+        let of = |path: &str| {
+            let command = command(&top, Some(path)).unwrap();
+            assert!(command.starts_with("sh -n "), "{path}: {command}");
+            let (run, _) = run(&top, &command, &AtomicBool::new(false), LIMIT);
+            assert!(!top.join("RAN").exists(), "{command}");
+            run
+        };
+        let before = of("scripts/deploy.sh");
+        assert_eq!(before.count(Outcome::Failed), 1, "{before:?}");
+        let said = report(&before, None, &[], false);
+        assert!(
+            said.contains("Failing:\n- sh -n scripts/deploy.sh: "),
+            "{said}"
+        );
+        write("scripts/deploy.sh", "#!/bin/sh\ntouch RAN\n");
+        let after = of("scripts/deploy.sh");
+        assert_eq!(after.count(Outcome::Failed), 0, "{after:?}");
+        assert!(after.count(Outcome::Passed) > 0);
+        let said = report(&after, Some(&before), &[], false);
+        assert!(said.contains("Fixed: sh -n scripts/deploy.sh."), "{said}");
+        // Known by its first line alone.
+        assert_eq!(of("scripts/tidy").count(Outcome::Failed), 0);
         let _ = std::fs::remove_dir_all(top);
     }
 

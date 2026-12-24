@@ -15,6 +15,8 @@
 //!   age, and the secrets forgotten in it (Code Radar).
 //! - [`test_radar`]: its tests run, read as they pass and kept run after
 //!   run: what broke, what is slow, what is flaky (Test Radar).
+//! - [`bats`]: the tests of the scripts of a shell, which Test Radar and the
+//!   agent run.
 //! - [`brief`]: the project summed up for the model: its facts, each with
 //!   where it comes from.
 //! - [`memory`]: the notes, decisions and warnings of the team, pinned to
@@ -37,6 +39,7 @@
 //! - [`release`]: the notes of a release, written from the commits since
 //!   the version before it.
 
+pub mod bats;
 pub mod brief;
 pub mod build_flow;
 pub mod change;

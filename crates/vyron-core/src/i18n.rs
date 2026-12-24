@@ -427,6 +427,12 @@ pub struct Strings {
     pub ruff_missing: &'static str,
     /// ruff could not format: {} why.
     pub ruff_failed: &'static str,
+    /// ShellCheck or shfmt is not installed: which, and what installs them.
+    pub shell_tools_missing: &'static str,
+    /// shfmt is not installed: what installs it.
+    pub shfmt_missing: &'static str,
+    /// shfmt could not format: {} why.
+    pub shfmt_failed: &'static str,
     /// "{} cannot list the symbols of this file."
     pub lsp_cannot_list_symbols: &'static str,
     /// The field of Go to Symbol.
@@ -2666,6 +2672,10 @@ pub struct Strings {
     pub lens_run_tests: &'static str,
     /// A code lens: runs one benchmark.
     pub lens_run_benchmark: &'static str,
+    /// A script whose program is missing: its name.
+    pub script_needs: &'static str,
+    /// The same, on Windows.
+    pub script_needs_windows: &'static str,
     /// The setting of semantic coloring.
     pub l_semantic: &'static str,
     /// What semantic coloring does.

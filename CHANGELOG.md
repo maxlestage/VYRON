@@ -8,7 +8,7 @@ Première version publiée de VYRON, un éditeur de code pour Linux, Windows et 
 
 - **Comprendre un projet** : sa santé dès l'accueil, ses points chauds, qui connaît quel code, ses dépendances.
 - **Écrire** : plusieurs curseurs, repliage, vue divisée, serveurs de langage installés quand vous le demandez.
-- **Lancer et déboguer** : Rust, C, C++, Python, Go et Rythme. En Rust, en Rythme, en Go et en Python, un clic au bout de la ligne lance le programme ou un test.
+- **Lancer et déboguer** : Rust, C, C++, Python, Go et Rythme. En Rust, en Rythme, en Go et en Python, un clic au bout de la ligne lance le programme ou un test ; dans un script, le clic est sur la première ligne (`#!/bin/sh`), et les scripts Shell du projet sont dans ses tâches. ShellCheck trouve leurs erreurs et shfmt les met en forme, une fois installés par vos soins.
 - **Git** : l'historique, le rebase, les conflits ; un projet en ligne s'ouvre, et vos changements s'y publient, sans le cloner.
 - **Un très gros projet en ligne** peut s'ouvrir sans tout télécharger : vous choisissez ses dossiers, et vous voyez ce qui est resté en ligne. Pas encore essayé sur les vrais sites.
 - **Des extensions**, chacune avec les seules permissions que vous accordez. Vous pouvez en écrire une dans un seul fichier, en Rythme.
@@ -35,7 +35,7 @@ The first released version of VYRON, a code editor for Linux, Windows and macOS.
 
 - **Understand a project**: its health on the welcome screen, its hot spots, who knows which code, its dependencies.
 - **Write**: several carets, folding, a split view, language servers installed when you ask.
-- **Run and debug**: Rust, C, C++, Python, Go and Rythme. In Rust, Rythme, Go and Python, a click at the end of the line runs the program or a test.
+- **Run and debug**: Rust, C, C++, Python, Go and Rythme. In Rust, Rythme, Go and Python, a click at the end of the line runs the program or a test; in a script, the click is on the first line (`#!/bin/sh`), and the shell scripts of the project are in its tasks. ShellCheck finds their mistakes and shfmt formats them, once you install them.
 - **Git**: history, rebase, conflicts; an online project opens, and your changes are published to it, without cloning it.
 - **A very large online project** can open without downloading everything: you choose its folders, and you see what stayed online. Not tried yet on the real sites.
 - **Extensions**, each with only the permissions you grant. You can write one in a single file, in Rythme.
@@ -62,7 +62,7 @@ La primera versión publicada de VYRON, un editor de código para Linux, Windows
 
 - **Entender un proyecto**: su salud desde el inicio, sus puntos calientes, quién conoce qué código, sus dependencias.
 - **Escribir**: varios cursores, plegado, vista dividida, servidores de lenguaje instalados cuando lo pides.
-- **Ejecutar y depurar**: Rust, C, C++, Python, Go y Rythme. En Rust, en Rythme, en Go y en Python, un clic al final de la línea ejecuta el programa o un test.
+- **Ejecutar y depurar**: Rust, C, C++, Python, Go y Rythme. En Rust, en Rythme, en Go y en Python, un clic al final de la línea ejecuta el programa o un test; en un script, el clic está en la primera línea (`#!/bin/sh`), y los scripts de Shell del proyecto están en sus tareas. ShellCheck encuentra sus errores y shfmt les da formato, cuando los instalas.
 - **Git**: el historial, el rebase, los conflictos; un proyecto en línea se abre, y tus cambios se publican en él, sin clonarlo.
 - **Un proyecto en línea muy grande** puede abrirse sin descargarlo todo: eliges sus carpetas y ves lo que se ha quedado en línea. Aún sin probar en los sitios reales.
 - **Extensiones**, cada una solo con los permisos que concedes. Puedes escribir una en un solo archivo, en Rythme.

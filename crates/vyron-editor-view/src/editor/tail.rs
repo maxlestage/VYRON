@@ -84,7 +84,8 @@ impl End<'_> {
             ..
         } = *self.f;
         let closer = closer.trim();
-        let shown = if closer.starts_with(['}', ']', ')']) || crate::fold::is_end(closer) {
+        let word = crate::fold::is_end(closer) || crate::fold::shell_end(closer).is_some();
+        let shown = if closer.starts_with(['}', ']', ')']) || word {
             format!("⋯ {closer}")
         } else {
             "⋯".to_owned()

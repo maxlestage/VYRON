@@ -109,6 +109,7 @@ const INFRA: &[&str] = &[
     "sh",
     "bash",
     "zsh",
+    "ksh",
     "ps1",
 ];
 /// Every file read.
@@ -848,6 +849,7 @@ fn readable(kind: &str) -> bool {
             | "sh"
             | "bash"
             | "zsh"
+            | "ksh"
             | "ps1"
             | "html"
             | "htm"

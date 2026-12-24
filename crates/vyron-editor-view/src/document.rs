@@ -218,7 +218,7 @@ impl Document {
     pub fn from_file(id: u64, path: PathBuf, decoded: Decoded) -> Document {
         Document {
             id,
-            language: Language::from_path(&path),
+            language: Language::of_file(&path, &decoded.text),
             path: Some(path),
             untitled: String::new(),
             buffer: Buffer::new(&decoded.text),
@@ -267,8 +267,24 @@ impl Document {
 
     /// Gives it a file (after "Save as").
     pub fn set_path(&mut self, path: PathBuf) {
-        self.language = Language::from_path(&path);
+        self.language = Language::of_file(&path, &self.first_line());
         self.path = Some(path);
+    }
+
+    /// Reads its language again when its name does not say it: the first
+    /// line of a script may have been written since it was opened.
+    pub fn read_language(&mut self) {
+        if self.language == Language::PlainText
+            && let Some(path) = &self.path
+        {
+            self.language = Language::of_file(path, &self.first_line());
+        }
+    }
+
+    /// Its first line, or the start of a very long one.
+    fn first_line(&self) -> String {
+        let rope = self.buffer.rope();
+        rope.slice(0, rope.line_len(0).min(300))
     }
 }
 
@@ -289,5 +305,34 @@ mod tests {
         assert!(d.is_file(Path::new("/p/main.rs")));
         d.buffer.mark_saved();
         assert!(!d.is_dirty());
+    }
+
+    #[test]
+    fn a_file_without_an_extension_is_known_by_its_first_line() {
+        let read = |name: &str, text: &str| {
+            let decoded = Decoded {
+                text: text.to_owned(),
+                encoding: Encoding::Utf8,
+                line_ending: LineEnding::Lf,
+                lossy: false,
+            };
+            Document::from_file(1, PathBuf::from("/p").join(name), decoded).language
+        };
+        for (first, language) in [
+            ("#!/bin/sh", Language::Shell),
+            ("#!/usr/bin/env bash", Language::Shell),
+            ("#!/usr/bin/env python3", Language::Python),
+            ("# notes", Language::PlainText),
+        ] {
+            let text = format!("{first}\necho Nora\n");
+            assert_eq!(read("deploy", &text), language, "{first}");
+            // The name of a file says more than its first line.
+            assert_eq!(read("a.rs", &text), Language::Rust, "{first}");
+        }
+        // One started empty, that gets its name before its text.
+        let mut d = Document::untitled(1, "Untitled-1".into());
+        d.buffer.insert("#!/bin/bash\n");
+        d.set_path(PathBuf::from("/p/deploy"));
+        assert_eq!(d.language, Language::Shell);
     }
 }

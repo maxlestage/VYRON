@@ -83,6 +83,53 @@ fn a_program_and_a_test_of_rust_and_rythme_run_without_their_server() {
     }
 }
 
+/// A script that says what runs it does so from its first line, known by
+/// that line alone when its name says nothing; one that needs a program that
+/// is not there says so, and nothing is typed.
+#[test]
+fn a_script_runs_from_its_first_line() {
+    let dir = temp("run-script");
+    std::fs::create_dir_all(dir.join("scripts")).unwrap();
+    let script = dir.join("scripts/hello");
+    std::fs::write(&script, "#!/bin/sh\necho \"Nora\"\n").unwrap();
+    let other = dir.join("other.sh");
+    std::fs::write(&other, "#!/usr/bin/env mksh\necho \"Nora\"\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().use_no_language_server(Language::Shell);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let needs = |h: &egui_kittest::Harness<'static, vyron_ui::Workbench>| {
+        let said = h.state().message().map(|m| m.text.clone());
+        said.filter(|text| text.contains("is not on this computer"))
+    };
+    for (file, program, title) in [(script, "sh", "scripts/hello"), (other, "mksh", "other.sh")] {
+        let before = h.state().terminals().0;
+        h.state_mut().open_path(file);
+        settle(&mut h);
+        assert_eq!(
+            h.state().active_document().unwrap().language,
+            Language::Shell
+        );
+        let start = std::time::Instant::now();
+        while h.query_by_label("Run").is_none() {
+            assert!(start.elapsed().as_secs() < 20, "no lens");
+            wait(&mut h, 20);
+        }
+        h.get_by_label("Run").click();
+        h.run();
+        settle(&mut h);
+        if vyron_core::script::place(program).is_some() {
+            assert_eq!(h.state().terminals().0.last().unwrap(), title);
+        } else {
+            let said = needs(&h).expect("why nothing runs");
+            assert!(said.contains(program), "{said}");
+            assert_eq!(h.state().terminals().0, before);
+        }
+        h.state_mut().run(CommandId::CloseTab);
+        settle(&mut h);
+    }
+}
+
 #[test]
 fn tasks_run_in_a_terminal_of_their_own() {
     // Without a folder, it says what to do.

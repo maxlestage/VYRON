@@ -274,6 +274,12 @@ impl Workbench {
                                 c.notify("initialized", json!({}));
                             }
                             tracing::info!("{} is ready", server.spec.name);
+                            if servers::for_language(Language::Shell)
+                                .iter()
+                                .any(|spec| spec.name == server.spec.name)
+                            {
+                                self.say_what_shell_needs();
+                            }
                         }
                         // No answer: the server is stuck, as if it had stopped.
                         Err(e) if e.starts_with(vyron_lsp::TIMED_OUT) => {

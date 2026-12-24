@@ -1,12 +1,15 @@
 //! Code lenses: what the language server offers at the end of the line of
 //! a function — run it, its tests, its references, its implementations.
 //! They are asked when the typing pauses, for the document shown; a click
-//! does what they say. Rust, Rythme, Go and Python have those of VYRON too
-//! ([`vyron_editor_view::runnable`]).
+//! does what they say. Rust, Rythme, Go, Python and Shell have those of VYRON
+//! too ([`vyron_editor_view::runnable`]).
 
 use crate::workbench::Workbench;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use vyron_core::i18n::fill;
+use vyron_core::log::Level;
+use vyron_core::{Language, script};
 use vyron_editor_view::document::Document;
 pub use vyron_editor_view::lens::*;
 use vyron_editor_view::runnable::{self, Runnable};
@@ -31,15 +34,6 @@ pub(crate) fn own_lenses(doc: &Document, t: &'static vyron_core::Strings) -> Opt
             Runnable::Benchmark(_) => t.lens_run_benchmark,
         },
     ))
-}
-
-/// Where a program is when the terminal would not find it: the folders its
-/// installer uses may not be in its `PATH`.
-pub(crate) fn hidden(program: &str) -> Option<PathBuf> {
-    match vyron_core::process::find(program) {
-        Some(_) => None,
-        None => vyron_core::process::which(program),
-    }
 }
 
 impl Workbench {
@@ -68,7 +62,29 @@ impl Workbench {
         let top = self.top_of(&path);
         let open = self.explorer.tree.as_ref().map(|t| t.root());
         let text = doc.buffer.text();
-        let found = runnable::line(&runs, doc.language, &path, &text, &top, open, hidden);
+        // A script names its program: said here, not by the terminal.
+        if doc.language == Language::Shell
+            && let Some(runner) = runnable::shell_runner(&text)
+            && script::place(runner.program()).is_none()
+        {
+            let t = self.strings();
+            let why = if cfg!(windows) {
+                t.script_needs_windows
+            } else {
+                t.script_needs
+            };
+            self.say(Level::Warn, fill(why, &[&runner.program()]));
+            return true;
+        }
+        let found = runnable::line(
+            &runs,
+            doc.language,
+            &path,
+            &text,
+            &top,
+            open,
+            script::hidden,
+        );
         let Some((label, line)) = found else {
             return false;
         };

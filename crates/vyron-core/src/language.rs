@@ -199,6 +199,9 @@ impl Language {
             ".gitconfig" => return Language::Ini,
             ".editorconfig" => return Language::Ini,
             ".npmrc" => return Language::Ini,
+            ".bashrc" | ".bash_profile" | ".bash_login" | ".bash_logout" | ".bash_aliases"
+            | ".profile" | ".zshrc" | ".zshenv" | ".zprofile" | ".zlogin" | ".zlogout"
+            | ".kshrc" => return Language::Shell,
             "vimrc" => return Language::VimScript,
             ".vimrc" => return Language::VimScript,
             n if n.starts_with("dockerfile.") || n.ends_with(".dockerfile") => {
@@ -241,7 +244,7 @@ impl Language {
             "json" | "jsonc" | "webmanifest" | "ipynb" => Language::Json,
             "yml" | "yaml" => Language::Yaml,
             "md" | "markdown" => Language::Markdown,
-            "sh" | "bash" | "zsh" | "fish" => Language::Shell,
+            "sh" | "bash" | "zsh" | "ksh" | "fish" | "bats" => Language::Shell,
             "http" | "rest" => Language::Http,
             "lua" | "luau" | "rockspec" => Language::Lua,
             "zig" | "zon" => Language::Zig,
@@ -300,6 +303,20 @@ impl Language {
             "astro" => Language::Astro,
             _ => Language::PlainText,
         }
+    }
+
+    /// The language of a file whose text is known: its name first, then, for
+    /// a name that says nothing, what its first line says runs it.
+    pub fn of_file(path: &Path, text: &str) -> Language {
+        let named = Language::from_path(path);
+        let ending = path.extension().and_then(|e| e.to_str());
+        // A text is one, even one that shows a script.
+        if named != Language::PlainText || matches!(ending, Some("txt" | "text" | "log")) {
+            return named;
+        }
+        crate::script::runner(text)
+            .and_then(|runner| runner.language())
+            .unwrap_or(named)
     }
 
     /// What opens and closes a comment that can hold several lines, if the
@@ -729,5 +746,32 @@ mod tests {
         assert_eq!(Language::FSharp.name(), "F#");
         assert_eq!(Language::Lua.line_comment(), Some("--"));
         assert_eq!(Language::OCaml.line_comment(), None);
+    }
+
+    #[test]
+    fn the_files_of_a_shell_are_known_by_their_name() {
+        let of = |p: &str| Language::from_path(Path::new(p));
+        for file in [
+            "deploy.sh",
+            "a.ksh",
+            "cart.bats",
+            ".bashrc",
+            ".bash_profile",
+            ".bash_login",
+            ".bash_logout",
+            ".bash_aliases",
+            ".profile",
+            ".zshrc",
+            ".zshenv",
+            ".zprofile",
+            ".zlogin",
+            ".zlogout",
+            ".kshrc",
+            "home/nora/.bashrc",
+        ] {
+            assert_eq!(of(file), Language::Shell, "{file}");
+        }
+        assert_eq!(of("bashrc.md"), Language::Markdown);
+        assert_eq!(of("profile"), Language::PlainText);
     }
 }

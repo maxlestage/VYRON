@@ -292,6 +292,10 @@ impl Workbench {
     /// false if it cannot (no server ready, no formatting), and the save
     /// goes on at once.
     pub(crate) fn lsp_format_before_save(&mut self, index: usize) -> bool {
+        // Its server gives it to shfmt: `ruff_format` does, and knows why not.
+        if self.docs[index].language == Language::Shell {
+            return false;
+        }
         let Some(s) = self.lsp_server_for(index) else {
             return false;
         };

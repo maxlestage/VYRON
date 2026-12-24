@@ -72,14 +72,21 @@ pub fn format(ruff: &Path, file: &Path, text: &str) -> Result<String, String> {
     command
         .args(["format", "--force-exclude", "--stdin-filename"])
         .arg(file)
-        .arg("-")
+        .arg("-");
+    through(&mut command, file, text)
+}
+
+/// What `command` writes when it is given the `text` of `file`, or why it
+/// could not. Waits for it: not on the thread of the window.
+pub(crate) fn through(command: &mut Command, file: &Path, text: &str) -> Result<String, String> {
+    command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     if let Some(dir) = file.parent().filter(|dir| dir.is_dir()) {
         command.current_dir(dir);
     }
-    let mut child = no_window(&mut command).spawn().map_err(|e| e.to_string())?;
+    let mut child = no_window(command).spawn().map_err(|e| e.to_string())?;
     let (input, errors) = (child.stdin.take(), child.stderr.take());
     // Each on its own: a full pipe would hold the two others.
     let (out, told) = std::thread::scope(|scope| {

@@ -354,6 +354,35 @@ fn no_command_runs_in_a_project_not_trusted() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// The project tests its scripts with bats: without it, a script is checked
+/// all the same, and the model knows that the tests did not run.
+#[cfg(unix)]
+#[test]
+fn a_script_is_proved_without_bats_and_the_model_knows_it() {
+    let root = project("no-bats");
+    std::fs::create_dir_all(root.join("tests")).unwrap();
+    std::fs::write(root.join("cart.sh"), "#!/bin/sh\necho ran > ran\n").unwrap();
+    std::fs::write(root.join("tests/cart.bats"), "@test \"a\" { true; }\n").unwrap();
+    let (endpoint, server) = model(vec![
+        "I check it.\n```json\n{\"tool\":\"run_tests\",\"path\":\"cart.sh\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Checked.\"}\n```",
+    ]);
+    let (answer, answers) = mpsc::channel();
+    let asked = task(&endpoint, &root, "check cart.sh");
+    run(asked, &AtomicBool::new(false), &answers, |u| {
+        if matches!(u, Update::Approve { .. }) {
+            answer.send(Approval::Once).unwrap();
+        }
+    });
+    let seen = server.join().unwrap();
+    let there = vyron_core::process::which("bats").is_some();
+    assert!(seen[1].contains("0 failed"), "{}", seen[1]);
+    let says = seen[1].contains("those tests did not run");
+    assert_eq!(says, !there, "{}", seen[1]);
+    assert!(!root.join("ran").exists(), "the script itself never runs");
+    let _ = std::fs::remove_dir_all(root);
+}
+
 #[cfg(unix)]
 #[test]
 fn the_agent_proves_its_fix_with_the_tests_before_and_after() {

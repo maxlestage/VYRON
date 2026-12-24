@@ -226,7 +226,7 @@ fn patterns(path: &str) -> Option<&'static [Pattern]> {
         "rb" => &RUBY,
         "php" => &PHP,
         "lua" => &LUA,
-        "sh" | "bash" | "zsh" => &SHELL,
+        "sh" | "bash" | "zsh" | "ksh" | "bats" => &SHELL,
         _ => return None,
     };
     Some(list.as_slice())

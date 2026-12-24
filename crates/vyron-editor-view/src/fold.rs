@@ -92,6 +92,36 @@ pub(crate) fn is_end(text: &str) -> bool {
     rest.is_some_and(|rest| rest.is_empty() || rest.starts_with([')', ']', '}', ',', ';']))
 }
 
+/// The word of a shell that closes a block at the start of a line (`fi`,
+/// `done < list`, `esac`); not a name of another language that starts so.
+pub(crate) fn shell_end(text: &str) -> Option<&'static str> {
+    let text = text.trim();
+    ["fi", "done", "esac"].into_iter().find(|word| {
+        let Some(rest) = text.strip_prefix(word) else {
+            return false;
+        };
+        // What may follow: another command, or where its output goes.
+        let after = rest.trim_start();
+        after.is_empty()
+            || after.starts_with([';', '|', '&', '<', '>', ')'])
+            || after.len() < rest.len() && after.starts_with(['#', '1', '2'])
+    })
+}
+
+/// Whether the line `head` opens the block that `word` closes in a shell.
+fn opens_for(head: &str, word: &str) -> bool {
+    let code = head.split(" #").next().unwrap_or_default();
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    let first = code.trim_start().split(|c| !is_word(c)).next();
+    let last = code.trim_end().rsplit([' ', '\t', ';']).next();
+    let any = |of: Option<&str>, words: &[&str]| of.is_some_and(|w| words.contains(&w));
+    match word {
+        "fi" => any(first, &["if", "elif", "else", "then"]) || any(last, &["then"]),
+        "done" => any(first, &["for", "while", "until", "select", "do"]) || any(last, &["do"]),
+        _ => any(first, &["case"]) || any(last, &["in"]),
+    }
+}
+
 /// Whether the block of a line is opened by a colon, as in Python: no word
 /// closes it, and `end` is a name there.
 fn opens_with_colon(text: &str) -> bool {
@@ -115,7 +145,8 @@ pub fn foldable(rope: &Rope, line: usize, tab: usize) -> bool {
 }
 
 /// The last line of the block a line starts, if it starts one: the lines
-/// indented under it, and the line that closes it with a bracket or `end`.
+/// indented under it, and the line that closes it: a bracket, `end`, or the
+/// word of a shell.
 pub fn block(rope: &Rope, line: usize, tab: usize) -> Option<usize> {
     if !foldable(rope, line, tab) {
         return None;
@@ -129,7 +160,8 @@ pub fn block(rope: &Rope, line: usize, tab: usize) -> Option<usize> {
             None => {}
             Some(cols) if cols > own => end = Some(next),
             Some(cols) => {
-                let word = is_end(&text) && cols == own && !opens_with_colon(&head);
+                let word = is_end(&text) || shell_end(&text).is_some_and(|w| opens_for(&head, w));
+                let word = word && cols == own && !opens_with_colon(&head);
                 let closed = opens(&head) && closes(&text) || word;
                 if end.is_some() && closed {
                     end = Some(next);
@@ -694,6 +726,29 @@ fn other() {
         }
         let table = Rope::from("on(\n  function()\n    go()\n  end, 3)\n");
         assert_eq!(block(&table, 1, 2), Some(3));
+    }
+
+    #[test]
+    fn the_words_of_a_shell_close_their_blocks() {
+        let last = |text: &str, line| block(&Rope::from(text), line, 2);
+        let text = "if a; then\n  b\nelse\n  c\nfi\n";
+        assert_eq!(last(text, 0), Some(1), "`else` stays");
+        assert_eq!(last(text, 2), Some(4));
+        assert_eq!(last("if a\nthen\n  b\nfi >&2\n", 1), Some(3));
+        assert_eq!(
+            last("while read -r l; do\n  a\ndone < list\nb\n", 0),
+            Some(2)
+        );
+        assert_eq!(last("ls | while read -r l; do\n  a\ndone\n", 0), Some(2));
+        assert_eq!(last("case $1 in\n  a) b ;;\nesac\n", 0), Some(2));
+        assert_eq!(last("for a in b # all\ndo\n  c\ndone | sort\n", 1), Some(3));
+        assert_eq!(last("total() {\n  a\n} >&2\n", 0), Some(2));
+        // The word of another block, and names.
+        assert_eq!(last("if a; then\n  b\ndone\n", 0), Some(1));
+        assert_eq!(last("while a:\n  b\ndone = 1\n", 0), Some(1));
+        assert_eq!(last("while a:\n  b\ndone\n", 0), Some(1));
+        assert_eq!(last("for (a in b)\n  c()\ndone(a)\n", 0), Some(1));
+        assert_eq!(last("if (a)\n  b();\nfile = 1;\n", 0), Some(1));
     }
 
     #[test]

@@ -140,8 +140,10 @@ fn handle(
         }
         return;
     }
+    let shell = doc.language == vyron_core::Language::Shell;
     let b = &mut doc.buffer;
     b.lists = markdown;
+    b.shell = shell;
     match event {
         Event::Text(text) => {
             let text: String = text.chars().filter(|c| !c.is_control()).collect();

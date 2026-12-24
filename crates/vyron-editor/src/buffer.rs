@@ -184,6 +184,9 @@ pub struct Buffer {
     /// Whether a new line goes on the list of the line before (Markdown):
     /// `- `, `1. `, `- [ ] `, `> `.
     pub lists: bool,
+    /// Whether a new line goes one level deeper after the words that open a
+    /// block in a script of a shell.
+    pub shell: bool,
     /// Whether text of several lines pasted takes the indentation of the
     /// place it goes to, its own steps kept.
     pub indent_paste: bool,
@@ -231,6 +234,7 @@ impl Buffer {
             saved_version: 0,
             indent: Indent::default(),
             lists: false,
+            shell: false,
             indent_paste: false,
             grown: Vec::new(),
             column_box: None,

@@ -128,6 +128,10 @@ impl Buffer {
         let prev = r.start.checked_sub(1).and_then(|p| self.rope.char_at(p));
         let next = self.rope.char_at(r.end);
         let opens = prev.filter(|p| matches!(p, '(' | '[' | '{'));
+        let word = self.shell && opens.is_none() && {
+            let before: String = self.rope.line(line).chars().take(column).collect();
+            opens_in_shell(&before)
+        };
         self.remember(Kind::Other);
         match opens {
             Some(open) => {
@@ -139,6 +143,10 @@ impl Buffer {
                 } else {
                     self.replace_selection(&format!("\n{deeper}"));
                 }
+            }
+            None if word => {
+                let deeper = format!("{indentation}{}", self.indent_unit());
+                self.replace_selection(&format!("\n{deeper}"));
             }
             None => self.replace_selection(&format!("\n{indentation}")),
         }
@@ -621,6 +629,58 @@ impl Buffer {
     }
 }
 
+/// Whether a line of a shell ends with a word that opens a block: `then`,
+/// `do` and `else` where a command starts, or the `in` of a `case`. What is
+/// quoted and the comments do not count.
+fn opens_in_shell(line: &str) -> bool {
+    let mut quote = None;
+    let mut escaped = false;
+    // The last word, whether a command starts there, and its first word.
+    let (mut word, mut starts, mut first) = (String::new(), true, None);
+    let mut spaced = true;
+    for c in line.chars() {
+        let plain = quote.is_none() && !escaped;
+        if plain && c == '#' && spaced {
+            break;
+        }
+        if plain && (c.is_whitespace() || matches!(c, ';' | '&' | '|' | '(')) {
+            // A word is ended by the next one, or by what ends a command.
+            if !c.is_whitespace() {
+                word.clear();
+                (starts, first) = (true, None);
+            }
+            spaced = true;
+            continue;
+        }
+        if spaced {
+            if !word.is_empty() {
+                // `else if`, `do while`: a command follows these words.
+                starts = matches!(word.as_str(), "then" | "do" | "else" | "{" | "!");
+                let word = std::mem::take(&mut word);
+                if !starts {
+                    first.get_or_insert(word);
+                }
+            }
+            spaced = false;
+        }
+        word.push(c);
+        if escaped {
+            escaped = false;
+        } else if c == '\\' && quote != Some('\'') {
+            escaped = true;
+        } else if quote == Some(c) {
+            quote = None;
+        } else if quote.is_none() && matches!(c, '"' | '\'') {
+            quote = Some(c);
+        }
+    }
+    match word.as_str() {
+        "then" | "do" | "else" => starts,
+        "in" => first.is_some_and(|first| first == "case"),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -651,6 +711,51 @@ mod tests {
         b.newline();
         b.undo();
         assert_eq!(b.text(), "- milk");
+    }
+
+    #[test]
+    fn newline_goes_deeper_after_the_words_of_a_shell() {
+        let enter = |text: &str| {
+            let mut b = with_caret(text);
+            b.shell = true;
+            b.newline();
+            show(&b)
+        };
+        for opens in [
+            "if a; then|",
+            "then|",
+            "for x in a b; do|",
+            "do  |",
+            "else|",
+            "case $1 in|",
+            "case \"a # b\" in|",
+            "if a; then # why|",
+            "ls & while read -r l; do|",
+            "if a; then case b in|",
+            "a; case b in|",
+            "total() {|",
+        ] {
+            let text = opens.replace('|', "");
+            assert_eq!(enter(opens), format!("{text}\n    |"));
+        }
+        assert_eq!(enter("  else|\nfi"), "  else\n      |\nfi");
+        // Words that open nothing.
+        for flat in [
+            "echo do|",
+            "# if a; then|",
+            "echo a # b; then|",
+            "for x in|",
+            "echo 'a; do|",
+            "undo|",
+            "x=a\\;do|",
+            "done|",
+        ] {
+            let text = flat.replace('|', "");
+            assert_eq!(enter(flat), format!("{text}\n|"));
+        }
+        let mut b = with_caret("else|");
+        b.newline();
+        assert_eq!(show(&b), "else\n|", "another language");
     }
 
     #[test]

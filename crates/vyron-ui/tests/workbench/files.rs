@@ -490,6 +490,78 @@ fn python_is_formatted_with_ruff_before_it_is_saved() {
     assert!(saved().contains("b  =  2;"), "{}", saved());
 }
 
+/// The server of Shell formats with shfmt, and says nothing without it:
+/// VYRON runs shfmt itself, or says that it is not there.
+#[test]
+fn a_script_is_formatted_with_shfmt_or_the_person_is_told_what_is_missing() {
+    let dir = project();
+    let file = dir.join("deploy.sh");
+    std::fs::write(&file, "#!/bin/sh\nif true; then\n  echo   Nora\nfi\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().use_no_language_server(Language::Shell);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(file.clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::FormatDocument);
+    settle(&mut h);
+    if vyron_core::process::which("shfmt").is_none() {
+        let said = h.state().message().expect("a message").text.clone();
+        assert!(said.contains("shfmt"), "{said}");
+        assert!(!said.contains("ShellCheck"), "it does not format: {said}");
+        return;
+    }
+    let start = std::time::Instant::now();
+    let text = |h: &egui_kittest::Harness<'static, vyron_ui::Workbench>| {
+        h.state().active_document().unwrap().buffer.text()
+    };
+    while text(&h) != "#!/bin/sh\nif true; then\n  echo Nora\nfi\n" {
+        assert!(start.elapsed().as_secs() < 30, "{}", text(&h));
+        h.run_steps(1);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}
+
+/// A project may say only a part of the indentation: shfmt would fill the
+/// rest in its own way, with tabs, where the editor puts spaces.
+#[test]
+fn a_script_is_formatted_as_the_editor_indents_it() {
+    if vyron_core::process::which("shfmt").is_none() {
+        return;
+    }
+    for (says, wanted) in [
+        ("indent_size = 3", "   echo Nora"),
+        ("indent_style = space", "    echo Nora"),
+        ("indent_style = space\nindent_size = 2", "  echo Nora"),
+        ("indent_style = tab", "\techo Nora"),
+    ] {
+        let dir = project();
+        let config = format!("root = true\n[*.sh]\n{says}\n");
+        std::fs::write(dir.join(".editorconfig"), config).unwrap();
+        let file = dir.join("deploy.sh");
+        std::fs::write(&file, "#!/bin/sh\nif true; then\necho   Nora\nfi\n").unwrap();
+        let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+        h.state_mut().use_no_language_server(Language::Shell);
+        h.state_mut().run(CommandId::OpenFolder);
+        settle(&mut h);
+        h.state_mut().open_path(file);
+        settle(&mut h);
+        h.state_mut().run(CommandId::FormatDocument);
+        let wanted = format!("#!/bin/sh\nif true; then\n{wanted}\nfi\n");
+        let start = std::time::Instant::now();
+        loop {
+            h.run_steps(1);
+            let text = h.state().active_document().unwrap().buffer.text();
+            if text == wanted {
+                break;
+            }
+            let late = start.elapsed().as_secs() >= 10;
+            assert!(!late, "{says}: {text:?} instead of {wanted:?}");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+}
+
 #[test]
 fn a_path_in_the_code_leads_to_its_file_and_line() {
     let dir = project();

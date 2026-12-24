@@ -5,10 +5,12 @@
 //! Read from: `Cargo.toml`, `package.json` (with npm, pnpm, yarn or bun,
 //! after the lock file), `Makefile`, `justfile`, `go.mod`, the manifests of
 //! Python (`pyproject.toml`, `requirements.txt`…), `rythme.toml`, and
-//! `app.ry` for a web application written in Rythme with Facile.
+//! `app.ry` for a web application written in Rythme with Facile. Last, the
+//! scripts of a shell at the root and in `scripts`.
 
 use serde::Deserialize;
 use std::path::Path;
+use vyron_core::{Language, script};
 
 /// The file where the user writes the tasks of a project, from its root.
 pub const USER_FILE: &str = ".vyron/tasks.toml";
@@ -31,7 +33,8 @@ const PYTHON: [&str; 7] = [
 ];
 
 /// The files [`detect`] reads at the root of a project, but for
-/// [`USER_FILE`]: a folder that holds one has something to run.
+/// [`USER_FILE`]: a folder that holds one has something to run. Not the
+/// scripts: a folder that groups projects may hold one too.
 pub fn files() -> impl Iterator<Item = &'static str> {
     [
         "Cargo.toml",
@@ -48,6 +51,9 @@ pub fn files() -> impl Iterator<Item = &'static str> {
 
 /// The most tasks read from one file.
 const MAX_PER_FILE: usize = 60;
+
+/// The most scripts offered: the list is that of the whole project.
+const MAX_SCRIPTS: usize = 20;
 
 /// Where a task comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -71,6 +77,8 @@ pub enum Source {
     Rythme,
     /// `app.ry`: a web application of Facile, the framework of Rythme.
     Facile,
+    /// A script of a shell, at the root or in `scripts`.
+    Shell,
 }
 
 /// The package manager a JavaScript project uses.
@@ -112,6 +120,7 @@ impl Source {
             Source::Python => "python",
             Source::Rythme => "rythme",
             Source::Facile => "facile",
+            Source::Shell => "shell",
         })
     }
 }
@@ -203,6 +212,7 @@ pub fn detect(root: &Path) -> (Vec<Task>, Option<String>) {
     if vyron_core::facile::is_app_folder(root) {
         tasks.extend(facile());
     }
+    tasks.extend(shell(root));
     (tasks, problem)
 }
 
@@ -501,6 +511,83 @@ fn facile() -> Vec<Task> {
     ]
 }
 
+/// The scripts of a shell that say what runs them, when that is on the
+/// computer: one without this line is read by others. In `scripts` a script
+/// may have no ending; at the root, those are the ones of other tools
+/// (`configure`, `gradlew`). Their name is that of the file: the task `build`
+/// of the project stays the first one.
+fn shell(root: &Path) -> Vec<Task> {
+    let mut tasks = Vec::new();
+    for folder in ["", "scripts"] {
+        let entries = std::fs::read_dir(root.join(folder));
+        let mut names: Vec<String> = (entries.into_iter().flatten().flatten())
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| match name.rsplit_once('.') {
+                Some((_, ending)) => matches!(ending, "sh" | "bash" | "zsh" | "ksh"),
+                None => !folder.is_empty(),
+            })
+            .filter(|name| {
+                name.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+                    && (name.chars()).all(|c| c.is_alphanumeric() || "-_. ".contains(c))
+            })
+            .collect();
+        names.sort();
+        for name in names {
+            if tasks.len() == MAX_SCRIPTS {
+                return tasks;
+            }
+            let shown = match folder {
+                "" => name.clone(),
+                _ => format!("{folder}/{name}"),
+            };
+            let start = script_start(&root.join(folder).join(&name));
+            if let Some(start) = start {
+                let stem = name.split('.').next().unwrap_or_default();
+                let command = format!("{start} {}", quote(&shown));
+                tasks.push(Task::new(Source::Shell, group_of(stem), &shown, command));
+            }
+        }
+    }
+    tasks
+}
+
+/// What starts a script, as a terminal reads it; `None` when it does not say
+/// so, or when the program is not on the computer.
+fn script_start(file: &Path) -> Option<String> {
+    use std::io::Read;
+    if !file.is_file() {
+        return None;
+    }
+    let mut head = Vec::new();
+    let read = std::fs::File::open(file).ok()?;
+    read.take(300).read_to_end(&mut head).ok()?;
+    let head = String::from_utf8_lossy(&head);
+    let runner = script::runner(&head)?;
+    let program = runner.program();
+    if runner.language() != Some(Language::Shell) || script::place(program).is_none() {
+        return None;
+    }
+    let mut words = vec![match script::hidden(program) {
+        // PowerShell only shows a path in quotes, unless told to run it.
+        Some(place) if cfg!(windows) => format!("& {}", quoted_path(&place)),
+        Some(place) => quoted_path(&place),
+        None => program.to_owned(),
+    }];
+    for option in &runner.words[1..] {
+        if quote(option) != *option {
+            return None;
+        }
+        words.push((*option).to_owned());
+    }
+    Some(words.join(" "))
+}
+
+/// A path between quotes, for the shell of this system.
+fn quoted_path(path: &Path) -> String {
+    let own = if cfg!(windows) { "''" } else { r"'\''" };
+    format!("'{}'", path.to_string_lossy().replace('\'', own))
+}
+
 /// A word as a shell reads it: quoted when it holds more than letters,
 /// digits and `-_:./`.
 fn quote(word: &str) -> String {
@@ -710,6 +797,66 @@ mod tests {
             default_for(&tasks, Group::Test).unwrap().command,
             "make test"
         );
+    }
+
+    /// Those the person starts: with the first line that says what runs them,
+    /// at the root or in `scripts`; after the tasks of the project's tools.
+    #[test]
+    fn the_scripts_of_a_project_are_offered_after_the_rest() {
+        let own = "#!/usr/bin/env bash\necho Nora\n";
+        let files = [
+            ("Makefile", "all:\n\ttrue\n"),
+            ("setup.sh", own),
+            ("configure", own),
+            ("notes.txt", own),
+            ("scripts/build.sh", own),
+            ("scripts/deploy", "#!/usr/bin/env -S bash -eu\n"),
+            ("scripts/lib.sh", "total() { :; }\n"),
+            ("scripts/tool.py", "#!/usr/bin/env python3\n"),
+            ("scripts/none.sh", "#!/usr/bin/env nora-shell\n"),
+            ("scripts/a;b.sh", own),
+            ("scripts/$(id).sh", own),
+            ("scripts/-c.sh", own),
+            ("scripts/two words.sh", own),
+            ("scripts/deep/other.sh", own),
+        ];
+        let dir = project("shell", &files);
+        let (tasks, problem) = detect(&dir);
+        assert!(problem.is_none());
+        let build = default_for(&tasks, Group::Build).unwrap();
+        assert_eq!(build.command, "make all", "what it did before");
+        if vyron_core::script::place("bash").is_none() {
+            // Nothing that would only fail, as on most Windows.
+            assert_eq!(titles(&tasks), ["make: all"]);
+            return;
+        }
+        assert_eq!(
+            titles(&tasks),
+            [
+                "make: all",
+                "shell: setup.sh",
+                "shell: scripts/build.sh",
+                "shell: scripts/deploy",
+                "shell: scripts/two words.sh",
+            ]
+        );
+        let ends = [
+            " setup.sh",
+            " scripts/build.sh",
+            " -eu scripts/deploy",
+            " \"scripts/two words.sh\"",
+        ];
+        for (task, end) in tasks[1..].iter().zip(ends) {
+            assert!(task.command.ends_with(end), "{}", task.command);
+            let start = task.command.strip_suffix(end).unwrap();
+            assert!(cfg!(windows) || start == "bash", "{start}");
+        }
+        assert_eq!(tasks[2].group, Group::Build);
+
+        // Many of them: a list to read, not to search.
+        let many: Vec<String> = (0..50).map(|n| format!("scripts/s{n:02}.sh")).collect();
+        let files: Vec<(&str, &str)> = many.iter().map(|name| (name.as_str(), own)).collect();
+        assert_eq!(detect(&project("shells", &files)).0.len(), MAX_SCRIPTS);
     }
 
     #[test]

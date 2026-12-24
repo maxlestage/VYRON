@@ -314,9 +314,19 @@ impl Workspace {
             }
             Some(rel)
         };
+        let why = rel
+            .as_deref()
+            .and_then(|rel| crate::proof::shell::missing(&self.root, rel));
         crate::proof::command(&self.root, rel.as_deref()).ok_or_else(|| {
-            "No way to run these tests was found in this project (Cargo, Rythme, Facile, Go, pytest, unittest, Jest, Vitest): use run with the command it uses.".to_owned()
+            why.unwrap_or("No way to run these tests was found in this project (Cargo, Rythme, Facile, Go, pytest, unittest, Jest, Vitest, bats): use run with the command it uses.").to_owned()
         })
+    }
+
+    /// Why the tests about a file do not run on this computer, when what
+    /// [`Workspace::test_command`] gives does without them.
+    pub(crate) fn untested(&self, path: &str) -> Option<&'static str> {
+        let (_, rel) = self.resolve(path).ok()?;
+        crate::proof::shell::untested(&self.root, &rel, &vyron_core::script::place)
     }
 
     /// Runs the tests: the run, and what the model is told of it, compared
@@ -335,11 +345,14 @@ impl Workspace {
         let (run, late) = crate::proof::run(&self.root, command, cancel, crate::proof::LIMIT);
         let text = crate::proof::report(&run, self.tested.get(command), &self.sources.runs, late);
         if !run.results.is_empty() && !cancel.load(Ordering::Relaxed) {
-            if let Some(h) = &self.sources.history {
-                // Test Radar loses one run: the work goes on without it.
-                let _ = h.add(&run);
+            // The checks of a script are no tests to follow from day to day.
+            if let Some(tests) = crate::proof::shell::tests_of(&run) {
+                if let Some(h) = &self.sources.history {
+                    // Test Radar loses one run: the work goes on without it.
+                    let _ = h.add(&tests);
+                }
+                self.sources.runs.push(tests);
             }
-            self.sources.runs.push(run.clone());
             self.tested
                 .entry(command.to_owned())
                 .or_insert_with(|| run.clone());

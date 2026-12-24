@@ -14,7 +14,9 @@
 use vyron_core::Language;
 
 mod kind;
+mod shell;
 pub use kind::Kind;
+pub use shell::Shell;
 
 /// What a line leaves open for the next one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -28,6 +30,8 @@ pub enum Mode {
     Text(&'static str, bool),
     /// A block of code in Markdown, in this language.
     Fence(Option<Language>),
+    /// A string or a heredoc of the shell.
+    Shell(Shell),
 }
 
 /// What a line leaves open for the next one, and how deep its brackets go.
@@ -425,6 +429,7 @@ pub fn spans(text: &str, language: Language, state: State) -> (Vec<Span>, State)
         params_next: false,
         prev: None,
         command: true,
+        shell: Shell::default(),
     };
     let mode = lexer.run(state.mode);
     let depth = lexer.depth;
@@ -450,6 +455,8 @@ struct Lexer {
     prev: Option<char>,
     /// The shell: the next word is a command.
     command: bool,
+    /// The shell: what is open.
+    shell: Shell,
 }
 
 impl Lexer {
@@ -483,6 +490,12 @@ impl Lexer {
                     return mode;
                 }
             },
+            Mode::Shell(open) => {
+                self.shell = open;
+                if self.in_heredoc() {
+                    return self.shell.mode();
+                }
+            }
             Mode::Normal | Mode::Fence(_) => {}
         }
         if self.s.sections {
@@ -501,6 +514,12 @@ impl Lexer {
         }
         while i < n {
             let ch = self.c[i];
+            if self.s.shell
+                && let Some(end) = self.shell(i)
+            {
+                i = end;
+                continue;
+            }
             if ch.is_whitespace() {
                 i += 1;
                 continue;
@@ -671,7 +690,7 @@ impl Lexer {
             }
             i = self.symbol(i);
         }
-        Mode::Normal
+        self.shell.mode()
     }
 
     /// The letters right before a quote: `f`, `r`, `b`, `$`.
@@ -861,7 +880,7 @@ impl Lexer {
             self.after_def = def;
             self.params_next = def;
             self.after_declare = is(DECLARE);
-            self.command = s.shell && is(&["then", "do", "else", "elif"]);
+            self.command = s.shell && is(&["then", "do", "else", "elif", "if", "while", "until"]);
         } else {
             if kind == Kind::FunctionDef {
                 self.after_def = false;
@@ -891,7 +910,9 @@ impl Lexer {
                 self.depth = self.depth.saturating_add(1);
                 self.after_def = false;
                 self.prev = Some(ch);
-                self.command = self.s.shell && ch == '(';
+                // `{ cmd; }`, not `{a,b}`.
+                let block = ch == '{' && self.c.get(i + 1) == Some(&' ');
+                self.command = self.s.shell && (ch == '(' || block);
                 return i + 1;
             }
             ')' | ']' | '}' => {
@@ -999,6 +1020,12 @@ impl Lexer {
                     }
                     _ => (1, base),
                 }
+            } else if self.s.shell
+                && dollar_ok
+                && x == '$'
+                && let Some(e) = shell::value_in_string(c, i)
+            {
+                (e.min(end) - i, Kind::Interpolation)
             } else if dollar_ok && it.dollar_braces && starts(c, i, "${") {
                 (
                     find(c, i + 2, "}").unwrap_or(end).min(end) - i,

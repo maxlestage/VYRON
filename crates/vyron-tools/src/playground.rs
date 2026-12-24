@@ -9,7 +9,8 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use vyron_core::Language;
-use vyron_core::process::{self, kill_tree, no_window, which};
+use vyron_core::process::{self, kill_tree, no_window};
+use vyron_core::script;
 
 /// A way to run a snippet: a program and its arguments, where `{file}` is
 /// the snippet and `{bin}` the program it is compiled to.
@@ -186,38 +187,12 @@ pub fn runner(language: Language) -> Option<&'static Runner> {
     RUNNERS.iter().find(|r| r.language == language)
 }
 
-/// Where a program of a way is.
-fn place(program: &str) -> Option<PathBuf> {
-    let found = which(program);
-    if !cfg!(windows) || !matches!(program, "bash" | "sh") {
-        return found;
-    }
-    // Git for Windows brings one, and leaves it out of the `PATH`.
-    let git = std::env::var_os("ProgramFiles").map(|programs| {
-        let bin = Path::new(&programs).join("Git").join("bin");
-        bin.join(format!("{program}.exe"))
-    });
-    shell_of_windows(git.filter(|shell| shell.is_file()), found)
-}
-
-/// The shell that runs a snippet on Windows: that of Git, or the one found.
-/// Not the `bash.exe` Windows has of its own: it opens Linux (WSL), where the
-/// path of the snippet leads nowhere.
-fn shell_of_windows(git: Option<PathBuf>, found: Option<PathBuf>) -> Option<PathBuf> {
-    git.or_else(|| {
-        found.filter(|shell| {
-            let path = shell.to_string_lossy().to_lowercase();
-            !path.contains(r"\system32\") && !path.contains(r"\windowsapps\")
-        })
-    })
-}
-
 /// The first way of `runner` whose program is on the computer.
 pub fn available(runner: &Runner) -> Option<(Way, PathBuf)> {
     runner
         .ways
         .iter()
-        .find_map(|w| place(w.program).map(|p| (*w, p)))
+        .find_map(|w| script::place(w.program).map(|p| (*w, p)))
 }
 
 /// How a run ended.
@@ -564,19 +539,6 @@ mod tests {
         assert!(runner(Language::Markdown).is_none());
     }
 
-    #[test]
-    fn a_shell_that_opens_linux_is_not_given_a_path_of_windows() {
-        let at = |path: &str| Some(PathBuf::from(path));
-        let git = r"C:\Program Files\Git\bin\bash.exe";
-        let linux = r"C:\Windows\System32\bash.exe";
-        let store = r"C:\Users\nora\AppData\Local\Microsoft\WindowsApps\bash.exe";
-        let own = r"D:\msys64\usr\bin\bash.exe";
-        assert_eq!(shell_of_windows(at(git), at(linux)), at(git));
-        assert_eq!(shell_of_windows(None, at(linux)), None);
-        assert_eq!(shell_of_windows(None, at(store)), None);
-        assert_eq!(shell_of_windows(None, at(own)), at(own));
-    }
-
     /// `cmd` is on every Windows, and ends its lines as programs do there.
     #[cfg(windows)]
     #[test]
@@ -595,7 +557,7 @@ mod tests {
         );
         let out = execute(
             &cmd,
-            (&way, &which("cmd").unwrap()),
+            (&way, &process::which("cmd").unwrap()),
             &code,
             "",
             &dir,

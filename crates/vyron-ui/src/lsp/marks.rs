@@ -110,7 +110,7 @@ impl Workbench {
         }
         if let Some(words) = proto::rythme_runnable(&command.command, &command.arguments) {
             let root = self.explorer.tree.as_ref().map(|t| t.root());
-            let hidden = crate::lens::hidden;
+            let hidden = vyron_core::script::hidden;
             if let Some((label, line)) = crate::lens::rythme_line(&words, root, hidden) {
                 self.lens_start(label, line);
             }

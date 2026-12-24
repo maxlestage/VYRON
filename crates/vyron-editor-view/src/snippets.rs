@@ -379,6 +379,36 @@ pub const BUILTIN: &[(&str, &str, &str, &str)] = &[
     ),
     (
         "shellscript",
+        "while",
+        "while ${1:condition}; do\n\t$0\ndone",
+        "loop",
+    ),
+    (
+        "shellscript",
+        "case",
+        "case \"${1:value}\" in\n\t${2:pattern})\n\t\t$0\n\t\t;;\nesac",
+        "case",
+    ),
+    (
+        "shellscript",
+        "function",
+        "${1:name}() {\n\t$0\n}",
+        "function",
+    ),
+    (
+        "shellscript",
+        "trap",
+        "trap '${1:command}' ${2:EXIT}$0",
+        "at the end",
+    ),
+    (
+        "shellscript",
+        "getopts",
+        "while getopts \"${1:hv}\" ${2:option}; do\n\tcase \"\\$$2\" in\n\t\t${3:h}) $0 ;;\n\t\t*) exit 2 ;;\n\tesac\ndone",
+        "options",
+    ),
+    (
+        "shellscript",
         "bash",
         "#!/usr/bin/env bash\nset -euo pipefail\n\n$0",
         "script",
@@ -694,6 +724,10 @@ mod tests {
             (Language::Rythme, &["fn", "for", "match", "type", "test"]),
             (Language::Go, &["func", "test"]),
             (Language::Python, &["def", "main", "test"]),
+            (
+                Language::Shell,
+                &["if", "for", "while", "case", "function", "trap", "getopts"],
+            ),
         ] {
             let scope = scopes(language, None)[0];
             for prefix in wanted {

@@ -1,6 +1,6 @@
-//! What VYRON offers to run by itself in Rust, Rythme, Go and Python, at the
-//! end of its line as the code lenses of a server: a program, a test, the
-//! tests of a class or of a module. Pyright has no lenses, and gopls keeps
+//! What VYRON offers to run by itself in Rust, Rythme, Go, Python and Shell,
+//! at the end of its line as the code lenses of a server: a program, a test,
+//! the tests of a class or of a module. Pyright has no lenses, and gopls keeps
 //! those of the tests off; those of Rust and of Rythme take the place of
 //! these. They are read from the text, so they are there without a server too.
 
@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use vyron_core::process::unmarked;
 use vyron_core::rust::{self, Target};
-use vyron_core::{Language, go as golang, python, rythme};
+use vyron_core::{Language, go as golang, python, rythme, script};
 use vyron_lsp::proto::{CodeLens, LensCommand, Position, Range, uri};
 
 /// The command of these lenses, which no server knows.
@@ -81,7 +81,8 @@ fn name_of(text: &str) -> &str {
 
 /// Whether VYRON finds by itself what a file of this language runs.
 pub fn reads(language: Language) -> bool {
-    offered_by_server(language) || matches!(language, Language::Go | Language::Python)
+    offered_by_server(language)
+        || matches!(language, Language::Go | Language::Python | Language::Shell)
 }
 
 /// Whether the server of a language offers the same: once it answers, its
@@ -106,8 +107,18 @@ pub fn found(language: Language, file: &Path, text: &str) -> Vec<(usize, Runnabl
             let tests = stem.starts_with("test_") || stem.ends_with("_test");
             python_lines(text, tests)
         }
+        // One without this line is read by another one: nothing runs it.
+        Language::Shell => match shell_runner(text) {
+            Some(_) => vec![(0, Runnable::Program)],
+            None => Vec::new(),
+        },
         _ => Vec::new(),
     }
+}
+
+/// What a script of a shell says runs it.
+pub fn shell_runner(text: &str) -> Option<script::Runner<'_>> {
+    script::runner(text).filter(|runner| runner.language() == Some(Language::Shell))
 }
 
 /// `gofmt` writes every function at the start of its line.
@@ -472,6 +483,19 @@ pub fn line(
                 }
             });
             (base, words)
+        }
+        Language::Shell => {
+            let runner = shell_runner(text)?;
+            let program = runner.program();
+            let place = hidden(program).map(|place| place.to_string_lossy().into_owned());
+            let mut words = vec![place.unwrap_or_else(|| program.to_owned())];
+            words.extend(own(&runner.words[1..]));
+            // Else it would be read as an option.
+            words.push(match shown.starts_with('-') {
+                true => format!("./{shown}"),
+                false => shown.clone(),
+            });
+            (project.to_path_buf(), words)
         }
         _ => return None,
     };
@@ -868,6 +892,64 @@ fn alone() {}
         );
         assert_eq!(found.unwrap().1, "/usr/local/go/bin/go run try.go");
         std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[test]
+    fn a_script_runs_with_the_program_its_first_line_names() {
+        let top = std::env::temp_dir().join(format!("vyron-runnable-sh-{}", std::process::id()));
+        let run = |file: &str, text: &str| {
+            let file = top.join(file);
+            let runs = found(Language::Shell, &file, text);
+            if runs.is_empty() {
+                return None;
+            }
+            assert_eq!(runs, [(0, Runnable::Program)], "{text}");
+            let open = Some(top.as_path());
+            let program = &Runnable::Program;
+            line(program, Language::Shell, &file, text, &top, open, |_| None)
+        };
+        let of = |file: &str, text: &str| run(file, text).map(|(_, line)| line);
+        let some = |line: &str| Some(line.to_owned());
+        let env = "#!/usr/bin/env bash\necho Nora\n";
+        let (title, line) = run("scripts/build.sh", env).unwrap();
+        assert_eq!(title, "scripts/build.sh");
+        assert_eq!(line, "bash scripts/build.sh");
+        assert_eq!(of("run", "#!/usr/bin/env -S zsh -f\n"), some("zsh -f run"));
+        // A path that is not on this computer: the program is, elsewhere.
+        assert_eq!(of("run", "#!/nora/bin/ksh -e\n"), some("ksh -e run"));
+        // The name of a file is a word of the line, never more.
+        assert_eq!(of("a b;c.sh", env), some("bash 'a b;c.sh'"));
+        assert_eq!(of("$(id).sh", env), some("bash '$(id).sh'"));
+        assert_eq!(of("-c", env), some("bash ./-c"));
+        // Read by another one, or not a script of a shell.
+        for text in [
+            "echo Nora\n",
+            "",
+            "#!/usr/bin/env nora-tool\n",
+            "# a\n#!/bin/sh\n",
+        ] {
+            assert_eq!(of("lib.sh", text), None, "{text}");
+        }
+        assert!(!offered_by_server(Language::Shell));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_script_keeps_the_path_of_its_program_when_it_is_there() {
+        let top = Path::new("/home/nora/shop");
+        let text = "#!/bin/sh -e\n";
+        let program = &Runnable::Program;
+        let file = top.join("a.sh");
+        let found = line(
+            program,
+            Language::Shell,
+            &file,
+            text,
+            top,
+            Some(top),
+            |_| None,
+        );
+        assert_eq!(found.unwrap().1, "/bin/sh -e a.sh");
     }
 
     #[test]

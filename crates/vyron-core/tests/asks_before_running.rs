@@ -50,6 +50,8 @@ const STARTS: &[&str] = &[
     "playground::execute",
     "proof::run",
     "ruff::format(",
+    "ruff::through(",
+    "shfmt::format(",
     "external::run",
     "external::check",
     // The same two, by the name the panels give that module.
@@ -258,6 +260,12 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-core/src/ruff.rs",
+        functions: &["format", "through"],
+        settled: false,
+        why: "formats the text it is given: `ruff_format` asks",
+    },
+    Known {
+        file: "vyron-core/src/shfmt.rs",
         functions: &["format"],
         settled: false,
         why: "formats the text it is given: `ruff_format` asks",

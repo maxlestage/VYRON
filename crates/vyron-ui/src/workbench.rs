@@ -1379,6 +1379,7 @@ impl Workbench {
         if let Some(ending) = config.end_of_line {
             doc.line_ending = ending;
         }
+        doc.read_language();
         let text = doc.buffer.text();
         let tidy = vyron_filesystem::text::tidy(&text, trim, final_newline);
         if tidy != text {
