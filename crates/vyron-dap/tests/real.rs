@@ -239,6 +239,112 @@ fn stops_and_shows_total(plan: adapters::Plan, file: &Path, line: usize) {
     assert_eq!(exited["exitCode"], 0);
 }
 
+/// The tests of a language, up to a breakpoint in one of them. `total` is 10
+/// there, and the function of the test is over it in the stack.
+fn debug_tests(name: &str, files: &[(&str, &str)], file: &str, line: usize) -> adapters::Plan {
+    let dir = std::env::temp_dir().join(format!("vyron-dap-tests-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (file, text) in files {
+        let file = dir.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let dir = std::fs::canonicalize(&dir).unwrap();
+    let file = dir.join(file);
+    let plan = adapters::prepare(
+        &file,
+        Language::from_path(&file),
+        Some(&dir),
+        &[],
+        &mut |l| eprintln!("{l}"),
+        &Default::default(),
+    )
+    .unwrap_or_else(|p| panic!("{p:?}"));
+    stops_and_shows_total(plan.clone(), &file, line);
+    let _ = std::fs::remove_dir_all(&dir);
+    plan
+}
+
+const RUST_SHOP: (&str, &str) = (
+    "Cargo.toml",
+    "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n",
+);
+
+/// A program is there too: the file of tests is not it.
+#[test]
+#[ignore = "needs lldb-dap or gdb"]
+fn the_tests_of_a_rust_file_are_debugged() {
+    let test = "#[test]\nfn four_items() {\n    let total: i32 = (1..=4).sum();\n    \
+                let seen = total;\n    assert_eq!(seen, 10);\n}\n";
+    let files = [
+        RUST_SHOP,
+        ("src/main.rs", "fn main() {\n    println!(\"no\");\n}\n"),
+        ("tests/cart.rs", test),
+    ];
+    debug_tests("rust-file", &files, "tests/cart.rs", 4);
+}
+
+#[test]
+#[ignore = "needs lldb-dap or gdb"]
+fn the_tests_of_a_rust_library_are_debugged() {
+    let cart = "#[cfg(test)]\nmod tests {\n    #[test]\n    fn four_items() {\n        \
+                let total: i32 = (1..=4).sum();\n        let seen = total;\n        assert_eq!(seen, 10);\n    }\n}\n";
+    let files = [
+        RUST_SHOP,
+        (
+            "src/lib.rs",
+            "mod cart;\n\n#[test]\nfn another() {\n    panic!(\"not of the file\");\n}\n",
+        ),
+        ("src/cart.rs", cart),
+    ];
+    let plan = debug_tests("rust-library", &files, "src/cart.rs", 6);
+    assert_eq!(plan.launch["args"][2], "cart::", "{:?}", plan.launch);
+}
+
+#[test]
+#[ignore = "needs Python with debugpy and pytest"]
+fn the_tests_of_a_python_file_are_debugged_with_pytest() {
+    let test = "from cart import count\n\ndef test_four_items():\n    total = count([1, 2, 3, 4])\n    \
+                assert total == 10\n";
+    let files = [
+        ("pytest.ini", "[pytest]\npythonpath = src\n"),
+        ("src/cart.py", "def count(items):\n    return sum(items)\n"),
+        ("tests/test_cart.py", test),
+    ];
+    let plan = debug_tests("pytest", &files, "tests/test_cart.py", 5);
+    assert_eq!(plan.launch["module"], "pytest");
+}
+
+#[test]
+#[ignore = "needs Python with debugpy"]
+fn the_tests_of_a_python_file_are_debugged_without_pytest() {
+    let test = "import unittest\n\nclass Cart(unittest.TestCase):\n    def test_four_items(self):\n        \
+                total = sum([1, 2, 3, 4])\n        self.assertEqual(total, 10)\n";
+    let files = [("tests/test_cart.py", test)];
+    let plan = debug_tests("unittest", &files, "tests/test_cart.py", 6);
+    assert_eq!(plan.launch["module"], "unittest");
+}
+
+/// A project in a folder of the one open: its tests import from there.
+#[test]
+#[ignore = "needs Python with debugpy"]
+fn the_tests_of_a_python_subproject_are_debugged_from_its_folder() {
+    let test = "import unittest\nfrom shop.cart import count\n\nclass Cart(unittest.TestCase):\n    \
+                def test_four_items(self):\n        total = count([1, 2, 3, 4])\n        \
+                self.assertEqual(total, 10)\n";
+    let files = [
+        ("stock/pyproject.toml", "[project]\nname = \"stock\"\n"),
+        ("stock/shop/__init__.py", ""),
+        (
+            "stock/shop/cart.py",
+            "def count(items):\n    return sum(items)\n",
+        ),
+        ("stock/tests/test_cart.py", test),
+    ];
+    let plan = debug_tests("subproject", &files, "stock/tests/test_cart.py", 7);
+    assert!(plan.cwd.ends_with("stock"), "{:?}", plan.cwd);
+}
+
 /// The arguments given to the programs that stop on an error: a space,
 /// quotes, a backslash at the end, nothing, and what a shell would replace.
 const TYPED: &str = r#""Nora Petit" 'say "hi"' C:\shop\ "" $HOME *"#;

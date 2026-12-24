@@ -75,6 +75,7 @@ const PHP: &[&str] = &["php", "phtml"];
 const RB: &[&str] = &["rb", "erb"];
 const GO: &[&str] = &["go"];
 const RS: &[&str] = &["rs"];
+const RY: &[&str] = &["ry"];
 const JAVA: &[&str] = &["java", "kt", "kts", "scala", "groovy"];
 const CS: &[&str] = &["cs", "vb"];
 const TEMPLATES: &[&str] = &[
@@ -176,6 +177,10 @@ pub static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
                     &format!(
                         r#"(query|query_as|execute|sql_query|query_scalar)\s*\(\s*&?format!\(\s*"[^"]*{SQL}"#
                     ),
+                ),
+                (
+                    RY,
+                    &format!(r#"\bdb\.sql\s*\(\s*"[^"]*{SQL}[^"]*(\{{|"\s*\+)"#),
                 ),
                 (
                     CS,
@@ -826,6 +831,7 @@ fn readable(kind: &str) -> bool {
             | "erb"
             | "go"
             | "rs"
+            | "ry"
             | "java"
             | "kt"
             | "kts"
@@ -1463,6 +1469,36 @@ mod tests {
         // The -c of git is not the one of a shell.
         assert!(ids("rs", r#"Command::new("git").args(["-c", &who])"#).is_empty());
         assert!(ids("rs", r#"let mut c = Command::new("sh");"#).is_empty());
+    }
+
+    #[test]
+    fn reads_the_files_of_rythme() {
+        let key = ["sk", "live", "51HcxT2eZvKYlo2C0aBcDeFgHiJkLmNoPq"].join("_");
+        let text = format!("# The keys of the shop.\npayment = \"{key}\"\n");
+        let dir = std::env::temp_dir().join(format!("vyron-security-ry-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("app.ry"), text).unwrap();
+        let report = scan(&dir, &Exclude::default(), &AtomicBool::new(false));
+        let _ = std::fs::remove_dir_all(&dir);
+        let found: Vec<_> = report
+            .findings
+            .iter()
+            .map(|f| (f.rule.id, f.line))
+            .collect();
+        assert_eq!(found, [("hardcoded_secret", 1)]);
+
+        // SQL written around a value, and with the value beside it.
+        assert_eq!(
+            ids("ry", r#"db.sql("SELECT * FROM users WHERE id = {id}")"#),
+            ["sql_injection"]
+        );
+        assert_eq!(
+            ids("ry", r#"db.sql("SELECT * FROM users WHERE id = " + id)"#),
+            ["sql_injection"]
+        );
+        assert!(ids("ry", r#"db.sql("SELECT * FROM users WHERE id = ?" [id])"#).is_empty());
+        assert!(ids("ry", r#"# db.sql("SELECT * FROM users WHERE id = {id}")"#).is_empty());
     }
 
     #[test]

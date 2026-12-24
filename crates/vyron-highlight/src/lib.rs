@@ -1737,6 +1737,16 @@ mod tests {
     }
 
     #[test]
+    fn the_files_of_a_go_module_are_coloured() {
+        let l = Language::GoMod;
+        has("module example.com/shop", l, "module", Kind::Keyword);
+        has("go 1.27", l, "1.27", Kind::Number);
+        let line = "\texample.com/cart v1.2.0 // indirect";
+        has(line, l, "// indirect", Kind::Comment);
+        has("use ./cart", l, "use", Kind::Keyword);
+    }
+
+    #[test]
     fn languages_added_for_every_kind_of_project() {
         // Lua: a block comment starts like a line comment.
         let (sp, state) = spans("local x = 1 --[[ start", Language::Lua, State::NORMAL);

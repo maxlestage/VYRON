@@ -1,7 +1,8 @@
 //! Reading the dependencies of a project from its manifests (`Cargo.toml`,
-//! `package.json`, `requirements.txt`, `pyproject.toml`, `go.mod`) and the
-//! versions really used from its lock files (`Cargo.lock`,
-//! `package-lock.json`, `poetry.lock`, `uv.lock`).
+//! `package.json`, `requirements.txt`, `pyproject.toml`, `go.mod`,
+//! `rythme.toml`) and the versions really used from its lock files
+//! (`Cargo.lock`, `package-lock.json`, `poetry.lock`, `uv.lock`,
+//! `rythme.lock`).
 
 use crate::{Dependency, Ecosystem};
 use std::collections::HashMap;
@@ -23,6 +24,7 @@ pub fn scan(root: &Path) -> Vec<Dependency> {
         npm(&dir, &mut out);
         python(&dir, root, &mut out);
         go(&dir, &mut out);
+        rythme(&dir, &mut out);
     }
     out
 }
@@ -192,13 +194,18 @@ fn cargo(root: &Path, out: &mut Vec<Dependency>) {
     }
     for (path, text, table) in &files {
         let mut sections: Vec<(&toml::Table, bool)> = Vec::new();
-        for (key, dev) in [
-            ("dependencies", false),
-            ("dev-dependencies", true),
-            ("build-dependencies", true),
-        ] {
-            if let Some(t) = table.get(key).and_then(|d| d.as_table()) {
-                sections.push((t, dev));
+        // Then those of one system: `[target.'cfg(windows)'.dependencies]`.
+        let targets = table.get("target").and_then(|t| t.as_table());
+        let targets = targets.into_iter().flat_map(|t| t.values());
+        for of in std::iter::once(table).chain(targets.filter_map(|t| t.as_table())) {
+            for (key, dev) in [
+                ("dependencies", false),
+                ("dev-dependencies", true),
+                ("build-dependencies", true),
+            ] {
+                if let Some(t) = of.get(key).and_then(|d| d.as_table()) {
+                    sections.push((t, dev));
+                }
             }
         }
         if let Some(t) = table
@@ -607,6 +614,50 @@ fn go(root: &Path, out: &mut Vec<Dependency>) {
     }
 }
 
+// ── Rythme ──────────────────────────────────────────────────────────────
+
+/// What `rythme.toml` takes from the registry or from Git; not from a
+/// folder, which is the person's own. `rythme.lock` says the version used,
+/// or the tag or the commit of Git.
+fn rythme(root: &Path, out: &mut Vec<Dependency>) {
+    let manifest = root.join("rythme.toml");
+    let Some(text) = read(&manifest) else {
+        return;
+    };
+    let Ok(table) = text.parse::<toml::Table>() else {
+        return;
+    };
+    let lock = read(&root.join("rythme.lock")).and_then(|t| t.parse::<toml::Table>().ok());
+    let locked = |name: &str| {
+        let packages = lock.as_ref()?.get("package")?.as_array()?;
+        let text = |p: &toml::Value, key: &str| Some(p.get(key)?.as_str()?.to_owned());
+        let package = packages
+            .iter()
+            .find(|p| text(p, "name").as_deref() == Some(name))?;
+        ["version", "tag", "commit"]
+            .iter()
+            .find_map(|key| text(package, key))
+    };
+    let deps = table.get("dependencies").and_then(|d| d.as_table());
+    for (name, value) in deps.into_iter().flatten() {
+        let Some(wanted) = ["version", "tag", "commit"]
+            .iter()
+            .find_map(|key| value.get(*key)?.as_str())
+        else {
+            continue;
+        };
+        out.push(Dependency {
+            ecosystem: Ecosystem::Rythme,
+            line: line_of(&text, name, false),
+            name: name.clone(),
+            wanted: wanted.to_owned(),
+            resolved: locked(name),
+            dev: false,
+            manifest: manifest.clone(),
+        });
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -659,6 +710,53 @@ mod tests {
         assert_eq!(find(&deps, "toml").resolved.as_deref(), Some("0.8.19"));
         assert!(find(&deps, "proptest").dev);
         assert!(find(&deps, "proptest").resolved.is_none());
+    }
+
+    #[test]
+    fn reads_what_a_crate_uses_on_one_system_only() {
+        let root = temp("target");
+        std::fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"app\"\n\n[target.'cfg(windows)'.dependencies]\nwindows = \"0.61\"\n\n[target.x86_64-unknown-linux-gnu.dev-dependencies]\nnix = \"0.30\"\n",
+        )
+        .unwrap();
+        let deps = scan(&root);
+        let windows = find(&deps, "windows");
+        assert_eq!((windows.wanted.as_str(), windows.line), ("0.61", 4));
+        assert!(!windows.dev && find(&deps, "nix").dev);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn reads_the_packages_of_rythme() {
+        let root = temp("rythme");
+        std::fs::write(
+            root.join("rythme.toml"),
+            "name = \"shop\"\nversion = \"0.1.0\"\n\n[dependencies]\nplot = { version = \"^1.2.0\" }\nmathlib = { git = \"https://example.com/mathlib\", tag = \"v1.0.0\" }\ntools = { path = \"../tools\" }\nnew = { version = \"~0.3.1\" }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("rythme.lock"),
+            "[[package]]\nname = \"plot\"\nversion = \"1.2.5\"\nregistry = \"https://example.com\"\nchecksum = \"ab\"\n\n[[package]]\nname = \"mathlib\"\ngit = \"https://example.com/mathlib\"\ntag = \"v1.0.0\"\ncommit = \"0123abcd\"\n",
+        )
+        .unwrap();
+        let deps = scan(&root);
+        let all: Vec<_> = deps
+            .iter()
+            .map(|d| (&*d.name, &*d.wanted, d.resolved.as_deref(), d.line))
+            .collect();
+        // The one of a folder is the person's own.
+        assert_eq!(
+            all,
+            [
+                ("mathlib", "v1.0.0", Some("v1.0.0"), 5),
+                ("new", "~0.3.1", None, 7),
+                ("plot", "^1.2.0", Some("1.2.5"), 4),
+            ]
+        );
+        assert!(deps.iter().all(|d| !d.ecosystem.is_checked()));
+        assert_eq!(crate::sbom::purl(&deps[2]), "pkg:generic/plot@1.2.5");
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]

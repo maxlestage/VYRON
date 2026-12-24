@@ -352,7 +352,7 @@ pub fn tests(runs: &[Run], focus: Option<&Path>) -> String {
 /// checked them, those behind or with known vulnerabilities.
 pub fn dependencies(deps: &[Dependency], findings: Option<&Findings>, root: &Path) -> String {
     if deps.is_empty() {
-        return "No manifest of dependencies (Cargo, npm, Python, Go) was found.".into();
+        return "No manifest of dependencies (Cargo, npm, Python, Go, Rythme) was found.".into();
     }
     let mut out = String::new();
     let mut by: BTreeMap<String, Vec<&Dependency>> = BTreeMap::new();
@@ -377,6 +377,11 @@ pub fn dependencies(deps: &[Dependency], findings: Option<&Findings>, root: &Pat
         names.dedup();
         out.push_str(&names.join(", "));
         out.push('\n');
+    }
+    if deps.iter().any(|d| !d.ecosystem.is_checked()) {
+        out.push_str(
+            "The packages of Rythme are not checked: no database lists their known flaws.\n",
+        );
     }
     match findings {
         None => out.push_str(

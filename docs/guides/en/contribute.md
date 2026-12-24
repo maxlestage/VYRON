@@ -10,17 +10,17 @@ extensions/  the extensions of the catalog
 themes/      the 35 themes
 site/        the site, in Rythme with Facile
 packaging/   what the installers are made of
-scripts/     installers, releases, measures
+scripts/     installers, releases, measures: in shell, those that compute in Python
 docs/        the guides and the roadmap
 ```
 
 ## Which language to write in
 
 - **Rust**: the application and its engine.
-- **Python**: the scripts of the repository that compute (measures, state of the CI) and the tools around the models, with the standard library only.
-- **Shell**: the installers, the releases and the short chains of commands.
-- **Go**: the services and the command-line programs beside the application. There are none yet.
 - **Rythme**: the site, and the new tools or extensions where it is shorter and more exact.
+- **Python**: the scripts of the repository that compute (measures, state of the CI) and the tools around the models, with the standard library only.
+- **Go**: the services and the command-line programs beside the application. There are none yet.
+- **Shell**: the installers, the releases and the short chains of commands.
 
 The first file written in a language comes with its checks in the CI. Nothing is rewritten to change language.
 
@@ -36,6 +36,8 @@ python3 -B -W error -m unittest discover -s scripts/tests
 ```
 
 Every push checks the formatting, the dependencies (`cargo deny`: no known flaw, no yanked version, the licenses and sources of `deny.toml`), runs Clippy, the tests of the Python scripts and those of VYRON (some drive the window: clicks, keys, typing), then builds VYRON and its installers for Linux, Windows and macOS.
+
+In VYRON, *Run Task…* also lists the checks of the site and of the scripts (`.vyron/tasks.toml`).
 
 `scripts/mesures.sh path/to/vyron` measures processor, memory and frame times on test files; `scripts/mesures-site.py` makes the figures of the website's performance page (`site/mesures.json`), which the CI replaces with those of each build; `scripts/chiffres.sh > docs/chiffres.md` counts again the commits, crates, lines and tests.
 
@@ -71,6 +73,7 @@ The site is written in [Rythme](https://github.com/maxlestage/Rythme) with [Faci
 curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh
 rythme install facile
 facile serve site        # http://localhost:3000
+facile check site
 facile test site
 scripts/export-pages.sh  # static export in dist/
 ```

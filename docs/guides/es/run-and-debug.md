@@ -43,9 +43,15 @@ Escríbelos en el campo *Argumentos de…* del panel *Depuración*, antes de `F5
 - Una `\` sigue siendo una `\`, como en `C:\tienda\precios.csv`. Escribe `\"` para dar una comilla al programa. Entre comillas, duplica la `\` del final: `"C:\mis precios\\"`.
 - Todo lo demás llega tal cual: `*`, `$HOME` y `~` no se sustituyen. Es igual en Linux, macOS y Windows.
 
+### Rust
+
+`F5` ejecuta el programa del paquete, o bien el ejemplo o el programa de `src/bin` que está abierto. En un archivo de `tests/`, y en un archivo con tests de una biblioteca sin programa, ejecuta los tests del archivo, uno tras otro. En un paquete que tiene un programa, se ejecuta el programa, incluso desde un archivo con tests.
+
 ### Python
 
 VYRON ejecuta tu programa con el entorno del proyecto (`.venv`, `venv` o `env`, junto al archivo o más arriba en el proyecto), y si no con el Python del ordenador. El depurador, `debugpy`, puede estar instalado en uno u otro; si falta, VYRON da el comando que hay que escribir. Si el entorno ya no arranca, por ejemplo tras una actualización de Python, te lo dice y da el comando que lo rehace.
+
+En un archivo de tests (`test_*.py`), `F5` ejecuta sus tests: con pytest si el proyecto lo usa, y si no con `unittest`, que viene con Python.
 
 Los otros programas de Python que inicia el tuyo se ejecutan normalmente, sin detenerse en los puntos de interrupción.
 
@@ -53,11 +59,15 @@ Los otros programas de Python que inicia el tuyo se ejecutan normalmente, sin de
 
 `F5` compila e inicia el paquete del archivo abierto, si es un programa (`package main`); en un archivo `_test.go`, ejecuta los tests del paquete. En una biblioteca, te pide que abras uno u otro. Hacen falta Go y su depurador, Delve: si falta uno, o si es demasiado antiguo, VYRON te dice cómo instalarlo.
 
+### Rythme
+
+`F5` ejecuta el archivo abierto con el depurador de Rythme. Ejecuta programas, no tests: en un archivo que solo tiene tests, VYRON da el comando que los ejecuta.
+
 ## Los tests
 
-*Entender › Test Radar* (`Ctrl+Alt+Q`) ejecuta los tests y guarda su historia: el test que acaba de romperse, los inestables, los más lentos. En Python usa pytest y el entorno del proyecto; en Go, `go test`.
+*Entender › Test Radar* (`Ctrl+Alt+Q`) ejecuta los tests y guarda su historia: el test que acaba de romperse, los inestables, los más lentos. Usa `cargo test` en Rust, `rythme test` (o `facile test`) en Rythme, `go test` en Go; en Python, pytest o `unittest` con el entorno del proyecto.
 
-Para un solo test de Python o de Go, haz clic en *Ejecutar la prueba* al final de su línea: se ejecuta en el terminal.
+Para un solo test de Rust, de Rythme, de Go o de Python, haz clic en *Ejecutar la prueba* al final de su línea: se ejecuta en el terminal.
 
 ## Probar, previsualizar, medir
 

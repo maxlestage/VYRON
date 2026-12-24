@@ -37,6 +37,7 @@ pub struct LastCheck {
 
 fn used(deps: &[Dependency]) -> impl Iterator<Item = Used> {
     deps.iter()
+        .filter(|d| d.ecosystem.is_checked())
         .filter_map(|d| Some((d.ecosystem, d.name.clone(), d.resolved.clone()?)))
 }
 

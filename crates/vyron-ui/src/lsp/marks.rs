@@ -311,7 +311,12 @@ impl Workbench {
             .into_iter()
             .filter(|l| l.range.start.line < lines)
             .collect();
-        if let Some(own) = crate::lens::own_lenses(d, t) {
+        // Those of a server that offers the same take the place of ours, but
+        // for one that has nothing to say yet: it reads the project.
+        let same = vyron_editor_view::runnable::offered_by_server(d.language);
+        if (!same || list.is_empty())
+            && let Some(own) = crate::lens::own_lenses(d, t)
+        {
             list.extend(own);
             list.sort_by_key(|l| l.range.start.line);
         }

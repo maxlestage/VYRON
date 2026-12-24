@@ -77,7 +77,7 @@ mac = "brew install llvm"
 windows = "winget install LLVM.LLVM"
 
 [[server]]
-languages = ["Go"]
+languages = ["Go", "GoMod"]
 name = "gopls"
 program = "gopls"
 args = []

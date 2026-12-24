@@ -10,17 +10,17 @@ extensions/  les extensions du catalogue
 themes/      les 35 thèmes
 site/        le site, en Rythme avec Facile
 packaging/   ce dont sont faits les installateurs
-scripts/     installateurs, versions, mesures
+scripts/     installateurs, versions, mesures : en shell, ceux qui calculent en Python
 docs/        les guides et la feuille de route
 ```
 
 ## Dans quel langage écrire
 
 - **Rust** : l'application et son moteur.
-- **Python** : les scripts du dépôt qui calculent (mesures, état de la CI) et les outils autour des modèles, avec la bibliothèque standard seulement.
-- **Shell** : l'installation, la publication et les petits enchaînements de commandes.
-- **Go** : les services et les programmes en ligne de commande à côté de l'application. Il n'y en a pas encore.
 - **Rythme** : le site, et les nouveaux outils ou extensions où il est plus court et plus précis.
+- **Python** : les scripts du dépôt qui calculent (mesures, état de la CI) et les outils autour des modèles, avec la bibliothèque standard seulement.
+- **Go** : les services et les programmes en ligne de commande à côté de l'application. Il n'y en a pas encore.
+- **Shell** : l'installation, la publication et les petits enchaînements de commandes.
 
 Le premier fichier écrit dans un langage arrive avec ses contrôles dans la CI. Rien n'est réécrit pour changer de langage.
 
@@ -36,6 +36,8 @@ python3 -B -W error -m unittest discover -s scripts/tests
 ```
 
 Chaque envoi vérifie la mise en forme, les dépendances (`cargo deny` : aucune faille connue, aucune version retirée, les licences et les sources de `deny.toml`), passe Clippy, les tests des scripts Python et ceux de VYRON (certains pilotent la fenêtre : clics, touches, frappe), puis construit VYRON et ses installateurs pour Linux, Windows et macOS.
+
+Dans VYRON, *Lancer une tâche…* liste aussi les contrôles du site et des scripts (`.vyron/tasks.toml`).
 
 `scripts/mesures.sh chemin/vers/vyron` mesure le processeur, la mémoire et le temps des images sur des fichiers de test ; `scripts/mesures-site.py` refait les chiffres de la page Performances du site (`site/mesures.json`), que la CI remplace par ceux de chaque version construite ; `scripts/chiffres.sh > docs/chiffres.md` recompte les commits, les crates, les lignes et les tests.
 
@@ -71,6 +73,7 @@ Le site est écrit en [Rythme](https://github.com/maxlestage/Rythme) avec [Facil
 curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh
 rythme install facile
 facile serve site        # http://localhost:3000
+facile check site
 facile test site
 scripts/export-pages.sh  # export statique dans dist/
 ```

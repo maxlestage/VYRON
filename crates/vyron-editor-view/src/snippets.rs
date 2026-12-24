@@ -182,6 +182,13 @@ pub const BUILTIN: &[(&str, &str, &str, &str)] = &[
         "if __name__ == \"__main__\":\n\t${0:main()}",
         "main",
     ),
+    // pytest and `unittest` both run it.
+    (
+        "python",
+        "test",
+        "class Test${1:Name}(unittest.TestCase):\n\tdef test_${2:it_works}(self):\n\t\tself.assertEqual(${3:1 + 1}, ${0:2})",
+        "test",
+    ),
     (
         "python",
         "try",
@@ -685,6 +692,8 @@ mod tests {
         for (language, wanted) in [
             (Language::Rust, &["fn", "match", "test"][..]),
             (Language::Rythme, &["fn", "for", "match", "type", "test"]),
+            (Language::Go, &["func", "test"]),
+            (Language::Python, &["def", "main", "test"]),
         ] {
             let scope = scopes(language, None)[0];
             for prefix in wanted {

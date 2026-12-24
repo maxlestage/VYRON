@@ -393,6 +393,7 @@ pub(crate) fn badge(language: Language) -> &'static str {
         Language::Vue => "VU",
         Language::Svelte => "SV",
         Language::Astro => "AS",
+        Language::GoMod => "MOD",
         Language::PlainText => "··",
     }
 }

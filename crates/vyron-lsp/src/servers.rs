@@ -191,6 +191,7 @@ pub fn language_id(language: Language) -> &'static str {
         Language::Vue => "vue",
         Language::Svelte => "svelte",
         Language::Astro => "astro",
+        Language::GoMod => "go.mod",
         Language::PlainText => "plaintext",
     }
 }
@@ -272,6 +273,20 @@ pub fn root_for(file: &Path, server: &Server, top: Option<&Path>) -> PathBuf {
     }
     top.map(Path::to_path_buf)
         .unwrap_or_else(|| dir.to_path_buf())
+}
+
+/// The same for a file: gopls does not read `go.work` as a `go.mod`.
+pub fn document_id(language: Language, file: &Path) -> &'static str {
+    match language {
+        Language::GoMod
+            if file
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("work")) =>
+        {
+            "go.work"
+        }
+        _ => language_id(language),
+    }
 }
 
 #[cfg(test)]
@@ -358,6 +373,11 @@ mod tests {
         assert_eq!(for_language(Language::Python).len(), 3);
         assert!(for_language(Language::PlainText).is_empty());
         assert_eq!(language_id(Language::Shell), "shellscript");
+        // gopls does not read one as the other.
+        let id = |file: &str| document_id(Language::from_path(Path::new(file)), Path::new(file));
+        assert_eq!(id("shop/go.mod"), "go.mod");
+        assert_eq!(id("shop/go.work"), "go.work");
+        assert_eq!(id("shop/main.go"), "go");
         assert!(
             for_language(Language::Rust)[0]
                 .install

@@ -1,7 +1,7 @@
 //! Code lenses: what the language server offers at the end of the line of
 //! a function — run it, its tests, its references, its implementations.
 //! They are asked when the typing pauses, for the document shown; a click
-//! does what they say. Python and Go have those of VYRON too
+//! does what they say. Rust, Rythme, Go and Python have those of VYRON too
 //! ([`vyron_editor_view::runnable`]).
 
 use crate::workbench::Workbench;
@@ -13,19 +13,24 @@ use vyron_editor_view::runnable::{self, Runnable};
 use vyron_lsp::proto::{CodeLens, LensCommand};
 
 /// The lenses that VYRON finds by itself in a document; none in a language
-/// whose server offers them.
+/// it does not read.
 pub(crate) fn own_lenses(doc: &Document, t: &'static vyron_core::Strings) -> Option<Vec<CodeLens>> {
     let path = doc.path.as_deref()?;
     if !runnable::reads(doc.language) {
         return None;
     }
     let found = runnable::found(doc.language, path, &doc.buffer.text());
-    Some(runnable::lenses(found, |runs| match runs {
-        Runnable::Program => t.lens_run,
-        Runnable::Test(_) => t.lens_run_test,
-        Runnable::Tests(_) => t.lens_run_tests,
-        Runnable::Benchmark(_) => t.lens_run_benchmark,
-    }))
+    Some(runnable::lenses(
+        doc.language,
+        path,
+        found,
+        |runs| match runs {
+            Runnable::Program => t.lens_run,
+            Runnable::Test(_) => t.lens_run_test,
+            Runnable::Tests(_) => t.lens_run_tests,
+            Runnable::Benchmark(_) => t.lens_run_benchmark,
+        },
+    ))
 }
 
 /// Where a program is when the terminal would not find it: the folders its

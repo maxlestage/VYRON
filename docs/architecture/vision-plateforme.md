@@ -200,7 +200,7 @@ Il peut s'appuyer sur des outils externes, en gardant ses propres contrats Rust.
 | Gestion des toolchains (compilateurs et leurs versions) | Rien | Seuls les serveurs de langage s'installent (`vyron-lsp`) |
 | Compilation incrémentale, builds parallèles, profils Debug et Release | En partie | Ce que font Cargo, npm ou Go ; VYRON n'ajoute que le choix du profil, pour Rust |
 | Tests unitaires, d'intégration et de bout en bout | En partie | Test Radar : Cargo, pytest, Go, Jest, Vitest, Rythme, Facile, avec historique ; rien pour les tests de bout en bout |
-| Débogage | En partie | Rust, C, C++, Python, Rythme : `vyron-dap` |
+| Débogage | En partie | Rust, C, C++, Python, Go et Rythme : `vyron-dap` ; les tests aussi pour Rust, Python et Go |
 | Profiling processeur et mémoire | En partie | Performance Observatory mesure un programme entier, sans dire quelle fonction coûte |
 | Performances, comparaison entre builds, régressions | En partie | Comparé à l'essai précédent, oublié à la fermeture |
 | Gestion des artefacts | Rien | — |
@@ -234,7 +234,7 @@ Trois catégories sont visées : extensions **UI** (panneaux, outils, thèmes), 
 |---|---|---|
 | Gestion des versions | En partie | Changelog Writer propose le numéro et écrit les notes |
 | SBOM (la liste des composants d'un logiciel) | En partie | Export de `vyron-deps`, limité aux dépendances déclarées |
-| Vérification des dépendances | En partie | Versions et failles connues pour Cargo, npm, PyPI et Go |
+| Vérification des dépendances | En partie | Versions et failles connues pour Cargo, npm, PyPI et Go ; les paquets de Rythme sont listés, sans contrôle : aucune base publique ne connaît leurs failles |
 | Signatures | En partie | Pour les mises à jour de VYRON seulement (`vyron-update`) |
 | Artefacts, provenance, releases, publication, déploiements et leur historique, retour en arrière | Rien | — |
 

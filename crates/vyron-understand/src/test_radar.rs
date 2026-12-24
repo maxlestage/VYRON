@@ -90,7 +90,7 @@ impl Run {
 pub enum Kind {
     /// `cargo test`.
     Cargo,
-    /// `pytest`.
+    /// `pytest`, or the `unittest` that comes with Python.
     Pytest,
     /// `go test`.
     Go,
@@ -151,12 +151,15 @@ pub fn suggest(root: &Path) -> Vec<Suggestion> {
         });
     }
     if python::is_tested(root) {
+        let words = match python::tests_of(root) {
+            (python::Tests::Pytest, _) => "-m pytest -v --durations=0".to_owned(),
+            (python::Tests::Unittest, dir) => {
+                python::unittest_words(root, dir, None, None).join(" ")
+            }
+        };
         out.push(Suggestion {
             kind: Kind::Pytest,
-            command: format!(
-                "{} -m pytest -v --durations=0",
-                python::command_for(root, root)
-            ),
+            command: format!("{} {words}", python::command_for(root, root)),
         });
     }
     out
@@ -169,7 +172,33 @@ static CARGO_RUNNING: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 static CARGO_TEST: LazyLock<Regex> =
-    LazyLock::new(|| crate::pattern::fixed(r"^test (\S+)(?: - [^.]*)? \.\.\. (ok|FAILED|ignored)"));
+    LazyLock::new(|| crate::pattern::fixed(r"^test (\S+)( - .+?)? \.\.\. (ok|FAILED|ignored)"));
+// An example of the documentation: `src/lib.rs - cart::add (line 5)`, or
+// `src/lib.rs - (line 5)` for that of the file itself.
+static CARGO_DOC: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"^(\S+) - (?:(.+) )?\(line (\d+)\)"));
+// `error[E0308]: mismatched types`, whose lines go on until an empty one.
+static CARGO_ERROR: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"^error(?:\[E\d+\])?: "));
+static CARGO_BROKEN: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"^error: could not compile `([^`]+)`"));
+// `test_a (test_cart.Basket.test_a) ... ok`. Python wrote the class alone
+// before its version 3.11; a test that says what it does has it on a line of
+// its own, before the result.
+static UNITTEST: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"^(\w+) \(([\w.]+)\)(.*)$"));
+static UNITTEST_END: LazyLock<Regex> = LazyLock::new(|| {
+    crate::pattern::fixed(
+        r"(?:^|\.\.\. ?)(ok|FAIL|ERROR|skipped .*|expected failure|unexpected success)$",
+    )
+});
+static UNITTEST_WHY: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"^(?:FAIL|ERROR): (\w+) \(([\w.]+)\)"));
+static UNITTEST_COMMAND: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"\s-m\s+unittest\b([^;&|]*)"));
+// The folder a command goes into before it runs the tests.
+static ELSEWHERE: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r#"^cd (?:"([^"]+)"|'([^']+)'|([^\s"'&]+)) && "#));
 static PYTEST: LazyLock<Regex> = LazyLock::new(|| {
     crate::pattern::fixed(r"^(\S+?)::(.+?) (PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)\b")
 });
@@ -238,6 +267,8 @@ static RYTHME_NAMED: LazyLock<Regex> = LazyLock::new(|| {
 /// Reads the output of a test command, line after line.
 #[derive(Debug, Default)]
 pub struct Reader {
+    /// The folder the tests run in.
+    root: PathBuf,
     /// Whether `rythme test` or `facile test` writes it: other tools draw
     /// the same marks with another meaning.
     rythme: Option<Rythme>,
@@ -259,6 +290,14 @@ pub struct Reader {
     go_broken: HashMap<String, String>,
     /// The one it speaks of.
     go_package: Option<String>,
+    /// What the compiler of Rust said, for the package it names after.
+    cargo_said: String,
+    /// Whether it speaks of an error.
+    cargo_error: bool,
+    /// Where the modules of `python -m unittest` are, when it runs.
+    unittest: Option<PathBuf>,
+    /// Its test whose result comes on a later line.
+    unittest_test: Option<(String, String)>,
     /// The last lines, in case no test is found.
     tail: Vec<String>,
 }
@@ -315,6 +354,8 @@ pub fn has_rythme_tests(path: &Path) -> bool {
 enum Section {
     Cargo,
     Pytest,
+    /// Whether its header is over: a line of dashes ends it.
+    Unittest(bool),
     /// Whether everything goes with the failure until the next result: a
     /// panic, or what an example printed, is not indented.
     Go(bool),
@@ -330,6 +371,26 @@ impl Reader {
     /// A reader for the output of `command`, run in `root`.
     pub fn of(command: &str, root: &Path) -> Reader {
         let mut reader = Reader::default();
+        if let Some(c) = UNITTEST_COMMAND.captures(command) {
+            // `-t` names the folder of the packages, else `-s` that of the
+            // tests: a module is a file from there.
+            let words: Vec<&str> = c[1]
+                .split_whitespace()
+                .map(|w| w.trim_matches(['"', '\'']))
+                .collect();
+            let after = |option| {
+                let at = words.iter().position(|w| *w == option)?;
+                words.get(at + 1).filter(|folder| **folder != ".")
+            };
+            let folder = match words.contains(&"-t") {
+                true => after("-t"),
+                false => after("-s"),
+            };
+            let folder = folder.map_or_else(PathBuf::new, PathBuf::from);
+            reader.root = folder_of(command, root);
+            reader.unittest = Some(folder);
+            return reader;
+        }
         let Some(c) = RYTHME_COMMAND.captures(command) else {
             return reader;
         };
@@ -399,6 +460,12 @@ impl Reader {
                         || line.starts_with("test result:")
                 }
                 Section::Pytest => PYTEST_HEADER.is_match(line) || line.starts_with("===="),
+                Section::Unittest(true) => line.starts_with("====") || line.starts_with("-----"),
+                Section::Unittest(false) if line.starts_with("-----") => {
+                    self.collecting = Some((i, Section::Unittest(true)));
+                    return;
+                }
+                Section::Unittest(false) => line.starts_with("===="),
                 Section::Go(all) => {
                     if line == "got:" || line.starts_with("panic: ") {
                         self.collecting = Some((i, Section::Go(true)));
@@ -435,8 +502,18 @@ impl Reader {
             self.rythme_line(line);
             return;
         }
+        if self.unittest.is_some() {
+            self.unittest_line(line);
+            return;
+        }
+        if self.cargo_line(line) {
+            return;
+        }
         if let Some(c) = CARGO_RUNNING.captures(line) {
             self.suite = c[2].to_owned();
+            // It is built: what was said was not of the compiler.
+            self.cargo_error = false;
+            self.cargo_said.clear();
             return;
         }
         if let Some(rest) = line.trim_start().strip_prefix("Doc-tests ") {
@@ -444,23 +521,33 @@ impl Reader {
             return;
         }
         if let Some(c) = CARGO_TEST.captures(line) {
-            let outcome = match &c[2] {
+            let outcome = match &c[3] {
                 "ok" => Outcome::Passed,
                 "FAILED" => Outcome::Failed,
                 _ => Outcome::Skipped,
             };
-            self.push(self.suite.clone(), c[1].to_owned(), outcome, None);
+            // The line tells two examples apart until they are all known
+            // (see `name_examples`).
+            let rest = c.get(2).map(|m| m.as_str()).unwrap_or_default();
+            let name = match rest.rfind("(line ") {
+                Some(at) => {
+                    let end = rest[at..].find(')').map_or(rest.len(), |end| at + end + 1);
+                    format!("{}{}", &c[1], &rest[..end])
+                }
+                None => c[1].to_owned(),
+            };
+            self.push(self.suite.clone(), name, outcome, None);
             return;
         }
         if let Some(name) = line
             .strip_prefix("---- ")
             .and_then(|l| l.strip_suffix(" stdout ----"))
         {
-            let name = name.split(" - ").next().unwrap_or(name);
+            let short = name.split(" - ").next().unwrap_or(name);
             if let Some(i) = self
                 .results
                 .iter()
-                .rposition(|r| r.name == name && r.outcome == Outcome::Failed)
+                .rposition(|r| (r.name == name || r.name == short) && r.outcome == Outcome::Failed)
             {
                 self.collecting = Some((i, Section::Cargo));
             }
@@ -506,6 +593,119 @@ impl Reader {
             return;
         }
         self.go_line(line);
+    }
+
+    /// What the compiler of Rust says of a package that does not build: it
+    /// is one failure, with its errors, as none of its tests ran. Returns
+    /// whether the line can say nothing else: one that only starts with
+    /// `error: ` may be written by a test, in any language.
+    fn cargo_line(&mut self, line: &str) -> bool {
+        if self.go_test.is_none()
+            && let Some(c) = CARGO_BROKEN.captures(line)
+        {
+            self.cargo_error = false;
+            let said = std::mem::take(&mut self.cargo_said);
+            // Said again for its tests, once for its library.
+            if !self
+                .results
+                .iter()
+                .any(|r| r.suite == c[1] && r.name == c[1])
+            {
+                self.push(c[1].to_owned(), c[1].to_owned(), Outcome::Failed, None);
+            }
+            if let Some(r) = self
+                .results
+                .iter_mut()
+                .find(|r| r.suite == c[1] && r.name == c[1])
+            {
+                r.message.push_str(&said);
+            }
+            return true;
+        }
+        if CARGO_ERROR.is_match(line) {
+            self.cargo_error = true;
+        }
+        if self.cargo_error {
+            keep(&mut self.cargo_said, line);
+            self.cargo_error = !line.is_empty();
+        }
+        false
+    }
+
+    /// The file and the name, as pytest gives them, of a test of `unittest`:
+    /// `test_a (test_cart.Basket.test_a)` is `Basket::test_a` in
+    /// `tests/test_cart.py`.
+    fn unittest_name(&self, test: &str, place: &str) -> (String, String) {
+        let slashed = |path: &Path| path.to_string_lossy().replace('\\', "/");
+        let folder = self.unittest.clone().unwrap_or_default();
+        // A file that does not even load, or that has no test left.
+        let whole = match place.strip_prefix("unittest.loader.") {
+            Some(_) => test.to_owned(),
+            None => place.to_owned(),
+        };
+        let parts: Vec<&str> = whole.split('.').collect();
+        for end in (1..=parts.len()).rev() {
+            let file = folder.join(parts[..end].join("/")).with_extension("py");
+            if !self.root.join(&file).is_file() {
+                continue;
+            }
+            let file = slashed(&file);
+            let mut name = parts[end..].to_vec();
+            if name.is_empty() {
+                return (file.clone(), file);
+            }
+            if name.last() != Some(&test) {
+                name.push(test);
+            }
+            return (file, name.join("::"));
+        }
+        let name = if place.ends_with(&format!(".{test}")) {
+            place.to_owned()
+        } else {
+            format!("{place}.{test}")
+        };
+        (slashed(&folder), name)
+    }
+
+    /// A line of `python -m unittest -v`.
+    fn unittest_line(&mut self, line: &str) {
+        if let Some(c) = UNITTEST_WHY.captures(line) {
+            // What several share (`setUpClass`) and each case of a test
+            // (`test_a (…) (i=1)`) come here without a result before.
+            let (suite, name) = self.unittest_name(&c[1], &c[2]);
+            self.unittest_test = None;
+            let i = self.unittest_result(suite, name, Outcome::Failed);
+            self.collecting = Some((i, Section::Unittest(false)));
+            return;
+        }
+        let mut rest = line;
+        if let Some(c) = UNITTEST.captures(line) {
+            self.unittest_test = Some(self.unittest_name(&c[1], &c[2]));
+            rest = c.get(3).map_or("", |m| m.as_str());
+        }
+        if let Some(c) = UNITTEST_END.captures(rest)
+            && let Some((suite, name)) = self.unittest_test.take()
+        {
+            let outcome = match &c[1] {
+                "ok" | "expected failure" => Outcome::Passed,
+                "FAIL" | "ERROR" | "unexpected success" => Outcome::Failed,
+                _ => Outcome::Skipped,
+            };
+            self.unittest_result(suite, name, outcome);
+        }
+    }
+
+    /// The result of a test of `unittest`, which may come again with why.
+    fn unittest_result(&mut self, suite: String, name: String, outcome: Outcome) -> usize {
+        let known = |r: &TestResult| r.suite == suite && r.name == name;
+        if let Some(i) = self.results.iter().position(known) {
+            if outcome == Outcome::Failed {
+                self.results[i].outcome = outcome;
+            }
+            return i;
+        }
+        self.push(suite, name, outcome, None);
+        self.results.len() - 1
     }
 
     /// The test of a header of pytest over a failure: `test_a`,
@@ -681,6 +881,7 @@ impl Reader {
 
     /// The tests found, and the end of the output if there were none.
     pub fn finish(mut self) -> (Vec<TestResult>, String) {
+        name_examples(&mut self.results);
         for r in &mut self.results {
             if let Some(said) = self.go_broken.remove(&r.suite)
                 && r.name == r.suite
@@ -709,6 +910,76 @@ fn keep(said: &mut String, line: &str) {
     if said.len() < MOST_MESSAGE {
         said.push_str(line);
         said.push('\n');
+    }
+}
+
+/// The examples of the documentation are named after what they are about,
+/// and their rank when it has several: the line that Cargo gives moves with
+/// each change above it, and the test would seem to be another one.
+fn name_examples(results: &mut [TestResult]) {
+    let mut found: HashMap<(String, String), Vec<(usize, usize)>> = HashMap::new();
+    for (i, r) in results.iter().enumerate() {
+        if let Some(c) = CARGO_DOC.captures(&r.name) {
+            let file = c[1].replace('\\', "/");
+            let name = match c.get(2) {
+                Some(item) => format!("{file} - {}", item.as_str()),
+                None => file,
+            };
+            let line = c[3].parse().unwrap_or(0);
+            found
+                .entry((r.suite.clone(), name))
+                .or_default()
+                .push((line, i));
+        }
+    }
+    for ((_, name), mut lines) in found {
+        lines.sort_unstable();
+        for (rank, (_, i)) in lines.into_iter().enumerate() {
+            results[i].name = match rank {
+                0 => name.clone(),
+                _ => format!("{name} ({})", rank + 1),
+            };
+        }
+    }
+}
+
+/// The folder a command runs its tests in: `cd site && …` goes there first.
+fn folder_of(command: &str, root: &Path) -> PathBuf {
+    let c = ELSEWHERE.captures(command);
+    let folder = c.as_ref().and_then(|c| c.iter().skip(1).flatten().next());
+    folder.map_or_else(|| root.to_path_buf(), |folder| root.join(folder.as_str()))
+}
+
+/// Tests that ran in a folder of the project name their files from there:
+/// they are given from the root, so that a click or the agent finds them.
+fn place_from(results: &mut [TestResult], command: &str, root: &Path) {
+    let folder = folder_of(command, root);
+    let Ok(inside) = folder.strip_prefix(root) else {
+        return;
+    };
+    if inside.as_os_str().is_empty() {
+        return;
+    }
+    let inside = inside.to_string_lossy().replace('\\', "/");
+    let there = |file: &str| !root.join(file).is_file() && folder.join(file).is_file();
+    for r in results {
+        let same = r.name == r.suite;
+        if there(&r.suite) {
+            r.suite = format!("{inside}/{}", r.suite);
+            if same {
+                r.name = r.suite.clone();
+            }
+        }
+        if r.outcome == Outcome::Failed {
+            let whole = PLACE.replace_all(&r.message, |c: &regex::Captures| {
+                if there(&c[1]) {
+                    format!("{inside}/{}:{}", &c[1], &c[2])
+                } else {
+                    c[0].to_owned()
+                }
+            });
+            r.message = whole.into_owned();
+        }
     }
 }
 
@@ -984,6 +1255,7 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
     done.took_ms = start.elapsed().as_millis() as u64;
     let (mut results, tail) = reader.finish();
     place_in_go(&mut results, root);
+    place_from(&mut results, command, root);
     if let Ok(text) = std::fs::read_to_string(&json) {
         results.extend(read_js(&text, root));
         let _ = std::fs::remove_file(&json);
@@ -1206,11 +1478,16 @@ static PLACE: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
+// `  File "/home/nora/shop/tests/test_cart.py", line 13, in test_ab`.
+static PYTHON_PLACE: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r#"File "([^"]+\.pyi?)", line (\d+)"#));
+
 /// The places a failure points at, `(file, line from 1)`, those of the
 /// project first; once each.
 pub fn places(message: &str, root: &Path) -> Vec<(PathBuf, usize)> {
     let mut out: Vec<(PathBuf, usize)> = Vec::new();
-    for c in PLACE.captures_iter(message) {
+    let found = PLACE.captures_iter(message);
+    for c in found.chain(PYTHON_PLACE.captures_iter(message)) {
         let raw = c[1].trim_start_matches("./");
         let path = Path::new(raw);
         // On Windows the root may start with `\\?\`, which no program writes.
@@ -1234,6 +1511,43 @@ pub fn places(message: &str, root: &Path) -> Vec<(PathBuf, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Go and pytest write no empty line after what a test prints.
+    #[test]
+    fn a_line_that_starts_with_error_hides_no_result() {
+        let read = |lines: &str| {
+            let mut reader = Reader::default();
+            lines.lines().for_each(|l| reader.line(l));
+            reader.finish().0
+        };
+        let all = |results: &[TestResult]| -> Vec<String> {
+            let one = |r: &TestResult| format!("{} {} {:?}", r.suite, r.name, r.outcome);
+            results.iter().map(one).collect()
+        };
+        let go = read(
+            "=== RUN   TestA\nerror: the shop is closed\n--- PASS: TestA (0.00s)\n\
+             === RUN   TestB\nerror: the till is empty\n    a_test.go:14: bad\n\
+             --- FAIL: TestB (0.00s)\nFAIL\nFAIL\texample.com/shop\t0.002s\n",
+        );
+        let wanted = [
+            "example.com/shop TestA Passed",
+            "example.com/shop TestB Failed",
+        ];
+        assert_eq!(all(&go), wanted);
+        assert_eq!(
+            go[1].message,
+            "error: the till is empty\n    a_test.go:14: bad"
+        );
+        let python = read("error: first\na.py::test_a PASSED\na.py::test_b FAILED\n");
+        assert_eq!(all(&python), ["a.py test_a Passed", "a.py test_b Failed"]);
+        let rust = read(
+            "     Running tests/buy.rs (target/debug/deps/buy-0123456789abcdef)\n\
+             test a ... FAILED\nerror: test failed, to rerun pass `--test buy`\n\
+             \x20    Running tests/sell.rs (target/debug/deps/sell-0123456789abcdef)\n\
+             test b ... ok\n",
+        );
+        assert_eq!(all(&rust), ["buy a Failed", "sell b Passed"]);
+    }
 
     fn read(text: &str) -> Vec<TestResult> {
         let mut r = Reader::default();
@@ -1278,7 +1592,154 @@ mod tests {
         assert!(!out[2].message.contains("failures:"));
         assert_eq!(out[3].suite, "workbench");
         assert_eq!(out[4].suite, "vyron_core (doc)");
-        assert_eq!(out[4].name, "src/lib.rs");
+        assert_eq!(out[4].name, "src/lib.rs - add");
+    }
+
+    #[test]
+    fn each_example_of_the_documentation_of_rust_has_its_name() {
+        // They end in any order, and the lines move from a run to the next.
+        let out = read(
+            "   Doc-tests shop\n\
+             test src/cart.rs - cart::Cart<T>::add (line 32) ... FAILED\n\
+             test src/cart.rs - cart::Cart<T>::add (line 12) - compile ... ok\n\
+             test src\\lib.rs - (line 3) ... ok\n\
+             test src/lib.rs - total (line 9) ... ignored\n\
+             \n\
+             ---- src/cart.rs - cart::Cart<T>::add (line 32) stdout ----\n\
+             Test executable failed (exit status: 101).\n\
+             \n\
+             failures:\n",
+        );
+        let names: Vec<&str> = out.iter().map(|r| r.name.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "src/cart.rs - cart::Cart<T>::add (2)",
+                "src/cart.rs - cart::Cart<T>::add",
+                "src/lib.rs",
+                "src/lib.rs - total",
+            ]
+        );
+        assert!(out[0].message.contains("exit status: 101"), "{out:?}");
+        // One that must panic keeps its name.
+        let out = read("test tests::no - should panic ... ok\n");
+        assert_eq!(out[0].name, "tests::no");
+    }
+
+    #[test]
+    fn a_package_of_rust_that_does_not_build_is_one_failure() {
+        let out = read(
+            "   Compiling shop v0.1.0 (/home/nora/shop)\n\
+             warning: unused variable: `x`\n\
+             \x20--> src/other.rs:1:1\n\
+             \n\
+             error[E0308]: mismatched types\n\
+             \x20 --> src/cart.rs:14:13\n\
+             \x20  |\n\
+             note: function defined here\n\
+             \n\
+             For more information about this error, try `rustc --explain E0308`.\n\
+             error: could not compile `shop` (lib) due to 1 previous error\n\
+             warning: build failed, waiting for other jobs to finish...\n\
+             error: could not compile `shop` (lib test) due to 1 previous error\n",
+        );
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert_eq!((&*out[0].suite, &*out[0].name), ("shop", "shop"));
+        assert_eq!(out[0].outcome, Outcome::Failed);
+        assert!(
+            out[0]
+                .message
+                .starts_with("error[E0308]: mismatched types\n  --> src/cart.rs:14:13")
+        );
+        assert!(!out[0].message.contains("other.rs"), "{out:?}");
+        assert!(!out[0].message.contains("For more"), "{out:?}");
+    }
+
+    #[test]
+    fn reads_unittest() {
+        let dir = std::env::temp_dir().join(format!("vyron-unittest-read-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("shop/tests")).unwrap();
+        for file in ["test_cart.py", "test_broken.py"] {
+            std::fs::write(dir.join("shop/tests").join(file), "").unwrap();
+        }
+        let text = "\
+test_broken (unittest.loader._FailedTest.test_broken) ... ERROR
+test_a (test_cart.Basket.test_a) ... said
+ok
+test_ab (test_cart.Basket.test_ab)
+What it says. ... FAIL
+test_old (test_cart.Basket) ... ok
+test_known (test_cart.Basket.test_known) ... expected failure
+test_skip (test_cart.Basket.test_skip) ... skipped 'later'
+test_sub (test_cart.Basket.test_sub) ... \n  test_sub (test_cart.Basket.test_sub) (i=1) ... FAIL
+setUpClass (test_cart.Other) ... ERROR
+
+======================================================================
+ERROR: test_broken (unittest.loader._FailedTest.test_broken)
+----------------------------------------------------------------------
+ImportError: Failed to import test module: test_broken
+
+======================================================================
+FAIL: test_ab (test_cart.Basket.test_ab)
+What it says.
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File \"/home/nora/shop/tests/test_cart.py\", line 13, in test_ab
+AssertionError: 1 != 2
+
+======================================================================
+FAIL: test_sub (test_cart.Basket.test_sub) (i=1)
+----------------------------------------------------------------------
+AssertionError: 1 != 0
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.001s
+";
+        let read = |command: &str, root: &Path| {
+            let mut reader = Reader::of(command, root);
+            text.lines().for_each(|l| reader.line(l));
+            let mut results = reader.finish().0;
+            place_from(&mut results, command, root);
+            results
+        };
+        let from_top = read("python3 -m unittest discover -v -s shop/tests", &dir);
+        let inside = read("cd shop && python3 -m unittest discover -v -s tests", &dir);
+        assert_eq!(from_top, inside, "the same names from the root");
+        let shown: Vec<(&str, Outcome)> = from_top.iter().map(|r| (&*r.name, r.outcome)).collect();
+        use Outcome::{Failed, Passed, Skipped};
+        assert_eq!(
+            shown,
+            [
+                ("shop/tests/test_broken.py", Failed),
+                ("Basket::test_a", Passed),
+                ("Basket::test_ab", Failed),
+                ("Basket::test_old", Passed),
+                ("Basket::test_known", Passed),
+                ("Basket::test_skip", Skipped),
+                ("Basket::test_sub", Failed),
+                ("Other::setUpClass", Failed),
+            ]
+        );
+        assert!(
+            from_top[1..]
+                .iter()
+                .all(|r| r.suite == "shop/tests/test_cart.py")
+        );
+        assert!(
+            from_top[0].message.contains("Failed to import"),
+            "{from_top:?}"
+        );
+        assert!(
+            from_top[2].message.ends_with("AssertionError: 1 != 2"),
+            "{from_top:?}"
+        );
+        assert!(!from_top[6].message.contains("Ran 7"), "{from_top:?}");
+        // Python writes its places its own way.
+        let file = dir.join("shop/tests/test_cart.py");
+        let message = format!("  File \"{}\", line 13, in test_ab", file.display());
+        let place = (PathBuf::from("shop/tests/test_cart.py"), 13);
+        assert_eq!(places(&message, &dir), [place]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

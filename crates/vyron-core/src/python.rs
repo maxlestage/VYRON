@@ -103,6 +103,261 @@ pub fn is_tested(root: &Path) -> bool {
         })
 }
 
+/// Whether the settings in `dir` say how its tests run.
+fn sets_tests(dir: &Path) -> bool {
+    let says = |file: &str, table: &str| {
+        std::fs::read_to_string(dir.join(file)).is_ok_and(|text| text.contains(table))
+    };
+    says("pytest.ini", "")
+        || says(".pytest.ini", "")
+        || says("pyproject.toml", "[tool.pytest")
+        || says("setup.cfg", "[tool:pytest]")
+        || says("tox.ini", "[pytest]")
+}
+
+/// Whether there is a file of tests somewhere in `dir`, the nearest folders
+/// looked at first; those of installed packages are not.
+fn holds_tests(dir: &Path) -> bool {
+    let mut folders = std::collections::VecDeque::from([dir.to_path_buf()]);
+    let mut left = MOST_ENTRIES;
+    while let Some(folder) = folders.pop_front() {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            if left == 0 {
+                return false;
+            }
+            left -= 1;
+            let path = entry.path();
+            // Not through a link, which may lead back above.
+            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                if is_test_file(&path) {
+                    return true;
+                }
+                continue;
+            }
+            let name = entry.file_name();
+            let hidden = name.as_encoded_bytes().starts_with(b".");
+            if !hidden && name != "node_modules" && !path.join("pyvenv.cfg").is_file() {
+                folders.push_back(path);
+            }
+        }
+    }
+    false
+}
+
+/// How many files and folders are looked at to know whether a folder has
+/// tests.
+const MOST_ENTRIES: usize = 4000;
+
+/// The folder (from `top`, empty for `top` itself) from which the tests of
+/// the file `rel` run: the nearest one that has settings, and tests or what
+/// says how they run: a package may be tested from above. Else the first one
+/// from `top` that has tests, as `tests` alone is a part of a project.
+pub fn tests_folder<'a>(top: &Path, rel: &'a Path) -> Option<&'a Path> {
+    let above = || rel.ancestors().skip(1);
+    let own = |dir: &&Path| {
+        let dir = top.join(dir);
+        let named = ["pyproject.toml", "setup.cfg", "tox.ini"];
+        sets_tests(&dir) || named.iter().any(|f| dir.join(f).is_file()) && holds_tests(&dir)
+    };
+    above()
+        .find(own)
+        .or_else(|| above().filter(|dir| is_tested(&top.join(dir))).last())
+}
+
+/// The folder from which a file of tests runs: that of its project, which
+/// may be inside `top`, the folder open; `top` when nothing says it.
+pub fn tests_run_in(file: &Path, top: &Path) -> PathBuf {
+    let inside = |dir: &&Path| {
+        let names = || dir.components().map(|c| c.as_os_str());
+        dir.parent().is_some() && !names().any(|n| n == "tests" || n == "test")
+    };
+    let rel = file.strip_prefix(top).ok();
+    rel.and_then(|rel| tests_folder(top, rel))
+        .filter(inside)
+        .map_or_else(|| top.to_path_buf(), |dir| top.join(dir))
+}
+
+/// What runs the tests of a project in Python.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tests {
+    /// pytest, a package to install.
+    Pytest,
+    /// `unittest`, which comes with Python.
+    Unittest,
+}
+
+/// Whether the name of a file is one that pytest and `unittest` look into.
+pub fn is_test_file(file: &Path) -> bool {
+    file.extension().is_some_and(|e| e == "py")
+        && file
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.starts_with("test_") || s.ends_with("_test"))
+}
+
+/// Whether a text has tests: a script may be named as if it had.
+pub fn has_tests(text: &str) -> bool {
+    text.lines().any(|line| {
+        let line = line.trim_start();
+        line.starts_with("def test") || line.starts_with("async def test")
+    })
+}
+
+/// Whether the tests of a text are all of `unittest`: a class of cases, and
+/// no test that only pytest reads.
+pub fn of_unittest(text: &str) -> bool {
+    let code = |line: &str| line.split('#').next().unwrap_or_default().to_owned();
+    let mut cases = false;
+    for line in text.lines().map(code) {
+        let head = line.trim_start();
+        let import = head.starts_with("import ") || head.starts_with("from ");
+        let alone = line.starts_with("def test") || line.starts_with("async def test");
+        if alone || (import && line.contains("pytest")) {
+            return false;
+        }
+        cases |= line.starts_with("class ") && line.contains("TestCase");
+    }
+    cases
+}
+
+/// Whether a project says that it uses pytest: its settings, what it needs,
+/// or what is installed in its environment.
+fn says_pytest(root: &Path) -> bool {
+    let named = [
+        "pytest.ini",
+        ".pytest.ini",
+        "conftest.py",
+        "tests/conftest.py",
+    ];
+    let needs = [
+        "pyproject.toml",
+        "setup.cfg",
+        "setup.py",
+        "tox.ini",
+        "Pipfile",
+        "requirements.txt",
+        "requirements-dev.txt",
+        "requirements-test.txt",
+        "dev-requirements.txt",
+        "test-requirements.txt",
+    ];
+    named.iter().any(|file| root.join(file).is_file())
+        || needs.iter().any(|file| {
+            std::fs::read_to_string(root.join(file)).is_ok_and(|text| text.contains("pytest"))
+        })
+        || environment_for(root, root).is_some_and(|environment| {
+            // `Lib/site-packages` on Windows, `lib/python3.14/site-packages`
+            // elsewhere.
+            let has = |lib: &Path| lib.join("site-packages").join("pytest").is_dir();
+            has(&environment.join("Lib"))
+                || std::fs::read_dir(environment.join("lib"))
+                    .is_ok_and(|all| all.flatten().any(|e| has(&e.path())))
+        })
+}
+
+/// What runs the tests of one file, whose text is given, in the project of
+/// `root`. `unittest` only when nothing of the project says pytest and the
+/// file does not need it: it comes with Python, pytest may not be there.
+pub fn runner(root: &Path, text: &str) -> Tests {
+    if of_unittest(text) && !says_pytest(root) {
+        Tests::Unittest
+    } else {
+        Tests::Pytest
+    }
+}
+
+/// What runs all the tests of the project in `root`, and for `unittest` the
+/// folder they are in, from the root (empty for the root itself).
+pub fn tests_of(root: &Path) -> (Tests, &'static str) {
+    if says_pytest(root) {
+        return (Tests::Pytest, "");
+    }
+    for folder in ["tests", "test", ""] {
+        let mut found = false;
+        let mut only = true;
+        let mut left = MOST_TEST_FILES;
+        let deep = if folder.is_empty() { 0 } else { 4 };
+        each_test_file(&root.join(folder), deep, &mut left, &mut |file| {
+            found = true;
+            // `unittest` finds by itself only the names that start so.
+            only &= file
+                .file_name()
+                .is_some_and(|name| name.as_encoded_bytes().starts_with(b"test"))
+                && std::fs::read_to_string(file).is_ok_and(|text| of_unittest(&text));
+        });
+        if found {
+            let runner = if only { Tests::Unittest } else { Tests::Pytest };
+            return (runner, if only { folder } else { "" });
+        }
+    }
+    (Tests::Pytest, "")
+}
+
+/// How many files of tests are read to know what runs them.
+const MOST_TEST_FILES: usize = 200;
+
+fn each_test_file(dir: &Path, deep: usize, left: &mut usize, see: &mut dyn FnMut(&Path)) {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    for path in entries.map(|e| e.path()) {
+        if *left == 0 {
+            return;
+        }
+        if path.is_dir() {
+            // `unittest` goes in no other folder.
+            if deep > 0 && path.join("__init__.py").is_file() {
+                each_test_file(&path, deep - 1, left, see);
+            }
+        } else if is_test_file(&path) {
+            *left -= 1;
+            see(&path);
+        }
+    }
+}
+
+/// The words after Python that run tests with `unittest`, from the folder
+/// `top`: those of the folder `dir` (from `top`, empty for `top` itself), of
+/// one of its files, of one class or test of it (`TestCart::test_total`).
+/// The folder goes first where Python looks for modules, as the tests expect.
+pub fn unittest_words(
+    top: &Path,
+    dir: &str,
+    file: Option<&str>,
+    name: Option<&str>,
+) -> Vec<String> {
+    let start = if dir.is_empty() { "." } else { dir };
+    let mut words: Vec<String> = ["-m", "unittest", "discover", "-v", "-s", start]
+        .map(str::to_owned)
+        .into();
+    // Tests in a package are imported by its whole name: from the first
+    // folder above that is not one.
+    let mut above = Path::new(dir);
+    while !above.as_os_str().is_empty() && top.join(above).join("__init__.py").is_file() {
+        above = above.parent().unwrap_or(Path::new(""));
+    }
+    if above != Path::new(dir) {
+        let above = above.to_string_lossy().replace('\\', "/");
+        words.push("-t".into());
+        words.push(if above.is_empty() { ".".into() } else { above });
+    }
+    if let Some(file) = file {
+        words.extend(["-p".into(), file.into()]);
+    }
+    if let Some(name) = name {
+        // The whole name of a test ends so; a class holds several.
+        let end = if name
+            .split("::")
+            .last()
+            .is_some_and(|n| n.starts_with("test"))
+        {
+            ""
+        } else {
+            ".*"
+        };
+        words.extend(["-k".into(), format!("*.{}{end}", name.replace("::", "."))]);
+    }
+    words
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,6 +369,41 @@ mod tests {
         if works {
             std::fs::write(python_in(at), "").unwrap();
         }
+    }
+
+    #[test]
+    fn the_tests_of_a_file_run_from_the_folder_of_its_project() {
+        let top = std::env::temp_dir().join(format!("vyron-python-in-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        for (file, text) in [
+            ("tests/test_all.py", ""),
+            ("packages/a/pyproject.toml", "[project]\n"),
+            ("packages/a/.venv/test_no.py", ""),
+            ("packages/b/pyproject.toml", "[project]\n"),
+            ("packages/b/tests/unit/test_b.py", ""),
+            ("packages/c/pyproject.toml", "[tool.pytest.ini_options]\n"),
+            ("alone/tests/unit/conftest.py", ""),
+        ] {
+            let file = top.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        }
+        let from = |file: &str| tests_run_in(&top.join(file), &top);
+        assert_eq!(from("tests/test_all.py"), top);
+        // One that has settings and no test is tested from above.
+        assert_eq!(from("packages/a/cart.py"), top);
+        assert_eq!(
+            from("packages/b/tests/unit/test_b.py"),
+            top.join("packages/b")
+        );
+        // The settings may say where its tests are, by other names.
+        assert_eq!(from("packages/c/cart.py"), top.join("packages/c"));
+        // A folder of tests is a part of a project, not one.
+        std::fs::remove_dir_all(top.join("tests")).unwrap();
+        assert_eq!(from("alone/tests/unit/test_a.py"), top);
+        assert_eq!(from("test_a.py"), top);
+        assert_eq!(tests_run_in(Path::new("elsewhere/test_a.py"), &top), top);
+        std::fs::remove_dir_all(&top).unwrap();
     }
 
     #[test]
@@ -150,5 +440,71 @@ mod tests {
         std::fs::create_dir_all(&alone).unwrap();
         assert_eq!(environment_for(&alone, &top), None);
         std::fs::remove_dir_all(&outside).unwrap();
+    }
+
+    #[test]
+    fn unittest_runs_the_tests_of_a_project_that_does_not_say_pytest() {
+        let top = std::env::temp_dir().join(format!("vyron-unittest-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(top.join("tests")).unwrap();
+        let write = |file: &str, text: &str| std::fs::write(top.join(file), text).unwrap();
+        let cases =
+            "import unittest\n\nclass Basket(unittest.TestCase):\n    def test_a(self): pass\n";
+        // Nothing known: pytest, as before.
+        assert_eq!(tests_of(&top), (Tests::Pytest, ""));
+        write("tests/test_cart.py", cases);
+        write("pyproject.toml", "[project]\nname = \"shop\"\n");
+        assert_eq!(tests_of(&top), (Tests::Unittest, "tests"));
+        assert_eq!(runner(&top, cases), Tests::Unittest);
+        assert!(has_tests(cases) && !has_tests("test_count = 3\n"));
+        // A test that is not in a class of cases is only read by pytest.
+        assert_eq!(runner(&top, "def test_a():\n    pass\n"), Tests::Pytest);
+        let mixed = format!("import pytest\n{cases}");
+        assert_eq!(runner(&top, &mixed), Tests::Pytest);
+        write("tests/test_other.py", "def test_b():\n    pass\n");
+        assert_eq!(tests_of(&top), (Tests::Pytest, ""));
+        std::fs::remove_file(top.join("tests/test_other.py")).unwrap();
+        // The project says pytest: it runs those of `unittest` too.
+        write("requirements-dev.txt", "pytest>=8\n");
+        assert_eq!(tests_of(&top), (Tests::Pytest, ""));
+        assert_eq!(runner(&top, cases), Tests::Pytest);
+        std::fs::remove_file(top.join("requirements-dev.txt")).unwrap();
+        let packages = if cfg!(windows) {
+            ".venv/Lib/site-packages/pytest"
+        } else {
+            ".venv/lib/python3.14/site-packages/pytest"
+        };
+        std::fs::create_dir_all(top.join(packages)).unwrap();
+        write(".venv/pyvenv.cfg", "");
+        assert_eq!(runner(&top, cases), Tests::Pytest);
+        std::fs::remove_dir_all(&top).unwrap();
+    }
+
+    #[test]
+    fn unittest_is_told_where_to_look() {
+        let top = std::env::temp_dir().join(format!("vyron-discover-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        std::fs::create_dir_all(top.join("shop/tests")).unwrap();
+        let words = |dir, file, name| unittest_words(&top, dir, file, name).join(" ");
+        assert_eq!(words("", None, None), "-m unittest discover -v -s .");
+        assert_eq!(
+            words("shop/tests", Some("test_a.py"), Some("Basket::test_a")),
+            "-m unittest discover -v -s shop/tests -p test_a.py -k *.Basket.test_a"
+        );
+        assert_eq!(
+            words("shop/tests", Some("test_a.py"), Some("Basket")),
+            "-m unittest discover -v -s shop/tests -p test_a.py -k *.Basket.*"
+        );
+        std::fs::write(top.join("shop/tests/__init__.py"), "").unwrap();
+        assert_eq!(
+            words("shop/tests", None, None),
+            "-m unittest discover -v -s shop/tests -t shop"
+        );
+        std::fs::write(top.join("shop/__init__.py"), "").unwrap();
+        assert_eq!(
+            words("shop/tests", None, None),
+            "-m unittest discover -v -s shop/tests -t ."
+        );
+        std::fs::remove_dir_all(&top).unwrap();
     }
 }

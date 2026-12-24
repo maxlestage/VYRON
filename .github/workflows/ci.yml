@@ -193,7 +193,7 @@ jobs:
         run: |
           cargo clippy -p vyron-app --all-targets --features rehearsal --locked -- -D warnings
           cargo test -p vyron-app --features rehearsal --locked
-      - name: Real language servers and debuggers (clangd 22, pyright, rust-analyzer, gdb, debugpy, Delve, Rythme)
+      - name: Real language servers and debuggers (clangd 22, pyright, rust-analyzer, gopls, gdb, debugpy, Delve, Rythme)
         run: |
           curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -207,15 +207,17 @@ jobs:
           npm install -g pyright@1.1.414
           # The system refuses that pip adds to its own Python.
           python3 -m venv "$RUNNER_TEMP/debugpy"
-          "$RUNNER_TEMP/debugpy/bin/python" -m pip install -q debugpy==1.8.23
-          # Go and its debugger, each of a version given: Go is checked by its
-          # SHA-256, and checks Delve itself (sum.golang.org).
+          "$RUNNER_TEMP/debugpy/bin/python" -m pip install -q debugpy==1.8.23 pytest==9.2.0 ruff==0.17.8
+          # Go, its debugger and its language server, each of a version given: Go
+          # is checked by its SHA-256, and checks the others itself
+          # (sum.golang.org).
           mkdir "$RUNNER_TEMP/golang"
           curl -fsSL -o "$RUNNER_TEMP/go.tar.gz" https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
           echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  $RUNNER_TEMP/go.tar.gz" | sha256sum -c -
           tar xzf "$RUNNER_TEMP/go.tar.gz" -C "$RUNNER_TEMP/golang"
           GOBIN="$RUNNER_TEMP/golang" "$RUNNER_TEMP/golang/go/bin/go" install github.com/go-delve/delve/cmd/dlv@v1.28.0
-          "$RUNNER_TEMP/golang/go/bin/go" version && "$RUNNER_TEMP/golang/dlv" version
+          GOBIN="$RUNNER_TEMP/golang" "$RUNNER_TEMP/golang/go/bin/go" install golang.org/x/tools/gopls@v0.25.0
+          "$RUNNER_TEMP/golang/go/bin/go" version && "$RUNNER_TEMP/golang/dlv" version && "$RUNNER_TEMP/golang/gopls" version
           # rust-analyzer reads the standard library from its sources: without
           # them, it knows nothing of `std` (no import of `HashMap`).
           rustup component add rust-analyzer rust-src
@@ -229,11 +231,12 @@ jobs:
           RA_LOG: warn,rust_analyzer::reload=info,project_model=info
           RA_LOG_FILE: ${{ runner.temp }}/rust-analyzer.log
         run: |
-          # The Python that has debugpy and the Go of Delve, before those of
-          # the system.
+          # The Python that has debugpy, pytest and ruff, and the Go of Delve and
+          # gopls, before those of the system.
           export PATH="$RUNNER_TEMP/debugpy/bin:$RUNNER_TEMP/golang:$RUNNER_TEMP/golang/go/bin:$PATH"
           cargo test --locked --no-fail-fast -p vyron-ui --test language_servers --test debugger -- --ignored --test-threads=1
           cargo test --locked -p vyron-dap --test real -- --ignored --test-threads=1
+          cargo test --locked -p vyron-core --lib ruff -- --ignored
       - name: The extensions that come with VYRON pass their checks and tests
         run: |
           cargo fmt --manifest-path extensions/Cargo.toml --all --check

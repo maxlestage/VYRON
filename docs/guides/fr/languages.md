@@ -6,7 +6,7 @@ VYRON colore lui-même 76 langages, de Rust, Python et TypeScript à SQL, Docker
 
 ## Les serveurs de langage
 
-Un serveur de langage lit votre code comme le compilateur. VYRON en démarre un par projet quand vous ouvrez un fichier : rust-analyzer, Pyright, clangd, gopls, typescript-language-server et ceux d'une soixantaine de langages.
+Un serveur de langage lit votre code comme le compilateur. VYRON en démarre un par projet quand vous ouvrez un fichier : rust-analyzer, Pyright, gopls, le serveur de Rythme, clangd, typescript-language-server et ceux d'une soixantaine de langages.
 
 **Il en manque un ?** Un bandeau le dit et propose **Installer** : la commande adaptée à votre ordinateur s'exécute dans le terminal, et le serveur démarre dès qu'il est là. *Plus tard* le fait taire.
 
@@ -18,7 +18,7 @@ En Python, Pyright lit ce qui est installé dans l'environnement du projet (`.ve
 - Des suggestions (`Ctrl+Espace`) et la signature de l'appel.
 - `Ctrl+.` propose des corrections : importer un nom, extraire une fonction…
 - `F2` renomme partout ; renommer un fichier dans l'explorateur met à jour ses imports.
-- `Maj+Alt+F` met en forme (ou à chaque enregistrement : *Mettre en forme à l'enregistrement*) ; `Maj+Alt+O` range les imports.
+- `Maj+Alt+F` met en forme (ou à chaque enregistrement : *Mettre en forme à l'enregistrement*) ; `Maj+Alt+O` range les imports. Le serveur de Python ne met pas en forme : une fois `ruff` installé (dans l'environnement du projet ou sur l'ordinateur), VYRON s'en sert.
 - Des indications grises dans le texte (types, noms des paramètres) et, au bout de la ligne d'un `main` ou d'un test, de quoi le lancer.
 - `F12`, `Maj+F12`, `Ctrl+F12`, `Maj+Alt+H` mènent à la définition, aux utilisations, aux implémentations, aux appels.
 
@@ -26,6 +26,6 @@ Chacun se désactive dans les préférences (`editor.inlay_hints`, `editor.code_
 
 ## Sans serveur
 
-En Python et en Go, VYRON propose lui-même de lancer le programme ou un test, au bout de sa ligne.
+En Rust, en Rythme, en Go et en Python, VYRON propose lui-même de lancer le programme ou un test, au bout de sa ligne.
 
 Les mots des fichiers ouverts sont proposés, les chemins se complètent dans les chaînes et les liens, et un fichier déposé avec `Maj` enfoncée s'écrit comme le langage le veut (`<img src="…">`, `import … from "…"`).

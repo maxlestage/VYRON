@@ -423,6 +423,10 @@ pub struct Strings {
     pub ago: [&'static str; 9],
     /// {} server cannot format.
     pub lsp_cannot_format: &'static str,
+    /// The server of Python cannot format, and ruff is not installed.
+    pub ruff_missing: &'static str,
+    /// ruff could not format: {} why.
+    pub ruff_failed: &'static str,
     /// "{} cannot list the symbols of this file."
     pub lsp_cannot_list_symbols: &'static str,
     /// The field of Go to Symbol.
@@ -2648,7 +2652,7 @@ pub struct Strings {
     pub lens_nothing: &'static str,
     /// VYRON cannot do what a code lens says. {} is its title.
     pub lens_unsupported: &'static str,
-    /// A code lens of Python or Go: starts the program of the file.
+    /// A code lens of VYRON itself: starts the program of the file.
     pub lens_run: &'static str,
     /// A code lens: runs one test.
     pub lens_run_test: &'static str,
@@ -3061,6 +3065,10 @@ pub struct Strings {
     pub dg_update: &'static str,
     /// Version not locked.
     pub dg_unresolved: &'static str,
+    /// Beside a package that nothing online can tell about.
+    pub dg_not_checked: &'static str,
+    /// Why.
+    pub dg_not_checked_hint: &'static str,
     /// Fixed in {}.
     pub dg_fixed_in: &'static str,
     /// Read the manifests again.
@@ -6759,6 +6767,8 @@ pub struct Strings {
     pub dbg_no_program: &'static str,
     /// F5 on a file of an application of Facile.
     pub dbg_facile: &'static str,
+    /// F5 on a file of Rythme that only has tests: the command that runs them.
+    pub dbg_rythme_tests: &'static str,
     /// F5 on a file of a library of Go: what to open.
     pub dbg_go_library: &'static str,
     /// What to open, when no file of the project is found to say.

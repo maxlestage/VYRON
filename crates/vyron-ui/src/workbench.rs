@@ -1050,11 +1050,15 @@ impl Workbench {
             // refuses the spaces.
             let tabs = matches!(
                 doc.language,
-                vyron_core::Language::Go | vyron_core::Language::Makefile
+                vyron_core::Language::Go
+                    | vyron_core::Language::GoMod
+                    | vyron_core::Language::Makefile
             );
+            // `rythme fmt` writes two spaces.
+            let two = doc.language == vyron_core::Language::Rythme;
             Indent {
                 insert_spaces: settings.insert_spaces && !tabs,
-                ..settings
+                tab_size: if two { 2 } else { settings.tab_size },
             }
         })
     }
@@ -1299,7 +1303,9 @@ impl Workbench {
         if self.config.settings.editor.format_on_save && self.json_format_before_save(index) {
             return self.write(index, true);
         }
-        if self.config.settings.editor.format_on_save && self.lsp_format_before_save(index) {
+        if self.config.settings.editor.format_on_save
+            && (self.lsp_format_before_save(index) || self.ruff_format(index, true))
+        {
             return true;
         }
         self.write(index, true)
@@ -2265,6 +2271,7 @@ impl Workbench {
         self.auto_save(&ctx);
         self.keep_unsaved_tick(&ctx);
         self.check_disk(&ctx);
+        self.ruff_poll();
         self.lsp_format_timeouts(&ctx);
         self.json_poll();
         self.markdown_links_poll();

@@ -12,6 +12,7 @@ mod marks;
 mod navigation;
 mod pointer;
 mod problems;
+mod ruff;
 mod running;
 
 use crate::chrome::icon_button;
@@ -46,6 +47,7 @@ use self::navigation::*;
 use self::pointer::*;
 pub(crate) use self::pointer::{after_editor, before_editor};
 pub(crate) use self::problems::{problems_view, show_problems};
+pub(crate) use self::ruff::Ruff;
 pub(crate) use self::running::status_item;
 
 impl Workbench {

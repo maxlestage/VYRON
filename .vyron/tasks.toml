@@ -1,0 +1,14 @@
+# What `cargo` does not check here: the site, in Rythme with Facile, and the
+# scripts, in Python. They have no group: building and testing stay Cargo's.
+
+[[task]]
+name = "Check the site"
+command = "facile check site"
+
+[[task]]
+name = "Test the site"
+command = "facile test site"
+
+[[task]]
+name = "Test the scripts"
+command = "python3 -B -W error -m unittest discover -s scripts/tests"

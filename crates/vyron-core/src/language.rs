@@ -86,12 +86,15 @@ pub enum Language {
     Vue,
     Svelte,
     Astro,
+    /// `go.mod` and `go.work`: the server of Go reads them, but not as
+    /// Go. Counted with Go where the languages are.
+    GoMod,
     PlainText,
 }
 
 impl Language {
     /// Every language, in the order of their declaration.
-    pub const ALL: [Language; 77] = [
+    pub const ALL: [Language; 78] = [
         Language::Rust,
         Language::Python,
         Language::JavaScript,
@@ -168,6 +171,7 @@ impl Language {
         Language::Vue,
         Language::Svelte,
         Language::Astro,
+        Language::GoMod,
         Language::PlainText,
     ];
 
@@ -179,7 +183,11 @@ impl Language {
             .unwrap_or_default()
             .to_ascii_lowercase();
         match name.as_str() {
-            "cargo.lock" => return Language::Toml,
+            "cargo.lock" | "rythme.lock" | "poetry.lock" | "uv.lock" | "pdm.lock" | "pipfile" => {
+                return Language::Toml;
+            }
+            "pipfile.lock" => return Language::Json,
+            "go.mod" | "go.work" => return Language::GoMod,
             "jenkinsfile" => return Language::Groovy,
             "dockerfile" => return Language::Dockerfile,
             "containerfile" => return Language::Dockerfile,
@@ -197,6 +205,12 @@ impl Language {
                 return Language::Dockerfile;
             }
             n if n.starts_with(".env.") => return Language::Ini,
+            // What pip reads: a package and its versions on each line.
+            n if n.ends_with(".txt")
+                && (n.starts_with("requirements") || n.starts_with("constraints")) =>
+            {
+                return Language::Ini;
+            }
             _ => {}
         }
         let ext = path
@@ -376,7 +390,8 @@ impl Language {
             | Language::Odin
             | Language::Verilog
             | Language::Prisma
-            | Language::Haxe => "//",
+            | Language::Haxe
+            | Language::GoMod => "//",
             Language::Elixir
             | Language::R
             | Language::Julia
@@ -488,6 +503,7 @@ impl Language {
             Language::Vue => "Vue",
             Language::Svelte => "Svelte",
             Language::Astro => "Astro",
+            Language::GoMod => "Go modules",
             Language::PlainText => "Text",
         }
     }
@@ -571,6 +587,7 @@ impl Language {
             Language::Vue => "vue",
             Language::Svelte => "svl",
             Language::Astro => "ast",
+            Language::GoMod => "mod",
             Language::PlainText => "txt",
         }
     }
@@ -653,6 +670,7 @@ impl Language {
             Language::Vue => 150.0,
             Language::Svelte => 15.0,
             Language::Astro => 280.0,
+            Language::GoMod => 190.0,
             Language::PlainText => 230.0,
         }
     }
@@ -693,6 +711,18 @@ mod tests {
         assert_eq!(of("player.gd"), Language::GdScript);
         assert_eq!(of("water.frag"), Language::Glsl);
         assert_eq!(of("main.tf"), Language::Hcl);
+        for lock in ["poetry.lock", "uv.lock", "rythme.lock", "Pipfile"] {
+            assert_eq!(of(lock), Language::Toml, "{lock}");
+        }
+        assert_eq!(of("Pipfile.lock"), Language::Json);
+        for list in [
+            "requirements.txt",
+            "requirements-dev.txt",
+            "constraints.txt",
+        ] {
+            assert_eq!(of(list), Language::Ini, "{list}");
+        }
+        assert_eq!(of("notes.txt"), Language::PlainText);
         assert_eq!(of("build.ps1"), Language::PowerShell);
         assert_eq!(of("App.vue"), Language::Vue);
         assert_eq!(of("icon.svg"), Language::Xml);

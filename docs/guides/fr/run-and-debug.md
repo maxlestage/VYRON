@@ -43,9 +43,15 @@ Tapez-les dans le champ *Arguments de…* du panneau *Débogage*, avant `F5`. VY
 - Un `\` reste un `\`, comme dans `C:\boutique\prix.csv`. Écrivez `\"` pour donner un guillemet au programme. Entre guillemets, doublez le `\` de la fin : `"C:\mes prix\\"`.
 - Tout le reste arrive tel quel : `*`, `$HOME` et `~` ne sont pas remplacés. C'est pareil sur Linux, macOS et Windows.
 
+### Rust
+
+`F5` lance le programme du paquet, ou bien l'exemple ou le programme de `src/bin` qui est ouvert. Dans un fichier de `tests/`, et dans un fichier avec des tests d'une bibliothèque sans programme, il lance les tests du fichier, l'un après l'autre. Dans un paquet qui a un programme, c'est le programme qui se lance, même depuis un fichier avec des tests.
+
 ### Python
 
 VYRON lance votre programme avec l'environnement du projet (`.venv`, `venv` ou `env`, à côté du fichier ou plus haut dans le projet), sinon avec le Python de l'ordinateur. Le débogueur, `debugpy`, peut être installé dans l'un ou dans l'autre ; s'il manque, VYRON donne la commande à taper. Si l'environnement ne démarre plus, par exemple après une mise à jour de Python, il vous le dit et donne la commande qui le refait.
+
+Dans un fichier de tests (`test_*.py`), `F5` lance ses tests : avec pytest si le projet s'en sert, sinon avec `unittest`, fourni avec Python.
 
 Les autres programmes Python que le vôtre démarre tournent normalement, sans s'arrêter aux points d'arrêt.
 
@@ -53,11 +59,15 @@ Les autres programmes Python que le vôtre démarre tournent normalement, sans s
 
 `F5` compile et lance le paquet du fichier ouvert, s'il est un programme (`package main`) ; dans un fichier `_test.go`, il lance les tests du paquet. Dans une bibliothèque, il vous demande d'ouvrir l'un ou l'autre. Il faut Go et son débogueur, Delve : s'il en manque un, ou s'il est trop ancien, VYRON vous dit comment l'installer.
 
+### Rythme
+
+`F5` lance le fichier ouvert avec le débogueur de Rythme. Il lance des programmes, pas des tests : dans un fichier qui n'a que des tests, VYRON donne la commande qui les lance.
+
 ## Les tests
 
-*Comprendre › Test Radar* (`Ctrl+Alt+Q`) lance les tests et garde leur histoire : le test qui vient de casser, les instables, les plus lents. En Python, il utilise pytest et l'environnement du projet ; en Go, `go test`.
+*Comprendre › Test Radar* (`Ctrl+Alt+Q`) lance les tests et garde leur histoire : le test qui vient de casser, les instables, les plus lents. Il utilise `cargo test` en Rust, `rythme test` (ou `facile test`) en Rythme, `go test` en Go ; en Python, pytest ou `unittest` avec l'environnement du projet.
 
-Pour un seul test de Python ou de Go, cliquez sur *Lancer le test* au bout de sa ligne : il s'exécute dans le terminal.
+Pour un seul test de Rust, de Rythme, de Go ou de Python, cliquez sur *Lancer le test* au bout de sa ligne : il s'exécute dans le terminal.
 
 ## Essayer, prévisualiser, mesurer
 

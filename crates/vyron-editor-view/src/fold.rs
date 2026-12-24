@@ -1,7 +1,7 @@
 //! Folding: a block of code hidden under its first line.
 //!
 //! A block is what is indented under a line: the body of a function, of a
-//! class, of a loop… With braces, the line that closes it folds with it, so
+//! class, of a loop… With braces or `end`, the line that closes it folds with it, so
 //! `fn main() { ⋯ }` stays on one line. The folds follow the text as it
 //! changes: the blocks after an edit move with it, a block whose first line
 //! was taken away opens.
@@ -85,6 +85,20 @@ fn closes(text: &str) -> bool {
     text.trim_start().starts_with(['}', ']', ')'])
 }
 
+/// Whether a line is the word that closes a block in Rythme, Ruby, Lua…;
+/// not a name that starts so.
+pub(crate) fn is_end(text: &str) -> bool {
+    let rest = text.trim().strip_prefix("end");
+    rest.is_some_and(|rest| rest.is_empty() || rest.starts_with([')', ']', '}', ',', ';']))
+}
+
+/// Whether the block of a line is opened by a colon, as in Python: no word
+/// closes it, and `end` is a name there.
+fn opens_with_colon(text: &str) -> bool {
+    let code = text.split(" #").next().unwrap_or_default();
+    [text, code].iter().any(|t| t.trim_end().ends_with(':'))
+}
+
 /// Whether a line starts a block: the next line that is not blank is more
 /// indented.
 pub fn foldable(rope: &Rope, line: usize, tab: usize) -> bool {
@@ -101,7 +115,7 @@ pub fn foldable(rope: &Rope, line: usize, tab: usize) -> bool {
 }
 
 /// The last line of the block a line starts, if it starts one: the lines
-/// indented under it, and the line that closes it with a bracket.
+/// indented under it, and the line that closes it with a bracket or `end`.
 pub fn block(rope: &Rope, line: usize, tab: usize) -> Option<usize> {
     if !foldable(rope, line, tab) {
         return None;
@@ -114,8 +128,10 @@ pub fn block(rope: &Rope, line: usize, tab: usize) -> Option<usize> {
         match indentation(&text, tab) {
             None => {}
             Some(cols) if cols > own => end = Some(next),
-            Some(_) => {
-                if end.is_some() && opens(&head) && closes(&text) {
+            Some(cols) => {
+                let word = is_end(&text) && cols == own && !opens_with_colon(&head);
+                let closed = opens(&head) && closes(&text) || word;
+                if end.is_some() && closed {
                     end = Some(next);
                 }
                 break;
@@ -657,6 +673,27 @@ fn other() {
         assert_eq!(block(&r, 9, 4), Some(11));
         let python = Rope::from("def f():\n    a()\n\n    b()\n\nc()\n");
         assert_eq!(block(&python, 0, 4), Some(3), "not the blank lines after");
+    }
+
+    /// Rythme, Ruby, Lua… close their blocks with a word.
+    #[test]
+    fn the_end_of_a_block_folds_with_it() {
+        let r = Rope::from("fn a(x)\n  if x then\n    1\n  else\n    2\n  end\nend\n\nb = 1\n");
+        assert_eq!(block(&r, 0, 2), Some(6));
+        assert_eq!(block(&r, 1, 2), Some(2), "`else` stays");
+        assert_eq!(block(&r, 3, 2), Some(5));
+        let lua = Rope::from("each(function()\n  go()\nend)\n");
+        assert_eq!(block(&lua, 0, 2), Some(2));
+        let python = Rope::from("def f():\n    a()\nend = 1\nendless()\n");
+        assert_eq!(block(&python, 0, 4), Some(1), "a name is not a closing");
+        for text in [
+            "for x in y:\n    a()\nend, start = 1, 2\n",
+            "for x in y:  # all\n    a()\nend\n",
+        ] {
+            assert_eq!(block(&Rope::from(text), 0, 4), Some(1), "{text}");
+        }
+        let table = Rope::from("on(\n  function()\n    go()\n  end, 3)\n");
+        assert_eq!(block(&table, 1, 2), Some(3));
     }
 
     #[test]

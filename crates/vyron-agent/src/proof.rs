@@ -5,6 +5,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+use vyron_core::python;
+use vyron_core::rust::{self, Target};
 use vyron_understand::test_radar::{self, Kind, Outcome, Run};
 
 /// The longest the tests run.
@@ -38,20 +40,47 @@ pub fn command(root: &Path, path: Option<&str>) -> Option<String> {
         return all.into_iter().next().map(|s| s.command);
     };
     let rel = Path::new(path);
-    let runner = runner_of(rel);
-    if runner == Some(Kind::Go)
-        && let Some(command) = go_module(root, rel)
-    {
-        return Some(command);
-    }
-    let own = all.iter().position(|s| Some(s.kind) == runner);
+    let own = match runner_of(rel) {
+        // Its language is tested from the folder of its own project (a
+        // site, a service, a tool), which may not be the one open.
+        Some(kind) => {
+            let folder = folder_of_tests(root, rel, kind)?;
+            if folder != Path::new("") {
+                let inside = slashed(rel.strip_prefix(folder).ok()?);
+                let command = command(&root.join(folder), Some(&inside))?;
+                let command = match kind {
+                    Kind::Pytest => with_python_of(root, folder, command),
+                    _ => command,
+                };
+                return Some(format!("cd {} && {command}", quote(&slashed(folder))));
+            }
+            // Never the runner of another language: it would prove nothing.
+            all.iter().position(|s| s.kind == kind)?
+        }
+        None => 0,
+    };
     if all.is_empty() {
         return None;
     }
-    let found = all.swap_remove(own.unwrap_or(0));
+    let found = all.swap_remove(own);
     let stem = rel.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
     Some(match found.kind {
         Kind::Cargo => cargo(root, rel, &found.command),
+        Kind::Pytest if found.command.contains(" -m unittest ") => {
+            // A file of tests, or what they share, runs alone.
+            let folder = rel.parent().map(slashed).unwrap_or_default();
+            let alone = python::is_test_file(rel) && root.join(rel).is_file();
+            if alone && let Some(name) = rel.file_name().and_then(|n| n.to_str()) {
+                let start = found.command.find(" -m ")?;
+                let words = python::unittest_words(root, &folder, Some(name), None);
+                let words: Vec<String> = words.iter().map(|w| quote(w)).collect();
+                format!("{} {}", &found.command[..start], words.join(" "))
+            } else {
+                // No test bears the name of the file for sure, and nothing
+                // is proved by none: all of them run.
+                found.command
+            }
+        }
         Kind::Pytest => {
             let test_file = stem.starts_with("test_") || stem.ends_with("_test");
             let full = root.join(rel);
@@ -109,112 +138,101 @@ fn slashed(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-/// The tests of a Go file whose module is in a folder of the project (a
-/// service, a tool): `go` runs from there. None when it is at the root, or
-/// when there is none.
-fn go_module(root: &Path, rel: &Path) -> Option<String> {
-    let folder = rel.parent()?;
-    let module = folder
-        .ancestors()
-        .find(|d| root.join(d).join("go.mod").is_file())
-        .filter(|d| *d != Path::new(""))?;
-    let package = match folder.strip_prefix(module).map(slashed) {
-        Ok(inside) if !inside.is_empty() => format!("./{inside}"),
-        _ => ".".to_owned(),
+/// The folder of the project (from the root, empty for the root itself) from
+/// which the tool of a language runs the tests of a file. None when the
+/// project does not test this language.
+fn folder_of_tests<'a>(root: &Path, rel: &'a Path, kind: Kind) -> Option<&'a Path> {
+    let tests = |dir: &Path| {
+        let found = test_radar::suggest(&root.join(dir));
+        found.iter().any(|s| s.kind == kind)
     };
-    Some(format!(
-        "cd {} && go test -v {}",
-        quote(&slashed(module)),
-        quote(&package)
-    ))
+    let above = || rel.ancestors().skip(1);
+    match kind {
+        // A package is tested from its workspace; alone, from its folder.
+        Kind::Cargo => {
+            let manifest = |dir: &Path| std::fs::read_to_string(root.join(dir).join("Cargo.toml"));
+            let whole = |dir: &&Path| {
+                manifest(dir).is_ok_and(|text| {
+                    let inside = rel.strip_prefix(dir).unwrap_or(rel);
+                    text.contains("[workspace]") && !excluded(&text, inside)
+                })
+            };
+            let package = |dir: &&Path| manifest(dir).is_ok();
+            above().find(whole).or_else(|| above().find(package))
+        }
+        Kind::Pytest => python::tests_folder(root, rel),
+        // The root when it can: its tool knows of its packages.
+        Kind::Js if tests(Path::new("")) => Some(Path::new("")),
+        Kind::Go | Kind::Rythme | Kind::Js => above().find(|dir| tests(dir)),
+    }
+}
+
+/// Whether the `exclude` of a workspace of Cargo leaves a file out.
+fn excluded(manifest: &str, file: &Path) -> bool {
+    let list = manifest.lines().position(|l| {
+        let key = l.split_once('=').map(|(key, _)| key.trim());
+        key == Some("exclude")
+    });
+    let Some(from) = list else {
+        return false;
+    };
+    let text: Vec<&str> = manifest.lines().skip(from).collect();
+    let text = text.join("\n");
+    let list = text.split(']').next().unwrap_or_default();
+    // The words between quotes, one in two.
+    let words = list.split(['"', '\'']).skip(1).step_by(2);
+    words.into_iter().any(|word| file.starts_with(word))
+}
+
+/// The command of the tests of a folder, with the Python of the environment
+/// that the whole project has when the folder has none of its own.
+fn with_python_of(root: &Path, folder: &Path, command: String) -> String {
+    if python::of_project(&root.join(folder), &root.join(folder)).is_some() {
+        return command;
+    }
+    let Some(own) = python::of_project(&root.join(folder), root) else {
+        return command;
+    };
+    let Some((at, own)) = command.find(" -m ").zip(own.strip_prefix(root).ok()) else {
+        return command;
+    };
+    let mut path = std::path::PathBuf::new();
+    for _ in folder.components() {
+        path.push("..");
+    }
+    // As the system writes it: `cmd` takes `..` for a program before a `/`.
+    let path = path.join(own).to_string_lossy().into_owned();
+    let path = match path.contains(|c: char| !c.is_ascii_alphanumeric() && !"_-./:\\".contains(c)) {
+        true => quote(&path),
+        false => path,
+    };
+    format!("{path}{}", &command[at..])
 }
 
 /// The tests of a Rust file: its package, and its module or its target.
 fn cargo(root: &Path, rel: &Path, command: &str) -> String {
-    // The nearest package above the file.
-    let mut package: Option<(String, &Path, String)> = None;
-    let mut dir = rel.parent();
-    while let Some(d) = dir {
-        if let Ok(manifest) = std::fs::read_to_string(root.join(d).join("Cargo.toml"))
-            && let Some(name) = package_name(&manifest)
-        {
-            package = Some((name, d, manifest));
-            break;
-        }
-        dir = d.parent();
-    }
     let mut out = command.to_owned();
-    let inside = match &package {
-        Some((name, d, manifest)) => {
-            if out.contains("--workspace") {
-                out = out.replace("--workspace", &format!("-p {}", quote(name)));
-            }
-            let inside = rel.strip_prefix(d).unwrap_or(rel);
-            // The root of a target the manifest names: every test of it.
-            let shown = inside.to_string_lossy().replace('\\', "/");
-            if manifest.lines().any(|l| {
-                l.split_once('=').is_some_and(|(k, v)| {
-                    k.trim() == "path" && v.trim().trim_matches(['"', '\'']) == shown
-                })
-            }) {
-                return out;
-            }
-            inside
-        }
-        None => rel,
+    let Some(place) = rust::place(&root.join(rel), Some(root)) else {
+        return out;
     };
-    let parts: Vec<String> = inside
-        .with_extension("")
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy().into_owned())
-        .collect();
-    match parts.first().map(String::as_str) {
-        Some("tests") if parts.len() == 2 => format!("{out} --test {}", quote(&parts[1])),
-        Some("src") => {
-            let mut module: Vec<&str> = parts[1..].iter().map(String::as_str).collect();
-            if matches!(module.last(), Some(&"mod")) {
-                module.pop();
-            }
-            if module.len() == 1 && matches!(module[0], "lib" | "main") {
-                module.clear();
-            }
-            if module.first() == Some(&"bin") {
-                return match module.get(1) {
-                    Some(bin) => format!("{out} --bin {}", quote(bin)),
-                    None => out,
-                };
-            }
-            if module.is_empty() {
-                out
-            } else {
-                format!("{out} {}", quote(&format!("{}::", module.join("::"))))
-            }
-        }
-        _ => out,
+    if out.contains("--workspace") {
+        out = out.replace("--workspace", &format!("-p {}", quote(&place.package)));
     }
+    match place.target {
+        Target::Main => {}
+        Target::Bin(name) => out.push_str(&format!(" --bin {}", quote(&name))),
+        Target::Test(name) => out.push_str(&format!(" --test {}", quote(&name))),
+        Target::Example(_) | Target::Bench(_) | Target::Unknown => return out,
+    }
+    if !place.module.is_empty() {
+        let module = format!("{}::", place.module.join("::"));
+        out.push_str(&format!(" {}", quote(&module)));
+    }
+    out
 }
 
-/// The name in the `[package]` table of a manifest.
-fn package_name(manifest: &str) -> Option<String> {
-    let mut in_package = false;
-    for line in manifest.lines() {
-        let line = line.trim();
-        if line.starts_with('[') {
-            in_package = line == "[package]";
-            continue;
-        }
-        if in_package
-            && let Some((key, value)) = line.split_once('=')
-            && key.trim() == "name"
-        {
-            let name = value.trim().trim_matches('"').trim_matches('\'');
-            return (!name.is_empty()).then(|| name.to_owned());
-        }
-    }
-    None
-}
-
-/// A word of a command, quoted when it needs to be.
+/// A word of a command, quoted when it needs to be. The names of files are
+/// those of the project: `sh` would run what is after a `$` or a backquote.
 fn quote(word: &str) -> String {
     if !word.is_empty()
         && word
@@ -222,6 +240,8 @@ fn quote(word: &str) -> String {
             .all(|c| c.is_ascii_alphanumeric() || "_-./:".contains(c))
     {
         word.to_owned()
+    } else if !cfg!(windows) && word.contains(['$', '`', '"', '\\']) {
+        format!("'{}'", word.replace('\'', r"'\''"))
     } else {
         format!("\"{}\"", word.replace('"', ""))
     }
@@ -596,6 +616,168 @@ mod tests {
         for d in [dir, py, go, js, none] {
             let _ = std::fs::remove_dir_all(d);
         }
+    }
+
+    #[test]
+    fn a_file_is_tested_from_the_folder_of_its_own_project() {
+        let top = folder("folders");
+        let write = |file: &str, text: &str| {
+            let file = top.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        };
+        write(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"crates/*\"]\nexclude = [\n  \"vendor\",\n]\n",
+        );
+        write("crates/shop/Cargo.toml", "[package]\nname = \"shop\"\n");
+        write("vendor/tls/Cargo.toml", "[package]\nname = \"tls\"\n");
+        write(
+            "extensions/Cargo.toml",
+            "[workspace]\nmembers = [\"case\"]\n",
+        );
+        write("extensions/case/Cargo.toml", "[package]\nname = \"case\"\n");
+        write("site/app.ry", "app(\"Shop\")\n");
+        write("site/tests/site_test.ry", "test \"home\" = assert(true)\n");
+        write("tool/rythme.toml", "name = \"tool\"\n");
+        write("tool/tests/tool_test.ry", "test \"a\" = assert(true)\n");
+        let cases =
+            "import unittest\nclass Report(unittest.TestCase):\n    def test_a(self): pass\n";
+        write("scripts/report.py", "");
+        write("scripts/tests/test_report.py", cases);
+        write("stock/pyproject.toml", "[tool.pytest.ini_options]\n");
+        write("stock/tests/test_count.py", "def test_a(): pass\n");
+        write(
+            "web/package.json",
+            "{\"devDependencies\":{\"vitest\":\"3\"}}",
+        );
+        let c = |p: &str| command(&top, Some(p));
+        let is = |p: &str, wanted: &str| assert_eq!(c(p).as_deref(), Some(wanted), "{p}");
+        is(
+            "crates/shop/src/cart.rs",
+            "cargo test -p shop --no-fail-fast cart::",
+        );
+        is(
+            "vendor/tls/src/cart.rs",
+            "cd vendor/tls && cargo test --no-fail-fast cart::",
+        );
+        is(
+            "extensions/case/src/snake.rs",
+            "cd extensions && cargo test -p case --no-fail-fast snake::",
+        );
+        is("site/app.ry", "cd site && facile test");
+        is("site/tests/site_test.ry", "cd site && facile test");
+        is(
+            "tool/tests/tool_test.ry",
+            "cd tool && rythme test tests/tool_test.ry",
+        );
+        let own = python::COMMAND;
+        let ends = |p: &str, start: &str, end: &str| {
+            let c = c(p).unwrap();
+            assert!(c.starts_with(start) && c.ends_with(end), "{p}: {c}");
+        };
+        ends(
+            "scripts/report.py",
+            "cd scripts && ",
+            " -m unittest discover -v -s tests",
+        );
+        ends(
+            "scripts/tests/test_report.py",
+            "cd scripts && ",
+            " -m unittest discover -v -s tests -p test_report.py",
+        );
+        ends(
+            "stock/tests/test_count.py",
+            "cd stock && ",
+            " -m pytest -v --durations=0 tests/test_count.py",
+        );
+        assert!(
+            c("web/src/cart.ts")
+                .unwrap()
+                .starts_with("cd web && npx vitest")
+        );
+        // The environment of the whole project serves its folders.
+        let python = python::python_in(Path::new(".venv"));
+        write(&python.to_string_lossy(), "");
+        let up = Path::new("..").join(&python).to_string_lossy().into_owned();
+        ends(
+            "scripts/report.py",
+            &format!("cd scripts && {up} -m "),
+            " tests",
+        );
+        assert_ne!(up, own);
+        // A language that nothing tests: not the runner of another one.
+        assert_eq!(c("lone/count.go"), None);
+        assert_eq!(c("lone/count.ry"), None);
+        // What is of no language: the tests of the project.
+        is("notes.txt", "cargo test --workspace --no-fail-fast");
+        let _ = std::fs::remove_dir_all(top);
+    }
+
+    /// A package without tests, in a project whose tests are above it.
+    #[test]
+    fn a_python_package_without_tests_is_tested_from_above() {
+        let top = folder("above");
+        let write = |file: &str, text: &str| {
+            let file = top.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, text).unwrap();
+        };
+        write("pyproject.toml", "[tool.pytest.ini_options]\n");
+        write("tests/test_cart.py", "def test_a(): pass\n");
+        write("packages/a/pyproject.toml", "[project]\nname = \"a\"\n");
+        write("packages/a/shop_a/cart.py", "");
+        write("packages/b/pyproject.toml", "[project]\nname = \"b\"\n");
+        write("packages/b/tests/unit/test_b.py", "def test_b(): pass\n");
+        write("packages/b/shop_b/till.py", "");
+        let c = |p: &str| command(&top, Some(p)).unwrap();
+        let above = c("packages/a/shop_a/cart.py");
+        assert!(!above.contains("cd ") && above.ends_with(" -k cart"));
+        assert!(c("packages/b/shop_b/till.py").starts_with("cd packages/b && "));
+        let _ = std::fs::remove_dir_all(top);
+    }
+
+    /// The name of a folder is a name, not a command.
+    #[cfg(unix)]
+    #[test]
+    fn the_name_of_a_folder_runs_nothing() {
+        let top = folder("names");
+        for name in [
+            "svc$(touch PWNED)",
+            "a`touch PWNED`'b",
+            "q\"; touch PWNED; \"",
+        ] {
+            let tests = top.join(name).join("tests");
+            std::fs::create_dir_all(&tests).unwrap();
+            std::fs::write(
+                top.join(name).join("Cargo.toml"),
+                "[package]\nname = \"a\"\n",
+            )
+            .unwrap();
+            let command = command(&top, Some(&format!("{name}/tests/buy.rs"))).unwrap();
+            // Its folder is reached, and nothing else runs.
+            let (folder, _) = command.split_once(" && cargo").unwrap();
+            let mut shell = vyron_core::process::shell(&format!("{folder} && pwd"), &top).unwrap();
+            let out = shell.output().unwrap();
+            let there = String::from_utf8_lossy(&out.stdout);
+            assert!(there.trim_end().ends_with(name), "{command}: {there}");
+            assert!(!top.join("PWNED").exists() && !top.join(name).join("PWNED").exists());
+        }
+        // Nor that of a folder above it, which holds the environment.
+        let python = python::python_in(Path::new("e$(touch PWNED)/.venv"));
+        std::fs::create_dir_all(top.join(python.parent().unwrap())).unwrap();
+        std::fs::write(top.join(&python), "").unwrap();
+        let inner = top.join("e$(touch PWNED)/stock");
+        std::fs::create_dir_all(inner.join("tests")).unwrap();
+        std::fs::write(inner.join("pytest.ini"), "[pytest]\n").unwrap();
+        let command = command(&top, Some("e$(touch PWNED)/stock/cart.py")).unwrap();
+        let mut shell = vyron_core::process::shell(&command, &top).unwrap();
+        let _ = shell.output().unwrap();
+        assert!(
+            !top.join("PWNED").exists() && !inner.join("PWNED").exists(),
+            "{command}"
+        );
+        let _ = std::fs::remove_dir_all(top);
     }
 
     #[test]

@@ -127,6 +127,9 @@ static ROUTE: LazyLock<Regex> = LazyLock::new(|| {
         | @(Get|Post|Put|Patch|Delete|Request)Mapping\(\s*(?:value\s*=\s*|path\s*=\s*)?\{?\s*"(/[^"]*)
         | Route::(get|post|put|patch|delete|any|resource)\(\s*['"](/?[^'"]*)
         | \bpath\(\s*r?["']\^?([^"']*)["']\s*,
+        | \bon_(get|post|put|patch|delete|any|ws|sse)\(\s*(?:\w+\s+)?"(/[^"]*)
+        | \broute\(\s*(?:\w+\s+)?:(get|post|put|patch|delete|any)\s+"(/[^"]*)
+        | \b(resource)\(\s*(?:\w+\s+)?"(/[^"]*)
         | \.route\(\s*"(/[^"]*)"
         "#,
     )
@@ -205,7 +208,7 @@ pub fn routes(rel: &Path, text: &str) -> Vec<Route> {
             let method = match method.to_ascii_uppercase().as_str() {
                 m @ ("GET" | "POST" | "PUT" | "PATCH" | "DELETE") => m.to_owned(),
                 "HANDLEFUNC" | "HANDLE" | "ROUTE" | "ALL" | "ANY" | "USE" | "REQUEST"
-                | "RESOURCE" | "WEBSOCKET" => "ANY".to_owned(),
+                | "RESOURCE" | "WEBSOCKET" | "WS" | "SSE" => "ANY".to_owned(),
                 other => other.to_owned(),
             };
             let path = if path.starts_with('/') {
@@ -481,6 +484,27 @@ pub fn markdown(project: &str, threats: &[Threat], date: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_routes_of_facile() {
+        let code = "app\n  |> on_get(\"/\" home)\n  |> on_post(\"/orders\" make)\n\
+                    on_any(app \"/hook\" hook)\n  |> on_ws(\"/chat/:name\" chat)\n\
+                    route(app :delete \"/orders/:id\" drop)\n\
+                    resource(app \"/api/users\" auth.users)\n";
+        let found: Vec<(String, String, usize)> = routes(Path::new("app.ry"), code)
+            .into_iter()
+            .map(|r| (r.method, r.path, r.line))
+            .collect();
+        let want = [
+            ("GET", "/", 2),
+            ("POST", "/orders", 3),
+            ("ANY", "/hook", 4),
+            ("ANY", "/chat/:name", 5),
+            ("DELETE", "/orders/:id", 6),
+            ("ANY", "/api/users", 7),
+        ];
+        assert_eq!(found, want.map(|(m, p, l)| (m.to_owned(), p.to_owned(), l)));
+    }
 
     #[test]
     fn finds_the_routes_of_many_frameworks() {

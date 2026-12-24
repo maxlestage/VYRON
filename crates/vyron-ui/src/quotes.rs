@@ -8,7 +8,7 @@ use vyron_core::log::Level;
 
 /// The quotes a language takes for its strings, in the order they turn.
 /// None where a quote means something else (a character in Rust, C or
-/// Java), or where a string has one kind only (JSON).
+/// Java), or where a string has one kind only (Rythme, JSON).
 pub fn quotes_of(language: Language) -> &'static [char] {
     use Language as L;
     match language {
@@ -40,6 +40,7 @@ pub fn quotes_of(language: Language) -> &'static [char] {
         | L::Lisp
         | L::Pascal
         | L::Ada
+        | L::Rythme
         | L::Json => &[],
         _ => &['"', '\''],
     }
@@ -213,6 +214,7 @@ mod tests {
         assert_eq!(quotes_of(Language::TypeScript), JS);
         assert_eq!(quotes_of(Language::Python), &['"', '\'']);
         assert!(quotes_of(Language::Rust).is_empty());
+        assert!(quotes_of(Language::Rythme).is_empty());
         assert!(quotes_of(Language::Json).is_empty());
     }
 }

@@ -102,7 +102,7 @@ impl Workbench {
         let dirty = doc.is_dirty();
         let rope = doc.buffer.rope().clone();
         let Some(o) = server.open.get_mut(&path) else {
-            let id = servers::language_id(doc.language);
+            let id = servers::document_id(doc.language, &path);
             let text = rope.clone();
             let at = path.clone();
             client.notify_with("textDocument/didOpen", move || {

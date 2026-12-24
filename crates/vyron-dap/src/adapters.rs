@@ -15,6 +15,7 @@ use std::time::Duration;
 use vyron_core::Language;
 use vyron_core::process::{self, kill_tree, no_window, plain, unmarked, which};
 use vyron_core::python;
+use vyron_core::rust::{self, Target};
 
 /// The debuggers VYRON knows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -141,6 +142,9 @@ pub enum Problem {
     /// A file of an application of Facile, the web framework of Rythme:
     /// it only runs with `facile`, which has no debugger.
     Facile,
+    /// A file of Rythme with tests and no program: its debugger runs the
+    /// program of a file, not its tests. The command that runs them.
+    RythmeTests(String),
     /// The program could not be built: the end of what the build said.
     Build(String),
     /// The build made no program to run (a library).
@@ -323,7 +327,7 @@ pub fn native() -> Result<Adapter, Problem> {
     })
 }
 
-/// What a Python says when it is asked for debugpy.
+/// What a Python says when it is asked for a package.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Asked {
     /// It has it.
@@ -347,20 +351,20 @@ import runpy
 runpy.run_module('debugpy.adapter', run_name='__main__', alter_sys=True)
 ";
 
-/// Asks a Python whether it has debugpy.
-fn ask_for_debugpy(python: &Path) -> Asked {
+/// Asks a Python whether it has a package: `debugpy`, `pytest`.
+fn ask_for(python: &Path, package: &str) -> Asked {
     // Not in the folder VYRON runs in either (see `DEBUGPY_ADAPTER`).
     const QUESTION: &str = "\
 import sys
 sys.path = [p for p in sys.path if p]
 import importlib.util, os, sysconfig
-if importlib.util.find_spec('debugpy'):
+if importlib.util.find_spec(sys.argv[1]):
     sys.exit(0)
 mark = os.path.join(sysconfig.get_path('stdlib'), 'EXTERNALLY-MANAGED')
 sys.exit(4 if sys.prefix == sys.base_prefix and os.path.exists(mark) else 3)
 ";
     let code = no_window(&mut Command::new(python))
-        .args(["-c", QUESTION])
+        .args(["-c", QUESTION, package])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -386,14 +390,80 @@ fn typed(path: &Path, top: &Path) -> String {
     }
 }
 
-/// The commands that make a virtual environment in the project and put
-/// debugpy there.
-fn new_environment() -> String {
+/// The commands that make a virtual environment in the project and put a
+/// package there.
+fn new_environment(package: &str) -> String {
     if cfg!(windows) {
-        "python -m venv .venv; .venv\\Scripts\\python -m pip install debugpy".to_owned()
+        format!("python -m venv .venv; .venv\\Scripts\\python -m pip install {package}")
     } else {
-        "python3 -m venv .venv && .venv/bin/python -m pip install debugpy".to_owned()
+        format!("python3 -m venv .venv && .venv/bin/python -m pip install {package}")
     }
+}
+
+/// The command that adds a package to the virtual environment of the
+/// project.
+fn add_to(environment: &Path, top: &Path, package: &str) -> String {
+    // An environment made by uv has no pip.
+    let by_uv = std::fs::read_to_string(environment.join("pyvenv.cfg"))
+        .is_ok_and(|text| text.lines().any(|l| l.starts_with("uv =")));
+    let python = typed(&python::python_in(environment), top);
+    if by_uv {
+        format!("uv pip install --python {python} {package}")
+    } else if cfg!(windows) && python.starts_with('"') {
+        // PowerShell runs what is in quotes only when told.
+        format!("& {python} -m pip install {package}")
+    } else {
+        format!("{python} -m pip install {package}")
+    }
+}
+
+/// What debugs the tests of a file of Python: the arguments of `launch` that
+/// take the place of the program. pytest runs them, else `unittest` when it
+/// can: it comes with Python. They run from `project`, the folder of the
+/// project of the file; the terminal opens in `top`.
+fn python_tests(
+    file: &Path,
+    text: &str,
+    python: &Path,
+    project: &Path,
+    top: &Path,
+    args: &[String],
+) -> Result<(&'static str, Vec<String>), Problem> {
+    let folder = file.parent().unwrap_or(top);
+    let given = args.iter().cloned();
+    let mut runner = python::runner(project, text);
+    if runner == python::Tests::Pytest {
+        let asked = ask_for(python, "pytest");
+        if asked != Asked::Here && !python::of_unittest(text) {
+            return Err(Problem::Missing {
+                adapter: "pytest",
+                install: match python::environment_for(folder, top) {
+                    Some(environment) => add_to(&environment, top, "pytest"),
+                    None if asked == Asked::Managed => new_environment("pytest debugpy"),
+                    None => format!("{} -m pip install pytest", python::COMMAND),
+                },
+            });
+        }
+        if asked != Asked::Here {
+            runner = python::Tests::Unittest;
+        }
+    }
+    // Which test runs, and what it writes, is told as it runs.
+    Ok(match runner {
+        python::Tests::Pytest => {
+            let own = ["-v", "-s"].map(str::to_owned).into_iter();
+            let file = plain(file).to_string_lossy().into_owned();
+            ("pytest", own.chain([file]).chain(given).collect())
+        }
+        python::Tests::Unittest => {
+            let dir = folder.strip_prefix(project).unwrap_or(Path::new(""));
+            let dir = dir.to_string_lossy().replace('\\', "/");
+            let name = file.file_name().and_then(|n| n.to_str());
+            let words = python::unittest_words(project, &dir, name, None);
+            // Without `-m unittest`, which `module` says.
+            ("unittest", words.into_iter().skip(2).chain(given).collect())
+        }
+    })
 }
 
 /// The debugger of Python for a file of `folder`, and the Python that runs
@@ -414,7 +484,7 @@ pub fn debugpy(folder: &Path, top: &Path) -> Result<(Adapter, PathBuf), Problem>
     let of_computer = python::of_computer();
     if let Some(environment) = environment {
         let own = python::python_in(&environment);
-        match ask_for_debugpy(&own) {
+        match ask_for(&own, "debugpy") {
             Asked::Here => return Ok((adapter(own.clone()), own)),
             Asked::Broken => {
                 let folder = typed(&environment, top);
@@ -427,21 +497,8 @@ pub fn debugpy(folder: &Path, top: &Path) -> Result<(Adapter, PathBuf), Problem>
             Asked::Missing | Asked::Managed => {}
         }
         return match of_computer {
-            Some(other) if ask_for_debugpy(&other) == Asked::Here => Ok((adapter(other), own)),
-            _ => {
-                // An environment made by uv has no pip.
-                let by_uv = std::fs::read_to_string(environment.join("pyvenv.cfg"))
-                    .is_ok_and(|text| text.lines().any(|l| l.starts_with("uv =")));
-                let python = typed(&own, top);
-                Err(missing(if by_uv {
-                    format!("uv pip install --python {python} debugpy")
-                } else if cfg!(windows) && python.starts_with('"') {
-                    // PowerShell runs what is in quotes only when told.
-                    format!("& {python} -m pip install debugpy")
-                } else {
-                    format!("{python} -m pip install debugpy")
-                }))
-            }
+            Some(other) if ask_for(&other, "debugpy") == Asked::Here => Ok((adapter(other), own)),
+            _ => Err(missing(add_to(&environment, top, "debugpy"))),
         };
     }
     let no_python = || Problem::Missing {
@@ -454,11 +511,11 @@ pub fn debugpy(folder: &Path, top: &Path) -> Result<(Adapter, PathBuf), Problem>
         .to_owned(),
     };
     let own = of_computer.ok_or_else(no_python)?;
-    match ask_for_debugpy(&own) {
+    match ask_for(&own, "debugpy") {
         Asked::Here => Ok((adapter(own.clone()), own)),
         Asked::Missing if cfg!(windows) => Err(missing("python -m pip install debugpy".to_owned())),
         Asked::Missing => Err(missing("python3 -m pip install debugpy".to_owned())),
-        Asked::Managed => Err(missing(new_environment())),
+        Asked::Managed => Err(missing(new_environment("debugpy"))),
         // On Windows, the stub that opens the Store.
         Asked::Broken => Err(no_python()),
     }
@@ -558,10 +615,33 @@ pub fn prepare(
         Language::Rust => {
             let adapter = native()?;
             let root = root_with(file, "Cargo.toml", top).unwrap_or(folder);
-            let program = cargo_build(&root, file, say, cancel)?;
-            let cwd = top.map(Path::to_path_buf).unwrap_or(root);
+            let place = rust::place(file, top);
+            let what = rust_what(file, place.as_ref());
+            let program = cargo_build(&root, file, &what, say, cancel)?;
+            // Tests run in the folder of their package, as `cargo test` has
+            // them do, one after the other: a stop in one is not mixed with
+            // the others. What they write is shown as they run.
+            let (cwd, args) = match what {
+                RustWhat::Tests { module, .. } => {
+                    let mut all = args.to_vec();
+                    if place.as_ref().is_some_and(|p| p.harness) {
+                        let has = |start: &str| args.iter().any(|a| a.starts_with(start));
+                        for own in ["--nocapture", "--test-threads=1"] {
+                            if !has(own.split('=').next().unwrap_or(own)) {
+                                all.push(own.to_owned());
+                            }
+                        }
+                        // The words given choose the tests; else, the file.
+                        if args.iter().all(|a| a.starts_with('-')) {
+                            all.extend(module);
+                        }
+                    }
+                    (root, all)
+                }
+                _ => (top.map(Path::to_path_buf).unwrap_or(root), args.to_vec()),
+            };
             Ok(Plan {
-                launch: launch_arguments(adapter.kind, &program, args, &cwd),
+                launch: launch_arguments(adapter.kind, &program, &args, &cwd),
                 adapter,
                 cwd,
                 built: None,
@@ -579,9 +659,27 @@ pub fn prepare(
         }
         Language::Rythme if in_facile(file, top) => Err(Problem::Facile),
         Language::Python => {
-            let cwd = top.map_or_else(|| folder.clone(), Path::to_path_buf);
-            let (adapter, python) = debugpy(&folder, &cwd)?;
+            let top = top.map_or_else(|| folder.clone(), Path::to_path_buf);
+            let (adapter, python) = debugpy(&folder, &top)?;
+            let text = match python::is_test_file(file) {
+                true => std::fs::read_to_string(file).unwrap_or_default(),
+                false => String::new(),
+            };
+            let tests = python::has_tests(&text);
+            // Tests import what they test from the folder of their project.
+            let cwd = match tests {
+                true => python::tests_run_in(file, &top),
+                false => top.clone(),
+            };
             let mut launch = launch_arguments(adapter.kind, file, args, &cwd);
+            if tests {
+                let (module, args) = python_tests(file, &text, &python, &cwd, &top, args)?;
+                launch["module"] = json!(module);
+                launch["args"] = json!(args);
+                if let Some(launch) = launch.as_object_mut() {
+                    launch.remove("program");
+                }
+            }
             launch["python"] = json!([python]);
             Ok(Plan {
                 launch,
@@ -591,6 +689,11 @@ pub fn prepare(
             })
         }
         Language::Rythme => {
+            let runs = vyron_core::rythme::runs(&std::fs::read_to_string(file).unwrap_or_default());
+            if runs.program.is_none() && !runs.tests.is_empty() {
+                let file = typed(file, top.unwrap_or(&folder));
+                return Err(Problem::RythmeTests(format!("rythme test {file}")));
+            }
             let adapter = rythme()?;
             let cwd = top.map_or(folder, Path::to_path_buf);
             Ok(Plan {
@@ -698,10 +801,54 @@ fn read_lines(
         .map(drop)
 }
 
+/// What a file of Rust is debugged as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RustWhat {
+    /// The program of its package, or its own.
+    Program,
+    /// The example of this name, that Cargo builds only when asked.
+    Example(String),
+    /// Tests: the options of `cargo test` that build them, and the module of
+    /// the file, when they hold others.
+    Tests {
+        build: Vec<String>,
+        module: Option<String>,
+    },
+}
+
+/// What a file of Rust is debugged as: its tests when it is a file of tests,
+/// or a part of a library that has some and no program.
+fn rust_what(file: &Path, place: Option<&rust::Place>) -> RustWhat {
+    let Some(place) = place else {
+        return RustWhat::Program;
+    };
+    let tests = |build: &[&str]| RustWhat::Tests {
+        build: build.iter().map(|w| (*w).to_owned()).collect(),
+        module: (!place.module.is_empty()).then(|| format!("{}::", place.module.join("::"))),
+    };
+    let src = place.folder.join("src");
+    let has_program = src.join("main.rs").is_file()
+        || src.join("bin").is_dir()
+        || rust::has_programs(&place.folder);
+    match &place.target {
+        Target::Test(name) => tests(&["--test", name]),
+        Target::Example(name) => RustWhat::Example(name.clone()),
+        Target::Main if !has_program => {
+            let text = std::fs::read_to_string(file).unwrap_or_default();
+            match rust::has_tests(&text) {
+                true => tests(&["--lib"]),
+                false => RustWhat::Program,
+            }
+        }
+        _ => RustWhat::Program,
+    }
+}
+
 /// Builds a Cargo project for debugging and gives its program.
 fn cargo_build(
     root: &Path,
     file: &Path,
+    what: &RustWhat,
     say: &mut dyn FnMut(String),
     cancel: &AtomicBool,
 ) -> Result<PathBuf, Problem> {
@@ -710,15 +857,44 @@ fn cargo_build(
         install: "https://rustup.rs".to_owned(),
     })?;
     let mut command = Command::new(cargo);
+    match what {
+        RustWhat::Program => command.arg("build"),
+        RustWhat::Example(name) => command.args(["build", "--example", name]),
+        RustWhat::Tests { build, .. } => command.args(["test", "--no-run"]).args(build),
+    };
     command
-        .args(["build", "--message-format=json-render-diagnostics"])
+        .arg("--message-format=json-render-diagnostics")
         .current_dir(plain(root));
     let lines = run_build(command, say, cancel)?;
     let messages: Vec<Value> = lines
         .iter()
         .filter_map(|l| serde_json::from_str(l).ok())
         .collect();
-    pick_executable(&messages, file).ok_or(Problem::NoProgram)
+    match what {
+        RustWhat::Program => pick_executable(&messages, file),
+        // Only what was asked has a program: a library has none, and the
+        // programs of a package, built for its tests, are not tests.
+        RustWhat::Example(_) => built(&messages, |m| is_kind(m, "example")),
+        RustWhat::Tests { .. } => built(&messages, |m| m["profile"]["test"] == true),
+    }
+    .ok_or(Problem::NoProgram)
+}
+
+/// Whether what Cargo built is of a kind: `bin`, `example`.
+fn is_kind(message: &Value, kind: &str) -> bool {
+    let kinds = message["target"]["kind"].as_array();
+    kinds.is_some_and(|k| k.iter().any(|k| k == kind))
+}
+
+/// The first program that Cargo built among those wanted.
+fn built(messages: &[Value], wanted: impl Fn(&Value) -> bool) -> Option<PathBuf> {
+    let mut artifacts = messages
+        .iter()
+        .filter(|m| m["reason"] == "compiler-artifact");
+    artifacts.find_map(|m| {
+        let program = m["executable"].as_str().filter(|_| wanted(m))?;
+        Some(PathBuf::from(program))
+    })
 }
 
 /// The program to debug among what Cargo built: the one whose source is
@@ -727,11 +903,7 @@ pub fn pick_executable(messages: &[Value], file: &Path) -> Option<PathBuf> {
     let programs: Vec<(PathBuf, PathBuf, PathBuf)> = messages
         .iter()
         .filter(|m| m["reason"] == "compiler-artifact")
-        .filter(|m| {
-            m["target"]["kind"]
-                .as_array()
-                .is_some_and(|k| k.iter().any(|k| k == "bin"))
-        })
+        .filter(|m| is_kind(m, "bin"))
         .filter_map(|m| {
             let exe = PathBuf::from(m["executable"].as_str()?);
             let src = PathBuf::from(m["target"]["src_path"].as_str().unwrap_or_default());
@@ -940,6 +1112,62 @@ mod tests {
         }
         assert!(!in_facile(&dir.join("tool.ry"), Some(&dir)));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_file_of_rythme_with_tests_alone_says_how_to_run_them() {
+        let dir = std::env::temp_dir().join(format!("vyron-dap-ry-tests-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("tests")).unwrap();
+        let file = dir.join("tests").join("a_test.ry");
+        std::fs::write(&file, "use shop/cart\n\ntest \"empty\" = assert(true)\n").unwrap();
+        let plan = prepare(
+            &file,
+            Language::Rythme,
+            Some(&dir),
+            &[],
+            &mut |_| {},
+            &AtomicBool::new(false),
+        );
+        let shown = Path::new("tests").join("a_test.ry");
+        let command = format!("rythme test {}", shown.display());
+        assert_eq!(plan.err(), Some(Problem::RythmeTests(command)));
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_file_of_rust_is_debugged_as_its_program_or_its_tests() {
+        let dir = std::env::temp_dir().join(format!("vyron-dap-what-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"shop\"\n").unwrap();
+        std::fs::write(dir.join("src/cart.rs"), "#[test]\nfn a() {}\n").unwrap();
+        std::fs::write(dir.join("src/price.rs"), "fn a() {}\n").unwrap();
+        let what = |file: &str| {
+            let file = dir.join(file);
+            rust_what(&file, rust::place(&file, Some(&dir)).as_ref())
+        };
+        let tests = |build: &[&str], module: Option<&str>| RustWhat::Tests {
+            build: build.iter().map(|w| (*w).to_owned()).collect(),
+            module: module.map(str::to_owned),
+        };
+        assert_eq!(what("src/cart.rs"), tests(&["--lib"], Some("cart::")));
+        assert_eq!(what("src/price.rs"), RustWhat::Program, "nothing to run");
+        assert_eq!(what("tests/buy.rs"), tests(&["--test", "buy"], None));
+        assert_eq!(what("examples/a.rs"), RustWhat::Example("a".into()));
+        // With a program, the files of the package are of it.
+        std::fs::write(dir.join("src/main.rs"), "").unwrap();
+        assert_eq!(what("src/cart.rs"), RustWhat::Program);
+        std::fs::remove_dir_all(&dir).unwrap();
+        // The program of the package, built for the tests, is not one.
+        let artifact = |test: bool, program: &str| {
+            json!({
+                "reason": "compiler-artifact", "profile": { "test": test },
+                "target": { "kind": ["bin"] }, "executable": program,
+            })
+        };
+        let messages = [artifact(false, "/w/shop"), artifact(true, "/w/buy-1")];
+        let found = built(&messages, |m| m["profile"]["test"] == true);
+        assert_eq!(found, Some("/w/buy-1".into()));
     }
 
     #[test]

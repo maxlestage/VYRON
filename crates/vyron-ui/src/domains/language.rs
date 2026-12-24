@@ -10,6 +10,8 @@ use vyron_core::CommandId;
 pub struct Languages {
     /// The language servers.
     pub(crate) lsp: crate::lsp::LspState,
+    /// ruff, which formats Python when its server cannot.
+    pub(crate) ruff: crate::lsp::Ruff,
     /// The word being typed that no open file completes, as it was at
     /// the last key: letters added to it find nothing either.
     pub(crate) words_none: Option<crate::lsp::NoWords>,

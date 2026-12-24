@@ -467,6 +467,7 @@ pub fn problem_text(t: &Strings, problem: &Problem) -> String {
         Problem::Environment { folder, remake } => fill(t.dbg_environment, &[folder, remake]),
         Problem::Build(_) => t.dbg_build_failed.to_owned(),
         Problem::Facile => t.dbg_facile.to_owned(),
+        Problem::RythmeTests(command) => fill(t.dbg_rythme_tests, &[command]),
         Problem::NoProgram => t.dbg_no_program.to_owned(),
         Problem::GoLibrary { open: Some(file) } => fill(t.dbg_go_library, &[file]),
         Problem::GoLibrary { open: None } => fill(t.dbg_go_library, &[&t.dbg_go_open]),

@@ -167,6 +167,7 @@ pub const MOST_FILES: usize = 3_000;
 pub fn build(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Graph {
     let (files, _) = vyron_filesystem::project::list_files(root, exclude, cancel);
     let go_modules = crate::go::modules(root, &files);
+    let rythme = rythme_projects(root, &files);
     let files: Vec<PathBuf> = files
         .into_iter()
         .filter(|f| {
@@ -201,7 +202,7 @@ pub fn build(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Graph {
         let used: Vec<PathBuf> = match ext {
             "rs" => rust_uses(rel, &text, &crates, &set),
             "py" => python_uses(rel, &text, &set),
-            "ry" => rythme_uses(rel, &text, &set),
+            "ry" => rythme_uses(rel, &text, &rythme, &set),
             "go" => go_uses(rel, &text, &go_modules, &files),
             "c" | "h" | "cc" | "cpp" | "hpp" | "cxx" => c_uses(rel, &text, &set),
             _ => js_uses(rel, &text, &set),
@@ -570,7 +571,95 @@ fn js_uses(rel: &Path, text: &str, set: &HashSet<&Path>) -> Vec<PathBuf> {
 static RYTHME_USE: LazyLock<Regex> =
     LazyLock::new(|| crate::pattern::fixed(r##"(?m)^use\s+(?:"([^"\n]+)"|([^\s"#]+))"##));
 
-fn rythme_uses(rel: &Path, text: &str, set: &HashSet<&Path>) -> Vec<PathBuf> {
+/// A project of Rythme: what its `rythme.toml` says.
+#[derive(Default)]
+struct RythmeProject {
+    /// Its folder, relative to the root.
+    dir: PathBuf,
+    name: String,
+    /// The program that `use name` gives.
+    entry: Option<String>,
+    /// The packages taken from a folder, each with its own.
+    packages: Vec<(String, PathBuf)>,
+}
+
+/// `name = "shop"`, `tools = { path = "../tools" }`.
+static RYTHME_KEY: LazyLock<Regex> = LazyLock::new(|| {
+    crate::pattern::fixed(r#"^\s*"?([\w-]+)"?\s*=\s*(?:\{.*\bpath\s*=\s*)?["']([^"']*)["']"#)
+});
+
+/// The projects of Rythme among `files`, the deepest first.
+fn rythme_projects(root: &Path, files: &[PathBuf]) -> Vec<RythmeProject> {
+    let mut out: Vec<RythmeProject> = files
+        .iter()
+        .filter(|f| f.file_name().is_some_and(|name| name == "rythme.toml"))
+        .map(|f| {
+            let text = std::fs::read_to_string(root.join(f)).unwrap_or_default();
+            let mut p = RythmeProject {
+                dir: f.parent().unwrap_or(Path::new("")).to_path_buf(),
+                ..RythmeProject::default()
+            };
+            let mut table = "";
+            for line in text.lines() {
+                if let Some(name) = line.trim().strip_prefix('[') {
+                    table = name.split(']').next().unwrap_or_default().trim();
+                    continue;
+                }
+                let Some(c) = RYTHME_KEY.captures(line) else {
+                    continue;
+                };
+                let (key, value) = (&c[1], &c[2]);
+                match (table, key) {
+                    ("", "name") => p.name = value.to_owned(),
+                    ("", "entry") => p.entry = Some(value.to_owned()),
+                    ("dependencies", _) if c[0].contains('{') => {
+                        let dir = normalize(&p.dir.join(value));
+                        p.packages.extend(dir.map(|dir| (key.to_owned(), dir)));
+                    }
+                    _ => {}
+                }
+            }
+            p
+        })
+        .collect();
+    out.sort_by_key(|p| std::cmp::Reverse(p.dir.components().count()));
+    out
+}
+
+/// The file `written` names in a package: the project itself, or one it
+/// takes from a folder. Those downloaded are not in the folder read.
+fn rythme_package(
+    rel: &Path,
+    written: &str,
+    projects: &[RythmeProject],
+    set: &HashSet<&Path>,
+) -> Option<PathBuf> {
+    let project = projects.iter().find(|p| rel.starts_with(&p.dir))?;
+    let (package, file) = match written.split_once('/') {
+        Some((package, file)) => (package, Some(file)),
+        None => (written, None),
+    };
+    let dir = if package == project.name {
+        &project.dir
+    } else {
+        &project.packages.iter().find(|(n, _)| n == package)?.1
+    };
+    let Some(file) = file else {
+        let own = projects.iter().find(|p| p.dir == *dir)?;
+        let entry = own.entry.as_deref().unwrap_or("src/main.ry");
+        return first_existing([dir.join(entry)], set);
+    };
+    let base = dir.join("src").join(file);
+    let named = PathBuf::from(format!("{}.ry", base.display()));
+    first_existing([base, named], set)
+}
+
+fn rythme_uses(
+    rel: &Path,
+    text: &str,
+    projects: &[RythmeProject],
+    set: &HashSet<&Path>,
+) -> Vec<PathBuf> {
     let dir = rel.parent().unwrap_or(Path::new(""));
     RYTHME_USE
         .captures_iter(text)
@@ -578,7 +667,9 @@ fn rythme_uses(rel: &Path, text: &str, set: &HashSet<&Path>) -> Vec<PathBuf> {
             let written = c.get(1).or_else(|| c.get(2))?.as_str();
             let base = dir.join(written);
             let named = PathBuf::from(format!("{}.ry", base.display()));
+            // Beside the file first, as Rythme does.
             first_existing([base, named], set)
+                .or_else(|| rythme_package(rel, written, projects, set))
         })
         .collect()
 }
@@ -904,6 +995,44 @@ mod tests {
             assert!(has(&g, "src/main.ry", b), "{b}: {:?}", edges(&g));
         }
         assert_eq!(g.edges.len(), 4);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn rythme_reaches_the_files_of_its_project_and_of_its_packages() {
+        let root = project(&[
+            (
+                "shop/rythme.toml",
+                "name = \"shop\" # ours\nversion = \"0.1.0\"\n\n[dependencies]\ntools = { path = \"../tools\" }\nplot = { version = \"^1.2.0\" }\nwords = { path = \"../words\" }\n",
+            ),
+            ("shop/src/main.ry", "use cart\nuse tools\nuse plot/draw\n"),
+            (
+                "shop/src/cart.ry",
+                "use tools/round/up as up\nuse words/names\n",
+            ),
+            // Beside the file comes first.
+            ("shop/tests/cart_test.ry", "use shop/cart\nuse helper\n"),
+            ("shop/tests/helper.ry", "x = 1\n"),
+            (
+                "tools/rythme.toml",
+                "name = \"tools\"\nentry = \"tools.ry\"\n",
+            ),
+            ("tools/tools.ry", "t = 1\n"),
+            ("tools/src/round/up.ry", "fn up(x) = x\n"),
+            ("words/src/names.ry", "n = 1\n"),
+        ]);
+        let g = build(&root, &Exclude::default(), &AtomicBool::new(false));
+        for (a, b) in [
+            ("shop/src/main.ry", "shop/src/cart.ry"),
+            ("shop/src/main.ry", "tools/tools.ry"),
+            ("shop/src/cart.ry", "tools/src/round/up.ry"),
+            ("shop/src/cart.ry", "words/src/names.ry"),
+            ("shop/tests/cart_test.ry", "shop/src/cart.ry"),
+            ("shop/tests/cart_test.ry", "shop/tests/helper.ry"),
+        ] {
+            assert!(has(&g, a, b), "{a} -> {b}: {:?}", edges(&g));
+        }
+        assert_eq!(g.edges.len(), 6, "{:?}", edges(&g));
         let _ = std::fs::remove_dir_all(&root);
     }
 

@@ -192,7 +192,7 @@ pub fn detect(root: &Path) -> (Vec<Task>, Option<String>) {
         tasks.extend(just(&text));
     }
     if root.join("go.mod").is_file() {
-        tasks.extend(go());
+        tasks.extend(go(root));
     }
     if PYTHON.iter().any(|name| root.join(name).is_file()) {
         tasks.extend(python(root));
@@ -396,33 +396,80 @@ fn just(text: &str) -> Vec<Task> {
         .collect()
 }
 
-fn go() -> Vec<Task> {
+fn go(root: &Path) -> Vec<Task> {
     let g =
         |group, name: &str, command: &str| Task::new(Source::Go, group, name, command.to_owned());
-    vec![
+    let mut tasks = vec![
         g(Group::Build, "build", "go build ./..."),
         g(Group::Test, "test", "go test ./..."),
-        g(Group::Run, "run", "go run ."),
-        g(Group::Other, "vet", "go vet ./..."),
-    ]
+    ];
+    if is_go_program(root) {
+        tasks.push(g(Group::Run, "run", "go run ."));
+    }
+    // The usual place of the programs of a module that has several.
+    let mut names: Vec<String> = std::fs::read_dir(root.join("cmd"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| is_go_program(&e.path()))
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    for name in names.iter().take(MAX_PER_FILE) {
+        let command = format!("go run {}", quote(&format!("./cmd/{name}")));
+        tasks.push(g(Group::Run, &format!("run {name}"), &command));
+    }
+    tasks.push(g(Group::Other, "vet", "go vet ./..."));
+    tasks.push(g(Group::Other, "fmt", "go fmt ./..."));
+    tasks
+}
+
+/// Whether a folder holds a program in Go: a file of its `package main`.
+fn is_go_program(dir: &Path) -> bool {
+    use vyron_core::go;
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "go"))
+            .filter(|p| !p.to_string_lossy().ends_with("_test.go"))
+            .any(|p| go::package(&go::head(&p)) == Some(("main", false)))
+    })
 }
 
 /// What a Python project does with the Python of its environment: its tests,
 /// and its program when its name says it is one.
 fn python(root: &Path) -> Vec<Task> {
-    let own = vyron_core::python::command_for(root, root);
+    use vyron_core::python::{self, Tests};
+    use vyron_core::ruff;
+    let own = python::command_for(root, root);
     let p = |group, name: &str, line: &str| {
         Task::new(Source::Python, group, name, format!("{own} {line}"))
     };
     let mut tasks = Vec::new();
-    if vyron_core::python::is_tested(root) {
-        tasks.push(p(Group::Test, "test", "-m pytest"));
+    match python::tests_of(root) {
+        (Tests::Unittest, folder) => {
+            let words = python::unittest_words(root, folder, None, None);
+            tasks.push(p(Group::Test, "test", &words.join(" ")));
+        }
+        (Tests::Pytest, _) if python::is_tested(root) => {
+            tasks.push(p(Group::Test, "test", "-m pytest"));
+        }
+        _ => {}
     }
     // Django writes this one.
     if root.join("manage.py").is_file() {
         tasks.push(p(Group::Run, "run", "manage.py runserver"));
     } else if root.join("main.py").is_file() {
         tasks.push(p(Group::Run, "run", "main.py"));
+    }
+    if ruff::is_asked_for(root) {
+        let ruff = ruff::command_for(root);
+        let r = |name: &str, line: &str| {
+            Task::new(Source::Python, Group::Other, name, format!("{ruff} {line}"))
+        };
+        tasks.push(r("format", "format"));
+        tasks.push(r("lint", "check"));
     }
     tasks
 }
@@ -563,6 +610,62 @@ mod tests {
         // A script in a folder is not a project.
         let dir = project("script", &[("main.py", "")]);
         assert!(detect(&dir).0.is_empty());
+    }
+
+    #[test]
+    fn python_tests_run_with_what_the_project_uses() {
+        let cases =
+            "import unittest\n\nclass T(unittest.TestCase):\n    def test_a(self):\n        pass\n";
+        let files = [("pyproject.toml", ""), ("tests/test_shop.py", cases)];
+        let dir = project("unittest", &files);
+        let (tasks, _) = detect(&dir);
+        let test = &default_for(&tasks, Group::Test).unwrap().command;
+        assert!(
+            test.ends_with(" -m unittest discover -v -s tests"),
+            "{test}"
+        );
+        assert!(!titles(&tasks).contains(&"python: format".to_owned()));
+
+        // Formatted with ruff only when the project says so.
+        let files = [("pyproject.toml", "[tool.ruff]\nline-length = 100\n")];
+        let (tasks, _) = detect(&project("ruff", &files));
+        let format = tasks.iter().find(|t| t.name == "format").unwrap();
+        assert_eq!(format.command, "ruff format");
+        let check = tasks.iter().find(|t| t.name == "lint").unwrap();
+        assert_eq!(check.command, "ruff check");
+    }
+
+    #[test]
+    fn a_go_module_runs_the_programs_it_has() {
+        let main = "// Shop.\npackage main\n\nfunc main() {}\n";
+        let runs = |dir: &Path| -> Vec<String> {
+            let (tasks, _) = detect(dir);
+            tasks
+                .into_iter()
+                .filter(|t| t.group == Group::Run)
+                .map(|t| t.command)
+                .collect()
+        };
+        let dir = project("go-root", &[("go.mod", "module a\n"), ("main.go", main)]);
+        assert_eq!(runs(&dir), ["go run ."]);
+        assert!(titles(&detect(&dir).0).contains(&"go: fmt".to_owned()));
+        let files = [
+            ("go.mod", "module a\n"),
+            ("shop.go", "package shop\n"),
+            ("cmd/web/main.go", main),
+            ("cmd/tool/tool.go", main),
+            ("cmd/shared/names.go", "package shared\n"),
+        ];
+        let dir = project("go-cmd", &files);
+        assert_eq!(runs(&dir), ["go run ./cmd/tool", "go run ./cmd/web"]);
+        // A library, and a file kept out of the build.
+        let ignored = format!("//go:build ignore\n\n{main}");
+        let files = [
+            ("go.mod", "module a\n"),
+            ("shop.go", "package shop\n"),
+            ("gen.go", &ignored),
+        ];
+        assert!(runs(&project("go-library", &files)).is_empty());
     }
 
     #[test]

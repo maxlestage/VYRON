@@ -4,7 +4,7 @@ use crate::common::*;
 use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use vyron_core::CommandId;
+use vyron_core::{CommandId, Language};
 use vyron_settings::Paths;
 use vyron_ui::{Options, Workbench};
 
@@ -445,6 +445,51 @@ fn format_on_save_never_holds_a_save_back() {
     assert!(!h.state().active_document().unwrap().is_dirty());
 }
 
+/// The servers of Python that come first do not format: ruff does, that of
+/// the environment of the project before the one of the computer.
+#[cfg(unix)]
+#[test]
+fn python_is_formatted_with_ruff_before_it_is_saved() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = project();
+    let bin = dir.join(".venv/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::write(dir.join(".venv/pyvenv.cfg"), "").unwrap();
+    // One that is not there runs nothing: a stand-in that spaces the text.
+    let ruff = bin.join("ruff");
+    std::fs::write(&ruff, "#!/bin/sh\nsed 's/  */ /g'\n").unwrap();
+    std::fs::set_permissions(&ruff, PermissionsExt::from_mode(0o755)).unwrap();
+    let file = dir.join("shop.py");
+    std::fs::write(&file, "price  =  3\nname = 'Nora'\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().use_no_language_server(Language::Python);
+    h.state_mut()
+        .change_settings(|s| s.editor.format_on_save = true);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(file.clone());
+    settle(&mut h);
+    let saved = || std::fs::read_to_string(&file).unwrap();
+    let save = |h: &mut Harness<'static, Workbench>, typed: &str| {
+        h.event(Event::Text(typed.into()));
+        h.run();
+        h.state_mut().run(CommandId::Save);
+        let start = std::time::Instant::now();
+        while h.state().active_document().unwrap().is_dirty() {
+            assert!(start.elapsed().as_secs() < 30, "never saved");
+            h.run_steps(1);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    };
+    save(&mut h, "a  =  1;  ");
+    assert_eq!(saved(), "a = 1; price = 3\nname = 'Nora'\n");
+
+    // The project gives its Python to another formatter: left to it.
+    std::fs::write(dir.join("pyproject.toml"), "[tool.black]\n").unwrap();
+    save(&mut h, "b  =  2;");
+    assert!(saved().contains("b  =  2;"), "{}", saved());
+}
+
 #[test]
 fn a_path_in_the_code_leads_to_its_file_and_line() {
     let dir = project();
@@ -729,6 +774,24 @@ fn editorconfig_sets_the_indentation_and_tidies_the_save() {
     let doc = h.state().active_document().unwrap();
     assert!(doc.buffer.indent.insert_spaces);
     assert!(!doc.indent_from_editorconfig);
+}
+
+/// `rythme fmt` writes two spaces: a new file starts with them.
+#[test]
+fn a_new_file_of_rythme_is_indented_with_two_spaces() {
+    let dir = temp("two-spaces");
+    let mut h = harness(Options::default(), vec![]);
+    let mut indent = |name: &str, text: &str| {
+        let file = dir.join(name);
+        std::fs::write(&file, text).unwrap();
+        h.state_mut().open_path(file);
+        settle(&mut h);
+        let indent = h.state().active_document().unwrap().buffer.indent;
+        (indent.insert_spaces, indent.tab_size)
+    };
+    assert_eq!(indent("a.ry", "x = 1\n"), (true, 2));
+    assert_eq!(indent("a.py", "x = 1\n"), (true, 4));
+    assert_eq!(indent("b.ry", "fn a(x)\n    x\nend\n"), (true, 4));
 }
 
 /// `gofmt` writes tabs and `make` wants them: a new file starts with them,

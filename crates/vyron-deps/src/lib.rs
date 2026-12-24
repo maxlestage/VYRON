@@ -32,6 +32,9 @@ pub enum Ecosystem {
     PyPI,
     /// Go modules.
     Go,
+    /// Packages of Rythme. No database lists their flaws: they are named,
+    /// not checked.
+    Rythme,
 }
 
 impl Ecosystem {
@@ -42,17 +45,24 @@ impl Ecosystem {
             Ecosystem::Npm => "npm",
             Ecosystem::PyPI => "PyPI",
             Ecosystem::Go => "Go",
+            Ecosystem::Rythme => "Rythme",
         }
     }
 
-    /// Its name in OSV.
-    fn osv(self) -> &'static str {
-        match self {
+    /// Whether its packages can be checked online.
+    pub fn is_checked(self) -> bool {
+        self.osv().is_some()
+    }
+
+    /// Its name in OSV, when OSV knows it.
+    fn osv(self) -> Option<&'static str> {
+        Some(match self {
             Ecosystem::Cargo => "crates.io",
             Ecosystem::Npm => "npm",
             Ecosystem::PyPI => "PyPI",
             Ecosystem::Go => "Go",
-        }
+            Ecosystem::Rythme => return None,
+        })
     }
 }
 
@@ -282,6 +292,7 @@ fn latest(
             let v = get_json(agent, &format!("{}/{}/@latest", s.go, go_escape(name)))?;
             str_at(&v, &["Version"])
         }
+        Ecosystem::Rythme => None,
     })
 }
 
@@ -352,7 +363,7 @@ fn advisory(v: &serde_json::Value, eco: Ecosystem, name: &str) -> Advisory {
             && package
                 .and_then(|p| p.get("ecosystem"))
                 .and_then(|e| e.as_str())
-                == Some(eco.osv());
+                == eco.osv();
         if !same {
             continue;
         }
@@ -445,11 +456,12 @@ fn merge(mut list: Vec<Advisory>) -> Vec<Advisory> {
 pub fn check(deps: &[Dependency], sources: &Sources, cancel: &AtomicBool) -> Findings {
     let agent = agent();
     let mut findings = Findings::default();
+    let deps: Vec<&Dependency> = deps.iter().filter(|d| d.ecosystem.is_checked()).collect();
     // Each package once.
     let mut seen = HashSet::new();
     let packages: Vec<(Ecosystem, String)> = deps
         .iter()
-        .map(Dependency::key)
+        .map(|d| d.key())
         .filter(|k| seen.insert(k.clone()))
         .collect();
     for (k, r) in packages.iter().zip(each(&packages, cancel, |(eco, name)| {

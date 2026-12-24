@@ -49,6 +49,7 @@ const STARTS: &[&str] = &[
     "process::start",
     "playground::execute",
     "proof::run",
+    "ruff::format(",
     "external::run",
     "external::check",
     // The same two, by the name the panels give that module.
@@ -106,7 +107,7 @@ const KNOWN: &[Known] = &[
         file: "vyron-dap/src/adapters.rs",
         functions: &[
             "gdb_speaks",
-            "ask_for_debugpy",
+            "ask_for",
             "run_build",
             "cargo_build",
             "compile",
@@ -254,6 +255,12 @@ const KNOWN: &[Known] = &[
         functions: &["start"],
         settled: false,
         why: "starts a command it is given, and ties it to VYRON: those that call it ask",
+    },
+    Known {
+        file: "vyron-core/src/ruff.rs",
+        functions: &["format"],
+        settled: false,
+        why: "formats the text it is given: `ruff_format` asks",
     },
     Known {
         file: "vyron-core/src/process/shell.rs",

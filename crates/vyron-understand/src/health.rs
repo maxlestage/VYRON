@@ -363,10 +363,12 @@ pub fn assess(found: &Found) -> Health {
 
     steps.extend(step(Kind::Behind, late));
     let checked = |f: &Findings| f.vulnerabilities_checked;
-    if !found.findings.as_ref().is_some_and(checked) && !found.dependencies.is_empty() {
+    let known = found.dependencies.iter();
+    let to_check = known.filter(|d| d.ecosystem.is_checked()).count();
+    if !found.findings.as_ref().is_some_and(checked) && to_check > 0 {
         steps.push(Step {
             kind: Kind::Unchecked,
-            count: found.dependencies.len(),
+            count: to_check,
             items: Vec::new(),
         });
     }

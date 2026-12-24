@@ -347,10 +347,17 @@ impl Workbench {
     }
 
     pub(crate) fn lsp_format(&mut self) {
+        if self.active.is_some_and(|i| self.ruff_format(i, false)) {
+            return;
+        }
         let Some((index, s)) = self.lsp_active(true) else {
             return;
         };
         if !self.language.lsp.servers[s].caps.formatting {
+            if self.docs[index].language == Language::Python && !self.is_restricted() {
+                self.say_python_needs_ruff();
+                return;
+            }
             let t = self.strings();
             let name = self.language.lsp.servers[s].spec.name;
             self.say(Level::Info, fill(t.lsp_cannot_format, &[&name]));

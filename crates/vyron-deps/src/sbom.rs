@@ -53,6 +53,8 @@ pub fn purl(d: &Dependency) -> String {
         ),
         Ecosystem::PyPI => ("pypi", escape(&d.name.to_lowercase().replace('_', "-"))),
         Ecosystem::Go => ("golang", escape(&d.name)),
+        // Rythme has no kind of its own in package URLs.
+        Ecosystem::Rythme => ("generic", escape(&d.name)),
     };
     match plain_version(d) {
         Some(v) => format!("pkg:{kind}/{name}@{}", escape(&v)),

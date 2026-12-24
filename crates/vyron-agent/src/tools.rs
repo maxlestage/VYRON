@@ -315,7 +315,7 @@ impl Workspace {
             Some(rel)
         };
         crate::proof::command(&self.root, rel.as_deref()).ok_or_else(|| {
-            "No way to run the tests was found in this project (Cargo, pytest, Go, Jest, Vitest): use run with the command it uses.".to_owned()
+            "No way to run these tests was found in this project (Cargo, Rythme, Facile, Go, pytest, unittest, Jest, Vitest): use run with the command it uses.".to_owned()
         })
     }
 

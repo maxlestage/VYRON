@@ -61,6 +61,7 @@ One short guide per task.
 
 - `crates/`: VYRON, in Rust (edition 2024), with an interface drawn by egui.
 - `site/`: its website, written in [Rythme](https://github.com/maxlestage/Rythme) with [Facile](https://github.com/maxlestage/Facile).
+- `scripts/`: installers, releases and measures, in shell and in Python.
 - `docs/`: these guides, the [roadmap](docs/feuille-de-route-4.0.md), the [target architecture](docs/architecture-cible.md) and [today's figures](docs/chiffres.md) (in French).
 
 Every push is formatted, linted and tested, then built for every system; see [Build VYRON and its site](docs/guides/en/contribute.md).

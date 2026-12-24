@@ -132,6 +132,18 @@ types = [
 ]
 constants = ["true", "false", "nil", "iota"]
 
+# `go.mod` and `go.work`.
+[[language]]
+names = ["GoMod"]
+block_comment = []
+long_strings = [["`", "`"]]
+keywords = [
+    "exclude", "go", "godebug", "ignore", "module", "replace", "require", "retract", "tool",
+    "toolchain", "use",
+]
+constants = []
+capital_types = false
+
 [[language]]
 names = ["Php"]
 line_comments = ["//", "#"]

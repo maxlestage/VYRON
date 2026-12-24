@@ -36,7 +36,8 @@ fn until(h: &mut Harness<'static, Workbench>, what: &str, done: impl Fn(&Workben
             "waited too long: {what}"
         );
         h.state_mut().wait_until_idle();
-        h.run();
+        // The window keeps moving while a server says it works.
+        let _ = h.try_run();
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -918,6 +919,140 @@ fn type_hierarchy_with_clangd() {
             .unwrap()
             .text
             .contains("Nothing extends or implements “Square”")
+    );
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// Opens `files` (the last one shown) in a folder of their own, once its
+/// server is ready.
+fn opened(name: &str, files: &[(&str, &str)]) -> (Harness<'static, Workbench>, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (file, text) in files {
+        let file = dir.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    let shown = dir.join(files.last().unwrap().0);
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![shown],
+        ..Options::default()
+    });
+    wb.change_settings(|s| {
+        s.appearance.locale = Some(Locale::En);
+        s.editor.format_on_save = true;
+    });
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the file", |wb| wb.active_document().is_some());
+    // Go to Symbol answers once the server is ready.
+    let start = Instant::now();
+    while !h.state().palette_is_open() {
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "the server did not start: {}",
+            on_screen(&h)
+        );
+        h.state_mut().run(CommandId::GoToSymbol);
+        let _ = h.try_run();
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    h.key_press(Key::Escape);
+    let _ = h.try_run();
+    (h, dir)
+}
+
+/// The mistake is found, and a save formats.
+fn finds_a_mistake_and_formats(
+    h: &mut Harness<'static, Workbench>,
+    file: &std::path::Path,
+    formatted: &str,
+) {
+    until(h, "the mistake", |wb| wb.problem_counts().0 > 0);
+    // Without a change there is nothing to save.
+    h.event(Event::Text(" ".into()));
+    let _ = h.try_run();
+    h.state_mut().run(CommandId::Save);
+    let start = Instant::now();
+    loop {
+        let _ = h.try_run();
+        let text = std::fs::read_to_string(file).unwrap_or_default();
+        if text == formatted {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "not formatted: {text:?}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+#[ignore = "needs gopls and go"]
+fn go_is_checked_and_formatted_with_gopls() {
+    let (mut h, dir) = opened(
+        "gopls",
+        &[
+            ("go.mod", "module example.com/shop\n\ngo 1.21\n"),
+            ("go.work", "go 1.21\n\nuse   .\n"),
+            (
+                "main.go",
+                "package main\n\nfunc total(a int) int { return a }\n\nfunc main() {\n  total( \"three\" )\n}\n",
+            ),
+        ],
+    );
+    let file = dir.join("main.go");
+    finds_a_mistake_and_formats(
+        &mut h,
+        &file,
+        "package main\n\nfunc total(a int) int { return a }\n\nfunc main() {\n\ttotal(\"three\")\n}\n",
+    );
+    // The same server reads `go.work`, by its own name.
+    let work = dir.join("go.work");
+    h.state_mut().open_path(work.clone());
+    until(&mut h, "go.work", |wb| {
+        wb.active_document()
+            .is_some_and(|d| d.path.as_deref() == Some(work.as_path()))
+    });
+    finds_a_mistake_and_formats(&mut h, &work, "go 1.21\n\nuse .\n");
+    // And `go.mod`.
+    h.state_mut().open_path(dir.join("go.mod"));
+    until(&mut h, "go.mod", |wb| {
+        wb.active_document()
+            .is_some_and(|d| d.language == vyron_core::Language::GoMod)
+    });
+    h.event(Event::Text("nothing ".into()));
+    until(&mut h, "the mistake of go.mod", |wb| {
+        wb.problem_counts().0 > 1
+    });
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+#[ignore = "needs rythme"]
+fn rythme_is_checked_and_formatted_with_its_server() {
+    let (mut h, dir) = opened(
+        "rythme",
+        &[
+            (
+                "rythme.toml",
+                "name = \"shop\"\nversion = \"0.1.0\"\nentry = \"src/main.ry\"\n",
+            ),
+            (
+                "src/main.ry",
+                "fn total(cart) = sum(cart)\n\nprint(  totl([1 2]))\n",
+            ),
+        ],
+    );
+    let file = dir.join("src/main.ry");
+    finds_a_mistake_and_formats(
+        &mut h,
+        &file,
+        "fn total(cart) = sum(cart)\n\nprint(totl([1 2]))\n",
     );
     let _ = std::fs::remove_dir_all(dir);
 }

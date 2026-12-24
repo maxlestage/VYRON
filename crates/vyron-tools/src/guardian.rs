@@ -661,6 +661,11 @@ fn row(
                 State::Breaking => chip(ui, t.dg_breaking, colors.warning, colors),
                 State::Update => chip(ui, t.dg_update, colors.info, colors),
                 State::UpToDate => chip(ui, t.dg_up_to_date, colors.success, colors),
+                State::Unknown if !d.ecosystem.is_checked() => {
+                    let said = RichText::new(t.dg_not_checked).size(11.0);
+                    ui.label(said.color(colors.text_muted))
+                        .on_hover_text(t.dg_not_checked_hint);
+                }
                 State::Unknown => {}
             },
         );
@@ -850,6 +855,24 @@ mod tests {
         stage.click("react");
         assert_eq!(stage.host().places, [(folder.0.join("package.json"), 2, 0)]);
         assert!(!stage.view().is_open());
+    }
+
+    #[test]
+    fn a_package_of_rythme_is_named_and_said_not_to_be_checked() {
+        let folder = Folder::with(&[(
+            "rythme.toml",
+            "name = \"shop\"\nversion = \"0.1.0\"\n\n[dependencies]\ncharts = { version = \"^1.2.0\" }\n",
+        )]);
+        let (sources, asked) = registries();
+        let mut stage = Stage::<GuardianState>::open(Fake::on(&folder.0));
+        stage.view().sources = Some(sources);
+        stage.assert_shows(&["rythme.toml", "charts", "Not checked"]);
+        stage.click("Check online");
+        stage.wait(|p| p.view.findings.is_some());
+        stage.assert_shows(&["Not checked"]);
+        stage.assert_hides(&["Up to date"]);
+        let asked = asked.lock().unwrap().clone();
+        assert!(asked.iter().all(|path| path == "/"), "{asked:?}");
     }
 
     #[test]

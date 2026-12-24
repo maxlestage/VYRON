@@ -3,7 +3,7 @@
 use crate::common::*;
 use egui::{Event, Key, Modifiers};
 use egui_kittest::kittest::Queryable;
-use vyron_core::CommandId;
+use vyron_core::{CommandId, Language};
 #[cfg(unix)]
 use vyron_settings::Paths;
 use vyron_ui::Options;
@@ -34,6 +34,53 @@ fn a_program_and_a_test_of_python_run_from_their_line() {
     settle(&mut h);
     let title = "test_total (test_cart.py)".to_owned();
     assert_eq!(h.state().terminals().0, [title]);
+}
+
+/// Their servers offer it; without one, VYRON does.
+#[test]
+fn a_program_and_a_test_of_rust_and_rythme_run_without_their_server() {
+    let dir = temp("run-no-server");
+    let write = |name: &str, text: &str| {
+        let file = dir.join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, text).unwrap();
+        file
+    };
+    write("Cargo.toml", "[package]\nname = \"shop\"\n");
+    let rust = write(
+        "src/main.rs",
+        "fn main() {}\n\n#[test]\nfn total() {\n    assert_eq!(1, 1);\n}\n",
+    );
+    let rythme = write(
+        "cart.ry",
+        "fn total(cart) = sum(cart)\n\ntest \"the total\" = assert_eq(total([1 2]) 3)\n",
+    );
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    for language in [Language::Rust, Language::Rythme] {
+        h.state_mut().use_no_language_server(language);
+    }
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let mut titles = Vec::new();
+    for (file, title) in [
+        (rust, "total (src/main.rs)"),
+        (rythme, "the total (cart.ry)"),
+    ] {
+        h.state_mut().open_path(file);
+        settle(&mut h);
+        let start = std::time::Instant::now();
+        while h.query_by_label("Run the test").is_none() {
+            assert!(start.elapsed().as_secs() < 20, "no lens");
+            wait(&mut h, 20);
+        }
+        h.get_by_label("Run the test").click();
+        h.run();
+        settle(&mut h);
+        titles.push(title.to_owned());
+        assert_eq!(h.state().terminals().0, titles);
+        h.state_mut().run(CommandId::CloseTab);
+        settle(&mut h);
+    }
 }
 
 #[test]

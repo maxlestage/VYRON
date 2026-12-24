@@ -1,6 +1,6 @@
 [package]
 name = "vyron-deps"
-description = "Dependency Guardian: the dependencies of a project (Cargo, npm, Python, Go) read from its manifests and lock files, and, when asked, their latest versions and known vulnerabilities (OSV)."
+description = "Dependency Guardian: the dependencies of a project (Cargo, npm, Python, Go, Rythme) read from its manifests and lock files, and, when asked, their latest versions and known vulnerabilities (OSV)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
