@@ -198,6 +198,12 @@ const KNOWN: &[Known] = &[
         why: "a command in a copy that VYRON made, and the end of one",
     },
     Known {
+        file: "vyron-git/src/online/parts.rs",
+        functions: &["missing"],
+        settled: true,
+        why: "`git cat-file` lists what Git keeps in a copy that VYRON made: no filter, no hook",
+    },
+    Known {
         file: "vyron-git/src/online/take.rs",
         functions: &["bring_out"],
         settled: true,

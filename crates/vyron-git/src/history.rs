@@ -203,20 +203,25 @@ impl Repo {
     /// The files a commit changed, with their letter (M, A, D, R…), from
     /// its first parent; for the first commit, all its files.
     pub fn commit_files(&self, commit: &GraphCommit) -> Vec<(char, PathBuf)> {
-        let mut c = self.command();
-        match commit.parents.first() {
-            Some(parent) => c.args(["diff", "--name-status", "-z", "-M", parent, &commit.hash]),
-            None => c.args([
-                "diff-tree",
-                "--root",
-                "-r",
-                "--no-commit-id",
-                "--name-status",
-                "-z",
-                &commit.hash,
-            ]),
+        let read = |renames: &str| {
+            let mut c = self.command();
+            match commit.parents.first() {
+                Some(parent) => c.args(["diff", "--name-status", "-z", renames, parent]),
+                None => c.args([
+                    "diff-tree",
+                    "--root",
+                    "-r",
+                    "--no-commit-id",
+                    "--name-status",
+                    "-z",
+                ]),
+            };
+            c.arg(&commit.hash);
+            run(c)
         };
-        let Ok(out) = run(c) else {
+        // To know a file by what it holds, Git reads it: in a copy where some
+        // are only online, a new name is then told as another file.
+        let Ok(out) = read("-M").or_else(|_| read("--no-renames")) else {
             return Vec::new();
         };
         crate::name_status(&String::from_utf8_lossy(&out.stdout))

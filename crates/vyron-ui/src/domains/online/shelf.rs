@@ -1016,6 +1016,18 @@ impl Workbench {
         true
     }
 
+    /// Whether some files of the project open are only online, for what reads
+    /// them all: without them it would tell of a project that is not this one.
+    /// It says why.
+    pub(crate) fn online_needs_files(&mut self) -> bool {
+        let light = self.online.project.as_ref().is_some_and(|p| p.light);
+        if light {
+            let t = self.strings();
+            self.say(Level::Warn, t.oa_needs_all.to_owned());
+        }
+        light
+    }
+
     /// Whether a command waits for the history of this project.
     pub(crate) fn online_waits(&self, dir: &Path) -> bool {
         let project = self.online.project.as_ref().filter(|p| p.dir == dir);

@@ -4,8 +4,12 @@
 
 #[path = "online/back.rs"]
 mod back;
+#[path = "online/bring.rs"]
+mod bring;
 #[path = "online/clash.rs"]
 mod clash;
+#[path = "online/elsewhere.rs"]
+mod elsewhere;
 #[path = "online/history.rs"]
 mod history;
 #[path = "online/host.rs"]
@@ -18,6 +22,8 @@ mod killed;
 mod leave;
 #[path = "online/page.rs"]
 mod page;
+#[path = "online/parts.rs"]
+mod parts;
 #[path = "online/sites.rs"]
 mod sites;
 #[path = "online/take.rs"]

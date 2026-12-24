@@ -17,7 +17,8 @@ use super::{
     on_disk, told,
 };
 use crate::online::Fault;
-use crate::online::copy::{Changed, Copy, Loose, Settling, ended, to_git};
+use crate::online::copy::{Changed, Copy, Loose, Settling, ended, to_git, unspelled};
+use crate::online::parts::Parts;
 use crate::online::publish::{free_name, in_the_way};
 use crate::{failure, feed, run_in_own_with_input as run_with_input};
 use std::collections::HashSet;
@@ -62,6 +63,8 @@ struct Goal {
     to: String,
     to_base: String,
     branch: String,
+    /// What was asked for then, of a light copy.
+    asked: Option<Parts>,
 }
 
 impl Copy {
@@ -118,11 +121,19 @@ impl Copy {
                 }
                 // For the texts already settled to come back so.
                 self.clashes()?;
+                let mut asked = settling.asked;
+                if let (Some(asked), Some(now)) = (&mut asked, &self.meta.parts) {
+                    // One asked for since that had nothing to bring.
+                    for folder in now.folders.iter().filter_map(|f| unspelled(f)) {
+                        asked.add_folder(&folder);
+                    }
+                }
                 Goal {
                     target: settling.aside,
                     to: settling.was,
                     to_base: settling.base,
                     branch: settling.branch,
+                    asked,
                 }
             }
             // A putting back was cut: it goes where it was going.
@@ -131,12 +142,15 @@ impl Copy {
                 to: cut.to.clone(),
                 to_base: cut.to_base.clone(),
                 branch: cut.to_branch.clone(),
+                asked: cut.asked.clone(),
             },
             Some(cut) => Goal {
                 target: cut.aside,
                 to: cut.was.clone(),
                 to_base: cut.base.clone(),
                 branch: cut.branch.clone(),
+                // It only changes once all is in its place.
+                asked: self.meta.parts.clone(),
             },
         };
         let target = aside_ref(goal.target);
@@ -162,7 +176,7 @@ impl Copy {
             Some(cut) => ours.extend([&*cut.was, &*cut.to]),
             None => ours.extend(self.meta.settling.iter().map(|s| &*s.at)),
         }
-        let ready = self.stay(&aside, &there, &ours).and_then(|stay| {
+        let ready = self.stay(&aside, &there, &result, &ours).and_then(|stay| {
             let written = if stay.is_empty() {
                 written
             } else {
@@ -208,6 +222,7 @@ impl Copy {
                     sides: settling.sides.clone(),
                     aside_alone: alone,
                     alone: settling.aside_alone,
+                    asked: self.meta.parts.clone(),
                 };
                 Taking {
                     was: aside.head.clone(),
@@ -264,8 +279,14 @@ impl Copy {
 
     /// The files that going back would delete and that Git ignores there: they
     /// stay, as they are now. Not those of the commits `ours`, that VYRON put
-    /// there itself. `there`: what the folder is to have.
-    fn stay(&self, aside: &Aside, there: &Tree, ours: &[&str]) -> Result<Edits, Fault> {
+    /// there itself. `there`: what the folder is to have, of `project`.
+    fn stay(
+        &self,
+        aside: &Aside,
+        there: &Tree,
+        project: &str,
+        ours: &[&str],
+    ) -> Result<Edits, Fault> {
         let mut stay = self.tree(&aside.kept)?;
         stay.retain(|path, entry| {
             entry.mode != Mode::Submodule && !there.contains_key(path) && !clashes_with(path, there)
@@ -281,9 +302,16 @@ impl Copy {
         }
         // The rules of then, in a folder of their own: those of now can be
         // others.
+        let mut away = Tree::new();
+        if self.is_light() {
+            // Those of a folder that is only online count too.
+            away = self.tree(project)?;
+            let lacks = self.lacks(away.values().map(|e| e.id.as_str()))?;
+            away.retain(|path, e| !there.contains_key(path) && !lacks.contains(&e.id));
+        }
         let work = self.work()?;
         let mut rules = Vec::new();
-        for (path, entry) in there {
+        for (path, entry) in there.iter().chain(&away) {
             let name = path.rsplit(|b| *b == b'/').next();
             if name == Some(b".gitignore") && entry.mode.is_file() {
                 let file = work.0.join(on_disk(path)?);
@@ -559,6 +587,7 @@ impl Goal {
                 before: String::new(),
                 online: String::new(),
             },
+            asked: self.asked,
             then: None,
         }
     }

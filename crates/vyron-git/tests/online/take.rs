@@ -724,7 +724,12 @@ pub fn sorts_bench(name: &str) -> Bench {
 }
 
 /// The same work, cut at each step: opened again, it ends as if it was not.
-fn cut_everywhere(bench: &Bench, first: &Path, from: Option<&str>, check: impl Fn(&Copy, &Taken)) {
+pub fn cut_everywhere(
+    bench: &Bench,
+    first: &Path,
+    from: Option<&str>,
+    check: impl Fn(&Copy, &Taken),
+) {
     let again = |n: u32| {
         // Whole copies of the first one: opening it each time is long.
         let dir = bench.place.0.join(format!("cut-{n}"));

@@ -581,6 +581,7 @@ impl Workbench {
                     clashes: Vec::new(),
                     by_hand: Vec::new(),
                     submodules: Vec::new(),
+                    now_away: Vec::new(),
                 }));
                 (t.ol_took, None)
             }

@@ -9,9 +9,11 @@ use super::access::{NOT_A_PROJECT, armed, fault, is_commit, list, long};
 use super::copy::{
     BASE, Changed, Copy, Mode, PENDING, Pending, ended, from_git, read_index, spelled, to_git,
 };
+use super::parts::{NOT_HERE, Theirs, ask_first, give};
+use super::take::Tree;
 use super::{Access, Address, Fault, OnProgress, Remote, Step, Why};
 use crate::{Change, LogCommit, parse_log, run_in_own_with_input as run_with_input};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// Where the changes go.
@@ -144,6 +146,12 @@ pub enum Sent {
     /// the host cannot take work made on it, not even on a new branch.
     /// Nothing was sent.
     Restarted,
+    /// Of a light copy alone. The project moved forward since the version it
+    /// started from, and Git would have to send that one whole again, with
+    /// the files that never came here. Once what others did is brought in, it
+    /// leaves. A Git older than 2.32 alone says it: the others ask the host
+    /// what it has. Nothing was sent.
+    Behind,
     /// Nothing was sent.
     NotSent(Fault),
     /// It is not known: the host could not be asked, and this says why, or
@@ -233,18 +241,23 @@ impl Copy {
             &range,
         ])?;
         let commits = parse_log(&String::from_utf8_lossy(&log));
+        let theirs = self.theirs()?;
         let index = self.review_index();
         let tree = self.freeze(&index.0, &parent, paths, executable)?;
-        let mut files = self.compare(&parent, &tree)?;
+        let mut files = self.checked(&parent, &tree, theirs.as_ref(), &[])?;
         self.block(&mut files, Some(&index.0))?;
         let mut earlier = if commits.is_empty() {
             Vec::new()
         } else {
-            self.compare(BASE, &parent)?
+            // What others did and was merged here is online already. In a
+            // light copy, much of it never came: looked at from there, it is
+            // told from what this would take back of it.
+            let from = theirs.as_ref().map_or(BASE, |theirs| &theirs.held);
+            self.checked(from, &parent, theirs.as_ref(), &[])?
         };
         self.block(&mut earlier, Some(&index.0))?;
         let past = if commits.len() > 1 {
-            self.past(&range)?
+            self.past(&range, theirs.as_ref())?
         } else {
             Vec::new()
         };
@@ -255,11 +268,12 @@ impl Copy {
         {
             return Err(Fault::Blocked(path, why));
         }
-        // It would leave in clear, or without its content, all the same.
+        // It would leave in clear, or without its content, all the same; or
+        // over what nobody saw.
         let past_files = past.iter().flat_map(|p| &p.files);
         if let Some((path, why)) = past_files
             .filter_map(|f| Some((&f.path, f.blocked?)))
-            .find(|(_, why)| matches!(why, Why::Lfs | Why::Filter))
+            .find(|(_, why)| matches!(why, Why::Lfs | Why::Filter | Why::Unseen))
         {
             return Err(Fault::Blocked(path.clone(), why));
         }
@@ -303,7 +317,7 @@ impl Copy {
     }
 
     /// What each commit of `range` changes, those the host has apart.
-    fn past(&self, range: &str) -> Result<Vec<Past>, Fault> {
+    fn past(&self, range: &str, theirs: Option<&Theirs>) -> Result<Vec<Past>, Fault> {
         let format = "--format=%H%x1f%P%x1f%s%x1e";
         let mut args = vec!["log", "--no-color", "--no-show-signature", format, range];
         args.extend(["--not", "--remotes=origin"]);
@@ -328,13 +342,13 @@ impl Copy {
                     nothing.insert(tree).clone()
                 }
             };
-            let mut files = self.compare(&from, commit)?;
+            // Taken from the host as it was at one moment, and since by a
+            // later merge: nobody here has to have seen it.
+            let joined = self.joined_from_host(parents)?;
+            let mut files = self.checked(&from, commit, theirs, &joined)?;
             // By the rules it had then.
             let index = self.review_index();
-            let mut c = self.git();
-            c.env("GIT_INDEX_FILE", &index.0)
-                .args(["read-tree", commit]);
-            run_with_input(c, b"")?;
+            self.index_of(&index.0, commit)?;
             self.block(&mut files, Some(&index.0))?;
             past.push(Past {
                 subject: subject.to_owned(),
@@ -388,7 +402,27 @@ impl Copy {
                 changed.mode = Mode::Executable;
             }
         }
-        self.snapshot(index, parent, &changes)
+        let tree = self.snapshot(index, parent, &changes)?;
+        if self.is_light() {
+            self.only_chosen(parent, &tree, &changes)?;
+        }
+        Ok(tree)
+    }
+
+    /// The files that differ, those that never were on this computer being
+    /// blocked, unless they are as in one of the versions `joined`.
+    fn checked(
+        &self,
+        from: &str,
+        to: &str,
+        theirs: Option<&Theirs>,
+        joined: &[Tree],
+    ) -> Result<Vec<Changed>, Fault> {
+        let (mut files, lacks) = self.compared(from, to)?;
+        if let Some(theirs) = theirs {
+            theirs.block(&mut files, &lacks, joined);
+        }
+        Ok(files)
     }
 
     /// Puts what `changes` tells, whatever keeps it from being published, in
@@ -401,8 +435,8 @@ impl Copy {
         changes: &[Changed],
     ) -> Result<String, Fault> {
         let on_index = |args: &[&str], input: &[u8]| self.on_index(index, args, input);
-        on_index(&["read-tree", parent], &[])?;
-        let (mut gone, mut there) = (Vec::new(), Vec::new());
+        self.index_of(index, parent)?;
+        let (mut gone, mut there) = (Vec::new(), Vec::<Vec<u8>>::new());
         let mut modes = HashMap::new();
         for changed in changes {
             let Some(path) = to_git(&changed.path) else {
@@ -414,6 +448,15 @@ impl Copy {
                 modes.insert(path.clone(), changed.mode);
                 there.push(path);
             }
+        }
+        if self.is_light() && !there.is_empty() {
+            // Git reads the version it has of a text, to know how its lines
+            // end, and stops when it misses it. Out of this index, it is a new
+            // file for it, that has the same content and its kind from
+            // `modes`.
+            let had = self.tree(parent)?;
+            let had = there.iter().filter_map(|path| had.get_key_value(path));
+            gone.extend(self.unreadable(had)?);
         }
         // Those deleted first: a file can have taken the place of a folder.
         if !gone.is_empty() {
@@ -435,30 +478,19 @@ impl Copy {
                 on_index(&["update-index", "-z", "--index-info"], &others)?;
             }
         }
-        let tree = on_index(&["write-tree"], &[])?;
-        Ok(String::from_utf8_lossy(&tree).trim().to_owned())
+        self.tree_of(index)
     }
 
     /// The files that differ between two commits, or trees.
     pub(super) fn compare(&self, from: &str, to: &str) -> Result<Vec<Changed>, Fault> {
+        Ok(self.compared(from, to)?.0)
+    }
+
+    /// The same, and those of their contents that are not here.
+    fn compared(&self, from: &str, to: &str) -> Result<(Vec<Changed>, HashSet<String>), Fault> {
         let raw = self.ask(&["diff-tree", "-r", "-z", "--raw", "--no-renames", from, to])?;
-        let counts = self.ask(&[
-            "diff-tree",
-            "-r",
-            "-z",
-            "--numstat",
-            "--no-renames",
-            "--no-ext-diff",
-            "--no-textconv",
-            from,
-            to,
-        ])?;
-        let binary: Vec<&[u8]> = counts
-            .split(|b| *b == 0)
-            .filter_map(|l| l.strip_prefix(b"-\t-\t"))
-            .collect();
         let mut fields = raw.split(|b| *b == 0);
-        let mut found = Vec::new();
+        let (mut found, mut names) = (Vec::new(), Vec::new());
         while let (Some(head), Some(path)) = (fields.next(), fields.next()) {
             // `:100644 100755 <hash> <hash> M`
             let head = String::from_utf8_lossy(head);
@@ -478,11 +510,12 @@ impl Copy {
                 _ => Change::Modified,
             };
             let mode = is.or(was).unwrap_or(Mode::File);
+            names.push(path);
             found.push(Changed {
                 path: from_git(path).unwrap_or_default(),
                 change,
                 mode,
-                binary: binary.contains(&path),
+                binary: false,
                 blocked: (mode == Mode::Submodule).then_some(Why::Submodule),
                 before: was.map(|_| before.to_owned()),
                 after: is.map(|_| after.to_owned()),
@@ -490,20 +523,54 @@ impl Copy {
                 after_size: None,
             });
         }
-        let sizes = self.sizes(&found)?;
-        for f in &mut found {
+        // The rest is in the contents themselves: of a light copy, only those
+        // that are here can be asked for.
+        let lacks = self.missing(&found)?;
+        let counts = if self.is_light() {
+            let (from, to) = self.trees_here(&found, &lacks)?;
+            self.counts(&from, &to)?
+        } else {
+            self.counts(from, to)?
+        };
+        let sizes = self.sizes(&found, &lacks)?;
+        let binary: HashSet<&[u8]> = counts
+            .split(|b| *b == 0)
+            .filter_map(|l| l.strip_prefix(b"-\t-\t"))
+            .collect();
+        for (f, name) in found.iter_mut().zip(names) {
+            f.binary = binary.contains(name);
             let size = |id: &Option<String>| id.as_ref().and_then(|i| sizes.get(i).copied());
             (f.before_size, f.after_size) = (size(&f.before), size(&f.after));
         }
-        Ok(found)
+        Ok((found, lacks))
     }
 
-    /// The size of each content the files name.
-    fn sizes(&self, files: &[Changed]) -> Result<HashMap<String, u64>, Fault> {
+    /// How many lines each file that differs has of its own, as Git tells it.
+    fn counts(&self, from: &str, to: &str) -> Result<Vec<u8>, Fault> {
+        self.ask(&[
+            "diff-tree",
+            "-r",
+            "-z",
+            "--numstat",
+            "--no-renames",
+            "--no-ext-diff",
+            "--no-textconv",
+            from,
+            to,
+        ])
+    }
+
+    /// The size of each content the files name, but for those of `lacks`.
+    fn sizes(
+        &self,
+        files: &[Changed],
+        lacks: &HashSet<String>,
+    ) -> Result<HashMap<String, u64>, Fault> {
         let ids: Vec<&String> = files
             .iter()
             .filter(|f| f.mode != Mode::Submodule)
             .flat_map(|f| f.before.iter().chain(&f.after))
+            .filter(|id| !lacks.contains(*id))
             .collect();
         self.sizes_of(ids.into_iter().map(String::as_str))
     }
@@ -527,7 +594,8 @@ impl Copy {
             .collect())
     }
 
-    /// Sends what the person agreed to, once. When the answer is lost, the
+    /// Sends what the person agreed to, once: again only when Git said that
+    /// nothing left, for want of a content. When the answer is lost, the
     /// host is asked what it has, and nothing is sent again.
     pub fn publish(&mut self, confirmed: Confirmed, access: &Access, on: OnProgress) -> Sent {
         self.send(confirmed.0, access, on)
@@ -556,7 +624,8 @@ impl Copy {
                 // Moved back, it does not have the commits the copy started
                 // from any more: they would go there again without a word.
                 Some(there)
-                    if !self.is_behind(BASE, &there) || !self.is_behind(&there, &review.parent) =>
+                    if !self.is_behind(&self.held()?, &there)
+                        || !self.is_behind(&there, &review.parent) =>
                 {
                     return Ok(Sent::Moved);
                 }
@@ -581,15 +650,23 @@ impl Copy {
             return Err(e);
         }
         let to = format!("refs/heads/{}", review.branch);
-        let mut c = match armed(self.git(), self.address(), access) {
-            Ok(c) => c,
-            Err(e) => {
-                self.forget();
-                return Err(e);
+        let mut push = |asks_first: bool| -> Result<Verdict, Fault> {
+            let mut c = armed(self.git(), self.address(), access)?;
+            if asks_first {
+                ask_first(&mut c);
             }
+            c.args(push_args(self.address().url(), &commit, &to, new));
+            let said = long(c, access, Step::Sending, on)?;
+            let out = access.mask(&String::from_utf8_lossy(&said.out));
+            Ok(verdict(&out, &said.err, &to, self.address()))
         };
-        c.args(push_args(self.address().url(), &commit, &to, new));
-        let said = match long(c, access, Step::Sending, on) {
+        let mut said = push(false);
+        if self.is_light() && said == Ok(Verdict::Restarted) {
+            // Nothing left. Not at once: it asks the host one thing more, and
+            // the first Git that knew how to do it did not over HTTP.
+            said = push(true);
+        }
+        let said = match said {
             Ok(said) => said,
             // Stopped on the way: the host may have it all.
             Err(Fault::Cancelled) => return Ok(Sent::Unsure(Some(Fault::Cancelled))),
@@ -598,8 +675,7 @@ impl Copy {
                 return Err(e);
             }
         };
-        let out = access.mask(&String::from_utf8_lossy(&said.out));
-        let sent = match verdict(&out, &said.err, &to, self.address()) {
+        let sent = match said {
             Verdict::Sent => return Ok(self.finish_or_say(true)),
             Verdict::Unknown => {
                 let ended = self.ended(true, access, on);
@@ -609,11 +685,43 @@ impl Copy {
             Verdict::Rejected => Sent::Moved,
             Verdict::Clash(words) => self.clash(words, access, on),
             Verdict::Protected(words) => Sent::Protected(words),
+            Verdict::Restarted if self.is_light() => self.behind(access, on),
             Verdict::Restarted => Sent::Restarted,
             Verdict::NotSent(fault) => Sent::NotSent(fault),
         };
         self.forget();
         Ok(sent)
+    }
+
+    /// Why a light copy could not send: the host lost the version it started
+    /// from, or has it under what others published since.
+    fn behind(&self, access: &Access, on: OnProgress) -> Sent {
+        match self.is_known(BASE, access, on) {
+            Ok(true) => Sent::Behind,
+            Ok(false) => Sent::Restarted,
+            Err(fault) => Sent::NotSent(fault),
+        }
+    }
+
+    /// Whether the host still has a commit, wherever it is. It alone comes, in
+    /// a repository thrown away after.
+    fn is_known(&self, commit: &str, access: &Access, on: OnProgress) -> Result<bool, Fault> {
+        let commit = self.line(&["rev-parse", "--verify", commit])?;
+        let folder = self.asking()?;
+        let mut c = armed(self.git_asking(&folder), self.address(), access)?;
+        // The one where a commit can be asked for by its name.
+        give(&mut c, &[("protocol.version".to_owned(), "2")]);
+        c.args(["fetch", "--progress", "--no-tags", "--no-write-fetch-head"])
+            .args(["--no-auto-maintenance", "--filter=tree:0", "--depth=1"])
+            .args(["--", self.address().url(), &commit]);
+        let said = long(c, access, Step::Asking, on)?;
+        if said.ok {
+            Ok(true)
+        } else if said.err.contains("not our ref") {
+            Ok(false)
+        } else {
+            Err(fault(&said.err, self.address()))
+        }
     }
 
     /// The commit a branch is at on the host, if it is there.
@@ -933,11 +1041,17 @@ impl Copy {
             &parent,
             &commit,
         ])?;
-        if !sent.is_empty() {
+        self.parts_follow(&parent, &commit)?;
+        // One that is marked did not change here, and an old Git would take
+        // its mark away: it would then be told as deleted.
+        let not_here = self.skipped()?;
+        let back = sent.split(|b| *b == 0).filter(|p| !p.is_empty());
+        let back: Vec<&[u8]> = back.filter(|p| !not_here.contains(*p)).collect();
+        if !back.is_empty() {
             let mut c = self.git();
             c.args(["reset", "-q", "--pathspec-from-file=-"])
                 .arg("--pathspec-file-nul");
-            run_with_input(c, &sent)?;
+            run_with_input(c, &ended(&back))?;
             // It says no when a file is changed: only the dates matter.
             let _ = self.ask(&["update-index", "-q", "--refresh"]);
         }
@@ -1080,6 +1194,12 @@ fn verdict(out: &str, err: &str, to: &str, address: &Address) -> Verdict {
     if !said.starts_with("[remote rejected]") {
         return Verdict::Unknown;
     }
+    // A content that is not on this computer was looked for: the host does not
+    // have the commit the copy started from, and was sent nothing.
+    let own = |line: &&str| !line.trim_start().starts_with("remote:");
+    if err.lines().filter(own).any(|l| l.contains(NOT_HERE)) {
+        return Verdict::Restarted;
+    }
     let reason = said
         .split_once('(')
         .map_or(said, |(_, r)| r.trim_end().trim_end_matches(')'));
@@ -1108,6 +1228,8 @@ fn verdict(out: &str, err: &str, to: &str, address: &Address) -> Verdict {
         Verdict::Protected(words)
     } else if has(&[
         "cannot lock ref",
+        // The same, since 2.50.
+        "refname conflict",
         "failed to update ref",
         "reference already exists",
         "incorrect old value",
@@ -1184,9 +1306,21 @@ mod tests {
             said(&line("!", "[remote rejected] (failed to update ref)"), ""),
             Verdict::Clash(_)
         ));
+        // As the last versions of Git say it.
+        for why in ["refname conflict", "incorrect old value provided"] {
+            let l = line("!", &format!("[remote rejected] ({why})"));
+            assert!(matches!(said(&l, ""), Verdict::Clash(_)), "{why}");
+        }
         // Of the copy, that has no history.
         let l = line("!", "[remote rejected] (shallow update not allowed)");
         assert_eq!(said(&l, ""), Verdict::Restarted);
+        // Of a light one: a content that was never here was looked for. What
+        // the host prints does not count.
+        let l = line("!", "[remote rejected] (unpacker error)");
+        let lost = "fatal: transport 'vyron-file-not-downloaded' not allowed";
+        assert_eq!(said(&l, lost), Verdict::Restarted);
+        let other = said(&l, &format!("remote: {lost}"));
+        assert!(matches!(other, Verdict::NotSent(Fault::Refused(_))));
         // The rules of the large sites, for a branch.
         let l = line(
             "!",

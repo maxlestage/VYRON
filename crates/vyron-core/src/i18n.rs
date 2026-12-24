@@ -7166,6 +7166,8 @@ pub struct Strings {
     pub ol_gone_main: &'static str,
     /// Online projects: The host no longer has the version the copy started from.
     pub ol_restarted: &'static str,
+    /// Online projects: Work on a copy in part cannot leave before what others published is in it.
+    pub ol_behind: &'static str,
     /// Online projects: Publish on a new branch, beside [`Strings::ol_take`].
     pub ol_on_new: &'static str,
     /// Online projects: Brings in what others changed, after a refusal.
@@ -7396,6 +7398,18 @@ pub struct Strings {
     pub ol_f_sign_in_azure: &'static str,
     /// Online projects: Azure DevOps refuses the SSH key.
     pub ol_f_ssh_key_azure: &'static str,
+    /// Online projects: A file that is online only, in place of its content.
+    pub oa_page: &'static str,
+    /// Online projects: Why a file cannot be published: its online version was never seen.
+    pub oa_why_unseen: &'static str,
+    /// Online projects: The server sends projects whole only.
+    pub oa_no_filter: &'static str,
+    /// Online projects: The server does not send a file alone.
+    pub oa_no_pieces: &'static str,
+    /// Online projects: The server lost this version of a file.
+    pub oa_not_there: &'static str,
+    /// Online projects: A tool reads every file, and some are online only.
+    pub oa_needs_all: &'static str,
     /// Online projects: Files Git was told not to look at were changed: their names.
     pub oh_hidden: &'static str,
     /// Online projects: Other folders work with this copy (`git worktree`): the folders.

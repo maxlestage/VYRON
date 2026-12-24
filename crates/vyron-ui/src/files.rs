@@ -259,6 +259,7 @@ impl Workbench {
                 ctx.open_url(egui::OpenUrl::new_tab(vyron_lsp::proto::uri(&dir)));
             }
             FileAction::Terminal(dir) => self.terminal_new_in(dir),
+            FileAction::Timeline(_) if self.online_needs_files() => {}
             FileAction::Timeline(path) => self.with_tool(
                 |w| &mut w.understand.timeline,
                 |t, host| t.show_timeline_of(host, path),

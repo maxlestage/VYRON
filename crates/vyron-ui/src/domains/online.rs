@@ -155,6 +155,8 @@ pub(crate) struct Project {
     pub(crate) halfway: Option<Halfway>,
     /// What VYRON does not handle in it.
     pub(crate) special: Special,
+    /// Some of its files are only online.
+    pub(crate) light: bool,
     /// Whether all its past commits are here, once known.
     pub(crate) history: Option<bool>,
     /// They are being brought.
@@ -177,6 +179,7 @@ struct Seen {
     halfway: Option<Halfway>,
     /// Looked for once: it takes longer.
     special: Option<Special>,
+    light: bool,
     history: Option<bool>,
 }
 
@@ -872,6 +875,7 @@ impl Workbench {
         let trusted = place.folder.clone();
         let dir = place.known.dir.clone();
         let (address, branch) = (place.known.address.clone(), place.known.branch.clone());
+        let light = place.known.light;
         let arrived = self.online.arrived.take();
         if let Some(p) = &self.online.project
             && p.dir == dir
@@ -897,6 +901,7 @@ impl Workbench {
             to_settle: 0,
             halfway: None,
             special: Special::default(),
+            light,
             history: None,
             bringing: None,
             then: None,
@@ -981,6 +986,12 @@ impl Workbench {
     pub(crate) fn has_history(&self) -> bool {
         let project = self.online.project.as_ref();
         project.is_none_or(|p| p.history == Some(true))
+    }
+
+    /// Whether the past of the files can be read too, line by line: not when
+    /// some of them are only online.
+    pub(crate) fn has_past_files(&self) -> bool {
+        self.has_history() && self.online.project.as_ref().is_none_or(|p| !p.light)
     }
 
     /// Something may have changed in the project: its unpublished files are
@@ -1513,6 +1524,7 @@ impl Workbench {
                         p.publishing.clashes = seen.clashes;
                         p.publishing.halfway = seen.halfway;
                     }
+                    p.light = seen.light;
                     // Brought before, or by a command of the terminal.
                     past = seen.history == Some(true) && p.history != Some(true);
                     p.history = seen.history.or(p.history);
@@ -1558,6 +1570,7 @@ impl Workbench {
                     unpublished,
                     whole,
                     special: first.then(|| copy.special()).transpose()?,
+                    light: copy.is_light(),
                     history: copy.has_history().ok(),
                 })
             }));

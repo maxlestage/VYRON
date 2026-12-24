@@ -259,25 +259,22 @@ impl Copy {
     }
 
     /// The same as [`Copy::as_kept`], without those Git cannot keep: one that
-    /// is not in its encoding stops all the others.
+    /// is not in its encoding stops all the others. It is looked for by halves:
+    /// in a large project, each call takes long whatever it is asked.
     pub(in crate::online) fn as_kept_each(
         &self,
         files: &[(Vec<u8>, Option<Mode>)],
     ) -> BTreeMap<Vec<u8>, Entry> {
-        if files.is_empty() {
-            return BTreeMap::new();
-        }
-        self.as_kept(files).unwrap_or_else(|_| {
-            let alone = files.iter().map(std::slice::from_ref);
-            let alone = alone.filter_map(|one| self.as_kept(one).ok());
-            alone.flatten().collect()
-        })
+        by_halves(files, |some| self.as_kept(some).ok())
+            .into_iter()
+            .flatten()
+            .collect()
     }
 
     /// What Git keeps of some files as they are on the disk now, ignored or
     /// not. With each, the kind of file it had: for a disk that does not tell
     /// the right to run, or that holds no link.
-    fn as_kept(
+    pub(in crate::online) fn as_kept(
         &self,
         files: &[(Vec<u8>, Option<Mode>)],
     ) -> Result<BTreeMap<Vec<u8>, Entry>, Fault> {
@@ -320,10 +317,7 @@ impl Copy {
         if !entry.mode.is_file() {
             return Ok(entry.clone());
         }
-        let mut rules = self.changed()?;
-        rules.retain(|c| c.path.file_name().is_some_and(|n| n == ".gitattributes"));
-        let rules = super::plain(&rules).0;
-        let tree = self.snapshot(&self.review_index().0, "HEAD", &rules)?;
+        let tree = self.with_rules()?;
         let edits = Edits::from([(path.to_vec(), Some(entry.clone()))]);
         let tree = self.tree_with(Some(&tree), &edits)?;
         let bytes = self.as_written(&tree, &[path.to_vec()])?.pop();
@@ -331,6 +325,14 @@ impl Copy {
             mode: entry.mode,
             id: bytes.map_or_else(|| entry.id.clone(), |(_, id)| id),
         })
+    }
+
+    /// The version the copy is at, with the rules that are in the folder now.
+    pub(super) fn with_rules(&self) -> Result<String, Fault> {
+        let mut rules = self.changed()?;
+        rules.retain(|c| c.path.file_name().is_some_and(|n| n == ".gitattributes"));
+        let rules = super::plain(&rules).0;
+        self.snapshot(&self.review_index().0, "HEAD", &rules)
     }
 
     /// Has the index tell of these files as of any other: what the branch
@@ -373,6 +375,51 @@ impl Copy {
         }
         self.step()?;
         lock.put(&index.0)
+    }
+
+    /// Changes the index of the person, all at once, its lock being held.
+    pub(super) fn change_index(
+        &self,
+        lock: IndexLock,
+        change: impl FnOnce(&Path) -> Result<(), Fault>,
+    ) -> Result<(), Fault> {
+        let index = self.review_index();
+        copy_index(&self.git_dir().join("index"), &index.0)?;
+        change(&index.0)?;
+        // It says no when a file is changed: only the dates matter.
+        let _ = self.on_index(&index.0, &["update-index", "-q", "--refresh"], b"");
+        lock.put(&index.0)
+    }
+
+    /// Refuses while something the last taking in left is to settle: a file in
+    /// conflict, or one that still has the marks. For what ends the undoing:
+    /// nobody looks for them after it.
+    pub(super) fn nothing_to_settle(&self) -> Result<(), Fault> {
+        let Some(settling) = &self.meta.settling else {
+            return self.all_settled();
+        };
+        self.clashes()?;
+        self.all_settled()?;
+        let changes = self.changed()?.into_iter();
+        let files = changes.filter(|c| c.change != Change::Deleted && c.mode.is_file());
+        let files: Vec<_> = files
+            .filter_map(|c| Some((to_git(&c.path)?, Some(c.mode))))
+            .collect();
+        let mut files = self.as_kept_each(&files);
+        // And in the commits made by hand.
+        for (path, (_, is)) in self.moves(super::BASE, "HEAD")? {
+            if let Some(is) = is.filter(|e| e.mode.is_file()) {
+                files.entry(path).or_insert(is);
+            }
+        }
+        // One that is not here was not written here.
+        let lacks = self.lacks(files.values().map(|e| e.id.as_str()))?;
+        files.retain(|_, e| !lacks.contains(&e.id));
+        let marked = self.marked(files.values().map(|e| e.id.as_str()), &settling.sides)?;
+        match files.iter().find(|(_, e)| marked.contains(&e.id)) {
+            Some((path, _)) => Err(Fault::Blocked(super::told(path), Why::Conflict)),
+            None => Ok(()),
+        }
     }
 
     /// Those of these contents where a line begins with a mark of a conflict,
@@ -550,6 +597,24 @@ fn copy_index(from: &Path, to: &Path) -> Result<(), Fault> {
     Ok(file.set_modified(date)?)
 }
 
+/// What `ask` gives for all of `list`, or for each part of it that it can
+/// answer: one alone that it cannot is left out.
+fn by_halves<T, R>(list: &[T], mut ask: impl FnMut(&[T]) -> Option<R>) -> Vec<R> {
+    let mut found = Vec::new();
+    let mut left = vec![list];
+    while let Some(some) = left.pop().filter(|some| !some.is_empty()) {
+        match ask(some) {
+            Some(answer) => found.push(answer),
+            None if some.len() > 1 => {
+                let (first, second) = some.split_at(some.len() / 2);
+                left.extend([second, first]);
+            }
+            None => {}
+        }
+    }
+    found
+}
+
 /// Whether a line begins with one of `marks`. It reads to the end, and keeps
 /// no more than the beginning of a line.
 fn has_mark(text: &mut impl BufRead, marks: &[String]) -> std::io::Result<bool> {
@@ -575,5 +640,32 @@ fn has_mark(text: &mut impl BufRead, marks: &[String]) -> std::io::Result<bool> 
             }
         }
         text.consume(read);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn those_that_cannot_be_are_found_by_halves() {
+        let ask = |bad: &[u32]| {
+            let list: Vec<u32> = (0..1000).collect();
+            let mut asked = 0;
+            let found = by_halves(&list, |some| {
+                asked += 1;
+                (!some.iter().any(|n| bad.contains(n))).then(|| some.to_vec())
+            });
+            let found = found.concat();
+            assert_eq!(found.len(), 1000 - bad.len());
+            assert!(found.is_sorted() && !found.iter().any(|n| bad.contains(n)));
+            asked
+        };
+        assert_eq!(ask(&[]), 1);
+        // Not a thousand times.
+        assert!(ask(&[317]) <= 21);
+        assert!(ask(&[0, 999]) <= 41);
+        assert_eq!(by_halves(&[] as &[u32], |_| Some(())), []);
+        assert_eq!(by_halves(&[1], |_| None::<()>), []);
     }
 }

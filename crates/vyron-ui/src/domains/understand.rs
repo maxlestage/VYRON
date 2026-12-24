@@ -55,6 +55,9 @@ impl Workbench {
             CommandId::ShowChangelogWriter if self.is_online() => {
                 self.online_refuses(|t| t.oh_no_versions);
             }
+            // They read every file, or what each was before.
+            CommandId::ShowKnowledgeMap | CommandId::ShowTimeline | CommandId::ShowRepoWeight
+                if self.online_needs_files() => {}
             // They read the history: an online project comes without it.
             CommandId::ShowHotspots | CommandId::ShowKnowledgeMap
                 if self.online_needs_history(command) => {}

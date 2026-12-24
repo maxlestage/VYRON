@@ -30,10 +30,11 @@
 
 use super::access::{armed, is_commit, long_until};
 use super::copy::{
-    BASE, Changed, Copy, Entry, Loose, Mode, Names, Settling, Taking, delete_folder, from_git,
-    has_drive, is_binary, mode_of, not_written, odd_on_windows, read_index, rename, spelled,
-    to_git,
+    BASE, Changed, Copy, Entry, Loose, Mode, Names, Room, Settling, Taking, delete_folder,
+    from_git, has_drive, is_binary, mode_of, not_written, odd_on_windows, read_index, read_tree,
+    rename, spelled, to_git,
 };
+use super::parts::NO_FILTER;
 use super::publish::in_the_way;
 use super::{Access, Fault, OnProgress, Progress, Step, Why};
 use crate::{Change, run_in_own as run, run_in_own_with_input as run_with_input};
@@ -47,9 +48,11 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant, SystemTime};
 
 mod back;
+mod bring;
 mod clash;
 
 pub use back::{Back, Kept, Undo};
+pub use bring::{Brought, Wanted};
 use clash::IndexLock;
 pub use clash::Side;
 
@@ -179,6 +182,10 @@ pub struct Taken {
     pub by_hand: Vec<String>,
     /// The other projects whose version was changed by hand: it stays here.
     pub submodules: Vec<PathBuf>,
+    /// The files that were here, and that others moved where nothing was
+    /// downloaded, in a light copy: their new places. They are only online
+    /// now.
+    pub now_away: Vec<PathBuf>,
 }
 
 /// A file both sides changed, to choose for.
@@ -217,10 +224,10 @@ pub enum Halfway {
 }
 
 /// What two trees have under the paths where they differ.
-type Moves = BTreeMap<Vec<u8>, (Option<Entry>, Option<Entry>)>;
+pub(super) type Moves = BTreeMap<Vec<u8>, (Option<Entry>, Option<Entry>)>;
 /// What to put under some paths of a tree; none to take it away.
 type Edits = BTreeMap<Vec<u8>, Option<Entry>>;
-type Tree = BTreeMap<Vec<u8>, Entry>;
+pub(super) type Tree = BTreeMap<Vec<u8>, Entry>;
 /// The conflicts, with the stages of Git: before, mine, online.
 type Conflicts = BTreeMap<Vec<u8>, (ClashKind, [Option<Entry>; 3])>;
 
@@ -315,6 +322,8 @@ struct Worked {
     weighed: Weighed,
     result: String,
     written: String,
+    /// [`Taken::now_away`].
+    now_away: Vec<PathBuf>,
 }
 
 /// A file to write or to delete.
@@ -365,7 +374,8 @@ pub(super) struct Listed {
 impl Copy {
     /// Asks the host what is new; touches neither the files nor the branch.
     /// With `from`, looks at another branch than that of the copy: for when
-    /// its own is gone.
+    /// its own is gone. In a light copy, the contents to bring in come too:
+    /// those of the files that are here, or that were asked for.
     pub fn look(
         &mut self,
         from: Option<&str>,
@@ -374,6 +384,7 @@ impl Copy {
     ) -> Result<Look, Fault> {
         self.idle()?;
         let head = self.head()?;
+        self.bring_rules(access, on)?;
         let branch = from.unwrap_or(&self.meta.branch).to_owned();
         if !crate::valid_branch_name(&branch) {
             return Err(Fault::BadBranch(branch));
@@ -405,13 +416,14 @@ impl Copy {
             // It may have moved since the list: what came is the one.
             self.line(&["rev-parse", "--verify", ONLINE])?
         };
-        let wanted = if elsewhere {
+        let wanted: Vec<String> = if elsewhere {
             // What was published on a branch now gone: from its last commit
             // back to the one of the other branch it was made on.
             let out = self.line(&["rev-list", "--topo-order", BASE])?;
             out.lines().map(str::to_owned).collect()
         } else {
-            vec![base.clone()]
+            let merged = self.merged_by_hand(&base).into_iter();
+            merged.chain([base.clone()]).collect()
         };
         let found = self.history(&branch, &tip, &wanted, access, on)?;
         let (how, before, commits, more) = match found {
@@ -424,6 +436,16 @@ impl Copy {
             Found::Nowhere => (How::Rewritten, base.clone(), Vec::new(), 0),
             Found::Unknown => (How::Unknown, base.clone(), Vec::new(), 0),
         };
+        if self.is_light() {
+            let [must, may] = self.read_by_taking(&before, &tip)?;
+            let all = must.union(&may).cloned().collect();
+            match self.fetch_missing(&all, access, on) {
+                // The host may have thrown away what came before: then such a
+                // file is not put together, and both its versions are shown.
+                Err(Fault::NotThere) => self.fetch_missing(&must, access, on)?,
+                other => other?,
+            }
+        }
         let files = self
             .moves(&before, &tip)?
             .iter()
@@ -475,7 +497,7 @@ impl Copy {
                 !late && on(p)
             };
             // Without this filter, all the files of these commits would come.
-            let refused = Some("filtering not recognized by server");
+            let refused = Some(NO_FILTER);
             let said = long_until(c, access, Step::Asking, &mut until, refused);
             match said {
                 Err(Fault::Cancelled) if late => return Ok(Found::Unknown),
@@ -536,6 +558,13 @@ impl Copy {
         if incoming.dir != self.dir() || incoming.base != base || !self.has_whole(tip) {
             return Err(Fault::Changed);
         }
+        if self.is_light() {
+            // More was asked for since: it is looked at again.
+            let [must, _] = self.read_by_taking(&incoming.before, tip)?;
+            if !self.lacks(must.iter().map(String::as_str))?.is_empty() {
+                return Err(Fault::Changed);
+            }
+        }
         let branch = self.meta.branch.clone();
         if incoming.branch != branch {
             let locals = self.locals()?;
@@ -580,6 +609,7 @@ impl Copy {
             target: None,
             forth: false,
             sides: sides.clone(),
+            asked: None,
             then: None,
         };
         let by_hand = self.line(&[
@@ -610,6 +640,7 @@ impl Copy {
             clashes: Vec::new(),
             by_hand: by_hand.lines().map(str::to_owned).collect(),
             submodules: weighed.submodules.iter().map(|p| told(p)).collect(),
+            now_away: worked.now_away,
         };
         let ended = self.end_taking(Some(weighed.torn), Some(lock), on)?;
         Ok(Some(Taken {
@@ -628,14 +659,22 @@ impl Copy {
     }
 
     /// Checks that each file that arrives finds its place, or one that this
-    /// frees. Returns those that arrive.
+    /// frees. Returns those that arrive; not those that stay online.
     fn places(&mut self, theirs: &Moves, tip: &str, names: Names) -> Result<Vec<Vec<u8>>, Fault> {
         let arrives = |entry: &Option<Entry>| {
             let kind = entry.as_ref().map(|e| e.mode);
             kind.is_some_and(|mode| mode != Mode::Submodule)
         };
         let touched = theirs.iter().filter(|(_, (_, is))| arrives(is));
-        let touched: Vec<Vec<u8>> = touched.map(|(path, _)| path.clone()).collect();
+        let mut touched: Vec<Vec<u8>> = touched.map(|(path, _)| path.clone()).collect();
+        if cfg!(windows)
+            && let Some(path) = touched.iter().find(|p| has_drive(p))
+        {
+            // Not even for one that stays online: Git takes no such name.
+            return Err(Fault::BadName(told(path)));
+        }
+        let stay = self.stay_away(touched.iter())?;
+        touched.retain(|path| !stay.contains(path));
         let index = self.index()?;
         let goes: HashSet<Vec<u8>> = theirs
             .iter()
@@ -644,17 +683,16 @@ impl Copy {
             .collect();
         let mut off = HashSet::new();
         if names.one_case || names.windows {
-            if cfg!(windows)
-                && let Some(path) = touched.iter().find(|p| has_drive(p))
-            {
-                return Err(Fault::BadName(told(path)));
-            }
             let absent = self.absent()?;
             let here = index.keys().filter(|p| !goes.contains(*p));
             let here = here.filter(|p| !absent.contains(*p)).map(Vec::as_slice);
             let coming = self.tree(tip)?;
-            let odd;
-            (off, odd) = left_off(here.collect(), coming.keys().map(Vec::as_slice), names);
+            // Those that stay online too: they are in the index all the same.
+            let room = Room::new(names);
+            let odd = coming.keys().any(|path| room.is_odd(path));
+            let stay = self.stay_away(coming.keys())?;
+            let coming = coming.keys().filter(|p| !stay.contains(*p));
+            (off, _) = left_off(here.collect(), coming.map(Vec::as_slice), names);
             if odd {
                 self.allow_odd_names();
             }
@@ -794,6 +832,8 @@ impl Copy {
         // or under a rule.
         read.extend(plain.iter().filter_map(|c| to_git(&c.path)));
         let files = tree.iter().filter(|(_, e)| e.mode.is_file());
+        // There can be a great many that are not here.
+        let files = files.filter(|(path, _)| !absent.contains(*path));
         let files: Vec<Vec<u8>> = files.map(|(path, _)| path.clone()).collect();
         const RULES: [&str; 5] = ["text", "eol", "crlf", "ident", "working-tree-encoding"];
         let ruled = self.attributes(&files, &RULES, None)?;
@@ -1057,11 +1097,24 @@ impl Copy {
     /// and a power cut would leave empty ones. It does for a pack.
     fn secure(&self, wanted: &[&str], known: &[&str]) -> Result<(), Fault> {
         let mut c = self.git();
-        c.args(["rev-list", "--objects"]).args(wanted);
+        c.args(["rev-list", "--objects"]);
+        if self.is_light() {
+            // Those that are only online are told with a `?`, and left out.
+            c.arg("--missing=print");
+        }
+        c.args(wanted);
         for commit in known {
             c.args([format!("^{commit}"), format!("^{commit}^{{tree}}")]);
         }
         let mut list = run(c)?.stdout;
+        if self.is_light() {
+            let lines = list.split_inclusive(|b| *b == b'\n');
+            list = lines
+                .filter(|l| !l.starts_with(b"?"))
+                .flatten()
+                .copied()
+                .collect();
+        }
         // A commit that is known has its files all the same.
         for id in wanted {
             list.extend(id.as_bytes());
@@ -1166,13 +1219,15 @@ impl Copy {
                 return Err(Fault::InTheWay(told(path)));
             }
         }
-        let off = self.off(aside, &project, &incoming.before, names)?;
+        let stay = self.stay_online(aside, &project, &weighed, &incoming.tip)?;
+        let mut off = self.off(aside, &project, &incoming.before, names, &stay)?;
         let result = self.tree_with(Some(&aside.mine), &weighed.edits)?;
         // What is to be on the disk: also what had no place there until now.
         let mut news = Vec::new();
         let mut edits = Edits::new();
         let freed = aside.absent.iter().filter(|p| project.contains_key(*p));
-        let freed = freed.filter(|p| !weighed.edits.contains_key(*p));
+        let freed = freed.filter(|p| !weighed.edits.contains_key(*p) && !stay.contains(*p));
+        off.extend(stay.iter().cloned());
         // A file changed that Git was told to not look at is not written over:
         // it is a conflict, once the index is made.
         let edited = weighed.edits.keys();
@@ -1185,6 +1240,13 @@ impl Copy {
                     edits.insert(path.clone(), other.cloned());
                 }
             }
+        }
+        let coming = news.iter().chain(edits.keys());
+        let coming = coming.filter(|path| !off.contains(*path));
+        let coming = coming.filter_map(|path| project.get(path));
+        let coming = coming.filter(|e| e.mode != Mode::Submodule);
+        if !self.lacks(coming.map(|e| e.id.as_str()))?.is_empty() {
+            return Err(Fault::Changed);
         }
         for (path, bytes) in self.as_written(&result, &news)? {
             let entry = project.get(&path).map(|e| e.with(e.mode));
@@ -1207,21 +1269,64 @@ impl Copy {
             &[&incoming.base, &aside_ref(aside.number)],
         )?;
         self.ready(&steps, |_| true)?;
+        let now_away = if stay.is_empty() {
+            Vec::new()
+        } else {
+            let theirs = self.moves(&incoming.before, &incoming.tip)?;
+            let gone = steps.iter().filter(|s| s.after.is_none());
+            moved_to(&theirs, gone.map(|s| &s.path).collect(), &stay)
+        };
         Ok(Worked {
+            now_away,
             weighed,
             result,
             written,
         })
     }
 
+    /// The files of `project` that stay online once it is brought in: those
+    /// nobody has here and nobody asked for, and those whose download was cut
+    /// before. What is to settle comes, and what is not as it is online: the
+    /// person has to see it.
+    fn stay_online(
+        &self,
+        aside: &Aside,
+        project: &Tree,
+        weighed: &Weighed,
+        tip: &str,
+    ) -> Result<HashSet<Vec<u8>>, Fault> {
+        if !self.is_light() {
+            return Ok(HashSet::new());
+        }
+        let online = self.tree(tip)?;
+        let expected = self.expected();
+        let torn: HashSet<&Vec<u8>> = weighed.torn.iter().map(|one| &one.path).collect();
+        let is_away = |path: &Vec<u8>| {
+            // A download that was cut is not ended here, unless the file moved.
+            aside.absent.contains(path)
+                && (!expected.has(path) || !weighed.edits.contains_key(path))
+                || !aside.tree.contains_key(path) && !expected.has(path)
+        };
+        let stay = project.iter().filter(|(path, entry)| {
+            entry.mode != Mode::Submodule
+                && is_away(path)
+                && !aside.strays.contains_key(*path)
+                && !torn.contains(path)
+                && online.get(*path) == Some(*entry)
+        });
+        Ok(stay.map(|(path, _)| path.clone()).collect())
+    }
+
     /// The paths of `project` that have no place on this disk beside the
     /// others. Refused when a file of the person is what takes the place.
+    /// Those that `stay` online take none.
     fn off(
         &self,
         aside: &Aside,
         project: &Tree,
         before: &str,
         names: Names,
+        stay: &HashSet<Vec<u8>>,
     ) -> Result<HashSet<Vec<u8>>, Fault> {
         if !names.one_case && !names.windows {
             return Ok(HashSet::new());
@@ -1234,7 +1339,10 @@ impl Copy {
             .chain(aside.strays.keys())
             .map(Vec::as_slice)
             .collect();
-        let coming = || project.keys().map(Vec::as_slice);
+        let coming = || {
+            let comes = project.keys().filter(|p| !stay.contains(*p));
+            comes.map(Vec::as_slice)
+        };
         let (off, _) = left_off(here.clone(), coming(), names);
         let own = self.moves(before, &aside.mine)?;
         let theirs = here
@@ -1432,8 +1540,11 @@ impl Copy {
         three: &Three,
     ) -> Result<HashSet<Vec<u8>>, Fault> {
         let mut whole = HashSet::new();
-        let ids: Vec<&Entry> = both.iter().flat_map(|(_, s)| s.iter().flatten()).collect();
-        let sizes = self.sizes_of(ids.iter().map(|e| e.id.as_str()))?;
+        let ids = || both.iter().flat_map(|(_, s)| s.iter().flatten());
+        let ids = || ids().map(|e| e.id.as_str());
+        // What both started from can be gone from the host.
+        let lacks = self.lacks(ids())?;
+        let sizes = self.sizes_of(ids().filter(|id| !lacks.contains(*id)))?;
         for (path, stages) in both {
             let apart = |e: &Entry| {
                 let size = sizes.get(&e.id).copied();
@@ -1447,7 +1558,7 @@ impl Copy {
         // By the rules of both sides.
         for tree in [three.mine, three.online] {
             let index = self.review_index();
-            self.on_index(&index.0, &["read-tree", tree], b"")?;
+            self.index_of(&index.0, tree)?;
             whole.extend(self.filtered(&paths, Some(&index.0))?.into_keys());
             let merges = self.attributes(&paths, &["merge"], Some(&index.0))?;
             let never = |how: &str| how == "unset" || how == "binary";
@@ -1465,7 +1576,7 @@ impl Copy {
         }
         let work = self.work()?;
         let index = self.review_index();
-        self.on_index(&index.0, &["read-tree", tree], b"")?;
+        self.index_of(&index.0, tree)?;
         // Git writes in this empty folder, never in the opened one. The last
         // one named counts.
         let mut c = self.git();
@@ -1691,6 +1802,23 @@ impl Copy {
         meta.branch.clone_from(&taking.to_branch);
         let uncovered = index.uncovered.iter();
         meta.unticked.extend(uncovered.map(|path| spelled(path)));
+        let asked = meta.parts.clone();
+        if let (Some(parts), Some(then)) = (&mut meta.parts, taking.asked) {
+            // Undone, it is as it was asked for then: what others deleted was
+            // let go of, and can be there again, or be one the person deleted.
+            *parts = then;
+        } else if let Some(parts) = &mut meta.parts {
+            let stays: HashSet<&Vec<u8>> = left.iter().collect();
+            let came = steps.iter().filter(|s| s.after.is_some());
+            let came = came.map(|s| &s.path).filter(|path| !stays.contains(path));
+            let torn: Vec<Vec<u8>> = index
+                .clashes
+                .iter()
+                .filter_map(|clash| to_git(&clash.path))
+                .collect();
+            let (to, result) = (self.tree(&taking.to)?, self.tree(&index.result)?);
+            Copy::parts_after(parts, came.chain(&torn), &to, &result);
+        }
         if let Some(target) = taking.target {
             // It is here again, unless some of it found no place.
             let is_loose = meta.loose.iter().any(|l| l.aside == target);
@@ -1726,6 +1854,7 @@ impl Copy {
                 aside_alone: alone,
                 // What another program wrote is of nobody else.
                 alone: !left.is_empty(),
+                asked,
             });
         }
         let old = std::mem::replace(&mut self.meta, meta);
@@ -2099,7 +2228,7 @@ impl Copy {
         let _ = std::fs::remove_file(&new);
         let _ = std::fs::remove_file(self.git_dir().join(format!("{ARRIVING_INDEX}.lock")));
         let to = taking.to.as_str();
-        self.on_index(&new, &["read-tree", to], b"")?;
+        self.index_of(&new, to)?;
         // What has no place on this disk is not deleted.
         let mut absent = Vec::new();
         let is_in_it = self.tree(to)?;
@@ -2109,6 +2238,13 @@ impl Copy {
                 absent.push(path);
             }
         }
+        // Nor is one that something wrote where the version online is not here:
+        // Git would stop at it to read that one. With its mark, it is told as
+        // what nobody saw, and what it holds is looked at all the same.
+        let known: HashSet<&Vec<u8>> = absent.iter().collect();
+        let others = is_in_it.iter().filter(|(path, _)| !known.contains(path));
+        let unread = self.unreadable(others)?;
+        absent.extend(unread);
         if !absent.is_empty() {
             let args = ["update-index", "--skip-worktree", "-z", "--stdin"];
             self.on_index(&new, &args, &super::copy::ended(&absent))?;
@@ -2296,7 +2432,7 @@ impl Copy {
     }
 
     /// What the index of the person has, its conflicts apart.
-    fn index(&self) -> Result<Tree, Fault> {
+    pub(super) fn index(&self) -> Result<Tree, Fault> {
         let out = self.ask(&["ls-files", "-s", "-z"])?;
         Ok(read_index(&out)
             .filter(|(stage, _, _)| *stage == 0)
@@ -2307,6 +2443,9 @@ impl Copy {
     /// The paths of the project that this disk could not hold. A command can
     /// mark a file the same way while it is there: it counts as any other.
     fn absent(&self) -> Result<HashSet<Vec<u8>>, Fault> {
+        if self.is_light() {
+            return self.not_there();
+        }
         let out = self.ask(&["ls-files", "-t", "-z"])?;
         let entries = out.split(|b| *b == 0);
         let mut listed = Listed::new(self.names()?);
@@ -2321,22 +2460,14 @@ impl Copy {
     }
 
     /// Every file of a commit or of a tree.
-    fn tree(&self, tree: &str) -> Result<Tree, Fault> {
+    pub(super) fn tree(&self, tree: &str) -> Result<Tree, Fault> {
         let out = self.ask(&["ls-tree", "-r", "-z", tree])?;
-        let entries = out.split(|b| *b == 0).filter_map(|entry| {
-            // `100644 blob <hash>\t<path>`
-            let tab = entry.iter().position(|b| *b == b'\t')?;
-            let head = String::from_utf8_lossy(&entry[..tab]);
-            let mut head = head.split(' ');
-            let mode = Mode::read(head.next()?)?;
-            let id = head.nth(1)?.to_owned();
-            Some((entry[tab + 1..].to_vec(), Entry { mode, id }))
-        });
+        let entries = read_tree(&out).map(|(path, entry)| (path.to_vec(), entry));
         Ok(entries.collect())
     }
 
     /// Where two commits, or trees, differ.
-    fn moves(&self, from: &str, to: &str) -> Result<Moves, Fault> {
+    pub(super) fn moves(&self, from: &str, to: &str) -> Result<Moves, Fault> {
         let raw = self.ask(&["diff-tree", "-r", "-z", "--raw", "--no-renames", from, to])?;
         let mut fields = raw.split(|b| *b == 0);
         let mut moves = Moves::new();
@@ -2359,10 +2490,10 @@ impl Copy {
     /// The tree `from`, or an empty one, with some of its paths changed.
     /// Those that go leave first. The caller looked that no file has the name
     /// of a folder: Git would keep one of the two.
-    fn tree_with(&self, from: Option<&str>, edits: &Edits) -> Result<String, Fault> {
+    pub(super) fn tree_with(&self, from: Option<&str>, edits: &Edits) -> Result<String, Fault> {
         let index = self.review_index();
         if let Some(from) = from {
-            self.on_index(&index.0, &["read-tree", from], b"")?;
+            self.index_of(&index.0, from)?;
         }
         let mut lines = Vec::new();
         let mut later = Vec::new();
@@ -2379,7 +2510,7 @@ impl Copy {
         }
         lines.extend(later);
         self.on_index(&index.0, &["update-index", "-z", "--index-info"], &lines)?;
-        self.id(&self.on_index(&index.0, &["write-tree"], b"")?)
+        self.id(self.tree_of(&index.0)?.as_bytes())
     }
 
     /// How long the names of Git are here.
@@ -2614,7 +2745,7 @@ fn on_disk(path: &[u8]) -> Result<PathBuf, Fault> {
 }
 
 /// The folders above a path, the outermost first.
-fn above(path: &[u8]) -> impl Iterator<Item = &[u8]> {
+pub(super) fn above(path: &[u8]) -> impl Iterator<Item = &[u8]> {
     let ends = path.iter().enumerate().filter(|(_, b)| **b == b'/');
     ends.map(|(end, _)| &path[..end])
 }
@@ -2645,6 +2776,29 @@ fn change(was: Option<&Entry>, is: Option<&Entry>) -> Change {
         }
         _ => Change::Modified,
     }
+}
+
+/// Where files that left went, among those that stay online: it is known by
+/// their content, or by their name too when several have the same.
+fn moved_to(theirs: &Moves, gone: Vec<&Vec<u8>>, stay: &HashSet<Vec<u8>>) -> Vec<PathBuf> {
+    let mut new: HashMap<&str, Vec<&Vec<u8>>> = HashMap::new();
+    for (path, (was, is)) in theirs {
+        if let (None, Some(is), true) = (was, is, stay.contains(path)) {
+            new.entry(&is.id).or_default().push(path);
+        }
+    }
+    let name = |path: &[u8]| path.rsplit(|b| *b == b'/').next().map(<[u8]>::to_vec);
+    let mut found = BTreeSet::new();
+    for path in gone {
+        let Some((Some(was), None)) = theirs.get(path) else {
+            continue;
+        };
+        let alike = new.get(was.id.as_str()).map_or(&[][..], Vec::as_slice);
+        let same_name = alike.iter().find(|p| name(p) == name(path));
+        let alone = alike.first().filter(|_| alike.len() == 1);
+        found.extend(same_name.or(alone).map(|p| told(p)));
+    }
+    found.into_iter().collect()
 }
 
 /// Changes the paths of a tree already read.

@@ -272,6 +272,10 @@ pub fn fault_text(fault: &Fault, kind: Kind, t: &'static Strings) -> String {
         Fault::NoBranch(name) => return fill(t.ol_f_no_branch, &[name]),
         Fault::BadBranch(name) => return fill(t.ol_f_bad_branch, &[name]),
         Fault::BranchTaken(name) => return fill(t.ol_f_branch_taken, &[name]),
+        Fault::NoFilter => t.oa_no_filter,
+        Fault::NoPieces => t.oa_no_pieces,
+        Fault::NotThere => t.oa_not_there,
+        Fault::Away => t.oa_page,
         Fault::Cancelled => t.ol_f_cancelled,
         Fault::Disk(why) => return fill(t.ol_f_disk, &[&t.plain(why)]),
         Fault::Used(_) => t.ol_f_used,
@@ -339,6 +343,7 @@ pub fn why_text(why: Why, t: &'static Strings) -> &'static str {
         Why::Repository => t.ol_why_repository,
         Why::Conflict => t.ol_why_conflict,
         Why::Name => t.ol_why_name,
+        Why::Unseen => t.oa_why_unseen,
     }
 }
 
@@ -512,6 +517,26 @@ mod tests {
             assert_eq!(none, fill(t.ac_f_no_org, &[&"dev.azure.com/nora"]));
             // The way to sign in it names is the one the window shows.
             assert!(t.ac_step_azure.contains(t.ol_own), "{}", t.ac_step_azure);
+        }
+    }
+
+    #[test]
+    fn what_is_only_online_is_told_apart() {
+        for locale in Locale::ALL {
+            let t = locale.strings();
+            let mut said = vec![why_text(Why::Unseen, t).to_owned()];
+            assert_ne!(said[0], why_text(Why::Name, t));
+            for fault in [
+                Fault::NoFilter,
+                Fault::NoPieces,
+                Fault::NotThere,
+                Fault::Away,
+            ] {
+                let text = Trouble::Fault(fault).text(t);
+                assert!(!text.is_empty() && !text.contains("{}"), "{text}");
+                assert!(!said.contains(&text), "{text}");
+                said.push(text);
+            }
         }
     }
 

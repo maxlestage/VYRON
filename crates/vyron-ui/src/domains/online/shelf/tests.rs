@@ -8,6 +8,7 @@ use std::sync::mpsc;
 use std::time::Instant;
 use vyron_ai::Role;
 use vyron_git::online::{Apart, Visit};
+use vyron_panel::tool::Tool;
 use vyron_panels::ai::Turn;
 use vyron_panels::changes;
 use vyron_settings::{Paths, State};
@@ -1098,4 +1099,84 @@ fn one_another_window_took_away_is_told() {
         settle(&mut wb);
         assert_eq!(wb.online.shelf.rows.len(), 1);
     }
+}
+
+/// Puts a copy where only `src` was downloaded beside the others.
+fn light(bench: &Bench) -> Known {
+    let docs: [(&str, Option<&[u8]>); 1] = [("docs/a.txt", Some(b"a\n"))];
+    bench.host.change("The guide", &docs);
+    let address = Address::for_tests(&bench.host.bare());
+    let place = bench.paths().online;
+    std::fs::create_dir_all(&place).unwrap();
+    let folders = [PathBuf::from("src")];
+    let copy = Copy::open_light(
+        &place,
+        &address,
+        "main",
+        &folders,
+        &Access::Own,
+        &mut |_| true,
+    );
+    drop(copy.unwrap());
+    bench.copy()
+}
+
+#[test]
+fn what_reads_every_file_says_that_some_are_only_online() {
+    let bench = Bench::new("shelf-light");
+    let known = light(&bench);
+    assert!(known.light);
+    let mut wb = bench.window();
+    wb.open_folder(known.folder.clone());
+    let needs = "This tool reads all the files of the project, and some are online only.";
+    let refused = |wb: &mut Workbench| {
+        for command in [
+            CommandId::ShowKnowledgeMap,
+            CommandId::ShowTimeline,
+            CommandId::ShowRepoWeight,
+            CommandId::ShowSecretHistory,
+        ] {
+            wb.say(Level::Info, String::new());
+            wb.run(command);
+            assert_eq!(message(wb), needs, "{command:?}");
+        }
+        let open = [
+            wb.understand.knowledge.is_open(),
+            wb.understand.timeline.is_open(),
+            wb.understand.repo_weight.is_open(),
+            wb.security.secret_history.is_open(),
+        ];
+        assert_eq!(open, [false; 4]);
+    };
+    // Even before the copy was looked at.
+    refused(&mut wb);
+    settle(&mut wb);
+    assert!(wb.is_online() && !is_there(&bench, "docs/a.txt"));
+    // Hotspots only wait for the history.
+    assert!(wb.online_needs_history(CommandId::ShowHotspots));
+    wb.online_bring_history(&known.dir, None);
+    settle(&mut wb);
+    assert!(wb.has_history() && !wb.has_past_files());
+    // As for any other project, it is trusted first.
+    wb.trust_folder();
+    settle(&mut wb);
+    assert!(!wb.online_needs_history(CommandId::ShowHotspots));
+    refused(&mut wb);
+
+    // Once everything is here, it is a project as any other.
+    wb.close_folder();
+    settle(&mut wb);
+    let mut copy = Copy::resume(&known.dir).unwrap();
+    copy.bring_all(&Access::Own, &mut |_| true).unwrap();
+    drop(copy);
+    wb.open_folder(known.folder.clone());
+    settle(&mut wb);
+    assert!(is_there(&bench, "docs/a.txt") && wb.has_past_files());
+    assert!(!wb.online_needs_files());
+    wb.run(CommandId::ShowKnowledgeMap);
+    assert!(wb.understand.knowledge.is_open());
+}
+
+fn is_there(bench: &Bench, name: &str) -> bool {
+    bench.file(name).exists()
 }

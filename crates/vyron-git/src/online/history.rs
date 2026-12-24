@@ -2,8 +2,9 @@
 //!
 //! A copy starts with the last commit alone. Here all those before it come,
 //! with the files they had: a copy brought without them (`--filter`) would
-//! ask the network in the middle of an ordinary command. The tags do not
-//! come: they could not be told from those the person made.
+//! ask the network in the middle of an ordinary command. Only a light copy has
+//! them without: there, nothing is ever asked by an ordinary command. The tags
+//! do not come: they could not be told from those the person made.
 
 use super::access::fault;
 use super::copy::{BASE, Copy, NO_SUCH_REF, no_branch};

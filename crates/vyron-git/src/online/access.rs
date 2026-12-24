@@ -305,6 +305,7 @@ pub(super) fn armed(
             .env("GIT_TRACE2_PERF", "0");
     }
     command
+        .stdin(Stdio::null())
         .env("GIT_ALLOW_PROTOCOL", protocols)
         .env("GIT_CONFIG_COUNT", settings.len().to_string());
     for (i, (key, value)) in settings.iter().enumerate() {
@@ -342,17 +343,19 @@ const GRACE: Duration = Duration::from_secs(2);
 /// Runs a command that can be long: it tells where it is, and stops when
 /// the person asks.
 pub(super) fn long(
-    command: Command,
+    mut command: Command,
     access: &Access,
     step: Step,
     on: OnProgress,
 ) -> Result<Said, Fault> {
+    command.stdin(Stdio::null());
     long_until(command, access, step, on, None)?.ok_or(Fault::Cancelled)
 }
 
 /// The same, and Git is stopped as soon as it complains with the words
 /// `stop`: none then. For what it says before it brings far more than was
-/// asked.
+/// asked. It reads what the command was given to read: nothing, for one that
+/// is [`armed`].
 pub(super) fn long_until(
     mut command: Command,
     access: &Access,
@@ -364,7 +367,6 @@ pub(super) fn long_until(
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let mut child = command
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

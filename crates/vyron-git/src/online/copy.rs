@@ -21,6 +21,8 @@ use super::address::Address;
 use super::leave::{
     LEAVING, LEFT, VISIT, forget_lock, forget_visit, is_gone, is_marked_cut, restore,
 };
+use super::parts::{Parts, WANTED};
+use super::take::told;
 use super::{Access, Fault, Kind, OnProgress, Sides, Step, Why, branches};
 use crate::{Change, run_in_own as run, run_in_own_with_input as run_with_input};
 use serde::{Deserialize, Serialize};
@@ -37,10 +39,15 @@ pub(super) const GIT: &str = "vyron-git";
 /// What the copy knows of itself.
 pub(super) const META: &str = "online.toml";
 /// The newest format of [`META`] this VYRON reads.
-const VERSION: u32 = 2;
-/// The one written as long as nothing asks for the newest: an older VYRON
+const VERSION: u32 = 3;
+/// The one written as long as nothing asks for a newer one: an older VYRON
 /// opens the copy too.
 const FIRST_VERSION: u32 = 1;
+/// The one of a copy that something of the person waits in.
+const WORK_VERSION: u32 = 2;
+/// The one of a light copy: an older VYRON would take the files that were not
+/// downloaded for names that the disk cannot hold.
+const PARTS_VERSION: u32 = 3;
 /// An empty folder, given to Git as that of the hooks.
 const NO_HOOKS: &str = "no-hooks";
 /// Where the commit being published is kept.
@@ -114,6 +121,19 @@ impl Entry {
     }
 }
 
+/// Reads `git ls-tree -r -z`: the path, and what is there.
+pub(super) fn read_tree(out: &[u8]) -> impl Iterator<Item = (&[u8], Entry)> {
+    out.split(|b| *b == 0).filter_map(|entry| {
+        // `100644 blob <hash>\t<path>`
+        let tab = entry.iter().position(|b| *b == b'\t')?;
+        let head = String::from_utf8_lossy(&entry[..tab]);
+        let mut head = head.split(' ');
+        let mode = Mode::read(head.next()?)?;
+        let id = head.nth(1)?.to_owned();
+        Some((&entry[tab + 1..], Entry { mode, id }))
+    })
+}
+
 /// Reads `git ls-files -s -z`: the stage, the path and what is there. The
 /// stage is 0 but in a conflict.
 pub(super) fn read_index(out: &[u8]) -> impl Iterator<Item = (u8, &[u8], Entry)> {
@@ -182,6 +202,8 @@ pub struct Known {
     /// What others changed is half brought in: [`Copy::resume`] writes the
     /// rest of the files.
     pub halfway: bool,
+    /// Some of its files are only online: [`Copy::is_light`].
+    pub light: bool,
 }
 
 /// What stands where the copies are.
@@ -245,6 +267,9 @@ pub(super) struct Meta {
     /// writes them.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub(super) unticked: BTreeSet<String>,
+    /// What was asked for, of a light copy. None: the copy is whole.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) parts: Option<Parts>,
 }
 
 /// The journal of a taking in, or of a putting back. Names of Git alone, no
@@ -285,6 +310,9 @@ pub(super) struct Taking {
     pub(super) forth: bool,
     /// The names written beside the marks.
     pub(super) sides: Sides,
+    /// For a putting back in a light copy, what was asked for then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) asked: Option<Parts>,
     /// For a putting back, what can be undone once it is done.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) then: Option<Settling>,
@@ -318,6 +346,9 @@ pub(super) struct Settling {
     pub(super) alone: bool,
     /// The names written beside the marks.
     pub(super) sides: Sides,
+    /// What was asked for of a light copy, as it was where undoing goes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) asked: Option<Parts>,
 }
 
 /// Work put aside that is nowhere else.
@@ -352,7 +383,9 @@ impl Meta {
         });
         let settled = |s: &Settling| {
             let ids = [&s.was, &s.base, &s.at, &s.result];
-            ids.iter().all(|id| is_commit(id)) && crate::valid_branch_name(&s.branch)
+            ids.iter().all(|id| is_commit(id))
+                && crate::valid_branch_name(&s.branch)
+                && s.asked.as_ref().is_none_or(Parts::is_sound)
         };
         let taking = meta.taking.as_ref().is_none_or(|t| {
             let ids = [
@@ -361,6 +394,7 @@ impl Meta {
             ids.iter().all(|id| is_commit(id))
                 && crate::valid_branch_name(&t.branch)
                 && crate::valid_branch_name(&t.to_branch)
+                && t.asked.as_ref().is_none_or(Parts::is_sound)
                 && t.then.as_ref().is_none_or(settled)
         });
         let settling = meta.settling.as_ref().is_none_or(settled);
@@ -369,6 +403,7 @@ impl Meta {
             && settling
             && meta.loose.iter().all(|l| is_commit(&l.against))
             && meta.unticked.iter().all(|path| unspelled(path).is_some())
+            && meta.parts.as_ref().is_none_or(Parts::is_sound)
             && meta.folder == folder_name(&meta.folder)
             && crate::valid_branch_name(&meta.branch)
             && crate::valid_branch_name(&meta.default_branch);
@@ -388,13 +423,18 @@ impl Meta {
     }
 
     /// The oldest format that says all there is: a VYRON that does not know
-    /// of files half written must not open the copy as if nothing was.
+    /// of files half written must not open the copy as if nothing was, nor
+    /// one that does not know of files that were not downloaded.
     fn format(&self) -> u32 {
+        // First: a light copy can also have work waiting in it.
+        if self.parts.is_some() {
+            return PARTS_VERSION;
+        }
         let plain = self.taking.is_none() && self.settling.is_none();
         if plain && self.loose.is_empty() && self.unticked.is_empty() {
             FIRST_VERSION
         } else {
-            VERSION
+            WORK_VERSION
         }
     }
 
@@ -409,14 +449,16 @@ impl Meta {
 pub(super) struct Ground {
     pub(super) dir: PathBuf,
     pub(super) folder: String,
-    odd_names: bool,
+    pub(super) odd_names: bool,
     /// Settings that the copy should have, given to each command: it is only
     /// [looked at](Copy::peek), and nothing is written in it.
     given: Vec<(String, String)>,
+    /// Some of the files were not downloaded: see [`parts`](super::parts).
+    pub(super) light: bool,
 }
 
 impl Ground {
-    fn git(&self) -> Command {
+    pub(super) fn git(&self) -> Command {
         let mut c = crate::git(&self.dir);
         clean(&mut c);
         let mut hooks = OsString::from("core.hooksPath=");
@@ -426,7 +468,16 @@ impl Ground {
             // These names are read and given back, never written on the disk.
             c.args(["-c", "core.protectNTFS=false"]);
         }
-        c.arg(format!("--git-dir={GIT}"))
+        let mut dir = OsString::from("--git-dir=");
+        if self.light {
+            // From a short path, Git loses sight of what it has once it is in
+            // the opened folder, for a moment: as something can be missing in
+            // such a copy, it would believe that everything is.
+            dir.push(self.dir.join(GIT));
+        } else {
+            dir.push(GIT);
+        }
+        c.arg(dir)
             .arg(format!("--work-tree={}", self.folder))
             .arg("--literal-pathspecs");
         if !self.given.is_empty() {
@@ -441,7 +492,7 @@ impl Ground {
     }
 
     /// What Git prints for `args`.
-    fn ask(&self, args: &[&str]) -> Result<Vec<u8>, Fault> {
+    pub(super) fn ask(&self, args: &[&str]) -> Result<Vec<u8>, Fault> {
         let mut c = self.git();
         c.args(args);
         Ok(run(c)?.stdout)
@@ -455,6 +506,12 @@ impl Ground {
 
     fn set(&self, key: &str, value: &str) -> Result<(), Fault> {
         self.ask(&["config", key, value]).map(|_| ())
+    }
+
+    /// The same, for one that the copy can have more than once.
+    pub(super) fn replace(&self, key: &str, value: &str) -> Result<(), Fault> {
+        self.ask(&["config", "--replace-all", key, value])
+            .map(|_| ())
     }
 
     /// Adds settings to those of the copy, all at once: a new copy has many,
@@ -538,7 +595,8 @@ impl Ground {
     }
 
     /// Asks the host for `from`, a name or a commit, and puts it under the
-    /// name `to`. `depth`: how much of the past comes with it.
+    /// name `to`. `depth`: how much of the past comes with it. In a light
+    /// copy, the contents of the files stay on the host.
     pub(super) fn bring(
         &self,
         address: &Address,
@@ -552,8 +610,12 @@ impl Ground {
         c.args(["fetch", "--progress", "--no-tags"])
             .args(depth)
             .args(["--no-recurse-submodules", "--no-write-fetch-head"])
-            .args(["--no-auto-maintenance", "--", address.url()])
-            .arg(format!("+{from}:{to}"));
+            .arg("--no-auto-maintenance");
+        let to = format!("+{from}:{to}");
+        if self.light {
+            return self.bring_light(c, address, &to, access, on);
+        }
+        c.args(["--", address.url()]).arg(to);
         long(c, access, Step::Asking, on).inspect_err(|e| {
             if *e == Fault::Cancelled {
                 self.sweep_fetch();
@@ -603,8 +665,37 @@ impl Ground {
         }
     }
 
+    /// Writes the files of the last commit on the disk, but for those that are
+    /// marked in the index.
+    pub(super) fn write_out(
+        &self,
+        address: &Address,
+        access: &Access,
+        on: OnProgress,
+    ) -> Result<(), Fault> {
+        let mut c = self.git();
+        c.args(["read-tree", "--reset", "-u", "-v", "HEAD"]);
+        let said = long(c, access, Step::Writing, on)?;
+        if said.ok {
+            Ok(())
+        } else {
+            Err(fault(&said.err, address))
+        }
+    }
+
+    /// The index of the person.
+    pub(super) fn index(&self) -> PathBuf {
+        self.dir.join(GIT).join("index")
+    }
+
+    /// A new file in the folder of Git, whose name begins with `start`:
+    /// removed when dropped.
+    pub(super) fn passing(&self, start: &str) -> ReviewIndex {
+        ReviewIndex(self.dir.join(GIT).join(format!("{start}{}", next())))
+    }
+
     /// What the disk does to names, as Git saw it when it made its folder.
-    fn names(&self) -> Result<Names, Fault> {
+    pub(super) fn names(&self) -> Result<Names, Fault> {
         Ok(Names {
             one_case: self.line(&[
                 "config",
@@ -689,6 +780,19 @@ impl Copy {
         names: Option<Names>,
         on: OnProgress,
     ) -> Result<Copy, Fault> {
+        Copy::open_parts(root, address, branch, access, names, None, on)
+    }
+
+    /// The same. With `parts`, only the files these ask for are downloaded.
+    pub(super) fn open_parts(
+        root: &Path,
+        address: &Address,
+        branch: &str,
+        access: &Access,
+        names: Option<Names>,
+        parts: Option<Parts>,
+        on: OnProgress,
+    ) -> Result<Copy, Fault> {
         if !crate::valid_branch_name(branch) {
             return Err(Fault::BadBranch(branch.to_owned()));
         }
@@ -721,6 +825,7 @@ impl Copy {
             folder: folder_name(address.name()),
             odd_names: false,
             given: Vec::new(),
+            light: parts.is_some(),
         };
         let sha256 = commit.len() == 64;
         let filters = prepare(&ground, &address, branch, sha256)?;
@@ -730,8 +835,11 @@ impl Copy {
         let commit = ground.line(&["rev-parse", "--verify", &tracking])?;
         ground.ask(&["update-ref", &format!("refs/heads/{branch}"), &commit])?;
         ground.ask(&["update-ref", BASE, &commit])?;
-        fill(&mut ground, &address, names, access, on)?;
-        let meta = Meta {
+        match &parts {
+            Some(parts) => ground.fill_parts(&address, parts, names, access, on)?,
+            None => fill(&mut ground, &address, names, access, on)?,
+        }
+        let mut meta = Meta {
             version: FIRST_VERSION,
             url: address.url().to_owned(),
             kind: address.kind(),
@@ -745,7 +853,9 @@ impl Copy {
             settling: None,
             loose: Vec::new(),
             unticked: BTreeSet::new(),
+            parts,
         };
+        meta.version = meta.format();
         meta.write(&making.dir)?;
         rename(&making.dir, &dir)?;
         making.done = true;
@@ -779,7 +889,7 @@ impl Copy {
         for entry in std::fs::read_dir(ground.dir.join(GIT))?.flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            if name.starts_with(REVIEW) {
+            if name.starts_with(REVIEW) || name.starts_with(WANTED) {
                 let _ = std::fs::remove_file(entry.path());
             } else if name.starts_with(WORK) {
                 let _ = delete_folder(&entry.path());
@@ -796,6 +906,11 @@ impl Copy {
         for (key, value) in missing {
             ground.set(&key, &value)?;
         }
+        // Before anything reads what the project holds: what is not here must
+        // be an error, not a question to the host.
+        for (key, value) in ground.unset() {
+            ground.replace(&key, &value)?;
+        }
         copy.filters = filters;
         if copy.meta.taking.is_some() {
             // Cut in the middle. If it cannot be ended now, the copy opens
@@ -804,6 +919,9 @@ impl Copy {
         } else {
             copy.sweep_taking();
         }
+        // The same of a download. Until it can be, such a file is only told as
+        // one that nobody saw.
+        let _ = copy.end_bringing();
         Ok(copy)
     }
 
@@ -815,7 +933,9 @@ impl Copy {
         let mut copy = Copy::hold_as_is(dir)?;
         let (filters, missing) = copy.ground.quiet_filters();
         copy.filters = filters;
+        let light = copy.ground.unset();
         copy.ground.given = missing;
+        copy.ground.given.extend(light);
         Ok(copy)
     }
 
@@ -842,6 +962,7 @@ impl Copy {
                 folder: meta.folder.clone(),
                 odd_names: meta.odd_names,
                 given: Vec::new(),
+                light: meta.parts.is_some(),
             },
             address,
             meta,
@@ -1027,6 +1148,9 @@ impl Copy {
                 found.insert(one.path.clone(), one);
             }
         }
+        if self.is_light() {
+            self.tell_unseen(&mut found, within)?;
+        }
         let mut list: Vec<Changed> = found.into_values().collect();
         self.block(&mut list, None)?;
         for c in &mut list {
@@ -1165,13 +1289,20 @@ impl Copy {
             let head = String::from_utf8_lossy(&entry[..tab]);
             let path = &entry[tab + 1..];
             if head.starts_with("S ") {
-                special.absent.extend(from_git(path));
+                // In a light copy, most of these are only away.
+                if !self.is_light() {
+                    special.absent.extend(from_git(path));
+                }
             } else if head[1..].trim_start().starts_with("160000") {
                 special.submodules.extend(from_git(path));
             } else {
                 files.push(path.to_vec());
             }
         }
+        let not_held = self.names_not_held()?;
+        special
+            .absent
+            .extend(not_held.iter().map(|path| told(path)));
         let filtered = self.filtered(&files, None)?;
         special.lfs = filtered
             .iter()
@@ -1181,11 +1312,13 @@ impl Copy {
         Ok(special)
     }
 
-    /// The content [`Changed`] names.
+    /// The content [`Changed`] names. [`Fault::Away`] when it is not on this
+    /// computer.
     pub fn content(&self, id: &str) -> Result<Vec<u8>, Fault> {
         if !is_commit(id) {
             return Err(Fault::Gone);
         }
+        self.is_here(id)?;
         self.ground.ask(&["cat-file", "blob", id])
     }
 
@@ -1235,9 +1368,12 @@ impl Copy {
             .fetch(&self.address, branch, to, alone, access, on)
     }
 
-    /// Whether a commit is here with all its files. A fetch stopped in the
-    /// middle can leave one without them.
+    /// Whether a commit is here with all its files, or with all their names in
+    /// a light copy. A fetch stopped in the middle can leave one without them.
     pub(super) fn has_whole(&self, commit: &str) -> bool {
+        if self.is_light() {
+            return self.ground.has_folders(commit);
+        }
         self.ask(&["rev-list", "--objects", "--quiet", "--no-walk", commit])
             .is_ok()
     }
@@ -1267,7 +1403,7 @@ impl Copy {
 
     /// A new index for a review: removed when dropped.
     pub(super) fn review_index(&self) -> ReviewIndex {
-        ReviewIndex(self.git_dir().join(format!("{REVIEW}{}", next())))
+        self.ground.passing(REVIEW)
     }
 
     /// The folder of Git.
@@ -1341,7 +1477,8 @@ pub(super) const ASKED: &str = "vyron-asked-";
 pub(super) const PARTIAL: &str = "partial";
 pub(super) const LOCK: &str = "lock";
 
-/// The index of a review, apart from that of the person.
+/// The index of a review, apart from that of the person; or another file for
+/// a moment.
 pub(super) struct ReviewIndex(pub(super) PathBuf);
 
 impl Drop for ReviewIndex {
@@ -1408,6 +1545,7 @@ pub(super) fn known(dir: &Path) -> Result<Known, Fault> {
         address: meta.address()?,
         branch: meta.branch,
         halfway: meta.taking.is_some(),
+        light: meta.parts.is_some(),
         dir: dir.to_path_buf(),
     })
 }
@@ -1606,6 +1744,7 @@ fn prepare(
     .collect();
     let (filters, missing) = ground.quiet_filters();
     settings.extend(missing);
+    settings.extend(ground.unset());
     ground.add_settings(&settings)?;
     Ok(filters)
 }
@@ -1637,15 +1776,10 @@ fn fill(
         Some(names) => names,
         None => ground.names()?,
     };
-    if names.one_case || names.windows {
+    if needs_room(names) {
         let out = ground.ask(&["ls-tree", "-r", "-z", "--name-only", "HEAD"])?;
         let paths: Vec<&[u8]> = out.split(|b| *b == 0).filter(|p| !p.is_empty()).collect();
-        if cfg!(windows)
-            && let Some(path) = paths.iter().find(|p| has_drive(p))
-        {
-            let name = String::from_utf8_lossy(path).into_owned();
-            return Err(Fault::BadName(name.into()));
-        }
+        can_name(&paths)?;
         let (absent, odd) = not_written(&paths, names);
         if !absent.is_empty() {
             ground.odd_names = odd;
@@ -1655,49 +1789,96 @@ fn fill(
             run_with_input(c, &ended(&absent))?;
         }
     }
-    let mut c = ground.git();
-    c.args(["read-tree", "--reset", "-u", "-v", "HEAD"]);
-    let said = long(c, access, Step::Writing, on)?;
-    if said.ok {
-        Ok(())
-    } else {
-        Err(fault(&said.err, address))
+    ground.write_out(address, access, on)
+}
+
+/// Whether this disk can lack the place for some names.
+pub(super) fn needs_room(names: Names) -> bool {
+    names.one_case || names.windows
+}
+
+/// Refuses a project with a name that Git itself cannot take here.
+pub(super) fn can_name(paths: &[&[u8]]) -> Result<(), Fault> {
+    if cfg!(windows)
+        && let Some(path) = paths.iter().find(|p| has_drive(p))
+    {
+        let name = String::from_utf8_lossy(path).into_owned();
+        return Err(Fault::BadName(name.into()));
     }
+    Ok(())
+}
+
+/// The names a disk holds, to know whether it can hold one more.
+pub(super) struct Room {
+    names: Names,
+    files: HashSet<String>,
+    folders: HashSet<String>,
+}
+
+impl Room {
+    pub(super) fn new(names: Names) -> Room {
+        Room {
+            names,
+            files: HashSet::new(),
+            folders: HashSet::new(),
+        }
+    }
+
+    /// Whether this disk cannot write a name at all.
+    pub(super) fn is_odd(&self, path: &[u8]) -> bool {
+        self.names.windows
+            && std::str::from_utf8(path).map_or(true, |p| p.split('/').any(odd_on_windows))
+    }
+
+    /// The name as such a disk compares it, if there is a place for it.
+    fn place(&self, path: &[u8]) -> Option<String> {
+        let name = crate::as_git_writes(&String::from_utf8_lossy(path)).to_lowercase();
+        let taken = self.files.contains(&name)
+            || self.folders.contains(&name)
+            || folders_of(&name).any(|folder| self.files.contains(folder));
+        (!taken).then_some(name)
+    }
+
+    /// Whether the disk can hold a file beside those it has.
+    pub(super) fn can_hold(&self, path: &[u8]) -> bool {
+        !self.is_odd(path) && (!self.names.one_case || self.place(path).is_some())
+    }
+
+    /// Puts a file there. False when the disk cannot hold it.
+    pub(super) fn take(&mut self, path: &[u8]) -> bool {
+        if self.is_odd(path) {
+            return false;
+        }
+        if !self.names.one_case {
+            return true;
+        }
+        let Some(name) = self.place(path) else {
+            return false;
+        };
+        for folder in folders_of(&name) {
+            if !self.folders.contains(folder) {
+                self.folders.insert(folder.to_owned());
+            }
+        }
+        self.files.insert(name);
+        true
+    }
+}
+
+fn folders_of(name: &str) -> impl Iterator<Item = &str> {
+    name.match_indices('/').map(|(i, _)| &name[..i])
 }
 
 /// The paths this disk cannot hold beside the others, and whether one of
 /// them has a name it cannot write at all.
 pub(super) fn not_written(paths: &[&[u8]], names: Names) -> (Vec<Vec<u8>>, bool) {
-    let mut files: HashSet<String> = HashSet::new();
-    let mut folders: HashSet<String> = HashSet::new();
+    let mut room = Room::new(names);
     let (mut absent, mut odd) = (Vec::new(), false);
     for path in paths {
-        let text = String::from_utf8_lossy(path);
-        if names.windows
-            && (std::str::from_utf8(path).is_err() || text.split('/').any(odd_on_windows))
-        {
-            odd = true;
+        if !room.take(path) {
+            odd |= room.is_odd(path);
             absent.push(path.to_vec());
-            continue;
         }
-        if !names.one_case {
-            continue;
-        }
-        let name = crate::as_git_writes(&text).to_lowercase();
-        let above: Vec<&str> = name.match_indices('/').map(|(i, _)| &name[..i]).collect();
-        let taken = files.contains(&name)
-            || folders.contains(&name)
-            || above.iter().any(|f| files.contains(*f));
-        if taken {
-            absent.push(path.to_vec());
-            continue;
-        }
-        for folder in above {
-            if !folders.contains(folder) {
-                folders.insert(folder.to_owned());
-            }
-        }
-        files.insert(name);
     }
     (absent, odd)
 }
@@ -1882,7 +2063,7 @@ pub(super) fn spelled(path: &[u8]) -> String {
 }
 
 /// The path [`spelled`] wrote; none when it did not.
-fn unspelled(text: &str) -> Option<Vec<u8>> {
+pub(super) fn unspelled(text: &str) -> Option<Vec<u8>> {
     let mut parts = text.split('%');
     let mut path = parts.next()?.as_bytes().to_vec();
     for part in parts {
@@ -1894,10 +2075,10 @@ fn unspelled(text: &str) -> Option<Vec<u8>> {
 }
 
 /// The paths, each ended by a zero.
-pub(super) fn ended(paths: &[Vec<u8>]) -> Vec<u8> {
+pub(super) fn ended<P: AsRef<[u8]>>(paths: &[P]) -> Vec<u8> {
     let mut out = Vec::new();
     for path in paths {
-        out.extend(path);
+        out.extend(path.as_ref());
         out.push(0);
     }
     out
@@ -1968,7 +2149,7 @@ fn writable(path: &Path) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::online::{Sent, Target};
 
@@ -2054,6 +2235,7 @@ mod tests {
             settling: None,
             loose: Vec::new(),
             unticked: BTreeSet::new(),
+            parts: None,
         };
         meta.write(&dir).unwrap();
         assert_eq!(Meta::read(&dir), Ok(meta.clone()));
@@ -2093,6 +2275,7 @@ mod tests {
             target: None,
             forth: false,
             sides: sides.clone(),
+            asked: Some(Parts::default()),
             then: None,
         };
         let settling = Settling {
@@ -2106,6 +2289,7 @@ mod tests {
             sides,
             aside_alone: true,
             alone: false,
+            asked: Some(Parts::default()),
         };
         let loose = Loose {
             aside: 2,
@@ -2113,10 +2297,10 @@ mod tests {
         };
         let mut half = meta.clone();
         half.unticked.insert("a.txt".into());
-        assert_eq!(half.format(), VERSION);
+        assert_eq!(half.format(), WORK_VERSION);
         let mut half = meta.clone();
         half.taking = Some(taking);
-        assert_eq!(half.format(), VERSION);
+        assert_eq!(half.format(), WORK_VERSION);
         half.taking.as_mut().unwrap().then = Some(settling.clone());
         half.settling = Some(settling);
         half.loose = vec![loose.clone(), loose];
@@ -2124,7 +2308,7 @@ mod tests {
         half.write(&dir).unwrap();
         assert_eq!(Meta::read(&dir), Ok(half.clone()));
         type Spoil = fn(&mut Meta);
-        let spoil: [Spoil; 9] = [
+        let spoil: [Spoil; 11] = [
             |m| m.taking.as_mut().unwrap().to = "--all".into(),
             |m| m.taking.as_mut().unwrap().written = "HEAD".into(),
             |m| m.taking.as_mut().unwrap().to_branch = "-x".into(),
@@ -2136,6 +2320,14 @@ mod tests {
             |m| m.settling.as_mut().unwrap().result = String::new(),
             |m| m.settling.as_mut().unwrap().branch = "a..b".into(),
             |m| m.loose[1].against = "main".into(),
+            |m| {
+                let asked = m.taking.as_mut().unwrap().asked.as_mut().unwrap();
+                asked.files.insert("../a".into());
+            },
+            |m| {
+                let asked = m.settling.as_mut().unwrap().asked.as_mut().unwrap();
+                asked.folders.insert("/a".into());
+            },
             |m| {
                 m.unticked.insert("50%".into());
             },
@@ -2172,7 +2364,7 @@ mod tests {
 
     /// Makes, without writing them on the disk, files whose names it may
     /// refuse.
-    fn host_with(dir: &Path, names: &[&str]) {
+    pub(in crate::online) fn host_with(dir: &Path, names: &[&str]) {
         let git = |args: &[&str], input: &str| {
             let mut c = crate::git(dir);
             clean(&mut c);

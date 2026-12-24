@@ -1128,13 +1128,20 @@ impl Repo {
             r.arg("remote");
             let remotes = run(r)?;
             let remotes = String::from_utf8_lossy(&remotes.stdout);
-            let Some(remote) = remotes.lines().next().filter(|r| !r.is_empty()) else {
+            let Some(remote) = named_remotes(&remotes).next() else {
                 return Err(GitError::Failed("no remote".into()));
             };
             c.args(["--set-upstream", remote, "HEAD"]);
         }
         run(c).map(|o| last_line(&o))
     }
+}
+
+/// The remotes that `git remote` tells, one on each line, but for the one that
+/// a light copy has so that nothing is ever asked of it.
+pub fn named_remotes(told: &str) -> impl Iterator<Item = &str> {
+    let names = told.lines().map(str::trim);
+    names.filter(|name| !name.is_empty() && *name != online::parts::NOT_HERE)
 }
 
 /// Changes put aside with `git stash`.

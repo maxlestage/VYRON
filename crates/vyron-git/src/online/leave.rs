@@ -112,7 +112,8 @@ pub struct Unpublished {
     /// How many copies put aside hold work that is nowhere else:
     /// [`Copy::kept_aside`]. The others are older states of what is here.
     pub aside: usize,
-    /// Changed on the disk, but Git was told not to look.
+    /// Changed on the disk, but Git was told not to look. Those that were
+    /// never seen in a light copy are with the `files`.
     pub hidden: Vec<PathBuf>,
     /// The other folders where work goes on with this copy (`git worktree`).
     pub elsewhere: Vec<PathBuf>,
@@ -321,12 +322,16 @@ impl Copy {
             })
         };
         let is_marked = |tag: u8| tag.is_ascii_lowercase() || tag == b'S';
+        // Of a light copy, those that are there all the same are told with
+        // what is changed.
+        let away = self.skipped()?;
         let marked: Vec<(u8, &[u8], Entry)> = entries()
             .filter(|(tag, _)| is_marked(*tag))
             .filter_map(|(tag, rest)| {
                 let (_, path, entry) = read_index(rest).next()?;
                 // The other repositories are told by what their folder holds.
-                (entry.mode != Mode::Submodule).then_some((tag, path, entry))
+                let is_told = entry.mode == Mode::Submodule || away.contains(path);
+                (!is_told).then_some((tag, path, entry))
             })
             .collect();
         if marked.is_empty() {

@@ -58,12 +58,8 @@ impl Workbench {
         };
         let remote = repo.remote_url("origin").or_else(|| {
             let out = repo.output(&["remote"]).ok()?;
-            let first = String::from_utf8_lossy(&out)
-                .lines()
-                .next()?
-                .trim()
-                .to_owned();
-            repo.remote_url(&first)
+            let told = String::from_utf8_lossy(&out);
+            repo.remote_url(vyron_git::named_remotes(&told).next()?)
         });
         let Some(web) = remote.as_deref().and_then(Web::of) else {
             self.say(Level::Info, t.rl_no_remote.to_owned());

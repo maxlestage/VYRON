@@ -367,7 +367,7 @@ fn a_taking_in_cut_at_any_step_can_be_taken_back() {
 
 /// A taking in is cut at each step, then taken back: it never was. Then it is
 /// brought in, and ends the same as if nothing had happened.
-fn taken_back(bench: &Bench, first: &Path, from: Option<&str>) {
+pub fn taken_back(bench: &Bench, first: &Path, from: Option<&str>) {
     let mut copy = again(bench, first, 0);
     let start = state(bench, &copy);
     let undo = copy.undo();
@@ -452,7 +452,7 @@ fn a_putting_back_of_a_branch_cut_at_any_step_ends_the_same() {
 /// A putting back, from `start` to `end`, is cut at each step: opened again it
 /// ends the same. Asked again too, unless it was going forth: then the work is
 /// put back as the person asks.
-fn put_back_cut(bench: &Bench, first: &Path, start: &State, end: &State) {
+pub fn put_back_cut(bench: &Bench, first: &Path, start: &State, end: &State) {
     let mut cuts = 0;
     for n in 1.. {
         let mut over = false;

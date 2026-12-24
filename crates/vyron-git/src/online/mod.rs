@@ -20,6 +20,7 @@ pub mod address;
 pub mod copy;
 pub mod history;
 pub mod leave;
+pub mod parts;
 pub mod publish;
 pub mod take;
 
@@ -30,7 +31,8 @@ pub use history::History;
 pub use leave::{Agreed, Apart, Removed, Unpublished, Visit};
 pub use publish::{Confirmed, Past, Published, Review, Sent, Target};
 pub use take::{
-    Arrived, Back, Clash, ClashKind, Halfway, How, Incoming, Kept, Look, Side, Sides, Taken, Undo,
+    Arrived, Back, Brought, Clash, ClashKind, Halfway, How, Incoming, Kept, Look, Side, Sides,
+    Taken, Undo, Wanted,
 };
 
 use std::path::PathBuf;
@@ -78,6 +80,9 @@ pub enum Why {
     Conflict,
     /// This system cannot write its name, or has another file of that name.
     Name,
+    /// The host has a version of it that was never on this computer: see
+    /// [`parts`].
+    Unseen,
 }
 
 /// What went wrong. The texts inside are what Git or the system said: they
@@ -126,6 +131,14 @@ pub enum Fault {
     BadBranch(String),
     /// The copy already has a branch of this name.
     BranchTaken(String),
+    /// The host sends a project whole, or not at all.
+    NoFilter,
+    /// The host does not send the content of one file alone.
+    NoPieces,
+    /// The host does not have this version of a file any more.
+    NotThere,
+    /// This content is online, and not on this computer. It is not empty.
+    Away,
     /// The person stopped it.
     Cancelled,
     /// The disk said no.
@@ -224,6 +237,10 @@ impl std::fmt::Display for Fault {
             Fault::Empty => "the project has no commit yet",
             Fault::Page => "the host answered with a page, not with a project",
             Fault::Busy => "the host is busy, or received too many requests",
+            Fault::NoFilter => "the host cannot send a project in parts",
+            Fault::NoPieces => "the host does not send a file alone",
+            Fault::NotThere => "the host does not have this version of the file any more",
+            Fault::Away => "this content is online only: it was not downloaded",
             Fault::Cancelled => "stopped",
             Fault::Already(_) => "the project is already open",
             Fault::InUse => "another window uses this copy",

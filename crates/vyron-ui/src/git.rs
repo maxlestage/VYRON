@@ -63,8 +63,9 @@ impl Workbench {
             .filter_map(|d| Some((d.path.clone()?, d.git.commit.clone())))
             .collect();
         // An online project without its history: git would name for each line
-        // the person of the last commit, who may not have written it.
-        let history = self.has_history();
+        // the person of the last commit, who may not have written it. The same
+        // where the old versions of the files are only online.
+        let history = self.has_past_files();
         let wake = self.waker();
         self.git.state.job = Some(Job::start(
             move |_| {

@@ -512,6 +512,7 @@ pub(super) fn refused(
         }
         (Some(Sent::Gone), _) => fill(t.ol_gone, &[&branch]),
         (Some(Sent::Restarted), _) => t.ol_restarted.to_owned(),
+        (Some(Sent::Behind), _) => t.ol_behind.to_owned(),
         (Some(Sent::Protected(words)), _) => {
             says = Some(words.trim()).filter(|w| !w.is_empty());
             let text = if new {
@@ -532,7 +533,9 @@ pub(super) fn refused(
             explain(ui, &fill(t.ol_host_says, &[&words]), colors);
         }
         let take = match &w.refused {
-            Some(Sent::Moved | Sent::Restarted) => Some((t.ol_take.to_owned(), Ask::Take)),
+            Some(Sent::Moved | Sent::Restarted | Sent::Behind) => {
+                Some((t.ol_take.to_owned(), Ask::Take))
+            }
             // The main branch is the one that is gone, or is not known.
             Some(Sent::Gone) if w.is_main_gone(&project.branch) => None,
             Some(Sent::Gone) => {
@@ -541,8 +544,9 @@ pub(super) fn refused(
             }
             _ => None,
         };
-        // A host that has not the version this work starts from takes it on
-        // no branch. Where the person chooses it, it can be chosen already.
+        // A host that has not the version this work starts from, or that Git
+        // cannot send it to without what others did since, takes it on no
+        // branch. Where the person chooses it, it can be chosen already.
         let on_new = matches!(w.refused, Some(Sent::Moved | Sent::Gone))
             && !(w.new && w.stage == Stage::Choosing);
         if take.is_none() && !on_new {
@@ -938,4 +942,54 @@ fn unsure(
             );
             w.sign_in = s;
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The words drawn.
+    fn words(shape: &egui::Shape, into: &mut Vec<String>) {
+        match shape {
+            egui::Shape::Text(text) => into.push(text.galley.text().to_owned()),
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| words(s, into)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn work_that_waits_for_the_changes_of_others_is_not_sent_to_a_new_branch() {
+        let t = vyron_core::Locale::En.strings();
+        let themes = vyron_settings::ThemeSet::built_in();
+        let colors = Palette::of(&themes.all()[0]);
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::look::fonts());
+        let project = Project {
+            address: Address::parse("https://git.example.com/nora/app.git").unwrap(),
+            full: "git.example.com/nora/app".into(),
+            branch: "main".into(),
+            left: 1,
+        };
+        let drawn = |refused: Sent| {
+            let mut w = Publishing::default();
+            w.refused = Some(refused);
+            let mut ask = None;
+            let mut frame = ctx.run_ui(Default::default(), |ui| {
+                super::refused(ui, &w, &project, &mut ask, t, &colors);
+            });
+            frame.textures_delta.clear();
+            let mut found = Vec::new();
+            for clipped in &frame.shapes {
+                words(&clipped.shape, &mut found);
+            }
+            found
+        };
+        let has = |found: &[String], text: &str| found.iter().any(|f| f == text);
+        let behind = drawn(Sent::Behind);
+        assert!(has(&behind, t.ol_behind), "{behind:?}");
+        assert!(has(&behind, t.ol_take) && !has(&behind, t.ol_on_new));
+        // Where another branch would take it, it is offered.
+        let moved = drawn(Sent::Moved);
+        assert!(has(&moved, t.ol_take) && has(&moved, t.ol_on_new));
+    }
 }

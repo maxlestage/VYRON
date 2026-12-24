@@ -188,6 +188,10 @@ impl Workbench {
 
     /// Shows the changes of a file of the commit chosen.
     fn git_history_diff(&mut self, path: PathBuf) {
+        // An old version that is only online would seem to be empty.
+        if self.online_needs_files() {
+            return;
+        }
         let h = &mut self.git.history;
         let (Some(repo), Some(detail)) = (&h.repo, &mut h.detail) else {
             return;
