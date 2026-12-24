@@ -497,6 +497,15 @@ impl Workbench {
         self.message.as_ref()
     }
 
+    /// Whether the editor of the active document is drawn: not when Neovim
+    /// or the cells of a notebook are in its place.
+    pub(crate) fn text_shown(&self) -> bool {
+        self.active.is_some()
+            && (self.layout.focus
+                || (!self.neovim_running()
+                    && (self.navigation.split.is_some() || !self.notebook_shown())))
+    }
+
     /// Whether the command palette is open.
     pub fn palette_is_open(&self) -> bool {
         self.app.palette.is_some()
@@ -2400,11 +2409,12 @@ impl Workbench {
                 self.queue.push(command);
             }
         }
-        // The side buttons of the mouse.
+        // The side buttons of the mouse, except over a window.
+        let page = !crate::modal::is_open(ctx);
         let (back, forward) = ctx.input(|i| {
             (
-                i.pointer.button_pressed(egui::PointerButton::Extra1),
-                i.pointer.button_pressed(egui::PointerButton::Extra2),
+                page && i.pointer.button_pressed(egui::PointerButton::Extra1),
+                page && i.pointer.button_pressed(egui::PointerButton::Extra2),
             )
         });
         if back {
@@ -2413,7 +2423,9 @@ impl Workbench {
         if forward {
             self.queue.push(CommandId::GoForward);
         }
-        if self.app.palette.is_some()
+        // Escape closes the palette, but not from under another window.
+        let palette = self.app.palette.as_ref().map(|p| p.window());
+        if palette.is_some_and(|window| crate::modal::is_front(ctx, window))
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
         {
             self.app.palette = None;

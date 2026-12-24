@@ -4,7 +4,7 @@
 //! with the text now or with the one before it, and can be put back into
 //! the editor as one step that undo takes back.
 
-use egui::{Align2, Color32, FontId, Frame, Id, Margin, RichText, Sense, Stroke, Ui, pos2, vec2};
+use egui::{Align2, FontId, Frame, Id, Margin, RichText, Sense, Stroke, Ui, pos2, vec2};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vyron_core::Strings;
@@ -16,6 +16,7 @@ use vyron_panel::diff_view::Stamp;
 use vyron_panel::host::Host;
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal;
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 
@@ -282,8 +283,9 @@ fn window(
     // The text now is read (a copy of the document) only when it changed.
     let stamp = Stamp::of(host, &path);
     let count = me.versions.len();
-    // Moving with the arrows.
-    if count > 0 {
+    let window = Id::unique("vyron-timeline");
+    // Moving with the arrows, unless they are for a window in front.
+    if count > 0 && modal::is_front(ctx, window) {
         let (left, right) = ctx.input(|i| {
             (
                 i.key_pressed(egui::Key::ArrowLeft),
@@ -357,15 +359,9 @@ fn window(
         900.0_f32.min(screen.width() - 40.0),
         620.0_f32.min(screen.height() - 80.0),
     );
-    egui::Area::new(Id::unique("vyron-timeline-veil"))
-        .order(egui::Order::Middle)
-        .fixed_pos(pos2(0.0, 0.0))
-        .interactable(false)
-        .show(ctx, |ui| {
-            ui.painter()
-                .rect_filled(screen, 0.0, Color32::from_black_alpha(70));
-        });
-    egui::Area::new(Id::unique("vyron-timeline"))
+    let escape = modal::escape(ctx, window);
+    modal::veil(ctx, window);
+    egui::Area::new(window)
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_TOP, vec2(0.0, 48.0))
         .show(ctx, |ui| {
@@ -379,10 +375,13 @@ fn window(
                     ui.set_width(size.x);
                     ui.set_height(size.y);
                     // The keyboard stays here: the arrows choose a version,
-                    // and the editor behind does not move.
+                    // and the editor behind does not move. A window opened
+                    // over this one has the keyboard instead.
                     let keys = ui.scope_id().with("vyron-timeline-keys");
                     let r = ui.interact(ui.max_rect(), keys, Sense::focusable_noninteractive());
-                    r.request_focus();
+                    if modal::may_take_keyboard(ctx, window) {
+                        r.request_focus();
+                    }
                     ui.memory_mut(|m| {
                         m.set_focus_lock_filter(
                             keys,
@@ -538,7 +537,7 @@ fn window(
     if toggle_previous {
         me.previous = !me.previous;
     }
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if escape {
         open = false;
     }
     if restore {

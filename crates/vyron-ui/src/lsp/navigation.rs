@@ -572,6 +572,7 @@ pub(super) fn peek_card(
         });
     if ctx.input(|i| i.key_pressed(egui::Key::Escape))
         || (ctx.input(|i| i.pointer.any_pressed())
+            && !crate::modal::is_open(ctx)
             && ctx
                 .input(|i| i.pointer.interact_pos())
                 .is_some_and(|p| !r.response.rect.contains(p)))

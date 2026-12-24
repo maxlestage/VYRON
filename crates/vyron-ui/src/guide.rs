@@ -5,7 +5,7 @@
 use crate::icons;
 use crate::look::{Palette, mix, strong};
 use crate::workbench::Workbench;
-use egui::{Align, Frame, Id, Key, Layout, Margin, RichText, ScrollArea, Sense, Ui, vec2};
+use egui::{Align, Frame, Id, Layout, Margin, RichText, ScrollArea, Sense, Ui, vec2};
 use vyron_core::{CommandId, Strings};
 
 /// The guide, while it is open.
@@ -708,8 +708,12 @@ pub(crate) fn window(
     let mut open = true;
     let mut run = None;
     let narrow = size.x < 620.0;
+    let window = Id::unique("vyron-guide");
+    let escape = crate::modal::escape(ctx, window);
+    crate::modal::veil(ctx, window);
     egui::Window::new(RichText::new(t.guide_title).strong())
-        .id(Id::unique("vyron-guide"))
+        .id(window)
+        .order(egui::Order::Foreground)
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
@@ -756,7 +760,7 @@ pub(crate) fn window(
                 });
             }
         });
-    if ctx.input(|i| i.key_pressed(Key::Escape)) {
+    if escape {
         open = false;
     }
     if let Some(command) = run {

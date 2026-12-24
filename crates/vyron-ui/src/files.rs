@@ -549,15 +549,17 @@ pub(crate) fn windows(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strin
     wb.file_jobs_poll(ctx);
     name_window(wb, ctx, t);
     trash_window(wb, ctx, t);
-    // The frame after the window closes: until then, what is under it
-    // cannot take the keyboard.
-    if wb.explorer.keys.back > 0 && wb.explorer.naming.is_none() && wb.explorer.trashing.is_none() {
-        wb.explorer.keys.back -= 1;
-        if wb.explorer.keys.back == 0 {
-            wb.focus_explorer(ctx, None);
-        } else {
-            ctx.request_repaint();
-        }
+    // Until the windows are closed, what is under them cannot take the
+    // keyboard.
+    if wb.explorer.keys.back
+        && !crate::modal::is_open(ctx)
+        && wb.explorer.naming.is_none()
+        && wb.explorer.trashing.is_none()
+    {
+        wb.explorer.keys.back = false;
+        wb.focus_explorer(ctx, None);
+        // Its row shows then.
+        ctx.request_repaint();
     }
 }
 
@@ -584,7 +586,7 @@ fn name_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
     let typed = !b.text.trim().is_empty();
     let mut done = None;
     let mut keep = true;
-    let modal = egui::Modal::new(Id::unique("vyron-name")).show(ctx, |ui| {
+    let modal = crate::modal::ask(ctx, Id::unique("vyron-name"), |ui| {
         ui.set_width(400.0);
         ui.heading(&title);
         ui.add_space(8.0);
@@ -646,7 +648,8 @@ fn name_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
             done = Some(to.clone());
         }
     });
-    if modal.should_close() {
+    // A click outside does not lose the name being written.
+    if modal.should_close() && !modal.backdrop_response.clicked() {
         keep = false;
     }
     if let Some(to) = done {
@@ -673,7 +676,7 @@ fn trash_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
     };
     let name = shown(&path, wb.root().as_deref());
     let mut answer = None;
-    let modal = egui::Modal::new(Id::unique("vyron-trash")).show(ctx, |ui| {
+    let modal = crate::modal::ask(ctx, Id::unique("vyron-trash"), |ui| {
         ui.set_max_width(400.0);
         ui.heading(fill(t.ex_trash_question, &[&name]));
         ui.add_space(6.0);

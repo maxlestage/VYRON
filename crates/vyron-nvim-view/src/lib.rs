@@ -1494,6 +1494,11 @@ fn handle_input(ui: &mut Ui, view: &mut NvimView, inner: Rect, cell: Vec2, now: 
     let modifiers = ui.input(|i| i.modifiers);
     let meta = mac && feel.option_is_meta;
     let mut keys = String::new();
+    // A window over the screen keeps the mouse for itself.
+    let uncovered = |ui: &Ui, pos: Pos2| {
+        let top = ui.ctx().layer_id_at(pos);
+        top.is_none_or(|layer| layer == ui.layer_id())
+    };
     for event in events {
         match event {
             egui::Event::Text(text) => {
@@ -1544,7 +1549,7 @@ fn handle_input(ui: &mut Ui, view: &mut NvimView, inner: Rect, cell: Vec2, now: 
                 };
                 let screen = view.nvim.screen();
                 let at = cell_at(inner, cell, pos, screen);
-                if pressed && inner.expand(4.0).contains(pos) {
+                if pressed && inner.expand(4.0).contains(pos) && uncovered(ui, pos) {
                     let target = screen.grid_at(at.0, at.1);
                     view.held = Some((button, target.0, at));
                     view.nvim
@@ -1567,7 +1572,7 @@ fn handle_input(ui: &mut Ui, view: &mut NvimView, inner: Rect, cell: Vec2, now: 
                     .get("mousemoveevent")
                     .and_then(|v| v.as_bool())
                     == Some(true);
-                if view.held.is_none() && wants_moves && inner.contains(pos) {
+                if view.held.is_none() && wants_moves && inner.contains(pos) && uncovered(ui, pos) {
                     // `'mousemoveevent'`: hover popups of plugins.
                     let screen = view.nvim.screen();
                     let at = cell_at(inner, cell, pos, screen);

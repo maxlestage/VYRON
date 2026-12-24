@@ -2,7 +2,7 @@
 //! manifest, read on the spot; and, when asked, their latest versions and
 //! the known vulnerabilities of the versions used (`vyron-deps`).
 
-use egui::{Align2, Color32, Frame, Id, Margin, RichText, ScrollArea, Stroke, Ui, pos2, vec2};
+use egui::{Align2, Color32, Frame, Id, Margin, RichText, ScrollArea, Stroke, Ui, vec2};
 use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -11,6 +11,7 @@ use vyron_panel::chrome::icon_button;
 use vyron_panel::host::Host;
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
+use vyron_panel::modal;
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 use vyron_understand::last_check::LastCheck;
@@ -300,15 +301,10 @@ fn window(
         900.0_f32.min(screen.width() - 40.0),
         620.0_f32.min(screen.height() - 80.0),
     );
-    egui::Area::new(Id::unique("vyron-guardian-veil"))
-        .order(egui::Order::Middle)
-        .fixed_pos(pos2(0.0, 0.0))
-        .interactable(false)
-        .show(ctx, |ui| {
-            ui.painter()
-                .rect_filled(screen, 0.0, Color32::from_black_alpha(70));
-        });
-    egui::Area::new(Id::unique("vyron-guardian"))
+    let window = Id::unique("vyron-guardian");
+    let escape = modal::escape(ctx, window);
+    modal::veil(ctx, window);
+    egui::Area::new(window)
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_TOP, vec2(0.0, 48.0))
         .show(ctx, |ui| {
@@ -479,7 +475,7 @@ fn window(
                         });
                 });
         });
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if escape {
         close = true;
     }
     if reload {

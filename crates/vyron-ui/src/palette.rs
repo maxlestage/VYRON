@@ -158,6 +158,13 @@ impl Default for PaletteState {
     }
 }
 
+impl PaletteState {
+    /// The id of its window.
+    pub(crate) fn window(&self) -> egui::Id {
+        egui::Id::unique(("vyron-palette", self.opening))
+    }
+}
+
 /// The most files the palette shows: all 500 `f1.rs` of a large project are
 /// among them.
 pub const MAX_SHOWN_FILES: usize = 1000;

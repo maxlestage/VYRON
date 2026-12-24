@@ -5,6 +5,7 @@
 use crate::chrome::{icon_button, section_title};
 use crate::icons;
 use crate::look::{Palette, mix};
+use crate::modal;
 use crate::workbench::{LeftView, Workbench};
 use egui::{
     Align2, Color32, FontId, Frame, Id, Margin, RichText, ScrollArea, Sense, Stroke, TextEdit, Ui,
@@ -1137,7 +1138,7 @@ pub fn confirm_discard(
         return;
     };
     let mut answer = None;
-    egui::Modal::new(Id::unique("vyron-git-discard")).show(ctx, |ui| {
+    modal::ask(ctx, Id::unique("vyron-git-discard"), |ui| {
         ui.set_width(380.0);
         ui.label(RichText::new(fill(t.git_discard_question, &[&rel.display()])).strong());
         ui.add_space(6.0);
@@ -1286,15 +1287,10 @@ fn show_differences(
         560.0_f32.min(screen.height() - 90.0),
     );
     // The rest of the window steps back.
-    egui::Area::new(Id::unique("vyron-diff-veil"))
-        .order(egui::Order::Middle)
-        .fixed_pos(egui::pos2(0.0, 0.0))
-        .interactable(false)
-        .show(ctx, |ui| {
-            ui.painter()
-                .rect_filled(screen, 0.0, Color32::from_black_alpha(70));
-        });
-    egui::Area::new(Id::unique("vyron-diff"))
+    let window = Id::unique("vyron-diff");
+    let escape = modal::escape(ctx, window);
+    modal::veil(ctx, window);
+    egui::Area::new(window)
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_TOP, vec2(0.0, 56.0))
         .show(ctx, |ui| {
@@ -1362,7 +1358,7 @@ fn show_differences(
                     );
                 });
         });
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if escape {
         open = false;
     }
     if edit {
@@ -1479,8 +1475,12 @@ pub fn hunk_card(
                     );
                 });
         });
+    // A click in a window over the page is not one beside the card.
     if ctx.input(|i| i.key_pressed(egui::Key::Escape))
-        || (ctx.input(|i| i.pointer.any_pressed()) && !r.response.contains_pointer() && !close)
+        || (ctx.input(|i| i.pointer.any_pressed())
+            && !modal::is_open(ctx)
+            && !r.response.contains_pointer()
+            && !close)
             && ctx
                 .input(|i| i.pointer.hover_pos())
                 .is_some_and(|p| !r.response.rect.contains(p) && p.x > at.x + 12.0)

@@ -307,7 +307,7 @@ pub(crate) fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static String
         return;
     };
     let mut answer = None;
-    let modal = egui::Modal::new(Id::unique("vyron-ai-private")).show(ctx, |ui| {
+    let modal = crate::modal::ask(ctx, Id::unique("vyron-ai-private"), |ui| {
         ui.set_max_width(420.0);
         ui.heading(t.ai_private_title);
         ui.add_space(6.0);

@@ -76,11 +76,17 @@ pub(super) fn palette(
         return;
     };
     let (found, note) = palette_items(wb, &mut state, t);
+    // A window of its own for each opening: the size of the last one (two
+    // lines) is not kept for the next, longer list.
+    let window = state.window();
+    // The keys are for the window in front, such as the settings opened over
+    // the palette.
+    let front = modal::is_front(ctx, window);
     let (down, up, enter) = ctx.input_mut(|i| {
         (
-            i.consume_key(Modifiers::NONE, Key::ArrowDown),
-            i.consume_key(Modifiers::NONE, Key::ArrowUp),
-            i.consume_key(Modifiers::NONE, Key::Enter),
+            front && i.consume_key(Modifiers::NONE, Key::ArrowDown),
+            front && i.consume_key(Modifiers::NONE, Key::ArrowUp),
+            front && i.consume_key(Modifiers::NONE, Key::Enter),
         )
     });
     if down {
@@ -114,17 +120,8 @@ pub(super) fn palette(
     let mut chosen = None;
     let mut keep = true;
     // The rest of the window steps back.
-    egui::Area::new(Id::unique("vyron-palette-veil"))
-        .order(Order::Middle)
-        .fixed_pos(pos2(0.0, 0.0))
-        .interactable(false)
-        .show(ctx, |ui| {
-            ui.painter()
-                .rect_filled(ctx.content_rect(), 0.0, Color32::from_black_alpha(70));
-        });
-    // A window of its own for each opening: the size of the last one (two
-    // lines) is not kept for the next, longer list.
-    egui::Area::new(Id::unique(("vyron-palette", state.opening)))
+    modal::veil(ctx, window);
+    egui::Area::new(window)
         .order(Order::Foreground)
         .anchor(Align2::CENTER_TOP, vec2(0.0, 64.0))
         .show(ctx, |ui| {
@@ -153,7 +150,9 @@ pub(super) fn palette(
                                 .margin(Margin::symmetric(4, 8))
                                 .id(Id::unique("vyron-palette-query")),
                         );
-                        r.request_focus();
+                        if modal::may_take_keyboard(ctx, window) {
+                            r.request_focus();
+                        }
                         if state.query != before {
                             state.selected = 0;
                         }

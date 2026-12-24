@@ -76,11 +76,13 @@ pub(super) fn active_editor(
     };
     let options = editor_options(wb);
     // A click elsewhere this frame would take the focus back at once: the
-    // editor takes it on the next.
+    // editor takes it on the next. A window keeps it until it closes.
     let clicking = ui.input(|i| i.pointer.any_pressed() || i.pointer.any_click());
-    if clicking && wb.focus_editor {
+    let wanted = wb.focus_editor && !modal::is_open(ui.ctx());
+    if clicking && wanted {
         ui.ctx().request_repaint();
-    } else if std::mem::take(&mut wb.focus_editor)
+    } else if wanted
+        && std::mem::take(&mut wb.focus_editor)
         && !ui.memory(|m| m.has_focus(crate::explorer_keys::focus_id()))
     {
         // (The explorer keeps the keyboard while it shows files.)

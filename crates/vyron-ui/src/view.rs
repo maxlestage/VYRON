@@ -28,6 +28,7 @@ use crate::chrome::{self, card, icon_button, section_title};
 use crate::editor;
 use crate::icons;
 use crate::look::{Palette, icon, mix, strong};
+use crate::modal;
 use crate::palette::{Mode, PaletteState, filter};
 use crate::workbench::{Answer, BottomView, Confirm, LeftView, RightView, Workbench};
 use egui::{
@@ -78,33 +79,8 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     // painted: the window is cleared to it (`Workbench::clear_color`). Nor
     // are the panels on it: painting the window again in the same colour
     // costs as much as a frame of text where there is no graphics card.
-    if wb.layout.focus {
-        focus_view(wb, ui, t, &colors);
-    } else {
-        title_bar(wb, ui, t, &colors);
-        notices(wb, ui, t, &colors);
-        status_bar(wb, ui, t, &colors);
-        activity_bar(wb, ui, t, &colors);
-        // The panels slide in and out; dragging one closed hides it.
-        let layout = wb.config.settings.layout.clone();
-        let mut open = layout.left_sidebar;
-        left_sidebar(wb, ui, t, &colors, &mut open);
-        if open != layout.left_sidebar {
-            wb.queue.push(CommandId::ToggleLeftSidebar);
-        }
-        let mut open = layout.right_sidebar;
-        right_sidebar(wb, ui, t, &colors, &mut open);
-        if open != layout.right_sidebar {
-            wb.queue.push(CommandId::ToggleRightSidebar);
-        }
-        let mut open = layout.bottom_panel;
-        bottom_panel(wb, ui, t, &colors, &mut open);
-        if open != layout.bottom_panel {
-            wb.queue.push(CommandId::ToggleBottomPanel);
-        }
-        central(wb, ui, t, &colors);
-    }
     let ctx = ui.ctx().clone();
+    modal::page(&ctx, || page(wb, ui, t, &colors));
     comfort(wb, &ctx, t, &colors);
     palette(wb, &ctx, t, &colors);
     crate::tab_switcher::show(wb, &ctx, &colors);
@@ -141,6 +117,57 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::lsp::draw(wb, &ctx, t, &colors);
     crate::guide::window(wb, &ctx, t, &colors);
     message_over_window(wb, &ctx, &colors);
+    if modal::just_closed(&ctx) {
+        keyboard_after_windows(wb, &ctx);
+        ctx.request_repaint();
+    }
+}
+
+/// Who has the keyboard once the windows are closed. What they opened keeps
+/// it, such as the search bar or the explorer. Otherwise it goes back to where
+/// it was, or else to the text.
+fn keyboard_after_windows(wb: &mut Workbench, ctx: &egui::Context) {
+    // The tools ask for the text when they close, even when none is shown.
+    let text = std::mem::take(&mut wb.focus_editor) && wb.text_shown();
+    if modal::keyboard_is_taken(ctx) || wb.explorer.keys.back {
+        return;
+    }
+    if text || !modal::give_back_keyboard(ctx) {
+        wb.focus_editor = wb.text_shown();
+        if !wb.focus_editor && wb.neovim_running() {
+            ctx.memory_mut(|m| m.request_focus(crate::nvim_view::screen_id()));
+        }
+    }
+}
+
+/// What the windows open over.
+fn page(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
+    if wb.layout.focus {
+        focus_view(wb, ui, t, colors);
+    } else {
+        title_bar(wb, ui, t, colors);
+        notices(wb, ui, t, colors);
+        status_bar(wb, ui, t, colors);
+        activity_bar(wb, ui, t, colors);
+        // The panels slide in and out; dragging one closed hides it.
+        let layout = wb.config.settings.layout.clone();
+        let mut open = layout.left_sidebar;
+        left_sidebar(wb, ui, t, colors, &mut open);
+        if open != layout.left_sidebar {
+            wb.queue.push(CommandId::ToggleLeftSidebar);
+        }
+        let mut open = layout.right_sidebar;
+        right_sidebar(wb, ui, t, colors, &mut open);
+        if open != layout.right_sidebar {
+            wb.queue.push(CommandId::ToggleRightSidebar);
+        }
+        let mut open = layout.bottom_panel;
+        bottom_panel(wb, ui, t, colors, &mut open);
+        if open != layout.bottom_panel {
+            wb.queue.push(CommandId::ToggleBottomPanel);
+        }
+        central(wb, ui, t, colors);
+    }
 }
 
 /// The space between two islands.

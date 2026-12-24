@@ -307,8 +307,11 @@ pub(super) fn preferences(
         (screen.width() - 80.0).clamp(360.0, 960.0),
         (screen.height() - 150.0).clamp(260.0, 640.0),
     );
+    let window = Id::unique("vyron-preferences");
+    modal::veil(ctx, window);
     egui::Window::new(t.settings_title)
-        .id(Id::unique("vyron-preferences"))
+        .id(window)
+        .order(Order::Foreground)
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
@@ -493,6 +496,8 @@ pub(super) fn preferences(
     // the next drawing.
     open &= !wb.agents_after();
     if open_file {
+        // The file opens in the editor, behind: the settings make room.
+        open = false;
         wb.queue.push(CommandId::OpenSettingsFile);
     }
     if open {

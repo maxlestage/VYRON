@@ -35,10 +35,9 @@ pub(crate) struct ExplorerKeys {
     pub rows: Vec<Visible>,
     /// The row of the keyboard moved: it comes into view.
     pub scroll: bool,
-    /// A window asked from the explorer (a name, the trash): the keyboard
-    /// comes back once it closes.
-    /// (Frames to wait.)
-    pub back: u8,
+    /// The explorer gets the keyboard once no window is open: one asked from
+    /// it (a name, the trash), or the one it was shown from (the palette).
+    pub back: bool,
     /// The letters typed lately, to go to a name.
     typed: String,
     typed_at: f64,
@@ -125,7 +124,11 @@ impl Workbench {
             self.explorer.keys.cursor = row;
         }
         self.explorer.keys.scroll = true;
-        ctx.memory_mut(|m| m.request_focus(focus_id()));
+        if crate::modal::is_open(ctx) {
+            self.explorer.keys.back = true;
+        } else {
+            ctx.memory_mut(|m| m.request_focus(focus_id()));
+        }
     }
 
     /// Leaves the explorer for the editor.
@@ -209,12 +212,12 @@ impl Workbench {
             return;
         }
         if key(Key::F2) {
-            self.explorer.keys.back = 2;
+            self.explorer.keys.back = true;
             self.file_action(FileAction::Rename(row.path), ctx);
             return;
         }
         if delete {
-            self.explorer.keys.back = 2;
+            self.explorer.keys.back = true;
             self.file_action(FileAction::Trash(row.path), ctx);
             return;
         }

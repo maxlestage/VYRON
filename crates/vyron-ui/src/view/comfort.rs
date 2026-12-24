@@ -75,7 +75,8 @@ pub(super) fn comfort(
     }
     let minutes = wb.layout.comfort.minutes(wb.now);
     egui::Area::new(Id::unique("vyron-break"))
-        .order(Order::Foreground)
+        // Over the windows too, and over their veil: it can be answered there.
+        .order(Order::Tooltip)
         .anchor(Align2::RIGHT_BOTTOM, vec2(-18.0, -40.0))
         .show(ctx, |ui| {
             Frame::new()
@@ -140,7 +141,9 @@ pub(super) fn pause_screen(
 ) {
     let left = (until - wb.now).max(0.0);
     let screen = ctx.content_rect();
-    egui::Area::new(Id::unique("vyron-pause"))
+    let window = Id::unique("vyron-pause");
+    modal::hold(ctx, egui::LayerId::new(Order::Foreground, window));
+    egui::Area::new(window)
         .order(Order::Foreground)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {

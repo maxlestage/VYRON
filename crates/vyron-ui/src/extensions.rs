@@ -694,7 +694,7 @@ pub(crate) fn windows(
     let m = &package.manifest;
     let locale = code(wb.config.settings.locale());
     let mut answer = None;
-    let modal = egui::Modal::new(Id::unique("vyron-extension-ask")).show(ctx, |ui| {
+    let modal = crate::modal::ask(ctx, Id::unique("vyron-extension-ask"), |ui| {
         ui.set_max_width(420.0);
         ui.heading(fill(t.ext_ask_title, &[&m.name_in(locale)]));
         ui.label(

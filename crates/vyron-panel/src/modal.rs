@@ -1,10 +1,12 @@
-//! The frame of the windows of the exclusive features: over the
-//! workbench, which is veiled behind; a title with an icon, a close
-//! button, and Escape to close.
+//! The windows over the workbench: the page behind them is darkened, and
+//! answers nothing until they close; and the frame of those of the exclusive
+//! features: a title with an icon, a close button, and Escape to close.
 
 use crate::chrome::icon_button;
 use crate::look::{Palette, mix};
-use egui::{Align2, Color32, Frame, Id, Margin, RichText, Stroke, Ui, pos2, vec2};
+use egui::{
+    Align2, Color32, Context, Frame, Id, LayerId, Margin, Order, RichText, Sense, Stroke, Ui, vec2,
+};
 use vyron_core::Strings;
 
 /// What happened in the header.
@@ -28,7 +30,143 @@ pub fn chip(ui: &mut Ui, text: &str, color: Color32, colors: &Palette) -> egui::
         .response
 }
 
-/// Where the last frame that drew such a window is kept.
+/// The keyboard, while windows are open.
+#[derive(Debug, Clone, Copy, Default)]
+struct Keyboard {
+    /// The last pass that drew a window.
+    last: Option<u64>,
+    /// What had the keyboard before the first of them.
+    from: Option<Id>,
+}
+
+impl Keyboard {
+    fn id() -> Id {
+        Id::unique("vyron-modal-keyboard")
+    }
+
+    fn of(ctx: &Context) -> Keyboard {
+        ctx.data(|d| d.get_temp(Self::id())).unwrap_or_default()
+    }
+}
+
+/// Whether a window is over the page, which then answers nothing.
+pub fn is_open(ctx: &Context) -> bool {
+    ctx.memory(|m| m.top_modal_layer().is_some())
+}
+
+/// Draws the page, which is behind the windows. While one is open, the page
+/// does not see the mouse: some of it reads the mouse directly, and the hint
+/// of what was under it would stay over the window.
+pub fn page<R>(ctx: &Context, draw: impl FnOnce() -> R) -> R {
+    if !is_open(ctx) {
+        return draw();
+    }
+    let pointer = ctx.input_mut(|i| std::mem::take(&mut i.pointer));
+    let drawn = draw();
+    ctx.input_mut(|i| i.pointer = pointer);
+    drawn
+}
+
+/// Keeps Tab, the focus of a screen reader and the wheel in this layer and in
+/// what opens over it. To call in each frame that draws the window.
+pub fn hold(ctx: &Context, layer: LayerId) {
+    let now = ctx.cumulative_pass_nr();
+    let mut keyboard = Keyboard::of(ctx);
+    if keyboard.last.is_none_or(|last| last + 1 < now) {
+        keyboard.from = ctx.memory(|m| m.focused());
+        // A menu of the page would stay open under the window.
+        egui::Popup::close_all(ctx);
+    }
+    keyboard.last = Some(now);
+    ctx.data_mut(|d| d.insert_temp(Keyboard::id(), keyboard));
+    ctx.memory_mut(|m| m.set_modal_layer(layer));
+}
+
+/// Darkens what is behind the window whose area, in front, has this id. The
+/// veil takes the mouse; a click on it does nothing, so that what is being
+/// written in the window is not lost.
+pub fn veil(ctx: &Context, window: Id) {
+    let layer = LayerId::new(Order::Foreground, window);
+    hold(ctx, layer);
+    let screen = ctx.content_rect();
+    let area = egui::Area::new(window.with("veil"))
+        .order(Order::Foreground)
+        .fixed_pos(screen.min)
+        // Not what Tab goes to.
+        .sense(Sense::CLICK | Sense::DRAG);
+    // The window stays right above its veil, whichever is clicked, and both
+    // go over the windows opened before.
+    ctx.set_sublayer(area.layer(), layer);
+    area.show(ctx, |ui| {
+        ui.painter()
+            .rect_filled(screen, 0.0, Color32::from_black_alpha(70));
+        ui.set_min_size(screen.size());
+    });
+}
+
+/// Shows a question, which egui veils itself.
+pub fn ask<R>(ctx: &Context, id: Id, add: impl FnOnce(&mut Ui) -> R) -> egui::ModalResponse<R> {
+    let modal = egui::Modal::new(id);
+    hold(ctx, modal.area.layer());
+    modal.show(ctx, add)
+}
+
+/// Whether no other window is in front of this one: the keys are for the one
+/// in front.
+pub fn is_front(ctx: &Context, window: Id) -> bool {
+    let top = ctx.memory(|m| m.top_modal_layer());
+    top.is_none_or(|layer| layer.id == window)
+}
+
+/// Whether this window, which asks for the keyboard in each frame, may have
+/// it: not when a window in front of it, or just opened over it, has it.
+pub fn may_take_keyboard(ctx: &Context, window: Id) -> bool {
+    let focused = ctx.memory(|m| m.focused());
+    let layer = focused.and_then(|id| {
+        ctx.viewport(|v| {
+            let drawn = v.this_pass.widgets.get(id);
+            drawn.or(v.prev_pass.widgets.get(id)).map(|w| w.layer_id)
+        })
+    });
+    is_front(ctx, window) && layer.is_none_or(|l| l.id == window || l.order == Order::Background)
+}
+
+/// Whether Escape closes this window: not when it closes a list opened in it,
+/// nor when another window is in front. To ask before the window is drawn.
+pub fn escape(ctx: &Context, window: Id) -> bool {
+    is_front(ctx, window)
+        && !egui::Popup::is_any_open(ctx)
+        && ctx.input(|i| i.key_pressed(egui::Key::Escape))
+}
+
+/// Whether the last window has just closed. To ask once all are drawn.
+pub fn just_closed(ctx: &Context) -> bool {
+    let last = Keyboard::of(ctx).last;
+    last.is_some_and(|last| last + 1 == ctx.cumulative_pass_nr())
+}
+
+fn is_drawn(ctx: &Context, id: Id) -> bool {
+    ctx.viewport(|v| v.this_pass.widgets.get(id).is_some())
+}
+
+/// Whether something drawn in this frame has the keyboard.
+pub fn keyboard_is_taken(ctx: &Context) -> bool {
+    let focused = ctx.memory(|m| m.focused());
+    focused.is_some_and(|id| is_drawn(ctx, id))
+}
+
+/// Gives the keyboard back to what had it before the windows. False when that
+/// is no longer there.
+pub fn give_back_keyboard(ctx: &Context) -> bool {
+    let from = Keyboard::of(ctx).from;
+    let Some(id) = from.filter(|id| is_drawn(ctx, *id)) else {
+        return false;
+    };
+    ctx.memory_mut(|m| m.request_focus(id));
+    true
+}
+
+/// Where the last frame that drew a window with this header is kept.
 fn last_shown() -> Id {
     Id::unique("vyron-modal-last-shown")
 }
@@ -54,8 +192,8 @@ pub fn show(
     add: impl FnOnce(&mut Ui),
 ) -> Header {
     let mut header = Header::default();
-    // Escape closes an open drop-down list, and not the window behind it.
-    let list_open = egui::Popup::is_any_open(ctx);
+    let window = Id::unique(id);
+    let escape = escape(ctx, window);
     let frame = ctx.cumulative_frame_nr();
     ctx.data_mut(|d| d.insert_temp(last_shown(), frame));
     let screen = ctx.content_rect();
@@ -63,16 +201,9 @@ pub fn show(
         width.min(screen.width() - 40.0),
         height.min(screen.height() - 80.0),
     );
-    egui::Area::new(Id::unique(id).with("veil"))
-        .order(egui::Order::Middle)
-        .fixed_pos(pos2(0.0, 0.0))
-        .interactable(false)
-        .show(ctx, |ui| {
-            ui.painter()
-                .rect_filled(screen, 0.0, Color32::from_black_alpha(70));
-        });
-    egui::Area::new(Id::unique(id))
-        .order(egui::Order::Foreground)
+    veil(ctx, window);
+    egui::Area::new(window)
+        .order(Order::Foreground)
         .anchor(Align2::CENTER_TOP, vec2(0.0, 48.0))
         .show(ctx, |ui| {
             Frame::new()
@@ -117,8 +248,6 @@ pub fn show(
                     add(ui);
                 });
         });
-    if !list_open && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-        header.close = true;
-    }
+    header.close |= escape;
     header
 }

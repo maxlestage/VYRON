@@ -13,8 +13,11 @@ pub(super) fn about(
     }
     let mut open = true;
     let mut copy = false;
+    let window = Id::unique("vyron-about");
+    modal::veil(ctx, window);
     egui::Window::new(t.command(CommandId::About))
-        .id(Id::unique("vyron-about"))
+        .id(window)
+        .order(Order::Foreground)
         .open(&mut open)
         .collapsible(false)
         .resizable(false)
@@ -99,7 +102,7 @@ pub(super) fn confirm(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strin
     };
     let agent = matches!(question, Confirm::LeaveAgent(_));
     let mut answer = None;
-    let modal = egui::Modal::new(Id::unique("vyron-confirm")).show(ctx, |ui| {
+    let modal = modal::ask(ctx, Id::unique("vyron-confirm"), |ui| {
         ui.set_max_width(380.0);
         ui.heading(if agent {
             t.xa_leave_title
