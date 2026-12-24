@@ -3,7 +3,7 @@
 //! (`vyron-understand`).
 
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
@@ -11,6 +11,7 @@ use std::time::Duration;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_filesystem::projects::Known;
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
@@ -37,6 +38,8 @@ pub enum Filter {
 struct Going {
     /// The project where it started: another one may be open when it ends.
     root: PathBuf,
+    /// Which project it is: another one may be in this folder then.
+    project: Known,
     events: Receiver<Event>,
     cancel: Arc<AtomicBool>,
     /// Passed, failed, skipped so far, and the last line read.
@@ -67,6 +70,12 @@ pub struct TestRadarState {
     /// Whether forgetting the history waits for a second click.
     pub clearing: bool,
     going: Option<Going>,
+    /// Whether the runs kept were read: not before the project is known.
+    read: bool,
+    /// The runs ended before that, each with its project.
+    waiting: Vec<(Known, Run)>,
+    /// The project whose runs are to be forgotten, once it is known.
+    forgetting: Option<Known>,
     /// What the last reading of the project left out.
     unread: Unread,
 }
@@ -75,6 +84,12 @@ impl TestRadarState {
     /// Whether the tests are running.
     pub fn running(&self) -> bool {
         self.going.is_some()
+    }
+
+    /// Reads the runs kept again: the folder is another project, or it was
+    /// joined to another one.
+    pub fn read_again(&mut self) {
+        self.read = false;
     }
 
     fn set_runs(&mut self, runs: Vec<Run>) {
@@ -116,15 +131,72 @@ struct Asked {
     goto: Option<(PathBuf, usize)>,
 }
 
-/// The runs kept for a project, when VYRON keeps files.
-fn history_of(host: &dyn Host, root: &Path) -> Option<History> {
-    Some(History::of(&host.kept_file("test-radar")?, root))
+/// The runs kept for a project: none in it when VYRON keeps nothing of it,
+/// none at all while it is not known yet.
+fn history_of(host: &dyn Host, project: &Known) -> Option<Option<History>> {
+    let Some(dir) = host.kept_file("test-radar") else {
+        return Some(None);
+    };
+    let project = project.now()?;
+    Some(project.map(|project| History::of_project(&dir, &project)))
 }
 
 impl TestRadarState {
-    /// Where the runs of the projects are kept, when VYRON keeps files.
-    fn test_history(&self, host: &dyn Host) -> Option<History> {
-        history_of(host, self.root.as_ref()?)
+    /// Keeps the runs that waited, and reads those kept, once the project is
+    /// known.
+    fn read_runs(&mut self, host: &mut dyn Host) {
+        for (project, run) in std::mem::take(&mut self.waiting) {
+            self.keep_run(host, project, run);
+        }
+        self.forget_runs(host);
+        if self.read {
+            return;
+        }
+        let Some(root) = &self.root else {
+            return;
+        };
+        let Some(history) = history_of(host, &host.project(root)) else {
+            return;
+        };
+        self.read = true;
+        let Some(history) = history else {
+            return;
+        };
+        let runs = history.read().unwrap_or_default();
+        // The command the person wrote meanwhile is theirs.
+        let untouched = self.command == self.found.first().cloned().unwrap_or_default();
+        if let Some(last) = runs.last()
+            && !last.command.is_empty()
+            && untouched
+        {
+            self.command.clone_from(&last.command);
+        }
+        self.set_runs(runs);
+    }
+
+    fn forget_runs(&mut self, host: &mut dyn Host) {
+        let project = self.forgetting.as_ref();
+        let Some(history) = project.and_then(|project| history_of(host, project)) else {
+            return;
+        };
+        self.forgetting = None;
+        if let Some(history) = history
+            && let Err(e) = history.clear()
+        {
+            host.say(Level::Error, e.to_string());
+        }
+    }
+
+    fn keep_run(&mut self, host: &mut dyn Host, project: Known, run: Run) {
+        match history_of(host, &project) {
+            None => self.waiting.push((project, run)),
+            Some(None) => {}
+            Some(Some(history)) => {
+                if let Err(e) = history.add(&run) {
+                    host.say(Level::Error, e.to_string());
+                }
+            }
+        }
     }
 
     /// Opens Test Radar on the project.
@@ -144,17 +216,13 @@ impl TestRadarState {
                 .map(|s| s.command)
                 .collect();
             state.command = state.found.first().cloned().unwrap_or_default();
-            let runs = self
-                .test_history(host)
-                .and_then(|h| h.read().ok())
-                .unwrap_or_default();
-            if let Some(last) = runs.last()
-                && !last.command.is_empty()
-            {
-                self.command = last.command.clone();
-            }
-            self.set_runs(runs);
+            state.set_runs(Vec::new());
+            state.read = false;
         }
+        if let Some(root) = &self.root {
+            host.project_now(root);
+        }
+        self.read_runs(host);
         self.open = true;
     }
 
@@ -176,9 +244,12 @@ impl TestRadarState {
             return;
         }
         let cancel = Arc::new(AtomicBool::new(false));
+        // The tests are those of the folder there now.
+        let project = host.project_now(&root);
         let events = vyron_understand::test_radar::start(root.clone(), command, cancel.clone());
         self.going = Some(Going {
             root,
+            project,
             events,
             cancel,
             progress: (0, 0, 0, String::new()),
@@ -193,6 +264,7 @@ impl TestRadarState {
 
     /// Takes what the run read.
     fn test_radar_poll(&mut self, host: &mut dyn Host) {
+        self.read_runs(host);
         let Some(going) = &mut self.going else {
             return;
         };
@@ -210,6 +282,7 @@ impl TestRadarState {
             return;
         };
         let root = std::mem::take(&mut going.root);
+        let project = going.project.clone();
         self.going = None;
         let t = host.strings();
         if !run.stopped {
@@ -221,11 +294,7 @@ impl TestRadarState {
                 ),
             );
         }
-        if let Some(history) = history_of(host, &root)
-            && let Err(e) = history.add(&run)
-        {
-            host.say(Level::Error, e.to_string());
-        }
+        self.keep_run(host, project, run.clone());
         if self.root.as_ref() != Some(&root) {
             // Kept for its project; the one shown has its own runs.
             return;
@@ -247,11 +316,8 @@ impl TestRadarState {
             self.run_tests(host);
         }
         if asked.clear {
-            if let Some(history) = self.test_history(host)
-                && let Err(e) = history.clear()
-            {
-                host.say(Level::Error, e.to_string());
-            }
+            self.forgetting = self.root.as_deref().map(|root| host.project_now(root));
+            self.forget_runs(host);
             self.set_runs(Vec::new());
             self.selected = None;
         }
@@ -879,7 +945,7 @@ fn detail(
 mod tests {
     use super::*;
     use crate::stage::{Folder, Stage};
-    use vyron_panel::fake::Fake;
+    use vyron_panel::fake::{Fake, project_in};
     use vyron_understand::test_radar::TestResult;
 
     /// A run kept: how each test ended, and how long it took.
@@ -939,7 +1005,8 @@ mod tests {
         ]
         .map(|line| format!("echo {line}"))
         .join("&&");
-        let history = History::of(&private.0.join("test-radar"), &folder.0);
+        // An older VYRON named them after the folder.
+        let before = History::of(&private.0.join("test-radar"), &folder.0);
         for (stock, total_ms) in [(Passed, 300), (Failed, 200), (Passed, 900)] {
             let run = kept(
                 &command,
@@ -949,7 +1016,7 @@ mod tests {
                     ("test_stock", stock, 40),
                 ],
             );
-            history.add(&run).unwrap();
+            before.add(&run).unwrap();
         }
         let mut host = Fake::on(&folder.0);
         host.kept = Some(private.0.clone());
@@ -958,6 +1025,8 @@ mod tests {
 
         stage.click("Run the tests");
         stage.wait(|p| !p.view.running());
+        let shop = project_in(&private.0, &folder.0);
+        let history = History::of_project(&private.0.join("test-radar"), &shop);
         assert_eq!(history.read().unwrap().len(), 4, "the run is kept");
         stage.assert_shows(&["4 tests · 4 runs kept", "just broke", "flaky"]);
         let texts = stage.texts().join("\n");
@@ -1032,10 +1101,16 @@ mod tests {
     fn a_run_belongs_to_the_project_where_it_started() {
         let (first, second) = (Folder::with(&[]), Folder::with(&[]));
         let private = Folder::with(&[]);
-        let of = |folder: &Folder| History::of(&private.0.join("test-radar"), &folder.0);
-        let mut host = Fake::on(&first.0);
-        host.kept = Some(private.0.clone());
-        let mut stage = Stage::<TestRadarState>::open(host);
+        let of = |folder: &Folder| {
+            let project = project_in(&private.0, &folder.0);
+            History::of_project(&private.0.join("test-radar"), &project)
+        };
+        let on_first = || {
+            let mut host = Fake::on(&first.0);
+            host.kept = Some(private.0.clone());
+            host
+        };
+        let mut stage = Stage::<TestRadarState>::open(on_first());
         let go_to = |stage: &mut Stage<TestRadarState>, folder: &Folder| {
             stage.host().root = Some(folder.0.clone());
             stage.wait(|p| {
@@ -1046,7 +1121,7 @@ mod tests {
         // Started without an image drawn: its end is not taken yet when the
         // project changes.
         stage.view().command = "echo tests/test_a.py::test_of_a PASSED".to_owned();
-        stage.view().run_tests(&mut Fake::on(&first.0));
+        stage.view().run_tests(&mut on_first());
         go_to(&mut stage, &second);
         stage.wait(|p| !p.view.running());
         assert_eq!(of(&second).read().unwrap(), []);
@@ -1057,5 +1132,93 @@ mod tests {
 
         go_to(&mut stage, &first);
         stage.assert_shows(&["1 runs kept"]);
+    }
+
+    /// The folder is the same, and another project is in it when the run ends.
+    #[test]
+    fn a_run_is_kept_for_the_project_that_was_there_when_it_started() {
+        let (folder, private) = (Folder::with(&[]), Folder::with(&[]));
+        let (before, after) = (Folder::with(&[]), Folder::with(&[]));
+        let project = |folder: &Folder| project_in(&private.0, &folder.0);
+        let runs = |folder: &Folder| {
+            let history = History::of_project(&private.0.join("test-radar"), &project(folder));
+            history.read().unwrap().len()
+        };
+        let mut host = Fake::on(&folder.0);
+        host.kept = Some(private.0.clone());
+        host.project = Some(Known::at_once(Some(project(&before))));
+        let mut stage = Stage::<TestRadarState>::open(host);
+        stage.view().command = "echo tests/test_a.py::test_of_a PASSED".to_owned();
+        stage.draw();
+        stage.click("Run");
+        assert!(stage.view().running());
+        // It is looked for, then found to be another one.
+        let (known, teller) = Known::later();
+        stage.host().project = Some(known);
+        stage.view().read_again();
+        stage.wait(|p| !p.view.running());
+        assert_eq!((runs(&before), runs(&after)), (1, 0));
+        teller.tell(Some(project(&after)));
+        stage.wait(|p| p.view.runs.is_empty());
+
+        // What is forgotten is of the one there now, even known late.
+        let kept_run = || kept("echo after", &[]);
+        let history = History::of_project(&private.0.join("test-radar"), &project(&after));
+        history.add(&kept_run()).unwrap();
+        let (known, teller) = Known::later();
+        stage.host().project = Some(known);
+        stage.wait(|p| {
+            let clear = Asked {
+                clear: true,
+                ..Asked::default()
+            };
+            p.view.act_on_tests(&mut p.host, clear);
+            true
+        });
+        assert_eq!((runs(&before), runs(&after)), (1, 1));
+        teller.tell(Some(project(&after)));
+        stage.wait(|_| runs(&after) == 0);
+        assert_eq!(runs(&before), 1);
+    }
+
+    #[test]
+    fn a_run_waits_for_its_project_to_be_known() {
+        let (folder, private) = (Folder::with(&[]), Folder::with(&[]));
+        let dir = private.0.join("test-radar");
+        let before = History::of(&dir, &folder.0);
+        before.add(&kept("echo before", &[])).unwrap();
+        let (known, teller) = vyron_filesystem::projects::Known::later();
+        let mut host = Fake::on(&folder.0);
+        host.kept = Some(private.0.clone());
+        host.project = Some(known);
+        let mut stage = Stage::<TestRadarState>::open(host);
+        stage.assert_shows(&["No run yet"]);
+        let command = "echo tests/test_a.py::test_of_a PASSED";
+        stage.view().command = command.to_owned();
+        stage.draw();
+        stage.click("Run");
+        stage.wait(|p| !p.view.running());
+        stage.assert_shows(&["1 runs kept"]);
+
+        let project = project_in(&private.0, &folder.0);
+        let history = History::of_project(&dir, &project);
+        assert_eq!(history.read().unwrap().len(), 1, "only the one before");
+        teller.tell(Some(project));
+        stage.wait(|p| p.view.runs.len() == 2);
+        assert_eq!(history.read().unwrap(), stage.view().runs);
+        assert_eq!(stage.view().command, command, "the person wrote it");
+
+        // Forgotten, it does not come back from what an older VYRON kept.
+        stage.view().runs.clear();
+        let asked = Asked {
+            clear: true,
+            ..Asked::default()
+        };
+        let mut host = Fake::on(&folder.0);
+        host.kept = Some(private.0.clone());
+        stage.view().act_on_tests(&mut host, asked);
+        assert!(!before.file.exists() && !history.file.exists());
+        project_in(&private.0, &folder.0);
+        assert!(!history.file.exists());
     }
 }

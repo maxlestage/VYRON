@@ -1,0 +1,21 @@
+[package]
+name = "vyron-platform-core"
+description = "The names the parts of the VYRON platform share. For now, the identity of a project, that its folder does not carry: it says what VYRON knows of the project, never what the project may do."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+getrandom.workspace = true
+serde.workspace = true
+sha2.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -65,7 +65,11 @@ impl Workbench {
     /// Runs aside the tools the question names (`@hotspots`…), about the
     /// file it names or the file in view, and their summaries come in the
     /// places of `mentions`. None when it names none.
-    pub(crate) fn gather_facts(&self, list: &[Mention], mentions: &mut [Context]) -> Option<Asked> {
+    pub(crate) fn gather_facts(
+        &mut self,
+        list: &[Mention],
+        mentions: &mut [Context],
+    ) -> Option<Asked> {
         let facts: Vec<(usize, Fact)> = list
             .iter()
             .enumerate()
@@ -109,6 +113,7 @@ impl Workbench {
         let exclude = vyron_filesystem::Exclude::new(&self.config.settings.files.exclude);
         let left = facts.len();
         let done = vyron_panel::task::Task::spawn("vyron-ai-facts", &self.repaint, move |w| {
+            let sources = sources();
             for (i, fact) in facts {
                 if w.stopped() {
                     return;
@@ -128,19 +133,28 @@ impl Workbench {
     }
 
     /// What the tools of the project read besides it: the runs of the
-    /// tests kept by Test Radar, what the Dependency Guardian found.
-    pub(crate) fn fact_sources(&self, root: &std::path::Path) -> vyron_understand::brief::Sources {
-        let history = self.paths.as_ref().map(|p| {
-            vyron_understand::test_radar::History::of(&p.state.with_file_name("test-radar"), root)
-        });
-        vyron_understand::brief::Sources {
-            runs: history
-                .as_ref()
-                .and_then(|h| h.read().ok())
-                .unwrap_or_default(),
-            findings: self.understand.guardian.findings.clone(),
-            history,
-            away: self.away().cloned(),
+    /// tests kept by Test Radar, what the Dependency Guardian found. They are
+    /// read when it is called, on a thread.
+    pub(crate) fn fact_sources(
+        &mut self,
+        root: &std::path::Path,
+    ) -> impl FnOnce() -> vyron_understand::brief::Sources + Send + 'static + use<> {
+        use vyron_understand::test_radar::History;
+        let project = self.identity_now(root);
+        let dir = self.paths.as_ref();
+        let dir = dir.map(|p| p.state.with_file_name("test-radar"));
+        let findings = self.understand.guardian.findings.clone();
+        let away = self.away().cloned();
+        move || {
+            let kept = dir.zip(project.wait());
+            let history = kept.map(|(dir, project)| History::of_project(&dir, &project));
+            let runs = history.as_ref().and_then(|h| h.read().ok());
+            vyron_understand::brief::Sources {
+                runs: runs.unwrap_or_default(),
+                findings,
+                history,
+                away,
+            }
         }
     }
 

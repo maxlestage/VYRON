@@ -65,8 +65,9 @@ pub struct Ask {
     pub open: HashMap<String, String>,
     /// Where the model of embeddings is.
     pub provider: Provider,
-    /// Where the vectors are kept.
-    pub file: Option<PathBuf>,
+    /// Where the vectors are kept: asked on the thread of the search, that
+    /// waits for the project to be known.
+    pub file: Box<dyn FnOnce() -> Option<PathBuf> + Send>,
 }
 
 /// The choice of the model, while it is made.
@@ -227,13 +228,16 @@ impl Meaning {
         self.stop();
         self.error = None;
         let under = folder(&self.under);
-        let mut semantic = self
+        let semantic = self
             .kept
             .take()
             // A key or an address changed meanwhile counts from now on.
-            .filter(|s| *s.provider() == ask.provider)
-            .unwrap_or_else(|| Semantic::new(ask.provider.clone(), ask.file.clone()));
+            .filter(|s| *s.provider() == ask.provider);
         self.work = Some(Task::spawn("vyron-meaning", repaint, move |w| {
+            let file = (ask.file)();
+            // Another project can be there now.
+            let semantic = semantic.filter(|s| s.file() == file.as_deref());
+            let mut semantic = semantic.unwrap_or_else(|| Semantic::new(ask.provider, file));
             let stop = w.stop_flag();
             let Gathered { pieces, left_out } =
                 gather(&ask.root, &ask.exclude, &under, &ask.open, stop);

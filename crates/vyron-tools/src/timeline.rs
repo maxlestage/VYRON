@@ -10,6 +10,8 @@ use std::sync::Arc;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_filesystem::history::{versions, versions_since};
+use vyron_filesystem::projects::Project;
 use vyron_git::{DiffLine, Hunk, Repo};
 use vyron_panel::chrome::icon_button;
 use vyron_panel::diff_view::Stamp;
@@ -54,8 +56,14 @@ pub struct Version {
 
 /// The versions of a file, the oldest first: the commits that changed it
 /// and the saves kept, with their texts. A save that is the same as the
-/// version just before it is left out.
-pub fn read_versions(path: &Path, repo: Option<&Repo>, history: Option<&Path>) -> Vec<Version> {
+/// version just before it is left out. `project` is the project, and its
+/// folder: the saves made where it was before are its own too.
+pub fn read_versions(
+    path: &Path,
+    repo: Option<&Repo>,
+    history: Option<&Path>,
+    project: Option<(&Path, &Project)>,
+) -> Vec<Version> {
     let mut list = Vec::new();
     if let Some(repo) = repo {
         // Git gives the newest first.
@@ -76,7 +84,11 @@ pub fn read_versions(path: &Path, repo: Option<&Repo>, history: Option<&Path>) -
         }
     }
     if let Some(root) = history {
-        for v in vyron_filesystem::history::versions(root, path) {
+        let saves = match project {
+            Some((folder, project)) => versions_since(root, path, folder, project),
+            None => versions(root, path),
+        };
+        for v in saves {
             if let Some(text) = v.text() {
                 list.push(Version {
                     source: Source::Saved,
@@ -150,8 +162,12 @@ impl TimelineState {
         let repo = host.git_repo();
         let history = host.history_dir();
         let file = path.clone();
+        let project = host.root().map(|root| (host.project_now(&root), root));
         let job = Task::spawn("vyron-timeline", &host.repaint(), move |_| {
-            read_versions(&file, repo.as_ref(), history.as_deref())
+            let project = project.and_then(|(known, root)| Some((known.wait()?, root)));
+            let project = project.as_ref();
+            let place = project.map(|(project, root)| (root.as_path(), &**project));
+            read_versions(&file, repo.as_ref(), history.as_deref(), place)
         });
         *self = TimelineState {
             path: Some(path),
@@ -713,12 +729,12 @@ mod tests {
         h(&root, file, "a", 1_000_000).unwrap();
         h(&root, file, "b", 2_000_000).unwrap();
         h(&root, file, "a", 3_000_000).unwrap();
-        let list = read_versions(file, None, Some(&root));
+        let list = read_versions(file, None, Some(&root), None);
         let texts: Vec<&str> = list.iter().map(|v| v.text.as_str()).collect();
         assert_eq!(texts, ["a", "b", "a"]);
         assert_eq!(list[1].time, 2000);
         assert!(list.iter().all(|v| v.source == Source::Saved));
-        assert!(read_versions(Path::new("/elsewhere"), None, Some(&root)).is_empty());
+        assert!(read_versions(Path::new("/elsewhere"), None, Some(&root), None).is_empty());
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(line_count(""), 0);
         assert_eq!(line_count("x"), 1);

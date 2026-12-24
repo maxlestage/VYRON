@@ -12,6 +12,7 @@ use vyron_core::Strings;
 use vyron_core::command::CommandId;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_filesystem::projects::Known;
 use vyron_panel::task::{self, Task};
 use vyron_panel::unread::{self, Unread};
 use vyron_tools::guardian::LAST_CHECKS;
@@ -19,6 +20,7 @@ use vyron_tools::work_journal::day_name;
 use vyron_understand::health::{Health, Item, Kind, MOST, Step, Tool};
 use vyron_understand::health_days::{self, Day, Days, Trend, Worse};
 use vyron_understand::last_check::LastCheck;
+use vyron_understand::test_radar::History;
 
 /// The folder of VYRON that keeps the days of each project.
 const DAYS_KEPT: &str = "health";
@@ -42,6 +44,8 @@ pub struct HealthState {
     /// What the last reading of the project left out.
     pub(crate) unread: Unread,
     job: Option<Task<(Health, Trend)>>,
+    /// The project it reads.
+    project: Option<Known>,
     /// Notes that the news of the day was told.
     telling: Option<Task<()>>,
     /// The project and the day of the last reading.
@@ -87,6 +91,14 @@ impl Workbench {
 
     /// Reads the project again, aside.
     pub(crate) fn read_health(&mut self) {
+        if let Some(root) = self.open_root() {
+            self.identity_now(&root);
+        }
+        self.read_health_kept();
+    }
+
+    /// The same, for the project known there.
+    pub(crate) fn read_health_kept(&mut self) {
         // The reading before is told to stop.
         self.understand.health.job = None;
         let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
@@ -106,16 +118,27 @@ impl Workbench {
             .findings
             .clone()
             .filter(|_| guardian.root.as_ref() == Some(&root));
-        let kept = |name: &str| self.paths.as_ref().map(|p| p.state.with_file_name(name));
-        let history =
-            kept("test-radar").map(|d| vyron_understand::test_radar::History::of(&d, &root));
-        let last = kept(LAST_CHECKS).map(|d| LastCheck::of(&d, &root));
-        let days = kept(DAYS_KEPT).map(|d| Days::of(&d, &root));
+        let state = self.paths.as_ref().map(|p| p.state.clone());
+        let project = self.identity_of(&root);
+        self.understand.health.project = Some(project.clone());
         self.understand.health.unread = self.unread();
         // Read without Git, the score of a folder not trusted is not its own;
         // nor is that of a part of the files.
         let whole = !self.app.restricted && self.understand.health.unread.is_whole();
         self.understand.health.job = Some(Task::spawn("vyron-health", &self.repaint, move |w| {
+            let kept = state.zip(project.wait());
+            let kept = kept.as_ref().map(|(state, project)| {
+                let dir = |name| state.with_file_name(name);
+                (
+                    History::of_project(&dir("test-radar"), project),
+                    LastCheck::of_project(&dir(LAST_CHECKS), project),
+                    Days::of_project(&dir(DAYS_KEPT), project),
+                )
+            });
+            let (history, last, days) = match kept {
+                Some((history, last, days)) => (Some(history), Some(last), Some(days)),
+                None => (None, None, None),
+            };
             let runs = history.and_then(|h| h.read().ok()).unwrap_or_default();
             let health = vyron_understand::health::scan(
                 &root,
@@ -199,13 +222,15 @@ impl Workbench {
         };
         // From here the news is told: it is noted, not to be told again.
         if said.is_some()
-            && let (Some(paths), Some(root)) = (&self.paths, &self.understand.health.root)
+            && let (Some(paths), Some(project)) = (&self.paths, &self.understand.health.project)
             && let Some(day) = trend.days.last().cloned()
         {
-            let days = Days::of(&paths.state.with_file_name(DAYS_KEPT), root);
+            let dir = paths.state.with_file_name(DAYS_KEPT);
+            let project = project.clone();
             self.understand.health.telling =
                 Some(Task::spawn("vyron-health-told", &self.repaint, move |_| {
-                    if let Err(e) = days.keep(&day) {
+                    let days = project.wait().map(|p| Days::of_project(&dir, &p));
+                    if let Some(Err(e)) = days.map(|days| days.keep(&day)) {
                         tracing::warn!("could not keep the health of the day: {e}");
                     }
                 }));

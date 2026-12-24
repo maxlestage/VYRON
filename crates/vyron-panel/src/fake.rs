@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use vyron_core::log::Level;
 use vyron_core::{Language, Locale, Strings};
+use vyron_filesystem::projects::{Asked, Known, Project, Register};
 
 /// The host of the window: a project at `root`, and what it was asked.
 #[derive(Default)]
@@ -37,6 +38,9 @@ pub struct Fake {
     pub picked: Option<PathBuf>,
     /// The folder of the files VYRON keeps for itself, if it keeps some.
     pub kept: Option<PathBuf>,
+    /// What is known of the project; when it is none, it is looked for at
+    /// once in the files kept.
+    pub project: Option<Known>,
     /// Whether the project is looked for in Git.
     pub git: bool,
     /// The folder of the copies of what the agent changes.
@@ -51,6 +55,15 @@ pub struct Fake {
     pub held: Vec<PathBuf>,
     /// The files of the project that are only online.
     pub away: Option<Arc<vyron_filesystem::Away>>,
+}
+
+/// The project of a folder, for the VYRON that keeps its files in `kept`.
+pub fn project_in(kept: &Path, root: &Path) -> Arc<Project> {
+    let register = Register::beside(&kept.join("state.toml"));
+    let answer = register.project_of(&Asked::of(root));
+    answer
+        .project
+        .expect("a folder of VYRON that can be written")
 }
 
 impl Fake {
@@ -131,6 +144,17 @@ impl Host for Fake {
     }
     fn kept_file(&self, name: &str) -> Option<PathBuf> {
         Some(self.kept.as_ref()?.join(name))
+    }
+    fn project(&self, root: &Path) -> Known {
+        let at_once = || {
+            let project = project_in(self.kept.as_ref()?, root);
+            Some(Known::at_once(Some(project)))
+        };
+        let known = self.project.clone().or_else(at_once);
+        known.unwrap_or_else(|| Known::at_once(None))
+    }
+    fn project_now(&mut self, root: &Path) -> Known {
+        self.project(root)
     }
     fn journal_paused(&self) -> bool {
         false

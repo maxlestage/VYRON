@@ -14,6 +14,8 @@ pub struct Project {
     pub(crate) search: crate::project::ProjectSearch,
     /// Code Tours.
     pub tours: crate::tours::ToursState,
+    /// Which project the folder open is.
+    pub(crate) identity: crate::identity::Identity,
     /// The Parallel Workspaces window.
     pub workspaces: crate::workspaces::WorkspacesState,
 }
@@ -24,6 +26,7 @@ impl Default for Project {
             files: Default::default(),
             search: Default::default(),
             tours: Default::default(),
+            identity: Default::default(),
             workspaces: crate::workspaces::WorkspacesState {
                 open_new: true,
                 ..Default::default()
@@ -56,6 +59,7 @@ impl Workbench {
     /// Takes what the project-wide tools found.
     pub(crate) fn project_poll(&mut self) {
         self.poll_project();
+        self.identity_poll();
         self.workspaces_poll();
     }
 }

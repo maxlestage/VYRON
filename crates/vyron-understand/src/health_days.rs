@@ -9,6 +9,7 @@ use jiff::ToSpan;
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use vyron_filesystem::projects::Project;
 
 /// The days the curve shows.
 pub const SHOWN_DAYS: i32 = 90;
@@ -246,7 +247,14 @@ pub struct Days {
 }
 
 impl Days {
-    /// Those of the project at `root`, in a folder of VYRON.
+    /// Those of a project, in a folder of VYRON.
+    pub fn of_project(dir: &Path, project: &Project) -> Days {
+        Days {
+            file: project.file(dir, ".jsonl"),
+        }
+    }
+
+    /// Those an older VYRON kept of the folder `root`.
     pub fn of(dir: &Path, root: &Path) -> Days {
         Days {
             file: dir.join(crate::kept_name(root, "jsonl")),

@@ -391,18 +391,18 @@ fn written(path: &Path) -> (String, Option<String>) {
 }
 
 #[cfg(unix)]
-fn raw_of(path: &Path) -> Option<String> {
+pub(crate) fn raw_of(path: &Path) -> Option<String> {
     use std::os::unix::ffi::OsStrExt;
     Some(hex(path.as_os_str().as_bytes()))
 }
 
 #[cfg(not(unix))]
-fn raw_of(_path: &Path) -> Option<String> {
+pub(crate) fn raw_of(_path: &Path) -> Option<String> {
     None
 }
 
 /// The path of a line: its bytes when it has them.
-fn read_path(text: &str, raw: Option<&str>) -> PathBuf {
+pub(crate) fn read_path(text: &str, raw: Option<&str>) -> PathBuf {
     #[cfg(unix)]
     if let Some(raw) = raw
         && raw.is_ascii()

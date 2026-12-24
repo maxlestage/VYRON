@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "projects": [
+    {
+      "id": "3f1c0a9be27d46508c6d2b417e95fa03",
+      "place": {
+        "path": "/home/nora/shop",
+        "since": 1798030000123
+      },
+      "file": 1442481,
+      "made": 1766500000123456700,
+      "former": [
+        {
+          "path": "/home/nora/old shop",
+          "since": 0,
+          "until": 1798030000123
+        }
+      ],
+      "commits": [
+        "1111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222"
+      ],
+      "from": [
+        {
+          "name": "7eda36e900b03b05",
+          "taken": {
+            "health/.jsonl": [
+              120,
+              1798029000123456789
+            ]
+          },
+          "left": true,
+          "done": true
+        }
+      ],
+      "seen": 1798070400123,
+      "settled": true
+    },
+    {
+      "id": "45e7de0a9424e7af5db6612bc668e7ca",
+      "place": {
+        "path": "/home/nora/online/shop-main/shop",
+        "since": 0
+      },
+      "online": true,
+      "seen": 1798070400123
+    },
+    {
+      "id": "b7720c15d83e49f2a06b95ec1d48f710",
+      "former": [
+        {
+          "path": "/home/nora/caf�",
+          "raw": "2f686f6d652f6e6f72612f636166e9",
+          "since": 0,
+          "until": 1798031000123
+        }
+      ],
+      "seen": 1797984000123,
+      "followed": true
+    }
+  ]
+}

@@ -118,7 +118,7 @@ Une représentation interactive de tout un projet : fichiers et modules, classes
 Trop de crates. Trop de dépendances : le desktop reste un seul programme bien découpé, seul le serveur peut être déployé à part. Une IA incontrôlable. Une collaboration trop précoce : d'abord les contrats, les événements et ce qui les conserve. Une réécriture de l'éditeur.
 
 ## 4. Les crates
-Les 33 crates et leur rôle sont la base officielle. Leur liste, leur couche et leur taille sont dans [l'architecture cible](../architecture-cible.md) et [la page des chiffres](../chiffres.md). Rien n'est déplacé pour suivre le nouveau plan.
+Les crates et leur rôle sont la base officielle. Leur liste, leur couche et leur taille sont dans [l'architecture cible](../architecture-cible.md) et [la page des chiffres](../chiffres.md). Rien n'est déplacé pour suivre le nouveau plan.
 
 **Neuf sont proposées. Une crate n'est créée que le jour où un premier usage réel la justifie**, dans le point de la feuille de route qui livre cet usage. Elle reçoit alors sa place dans le schéma des couches, sans quoi le test échoue.
 
@@ -141,7 +141,7 @@ Identités visées : `WorkspaceId`, `ProjectId`, `UserId`, `SessionId`, `TaskId`
 
 Un événement porte un identifiant unique, la version de son schéma, sa date, un identifiant de corrélation (le numéro commun à tout ce qui découle d'une même action), son origine, sa portée et un contenu typé. Ceux que l'on conserve restent lisibles par les versions suivantes.
 
-*Aujourd'hui* : aucune de ces identités n'existe. Un projet est désigné par son chemin sur le disque, et chaque partie de VYRON prévient les autres à la main.
+*Aujourd'hui* : `ProjectId` existe depuis le 24/12/2026 (P1-02), et ce que VYRON garde d'un projet le suit quand son dossier bouge : voir [l'architecture de la plateforme](platform-architecture.md). Les autres n'existent pas, et chaque partie de VYRON prévient les autres à la main.
 
 ## 5. Les moteurs
 *Fait*, *en partie* ou *rien* : l'état dans le code aujourd'hui.

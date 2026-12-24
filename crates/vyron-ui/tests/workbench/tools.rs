@@ -599,17 +599,24 @@ fn past_day(
     }
 }
 
+/// The days kept of the project in this folder.
+fn days_of(paths: &Paths, dir: &Path) -> vyron_understand::health_days::Days {
+    let project = vyron_panel::fake::project_in(paths.state.parent().unwrap(), dir);
+    let kept = paths.state.with_file_name("health");
+    vyron_understand::health_days::Days::of_project(&kept, &project)
+}
+
 #[test]
 fn the_health_keeps_its_days_draws_them_and_tells_the_hot_spot_getting_worse() {
     use egui_kittest::kittest::NodeT;
-    use vyron_understand::health_days::{Days, today};
+    use vyron_understand::health_days::today;
     let dir = std::fs::canonicalize(temp("health-days")).unwrap();
     if !shop_with_a_past(&dir) {
         return; // No git here.
     }
     let config = temp("health-days-config");
     let paths = Paths::under(&config, &config);
-    let kept = Days::of(&paths.state.with_file_name("health"), &dir);
+    let kept = days_of(&paths, &dir);
     // Open every five days for three months, but the last ones.
     for i in 0..15 {
         let ago = 85 - i * 5;
@@ -684,7 +691,6 @@ fn the_health_keeps_its_days_draws_them_and_tells_the_hot_spot_getting_worse() {
 
 #[test]
 fn a_hot_spot_getting_worse_is_not_told_in_another_project() {
-    use vyron_understand::health_days::Days;
     let dir = std::fs::canonicalize(temp("health-left")).unwrap();
     if !shop_with_a_past(&dir) {
         return; // No git here.
@@ -692,7 +698,7 @@ fn a_hot_spot_getting_worse_is_not_told_in_another_project() {
     let other = std::fs::canonicalize(project()).unwrap();
     let config = temp("health-left-config");
     let paths = Paths::under(&config, &config);
-    let kept = Days::of(&paths.state.with_file_name("health"), &dir);
+    let kept = days_of(&paths, &dir);
     kept.keep(&past_day(35, 70, (8, 291, 3))).unwrap();
     let options = Options {
         paths: Some(paths),
@@ -754,11 +760,10 @@ fn the_same_folder_opened_again_while_its_health_is_read_is_read_anew() {
 
 #[test]
 fn the_health_of_the_day_is_kept_without_being_shown_but_not_without_git() {
-    use vyron_understand::health_days::Days;
     let dir = std::fs::canonicalize(project()).unwrap();
     let config = temp("health-quiet-config");
     let paths = Paths::under(&config, &config);
-    let kept = Days::of(&paths.state.with_file_name("health"), &dir);
+    let kept = days_of(&paths, &dir);
     let open = |trust_folders| {
         let options = Options {
             paths: Some(paths.clone()),

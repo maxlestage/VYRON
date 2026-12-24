@@ -372,6 +372,81 @@ fn a_project_is_opened_changed_and_published_without_a_clone() {
     );
 }
 
+/// The scores of the days before today, as the window shows them.
+fn scores(h: &mut Window) -> Vec<u8> {
+    h.state_mut().run(CommandId::ShowProjectHealth);
+    h.run();
+    settle(h);
+    let today = vyron_understand::health_days::today();
+    let days = &h.state().understand.health.trend.days;
+    let days = days.iter().filter(|d| d.day < today).map(|d| d.score);
+    let days = days.collect();
+    h.state_mut().understand.health.open = false;
+    h.run();
+    days
+}
+
+/// The versions of the file open that were saved here, as Code Timeline shows
+/// them.
+fn saves(h: &mut Window) -> Vec<String> {
+    h.state_mut().run(CommandId::ShowTimeline);
+    h.run();
+    settle(h);
+    let timeline = &mut h.state_mut().understand.timeline;
+    let saved = std::mem::take(&mut timeline.versions).into_iter();
+    let saved = saved.filter(|v| v.source == vyron_ui::timeline::Source::Saved);
+    let saved = saved.map(|v| v.text.to_string()).collect();
+    timeline.path = None;
+    h.run();
+    saved
+}
+
+/// The health of an online project is that of its branch, wherever its copy
+/// is; a new branch goes on from it.
+#[test]
+fn an_online_project_keeps_its_health_without_its_copy_and_on_a_new_branch() {
+    use vyron_understand::health_days::{Day, Days, before, today};
+    let bench = Bench::new("identity");
+    let h = bench.opened();
+    drop(h);
+    let state = bench.paths().state;
+    let register = std::fs::read_to_string(state.with_file_name("projects.json")).unwrap();
+    let register: serde_json::Value = serde_json::from_str(&register).unwrap();
+    assert_eq!(register["projects"][0]["online"], true, "{register}");
+    let id = register["projects"][0]["id"].as_str().unwrap();
+    let kept = state.with_file_name("health");
+    let days = Days {
+        file: kept.join(format!("{id}.jsonl")),
+    };
+    let day = Day {
+        day: before(today(), 20),
+        score: 62,
+        steps: Vec::new(),
+        spots: Vec::new(),
+        worse: Vec::new(),
+    };
+    days.keep(&day).unwrap();
+
+    // The copy is gone, and made again.
+    std::fs::remove_dir_all(bench.paths().online).unwrap();
+    let mut h = bench.opened();
+    assert_eq!(scores(&mut h), [62]);
+
+    bench.change(&mut h, "// Nora\n");
+    let saved = saves(&mut h);
+    assert_eq!(saved.len(), 1);
+    publish(&mut h);
+    write(&mut h, "What did you change?", "Say who wrote it");
+    click(&mut h, "Check before publishing");
+    click(&mut h, "Publish 1 file to app, branch say-who-wrote-it");
+    close(&mut h);
+    settle(&mut h);
+    assert!(h.state().title().contains("app · say-who-wrote-it"));
+    assert_eq!(scores(&mut h), [62]);
+    assert_eq!(std::fs::read_dir(&kept).unwrap().count(), 2);
+    assert_eq!(saves(&mut h), saved, "its files are the same");
+}
+
 #[test]
 fn nothing_shows_the_folder_vyron_keeps() {
     let bench = Bench::new("names");

@@ -62,7 +62,9 @@ pub mod runs;
 pub mod test_radar;
 pub mod tours;
 
-/// The name of the file that keeps something of the project at `root`.
+/// The name an older VYRON gave to the file that keeps something of the
+/// project at `root`. Those of today are named after its identity
+/// ([`vyron_filesystem::projects`]).
 fn kept_name(root: &std::path::Path, extension: &str) -> String {
     let id = test_radar::fnv(root.as_os_str().as_encoded_bytes());
     format!("{id:016x}.{extension}")

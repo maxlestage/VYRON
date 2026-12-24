@@ -60,6 +60,7 @@ pub use vyron_tools::hex_view;
 mod hot_exit;
 pub use vyron_tools::hotspots;
 pub mod http;
+pub(crate) mod identity;
 pub use vyron_panel::icons;
 pub mod image_view;
 pub mod inlay;

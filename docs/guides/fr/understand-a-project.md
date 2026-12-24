@@ -35,6 +35,8 @@ L'agent se sert du même modèle quand il cherche dans le projet. Pour l'arrête
 | Code Radar | `Ctrl+Alt+R` | les `TODO` et `FIXME` avec leur âge, et les secrets oubliés |
 | Repo Weight | | ce qui alourdit le dépôt, et quoi faire |
 
+Renommez ou déplacez le dossier d'un projet : VYRON retrouve sa courbe de santé, ses tests passés, le dernier contrôle de ses dépendances et l'index de la recherche par le sens. Une copie du projet commence sans rien : les deux ne se mélangent pas. Si vous effacez un projet puis le clonez de nouveau, VYRON demande si c'est le même. Le dossier déplacé, lui, redemande votre confiance.
+
 ## Dépendances et compilations
 
 - *Dependency Guardian* (`Ctrl+Alt+G`) : chaque dépendance, sa dernière version et ses failles connues ; *Exporter le SBOM* écrit un fichier CycloneDX.

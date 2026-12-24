@@ -67,9 +67,10 @@ impl Workbench {
             &self.understand.meaning.under,
         ));
         self.understand.meaning.unread = self.unread().under(&under);
+        let file = self.embeddings_file(&root, &provider);
         let ask = Ask {
             exclude: self.explorer.exclude.clone(),
-            file: self.embeddings_file(&root, &provider),
+            file: Box::new(file),
             open,
             provider,
             root,

@@ -155,17 +155,25 @@ impl Workbench {
         }
         let exclude = asked.exclude.clone();
         let findings = found.cloned();
-        let kept = |name: &str| self.paths.as_ref().map(|p| p.state.with_file_name(name));
-        let runs =
-            kept("test-radar").map(|d| vyron_understand::test_radar::History::of(&d, &asked.root));
-        let last = kept(LAST_CHECKS).map(|d| LastCheck::of(&d, &asked.root));
+        let state = self.paths.as_ref().map(|p| p.state.clone());
+        let project = self.identity_now(&asked.root);
         let history = self.git.change.history.clone();
         let root = asked.root.clone();
         let job = Task::spawn("vyron-change", &self.repaint, move |w| {
+            let kept = state.zip(project.wait());
+            let runs = kept.as_ref().and_then(|(state, project)| {
+                let dir = state.with_file_name("test-radar");
+                vyron_understand::test_radar::History::of_project(&dir, project)
+                    .read()
+                    .ok()
+            });
+            let last = kept.map(|(state, project)| {
+                LastCheck::of_project(&state.with_file_name(LAST_CHECKS), &project)
+            });
             let around = Around {
                 findings,
                 last,
-                runs: runs.and_then(|h| h.read().ok()).unwrap_or_default(),
+                runs: runs.unwrap_or_default(),
             };
             change::read(&root, &exclude, scope, around, history, w.stop_flag())
         });

@@ -54,11 +54,13 @@ Pour chacune : son rôle, sa taille (code, et tests à part quand il y en a), ce
 
 **`vyron-terminal`** (1 150 lignes), **`vyron-nvim`** (2 639 et 343 de tests), **`vyron-extension-sdk`** (460) : petites, sans dépendance interne, à garder telles quelles. `vyron-terminal` n'a que 10 tests pour un émulateur : les ajouts y passent par un test.
 
+**`vyron-platform-core`** · les noms que les parties de la plateforme partagent · depuis le 24/12/2026 (P1-02 de la 4.0). Elle ne contient que `ProjectId`, l'identité d'un projet, et ne dépend d'aucune autre crate de VYRON. Une identité retrouve ce que VYRON sait d'un projet ; elle ne donne aucun droit. Cible : un nom y entre avec la première partie qui s'en sert, jamais d'avance. Voir [l'architecture de la plateforme](architecture/platform-architecture.md).
+
 ### Les services (couche 1)
 
 **`vyron-settings`** · réglages en couches, thèmes, raccourcis · 2 585 lignes, 27 tests. Va bien : la couche projet ne peut plus toucher aux raccourcis ni aux mises à jour (A-01). Depuis le 23/12/2026 (P0-06 de la 4.0), un fichier d'état abîmé est repris depuis sa copie d'avant, sauf les droits retirés entre-temps, et la fenêtre le dit. Cible : inchangée.
 
-**`vyron-filesystem`** · arbre du projet, lecture et écriture, enregistrement atomique, travailleur de fond · 3 804 lignes, 45 tests. Va bien. Cible : son travailleur passe aux tâches communes (B-01, 3 fils). Depuis le 23/12/2026 (P0-05 et P0-06 de la 4.0), `copies` garde ce que l'agent change ou efface, pour le retrouver après la fermeture ; `inside` est le seul endroit qui dit si un chemin reste dans le projet.
+**`vyron-filesystem`** · arbre du projet, lecture et écriture, enregistrement atomique, travailleur de fond · 3 804 lignes, 45 tests. Va bien. Cible : son travailleur passe aux tâches communes (B-01, 3 fils). Depuis le 23/12/2026 (P0-05 et P0-06 de la 4.0), `copies` garde ce que l'agent change ou efface, pour le retrouver après la fermeture ; `inside` est le seul endroit qui dit si un chemin reste dans le projet. Depuis le 24/12/2026 (P1-02), `projects` dit quel projet est un dossier, même renommé ou déplacé : ce que VYRON garde d'un projet porte son identité, plus son chemin.
 
 **`vyron-highlight`** · la coloration, un petit analyseur par langage · 4 951 lignes, 13 tests. Gêne : `syntax` est une table de 2 565 lignes en code (B-06) ; 13 tests pour 70 langages. Cible : la table en données ; un test par famille de langages. *Fait le 22/12/2026 (B-06) : les langages sont dans `languages.toml`, lu à la construction, et un test vérifie les couleurs annoncées de chacun.*
 
@@ -128,6 +130,7 @@ Cinq couches. Une crate ne dépend que de crates de sa couche ou des couches en 
                    │
 0  socle        vyron-core · vyron-editor · vyron-git · vyron-db · vyron-ai · vyron-update
                 vyron-terminal · vyron-nvim · vyron-extension-sdk · vyron-net (B-02)
+                vyron-platform-core
 ```
 
 Liens acceptés dans une même couche, depuis B-05 : entre services, `vyron-security` → `vyron-filesystem` (lister les fichiers du projet), `vyron-agent` → `vyron-security` (masquer les secrets), `vyron-understand` → `vyron-security` (les secrets que trouve Code Radar), `vyron-understand` → `vyron-deps` et `vyron-filesystem` (la santé lit les dépendances, tout lit les fichiers du projet), `vyron-agent` → `vyron-understand` (le résumé du projet, la mémoire, Test Radar) et, depuis le 23/12/2026 (P0-09 de la feuille de route 4.0), `vyron-agent` → `vyron-acp` (l'échange avec un agent externe). S'y ajoutent les liens qui existaient sans être écrits ici, relevés le 22/12/2026 par le test des couches : `vyron-agent` → `vyron-filesystem` (les fichiers du projet, là aussi) ; dans le socle, `vyron-ai` et `vyron-update` → `vyron-net` (le seul client HTTP, B-02) ; entre briques, `vyron-markdown` et `vyron-editor-view` → `vyron-panel` (couleurs, icônes, tâches de fond) et `vyron-editor-view` → `vyron-markdown` (l'aperçu) ; à l'assemblage, `vyron-app` → `vyron-ui`.

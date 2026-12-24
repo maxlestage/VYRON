@@ -4,6 +4,7 @@
 //! Each file has a folder, named after its path, that holds the path itself
 //! (`path`) and one `<milliseconds>.txt` per version.
 
+use crate::projects::Project;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -68,6 +69,27 @@ pub fn versions(root: &Path, path: &Path) -> Vec<Version> {
         })
         .collect();
     list.sort_by_key(|v| v.time);
+    list
+}
+
+/// The versions of a file of a project open in `folder`, the oldest first:
+/// those it had under this path, and where the project was before.
+pub fn versions_since(root: &Path, path: &Path, folder: &Path, project: &Project) -> Vec<Version> {
+    let mut list = versions(root, path);
+    if let Ok(inside) = path.strip_prefix(folder) {
+        // Another project may have been there before.
+        list.retain(|v| project.since <= v.time);
+        for place in &project.former {
+            // Or since.
+            let while_there = |v: &Version| place.since <= v.time && v.time <= place.until;
+            let there = versions(root, &place.folder().join(inside));
+            list.extend(there.into_iter().filter(while_there));
+        }
+        // It came back to a folder: once is enough.
+        list.sort_by(|a, b| (a.time, &a.file).cmp(&(b.time, &b.file)));
+        list.dedup();
+        list.drain(..list.len().saturating_sub(KEPT));
+    }
     list
 }
 
@@ -189,6 +211,35 @@ mod tests {
         assert!(!record_at(&root, file, "four", 9000).unwrap());
         assert!(versions(&root, file).is_empty());
         assert_eq!(std::fs::read(&named).unwrap(), b"/projects/other.rs");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_file_keeps_its_versions_when_its_project_moves() {
+        use crate::projects::Former;
+        let root = temp("moved");
+        let (old, new) = (Path::new("/projects/app"), Path::new("/work/app"));
+        let main = |at: &Path| at.join("src").join("main.rs");
+        for (at, text, time) in [
+            (old, "of the project before", 5),
+            (old, "one", 10),
+            (old, "two", 20),
+            (old, "of the project after", 30),
+            (new, "of the project there before", 5),
+            (new, "three", 25),
+        ] {
+            record_at(&root, &main(at), text, time).unwrap();
+        }
+        let mut project = Project::new("0".repeat(32).parse().unwrap());
+        project.former = vec![Former::of(old, 8, 20)];
+        project.since = 21;
+        let texts = |path: &Path| -> Vec<String> {
+            let list = versions_since(&root, path, new, &project);
+            list.iter().filter_map(Version::text).collect()
+        };
+        assert_eq!(texts(&main(new)), ["one", "two", "three"]);
+        // A file that is not in the project.
+        assert_eq!(texts(&main(old)).len(), 4);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

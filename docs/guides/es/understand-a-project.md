@@ -35,6 +35,8 @@ El agente usa el mismo modelo cuando busca en el proyecto. Para dejar de usarlo,
 | Code Radar | `Ctrl+Alt+R` | los `TODO` y `FIXME` con su edad, y los secretos olvidados |
 | Repo Weight | | lo que hace pesado el repositorio, y qué hacer |
 
+Cambia el nombre o el lugar de la carpeta de un proyecto: VYRON encuentra su curva de salud, sus tests pasados, el último control de sus dependencias y el índice de la búsqueda por el sentido. Una copia del proyecto empieza sin nada: los dos no se mezclan. Si borras un proyecto y lo clonas de nuevo, VYRON pregunta si es el mismo. La carpeta movida vuelve a pedir tu confianza.
+
 ## Dependencias y compilaciones
 
 - *Dependency Guardian* (`Ctrl+Alt+G`): cada dependencia, su última versión y sus fallos conocidos; *Exportar el SBOM* escribe un archivo CycloneDX.

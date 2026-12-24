@@ -10,6 +10,7 @@
 //! - [`exclude`]: the names hidden from the explorer.
 //! - [`nesting`]: files shown under others (`Cargo.lock` under `Cargo.toml`).
 //! - [`ops`]: create, rename, put in the trash, for the explorer.
+//! - [`projects`]: which project a folder is, once it was moved too.
 //! - [`tasks`]: what a project knows how to do (build, test, run), to run
 //!   in the terminal.
 //! - [`worker`]: a thread that does all of this away from the interface,
@@ -26,6 +27,7 @@ pub mod nesting;
 pub mod ops;
 pub mod path_filter;
 pub mod project;
+pub mod projects;
 pub mod tasks;
 pub mod text;
 pub mod tree;

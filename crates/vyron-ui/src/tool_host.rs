@@ -155,6 +155,14 @@ impl Host for Workbench {
         Some(self.paths.as_ref()?.state.with_file_name(name))
     }
 
+    fn project(&self, root: &Path) -> vyron_filesystem::projects::Known {
+        self.identity_of(root)
+    }
+
+    fn project_now(&mut self, root: &Path) -> vyron_filesystem::projects::Known {
+        self.identity_now(root)
+    }
+
     fn journal_paused(&self) -> bool {
         self.state.journal_paused
     }

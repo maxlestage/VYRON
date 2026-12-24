@@ -406,6 +406,7 @@ impl Workbench {
         // Before any folder or file is opened: none of them is trusted yet.
         wb.online_start();
         wb.external_sweep();
+        wb.note_recent_projects();
         if options.folder.is_none() && options.files.is_empty() && wb.paths.is_some() {
             wb.restore_last_session();
         }
@@ -563,6 +564,7 @@ impl Workbench {
             || self.files.image.loading()
             || self.everyday.hex.searching()
             || self.project.search.is_busy()
+            || self.project.identity.is_busy()
             || self.understand.timeline.loading()
             || self.understand.agent_files.is_busy()
             || self.understand.guardian.checking()
@@ -818,6 +820,7 @@ impl Workbench {
         } else {
             vyron_git::trust::trust(online.as_ref().unwrap_or(&folder));
         }
+        self.identify(&folder);
         self.note_opened(&folder);
         self.nvim_cd(&folder);
         if self.explorer.tree.is_some() {
@@ -849,6 +852,7 @@ impl Workbench {
             self.remember_session();
         }
         self.leave_health();
+        self.leave_project();
         self.online_leave();
         self.leave_opened();
         self.explorer.tree = None;
@@ -875,6 +879,7 @@ impl Workbench {
         self.external_trusted();
         self.refuse_apart();
         self.git_refresh();
+        self.identify_again(&folder);
         // Its health was read without git: a better grade than the real one.
         if self.understand.health.root.as_ref() == Some(&folder) {
             self.read_health();

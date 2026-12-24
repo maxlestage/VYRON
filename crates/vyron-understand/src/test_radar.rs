@@ -16,6 +16,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 use vyron_core::{process, python};
 use vyron_filesystem::exclude::Exclude;
+use vyron_filesystem::projects::Project;
 
 /// How a test ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1019,6 +1020,8 @@ pub fn start(
 pub struct History {
     /// The file.
     pub file: PathBuf,
+    /// Those an older VYRON left, taken over in it.
+    older: Vec<PathBuf>,
 }
 
 /// The most runs kept.
@@ -1026,9 +1029,18 @@ pub const MOST_RUNS: usize = 60;
 
 impl History {
     /// The history of a project, in a folder of VYRON.
+    pub fn of_project(dir: &Path, project: &Project) -> History {
+        History {
+            file: project.file(dir, ".jsonl"),
+            older: project.older(dir),
+        }
+    }
+
+    /// That an older VYRON kept of the folder `root`.
     pub fn of(dir: &Path, root: &Path) -> History {
         History {
             file: dir.join(crate::kept_name(root, "jsonl")),
+            older: Vec::new(),
         }
     }
 
@@ -1049,10 +1061,14 @@ impl History {
 
     /// Forgets every run.
     pub fn clear(&self) -> std::io::Result<()> {
-        match std::fs::remove_file(&self.file) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
+        // Those of an older VYRON first: they would come back.
+        for file in self.older.iter().chain([&self.file]) {
+            match std::fs::remove_file(file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
         }
+        Ok(())
     }
 }
 

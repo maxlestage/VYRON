@@ -44,12 +44,14 @@ impl Workbench {
     }
 }
 
-/// The band, with everything to read and one button to close it. Nothing
-/// when there is nothing.
+/// The band, with what to answer, then everything to read and one button to
+/// close it. Nothing when there is nothing.
 pub(super) fn notices(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
-    if wb.notices.is_empty() {
+    let asked = wb.project.identity.question();
+    if wb.notices.is_empty() && asked.is_none() {
         return;
     }
+    let mut answer = None;
     let tallest = ui.ctx().content_rect().height() / 3.0;
     let mut close = false;
     egui::Panel::top("vyron-notices")
@@ -67,8 +69,14 @@ pub(super) fn notices(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             ScrollArea::vertical()
                 .id_salt("vyron-notices-list")
                 .max_height(tallest)
+                // Or it stays as high as the band was at first, and cuts the
+                // answers.
+                .min_scrolled_height(tallest)
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
+                    if let Some(asked) = asked {
+                        answer = crate::identity::question(ui, asked, t, colors);
+                    }
                     for notice in &wb.notices {
                         let text = RichText::new(&notice.text).color(colors.text);
                         ui.add(egui::Label::new(text).wrap());
@@ -85,6 +93,9 @@ pub(super) fn notices(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                         ui.add_space(4.0);
                     }
                 });
+            if wb.notices.is_empty() {
+                return;
+            }
             let button = Button::new(RichText::new(t.sf_got_it).color(colors.accent_text));
             close = ui
                 .add(button.fill(colors.accent).corner_radius(6.0))
@@ -92,5 +103,8 @@ pub(super) fn notices(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
         });
     if close {
         wb.notices.clear();
+    }
+    if let Some(yes) = answer {
+        wb.answer_which_project(yes);
     }
 }

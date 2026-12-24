@@ -7943,6 +7943,18 @@ pub struct Strings {
     pub sf_unsaved_lost: &'static str,
     /// Files VYRON keeps: A newer VYRON wrote this file, which stays as it is: where it is.
     pub sf_kept_newer: &'static str,
+    /// The identity of a project: The list of the projects cannot be read: where it is now.
+    pub pj_lost: &'static str,
+    /// The identity of a project: Asks whether the folder open is the project that was in another place: that place.
+    pub pj_question: &'static str,
+    /// The identity of a project: What a yes and a no do.
+    pub pj_question_more: &'static str,
+    /// The identity of a project: The button that says yes.
+    pub pj_yes: &'static str,
+    /// The identity of a project: The button that says no.
+    pub pj_no: &'static str,
+    /// The identity of a project: What was known of the other one is here now.
+    pub pj_joined: &'static str,
     /// Files VYRON keeps: A newer VYRON wrote the list of the folders refused.
     pub sf_refused_newer: &'static str,
     /// Files VYRON keeps: The shortcuts for commands that are not known: the names of the commands.

@@ -35,6 +35,8 @@ The agent uses the same model when it searches the project. To stop it, for the 
 | Code Radar | `Ctrl+Alt+R` | the `TODO`s and `FIXME`s with their age, and forgotten secrets |
 | Repo Weight | | what makes the repository heavy, and what to do |
 
+Rename or move the folder of a project: VYRON finds its health curve, its past test runs, the last check of its dependencies and the index of the search by meaning. A copy of the project starts with nothing: the two never mix. If you delete a project and clone it again, VYRON asks whether it is the same one. The moved folder asks for your trust again.
+
 ## Dependencies and builds
 
 - *Dependency Guardian* (`Ctrl+Alt+G`): each dependency, its latest version and its known flaws; *Export the SBOM* writes a CycloneDX file.

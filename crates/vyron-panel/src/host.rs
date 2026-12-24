@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock};
 use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
 use vyron_filesystem::Exclude;
+use vyron_filesystem::projects::Known;
 
 /// The window of VYRON, as a tool sees it: its texts, its messages, the
 /// model of the settings, a file to pick, a new document to open.
@@ -39,6 +40,12 @@ pub trait Host {
     /// Where VYRON keeps a file of its own, beside its state; `None`
     /// when it keeps no files (as in the tests).
     fn kept_file(&self, name: &str) -> Option<PathBuf>;
+    /// Which project a folder is: what is kept of it is named after its
+    /// identity. It is looked for on a thread, and may be known later.
+    fn project(&self, root: &Path) -> Known;
+    /// The same, looked at again: another folder can have been put there. For
+    /// what is about to be kept or read, once, and not at each frame.
+    fn project_now(&mut self, root: &Path) -> Known;
     /// Whether the Work Journal stopped writing down what is done.
     fn journal_paused(&self) -> bool;
     /// Pauses the Work Journal, or lets it write again (kept for the next

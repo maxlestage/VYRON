@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
 use vyron_ai::Provider;
 use vyron_filesystem::Exclude;
+use vyron_filesystem::projects::Project;
 use vyron_filesystem::text::decode;
 use vyron_git::online::Pointer;
 
@@ -35,12 +36,9 @@ const MOST_KEPT: usize = 3 * MOST_PIECES;
 
 /// The file that keeps the vectors of a project, in `folder`: one for each
 /// model, whose vectors say nothing to another.
-pub fn file_for(folder: &Path, root: &Path, provider: &Provider) -> PathBuf {
-    folder.join(format!(
-        "{:016x}-{:016x}.json",
-        fingerprint(&root.to_string_lossy()),
-        fingerprint(&made_by(provider))
-    ))
+pub fn file_for(folder: &Path, project: &Project, provider: &Provider) -> PathBuf {
+    let model = fingerprint(&made_by(provider));
+    project.file(folder, &format!("-{model:016x}.json"))
 }
 
 /// Who makes vectors: the same name elsewhere may be another model.
@@ -322,6 +320,11 @@ impl Semantic {
         &self.provider
     }
 
+    /// Where the vectors are kept, if they are.
+    pub fn file(&self) -> Option<&Path> {
+        self.file.as_deref()
+    }
+
     /// The vectors kept: those in use, or read the first time.
     fn kept(&mut self) -> Shared {
         if let Some(kept) = &self.kept {
@@ -489,8 +492,15 @@ mod tests {
     fn each_model_has_its_file_and_old_vectors_go() {
         let mut p = Provider::new(vyron_ai::find("custom"));
         p.model = "embed".into();
-        let file = |p: &Provider| file_for(Path::new("data"), Path::new("shop"), p);
+        let id = "0123456789abcdef0123456789abcdef";
+        let shop = Project::new(id.parse().unwrap());
+        let file = |p: &Provider| file_for(Path::new("data"), &shop, p);
         let here = file(&p);
+        // What an older VYRON kept is taken over under this end.
+        assert_eq!(
+            here,
+            Path::new("data").join(format!("{id}-{:016x}.json", fingerprint(&made_by(&p))))
+        );
         for (endpoint, model) in [("http://b/v1", "embed"), ("http://a/v1", "other")] {
             let mut other = p.clone();
             other.endpoint = endpoint.into();

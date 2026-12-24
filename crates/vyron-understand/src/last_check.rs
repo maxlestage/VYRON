@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use vyron_deps::{Advisory, Dependency, Ecosystem, Findings};
+use vyron_filesystem::projects::Project;
 
 /// How long OSV's silence about a version is worth something: a month.
 /// After that the flaws known then are still shown, but the dependencies
@@ -40,7 +41,14 @@ fn used(deps: &[Dependency]) -> impl Iterator<Item = Used> {
 }
 
 impl LastCheck {
-    /// That of the project at `root`, in a folder of VYRON.
+    /// That of a project, in a folder of VYRON.
+    pub fn of_project(dir: &Path, project: &Project) -> LastCheck {
+        LastCheck {
+            file: project.file(dir, ".json"),
+        }
+    }
+
+    /// That an older VYRON kept of the folder `root`.
     pub fn of(dir: &Path, root: &Path) -> LastCheck {
         LastCheck {
             file: dir.join(crate::kept_name(root, "json")),

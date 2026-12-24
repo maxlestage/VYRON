@@ -311,6 +311,36 @@ pub fn user_name(dir: &Path) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// The commit checked out in `dir`; none when it is in no repository, or in
+/// one without a commit.
+pub fn head(dir: &Path) -> Option<String> {
+    let mut c = git(dir);
+    c.args(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
+    let out = run(c).ok().filter(|out| out.status.success())?;
+    let id = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    is_id(&id).then_some(id)
+}
+
+/// Whether the repository of `dir` has this commit on the disk: one that is
+/// only online is not asked for.
+pub fn has_commit(dir: &Path, id: &str) -> bool {
+    if !is_id(id) {
+        return false;
+    }
+    let mut c = git(dir);
+    c.args(["cat-file", "-e", &format!("{id}^{{commit}}")])
+        .env("GIT_NO_LAZY_FETCH", "1")
+        // For a git that does not know the line above.
+        .env("GIT_ALLOW_PROTOCOL", "none");
+    run(c).is_ok_and(|out| out.status.success())
+}
+
+/// Whether a text is the whole id of an object, and nothing git would read
+/// another way.
+fn is_id(text: &str) -> bool {
+    matches!(text.len(), 40 | 64) && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// The folders under `dir` that Git ignores as folders, as
 /// [`Repo::ignored_folders`] gives them; none outside a repository.
 pub fn ignored_folders(dir: &Path) -> Vec<PathBuf> {
@@ -1469,6 +1499,41 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
             repo.ignored_folders(&dir.join("src")),
             Vec::<PathBuf>::new()
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn says_the_commit_there_and_whether_it_has_another() {
+        if !available() {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("vyron-git-head-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        assert_eq!(head(&dir), None, "no repository");
+        init(&dir).unwrap();
+        assert_eq!(head(&dir), None, "no commit");
+        std::fs::write(dir.join("src/main.rs"), "fn main() {}").unwrap();
+        let ran = |args: &[&str]| {
+            let mut c = git(&dir);
+            c.args(["-c", "user.name=Nora Petit"]);
+            c.args(["-c", "user.email=nora@example.com"]);
+            c.args(args);
+            let out = run(c).unwrap();
+            assert!(out.status.success(), "{args:?}");
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        };
+        ran(&["add", "."]);
+        ran(&["commit", "-q", "-m", "First"]);
+        let first = head(&dir).unwrap();
+        assert_eq!(first, ran(&["rev-parse", "HEAD"]));
+        assert_eq!(head(&dir.join("src")), Some(first.clone()));
+        assert!(has_commit(&dir, &first));
+        // A file is not a commit; nor is a text git would understand.
+        let file = ran(&["rev-parse", "HEAD:src/main.rs"]);
+        for other in [&file, &"1".repeat(40), "HEAD", "--help", ""] {
+            assert!(!has_commit(&dir, other), "{other}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

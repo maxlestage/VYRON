@@ -10,6 +10,10 @@
 //!
 //! `kept/2/` has what the last VYRON to write `state.toml` without its version
 //! kept, and that `1/` does not show: the same rules hold.
+//!
+//! `kept/3/` has the first register of the projects. What `1/` has of a
+//! project is named after its path; the names of today are in the test that
+//! reads the register.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -55,6 +59,11 @@ fn kept(name: &str) -> PathBuf {
 /// Those of the second folder.
 fn kept_since(name: &str) -> PathBuf {
     kept("../2").join(name)
+}
+
+/// Those of the third folder.
+fn kept_last(name: &str) -> PathBuf {
+    kept("../3").join(name)
 }
 
 fn temp(name: &str) -> PathBuf {
@@ -812,6 +821,9 @@ fn every_example_is_there() {
             "state.toml",
         ]
     );
+    names.clear();
+    walk(&kept_last(""), "", &mut names);
+    assert_eq!(names, ["projects.json"]);
 }
 
 /// A file that went through a tool of Windows, or a synchronised folder: the
@@ -832,6 +844,7 @@ fn the_examples_are_read_with_the_ends_of_lines_of_windows() {
     an_online_project();
     the_programs_debugged();
     what_the_agent_changed();
+    the_projects();
     WINDOWS.set(false);
 }
 
@@ -1073,5 +1086,44 @@ fn an_online_project() {
         assert_eq!(known[0].address.url(), "file:///home/nora/shop.git");
         assert_eq!(known[0].branch, "main");
     }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_projects() {
+    use serde_json::Value;
+    use vyron_filesystem::projects::{Asked, REGISTER, Register};
+    let dir = temp("projects");
+    let file = dir.join(REGISTER);
+    put_from(&kept_last("projects.json"), &file);
+    let read = |file: &Path| -> Value {
+        let text = std::fs::read_to_string(file).unwrap();
+        serde_json::from_str(&text).unwrap()
+    };
+    let before = read(&file);
+    let register = Register::beside(&dir.join("state.toml"));
+    let answer = register.project_of(&Asked::of(Path::new(SHOP)));
+    assert!(answer.trouble.is_none(), "{:?}", answer.trouble);
+    let shop = answer.project.unwrap();
+    assert_eq!(shop.id.to_string(), "3f1c0a9be27d46508c6d2b417e95fa03");
+    assert_eq!(shop.former[0].folder(), Path::new("/home/nora/old shop"));
+
+    // What is kept of a project is named after it: these names stay.
+    let id = shop.id;
+    let days = Days::of_project(&dir, &shop).file;
+    assert_eq!(days, dir.join(format!("{id}.jsonl")));
+    let runs = History::of_project(&dir, &shop).file;
+    assert_eq!(runs, dir.join(format!("{id}.jsonl")));
+    let check = format!("{:?}", LastCheck::of_project(&dir, &shop));
+    assert!(check.contains(&format!("{id}.json")), "{check}");
+    let vectors = vyron_agent::semantic::file_for(&dir, &shop, &embeddings());
+    let vectors = vectors.file_name().unwrap().to_str().unwrap().to_owned();
+    assert!(vectors.starts_with(&format!("{id}-")), "{vectors}");
+
+    // Written again, it says the same, but for the day it was opened.
+    let mut after = read(&file);
+    assert_ne!(after["projects"][0]["seen"], before["projects"][0]["seen"]);
+    after["projects"][0]["seen"] = before["projects"][0]["seen"].clone();
+    assert_eq!(after, before);
     let _ = std::fs::remove_dir_all(dir);
 }

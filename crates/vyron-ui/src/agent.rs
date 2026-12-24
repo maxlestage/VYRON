@@ -142,7 +142,7 @@ impl Workbench {
         // Search by meaning, with the model of embeddings chosen.
         let semantic = self.embeddings_provider().map(|model| {
             let file = self.embeddings_file(&task_root, &model);
-            vyron_agent::semantic::Semantic::new(model, file)
+            move || vyron_agent::semantic::Semantic::new(model, file())
         });
         let sources = self.fact_sources(&task_root);
         let review = self.config.settings.ai.agent_review;
@@ -181,8 +181,8 @@ impl Workbench {
                 budget,
                 exclude,
                 lookup: Some(lookup),
-                semantic,
-                sources,
+                semantic: semantic.map(|made| made()),
+                sources: sources(),
                 review,
                 commands,
                 memory,

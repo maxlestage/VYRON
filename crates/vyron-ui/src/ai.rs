@@ -141,14 +141,22 @@ impl Workbench {
     }
 
     /// Where the vectors that `provider` makes of the project at `root` are
-    /// kept.
+    /// kept: called on a thread, it waits for the project to be known.
     pub(crate) fn embeddings_file(
-        &self,
+        &mut self,
         root: &std::path::Path,
         provider: &Provider,
-    ) -> Option<std::path::PathBuf> {
-        let folder = self.paths.as_ref()?.history.parent()?.join("embeddings");
-        Some(vyron_agent::semantic::file_for(&folder, root, provider))
+    ) -> impl FnOnce() -> Option<std::path::PathBuf> + Send + 'static + use<> {
+        let project = self.identity_now(root);
+        let data = self.paths.as_ref().and_then(|p| p.history.parent());
+        let folder = data.map(|data| data.join("embeddings"));
+        let provider = provider.clone();
+        move || {
+            let project = project.wait()?;
+            Some(vyron_agent::semantic::file_for(
+                &folder?, &project, &provider,
+            ))
+        }
     }
 
     /// Before the key row of the settings is drawn: for the provider of

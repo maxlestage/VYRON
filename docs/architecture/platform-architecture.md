@@ -1,0 +1,53 @@
+# VYRON — l'architecture de la plateforme
+
+*Ce qui existe dans le code, brique par brique. L'ambition et l'ordre des phases sont dans [la vision](vision-plateforme.md) ; les couches, dans [l'architecture cible](../architecture-cible.md).*
+
+## 1. L'identité d'un projet (P1-02, 24/12/2026)
+VYRON garde des choses sur chaque projet : sa courbe de santé, ses tests passés, le dernier contrôle de ses dépendances, l'index de la recherche par le sens. Tout cela porte le nom d'une **identité**, `ProjectId`, et non plus celui du chemin du dossier. Un projet renommé ou déplacé retrouve tout ; deux copies ne se mélangent pas.
+
+- `ProjectId` vit dans `vyron-platform-core` : 128 bits, écrits en 32 chiffres hexadécimaux.
+- La règle et le registre vivent dans `vyron_filesystem::projects`.
+- La fenêtre s'en sert par `Host::project` et `crates/vyron-ui/src/identity.rs`.
+
+### Elle ne donne aucun droit
+La confiance se demande et se garde **par le chemin**, comme avant : un dossier déplacé, copié ou renommé la redemande. Aucune fonction de confiance ne reçoit de `ProjectId`.
+
+Rien n'est écrit dans le projet, et rien de ce qu'on y lit ne lui donne une identité : un projet peut être hostile. Ses commits peuvent seulement éviter une question à la personne.
+
+### Comment un projet est reconnu
+| Ce que VYRON voit | Ce qu'il en fait |
+|---|---|
+| le même dossier pour le disque (numéro et date de création), l'ancien endroit est vide | c'est le même projet, déplacé |
+| ce même dossier, mais l'ancien existe toujours sur un autre disque | un disque copié : un nouveau projet |
+| le même chemin, avec une autre date de création | un dossier mis à la place d'un autre : un nouveau projet |
+| sous macOS, le même chemin et le même numéro, avec une date plus ancienne | le même projet : une synchronisation peut y reculer cette date |
+| le même chemin, et un disque qui ne donne pas de date | le chemin décide, comme avant |
+| un projet en ligne | l'identité vient du serveur, du dépôt et de la branche, où que soit la copie |
+| autre chose | un nouveau projet |
+
+Sous Windows, le numéro du dossier ne se lit pas sans une dépendance de plus : la date de création sert seule, si elle est précise. Deux projets possibles : aucun n'est choisi. Deux copies faites par un outil qui garde cette date ont donc la même marque : si elles échangent leurs noms, le chemin décide, comme avant.
+
+**Sous une fenêtre ouverte.** Un autre dossier peut prendre la place du projet sans que VYRON l'ouvre de nouveau. Avant de garder ou de relire quelque chose, la fenêtre regarde donc encore quel projet est là, sur un fil de fond (`Workbench::identity_now`, `Host::project_now`). Un projet que le registre n'a pas pu noter à l'ouverture est cherché de nouveau au même moment.
+
+**La question.** Un projet effacé puis cloné de nouveau a une autre marque. VYRON demande alors si c'est le projet d'avant, en montrant l'ancien chemin. Il ne le demande que si le dossier est approuvé, que l'ancien n'est plus là et qu'il avait une courbe ou des tests. Au même endroit, cela suffit : un clone sans son histoire n'a aucun commit connu. Ailleurs, il faut aussi le même nom de dossier et un commit connu de l'ancien ; s'il manque, VYRON regarde encore aux ouvertures suivantes. Oui : ce que l'ancien avait est copié et joint ; si l'ancien attendait lui-même une réponse, la question suivante est la sienne. Non : plus rien n'est demandé.
+
+### Le registre
+`projects.json`, à côté de `state.toml`, suit les règles des fichiers que VYRON garde : un numéro, ce qu'il ne connaît pas gardé, une version plus récente jamais touchée, deux exemplaires à jour, un verrou entre les fenêtres. Il dit, pour chaque projet, son identité, son dossier, la marque du disque et les endroits d'avant.
+
+S'il est illisible, avec son double, il est mis de côté, la personne le lit dans le bandeau et chaque projet repart à neuf. S'il ne peut pas être écrit, un projet connu marche encore ; un nouveau n'est pas gardé cette fois.
+
+### Les fichiers d'avant
+Un ancien VYRON nommait ces fichiers d'après le chemin. Ils sont **copiés** sous l'identité la première fois, relus et comparés ; l'ancien reste. Arrêtée à n'importe quel moment, la reprise recommence sans rien perdre ni doubler. Ce qu'un ancien VYRON y ajoute ensuite est joint au retour, tant que le projet n'a pas bougé. S'il a bougé, ce qu'un ancien VYRON a gardé au nouvel endroit n'est pas repris : rien n'y dit si c'est de ce projet ou d'un autre qui était là. Ces fichiers restent où ils sont.
+
+Une branche publiée part d'une copie de ce qu'avait la branche quittée. L'index de la recherche par le sens est lourd et se refait : seules les cinq branches en ligne ouvertes en dernier gardent le leur.
+
+Code Timeline ne déplace rien : il lit aussi les versions gardées aux endroits d'avant, pour la période où ce projet y était. Cette période finit au moment du déplacement quand le disque le dit (Linux, macOS), ou quand le dossier qui a pris la place a été créé. Une version qui peut être de deux projets n'est montrée dans aucun : proposer le texte d'un autre serait pire. Sur une branche publiée, les versions de la branche quittée restent montrées : ce sont les mêmes fichiers.
+
+### Ce qui reste nommé par le chemin
+La confiance (elle doit le rester), les onglets et la session, les arguments du débogueur, le journal, les copies de ce que l'agent change, l'historique local de chaque fichier. Un point suivant peut les faire suivre un par un, sauf la confiance.
+
+### Garder une chose de plus par projet
+La nommer avec `Project::file`, dès le premier jour. Elle n'a rien à reprendre d'un chemin : la liste de `projects/keep.rs` ne contient que les quatre sortes d'avant.
+
+## 2. Ce que `vyron-platform-core` ne contient pas encore
+Les autres identités de la vision (`TaskId`, `AgentId`…), les événements et les capacités. Chacun y entre avec la première partie du code qui s'en sert, jamais d'avance.

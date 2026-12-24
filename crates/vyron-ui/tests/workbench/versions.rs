@@ -12,6 +12,7 @@ use vyron_core::CommandId;
 use vyron_core::i18n::EN;
 use vyron_extensions::{Library, Sandbox, catalog};
 use vyron_settings::Paths;
+use vyron_understand::test_radar::{History, Run};
 
 /// The files of VYRON and a project, both of one person.
 struct Place {
@@ -168,7 +169,7 @@ struct Newer {
 }
 
 /// Every file nobody could write again, whose format has a number.
-const NEWER: [Newer; 10] = [
+const NEWER: [Newer; 11] = [
     Newer {
         file: |p| p.paths.state.clone(),
         text: |_| "version = 2\n[planets]\nearth = 1\n".into(),
@@ -202,6 +203,12 @@ const NEWER: [Newer; 10] = [
     Newer {
         file: |p| p.beside("debug.json"),
         text: |_| r#"{"version": 2, "programs": []}"#.into(),
+        said: EN.sf_kept_newer,
+        shown_by: None,
+    },
+    Newer {
+        file: |p| p.beside("projects.json"),
+        text: |_| r#"{"version": 2, "projects": {"by": "planet"}}"#.into(),
         said: EN.sf_kept_newer,
         shown_by: None,
     },
@@ -431,6 +438,13 @@ fn an_older_vyron_in_the_middle_loses_nothing() {
         let last = text.lines().next_back().unwrap().to_owned();
         format!("{text}{last}\n")
     });
+    // It names what it keeps of the project after its folder.
+    let ran = |command: &str| Run {
+        command: command.into(),
+        ..Run::default()
+    };
+    let by_path = History::of(&place.beside("test-radar"), &place.project);
+    by_path.add(&ran("echo older")).unwrap();
     let left = r#"[{"text":"older text","path":null,"name":"","line":0,"column":0}]"#;
     std::fs::write(place.beside("unsaved.json"), left).unwrap();
 
@@ -459,6 +473,12 @@ fn an_older_vyron_in_the_middle_loses_nothing() {
     assert_eq!(memory.entries[0].title, "Prices are in centimes");
     assert!(journal(&place.paths) > written);
     assert_eq!(saved(), saves);
+    // What it kept of the project joined the rest, once.
+    h.state_mut().run(CommandId::ShowTestRadar);
+    settle(&mut h);
+    let runs = h.state().understand.test_radar.runs.iter();
+    let runs: Vec<&str> = runs.map(|run| run.command.as_str()).collect();
+    assert_eq!(runs, ["echo older"]);
     closes(h);
 
     // The key, the arguments of the program, the extension turned off.

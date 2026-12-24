@@ -34,6 +34,7 @@ use vyron_core::log::Level;
 use vyron_core::paths::{readable, real};
 use vyron_core::{CommandId, Strings};
 use vyron_filesystem::Away;
+use vyron_filesystem::projects::ProjectId;
 use vyron_forge as forge;
 use vyron_git::online::{
     Access, Address, Agreed, BadAddress, Clash, Copy, Fault, Halfway, Kind, Known, Progress,
@@ -180,6 +181,13 @@ pub(crate) struct Project {
     looked: f64,
     /// Its window.
     pub(crate) publishing: Publishing,
+}
+
+impl Project {
+    /// Which project it is: a branch of a project of a server.
+    fn id(&self) -> ProjectId {
+        ProjectId::of_online(self.address.host(), &self.address.full_name(), &self.branch)
+    }
 }
 
 /// What a look at the copy finds.
@@ -915,7 +923,7 @@ impl Workbench {
     }
 
     /// Whether `folder` is where the online projects are kept, or in it.
-    fn is_online_folder(&self, folder: &Path) -> bool {
+    pub(crate) fn is_online_folder(&self, folder: &Path) -> bool {
         self.online
             .base
             .as_ref()
@@ -1042,6 +1050,13 @@ impl Workbench {
     /// The folder to trust for the online project open.
     pub(crate) fn online_trusts(&self) -> Option<PathBuf> {
         self.online.project.as_ref().map(|p| p.folder.clone())
+    }
+
+    /// The identity of the online project open in this folder: the same
+    /// wherever its copy is.
+    pub(crate) fn online_id(&self, folder: &Path) -> Option<ProjectId> {
+        let project = self.online.project.as_ref();
+        project.filter(|p| p.folder == folder).map(Project::id)
     }
 
     /// Whether the project open is an online one.

@@ -1116,9 +1116,12 @@ impl Workbench {
         let Some(p) = &mut self.online.project else {
             return;
         };
+        let before = p.id();
         if let Some(branch) = branch {
             p.branch = branch;
         }
+        // On a new branch, it goes on from what the other one had.
+        let moved = (p.id() != before).then(|| p.folder.clone());
         p.stale = true;
         let open = p.publishing.open;
         // What was not ticked stays so.
@@ -1135,6 +1138,11 @@ impl Workbench {
         };
         self.git.state.message.clear();
         self.git_refresh();
+        if let Some(folder) = moved
+            && self.open_root().as_ref() == Some(&folder)
+        {
+            self.identify_from(&folder, Some(before));
+        }
     }
 
     /// The name of the new branch follows the message until the person types

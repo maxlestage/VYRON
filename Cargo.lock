@@ -5783,6 +5783,7 @@ dependencies = [
  "tracing",
  "trash",
  "vyron-core",
+ "vyron-platform-core",
 ]
 
 [[package]]
@@ -5942,6 +5943,16 @@ dependencies = [
  "vyron-settings",
  "vyron-terminal",
  "vyron-understand",
+]
+
+[[package]]
+name = "vyron-platform-core"
+version = "0.1.0"
+dependencies = [
+ "getrandom 0.4.4",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
 ]
 
 [[package]]
