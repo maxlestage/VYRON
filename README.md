@@ -15,7 +15,8 @@ VYRON already works, but no official release is out yet: every change makes a te
 - **Tools that read your project**: its health right on the welcome screen and day after day, hot spots, who knows what, dependencies, databases, security. [Understand a project](docs/guides/en/understand-a-project.md)
 - **An editor of its own**, fast on big files: several carets, folding, a split view, 76 languages coloured, 35 themes. [Edit code](docs/guides/en/edit.md)
 - **Language servers** for some sixty languages, installed when you ask, **and a debugger** for Rust, C, C++, Python and Rythme. [Languages](docs/guides/en/languages.md), [run and debug](docs/guides/en/run-and-debug.md)
-- **Git in the editor**: changes in the margin, staging a single change, history, rebase, conflicts. An online project is chosen in the list of yours (GitHub, GitLab, Gitea, Forgejo) or opens from its address, and is published without cloning it, even when others have changed it in the meantime. [Git](docs/guides/en/git.md)
+- **Git in the editor**: changes in the margin, staging a single change, history, rebase, conflicts. [Git](docs/guides/en/git.md)
+- **Online projects**: a project is chosen in the list of yours (GitHub, GitLab, Gitea, Forgejo, Bitbucket, Azure DevOps) or opens from its address, and is published without cloning it, even when others have changed it in the meantime. The projects kept on your computer are in a list: you update or remove them without losing your work. Signing in and publishing have not been tried yet with a real account, nor opening a project on the real sites of Forgejo, Bitbucket and Azure DevOps. [Git](docs/guides/en/git.md)
 - **AI of your choice**, free, local or paid, and an agent that proves its fixes with the tests. [AI](docs/guides/en/ai.md)
 - **Help everywhere**: `F1` opens the guide inside VYRON, in French, English or Spanish.
 

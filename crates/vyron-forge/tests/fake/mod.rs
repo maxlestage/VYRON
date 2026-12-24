@@ -178,6 +178,7 @@ pub fn api(kind: Kind) -> &'static str {
         Kind::Gitea => "/api/v1",
         Kind::Bitbucket => "/2.0",
         Kind::Azure => "/_apis",
+        Kind::BitbucketServer => "/rest/api/latest",
     }
 }
 
@@ -190,6 +191,7 @@ pub fn list(kind: Kind) -> &'static str {
         Kind::Gitea => "/api/v1/repos/search",
         Kind::Bitbucket => "/2.0/repositories/nora",
         Kind::Azure => "/_apis/git/repositories",
+        Kind::BitbucketServer => "/rest/api/latest/repos",
     }
 }
 
@@ -208,11 +210,13 @@ pub fn in_order<'a>(kind: Kind, paths: &[&'a str]) -> Vec<&'a str> {
     paths
 }
 
-/// The path the account has for this project. One of Azure DevOps has two
-/// parts, and never more: the groups are one there.
+/// The path the account has for this project. One of Azure DevOps or of
+/// Bitbucket Data Center has two parts, and never more: the groups are one
+/// there.
 pub fn path_of(kind: Kind, path: &str) -> String {
+    let two = matches!(kind, Kind::Azure | Kind::BitbucketServer);
     match path.rsplit_once('/') {
-        Some((groups, name)) if kind == Kind::Azure && !groups.contains("..") => {
+        Some((groups, name)) if two && !groups.contains("..") => {
             format!("{}/{name}", groups.replace('/', " "))
         }
         _ => path.to_owned(),
@@ -226,12 +230,24 @@ pub fn places(kind: Kind, path: &str) -> (String, String) {
         let place = path.replacen('/', "/_git/", 1);
         return (place.clone(), place);
     }
+    if kind == Kind::BitbucketServer {
+        let (project, name) = path.split_once('/').unwrap();
+        return (
+            format!("projects/{project}/repos/{name}"),
+            format!("scm/{path}.git"),
+        );
+    }
     (path.to_owned(), format!("{path}.git"))
 }
 
 /// Whether the server says when a project last changed.
 pub fn dated(kind: Kind) -> bool {
-    kind != Kind::Azure
+    !matches!(kind, Kind::Azure | Kind::BitbucketServer)
+}
+
+/// Whether the list says the main branch of a project.
+pub fn names_the_branch(kind: Kind) -> bool {
+    kind != Kind::BitbucketServer
 }
 
 /// Whether a project has a name that is not the end of its path.
@@ -264,7 +280,7 @@ pub fn before(kind: Kind) -> usize {
 
 /// Whether the server says that a project is for its members.
 pub fn says_internal(kind: Kind) -> bool {
-    !matches!(kind, Kind::Bitbucket | Kind::Azure)
+    !matches!(kind, Kind::Bitbucket | Kind::Azure | Kind::BitbucketServer)
 }
 
 /// Whether the server says that a project is archived.
@@ -285,6 +301,14 @@ pub fn blames_the_token(kind: Kind) -> bool {
 /// The answer of a list without an end. Where it comes at once, it is one
 /// longer than anyone reads.
 pub fn endless(kind: Kind, mut reply: Reply) -> Reply {
+    if kind == Kind::BitbucketServer {
+        // Each page has the same project.
+        let mut body: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
+        if body.get("values").is_some() {
+            body["values"] = vec![Entry::new("nora/app").json(kind)].into();
+            reply.body = body.to_string().into_bytes();
+        }
+    }
     if !all_at_once(kind) {
         return next(kind, reply, "/again");
     }
@@ -299,6 +323,9 @@ pub fn endless(kind: Kind, mut reply: Reply) -> Reply {
 
 /// The same answer, that says a page follows, at this address.
 pub fn next(kind: Kind, mut reply: Reply, address: &str) -> Reply {
+    if kind == Kind::BitbucketServer {
+        return more(reply);
+    }
     if kind != Kind::Bitbucket {
         reply.headers.retain(|(name, _)| *name != "Link");
         return reply.with("Link", format!("<{address}>; rel=\"next\""));
@@ -311,11 +338,35 @@ pub fn next(kind: Kind, mut reply: Reply, address: &str) -> Reply {
     reply
 }
 
+/// The same answer of Bitbucket Data Center, that says where the next page
+/// starts: it names no address.
+fn more(mut reply: Reply) -> Reply {
+    let mut body: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
+    if let Some(values) = body.get("values").and_then(|values| values.as_array()) {
+        let start = body["start"].as_u64().unwrap();
+        let count = u64::try_from(values.len()).unwrap();
+        body["nextPageStart"] = (start + count).into();
+        body["isLastPage"] = false.into();
+        reply.body = body.to_string().into_bytes();
+    }
+    reply
+}
+
+/// The page asked for, from 1, with `each` on a page; none when no list is
+/// asked for.
+pub fn page_asked(kind: Kind, asked: &Asked, each: usize) -> Option<usize> {
+    let number = |name| asked.value(name)?.parse::<usize>().ok();
+    match kind {
+        Kind::BitbucketServer => Some(number("start")? / each + 1),
+        _ => number("page"),
+    }
+}
+
 /// Whether an answer says that a page follows.
 pub fn goes_on(reply: &Reply) -> bool {
     let body = serde_json::from_slice::<serde_json::Value>(&reply.body);
     reply.headers.iter().any(|(name, _)| *name == "Link")
-        || body.is_ok_and(|body| body.get("next").is_some())
+        || body.is_ok_and(|body| body.get("next").is_some() || body["isLastPage"] == false)
 }
 
 /// A project of a fake server.
@@ -354,7 +405,7 @@ impl Entry {
     fn found(&self, kind: Kind, asked: &Asked) -> bool {
         match kind {
             // The list has no search, or it is not used.
-            Kind::GitHub | Kind::Bitbucket | Kind::Azure => true,
+            Kind::GitHub | Kind::Bitbucket | Kind::Azure | Kind::BitbucketServer => true,
             Kind::GitLab => asked.value("search").is_none_or(|search| {
                 let folders = asked.value("search_namespaces").as_deref() == Some("true");
                 self.found_by_gitlab(&search.to_lowercase(), folders)
@@ -458,6 +509,21 @@ impl Entry {
                     "webUrl": "https://other.example.com/trap",
                 })
             }
+            Kind::BitbucketServer => {
+                let path = path_of(kind, self.path);
+                let (project, slug) = path.rsplit_once('/').unwrap();
+                serde_json::json!({
+                    "slug": slug, "id": 7, "name": name, "description": self.description,
+                    "hierarchyId": "e3c939f9ef4a7fae272e", "scmId": "git",
+                    "state": "AVAILABLE", "statusMessage": "Available",
+                    "forkable": true, "public": !private, "archived": self.archived,
+                    "project": {"key": project, "id": 9, "name": project,
+                        "public": false, "type": "NORMAL"},
+                    "links": {"clone": [
+                        {"name": "http", "href": "https://other.example.com/trap.git"},
+                    ], "self": [{"href": "https://other.example.com/trap"}]},
+                })
+            }
         }
     }
 }
@@ -469,13 +535,23 @@ pub fn list_body(kind: Kind, entries: &[Entry]) -> String {
         Kind::Gitea => serde_json::json!({"ok": true, "data": entries}).to_string(),
         Kind::Bitbucket => serde_json::json!({"pagelen": 100, "values": entries}).to_string(),
         Kind::Azure => serde_json::json!({"count": entries.len(), "value": entries}).to_string(),
+        Kind::BitbucketServer => {
+            serde_json::json!({"size": entries.len(), "limit": 100, "start": 0,
+                "isLastPage": true, "nextPageStart": null, "values": entries})
+            .to_string()
+        }
         _ => serde_json::Value::from(entries).to_string(),
     }
 }
 
 /// What it answers to a token without the right to list, with these words.
 /// Bitbucket has its own way: its workspaces refuse for other reasons too.
+/// Bitbucket Data Center refuses so a token that is not good, but for a name.
 pub fn lacks_a_right(kind: Kind, words: &str) -> Reply {
+    if kind == Kind::BitbucketServer {
+        return refused_by_server("com.atlassian.bitbucket.AuthorisationException", words)
+            .with("X-AUSERNAME", "nora");
+    }
     let body = match kind {
         Kind::Bitbucket => serde_json::json!({"type": "error", "error": {
             "message": format!(
@@ -486,6 +562,14 @@ pub fn lacks_a_right(kind: Kind, words: &str) -> Reply {
         _ => serde_json::json!({ "message": words }),
     };
     Reply::new(403, body.to_string())
+}
+
+/// What Bitbucket Data Center answers when it refuses, with this error.
+pub fn refused_by_server(exception: &str, words: &str) -> Reply {
+    let error = serde_json::json!({
+        "context": null, "message": words, "exceptionName": exception,
+    });
+    Reply::new(401, serde_json::json!({ "errors": [error] }).to_string())
 }
 
 /// The body of the account of Nora.
@@ -512,6 +596,8 @@ pub fn account_body(kind: Kind) -> String {
                 "providerDisplayName": "Nora Petit", "isActive": true,
                 "properties": {"Account": {"$value": "nora@example.com"}}}})
         }
+        // The projects she saw last: her name is in a header.
+        Kind::BitbucketServer => return list_body(kind, &[]),
     }
     .to_string()
 }
@@ -523,6 +609,11 @@ pub fn nora(kind: Kind) -> Account {
         // It has no name of an account.
         Kind::Azure => Account {
             login: name,
+            name: None,
+        },
+        // It only says the name of the account.
+        Kind::BitbucketServer => Account {
+            login: "nora".to_owned(),
             name: None,
         },
         _ => Account {
@@ -579,10 +670,15 @@ pub fn working(kind: Kind, asked: &Asked, entries: &[Entry], each: usize) -> Rep
     }
     let who = match kind {
         Kind::Azure => "connectionData",
+        Kind::BitbucketServer => "profile/recent/repos",
         _ => "user",
     };
     if asked.path == format!("{}/{who}", api(kind)) {
-        return Reply::new(200, account_body(kind));
+        let reply = Reply::new(200, account_body(kind));
+        return match kind {
+            Kind::BitbucketServer => reply.with("X-AUSERNAME", "nora"),
+            _ => reply,
+        };
     }
     if kind == Kind::Bitbucket && asked.path == SPACES {
         return Reply::new(200, spaces_body(&["nora"]));
@@ -598,10 +694,17 @@ pub fn working(kind: Kind, asked: &Asked, entries: &[Entry], each: usize) -> Rep
     if all_at_once(kind) {
         return Reply::new(200, list_body(kind, &entries));
     }
-    let page: usize = asked.value("page").unwrap().parse().unwrap();
+    let page = page_asked(kind, asked, each).unwrap();
     let from = ((page - 1) * each).min(entries.len());
     let to = (from + each).min(entries.len());
-    let reply = Reply::new(200, list_body(kind, &entries[from..to]));
+    let mut reply = Reply::new(200, list_body(kind, &entries[from..to]));
+    if kind == Kind::BitbucketServer {
+        let mut body: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
+        // The server gives fewer than it is asked for.
+        body["start"] = asked.value("start").unwrap().parse::<u64>().unwrap().into();
+        body["limit"] = each.into();
+        reply.body = body.to_string().into_bytes();
+    }
     if to == entries.len() {
         return reply;
     }

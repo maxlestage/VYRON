@@ -65,8 +65,6 @@ pub(crate) struct Accounts {
     pub focus: bool,
     /// The address of the site, as it is typed.
     pub site: String,
-    /// VYRON cannot list the projects of this site.
-    pub unlisted: bool,
     /// The server found there.
     pub place: Option<Place>,
     /// The address of the server as it is typed, when it is asked: a page was
@@ -320,6 +318,9 @@ impl Account {
 fn asked_at(page: &forge::Address, kind: Option<forge::Kind>) -> Option<String> {
     match kind {
         Some(forge::Kind::Azure) => Some(page.collection().web()),
+        // Its pages have folders of their own: what comes before them is the
+        // server. It is asked in any case, since it is often in a folder.
+        Some(forge::Kind::BitbucketServer) => Some(page.bitbucket_server().web()),
         _ => page.has_folder().then(|| page.origin().to_owned()),
     }
 }
@@ -648,7 +649,6 @@ impl Accounts {
         self.trouble = None;
         self.asked = None;
         self.said = None;
-        self.unlisted = false;
         self.lacks = false;
         self.token.clear();
     }
@@ -808,9 +808,30 @@ impl Online {
             .collect()
     }
 
-    /// Whether VYRON knows that it cannot list the projects of this host.
-    fn cannot_list(&self, address: &forge::Address, state: &State) -> bool {
-        self.known_kind(address.account(), state) == Some(Kind::BitbucketServer)
+    /// Whether this server, that does not tell its software, is said to be
+    /// Bitbucket Data Center: by its name, or by the person before.
+    fn is_bitbucket_server(&self, page: &forge::Address, state: &State) -> bool {
+        let known = self.known_kind(page.account(), state);
+        known.or_else(|| Kind::of_host(page.host())) == Some(Kind::BitbucketServer)
+    }
+
+    /// Where the server of Bitbucket Data Center of this host is, that its
+    /// key does not say: under the folder its account has, or that of a
+    /// project opened by its address.
+    fn bitbucket_server(&self, key: &str, state: &State) -> Option<forge::Address> {
+        if let Some(account) = self.account(key, state) {
+            let ours = account.kind == forge::Kind::BitbucketServer;
+            return ours.then_some(account.address);
+        }
+        let mut known = self.places.iter().map(|place| &place.known.address);
+        let project = known.find(|a| a.account() == key)?;
+        if project.kind() != Kind::BitbucketServer {
+            return None;
+        }
+        // `projects/KEY/repos/app` comes after the server, or `users/…`.
+        let page = project.page()?;
+        let server = forge::Address::parse(page.rsplitn(5, '/').nth(4)?).ok()?;
+        (server.account() == key).then_some(server)
     }
 
     /// Whether the server of this page is an Azure DevOps Server, that tells
@@ -862,17 +883,15 @@ impl Online {
             let known = self.known_kind(key, state);
             let named = address.as_ref().and_then(told_by_key);
             let kind = named.or_else(|| forge_kind(known?));
-            let at = account.as_ref().map(|a| &a.address).or(address.as_ref());
+            let at = account.as_ref().map(|a| a.address.clone());
+            let at = at.or_else(|| self.bitbucket_server(key, state)).or(address);
             Site {
-                lists: account.is_some()
-                    || address
-                        .as_ref()
-                        .is_some_and(|a| is_whole && !self.cannot_list(a, state)),
+                lists: account.is_some() || is_whole,
                 kept: super::kept_token(key, state).is_some(),
                 used: account.is_some() || self.known_token(key, state).is_some(),
                 writing: self.vault.concerns(key),
                 left: state.git_to_forget.contains(key),
-                page: at.zip(kind).map(|(at, kind)| forge::tokens_page(kind, at)),
+                page: at.zip(kind).map(|(at, kind)| forge::tokens_page(kind, &at)),
                 key: key.clone(),
                 account,
             }
@@ -1000,7 +1019,6 @@ impl Workbench {
         accounts.stop();
         accounts.trouble = None;
         accounts.place = None;
-        accounts.unlisted = false;
         let address = match forge::Address::parse(&accounts.site) {
             Ok(address) => address,
             Err(fault) => {
@@ -1016,10 +1034,6 @@ impl Workbench {
         };
         if let Some(kind) = forge::Kind::known(&address) {
             self.online_placed(address, kind);
-            return;
-        }
-        if self.online.cannot_list(&address, &self.state) {
-            self.online.accounts.unlisted = true;
             return;
         }
         if self.online.is_azure(&address, &self.state) {
@@ -1133,7 +1147,11 @@ impl Workbench {
                 }
             };
         }
-        let address = seen_as(address, kind);
+        let address = match kind {
+            // What a browser shows is a page of it, as in the first field.
+            forge::Kind::BitbucketServer => address.bitbucket_server(),
+            _ => seen_as(address, kind),
+        };
         let known = self.online.collection_of(&address, &self.state);
         self.online_placed(known.unwrap_or(address), kind);
     }
@@ -1224,9 +1242,10 @@ impl Workbench {
     pub(crate) fn online_projects(&mut self, key: &str) {
         let Some(account) = self.online.account(key, &self.state) else {
             // A token given for a project: its server may list too.
+            let server = self.online.bitbucket_server(key, &self.state);
             let accounts = &mut self.online.accounts;
             accounts.show(Screen::Site);
-            accounts.site = key.to_owned();
+            accounts.site = server.map_or_else(|| key.to_owned(), |server| server.web());
             let address = forge::Address::of_account(key);
             match address.map(|address| (told_by_key(&address), address)) {
                 // The key says more than an address one types.
@@ -1471,11 +1490,18 @@ impl Workbench {
                     self.online_try_known();
                 }
             }
-            // Its name says it, and none of the others answered.
-            Ended::Done(Ok(None)) if Kind::of_host(typed.host()) == Some(Kind::BitbucketServer) => {
-                accounts.unlisted = true;
+            Ended::Done(Ok(None)) => {
+                let told = self.online.is_bitbucket_server(&typed, &self.state);
+                // Its folder is known, and maybe only its name was typed.
+                let bare = told && !typed.bitbucket_server().has_folder();
+                let server = self.online.bitbucket_server(typed.account(), &self.state);
+                self.online_unknown(server.filter(|_| bare).unwrap_or(typed));
+                if told {
+                    // It is chosen: there is only to go on.
+                    let kind = forge::Kind::BitbucketServer;
+                    self.online.accounts.choose(Some(kind));
+                }
             }
-            Ended::Done(Ok(None)) => self.online_unknown(typed),
             Ended::Done(Err(fault)) => {
                 accounts.trouble = Some(Trouble::Forge {
                     fault,
@@ -1799,6 +1825,11 @@ mod tests {
             ("https://gitea.example.com/tools", K::Gitea, "nora/app"),
             ("https://github.example.com", K::Gitea, "nora/app"),
             ("bitbucket.org", K::Bitbucket, "nora/app"),
+            (
+                "https://bitbucket.example.com:7990",
+                K::BitbucketServer,
+                "WEB/app",
+            ),
             // A folder with a space and an accent.
             (
                 "https://example.com/%C3%A9quipe%20web",
@@ -1821,6 +1852,60 @@ mod tests {
         let mut other = project(&site, "nora/app");
         other.clone = "https://other.example.com/nora/app.git".to_owned();
         assert!(git_address(&site, K::Gitea, &other).is_none());
+    }
+
+    #[test]
+    fn a_project_of_a_server_of_bitbucket_is_under_its_folder() {
+        let server = "https://git.example.com/bitbucket";
+        let site = forge::Address::parse(server).unwrap();
+        let mut project = project(&site, "WEB/app");
+        let mut at = |clone: String| {
+            project.clone = clone;
+            git_address(&site, forge::Kind::BitbucketServer, &project)
+        };
+        // One of a team, and one of a person.
+        for path in ["scm/WEB/app.git", "scm/~nora/app.git"] {
+            let clone = format!("{server}/{path}");
+            let address = at(clone.clone()).expect(path);
+            assert_eq!(address.url(), clone);
+            assert_eq!(address.kind(), Kind::BitbucketServer);
+            // Git and the list have the same token.
+            assert_eq!(address.account(), site.account());
+        }
+        let hers = at(format!("{server}/scm/~nora/app.git")).unwrap();
+        assert_eq!(hers.page(), Some(format!("{server}/users/nora/repos/app")));
+        for wrong in [
+            "https://other.example.com/bitbucket/scm/WEB/app.git",
+            "https://git.example.com:7990/bitbucket/scm/WEB/app.git",
+            "http://git.example.com/bitbucket/scm/WEB/app.git",
+        ] {
+            assert!(at(wrong.to_owned()).is_none(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn the_address_asked_for_is_that_of_the_server_and_not_of_a_page() {
+        use forge::Kind as K;
+        let asked = |page: &str, kind| {
+            let page = forge::Address::parse(page).unwrap();
+            asked_at(&page, kind)
+        };
+        let server = "https://git.example.com/bitbucket";
+        for page in [
+            "",
+            "/projects/WEB/repos/app",
+            "/users/nora/repos/app",
+            "/scm/WEB/app.git",
+        ] {
+            let of_bitbucket = asked(&format!("{server}{page}"), Some(K::BitbucketServer));
+            assert_eq!(of_bitbucket.as_deref(), Some(server), "{page}");
+        }
+        // Without a folder it is asked too: there may be one to add.
+        let origin = "https://git.example.com";
+        let alone = asked(origin, Some(K::BitbucketServer));
+        assert_eq!(alone.as_deref(), Some(origin));
+        assert_eq!(asked(origin, Some(K::GitLab)), None);
+        assert_eq!(asked(origin, None), None);
     }
 
     #[test]

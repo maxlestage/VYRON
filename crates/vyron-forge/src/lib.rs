@@ -2,10 +2,11 @@
 //!
 //! A person gives the address of a server and a token they made there.
 //! VYRON then says who the token belongs to, what it may do when the server
-//! says it, and lists the projects it reaches, most recent first. Five kinds
+//! says it, and lists the projects it reaches, most recent first. Six kinds
 //! of servers are spoken to: GitHub (and Enterprise), GitLab, Gitea with
 //! Forgejo, and Azure DevOps, on the public sites or on a server of one's
-//! own; and Bitbucket, on its site.
+//! own; Bitbucket, on its site; and Bitbucket Data Center, that is only on
+//! the servers of companies.
 //!
 //! The token is a password. These rules are held here, whatever the window
 //! does:
@@ -24,6 +25,7 @@
 mod address;
 mod azure;
 mod bitbucket;
+mod bitbucket_server;
 mod fault;
 mod gitea;
 mod github;
@@ -45,7 +47,8 @@ pub use project::{Cursor, Files, Page, Project, Visibility};
 pub struct Account {
     /// The name of the account, as in the addresses of its projects. On
     /// Bitbucket, where no address has it, the one the person chose; on
-    /// Azure DevOps, the name of the person, or that of the site.
+    /// Azure DevOps, the name of the person, or that of the site; on
+    /// Bitbucket Data Center, that of the software when none is said.
     pub login: String,
     /// The name of the person, when they gave one.
     pub name: Option<String>,
@@ -93,7 +96,8 @@ pub trait Forge: Send + Sync {
 
     /// Where the account is, once [`Forge::who`] found that the address it
     /// was given is only a part of it: the page of a project of Azure DevOps
-    /// Server, that answers for this project alone. None when it is whole.
+    /// Server, that answers for this project alone, or a page of Bitbucket
+    /// Data Center, where nothing answers. None when it is whole.
     fn whole(&self) -> Option<Address> {
         None
     }
@@ -105,7 +109,9 @@ pub trait Forge: Send + Sync {
     /// those of its organizations or groups, and those it was invited to. On
     /// Bitbucket, they come workspace after workspace, and only those of the
     /// account. On Azure DevOps, that says no date, they are all those of the
-    /// organization, in the order of the alphabet.
+    /// organization, in the order of the alphabet. On Bitbucket Data Center,
+    /// that says none either, they are all those the account may read, the
+    /// public ones of the server too, in the order of the server.
     /// With words in `find`, only the projects that have all of them in their
     /// path, their names or their description, in any order.
     ///
@@ -131,5 +137,8 @@ pub fn connect(kind: Kind, address: &Address, token: &Token) -> Result<Box<dyn F
         Kind::Gitea => Box::new(gitea::Gitea::new(api, address.clone())),
         Kind::Bitbucket => Box::new(bitbucket::Bitbucket::new(api, address.clone())),
         Kind::Azure => Box::new(azure::Azure::new(api, address.clone())),
+        Kind::BitbucketServer => {
+            Box::new(bitbucket_server::BitbucketServer::new(api, address.clone()))
+        }
     })
 }

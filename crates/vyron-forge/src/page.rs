@@ -25,7 +25,9 @@ pub struct TokenPage {
 /// The rights a token takes for this, as the page of tokens of the server
 /// names them. The only list of them: what a window says comes from here.
 ///
-/// Read on 2026-12-23, on the pages [`token_page`] names.
+/// Read on 2026-12-23, on the pages [`token_page`] names; for Bitbucket Data
+/// Center on 2026-12-24, where the right on the repositories cannot be lower
+/// than the one on the projects.
 pub fn boxes(kind: Kind, purpose: Purpose) -> &'static [&'static str] {
     match (kind, purpose) {
         (Kind::GitHub, Purpose::Read) => &["Contents: Read-only", "Metadata: Read-only"],
@@ -48,6 +50,8 @@ pub fn boxes(kind: Kind, purpose: Purpose) -> &'static [&'static str] {
         ],
         (Kind::Azure, Purpose::Read) => &["Code: Read"],
         (Kind::Azure, Purpose::Publish) => &["Code: Read & write"],
+        (Kind::BitbucketServer, Purpose::Read) => &["Project read", "Repository read"],
+        (Kind::BitbucketServer, Purpose::Publish) => &["Project read", "Repository write"],
     }
 }
 
@@ -63,7 +67,9 @@ pub fn boxes(kind: Kind, purpose: Purpose) -> &'static [&'static str] {
 /// in the account of Atlassian, on another site than Bitbucket);
 /// learn.microsoft.com/azure/devops/organizations/accounts/
 /// use-personal-access-tokens-to-authenticate (they are made in one
-/// organization).
+/// organization). On 2026-12-24: confluence.atlassian.com/bitbucketserver/
+/// http-access-tokens, that only gives the way in the menus, from the page of
+/// the account.
 ///
 /// A token of GitHub made so reaches the projects of one owner. Its page
 /// also asks which ones, and no address answers for the person. Changes to
@@ -85,7 +91,7 @@ pub fn token_page(kind: Kind, address: &Address, purpose: Purpose) -> TokenPage 
             let scopes = boxes.join(",");
             (format!("{page}?name=VYRON&scopes={scopes}"), true)
         }
-        Kind::Gitea | Kind::Bitbucket | Kind::Azure => (page, false),
+        Kind::Gitea | Kind::Bitbucket | Kind::Azure | Kind::BitbucketServer => (page, false),
     };
     TokenPage {
         address,
@@ -108,12 +114,36 @@ pub fn tokens_page(kind: Kind, address: &Address) -> String {
         Kind::Gitea => format!("{web}/user/settings/applications"),
         Kind::Bitbucket => "https://id.atlassian.com/manage-profile/security/api-tokens".to_owned(),
         Kind::Azure => format!("{web}/_usersSettings/tokens"),
+        Kind::BitbucketServer => format!("{web}/account"),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The guides are written by hand: their table of rights follows
+    /// [`boxes`]. GitHub alone has its rights told in the words of each
+    /// language.
+    #[test]
+    fn the_guides_name_the_rights_a_token_takes() {
+        for lang in ["fr", "en", "es"] {
+            let guide = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../docs/guides")
+                .join(lang)
+                .join("git.md");
+            let guide = std::fs::read_to_string(guide).unwrap();
+            for kind in Kind::ALL {
+                for right in [boxes(kind, Purpose::Read), boxes(kind, Purpose::Publish)].concat() {
+                    let named = match kind {
+                        Kind::GitHub => right.split(':').next().unwrap(),
+                        _ => right,
+                    };
+                    assert!(guide.contains(named), "{lang}: {named}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn the_page_of_tokens_has_the_right_boxes() {
@@ -163,6 +193,14 @@ mod tests {
         // It gives the right to read too.
         assert_eq!(azure.boxes, ["Code: Read & write"]);
         assert!(!azure.ticked);
+        let server = page(
+            Kind::BitbucketServer,
+            "https://git.example.com/bitbucket",
+            Purpose::Publish,
+        );
+        assert_eq!(server.address, "https://git.example.com/bitbucket/account");
+        assert_eq!(server.boxes, ["Project read", "Repository write"]);
+        assert!(!server.ticked);
     }
 
     #[test]
@@ -200,6 +238,11 @@ mod tests {
                 Kind::Azure,
                 "https://azure.example.com/tfs/Nora%20Petit",
                 "https://azure.example.com/tfs/Nora%20Petit/_usersSettings/tokens",
+            ),
+            (
+                Kind::BitbucketServer,
+                "https://bitbucket.example.com:7990",
+                "https://bitbucket.example.com:7990/account",
             ),
         ] {
             let address = Address::parse(typed).unwrap();

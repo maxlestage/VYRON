@@ -62,14 +62,27 @@ fn git_user(kind: Kind) -> &'static str {
         Kind::GitLab => "oauth2",
         Kind::Gitea | Kind::Azure => "git",
         Kind::Bitbucket => "x-bitbucket-api-token-auth",
+        // The token goes alone: see `takes`.
+        Kind::BitbucketServer => "",
+    }
+}
+
+/// The Git of the server takes this token too, given for a project.
+fn takes(server: &Server, kind: Kind, token: &str) {
+    if kind == Kind::BitbucketServer {
+        server.wants_alone(token);
+    } else {
+        server.accepts(git_user(kind), token);
+        server.accepts("git", token);
     }
 }
 
 /// Where the account is on this kind of server: Azure DevOps Server has each
-/// in a collection.
+/// in a collection, and that of Bitbucket is often in a folder of the site.
 fn folder(kind: Kind) -> &'static str {
     match kind {
         Kind::Azure => "/Team",
+        Kind::BitbucketServer => "/bitbucket",
         _ => "",
     }
 }
@@ -94,6 +107,7 @@ fn told_by(kind: Kind, asked: &Asked) -> Option<Reply> {
     let probe = match kind {
         Kind::GitHub => "/meta",
         Kind::GitLab | Kind::Gitea => "/version",
+        Kind::BitbucketServer => "/application-properties",
         // Its name tells it, and nothing else; or the person does.
         Kind::Bitbucket | Kind::Azure => return None,
     };
@@ -101,12 +115,20 @@ fn told_by(kind: Kind, asked: &Asked) -> Option<Reply> {
     is_probe.then(|| match kind {
         Kind::GitHub => Reply::new(200, r#"{"installed_version":"3.23.0"}"#),
         Kind::GitLab => Reply::new(401, r#"{"message":"401 Unauthorized"}"#),
+        // The company chose its name.
+        Kind::BitbucketServer => Reply::new(
+            200,
+            r#"{"version":"10.0.2","buildNumber":"10000002","displayName":"Our code"}"#,
+        ),
         _ => Reply::new(200, r#"{"version":"1.26.0"}"#),
     })
 }
 
 fn server_of(kind: Kind, host: &Host) -> (Server, Arc<Mutex<Api>>) {
     let server = Server::new(host, git_user(kind), &secret());
+    if kind == Kind::BitbucketServer {
+        server.wants_alone(&secret());
+    }
     let api = Arc::new(Mutex::new(Api {
         entries: MINE.to_vec(),
         each: 50,
@@ -223,9 +245,13 @@ impl Site {
         format!("{}{}", self.origin(), folder(self.kind))
     }
 
-    /// What VYRON keeps the account and its token under.
+    /// What VYRON keeps the account and its token under: the server, but for
+    /// Azure DevOps, where a token is for a collection.
     fn key(&self) -> String {
-        self.web().to_lowercase()
+        match self.kind {
+            Kind::Azure => self.web().to_lowercase(),
+            _ => self.origin(),
+        }
     }
 
     fn name(&self) -> String {
@@ -382,10 +408,14 @@ fn an_account_lists_its_projects_and_opens_one() {
         let place = format!("/{}/", git_place(kind));
         let git: Vec<_> = git.iter().filter(|s| s.line.contains(&place)).collect();
         assert!(!git.is_empty());
+        let word = match kind {
+            Kind::BitbucketServer => "Bearer ",
+            _ => "Basic ",
+        };
         let signed = |s: &&&crate::online::host::Seen| {
             s.authorization
                 .as_ref()
-                .is_some_and(|a| a.starts_with("Basic "))
+                .is_some_and(|a| a.starts_with(word))
         };
         // Git asks once without, to be told to sign in.
         assert!(git.iter().filter(signed).count() >= git.len() / 2);
@@ -432,15 +462,16 @@ fn the_account_shown_is_that_of_the_token() {
                 Kind::GitLab => r#"{"id":43,"username":"nora-work","name":"Nora"}"#,
                 Kind::Bitbucket => r#"{"nickname":"nora-work","display_name":"Nora"}"#,
                 Kind::Azure => r#"{"authenticatedUser":{"providerDisplayName":"nora-work"}}"#,
+                Kind::BitbucketServer => r#"{"values":[],"isLastPage":true}"#,
                 _ => r#"{"id":43,"login":"nora-work","name":"Nora"}"#,
             };
-            let who = if kind == Kind::Azure {
-                "connectionData"
-            } else {
-                "user"
+            let who = match kind {
+                Kind::Azure => "connectionData",
+                Kind::BitbucketServer => "profile/recent/repos",
+                _ => "user",
             };
             let user = asked.path == format!("{}/{who}", api(kind));
-            user.then(|| Reply::new(200, body))
+            user.then(|| Reply::new(200, body).with("X-AUSERNAME", "nora-work"))
         });
         let mut h = site.bench.window();
         open(&mut h);
@@ -459,8 +490,7 @@ fn a_token_that_cannot_list_leads_to_another() {
         let site = Site::new(kind, "no-list");
         // The one given for a project only writes its files.
         let old = made_up_token();
-        site.server.accepts(git_user(kind), &old);
-        site.server.accepts("git", &old);
+        takes(&site.server, kind, &old);
         let refused = old.clone();
         site.instead(move |asked| {
             let given = asked.header("authorization")?;
@@ -520,6 +550,10 @@ fn the_rights_told_are_those_the_list_needs() {
             "https://dev.azure.com/nora/Web/_git/app",
             vec!["Code: Read & write", "for this organization"],
         ),
+        (
+            "https://git.example.com/bitbucket/scm/~nora/app.git",
+            vec!["HTTP access tokens", "Project read", "Repository write"],
+        ),
     ] {
         let mut h = bench.window();
         open(&mut h);
@@ -557,6 +591,7 @@ fn a_token_that_is_refused_is_not_kept() {
             Kind::GitHub => "right",
             Kind::Bitbucket => "read:repository:bitbucket",
             Kind::Azure => "Code: Read",
+            Kind::BitbucketServer => "Repository read",
         };
         assert!(sees(&h, right), "{}", all(&h));
         assert!(sees(&h, "Create the token"));
@@ -633,8 +668,10 @@ fn a_server_not_recognised_asks_its_software() {
     let mut h = site.bench.window();
     to_token(&mut h, &site.server.url("nora/app"));
     assert!(sees(&h, "VYRON does not recognise"), "{}", all(&h));
-    // Bitbucket is one site, that this server is not.
-    assert!(!sees(&h, "Bitbucket"), "{}", all(&h));
+    // Bitbucket is one site, that this server is not: only the software that
+    // companies have on theirs is offered.
+    assert!(h.query_by_label("Bitbucket").is_none(), "{}", all(&h));
+    assert!(sees(&h, "Bitbucket Data Center"), "{}", all(&h));
     // The page of a project was given: the site alone is offered.
     let server = h.query_all(by().role(egui::Role::TextInput));
     let server: Vec<_> = server.filter_map(|n| n.accesskit_node().value()).collect();
@@ -699,9 +736,28 @@ fn bitbucket_is_one_click_away_and_says_what_was_not_tried() {
         assert!(sees(&h, right), "{right}");
     }
     assert!(sees(&h, "Not tried"), "{}", all(&h));
-    click(&mut h, "Back");
-    click(&mut h, "gitlab.com");
-    assert!(!sees(&h, "Not tried"), "{}", all(&h));
+    // Nor was any other site, with a real account.
+    for site in ["github.com", "gitlab.com", "gitea.com"] {
+        click(&mut h, "Back");
+        click(&mut h, site);
+        assert!(sees(&h, "Not tried"), "{}", all(&h));
+        assert!(sees(&h, "on the real site"), "{}", all(&h));
+    }
+}
+
+#[test]
+fn a_server_of_ones_own_says_that_its_software_was_not_tried() {
+    for (kind, software) in [
+        (Kind::GitLab, "real GitLab server"),
+        (Kind::Gitea, "real Gitea or Forgejo server"),
+        (Kind::Azure, "real Azure DevOps server"),
+    ] {
+        let site = Site::new(kind, "untried");
+        let mut h = site.bench.window();
+        site.to_token(&mut h);
+        assert!(sees(&h, "Not tried"), "{}", all(&h));
+        assert!(sees(&h, software), "{}", all(&h));
+    }
 }
 
 #[test]
@@ -715,6 +771,26 @@ fn a_project_of_bitbucket_is_published_on_a_new_branch() {
 fn a_project_of_azure_is_published_on_a_new_branch() {
     let page = "nora/_git/app/pullrequestcreate?sourceRef=say-who-wrote-it&targetRef=main";
     published(Kind::Azure, "they are in alphabetical order", page);
+}
+
+#[test]
+fn a_project_of_a_server_of_bitbucket_is_published_on_a_new_branch() {
+    let page = "projects/nora/repos/app/pull-requests?create\
+                &sourceBranch=refs%2Fheads%2Fsay-who-wrote-it&targetBranch=refs%2Fheads%2Fmain";
+    published(Kind::BitbucketServer, "in the order of the server", page);
+}
+
+/// Clicks what opens a page in the browser, and gives its address.
+fn follow(h: &mut Window, label: &str) -> Option<String> {
+    h.get_by_label_contains(label).click();
+    (0..5).find_map(|_| {
+        h.step();
+        let commands = &h.output().platform_output.commands;
+        commands.iter().find_map(|command| match command {
+            egui::OutputCommand::OpenUrl(open) => Some(open.url.clone()),
+            _ => None,
+        })
+    })
 }
 
 /// Opens a project of the list, whose `order` is said, publishes a change on
@@ -744,15 +820,7 @@ fn published(kind: Kind, order: &str, page: &str) {
     let sent = told(home, &bare, &["show", "say-who-wrote-it:src/lib.rs"]);
     assert!(sent.contains("// Nora"), "{sent}");
     // The page that proposes it knows both branches.
-    h.get_by_label_contains("Open a pull request").click();
-    let opened = (0..5).find_map(|_| {
-        h.step();
-        let commands = &h.output().platform_output.commands;
-        commands.iter().find_map(|command| match command {
-            egui::OutputCommand::OpenUrl(open) => Some(open.url.clone()),
-            _ => None,
-        })
-    });
+    let opened = follow(&mut h, "Open a pull request");
     assert_eq!(opened, Some(format!("{}/{page}", site.web())));
     nowhere(&site);
 }
@@ -1433,12 +1501,15 @@ fn escape_closes_an_open_list_and_not_the_window() {
         "Address of the project",
         "https://git.example.com/nora/app",
     );
+    // The whole name: the first sentence of the window has it too.
+    let listed = |h: &Window| h.query_by_label("Azure DevOps").is_some();
+    assert!(!listed(&h));
     h.get(by().role(egui::Role::ComboBox)).click();
     h.run_steps(3);
-    assert!(sees(&h, "Azure DevOps"));
+    assert!(listed(&h));
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
-    assert!(!sees(&h, "Azure DevOps"));
+    assert!(!listed(&h));
     assert!(sees(&h, "Address of the project"));
     h.key_press(egui::Key::Escape);
     h.run_steps(3);
@@ -2440,4 +2511,309 @@ fn a_token_kept_before_for_another_host_is_still_the_one_used() {
     }
     assert_eq!(vault.holds().len(), keys.len());
     assert_eq!(h.state().remembered().git_tokens.len(), keys.len());
+}
+
+// Bitbucket Data Center: the server a company has, often in a folder.
+
+/// The answer of the list of such a server, with these projects.
+fn listed(projects: &serde_json::Value) -> Reply {
+    let body = serde_json::json!({
+        "values": projects, "isLastPage": true, "start": 0, "limit": 100,
+    });
+    Reply::new(200, body.to_string())
+}
+
+/// The choice of a software, when it is there: whether it is made.
+fn is_chosen(h: &Window, software: &str) -> Option<bool> {
+    let node = h.query_by_label(software)?;
+    let toggled = node.accesskit_node().toggled()?;
+    Some(toggled == egui::accesskit::Toggled::True)
+}
+
+#[test]
+fn a_server_of_bitbucket_says_what_was_not_tried_and_where_its_tokens_are() {
+    let site = Site::new(Kind::BitbucketServer, "notice");
+    let mut h = site.bench.window();
+    to_token(&mut h, &site.web());
+    assert!(sees(&h, "Bitbucket Data Center"), "{}", all(&h));
+    let untried = "real Bitbucket Data Center server";
+    assert!(sees(&h, "Not tried") && sees(&h, untried), "{}", all(&h));
+    assert!(sees(&h, "open “HTTP access tokens”"), "{}", all(&h));
+    assert!(sees(&h, &format!("{}/account", site.web())), "{}", all(&h));
+    for right in vyron_forge::boxes(Kind::BitbucketServer, vyron_forge::Purpose::Publish) {
+        assert!(sees(&h, right), "{right}");
+    }
+}
+
+#[test]
+fn a_personal_project_of_a_server_is_opened_and_published() {
+    if !can_serve() {
+        return;
+    }
+    let site = Site::new(Kind::BitbucketServer, "personal");
+    let bare = site.bench.host.also_at("bitbucket/scm/~nora/notes.git");
+    site.instead(|asked| {
+        (asked.path == list(Kind::BitbucketServer)).then(|| {
+            listed(&serde_json::json!([{
+                "slug": "notes", "name": "Notes", "state": "AVAILABLE", "public": false,
+                "archived": false,
+                "project": {"key": "~NORA", "name": "Nora Petit", "type": "PERSONAL",
+                    "owner": {"slug": "nora", "name": "nora"}},
+            }]))
+        })
+    });
+    let mut h = site.connected_with("~nora/notes");
+    choose(&mut h, "~nora/notes");
+    let place = "bitbucket/~nora/notes, branch";
+    click(&mut h, &format!("Open {place} main"));
+    assert!(h.state().is_online(), "{}", message(&h));
+    site.bench.known_to_git();
+    site.bench.change(&mut h, "// Nora\n");
+    settle(&mut h);
+    publish(&mut h);
+    write(&mut h, "What did you change?", "Say who wrote it");
+    click(&mut h, "Check before publishing");
+    click(&mut h, &format!("{place} say-who-wrote-it"));
+    assert!(sees(&h, "Published on the branch"), "{}", all(&h));
+    let home = &site.bench.host.home.0;
+    let sent = told(home, &bare, &["show", "say-who-wrote-it:src/lib.rs"]);
+    assert!(sent.contains("// Nora"), "{sent}");
+    nowhere(&site);
+}
+
+#[test]
+fn a_page_of_a_server_of_bitbucket_leads_to_its_projects() {
+    // Its name, that it tells itself, or the person who chooses it: the page
+    // of a project is never taken for the server.
+    for page in [
+        "projects/NORA/repos/app/browse?at=refs%2Fheads%2Fmain",
+        "projects/NORA",
+        "users/nora/repos/mes%20notes+(v2)/browse/L'été.md#12",
+        "scm/~nora/app.git",
+        "dashboard",
+    ] {
+        let site = Site::new(Kind::BitbucketServer, "page");
+        let mut h = site.bench.window();
+        to_token(&mut h, &format!("{}/{page}", site.web()));
+        assert!(sees(&h, "Create the token"), "{page}: {}", all(&h));
+        write(&mut h, "Token", &secret());
+        click(&mut h, "Connect");
+        assert_eq!(rows(&h).len(), 4, "{page}: {}", all(&h));
+        let state = h.state().remembered();
+        assert_eq!(state.git_accounts[&site.key()].web, site.web(), "{page}");
+        assert_eq!(site.vault.holds(), [secret()]);
+    }
+}
+
+#[test]
+fn a_server_of_bitbucket_that_tells_nothing_is_chosen() {
+    let site = Site::new(Kind::BitbucketServer, "silent");
+    site.instead(|asked| {
+        // It hides what it is from strangers.
+        let hidden = asked.path.ends_with("/application-properties");
+        hidden.then(|| Reply::new(404, "<html>Nothing</html>"))
+    });
+    let mut h = site.bench.window();
+    to_token(&mut h, &format!("{}/projects/NORA/repos/app", site.web()));
+    assert!(sees(&h, "VYRON does not recognise"), "{}", all(&h));
+    h.get_by_label("Bitbucket Data Center").click();
+    h.run();
+    // What comes before the page is the server.
+    let server = typed(&h, "Address of the server");
+    assert_eq!(server, Some(site.web()));
+    click(&mut h, "Continue");
+    write(&mut h, "Token", &secret());
+    click(&mut h, "Connect");
+    assert_eq!(rows(&h).len(), 4, "{}", all(&h));
+}
+
+#[test]
+fn a_known_server_that_tells_nothing_has_its_software_chosen() {
+    if !can_serve() {
+        return;
+    }
+    let site = Site::new(Kind::BitbucketServer, "known");
+    site.instead(|asked| {
+        let hidden = asked.path.ends_with("/application-properties");
+        hidden.then(|| Reply::new(404, "<html>Nothing</html>"))
+    });
+    // A project of it was opened by its address, that says what it is.
+    let mut h = site.bench.window();
+    open(&mut h);
+    write(&mut h, "Address of the project", &site.project());
+    h.get_by_label("An access token").click();
+    h.run();
+    write(&mut h, "Token", &secret());
+    click(&mut h, "See the branches");
+    click(&mut h, &format!("Open {}, branch main", site.first()));
+    assert!(h.state().is_online(), "{}", message(&h));
+
+    // The project says its folder too, that is not in what is typed.
+    to_token(&mut h, &site.origin());
+    assert!(sees(&h, "VYRON does not recognise"), "{}", all(&h));
+    assert_eq!(is_chosen(&h, "Bitbucket Data Center"), Some(true));
+    let server = typed(&h, "Address of the server");
+    assert_eq!(server, Some(site.web()));
+
+    // Nor is it in what the token is kept under.
+    open(&mut h);
+    click(&mut h, "Accounts…");
+    // To forget it leads to the page where the token is deleted.
+    click(&mut h, "Forget this account");
+    let page = follow(&mut h, "See my tokens on the site");
+    assert_eq!(page, Some(format!("{}/account", site.web())));
+    click(&mut h, "Cancel");
+    click(&mut h, "See its projects");
+    assert_eq!(is_chosen(&h, "Bitbucket Data Center"), Some(true));
+    assert_eq!(typed(&h, "Address of the server"), Some(site.web()));
+    click(&mut h, "Continue");
+    click(&mut h, "Use this token");
+    assert_eq!(rows(&h).len(), 4, "{}", all(&h));
+}
+
+#[test]
+fn a_token_given_for_a_project_lists_those_of_its_server() {
+    if !can_serve() {
+        return;
+    }
+    // Its server is in a folder, and only there says what it is.
+    let site = Site::new(Kind::BitbucketServer, "of-project");
+    let mut h = site.bench.window();
+    open(&mut h);
+    write(&mut h, "Address of the project", &site.project());
+    h.get_by_label("An access token").click();
+    h.run();
+    write(&mut h, "Token", &secret());
+    click(&mut h, "See the branches");
+    click(&mut h, &format!("Open {}, branch main", site.first()));
+    assert!(h.state().is_online(), "{}", message(&h));
+    open(&mut h);
+    click(&mut h, "Accounts…");
+    click(&mut h, "See its projects");
+    assert_eq!(rows(&h).len(), 4, "{}", all(&h));
+}
+
+#[test]
+fn a_page_written_in_place_of_a_server_leads_to_the_server() {
+    // The server hides what it is, and its folder was left out: the person
+    // pastes what the browser shows.
+    for page in ["dashboard", "projects/NORA/repos/app", "users/nora"] {
+        let site = Site::new(Kind::BitbucketServer, "pasted");
+        site.instead(|asked| {
+            let hidden = asked.path.ends_with("/application-properties");
+            hidden.then(|| Reply::new(404, "<html>Nothing</html>"))
+        });
+        let mut h = site.bench.window();
+        to_token(&mut h, &site.origin());
+        assert!(sees(&h, "VYRON does not recognise"), "{}", all(&h));
+        h.get_by_label("Bitbucket Data Center").click();
+        h.run();
+        let server = "Address of the server";
+        assert_eq!(typed(&h, server), Some(site.origin()));
+        write_over(&mut h, server, &format!("{}/{page}", site.web()));
+        click(&mut h, "Continue");
+        assert!(sees(&h, "Create the token"), "{page}: {}", all(&h));
+        let address = follow(&mut h, "Open the page of tokens");
+        assert_eq!(address, Some(format!("{}/account", site.web())), "{page}");
+        write(&mut h, "Token", &secret());
+        click(&mut h, "Connect");
+        assert_eq!(rows(&h).len(), 4, "{page}: {}", all(&h));
+    }
+}
+
+#[test]
+fn a_public_project_of_a_server_is_listed_too() {
+    let site = Site::new(Kind::BitbucketServer, "public");
+    site.instead(|asked| {
+        (asked.path == list(Kind::BitbucketServer)).then(|| {
+            // Asked with a permission, the server leaves out those the
+            // account can read only because they are public.
+            let shown = match asked.value("permission") {
+                None => serde_json::json!([{"slug": "charte", "name": "Charte", "public": true,
+                    "state": "AVAILABLE", "archived": false,
+                    "project": {"key": "WEB", "name": "Web", "type": "NORMAL"}}]),
+                Some(_) => serde_json::json!([]),
+            };
+            listed(&shown)
+        })
+    });
+    let h = site.connected_with("WEB/charte");
+    assert_eq!(rows(&h), ["WEB/charte"]);
+}
+
+#[test]
+fn what_a_server_of_bitbucket_closes_is_not_said_to_lack_a_right() {
+    let site = Site::new(Kind::BitbucketServer, "states");
+    site.instead(|asked| {
+        (asked.path == list(Kind::BitbucketServer)).then(|| {
+            let of = |slug: &str, state: &str, archived: bool| {
+                serde_json::json!({"slug": slug, "name": slug, "state": state,
+                    "archived": archived, "public": false,
+                    "project": {"key": "WEB", "name": "Web", "type": "NORMAL"}})
+            };
+            listed(&serde_json::json!([
+                of("away", "OFFLINE", false),
+                of("old", "AVAILABLE", true),
+            ]))
+        })
+    });
+    let mut h = site.connected_with("WEB/away");
+    assert_eq!(
+        rows(&h),
+        [
+            "WEB/away, Private, Closed for now",
+            "WEB/old, Private, Archived"
+        ]
+    );
+    choose(&mut h, "WEB/away");
+    assert!(sees(&h, "nobody can open it for now"), "{}", all(&h));
+    assert!(!sees(&h, "may not read its files"), "{}", all(&h));
+    assert!(!sees(&h, "Ask the person"), "{}", all(&h));
+}
+
+#[test]
+fn what_a_server_of_bitbucket_refuses_is_told_for_what_it_is() {
+    let site = Site::new(Kind::BitbucketServer, "refuses");
+    let mut h = site.connected();
+    // The person left the company: another token would change nothing.
+    site.instead(|_| {
+        let error = "com.atlassian.bitbucket.auth.NoAccessAuthenticationException";
+        Some(fake::refused_by_server(error, "You are not permitted"))
+    });
+    click(&mut h, "Read the list again");
+    assert!(sees(&h, "ask the person who manages it"), "{}", all(&h));
+    assert!(!sees(&h, "does not accept this token"), "{}", all(&h));
+    // It is only busy: what was read stays.
+    site.instead(|_| Some(Reply::new(429, "").with("Retry-After", "90")));
+    click(&mut h, "Read the list again");
+    assert!(sees(&h, "asks you to wait"), "{}", all(&h));
+    assert_eq!(rows(&h).len(), 4);
+    assert_eq!(site.vault.holds(), [secret()]);
+}
+
+#[test]
+fn two_servers_of_bitbucket_keep_their_tokens_apart() {
+    let site = Site::new(Kind::BitbucketServer, "two");
+    let mut h = site.connected();
+    let (other, api) = server_of(Kind::BitbucketServer, &site.bench.host);
+    let theirs = made_up_token();
+    let token = theirs.clone();
+    api.lock().unwrap().instead = Some(Box::new(move |asked| {
+        let given = asked.header("authorization")?;
+        assert_eq!(given, format!("Bearer {token}"));
+        let body = fake::list_body(Kind::BitbucketServer, &[Entry::new("petit/zoo")]);
+        Some(Reply::new(200, body).with("X-AUSERNAME", "petit"))
+    }));
+    click(&mut h, "Accounts…");
+    click(&mut h, "Connect another site");
+    write(&mut h, "Address of the site", &other.url("bitbucket"));
+    click(&mut h, "Continue");
+    // The token of the first one is not offered here.
+    assert!(!sees(&h, "Use this token"), "{}", all(&h));
+    write(&mut h, "Token", &theirs);
+    click(&mut h, "Connect");
+    assert_eq!(rows(&h), ["petit/zoo"], "{}", all(&h));
+    let signed = |asked: &Asked| signed(Kind::BitbucketServer, asked);
+    assert!(site.asked().iter().all(signed));
+    assert_eq!(site.vault.holds().len(), 2);
 }

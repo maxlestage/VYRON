@@ -227,7 +227,7 @@ impl Answer {
         })
     }
 
-    fn is_json(&self) -> bool {
+    pub(crate) fn is_json(&self) -> bool {
         let first = self.body.iter().find(|b| !b.is_ascii_whitespace());
         matches!(first, Some(b'{' | b'['))
     }
@@ -280,7 +280,7 @@ pub(crate) fn elsewhere(headers: &HeaderMap, from: &str) -> Option<String> {
 /// Read on 2026-12-23: docs.github.com/en/rest/using-the-rest-api/
 /// rate-limits-for-the-rest-api and docs.gitlab.com/administration/settings/
 /// user_and_ip_rate_limits.
-fn asked_to_wait(answer: &Answer, now: SystemTime) -> Option<Duration> {
+pub(crate) fn asked_to_wait(answer: &Answer, now: SystemTime) -> Option<Duration> {
     let used_up = answer.header("x-ratelimit-remaining") == Some("0");
     let said = answer
         .header("retry-after")

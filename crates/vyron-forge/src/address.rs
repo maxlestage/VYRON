@@ -33,6 +33,27 @@ const AZURE: &str = "dev.azure.com";
 /// The end of the older name of an organization there: `nora` and this.
 const AZURE_BEFORE: &str = ".visualstudio.com";
 
+/// The first folder of the pages of Bitbucket Data Center, and of what Git
+/// and its API take there. Read on 2026-12-24, in its documentation: the
+/// projects, those of a person, the addresses of Git, the menus.
+const BITBUCKET_PAGES: &[&str] = &[
+    "projects",
+    "users",
+    "scm",
+    "repos",
+    "rest",
+    "dashboard",
+    "account",
+    "profile",
+    "plugins",
+    "admin",
+    "login",
+];
+
+/// Those of them that are no page when nothing follows: a server can be in a
+/// folder of this name, `https://example.com/scm`.
+const BITBUCKET_FOLDERS: &[&str] = &["users", "scm", "rest", "plugins"];
+
 /// The most places looked at for the server of a page. The folder of a server
 /// is short: what is deeper is a page of it.
 const MAX_PARENTS: usize = 6;
@@ -190,6 +211,31 @@ impl Address {
         above.has_folder().then(|| (above.collection(), name))
     }
 
+    /// The server a page of Bitbucket Data Center is on: what comes before
+    /// the first folder that only its pages have, `projects` in
+    /// `https://example.com/bitbucket/projects/KEY/repos/app`. Its own
+    /// folder stays. The address alone does not tell this server from
+    /// another one: the person does. Nor does it tell a server in a folder
+    /// of such a name, but for a name that is no page alone, as `scm`.
+    pub fn bitbucket_server(&self) -> Address {
+        let mut folder = String::new();
+        let mut parts = self.folder.split('/').filter(|part| !part.is_empty());
+        let mut next = parts.next();
+        while let Some(part) = next {
+            next = parts.next();
+            let alone = next.is_none() && BITBUCKET_FOLDERS.contains(&part);
+            if BITBUCKET_PAGES.contains(&part) && !alone {
+                break;
+            }
+            folder.push('/');
+            folder.push_str(part);
+        }
+        Address {
+            folder,
+            ..self.clone()
+        }
+    }
+
     /// Whether it is on the site of Azure DevOps, that its organizations
     /// share.
     pub(crate) fn is_azure_site(&self) -> bool {
@@ -336,7 +382,7 @@ const AS_THEY_ARE: &str = "-._~!$&'()*+,;=:@ ";
 /// What a part of an address says: `%20` is a space. None when it is not
 /// text, or has a sign that must be written `%XX`. A browser copies an
 /// address with its accents: they are read as they are.
-fn decode(part: &str) -> Option<String> {
+pub(crate) fn decode(part: &str) -> Option<String> {
     let mut out = Vec::with_capacity(part.len());
     let mut rest = part.chars();
     while let Some(c) = rest.next() {
@@ -515,6 +561,58 @@ mod tests {
             seen += 1;
         }
         assert!(seen > 20);
+    }
+
+    #[test]
+    fn the_server_of_a_page_of_bitbucket_is_what_comes_before_its_folders() {
+        for (typed, expected) in [
+            (
+                "https://bitbucket.example.com/projects/WEB/repos/app/browse/src?at=main",
+                "https://bitbucket.example.com",
+            ),
+            (
+                "https://git.example.com/bitbucket/users/nora/repos/app",
+                "https://git.example.com/bitbucket",
+            ),
+            (
+                "https://git.example.com/bitbucket/scm/~nora/app.git",
+                "https://git.example.com/bitbucket",
+            ),
+            // As a browser leaves it.
+            (
+                "https://git.example.com/Équipe (v2)/projects/R&D/repos/app",
+                "https://git.example.com/%C3%89quipe%20%28v2%29",
+            ),
+            // The server itself.
+            (
+                "https://git.example.com/bitbucket",
+                "https://git.example.com/bitbucket",
+            ),
+            (
+                "bitbucket.example.com:7990",
+                "https://bitbucket.example.com:7990",
+            ),
+            // Its menus, and a folder that is no page of it.
+            (
+                "https://git.example.com/bitbucket/dashboard",
+                "https://git.example.com/bitbucket",
+            ),
+            (
+                "https://git.example.com/scm/",
+                "https://git.example.com/scm",
+            ),
+            // A folder that only begins so.
+            (
+                "https://git.example.com/projects-web/dashboard",
+                "https://git.example.com/projects-web",
+            ),
+        ] {
+            let page = Address::parse(typed).unwrap();
+            let server = page.bitbucket_server();
+            assert_eq!(server.web(), expected, "{typed}");
+            assert_eq!(server.account(), page.account());
+            assert_eq!(server, Address::parse(expected).unwrap());
+        }
     }
 
     #[test]

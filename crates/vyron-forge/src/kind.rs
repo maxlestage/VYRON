@@ -1,7 +1,7 @@
 //! The kinds of servers, and how to tell them apart.
 
 use crate::http::{Answer, Api, elsewhere};
-use crate::{Address, Fault, azure, bitbucket};
+use crate::{Address, Fault, azure, bitbucket, bitbucket_server};
 use serde::Deserialize;
 
 /// A kind of server.
@@ -17,16 +17,19 @@ pub enum Kind {
     Bitbucket,
     /// Azure DevOps, and Azure DevOps Server.
     Azure,
+    /// Bitbucket Data Center, on the servers of companies.
+    BitbucketServer,
 }
 
 impl Kind {
     /// The kinds, in the order to offer them.
-    pub const ALL: [Kind; 5] = [
+    pub const ALL: [Kind; 6] = [
         Kind::GitHub,
         Kind::GitLab,
         Kind::Gitea,
         Kind::Bitbucket,
         Kind::Azure,
+        Kind::BitbucketServer,
     ];
 
     /// The name of the kind.
@@ -37,6 +40,7 @@ impl Kind {
             Kind::Gitea => "Gitea / Forgejo",
             Kind::Bitbucket => "Bitbucket",
             Kind::Azure => "Azure DevOps",
+            Kind::BitbucketServer => "Bitbucket Data Center",
         }
     }
 
@@ -54,6 +58,7 @@ impl Kind {
             Kind::Gitea => "gitea",
             Kind::Bitbucket => "bitbucket",
             Kind::Azure => "azure",
+            Kind::BitbucketServer => "bitbucket-server",
         }
     }
 
@@ -81,7 +86,8 @@ impl Kind {
     /// docs.gitlab.com/api/rest, docs.gitea.com/development/api-usage,
     /// developer.atlassian.com/cloud/bitbucket/rest/intro and
     /// learn.microsoft.com/rest/api/azure/devops (under the organization, or
-    /// the collection of a server).
+    /// the collection of a server). On 2026-12-24: developer.atlassian.com/
+    /// server/bitbucket/rest.
     pub(crate) fn api(self, address: &Address) -> String {
         match self {
             // Neither has a folder nor a port.
@@ -97,6 +103,7 @@ impl Kind {
             // Only the servers of the tests: it is on its site alone.
             Kind::Bitbucket => format!("{}/2.0", address.web()),
             Kind::Azure => format!("{}/_apis", address.web()),
+            Kind::BitbucketServer => format!("{}/rest/api/latest", address.web()),
         }
     }
 
@@ -108,10 +115,12 @@ impl Kind {
     /// (support.atlassian.com/bitbucket-cloud/docs/using-api-tokens). Azure
     /// DevOps reads them as the password of a person whose name is left empty
     /// (learn.microsoft.com/azure/devops/integrate/get-started/authentication/
-    /// pats). Read on 2026-12-23.
+    /// pats). Read on 2026-12-23. Bitbucket Data Center takes a token of a
+    /// person in this way without their name (confluence.atlassian.com/
+    /// bitbucketserver/http-access-tokens, read on 2026-12-24).
     pub(crate) fn scheme(self) -> &'static str {
         match self {
-            Kind::GitHub | Kind::GitLab | Kind::Bitbucket => "Bearer",
+            Kind::GitHub | Kind::GitLab | Kind::Bitbucket | Kind::BitbucketServer => "Bearer",
             Kind::Gitea => "token",
             Kind::Azure => "Basic",
         }
@@ -138,6 +147,7 @@ impl Kind {
             Kind::GitHub | Kind::GitLab | Kind::Gitea => None,
             Kind::Bitbucket => bitbucket::refuses(answer),
             Kind::Azure => azure::refuses(address, answer),
+            Kind::BitbucketServer => bitbucket_server::refuses(answer),
         }
     }
 
@@ -152,11 +162,16 @@ impl Kind {
             // Never asked either: nothing documented tells this server to a
             // stranger. The person chooses it.
             Kind::Azure => "/connectionData",
+            // The documentation says that it takes no token.
+            Kind::BitbucketServer => "/application-properties",
         }
     }
 
     /// Whether the answer to [`Kind::probe`] is that of this kind.
     fn answers_like(self, answer: &Answer) -> bool {
+        if self == Kind::BitbucketServer {
+            return bitbucket_server::is_told_by(answer);
+        }
         #[derive(Deserialize)]
         struct Said {
             version: Option<String>,
@@ -179,7 +194,7 @@ impl Kind {
                 answer.status == 401 && said.message.as_deref() == Some("401 Unauthorized")
             }
             Kind::Gitea => answer.status == 200 && said.version.is_some(),
-            Kind::Bitbucket | Kind::Azure => false,
+            Kind::Bitbucket | Kind::Azure | Kind::BitbucketServer => false,
         }
     }
 }
@@ -194,7 +209,12 @@ pub fn identify(address: &Address) -> Result<Option<Kind>, Fault> {
         return Ok(Some(kind));
     }
     let mut moved = None;
-    for kind in [Kind::Gitea, Kind::GitLab, Kind::GitHub] {
+    for kind in [
+        Kind::Gitea,
+        Kind::GitLab,
+        Kind::GitHub,
+        Kind::BitbucketServer,
+    ] {
         let api = Api::new(kind.api(address), address, None)?;
         match api.ask(kind.probe()) {
             Ok(answer) if (300..400).contains(&answer.status) => {
@@ -243,7 +263,14 @@ mod tests {
         // They are in the files of people: they stay as they are.
         assert_eq!(
             Kind::ALL.map(Kind::id),
-            ["github", "gitlab", "gitea", "bitbucket", "azure"]
+            [
+                "github",
+                "gitlab",
+                "gitea",
+                "bitbucket",
+                "azure",
+                "bitbucket-server"
+            ]
         );
     }
 
@@ -279,6 +306,16 @@ mod tests {
                 Kind::Azure,
                 "https://example.com/tfs/DefaultCollection",
                 "https://example.com/tfs/DefaultCollection/_apis",
+            ),
+            (
+                Kind::BitbucketServer,
+                "bitbucket.example.com:7990",
+                "https://bitbucket.example.com:7990/rest/api/latest",
+            ),
+            (
+                Kind::BitbucketServer,
+                "https://git.example.com/bitbucket",
+                "https://git.example.com/bitbucket/rest/api/latest",
             ),
         ] {
             assert_eq!(api(kind, typed), expected);

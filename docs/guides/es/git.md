@@ -35,29 +35,40 @@ Un clic en la rama de la barra de estado lista las ramas; escribe un nombre nuev
 
 *Archivo › Abrir un proyecto en línea…* abre un proyecto de dos maneras:
 
-- **En la lista de los tuyos**: *Elegir entre mis proyectos…*, en GitHub, GitLab, Gitea o Forgejo, incluidos los servidores de empresa. Conectas tu cuenta una vez: VYRON abre la página del sitio donde crear un token, dice qué permisos elegir, y pegas el token. Tus proyectos aparecen; escribe para buscar, `↑` `↓` e `Intro` para elegir.
+- **En la lista de los tuyos**: *Elegir entre mis proyectos…*, en GitHub, GitLab, Gitea, Forgejo, Bitbucket o Azure DevOps, incluidos los servidores de empresa. Conectas tu cuenta una vez: VYRON abre la página del sitio donde crear un token, dice qué permisos elegir, y pegas el token. Tus proyectos aparecen; escribe para buscar, `↑` `↓` e `Intro` para elegir.
 - **Por su dirección**, en cualquier servidor Git.
 
 Elige una rama: el proyecto se abre como una carpeta.
 
-- **Lo que hay en tu ordenador**: una copia ligera, sin el historial, que VYRON guarda por ti. No tienes nada que clonar ni que mantener al día. Tu código se ejecuta aquí, no en el servidor.
+- **Lo que hay en tu ordenador**: una copia ligera, sin el historial, que VYRON guarda por ti. No tienes nada que clonar. No se actualiza sola: lo pides cuando quieras. Tu código se ejecuta aquí, no en el servidor.
 - **Lo que no está publicado solo existe aquí.** Guardar escribe en este ordenador. El título de la ventana dice cuántos archivos no están publicados.
 - **Publicar**: *Archivo › Publicar…*. Marca los archivos, lee las diferencias, di qué has cambiado, elige una rama nueva o la del proyecto. VYRON muestra lo que va a salir, y señala las contraseñas y los archivos privados. Después abre en tu navegador la página donde proponer la rama.
 - **No se sobrescribe nada**: si alguien cambió la rama mientras tanto, VYRON se detiene y te deja elegir: traer esos cambios, o publicar en una rama nueva.
 - **Traer lo que cambió en línea**: el botón está en la vista de Git (o *Git: integrar (pull)*). Primero se guarda aparte una copia de tu trabajo y luego se une con el de los demás. Si no encajan, VYRON muestra los archivos por resolver: te quedas con tu versión, con la versión en línea, o abres el archivo. *Dejar mi trabajo como antes* lo deshace todo, hasta la próxima publicación. Si la rama se ha reescrito en línea, VYRON te lo pregunta antes de cambiar nada.
 - **Modo restringido**: mientras no confíes en el proyecto, nada de lo que contiene se ejecuta.
-- **Ordenar tus proyectos**: *Archivo › Mis proyectos en línea…* muestra los que están en este ordenador y el espacio que ocupan. Los abres, los actualizas o los quitas de aquí; quitar un proyecto no cambia nada en línea. VYRON se niega si tiene trabajo sin publicar, incluido un documento sin guardar. Si tiene archivos que Git ignora, o tags y notas creados aquí, VYRON te enseña la lista y luego mueve el proyecto a la Papelera: el espacio se libera cuando la vacías. Para recuperarlo, restáuralo y reinicia VYRON.
+- **Ordenar tus proyectos**: *Archivo › Mis proyectos en línea…* muestra los que están en este ordenador, el espacio que ocupan y cuáles tienen trabajo sin publicar. Los abres, los actualizas o los quitas de aquí.
+  - *Actualizar* trae la última versión. Si VYRON necesita que decidas, no cambia nada y propone *Abrir y actualizar*.
+  - *Quitar…* no cambia nada en línea. VYRON se niega si el proyecto tiene trabajo sin publicar, incluido un documento sin guardar. No ve el texto sin guardar en otros programas: ciérralos antes. Si tiene archivos que Git ignora, o tags y notas creados aquí, VYRON te enseña la lista y luego mueve el proyecto a la Papelera: el espacio se libera cuando la vacías. Para recuperarlo, restáuralo y reinicia VYRON.
 - **Tener el historial**: en la misma ventana, *Traer todo el historial* descarga todos los commits anteriores de la rama. Hotspots, Knowledge Map, Secret History, el historial del repositorio y el autor de cada línea funcionan entonces en este proyecto, una vez que confías en él. En un proyecto antiguo puede tardar; puedes pararlo.
 
-Para abrir un proyecto por su dirección, VYRON usa lo que Git ya usa, o un token de acceso; para la lista de tus proyectos hace falta un token. Es el mismo para todo un sitio: sirve para listar, abrir y publicar. Un token va al llavero de tu ordenador, o solo se guarda hasta que se cierra VYRON; nunca en un archivo. Dale estos permisos, y ninguno más:
+Para abrir un proyecto por su dirección, VYRON usa lo que Git ya usa, o un token de acceso; para la lista de tus proyectos hace falta un token. Es el mismo para todo un sitio (en Azure DevOps, para una organización): sirve para listar, abrir y publicar. Un token va al llavero de tu ordenador, o solo se guarda hasta que se cierra VYRON; nunca en un archivo. Dale estos permisos, y ninguno más:
 
 | Servidor | Permisos del token |
 | --- | --- |
 | GitHub | *Fine-grained token*, los proyectos que VYRON puede ver, *Contents* en lectura y escritura; *Metadata* en lectura viene con él (*Workflows* también para cambiar los archivos de GitHub Actions) |
 | GitLab | `read_api` y `write_repository` (`read_api` y `read_repository` para solo leer); `write_repository` solo abre un proyecto por su dirección, pero no permite ver la lista |
 | Gitea, Forgejo | `read:user` y `write:repository` (`read:user` y `read:repository` para solo leer) |
+| Bitbucket (bitbucket.org) | un token de API *with scopes*, para la aplicación Bitbucket: `read:user:bitbucket`, `read:workspace:bitbucket`, `read:repository:bitbucket` y `write:repository:bitbucket` (sin el último para solo leer). Una contraseña de aplicación no sirve |
+| Bitbucket Data Center | *HTTP access token* de tu cuenta: *Project read* y *Repository write* (*Project read* y *Repository read* para solo leer) |
+| Azure DevOps | *Personal access token*, para una sola organización: *Code: Read & write* (*Code: Read* para solo leer) |
+| Azure DevOps Server | el mismo permiso, con un token creado en ese servidor |
 
-*Cuentas…*, en la misma ventana, muestra los sitios conectados y los olvida: VYRON borra entonces el token de este ordenador. Sigue existiendo en el sitio; un enlace lleva a la página donde borrarlo. En el llavero del sistema, un token está a nombre de `VYRON`, con `git:` seguido de la dirección del sitio, por ejemplo `git:https://git.ejemplo.es`.
+- **Bitbucket**: en bitbucket.org, la lista solo tiene los proyectos de tus espacios de trabajo. Si te invitaron a un proyecto de otro espacio, ábrelo por su dirección.
+- **Azure DevOps**: un token solo sirve para una organización. Da la dirección con su nombre, por ejemplo `https://dev.azure.com/mi-organizacion`; para otra organización hace falta otro token. En el servidor de una empresa, da la dirección de la colección, por ejemplo `https://servidor.ejemplo.es/tfs/DefaultCollection`. Si tu organización prohíbe los tokens, abre el proyecto por su dirección, con *Mi conexión habitual de Git*.
+
+**Lo que aún no se ha probado**: se han abierto proyectos públicos reales de GitHub, GitLab y Gitea. Lo demás solo se ha probado en servidores de imitación: conectar una cuenta, publicar, traer lo que otros han cambiado y traer todo el historial, en todos estos sitios; e incluso abrir un proyecto, en Forgejo, Bitbucket, Azure DevOps y los servidores de empresa.
+
+*Cuentas…*, en la ventana *Abrir un proyecto en línea*, muestra los sitios conectados y los olvida: VYRON borra entonces el token de este ordenador. Sigue existiendo en el sitio; un enlace lleva a la página donde borrarlo. En el llavero del sistema, un token está a nombre de `VYRON`, con `git:` seguido de la dirección del sitio, por ejemplo `git:https://git.ejemplo.es` (en Azure DevOps, con la organización: `git:https://dev.azure.com/mi-organizacion`).
 
 Lo que VYRON aún no hace: traer las versiones (tags), que Changelog Writer necesita, y descargar los archivos grandes de Git LFS y los submódulos. Se necesita Git 2.31 o posterior.
 

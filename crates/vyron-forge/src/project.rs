@@ -81,9 +81,11 @@ pub struct Project {
 /// Where a list goes on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cursor {
-    /// Which list, for a site that has several; else the only one.
+    /// Which list, for a site that has several; else the only one. Where the
+    /// projects are counted, how many pages were read.
     pub(crate) part: u32,
-    /// The page of it: the first is 1.
+    /// The page of it: the first is 1. Where the projects are counted and
+    /// not the pages, the first project of the page, from 1 too.
     pub(crate) at: u32,
 }
 
@@ -187,6 +189,22 @@ impl Cursor {
         (self.at < MAX_PAGE).then_some(Cursor {
             at: self.at + 1,
             ..self
+        })
+    }
+
+    /// How many entries come before this page, where they are counted.
+    pub(crate) fn start(self) -> u32 {
+        self.at.saturating_sub(1)
+    }
+
+    /// The page that starts after so many entries, where they are counted;
+    /// none when it is not further than this one, or after the last page
+    /// asked for.
+    pub(crate) fn starting(self, start: u32) -> Option<Cursor> {
+        let further = start > self.start() && self.part + 1 < MAX_PAGE;
+        further.then_some(Cursor {
+            part: self.part + 1,
+            at: start.saturating_add(1),
         })
     }
 
@@ -540,6 +558,22 @@ mod tests {
             at: MAX_PAGE,
         };
         assert_eq!(last.following(), None);
+    }
+
+    #[test]
+    fn a_counted_list_ends_somewhere() {
+        assert_eq!(Cursor::START.start(), 0);
+        let second = Cursor::START.starting(25).unwrap();
+        assert_eq!((second.part, second.start()), (1, 25));
+        // One that stays where it is, or goes back.
+        for start in [0, 7, 25] {
+            assert_eq!(second.starting(start), None);
+        }
+        let last = Cursor {
+            part: MAX_PAGE - 1,
+            at: 1,
+        };
+        assert_eq!(last.starting(9), None);
     }
 
     #[test]

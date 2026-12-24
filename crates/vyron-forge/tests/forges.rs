@@ -4,9 +4,9 @@ mod fake;
 
 use fake::{
     Entry, Reply, Server, all_at_once, api, before, blames_the_token, dated, endless, goes_on,
-    has_names, in_order, lacks_a_right, list, list_body, next, nora, nothing_there, path_of,
-    places, says_archived, says_internal, says_rights, secret, sent, tells_itself, to_know_who,
-    working,
+    has_names, in_order, lacks_a_right, list, list_body, names_the_branch, next, nora,
+    nothing_there, page_asked, path_of, places, says_archived, says_internal, says_rights, secret,
+    sent, tells_itself, to_know_who, working,
 };
 use std::io::{Read, Write};
 use std::time::Duration;
@@ -91,6 +91,8 @@ fn the_projects_come_most_recent_first_page_by_page() {
             Kind::Bitbucket => (("sort", "-updated_on"), ("pagelen", "100")),
             // It has no order to ask for: nothing else is asked.
             Kind::Azure => (("api-version", "5.0"), ("api-version", "5.0")),
+            // Nor has this one, that leaves out those that are archived.
+            Kind::BitbucketServer => (("archived", "ALL"), ("limit", "100")),
         };
         for (name, value) in [sort, order] {
             assert_eq!(asked.value(name).as_deref(), Some(value), "{kind:?}");
@@ -100,6 +102,9 @@ fn the_projects_come_most_recent_first_page_by_page() {
             Kind::GitHub | Kind::Bitbucket | Kind::Azure => {}
             Kind::GitLab => assert_eq!(asked.value("membership").as_deref(), Some("true")),
             Kind::Gitea => assert_eq!(asked.value("uid").as_deref(), Some("42")),
+            // All that the account can read: asked with a permission, the
+            // server leaves out those that are only public.
+            Kind::BitbucketServer => assert_eq!(asked.value("permission"), None),
         }
     }
 }
@@ -269,7 +274,8 @@ fn unusual_names_and_every_visibility_are_kept() {
         };
         assert_eq!(deep.name, name);
         assert_eq!(deep.visibility, Visibility::Private);
-        assert_eq!(deep.branch.as_deref(), Some("main"));
+        let main = names_the_branch(kind).then_some("main");
+        assert_eq!(deep.branch.as_deref(), main);
         assert_eq!(deep.updated, dated(kind).then_some(1_796_112_000));
         // Never said more open than it is.
         let members = if says_internal(kind) {
@@ -331,6 +337,7 @@ fn a_missing_right_is_named() {
             Kind::Gitea => "read:repository",
             Kind::Bitbucket => "read:repository:bitbucket",
             Kind::Azure => "Code: Read",
+            Kind::BitbucketServer => "Repository read",
         });
         assert_eq!(fault, Fault::MissingRight { needs }, "{kind:?}");
     }
@@ -704,6 +711,10 @@ fn an_unknown_server_tells_its_kind_without_a_token() {
                 (Kind::Gitea, "/version") => {
                     Reply::new(200, r#"{"version":"15.0.0+gitea-1.22.0"}"#)
                 }
+                (Kind::BitbucketServer, "/application-properties") => Reply::new(
+                    200,
+                    r#"{"version":"9.4.2","buildNumber":"9004002","displayName":"Our code"}"#,
+                ),
                 _ => Reply::new(404, "<html>Not found</html>"),
             }
         })
@@ -733,7 +744,7 @@ fn an_unknown_server_tells_its_kind_without_a_token() {
             to: Some(other.origin.clone())
         })
     );
-    assert!(other.seen().len() == 3, "asked only for itself");
+    assert!(other.seen().len() == 4, "asked only for itself");
 }
 
 #[test]
@@ -827,7 +838,7 @@ fn a_search_says_why_it_stopped() {
             let away = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
             let is_away = away.clone();
             let server = Server::new(move |asked| {
-                let third = asked.value("page").as_deref() == Some("3");
+                let third = page_asked(kind, asked, 1) == Some(3);
                 if third && is_away.load(std::sync::atomic::Ordering::SeqCst) {
                     Reply::new(status, r#"{"message":"No"}"#).with("Retry-After", "90")
                 } else {
@@ -849,7 +860,7 @@ fn a_search_says_why_it_stopped() {
             away.store(false, std::sync::atomic::Ordering::SeqCst);
             let before = server.seen().len();
             let page = forge.projects("ma", page.next, &|| true).unwrap();
-            assert_eq!(server.seen()[before].value("page").as_deref(), Some("3"));
+            assert_eq!(page_asked(kind, &server.seen()[before], 1), Some(3));
             assert_eq!(paths(&page.projects), ["team/maps"]);
             assert_eq!((page.next, page.stopped), (None, None));
         }
@@ -871,6 +882,10 @@ fn a_page_of_a_project_leads_to_its_server() {
                         Reply::new(401, r#"{"message":"401 Unauthorized"}"#)
                     }
                     (Kind::Gitea, Some("/version")) => Reply::new(200, r#"{"version":"1.26.0"}"#),
+                    (Kind::BitbucketServer, Some("/application-properties")) => Reply::new(
+                        200,
+                        r#"{"version":"9.4.2","buildNumber":"9004002","displayName":"Bitbucket"}"#,
+                    ),
                     // The page of a project for its members alone.
                     _ if asked.path.starts_with("/gitlab/nora") => {
                         Reply::new(302, "").with("Location", "https://login.example.com/")
@@ -889,14 +904,14 @@ fn a_page_of_a_project_leads_to_its_server() {
     let other = Server::new(|_| Reply::new(200, "<html>Welcome</html>"));
     let page = Address::parse(&format!("{}/nora/app", other.origin)).unwrap();
     assert_eq!(locate(&page), Ok(None));
-    assert_eq!(other.seen().len(), 9);
+    assert_eq!(other.seen().len(), 12);
     // Elsewhere, and nothing here.
     let to = other.origin.clone();
     let moved = Server::new(move |_| Reply::new(301, "").with("Location", format!("{to}/")));
     let page = Address::parse(&format!("{}/nora", moved.origin)).unwrap();
     let to = Some(other.origin.clone());
     assert_eq!(locate(&page), Err(Fault::Moved { to }));
-    assert_eq!(other.seen().len(), 9, "asked only for itself");
+    assert_eq!(other.seen().len(), 12, "asked only for itself");
 }
 
 #[test]

@@ -176,11 +176,17 @@ pub fn forge_text(
         // that lacks the right.
         F::BadToken => match kind {
             Some(kind @ forge::Kind::Azure) => fill(t.ac_f_token_azure, &[&host, &needs(kind)]),
+            Some(kind @ forge::Kind::BitbucketServer) => {
+                fill(t.ac_f_token_server, &[&host, &needs(kind)])
+            }
             _ => fill(t.ac_f_token, &[&host]),
         },
         F::MissingRight { needs: Some(right) } => fill(t.ac_f_right, &[right]),
         F::MissingRight { needs: None } => t.ac_f_right_unsaid.to_owned(),
-        F::KeptOut => fill(t.ac_f_kept_out, &[&host]),
+        F::KeptOut => match kind {
+            Some(forge::Kind::BitbucketServer) => fill(t.ac_f_kept_out_server, &[&host]),
+            _ => fill(t.ac_f_kept_out, &[&host]),
+        },
         F::TooMany { wait } => fill(t.ac_f_too_many, &[&host, &wait_text(*wait)]),
         F::NotFound => match kind {
             Some(forge::Kind::Azure) => fill(t.ac_f_no_org, &[&host]),
@@ -223,6 +229,7 @@ pub fn git_kind(kind: forge::Kind) -> Kind {
         forge::Kind::Gitea => Kind::Gitea,
         forge::Kind::Bitbucket => Kind::Bitbucket,
         forge::Kind::Azure => Kind::Azure,
+        forge::Kind::BitbucketServer => Kind::BitbucketServer,
     }
 }
 
@@ -234,7 +241,8 @@ pub fn forge_kind(kind: Kind) -> Option<forge::Kind> {
         Kind::Gitea => Some(forge::Kind::Gitea),
         Kind::Bitbucket => Some(forge::Kind::Bitbucket),
         Kind::Azure => Some(forge::Kind::Azure),
-        Kind::BitbucketServer | Kind::Other => None,
+        Kind::BitbucketServer => Some(forge::Kind::BitbucketServer),
+        Kind::Other => None,
     }
 }
 
@@ -353,7 +361,8 @@ pub fn kind_name(kind: Kind, t: &'static Strings) -> &'static str {
         Kind::GitHub => "GitHub",
         Kind::GitLab => "GitLab",
         Kind::Gitea => t.ol_gitea,
-        Kind::Bitbucket | Kind::BitbucketServer => "Bitbucket",
+        Kind::Bitbucket => "Bitbucket",
+        Kind::BitbucketServer => "Bitbucket Data Center",
         Kind::Azure => "Azure DevOps",
         Kind::Other => t.ol_server_other,
     }
@@ -371,6 +380,7 @@ pub fn rights(kind: Kind, t: &'static Strings) -> String {
         forge::Kind::Gitea => t.ac_rights_gitea,
         forge::Kind::Bitbucket => t.ac_rights_bitbucket,
         forge::Kind::Azure => t.ac_rights_azure,
+        forge::Kind::BitbucketServer => t.ac_rights_bitbucket_server,
     };
     fill(text, &[&needs(kind)])
 }
@@ -541,6 +551,27 @@ mod tests {
     }
 
     #[test]
+    fn what_a_server_of_bitbucket_refuses_is_told_in_full() {
+        let host = "git.example.com/bitbucket";
+        let server = Some(forge::Kind::BitbucketServer);
+        for locale in Locale::ALL {
+            let t = locale.strings();
+            let says = |fault: forge::Fault| forge_text(&fault, host, server, t);
+            // It refuses in the same way a token that lacks the right.
+            let token = says(forge::Fault::BadToken);
+            assert!(token.contains("Project read, Repository write"), "{token}");
+            // It has no workspace, and no other token would help.
+            let out = says(forge::Fault::KeptOut);
+            assert_eq!(out, fill(t.ac_f_kept_out_server, &[&host]));
+            for text in [token, out] {
+                assert!(text.contains(host) && !text.contains("{}"), "{text}");
+            }
+            // The notice names the software of the server.
+            assert_eq!(t.ac_untried_server.matches("{}").count(), 1);
+        }
+    }
+
+    #[test]
     fn a_page_in_place_of_a_project_offers_another_way_to_sign_in() {
         let trouble = Trouble::Fault(Fault::Page);
         assert!(trouble.is_sign_in());
@@ -633,6 +664,26 @@ mod tests {
             (3_601_000, "2 h"),
         ] {
             assert_eq!(wait_text(Duration::from_millis(millis)), said);
+        }
+    }
+
+    /// The window, the first screen and the guide name every host VYRON lists.
+    #[test]
+    fn every_host_is_named_before_an_address_is_asked() {
+        for locale in Locale::ALL {
+            let t = locale.strings();
+            for text in [t.ol_intro, t.ol_welcome, t.ol_guide, t.ac_guide] {
+                for host in [
+                    "GitHub",
+                    "GitLab",
+                    "Gitea",
+                    "Forgejo",
+                    "Bitbucket",
+                    "Azure DevOps",
+                ] {
+                    assert!(text.contains(host), "{host}: {text}");
+                }
+            }
         }
     }
 

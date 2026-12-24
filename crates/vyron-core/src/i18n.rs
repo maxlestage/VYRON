@@ -7558,6 +7558,8 @@ pub struct Strings {
     pub ac_rights_bitbucket: &'static str,
     /// Accounts of online projects: The same on Azure DevOps: its right.
     pub ac_rights_azure: &'static str,
+    /// Accounts of online projects: The same on Bitbucket Data Center: its rights.
+    pub ac_rights_bitbucket_server: &'static str,
     /// Accounts of online projects: Opens the list of the projects of the person.
     pub ac_choose: &'static str,
     /// Accounts of online projects: What it is for.
@@ -7616,8 +7618,12 @@ pub struct Strings {
     pub ac_step_bitbucket: &'static str,
     /// Accounts of online projects: What else the page of Azure DevOps asks, and what to do where tokens are forbidden.
     pub ac_step_azure: &'static str,
+    /// Accounts of online projects: Where to go from the page of the account of Bitbucket Data Center.
+    pub ac_step_bitbucket_server: &'static str,
     /// Accounts of online projects: No real account was tried on this site yet.
     pub ac_untried: &'static str,
+    /// Accounts of online projects: The same, for a server that is not a public site: its software.
+    pub ac_untried_server: &'static str,
     /// Accounts of online projects: The end date of a token.
     pub ac_step_date: &'static str,
     /// Accounts of online projects: Third step.
@@ -7664,6 +7670,8 @@ pub struct Strings {
     pub ac_order_workspace: &'static str,
     /// Accounts of online projects: Under a list of Azure DevOps: the order it is in, and why.
     pub ac_order_name: &'static str,
+    /// Accounts of online projects: Under a list in the order of the server, that says no date.
+    pub ac_order_server: &'static str,
     /// Accounts of online projects: A mark: a private project.
     pub ac_private: &'static str,
     /// Accounts of online projects: A mark: a project for the members of the site.
@@ -7714,6 +7722,8 @@ pub struct Strings {
     pub ac_f_token: &'static str,
     /// Accounts of online projects: The same on Azure DevOps, that gives no reason: the organization, and the right.
     pub ac_f_token_azure: &'static str,
+    /// Accounts of online projects: The same on Bitbucket Data Center, that says it of a token without the right too: the site, the rights.
+    pub ac_f_token_server: &'static str,
     /// Accounts of online projects: The token lacks a right: its name.
     pub ac_f_right: &'static str,
     /// Accounts of online projects: The token lacks a right that is not named.
@@ -7744,6 +7754,8 @@ pub struct Strings {
     pub ac_f_unreadable: &'static str,
     /// Accounts of online projects: No workspace takes this token: the site.
     pub ac_f_kept_out: &'static str,
+    /// Accounts of online projects: The same on a server of a company: the account may not use it any more. The site.
+    pub ac_f_kept_out_server: &'static str,
     /// Accounts of online projects: Something in front of it refuses: the site.
     pub ac_f_wall: &'static str,
     /// Accounts of online projects: It answers with an error: the site, the number.

@@ -35,29 +35,40 @@ A click on the branch in the status bar lists the branches; type a new name to m
 
 *File › Open an Online Project…* opens a project in two ways:
 
-- **From the list of yours**: *Choose from my projects…*, on GitHub, GitLab, Gitea or Forgejo, company servers included. You connect your account once: VYRON opens the page of the site where a token is created, says which rights to choose, and you paste the token. Your projects are listed; type to search, `↑` `↓` and `Enter` to choose.
+- **From the list of yours**: *Choose from my projects…*, on GitHub, GitLab, Gitea, Forgejo, Bitbucket or Azure DevOps, company servers included. You connect your account once: VYRON opens the page of the site where a token is created, says which rights to choose, and you paste the token. Your projects are listed; type to search, `↑` `↓` and `Enter` to choose.
 - **By its address**, on any Git server.
 
 Choose a branch: the project opens like a folder.
 
-- **What is on your computer**: a light copy, without the history, that VYRON looks after. You have nothing to clone nor to keep up to date. Your code runs here, not on the server.
+- **What is on your computer**: a light copy, without the history, that VYRON looks after. You have nothing to clone. It does not update by itself: you ask for it when you want. Your code runs here, not on the server.
 - **What is not published exists only here.** Saving writes on this computer. The title of the window says how many files are not published.
 - **Publish**: *File › Publish…*. Tick the files, read the differences, say what you changed, choose a new branch or that of the project. VYRON shows what will leave, and points out passwords and private files. It then opens in your browser the page where the branch is proposed.
 - **Nothing is overwritten**: if someone changed the branch meanwhile, VYRON stops and lets you choose: bring these changes in, or publish on a new branch.
 - **Bring in what changed online**: the button is in the Git view (or *Git: Pull*). Your work is copied aside first, then put together with that of the others. If the two do not go together, VYRON shows the files to settle: you keep your version, the online one, or you open the file. *Put my work back as it was* undoes it all, until the next publication. If the branch was rewritten online, VYRON asks you before it changes anything.
 - **Restricted mode**: until you trust the project, nothing it holds runs.
-- **Tidy your projects**: *File › My Online Projects…* shows those kept on this computer, and the space they take. You open them, update them or remove them from here; removing a project changes nothing online. VYRON refuses if it has work that is not published, a document not saved yet included. If it has files that Git ignores, or tags and notes made here, VYRON shows you the list, then moves the project to the Trash: the space is freed when you empty it. To have it back, restore it, then start VYRON again.
+- **Tidy your projects**: *File › My Online Projects…* shows those kept on this computer, the space they take, and which ones have work that is not published. You open them, update them or remove them from here.
+  - *Update* brings the latest version. If VYRON needs you to decide, it changes nothing and offers *Open and update*.
+  - *Remove…* changes nothing online. VYRON refuses if the project has work that is not published, a document not saved yet included. It does not see text not saved in other programs: close them first. If it has files that Git ignores, or tags and notes made here, VYRON shows you the list, then moves the project to the Trash: the space is freed when you empty it. To have it back, restore it, then start VYRON again.
 - **Have the history**: in the same window, *Get the whole history* downloads all the past commits of the branch. Hotspots, Knowledge Map, Secret History, the repository history and the author of each line then work in this project, once you trust it. For an old project it can take long; you can stop it.
 
-To open a project by its address, VYRON uses what Git already uses, or an access token; the list of your projects takes a token. It is the same one for a whole site: it lists, opens and publishes. A token goes to the keychain of your computer, or is kept only until VYRON closes; never in a file. Give it these rights, and no more:
+To open a project by its address, VYRON uses what Git already uses, or an access token; the list of your projects takes a token. It is the same one for a whole site (on Azure DevOps, for one organization): it lists, opens and publishes. A token goes to the keychain of your computer, or is kept only until VYRON closes; never in a file. Give it these rights, and no more:
 
 | Server | Rights of the token |
 | --- | --- |
 | GitHub | *Fine-grained token*, the projects VYRON may see, *Contents* in read and write; *Metadata* in read comes with it (*Workflows* too, to change the files of GitHub Actions) |
 | GitLab | `read_api` and `write_repository` (`read_api` and `read_repository` to read only); `write_repository` alone opens a project by its address, but does not allow seeing the list |
 | Gitea, Forgejo | `read:user` and `write:repository` (`read:user` and `read:repository` to read only) |
+| Bitbucket (bitbucket.org) | an API token *with scopes*, for the app Bitbucket: `read:user:bitbucket`, `read:workspace:bitbucket`, `read:repository:bitbucket` and `write:repository:bitbucket` (without the last one to read only). An app password does not work |
+| Bitbucket Data Center | *HTTP access token* of your account: *Project read* and *Repository write* (*Project read* and *Repository read* to read only) |
+| Azure DevOps | *Personal access token*, for one organization only: *Code: Read & write* (*Code: Read* to read only) |
+| Azure DevOps Server | the same right, with a token created on that server |
 
-*Accounts…*, in the same window, shows the sites connected and forgets them: VYRON then erases the token from this computer. It still exists on the site; a link leads to the page where it is deleted. In the keychain of the system, a token is under the name `VYRON`, with `git:` and the address of the site, for example `git:https://git.example.com`.
+- **Bitbucket**: on bitbucket.org, the list only has the projects of your workspaces. If you were invited to a project of another workspace, open it by its address.
+- **Azure DevOps**: a token is for one organization only. Give the address with its name, for example `https://dev.azure.com/my-organization`; another organization takes another token. On a company server, give the address of the collection, for example `https://server.example.com/tfs/DefaultCollection`. If your organization forbids tokens, open the project by its address, with *My own Git sign-in*.
+
+**What is not tried yet**: real public projects of GitHub, GitLab and Gitea have been opened. The rest was only tried on imitation servers: connecting an account, publishing, bringing in what others changed and getting the whole history, on all these sites; and even opening a project, on Forgejo, Bitbucket, Azure DevOps and the servers of companies.
+
+*Accounts…*, in the window *Open an Online Project*, shows the sites connected and forgets them: VYRON then erases the token from this computer. It still exists on the site; a link leads to the page where it is deleted. In the keychain of the system, a token is under the name `VYRON`, with `git:` and the address of the site, for example `git:https://git.example.com` (on Azure DevOps, with the organization: `git:https://dev.azure.com/my-organization`).
 
 What VYRON does not do yet: bring the versions (tags), which Changelog Writer needs, and download the large files of Git LFS and the submodules. Git 2.31 or later is needed.
 

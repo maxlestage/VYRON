@@ -376,6 +376,16 @@ test "the guide finds an action by its name or by its keys"
   assert_eq(guide.update(e guide.Rubrique(1)).rubrique 1)
 end
 
+test "the online projects are told with their hosts and what is not tried, in three languages"
+  for [chemin liste essai ouvrir] in [["/tools" "vous les mettez à jour ou les retirez sans perdre votre travail" "pas encore été essayés avec un vrai compte" "ni ouvrir un projet sur les vrais sites de Forgejo, Bitbucket et Azure DevOps"] ["/en/tools" "you update or remove them without losing your work" "have not been tried yet with a real account" "nor opening a project on the real sites of Forgejo, Bitbucket and Azure DevOps"] ["/es/tools" "los actualizas o los quitas sin perder tu trabajo" "aún no se han probado con una cuenta real" "ni abrir un proyecto en los sitios reales de Forgejo, Bitbucket y Azure DevOps"]] do
+    page = client.get(chemin).body
+    assert(page.contains("(GitHub, GitLab, Gitea, Forgejo, Bitbucket, Azure DevOps)") "the hosts on {chemin}")
+    assert(page.contains(liste) "the list of those kept on {chemin}")
+    assert(page.contains(essai) "what is not tried on {chemin}")
+    assert(page.contains(ouvrir) "what was never opened on {chemin}")
+  end
+end
+
 test "Git in the margin can be tried on the tools, in three languages"
   page = client.get("/tools").body
   assert(page.contains("data-component=\"marge\"") "the island of the margin")

@@ -44,3 +44,5 @@ https://bitbucket.org/nora/app https://bitbucket.org
 https://git.example.com:3000/nora/app https://git.example.com:3000
 https://Git.Example.com/tools/nora/app https://git.example.com
 https://bitbucket.example.com/scm/KEY/app https://bitbucket.example.com
+https://git.example.com/bitbucket/scm/~nora/app.git https://git.example.com
+https://git.example.com/bitbucket/projects/KEY/repos/app/browse https://git.example.com

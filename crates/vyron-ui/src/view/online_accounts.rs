@@ -152,10 +152,6 @@ pub(super) fn bottom(
                     let waits = a.wait_left(place.address.account(), wb.now).is_some();
                     (t.ac_use_token, Act::UseToken, !waits)
                 }
-                None if a.unlisted => {
-                    left.retain(|(text, _)| *text != t.ac_by_address);
-                    (t.ac_by_address, Act::ByAddress, true)
-                }
                 None => (t.ac_next, Act::Next, !a.site.trim().is_empty()),
             });
         }
@@ -312,7 +308,6 @@ fn site(
         a.stop();
         a.trouble = None;
         a.place = None;
-        a.unlisted = false;
     }
     if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && !a.site.trim().is_empty() {
         field.request_focus();
@@ -331,17 +326,6 @@ fn site(
     });
     ui.add_space(6.0);
     explain(ui, t.ac_site_help, colors);
-    if a.unlisted {
-        ui.add_space(10.0);
-        notice(
-            ui,
-            icons::INFO,
-            colors.info,
-            t.ac_not_listed,
-            colors,
-            |_| {},
-        );
-    }
     let mut wait = None;
     if let Some(place) = &a.place {
         wait = a.wait_left(place.address.account(), now);
@@ -386,7 +370,10 @@ fn kind(
     let kinds = forge::Kind::ALL.into_iter().filter(|k| !k.is_one_site());
     let names = kinds.map(|kind| {
         let name = match kind {
-            forge::Kind::GitHub | forge::Kind::GitLab | forge::Kind::Bitbucket => kind.name(),
+            forge::Kind::GitHub
+            | forge::Kind::GitLab
+            | forge::Kind::Bitbucket
+            | forge::Kind::BitbucketServer => kind.name(),
             forge::Kind::Gitea => t.ol_gitea,
             // The one of the cloud is known by its name.
             forge::Kind::Azure => "Azure DevOps Server",
@@ -492,11 +479,21 @@ fn token(
     } else {
         explain(ui, t.ac_token_what, colors);
     }
-    // No account of the real site was tried yet: only the server of the tests.
-    if matches!(kind, forge::Kind::Bitbucket | forge::Kind::Azure) {
-        ui.add_space(8.0);
-        notice(ui, icons::INFO, colors.info, t.ac_untried, colors, |_| {});
-    }
+    // No real account was tried yet, on any site: only the servers of the
+    // tests. A site leaves this notice once a trial of it is written in the
+    // journal of the roadmap.
+    let public = kind.is_one_site() || forge::Kind::known(&place.address).is_some();
+    let untried = if public {
+        t.ac_untried.to_owned()
+    } else {
+        let software = match kind {
+            forge::Kind::Gitea => t.ol_gitea,
+            _ => kind.name(),
+        };
+        fill(t.ac_untried_server, &[&software])
+    };
+    ui.add_space(8.0);
+    notice(ui, icons::INFO, colors.info, &untried, colors, |_| {});
 
     let page = forge::token_page(kind, &place.address, PURPOSE);
     ui.add_space(12.0);
@@ -515,6 +512,7 @@ fn token(
         match kind {
             forge::Kind::Bitbucket => explain(ui, t.ac_step_bitbucket, colors),
             forge::Kind::Azure => explain(ui, t.ac_step_azure, colors),
+            forge::Kind::BitbucketServer => explain(ui, t.ac_step_bitbucket_server, colors),
             _ => {}
         }
     });
@@ -901,6 +899,7 @@ fn projects(
         match account.kind {
             forge::Kind::Bitbucket => said.push(t.ac_order_workspace),
             forge::Kind::Azure if count > 0 => said.push(t.ac_order_name),
+            forge::Kind::BitbucketServer if count > 0 => said.push(t.ac_order_server),
             _ => {}
         }
         if let Some(rights) = rights {
