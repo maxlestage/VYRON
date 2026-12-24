@@ -59,6 +59,14 @@ impl Kind {
         self == Kind::Gdb && capabilities["supportsCancelRequest"] == true
     }
 
+    /// Whether the errors to stop at must be asked while the program is
+    /// stopped. LLDB takes them while it runs, but can lock itself for good
+    /// when the program throws one at that moment: it answers nothing more,
+    /// not even a pause. GDB refuses, and is asked again once stopped.
+    pub fn takes_errors_stopped(self) -> bool {
+        self == Kind::Lldb
+    }
+
     /// The context of what is typed in the console: an expression to
     /// evaluate (GDB would read its own commands in `repl`).
     pub fn console_context(self) -> &'static str {

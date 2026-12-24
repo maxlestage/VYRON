@@ -144,9 +144,16 @@ fn open_again(dir: &Path) -> Copy {
 
 /// The time it takes to start a computer again: its locks are old.
 fn long_after(dir: &Path) {
-    let mut folders = vec![dir.join("vyron-git")];
+    let top = dir.join("vyron-git");
+    let mut folders = vec![top.clone()];
     while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(folder).unwrap() {
+        let entries = match std::fs::read_dir(&folder) {
+            // On Windows the Git it ran goes on after it, and takes away its
+            // own folders of the moment.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && folder != top => continue,
+            entries => entries.unwrap(),
+        };
+        for entry in entries {
             let entry = entry.unwrap();
             if entry.file_type().unwrap().is_dir() {
                 folders.push(entry.path());

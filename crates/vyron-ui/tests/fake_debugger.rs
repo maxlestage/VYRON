@@ -236,6 +236,53 @@ fn what_is_asked_while_the_program_runs_is_told_to_gdb() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Asked while the program starts, when GDB hears nothing and has not said
+/// yet that it runs: it is told once that is known.
+fn what_is_asked_while_the_program_starts_is_told_to_gdb() {
+    let within = Duration::from_secs(5);
+    let (dir, mut h) = project_with(Kind::Gdb, "main.cpp", "gdb-runs-late", within);
+    h.state_mut().run(CommandId::StartDebugging);
+    until(&mut h, "it starts", |h| {
+        shows(h, "Also stop on the errors the program catches") && shows(h, "Starting main.cpp")
+    });
+    // The program is started, and nothing says so.
+    settle(&mut h, 300);
+    h.get_by_label("Also stop on the errors the program catches")
+        .click();
+    until(&mut h, "the errors", |h| {
+        shows(h, "filters [\"throw\"]") && shows(h, "goes on")
+    });
+    assert!(shows(&h, "asked while it runs"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// LLDB can lock itself when it is asked to stop at the errors while the
+/// program runs: it is asked at a pause, and still answers after.
+fn the_errors_are_never_asked_of_lldb_while_the_program_runs() {
+    let within = Duration::from_secs(5);
+    let (dir, mut h) = project_with(Kind::Lldb, "main.cpp", "lldb-runs", within);
+    h.state_mut().run(CommandId::StartDebugging);
+    until(&mut h, "it runs", |h| shows(h, "Running"));
+    settle(&mut h, 300);
+    h.get_by_label("Also stop on the errors the program catches")
+        .click();
+    until(&mut h, "the errors", |h| {
+        shows(h, "filters [\"throw\"]") && shows(h, "goes on")
+    });
+    assert!(!shows(&h, "asked while it runs"));
+    settle(&mut h, 200);
+    assert!(shows(&h, "Running"));
+    h.state_mut().run(CommandId::PauseDebugging);
+    until(&mut h, "the pause", |h| shows(h, "Paused: pause"));
+    // Stopped already: told at once, and it stays stopped.
+    h.get_by_label("Also stop on the errors the program catches")
+        .click();
+    until(&mut h, "the errors", |h| shows(h, "filters []"));
+    settle(&mut h, 200);
+    assert!(shows(&h, "Paused: pause"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The program runs: it is not ended because the debugger never answered
 /// the end of the configuration.
 fn a_program_that_runs_is_not_ended_for_a_missing_answer() {
@@ -405,7 +452,15 @@ fn a_quote_left_open_does_not_start_the_program() {
 
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 16] = [
+    let tests: [(&str, fn()); 18] = [
+        (
+            "what_is_asked_while_the_program_starts_is_told_to_gdb",
+            what_is_asked_while_the_program_starts_is_told_to_gdb,
+        ),
+        (
+            "the_errors_are_never_asked_of_lldb_while_the_program_runs",
+            the_errors_are_never_asked_of_lldb_while_the_program_runs,
+        ),
         (
             "what_is_asked_while_the_program_runs_is_told_to_gdb",
             what_is_asked_while_the_program_runs_is_told_to_gdb,

@@ -218,6 +218,14 @@ impl Workbench {
         self.keep_debug_arguments();
         if let Some(run) = self.running.debug.run.as_mut() {
             run.every_error = every;
+            let kind = run.kind();
+            if run.configured
+                && !matches!(run.phase, Phase::Stopped(..))
+                && kind.is_some_and(Kind::takes_errors_stopped)
+            {
+                self.tell_at_a_stop(Pending::Errors);
+                return;
+            }
         }
         self.ask_for_errors();
     }
@@ -240,8 +248,8 @@ impl Workbench {
     }
 
     /// The debugger does not hear this while the program runs: GDB before
-    /// its version 17. The program is paused, the debugger told, and the
-    /// program goes on: the person sees nothing of it.
+    /// its version 17, LLDB for the errors. The program is paused, the
+    /// debugger told, and the program goes on: the person sees nothing of it.
     fn tell_at_a_stop(&mut self, what: Pending) {
         let Some(run) = self.running.debug.run.as_mut() else {
             return;
@@ -250,9 +258,18 @@ impl Workbench {
             Pending::Breakpoints(path) => run.untold.push(path),
             _ => run.errors_untold = true,
         }
-        // Stopped since: it is told before the program goes on. A pause
-        // that comes already will do.
-        if run.phase == Phase::Running && run.pausing.is_none() {
+        self.pause_to_tell();
+    }
+
+    /// Pauses the program when there is something to tell the debugger.
+    fn pause_to_tell(&mut self) {
+        let Some(run) = self.running.debug.run.as_mut() else {
+            return;
+        };
+        let untold = run.errors_untold || !run.untold.is_empty();
+        // Stopped since: it is told before the program goes on. Starting: it
+        // is told once it runs. A pause that comes already will do.
+        if untold && run.phase == Phase::Running && run.pausing.is_none() {
             let thread = run.threads.first().copied().unwrap_or(1);
             run.pause(thread, Pausing::Vyron);
         }
@@ -785,6 +802,8 @@ impl Workbench {
                     && run.phase == Phase::Starting
                 {
                     run.phase = Phase::Running;
+                    // Asked while it started, and refused.
+                    self.pause_to_tell();
                 }
             }
             Pending::Configured => {

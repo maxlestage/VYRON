@@ -22,6 +22,9 @@
 //! - `gdb-runs`: as GDB 15, which starts the program at `launch`: the
 //!   end of the configuration sent after it is never answered, nor anything
 //!   else then; while the program runs, it hears only `pause`;
+//!   `gdb-runs-late` answers `launch` only once it refused something;
+//! - `lldb-runs`: as LLDB: asked while the program runs to stop at the
+//!   errors, it locks itself and answers nothing more;
 //! - `no-configured`: the program runs, but `configurationDone` is never
 //!   answered;
 //! - `crash…`: writes the arguments of the program and the filters asked,
@@ -139,8 +142,10 @@ fn serve(scenario: &str) {
     // The breakpoints set (file, line), and the one stopped at.
     let mut placed_at: Vec<(Value, i64)> = Vec::new();
     let mut at: Option<(Value, i64)> = None;
-    // "gdb-runs": the program was started, and runs.
+    // "gdb-runs", "gdb-runs-late", "lldb-runs": the program was started, and
+    // runs.
     let (mut started, mut runs) = (false, false);
+    let running = matches!(scenario, "gdb-runs" | "gdb-runs-late" | "lldb-runs");
     while let Some(request) = read(&mut input) {
         let command = request["command"].as_str().unwrap_or_default().to_owned();
         match scenario {
@@ -152,7 +157,7 @@ fn serve(scenario: &str) {
             }
             _ => {}
         }
-        if scenario == "gdb-runs" {
+        if running {
             match command.as_str() {
                 "configurationDone" if started => loop {
                     // Until VYRON gives up: it closes the pipe, or kills.
@@ -160,9 +165,20 @@ fn serve(scenario: &str) {
                         return;
                     }
                 },
-                "launch" => {
-                    (started, runs) = (true, true);
+                "configurationDone" if scenario == "lldb-runs" => {
+                    runs = true;
                     out.answer(&request, json!({}));
+                    out.event("thread", json!({ "reason": "started", "threadId": THREAD }));
+                    continue;
+                }
+                "launch" if scenario != "lldb-runs" => {
+                    (started, runs) = (true, true);
+                    if scenario == "gdb-runs-late" {
+                        // Known later: the program runs already.
+                        launch = Some(request.clone());
+                    } else {
+                        out.answer(&request, json!({}));
+                    }
                     out.event("thread", json!({ "reason": "started", "threadId": THREAD }));
                     continue;
                 }
@@ -187,19 +203,33 @@ fn serve(scenario: &str) {
                         format!("filters {}\n", asked["filters"])
                     };
                     out.event("output", json!({ "category": "stdout", "output": line }));
+                    // LLDB can lock itself then, and hears nothing more.
+                    if runs && scenario == "lldb-runs" && command == "setExceptionBreakpoints" {
+                        while read(&mut input).is_some() {}
+                        return;
+                    }
                 }
                 _ => {}
             }
-            if runs && !matches!(command.as_str(), "continue" | "disconnect") {
+            if runs
+                && scenario != "lldb-runs"
+                && !matches!(command.as_str(), "continue" | "disconnect")
+            {
                 out.refuse(&request, "notStopped");
+                if let Some(asked) = launch.take() {
+                    out.answer(&asked, json!({}));
+                }
                 continue;
             }
         }
         match command.as_str() {
             "initialize" => {
                 let mut able = json!({ "supportsConfigurationDoneRequest": true });
-                able["supportsCancelRequest"] = json!(matches!(scenario, "gdb" | "gdb-runs"));
-                if scenario == "gdb-runs" {
+                able["supportsCancelRequest"] = json!(matches!(
+                    scenario,
+                    "gdb" | "gdb-runs" | "gdb-runs-late"
+                ));
+                if running {
                     able["exceptionBreakpointFilters"] =
                         json!([{ "filter": "throw", "label": "C++ exceptions, when thrown" }]);
                 }
@@ -343,7 +373,7 @@ fn serve(scenario: &str) {
                 if let Some(launch) = launch.take() {
                     out.answer(&launch, json!({}));
                 }
-                if !matches!(scenario, "running" | "gdb-runs") {
+                if !matches!(scenario, "running" | "gdb-runs" | "gdb-runs-late") {
                     stops += 1;
                     out.stopped("breakpoint");
                 }

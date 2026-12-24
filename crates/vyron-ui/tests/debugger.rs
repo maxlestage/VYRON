@@ -68,7 +68,11 @@ fn until(
 /// writes there what went wrong.
 fn on_screen(h: &Harness<'static, Workbench>) -> String {
     h.query_all(by())
-        .filter_map(|n| n.accesskit_node().label())
+        .filter_map(|n| {
+            let node = n.accesskit_node();
+            // A text has a value, a button a label.
+            node.label().or_else(|| node.value())
+        })
         .filter(|l| !l.trim().is_empty())
         .collect::<Vec<_>>()
         .join(" | ")
