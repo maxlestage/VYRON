@@ -2026,8 +2026,16 @@ pub(super) fn from_git(raw: &[u8]) -> Option<PathBuf> {
     }
     #[cfg(not(unix))]
     {
-        Some(std::str::from_utf8(raw).ok()?.split('/').collect())
+        Some(windows_path(std::str::from_utf8(raw).ok()?).into())
     }
+}
+
+/// A path of the project, with the separators of Windows. Put together as a
+/// text: `docs` joined with `b:c` would be `b:c`, a place of another disk.
+#[cfg(any(not(unix), test))]
+fn windows_path(path: &str) -> String {
+    let names: Vec<&str> = path.split('/').filter(|name| !name.is_empty()).collect();
+    names.join("\\")
 }
 
 /// A path as Git takes it; none when it is not one inside the project.
@@ -2205,6 +2213,17 @@ pub(super) mod tests {
         for name in ["ab:c", "d/a:b", "1:2", "a", ""] {
             assert!(!has_drive(name.as_bytes()), "{name}");
         }
+    }
+
+    #[test]
+    fn a_name_like_a_drive_keeps_its_folder_on_windows() {
+        assert_eq!(windows_path("docs/b:c"), r"docs\b:c");
+        assert_eq!(windows_path("docs/a/b.txt"), r"docs\a\b.txt");
+        assert_eq!(windows_path("root"), "root");
+        // Whatever the system, its folder is still the first of its names.
+        let path = from_git(b"docs/b:c").unwrap();
+        assert_eq!(path.components().count(), 2);
+        assert!(path.starts_with("docs"), "{}", path.display());
     }
 
     #[test]

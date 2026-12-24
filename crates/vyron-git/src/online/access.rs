@@ -363,6 +363,14 @@ pub(super) fn long_until(
     on: OnProgress,
     stop: Option<&str>,
 ) -> Result<Option<Said>, Fault> {
+    let mut now = Progress {
+        step,
+        percent: None,
+    };
+    // Asked first: one that is stopped at once downloads nothing.
+    if !on(now) {
+        return Err(Fault::Cancelled);
+    }
     // At the head of a group: the programs Git starts are stopped with it.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
@@ -384,10 +392,6 @@ pub(super) fn long_until(
         kill(&mut child);
         return Err(e.into());
     }
-    let mut now = Progress {
-        step,
-        percent: None,
-    };
     let (mut out, mut lines) = (Vec::new(), Lines::default());
     let mut ended = None;
     loop {

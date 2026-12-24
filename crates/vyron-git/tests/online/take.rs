@@ -132,11 +132,18 @@ pub fn aside(bench: &Bench, copy: &Copy, which: &str, path: &str) -> Vec<u8> {
     out.stdout
 }
 
+/// A path as Git writes it: Windows puts `\` between the names.
+pub fn spelled(path: &Path) -> &str {
+    let path = path.to_str().unwrap();
+    if cfg!(windows) {
+        return path.replace('\\', "/").leak();
+    }
+    path
+}
+
 pub fn clashes(taken: &Taken) -> Vec<(&str, ClashKind)> {
     let clashes = taken.clashes.iter();
-    clashes
-        .map(|c| (c.path.to_str().unwrap(), c.kind))
-        .collect()
+    clashes.map(|c| (spelled(&c.path), c.kind)).collect()
 }
 
 #[test]

@@ -592,7 +592,7 @@ fn negotiates() -> bool {
 fn a_new_branch_leaves(bench: &Bench, copy: &mut Copy, name: &str) {
     let lacks = missing(bench, copy);
     let changed = names(&copy.changed().unwrap());
-    let changed: Vec<&str> = changed.iter().map(|p| p.to_str().unwrap()).collect();
+    let changed: Vec<&str> = changed.iter().map(|p| take::spelled(p)).collect();
     let start = by_hand(bench, copy, &["rev-parse", "HEAD"]);
     let sent = publish(copy, "Mine", new(name), &Access::Own);
     if negotiates() {
