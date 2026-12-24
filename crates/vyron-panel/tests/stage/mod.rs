@@ -18,13 +18,15 @@ use egui::{
     Rect, Shape, vec2,
 };
 use egui_kittest::Harness;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_panel::fake::Fake;
 use vyron_panel::host::Host;
 use vyron_panel::look::{self, MONO_ITALIC_FAMILY, Palette, STRONG};
+use vyron_panel::task::Task;
 use vyron_panel::tool::Tool;
 
 /// What is played: the view, the window around it, and whether the person
@@ -95,6 +97,22 @@ impl<T: Tool + 'static> Stage<T> {
             vyron_panel::modal::not_read(&ctx, None);
             closed
         })
+    }
+
+    /// The person opens the folder `root`, or closes the one open: what the
+    /// window of VYRON asks of a tool then, one whose window is open being
+    /// read again.
+    pub fn goes_to(&mut self, root: Option<&Path>) {
+        let Playing { view, host, .. } = self.h.state_mut();
+        view.poll(host);
+        if let Some(left) = host.root.clone() {
+            view.leave(host, &left);
+        }
+        host.root = root.map(Path::to_path_buf);
+        if view.is_open() {
+            view.show(host);
+        }
+        self.draw();
     }
 }
 
@@ -371,4 +389,72 @@ impl Drop for Folder {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+/// A task in the middle of its work: it gives `value` once [`Held::go`] lets
+/// it, asked to stop or not.
+pub fn held<T: Send + 'static>(value: T) -> (Task<T>, Held) {
+    let (go, wait) = channel();
+    let (tell, ended) = channel();
+    let task = Task::spawn("vyron-held", &Default::default(), move |_| {
+        let _ = wait.recv();
+        let _ = tell.send(());
+        value
+    });
+    (task, Held { go, ended })
+}
+
+/// What holds a task of a test.
+pub struct Held {
+    go: Sender<()>,
+    ended: Receiver<()>,
+}
+
+impl Held {
+    /// Lets it end, and waits for it.
+    pub fn go(self) {
+        let _ = self.go.send(());
+        let _ = self.ended.recv_timeout(Duration::from_secs(20));
+        // Its value is on its way, if somebody still waits for it.
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// A program of the project `root` that writes in its file `ticks` as long
+/// as it runs.
+pub fn ticking() -> &'static str {
+    if cfg!(windows) {
+        "for /L %i in (1,1,60) do @(echo tick>>ticks& ping -n 2 127.0.0.1 >NUL)"
+    } else {
+        "for i in $(seq 600); do echo tick >> ticks; sleep 0.05; done"
+    }
+}
+
+/// Waits until the program of [`ticking`] writes in `root`.
+#[track_caller]
+pub fn ticks(root: &Path) {
+    let start = Instant::now();
+    while written(root) == 0 {
+        assert!(start.elapsed() < Duration::from_secs(20), "it never ran");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// Fails unless the program of [`ticking`] ends soon in `root`.
+#[track_caller]
+pub fn ticks_no_more(root: &Path) {
+    let quiet = Duration::from_millis(if cfg!(windows) { 3_000 } else { 600 });
+    let start = Instant::now();
+    loop {
+        let before = written(root);
+        std::thread::sleep(quiet);
+        if written(root) == before {
+            return;
+        }
+        assert!(start.elapsed() < Duration::from_secs(12), "it still runs");
+    }
+}
+
+fn written(root: &Path) -> u64 {
+    std::fs::metadata(root.join("ticks")).map_or(0, |m| m.len())
 }

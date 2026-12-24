@@ -591,3 +591,84 @@ fn a_register_that_is_lost_is_said() {
     let said = h.query_by_label_contains(sentence(EN.pj_lost));
     assert!(said.is_none(), "once");
 }
+
+/// Who writes a line in the file `ticks` of its folder, again and again, for
+/// longer than a test waits.
+fn ticking() -> &'static str {
+    if cfg!(windows) {
+        "for /L %i in (1,1,60) do @(echo tick>>ticks& ping -n 2 127.0.0.1 >NUL)"
+    } else {
+        "for i in $(seq 600); do echo tick >> ticks; sleep 0.05; done"
+    }
+}
+
+fn ticks(dir: &Path) -> u64 {
+    std::fs::metadata(dir.join("ticks")).map_or(0, |m| m.len())
+}
+
+/// Another project is opened from the window while a tool runs the program of
+/// the first one: the program ends, and nothing it said is in the next one.
+#[test]
+fn a_program_a_tool_runs_ends_with_its_project() {
+    for command in [CommandId::ShowObservatory, CommandId::ShowTestRadar] {
+        let (first, second) = (a_project("shop"), a_project("site"));
+        let mut h = harness(
+            vyron_ui::Options::default(),
+            vec![Some(first.clone()), Some(second.clone())],
+        );
+        h.state_mut().run(CommandId::OpenFolder);
+        settle(&mut h);
+        h.state_mut().run(command);
+        let understand = &mut h.state_mut().understand;
+        match command {
+            CommandId::ShowObservatory => understand.observatory.command = ticking().into(),
+            _ => understand.test_radar.command = ticking().into(),
+        }
+        h.run_steps(2);
+        let starts = match command {
+            CommandId::ShowObservatory => "Observe",
+            _ => "Run the tests",
+        };
+        h.get_by_label_contains(starts).click();
+        let start = std::time::Instant::now();
+        while ticks(&first) == 0 {
+            assert!(start.elapsed().as_secs() < 30, "{command:?} never ran");
+            wait(&mut h, 20);
+        }
+        h.state_mut().run(CommandId::OpenFolder);
+        h.run_steps(2);
+        let understand = &h.state().understand;
+        assert!(!understand.observatory.running(), "still observed");
+        // Its window is still open, on the next project.
+        assert!(understand.observatory.open || understand.test_radar.open);
+        assert_ne!(understand.observatory.command, ticking());
+        assert_ne!(understand.test_radar.command, ticking());
+        assert!(understand.observatory.runs.is_empty() && understand.test_radar.runs.is_empty());
+        // The program itself ends, and the tests are over with it.
+        let quiet = if cfg!(windows) { 3_000 } else { 600 };
+        loop {
+            let before = ticks(&first);
+            wait(&mut h, quiet);
+            if ticks(&first) == before {
+                break;
+            }
+            assert!(start.elapsed().as_secs() < 40, "{command:?} still runs");
+        }
+        assert!(!h.state().understand.test_radar.running(), "still tested");
+        assert!(h.state().understand.test_radar.runs.is_empty());
+        assert_eq!(ticks(&second), 0);
+        // Back in the first one, its command is there again.
+        h.state_mut().open_folder(first.clone());
+        settle(&mut h);
+        let understand = &h.state().understand;
+        let its = match command {
+            CommandId::ShowObservatory => &understand.observatory.command,
+            _ => &understand.test_radar.command,
+        };
+        assert_eq!(its, ticking());
+        drop(h);
+        for dir in [first, second] {
+            let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+        }
+    }
+}

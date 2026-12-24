@@ -53,6 +53,16 @@ impl KnowledgeState {
     }
 }
 
+impl KnowledgeState {
+    /// Lets go of the project read: what is asked for it, what was found.
+    fn forget(&mut self) {
+        self.job = None;
+        self.root = None;
+        self.data = None;
+        self.selected = None;
+    }
+}
+
 impl Tool for KnowledgeState {
     fn is_open(&self) -> bool {
         self.open
@@ -62,12 +72,15 @@ impl Tool for KnowledgeState {
     fn show(&mut self, host: &mut dyn Host) {
         let root = host.root();
         if root != self.root {
-            self.data = None;
-            self.selected = None;
+            self.forget();
         }
         self.root = root;
         self.open = true;
         self.read(host);
+    }
+
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        self.forget();
     }
 
     /// Takes what the reading found.
@@ -692,7 +705,7 @@ fn legend(ui: &mut Ui, t: &Strings, colors: &Palette) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stage::{Folder, Stage};
+    use crate::stage::{self, Folder, Stage};
     use vyron_panel::fake::Fake;
 
     #[test]
@@ -777,5 +790,34 @@ mod tests {
         stage.click_at(link.center());
         assert_eq!(stage.host().opened, [legacy]);
         assert!(!stage.view().is_open());
+    }
+
+    #[test]
+    fn who_knows_a_project_left_is_not_told_of_the_next_one() {
+        let (first, second) = (
+            Folder::with(&[("src/cart.rs", &"// old\n".repeat(40))]),
+            Folder::with(&[("src/page.rs", &"// new\n".repeat(40))]),
+        );
+        commit(&first.0, "Paul Martin", 20);
+        commit(&second.0, "Nora Petit", 10);
+        let mut stage = Stage::<KnowledgeState>::open(Fake::on(&first.0));
+        stage.wait(|p| !p.view.reading());
+        stage.view().selected = Some(0);
+        let paul = stage.view().data.clone().expect("read");
+        let (job, held) = stage::held(paul);
+        stage.view().job = Some(job);
+
+        // Its window closed, nothing of it is kept either.
+        stage.view().open = false;
+        stage.goes_to(Some(&second.0));
+        held.go();
+        stage.draw();
+        let view = stage.view();
+        assert!(view.data.is_none() && view.root.is_none() && view.selected.is_none());
+        stage.view().open = true;
+        stage.goes_to(Some(&second.0));
+        stage.wait(|p| p.view.data.is_some());
+        stage.assert_shows(&["Nora Petit"]);
+        stage.assert_hides(&["Paul Martin"]);
     }
 }

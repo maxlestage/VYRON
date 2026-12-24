@@ -64,7 +64,7 @@ impl UnicodeGuardState {
     fn show_unicode_guard(&mut self, host: &mut dyn Host) {
         let root = host.root();
         if root != self.root {
-            self.data = None;
+            self.forget();
         }
         self.root = root;
         self.open = true;
@@ -136,6 +136,16 @@ impl UnicodeGuardState {
     }
 }
 
+impl UnicodeGuardState {
+    /// Lets go of the project read: what is asked for it, what was found.
+    fn forget(&mut self) {
+        self.job = None;
+        self.root = None;
+        self.data = None;
+        self.unread = Unread::default();
+    }
+}
+
 impl Tool for UnicodeGuardState {
     fn is_open(&self) -> bool {
         self.open
@@ -147,6 +157,10 @@ impl Tool for UnicodeGuardState {
 
     fn show(&mut self, host: &mut dyn Host) {
         self.show_unicode_guard(host);
+    }
+
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        self.forget();
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -531,5 +545,21 @@ mod tests {
         stage.assert_hides(&[shown, "U+0430"]);
         let text = std::fs::read_to_string(folder.0.join("src/main.rs")).unwrap();
         assert_eq!(text, "fn main() {\n    let pay = 1;\n}\n");
+    }
+
+    #[test]
+    fn nothing_is_left_of_a_project_once_it_is_closed() {
+        let first = Folder::with(&[("shop.js", "let a = \"\u{202e}\";\n")]);
+        let mut stage = Stage::<UnicodeGuardState>::open(Fake::on(&first.0));
+        stage.wait(|p| p.view.data.is_some());
+        stage.assert_shows(&["shop.js"]);
+        // Closed, the tool lets it go too: its buttons cannot write there.
+        stage.view().open = false;
+        stage.goes_to(None);
+        assert_eq!(stage.view().root, None);
+        stage.view().open = true;
+        stage.draw();
+        stage.assert_hides(&["shop.js"]);
+        stage.assert_shows(&["Open a project folder first."]);
     }
 }

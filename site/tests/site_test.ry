@@ -1214,8 +1214,8 @@ test "the figures of the site are those of the code of VYRON"
     assert_eq(len(t.suite_outils) unwrap(parse_int(t.chiffres[5][0])))
   end
   assert(unwrap(read("../README.md")).contains(" {colores} languages coloured, {themes} themes") "the README")
-  assert_eq(len(sections.crates) 35)
-  assert(textes.textes("en").crates_titre.contains("thirty-five") "the crates, in words")
+  assert_eq(len(sections.crates) 36)
+  assert(textes.textes("en").crates_titre.contains("thirty-six") "the crates, in words")
 end
 
 test "the site promises no index of the text, no phase of the old roadmap and no telephone version today"

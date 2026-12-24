@@ -94,6 +94,8 @@ pub struct GameStudioState {
     pub folder: String,
     /// What the mechanic does.
     pub mechanic: String,
+    /// Those being written for the projects left.
+    mechanics: HashMap<PathBuf, String>,
     /// The question asked to the model, and its answer.
     pub ai: Option<(Ask, AiJob)>,
     textures: HashMap<PathBuf, Option<TextureHandle>>,
@@ -119,6 +121,7 @@ impl Default for GameStudioState {
             name: String::new(),
             folder: String::new(),
             mechanic: String::new(),
+            mechanics: HashMap::new(),
             ai: None,
             textures: HashMap::new(),
             job: None,
@@ -186,11 +189,10 @@ impl GameStudioState {
     /// Opens Game Studio and reads the project.
     pub fn show(&mut self, app: &mut dyn Host) {
         let root = app.root();
-        if root != self.root {
-            self.data = None;
-            self.asset = None;
-            self.scene = 0;
-            self.textures.clear();
+        // A new game is opened while the studio works: the window could not
+        // tell it that the project before was left.
+        if self.root.is_some() && root != self.root {
+            self.leave();
         }
         if self.folder.is_empty() {
             let parent = root
@@ -205,9 +207,36 @@ impl GameStudioState {
         if self.name.is_empty() {
             self.name = "Star Hunt".into();
         }
+        if self.mechanic.is_empty()
+            && let Some(waits) = root.as_ref().and_then(|root| self.mechanics.remove(root))
+        {
+            self.mechanic = waits;
+        }
         self.root = root;
         self.open = true;
         self.read(app);
+    }
+
+    /// The person leaves the game open, for another project or for none: it
+    /// is not read any more, and what the model wrote for it cannot be
+    /// saved in the next one. The mechanic being written waits for it.
+    pub fn leave(&mut self) {
+        self.job = None;
+        self.ai = None;
+        let mechanic = std::mem::take(&mut self.mechanic);
+        if let Some(root) = self.root.take()
+            && !mechanic.trim().is_empty()
+        {
+            self.mechanics.insert(root, mechanic);
+        }
+        self.data = None;
+        self.unread = Unread::default();
+        self.scene = 0;
+        self.asset = None;
+        self.find.clear();
+        // Beside the next project, one more game is not beside this one.
+        self.folder.clear();
+        self.textures.clear();
     }
 
     /// Reads the project again.
@@ -1360,7 +1389,7 @@ fn designer_tab(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stage::{Folder, Stage};
+    use crate::stage::{self, Folder, Stage};
     use egui::{Key, Modifiers};
     use vyron_core::i18n::EN;
     use vyron_panel::fake::Fake;
@@ -1746,5 +1775,63 @@ mod tests {
         let s = summary(&game, None);
         assert!(s.contains("Scripts: src/player.gd"), "{s}");
         assert!(s.contains("Scene levels/one.tscn:"), "{s}");
+    }
+
+    /// What the model wrote for one game is not written in another one.
+    #[test]
+    fn a_mechanic_asked_for_a_game_ends_with_it() {
+        let (first, second) = (star_hunt(), Folder::with(&[("README.md", "# Shop\n")]));
+        for made in [false, true] {
+            let mut stage = opened(&first.0);
+            stage.host().answer = "```gdscript\nfunc dash():\n\tpass\n```\n".into();
+            stage.view().studio.mechanic = "The player dashes".into();
+            stage.wait(|p| {
+                p.view.studio.ask_game_designer(Ask::Mechanic, &mut p.host);
+                true
+            });
+            stage.wait(|p| p.view.studio.ai.as_ref().is_some_and(|(_, job)| job.done));
+            // Another project is opened, or a new game is made in it: the
+            // window opens it while the studio works.
+            let place = second.0.join(if made { "moon" } else { "." });
+            stage.wait(|p| {
+                p.host.root = Some(place.clone());
+                if made {
+                    p.view.studio.folder = second.0.display().to_string();
+                    p.view.studio.name = "Moon".into();
+                    p.view.studio.create_game(&mut p.host);
+                } else {
+                    p.view.studio.leave();
+                    p.view.studio.show(&mut p.host);
+                }
+                true
+            });
+            assert!(stage.view().studio.ai.is_none(), "made: {made}");
+            assert_eq!(stage.view().studio.mechanic, "");
+            stage.wait(|p| !p.view.studio.reading());
+            let files = || std::fs::read_dir(&place).unwrap().count();
+            let before = files();
+            stage.wait(|p| {
+                p.view.studio.save_mechanic(&mut p.host);
+                true
+            });
+            assert_eq!(files(), before);
+        }
+    }
+
+    #[test]
+    fn a_game_closed_is_not_read_nor_shown_any_more() {
+        let first = star_hunt();
+        let mut stage = opened(&first.0);
+        stage.assert_shows(&["Star Hunt · Godot"]);
+        let game = stage.view().studio.data.clone().expect("the game read");
+        let (job, held) = stage::held(game);
+        stage.view().studio.job = Some(job);
+        stage.view().studio.leave();
+        stage.host().root = None;
+        held.go();
+        stage.draw();
+        assert!(!stage.view().studio.reading());
+        assert!(stage.view().studio.data.is_none() && stage.view().studio.root.is_none());
+        stage.assert_hides(&["Star Hunt · Godot"]);
     }
 }

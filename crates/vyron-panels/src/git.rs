@@ -52,6 +52,17 @@ pub enum OpStep {
     Abort,
 }
 
+/// A command of Git still running in a project that was left: it ends, and
+/// says of which project it is.
+pub struct Elsewhere {
+    /// The folder of the project.
+    pub folder: PathBuf,
+    /// The command.
+    pub action: Job<Result<String, GitError>>,
+    /// A file to read again once it is done.
+    pub reload: Option<PathBuf>,
+}
+
 /// The Git side of the workbench.
 #[derive(Default)]
 pub struct GitState {
@@ -79,6 +90,11 @@ pub struct GitState {
     pub stale: bool,
     /// The message of the next commit.
     pub message: String,
+    /// Those being written in the projects left, by their folder, until
+    /// VYRON is closed; true for one that replaces the last commit.
+    pub messages: HashMap<PathBuf, (String, bool)>,
+    /// The commands still running in projects left.
+    pub elsewhere: Vec<Elsewhere>,
     /// The next commit replaces the last one.
     pub amend: bool,
     /// What each changed file (and each folder holding one) shows.
@@ -141,7 +157,7 @@ impl GitState {
 
     /// Git is being read, or an action runs.
     pub fn is_busy(&self) -> bool {
-        self.job.is_some() || self.action.is_some()
+        self.job.is_some() || self.action.is_some() || !self.elsewhere.is_empty()
     }
 
     /// The repository and its state, if known: nothing for a folder that

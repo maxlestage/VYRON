@@ -265,6 +265,15 @@ pub fn reached_from(folder: &Path, path: &Path) -> PathBuf {
     }
 }
 
+/// The name of a folder, for people: the folder itself when it has none
+/// (`C:\`).
+pub fn name_of(folder: &Path) -> String {
+    folder.file_name().map_or_else(
+        || readable(folder),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
 /// A path as the person knows it: Windows adds `\\?\` to the canonical ones.
 pub fn readable(path: &Path) -> String {
     crate::process::unmarked_text(&path.display().to_string()).into_owned()
@@ -283,6 +292,13 @@ pub fn shown(path: &Path, root: Option<&Path>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_is_named_by_its_last_part() {
+        assert_eq!(name_of(&Path::new("projects").join("shop")), "shop");
+        // The root of a disk has no name of its own.
+        assert_eq!(name_of(Path::new("/")), readable(Path::new("/")));
+    }
 
     #[test]
     fn the_path_of_another_computer_is_seen() {

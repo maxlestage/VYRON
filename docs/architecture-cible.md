@@ -56,6 +56,8 @@ Pour chacune : son rôle, sa taille (code, et tests à part quand il y en a), ce
 
 **`vyron-platform-core`** · les noms que les parties de la plateforme partagent · depuis le 24/12/2026 (P1-02 de la 4.0). Elle ne contient que `ProjectId`, l'identité d'un projet, et ne dépend d'aucune autre crate de VYRON. Une identité retrouve ce que VYRON sait d'un projet ; elle ne donne aucun droit. Cible : un nom y entre avec la première partie qui s'en sert, jamais d'avance. Voir [l'architecture de la plateforme](architecture/platform-architecture.md).
 
+**`vyron-event-bus`** · ce qui arrive au projet d'une fenêtre, dit à tous ceux qui l'ont demandé · depuis le 24/12/2026 (P1-03 de la 4.0). Trois événements : projet fermé, projet ouvert, dossier approuvé. Un auditeur qui échoue n'empêche pas les autres d'entendre. Un événement dit un fait, il ne donne aucun droit. Seule `vyron-ui` en dépend : les outils reçoivent un appel de `Tool` (`leave`), sans connaître le bus. Cible : moins de 150 lignes hors tests ; une variante y entre avec son premier auditeur. Voir [les événements](architecture/event-system.md).
+
 ### Les services (couche 1)
 
 **`vyron-settings`** · réglages en couches, thèmes, raccourcis · 2 585 lignes, 27 tests. Va bien : la couche projet ne peut plus toucher aux raccourcis ni aux mises à jour (A-01). Depuis le 23/12/2026 (P0-06 de la 4.0), un fichier d'état abîmé est repris depuis sa copie d'avant, sauf les droits retirés entre-temps, et la fenêtre le dit. Cible : inchangée.
@@ -130,10 +132,10 @@ Cinq couches. Une crate ne dépend que de crates de sa couche ou des couches en 
                    │
 0  socle        vyron-core · vyron-editor · vyron-git · vyron-db · vyron-ai · vyron-update
                 vyron-terminal · vyron-nvim · vyron-extension-sdk · vyron-net (B-02)
-                vyron-platform-core
+                vyron-platform-core · vyron-event-bus
 ```
 
-Liens acceptés dans une même couche, depuis B-05 : entre services, `vyron-security` → `vyron-filesystem` (lister les fichiers du projet), `vyron-agent` → `vyron-security` (masquer les secrets), `vyron-understand` → `vyron-security` (les secrets que trouve Code Radar), `vyron-understand` → `vyron-deps` et `vyron-filesystem` (la santé lit les dépendances, tout lit les fichiers du projet), `vyron-agent` → `vyron-understand` (le résumé du projet, la mémoire, Test Radar) et, depuis le 23/12/2026 (P0-09 de la feuille de route 4.0), `vyron-agent` → `vyron-acp` (l'échange avec un agent externe). S'y ajoutent les liens qui existaient sans être écrits ici, relevés le 22/12/2026 par le test des couches : `vyron-agent` → `vyron-filesystem` (les fichiers du projet, là aussi) ; dans le socle, `vyron-ai` et `vyron-update` → `vyron-net` (le seul client HTTP, B-02) ; entre briques, `vyron-markdown` et `vyron-editor-view` → `vyron-panel` (couleurs, icônes, tâches de fond) et `vyron-editor-view` → `vyron-markdown` (l'aperçu) ; à l'assemblage, `vyron-app` → `vyron-ui`.
+Liens acceptés dans une même couche, depuis B-05 : entre services, `vyron-security` → `vyron-filesystem` (lister les fichiers du projet), `vyron-agent` → `vyron-security` (masquer les secrets), `vyron-understand` → `vyron-security` (les secrets que trouve Code Radar), `vyron-understand` → `vyron-deps` et `vyron-filesystem` (la santé lit les dépendances, tout lit les fichiers du projet), `vyron-agent` → `vyron-understand` (le résumé du projet, la mémoire, Test Radar) et, depuis le 23/12/2026 (P0-09 de la feuille de route 4.0), `vyron-agent` → `vyron-acp` (l'échange avec un agent externe). S'y ajoutent les liens qui existaient sans être écrits ici, relevés le 22/12/2026 par le test des couches : `vyron-agent` → `vyron-filesystem` (les fichiers du projet, là aussi) ; dans le socle, `vyron-ai` et `vyron-update` → `vyron-net` (le seul client HTTP, B-02) et, depuis le 24/12/2026 (P1-03 de la 4.0), `vyron-event-bus` → `vyron-platform-core` (l'identité du projet dont parle un événement) ; entre briques, `vyron-markdown` et `vyron-editor-view` → `vyron-panel` (couleurs, icônes, tâches de fond) et `vyron-editor-view` → `vyron-markdown` (l'aperçu) ; à l'assemblage, `vyron-app` → `vyron-ui`.
 
 Le test `crates/vyron-core/tests/layers.rs` lit ce schéma, puis les `Cargo.toml` : une crate absente du schéma, un lien qui monte, ou un lien de même couche qui n'est pas dans sa liste, et la CI échoue.
 

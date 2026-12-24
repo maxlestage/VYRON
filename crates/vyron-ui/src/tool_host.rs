@@ -6,7 +6,7 @@ use crate::workbench::Workbench;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use vyron_core::log::Level;
-use vyron_core::{Language, Strings};
+use vyron_core::{CommandId, Language, Strings};
 use vyron_filesystem::Exclude;
 use vyron_panel::ai_job::{AboutFile, AiJob};
 use vyron_panel::host::{AnswerView, CodeView, Host, MarkdownView};
@@ -68,7 +68,11 @@ impl Host for Workbench {
     }
 
     fn active_path(&self) -> Option<PathBuf> {
-        self.active_document().and_then(|d| d.path.clone())
+        let path = self.active_document()?.path.clone()?;
+        // The tabs stay open from a project to the next: a tool read again by
+        // itself does not take one for a file of the project open.
+        let its = |root: PathBuf| path.starts_with(root);
+        (!self.heard.by_itself() || self.open_root().is_some_and(its)).then_some(path)
     }
 
     fn selected_text(&self) -> Option<String> {
@@ -243,7 +247,73 @@ impl Workbench {
     }
 }
 
+/// What a tool reads, which says when it is read again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reads {
+    /// What the person gives it.
+    Nothing,
+    /// The files of the project.
+    Files,
+    /// Its history too, which waits for the trust in the folder.
+    Git,
+}
+
+/// One who goes from tool to tool. Each domain has one list of its tools,
+/// for all that is done with each of them: a tool added there is told of
+/// everything.
+pub(crate) trait Each {
+    /// Does it with the tool that `command` opens.
+    fn tool<T: Tool>(
+        &mut self,
+        wb: &mut Workbench,
+        command: CommandId,
+        reads: Reads,
+        pick: fn(&mut Workbench) -> &mut T,
+    );
+}
+
+/// Takes what the work of each tool found.
+pub(crate) struct Polls;
+
+impl Each for Polls {
+    fn tool<T: Tool>(
+        &mut self,
+        wb: &mut Workbench,
+        _command: CommandId,
+        _reads: Reads,
+        pick: fn(&mut Workbench) -> &mut T,
+    ) {
+        wb.with_tool(pick, |tool, host| tool.poll(host));
+    }
+}
+
+/// Draws the window of each tool that is open.
+pub(crate) struct Windows<'a> {
+    pub ctx: &'a egui::Context,
+    pub t: &'static Strings,
+    pub colors: &'a Palette,
+}
+
+impl Each for Windows<'_> {
+    fn tool<T: Tool>(
+        &mut self,
+        wb: &mut Workbench,
+        _command: CommandId,
+        _reads: Reads,
+        pick: fn(&mut Workbench) -> &mut T,
+    ) {
+        tool_window(wb, pick, self.ctx, self.t, self.colors);
+    }
+}
+
 impl Workbench {
+    /// Goes to each tool of the window.
+    pub(crate) fn each_tool(&mut self, each: &mut impl Each) {
+        crate::domains::understand::tools(self, each);
+        crate::domains::everyday::tools(self, each);
+        crate::domains::security::tools(self, each);
+    }
+
     /// Opens a tool of its own window.
     pub(crate) fn show_tool<T: Tool>(&mut self, pick: fn(&mut Workbench) -> &mut T) {
         // Its state is taken out while it works: the window is its host.
@@ -262,17 +332,10 @@ impl Workbench {
         act(&mut state, self);
         *pick(self) = state;
     }
-
-    /// Takes what the work of a tool found.
-    pub(crate) fn poll_tool<T: Tool>(&mut self, pick: fn(&mut Workbench) -> &mut T) {
-        let mut state = std::mem::take(pick(self));
-        state.poll(self);
-        *pick(self) = state;
-    }
 }
 
 /// The window of a tool, when it is open.
-pub(crate) fn tool_window<T: Tool>(
+fn tool_window<T: Tool>(
     wb: &mut Workbench,
     pick: fn(&mut Workbench) -> &mut T,
     ctx: &egui::Context,

@@ -277,6 +277,25 @@ impl Tool for LogLensState {
         self.show_log_lens(host);
     }
 
+    fn leave(&mut self, _host: &mut dyn Host, left: &std::path::Path) {
+        self.scan = None;
+        self.candidates.clear();
+        self.unread = Unread::default();
+        // A log picked elsewhere is of no project: it stays, followed.
+        if self.path.as_ref().is_none_or(|path| path.starts_with(left)) {
+            self.job = None;
+            self.path = None;
+            self.log = None;
+            // The file is let go: on Windows, it can be deleted again.
+            self.tail = None;
+            self.error = None;
+            self.pattern = None;
+            self.range = None;
+            self.selected = None;
+            self.shown = Shown::default();
+        }
+    }
+
     fn poll(&mut self, host: &mut dyn Host) {
         self.log_lens_poll(host);
     }
@@ -1112,5 +1131,34 @@ mod tests {
         stage.click_at(level.left_bottom() + vec2(150.0, 40.0));
         assert!(stage.view().range.is_some());
         assert_eq!(stage.view().shown().len(), 1);
+    }
+
+    #[test]
+    fn a_log_is_let_go_with_its_project_unless_it_is_not_in_it() {
+        let line = |what: &str| format!("2024-05-01 12:00:00 INFO {what}\n");
+        let first = Folder::with(&[("server.log", &line("of the first"))]);
+        let second = Folder::with(&[("web.log", &line("of the second"))]);
+        let mut stage = reading(&first);
+        stage.goes_to(Some(&second.0));
+        assert_ne!(stage.view().path, Some(first.0.join("server.log")));
+        stage.wait(|p| p.view.log.is_some());
+        stage.assert_shows(&["of the second"]);
+        assert_eq!(stage.view().candidates, [second.0.join("web.log")]);
+        stage.goes_to(None);
+        stage.assert_hides(&["of the second", "web.log"]);
+        assert!(stage.view().tail.is_none() && stage.view().candidates.is_empty());
+        // One picked elsewhere is the choice of the person: it stays.
+        let system = Folder::with(&[("system.log", &line("of the system"))]);
+        stage.host().root = Some(second.0.clone());
+        stage.wait(|p| {
+            p.view.load_log(&mut p.host, system.0.join("system.log"));
+            true
+        });
+        stage.wait(|p| p.view.log.is_some());
+        stage.goes_to(Some(&first.0));
+        stage.wait(|p| p.view.log.is_some() && !p.view.candidates.is_empty());
+        stage.assert_shows(&["of the system"]);
+        // Nothing holds a file of the project left (Windows).
+        std::fs::remove_dir_all(&second.0).unwrap();
     }
 }

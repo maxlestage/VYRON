@@ -135,7 +135,7 @@ impl ChangelogState {
     fn show_changelog_writer(&mut self, host: &mut dyn Host) {
         let root = host.root();
         if root != self.root {
-            self.data = None;
+            self.forget();
         }
         self.root = root;
         self.open = true;
@@ -223,6 +223,17 @@ impl ChangelogState {
     }
 }
 
+impl ChangelogState {
+    /// Lets go of the project read: what is asked for it, what was found.
+    fn forget(&mut self) {
+        self.job = None;
+        self.root = None;
+        self.data = None;
+        self.version.clear();
+        self.by_hand = false;
+    }
+}
+
 impl Tool for ChangelogState {
     fn is_open(&self) -> bool {
         self.open
@@ -230,6 +241,10 @@ impl Tool for ChangelogState {
 
     fn show(&mut self, host: &mut dyn Host) {
         self.show_changelog_writer(host);
+    }
+
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        self.forget();
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -517,7 +532,7 @@ fn commits(ui: &mut Ui, entries: &mut [Entry], t: &Strings, colors: &Palette) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stage::{Folder, Stage};
+    use crate::stage::{self, Folder, Stage};
     use vyron_panel::fake::Fake;
 
     /// Runs Git in the folder, as Nora, on this day.
@@ -656,5 +671,22 @@ mod tests {
         stage.click("cart: Add a coupon field");
         stage.assert_shows(&["patch: nothing new", "next version v2.0.0-beta"]);
         assert!(preview(&stage).starts_with("## [v2.0.0-beta] - 20"));
+    }
+
+    #[test]
+    fn the_commits_of_a_project_left_are_not_put_in_the_next_one() {
+        let (first, second) = (shop(), Folder::with(&[]));
+        let mut stage = Stage::<ChangelogState>::open(Fake::on(&first.0));
+        stage.wait(|p| p.view.data.is_some());
+        assert_eq!(stage.view().version, "v1.3.0");
+        let (job, held) = stage::held(load(&first.0, None));
+        stage.view().job = Some(job);
+        stage.goes_to(None);
+        held.go();
+        stage.draw();
+        assert!(stage.view().data.is_none() && stage.view().version.is_empty());
+        stage.goes_to(Some(&second.0));
+        stage.wait(|p| p.view.data.is_some());
+        assert!(!stage.view().data.as_ref().unwrap().git);
     }
 }

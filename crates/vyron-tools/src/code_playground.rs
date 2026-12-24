@@ -252,6 +252,10 @@ impl Tool for PlaygroundState {
         self.show_code_playground(host);
     }
 
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        // What is tried belongs to the person, in every project.
+    }
+
     fn poll(&mut self, host: &mut dyn Host) {
         self.playground_poll(host);
     }

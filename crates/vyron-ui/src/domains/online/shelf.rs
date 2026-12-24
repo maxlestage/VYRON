@@ -999,37 +999,53 @@ impl Workbench {
         }
     }
 
-    /// Whether a command cannot read the history of the project open yet, and
-    /// says why: it runs once the history is here, if the person brings it.
-    pub(crate) fn online_needs_history(&mut self, command: CommandId) -> bool {
+    /// Why the history of the project open cannot be read yet, if it cannot.
+    pub(crate) fn online_lacks_history(&self) -> Option<String> {
         let t = self.strings();
-        let restricted = self.is_restricted();
-        let Some(p) = &mut self.online.project else {
-            return false;
-        };
-        let why = match (p.history, &p.trouble) {
-            _ if p.bringing.is_some() => {
-                p.then = Some(command);
-                t.oh_past_working.to_owned()
-            }
-            (Some(true), _) if !restricted => return false,
+        let p = self.online.project.as_ref()?;
+        Some(match (p.history, &p.trouble) {
+            _ if p.bringing.is_some() => t.oh_past_working.to_owned(),
+            (Some(true), _) if !self.is_restricted() => return None,
             // Git reads nothing in it: the command would say there is none.
             (Some(true), _) => t.oh_trust.to_owned(),
-            (Some(false), _) => {
-                let dir = p.dir.clone();
-                self.online_shelf(Some(dir));
-                if let Some(p) = &mut self.online.project {
-                    p.then = Some(command);
-                }
-                t.oh_needs.to_owned()
-            }
+            (Some(false), _) => t.oh_needs.to_owned(),
             // Asked from the list, before the project was opened.
             (None, None) if self.online.shelf.is_at(&p.dir) => t.oh_past_working.to_owned(),
             (None, None) => t.oh_looking.to_owned(),
             // Waiting would not help.
             (None, Some(Trouble::Fault(Fault::InUse))) => Trouble::OtherWindow.text(t),
             (None, Some(trouble)) => trouble.text_at(p.address.kind(), t),
+        })
+    }
+
+    /// Whether it is not known yet if the history of the project open is here.
+    pub(crate) fn online_looks_for_history(&self) -> bool {
+        let project = self.online.project.as_ref();
+        // Looked at once, it can still not be known.
+        let looks = |p: &super::Project| {
+            p.history.is_none() && p.trouble.is_none() && p.unpublished.is_none()
         };
+        project.is_some_and(looks)
+    }
+
+    /// Whether a command cannot read the history of the project open yet, and
+    /// says why: it runs once the history is here, if the person brings it.
+    pub(crate) fn online_needs_history(&mut self, command: CommandId) -> bool {
+        let Some(why) = self.online_lacks_history() else {
+            return false;
+        };
+        if let Some(p) = &mut self.online.project {
+            let absent = p.history == Some(false);
+            if absent && p.bringing.is_none() {
+                let dir = p.dir.clone();
+                self.online_shelf(Some(dir));
+            }
+            if let Some(p) = &mut self.online.project
+                && (absent || p.bringing.is_some())
+            {
+                p.then = Some(command);
+            }
+        }
         self.say(Level::Warn, why);
         true
     }

@@ -36,6 +36,11 @@ pub struct WorkJournalState {
     pub selected: Option<Date>,
     /// The note being written.
     pub note: String,
+    /// The project it is written in, if one was open.
+    root: Option<PathBuf>,
+    /// Those written before, not added yet, by their project; one can have
+    /// none.
+    notes: HashMap<Option<PathBuf>, String>,
     /// Whether "Forget everything" was clicked once.
     forget_armed: bool,
     /// The version of each document at the last frame.
@@ -77,6 +82,17 @@ impl WorkJournalState {
     fn show_work_journal(&mut self, host: &mut dyn Host) {
         self.open = true;
         self.forget_armed = false;
+        let root = host.root();
+        if self.root != root {
+            self.forget();
+            self.root = root;
+        }
+        if self.note.is_empty() {
+            // One begun without a project goes with the first where none waits.
+            let its = self.notes.remove(&self.root);
+            let note = its.or_else(|| self.notes.remove(&None));
+            self.note = note.unwrap_or_default();
+        }
         self.read_journal(host);
     }
 
@@ -166,6 +182,18 @@ impl WorkJournalState {
     }
 }
 
+impl WorkJournalState {
+    /// The note not added yet stays with its project. The days are those of
+    /// all the projects.
+    fn forget(&mut self) {
+        let note = std::mem::take(&mut self.note);
+        let root = self.root.take();
+        if !note.is_empty() {
+            self.notes.insert(root, note);
+        }
+    }
+}
+
 impl Tool for WorkJournalState {
     fn is_open(&self) -> bool {
         self.open
@@ -173,6 +201,10 @@ impl Tool for WorkJournalState {
 
     fn show(&mut self, host: &mut dyn Host) {
         self.show_work_journal(host);
+    }
+
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        self.forget();
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -1020,5 +1052,28 @@ mod tests {
         assert!(!private.0.join("journal").exists());
         stage.assert_hides(&["Ask about the cart"]);
         stage.assert_shows(&["The journal is empty for now"]);
+    }
+
+    #[test]
+    fn a_note_being_written_stays_with_its_project() {
+        let (first, second) = (Folder::with(&[]), Folder::with(&[]));
+        let private = Folder::with(&[]);
+        let mut stage = Stage::<WorkJournalState>::open(Fake {
+            kept: Some(private.0.clone()),
+            ..Fake::on(&first.0)
+        });
+        stage.wait(|p| !p.view.reading());
+        stage.write("A note for today", "Ask about the cart");
+        stage.goes_to(Some(&second.0));
+        assert_eq!(stage.view().note, "");
+        stage.wait(|p| !p.view.reading());
+        stage.goes_to(Some(&first.0));
+        assert_eq!(stage.view().note, "Ask about the cart");
+        stage.wait(|p| !p.view.reading());
+        stage.click("Add the note");
+        let now = jiff::Timestamp::now().as_second();
+        let kept = Journal::new(private.0.join("journal")).read(now - 86_400, now + 60);
+        let project = first.0.to_string_lossy();
+        assert_eq!((kept.len(), &*kept[0].project), (1, &*project));
     }
 }

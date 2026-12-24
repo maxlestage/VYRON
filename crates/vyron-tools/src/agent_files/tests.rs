@@ -1,5 +1,5 @@
 use super::*;
-use crate::stage::{Folder, Stage};
+use crate::stage::{self, Folder, Stage};
 use std::fs;
 use vyron_filesystem::copies::{Doing, FOLDER};
 use vyron_panel::fake::Fake;
@@ -389,4 +389,31 @@ fn copies_of_a_newer_vyron_are_left_alone() {
     stage.draw();
     stage.assert_shows(&["Copies made by a newer VYRON: update this one."]);
     stage.assert_hides(&["Put back", "a.txt"]);
+}
+
+#[test]
+fn a_question_ends_with_its_project_even_when_it_comes_late() {
+    let bench = Bench::new(&[("src/shop.rs", "fn shop() {}\n")]);
+    let keep = bench.agent("Remove the old shop");
+    bench.touch(&keep, "src/shop.rs", Doing::Delete, true);
+    keep.rest();
+    // Something else is there: it asks before.
+    fs::write(bench.at("src/shop.rs"), "fn other() {}\n").unwrap();
+    let second = Folder::with(&[]);
+    let mut stage = bench.open();
+    stage.click("Put back");
+    settle(&mut stage);
+    let Some(Question::Replace(picked)) = stage.view().question.clone() else {
+        panic!("it asks");
+    };
+    stage.goes_to(Some(&second.0));
+    assert!(stage.view().question.is_none());
+    settle(&mut stage);
+    // It was still looking at the file when the project was left.
+    let (job, held) = stage::held(Done::Looked(picked, Now::Other));
+    stage.view().working = Some(job);
+    held.go();
+    settle(&mut stage);
+    assert!(stage.view().question.is_none());
+    assert_eq!(bench.read("src/shop.rs").unwrap(), "fn other() {}\n");
 }

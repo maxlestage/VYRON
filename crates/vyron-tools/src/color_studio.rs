@@ -74,9 +74,7 @@ impl ColorStudioState {
     fn show_color_studio(&mut self, host: &mut dyn Host) {
         let root = host.root();
         if root != self.root {
-            self.data = None;
-            self.selected = None;
-            self.with = None;
+            self.forget();
         }
         self.root = root;
         self.open = true;
@@ -173,6 +171,18 @@ impl ColorStudioState {
     }
 }
 
+impl ColorStudioState {
+    /// Lets go of the project read: what is asked for it, what was found.
+    fn forget(&mut self) {
+        self.job = None;
+        self.root = None;
+        self.data = None;
+        self.selected = None;
+        self.with = None;
+        self.unread = Unread::default();
+    }
+}
+
 impl Tool for ColorStudioState {
     fn is_open(&self) -> bool {
         self.open
@@ -184,6 +194,10 @@ impl Tool for ColorStudioState {
 
     fn show(&mut self, host: &mut dyn Host) {
         self.show_color_studio(host);
+    }
+
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        self.forget();
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -963,5 +977,21 @@ mod tests {
         stage.click("app.css:3");
         assert_eq!(stage.host().places, [(folder.0.join("app.css"), 2, 0)]);
         assert!(!stage.view().is_open(), "it leaves the place to the file");
+    }
+
+    #[test]
+    fn nothing_is_left_of_a_project_once_it_is_closed() {
+        let first = Folder::with(&[("shop.css", "a { color: #12ab9f; }\n")]);
+        let mut stage = Stage::<ColorStudioState>::open(Fake::on(&first.0));
+        stage.wait(|p| p.view.data.is_some());
+        stage.assert_shows(&["#12ab9f"]);
+        // Closed, the tool lets it go too: its buttons cannot write there.
+        stage.view().open = false;
+        stage.goes_to(None);
+        assert_eq!(stage.view().root, None);
+        stage.view().open = true;
+        stage.draw();
+        stage.assert_hides(&["#12ab9f"]);
+        stage.assert_shows(&["Open a project folder first."]);
     }
 }

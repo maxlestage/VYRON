@@ -10,7 +10,7 @@ use crate::modal::chip;
 use crate::workbench::{BottomView, Workbench};
 use egui::{Color32, ComboBox, FontId, Frame, Margin, RichText, ScrollArea, Ui};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -59,6 +59,11 @@ pub struct HttpState {
     pub env: Option<String>,
     /// The environments of the last file sent from.
     pub envs: Vec<String>,
+    /// The folder that names them.
+    envs_of: Option<PathBuf>,
+    /// The one last chosen in each other folder that names some, until VYRON
+    /// is closed.
+    chosen: HashMap<PathBuf, String>,
     /// What is shown of the response.
     pub tab: Tab,
     /// The last responses of the named requests, by file.
@@ -70,7 +75,7 @@ pub struct HttpState {
     /// A request that reads variables of the system, shown before it goes.
     pub asking: Option<Asking>,
     /// The variables of the system allowed, each with the host it may go
-    /// to, until VYRON is closed.
+    /// to, until the project is left.
     allowed: HashSet<(String, String)>,
     pending: Option<Task<Result<Response, String>>>,
 }
@@ -92,6 +97,39 @@ impl HttpState {
     /// A request is on its way.
     pub fn sending(&self) -> bool {
         self.pending.is_some()
+    }
+
+    /// The project is left: what the person allowed for its requests is not
+    /// allowed for those of another one. The responses stay to be read, with
+    /// the environment of their file, and the one awaited comes, with nothing
+    /// sent after it.
+    pub(crate) fn leave(&mut self) {
+        self.allowed.clear();
+        self.asking = None;
+        self.waiting.clear();
+        self.note = None;
+    }
+
+    /// The next request goes to one of `envs`, named in the folder `of`: the
+    /// one the person chose for it, or else the first.
+    fn follow_environment(&mut self, of: Option<&Path>, envs: Vec<String>, root: Option<&Path>) {
+        self.envs = envs;
+        if self.envs_of.as_deref() != of {
+            let before = self.envs_of.take().zip(self.env.take());
+            // In a project, the choice goes from a file to another. It never
+            // goes to another project: it could be its real server.
+            let its = |place: &Path| root.is_some_and(|root| place.starts_with(root));
+            let same = |(place, env): &&(PathBuf, String)| {
+                its(place) && of.is_some_and(its) && self.envs.contains(env)
+            };
+            let here = before.as_ref().filter(same).map(|(_, env)| env.clone());
+            self.env = here.or_else(|| self.chosen.get(of?).cloned());
+            self.chosen.extend(before);
+            self.envs_of = of.map(Path::to_path_buf);
+        }
+        if self.env.as_ref().is_none_or(|e| !self.envs.contains(e)) {
+            self.env = self.envs.first().cloned();
+        }
     }
 }
 
@@ -141,13 +179,9 @@ impl Workbench {
         let envs = dir
             .map(|d| http::environments(d, root.as_deref()))
             .unwrap_or_default();
-        state.envs = envs.iter().map(|(n, _)| n.clone()).collect();
-        if state.env.as_ref().is_some_and(|e| !state.envs.contains(e)) {
-            state.env = None;
-        }
-        if state.env.is_none() {
-            state.env = state.envs.first().cloned();
-        }
+        let names = envs.iter().map(|(n, _)| n.clone()).collect();
+        let of = dir.and_then(|d| http::environments_folder(d, root.as_deref()));
+        state.follow_environment(of, names, root.as_deref());
         let environment = state
             .env
             .as_ref()

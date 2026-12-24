@@ -106,12 +106,8 @@ impl BuildFlowState {
         state.open = true;
         if state.root != root {
             // One still going is not that of the project shown now.
-            if let Some(live) = state.live.take() {
-                live.run.stop();
-            }
+            state.forget();
             state.root = root;
-            state.report = None;
-            state.selected = None;
         }
         if state.report.is_none() && !state.building() {
             self.build_flow_latest(host);
@@ -243,6 +239,22 @@ impl BuildFlowState {
     }
 }
 
+impl BuildFlowState {
+    /// Lets go of the project: its build is stopped, its report is no longer
+    /// shown.
+    fn forget(&mut self) {
+        if let Some(live) = self.live.take() {
+            live.run.stop();
+        }
+        self.root = None;
+        self.report = None;
+        self.critical.clear();
+        self.selected = None;
+        self.filter.clear();
+        self.error = None;
+    }
+}
+
 impl Tool for BuildFlowState {
     fn is_open(&self) -> bool {
         self.open
@@ -250,6 +262,14 @@ impl Tool for BuildFlowState {
 
     fn show(&mut self, host: &mut dyn Host) {
         self.show_build_flow(host);
+    }
+
+    fn at_work(&self, t: &'static Strings) -> Option<String> {
+        self.building().then(|| t.bf_title.to_owned())
+    }
+
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        self.forget();
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -1046,7 +1066,7 @@ fn legend(ui: &mut Ui, t: &Strings, colors: &Palette) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stage::{Folder, Stage};
+    use crate::stage::{self, Folder, Stage};
     use vyron_panel::fake::Fake;
 
     #[test]
@@ -1249,5 +1269,38 @@ const CONCURRENCY_DATA = [
         stage.key(egui::Key::Escape, egui::Modifiers::NONE);
         assert!(!stage.view().is_open());
         assert!(stage.closed(), "the window is told");
+    }
+
+    #[test]
+    fn a_build_ends_with_the_project_it_was_started_in() {
+        let first = Folder::with(&[("Cargo.toml", ""), ("cargo-timing.html", REPORT)]);
+        let second = Folder::with(&[("Cargo.toml", "")]);
+        let mut stage = Stage::<BuildFlowState>::open(Fake::on(&first.0));
+        let report = build_flow::load(&first.0.join("cargo-timing.html")).unwrap();
+        BuildFlowState::show(stage.view(), report);
+        stage.view().filter = "geom".to_owned();
+        stage.view().live = Some(Live {
+            run: observatory::observe(stage::ticking(), &first.0).unwrap(),
+            output: VecDeque::new(),
+            started: Instant::now(),
+            saved: None,
+            compiled: 0,
+        });
+        stage::ticks(&first.0);
+        // Its window is closed: nobody opens it again to stop it.
+        stage.view().open = false;
+        stage.view().error = Some("the build of the first".to_owned());
+        let named = stage.view().at_work(&vyron_core::i18n::EN);
+        assert_eq!(named.as_deref(), Some("Build Flow"));
+        stage.goes_to(Some(&second.0));
+        assert!(!stage.view().building());
+        stage::ticks_no_more(&first.0);
+        assert!(stage.view().report.is_none() && stage.view().error.is_none());
+        assert_eq!(stage.view().filter, "");
+        // No folder: what is left of it is not there either.
+        stage.view().open = true;
+        stage.goes_to(None);
+        stage.assert_shows(&["Open the folder"]);
+        stage.assert_hides(&["geometry"]);
     }
 }

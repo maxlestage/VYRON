@@ -40,6 +40,17 @@ pub struct ProjectFiles {
     job: Option<Job<(Vec<String>, Vec<String>)>>,
 }
 
+impl ProjectFiles {
+    /// The project is left: its names are not those of the next one.
+    pub(crate) fn leave(&mut self) {
+        *self = ProjectFiles {
+            // What was found in the listing before is found again.
+            turn: self.turn + 1,
+            ..ProjectFiles::default()
+        };
+    }
+}
+
 /// The search in the project.
 #[derive(Default)]
 pub struct ProjectSearch {
@@ -83,6 +94,8 @@ pub struct ProjectSearch {
     confirm: bool,
     /// The files that are not open, being written.
     replace_job: Option<Job<Replaced>>,
+    /// The project it writes in: it may be left meanwhile.
+    replacing_in: PathBuf,
     /// What was replaced in the open files, while the others are written.
     replaced_open: (usize, usize),
 }
@@ -91,6 +104,17 @@ impl ProjectSearch {
     /// Whether a search or a replacement runs.
     pub(crate) fn is_busy(&self) -> bool {
         self.job.is_some() || self.replace_job.is_some()
+    }
+
+    /// The project is left: what was found in it goes, what is looked for
+    /// stays. A replacement going on ends: half done would be worse.
+    pub(crate) fn leave(&mut self) {
+        self.searched = None;
+        self.results = None;
+        self.job = None;
+        self.unread = Unread::default();
+        self.folded.clear();
+        self.confirm = false;
     }
 }
 
@@ -130,6 +154,16 @@ impl Workbench {
                 ctx.request_repaint_after(after);
             }
         }
+    }
+
+    /// What ended in the project of `root`, as it is said: with its name when
+    /// it is not the one open any more.
+    pub(crate) fn of_project(&self, root: &std::path::Path, text: String) -> String {
+        if self.open_root().as_deref() == Some(root) {
+            return text;
+        }
+        let name = vyron_core::paths::name_of(root);
+        fill(self.strings().in_project, &[&name, &text])
     }
 
     /// Lists the files of the project again, on a thread.
@@ -303,6 +337,7 @@ impl Workbench {
             }
         }
         self.project.search.replaced_open = (files, matches);
+        self.project.search.replacing_in.clone_from(&root);
         if closed.is_empty() {
             self.finish_replace(Replaced::default());
             return;
@@ -349,12 +384,14 @@ impl Workbench {
             }
             None => Level::Info,
         };
+        let root = std::mem::take(&mut self.project.search.replacing_in);
+        let text = self.of_project(&root, text);
         self.say(level, text);
         self.project.search.searched = None;
     }
 
     /// Starts the search again if what is looked for changed.
-    fn search_if_changed(&mut self) {
+    pub(crate) fn search_if_changed(&mut self) {
         let Some(root) = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) else {
             return;
         };

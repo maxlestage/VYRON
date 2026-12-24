@@ -14,6 +14,11 @@ const SAME_LAYER: &[(&str, &str, &str)] = &[
     ("vyron-ai", "vyron-net", "the only HTTP client"),
     ("vyron-update", "vyron-net", "the only HTTP client"),
     (
+        "vyron-event-bus",
+        "vyron-platform-core",
+        "the identity of the project an event is about",
+    ),
+    (
         "vyron-security",
         "vyron-filesystem",
         "the files of the project",

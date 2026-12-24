@@ -547,6 +547,21 @@ impl DatabaseStudioState {
         state.open = true;
     }
 
+    /// The person leaves the project open, for another one or for none: its
+    /// databases are neither looked for nor proposed any more. The one that
+    /// is open stays, with what was not sent to it: it is theirs.
+    pub fn leave(&mut self) {
+        let proposed = self.found.first().map(|(first, _)| first.text());
+        if self.source.is_none() && proposed.is_some_and(|first| first == self.address) {
+            self.address.clear();
+        }
+        self.finding = None;
+        self.found.clear();
+        self.cut = None;
+        self.unread = Unread::default();
+        self.root = None;
+    }
+
     /// Opens a database: a file of the project or a server.
     fn connect(&mut self, source: Source, app: &dyn Host) {
         let source = match source {
@@ -3094,5 +3109,35 @@ mod tests {
         let w = widths(s.page.as_ref().unwrap());
         assert_eq!(w.len(), 2);
         assert!(w.iter().all(|w| *w >= 60.0));
+    }
+
+    #[test]
+    fn the_databases_of_a_project_left_are_not_proposed_and_one_open_stays() {
+        let first = Folder::with(&[]);
+        database(&first, "shop.db", SHOP);
+        let mut stage = opened(&first, true);
+        assert!(stage.view().studio.source.is_some());
+        stage.view().studio.leave();
+        let studio = &stage.view().studio;
+        assert!(studio.found.is_empty() && studio.finding.is_none() && studio.root.is_none());
+        // Whoever works in it goes on.
+        assert!(studio.source.is_some() && !studio.tables.is_empty());
+
+        // Only proposed, it goes with its project.
+        let host = Fake::on(&first.0);
+        let mut studio = DatabaseStudioState::default();
+        studio.show(&host);
+        let start = std::time::Instant::now();
+        while studio.address.is_empty() {
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            studio.take_found();
+        }
+        studio.leave();
+        assert_eq!(studio.address, "");
+        // An address the person wrote is theirs.
+        studio.address = "postgres://nora@example.com/shop".to_owned();
+        studio.leave();
+        assert_eq!(studio.address, "postgres://nora@example.com/shop");
     }
 }

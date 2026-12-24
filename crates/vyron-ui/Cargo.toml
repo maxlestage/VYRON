@@ -28,6 +28,7 @@ vyron-lsp.workspace = true
 vyron-ai.workspace = true
 vyron-dap.workspace = true
 vyron-agent.workspace = true
+vyron-event-bus.workspace = true
 vyron-extensions.workspace = true
 vyron-nvim.workspace = true
 vyron-panel.workspace = true

@@ -94,6 +94,9 @@ impl PipelineState {
     /// Opens Visual Pipeline and reads the files of the CI again.
     fn show_pipeline(&mut self, host: &mut dyn Host) {
         let root = host.root();
+        if self.root != root {
+            self.forget();
+        }
         let state = &mut *self;
         let before = state.workflows.get(state.chosen).map(|w| w.file.clone());
         state.open = true;
@@ -106,9 +109,6 @@ impl PipelineState {
         state.chosen = before
             .and_then(|f| state.workflows.iter().position(|w| w.file == f))
             .unwrap_or(0);
-        if state.root != root {
-            state.selected = None;
-        }
         state.selected = state.selected.filter(|&i| {
             state
                 .workflows
@@ -121,9 +121,6 @@ impl PipelineState {
             .and_then(|r| r.remote_url("origin"))
             .and_then(|u| vyron_understand::runs::github_repo(&u));
         state.branch = repo.as_ref().and_then(vyron_git::Repo::current_branch);
-        if state.root != root {
-            state.runs.clear();
-        }
         state.root = root;
         self.pipeline_fetch(host, true);
     }
@@ -201,6 +198,23 @@ impl PipelineState {
     }
 }
 
+impl PipelineState {
+    /// Lets go of the project read: what is asked for it, what was found.
+    fn forget(&mut self) {
+        // Said late, the last run of the project would be read as that of the
+        // next one: their files have the same names.
+        self.fetch = None;
+        self.runs.clear();
+        self.root = None;
+        self.workflows.clear();
+        self.chosen = 0;
+        self.selected = None;
+        self.github = None;
+        self.branch = None;
+        self.unread = Unread::default();
+    }
+}
+
 impl Tool for PipelineState {
     fn is_open(&self) -> bool {
         self.open
@@ -212,6 +226,10 @@ impl Tool for PipelineState {
 
     fn show(&mut self, host: &mut dyn Host) {
         self.show_pipeline(host);
+    }
+
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        self.forget();
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -947,7 +965,7 @@ fn side(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stage::{Folder, Stage};
+    use crate::stage::{self, Folder, Stage};
     use vyron_panel::fake::Fake;
 
     #[test]
@@ -1105,5 +1123,43 @@ deliver:
         stage.click("Unit tests");
         stage.assert_shows(&["Unit tests (ubuntu-latest)", "1m 35s"]);
         stage.assert_shows(&["Unit tests (macos-latest)"]);
+    }
+
+    #[test]
+    fn the_run_of_a_project_is_not_that_of_the_next_one() {
+        // The same file in both, of two repositories.
+        let project = || {
+            let folder = Folder::with(&[(".github/workflows/ci.yml", CI)]);
+            let done = std::process::Command::new("git")
+                .current_dir(vyron_core::process::plain(&folder.0))
+                .args(["init", "-q"])
+                .status();
+            assert!(done.unwrap().success());
+            folder
+        };
+        let (first, second) = (project(), project());
+        let mut stage = Stage::<PipelineState>::open(Fake::on(&first.0));
+        let file = stage.view().workflows[0].file.clone();
+        let (job, held) = stage::held(Ok(Some(Run {
+            id: 7,
+            number: 7,
+            state: State::Failure,
+            url: String::new(),
+            branch: "main".into(),
+            sha: String::new(),
+            event: "push".into(),
+            started: 0,
+            jobs: Vec::new(),
+        })));
+        stage.view().fetch = Some((file, job));
+        stage.goes_to(Some(&second.0));
+        // Its own can be asked for.
+        assert!(stage.view().fetch.is_none());
+        held.go();
+        stage.draw();
+        assert!(stage.view().run().is_none());
+        // No folder.
+        stage.goes_to(None);
+        stage.assert_hides(&["Shop checks", "Unit tests"]);
     }
 }

@@ -322,6 +322,16 @@ impl Workbench {
         self.ask_model();
     }
 
+    /// The project is left: a question that waits for its tools would go
+    /// with what they say of it, into another one. It is given back.
+    pub(crate) fn gathering_leave(&mut self) {
+        if let Some(g) = self.ai.assistant.gathering.take() {
+            self.ai.assistant.give_back(g.question);
+            let text = self.strings().xa_left_before.to_owned();
+            self.say(vyron_core::log::Level::Warn, text);
+        }
+    }
+
     /// Takes the summaries of the tools of the project as they come; the
     /// question goes when they are all there.
     fn gathering_poll(&mut self) {

@@ -1180,3 +1180,52 @@ fn what_reads_every_file_says_that_some_are_only_online() {
 fn is_there(bench: &Bench, name: &str) -> bool {
     bench.file(name).exists()
 }
+
+/// A tool left open follows the person into an online project: it waits to
+/// know what is here, and opens nothing the person did not ask for.
+#[test]
+fn a_tool_left_open_waits_for_what_an_online_project_has() {
+    let bench = Bench::new("shelf-again");
+    let mut wb = bench.opened();
+    let known = bench.copy();
+    wb.trust_folder();
+    wb.online_bring_history(&known.dir, None);
+    settle(&mut wb);
+    let other = bench.place.0.join("other");
+    std::fs::create_dir_all(&other).unwrap();
+    wb.open_folder(other.clone());
+    wb.trust_folder();
+    settle(&mut wb);
+    wb.run(CommandId::ShowHotspots);
+    wb.run(CommandId::ShowGitHistory);
+    settle(&mut wb);
+    // The past commits are here: only VYRON does not know it yet.
+    wb.open_folder(known.folder.clone());
+    settle(&mut wb);
+    assert!(wb.is_online());
+    let hotspots = &wb.understand.hotspots;
+    let folder = wb.open_root();
+    assert!(hotspots.open && hotspots.root == folder, "{}", message(&wb));
+    assert!(wb.git.history.open);
+    assert_eq!(wb.git.history.commits.len(), 5);
+
+    // They are not: the tool closes, and says why.
+    let bench = Bench::new("shelf-again-light");
+    let known = light(&bench);
+    let mut wb = bench.window();
+    wb.open_folder(other);
+    wb.trust_folder();
+    settle(&mut wb);
+    wb.run(CommandId::ShowHotspots);
+    wb.run(CommandId::ShowRepoWeight);
+    settle(&mut wb);
+    wb.open_folder(known.folder.clone());
+    settle(&mut wb);
+    assert!(!wb.understand.hotspots.open && !wb.understand.repo_weight.open);
+    let why = message(&wb);
+    let needs = " · For this, VYRON needs the history of the project";
+    assert!(why.starts_with("Hotspots") && why.contains(needs), "{why}");
+    // No window comes that the person did not ask for.
+    assert!(!wb.online.shelf.open);
+    assert!(!wb.online.project().unwrap().choosing().open);
+}

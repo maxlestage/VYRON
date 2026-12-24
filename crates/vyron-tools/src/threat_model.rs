@@ -71,6 +71,7 @@ impl ThreatModelState {
         let root = host.root();
         let t = host.strings();
         let Some(root) = root else {
+            self.open = false;
             host.say(Level::Info, t.tm_no_folder.to_owned());
             return;
         };
@@ -186,6 +187,14 @@ impl Tool for ThreatModelState {
 
     fn show(&mut self, host: &mut dyn Host) {
         self.show_threat_model(host);
+    }
+
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        // What was read is not sent to the model any more.
+        *self = ThreatModelState {
+            open: self.open,
+            ..ThreatModelState::default()
+        };
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -446,7 +455,7 @@ fn row(ui: &mut Ui, th: &Threat, t: &Strings, colors: &Palette) -> Option<(PathB
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stage::{Folder, Stage};
+    use crate::stage::{self, Folder, Stage};
     use vyron_panel::fake::Fake;
 
     #[test]
@@ -519,5 +528,29 @@ mod tests {
             "- [ ] **high** **login** — passwords are tried one after the other (`server.js:2`)\n  - Defence: limit the tries\n"
         ));
         assert_eq!(stage.host().opened.last(), Some(&file));
+    }
+
+    #[test]
+    fn a_project_left_is_not_sent_to_the_model() {
+        let first = Folder::with(&[("server.js", "app.post(\"/login\", ok);\n")]);
+        let second = Folder::with(&[]);
+        for next in [Some(second.0.as_path()), None] {
+            for open in [true, false] {
+                let mut stage = Stage::<ThreatModelState>::open(Fake::on(&first.0));
+                let brief = threat::brief(&first.0, &Default::default(), &Default::default());
+                let (job, held) = stage::held(brief);
+                stage.view().job = Some(job);
+                stage.view().open = open;
+                stage.goes_to(next);
+                held.go();
+                stage.draw();
+                assert!(
+                    stage.host().asked.is_empty(),
+                    "it was sent: {next:?} {open}"
+                );
+                assert!(stage.view().brief.is_none());
+                assert_eq!(stage.view().is_open(), open && next.is_some());
+            }
+        }
     }
 }

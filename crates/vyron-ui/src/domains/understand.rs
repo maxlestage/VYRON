@@ -5,7 +5,7 @@
 //! Map, Test Radar, Changelog Writer, Repo Weight), what they keep, their
 //! commands and their windows.
 
-use crate::tool_host::tool_window;
+use crate::tool_host::{Each, Polls, Reads, Windows};
 use crate::workbench::Workbench;
 use vyron_core::{CommandId, Strings};
 use vyron_panel::look::Palette;
@@ -51,16 +51,7 @@ impl Workbench {
     /// Runs a command of the domain; false when it is not one.
     pub(crate) fn run_understand(&mut self, command: CommandId) -> bool {
         match command {
-            // It starts from the last tag, that VYRON does not bring.
-            CommandId::ShowChangelogWriter if self.is_online() => {
-                self.online_refuses(|t| t.oh_no_versions);
-            }
-            // They read every file, or what each was before.
-            CommandId::ShowKnowledgeMap | CommandId::ShowTimeline | CommandId::ShowRepoWeight
-                if self.online_needs_files() => {}
-            // They read the history: an online project comes without it.
-            CommandId::ShowHotspots | CommandId::ShowKnowledgeMap
-                if self.online_needs_history(command) => {}
+            _ if self.online_keeps_from(command) => {}
             CommandId::ShowProjectHealth => self.show_health(),
             CommandId::SearchByMeaning => self.show_meaning(),
             CommandId::ShowMemory => self.show_memory(None),
@@ -83,25 +74,97 @@ impl Workbench {
         true
     }
 
+    /// Whether the project open is an online one, which does not have what
+    /// the tool of `command` reads: it is said why.
+    pub(crate) fn online_keeps_from(&mut self, command: CommandId) -> bool {
+        match command {
+            // It starts from the last tag, that VYRON does not bring.
+            CommandId::ShowChangelogWriter => self.online_refuses(|t| t.oh_no_versions),
+            // They read every file, or what each was before.
+            CommandId::ShowTimeline | CommandId::ShowRepoWeight => self.online_needs_files(),
+            // They read the history: an online project comes without it.
+            CommandId::ShowHotspots => self.online_needs_history(command),
+            CommandId::ShowKnowledgeMap | CommandId::ShowSecretHistory => {
+                self.online_needs_files() || self.online_needs_history(command)
+            }
+            _ => false,
+        }
+    }
+
+    /// The same for a tool read again by itself: why it cannot be, and nothing
+    /// is opened to bring what lacks.
+    pub(crate) fn online_lacks(&self, command: CommandId) -> Option<String> {
+        let project = self.online.project()?;
+        let t = self.strings();
+        let light = project.light.then(|| t.oa_needs_all.to_owned());
+        match command {
+            CommandId::ShowChangelogWriter => Some(t.oh_no_versions.to_owned()),
+            CommandId::ShowTimeline | CommandId::ShowRepoWeight => light,
+            CommandId::ShowHotspots | CommandId::ShowGitHistory => self.online_lacks_history(),
+            CommandId::ShowKnowledgeMap | CommandId::ShowSecretHistory => {
+                light.or_else(|| self.online_lacks_history())
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether that is not known yet: the project was just opened.
+    pub(crate) fn online_still_looks(&self, command: CommandId) -> bool {
+        matches!(
+            command,
+            CommandId::ShowHotspots
+                | CommandId::ShowGitHistory
+                | CommandId::ShowKnowledgeMap
+                | CommandId::ShowSecretHistory
+        ) && self.online_looks_for_history()
+    }
+
     /// Takes what the tools of the domain found.
     pub(crate) fn understand_poll(&mut self) {
         self.health_poll();
         self.memory_poll();
         self.meaning_poll();
-        self.poll_tool(|w| &mut w.understand.timeline);
-        self.poll_tool(|w| &mut w.understand.agent_files);
-        self.poll_tool(|w| &mut w.understand.guardian);
-        self.poll_tool(|w| &mut w.understand.radar);
-        self.poll_tool(|w| &mut w.understand.hotspots);
-        self.poll_tool(|w| &mut w.understand.project_graph);
-        self.poll_tool(|w| &mut w.understand.pipeline);
-        self.poll_tool(|w| &mut w.understand.observatory);
-        self.poll_tool(|w| &mut w.understand.build_flow);
-        self.poll_tool(|w| &mut w.understand.knowledge);
-        self.poll_tool(|w| &mut w.understand.test_radar);
-        self.poll_tool(|w| &mut w.understand.changelog);
-        self.poll_tool(|w| &mut w.understand.repo_weight);
+        tools(self, &mut Polls);
     }
+}
+
+/// The tools of the domain, in the order their windows are drawn.
+pub(crate) fn tools(wb: &mut Workbench, each: &mut impl Each) {
+    use CommandId as Id;
+    use Reads::{Files, Git, Nothing};
+    each.tool(wb, Id::ShowTimeline, Nothing, |w| {
+        &mut w.understand.timeline
+    });
+    each.tool(wb, Id::ShowAgentFiles, Files, |w| {
+        &mut w.understand.agent_files
+    });
+    each.tool(wb, Id::ShowDependencies, Files, |w| {
+        &mut w.understand.guardian
+    });
+    each.tool(wb, Id::ShowRadar, Git, |w| &mut w.understand.radar);
+    each.tool(wb, Id::ShowHotspots, Git, |w| &mut w.understand.hotspots);
+    each.tool(wb, Id::ShowGraph, Files, |w| {
+        &mut w.understand.project_graph
+    });
+    each.tool(wb, Id::ShowPipeline, Git, |w| &mut w.understand.pipeline);
+    each.tool(wb, Id::ShowObservatory, Files, |w| {
+        &mut w.understand.observatory
+    });
+    each.tool(wb, Id::ShowBuildFlow, Files, |w| {
+        &mut w.understand.build_flow
+    });
+    each.tool(wb, Id::ShowKnowledgeMap, Git, |w| {
+        &mut w.understand.knowledge
+    });
+    each.tool(wb, Id::ShowTestRadar, Files, |w| {
+        &mut w.understand.test_radar
+    });
+    each.tool(wb, Id::ShowChangelogWriter, Git, |w| {
+        &mut w.understand.changelog
+    });
+    each.tool(wb, Id::ShowRepoWeight, Git, |w| {
+        &mut w.understand.repo_weight
+    });
 }
 
 /// The windows of the tools of the domain that are open.
@@ -114,17 +177,5 @@ pub(crate) fn windows(
     crate::health::window(wb, ctx, t, colors);
     crate::memory::window(wb, ctx, t, colors);
     crate::meaning::window(wb, ctx, t, colors);
-    tool_window(wb, |w| &mut w.understand.timeline, ctx, t, colors);
-    tool_window(wb, |w| &mut w.understand.agent_files, ctx, t, colors);
-    tool_window(wb, |w| &mut w.understand.guardian, ctx, t, colors);
-    tool_window(wb, |w| &mut w.understand.radar, ctx, t, colors);
-    tool_window(wb, |w| &mut w.understand.hotspots, ctx, t, colors);
-    tool_window(wb, |w| &mut w.understand.project_graph, ctx, t, colors);
-    tool_window(wb, |w| &mut w.understand.pipeline, ctx, t, colors);
-    tool_window(wb, |w| &mut w.understand.observatory, ctx, t, colors);
-    tool_window(wb, |w| &mut w.understand.build_flow, ctx, t, colors);
-    tool_window(wb, |w| &mut w.understand.knowledge, ctx, t, colors);
-    tool_window(wb, |w| &mut w.understand.test_radar, ctx, t, colors);
-    tool_window(wb, |w| &mut w.understand.changelog, ctx, t, colors);
-    tool_window(wb, |w| &mut w.understand.repo_weight, ctx, t, colors);
+    tools(wb, &mut Windows { ctx, t, colors });
 }

@@ -182,6 +182,10 @@ impl Tool for WebSecurityState {
         self.show_web_security(host);
     }
 
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        // An address is checked, not a project.
+    }
+
     fn poll(&mut self, host: &mut dyn Host) {
         self.web_security_poll(host);
     }

@@ -81,6 +81,8 @@ pub struct Working {
     pub job: Job<Result<(), String>>,
     /// When it started.
     pub since: std::time::Instant,
+    /// The project it is for, once left: it ends there, and names it.
+    pub left: Option<PathBuf>,
 }
 
 impl WorkspacesState {

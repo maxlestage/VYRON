@@ -2,7 +2,7 @@
 
 Relevés le 22/12/2026 en écrivant un test par outil, par panneau et par écran de studio (B-11 de [la feuille de route 3.0](feuille-de-route-3.0.md)), puis vérifiés un par un dans le code. Aucun n'a été corrigé pendant B-11, qui n'ajoutait que des tests.
 
-**Tous sont corrigés depuis le 23/12/2026** (B-13), chacun avec un test, ainsi que quatre autres trouvés en relisant les corrections (54 à 57), puis ce qu'elles avaient laissé de côté (58 à 67).
+**Tous sont corrigés depuis le 23/12/2026** (B-13), chacun avec un test, ainsi que quatre autres trouvés en relisant les corrections (54 à 57), puis ce qu'elles avaient laissé de côté (59 à 67). Le 24/12/2026 (P1-03 de [la feuille de route 4.0](feuille-de-route-4.0.md)), le changement de projet a été repris partout : 68 à 84.
 
 *Essayé* : reproduit par un essai. *Lu* : vu dans le code, puis reproduit avant d'être corrigé.
 
@@ -82,7 +82,6 @@ Relevés le 22/12/2026 en écrivant un test par outil, par panneau et par écran
 | 55 | Database Studio | `EXPLAIN ANALYZE DELETE …`, qui efface vraiment, part sans confirmation ; « Plan d'exécution » d'une telle requête aussi | essayé |
 | 56 | Database Studio | un filtre qui contient `;` peut lancer une seconde requête | essayé |
 | 57 | Terminal, sous Linux | une commande très courte paraît parfois n'avoir rien affiché : sa sortie est perdue si la fenêtre lit l'écran quand elle se termine | essayé |
-| 58 | Build Flow, Observatory | une tâche en cours quand on change de projet est rangée dans le nouveau | essayé |
 | 59 | Observatory | les tuiles d'un essai trop court affichent 0 comme une mesure | essayé |
 | 60 | Decoder | la réponse du modèle reste quand le texte change | essayé |
 | 61 | Database Studio | un filtre qui finit par un commentaire cache la limite de la page | essayé |
@@ -93,9 +92,33 @@ Relevés le 22/12/2026 en écrivant un test par outil, par panneau et par écran
 | 66 | Model Studio | rouvert sur un autre fichier, il montre encore le rapport du précédent | essayé |
 | 67 | Model Studio | quand un autre fichier est saisi, rien ne dit que le rapport affiché est celui du précédent | essayé |
 
+## Un projet quitté qui restait dans le suivant
+
+Trouvés en écrivant P1-03 et corrigés avec lui. Le n° 58 (Build Flow, Observatory : une tâche en cours rangée dans le nouveau projet) est retiré de la liste : sa première correction n'agissait qu'en rouvrant la fenêtre de l'outil ; le n° 68 le remplace. Chaque test de l'interface est dans `crates/vyron-ui/src/heard/tests.rs`, ceux des outils et des studios dans leur propre fichier.
+
+| N° | Où | Défaut | Vérifié |
+| --- | --- | --- | --- |
+| 68 | Tous les outils liés au projet, dont Build Flow, Observatory, Guardian, Test Radar | fenêtre fermée, la tâche en cours continue et garde le projet quitté ; fenêtre ouverte, l'outil montre encore l'ancien projet | essayé |
+| 69 | Threat Model, assistant (`@hotspots`…) | une question préparée dans un projet part après l'ouverture d'un autre | essayé |
+| 70 | Work Journal | une note en cours d'écriture passe dans le projet suivant | essayé |
+| 71 | Fichiers touchés par l'agent | la question « remettre comme avant ? » d'un projet est posée dans un autre | essayé |
+| 72 | Repo Weight | un dépôt compacté après qu'on l'a quitté est annoncé sans dire lequel | essayé |
+| 73 | Espaces de travail | l'espace créé dans un projet **non approuvé** devient approuvé si le projet ouvert entre-temps l'est ; et la personne y est emmenée | essayé |
+| 74 | Vue Git | le message du prochain commit, « Modifier la dernière validation » et les questions posées passent au projet suivant ; un envoi en cours empêche de lire le suivant | essayé |
+| 75 | Historique Git | les commits du projet quitté restent, avec leurs actions | essayé |
+| 76 | Message de commit et relecture par l'IA | écrits pour un projet, donnés au suivant | essayé |
+| 77 | Tâches | « Relancer » lance dans un projet la commande d'un autre ; deux tâches du même nom se partagent un terminal | essayé |
+| 78 | Client HTTP | la permission d'envoyer une variable du système, donnée dans un projet, vaut dans le suivant | essayé |
+| 79 | Visites guidées, mentions `@fichier` | ceux du projet quitté restent proposés | essayé |
+| 80 | Pipeline et autres outils qui lisent Git | ouverts pendant l'approbation du dossier, ils continuent de dire qu'il n'y a pas de Git | essayé |
+| 81 | Les trois studios | la mécanique écrite pour un jeu s'enregistre dans un autre ; les fichiers et les bases du projet quitté restent proposés | essayé |
+| 82 | Santé du projet | sa fenêtre ouverte garde la note du projet après la fermeture du dossier | essayé |
+| 83 | Mémoire du projet, Test Radar | l'entrée ou la commande en cours d'écriture est perdue quand on regarde un autre projet | essayé |
+| 84 | Log Lens, Data Viewer, Model Studio | relus dans le projet suivant, ils reprennent le fichier d'un onglet de l'ancien | essayé |
+
 ## Ce qui reste
 
-Rien de connu : ce qui était noté ici est corrigé (58 à 67), chacun avec un test. Pour Dependency Guardian, la vérification en cours s'arrêtait déjà avec son projet : un test le gardait.
+Rien de connu : ce qui était noté ici est corrigé, chacun avec un test. Deux choses voulues : les problèmes d'un fichier restent tant qu'il est ouvert, même quand son projet est quitté ; et Changelog Writer ne s'arrête pas au milieu d'une lecture de Git, mais ce qu'il a lu est jeté.
 
 ## À décider
 

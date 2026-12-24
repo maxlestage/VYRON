@@ -189,7 +189,9 @@ impl Workbench {
         tab.task = Some(title);
         tab.run_when_ready(command);
         let t = &mut self.running.terminal;
-        match t.tabs.iter().position(|x| x.task == tab.task) {
+        // The `build` of another project is another task.
+        let same = |x: &Tab| x.task == tab.task && x.directory == tab.directory;
+        match t.tabs.iter().position(same) {
             Some(i) => {
                 t.tabs[i] = tab;
                 t.active = i;

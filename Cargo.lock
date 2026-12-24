@@ -5750,6 +5750,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "vyron-event-bus"
+version = "0.1.0"
+dependencies = [
+ "vyron-platform-core",
+]
+
+[[package]]
 name = "vyron-extension-sdk"
 version = "0.1.0"
 
@@ -6061,6 +6068,7 @@ dependencies = [
  "vyron-deps",
  "vyron-editor",
  "vyron-editor-view",
+ "vyron-event-bus",
  "vyron-extensions",
  "vyron-filesystem",
  "vyron-forge",

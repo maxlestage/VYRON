@@ -151,9 +151,8 @@ impl DataViewerState {
         };
         let exclude = host.exclude();
         self.unread = host.unread();
-        let job = Task::spawn("vyron-data-files", &host.repaint(), move |_| {
-            let stop = std::sync::atomic::AtomicBool::new(false);
-            let (files, _) = vyron_filesystem::project::list_files(&root, &exclude, &stop);
+        let job = Task::spawn("vyron-data-files", &host.repaint(), move |w| {
+            let (files, _) = vyron_filesystem::project::list_files(&root, &exclude, w.stop_flag());
             let mut found: Vec<PathBuf> = files
                 .into_iter()
                 .filter(|f| crate::data::is_data(f))
@@ -239,6 +238,19 @@ impl Tool for DataViewerState {
 
     fn show(&mut self, host: &mut dyn Host) {
         self.show_data_viewer(host);
+    }
+
+    fn leave(&mut self, _host: &mut dyn Host, left: &Path) {
+        self.scan = None;
+        self.candidates.clear();
+        self.unread = Unread::default();
+        // A file picked elsewhere is of no project: it stays.
+        if self.path.as_ref().is_none_or(|path| path.starts_with(left)) {
+            *self = DataViewerState {
+                open: self.open,
+                ..DataViewerState::default()
+            };
+        }
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -987,5 +999,27 @@ mod tests {
         stage.draw();
         stage.assert_shows(&["owner  {2}", "days  [3]"]);
         stage.assert_hides(&["Nora Petit"]);
+    }
+
+    #[test]
+    fn a_file_of_data_is_let_go_with_its_project() {
+        let first = Folder::with(&[("clients.csv", "name,city\nNora Petit,Lyon\n")]);
+        let second = Folder::with(&[("stock.csv", "item,left\nlamp,3\n")]);
+        let mut stage = Stage::<DataViewerState>::open(Fake::on(&first.0));
+        stage.wait(|p| p.view.data.is_some());
+        stage.assert_shows(&["Nora Petit"]);
+        stage.goes_to(Some(&second.0));
+        assert!(
+            !stage
+                .view()
+                .candidates
+                .contains(&first.0.join("clients.csv"))
+        );
+        stage.wait(|p| p.view.data.is_some());
+        stage.assert_shows(&["lamp"]);
+        stage.assert_hides(&["Nora Petit"]);
+        stage.goes_to(None);
+        stage.assert_hides(&["lamp", "stock.csv"]);
+        assert!(stage.view().candidates.is_empty());
     }
 }

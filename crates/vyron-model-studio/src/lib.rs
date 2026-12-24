@@ -300,6 +300,31 @@ impl ModelStudioState {
         }
     }
 
+    /// The person leaves the project `left`, for another one or for none:
+    /// its files are not proposed any more. One picked elsewhere stays.
+    pub fn leave(&mut self, left: &Path) {
+        let left = plain(left);
+        let its = |path: &str| Path::new(path.trim()).starts_with(&left);
+        self.found = Default::default();
+        self.unread = Unread::default();
+        self.name.clear();
+        self.ai = None;
+        if its(&self.model_path) {
+            self.model_path.clear();
+            self.model = None;
+            self.model_job = None;
+        }
+        if its(&self.data_path) {
+            self.data_path.clear();
+            self.data = None;
+        }
+        if its(&self.run_path) {
+            self.run_path.clear();
+            self.run = None;
+            self.hidden.clear();
+        }
+    }
+
     /// Reads the file of weights, in the background (it may be large).
     fn inspect_model(&mut self, app: &dyn Host) {
         let path = PathBuf::from(self.model_path.trim());

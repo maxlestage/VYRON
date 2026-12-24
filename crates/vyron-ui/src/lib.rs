@@ -57,6 +57,7 @@ pub use vyron_tools::guardian;
 pub mod guide;
 pub use vyron_highlight as highlight;
 pub use vyron_tools::hex_view;
+mod heard;
 mod hot_exit;
 pub use vyron_tools::hotspots;
 pub mod http;

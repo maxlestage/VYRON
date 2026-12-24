@@ -399,6 +399,8 @@ impl AgentFilesState {
     fn done(&mut self, host: &mut dyn Host, done: Done) {
         let t = host.strings();
         match done {
+            // The folder was left since: nothing goes back there.
+            Done::Looked(picked, _) if host.root().as_ref() != Some(&picked.root) => {}
             Done::Looked(picked, Now::Other) => self.question = Some(Question::Replace(picked)),
             Done::Looked(picked, _) => self.write_back(host, picked),
             Done::Back(picked, Ok(path)) => {
@@ -736,6 +738,16 @@ impl Tool for AgentFilesState {
         // Those of another folder are not to be seen meanwhile.
         self.blocks = None;
         self.read(host);
+    }
+
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        // What is being put back or deleted is finished: it is said, and
+        // nothing more is asked about it.
+        self.reading = None;
+        self.root = None;
+        self.blocks = None;
+        self.question = None;
+        self.told = None;
     }
 
     fn poll(&mut self, host: &mut dyn Host) {

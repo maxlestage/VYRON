@@ -93,7 +93,7 @@ fr = typographie.francais({
   rust_lead: "C'est la contrainte fondatrice : tout le code applicatif de VYRON est écrit en Rust. L'interface, l'édition, l'analyse, le terminal, Git, le débogueur, l'IA, les réglages et les mises à jour."
   rust_pile: [["Interface graphique" "egui · wgpu"] ["Édition de texte" "Moteur maison"] ["Coloration" "Moteur maison"] ["Langages" "LSP · DAP"] ["Sérialisation" "Serde"] ["SQLite" "rusqlite"] ["Réseau" "ureq · rustls"] ["Extensions" "WASM · Wasmtime"] ["Git" "Le git de votre machine"] ["Journaux" "tracing"]]
   rust_note: "Les dépendances transitives sont auditées. Les compilateurs, débogueurs et outils externes des langages restent utilisables : ils ne sont pas du code applicatif VYRON."
-  crates_titre: "Un monorepo, trente-cinq crates."
+  crates_titre: "Un monorepo, trente-six crates."
   crates_lead: "Chaque crate a une responsabilité claire et des interfaces documentées : faible couplage, tâches lourdes en arrière-plan, aucune interface bloquée."
   principes: ["Séparation stricte des responsabilités" "Aucune dépendance en cercle" "Concurrence maîtrisée" "API internes documentées" "Tests unitaires et d'intégration" "Dépendances auditées"]
   ui_eyebrow: "Interface"
@@ -644,7 +644,7 @@ en = {
   rust_lead: "This is the founding constraint: all of VYRON's application code is written in Rust. The interface, editing, analysis, terminal, Git, debugger, AI, settings and updates."
   rust_pile: [["User interface" "egui · wgpu"] ["Text editing" "Our own engine"] ["Highlighting" "Our own engine"] ["Languages" "LSP · DAP"] ["Serialization" "Serde"] ["SQLite" "rusqlite"] ["Network" "ureq · rustls"] ["Extensions" "WASM · Wasmtime"] ["Git" "Your machine's git"] ["Logs" "tracing"]]
   rust_note: "Transitive dependencies are audited. The compilers, debuggers and external tools of each language remain usable: they are not VYRON application code."
-  crates_titre: "One monorepo, thirty-five crates."
+  crates_titre: "One monorepo, thirty-six crates."
   crates_lead: "Each crate has one clear responsibility and documented interfaces: loose coupling, heavy work in the background, never a blocked interface."
   principes: ["Strict separation of concerns" "No circular dependency" "Controlled concurrency" "Documented internal APIs" "Unit and integration tests" "Audited dependencies"]
   ui_eyebrow: "Interface"
@@ -1195,7 +1195,7 @@ es = {
   rust_lead: "Es la restricción fundacional: todo el código de la aplicación VYRON está escrito en Rust. La interfaz, la edición, el análisis, el terminal, Git, el depurador, la IA, los ajustes y las actualizaciones."
   rust_pile: [["Interfaz gráfica" "egui · wgpu"] ["Edición de texto" "Motor propio"] ["Resaltado" "Motor propio"] ["Lenguajes" "LSP · DAP"] ["Serialización" "Serde"] ["SQLite" "rusqlite"] ["Red" "ureq · rustls"] ["Extensiones" "WASM · Wasmtime"] ["Git" "El git de tu equipo"] ["Registros" "tracing"]]
   rust_note: "Las dependencias transitivas se auditan. Los compiladores, depuradores y herramientas externas de cada lenguaje siguen siendo utilizables: no son código de la aplicación VYRON."
-  crates_titre: "Un monorepo, treinta y cinco crates."
+  crates_titre: "Un monorepo, treinta y seis crates."
   crates_lead: "Cada crate tiene una responsabilidad clara e interfaces documentadas: bajo acoplamiento, trabajo pesado en segundo plano, nunca una interfaz bloqueada."
   principes: ["Separación estricta de responsabilidades" "Sin dependencias en círculo" "Concurrencia controlada" "API internas documentadas" "Pruebas unitarias y de integración" "Dependencias auditadas"]
   ui_eyebrow: "Interfaz"

@@ -3,6 +3,7 @@
 //! (`vyron-understand`).
 
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -55,6 +56,8 @@ pub struct TestRadarState {
     pub root: Option<PathBuf>,
     /// The command that runs the tests.
     pub command: String,
+    /// Those the person wrote in the projects left.
+    commands: HashMap<PathBuf, String>,
     /// The commands found in the project.
     pub found: Vec<String>,
     /// The runs kept, oldest first.
@@ -203,11 +206,10 @@ impl TestRadarState {
     fn show_test_radar(&mut self, host: &mut dyn Host) {
         let root = host.root();
         if root != self.root {
-            self.stop_tests();
+            self.forget();
             let state = &mut *self;
             state.root = root.clone();
             state.unread = host.unread();
-            state.selected = None;
             state.found = root
                 .as_deref()
                 .map(vyron_understand::test_radar::suggest)
@@ -215,9 +217,9 @@ impl TestRadarState {
                 .into_iter()
                 .map(|s| s.command)
                 .collect();
-            state.command = state.found.first().cloned().unwrap_or_default();
-            state.set_runs(Vec::new());
-            state.read = false;
+            let written = root.as_ref().and_then(|root| state.commands.remove(root));
+            let command = written.or_else(|| state.found.first().cloned());
+            state.command = command.unwrap_or_default();
         }
         if let Some(root) = &self.root {
             host.project_now(root);
@@ -286,13 +288,13 @@ impl TestRadarState {
         self.going = None;
         let t = host.strings();
         if !run.stopped {
-            host.say(
-                Level::Info,
-                fill(
-                    t.tr_done,
-                    &[&run.count(Outcome::Passed), &run.count(Outcome::Failed)],
-                ),
-            );
+            let counts = [run.count(Outcome::Passed), run.count(Outcome::Failed)];
+            let mut done = fill(t.tr_done, &[&counts[0], &counts[1]]);
+            // They were over before they could be stopped.
+            if self.root.as_ref() != Some(&root) {
+                done = fill(t.in_project, &[&vyron_core::paths::name_of(&root), &done]);
+            }
+            host.say(Level::Info, done);
         }
         self.keep_run(host, project, run.clone());
         if self.root.as_ref() != Some(&root) {
@@ -330,6 +332,28 @@ impl TestRadarState {
     }
 }
 
+impl TestRadarState {
+    /// Lets go of the project: its tests are stopped; what they gave until
+    /// then is kept for it.
+    fn forget(&mut self) {
+        self.stop_tests();
+        let command = std::mem::take(&mut self.command);
+        // One the tool proposed is proposed again.
+        if let Some(root) = self.root.take()
+            && !command.trim().is_empty()
+            && self.found.first() != Some(&command)
+        {
+            self.commands.insert(root, command);
+        }
+        self.unread = Unread::default();
+        self.selected = None;
+        self.clearing = false;
+        self.found.clear();
+        self.set_runs(Vec::new());
+        self.read = false;
+    }
+}
+
 impl Tool for TestRadarState {
     fn is_open(&self) -> bool {
         self.open
@@ -341,6 +365,16 @@ impl Tool for TestRadarState {
 
     fn show(&mut self, host: &mut dyn Host) {
         self.show_test_radar(host);
+    }
+
+    fn at_work(&self, t: &'static Strings) -> Option<String> {
+        // One already asked to stop was not stopped by this.
+        let going = self.going.as_ref()?;
+        (!going.cancel.load(Ordering::Relaxed)).then(|| t.tr_title.to_owned())
+    }
+
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        self.forget();
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -944,7 +978,7 @@ fn detail(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stage::{Folder, Stage};
+    use crate::stage::{self, Folder, Stage};
     use vyron_panel::fake::{Fake, project_in};
     use vyron_understand::test_radar::TestResult;
 
@@ -1220,5 +1254,35 @@ mod tests {
         assert!(!before.file.exists() && !history.file.exists());
         project_in(&private.0, &folder.0);
         assert!(!history.file.exists());
+    }
+
+    #[test]
+    fn the_tests_stop_with_their_project_and_are_kept_for_it() {
+        let (first, second) = (Folder::with(&[]), Folder::with(&[]));
+        let private = Folder::with(&[]);
+        let kept_of = |folder: &Folder| {
+            let project = project_in(&private.0, &folder.0);
+            let history = History::of_project(&private.0.join("test-radar"), &project);
+            history.read().unwrap()
+        };
+        let mut stage = Stage::<TestRadarState>::open(Fake {
+            kept: Some(private.0.clone()),
+            ..Fake::on(&first.0)
+        });
+        stage.view().command = stage::ticking().to_owned();
+        stage.draw();
+        stage.click("Run");
+        stage::ticks(&first.0);
+        stage.view().open = false;
+        let named = stage.view().at_work(&vyron_core::i18n::EN);
+        assert_eq!(named.as_deref(), Some("Test Radar"));
+        stage.goes_to(Some(&second.0));
+        // Asked to stop, it is not said to be stopped once more.
+        assert_eq!(stage.view().at_work(&vyron_core::i18n::EN), None);
+        stage::ticks_no_more(&first.0);
+        stage.wait(|p| !p.view.running());
+        assert!(stage.view().runs.is_empty() && stage.view().command.is_empty());
+        assert_eq!((kept_of(&first).len(), kept_of(&second).len()), (1, 0));
+        assert!(kept_of(&first)[0].stopped);
     }
 }

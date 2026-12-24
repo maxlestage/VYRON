@@ -3,7 +3,7 @@
 //! Color Studio and Port Monitor, what they keep, their commands and their
 //! windows.
 
-use crate::tool_host::tool_window;
+use crate::tool_host::{Each, Polls, Reads, Windows};
 use crate::workbench::Workbench;
 use vyron_core::{CommandId, Strings};
 use vyron_panel::look::Palette;
@@ -52,18 +52,40 @@ impl Workbench {
         true
     }
 
-    /// Takes what the tools of the domain found (Regex Lab and the hex
-    /// viewer work as they are drawn).
+    /// Takes what the tools of the domain found.
     pub(crate) fn everyday_poll(&mut self) {
-        self.poll_tool(|w| &mut w.everyday.log_lens);
-        self.poll_tool(|w| &mut w.everyday.data_viewer);
-        self.poll_tool(|w| &mut w.everyday.env_inspector);
-        self.poll_tool(|w| &mut w.everyday.work_journal);
-        self.poll_tool(|w| &mut w.everyday.playground);
-        self.poll_tool(|w| &mut w.everyday.unicode_guard);
-        self.poll_tool(|w| &mut w.everyday.color_studio);
-        self.poll_tool(|w| &mut w.everyday.port_monitor);
+        tools(self, &mut Polls);
     }
+}
+
+/// The tools of the domain, in the order their windows are drawn.
+pub(crate) fn tools(wb: &mut Workbench, each: &mut impl Each) {
+    use CommandId as Id;
+    use Reads::{Files, Git, Nothing};
+    each.tool(wb, Id::ShowRegexLab, Nothing, |w| &mut w.everyday.regex_lab);
+    each.tool(wb, Id::OpenInHexViewer, Nothing, |w| &mut w.everyday.hex);
+    each.tool(wb, Id::ShowLogLens, Files, |w| &mut w.everyday.log_lens);
+    each.tool(wb, Id::ShowDataViewer, Files, |w| {
+        &mut w.everyday.data_viewer
+    });
+    each.tool(wb, Id::ShowEnvInspector, Git, |w| {
+        &mut w.everyday.env_inspector
+    });
+    each.tool(wb, Id::ShowWorkJournal, Git, |w| {
+        &mut w.everyday.work_journal
+    });
+    each.tool(wb, Id::ShowCodePlayground, Nothing, |w| {
+        &mut w.everyday.playground
+    });
+    each.tool(wb, Id::ShowUnicodeGuard, Files, |w| {
+        &mut w.everyday.unicode_guard
+    });
+    each.tool(wb, Id::ShowColorStudio, Files, |w| {
+        &mut w.everyday.color_studio
+    });
+    each.tool(wb, Id::ShowPortMonitor, Files, |w| {
+        &mut w.everyday.port_monitor
+    });
 }
 
 /// The windows of the tools of the domain that are open.
@@ -73,14 +95,5 @@ pub(crate) fn windows(
     t: &'static Strings,
     colors: &Palette,
 ) {
-    tool_window(wb, |w| &mut w.everyday.regex_lab, ctx, t, colors);
-    tool_window(wb, |w| &mut w.everyday.hex, ctx, t, colors);
-    tool_window(wb, |w| &mut w.everyday.log_lens, ctx, t, colors);
-    tool_window(wb, |w| &mut w.everyday.data_viewer, ctx, t, colors);
-    tool_window(wb, |w| &mut w.everyday.env_inspector, ctx, t, colors);
-    tool_window(wb, |w| &mut w.everyday.work_journal, ctx, t, colors);
-    tool_window(wb, |w| &mut w.everyday.playground, ctx, t, colors);
-    tool_window(wb, |w| &mut w.everyday.unicode_guard, ctx, t, colors);
-    tool_window(wb, |w| &mut w.everyday.color_studio, ctx, t, colors);
-    tool_window(wb, |w| &mut w.everyday.port_monitor, ctx, t, colors);
+    tools(wb, &mut Windows { ctx, t, colors });
 }

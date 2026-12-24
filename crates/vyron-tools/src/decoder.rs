@@ -178,6 +178,10 @@ impl Tool for DecoderState {
         self.show_decoder(host);
     }
 
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        // It is tied to no project.
+    }
+
     fn poll(&mut self, host: &mut dyn Host) {
         self.decoder_poll(host);
     }

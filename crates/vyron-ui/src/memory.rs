@@ -10,7 +10,7 @@ use crate::look::{Palette, mix};
 use crate::modal::{self, chip};
 use crate::workbench::Workbench;
 use egui::{Frame, Margin, RichText, ScrollArea, Stroke, Ui};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -66,6 +66,8 @@ pub struct MemoryState {
     pub search: String,
     /// The entry being written.
     pub form: Option<Form>,
+    /// Those being written in the projects left.
+    forms: HashMap<PathBuf, Form>,
     /// The entries whose line is gone.
     pub lost: HashSet<u64>,
     /// The entry shown framed.
@@ -197,8 +199,17 @@ impl Workbench {
         if root != self.understand.memory.root {
             self.understand.memory.canonical =
                 root.as_deref().and_then(|r| std::fs::canonicalize(r).ok());
-            self.understand.memory.root = root;
-            self.understand.memory.form = None;
+            let state = &mut self.understand.memory;
+            let left = std::mem::replace(&mut state.root, root);
+            let written = |f: &Form| !(f.title.trim().is_empty() && f.body.trim().is_empty());
+            if let Some((left, form)) = left.zip(state.form.take().filter(written)) {
+                state.forms.insert(left, form);
+            }
+            let back = state
+                .root
+                .as_ref()
+                .and_then(|root| state.forms.remove(root));
+            state.form = back;
             self.memory_load();
         } else if let Some(root) = &self.understand.memory.root
             && self

@@ -73,6 +73,18 @@ pub struct RepoWeightState {
     /// What `.git` took before `git gc`.
     packing: Option<u64>,
     job: Option<Task<(), Read>>,
+    /// The repositories of the projects left while Git packed them: it
+    /// finishes, and tells it.
+    elsewhere: Vec<Packing>,
+}
+
+/// A repository being packed whose project was left.
+struct Packing {
+    /// The name of the project.
+    name: String,
+    /// What it took before.
+    before: u64,
+    job: Task<(), Read>,
 }
 
 impl RepoWeightState {
@@ -113,9 +125,7 @@ impl RepoWeightState {
     fn show_repo_weight(&mut self, host: &mut dyn Host) {
         let root = host.root();
         if root != self.root {
-            self.data = None;
-            self.selected = None;
-            self.no_repo = false;
+            self.forget();
         }
         self.root = root;
         self.open = true;
@@ -150,9 +160,38 @@ impl RepoWeightState {
         ));
     }
 
+    /// Tells how the packing of a project left ended, with its name.
+    fn packed_elsewhere(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        self.elsewhere.retain_mut(|p| {
+            let mut said = None;
+            for read in p.job.items() {
+                match read {
+                    Read::Packed(Ok(())) => {}
+                    Read::Packed(Err(e)) => said = Some((Level::Error, format!("git gc: {e}"))),
+                    Read::NoRepo => return false,
+                    Read::Weight(w) => {
+                        let sizes = [t.size(p.before), t.size(w.git_dir)];
+                        let done = fill(t.rw_gc_done, &[&sizes[0], &sizes[1]]);
+                        said = Some((Level::Info, done));
+                    }
+                }
+            }
+            if said.is_none() && p.job.poll() == Some(Ended::Lost) {
+                said = Some((Level::Error, fill(t.task_lost, &[&t.rw_title])));
+            }
+            let Some((level, what)) = said else {
+                return true;
+            };
+            host.say(level, fill(t.in_project, &[&p.name, &what]));
+            false
+        });
+    }
+
     /// Takes what the reading found.
     fn repo_weight_poll(&mut self, host: &mut dyn Host) {
         let t = host.strings();
+        self.packed_elsewhere(host);
         let mut done = Vec::new();
         if let Some(job) = &mut self.job {
             done = job.items();
@@ -190,6 +229,22 @@ impl RepoWeightState {
     }
 }
 
+impl RepoWeightState {
+    /// Lets go of the project read: what is asked for it, what was found. What Git packs
+    /// is finished.
+    fn forget(&mut self) {
+        let packing = self.packing.take().zip(self.job.take());
+        if let (Some((before, job)), Some(root)) = (packing, &self.root) {
+            let name = vyron_core::paths::name_of(root);
+            self.elsewhere.push(Packing { name, before, job });
+        }
+        self.root = None;
+        self.data = None;
+        self.no_repo = false;
+        self.selected = None;
+    }
+}
+
 impl Tool for RepoWeightState {
     fn is_open(&self) -> bool {
         self.open
@@ -197,6 +252,15 @@ impl Tool for RepoWeightState {
 
     fn show(&mut self, host: &mut dyn Host) {
         self.show_repo_weight(host);
+    }
+
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        self.forget();
+    }
+
+    fn close(&mut self) {
+        // Not a new state: a repository may still be packed.
+        self.open = false;
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -945,5 +1009,29 @@ mod tests {
             copied.contains("git filter-repo --invert-paths --path big.zip"),
             "{copied:?}"
         );
+    }
+
+    #[test]
+    fn a_repository_packed_is_told_with_its_name_and_the_next_one_has_its_own_weight() {
+        let (first, second) = (heavy(), heavy());
+        let mut stage = Stage::<RepoWeightState>::open(Fake::on(&root(&first)));
+        stage.wait(|p| p.view.data.is_some());
+        // Another clone is opened while Git packs the first.
+        stage.wait(|p| {
+            p.view.packing = Some(9 << 20);
+            p.view.read_weight(&mut p.host, true);
+            true
+        });
+        stage.goes_to(Some(&root(&second)));
+        stage.wait(|p| p.view.data.is_some());
+        stage.wait(|p| !p.host.said.is_empty());
+        let said: Vec<String> = stage.host().said.iter().map(|s| s.1.clone()).collect();
+        let name = first.0.file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(said[0].starts_with(&format!("{name}: ")), "{said:?}");
+        assert!(said[0].contains("9.0 MB"), "{said:?}");
+        // No folder.
+        stage.goes_to(None);
+        stage.assert_hides(&["big.zip", "commits"]);
     }
 }

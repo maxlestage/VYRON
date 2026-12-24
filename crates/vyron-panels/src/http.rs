@@ -20,13 +20,36 @@
 use serde_json::Value;
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hasher};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 pub use vyron_editor_view::http::{File, METHODS, Request, parse};
 
 /// The most bytes of a response read.
 pub const MOST: u64 = 16 * 1024 * 1024;
+
+/// The files that name the environments of a folder.
+fn environment_files(dir: &Path) -> [PathBuf; 2] {
+    [
+        dir.join("http-client.env.json"),
+        dir.join("http-client.private.env.json"),
+    ]
+}
+
+/// The folder that names the environments of the requests of `dir`: itself,
+/// or the first above it up to `root`.
+pub fn environments_folder<'a>(dir: &'a Path, root: Option<&Path>) -> Option<&'a Path> {
+    let names = |d: &Path| environment_files(d).iter().any(|file| file.is_file());
+    for d in dir.ancestors() {
+        if names(d) {
+            return Some(d);
+        }
+        if root == Some(d) {
+            break;
+        }
+    }
+    None
+}
 
 /// The environments of the requests of a folder: `http-client.env.json`,
 /// with `http-client.private.env.json` over it (where the secrets are,
@@ -35,47 +58,36 @@ pub const MOST: u64 = 16 * 1024 * 1024;
 pub fn environments(dir: &Path, root: Option<&Path>) -> Vec<(String, HashMap<String, String>)> {
     let mut found: Vec<(String, HashMap<String, String>)> = Vec::new();
     let mut shared = HashMap::new();
-    let mut at = Some(dir);
-    while let Some(d) = at {
-        let public = d.join("http-client.env.json");
-        let private = d.join("http-client.private.env.json");
-        if public.is_file() || private.is_file() {
-            for path in [public, private] {
-                let Ok(text) = std::fs::read_to_string(&path) else {
-                    continue;
-                };
-                let Ok(Value::Object(envs)) = serde_json::from_str::<Value>(&text) else {
-                    continue;
-                };
-                for (env, vars) in envs {
-                    let Value::Object(vars) = vars else {
-                        continue;
+    let files = environments_folder(dir, root).map(environment_files);
+    for path in files.iter().flatten() {
+        let Ok(text) = std::fs::read_to_string(path) else {
+            continue;
+        };
+        let Ok(Value::Object(envs)) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        for (env, vars) in envs {
+            let Value::Object(vars) = vars else {
+                continue;
+            };
+            let vars: HashMap<String, String> = vars
+                .into_iter()
+                .map(|(k, v)| {
+                    let v = match v {
+                        Value::String(s) => s,
+                        other => other.to_string(),
                     };
-                    let vars: HashMap<String, String> = vars
-                        .into_iter()
-                        .map(|(k, v)| {
-                            let v = match v {
-                                Value::String(s) => s,
-                                other => other.to_string(),
-                            };
-                            (k, v)
-                        })
-                        .collect();
-                    if env == "$shared" {
-                        shared.extend(vars);
-                    } else if let Some((_, known)) = found.iter_mut().find(|(n, _)| *n == env) {
-                        known.extend(vars);
-                    } else {
-                        found.push((env, vars));
-                    }
-                }
+                    (k, v)
+                })
+                .collect();
+            if env == "$shared" {
+                shared.extend(vars);
+            } else if let Some((_, known)) = found.iter_mut().find(|(n, _)| *n == env) {
+                known.extend(vars);
+            } else {
+                found.push((env, vars));
             }
-            break;
         }
-        if root.is_some_and(|r| d == r) {
-            break;
-        }
-        at = d.parent();
     }
     for (_, vars) in &mut found {
         for (k, v) in &shared {

@@ -155,6 +155,10 @@ impl Tool for RegexLabState {
         self.show_regex_lab(host);
     }
 
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        // It is tied to no project.
+    }
+
     fn window(
         &mut self,
         host: &mut dyn Host,

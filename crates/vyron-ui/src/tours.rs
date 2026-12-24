@@ -7,7 +7,8 @@ use crate::look::{Palette, mix};
 use crate::modal::{self, chip};
 use crate::workbench::Workbench;
 use egui::{Align2, Frame, Margin, RichText, ScrollArea, TextEdit, vec2};
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::unread::Unread;
@@ -53,6 +54,18 @@ pub struct ToursState {
     focus: bool,
     /// The line to select once its file is open.
     select: Option<(PathBuf, usize)>,
+    /// What was being written in the projects left.
+    waiting: HashMap<PathBuf, Unfinished>,
+}
+
+/// What was being written of the tours of a project left.
+struct Unfinished {
+    /// The tour the steps are added to, by its file.
+    recording: Option<PathBuf>,
+    /// The one of the step being changed, and that step.
+    playing: Option<(PathBuf, usize)>,
+    form: Option<StepForm>,
+    new_title: String,
 }
 
 impl ToursState {
@@ -83,6 +96,56 @@ impl Workbench {
         state.playing = playing.and_then(|(p, s)| at(&p).map(|i| (i, s)));
         state.recording = recording.and_then(|p| at(&p));
         state.root = root;
+    }
+
+    /// The project is left: its tour ends. One being written waits there.
+    pub(crate) fn tours_leave(&mut self, left: &Path) {
+        let before = std::mem::take(&mut self.project.tours);
+        let file = |i: usize| before.tours.get(i).map(|f| f.path.clone());
+        let changes = before.form.as_ref().is_some_and(|f| f.editing.is_some());
+        let unfinished = Unfinished {
+            recording: before.recording.and_then(file),
+            playing: (before.playing.filter(|_| changes))
+                .and_then(|(i, step)| file(i).zip(Some(step))),
+            form: before.form,
+            new_title: before.new_title,
+        };
+        let mut waiting = before.waiting;
+        if unfinished.recording.is_some()
+            || unfinished.form.is_some()
+            || !unfinished.new_title.trim().is_empty()
+        {
+            waiting.insert(left.to_path_buf(), unfinished);
+        }
+        self.project.tours = ToursState {
+            open: before.open,
+            waiting,
+            ..ToursState::default()
+        };
+    }
+
+    /// Whether the tours of `folder` are to be read: their list is open, or
+    /// one was being written there.
+    pub(crate) fn tours_wait(&self, folder: &Path) -> bool {
+        let tours = &self.project.tours;
+        tours.open || tours.waiting.contains_key(folder)
+    }
+
+    /// Reads the tours of the project open, and gives back what was being
+    /// written there.
+    pub(crate) fn tours_enter(&mut self) {
+        self.tours_load();
+        let state = &mut self.project.tours;
+        state.error = None;
+        let root = state.root.as_ref();
+        let Some(back) = root.and_then(|root| state.waiting.remove(root)) else {
+            return;
+        };
+        let at = |path: PathBuf| state.tours.iter().position(|f| f.path == path);
+        state.recording = back.recording.and_then(at);
+        state.playing = back.playing.and_then(|(p, step)| at(p).map(|i| (i, step)));
+        state.form = back.form;
+        state.new_title = back.new_title;
     }
 
     /// Opens the list of the tours.

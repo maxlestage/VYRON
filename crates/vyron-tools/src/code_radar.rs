@@ -65,6 +65,16 @@ fn kind_color(kind: Kind, colors: &Palette) -> Color32 {
     }
 }
 
+impl RadarState {
+    /// Lets go of the project read: what is asked for it, what was found.
+    fn forget(&mut self) {
+        self.job = None;
+        self.root = None;
+        self.radar = None;
+        self.unread = Unread::default();
+    }
+}
+
 impl Tool for RadarState {
     fn is_open(&self) -> bool {
         self.open
@@ -78,7 +88,7 @@ impl Tool for RadarState {
     fn show(&mut self, host: &mut dyn Host) {
         let root = host.root();
         if root != self.root {
-            self.radar = None;
+            self.forget();
         }
         self.root = root.clone();
         self.open = true;
@@ -92,6 +102,10 @@ impl Tool for RadarState {
         self.job = Some(Task::spawn("vyron-radar", &host.repaint(), move |w| {
             vyron_understand::radar::scan(&root, &exclude, w.stop_flag())
         }));
+    }
+
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        self.forget();
     }
 
     /// Takes what the reading found.
@@ -505,5 +519,21 @@ mod tests {
         let mail = src("mail.rs");
         stage.click(&format!("{}:3", mail.display()));
         assert_eq!(stage.host().places, [(folder.0.join(mail), 2, 0)]);
+    }
+
+    #[test]
+    fn nothing_is_left_of_a_project_once_it_is_closed() {
+        let first = Folder::with(&[("shop.js", "// TODO: the coupons\n")]);
+        let mut stage = Stage::<RadarState>::open(Fake::on(&first.0));
+        stage.wait(|p| p.view.radar.is_some());
+        stage.assert_shows(&["the coupons"]);
+        // Closed, the tool lets it go too: its buttons cannot write there.
+        stage.view().open = false;
+        stage.goes_to(None);
+        assert_eq!(stage.view().root, None);
+        stage.view().open = true;
+        stage.draw();
+        stage.assert_hides(&["the coupons"]);
+        stage.assert_shows(&["Open a project folder first."]);
     }
 }

@@ -129,10 +129,8 @@ impl GuardianState {
     /// Reads the manifests of the project, and what its last check found.
     fn read_project(&mut self, host: &mut dyn Host, root: Option<PathBuf>) {
         if root != self.root {
-            self.findings = None;
             // A check still going is about the other project.
-            self.checking = None;
-            self.bill = false;
+            self.forget();
         }
         self.unread = host.unread();
         self.project = root.as_deref().map(|root| host.project_now(root));
@@ -328,6 +326,21 @@ impl GuardianState {
     }
 }
 
+impl GuardianState {
+    /// Lets go of the project: a check still going stops, the last whole one
+    /// is kept for it.
+    fn forget(&mut self) {
+        self.checking = None;
+        self.root = None;
+        self.project = None;
+        self.deps.clear();
+        self.findings = None;
+        self.read = false;
+        self.bill = false;
+        self.unread = Unread::default();
+    }
+}
+
 impl Tool for GuardianState {
     fn is_open(&self) -> bool {
         self.open
@@ -339,6 +352,14 @@ impl Tool for GuardianState {
 
     fn show(&mut self, host: &mut dyn Host) {
         self.show_dependencies(host);
+    }
+
+    fn at_work(&self, t: &'static Strings) -> Option<String> {
+        self.checking().then(|| t.dg_title.to_owned())
+    }
+
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        self.forget();
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -1174,6 +1195,38 @@ mod tests {
             );
             let text = std::fs::read_to_string(folder.0.join("sbom.cdx.json")).unwrap();
             assert!(!text.contains("\"vulnerabilities\""), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_check_stops_with_its_project_whether_the_window_is_open_or_not() {
+        let (first, second, private) = (project(), Folder::with(&[]), Folder::with(&[]));
+        let (sources, asked) = registries();
+        let on_first = || Fake {
+            kept: Some(private.0.clone()),
+            ..Fake::on(&first.0)
+        };
+        let mut stage = Stage::<GuardianState>::open(on_first());
+        stage.view().sources = Some(sources);
+        stage.click("Check online");
+        stage.wait(|p| !p.view.checking());
+        let found = stage.view().findings.clone().expect("what it found");
+        for open in [true, false] {
+            // The server notes what it is asked before it answers: it waits.
+            let held = asked.lock().unwrap();
+            stage.click("Check online");
+            stage.view().open = open;
+            let named = stage.view().at_work(&vyron_core::i18n::EN);
+            assert_eq!(named.as_deref(), Some("Dependency Guardian"));
+            stage.goes_to(Some(&second.0));
+            assert!(!stage.view().checking(), "open: {open}");
+            drop(held);
+            assert!(stage.view().findings.is_none() && stage.view().deps.is_empty());
+            // The last whole one is still that of the first.
+            stage.view().open = true;
+            stage.goes_to(Some(&first.0));
+            let again = stage.view().findings.clone().expect("the last check");
+            assert_eq!(again.advisories, found.advisories);
         }
     }
 }

@@ -46,6 +46,7 @@ vyron-security-toolkit = { path = "crates/vyron-security-toolkit" }
 vyron-update = { path = "crates/vyron-update" }
 vyron-net = { path = "crates/vyron-net" }
 vyron-platform-core = { path = "crates/vyron-platform-core" }
+vyron-event-bus = { path = "crates/vyron-event-bus" }
 
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "wgpu", "wayland", "x11", "persistence"] }
 egui = "0.38"

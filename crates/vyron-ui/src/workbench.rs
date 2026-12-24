@@ -290,6 +290,8 @@ pub struct Workbench {
     pub(crate) language: crate::domains::language::Languages,
     /// The projects opened by their address, without cloning them.
     pub(crate) online: crate::domains::online::Online,
+    /// What was said of the project open, and to whom.
+    pub(crate) heard: crate::heard::Heard,
 }
 
 impl Workbench {
@@ -373,6 +375,7 @@ impl Workbench {
             navigation: Default::default(),
             online: Default::default(),
             language: Default::default(),
+            heard: Default::default(),
         };
         // At once: until then, each launch finds it lost and says so.
         if paused && !wb.state.held {
@@ -557,6 +560,7 @@ impl Workbench {
     /// Whether files are still being read or written.
     pub fn is_busy(&self) -> bool {
         self.files_busy()
+            || self.heard.is_busy()
             || self.online.is_busy()
             || self.git.state.is_busy()
             || self.git.history.reading()
@@ -791,6 +795,9 @@ impl Workbench {
 
     /// Opens a project folder.
     pub fn open_folder(&mut self, folder: PathBuf) {
+        if self.keeps_project() {
+            return;
+        }
         let folder = std::fs::canonicalize(&folder).unwrap_or(folder);
         if !folder.is_dir() {
             let text = fill(
@@ -805,6 +812,8 @@ impl Workbench {
         let folder = self.online_folder(folder);
         let another = self.open_root().as_ref() != Some(&folder);
         tracing::info!("opening the folder {}", folder.display());
+        // While the window is still in it.
+        self.say_left(Some(&folder));
         let online = self.online_enter(&folder);
         self.leave_opened();
         // Before anything reads the folder: git must not run in it, nor
@@ -843,14 +852,19 @@ impl Workbench {
         self.layout.left = LeftView::Explorer;
         // A Neovim set aside comes back first: the files open in it.
         self.nvim_settle();
+        self.say_opened(&folder);
         self.restore_session(Some(&folder));
     }
 
     /// Closes the project folder; documents stay open.
     pub fn close_folder(&mut self) {
+        if self.keeps_project() {
+            return;
+        }
         if self.explorer.tree.is_some() {
             self.remember_session();
         }
+        self.say_left(None);
         self.leave_health();
         self.leave_project();
         self.online_leave();
@@ -862,6 +876,7 @@ impl Workbench {
         self.state.reopen = None;
         self.save_state();
         self.load_settings(Vec::new());
+        self.tools_without_project();
     }
 
     /// Trusts the folder open: git runs in it, its language servers
@@ -880,10 +895,7 @@ impl Workbench {
         self.refuse_apart();
         self.git_refresh();
         self.identify_again(&folder);
-        // Its health was read without git: a better grade than the real one.
-        if self.understand.health.root.as_ref() == Some(&folder) {
-            self.read_health();
-        }
+        self.say_trusted(&folder);
         let t = self.strings();
         self.say(Level::Info, t.trust_done.to_owned());
     }
@@ -1853,6 +1865,7 @@ impl Workbench {
 
     /// Takes the answers of the files thread.
     pub fn poll(&mut self) {
+        self.heard_poll();
         self.project_poll();
         self.git_poll();
         self.online_poll();

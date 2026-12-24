@@ -138,8 +138,75 @@ impl Workbench {
         ));
     }
 
+    /// The project in `left` is left: nothing of its repository is shown,
+    /// nor kept for a click, in the next one. The message being written
+    /// waits there, and a command running ends.
+    pub(crate) fn git_leave(&mut self, left: &Path) {
+        let mut before = std::mem::take(&mut self.git.state);
+        if before.amend || !before.message.trim().is_empty() {
+            let waits = (before.message, before.amend);
+            before.messages.insert(left.to_path_buf(), waits);
+        }
+        if let Some(action) = before.action {
+            before.elsewhere.push(Elsewhere {
+                folder: left.to_path_buf(),
+                action,
+                reload: before.reload,
+            });
+        }
+        self.git.state = GitState {
+            available: before.available,
+            messages: before.messages,
+            elsewhere: before.elsewhere,
+            help: before.help,
+            stale: true,
+            ..GitState::default()
+        };
+    }
+
+    /// The project in `folder` is open: what waited there comes back.
+    pub(crate) fn git_enter(&mut self, folder: &Path) {
+        let state = &mut self.git.state;
+        (state.message, state.amend) = state.messages.remove(folder).unwrap_or_default();
+        if let Some(i) = state.elsewhere.iter().position(|e| e.folder == folder) {
+            let back = state.elsewhere.remove(i);
+            state.action = Some(back.action);
+            state.reload = back.reload;
+        }
+    }
+
+    /// Says how the commands of the projects left ended.
+    fn git_elsewhere_poll(&mut self) {
+        let mut over = Vec::new();
+        self.git.state.elsewhere.retain_mut(|e| {
+            let Some(result) = e.action.answer() else {
+                return true;
+            };
+            over.push((std::mem::take(&mut e.folder), result, e.reload.take()));
+            false
+        });
+        let t = self.strings();
+        for (folder, result, reload) in over {
+            let (level, text) = match result {
+                Ok(summary) if summary.is_empty() => (Level::Info, None),
+                Ok(summary) => (Level::Info, Some(fill(t.git_done, &[&summary]))),
+                Err(e) => (Level::Error, Some(fill(t.git_failed, &[&e]))),
+            };
+            if let Some(text) = text {
+                let text = self.of_project(&folder, text);
+                self.say(level, text);
+            }
+            // Its files may still be open here.
+            self.check_disk_soon();
+            if let Some(path) = reload {
+                self.reload_from_disk(&path);
+            }
+        }
+    }
+
     /// Takes what git answered.
     pub(crate) fn git_poll(&mut self) {
+        self.git_elsewhere_poll();
         if let Some(job) = &self.git.state.action
             && let Some(result) = job.answer()
         {

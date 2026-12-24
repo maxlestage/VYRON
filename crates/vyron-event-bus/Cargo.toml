@@ -1,0 +1,16 @@
+[package]
+name = "vyron-event-bus"
+description = "What happened to the project of a window, told to all those who asked: it was opened, closed, trusted. An event tells a fact, it never gives a right."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+vyron-platform-core.workspace = true
+
+[lints]
+workspace = true

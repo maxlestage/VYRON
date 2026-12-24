@@ -471,6 +471,12 @@ pub struct Strings {
     pub lsp_failed: &'static str,
     /// A work in the background stopped before its end (`{}`: what it was).
     pub task_lost: &'static str,
+    /// Something said of a project that is not the one open: its name, and
+    /// what is said.
+    pub in_project: &'static str,
+    /// What VYRON stopped because the person left its project (`{}`: the
+    /// commands, or the tools).
+    pub stopped_with_project: &'static str,
     /// Message.
     pub lsp_formatted: &'static str,
     /// Message.

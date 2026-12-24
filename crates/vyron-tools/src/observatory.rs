@@ -47,6 +47,14 @@ struct Live {
     started: Instant,
 }
 
+/// What waits in a project left.
+struct Waits {
+    command: String,
+    runs: Vec<Record>,
+    /// The command that was stopped with it, if one ran.
+    stopped: Option<String>,
+}
+
 /// The Performance Observatory window.
 #[derive(Default)]
 pub struct ObservatoryState {
@@ -56,9 +64,10 @@ pub struct ObservatoryState {
     pub command: String,
     /// The runs of this session in the project, the last one last.
     pub runs: Vec<Record>,
-    /// Those of the projects opened before: only the runs of one project
-    /// are compared together.
-    elsewhere: HashMap<PathBuf, Vec<Record>>,
+    /// What waits in the projects opened before: only the runs of one project
+    /// are compared together, and its command is not one click from running
+    /// in another one.
+    elsewhere: HashMap<PathBuf, Waits>,
     /// The run shown; the last one when none was chosen.
     pub shown: Option<usize>,
     /// The tasks of the project, offered as commands.
@@ -92,6 +101,7 @@ impl ObservatoryState {
 impl ObservatoryState {
     /// Opens the Performance Observatory, with the tasks of the project.
     fn show_observatory(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
         let root = host.root();
         // A run just over is still that of the project it was started in.
         self.observatory_poll(host);
@@ -101,20 +111,15 @@ impl ObservatoryState {
         state.error = None;
         if state.root != root {
             // One still going would be measured in the wrong project.
-            if let Some(live) = state.live.take() {
-                live.run.stop();
+            state.forget();
+            let kept = root.as_ref().and_then(|root| state.elsewhere.remove(root));
+            if let Some(kept) = kept {
+                state.command = kept.command;
+                state.runs = kept.runs;
+                let told = |command: String| fill(t.stopped_with_project, &[&command]);
+                state.error = kept.stopped.map(told);
             }
-            let runs = std::mem::take(&mut state.runs);
-            if let Some(before) = state.root.take() {
-                state.elsewhere.insert(before, runs);
-            }
-            state.runs = root
-                .as_ref()
-                .and_then(|root| state.elsewhere.remove(root))
-                .unwrap_or_default();
-            state.shown = None;
             state.root = root.clone();
-            state.tasks.clear();
         }
         if let Some(root) = &root {
             state.tasks = tasks::detect(root).0;
@@ -127,7 +132,7 @@ impl ObservatoryState {
     }
 
     /// Runs the command under watch.
-    pub(crate) fn observe(&mut self, host: &mut dyn Host) {
+    pub fn observe(&mut self, host: &mut dyn Host) {
         let t = host.strings();
         let state = &mut *self;
         let command = state.command.trim().to_owned();
@@ -204,6 +209,25 @@ impl ObservatoryState {
     }
 }
 
+impl ObservatoryState {
+    /// Lets go of the project: what runs is stopped, its command and its runs
+    /// wait for it to be back.
+    fn forget(&mut self) {
+        let live = self.live.take().inspect(|live| live.run.stop());
+        if let Some(before) = self.root.take() {
+            let waits = Waits {
+                command: std::mem::take(&mut self.command),
+                runs: std::mem::take(&mut self.runs),
+                stopped: live.map(|live| live.command),
+            };
+            self.elsewhere.insert(before, waits);
+        }
+        self.shown = None;
+        self.tasks.clear();
+        self.error = None;
+    }
+}
+
 impl Tool for ObservatoryState {
     fn is_open(&self) -> bool {
         self.open
@@ -211,6 +235,14 @@ impl Tool for ObservatoryState {
 
     fn show(&mut self, host: &mut dyn Host) {
         self.show_observatory(host);
+    }
+
+    fn at_work(&self, _t: &'static Strings) -> Option<String> {
+        self.live.as_ref().map(|live| live.command.clone())
+    }
+
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        self.forget();
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -906,7 +938,7 @@ fn history(ui: &mut Ui, state: &mut ObservatoryState, t: &Strings, colors: &Pale
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stage::{Folder, Stage};
+    use crate::stage::{self, Folder, Stage};
     use vyron_panel::fake::Fake;
 
     /// Whether a line of the output on screen is `line`.
@@ -1165,5 +1197,41 @@ mod tests {
         // One measure does not make a line either.
         stage.click("#1 echo hi");
         assert_eq!(told(&stage), 2);
+    }
+
+    #[test]
+    fn what_is_observed_ends_with_its_project_and_its_command_stays_with_it() {
+        let tasks = |name: &str| {
+            format!("[[task]]\nname = \"{name}\"\ncommand = \"echo {name}\"\ngroup = \"build\"\n")
+        };
+        let first = Folder::with(&[(".vyron/tasks.toml", &tasks("pack"))]);
+        let second = Folder::with(&[(".vyron/tasks.toml", &tasks("bake"))]);
+        let mut stage = Stage::<ObservatoryState>::open(Fake::on(&first.0));
+        stage.click("Observe");
+        stage.wait(|p| p.view.runs.len() == 1);
+        stage.view().command = stage::ticking().to_owned();
+        stage.draw();
+        stage.click("Observe");
+        stage::ticks(&first.0);
+        stage.view().open = false;
+        stage.goes_to(Some(&second.0));
+        assert!(!stage.view().running());
+        stage::ticks_no_more(&first.0);
+        // One click would have run the command of the first in the second.
+        stage.wait(|p| {
+            p.view.show(&mut p.host);
+            true
+        });
+        assert_eq!(stage.view().command, "echo bake");
+        assert!(stage.view().runs.is_empty());
+        stage.goes_to(Some(&first.0));
+        assert_eq!(stage.view().command, stage::ticking());
+        assert_eq!(stage.view().runs.len(), 1);
+        // The person sees there why it does not run any more, once.
+        let why = stage.view().error.clone().unwrap_or_default();
+        assert!(why.starts_with("Stopped with its project: "), "{why}");
+        stage.goes_to(Some(&second.0));
+        stage.goes_to(Some(&first.0));
+        assert_eq!(stage.view().error, None);
     }
 }

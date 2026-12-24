@@ -82,12 +82,12 @@ impl SecretHistoryState {
             .and_then(|r| vyron_git::Repo::discover(&r).map(|g| g.root().to_path_buf()));
         let t = host.strings();
         let Some(root) = root else {
+            self.open = false;
             host.say(Level::Info, t.ax_no_repo.to_owned());
             return;
         };
         if Some(&root) != self.root.as_ref() {
-            self.data = None;
-            self.ai = None;
+            self.forget();
         }
         self.root = Some(root);
         self.open = true;
@@ -131,6 +131,16 @@ impl SecretHistoryState {
     }
 }
 
+impl SecretHistoryState {
+    /// Lets go of the project read: what is asked for it, what was found.
+    fn forget(&mut self) {
+        self.job = None;
+        self.ai = None;
+        self.root = None;
+        self.data = None;
+    }
+}
+
 impl Tool for SecretHistoryState {
     fn is_open(&self) -> bool {
         self.open
@@ -138,6 +148,10 @@ impl Tool for SecretHistoryState {
 
     fn show(&mut self, host: &mut dyn Host) {
         self.show_secret_history(host);
+    }
+
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        self.forget();
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -497,5 +511,34 @@ mod tests {
         stage.click("Copy the cleanup plan");
         let said = stage.host().said.pop().map(|(_, text)| text);
         assert_eq!(said.as_deref(), Some("Copied to the clipboard."));
+    }
+
+    #[test]
+    fn the_secrets_of_a_project_left_are_not_shown_in_the_next_one() {
+        let aws = format!("{}{}", "AKIA", "Q3EGRTZKXMPN7W2B");
+        let first = Folder::with(&[("config.py", &format!("AWS = \"{aws}\"\n"))]);
+        let second = Folder::with(&[("page.py", "PAGE = 1\n")]);
+        for folder in [&first, &second] {
+            git(&root(folder), &["init", "-q"]);
+            git(&root(folder), &["add", "-A"]);
+            git(&root(folder), &["commit", "-q", "-m", "First"]);
+        }
+        let mut stage = Stage::<SecretHistoryState>::open(Fake {
+            answer: "Revoke the key of AWS first.".into(),
+            ..Fake::on(&root(&first))
+        });
+        stage.wait(|p| p.view.data.is_some());
+        stage.click("How to revoke them");
+        stage.view().open = false;
+        stage.goes_to(Some(&root(&second)));
+        let view = stage.view();
+        assert!(view.data.is_none() && view.ai.is_none() && view.root.is_none());
+
+        // Open, it reads the next one.
+        stage.view().open = true;
+        stage.goes_to(Some(&root(&second)));
+        stage.wait(|p| p.view.data.is_some());
+        stage.assert_hides(&["AWS key", "Revoke the key of AWS first."]);
+        assert!(matches!(&stage.view().data, Some(Ok(report)) if report.leaks.is_empty()));
     }
 }

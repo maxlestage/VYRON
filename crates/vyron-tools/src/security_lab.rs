@@ -262,6 +262,10 @@ impl Tool for SecurityLabState {
         self.focus = true;
     }
 
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        // An address is visited, not a project.
+    }
+
     /// Takes what the visit found, and what the model answers.
     fn poll(&mut self, host: &mut dyn Host) {
         self.take_found(host);

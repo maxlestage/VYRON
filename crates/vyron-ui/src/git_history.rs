@@ -17,6 +17,15 @@ use vyron_git::history::Ref;
 pub use vyron_panels::git_history::*;
 
 impl Workbench {
+    /// The project is left: its commits are not acted on from another one.
+    pub(crate) fn git_history_leave(&mut self) {
+        self.git.history = GitHistoryState {
+            open: self.git.history.open,
+            only_head: self.git.history.only_head,
+            ..GitHistoryState::default()
+        };
+    }
+
     /// Opens Git History and reads the commits.
     pub(crate) fn show_git_history(&mut self) {
         let Some(root) = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) else {

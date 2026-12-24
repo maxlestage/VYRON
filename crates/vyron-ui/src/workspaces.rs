@@ -108,7 +108,10 @@ impl Workbench {
         if let Some(result) = over
             && let Some(working) = self.project.workspaces.working.take()
         {
-            self.workspace_done(working.work, result);
+            match &working.left {
+                Some(left) => self.workspace_done_in(left, working.work, result),
+                None => self.workspace_done(working.work, result),
+            }
         }
         let state = &mut self.project.workspaces;
         let Some(reading) = &mut state.reading else {
@@ -150,8 +153,6 @@ impl Workbench {
             .map(|d| d.id)
             .collect();
         self.close_many(ids);
-        // Already remembered: not again, now that its tabs are closed.
-        self.explorer.tree = None;
         let name = self
             .project
             .workspaces
@@ -160,6 +161,9 @@ impl Workbench {
             .find(|w| same(&w.path, &path))
             .map(Worktree::name)
             .unwrap_or_else(|| crate::trust::readable(&path));
+        self.say_left(Some(&path));
+        // Already remembered: not again, now that its tabs are closed.
+        self.explorer.tree = None;
         // A worktree of a repository trusted is trusted too.
         if !self.app.restricted {
             let canonical = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
@@ -167,7 +171,21 @@ impl Workbench {
         }
         self.open_folder(path);
         self.say(Level::Info, fill(t.pw_switched, &[&name]));
-        self.workspaces_refresh();
+    }
+
+    /// The project in `left` is left: its workspaces are not those of the
+    /// next one, nor gone to from there. One being made or removed ends.
+    pub(crate) fn workspaces_leave(&mut self, left: &std::path::Path) {
+        let before = std::mem::take(&mut self.project.workspaces);
+        self.project.workspaces = WorkspacesState {
+            open: before.open,
+            open_new: before.open_new,
+            working: before.working.map(|working| Working {
+                left: Some(working.left.unwrap_or_else(|| left.to_path_buf())),
+                ..working
+            }),
+            ..WorkspacesState::default()
+        };
     }
 
     /// The documents of the workspace open with changes not saved.
@@ -244,6 +262,7 @@ impl Workbench {
             work,
             job,
             since: std::time::Instant::now(),
+            left: None,
         });
     }
 
@@ -266,6 +285,32 @@ impl Workbench {
                 self.workspaces_refresh();
             }
             (_, Err(e)) => self.project.workspaces.error = Some(e),
+        }
+    }
+
+    /// The same, in the project in `left`, which was left meanwhile: the
+    /// person is not taken there, and the trust of the folder open now says
+    /// nothing of it.
+    fn workspace_done_in(
+        &mut self,
+        left: &std::path::Path,
+        work: Work,
+        result: Result<(), String>,
+    ) {
+        let t = self.strings();
+        let (level, text) = match (work, result) {
+            (Work::Create { branch, path, .. }, Ok(())) => {
+                let made = fill(t.pw_created, &[&branch, &short(&path)]);
+                (Level::Info, made)
+            }
+            (Work::Remove(path), Ok(())) => (Level::Info, fill(t.pw_removed, &[&short(&path)])),
+            (_, Err(e)) => (Level::Error, e),
+        };
+        let name = vyron_core::paths::name_of(left);
+        self.say(level, fill(t.in_project, &[&name, &text]));
+        // Back in it, or in another of its workspaces: the list changed.
+        if self.project.workspaces.open {
+            self.workspaces_refresh();
         }
     }
 

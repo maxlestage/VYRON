@@ -129,7 +129,8 @@ impl PortMonitorState {
     fn show_port_monitor(&mut self, host: &mut dyn Host) {
         let root = host.root();
         if root != self.root {
-            self.wanted.clear();
+            // A reading still going looks for the ports of the other one.
+            self.forget();
         }
         self.root = root;
         self.open = true;
@@ -204,6 +205,19 @@ impl PortMonitorState {
     }
 }
 
+impl PortMonitorState {
+    /// Lets go of the project: the ports it asks for, those its processes
+    /// hold.
+    fn forget(&mut self) {
+        self.job = None;
+        self.root = None;
+        self.wanted.clear();
+        self.ports.clear();
+        self.read = false;
+        self.confirm = None;
+    }
+}
+
 impl Tool for PortMonitorState {
     fn is_open(&self) -> bool {
         self.open
@@ -211,6 +225,10 @@ impl Tool for PortMonitorState {
 
     fn show(&mut self, host: &mut dyn Host) {
         self.show_port_monitor(host);
+    }
+
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        self.forget();
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -700,7 +718,7 @@ fn wanted_row(
 mod tests {
     use super::*;
     use crate::ports::Process;
-    use crate::stage::{Folder, Stage};
+    use crate::stage::{self, Folder, Stage};
     use vyron_panel::fake::Fake;
 
     #[test]
@@ -842,5 +860,26 @@ mod tests {
         stage.click("Find a free port");
         let said = (Level::Warn, "No free port from 65535 on.".to_owned());
         assert_eq!(stage.host().said, [said]);
+    }
+
+    #[test]
+    fn the_ports_asked_for_are_those_of_the_project_open() {
+        let first = Folder::with(&[("docker-compose.yml", COMPOSE)]);
+        let second = Folder::with(&[]);
+        let mut stage = two_ports(&first);
+        let (job, held) = stage::held(Read {
+            ports: Vec::new(),
+            wanted: crate::ports::wanted(&first.0),
+            answers: Vec::new(),
+        });
+        stage.view().job = Some(job);
+        stage.view().confirm = Some(1_005_173);
+        stage.view().read = false;
+        stage.goes_to(Some(&second.0));
+        assert_eq!(stage.view().confirm, None);
+        held.go();
+        // What is read is the second.
+        stage.wait(|p| p.view.read);
+        assert!(stage.view().wanted.is_empty(), "{:?}", stage.view().wanted);
     }
 }

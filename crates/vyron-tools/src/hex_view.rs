@@ -286,6 +286,10 @@ impl Tool for HexState {
         self.show_hex(host);
     }
 
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        // A file is shown, wherever it is.
+    }
+
     fn window(
         &mut self,
         host: &mut dyn Host,

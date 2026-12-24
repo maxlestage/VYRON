@@ -240,6 +240,10 @@ impl Tool for TimelineState {
         self.show_timeline(host);
     }
 
+    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
+        // A file is shown, wherever it is.
+    }
+
     fn poll(&mut self, host: &mut dyn Host) {
         self.timeline_poll(host);
     }

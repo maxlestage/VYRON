@@ -913,3 +913,34 @@ fn a_report_goes_with_the_file_it_is_about() {
     stage.assert_shows(&[&told("nora.safetensors")]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn the_files_of_a_project_left_are_not_proposed_in_the_next_one() {
+    let (first, second, elsewhere) = (folder("left"), folder("next"), folder("elsewhere"));
+    write(&first, "nora.safetensors", &safetensors());
+    write(&first, "data/train.jsonl", b"{\"text\": \"a\"}\n");
+    write(&first, "logs/metrics.csv", b"step,loss\n1,2.0\n2,1.5\n");
+    let weights = write(&second, "petit.safetensors", &safetensors());
+    let mut app = Fake::on(&first);
+    let mut s = ModelStudioState::default();
+    s.show(&mut app);
+    assert!(s.reading() && s.data.is_some() && s.run.is_some());
+    s.leave(&first);
+    assert!(!s.reading(), "nobody waits for it any more");
+    app.root = Some(second.clone());
+    s.show(&mut app);
+    assert_eq!(s.model_path, weights.display().to_string());
+    let name = second.file_name().unwrap().to_string_lossy();
+    assert_eq!(s.name, models::model_name(&name));
+    assert_eq!((s.data_path.as_str(), s.run_path.as_str()), ("", ""));
+    assert!(s.data.is_none() && s.run.is_none());
+    // A file picked elsewhere is the choice of the person.
+    let picked = write(&elsewhere, "shared.safetensors", &safetensors());
+    s.model_path = picked.display().to_string();
+    s.leave(&second);
+    assert_eq!(s.model_path, picked.display().to_string());
+    assert!(s.found.0.is_empty());
+    for dir in [first, second, elsewhere] {
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

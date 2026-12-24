@@ -49,5 +49,8 @@ La confiance (elle doit le rester), les onglets et la session, les arguments du 
 ### Garder une chose de plus par projet
 La nommer avec `Project::file`, dès le premier jour. Elle n'a rien à reprendre d'un chemin : la liste de `projects/keep.rs` ne contient que les quatre sortes d'avant.
 
-## 2. Ce que `vyron-platform-core` ne contient pas encore
-Les autres identités de la vision (`TaskId`, `AgentId`…), les événements et les capacités. Chacun y entre avec la première partie du code qui s'en sert, jamais d'avance.
+## 2. Ce qui arrive au projet (P1-03, 24/12/2026)
+Trois événements : le projet est fermé, un projet est ouvert, le dossier est approuvé. `vyron-event-bus` les dit à tous ceux de la liste `LISTENERS` (`crates/vyron-ui/src/heard.rs`), sur le fil de la fenêtre, dans l'ordre. Chacun porte le dossier et l'identité du projet, si elle est déjà connue. Ils disent un fait et ne donnent aucun droit. Chaque outil y répond par `Tool::leave` : ce qu'il faisait pour un projet ne finit pas dans un autre. Les règles : [les événements](event-system.md).
+
+## 3. Ce que `vyron-platform-core` ne contient pas encore
+Les autres identités de la vision (`TaskId`, `AgentId`…) et les capacités. Chacune y entre avec la première partie du code qui s'en sert, jamais d'avance.

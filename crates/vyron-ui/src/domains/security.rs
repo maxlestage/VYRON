@@ -2,6 +2,7 @@
 //! Decoder, Web Security Check, Security Lab, Security Toolkit, Secret
 //! History, Threat Model), what they keep, their commands and their windows.
 
+use crate::tool_host::{Each, Polls, Reads, Windows};
 use crate::workbench::Workbench;
 use vyron_core::{CommandId, Strings};
 use vyron_panel::look::Palette;
@@ -32,8 +33,7 @@ impl Workbench {
             CommandId::ShowSecurityScanner => self.show_tool(|w| &mut w.security.scanner),
             CommandId::ShowDecoder => self.show_tool(|w| &mut w.security.decoder),
             CommandId::ShowWebSecurity => self.show_tool(|w| &mut w.security.web),
-            CommandId::ShowSecretHistory
-                if self.online_needs_files() || self.online_needs_history(command) => {}
+            CommandId::ShowSecretHistory if self.online_keeps_from(command) => {}
             CommandId::ShowSecretHistory => self.show_tool(|w| &mut w.security.secret_history),
             CommandId::ShowThreatModel => self.show_tool(|w| &mut w.security.threat_model),
             CommandId::ShowSecurityLab => {
@@ -56,18 +56,32 @@ impl Workbench {
 
     /// Takes what the security tools found.
     pub(crate) fn security_poll(&mut self) {
-        self.poll_tool(|w| &mut w.security.scanner);
-        self.poll_tool(|w| &mut w.security.decoder);
-        self.poll_tool(|w| &mut w.security.web);
-        self.poll_tool(|w| &mut w.security.lab);
+        tools(self, &mut Polls);
         // The state of the Toolkit is taken out while it works: the window
         // is its host.
         let mut toolkit = std::mem::take(&mut self.security.toolkit);
         toolkit.poll(self);
         self.security.toolkit = toolkit;
-        self.poll_tool(|w| &mut w.security.secret_history);
-        self.poll_tool(|w| &mut w.security.threat_model);
     }
+}
+
+/// The tools of the domain but the Toolkit, which is not one like them: it
+/// draws over them.
+pub(crate) fn tools(wb: &mut Workbench, each: &mut impl Each) {
+    use CommandId as Id;
+    use Reads::{Files, Git, Nothing};
+    each.tool(wb, Id::ShowSecurityScanner, Files, |w| {
+        &mut w.security.scanner
+    });
+    each.tool(wb, Id::ShowDecoder, Nothing, |w| &mut w.security.decoder);
+    each.tool(wb, Id::ShowWebSecurity, Nothing, |w| &mut w.security.web);
+    each.tool(wb, Id::ShowSecurityLab, Nothing, |w| &mut w.security.lab);
+    each.tool(wb, Id::ShowSecretHistory, Git, |w| {
+        &mut w.security.secret_history
+    });
+    each.tool(wb, Id::ShowThreatModel, Files, |w| {
+        &mut w.security.threat_model
+    });
 }
 
 /// The windows of the security tools that are open.
@@ -77,14 +91,8 @@ pub(crate) fn windows(
     t: &'static Strings,
     colors: &Palette,
 ) {
-    use crate::tool_host::tool_window;
-    tool_window(wb, |w| &mut w.security.scanner, ctx, t, colors);
-    tool_window(wb, |w| &mut w.security.decoder, ctx, t, colors);
-    tool_window(wb, |w| &mut w.security.web, ctx, t, colors);
-    tool_window(wb, |w| &mut w.security.lab, ctx, t, colors);
+    tools(wb, &mut Windows { ctx, t, colors });
     toolkit_window(wb, ctx, t, colors);
-    tool_window(wb, |w| &mut w.security.secret_history, ctx, t, colors);
-    tool_window(wb, |w| &mut w.security.threat_model, ctx, t, colors);
 }
 
 /// The window of the Security Toolkit.
