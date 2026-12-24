@@ -26,7 +26,8 @@ fn scene(name: &str) -> (Bench, Copy) {
 /// it then reads the version it has of each one it looks at.
 fn scene_of_texts(name: &str) -> (Bench, Copy) {
     let bench = large(name);
-    let rules: &[u8] = b"* text=auto\n*.bin filter=lfs\n";
+    // On Windows, Git would write them with the ends of lines of Windows.
+    let rules: &[u8] = b"* text=auto eol=lf\n*.bin filter=lfs\n";
     bench
         .host
         .change("Rules", &[(".gitattributes", Some(rules))]);
