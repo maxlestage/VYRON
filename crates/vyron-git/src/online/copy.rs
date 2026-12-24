@@ -21,6 +21,7 @@ use super::address::Address;
 use super::leave::{
     LEAVING, LEFT, VISIT, forget_lock, forget_visit, is_gone, is_marked_cut, restore,
 };
+use super::lfs::Memory;
 use super::parts::{Parts, WANTED};
 use super::take::told;
 use super::{Access, Fault, Kind, OnProgress, Sides, Step, Why, branches};
@@ -752,6 +753,10 @@ pub struct Copy {
     /// with the folder as it is named then.
     pub(super) moment: Option<fn(u32, &Path)>,
     pub(super) lock_path: PathBuf,
+    /// Only looked at: not even the marks of the index change.
+    pub(super) looks: bool,
+    /// What is known of large files.
+    pub(super) large: Memory,
     /// Held as long as the copy is in use.
     _lock: Held,
 }
@@ -870,6 +875,8 @@ impl Copy {
             cut: AtomicU32::new(0),
             moment: None,
             lock_path: making.lock_path.clone(),
+            looks: false,
+            large: Memory::default(),
             _lock: lock,
         })
     }
@@ -901,6 +908,7 @@ impl Copy {
                 let _ = delete_folder(&entry.path());
             }
         }
+        copy.sweep_large();
         ground.sweep_fetch();
         ground.sweep_locks();
         let (filters, missing) = ground.quiet_filters();
@@ -937,6 +945,7 @@ impl Copy {
         let light = copy.ground.unset();
         copy.ground.given = missing;
         copy.ground.given.extend(light);
+        copy.looks = true;
         Ok(copy)
     }
 
@@ -972,6 +981,8 @@ impl Copy {
             cut: AtomicU32::new(0),
             moment: None,
             lock_path,
+            looks: false,
+            large: Memory::default(),
             _lock: lock,
         })
     }
@@ -1122,10 +1133,11 @@ impl Copy {
         let out = run(c)?.stdout;
         let root = self.folder();
         let mut found: BTreeMap<PathBuf, Changed> = BTreeMap::new();
-        let same = self.same_bytes(&out);
+        let large = self.told_large(&out)?;
+        let same = self.same_bytes(&out, &large.known);
         let programs = self.tells_programs()?;
         for entry in out.split(|b| *b == 0).filter(|e| !e.is_empty()) {
-            if same.contains(entry) {
+            if same.contains(entry) || large.same.contains(entry) {
                 continue;
             }
             if let Some(mut changed) = read_status(entry, &root) {
@@ -1162,6 +1174,10 @@ impl Copy {
             c.after_size = std::fs::symlink_metadata(&path).ok().map(|m| m.len());
             c.binary = matches!(c.mode, Mode::File | Mode::Executable) && is_binary(&path);
         }
+        if within.is_none() {
+            // For the next look to cost nothing.
+            self.mark_here(large.again);
+        }
         Ok(list)
     }
 
@@ -1173,10 +1189,12 @@ impl Copy {
 
     /// Those of the entries of `git status` whose file is, byte for byte, the
     /// one that came. Git calls it changed when a rule of `.gitattributes`
-    /// says that its lines end otherwise: nobody touched it.
-    fn same_bytes<'a>(&self, status: &'a [u8]) -> HashSet<&'a [u8]> {
+    /// says that its lines end otherwise: nobody touched it. Those `known`
+    /// were looked at already.
+    fn same_bytes<'a>(&self, status: &'a [u8], known: &HashSet<&'a [u8]>) -> HashSet<&'a [u8]> {
         let (mut entries, mut input) = (Vec::new(), Vec::new());
-        for entry in status.split(|b| *b == 0) {
+        let entries_left = status.split(|b| *b == 0).filter(|e| !known.contains(e));
+        for entry in entries_left {
             // `1 .M N... mH mI mW hH hI path`
             let parts: Vec<&[u8]> = entry.splitn(9, |b| *b == b' ').collect();
             let [b"1", b".M", _, _, was, is, _, id, path] = parts[..] else {
@@ -1211,7 +1229,9 @@ impl Copy {
 
     /// Marks the files that must not be published because a program changes
     /// them on their way to Git. The rules are those of the folder, or of
-    /// the index `within`.
+    /// the index `within`. One that was a large file is not published either,
+    /// whatever the rules say now: its gigabytes would leave as those of any
+    /// other file.
     pub(super) fn block(&self, list: &mut [Changed], within: Option<&Path>) -> Result<(), Fault> {
         let paths: Vec<Vec<u8>> = list
             .iter()
@@ -1220,9 +1240,19 @@ impl Copy {
             .filter_map(|c| to_git(&c.path))
             .collect();
         let filters = self.filtered(&paths, within)?;
+        let sends = |c: &&Changed| c.change != Change::Deleted && c.mode.is_file();
+        let before = list
+            .iter()
+            .filter(sends)
+            .filter_map(|c| c.before.as_deref());
+        let large = self.pointers(before)?;
         for c in list {
             if c.blocked.is_none() && c.change != Change::Deleted {
                 c.blocked = to_git(&c.path).and_then(|p| filters.get(&p).copied());
+                let was_large = c.before.as_ref().is_some_and(|id| large.contains_key(id));
+                if c.blocked.is_none() && was_large && c.mode.is_file() {
+                    c.blocked = Some(Why::Lfs);
+                }
             }
         }
         Ok(())
@@ -1463,7 +1493,7 @@ pub(super) const BUSY: [&str; 5] = [
 ];
 
 /// A number no other passing file of this VYRON has.
-fn next() -> u64 {
+pub(super) fn next() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
@@ -2139,7 +2169,7 @@ pub(super) fn delete_folder(folder: &Path) -> Result<(), Fault> {
 }
 
 #[cfg(unix)]
-fn writable(path: &Path) {
+pub(super) fn writable(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
     let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700));
 }
@@ -2149,7 +2179,7 @@ fn writable(path: &Path) {
     clippy::permissions_set_readonly_false,
     reason = "outside Unix, it is that of the file alone"
 )]
-fn writable(path: &Path) {
+pub(super) fn writable(path: &Path) {
     if let Ok(meta) = std::fs::metadata(path) {
         let mut permissions = meta.permissions();
         permissions.set_readonly(false);

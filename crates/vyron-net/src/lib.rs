@@ -24,6 +24,10 @@ pub enum Wait {
     /// A large file: 20 s to connect, then as long as the reading needs,
     /// up to ten minutes.
     Download,
+    /// A file of this many bytes, that can be a very large one: the same, and
+    /// a second more for each 50 KB. The server may
+    /// say nothing for a minute at most.
+    DownloadOf(u64),
     /// An answer written as it comes (a model): 10 s to connect, `first`
     /// for it to begin, `whole` for all of it (none: it takes the time it
     /// takes).
@@ -33,6 +37,17 @@ pub enum Wait {
         /// For all of it.
         whole: Option<Duration>,
     },
+}
+
+/// How long the reading of any file may take.
+const TEN_MINUTES: Duration = Duration::from_secs(600);
+/// The slowest link a very large file is still waited for on: how many bytes
+/// come in a second.
+const A_SECOND: u64 = 50_000;
+
+/// How long the reading of a file of this many bytes may take.
+fn reading(bytes: u64) -> Duration {
+    TEN_MINUTES + Duration::from_secs(bytes / A_SECOND)
 }
 
 /// What to make an agent of.
@@ -116,7 +131,12 @@ impl Client {
             Wait::Within(all) => config.timeout_global(Some(all)),
             Wait::Download => config
                 .timeout_connect(Some(Duration::from_secs(20)))
-                .timeout_recv_body(Some(Duration::from_secs(600))),
+                .timeout_recv_body(Some(TEN_MINUTES)),
+            Wait::DownloadOf(bytes) => config
+                .timeout_connect(Some(Duration::from_secs(20)))
+                .timeout_recv_response(Some(Duration::from_secs(60)))
+                .timeout_per_read(Some(Duration::from_secs(60)))
+                .timeout_recv_body(Some(reading(bytes))),
             Wait::Stream { first, whole } => config
                 .timeout_connect(Some(Duration::from_secs(10)))
                 .timeout_recv_response(Some(first))
@@ -224,6 +244,23 @@ mod tests {
                 .and_then(|v| v.to_str().ok()),
             Some("/elsewhere")
         );
+    }
+
+    #[test]
+    fn a_very_large_file_has_the_time_to_come() {
+        let minutes = |bytes| {
+            let agent = Client::new(Wait::DownloadOf(bytes)).agent();
+            let waits = agent.config().timeouts();
+            assert_eq!(waits.connect, Some(Duration::from_secs(20)));
+            // Nothing else cuts it.
+            assert_eq!((waits.global, waits.per_call), (None, None));
+            waits.recv_body.unwrap().as_secs() / 60
+        };
+        assert_eq!(minutes(0), 10);
+        assert_eq!(minutes(1_000_000), 10);
+        assert_eq!(minutes(2_000_000_000), 10 + 666);
+        // A size nobody has is no error.
+        assert!(minutes(u64::MAX) > 10);
     }
 
     #[test]

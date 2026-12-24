@@ -5794,7 +5794,10 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
+ "tracing-subscriber",
  "ureq",
+ "vyron-git",
  "vyron-net",
 ]
 

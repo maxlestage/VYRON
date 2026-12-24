@@ -18,6 +18,8 @@ mod history;
 mod host;
 #[path = "online/killed.rs"]
 mod killed;
+#[path = "online/large.rs"]
+mod large;
 #[path = "online/leave.rs"]
 mod leave;
 #[path = "online/page.rs"]

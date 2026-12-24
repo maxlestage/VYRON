@@ -318,7 +318,7 @@ fn is_named(name: &str, organization: &str) -> bool {
 }
 
 /// The host in small letters, and the port if one is written.
-fn host_and_port(authority: &str) -> Option<(String, Option<u16>)> {
+pub(crate) fn host_and_port(authority: &str) -> Option<(String, Option<u16>)> {
     let (host, port) = match authority.strip_prefix('[') {
         Some(rest) => {
             let (host, after) = rest.split_once(']')?;
@@ -399,7 +399,7 @@ pub(crate) fn decode(part: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-fn is_loopback(host: &str) -> bool {
+pub(crate) fn is_loopback(host: &str) -> bool {
     host == "localhost"
         || host == "[::1]"
         || host

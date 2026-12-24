@@ -7,8 +7,10 @@
 
 use super::access::{NOT_A_PROJECT, armed, fault, is_commit, list, long};
 use super::copy::{
-    BASE, Changed, Copy, Mode, PENDING, Pending, ended, from_git, read_index, spelled, to_git,
+    BASE, Changed, Copy, Entry, Mode, PENDING, Pending, ended, from_git, read_index, spelled,
+    to_git,
 };
+use super::lfs::Held;
 use super::parts::{NOT_HERE, Theirs, ask_first, give};
 use super::take::Tree;
 use super::{Access, Address, Fault, OnProgress, Remote, Step, Why};
@@ -434,6 +436,18 @@ impl Copy {
         parent: &str,
         changes: &[Changed],
     ) -> Result<String, Fault> {
+        Ok(self.snapshot_apart(index, parent, changes)?.0)
+    }
+
+    /// The same, and the large files that the person changed, or made: the
+    /// tree has of them what `parent` has. Not one byte of a large file goes
+    /// in Git: one that only holds its content is its pointer there.
+    pub(super) fn snapshot_apart(
+        &self,
+        index: &Path,
+        parent: &str,
+        changes: &[Changed],
+    ) -> Result<(String, HashSet<Vec<u8>>), Fault> {
         let on_index = |args: &[&str], input: &[u8]| self.on_index(index, args, input);
         self.index_of(index, parent)?;
         let (mut gone, mut there) = (Vec::new(), Vec::<Vec<u8>>::new());
@@ -449,6 +463,20 @@ impl Copy {
                 there.push(path);
             }
         }
+        let versions = self.versions_of(&there)?;
+        let mut own = self.too_large(&there, &versions)?;
+        let mut whole = Vec::new();
+        for (path, held) in self.held_at(&versions)? {
+            match (held, modes.get(&path)) {
+                (Held::Whole(id), Some(mode)) if mode.is_file() => {
+                    whole.push((path, Entry { mode: *mode, id }));
+                }
+                _ => drop(own.insert(path)),
+            }
+        }
+        let pointers: HashSet<&Vec<u8>> = whole.iter().map(|(path, _)| path).collect();
+        there.retain(|path| !own.contains(path) && !pointers.contains(path));
+        modes.retain(|path, _| !own.contains(path) && !pointers.contains(path));
         if self.is_light() && !there.is_empty() {
             // Git reads the version it has of a text, to know how its lines
             // end, and stops when it misses it. Out of this index, it is a new
@@ -478,7 +506,14 @@ impl Copy {
                 on_index(&["update-index", "-z", "--index-info"], &others)?;
             }
         }
-        self.tree_of(index)
+        if !whole.is_empty() {
+            let mut lines = Vec::new();
+            for (path, entry) in &whole {
+                entry.write(0, path, &mut lines);
+            }
+            on_index(&["update-index", "--replace", "-z", "--index-info"], &lines)?;
+        }
+        Ok((self.tree_of(index)?, own))
     }
 
     /// The files that differ between two commits, or trees.

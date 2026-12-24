@@ -5,7 +5,8 @@ use std::sync::Mutex;
 use tracing::field::{Field, Visit};
 use tracing::{Event, Metadata, Subscriber};
 use tracing_subscriber::Layer;
-use tracing_subscriber::layer::{Context, SubscriberExt};
+use tracing_subscriber::filter::FilterExt;
+use tracing_subscriber::layer::{Context, Filter, SubscriberExt};
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{EnvFilter, filter};
 use vyron_core::log::{Level, LogBuffer};
@@ -82,6 +83,18 @@ fn for_the_panel(line: &Metadata<'_>) -> bool {
     }
 }
 
+/// Whether a line may be written at all, whatever `VYRON_LOG` asks for. When
+/// everything is wanted, the HTTP client writes whole addresses: some are
+/// signed, and whoever has one has the file it leads to.
+fn may_be_written(line: &Metadata<'_>) -> bool {
+    !line.target().starts_with("ureq") || *line.level() <= tracing::Level::DEBUG
+}
+
+/// What is asked for, less what may not be written.
+fn safe<S: Subscriber>(asked: EnvFilter) -> impl Filter<S> {
+    asked.and(filter::filter_fn(may_be_written))
+}
+
 /// Starts the log. `VYRON_LOG` chooses what reaches the terminal and the
 /// file (`info` by default); the Output panel shows VYRON's own lines, and
 /// the errors of everything else.
@@ -96,11 +109,11 @@ pub fn init(buffer: &LogBuffer, paths: Option<&Paths>) {
         tracing_subscriber::fmt::layer()
             .with_ansi(false)
             .with_writer(Mutex::new(f))
-            .with_filter(filter("debug"))
+            .with_filter(safe(filter("debug")))
     });
     let terminal = tracing_subscriber::fmt::layer()
         .with_writer(std::io::stderr)
-        .with_filter(filter("info"));
+        .with_filter(safe(filter("info")));
     let _ = tracing_subscriber::registry()
         .with(output)
         .with(file_layer)
@@ -148,5 +161,41 @@ mod tests {
         let all = kept(by_default("debug"));
         assert!(all.iter().any(|l| l == "asked"), "{all:?}");
         assert!(!all.iter().any(|l| l == "a device"), "{all:?}");
+    }
+
+    use std::sync::Arc;
+
+    #[derive(Clone, Default)]
+    struct Written(Arc<Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Written {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().write(bytes)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn the_http_client_never_writes_a_whole_address() {
+        for asked in ["trace", "ureq=trace", "warn,ureq::util=trace"] {
+            let written = Written::default();
+            let to = written.clone();
+            let layer = tracing_subscriber::fmt::layer()
+                .with_writer(move || to.clone())
+                .with_filter(safe(EnvFilter::new(asked)));
+            let log = tracing_subscriber::registry().with(layer);
+            tracing::subscriber::with_default(log, || {
+                // It asks this before it writes one.
+                assert!(!tracing::enabled!(target: "ureq::util", tracing::Level::TRACE));
+                tracing::trace!(target: "ureq::run", "https://files.example.com/a?signature=x");
+                tracing::debug!(target: "ureq::util", "https://files.example.com/******");
+            });
+            let written = String::from_utf8(written.0.lock().unwrap().clone()).unwrap();
+            assert!(!written.contains("signature"), "{asked}: {written}");
+            assert!(written.contains("******"), "{asked}: {written}");
+        }
     }
 }

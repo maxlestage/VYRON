@@ -592,6 +592,7 @@ impl Workbench {
                     by_hand: Vec::new(),
                     submodules: Vec::new(),
                     now_away: Vec::new(),
+                    to_download: Vec::new(),
                 }));
                 (t.ol_took, None)
             }

@@ -37,6 +37,7 @@ use super::copy::{
     ASKED, BASE, BUSY, Copy, Entry, GIT, Held, LOCK, META, Mode, PARTIAL, beside, delete_folder,
     ends, free_from, from_git, hold, known, lock, mode_of, odd_on_windows, read_index, rename,
 };
+use super::lfs::Held as Large;
 use super::take::{Listed, folded, is_absent, told};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -407,8 +408,23 @@ impl Copy {
     /// Those of some files whose content is not the one the index has, be it
     /// by the rules of the project or byte for byte. One that cannot be read
     /// is among them.
-    fn not_as_kept(&self, files: Vec<(Vec<u8>, Entry)>) -> Vec<PathBuf> {
+    fn not_as_kept(&self, mut files: Vec<(Vec<u8>, Entry)>) -> Vec<PathBuf> {
         let folder = self.folder();
+        // A large file that is here in full is as the index has it.
+        let ids = files.iter().map(|(_, entry)| entry.id.as_str());
+        let pointers = self.pointers(ids).unwrap_or_default();
+        let mut own = Vec::new();
+        files.retain(|(path, entry)| {
+            let place = folder.join(told(path));
+            let Ok(meta) = std::fs::symlink_metadata(&place) else {
+                return true;
+            };
+            let held = self.large_at(&place, &meta, [&entry.id], &pointers);
+            if matches!(held, Ok(Some(Large::Own)) | Err(_)) {
+                own.push(told(path));
+            }
+            matches!(held, Ok(None))
+        });
         let places: Vec<PathBuf> = files.iter().map(|(p, _)| folder.join(told(p))).collect();
         let ids: Vec<Option<String>> = match self.hash(&places, false) {
             Ok(ids) => ids.into_iter().map(Some).collect(),
@@ -433,6 +449,7 @@ impl Copy {
             .into_iter()
             .filter(|(path, entry)| kept.get(path).is_none_or(|now| now.id != entry.id))
             .map(|(path, _)| told(&path))
+            .chain(own)
             .collect()
     }
 
@@ -737,13 +754,14 @@ impl Copy {
     /// For the tests: has `does` called at each moment of the removal, with
     /// the folder of the copy as it is named then: 1 once it has its other
     /// name, 2 once it was looked at, 3 before it goes, 4 before it is
-    /// deleted.
+    /// deleted. And 10 each time Git is about to be told that large files did
+    /// not change.
     #[doc(hidden)]
     pub fn at_each_moment(&mut self, does: fn(u32, &Path)) {
         self.moment = Some(does);
     }
 
-    fn tell(&self, moment: u32) {
+    pub(super) fn tell(&self, moment: u32) {
         if let Some(does) = self.moment {
             does(moment, self.dir());
         }

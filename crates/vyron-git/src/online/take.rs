@@ -27,13 +27,18 @@
 //! `3/` for the conflicts; and in `a/` and `s/` the files that Git was told to
 //! not look at, as it would keep them. A path in `n` and not in `n^` is a file of the
 //! person that Git does not follow.
+//!
+//! A large file that is here in full counts as the text the project has for
+//! it: see [`large`]. One that the person changed is not copied aside, it can
+//! have gigabytes: if it would have to change, nothing is done.
 
-use super::access::{armed, is_commit, long_until};
+use super::access::{Until, armed, is_commit, long_until};
 use super::copy::{
     BASE, Changed, Copy, Entry, Loose, Mode, Names, Room, Settling, Taking, delete_folder,
     from_git, has_drive, is_binary, mode_of, not_written, odd_on_windows, read_index, read_tree,
     rename, spelled, to_git,
 };
+use super::lfs::Held;
 use super::parts::NO_FILTER;
 use super::publish::in_the_way;
 use super::{Access, Fault, OnProgress, Progress, Step, Why};
@@ -50,11 +55,13 @@ use std::time::{Duration, Instant, SystemTime};
 mod back;
 mod bring;
 mod clash;
+mod large;
 
 pub use back::{Back, Kept, Undo};
 pub use bring::{Brought, Wanted};
 use clash::IndexLock;
 pub use clash::Side;
+pub(super) use large::{Contents, Versions};
 
 /// The last version seen online.
 const ONLINE: &str = "refs/vyron/online";
@@ -186,6 +193,10 @@ pub struct Taken {
     /// downloaded, in a light copy: their new places. They are only online
     /// now.
     pub now_away: Vec<PathBuf>,
+    /// The files that were here in full, and of which only the small text is:
+    /// others gave them a new version, or keep them apart from now on, and
+    /// that content is still to be downloaded.
+    pub to_download: Vec<PathBuf>,
 }
 
 /// A file both sides changed, to choose for.
@@ -262,6 +273,8 @@ struct Aside {
     /// Those Git was told to not look at and that were changed: `mine` does
     /// not say it, and here is what Git would keep of them.
     hidden: Tree,
+    /// The large files the person changed: they are not in it.
+    own: HashSet<Vec<u8>>,
     /// What was changed when it was made.
     changes: Vec<Changed>,
     /// A change is staged, and the file is as if it was not: it is in the
@@ -288,6 +301,8 @@ struct Ended {
     /// Those another program wrote since: they stay as they are.
     left: Vec<Vec<u8>>,
     clashes: Vec<Clash>,
+    /// [`Taken::to_download`].
+    to_download: Vec<PathBuf>,
 }
 
 /// A conflict.
@@ -342,7 +357,7 @@ pub(super) struct Disk {
 
 /// When a file was last written, as much as the system tells.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Stamp {
+pub(super) struct Stamp {
     size: u64,
     modified: Option<SystemTime>,
     more: (i64, i64, u64),
@@ -352,6 +367,9 @@ struct Stamp {
 enum Seen {
     Nothing,
     There(Entry, Stamp),
+    /// A large file that the person changed: its bytes stay out of Git, and
+    /// it is as nothing that VYRON knows.
+    Own(Stamp),
     /// A folder, or what is neither a file nor a link; or a file whose name
     /// is another one but for the case.
     Taken,
@@ -497,7 +515,7 @@ impl Copy {
                 !late && on(p)
             };
             // Without this filter, all the files of these commits would come.
-            let refused = Some(NO_FILTER);
+            let refused = Until::Words(NO_FILTER);
             let said = long_until(c, access, Step::Asking, &mut until, refused);
             match said {
                 Err(Fault::Cancelled) if late => return Ok(Found::Unknown),
@@ -641,11 +659,13 @@ impl Copy {
             by_hand: by_hand.lines().map(str::to_owned).collect(),
             submodules: weighed.submodules.iter().map(|p| told(p)).collect(),
             now_away: worked.now_away,
+            to_download: Vec::new(),
         };
         let ended = self.end_taking(Some(weighed.torn), Some(lock), on)?;
         Ok(Some(Taken {
             files: ended.files,
             clashes: ended.clashes,
+            to_download: ended.to_download,
             ..taken
         }))
     }
@@ -765,6 +785,40 @@ impl Copy {
         Ok(())
     }
 
+    /// Leaves out of `ruled` the large files that Git knows to be as the
+    /// project has them, for their gigabytes not to be read each time.
+    fn leave_clean_large(
+        &self,
+        ruled: &mut Vec<Vec<u8>>,
+        tree: &Tree,
+        changes: &[Changed],
+        marks: &[BTreeSet<Vec<u8>>; 2],
+    ) -> Result<(), Fault> {
+        let entries: HashMap<&Vec<u8>, &Entry> = ruled
+            .iter()
+            .filter_map(|path| tree.get_key_value(path))
+            .collect();
+        let pointers = self.pointers(entries.values().map(|e| e.id.as_str()))?;
+        if pointers.is_empty() {
+            return Ok(());
+        }
+        let changed: HashSet<Vec<u8>> = changes.iter().filter_map(|c| to_git(&c.path)).collect();
+        let mut clean = HashSet::new();
+        for (path, entry) in entries {
+            if pointers.contains_key(&entry.id)
+                && !changed.contains(path)
+                && !marks.iter().any(|marked| marked.contains(path))
+                && self
+                    .whole_at(entry, &self.folder().join(on_disk(path)?))?
+                    .is_some()
+            {
+                clean.insert(path.clone());
+            }
+        }
+        ruled.retain(|path| !clean.contains(path));
+        Ok(())
+    }
+
     /// The same as [`Copy::put_aside`]; when it cannot be, nothing else is to
     /// be done.
     fn aside_first(&self, touched: &[Vec<u8>]) -> Result<Aside, Fault> {
@@ -781,7 +835,7 @@ impl Copy {
         let (plain, left_out) = plain(&changes);
         let index = self.index()?;
         let head = self.line(&["rev-parse", "--verify", "HEAD^{commit}"])?;
-        let project = self.snapshot(&self.review_index().0, &head, &plain)?;
+        let (project, mut own) = self.snapshot_apart(&self.review_index().0, &head, &plain)?;
         // Git does not tell the versions of the other projects that were
         // changed: they are those of the index.
         let mut tree = self.tree(&project)?;
@@ -817,6 +871,7 @@ impl Copy {
         let mut outside: BTreeSet<Vec<u8>> = BTreeSet::new();
         for path in touched.iter().chain(&torn) {
             if absent.contains(path)
+                || own.contains(path)
                 || tree.contains_key(path)
                 || left_out.iter().any(|f| is_in(path, f))
             {
@@ -836,9 +891,14 @@ impl Copy {
         let files = files.filter(|(path, _)| !absent.contains(*path));
         let files: Vec<Vec<u8>> = files.map(|(path, _)| path.clone()).collect();
         const RULES: [&str; 5] = ["text", "eol", "crlf", "ident", "working-tree-encoding"];
-        let ruled = self.attributes(&files, &RULES, None)?;
-        read.extend(ruled.into_iter().map(|(path, _)| path));
+        let mut ruled: Vec<Vec<u8>> = self
+            .attributes(&files, &RULES, None)?
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect();
         let marks = self.marks(&absent)?;
+        self.leave_clean_large(&mut ruled, &tree, &changes, &marks)?;
+        read.extend(ruled);
         read.extend(marks.iter().flatten().cloned());
         read.retain(|p| tree.get(p).is_some_and(|e| e.mode != Mode::Submodule));
         read.extend(outside.iter().cloned());
@@ -847,6 +907,10 @@ impl Copy {
         let mut edits = Edits::new();
         let mut strays = Tree::new();
         for (path, seen) in read.iter().zip(self.scan(&read, true)?) {
+            if let Seen::Own(_) = seen {
+                own.insert(path.clone());
+                continue;
+            }
             let Seen::There(now, _) = seen else {
                 // Gone since it was told: it is found again after.
                 edits.insert(path.clone(), None);
@@ -869,11 +933,11 @@ impl Copy {
         let kept = self.tree_with(Some(&mine), &edits)?;
 
         // Also the branches of the copy, when a command put it elsewhere.
-        let mut own = vec![&meta.branch];
-        own.extend(meta.taking.iter().flat_map(|t| [&t.branch, &t.to_branch]));
+        let mut branches = vec![&meta.branch];
+        branches.extend(meta.taking.iter().flat_map(|t| [&t.branch, &t.to_branch]));
         let mut parents = vec![head.clone()];
         for (name, id) in self.locals()? {
-            if own.contains(&&name) && !parents.contains(&id) {
+            if branches.contains(&&name) && !parents.contains(&id) {
                 parents.push(id);
             }
         }
@@ -902,6 +966,7 @@ impl Copy {
             left_out,
             absent,
             hidden,
+            own,
             changes,
             staged_alone,
         })
@@ -1254,6 +1319,7 @@ impl Copy {
         }
         let written = self.tree_with(Some(&aside.kept), &edits)?;
         let steps = self.steps(&aside.kept, &written)?;
+        aside.leaves_own(&steps)?;
         let mut folders = aside.left_out.clone();
         let filled = self.filled_submodules()?;
         folders.extend(filled.iter().filter_map(|p| to_git(p)));
@@ -1790,6 +1856,7 @@ impl Copy {
         self.follow(&taking)?;
         let steps = self.steps(&aside_ref(taking.aside), &taking.written)?;
         let left = self.write_files(&steps, torn.is_some(), on)?;
+        let to_download = self.to_download(&steps, &left);
         let index = self.write_index(&taking, torn, &left, lock)?;
         self.step()?;
         if index.result != taking.result {
@@ -1869,6 +1936,7 @@ impl Copy {
             files: done.map(|s| told(&s.path)).collect(),
             clashes: index.clashes,
             left,
+            to_download,
         })
     }
 
@@ -1883,6 +1951,7 @@ impl Copy {
         if self.meta.settling.is_none() {
             let _ = self.ask(&["update-ref", "-d", LEFT]);
         }
+        self.sweep_store();
     }
 
     /// The commit a branch of the copy is at, if it is there.
@@ -2024,17 +2093,29 @@ impl Copy {
                 continue;
             }
             let as_before = disk.is_as(now, step.before.as_ref())
-                || step.before.is_none() && matches!(now, Seen::Taken) && empty(&place)?;
+                || step.before.is_none() && matches!(now, Seen::Taken) && empty(&place)?
+                || matches!(now, Seen::Nothing) && self.has_left(step)?;
             if !as_before {
                 left.push(step.path.clone());
                 continue;
             }
+            let large = match (now, &step.before) {
+                (Seen::There(..), Some(before)) => self.whole_at(before, &place)?,
+                _ => None,
+            };
             if step.after.is_none() {
-                remove(&place)?;
+                match &large {
+                    Some(pointer) => self.keep_large_apart(&place, pointer)?,
+                    None => remove(&place)?,
+                }
                 self.step()?;
                 self.leave_empty(&step.path)?;
             } else if self.way(&step.path)? {
                 let from = arriving.join(n.to_string());
+                if let Some(pointer) = &large {
+                    self.keep_large(&place, pointer)?;
+                    self.step()?;
+                }
                 if step.before.is_some() {
                     rename(&from, &place)?;
                 } else if !put_new(&from, &place)? {
@@ -2047,6 +2128,7 @@ impl Copy {
             }
             self.step()?;
         }
+        self.put_back_kept(steps, &left)?;
         self.settle_names(steps);
         Ok(left)
     }
@@ -2077,13 +2159,21 @@ impl Copy {
         listed: &mut Listed,
     ) -> Result<Vec<Seen>, Fault> {
         let whole: Vec<bool> = steps.iter().map(|s| s.after.is_none()).collect();
-        self.scan_with(paths, |n| whole[n], listed, false)
+        // What it is to be counts first: then it is done.
+        let versions = steps.iter().map(|step| {
+            let both = step.after.iter().chain(&step.before);
+            let both = both.map(|e| e.id.clone());
+            (step.path.clone(), Contents::of_project(both))
+        });
+        let versions: Versions = versions.collect();
+        self.scan_with(paths, |n| whole[n], listed, false, &versions)
     }
 
     /// What is at `paths`, by the bytes. `keep`: Git keeps them.
     fn scan(&self, paths: &[Vec<u8>], keep: bool) -> Result<Vec<Seen>, Fault> {
         let mut listed = Listed::new(self.names()?);
-        self.scan_with(paths, |_| true, &mut listed, keep)
+        let versions = self.versions_of(paths)?;
+        self.scan_with(paths, |_| true, &mut listed, keep, &versions)
     }
 
     fn scan_with(
@@ -2092,8 +2182,16 @@ impl Copy {
         whole: impl Fn(usize) -> bool,
         listed: &mut Listed,
         keep: bool,
+        versions: &Versions,
     ) -> Result<Vec<Seen>, Fault> {
         let root = self.folder();
+        let ids = versions.values().flat_map(Contents::all);
+        let pointers = self.pointers(ids.map(String::as_str))?;
+        let apart = if keep {
+            self.too_large(paths, versions)?
+        } else {
+            HashSet::new()
+        };
         let mut seen = Vec::with_capacity(paths.len());
         let (mut files, mut places) = (Vec::new(), Vec::new());
         for (n, path) in paths.iter().enumerate() {
@@ -2108,6 +2206,18 @@ impl Copy {
             if mode == Mode::Link {
                 let id = self.hash_link(&place, keep)?;
                 seen.push(Seen::There(Entry { mode, id }, Stamp::of(&meta)));
+            } else if let Some(held) = match versions.get(path) {
+                Some(known) => self.held_as_large(&place, &meta, known, &pointers)?,
+                None => None,
+            } {
+                // Not one byte of it goes in Git.
+                let stamp = Stamp::of(&meta);
+                seen.push(match held {
+                    Held::Whole(id) => Seen::There(Entry { mode, id }, stamp),
+                    Held::Own => Seen::Own(stamp),
+                });
+            } else if apart.contains(path) {
+                seen.push(Seen::Own(Stamp::of(&meta)));
             } else if meta.is_file() {
                 // Its content is read after the date: a change meanwhile
                 // shows.
@@ -2135,7 +2245,7 @@ impl Copy {
         };
         let now = self.stand(path, false, &mut any)?;
         Ok(match (seen, now) {
-            (Seen::There(_, stamp), Some(meta)) => Stamp::of(&meta) == *stamp,
+            (Seen::There(_, stamp) | Seen::Own(stamp), Some(meta)) => Stamp::of(&meta) == *stamp,
             (Seen::Nothing, None) => true,
             _ => false,
         })
@@ -2250,6 +2360,8 @@ impl Copy {
             let args = ["update-index", "--skip-worktree", "-z", "--stdin"];
             self.on_index(&new, &args, &super::copy::ended(&absent))?;
         }
+        // It would be read whole otherwise. It is only told later if it fails.
+        let _ = self.mark_large(&new, &is_in_it);
         // It says no when a file is changed: only the dates matter.
         let _ = self.on_index(&new, &["update-index", "-q", "--refresh"], b"");
         // As Git would see it now, and as it is: where they differ, the disk
@@ -2409,6 +2521,10 @@ impl Copy {
         let (before, online) = (self.tree(&taking.before)?, self.tree(&taking.online)?);
         let mut edits = Edits::new();
         for (path, bytes) in left.iter().zip(self.scan(left, true)?) {
+            if let Seen::Own(_) = bytes {
+                // It is told as a change that cannot be published.
+                continue;
+            }
             let mine = match (seen.get(path), bytes) {
                 // Git may ignore it: then it has not seen it.
                 (known, Seen::There(bytes, _)) => Some(known.cloned().unwrap_or(bytes)),
@@ -2609,7 +2725,7 @@ impl Copy {
     }
 
     /// Something was just done that a stop would leave so.
-    fn step(&self) -> Result<(), Fault> {
+    pub(super) fn step(&self) -> Result<(), Fault> {
         match self.cut.load(Ordering::Relaxed) {
             0 => Ok(()),
             n => {
@@ -2619,6 +2735,17 @@ impl Copy {
                 }
                 Err(Fault::Git("cut by a test".into()))
             }
+        }
+    }
+}
+
+impl Aside {
+    /// Refuses to write over a large file the person changed, or to delete it:
+    /// nothing else has it.
+    fn leaves_own(&self, steps: &[Move]) -> Result<(), Fault> {
+        match steps.iter().find(|step| self.own.contains(&step.path)) {
+            Some(step) => Err(Fault::Both(told(&step.path))),
+            None => Ok(()),
         }
     }
 }
@@ -2643,7 +2770,7 @@ impl Disk {
 }
 
 impl Stamp {
-    fn of(meta: &Metadata) -> Stamp {
+    pub(super) fn of(meta: &Metadata) -> Stamp {
         #[cfg(unix)]
         let more = {
             use std::os::unix::fs::MetadataExt;
@@ -2656,6 +2783,14 @@ impl Stamp {
             modified: meta.modified().ok(),
             more,
         }
+    }
+}
+
+impl Stamp {
+    /// Whether it is that of a file which only got another name.
+    pub(super) fn is_moved(&self, from: &Stamp) -> bool {
+        let same = |stamp: &Stamp| (stamp.size, stamp.modified, stamp.more.2);
+        same(self) == same(from)
     }
 }
 
@@ -2738,7 +2873,7 @@ pub(super) fn told(path: &[u8]) -> PathBuf {
 }
 
 /// A path of the project on the disk, relative to the opened folder.
-fn on_disk(path: &[u8]) -> Result<PathBuf, Fault> {
+pub(super) fn on_disk(path: &[u8]) -> Result<PathBuf, Fault> {
     from_git(path).ok_or_else(|| Fault::BadName(told(path)))
 }
 

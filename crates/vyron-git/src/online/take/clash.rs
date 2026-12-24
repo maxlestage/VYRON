@@ -10,6 +10,7 @@ use crate::Change;
 use crate::online::copy::{
     Changed, Copy, Entry, Mode, delete_folder, mode_of, read_index, spelled, to_git,
 };
+use crate::online::lfs::{Held, is_big};
 use crate::online::publish::Review;
 use crate::online::{Fault, Sides, Why};
 use std::collections::{BTreeMap, HashSet};
@@ -73,7 +74,25 @@ impl Copy {
         let left = self.tree(&settling.result)?.remove(&path);
         // What VYRON wrote, to the byte: another program can have been faster.
         let wrote = self.tree(super::LEFT).unwrap_or_default().remove(&path);
-        let [_, mine, online] = one.stages;
+        let [first, mine, online] = one.stages;
+        // The gigabytes of a large file are copied nowhere: when nobody else
+        // has them, the person has to put them elsewhere first.
+        let of_host: Vec<&str> = [&first, &online]
+            .into_iter()
+            .flatten()
+            .map(|entry| entry.id.as_str())
+            .collect();
+        let only_here = |held: &Held| match held {
+            Held::Own => true,
+            Held::Whole(id) => side == Side::Online && !of_host.contains(&id.as_str()),
+        };
+        if self
+            .held_at(&self.versions_of(std::slice::from_ref(&path))?)?
+            .values()
+            .any(only_here)
+        {
+            return Err(Fault::Both(super::told(&path)));
+        }
         // What is to be on the disk, if it is not what is there; and what the
         // project has then.
         let (after, wanted) = match (side, one.kind) {
@@ -120,6 +139,7 @@ impl Copy {
             self.ready(&step, |_| true)?;
             let done = self.write_files(&step, true, &mut |_| true);
             let _ = delete_folder(&self.git_dir().join(ARRIVING));
+            self.sweep_store();
             // Another program just wrote it: it stays as it is.
             if !done?.is_empty() {
                 return Err(Fault::Changed);
@@ -300,8 +320,10 @@ impl Copy {
                 after_size: None,
             });
         }
-        let tree = self.snapshot(&self.review_index().0, "HEAD", &list)?;
+        let (tree, own) = self.snapshot_apart(&self.review_index().0, "HEAD", &list)?;
         let mut tree = self.tree(&tree)?;
+        // Git keeps nothing of a large file the person changed.
+        tree.retain(|path, _| !own.contains(path));
         let mut kept = BTreeMap::new();
         for (path, _) in files {
             if let Some(entry) = tree.remove(path) {
@@ -359,6 +381,9 @@ impl Copy {
             Ok::<(), Fault>(())
         };
         put(&mut wanted.keys().map(|path| (path, head.get(path))))?;
+        // It is only slower if it fails.
+        let large = self.not_texts(&head, wanted.keys());
+        let _ = large.and_then(|paths| self.mark_changed(&index.0, &head, &paths));
         let mut changes = self.changed_in(Some(&index.0))?;
         changes.retain(|c| to_git(&c.path).is_some_and(|path| wanted.contains_key(&path)));
         let seen = self.snapshot(&self.review_index().0, "HEAD", &changes)?;
@@ -402,6 +427,8 @@ impl Copy {
         self.all_settled()?;
         let changes = self.changed()?.into_iter();
         let files = changes.filter(|c| c.change != Change::Deleted && c.mode.is_file());
+        // Nobody writes such marks in gigabytes.
+        let files = files.filter(|c| !is_big(c, &self.folder().join(&c.path)));
         let files: Vec<_> = files
             .filter_map(|c| Some((to_git(&c.path)?, Some(c.mode))))
             .collect();
@@ -521,7 +548,7 @@ impl Copy {
 }
 
 /// The second name of the lock of VYRON.
-const OWN_LOCK: &str = "arriving-lock";
+pub(super) const OWN_LOCK: &str = "arriving-lock";
 /// What is in it, until the new index is.
 const OWN_WORD: &[u8] = b"VYRON\n";
 
@@ -590,7 +617,7 @@ impl Disk {
 
 /// Copies an index to work on, with its date: Git looks again at the files as
 /// recent as it.
-fn copy_index(from: &Path, to: &Path) -> Result<(), Fault> {
+pub(super) fn copy_index(from: &Path, to: &Path) -> Result<(), Fault> {
     let date = std::fs::metadata(from)?.modified()?;
     std::fs::write(to, std::fs::read(from)?)?;
     let file = std::fs::File::options().write(true).open(to)?;

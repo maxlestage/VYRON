@@ -13,7 +13,7 @@ use base64::engine::general_purpose::STANDARD;
 use std::path::PathBuf;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::OnceLock;
-use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
 use std::time::{Duration, Instant};
 
 /// A token. It cannot be shown nor written by accident: it has neither
@@ -180,7 +180,7 @@ fn top() -> PathBuf {
 }
 
 /// Git from no repository: not one the current folder would be in.
-fn nowhere() -> Command {
+pub(super) fn nowhere() -> Command {
     let mut c = crate::git(&top());
     clean(&mut c);
     // Nothing can be there, under a file.
@@ -232,7 +232,7 @@ fn usable(answer: Result<Output, GitError>) -> Result<(), Fault> {
 }
 
 /// The command of SSH, that asks nothing: nobody could answer.
-fn ssh_command() -> Option<String> {
+pub(super) fn ssh_command() -> Option<String> {
     let own = std::env::var("GIT_SSH_COMMAND").ok().or_else(|| {
         let mut c = nowhere();
         c.args(["config", "--get", "core.sshCommand"]);
@@ -246,6 +246,19 @@ fn ssh_command() -> Option<String> {
     let command = own.unwrap_or_else(|| "ssh".to_owned());
     // PuTTY has other options, and Git gives it its own.
     (!command.to_ascii_lowercase().contains("plink")).then(|| format!("{command} -o BatchMode=yes"))
+}
+
+/// The header that says who the person is to the host of `address`, with this
+/// token: its name and its value.
+pub(super) fn authorization(token: &Token, address: &Address) -> Result<(String, String), Fault> {
+    if token.account != address.account() {
+        return Err(Fault::OtherHost);
+    }
+    if !matches!(address.way(), Way::Https | Way::Http) {
+        return Err(Fault::NoToken);
+    }
+    let value = format!("{} {}", token.word(), token.sent());
+    Ok(("Authorization".to_owned(), value))
 }
 
 /// Readies a command that speaks to the host of `address`: what it may use,
@@ -277,13 +290,11 @@ pub(super) fn armed(
         Way::Folder => "file",
     };
     if let Access::Token(token) = access {
-        if token.account != address.account() {
-            return Err(Fault::OtherHost);
-        }
-        protocols = match address.way() {
-            Way::Https => "https",
-            Way::Http => "http",
-            Way::Ssh | Way::Folder => return Err(Fault::NoToken),
+        let (name, value) = authorization(token, address)?;
+        protocols = if address.way() == Way::Https {
+            "https"
+        } else {
+            "http"
         };
         // The address stays what it is, whatever the person has Git replace.
         set(format!("url.{url}.insteadOf"), url);
@@ -292,8 +303,7 @@ pub(super) fn armed(
         // An empty one first: it takes away those set before.
         let header = format!("http.{url}.extraHeader");
         set(header.clone(), "");
-        let value = format!("Authorization: {} {}", token.word(), token.sent());
-        set(header, &value);
+        set(header, &format!("{name}: {value}"));
         // The token alone: no other sign-in is tried, none is kept.
         set("credential.helper".into(), "");
         command
@@ -349,19 +359,30 @@ pub(super) fn long(
     on: OnProgress,
 ) -> Result<Said, Fault> {
     command.stdin(Stdio::null());
-    long_until(command, access, step, on, None)?.ok_or(Fault::Cancelled)
+    long_until(command, access, step, on, Until::End)?.ok_or(Fault::Cancelled)
 }
 
-/// The same, and Git is stopped as soon as it complains with the words
-/// `stop`: none then. For what it says before it brings far more than was
-/// asked. It reads what the command was given to read: nothing, for one that
-/// is [`armed`].
+/// When a command is stopped before its end.
+#[derive(Clone, Copy)]
+pub(super) enum Until<'a> {
+    /// Never.
+    End,
+    /// As soon as it complains with these words: for what Git says before it
+    /// brings far more than was asked.
+    Words(&'a str),
+    /// Once it printed more than what is kept: for an answer that comes
+    /// straight from a host, which may never end it.
+    TooLong,
+}
+
+/// The same, up to `until`: none when it was stopped for that. It reads what
+/// the command was given to read: nothing, for one that is [`armed`].
 pub(super) fn long_until(
     mut command: Command,
     access: &Access,
     step: Step,
     on: OnProgress,
-    stop: Option<&str>,
+    until: Until,
 ) -> Result<Option<Said>, Fault> {
     let mut now = Progress::of(step);
     // Asked first: one that is stopped at once downloads nothing.
@@ -376,7 +397,8 @@ pub(super) fn long_until(
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| Fault::NoGit(e.to_string()))?;
-    let (sender, receiver) = channel();
+    // One that prints faster than this reads waits for it.
+    let (sender, receiver) = sync_channel(64);
     let reading = child
         .stdout
         .take()
@@ -395,12 +417,18 @@ pub(super) fn long_until(
         match receiver.recv_timeout(BEAT) {
             Ok((true, bytes)) => {
                 lines.add(&bytes, &mut now);
-                if stop.is_some_and(|words| lines.say(words)) {
+                if matches!(until, Until::Words(words) if lines.say(words)) {
                     kill(&mut child);
                     return Ok(None);
                 }
             }
-            Ok((false, bytes)) => out.extend(bytes),
+            Ok((false, bytes)) => {
+                out.extend(bytes);
+                if matches!(until, Until::TooLong) && out.len() > MOST_SAID {
+                    kill(&mut child);
+                    return Ok(None);
+                }
+            }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
@@ -438,7 +466,7 @@ pub(super) fn long_until(
 fn read_aside(
     mut pipe: impl std::io::Read + Send + 'static,
     err: bool,
-    to: Sender<(bool, Vec<u8>)>,
+    to: SyncSender<(bool, Vec<u8>)>,
 ) -> std::io::Result<()> {
     std::thread::Builder::new()
         .name("vyron-git-online".into())

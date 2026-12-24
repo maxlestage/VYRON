@@ -18,7 +18,7 @@ const MAX_BODY: u64 = 8 * 1024 * 1024;
 const MAX_TOKEN: usize = 8 * 1024;
 
 /// How long a request may take, all of it.
-const WITHIN: Duration = Duration::from_secs(20);
+pub(crate) const WITHIN: Duration = Duration::from_secs(20);
 
 /// How long to wait when a server does not say. GitHub asks for a minute at
 /// least.
@@ -324,7 +324,7 @@ fn until(at: u64, now: SystemTime) -> Duration {
 }
 
 /// Whether what is asked at `base` goes through the proxy set on this machine.
-fn proxied(agent: &ureq::Agent, base: &str) -> bool {
+pub(crate) fn proxied(agent: &ureq::Agent, base: &str) -> bool {
     let Some(proxy) = agent.config().proxy() else {
         return false;
     };
@@ -338,7 +338,7 @@ fn proxied(agent: &ureq::Agent, base: &str) -> bool {
 ///
 /// Behind a proxy, the only connection made is to the proxy: when it is not
 /// made, the server has nothing to do with it.
-fn fault(error: ureq::Error, proxied: bool) -> Fault {
+pub(crate) fn fault(error: ureq::Error, proxied: bool) -> Fault {
     use ureq::Error;
     let why = match error {
         Error::HostNotFound | Error::ConnectionFailed if proxied => Why::Proxy,

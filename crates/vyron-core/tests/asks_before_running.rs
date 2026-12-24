@@ -209,7 +209,8 @@ const KNOWN: &[Known] = &[
         file: "vyron-git/src/online/access.rs",
         functions: &["long_until", "kill"],
         settled: true,
-        why: "a command in a copy that VYRON made, and the end of one",
+        why: "a command in a copy that VYRON made or in no repository, that can start the \
+              SSH and the sign-in of the person's own Git, and the end of one",
     },
     Known {
         file: "vyron-git/src/online/parts.rs",

@@ -7525,6 +7525,22 @@ pub struct Strings {
     pub oa_state: &'static str,
     /// Online projects: The same, in full.
     pub oa_state_help: &'static str,
+    /// Online projects: What came is not the content of a large file.
+    pub ob_wrong: &'static str,
+    /// Online projects: The disk has no room for a large file: its size.
+    pub ob_disk: &'static str,
+    /// Online projects: A program must transform a large file.
+    pub ob_needs_program: &'static str,
+    /// Online projects: A large file changed while it was downloaded: its name.
+    pub ob_changed_meanwhile: &'static str,
+    /// Online projects: A large file changed here and online: its name.
+    pub ob_both: &'static str,
+    /// Online projects: The host does not have the content of a large file.
+    pub ob_gone: &'static str,
+    /// Online projects: The project used up its large files on the host.
+    pub ob_quota: &'static str,
+    /// Online projects: The large files are on another server: its name.
+    pub ob_other_server: &'static str,
     /// Online projects: Files Git was told not to look at were changed: their names.
     pub oh_hidden: &'static str,
     /// Online projects: Other folders work with this copy (`git worktree`): the folders.

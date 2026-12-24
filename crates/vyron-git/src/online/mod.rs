@@ -20,8 +20,10 @@ pub mod address;
 pub mod copy;
 pub mod history;
 pub mod leave;
+pub mod lfs;
 pub mod parts;
 pub mod publish;
+pub mod sign_in;
 pub mod take;
 
 pub use access::{Access, Remote, Secret, branches, sends_parts};
@@ -29,8 +31,10 @@ pub use address::{Address, BadAddress, Kind};
 pub use copy::{Changed, Copy, Known, Mode, OnDisk, Special};
 pub use history::History;
 pub use leave::{Agreed, Apart, Removed, Unpublished, Visit};
+pub use lfs::{FileKind, LargeFiles, Pointer};
 pub use parts::FolderSize;
 pub use publish::{Confirmed, Past, Published, Review, Sent, Target};
+pub use sign_in::SignIn;
 pub use take::{
     Arrived, Back, Brought, Clash, ClashKind, Halfway, How, Incoming, Kept, Look, Side, Sides,
     Taken, Undo, Wanted,
@@ -209,6 +213,32 @@ pub enum Fault {
     Halfway(Halfway),
     /// The work of the person could not be copied aside. Nothing was changed.
     Unkept(String),
+    /// What came is not the content of this large file. It was deleted.
+    Wrong,
+    /// The disk has no room for a large file of this size.
+    NoRoom(u64),
+    /// A program must transform this large file: VYRON does not run it.
+    NeedsProgram,
+    /// The file is not, or not any more, the text that stands for a large one.
+    /// It was not replaced.
+    ChangedMeanwhile(PathBuf),
+    /// The person changed this large file, and it has to change: it is not
+    /// copied aside, so nothing was done.
+    Both(PathBuf),
+    /// The host does not have the content of this large file.
+    LargeGone,
+    /// The project has used up what its host gives it for large files.
+    Quota,
+    /// The project says that its large files are on another server, this one.
+    /// It was not asked.
+    OtherServer(String),
+    /// What this host answered about a large file does not go in HTTPS, or
+    /// leads to a place that does not.
+    NotSecure(String),
+    /// What this host answered cannot be read.
+    Unreadable(String),
+    /// This host answered with this number, that says nothing more.
+    Status(String, u16),
     /// The host refused, with its own words.
     Refused(String),
     /// What Git said otherwise.
@@ -238,6 +268,15 @@ impl std::fmt::Display for Fault {
             }
             Fault::LeftAside(p) => return write!(f, "the copy was left in {}", p.display()),
             Fault::Unkept(e) => return write!(f, "the work could not be copied aside: {e}"),
+            Fault::NoRoom(size) => return write!(f, "the disk has no room for {size} bytes"),
+            Fault::ChangedMeanwhile(p) => {
+                return write!(f, "{} changed: it was not replaced", p.display());
+            }
+            Fault::Both(p) => return write!(f, "{} changed here and online", p.display()),
+            Fault::OtherServer(at) => return write!(f, "the large files are on {at}"),
+            Fault::NotSecure(host) => return write!(f, "{host} does not answer in https"),
+            Fault::Unreadable(host) => return write!(f, "the answer of {host} cannot be read"),
+            Fault::Status(host, n) => return write!(f, "{host} answers with an error ({n})"),
             Fault::Refused(e) => return write!(f, "the host refused: {e}"),
             Fault::Git(e) => return f.write_str(e.trim()),
             Fault::SignIn => "the host asks who you are",
@@ -264,6 +303,10 @@ impl std::fmt::Display for Fault {
             Fault::Pending => "the last publication is not settled",
             Fault::Unfinished => "a merge is not finished",
             Fault::Nothing => "nothing to publish",
+            Fault::Wrong => "what came is not the content of this large file",
+            Fault::NeedsProgram => "a program must transform this large file",
+            Fault::LargeGone => "the host does not have this large file",
+            Fault::Quota => "the project has used up its large files on the host",
             Fault::NoMessage => "the message is empty",
             Fault::NoIdentity => "git does not know your name and address",
             Fault::Changed => "the copy changed since the review",

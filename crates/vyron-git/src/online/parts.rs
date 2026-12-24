@@ -22,11 +22,12 @@
 //! - What the host has and that was never on this computer is neither changed
 //!   nor deleted by a publication: [`Why::Unseen`].
 
-use super::access::{armed, fault, long_until};
+use super::access::{Until, armed, fault, long_until};
 use super::copy::{
     BASE, Changed, Copy, Entry, Ground, Mode, Names, Room, can_name, ended, from_git, mode_of,
     needs_room, odd_on_windows, read_index, read_tree, spelled, to_git, unspelled,
 };
+use super::lfs::Held;
 use super::take::{Tree, above, folded, is_absent, told};
 use super::{Access, Address, Fault, OnProgress, Progress, Step, Why};
 use crate::{Change, run_in_own_with_input as run_with_input};
@@ -229,7 +230,7 @@ impl Ground {
     ) -> Result<super::access::Said, Fault> {
         promise(&mut command, address);
         command.args([FILTER, "--", address.url()]).args(what);
-        let said = long_until(command, access, Step::Asking, on, Some(NO_FILTER));
+        let said = long_until(command, access, Step::Asking, on, Until::Words(NO_FILTER));
         if matches!(said, Ok(None) | Err(Fault::Cancelled)) {
             self.sweep_fetch();
         }
@@ -1026,8 +1027,20 @@ impl Copy {
 
     /// What Git would call the bytes of each; none for one that cannot be read.
     pub(super) fn ids_of(&self, unseen: &[Unseen]) -> Vec<Option<String>> {
-        let files = unseen.iter().filter(|one| one.mode != Mode::Link);
-        let files: Vec<PathBuf> = files.map(|one| one.place.clone()).collect();
+        // A large file that is here in full counts as its pointer.
+        let ids = unseen.iter().map(|one| one.entry.id.as_str());
+        let pointers = self.pointers(ids).unwrap_or_default();
+        let large: Vec<Option<Held>> = unseen
+            .iter()
+            .map(|one| {
+                let meta = std::fs::symlink_metadata(&one.place).ok()?;
+                let held = self.large_at(&one.place, &meta, [&one.entry.id], &pointers);
+                held.unwrap_or(None)
+            })
+            .collect();
+        let files = unseen.iter().zip(&large);
+        let files = files.filter(|(one, large)| one.mode != Mode::Link && large.is_none());
+        let files: Vec<PathBuf> = files.map(|(one, _)| one.place.clone()).collect();
         // A program can have written many: all at once, or one after the other
         // when one cannot be read.
         let mut ids = match self.hash(&files, false) {
@@ -1040,8 +1053,11 @@ impl Copy {
         .into_iter();
         unseen
             .iter()
-            .map(|one| match one.mode {
-                Mode::Link => self.hash_link(&one.place, false).ok(),
+            .zip(large)
+            .map(|(one, large)| match (large, one.mode) {
+                (Some(Held::Whole(id)), _) => Some(id),
+                (Some(Held::Own), _) => None,
+                (None, Mode::Link) => self.hash_link(&one.place, false).ok(),
                 _ => ids.next().flatten(),
             })
             .collect()

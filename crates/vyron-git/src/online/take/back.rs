@@ -352,6 +352,7 @@ impl Copy {
     /// ready beside the folder. `there`: what is in the tree `written`.
     fn can_go(&self, aside: &Aside, there: &Tree, written: &str) -> Result<(), Fault> {
         let steps = self.steps(&aside.kept, written)?;
+        aside.leaves_own(&steps)?;
         let mut folders = aside.left_out.clone();
         let filled = self.filled_submodules()?;
         folders.extend(filled.iter().filter_map(|p| to_git(p)));

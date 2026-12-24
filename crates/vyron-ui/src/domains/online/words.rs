@@ -309,6 +309,19 @@ pub fn fault_text(fault: &Fault, kind: Kind, t: &'static Strings) -> String {
         Fault::Halfway(Halfway::Unfinished) => t.ol_f_halfway,
         Fault::Halfway(Halfway::Moved) => t.ol_f_halfway_moved,
         Fault::Unkept(why) => return fill(t.ol_f_unkept, &[&t.plain(why.trim())]),
+        Fault::Wrong => t.ob_wrong,
+        Fault::NoRoom(size) => return fill(t.ob_disk, &[&t.size(*size)]),
+        Fault::NeedsProgram => t.ob_needs_program,
+        Fault::ChangedMeanwhile(path) => {
+            return fill(t.ob_changed_meanwhile, &[&shown(path)]);
+        }
+        Fault::Both(path) => return fill(t.ob_both, &[&shown(path)]),
+        Fault::LargeGone => t.ob_gone,
+        Fault::Quota => t.ob_quota,
+        Fault::OtherServer(server) => return fill(t.ob_other_server, &[server]),
+        Fault::NotSecure(host) => return fill(t.ac_f_not_https, &[host]),
+        Fault::Unreadable(host) => return fill(t.ac_f_unreadable, &[host]),
+        Fault::Status(host, status) => return fill(t.ac_f_status, &[host, status]),
         Fault::Unread(path) => return fill(t.oh_f_unread, &[&shown(path)]),
         Fault::Untrashed(why) => return fill(t.oh_f_untrashed, &[&t.plain(why.trim())]),
         Fault::HalfTrashed(why, rest) if why.is_empty() => {
@@ -551,6 +564,17 @@ mod tests {
                 Fault::NoPieces,
                 Fault::NotThere,
                 Fault::Away,
+                Fault::Wrong,
+                Fault::NoRoom(3 << 20),
+                Fault::NeedsProgram,
+                Fault::ChangedMeanwhile("a.bin".into()),
+                Fault::Both("a.bin".into()),
+                Fault::LargeGone,
+                Fault::Quota,
+                Fault::OtherServer("files.example.com".into()),
+                Fault::NotSecure("git.example.com".into()),
+                Fault::Unreadable("git.example.com".into()),
+                Fault::Status("git.example.com".into(), 500),
             ] {
                 let text = Trouble::Fault(fault).text(t);
                 assert!(!text.is_empty() && !text.contains("{}"), "{text}");

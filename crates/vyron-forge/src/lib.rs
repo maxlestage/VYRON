@@ -19,6 +19,10 @@
 //! - HTTPS only, except for a server on this machine;
 //! - it is not in what [`Token`], a forge or a [`Fault`] shows.
 //!
+//! The large files kept apart (Git LFS) are the exception: their host sends to
+//! another server, by an address in its answer. [`lfs`] has rules of its own
+//! for that, and the token does not go there either.
+//!
 //! Nothing here writes on a server. The calls wait for the answer: they are
 //! made in a background task.
 
@@ -32,6 +36,7 @@ mod github;
 mod gitlab;
 mod http;
 mod kind;
+pub mod lfs;
 mod page;
 mod project;
 

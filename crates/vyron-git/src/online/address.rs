@@ -287,7 +287,33 @@ impl Address {
 
     /// The page of the project on the web; none for a host not known.
     pub fn page(&self) -> Option<String> {
-        let host = match (self.way, self.host()) {
+        if self.kind == Kind::Other {
+            return None;
+        }
+        let host = self.web_host()?;
+        let mut path = self.web_path();
+        if let (Kind::BitbucketServer, [before @ .., owner, name]) = (self.kind, path.as_slice()) {
+            let mut page = before.to_vec();
+            if page.last().is_some_and(|p| p == "scm") {
+                page.pop();
+            }
+            match owner.strip_prefix('~') {
+                Some(user) => page.extend(["users".to_owned(), user.to_owned()]),
+                None => page.extend(["projects".to_owned(), owner.clone()]),
+            }
+            page.extend(["repos".to_owned(), name.clone()]);
+            path = page;
+        }
+        Some(format!("{host}/{}", encoded(&path)))
+    }
+
+    /// The host on the web, with its scheme: another one than that of SSH on
+    /// some sites. None for a folder.
+    fn web_host(&self) -> Option<String> {
+        // The port of SSH is not that of the web.
+        let host = self.host();
+        let host = split_port(host).map_or(host, |(host, _)| host);
+        Some(match (self.way, host) {
             (Way::Folder, _) => return None,
             (Way::Https | Way::Http, _) => self.origin.clone(),
             (Way::Ssh, "ssh.github.com") => "https://github.com".into(),
@@ -296,29 +322,106 @@ impl Address {
             (Way::Ssh, h) if self.kind == Kind::Azure && !h.is_empty() => {
                 "https://dev.azure.com".into()
             }
-            // The port of SSH is not that of the web.
-            (Way::Ssh, h) => format!("https://{}", split_port(h).map_or(h, |(h, _)| h)),
-        };
-        let path = match (self.kind, self.path.as_slice()) {
-            (Kind::Other, _) => return None,
+            (Way::Ssh, h) => format!("https://{h}"),
+        })
+    }
+
+    /// The path Git takes on the web: that of SSH is another one on Azure
+    /// DevOps.
+    fn web_path(&self) -> Vec<String> {
+        match (self.kind, self.path.as_slice()) {
             (Kind::Azure, [v3, org, project, name]) if v3 == "v3" => {
                 vec![org.clone(), project.clone(), "_git".into(), name.clone()]
             }
-            (Kind::BitbucketServer, [before @ .., owner, name]) => {
-                let mut path = before.to_vec();
-                if path.last().is_some_and(|p| p == "scm") {
-                    path.pop();
-                }
-                match owner.strip_prefix('~') {
-                    Some(user) => path.extend(["users".to_owned(), user.to_owned()]),
-                    None => path.extend(["projects".to_owned(), owner.clone()]),
-                }
-                path.extend(["repos".to_owned(), name.clone()]);
-                path
-            }
             (_, path) => path.to_vec(),
+        }
+    }
+
+    /// The project on the web, for Git: what Git is given, but for SSH. None
+    /// for a folder.
+    pub(super) fn on_the_web(&self) -> Option<String> {
+        match self.way {
+            Way::Https | Way::Http => Some(self.url.clone()),
+            _ => Some(format!(
+                "{}/{}",
+                self.web_host()?,
+                encoded(&self.web_path())
+            )),
+        }
+    }
+
+    /// Where the host keeps the large files of the project, found as Git LFS
+    /// finds it.
+    pub(super) fn large(&self) -> Option<String> {
+        let project = self.on_the_web()?;
+        let project = project.strip_suffix(".git").unwrap_or(&project);
+        Some(format!("{project}.git/info/lfs"))
+    }
+
+    /// The same, when the project itself says where (`text`). Only where the
+    /// token of this project may go: the project must not choose another
+    /// place for it. Otherwise the server it names, to show; an empty text
+    /// when it names none.
+    pub(super) fn large_at(&self, text: &str) -> Result<String, String> {
+        let (secure, rest) = match text.split_once("://") {
+            Some((scheme, rest)) if scheme.eq_ignore_ascii_case("https") => (true, rest),
+            Some((scheme, rest)) if scheme.eq_ignore_ascii_case("http") => (false, rest),
+            Some((_, rest)) => return Err(named(rest).map_or(String::new(), |(host, _)| host)),
+            None => return Err(String::new()),
         };
-        Some(format!("{host}/{}", encoded(&path)))
+        let (host, port) = named(rest).ok_or_else(String::new)?;
+        let origin = origin(secure, &host, port);
+        let shown = origin.strip_prefix("https://").unwrap_or(&origin);
+        let elsewhere = || shown.to_owned();
+        if self.web_host().as_deref() != Some(&*origin) {
+            return Err(elsewhere());
+        }
+        let path = rest.split(['?', '#']).next().unwrap_or_default();
+        let path = path.split_once('/').map_or("", |(_, path)| path);
+        let path = parts(path, true).map_err(|_| elsewhere())?;
+        let own = account(self.kind, &origin, &self.web_path());
+        if account(self.kind, &origin, &path) != own {
+            return Err(elsewhere());
+        }
+        // Written again from what was read: it can lead nowhere else.
+        Ok(format!("{origin}/{}", encoded(&path)))
+    }
+
+    /// Whether what the host sends may come in clear: it is on this computer.
+    pub(super) fn is_in_clear(&self) -> bool {
+        let host = self.host();
+        let host = split_port(host).map_or(host, |(host, _)| host);
+        matches!(self.way, Way::Http | Way::Ssh) && is_loopback(host)
+    }
+
+    /// What SSH is given for this project: who, with the host, the port when
+    /// it is not the usual one, and the path. None when it is not reached that
+    /// way, or when a shell could read one of them as something else.
+    pub(super) fn for_ssh(&self) -> Option<(String, Option<&str>, &str)> {
+        if self.way != Way::Ssh {
+            return None;
+        }
+        let (place, path) = match self.url.strip_prefix("ssh://") {
+            Some(rest) => rest.split_at(rest.find('/')?),
+            None => self.url.split_once(':')?,
+        };
+        let (host, port) = match split_port(self.host()) {
+            Some((host, port)) => (host, Some(port)),
+            None => (self.host(), None),
+        };
+        // The brackets are for an address, SSH takes the number alone.
+        let host = host.trim_matches(['[', ']']);
+        let who = match place.rsplit_once('@') {
+            Some((user, _)) => format!("{user}@{host}"),
+            None => host.to_owned(),
+        };
+        let sound = |text: &str, more: &str| {
+            let good = |c: char| c.is_ascii_alphanumeric() || more.contains(c);
+            !text.is_empty() && !text.starts_with('-') && text.chars().all(good)
+        };
+        let sure =
+            sound(&who, "@._:+-") && port.is_none_or(|p| sound(p, "")) && sound(path, "._/~-");
+        sure.then_some((who, port, path))
     }
 
     /// The page that opens a pull request, or a merge request, to bring
@@ -412,6 +515,28 @@ fn is_loopback(host: &str) -> bool {
             .is_ok_and(|ip| ip.is_loopback())
 }
 
+/// The host an address names after its scheme, and its port. The user and the
+/// password stay out.
+fn named(rest: &str) -> Option<(String, Option<u16>)> {
+    // Some read a `\` as a `/`, and would find another host here.
+    if !rest.bytes().all(|b| b.is_ascii_graphic() && b != b'\\') {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    host_and_port(authority.rsplit('@').next()?).ok()
+}
+
+/// The scheme, the host and the port, that is left out when it is the usual
+/// one.
+fn origin(secure: bool, host: &str, port: Option<u16>) -> String {
+    let scheme = if secure { "https" } else { "http" };
+    let usual = if secure { 443 } else { 80 };
+    match port {
+        Some(port) if port != usual => format!("{scheme}://{host}:{port}"),
+        _ => format!("{scheme}://{host}"),
+    }
+}
+
 /// The parts of a path, checked. `coded`: `%20` is a space.
 fn parts(path: &str, coded: bool) -> Result<Vec<String>, BadAddress> {
     path.split('/')
@@ -458,12 +583,7 @@ fn web(rest: &str, secure: bool, told: Option<Kind>) -> Result<Address, BadAddre
     if path.last().is_none_or(String::is_empty) {
         return Err(BadAddress::NoProject);
     }
-    let scheme = if secure { "https" } else { "http" };
-    let usual = if secure { 443 } else { 80 };
-    let origin = match port {
-        Some(port) if port != usual => format!("{scheme}://{host}:{port}"),
-        _ => format!("{scheme}://{host}"),
-    };
+    let origin = origin(secure, &host, port);
     let ending = if kind.ends_with_git() || (typed && kind == Kind::Other) {
         ".git"
     } else {
@@ -783,6 +903,162 @@ mod tests {
 
     fn read(text: &str) -> Address {
         Address::parse(text).unwrap_or_else(|e| panic!("{text}: {e}"))
+    }
+
+    #[test]
+    fn the_large_files_are_where_git_lfs_looks_for_them() {
+        for (text, large) in [
+            (
+                "https://github.com/nora/app",
+                "https://github.com/nora/app.git/info/lfs",
+            ),
+            (
+                "https://git.example.com:8443/nora/my%20app",
+                "https://git.example.com:8443/nora/my%20app.git/info/lfs",
+            ),
+            (
+                "http://127.0.0.1:3000/app.git",
+                "http://127.0.0.1:3000/app.git/info/lfs",
+            ),
+            (
+                "https://dev.azure.com/nora/Web/_git/app",
+                "https://dev.azure.com/nora/Web/_git/app.git/info/lfs",
+            ),
+            // By SSH, what the web has.
+            (
+                "git@github.com:nora/app.git",
+                "https://github.com/nora/app.git/info/lfs",
+            ),
+            (
+                "ssh://git@ssh.github.com:443/nora/app.git",
+                "https://github.com/nora/app.git/info/lfs",
+            ),
+            (
+                "ssh://git@git.example.com:2222/nora/app",
+                "https://git.example.com/nora/app.git/info/lfs",
+            ),
+            (
+                "git@ssh.dev.azure.com:v3/nora/Web/app",
+                "https://dev.azure.com/nora/Web/_git/app.git/info/lfs",
+            ),
+        ] {
+            assert_eq!(read(text).large().as_deref(), Some(large), "{text}");
+        }
+        let page = read("ssh://git@ssh.github.com:443/nora/app.git").page();
+        assert_eq!(page.as_deref(), Some("https://github.com/nora/app"));
+        assert_eq!(Address::for_tests(Path::new("/x/app.git")).large(), None);
+    }
+
+    #[test]
+    fn a_project_sends_its_large_files_to_no_other_server() {
+        let own = read("https://git.example.com/nora/app");
+        for (text, read) in [
+            (
+                "https://git.example.com/nora/app.git/info/lfs",
+                "https://git.example.com/nora/app.git/info/lfs",
+            ),
+            (
+                "HTTPS://Git.Example.com:443/large//files/",
+                "https://git.example.com/large/files",
+            ),
+            // Who is written there is not who the person is.
+            (
+                "https://nora:x@git.example.com/large?a=b#c",
+                "https://git.example.com/large",
+            ),
+            ("https://git.example.com", "https://git.example.com/"),
+        ] {
+            assert_eq!(own.large_at(text).as_deref(), Ok(read), "{text}");
+        }
+        for (text, named) in [
+            ("https://files.example.com/nora/app", "files.example.com"),
+            ("https://git.example.com:8443/x", "git.example.com:8443"),
+            ("http://git.example.com/x", "http://git.example.com"),
+            (
+                "https://git.example.com@files.example.com/x",
+                "files.example.com",
+            ),
+            (
+                "https://git.example.com.files.example.com/x",
+                "git.example.com.files.example.com",
+            ),
+            ("https://git.example.com/a/../b", "git.example.com"),
+            ("https://git.example.com/a/%2e%2E/b", "git.example.com"),
+            ("ssh://git@files.example.com/x", "files.example.com"),
+            // Some would read another host in these.
+            ("https://files.example.com\\@git.example.com/x", ""),
+            ("https://git.example.com /x", ""),
+            ("https:///x", ""),
+            ("file:///srv/large", ""),
+            ("../large", ""),
+            ("", ""),
+        ] {
+            assert_eq!(own.large_at(text), Err(named.to_owned()), "{text}");
+        }
+        // The token of an organization is not for another of the same site.
+        let azure = read("https://dev.azure.com/nora/Web/_git/app");
+        let at = |org: &str| format!("https://dev.azure.com/{org}/Web/_git/app/info/lfs");
+        assert_eq!(azure.large_at(&at("Nora")), Ok(at("Nora")));
+        let other = azure.large_at(&at("other"));
+        assert_eq!(other, Err("dev.azure.com".to_owned()));
+        // By SSH, it is the server of the web that counts.
+        let ssh = read("ssh://git@git.example.com:2222/nora/app");
+        let large = "https://git.example.com/nora/app.git/info/lfs";
+        assert_eq!(ssh.large_at(large).as_deref(), Ok(large));
+        assert!(ssh.large_at("https://git.example.com:2222/x").is_err());
+    }
+
+    #[test]
+    fn ssh_is_given_nothing_a_shell_could_read_otherwise() {
+        let of = |text: &str| {
+            let address = read(text);
+            let given = address.for_ssh();
+            given.map(|(who, port, path)| (who, port.map(str::to_owned), path.to_owned()))
+        };
+        let given = |who: &str, port: Option<&str>, path: &str| {
+            Some((who.to_owned(), port.map(str::to_owned), path.to_owned()))
+        };
+        for (text, wanted) in [
+            (
+                "git@github.com:nora/app.git",
+                given("git@github.com", None, "nora/app.git"),
+            ),
+            (
+                "ssh://git@git.example.com:2222/~nora/my_app-2.git",
+                given("git@git.example.com", Some("2222"), "/~nora/my_app-2.git"),
+            ),
+            (
+                "ssh://git@[::1]:2222/app.git",
+                given("git@::1", Some("2222"), "/app.git"),
+            ),
+            (
+                "ssh://git@[::1]/app.git",
+                given("git@::1", None, "/app.git"),
+            ),
+            ("https://github.com/nora/app", None),
+            ("git@git.example.com:nora/my app.git", None),
+            ("ssh://git@git.example.com/nora/my%20app.git", None),
+            ("git@git.example.com:nora/$(id).git", None),
+            ("git@git.example.com:nora/a;id.git", None),
+            ("git@git.example.com:nora/a'b.git", None),
+            ("git@git.example.com:-oProxyCommand=id/app.git", None),
+            ("git@git.example.com:-x/app.git", None),
+        ] {
+            assert_eq!(of(text), wanted, "{text}");
+        }
+    }
+
+    #[test]
+    fn only_this_computer_may_answer_in_clear() {
+        for (text, clear) in [
+            ("http://localhost:3000/app", true),
+            ("ssh://git@127.0.0.1:2222/app", true),
+            ("https://localhost/app", false),
+            ("git@git.example.com:app", false),
+            ("https://git.example.com/app", false),
+        ] {
+            assert_eq!(read(text).is_in_clear(), clear, "{text}");
+        }
     }
 
     #[test]

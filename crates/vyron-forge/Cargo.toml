@@ -11,6 +11,8 @@ repository.workspace = true
 
 [dependencies]
 vyron-net.workspace = true
+# The copy a large file goes in, and who asks for it. Never the other way.
+vyron-git.workspace = true
 # The form Azure DevOps reads a token in.
 base64.workspace = true
 serde.workspace = true
@@ -19,6 +21,12 @@ jiff.workspace = true
 ureq.workspace = true
 # Only to read why a secure link failed: ureq gives its errors.
 rustls.workspace = true
+
+[dev-dependencies]
+# The names of the large files the tests make.
+sha2.workspace = true
+# To read what the HTTP client logs.
+tracing-subscriber.workspace = true
 
 [lints]
 workspace = true
