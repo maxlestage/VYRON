@@ -2,7 +2,7 @@
 
 **English** · [Français](../fr/languages.md) · [Español](../es/languages.md) · [All guides](../../../README.md#guides)
 
-VYRON colours 76 languages by itself, from Rust, Python and TypeScript to SQL, Dockerfile, GDScript and WGSL. JSON is read without any server: mistakes are explained, `Shift+Alt+F` formats it.
+VYRON colours 77 languages by itself, from Rust, Python and TypeScript to SQL, Dockerfile, GDScript and WGSL. JSON is read without any server: mistakes are explained, `Shift+Alt+F` formats it.
 
 ## Language servers
 

@@ -25,7 +25,7 @@ langages = [
 ## The other languages with a language server, that VYRON installs when it is missing.
 langages_serveur = ["TOML" "JSON" "YAML" "Markdown" "Shell" "Lua" "Zig" "Haskell" "Elixir" "Erlang" "Scala" "R" "Julia" "Perl" "Objective-C" "OCaml" "F#" "Clojure" "Nim" "Crystal" "Fortran" "Ada" "Assembly" "GLSL" "WGSL" "Solidity" "Dockerfile" "CMake" "Nix" "Terraform" "Protocol Buffers" "GraphQL" "LaTeX" "Elm" "Gleam" "Odin" "VHDL" "Verilog" "Prisma" "Vim script" "Mojo" "XML" "Vue" "Svelte" "Astro"]
 
-crates = ["acp" "agent" "ai" "app" "core" "dap" "database-studio" "db" "deps" "editor" "editor-view" "extension-sdk" "extensions" "filesystem" "forge" "game-studio" "git" "highlight" "lsp" "markdown" "model-studio" "net" "nvim" "nvim-view" "panel" "panels" "security" "security-toolkit" "settings" "terminal" "tools" "ui" "understand" "update"]
+crates = ["acp" "agent" "ai" "app" "core" "dap" "database-studio" "db" "deps" "editor" "editor-view" "extension-sdk" "extensions" "filesystem" "forge" "game-studio" "git" "highlight" "lsp" "markdown" "model-studio" "net" "nvim" "nvim-view" "panel" "panels" "platform-core" "security" "security-toolkit" "settings" "terminal" "tools" "ui" "understand" "update"]
 
 dossiers = ["assets/" "docs/" "extensions/" "packaging/" "scripts/" "site/" "themes/" "vendor/"]
 

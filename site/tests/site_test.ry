@@ -1086,8 +1086,8 @@ test "the SBOM is on the roadmap and among the exclusives"
   assert(client.get("/exclusives").body.contains("et le SBOM CycloneDX export") "French, among the exclusives")
 end
 
-test "the FAQ knows the 76 languages"
-  assert(client.get("/en/faq").body.contains("Highlighting covers 76 languages") "English")
+test "the FAQ knows the 77 languages"
+  assert(client.get("/en/faq").body.contains("Highlighting covers 77 languages") "English")
   assert(client.get("/faq").body.contains("GDScript, GLSL, HLSL et WGSL") "French, with the games")
 end
 
@@ -1207,19 +1207,22 @@ test "the figures of the site are those of the code of VYRON"
     assert(commandes >= unwrap(parse_int(t.chiffres[0][0])) "{commandes} commands, in {l}")
     assert_eq(t.chiffres[1][0] text(colores))
     assert(c.apercu_points[1].contains(" {colores} ") "{colores} languages coloured, in {l}")
+    page_langages = unwrap(read("../docs/guides/{l}/languages.md"))
+    assert(page_langages.contains(" {colores} ") "{colores} languages coloured, in the guide in {l}")
     assert_eq(t.chiffres[2][0] text(themes))
     assert(t.guide_points[0].contains(" {rubriques} ") "{rubriques} topics in the guide, in {l}")
     assert_eq(len(t.suite_outils) unwrap(parse_int(t.chiffres[5][0])))
   end
-  assert_eq(len(sections.crates) 34)
-  assert(textes.textes("en").crates_titre.contains("thirty-four") "the crates, in words")
+  assert(unwrap(read("../README.md")).contains(" {colores} languages coloured, {themes} themes") "the README")
+  assert_eq(len(sections.crates) 35)
+  assert(textes.textes("en").crates_titre.contains("thirty-five") "the crates, in words")
 end
 
 test "the site promises no index of the text, no phase of the old roadmap and no telephone version today"
   for l in textes.langues do
     for chemin in ["/" ..contenu.ordre] do
       page = client.get(textes.lien(l chemin)).body
-      for absent in ["7 / 10" "7/10" "Sept phases" "Seven phases" "Siete fases" "crémental : un fichier" "existing index" "index existant" "índice existente" "thirty-three" "trente-trois" "treinta y tres"] do
+      for absent in ["7 / 10" "7/10" "Sept phases" "Seven phases" "Siete fases" "crémental : un fichier" "existing index" "index existant" "índice existente" "thirty-three" "trente-trois" "treinta y tres" "thirty-four" "trente-quatre" "treinta y cuatro"] do
         assert(not page.contains(absent) "{absent} on {chemin} in {l}")
       end
     end
