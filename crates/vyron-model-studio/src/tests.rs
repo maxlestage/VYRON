@@ -176,8 +176,14 @@ fn a_new_project_is_made_and_opened() {
 #[test]
 fn the_ollama_model_is_built_without_typing_the_path_of_the_project() {
     // A folder named so that its path, typed in the shell between quotes,
-    // ended the quote and ran what followed.
-    let dir = folder("ollama").join("x\"; touch pwned; \"$(id)");
+    // ended the quote and ran what followed. Windows has no quote in its
+    // names, but all the rest that `cmd` and PowerShell obey.
+    let name = if cfg!(windows) {
+        "x & echo pwned & $(id) %PATH%"
+    } else {
+        "x\"; touch pwned; \"$(id)"
+    };
+    let dir = folder("ollama").join(name);
     std::fs::create_dir_all(&dir).unwrap();
     let mut app = Fake {
         root: Some(dir.clone()),

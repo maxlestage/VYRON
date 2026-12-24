@@ -288,7 +288,8 @@ fn a_copy_of_another_folder_asks_first() {
     stage.assert_shows(&["The agent has not changed or deleted anything here yet."]);
     stage.assert_hides(&["a.txt"]);
     stage.click("Other folders");
-    let from = bench.project.0.display().to_string();
+    // As a person writes it: the disk of Windows adds `\\?\`.
+    let from = readable(&bench.project.0);
     stage.assert_shows(&["a.txt  sub", from.as_str()]);
     stage.click("Put back");
     stage.assert_shows(&["This copy comes from ", &from]);

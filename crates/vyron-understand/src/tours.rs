@@ -128,7 +128,7 @@ pub fn save(root: &Path, path: &Path, tour: &Tour) -> std::io::Result<()> {
 }
 
 /// Where a new tour with this title is written: `.tours/its-title.tour`,
-/// with a number when the name is taken.
+/// with a number when the name is taken. Every system can open it.
 pub fn new_path(root: &Path, title: &str) -> PathBuf {
     let mut slug = String::new();
     for c in title.trim().to_lowercase().chars() {
@@ -140,6 +140,7 @@ pub fn new_path(root: &Path, title: &str) -> PathBuf {
     }
     let slug = slug.trim_end_matches('-');
     let slug = if slug.is_empty() { "tour" } else { slug };
+    let slug = vyron_core::paths::usable(slug.to_owned(), "tour");
     let mut path = PathBuf::from(".tours").join(format!("{slug}.tour"));
     let mut n = 2;
     while root.join(&path).exists() {
@@ -245,6 +246,15 @@ mod tests {
             Path::new(".tours/getting-started.tour")
         );
         assert_eq!(new_path(&root, "?!"), Path::new(".tours/tour.tour"));
+        // Windows keeps these names for its devices: the tour would be lost,
+        // and the project could not be cloned there.
+        for (title, file) in [
+            ("Con", ".tours/tour-con.tour"),
+            ("LPT1", ".tours/tour-lpt1.tour"),
+            ("Console", ".tours/console.tour"),
+        ] {
+            assert_eq!(new_path(&root, title), Path::new(file));
+        }
         let tour = Tour {
             title: "Getting started".into(),
             ..Tour::default()

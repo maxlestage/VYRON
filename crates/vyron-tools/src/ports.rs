@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 use std::time::Duration;
-use vyron_core::process::no_window;
+use vyron_core::process::{no_window, unmarked};
 
 /// A socket listening, as the system tells it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -220,14 +220,17 @@ pub fn read_netstat(text: &str) -> Vec<Socket> {
     text.lines()
         .filter_map(|l| {
             let f: Vec<&str> = l.split_whitespace().collect();
-            if f.len() < 5 || !f[0].starts_with("TCP") || f[3] != "LISTENING" {
+            // Nobody at the other end: it listens. The word for it is in the
+            // language of Windows, and may hold letters that are not UTF-8.
+            let listens = |other: &&str| other.ends_with(":0");
+            if f.len() < 5 || !f[0].starts_with("TCP") || !f.get(2).is_some_and(listens) {
                 return None;
             }
             let (address, port) = split_address(f[1])?;
             Some(Socket {
                 port,
                 address,
-                pid: f[4].parse().ok().filter(|&p| p != 0),
+                pid: f.last().and_then(|p| p.parse().ok()).filter(|&p| p != 0),
             })
         })
         .collect()
@@ -366,8 +369,11 @@ fn belongs(p: &Process, root: Option<&Path>, parents: &HashMap<u32, u32>) -> boo
     let Some(root) = root else {
         return false;
     };
-    p.cwd.as_deref().is_some_and(|c| c.starts_with(root))
-        || p.command.contains(&*root.to_string_lossy())
+    // On Windows the disk writes the root `\\?\C:\shop`, a process does not.
+    [root, &unmarked(root)].iter().any(|root| {
+        p.cwd.as_deref().is_some_and(|c| c.starts_with(root))
+            || p.command.contains(&*root.to_string_lossy())
+    })
 }
 
 /// The ports listening, gathered by port, the project's first, then by
@@ -675,6 +681,10 @@ mod tests {
         assert_eq!(s[1].port, 5173);
         assert_eq!(s[1].pid, Some(7788));
         assert_eq!(s[2].address, "::");
+        // The word for "listening" is in the language of Windows.
+        let german = "  TCP    0.0.0.0:3000    0.0.0.0:0    ABH\u{d6}REN    7788\n  TCP    [::1]:5173    [::]:0    ABH\u{fffd}REN    7788\n  TCP    127.0.0.1:50000    127.0.0.1:3000    HERGESTELLT    4\n";
+        let ports: Vec<u16> = read_netstat(german).iter().map(|s| s.port).collect();
+        assert_eq!(ports, [3000, 5173]);
         assert!(is_open("::") && is_open("0.0.0.0") && !is_open("127.0.0.1"));
     }
 
@@ -737,6 +747,26 @@ mod tests {
         parents.insert(31, 40);
         assert!(descends(30, 40, &parents));
         assert!(!descends(30, 99, &parents));
+    }
+
+    /// Windows writes the folder of the project `\\?\C:\shop`, and that of a
+    /// process `C:\shop`.
+    #[test]
+    fn a_process_of_the_folder_is_of_the_project_however_it_is_written() {
+        let root = std::env::temp_dir().canonicalize().unwrap();
+        let plain = vyron_core::process::plain(&root);
+        let of = |cwd: Option<&Path>, command: String| {
+            let process = Process {
+                command,
+                cwd: cwd.map(Path::to_path_buf),
+                ..Process::default()
+            };
+            belongs(&process, Some(&root), &HashMap::new())
+        };
+        assert!(of(Some(&plain.join("web")), String::new()));
+        assert!(of(Some(&root), String::new()));
+        assert!(of(None, format!("node {}", plain.join("a.js").display())));
+        assert!(!of(plain.parent(), "node a.js".into()));
     }
 
     #[test]

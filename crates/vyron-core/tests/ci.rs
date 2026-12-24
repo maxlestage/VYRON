@@ -617,18 +617,25 @@ fn the_crates_that_wait_exist() {
         "vyron-update",
     ];
     /// Nor do these on Windows.
-    const ON_WINDOWS: [&str; 12] = [
+    const ON_WINDOWS: [&str; 19] = [
         "vyron-ai",
+        "vyron-database-studio",
         "vyron-db",
         "vyron-editor",
         "vyron-editor-view",
         "vyron-extension-sdk",
         "vyron-extensions",
+        "vyron-game-studio",
         "vyron-highlight",
         "vyron-markdown",
+        "vyron-model-studio",
         "vyron-net",
         "vyron-nvim-view",
+        "vyron-panel",
         "vyron-security",
+        "vyron-security-toolkit",
+        "vyron-settings",
+        "vyron-tools",
         "vyron-understand",
     ];
     let text = std::fs::read_to_string(root().join(LIST)).unwrap();

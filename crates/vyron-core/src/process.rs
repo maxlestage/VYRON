@@ -5,7 +5,7 @@
 mod folder;
 mod shell;
 
-pub use folder::{plain, unmarked, unmarked_text};
+pub use folder::{is_reserved, plain, unmarked, unmarked_text};
 pub use shell::{shell, shell_starts_in};
 
 use std::path::{Path, PathBuf};

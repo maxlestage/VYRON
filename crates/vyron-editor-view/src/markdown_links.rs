@@ -911,18 +911,10 @@ pub fn plain_path(path: &Path) -> PathBuf {
     out
 }
 
-/// The way from a folder to a path, written with `/`.
+/// The way from a folder to a path, written with `/`. A path on another drive
+/// of Windows stays whole: no way leads there.
 pub fn relative(dir: &Path, to: &Path) -> String {
-    let dir: Vec<_> = dir.components().collect();
-    let to: Vec<_> = to.components().collect();
-    let common = dir.iter().zip(&to).take_while(|(a, b)| a == b).count();
-    let mut parts: Vec<String> = vec!["..".to_owned(); dir.len() - common];
-    parts.extend(
-        to[common..]
-            .iter()
-            .map(|c| c.as_os_str().to_string_lossy().into_owned()),
-    );
-    parts.join("/")
+    vyron_core::paths::relative(dir, to)
 }
 
 /// The addresses of a Markdown text that may lead to files, where they are
@@ -1033,7 +1025,7 @@ pub fn follow_move(
         if !angle && (file.contains("%20") || new.contains(' ')) {
             new = new.replace(' ', "%20");
         }
-        if file.starts_with("./") && !new.starts_with("..") {
+        if file.starts_with("./") && !new.starts_with("..") && !Path::new(&new).is_absolute() {
             new = format!("./{new}");
         }
         if new == file {
@@ -1232,15 +1224,16 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    fn apply(text: &str, edits: &[(Span<usize>, String)]) -> String {
+        let mut chars: Vec<char> = text.chars().collect();
+        for (r, new) in edits.iter().rev() {
+            chars.splice(r.clone(), new.chars());
+        }
+        chars.into_iter().collect()
+    }
+
     #[test]
     fn links_follow_a_file_that_moved() {
-        let apply = |text: &str, edits: &[(Span<usize>, String)]| {
-            let mut chars: Vec<char> = text.chars().collect();
-            for (r, new) in edits.iter().rev() {
-                chars.splice(r.clone(), new.chars());
-            }
-            chars.into_iter().collect::<String>()
-        };
         let root = Path::new("/projet");
         let text = "Voir le [guide](docs/guide.md#installer), ![logo](docs/logo.png), \
             [lui](./docs/guide.md), [autre](docs/autre.md), [web](https://example.com/docs/guide.md).\n\n\
@@ -1294,6 +1287,29 @@ mod tests {
         assert_eq!(
             relative(Path::new("/a/b"), Path::new("/a/c/d.md")),
             "../c/d.md"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_link_between_two_drives_is_written_whole() {
+        let at = |dir: &str, to: &str| relative(Path::new(dir), Path::new(to));
+        assert_eq!(at(r"C:\nora", r"D:\pics\a.png"), "D:/pics/a.png");
+        assert_eq!(at(r"\\?\C:\nora", r"C:\pics\a.png"), "../pics/a.png");
+        assert_eq!(at(r"C:\nora", r"\\?\D:\a.png"), "D:/a.png");
+        // The document goes to another drive: its links still lead to the
+        // same files.
+        let text = "[guide](./docs/guide.md) [new](new.md) [self](README.md)";
+        let edits = follow_move(
+            text,
+            Path::new(r"C:\nora"),
+            Path::new(r"D:\nora"),
+            Path::new(r"C:\nora\README.md"),
+            Path::new(r"D:\nora\README.md"),
+        );
+        assert_eq!(
+            apply(text, &edits),
+            "[guide](C:/nora/docs/guide.md) [new](C:/nora/new.md) [self](README.md)"
         );
     }
 

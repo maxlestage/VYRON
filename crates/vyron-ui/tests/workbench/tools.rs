@@ -3175,7 +3175,9 @@ fn game_studio_makes_a_game_shows_its_assets_and_saves_a_mechanic() {
         data.engine,
         Some(vyron_ui::game_studio::game::Engine::Pygame)
     );
-    assert_eq!(data.run.as_deref(), Some("python3 main.py"));
+    // On Windows, `python3` is often the stub that opens the Store.
+    let python = if cfg!(windows) { "python" } else { "python3" };
+    assert_eq!(data.run, Some(format!("{python} main.py")));
     h.get_by_label("Pygame");
     // A sprite sheet nothing uses yet: four frames of one pixel.
     std::fs::create_dir_all(game.join("art")).unwrap();

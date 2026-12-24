@@ -589,7 +589,7 @@ pub fn scan(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Game {
                 .into_iter()
                 .find(|n| root.join(n).is_file())
                 .unwrap_or("main.py");
-            game.run = Some(format!("python3 {main}"));
+            game.run = Some(format!("{} {main}", vyron_core::python::COMMAND));
         }
         Some(Engine::Unity) => game.edit = Some("unity-hub -- --projectPath .".into()),
         Some(Engine::Unreal) | None => {}
@@ -671,7 +671,8 @@ pub fn template(engine: Engine) -> Option<&'static Template> {
     TEMPLATES.iter().find(|t| t.engine == engine)
 }
 
-/// A name a game can have in a file: `Star Hunt` → `star-hunt`.
+/// A name a game can have in a file and a folder of every system:
+/// `Star Hunt` → `star-hunt`.
 pub fn slug(name: &str) -> String {
     let mut out = String::new();
     for c in name.trim().chars() {
@@ -682,7 +683,10 @@ pub fn slug(name: &str) -> String {
         }
     }
     let out = out.trim_end_matches('-').to_owned();
-    if out.is_empty() { "game".into() } else { out }
+    if out.is_empty() {
+        return "game".into();
+    }
+    vyron_core::paths::usable(out, "game")
 }
 
 /// Writes a new game from a template in `dir` (which must not exist or
@@ -724,7 +728,8 @@ pub fn mechanic_file(answer: &str, engine: Engine) -> String {
                 && !name.contains("..")
                 && !name.starts_with('/')
                 && !name.contains(':')
-                && !name.contains('\\');
+                && !name.contains('\\')
+                && !name.split('/').any(vyron_core::process::is_reserved);
             safe.then_some(name)
         })
         .unwrap_or_else(|| format!("mechanic.{}", engine.extension()))
@@ -792,6 +797,11 @@ mod tests {
         assert_eq!(godot.name, "Star Hunt");
         assert_eq!(godot.main_scene.as_deref(), Some("main.tscn"));
         assert_eq!(godot.scenes.len(), 1);
+        // On Windows, `python3` is often the stub that opens the Store.
+        let pygame = base.join(Engine::Pygame.name());
+        let pygame = scan(&pygame, &Exclude::default(), &AtomicBool::new(false));
+        let python = if cfg!(windows) { "python" } else { "python3" };
+        assert_eq!(pygame.run, Some(format!("{python} main.py")));
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -819,17 +829,17 @@ mod tests {
         .unwrap();
         let game = scan(&dir, &Exclude::default(), &AtomicBool::new(false));
         assert_eq!(game.engine, Some(Engine::Love));
-        let names: Vec<(&str, bool)> = game
+        let names: Vec<(&Path, bool)> = game
             .assets
             .iter()
-            .map(|a| (a.path.to_str().unwrap(), a.used))
+            .map(|a| (a.path.as_path(), a.used))
             .collect();
         assert_eq!(
             names,
             [
-                ("art/hero.png", true),
-                ("art/old.png", false),
-                ("jump.wav", false)
+                (Path::new("art/hero.png"), true),
+                (Path::new("art/old.png"), false),
+                (Path::new("jump.wav"), false)
             ]
         );
         assert_eq!(game.assets[0].pixels, Some((2, 1)));
@@ -852,6 +862,13 @@ mod tests {
             mechanic_file("File: ../../etc/passwd", Engine::Love),
             "mechanic.lua"
         );
+        // Windows would write these to a device, and another disk's file.
+        for file in ["aux.lua", "src/con.lua", "C:/dash.lua", r"C:\dash.lua"] {
+            let answer = format!("File: {file}");
+            assert_eq!(mechanic_file(&answer, Engine::Love), "mechanic.lua");
+        }
         assert_eq!(slug("Star Hunt!"), "star-hunt");
+        // Its folder must open on every system.
+        assert_eq!(slug("Con"), "game-con");
     }
 }

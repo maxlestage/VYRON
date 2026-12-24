@@ -5,6 +5,7 @@
 //! is shown to the person.
 
 use crate::language::Language;
+use crate::process::unmarked;
 use std::path::{Component, Path};
 
 /// The path typed just before the caret, from the text of the line
@@ -80,13 +81,25 @@ pub fn on_network(path: &str) -> bool {
     (bar(chars.next()) && bar(chars.next())) || path.starts_with(r"\??\")
 }
 
+/// A name made from a title, for a file or a folder: the same, or with
+/// `what` it is first when Windows keeps it for a device. `con` is `tour-con`.
+pub fn usable(name: String, what: &str) -> String {
+    if crate::process::is_reserved(&name) {
+        return format!("{what}-{name}");
+    }
+    name
+}
+
 /// The path of `to` from the folder `from`, with `/` between its parts:
 /// `../assets/logo.png`. A path on another drive stays whole.
 pub fn relative(from: &Path, to: &Path) -> String {
+    // The mark of Windows makes no other drive, and has no place in a text.
+    let (from, to) = (unmarked(from), unmarked(to));
     let a: Vec<Component> = from.components().collect();
     let b: Vec<Component> = to.components().collect();
     let same = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-    if same == 0 {
+    let whole = matches!(b.first(), Some(Component::Prefix(_) | Component::RootDir));
+    if same == 0 && whole {
         return to.to_string_lossy().replace('\\', "/");
     }
     let mut parts: Vec<String> = vec!["..".to_owned(); a.len() - same];
@@ -151,7 +164,7 @@ pub fn dropped(language: Language, from: &Path, file: &Path) -> String {
     );
     let component = matches!(ext.as_str(), "vue" | "svelte" | "astro" | "jsx" | "tsx");
     // In an import, a path of the same folder starts with ./
-    let spec = if rel.starts_with("../") {
+    let spec = if rel.starts_with("../") || Path::new(&rel).is_absolute() {
         rel.clone()
     } else {
         format!("./{rel}")
@@ -276,6 +289,36 @@ mod tests {
             "../img/a.png"
         );
         assert_eq!(relative(p("/w/a/b"), p("/w/c.txt")), "../../c.txt");
+        // Both from the root of the project.
+        assert_eq!(relative(p("docs"), p("img/a.png")), "../img/a.png");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_path_on_another_drive_stays_whole() {
+        let at = |from: &str, to: &str| relative(Path::new(from), Path::new(to));
+        assert_eq!(at(r"C:\w", r"D:\img\a.png"), "D:/img/a.png");
+        assert_eq!(at(r"C:\w", r"\\?\D:\a.png"), "D:/a.png");
+        assert_eq!(at(r"C:\w", r"\\nas\nora\a.png"), "//nas/nora/a.png");
+        // The same drive, as the disk writes it and as a person does.
+        assert_eq!(at(r"\\?\C:\w\site", r"C:\w\a.png"), "../a.png");
+        assert_eq!(at(r"C:\w", r"\\?\c:\w\a.png"), "a.png");
+        let other = |l| dropped(l, Path::new(r"C:\w"), Path::new(r"D:\w\shop.vue"));
+        assert_eq!(
+            other(Language::JavaScript),
+            r#"import Shop from "D:/w/shop.vue";"#
+        );
+    }
+
+    #[test]
+    fn a_name_kept_by_windows_says_what_it_is() {
+        for (name, given) in [
+            ("con", "tour-con"),
+            ("nul.a", "tour-nul.a"),
+            ("comics", "comics"),
+        ] {
+            assert_eq!(usable(name.into(), "tour"), given);
+        }
     }
 
     #[test]

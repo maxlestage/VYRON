@@ -546,7 +546,6 @@ mod tests {
     }
 
     #[cfg(unix)]
-    #[cfg(unix)]
     #[test]
     fn what_a_short_command_printed_is_kept_while_the_window_reads_the_screen() {
         let done = std::env::temp_dir().join(format!("vyron-short-{}", std::process::id()));
@@ -584,19 +583,40 @@ mod tests {
         }
     }
 
+    /// The shell every system has, that prints these lines, waits a little
+    /// and ends well.
+    fn printing(lines: &[&str]) -> Start {
+        let (program, args) = if cfg!(windows) {
+            let echo: String = lines.iter().map(|l| format!("echo {l}&")).collect();
+            // It has no other way to wait than to call this computer.
+            let script = format!("{echo}ping -n 2 127.0.0.1 >nul&exit 0");
+            ("cmd.exe", vec!["/D".into(), "/C".into(), script])
+        } else {
+            let text = lines.join("' '");
+            let script = format!("printf '%s\\n' '{text}'; sleep 0.2");
+            ("/bin/sh", vec!["-c".into(), script])
+        };
+        Start {
+            directory: None,
+            shell: Some((program.into(), args)),
+            history: 100,
+        }
+    }
+
+    /// Reads what the shell prints until it ends.
+    fn until_it_ends(session: &mut Session) {
+        let from = std::time::Instant::now();
+        let ended = |n: &Notice| matches!(n, Notice::Exited(_));
+        while !session.update(&colors()).iter().any(ended) {
+            let waited = from.elapsed();
+            assert!(waited.as_secs() < 20, "the shell has not ended");
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+    }
+
     #[test]
     fn runs_a_shell() {
-        let start = Start {
-            directory: None,
-            shell: Some((
-                "/bin/sh".into(),
-                vec![
-                    "-c".into(),
-                    "printf '\\033[31mbonjour\\033[0m'; sleep 0.2".into(),
-                ],
-            )),
-            history: 100,
-        };
+        let start = printing(&["\u{1b}[31mbonjour\u{1b}[0m"]);
         let size = Size {
             columns: 20,
             lines: 3,
@@ -604,19 +624,7 @@ mod tests {
             cell_height: 16,
         };
         let mut session = Session::start(&start, size, || {}).unwrap();
-        let mut ended = false;
-        for _ in 0..100 {
-            std::thread::sleep(std::time::Duration::from_millis(30));
-            if session
-                .update(&colors())
-                .iter()
-                .any(|n| matches!(n, Notice::Exited(_)))
-            {
-                ended = true;
-                break;
-            }
-        }
-        assert!(ended);
+        until_it_ends(&mut session);
         assert_eq!(session.exited(), Some(Some(0)));
         assert!(session.line_text(0).starts_with("bonjour"));
         let term = session.lock();
@@ -624,20 +632,9 @@ mod tests {
         assert_eq!(cell.fg, Color::Named(engine::vte::ansi::NamedColor::Red));
     }
 
-    #[cfg(unix)]
     #[test]
     fn finds_text_in_the_history() {
-        let start = Start {
-            directory: None,
-            shell: Some((
-                "/bin/sh".into(),
-                vec![
-                    "-c".into(),
-                    "printf 'alpha\\nBeta beta\\nalpha.b\\n1\\n2\\n3\\n4\\n'; sleep 0.2".into(),
-                ],
-            )),
-            history: 100,
-        };
+        let start = printing(&["alpha", "Beta beta", "alpha.b", "1", "2", "3", "4"]);
         let size = Size {
             columns: 20,
             lines: 3,
@@ -645,16 +642,7 @@ mod tests {
             cell_height: 16,
         };
         let mut session = Session::start(&start, size, || {}).unwrap();
-        for _ in 0..100 {
-            std::thread::sleep(std::time::Duration::from_millis(30));
-            if session
-                .update(&colors())
-                .iter()
-                .any(|n| matches!(n, Notice::Exited(_)))
-            {
-                break;
-            }
-        }
+        until_it_ends(&mut session);
         let count = |text: &str, case: bool, regex: bool| {
             let mut search = Search::new(text, case, regex).unwrap();
             session.find_all(&mut search, 100)

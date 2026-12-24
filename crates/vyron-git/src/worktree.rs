@@ -184,7 +184,7 @@ pub fn suggested_path(main: &Path, branch: &str) -> PathBuf {
 /// A path as Git takes it to make a folder: on Windows, without the `\\?\` of
 /// the paths of the disk, from which it cannot make one. The rest of VYRON
 /// has `plain` of `vyron-core` for this, which this crate does not depend on.
-fn for_git(path: &Path) -> PathBuf {
+pub(crate) fn for_git(path: &Path) -> PathBuf {
     if cfg!(windows)
         && let Some(path) = path.to_str().and_then(without_mark)
     {

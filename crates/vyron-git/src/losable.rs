@@ -359,7 +359,10 @@ mod tests {
             return;
         };
         let dir = repository("outer", &[("a.txt", "a")]).unwrap();
-        let from = inner.to_string_lossy().into_owned();
+        // With the mark of the disk of Windows, Git takes it for the name of
+        // another computer.
+        let from = crate::worktree::for_git(&inner);
+        let from = from.to_string_lossy().into_owned();
         for name in ["one", "two"] {
             run(&dir, &["submodule", "add", "-q", &from, name]);
         }

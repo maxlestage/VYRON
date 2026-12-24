@@ -1240,7 +1240,8 @@ impl Kit {
     }
 }
 
-/// A name fit for a model and a folder: letters, digits, `-` and `_`.
+/// A name fit for a model and a folder of every system: letters, digits, `-`
+/// and `_`.
 pub fn model_name(text: &str) -> String {
     let s: String = text
         .trim()
@@ -1253,7 +1254,7 @@ pub fn model_name(text: &str) -> String {
             }
         })
         .collect();
-    s.trim_matches('-').to_owned()
+    vyron_core::paths::usable(s.trim_matches('-').to_owned(), "model")
 }
 
 /// Writes a kit into a new or empty folder; the files written.
@@ -1702,6 +1703,8 @@ mod tests {
         let modelfile = std::fs::read_to_string(dir.join("Ollama").join("Modelfile")).unwrap();
         assert!(modelfile.contains("ollama create helper-bot -f Modelfile"));
         assert_eq!(model_name("  My Model 2! "), "my-model-2");
+        // Its folder must open on every system.
+        assert_eq!(model_name("AUX"), "model-aux");
     }
 
     #[test]

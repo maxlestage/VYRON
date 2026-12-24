@@ -34,13 +34,16 @@ pub fn environment_for(dir: &Path, top: &Path) -> Option<PathBuf> {
         })
 }
 
+/// What starts Python in a terminal of this system. On Windows, `python3` is
+/// often the stub that opens the Store.
+pub const COMMAND: &str = if cfg!(windows) { "python" } else { "python3" };
+
 /// The Python of the computer.
 pub fn of_computer() -> Option<PathBuf> {
-    // On Windows, `python3` is often the stub that opens the Store.
     let names: &[&str] = if cfg!(windows) {
-        &["python", "python3", "py"]
+        &[COMMAND, "python3", "py"]
     } else {
-        &["python3", "python"]
+        &[COMMAND, "python"]
     };
     names.iter().find_map(|name| which(name))
 }

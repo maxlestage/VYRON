@@ -355,8 +355,10 @@ impl GameStudioState {
     }
 }
 
-/// What the model is told about the game.
+/// What the model is told about the game. Its paths have `/`, as the engines
+/// write them on every system.
 fn summary(data: &Game, root: Option<&Path>) -> String {
+    let written = |path: &Path| vyron_core::paths::relative(Path::new(""), path);
     let mut out = String::new();
     match data.engine {
         Some(e) => out.push_str(&format!("Engine: {} ({})\n", e.name(), e.language())),
@@ -369,7 +371,7 @@ fn summary(data: &Game, root: Option<&Path>) -> String {
         out.push_str(&format!("Input actions: {}\n", data.actions.join(", ")));
     }
     for scene in data.scenes.iter().take(6) {
-        out.push_str(&format!("Scene {}:\n", scene.path.display()));
+        out.push_str(&format!("Scene {}:\n", written(&scene.path)));
         for n in scene.nodes.iter().take(40) {
             let what = n
                 .instance
@@ -387,12 +389,7 @@ fn summary(data: &Game, root: Option<&Path>) -> String {
             ));
         }
     }
-    let scripts: Vec<String> = data
-        .scripts
-        .iter()
-        .take(30)
-        .map(|p| p.display().to_string())
-        .collect();
+    let scripts: Vec<String> = data.scripts.iter().take(30).map(|p| written(p)).collect();
     if !scripts.is_empty() {
         out.push_str(&format!("Scripts: {}\n", scripts.join(", ")));
     }
@@ -402,7 +399,7 @@ fn summary(data: &Game, root: Option<&Path>) -> String {
         && let Ok(text) = std::fs::read_to_string(root.join(first))
     {
         let head: String = text.lines().take(120).collect::<Vec<_>>().join("\n");
-        out.push_str(&format!("\n{}:\n```\n{head}\n```\n", first.display()));
+        out.push_str(&format!("\n{}:\n```\n{head}\n```\n", written(first)));
     }
     let kinds = [
         (AssetKind::Image, "images"),
@@ -1702,5 +1699,17 @@ mod tests {
         assert!(s.contains("Input actions: jump"));
         assert!(s.contains("  - Player (CharacterBody2D)"));
         assert!(s.contains("Scripts: player.gd"));
+        // Written as the model must write them back, on every system.
+        let game = Game {
+            scripts: vec![Path::new("src").join("player.gd")],
+            scenes: vec![game::Scene {
+                path: Path::new("levels").join("one.tscn"),
+                nodes: Vec::new(),
+            }],
+            ..Default::default()
+        };
+        let s = summary(&game, None);
+        assert!(s.contains("Scripts: src/player.gd"), "{s}");
+        assert!(s.contains("Scene levels/one.tscn:"), "{s}");
     }
 }

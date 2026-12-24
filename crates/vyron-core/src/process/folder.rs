@@ -87,9 +87,10 @@ fn is_usual(name: &str) -> bool {
         && !is_reserved(name)
 }
 
-/// Whether this is the name of a device, with an ending or not: `nul.txt`
-/// is `NUL`, and what is written there is lost.
-fn is_reserved(name: &str) -> bool {
+/// Whether Windows keeps this name for a device, with an ending or not:
+/// `nul.txt` is `NUL`, and what is written there is lost. The answer is the
+/// same on every system: a project is made on one and opened on another.
+pub fn is_reserved(name: &str) -> bool {
     let name = name.split('.').next().unwrap_or_default();
     let name = name.trim_end_matches(' ').to_ascii_uppercase();
     if matches!(
