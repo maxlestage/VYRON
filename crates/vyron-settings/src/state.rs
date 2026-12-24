@@ -20,13 +20,20 @@ const LOCKED: Duration = Duration::from_millis(200);
 /// they are comments.
 const HEAD: &str = "# VYRON: this file ends with the line \"# end\".";
 const END: &str = "# end";
-/// The highest `version` read here. None is written yet.
+/// The `version` written, and the highest one read here. It goes up only when
+/// a VYRON of before would misunderstand the file. A file without it was
+/// written last by an older one, which drops what it does not know.
 const VERSION: i64 = 1;
 /// It lists the folders and the searches of the person: only for them.
 const HOW: How = How {
     private: true,
     previous: true,
 };
+
+/// The fields of a file that this VYRON does not know: a newer one wrote them.
+/// They are written back as they are, and nothing is decided from them. Never
+/// give the file a date of TOML: one that is not known comes back as a text.
+pub type Unknown = toml::Table;
 
 /// How the state was read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -42,6 +49,18 @@ pub enum Loaded {
     Newer,
     /// The system does not let it be read: it is left as it is.
     Unreadable,
+}
+
+/// What the copy before the file says of the folders trusted, when the file
+/// itself says nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrustBefore {
+    /// There is no such copy, and there never was a file to set aside.
+    NoCopy,
+    /// It says nothing either, or cannot be read.
+    Silent,
+    /// These were.
+    Trusted(Vec<PathBuf>),
 }
 
 /// What VYRON remembers between two launches.
@@ -101,6 +120,9 @@ pub struct State {
     /// could not be read. What changes lasts until VYRON closes.
     #[serde(skip)]
     pub held: bool,
+    /// What this VYRON does not know.
+    #[serde(flatten)]
+    pub rest: Unknown,
 }
 
 /// Whether the person agreed to start an external agent.
@@ -116,7 +138,7 @@ pub enum Agreed {
 }
 
 /// An account of a Git host whose projects VYRON lists. Never its token.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GitAccount {
     /// `github`, `gitlab` or `gitea`. A text: another VYRON may know more.
@@ -125,6 +147,16 @@ pub struct GitAccount {
     pub web: String,
     /// The name of the account.
     pub login: String,
+    /// What this VYRON does not know.
+    #[serde(flatten)]
+    pub rest: Unknown,
+}
+
+impl GitAccount {
+    /// Whether it is that account, whatever a newer VYRON wrote of it.
+    pub fn is_same(&self, other: &GitAccount) -> bool {
+        (&self.kind, &self.web, &self.login) == (&other.kind, &other.web, &other.login)
+    }
 }
 
 /// The tabs of a folder, as they were left.
@@ -148,6 +180,9 @@ pub struct Session {
     /// The tabs closed, the last one last, to open them again.
     #[serde(rename = "closed", skip_serializing_if = "Vec::is_empty")]
     pub closed: Vec<ClosedFile>,
+    /// What this VYRON does not know.
+    #[serde(flatten)]
+    pub rest: Unknown,
 }
 
 /// A tab closed, in a session.
@@ -167,6 +202,9 @@ pub struct ClosedFile {
     pub pinned: bool,
     /// The closing it went with: the tabs closed together share it.
     pub group: u64,
+    /// What this VYRON does not know.
+    #[serde(flatten)]
+    pub rest: Unknown,
 }
 
 /// The editor split in two, in a session.
@@ -181,6 +219,9 @@ pub struct OpenSplit {
     pub share: f32,
     /// The side chosen: 0 the first, 1 the second.
     pub chosen: usize,
+    /// What this VYRON does not know.
+    #[serde(flatten)]
+    pub rest: Unknown,
 }
 
 impl Default for OpenSplit {
@@ -190,6 +231,7 @@ impl Default for OpenSplit {
             down: false,
             share: 0.5,
             chosen: 1,
+            rest: Unknown::new(),
         }
     }
 }
@@ -216,6 +258,9 @@ pub struct OpenTerminal {
     /// It was shown beside the other, the terminal split.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub beside: bool,
+    /// What this VYRON does not know.
+    #[serde(flatten)]
+    pub rest: Unknown,
 }
 
 /// A file of a session, and where its caret was.
@@ -234,6 +279,57 @@ pub struct OpenFile {
     /// Its tab is pinned.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
+    /// What this VYRON does not know.
+    #[serde(flatten)]
+    pub rest: Unknown,
+}
+
+/// Takes the unknown fields of `from`. With `all`, they are then the same;
+/// otherwise only those that are missing come.
+fn take(rest: &mut Unknown, from: &Unknown, all: bool) {
+    if all {
+        rest.clone_from(from);
+        return;
+    }
+    for (key, value) in from {
+        if !rest.contains_key(key) {
+            rest.insert(key.clone(), value.clone());
+        }
+    }
+}
+
+impl Session {
+    /// Takes the unknown fields of the same tabs, kept elsewhere: those of the
+    /// session, and of what both have.
+    fn take_rest(&mut self, from: &Session, all: bool) {
+        take(&mut self.rest, &from.rest, all);
+        for file in &mut self.files {
+            if let Some(same) = from.files.iter().find(|f| f.path == file.path) {
+                take(&mut file.rest, &same.rest, all);
+            }
+        }
+        for (i, terminal) in self.terminals.iter_mut().enumerate() {
+            let is_same = |other: &&OpenTerminal| {
+                (&other.directory, &other.name, &other.shell)
+                    == (&terminal.directory, &terminal.name, &terminal.shell)
+            };
+            // At the same place first: two can be alike.
+            let there = from.terminals.get(i).filter(is_same);
+            if let Some(same) = there.or_else(|| from.terminals.iter().find(is_same)) {
+                take(&mut terminal.rest, &same.rest, all);
+            }
+        }
+        if let (Some(split), Some(same)) = (&mut self.split, &from.split) {
+            take(&mut split.rest, &same.rest, all);
+        }
+        for tab in &mut self.closed {
+            let is_same =
+                |other: &&ClosedFile| (&other.path, other.group) == (&tab.path, tab.group);
+            if let Some(same) = from.closed.iter().find(is_same) {
+                take(&mut tab.rest, &same.rest, all);
+            }
+        }
+    }
 }
 
 impl State {
@@ -250,10 +346,17 @@ impl State {
             held,
             ..State::default()
         };
-        match safe_file::read(path, HOW, parse) {
+        // Lost, and stopped before the first save since: still lost.
+        let found = match look(path) {
+            Found::Missing if State::trust_before(path) != TrustBefore::NoCopy => {
+                Found::Damaged(safe_file::last_aside(path))
+            }
+            found => found,
+        };
+        match found {
             Found::Missing => (State::default(), Loaded::Fine),
-            Found::Good(state) => (state, Loaded::Fine),
-            Found::Previous(state) => (state, Loaded::FromPrevious),
+            Found::Good(read) => (read.state, Loaded::Fine),
+            Found::Previous(read) => (read.state, Loaded::FromPrevious),
             Found::Damaged(aside) => {
                 // Not a first launch: no folder is trusted by itself.
                 let state = State {
@@ -264,6 +367,21 @@ impl State {
             }
             Found::Newer => (empty(true), Loaded::Newer),
             Found::Unreadable(_) => (empty(true), Loaded::Unreadable),
+        }
+    }
+
+    /// What the copy before the file says of the folders trusted. For a file
+    /// that does not say it: a VYRON that knew no trust wrote it. That one
+    /// touches no copy, however many times it saves; and a trust taken back is
+    /// in none, as both files are written then.
+    pub fn trust_before(path: &Path) -> TrustBefore {
+        match safe_file::peek(&safe_file::previous_of(path), parse) {
+            Ok(None) if safe_file::last_aside(path).is_none() => TrustBefore::NoCopy,
+            Ok(Some(Parsed::Good(before))) => match before.state.trusted_folders {
+                Some(folders) => TrustBefore::Trusted(folders),
+                None => TrustBefore::Silent,
+            },
+            _ => TrustBefore::Silent,
         }
     }
 
@@ -286,17 +404,27 @@ impl State {
             return Err(io::ErrorKind::Unsupported.into());
         }
         let _held = Held::lock(path, LOCKED)?;
-        let mut there = match read(path)? {
-            There::Now(state) => state,
+        let there = self.fill_in(read(path)?);
+        let mut there = match there {
+            // A VYRON that knows no trust wrote it: what is in memory says
+            // more, and the copy before must keep the trust too.
+            There::Now(there)
+                if there.state.trusted_folders.is_some() || self.trusted_folders.is_none() =>
+            {
+                there.state
+            }
             // The tabs and the folders in memory are newer than its own.
-            There::Before(state) => {
+            There::Now(there) | There::Before(there) => {
                 let mut mine = self.clone();
-                mine.take_git(state);
+                mine.take_rest(&there.state, !there.older);
+                mine.take_git(there.state);
                 mine
             }
             There::Nothing => self.clone(),
         };
+        let accounts = there.git_accounts.clone();
         change(&mut there);
+        there.take_accounts_rest(&accounts, false);
         // In the copy before too: a cut must not bring back a token
         // forgotten, nor lose the name of one the keychain still has.
         there.replace(path, true)?;
@@ -313,20 +441,102 @@ impl State {
         }
         // The rest is worth keeping even if another window is stuck.
         let _held = Held::lock(path, LOCKED);
-        let mut taken_back = false;
-        match read(path)? {
+        let there = self.fill_in(read(path)?);
+        // What an older VYRON wrote is not to become the copy before: after
+        // the next one that passes, nothing would say what both dropped.
+        let passed = matches!(&there, There::Now(there) if there.older);
+        let both = match there {
             There::Now(there) | There::Before(there) => {
-                taken_back = self.takes_back(&there);
-                self.take_git(there);
+                let both = passed || self.takes_back(&there.state);
+                // Another window may have changed them, as the Git fields.
+                self.take_rest(&there.state, !there.older);
+                self.take_git(there.state);
+                both
             }
-            There::Nothing => {}
+            // From the first save on, the copy before says who is trusted.
+            There::Nothing => self.trusted_folders.is_some(),
+        };
+        self.replace(path, both)
+    }
+
+    /// What is there, once what an older VYRON dropped from it is put back:
+    /// it is still in the memory of this window.
+    fn fill_in(&self, mut there: There) -> There {
+        if let There::Now(read) = &mut there
+            && read.older
+        {
+            if !read.whole_git {
+                read.state.recover_git(self);
+            }
+            read.state.take_rest(self, false);
         }
-        self.replace(path, taken_back)
+        there
+    }
+
+    /// Puts back the Git fields that an older VYRON dropped, as it did not know
+    /// them: all of them before 23 December 2026, then, for two hours, all but
+    /// the tokens.
+    fn recover_git(&mut self, before: &State) {
+        // One of these: it knew them all, and what is not there was forgotten.
+        if !self.git_accounts.is_empty()
+            || self.git_last.is_some()
+            || !self.git_to_forget.is_empty()
+            || !self.external_agreed.is_empty()
+        {
+            return;
+        }
+        // Nothing tells the last token forgotten from one that was not known.
+        // It comes back: when the keychain has it no more, the first use says
+        // so, and it goes. The other way, nobody could erase it any more.
+        if self.git_tokens.is_empty() {
+            self.take_git(before.clone());
+            return;
+        }
+        // First what is not to be used. The account only with its token, and
+        // not when another one was given since.
+        self.git_to_forget.clone_from(&before.git_to_forget);
+        let same = |key: &String| {
+            let now = self.git_tokens.get(key);
+            now.is_some() && now == before.git_tokens.get(key)
+        };
+        let accounts = before.git_accounts.iter().filter(|(key, _)| same(key));
+        self.git_accounts = accounts.map(|(k, a)| (k.clone(), a.clone())).collect();
+        let last = before.git_last.clone();
+        self.git_last = last.filter(|key| self.git_accounts.contains_key(key));
+    }
+
+    /// Takes the unknown fields of another state, at each level.
+    fn take_rest(&mut self, from: &State, all: bool) {
+        take(&mut self.rest, &from.rest, all);
+        for session in &mut self.sessions {
+            if let Some(same) = from.session(session.folder.as_deref()) {
+                session.take_rest(same, all);
+            }
+        }
+        self.take_accounts_rest(&from.git_accounts, all);
+    }
+
+    fn take_accounts_rest(&mut self, from: &BTreeMap<String, GitAccount>, all: bool) {
+        for (key, account) in &mut self.git_accounts {
+            // Of another account of the same host, they would be wrong.
+            if let Some(same) = from.get(key).filter(|a| a.is_same(account)) {
+                take(&mut account.rest, &same.rest, all);
+            }
+        }
     }
 
     /// Whether something the person had allowed in `there` no longer is: the
     /// copy before must not allow it again after a cut.
     fn takes_back(&self, there: &State) -> bool {
+        // It does not say who was trusted: what was taken back since cannot
+        // be told, and a copy without the list would lose it for good.
+        if there.trusted_folders.is_none() && self.trusted_folders.is_some() {
+            return true;
+        }
+        // The activity written down again would not be wanted either.
+        if self.journal_paused && !there.journal_paused {
+            return true;
+        }
         let mine = self.trusted_folders.as_deref().unwrap_or_default();
         let mut theirs = there.trusted_folders.iter().flatten();
         // An agent taken away, or agreed to as it is now: what was agreed to
@@ -340,8 +550,10 @@ impl State {
     /// them. A file that cannot be read says nothing.
     pub fn refresh_git(&mut self, path: &Path) {
         let _held = hold(path);
-        if let Ok(There::Now(there) | There::Before(there)) = read(path) {
-            self.take_git(there);
+        if let Ok(there) = read(path)
+            && let There::Now(there) | There::Before(there) = self.fill_in(there)
+        {
+            self.take_git(there.state);
         }
     }
 
@@ -356,7 +568,7 @@ impl State {
     /// Writes the state; in the copy before the file too, with `both`.
     fn replace(&self, path: &Path, both: bool) -> io::Result<()> {
         let text = toml::to_string_pretty(self).map_err(io::Error::other)?;
-        let text = format!("{HEAD}\n{text}{END}\n");
+        let text = format!("{HEAD}\nversion = {VERSION}\n{text}{END}\n");
         if both {
             safe_file::write_both(path, text.as_bytes(), HOW)
         } else {
@@ -452,8 +664,9 @@ impl State {
         }
     }
 
-    /// The first time this version runs, the folders opened before are
-    /// trusted, as they were. Says whether it did.
+    /// The first time a VYRON that knows the trust runs, the folders opened
+    /// before are trusted, as they were. Says whether it did. Only when there
+    /// is no trace of another one: see [`State::trust_before`].
     pub fn trust_known_folders(&mut self) -> bool {
         if self.trusted_folders.is_some() {
             return false;
@@ -500,7 +713,10 @@ impl State {
     }
 
     /// Keeps the tabs of a folder, in place of those kept before.
-    pub fn remember_session(&mut self, session: Session) {
+    pub fn remember_session(&mut self, mut session: Session) {
+        if let Some(last) = self.session(session.folder.as_deref()) {
+            session.take_rest(last, false);
+        }
         self.sessions.retain(|s| s.folder != session.folder);
         self.sessions.insert(0, session);
         self.sessions.truncate(RECENT + 1);
@@ -512,21 +728,76 @@ impl State {
     }
 }
 
+/// A state as it was read.
+#[derive(Debug, Clone, PartialEq)]
+struct Read {
+    state: State,
+    /// It has no version: an older VYRON wrote it, and dropped what it did not
+    /// know.
+    older: bool,
+    /// The one that wrote it knew all the Git fields: what is not there was
+    /// forgotten, or never was.
+    whole_git: bool,
+}
+
 /// What is there when the state is to be written.
 enum There {
     /// The file.
-    Now(State),
+    Now(Read),
     /// The copy before it only.
-    Before(State),
+    Before(Read),
     /// Neither: only what is in memory is known.
     Nothing,
 }
 
+/// Reads the file, or the copy before it. What an older VYRON dropped from the
+/// file comes back from that copy: the tokens of the keychain can then still
+/// be forgotten. The folders trusted do not here (see
+/// [`State::trust_before`]), and the external agents never: they are asked
+/// about again.
+///
+/// When that copy is needed and the system does not let it be read, the file
+/// is not to be written over either: the copy would be, with what it alone
+/// still says.
+fn look(path: &Path) -> Found<Read> {
+    let mut found = safe_file::read(path, HOW, parse);
+    let needed = match &found {
+        Found::Good(now) if !now.older => return found,
+        Found::Good(now) => !now.whole_git,
+        Found::Missing => true,
+        _ => return found,
+    };
+    let before = match safe_file::peek(&safe_file::previous_of(path), parse) {
+        Err(e) if needed => return Found::Unreadable(e),
+        Ok(Some(Parsed::Good(before))) => before,
+        _ => return found,
+    };
+    if let Found::Good(now) = &mut found {
+        let no_trust = now.state.trusted_folders.is_none();
+        // Those that wrote in place knew less than any that keeps a copy: it
+        // is the last one that says all of Git.
+        if !now.whole_git && (before.whole_git || no_trust) {
+            now.state.recover_git(&before.state);
+            now.whole_git = before.whole_git;
+        }
+        // Two files without a version, and the trust in the first one: nothing
+        // tells an older VYRON from the one that wrote no version yet.
+        if !before.older || no_trust {
+            now.state.take_rest(&before.state, false);
+        }
+    }
+    found
+}
+
 /// The state there. An error means that the file is not to be written over.
 fn read(path: &Path) -> io::Result<There> {
-    match safe_file::read(path, HOW, parse) {
-        Found::Good(state) => Ok(There::Now(state)),
-        Found::Previous(state) => Ok(There::Before(state)),
+    match look(path) {
+        Found::Good(read) => Ok(There::Now(read)),
+        // Older than what is in memory: it only adds to it.
+        Found::Previous(state) => Ok(There::Before(Read {
+            older: true,
+            ..state
+        })),
         Found::Missing | Found::Damaged(Some(_)) => Ok(There::Nothing),
         Found::Damaged(None) => Err(io::Error::other(format!(
             "{} is damaged and cannot be moved",
@@ -546,16 +817,18 @@ fn hold(path: &Path) -> Option<Held> {
 }
 
 /// Reads the text of a state file.
-fn parse(bytes: &[u8]) -> Parsed<State> {
+fn parse(bytes: &[u8]) -> Parsed<Read> {
     let Ok(text) = std::str::from_utf8(bytes) else {
         return Parsed::Bad;
     };
     // Written before there was such a line: good if it reads.
     let whole = text.lines().next() != Some(HEAD) || text.lines().next_back() == Some(END);
-    let Some(table) = whole.then(|| text.parse::<toml::Table>().ok()).flatten() else {
+    let Some(mut table) = whole.then(|| text.parse::<toml::Table>().ok()).flatten() else {
         return Parsed::Bad;
     };
-    let version = table.get("version").and_then(toml::Value::as_integer);
+    // Taken out: it is not an unknown field.
+    let version = table.remove("version");
+    let version = version.as_ref().and_then(toml::Value::as_integer);
     if version.is_some_and(|v| v > VERSION) {
         return Parsed::Newer;
     }
@@ -563,7 +836,13 @@ fn parse(bytes: &[u8]) -> Parsed<State> {
     if table.is_empty() {
         return Parsed::Bad;
     }
-    table.try_into().map_or(Parsed::Bad, Parsed::Good)
+    table.try_into().map_or(Parsed::Bad, |state| {
+        Parsed::Good(Read {
+            state,
+            older: version.is_none(),
+            whole_git: version.is_some() || text.lines().next() == Some(HEAD),
+        })
+    })
 }
 
 #[cfg(test)]
@@ -848,8 +1127,7 @@ mod tests {
             path: PathBuf::from(p),
             line,
             column: 2,
-            bookmarks: Vec::new(),
-            pinned: false,
+            ..OpenFile::default()
         };
         s.remember_session(Session {
             folder: Some(PathBuf::from("/a")),
@@ -963,6 +1241,7 @@ mod tests {
                 kind: "gitea".into(),
                 web: "https://git.example.com:8443/tools".into(),
                 login: "nora".into(),
+                rest: Unknown::new(),
             },
         );
         s.git_last = Some("https://git.example.com:8443".into());
@@ -974,6 +1253,7 @@ mod tests {
                 column: 4,
                 bookmarks: vec![3, 40],
                 pinned: true,
+                rest: Unknown::new(),
             }],
             active: Some(0),
             terminals: vec![
@@ -995,6 +1275,7 @@ mod tests {
                 down: true,
                 share: 0.3,
                 chosen: 0,
+                rest: Unknown::new(),
             }),
             closed: vec![ClosedFile {
                 path: PathBuf::from("/home/me/project/README.md"),
@@ -1003,7 +1284,9 @@ mod tests {
                 place: 1,
                 pinned: true,
                 group: 4,
+                rest: Unknown::new(),
             }],
+            rest: Unknown::new(),
         });
         s.remember_session(Session::default());
         s.searches = vec!["fn main".into(), "a \"quoted\" one".into()];
@@ -1213,6 +1496,667 @@ mod tests {
         let there = State::load(&path);
         assert!(there.git_tokens.is_empty());
         assert!(there.git_to_forget.contains(SITE));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A state written by a VYRON that knows more, at each level.
+    const KNOWS_MORE: &str = r#"version = 1
+journal_paused = false
+recent_folders = ["/p/a", "/p/b"]
+trusted_folders = ["/p/a"]
+mood = "calm"
+
+[[session]]
+folder = "/p/a"
+active = 0
+zoom = 1.5
+
+[[session.file]]
+path = "/p/a/x.rs"
+line = 1
+column = 0
+folds = [3, 9]
+
+[[session.terminal]]
+name = "server"
+color = "blue"
+
+[session.split]
+file = 0
+down = true
+share = 0.5
+chosen = 0
+linked = true
+
+[[session.closed]]
+path = "/p/a/y.rs"
+line = 0
+column = 0
+place = 1
+group = 4
+why = "limit"
+
+[[session]]
+folder = "/p/b"
+zoom = 2.0
+
+[git_accounts."https://git.example.com"]
+kind = "gitea"
+web = "https://git.example.com"
+login = "nora"
+team = "shop"
+
+[later]
+deep = { deeper = [1, 2] }
+"#;
+
+    /// Fails unless the file has all that this VYRON does not know.
+    #[track_caller]
+    fn knows_more(path: &Path) {
+        let read = |text: &str| text.parse::<toml::Table>().unwrap();
+        let there = read(&std::fs::read_to_string(path).unwrap());
+        let wanted = read(KNOWS_MORE);
+        for key in ["mood", "later"] {
+            assert_eq!(there.get(key), wanted.get(key), "{key}");
+        }
+        let session = |table: &toml::Table, folder: &str| {
+            let list = table["session"].as_array().unwrap();
+            let is_it = |s: &&toml::Value| s["folder"].as_str() == Some(folder);
+            list.iter().find(is_it).unwrap().clone()
+        };
+        let [mine, theirs] = [&there, &wanted].map(|table| session(table, "/p/a"));
+        assert_eq!(mine.get("zoom"), theirs.get("zoom"));
+        assert_eq!(mine["split"].get("linked"), theirs["split"].get("linked"));
+        for (list, key) in [("file", "folds"), ("terminal", "color"), ("closed", "why")] {
+            assert_eq!(mine[list][0].get(key), theirs[list][0].get(key), "{key}");
+        }
+        let other = session(&there, "/p/b");
+        assert_eq!(other.get("zoom"), session(&wanted, "/p/b").get("zoom"));
+        let accounts = &there["git_accounts"];
+        assert_eq!(
+            accounts[SITE].get("team"),
+            wanted["git_accounts"][SITE].get("team")
+        );
+    }
+
+    #[test]
+    fn what_this_vyron_does_not_know_is_kept() {
+        let (dir, path) = place("knows-more");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&path, KNOWS_MORE).unwrap();
+        let (mut s, how) = State::open(&path);
+        assert_eq!(how, Loaded::Fine);
+        // Twice: the copy before follows.
+        for file in ["/p/a/1.rs", "/p/a/2.rs"] {
+            s.remember_file(Path::new(file));
+            s.save_but_git(&path).unwrap();
+            knows_more(&path);
+        }
+        knows_more(&previous_of(&path));
+        s.change_git(&path, |s| {
+            s.git_last = Some(SITE.into());
+            // Written anew, as when the person signs in again.
+            let account = GitAccount {
+                kind: "gitea".into(),
+                web: SITE.into(),
+                login: "nora".into(),
+                ..GitAccount::default()
+            };
+            s.git_accounts.insert(SITE.into(), account);
+        })
+        .unwrap();
+        knows_more(&path);
+        // The tabs of a folder open again are a new list of the same ones.
+        let last = s.session(Some(Path::new("/p/a"))).unwrap().clone();
+        let now = Session {
+            folder: last.folder.clone(),
+            files: vec![
+                OpenFile {
+                    path: "/p/a/x.rs".into(),
+                    line: 7,
+                    ..OpenFile::default()
+                },
+                OpenFile {
+                    path: "/p/a/z.rs".into(),
+                    ..OpenFile::default()
+                },
+            ],
+            terminals: vec![OpenTerminal {
+                name: Some("server".into()),
+                ..OpenTerminal::default()
+            }],
+            split: Some(OpenSplit::default()),
+            closed: vec![ClosedFile {
+                path: "/p/a/y.rs".into(),
+                group: 4,
+                ..ClosedFile::default()
+            }],
+            ..Session::default()
+        };
+        s.remember_session(now);
+        s.save_but_git(&path).unwrap();
+        knows_more(&path);
+        assert_eq!(State::load(&path), s);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// An older VYRON, and what it does when it saves.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum Older {
+        /// Before 20 December 2026: it knows no trust, and writes in place.
+        BeforeTrust,
+        /// Until 23 December: it knows the trust, nothing of Git, and writes in
+        /// place.
+        BeforeGit,
+        /// For two hours of that day: of Git, it knows the tokens only.
+        BeforeAccounts,
+        /// The same evening: it knows all of Git, and still writes in place.
+        BeforeCopy,
+        /// Until the version was written: it knows all, keeps the copy before,
+        /// and drops what is new.
+        BeforeVersion,
+        /// None did this: it knows no trust, and keeps the copy before.
+        Turns,
+    }
+
+    impl Older {
+        fn saves(self, path: &Path, change: impl FnOnce(&mut toml::Table)) {
+            let before = std::fs::read_to_string(path).unwrap();
+            let mut table = before.parse::<toml::Table>().unwrap();
+            let git = ["git_accounts", "git_last", "git_to_forget", "git_tokens"];
+            let dropped = match self {
+                Older::BeforeVersion | Older::BeforeCopy => vec![],
+                Older::BeforeAccounts => [&git[..3], &["external_agreed"]].concat(),
+                Older::BeforeGit => [&git[..], &["external_agreed"]].concat(),
+                _ => [&git[..], &["external_agreed", "trusted_folders"]].concat(),
+            };
+            for key in dropped.into_iter().chain(["version", "mood", "later"]) {
+                table.remove(key);
+            }
+            change(&mut table);
+            if matches!(self, Older::BeforeVersion | Older::Turns) {
+                std::fs::write(previous_of(path), before).unwrap();
+            }
+            let mut text = toml::to_string_pretty(&table).unwrap();
+            if self == Older::BeforeVersion {
+                text = format!("{HEAD}\n{text}{END}\n");
+            }
+            std::fs::write(path, text).unwrap();
+        }
+
+        /// Saves several times, with something new each time.
+        fn saves_often(self, path: &Path, times: i64) {
+            for n in 0..times {
+                self.saves(path, |t| {
+                    t.insert("searches".into(), vec![n.to_string()].into());
+                });
+            }
+        }
+    }
+
+    fn trusted(folders: &[&str]) -> TrustBefore {
+        TrustBefore::Trusted(folders.iter().map(PathBuf::from).collect())
+    }
+
+    #[test]
+    fn what_an_older_vyron_dropped_comes_back_from_the_copy_before() {
+        for times in 1..=3 {
+            let (dir, path) = place("older");
+            let mut s = written(&path);
+            s.agree("Agent of Nora", "mark".into());
+            s.rest.insert("mood".into(), "calm".into());
+            s.save(&path).unwrap();
+            s.change_git(&path, keep).unwrap();
+            Older::BeforeTrust.saves_often(&path, times);
+            let (mut there, how) = State::open(&path);
+            assert_eq!(how, Loaded::Fine);
+            // Not by itself: the folders refused have their say.
+            assert_eq!(there.trusted_folders, None, "{times}");
+            assert_eq!(State::trust_before(&path), trusted(&["/p/a", "/p/b"]));
+            assert_eq!(there.git_tokens, s.git_tokens);
+            assert_eq!(there.git_accounts, s.git_accounts);
+            assert_eq!(there.git_last, s.git_last);
+            assert_eq!(there.rest, s.rest);
+            // Asked about again.
+            assert_eq!(there.agreed("Agent of Nora", "mark"), Agreed::Never);
+            // What the older one wrote stays.
+            assert_eq!(there.searches, [(times - 1).to_string()]);
+            // Written again, it is whole, and so is the copy.
+            there.trusted_folders = Some(vec!["/p/a".into()]);
+            there.save_but_git(&path).unwrap();
+            assert_eq!(State::open(&path), (there.clone(), Loaded::Fine));
+            assert!(there.external_agreed.is_empty());
+            assert_eq!(State::trust_before(&path), trusted(&["/p/a"]));
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn a_trust_taken_back_does_not_come_back_through_an_older_vyron() {
+        for times in 1..=3 {
+            // Taken back, then the older one saves.
+            let (dir, path) = place("older-back");
+            let mut s = written(&path);
+            s.distrust(Path::new("/p/a"));
+            s.save_but_git(&path).unwrap();
+            Older::BeforeTrust.saves_often(&path, times);
+            assert_eq!(State::trust_before(&path), trusted(&["/p/b"]), "{times}");
+            // Taken back while the file, written by the older one, does not
+            // say it was given; and the older one, still open, saves again.
+            s.distrust(Path::new("/p/b"));
+            s.save_but_git(&path).unwrap();
+            assert_eq!(State::trust_before(&path), trusted(&[]));
+            Older::BeforeTrust.saves_often(&path, times);
+            assert_eq!(State::trust_before(&path), trusted(&[]));
+            let _ = std::fs::remove_dir_all(dir);
+
+            // By an older one that knows the trust: it writes both files. Then
+            // one that does not.
+            let (dir, path) = place("older-both");
+            written(&path);
+            Older::BeforeVersion.saves(&path, |t| {
+                t.insert("trusted_folders".into(), vec!["/p/b"].into());
+            });
+            std::fs::copy(&path, previous_of(&path)).unwrap();
+            Older::BeforeVersion.saves_often(&path, times);
+            Older::BeforeTrust.saves_often(&path, times);
+            assert_eq!(State::trust_before(&path), trusted(&["/p/b"]));
+            let _ = std::fs::remove_dir_all(dir);
+
+            // One that would keep the copy before without knowing the trust:
+            // the second save loses it, and nothing is trusted.
+            let (dir, path) = place("older-turns");
+            written(&path);
+            Older::Turns.saves_often(&path, times);
+            let wanted = match times {
+                1 => trusted(&["/p/a", "/p/b"]),
+                _ => TrustBefore::Silent,
+            };
+            assert_eq!(State::trust_before(&path), wanted, "{times}");
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn only_a_first_launch_has_no_copy_before() {
+        let (dir, path) = place("first");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(State::trust_before(&path), TrustBefore::NoCopy);
+        std::fs::write(&path, "recent_folders = [\"/p/a\"]\n").unwrap();
+        assert_eq!(State::trust_before(&path), TrustBefore::NoCopy);
+        // From the first save on, the copy says it.
+        let mut s = State::load(&path);
+        assert!(s.trust_known_folders());
+        s.save_but_git(&path).unwrap();
+        assert_eq!(State::trust_before(&path), trusted(&["/p/a"]));
+        // A copy that cannot be read, or of a newer VYRON, is one.
+        for copy in [
+            "",
+            "not = [toml",
+            "version = 2\n",
+            "journal_paused = true\n",
+        ] {
+            std::fs::write(previous_of(&path), copy).unwrap();
+            assert_eq!(State::trust_before(&path), TrustBefore::Silent, "{copy}");
+        }
+        // Gone too, but a damaged file was set aside once.
+        std::fs::remove_file(previous_of(&path)).unwrap();
+        std::fs::write(beside(&path, "damaged-1"), "x").unwrap();
+        assert_eq!(State::trust_before(&path), TrustBefore::Silent);
+        let _ = std::fs::remove_dir_all(dir);
+
+        // With nothing there at all: the first save writes the copy as well.
+        let (dir, path) = place("first-new");
+        let mut s = State::default();
+        s.trust_known_folders();
+        s.save_but_git(&path).unwrap();
+        assert_eq!(State::trust_before(&path), trusted(&[]));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_window_open_beside_an_older_vyron_loses_nothing() {
+        let (dir, path) = place("older-beside");
+        let mut s = written(&path);
+        s.agree("Agent of Nora", "mark".into());
+        s.rest.insert("mood".into(), "calm".into());
+        s.save(&path).unwrap();
+        s.change_git(&path, keep).unwrap();
+        for times in 1..=3 {
+            // Whichever way this window writes next.
+            Older::BeforeTrust.saves_often(&path, times);
+            s.remember_file(Path::new("/p/a/z.rs"));
+            s.save_but_git(&path).unwrap();
+            assert_eq!(State::load(&path), s, "{times}");
+            assert_eq!(State::trust_before(&path), trusted(&["/p/a", "/p/b"]));
+            Older::BeforeTrust.saves_often(&path, times);
+            s.change_git(&path, |s| s.git_last = None).unwrap();
+            assert!(s.git_tokens.contains_key(SITE));
+            assert_eq!(State::load(&path), s, "{times}");
+            assert_eq!(State::trust_before(&path), trusted(&["/p/a", "/p/b"]));
+            Older::BeforeTrust.saves_often(&path, times);
+            s.refresh_git(&path);
+            assert!(s.git_tokens.contains_key(SITE));
+        }
+        // Even with the copy before gone.
+        Older::BeforeTrust.saves_often(&path, 1);
+        std::fs::remove_file(previous_of(&path)).unwrap();
+        s.change_git(&path, |s| s.git_last = Some(SITE.into()))
+            .unwrap();
+        assert_eq!(State::load(&path), s);
+        assert_eq!(s.trusted_folders.as_ref().unwrap().len(), 2);
+        assert!(s.git_tokens.contains_key(SITE) && !s.rest.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn one_that_knows_the_trust_drops_only_what_is_new() {
+        // Its copy before still has it, after one save.
+        let (dir, path) = place("older-new");
+        let mut s = written(&path);
+        s.rest.insert("mood".into(), "calm".into());
+        s.save(&path).unwrap();
+        s.change_git(&path, keep).unwrap();
+        Older::BeforeVersion.saves(&path, |t| {
+            t.insert("trusted_folders".into(), vec!["/p/b"].into());
+        });
+        let there = State::load(&path);
+        assert_eq!(there.rest, s.rest);
+        // It knows who is trusted.
+        assert_eq!(there.trusted_folders, Some(vec!["/p/b".into()]));
+        // A window open since before has it still, after more.
+        Older::BeforeVersion.saves_often(&path, 3);
+        assert!(State::load(&path).rest.is_empty());
+        s.save_but_git(&path).unwrap();
+        assert_eq!(State::load(&path).rest["mood"].as_str(), Some("calm"));
+        // It forgot a token: this window does not bring it back.
+        Older::BeforeVersion.saves(&path, |t| t.retain(|key, _| !key.starts_with("git_")));
+        std::fs::copy(&path, previous_of(&path)).unwrap();
+        assert!(State::load(&path).git_tokens.is_empty());
+        s.save_but_git(&path).unwrap();
+        assert!(s.git_tokens.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+
+        // The Git fields came after the trust.
+        let (dir, path) = place("older-git");
+        let mut s = written(&path);
+        s.change_git(&path, keep).unwrap();
+        Older::BeforeGit.saves_often(&path, 3);
+        let there = State::load(&path);
+        assert_eq!(there.git_tokens, s.git_tokens);
+        assert_eq!(there.git_accounts, s.git_accounts);
+        assert_eq!(there.trusted_folders, s.trusted_folders);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The person forgets the account; the keychain does not give it up yet.
+    fn forget(state: &mut State) {
+        state.git_to_forget.insert(SITE.into());
+        state.git_accounts.remove(SITE);
+        state.git_last = None;
+    }
+
+    /// The keychain gave it up.
+    fn given_up(state: &mut State) {
+        state.git_tokens.remove(SITE);
+        state.git_to_forget.remove(SITE);
+    }
+
+    #[test]
+    fn a_token_to_forget_stays_so_after_one_that_knows_only_the_tokens() {
+        for times in 1..=3 {
+            let (dir, path) = place("older-tokens");
+            let mut s = written(&path);
+            s.change_git(&path, keep).unwrap();
+            s.change_git(&path, forget).unwrap();
+            let is_so = |s: &State| {
+                assert!(s.git_to_forget.contains(SITE), "{times}");
+                assert!(s.git_tokens.contains_key(SITE), "it is still to erase");
+                assert!(s.git_accounts.is_empty() && s.git_last.is_none());
+            };
+            Older::BeforeAccounts.saves_often(&path, times);
+            // A window open since before, then a new one that saves, and the
+            // older one once more: its file must not be the copy before.
+            s.refresh_git(&path);
+            is_so(&s);
+            let mut there = State::load(&path);
+            is_so(&there);
+            there.remember_file(Path::new("/later.txt"));
+            there.save_but_git(&path).unwrap();
+            Older::BeforeAccounts.saves_often(&path, times);
+            is_so(&State::load(&path));
+            // Without the copy, the window open still knows.
+            std::fs::remove_file(previous_of(&path)).unwrap();
+            s.save_but_git(&path).unwrap();
+            is_so(&s);
+            assert_eq!(State::load(&path), s);
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn the_accounts_come_back_after_one_that_knows_only_the_tokens() {
+        const OTHER: &str = "https://other.example.com";
+        let (dir, path) = place("older-accounts");
+        let mut s = written(&path);
+        s.change_git(&path, |s| {
+            keep(s);
+            s.git_tokens.insert(OTHER.into(), String::new());
+            s.git_accounts.insert(OTHER.into(), GitAccount::default());
+        })
+        .unwrap();
+        Older::BeforeAccounts.saves_often(&path, 2);
+        let there = State::load(&path);
+        assert_eq!(there.git_accounts, s.git_accounts);
+        assert_eq!(there.git_last, s.git_last);
+        // It forgot one token, and was given another one for the other host:
+        // nobody knows whose it is.
+        Older::BeforeAccounts.saves(&path, |t| {
+            let tokens = t["git_tokens"].as_table_mut().unwrap();
+            tokens.remove(SITE);
+            tokens.insert(OTHER.into(), "nora".into());
+        });
+        for there in [State::load(&path), {
+            s.refresh_git(&path);
+            s.clone()
+        }] {
+            assert_eq!(there.git_tokens.keys().collect::<Vec<_>>(), [OTHER]);
+            assert_eq!(there.git_tokens[OTHER], "nora");
+            assert!(there.git_accounts.is_empty() && there.git_last.is_none());
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn an_account_forgotten_in_an_older_vyron_that_knows_them_stays_so() {
+        // `true`: the keychain gave it up at once. Something else it wrote
+        // says that it knew: another account, or an agent agreed to.
+        for (erased, with) in [(false, ""), (true, "git_accounts"), (true, "agreed")] {
+            let (dir, path) = place("older-forgot");
+            let mut s = written(&path);
+            s.change_git(&path, |s| {
+                keep(s);
+                if with == "git_accounts" {
+                    s.git_accounts
+                        .insert("https://other.example.com".into(), GitAccount::default());
+                }
+            })
+            .unwrap();
+            if with == "agreed" {
+                s.agree("Agent of Nora", "mark".into());
+                s.save_but_git(&path).unwrap();
+            }
+            Older::BeforeCopy.saves(&path, |t| {
+                let mut state: State = t.clone().try_into().unwrap();
+                forget(&mut state);
+                if erased {
+                    given_up(&mut state);
+                }
+                *t = toml::Table::try_from(state).unwrap();
+            });
+            let is_so = |s: &State| {
+                assert!(!s.git_accounts.contains_key(SITE), "{erased} {with}");
+                assert_eq!(s.git_last, None);
+                assert_eq!(s.git_tokens.contains_key(SITE), !erased);
+                assert_eq!(s.git_to_forget.contains(SITE), !erased);
+            };
+            is_so(&State::load(&path));
+            s.save_but_git(&path).unwrap();
+            is_so(&s);
+            is_so(&State::load(&path));
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn an_account_forgotten_does_not_come_back_from_another_window() {
+        for older in [Older::BeforeTrust, Older::BeforeGit, Older::BeforeAccounts] {
+            for way in 0..3 {
+                let (dir, path) = place("older-window");
+                let mut a = written(&path);
+                a.change_git(&path, keep).unwrap();
+                let mut b = State::load(&path);
+                b.change_git(&path, forget).unwrap();
+                b.change_git(&path, given_up).unwrap();
+                older.saves_often(&path, 2);
+                match way {
+                    0 => a.refresh_git(&path),
+                    1 => a.save_but_git(&path).unwrap(),
+                    _ => a.change_git(&path, |_| {}).unwrap(),
+                }
+                for state in [&a, &State::load(&path)] {
+                    assert!(state.git_tokens.is_empty(), "{older:?} {way}");
+                    assert!(state.git_accounts.is_empty() && state.git_last.is_none());
+                }
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        }
+    }
+
+    #[test]
+    fn a_copy_before_that_is_not_readable_is_not_written_over() {
+        for gone in [false, true] {
+            let (dir, path) = place("older-closed");
+            let mut open = written(&path);
+            Older::BeforeTrust.saves_often(&path, 1);
+            let previous = previous_of(&path);
+            let kept = std::fs::read(&previous).unwrap();
+            // A folder is that on every system.
+            std::fs::remove_file(&previous).unwrap();
+            std::fs::create_dir(&previous).unwrap();
+            if gone {
+                std::fs::remove_file(&path).unwrap();
+            }
+            let old = std::fs::read(&path).ok();
+            let (mut s, how) = State::open(&path);
+            assert_eq!(how, Loaded::Unreadable, "{gone}");
+            assert!(s.held);
+            s.save_but_git(&path).unwrap();
+            assert!(open.save_but_git(&path).is_err());
+            assert!(open.change_git(&path, keep).is_err());
+            assert_eq!(std::fs::read(&path).ok(), old);
+            assert!(previous.is_dir());
+            // Readable again, it says who was trusted.
+            std::fs::remove_dir(&previous).unwrap();
+            std::fs::write(&previous, kept).unwrap();
+            assert_ne!(State::open(&path).1, Loaded::Unreadable);
+            assert_eq!(State::trust_before(&path), trusted(&["/p/a", "/p/b"]));
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn stopped_before_a_lost_state_is_written_again_it_is_still_lost() {
+        let (dir, path) = place("lost-twice");
+        written(&path);
+        cut(&path);
+        std::fs::write(previous_of(&path), "").unwrap();
+        let (_, first) = State::open(&path);
+        assert!(matches!(first, Loaded::Lost(Some(_))), "{first:?}");
+        // Nothing was saved since: the file is not there any more.
+        assert!(!path.exists());
+        let (mut s, again) = State::open(&path);
+        assert_eq!(again, first);
+        assert_eq!(s.trusted_folders, Some(Vec::new()));
+        s.save_but_git(&path).unwrap();
+        assert_eq!(State::open(&path), (s, Loaded::Fine));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn stopped_while_it_comes_back_the_next_launch_finds_the_same() {
+        let (dir, path) = place("older-cut");
+        written(&path);
+        Older::BeforeTrust.saves_often(&path, 2);
+        let old = std::fs::read(&path).unwrap();
+        let wanted = (State::load(&path), State::trust_before(&path));
+        assert_eq!(wanted.1, trusted(&["/p/a", "/p/b"]));
+        let same = || (State::load(&path), State::trust_before(&path)) == wanted;
+        // The new files half written.
+        for name in ["new", "previous.new"] {
+            std::fs::write(beside(&path, name), &old[..old.len() / 2]).unwrap();
+        }
+        assert!(same());
+        // The copy before replaced, and not the file.
+        let mut there = wanted.0.clone();
+        there.trusted_folders = Some(vec!["/p/a".into(), "/p/b".into()]);
+        there.save_but_git(&path).unwrap();
+        std::fs::write(&path, &old).unwrap();
+        assert!(same());
+        // The file itself cut: the copy is whole.
+        cut(&path);
+        let (read, how) = State::open(&path);
+        assert_eq!((read, how), (there, Loaded::FromPrevious));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_copy_before_that_cannot_be_written_still_says_who_is_trusted() {
+        let (dir, path) = place("older-stuck");
+        let mut s = written(&path);
+        Older::BeforeTrust.saves_often(&path, 2);
+        let old = std::fs::read(&path).unwrap();
+        // A folder in its place: no system writes there.
+        std::fs::create_dir(beside(&path, "previous.new")).unwrap();
+        assert!(s.save_but_git(&path).is_err());
+        assert!(s.change_git(&path, keep).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+        assert_eq!(State::trust_before(&path), trusted(&["/p/a", "/p/b"]));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_window_takes_what_a_newer_one_changed_and_it_does_not_know() {
+        let (dir, path) = place("newer-beside");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&path, KNOWS_MORE).unwrap();
+        let mut s = State::load(&path);
+        let text = std::fs::read_to_string(&path).unwrap();
+        let text = text.replace("\"calm\"", "\"happy\"");
+        let text = text.replace("zoom = 1.5\n", "");
+        std::fs::write(&path, text.replace("[3, 9]", "[4]")).unwrap();
+        s.remember_file(Path::new("/p/a/1.rs"));
+        s.save_but_git(&path).unwrap();
+        let there = State::load(&path);
+        assert_eq!(there, s);
+        assert_eq!(there.rest["mood"].as_str(), Some("happy"));
+        // Taken away by the newer one, it stays so.
+        let session = there.session(Some(Path::new("/p/a"))).unwrap();
+        assert!(session.rest.is_empty());
+        assert_eq!(session.files[0].rest["folds"].as_array().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_journal_paused_stays_so_after_a_cut() {
+        let (dir, path) = place("paused");
+        let mut s = written(&path);
+        s.journal_paused = true;
+        s.save_but_git(&path).unwrap();
+        cut(&path);
+        let (there, how) = State::open(&path);
+        assert_eq!(how, Loaded::FromPrevious);
+        assert!(there.journal_paused);
         let _ = std::fs::remove_dir_all(dir);
     }
 

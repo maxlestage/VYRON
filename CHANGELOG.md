@@ -26,6 +26,7 @@ Première version publiée de VYRON, un éditeur de code pour Linux, Windows et 
 - Sous Linux, il faut glibc 2.39 ou plus récente (Ubuntu 24.04, Debian 13, Fedora 40).
 - La licence permet seulement d'évaluer VYRON à titre privé : tout autre usage, le travail compris, demande une autorisation écrite.
 - Vous aviez un paquet d'essai ? Installez celui-ci par-dessus : vos réglages restent.
+- Si vous rouvrez ensuite un ancien paquet d'essai, VYRON peut vous redemander votre confiance pour certains dossiers.
 
 ### English
 
@@ -51,6 +52,7 @@ Good to know:
 - On Linux, glibc 2.39 or newer is needed (Ubuntu 24.04, Debian 13, Fedora 40).
 - The license only lets you evaluate VYRON privately: any other use, work included, needs a written permission.
 - Did you have a trial package? Install this one over it: your settings stay.
+- If you then open an old trial package again, VYRON may ask for your trust again for some folders.
 
 ### Español
 
@@ -76,3 +78,4 @@ Conviene saber:
 - En Linux hace falta glibc 2.39 o más reciente (Ubuntu 24.04, Debian 13, Fedora 40).
 - La licencia solo te permite evaluar VYRON de forma privada: cualquier otro uso, incluido el trabajo, requiere un permiso por escrito.
 - ¿Tenías un paquete de prueba? Instala este encima: tus ajustes se conservan.
+- Si después vuelves a abrir un paquete de prueba antiguo, VYRON puede pedirte de nuevo tu confianza para algunas carpetas.

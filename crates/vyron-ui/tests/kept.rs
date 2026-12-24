@@ -7,7 +7,11 @@
 //! dictionary (`refused.json`, `unsaved.json`, `dictionary.txt`) are written
 //! by functions of the window: a run of them gave the bytes, and the first
 //! two are read by a test beside each (`trust.rs`, `hot_exit.rs`).
+//!
+//! `kept/2/` has what the last VYRON to write `state.toml` without its version
+//! kept, and that `1/` does not show: the same rules hold.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -16,10 +20,12 @@ use vyron_ai::Provider;
 use vyron_core::Locale;
 use vyron_deps::{Advisory, Dependency, Ecosystem, Findings};
 use vyron_extensions::{Library, Manifest, Package};
-use vyron_git::online::{Access, Address, Copy};
+use vyron_filesystem::copies::{Copies, Did, Doing, Keeper};
+use vyron_git::online::{Access, Address, Copy, Look, Sides};
+use vyron_panels::debug_launch::{Launch, Launches};
 use vyron_settings::{
-    ClosedFile, GitAccount, Keys, OpenFile, OpenSplit, OpenTerminal, Paths, Session, Settings,
-    State,
+    ClosedFile, ExternalAgent, GitAccount, Keys, OpenFile, OpenSplit, OpenTerminal, Paths, Session,
+    Settings, State,
 };
 use vyron_understand::health_days::{self, Days};
 use vyron_understand::journal::{self, Event, Journal};
@@ -34,6 +40,11 @@ const SHOP: &str = "/home/nora/shop";
 /// When the examples were written: seconds since 1970.
 const AT: i64 = 1_798_036_000;
 
+thread_local! {
+    /// The examples are read as if they had the ends of lines of Windows.
+    static WINDOWS: Cell<bool> = const { Cell::new(false) };
+}
+
 /// The examples of a version.
 fn kept(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -41,8 +52,15 @@ fn kept(name: &str) -> PathBuf {
         .join(name)
 }
 
+/// Those of the second folder.
+fn kept_since(name: &str) -> PathBuf {
+    kept("../2").join(name)
+}
+
 fn temp(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("vyron-kept-{name}-{}", std::process::id()));
+    let ends = if WINDOWS.get() { "-crlf" } else { "" };
+    let name = format!("vyron-kept-{name}{ends}-{}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -50,8 +68,17 @@ fn temp(name: &str) -> PathBuf {
 
 /// An example, copied where a reader looks for it: reading may move a file.
 fn put(name: &str, to: &Path) {
+    put_from(&kept(name), to);
+}
+
+fn put_from(example: &Path, to: &Path) {
     std::fs::create_dir_all(to.parent().unwrap()).unwrap();
-    std::fs::copy(kept(name), to).unwrap();
+    let mut bytes = std::fs::read(example).unwrap();
+    if WINDOWS.get() {
+        let text = String::from_utf8(bytes).unwrap();
+        bytes = text.replace('\n', "\r\n").into_bytes();
+    }
+    std::fs::write(to, bytes).unwrap();
 }
 
 fn path(p: &str) -> PathBuf {
@@ -76,13 +103,13 @@ fn state() -> State {
                         column: 4,
                         bookmarks: vec![3, 40],
                         pinned: true,
+                        ..OpenFile::default()
                     },
                     OpenFile {
                         path: path("/home/nora/shop/src/café.rs"),
                         line: 0,
                         column: 7,
-                        bookmarks: Vec::new(),
-                        pinned: false,
+                        ..OpenFile::default()
                     },
                 ],
                 active: Some(1),
@@ -105,6 +132,7 @@ fn state() -> State {
                     down: true,
                     share: 0.25,
                     chosen: 0,
+                    ..OpenSplit::default()
                 }),
                 closed: vec![ClosedFile {
                     path: path("/home/nora/shop/README.md"),
@@ -113,7 +141,9 @@ fn state() -> State {
                     place: 1,
                     pinned: true,
                     group: 4,
+                    ..ClosedFile::default()
                 }],
+                ..Session::default()
             },
             Session {
                 folder: None,
@@ -138,13 +168,21 @@ fn state() -> State {
                 kind: "gitea".into(),
                 web: "https://git.example.com:8443/tools".into(),
                 login: "nora".into(),
+                ..GitAccount::default()
             },
         )]),
         git_last: Some("https://git.example.com:8443".into()),
         git_to_forget: BTreeSet::from(["https://old.example.com".into()]),
-        // They came after these examples.
-        external_agreed: BTreeMap::new(),
-        held: false,
+        // The rest came after these examples.
+        ..State::default()
+    }
+}
+
+/// The same, with what came after the first examples.
+fn state_since() -> State {
+    State {
+        external_agreed: BTreeMap::from([("Agent of Nora".into(), "0123456789abcdef".into())]),
+        ..state()
     }
 }
 
@@ -185,6 +223,40 @@ fn settings() -> Settings {
         .insert("file.save".into(), "Mod+Shift+S".into());
     s.keybindings.insert("app.quit".into(), String::new());
     s
+}
+
+/// The same, with an external agent.
+fn settings_since() -> Settings {
+    let words = |list: &[&str]| list.iter().map(|w| (*w).to_owned()).collect();
+    let mut s = settings();
+    s.ai.provider = "nora".into();
+    s.ai.agent = "Agent of Nora".into();
+    s.ai.external = vec![ExternalAgent {
+        name: "Agent of Nora".into(),
+        program: "/opt/nora/agent".into(),
+        args: words(&["--stdio"]),
+        keep: words(&["NORA_KEY"]),
+        asks: words(&["ask"]),
+    }];
+    s
+}
+
+/// What was asked of the programs debugged, the last one first.
+fn launches() -> [Launch; 2] {
+    [
+        Launch {
+            project: Some(path(SHOP)),
+            program: path("/home/nora/shop/pay.py"),
+            arguments: "--name \"Nora Petit\"".into(),
+            every_error: true,
+        },
+        Launch {
+            project: None,
+            program: path("/home/nora/notes.py"),
+            arguments: "one".into(),
+            every_error: false,
+        },
+    ]
 }
 
 /// A line of each kind.
@@ -576,6 +648,109 @@ fn write_the_examples() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Wrote `kept/2/`. Never run it again either.
+#[test]
+#[ignore = "the examples are written once"]
+fn write_the_second_examples() {
+    let dir = temp("write-since");
+    let give = |from: &Path, name: &str| {
+        let to = kept_since(name);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::copy(from, to).unwrap();
+    };
+    let paths = Paths::under(&dir, &dir);
+    state_since().save(&paths.state).unwrap();
+    give(&paths.state, "state.toml");
+    settings_since().save(&paths).unwrap();
+    give(&paths.settings, "config.toml");
+    let mut asked = Launches::beside(&paths.state);
+    for launch in launches().iter().rev() {
+        asked.keep(launch).unwrap();
+    }
+    give(&dir.join("debug.json"), "debug.json");
+
+    // A file the agent changed. The project is that of the demonstration.
+    let shop = dir.join("shop");
+    std::fs::create_dir_all(shop.join("src")).unwrap();
+    let file = shop.join("src/café.rs");
+    std::fs::write(&file, VERSION).unwrap();
+    let store = dir.join("copies");
+    let keeper = Keeper::new(store.clone(), &shop, "Ajoute un prix");
+    let copied = keeper
+        .before(&file, "src/café.rs", Doing::Change, false)
+        .unwrap();
+    std::fs::write(&file, TEXT).unwrap();
+    keeper.did(Some(copied), "src/café.rs", Some(TEXT.as_bytes()));
+    keeper.rest();
+    let inside = |folder: &Path| {
+        let found = std::fs::read_dir(folder).unwrap().map(|e| e.unwrap());
+        found.map(|e| e.path()).find(|p| p.is_dir()).unwrap()
+    };
+    let task = inside(&inside(&store));
+    let text = std::fs::read_to_string(task.join("run.json")).unwrap();
+    let here = shop.to_str().unwrap();
+    assert!(text.contains(here), "{text}");
+    std::fs::write(task.join("run.json"), text.replace(here, SHOP)).unwrap();
+    for name in ["run.json", "entries.jsonl", "1"] {
+        give(&task.join(name), &format!("agent-copies/{name}"));
+    }
+
+    // A project brought up to date, then one with some folders only.
+    let bare = dir.join("shop.git");
+    let git = |args: &[&str]| {
+        let done = std::process::Command::new("git")
+            .args([
+                "-c",
+                "user.name=Nora Petit",
+                "-c",
+                "user.email=nora@example.com",
+            ])
+            .args(["-c", "init.defaultBranch=main"])
+            .args(args)
+            .current_dir(&dir)
+            .status()
+            .unwrap();
+        assert!(done.success());
+    };
+    git(&["init", "-q", "work"]);
+    for name in ["a.txt", "app/b.txt", "docs/c.txt"] {
+        let file = dir.join("work").join(name);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "a\n").unwrap();
+    }
+    git(&["-C", "work", "add", "."]);
+    git(&["-C", "work", "commit", "-q", "-m", "One"]);
+    git(&["clone", "-q", "--bare", "work", "shop.git"]);
+    git(&["-C", "shop.git", "config", "uploadpack.allowFilter", "true"]);
+    let address = Address::for_tests(&bare);
+    let give = |copy: &Copy, name: &str| {
+        let text = std::fs::read_to_string(copy.dir().join("online.toml")).unwrap();
+        assert!(text.contains(address.url()), "{text}");
+        let text = text.replace(address.url(), "file:///home/nora/shop.git");
+        std::fs::write(kept_since(name), text).unwrap();
+    };
+    let own = Access::Own;
+    let mut copy = Copy::open(&paths.online, &address, "main", &own, &mut |_| true).unwrap();
+    std::fs::write(dir.join("work/a.txt"), "b\n").unwrap();
+    git(&["-C", "work", "commit", "-q", "-am", "Two"]);
+    git(&["-C", "work", "push", "-q", "../shop.git", "main"]);
+    let Look::New(incoming) = copy.look(None, &own, &mut |_| true).unwrap() else {
+        panic!("nothing new");
+    };
+    let sides = Sides {
+        mine: "mine".into(),
+        before: "before".into(),
+        online: "online".into(),
+    };
+    copy.take(incoming, &sides, &mut |_| true).unwrap();
+    give(&copy, "online-2.toml");
+    let light = dir.join("light");
+    let folders = [path("app")];
+    let copy = Copy::open_light(&light, &address, "main", &folders, &own, &mut |_| true);
+    give(&copy.unwrap(), "online-3.toml");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// None is there without a test that reads it, here or in the module that
 /// writes it, and none is gone.
 #[test]
@@ -617,6 +792,43 @@ fn every_example_is_there() {
             "welcome.tour",
         ]
     );
+    names.clear();
+    walk(&kept_since(""), "", &mut names);
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "agent-copies/1",
+            "agent-copies/entries.jsonl",
+            "agent-copies/run.json",
+            "config.toml",
+            "debug.json",
+            "online-2.toml",
+            "online-3.toml",
+            "state.toml",
+        ]
+    );
+}
+
+/// A file that went through a tool of Windows, or a synchronised folder: the
+/// tests of the files of text, once more.
+#[test]
+fn the_examples_are_read_with_the_ends_of_lines_of_windows() {
+    WINDOWS.set(true);
+    the_folders_and_the_tabs();
+    the_settings();
+    the_keys();
+    the_journal();
+    the_runs_of_the_tests();
+    the_health_of_the_project();
+    the_check_of_the_dependencies();
+    the_extensions();
+    the_memory_of_the_project();
+    a_tour_of_the_code();
+    an_online_project();
+    the_programs_debugged();
+    what_the_agent_changed();
+    WINDOWS.set(false);
 }
 
 #[test]
@@ -625,11 +837,31 @@ fn the_folders_and_the_tabs() {
     let file = dir.join("state.toml");
     put("state.toml", &file);
     assert_eq!(State::load(&file), state());
+    put_from(&kept_since("state.toml"), &file);
+    assert_eq!(State::load(&file), state_since());
     put("state-first.toml", &file);
     let mut first = State::load(&file);
     assert_eq!(first, first_state());
     assert!(first.trust_known_folders(), "they were trusted before");
     assert!(first.trusts(Path::new(SHOP)));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// With nothing it does not know, the file is as it was but for its version.
+#[test]
+fn the_folders_and_the_tabs_are_written_as_before() {
+    let dir = temp("state-written");
+    let file = dir.join("state.toml");
+    let example = std::fs::read_to_string(kept_since("state.toml")).unwrap();
+    let (first, rest) = example.split_once('\n').unwrap();
+    let wanted = format!("{first}\nversion = 1\n{rest}");
+    state_since().save(&file).unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), wanted);
+    // Read and written again, by both ways.
+    let mut back = State::load(&file);
+    back.save_but_git(&file).unwrap();
+    back.change_git(&file, |_| {}).unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), wanted);
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -641,6 +873,10 @@ fn the_settings() {
     let loaded = Settings::load(&paths, None);
     assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
     assert_eq!(loaded.settings, settings());
+    put_from(&kept_since("config.toml"), &paths.settings);
+    let loaded = Settings::load(&paths, None);
+    assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
+    assert_eq!(loaded.settings, settings_since());
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -769,18 +1005,65 @@ fn the_versions_of_a_file() {
 }
 
 #[test]
+fn the_programs_debugged() {
+    let dir = temp("debug");
+    put_from(&kept_since("debug.json"), &dir.join("debug.json"));
+    let kept = Launches::beside(&dir.join("state.toml"));
+    for launch in launches() {
+        let read = kept.of(launch.project.as_deref(), &launch.program);
+        assert_eq!(read, launch);
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn what_the_agent_changed() {
+    let dir = temp("agent-copies");
+    let task = dir.join("0123456789abcdef/1766500000000-1-0");
+    for name in ["run.json", "entries.jsonl"] {
+        put_from(
+            &kept_since(&format!("agent-copies/{name}")),
+            &task.join(name),
+        );
+    }
+    // The bytes of the file, whatever they are.
+    std::fs::copy(kept_since("agent-copies/1"), task.join("1")).unwrap();
+    let copies = Copies::new(dir.clone());
+    let tasks = copies.tasks();
+    assert_eq!(tasks.len(), 1);
+    let task = &tasks[0];
+    assert_eq!(task.root.as_deref(), Some(Path::new(SHOP)));
+    assert_eq!(task.request, "Ajoute un prix");
+    assert!(!task.newer && !task.working && task.unread == 0);
+    assert_eq!(task.files.len(), 1);
+    let file = &task.files[0];
+    assert_eq!((file.path.as_str(), file.act), ("src/café.rs", Did::Change));
+    assert!(file.done && file.kept);
+    assert_eq!(copies.content(&file.id).unwrap(), VERSION.as_bytes());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn an_online_project() {
     let dir = temp("online");
-    let place = dir.join("shop-main");
-    put("online.toml", &place.join("online.toml"));
-    // What a copy has beside this file: without them it is not offered.
-    std::fs::create_dir_all(place.join("shop")).unwrap();
-    std::fs::create_dir_all(place.join("vyron-git")).unwrap();
-    std::fs::write(place.join("vyron-git/HEAD"), "ref: refs/heads/main\n").unwrap();
-    let known = Copy::list(&dir);
-    assert_eq!(known.len(), 1);
-    assert_eq!(known[0].folder, place.join("shop"));
-    assert_eq!(known[0].address.url(), "file:///home/nora/shop.git");
-    assert_eq!(known[0].branch, "main");
+    let examples = [
+        ("one", kept("online.toml")),
+        ("two", kept_since("online-2.toml")),
+        ("three", kept_since("online-3.toml")),
+    ];
+    for (name, example) in examples {
+        let root = dir.join(name);
+        let place = root.join("shop-main");
+        put_from(&example, &place.join("online.toml"));
+        // What a copy has beside this file: without them it is not offered.
+        std::fs::create_dir_all(place.join("shop")).unwrap();
+        std::fs::create_dir_all(place.join("vyron-git")).unwrap();
+        std::fs::write(place.join("vyron-git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        let known = Copy::list(&root);
+        assert_eq!(known.len(), 1, "{name}");
+        assert_eq!(known[0].folder, place.join("shop"));
+        assert_eq!(known[0].address.url(), "file:///home/nora/shop.git");
+        assert_eq!(known[0].branch, "main");
+    }
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -41,6 +41,7 @@ impl Workbench {
                     down: s.down,
                     share: s.share,
                     chosen: self.navigation.pane.min(1),
+                    ..Default::default()
                 });
             }
             let (line, column) = doc.buffer.caret_position();
@@ -50,6 +51,7 @@ impl Workbench {
                 column,
                 bookmarks: doc.bookmarks.lines(),
                 pinned: doc.pinned,
+                ..OpenFile::default()
             });
         }
         let folder = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
@@ -100,8 +102,11 @@ impl Workbench {
                     place: t.place,
                     pinned: t.pinned,
                     group: t.group,
+                    ..Default::default()
                 })
                 .collect(),
+            // What this VYRON does not know follows from the session before.
+            ..Session::default()
         }
     }
 

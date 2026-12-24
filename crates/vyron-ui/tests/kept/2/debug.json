@@ -1,0 +1,14 @@
+[
+  {
+    "project": "/home/nora/shop",
+    "program": "/home/nora/shop/pay.py",
+    "arguments": "--name \"Nora Petit\"",
+    "every_error": true
+  },
+  {
+    "project": null,
+    "program": "/home/nora/notes.py",
+    "arguments": "one",
+    "every_error": false
+  }
+]

@@ -234,6 +234,11 @@ pub(crate) fn apart(trusted: &Path, reach: Reach, place: &Path) -> Option<PathBu
     }
 }
 
+/// Whether `folder` is `other` or is in it, as this system compares paths.
+pub(super) fn is_in(folder: &Path, other: &Path) -> bool {
+    folded(folder).starts_with(folded(other))
+}
+
 /// Whether the trust in `trusted` is enough to open `folder`, which it
 /// holds.
 pub(crate) fn covers(trusted: &Path, reach: Reach, folder: &Path) -> bool {

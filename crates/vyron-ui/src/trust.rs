@@ -8,7 +8,7 @@ mod above;
 mod reach;
 
 use crate::workbench::Workbench;
-use reach::{Reach, apart, covers};
+use reach::{Reach, apart, covers, is_in};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -17,6 +17,18 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 pub(crate) use vyron_core::paths::readable;
 use vyron_core::safe_file::{self, Found, Held, How, Parsed};
+use vyron_settings::{State, TrustBefore};
+
+/// What the person is to be told of the folders trusted, at launch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Told {
+    Nothing,
+    /// This is the first launch that knows the trust: the folders opened
+    /// before have it.
+    KnownTrusted,
+    /// An older VYRON passed, and a folder asks that did not before.
+    OlderPassed,
+}
 
 /// Where the folders refused are kept, next to what VYRON remembers.
 fn file_of(state: &Path) -> PathBuf {
@@ -39,6 +51,22 @@ fn parse(bytes: &[u8]) -> Parsed<Vec<PathBuf>> {
         return Parsed::Newer;
     }
     serde_json::from_value(value).map_or(Parsed::Bad, Parsed::Good)
+}
+
+/// The folders refused, before anything is moved: none when the list was
+/// never written, an error when it cannot be read.
+fn look(file: &Path) -> Result<Option<Vec<PathBuf>>, ()> {
+    let before = safe_file::previous_of(file);
+    let mut there = safe_file::last_aside(file).is_some();
+    for file in [file, &before] {
+        match safe_file::peek(file, parse) {
+            Ok(Some(Parsed::Good(folders))) => return Ok(Some(folders)),
+            Ok(Some(Parsed::Newer)) => return Err(()),
+            Ok(Some(Parsed::Bad)) | Err(_) => there = true,
+            Ok(None) => {}
+        }
+    }
+    if there { Err(()) } else { Ok(None) }
 }
 
 /// The folders kept in `file`; none when it is missing or broken.
@@ -455,6 +483,63 @@ impl Workbench {
         if let Err(e) = change_file(&file, &known, change) {
             tracing::warn!("could not save {}: {e}", file.display());
         }
+    }
+
+    /// At launch, when what VYRON remembers does not say which folders are
+    /// trusted. The first time, those opened before are. Otherwise an older
+    /// VYRON, which knows no trust, was opened since: the copy before says who
+    /// was trusted, but for the folders refused; without it, nobody is.
+    ///
+    /// A VYRON of 20 to 23 December 2026 left no trace of a folder it
+    /// restricted, when an older one passed after it: the files are those of
+    /// a first time. The person is told, then, that these folders are trusted.
+    pub(crate) fn trust_again(&mut self) -> Told {
+        if !self.app.trust_folders || self.state.trusted_folders.is_some() {
+            return Told::Nothing;
+        }
+        let state = self.paths.as_ref().map(|p| p.state.clone());
+        let before = state.as_deref().map(State::trust_before);
+        let refused = state.as_deref().map_or(Ok(None), |s| look(&file_of(s)));
+        let first = matches!(before, None | Some(TrustBefore::NoCopy)) && refused == Ok(None);
+        // Trusted for the time of the look: it tells what was known.
+        self.state.trust_known_folders();
+        let known = self.state.trusted_folders.clone().unwrap_or_default();
+        let told = if first {
+            (!known.is_empty()).then_some(Told::KnownTrusted)
+        } else {
+            let safe = refused.is_ok();
+            let refused = refused.ok().flatten().unwrap_or_default();
+            let before = match before {
+                Some(TrustBefore::Trusted(folders)) if safe => folders,
+                _ => Vec::new(),
+            };
+            let trusted = self.but_for(before.clone(), &refused);
+            let left_out = trusted.len() < before.len();
+            self.state.trusted_folders = Some(trusted);
+            // One refused asked already.
+            let refused: Vec<PathBuf> = refused.iter().map(|f| canonical(f)).collect();
+            let asks = |f: &PathBuf| {
+                let real = canonical(f);
+                !self.covers(f) && !refused.iter().any(|r| is_in(&real, r))
+            };
+            (left_out || known.iter().any(asks)).then_some(Told::OlderPassed)
+        };
+        self.save_state();
+        told.unwrap_or(Told::Nothing)
+    }
+
+    /// The folders of `trusted` whose trust gives none to one of `refused`:
+    /// neither one of them, nor what is in one, nor what answers for one.
+    fn but_for(&self, mut trusted: Vec<PathBuf>, refused: &[PathBuf]) -> Vec<PathBuf> {
+        let refused: Vec<PathBuf> = refused.iter().map(|f| canonical(f)).collect();
+        trusted.retain(|folder| {
+            let folder = canonical(folder);
+            let reach = self.reach_of(&folder);
+            let gives =
+                |refused: &PathBuf| is_in(&folder, refused) || covers(&folder, reach, refused);
+            !refused.iter().any(gives)
+        });
+        trusted
     }
 
     /// At launch, before any file opens: the folders refused before still

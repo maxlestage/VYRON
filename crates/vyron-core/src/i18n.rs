@@ -7907,6 +7907,10 @@ pub struct Strings {
     pub sf_state_lost: &'static str,
     /// Files VYRON keeps: A newer VYRON wrote the state.
     pub sf_state_newer: &'static str,
+    /// Files VYRON keeps: An older VYRON wrote the state: the trust in the folders was taken from the copy, or taken away.
+    pub sf_older_passed: &'static str,
+    /// Files VYRON keeps: The first launch that knows the trust: the folders opened before have it.
+    pub sf_known_trusted: &'static str,
     /// Files VYRON keeps: The system does not let the state be read.
     pub sf_state_closed: &'static str,
     /// Files VYRON keeps: The state cannot be written: its file.

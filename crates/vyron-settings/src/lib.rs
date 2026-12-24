@@ -24,6 +24,7 @@ pub use settings::{
     Loaded, NeovimSettings, Paths, Settings, TerminalSettings, UpdateChannel, UpdateSettings,
 };
 pub use state::{
-    Agreed, ClosedFile, GitAccount, OpenFile, OpenSplit, OpenTerminal, Session, State,
+    Agreed, ClosedFile, GitAccount, OpenFile, OpenSplit, OpenTerminal, Session, State, TrustBefore,
+    Unknown,
 };
 pub use theme::{Color, SYNTAX_NAMES, Theme, ThemeColors, ThemeKind, ThemeSet};

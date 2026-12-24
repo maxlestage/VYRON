@@ -5,6 +5,7 @@ use crate::document::Document;
 use crate::domains::Domain;
 use crate::keys::Keymap;
 use crate::look;
+use crate::trust::Told;
 use crate::view::Notice;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -311,11 +312,10 @@ impl Workbench {
             None => (State::default(), StateRead::Fine),
         };
         state.forget_missing();
-        // The copy before the first launch with trust is as good as the file
-        // was then. Never when what the person had said cannot be read.
-        let migrated = options.trust_folders
-            && matches!(state_read, StateRead::Fine | StateRead::FromPrevious)
-            && state.trust_known_folders();
+        // Nobody knows whether the person had paused it: nothing is written
+        // down until they say so.
+        let paused = !matches!(state_read, StateRead::Fine | StateRead::FromPrevious);
+        state.journal_paused |= paused;
         let keys = options
             .paths
             .as_ref()
@@ -374,9 +374,15 @@ impl Workbench {
             online: Default::default(),
             language: Default::default(),
         };
-        if migrated {
+        // At once: until then, each launch finds it lost and says so.
+        if paused && !wb.state.held {
             wb.save_state();
         }
+        // Never when what the person had said cannot be read.
+        let told = match wb.state.held {
+            true => Told::Nothing,
+            false => wb.trust_again(),
+        };
         // Before any file comes back.
         let refused_read = wb.refuse_again();
         if let Some(paths) = &wb.paths {
@@ -384,6 +390,12 @@ impl Workbench {
         }
         wb.load_settings(theme_problems);
         wb.tell_state(state_read);
+        let t = wb.strings();
+        match told {
+            Told::Nothing => {}
+            Told::KnownTrusted => wb.notice(Notice::new(t.sf_known_trusted)),
+            Told::OlderPassed => wb.notice(Notice::new(t.sf_older_passed)),
+        }
         wb.tell_lost(refused_read);
         if moved > 0 {
             let t = wb.strings();

@@ -1,0 +1,41 @@
+# The settings of VYRON.
+#
+# This file only holds what differs from the defaults: remove a line to get
+# the default back. A project can change settings in its own
+# .vyron/settings.toml.
+# Shortcuts: `Mod` is Command on macOS, Control elsewhere. Example:
+#   [keybindings]
+#   "file.save" = "Mod+S"
+
+[ai]
+agent = "Agent of Nora"
+provider = "nora"
+
+[[ai.external]]
+args = ["--stdio"]
+asks = ["ask"]
+keep = ["NORA_KEY"]
+name = "Agent of Nora"
+program = "/opt/nora/agent"
+
+[appearance]
+editor_font = "Fira Code"
+editor_font_size = 15.5
+locale = "fr"
+theme = "VYRON Light"
+ui_scale = 1.25
+
+[editor]
+insert_spaces = false
+tab_size = 2
+
+[files]
+auto_save = "on_focus_change"
+hot_exit = false
+
+[keybindings]
+"app.quit" = ""
+"file.save" = "Mod+Shift+S"
+
+[terminal]
+shell = "/usr/bin/fish"

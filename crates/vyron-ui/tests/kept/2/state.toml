@@ -1,0 +1,86 @@
+# VYRON: this file ends with the line "# end".
+reopen = "/home/nora/shop"
+recent_folders = [
+    "/home/nora/shop",
+    "/home/nora/blog",
+]
+recent_files = [
+    "/home/nora/shop/src/café.rs",
+    "/home/nora/notes.txt",
+]
+journal_paused = true
+searches = [
+    "fn main",
+    'a "quoted" one',
+]
+replacements = ["run"]
+used_commands = [
+    "file.save",
+    "edit.undo",
+]
+trusted_folders = ["/home/nora/shop"]
+git_last = "https://git.example.com:8443"
+git_to_forget = ["https://old.example.com"]
+
+[[session]]
+folder = "/home/nora/shop"
+active = 1
+
+[[session.file]]
+path = "/home/nora/shop/src/main.rs"
+line = 12
+column = 4
+bookmarks = [
+    3,
+    40,
+]
+pinned = true
+
+[[session.file]]
+path = "/home/nora/shop/src/café.rs"
+line = 0
+column = 7
+
+[[session.terminal]]
+directory = "/home/nora/shop/web"
+name = "serveur"
+shown = true
+
+[[session.terminal]]
+shell = "/usr/bin/fish"
+args = ["-l"]
+beside = true
+
+[session.split]
+file = 0
+down = true
+share = 0.25
+chosen = 0
+
+[[session.closed]]
+path = "/home/nora/shop/README.md"
+line = 2
+column = 7
+place = 1
+pinned = true
+group = 4
+
+[[session]]
+active = 0
+
+[[session.file]]
+path = "/home/nora/notes.txt"
+line = 9
+column = 0
+
+[git_tokens]
+"https://git.example.com:8443" = "nora"
+
+[git_accounts."https://git.example.com:8443"]
+kind = "gitea"
+web = "https://git.example.com:8443/tools"
+login = "nora"
+
+[external_agreed]
+"Agent of Nora" = "0123456789abcdef"
+# end

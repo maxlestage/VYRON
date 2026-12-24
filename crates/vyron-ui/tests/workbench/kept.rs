@@ -7,7 +7,8 @@ use egui_kittest::kittest::Queryable;
 use std::path::{Path, PathBuf};
 use vyron_core::CommandId;
 use vyron_core::i18n::EN;
-use vyron_settings::Paths;
+use vyron_panel::host::Host;
+use vyron_settings::{Paths, State};
 use vyron_ui::{Options, Workbench};
 
 type Window = Harness<'static, Workbench>;
@@ -676,4 +677,367 @@ fn closed_before_the_files_are_read_nothing_is_lost() {
     std::fs::remove_file(&notes).unwrap();
     let h = launched(&paths);
     assert_eq!(drafts(&h), ["draft notes"]);
+}
+
+/// What a VYRON of before 20 December 2026 does each time it saves: it writes
+/// in place only what it knows, and touches no other file.
+fn older_saves(paths: &Paths, change: impl FnOnce(&mut State)) {
+    let file = temp("kept-older").join("state.toml");
+    std::fs::copy(&paths.state, &file).unwrap();
+    let mut state = State::load(&file);
+    state.trusted_folders = None;
+    state.git_tokens.clear();
+    state.git_accounts.clear();
+    state.git_last = None;
+    state.git_to_forget.clear();
+    state.external_agreed.clear();
+    state.rest.clear();
+    change(&mut state);
+    state.save(&file).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    let known = |line: &&str| !line.starts_with('#') && !line.starts_with("version = ");
+    let text: Vec<&str> = text.lines().filter(known).collect();
+    std::fs::write(&paths.state, text.join("\n") + "\n").unwrap();
+}
+
+/// A folder of a project, by the name the disk has for it.
+fn folder(name: &str) -> PathBuf {
+    let dir = temp(name);
+    std::fs::write(dir.join("notes.txt"), "notes").unwrap();
+    std::fs::canonicalize(dir).unwrap()
+}
+
+/// Whether the folder is trusted, once it is open.
+fn trusts(h: &mut Window, folder: &Path) -> bool {
+    h.state_mut().open_folder(folder.to_path_buf());
+    settle(h);
+    !h.state().is_restricted()
+}
+
+/// Two folders opened, the first one trusted.
+fn one_trusted(paths: &Paths, name: &str) -> [PathBuf; 2] {
+    let folders = ["yes", "no"].map(|end| folder(&format!("{name}-{end}")));
+    let mut h = launched(paths);
+    assert!(!trusts(&mut h, &folders[0]));
+    h.state_mut().trust_folder();
+    settle(&mut h);
+    assert!(!trusts(&mut h, &folders[1]));
+    closes(h);
+    folders
+}
+
+#[test]
+fn an_older_vyron_does_not_make_a_folder_trusted() {
+    for (saves, refused) in [(1, true), (2, true), (3, true), (2, false)] {
+        let data = temp("kept-older-trust");
+        let paths = Paths::under(&data, &data);
+        let [yes, no] = one_trusted(&paths, "kept-older");
+        if !refused {
+            // The VYRON of 20 December kept no such list.
+            for file in ["refused.json", "refused.json.previous"] {
+                std::fs::remove_file(data.join(file)).unwrap();
+            }
+        }
+        for n in 0..saves {
+            older_saves(&paths, |s| s.remember_file(&no.join(format!("{n}.txt"))));
+        }
+        let mut h = launched(&paths);
+        // Only when a folder asks that did not before: the one refused did.
+        let told = h.query_by_label(EN.sf_older_passed).is_some();
+        assert_eq!(told, !refused, "{saves}");
+        assert!(h.query_by_label(EN.sf_state_previous).is_none());
+        assert!(!trusts(&mut h, &no), "{saves} {refused}: it was refused");
+        assert!(trusts(&mut h, &yes), "{saves} {refused}");
+        closes(h);
+        // Said once, and still so.
+        let mut h = launched(&paths);
+        assert!(h.query_by_label(EN.sf_got_it).is_none());
+        assert!(!trusts(&mut h, &no) && trusts(&mut h, &yes));
+    }
+}
+
+/// The list of the folders refused, as another VYRON left it.
+fn refuses(paths: &Paths, folders: &[&Path]) {
+    let names: Vec<&str> = folders.iter().map(|f| f.to_str().unwrap()).collect();
+    let text = serde_json::to_string(&names).unwrap();
+    std::fs::write(paths.state.with_file_name("refused.json"), text).unwrap();
+}
+
+#[test]
+fn a_folder_refused_is_not_trusted_whatever_the_copy_before_says() {
+    let data = temp("kept-refused");
+    let paths = Paths::under(&data, &data);
+    let [yes, no] = one_trusted(&paths, "kept-refused");
+    // The copy trusts one refused, one inside another refused, and one that
+    // answers for a third: a project, which holds it.
+    let [inside, held] = [no.join("inside"), yes.join("held")];
+    for dir in [&inside, &held] {
+        std::fs::create_dir(dir).unwrap();
+    }
+    std::fs::write(yes.join("Cargo.toml"), "[package]\n").unwrap();
+    let other = folder("kept-refused-other");
+    let mut state = State::load(&paths.state);
+    let all = [&yes, &no, &inside, &other];
+    all.iter().for_each(|f| state.trust(f));
+    state.save_but_git(&paths.state).unwrap();
+    state.remember_file(&yes.join("notes.txt"));
+    state.save_but_git(&paths.state).unwrap();
+    assert!(all.iter().all(|f| State::load(&paths.state).trusts(f)));
+    refuses(&paths, &[&no, &held]);
+    older_saves(&paths, |s| s.remember_folder(&inside));
+    let mut h = launched(&paths);
+    h.get_by_label(EN.sf_older_passed);
+    let trusted = h.state().remembered().trusted_folders.clone();
+    assert_eq!(trusted, Some(vec![other.clone()]));
+    for refused in [&no, &inside, &yes, &held] {
+        assert!(!trusts(&mut h, refused), "{}", refused.display());
+    }
+    assert!(trusts(&mut h, &other));
+}
+
+#[test]
+fn with_nothing_to_say_who_was_trusted_nobody_is() {
+    let previous = |paths: &Paths| vyron_core::safe_file::previous_of(&paths.state);
+    let refused = |paths: &Paths| paths.state.with_file_name("refused.json");
+    type Break<'a> = &'a dyn Fn(&Paths);
+    let cases: [(&str, Break); 5] = [
+        ("only the refused", &|p| {
+            std::fs::remove_file(previous(p)).unwrap();
+        }),
+        ("the copy is damaged", &|p| {
+            std::fs::write(previous(p), "not = [toml").unwrap();
+            std::fs::remove_file(refused(p)).unwrap();
+            std::fs::remove_file(vyron_core::safe_file::previous_of(&refused(p))).unwrap();
+        }),
+        ("the refused are damaged", &|p| {
+            std::fs::write(refused(p), "[\"/home").unwrap();
+            std::fs::write(vyron_core::safe_file::previous_of(&refused(p)), "").unwrap();
+        }),
+        ("the refused are of a newer one", &|p| {
+            std::fs::write(refused(p), r#"{"version": 2, "folders": []}"#).unwrap();
+        }),
+        ("the copy is of a newer one", &|p| {
+            std::fs::write(previous(p), "version = 2\n").unwrap();
+        }),
+    ];
+    for (name, change) in cases {
+        let data = temp("kept-nobody");
+        let paths = Paths::under(&data, &data);
+        let folders = one_trusted(&paths, "kept-nobody");
+        older_saves(&paths, |s| s.remember_folder(&folders[0]));
+        change(&paths);
+        let mut h = launched(&paths);
+        h.get_by_label(EN.sf_older_passed);
+        let trusted = h.state().remembered().trusted_folders.clone();
+        assert_eq!(trusted, Some(Vec::new()), "{name}");
+        for folder in &folders {
+            assert!(!trusts(&mut h, folder), "{name}");
+        }
+        closes(h);
+        let mut h = launched(&paths);
+        assert!(h.query_by_label(EN.sf_older_passed).is_none(), "{name}");
+        assert!(!trusts(&mut h, &folders[0]), "{name}");
+    }
+}
+
+#[test]
+fn the_first_launch_with_the_trust_trusts_the_folders_known() {
+    let data = temp("kept-first");
+    let paths = Paths::under(&data, &data);
+    let known = folder("kept-first-known");
+    let mut state = State::default();
+    state.remember_folder(&known);
+    state.save(&paths.state).unwrap();
+    older_saves(&paths, |_| {});
+    let mut h = launched(&paths);
+    // Nothing tells it from a VYRON of 20 December that left one restricted.
+    h.get_by_label(EN.sf_known_trusted);
+    assert!(h.query_by_label(EN.sf_older_passed).is_none());
+    assert!(trusts(&mut h, &known));
+    assert!(!trusts(&mut h, &folder("kept-first-new")));
+    drop(h);
+    // At once followed by the older one: its folders are not trusted.
+    let since = folder("kept-first-since");
+    older_saves(&paths, |s| s.remember_folder(&since));
+    let mut h = launched(&paths);
+    assert!(trusts(&mut h, &known) && !trusts(&mut h, &since));
+}
+
+#[test]
+fn the_very_first_launch_says_nothing_of_the_folders() {
+    let data = temp("kept-very-first");
+    let h = launched(&Paths::under(&data, &data));
+    assert!(h.query_by_label(EN.sf_got_it).is_none());
+}
+
+/// Two installations of one profile, opened in turn: nothing changes for the
+/// person, and nothing is said.
+#[test]
+fn an_older_vyron_that_changed_nothing_for_the_folders_is_not_told() {
+    let data = temp("kept-in-turn");
+    let paths = Paths::under(&data, &data);
+    let [yes, no] = one_trusted(&paths, "kept-in-turn");
+    for round in 0..3 {
+        older_saves(&paths, |s| s.remember_file(&yes.join("notes.txt")));
+        let mut h = launched(&paths);
+        assert!(h.query_by_label(EN.sf_got_it).is_none(), "{round}");
+        assert!(trusts(&mut h, &yes) && !trusts(&mut h, &no), "{round}");
+        closes(h);
+    }
+    // It opened another one, which asks now.
+    let other = folder("kept-in-turn-other");
+    older_saves(&paths, |s| s.remember_folder(&other));
+    let mut h = launched(&paths);
+    h.get_by_label(EN.sf_older_passed);
+    assert!(!trusts(&mut h, &other) && trusts(&mut h, &yes));
+}
+
+/// One window stayed open, of the version before an update, and both save.
+#[test]
+fn a_window_of_an_older_vyron_beside_changes_no_trust() {
+    let data = temp("kept-beside");
+    let paths = Paths::under(&data, &data);
+    let [yes, no] = one_trusted(&paths, "kept-beside");
+    let later = folder("kept-beside-later");
+    let mut h = launched(&paths);
+    for round in 0..3 {
+        older_saves(&paths, |s| s.remember_folder(&no));
+        assert!(trusts(&mut h, &yes) && !trusts(&mut h, &no), "{round}");
+        if round == 1 {
+            assert!(!trusts(&mut h, &later));
+            h.state_mut().trust_folder();
+            settle(&mut h);
+        }
+    }
+    assert!(h.query_by_label(EN.sf_older_passed).is_none());
+    // Another window starts while the older one wrote last.
+    older_saves(&paths, |s| s.remember_folder(&no));
+    let mut two = launched(&paths);
+    assert!(two.query_by_label(EN.sf_got_it).is_none(), "all as it was");
+    assert!(trusts(&mut two, &yes) && !trusts(&mut two, &no));
+    assert!(trusts(&mut two, &later));
+    closes(two);
+    closes(h);
+    let mut h = launched(&paths);
+    assert!(trusts(&mut h, &yes) && trusts(&mut h, &later) && !trusts(&mut h, &no));
+}
+
+/// What a newer VYRON keeps with the tabs of a folder is there after the
+/// folder was opened and closed by this one.
+#[test]
+fn what_is_not_known_of_the_tabs_follows_a_folder_opened_again() {
+    let data = temp("kept-unknown");
+    let paths = Paths::under(&data, &data);
+    worked(&paths);
+    let text = std::fs::read_to_string(&paths.state).unwrap();
+    // At the top, in the session, and in its first file.
+    let text = text.replacen("version = 1\n", "version = 1\nmood = \"calm\"\n", 1);
+    let text = text.replacen("[[session]]\n", "[[session]]\nzoom = 1.5\n", 1);
+    let text = text.replacen("[[session.file]]\n", "[[session.file]]\nfolds = [3]\n", 1);
+    std::fs::write(&paths.state, text).unwrap();
+    for launch in 0..2 {
+        let h = launched(&paths);
+        assert_eq!(tabs(&h).len(), 3);
+        closes(h);
+        let text = std::fs::read_to_string(&paths.state).unwrap();
+        for field in ["mood = \"calm\"\n", "zoom = 1.5\n", "folds = [3]\n"] {
+            assert_eq!(text.matches(field).count(), 1, "{launch}: {field}{text}");
+        }
+    }
+}
+
+/// The lines of the journal.
+fn journal(paths: &Paths) -> usize {
+    let files = std::fs::read_dir(paths.state.with_file_name("journal"));
+    let files = files.into_iter().flatten().flatten();
+    files
+        .map(|e| std::fs::read_to_string(e.path()).unwrap().lines().count())
+        .sum()
+}
+
+/// Changes and saves a file.
+fn works(h: &mut Window, file: &Path) {
+    std::fs::write(file, "notes").unwrap();
+    h.state_mut().open_path_kept(file.to_path_buf());
+    settle(h);
+    h.event(egui::Event::Text("more ".into()));
+    h.run();
+    h.state_mut().run(CommandId::Save);
+    settle(h);
+    assert!(std::fs::read_to_string(file).unwrap().contains("more"));
+}
+
+#[test]
+fn a_paused_journal_stays_so_when_a_lost_state_is_not_written_at_once() {
+    for stopped in [true, false] {
+        let data = temp("kept-pause-stop");
+        let paths = Paths::under(&data, &data);
+        let file = temp("kept-pause-stop-work").join("notes.md");
+        let mut h = launched(&paths);
+        works(&mut h, &file);
+        h.state_mut().set_journal_paused(true);
+        closes(h);
+        let written = journal(&paths);
+        std::fs::write(&paths.state, "not = [toml").unwrap();
+        std::fs::write(vyron_core::safe_file::previous_of(&paths.state), "").unwrap();
+        if stopped {
+            // Killed once the damaged file is set aside.
+            State::open(&paths.state);
+        } else {
+            // Something is in the way of the new file, for that launch.
+            let new = vyron_core::safe_file::beside(&paths.state, "new");
+            std::fs::create_dir(&new).unwrap();
+            drop(launched(&paths));
+            std::fs::remove_dir(&new).unwrap();
+        }
+        assert!(!paths.state.exists());
+        for launch in 0..2 {
+            let mut h = launched(&paths);
+            let told = h.query_by_label_contains(sentence(EN.sf_state_lost));
+            assert_eq!(told.is_some(), launch == 0, "{stopped}");
+            works(&mut h, &file);
+            assert_eq!(journal(&paths), written, "{stopped}, launch {launch}");
+            closes(h);
+        }
+    }
+}
+
+#[test]
+fn a_paused_journal_does_not_start_again_when_the_state_is_not_read() {
+    for case in ["newer", "not readable", "lost"] {
+        let data = temp("kept-pause");
+        let paths = Paths::under(&data, &data);
+        let file = temp("kept-pause-work").join("notes.md");
+        let mut h = launched(&paths);
+        works(&mut h, &file);
+        assert!(journal(&paths) > 0);
+        h.state_mut().set_journal_paused(true);
+        closes(h);
+        let written = journal(&paths);
+        match case {
+            "newer" => std::fs::write(&paths.state, "version = 2\n").unwrap(),
+            // A folder is that on every system.
+            "not readable" => {
+                std::fs::remove_file(&paths.state).unwrap();
+                std::fs::create_dir(&paths.state).unwrap();
+            }
+            _ => {
+                std::fs::write(&paths.state, "not = [toml").unwrap();
+                let previous = vyron_core::safe_file::previous_of(&paths.state);
+                std::fs::write(previous, "").unwrap();
+            }
+        }
+        // A second launch finds what the first one left.
+        for launch in 0..2 {
+            let mut h = launched(&paths);
+            works(&mut h, &file);
+            assert_eq!(journal(&paths), written, "{case}, launch {launch}");
+            closes(h);
+        }
+        // Until the person says so.
+        let mut h = launched(&paths);
+        h.state_mut().set_journal_paused(false);
+        works(&mut h, &file);
+        assert!(journal(&paths) > written, "{case}");
+    }
 }

@@ -182,6 +182,7 @@ impl Site {
                 kind: kind.id().to_owned(),
                 web: site.origin(),
                 login: "nora".to_owned(),
+                ..GitAccount::default()
             };
             state.git_accounts.insert(site.origin(), account);
             state.save(&site.bench.paths().state).unwrap();

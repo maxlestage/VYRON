@@ -814,6 +814,7 @@ impl Workbench {
                 column,
                 bookmarks: doc.bookmarks.lines(),
                 pinned: doc.pinned,
+                ..OpenFile::default()
             };
             let preview = doc.preview;
             if self.active == Some(i) && !self.neovim_running() {

@@ -1,0 +1,20 @@
+version = 2
+url = "file:///home/nora/shop.git"
+kind = "other"
+branch = "main"
+default_branch = "main"
+folder = "shop"
+local = true
+
+[settling]
+aside = 1
+was = "a70112928270d8f38ef593455f6bc3f5ca2b90ce"
+base = "a70112928270d8f38ef593455f6bc3f5ca2b90ce"
+branch = "main"
+at = "fd7b19d6be5558b295dc6c28c219d041eb68f052"
+result = "379c68dabc4922ffdcc5bc7d1e112826bb4d732a"
+
+[settling.sides]
+mine = "mine"
+before = "before"
+online = "online"

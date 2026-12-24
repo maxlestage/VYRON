@@ -347,6 +347,7 @@ fn written(address: &forge::Address, kind: forge::Kind, account: &forge::Account
         kind: kind.id().to_owned(),
         web: address.web(),
         login: account.login.clone(),
+        ..GitAccount::default()
     }
 }
 
@@ -1227,7 +1228,8 @@ impl Workbench {
         let known = |s: &mut State| {
             s.git_accounts.insert(key.to_owned(), account.clone());
         };
-        if self.state.git_accounts.get(key) == Some(&account)
+        let there = self.state.git_accounts.get(key);
+        if there.is_some_and(|there| there.is_same(&account))
             || (kept && self.online_change_git(known))
         {
             self.online.accounts.kept(key);
@@ -1914,6 +1916,7 @@ mod tests {
             kind: kind.to_owned(),
             web: web.to_owned(),
             login: "nora".to_owned(),
+            ..GitAccount::default()
         };
         let key = "https://git.example.com";
         let read = |kind: &str, web: &str| Account::read(key, &written(kind, web));
@@ -1940,6 +1943,7 @@ mod tests {
                 kind: "gitlab".to_owned(),
                 web: web.to_owned(),
                 login: "nora".to_owned(),
+                ..GitAccount::default()
             };
             Account::read(key, &account)
         };
@@ -1972,6 +1976,7 @@ mod tests {
             kind: kind.to_owned(),
             web: web.to_owned(),
             login: "nora".to_owned(),
+            ..GitAccount::default()
         };
         let web = "https://azure.example.com/tfs/Nora%20Petit";
         let key = web.to_lowercase();

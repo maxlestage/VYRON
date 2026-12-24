@@ -86,6 +86,7 @@ impl Workbench {
                     args: shell.map(|s| s.args.clone()).unwrap_or_default(),
                     shown: i == t.active,
                     beside: t.split == Some(i),
+                    ..Default::default()
                 }
             })
             .collect()

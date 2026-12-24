@@ -91,6 +91,18 @@ pub fn read<T>(path: &Path, how: How, parse: impl Fn(&[u8]) -> Parsed<T>) -> Fou
     }
 }
 
+/// Reads one file as it is, not the copy before it, and moves nothing. None
+/// when it is not there; an error when the system does not let it be read: it
+/// can be whole.
+pub fn peek<T>(path: &Path, parse: impl Fn(&[u8]) -> Parsed<T>) -> io::Result<Option<Parsed<T>>> {
+    match std::fs::read(real(path)) {
+        Ok(bytes) if bytes.trim_ascii().is_empty() => Ok(Some(Parsed::Bad)),
+        Ok(bytes) => Ok(Some(parse(&bytes))),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// Writes a file: a cut at any moment leaves the old one or the new one,
 /// whole. The same bytes are not written again, or a second save would push
 /// the copy before out. `good` says whether the file there may become that
@@ -224,6 +236,12 @@ pub fn set_aside(path: &Path) -> io::Result<PathBuf> {
         let _ = std::fs::remove_file(old);
     }
     Ok(aside)
+}
+
+/// The last file set aside in this place, if there was any: it is then not the
+/// first time one is written there.
+pub fn last_aside(path: &Path) -> Option<PathBuf> {
+    aside_of(&real(path)).pop().map(|(_, aside)| aside)
 }
 
 /// The files set aside in the place of `file`, and when, the oldest first.
