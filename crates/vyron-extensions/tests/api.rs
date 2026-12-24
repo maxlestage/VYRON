@@ -3,6 +3,7 @@
 //! install and at load; and the guide that tells it, held to the code.
 
 use std::path::{Path, PathBuf};
+use vyron_extensions::api::{MODULE, RYTHME};
 use vyron_extensions::sandbox::{MEMORY, MOST_BYTES, MOST_LOGS, TIME};
 use vyron_extensions::{
     API, Api, InstallError, Library, Manifest, Package, RunError, Sandbox, catalog,
@@ -46,8 +47,10 @@ fn the_sdk_writes_for_the_interface_vyron_offers() {
             major: vyron_extension::API_MAJOR,
             minor: vyron_extension::API_MINOR,
         },
-        API
+        MODULE
     );
+    // What it writes runs here: a later version only adds.
+    assert!(MODULE.runs_on(API));
 }
 
 #[test]
@@ -55,16 +58,23 @@ fn the_extensions_that_come_with_vyron_say_it_on_both_sides() {
     let sandbox = Sandbox::new();
     for package in catalog(&sandbox) {
         let package = package.unwrap();
+        // A program in Rythme says it in its manifest alone.
+        if package.manifest.is_rythme() {
+            assert_eq!(package.manifest.api, RYTHME, "{}", package.manifest.id);
+            continue;
+        }
         let module = sandbox.compile(&package.wasm).unwrap();
         assert!(
             module.get_export("vyron_api").is_some(),
             "{}: rebuild it with scripts/build-extensions.sh",
             package.manifest.id
         );
-        assert_eq!(sandbox.api(&module), Ok(API), "{}", package.manifest.id);
-        assert_eq!(package.manifest.api, API, "{}", package.manifest.id);
+        assert_eq!(sandbox.api(&module), Ok(MODULE), "{}", package.manifest.id);
+        assert_eq!(package.manifest.api, MODULE, "{}", package.manifest.id);
         assert!(
-            package.manifest_text.contains(&format!("api = \"{API}\"")),
+            package
+                .manifest_text
+                .contains(&format!("api = \"{MODULE}\"")),
             "{}: its extension.toml says it",
             package.manifest.id
         );
@@ -156,7 +166,7 @@ fn what_is_installed_is_checked_again_at_load() {
     let mut library = Library::open(&dir);
     let p = Package::new(
         &sandbox,
-        &manifest(Some("1.0")),
+        &manifest(Some(&API.to_string())),
         module(Some(API.packed())),
         None,
     )
@@ -222,6 +232,8 @@ fn the_guide_tells_the_interface_as_the_code_has_it() {
             )
         };
         says(&format!("api = \"{API}\""));
+        // The Rust example is of the version its SDK writes.
+        says(&format!("api = \"{MODULE}\""));
         says(&format!("API {API}"));
         for name in [
             "memory",

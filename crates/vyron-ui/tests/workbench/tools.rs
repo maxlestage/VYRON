@@ -34,11 +34,11 @@ fn extensions_install_with_their_permissions_and_run_from_the_palette() {
     h.get_all_by_label("Install").next().unwrap().click();
     h.run();
     h.get_by_label("Install “Case”?");
-    // In the question and in the catalog.
+    // In the question, and for three extensions of the catalog.
     assert_eq!(
         h.get_all_by_label_contains("Change the text of the editor")
             .count(),
-        3
+        4
     );
     h.get_by_label("Allow and install").click();
     h.run();
@@ -4112,6 +4112,62 @@ fn what_an_extension_logs_shows_in_its_card_even_when_it_fails() {
 }
 
 #[test]
+fn an_extension_in_rythme_is_installed_run_and_refused_with_its_line() {
+    let config = temp("extensions-rythme");
+    let paths = Paths::under(&config, &config);
+    // The one of the catalog, with a mistake in its program.
+    let wrong = temp("extension-wrong");
+    let lists = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/lists");
+    std::fs::copy(lists.join("extension.toml"), wrong.join("extension.toml")).unwrap();
+    std::fs::write(
+        wrong.join("main.ry"),
+        "fn run(cx) =\n  cx.command + nowhere\n",
+    )
+    .unwrap();
+    let mut h = harness(
+        Options {
+            paths: Some(paths.clone()),
+            ..Options::default()
+        },
+        vec![Some(wrong), Some(lists)],
+    );
+    h.state_mut().run(CommandId::ShowExtensions);
+    h.step();
+    settle(&mut h);
+
+    // In the language of the interface, whole.
+    h.state_mut()
+        .change_settings(|s| s.appearance.locale = Some(Locale::Fr));
+    h.state_mut().run(CommandId::InstallExtension);
+    settle(&mut h);
+    let said = h.state().message().unwrap().text.clone();
+    assert!(said.contains("main.ry:2:16: nom inconnu"), "{said}");
+    h.state_mut()
+        .change_settings(|s| s.appearance.locale = Some(Locale::En));
+    h.run();
+    h.get_by_label("INSTALLED · 0");
+
+    h.state_mut().run(CommandId::InstallExtension);
+    settle(&mut h);
+    h.get_by_label("Install “Lists”?");
+    h.get_by_label("Allow and install").click();
+    h.run();
+    h.get_by_label("INSTALLED · 1");
+    assert!(paths.extensions.join("vyron.lists/main.ry").is_file());
+
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Paste("red\nblue\n".into()));
+    h.run();
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.select(0, 9);
+    palette_run(&mut h, "lines to a list for sql");
+    wait_for_extension(&mut h, |wb| {
+        wb.active_document().unwrap().buffer.text() == "'red', 'blue'\n"
+    });
+}
+
+#[test]
 fn an_extension_of_the_catalog_online_is_read_on_a_click_checked_and_installed() {
     let config = temp("extensions-online");
     let paths = Paths::under(&config, &config);
@@ -4146,8 +4202,10 @@ fn an_extension_of_the_catalog_online_is_read_on_a_click_checked_and_installed()
     // What comes with VYRON is offered in its catalog, not twice: what is
     // only online is offered here.
     h.get_by_label("Lorem ipsum");
-    // The three that come with VYRON, and this one.
+    // The three modules that come with VYRON, and this one; the fourth
+    // there is written in Rythme, for the version that added it.
     assert_eq!(h.get_all_by_label("1.0.0 · API 1.0").count(), 4);
+    assert_eq!(h.get_all_by_label("1.0.0 · API 1.1").count(), 1);
     h.get_by_label_contains("Writes placeholder text at the caret");
 
     // The catalog that comes with VYRON first, then the one online.

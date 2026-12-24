@@ -3411,7 +3411,7 @@ ext_online_none = "Nada más en línea por ahora."
 ext_online_downloading = "Descargando y comprobando…"
 ext_online_update_vyron = "Hecha para la API de extensiones {}: actualiza VYRON para instalarla."
 ext_online_too_old = "Hecha para la API de extensiones {}, que este VYRON ya no ejecuta."
-ext_sdk = "Escribe la tuya: un módulo WebAssembly y su extension.toml, con el SDK Rust de VYRON (vyron-extension-sdk)."
+ext_sdk = "Escribe la tuya: su extension.toml, con un main.ry en Rythme, o un módulo WebAssembly hecho con el SDK Rust de VYRON (vyron-extension-sdk)."
 ext_no_place = "Las extensiones necesitan una carpeta de datos, que no existe en este sistema."
 ext_permissions = [
     "Leer el texto del editor",

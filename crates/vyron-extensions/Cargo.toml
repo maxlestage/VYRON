@@ -16,6 +16,7 @@ serde_json.workspace = true
 toml.workspace = true
 wasmtime = { version = "52.0.1", default-features = false, features = ["cranelift", "runtime", "std"] }
 semver = "1.0.28"
+flate2.workspace = true
 sha2.workspace = true
 ureq.workspace = true
 vyron-update.workspace = true

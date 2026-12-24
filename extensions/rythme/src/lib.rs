@@ -1,0 +1,309 @@
+//! What runs an extension written in Rythme: the interpreter of the language,
+//! as the one module VYRON keeps for all of them. It is sent the program with
+//! the command, and is no extension by itself.
+//!
+//! A program has a function `run(cx)`. `cx` has the texts `command`,
+//! `language`, `locale`, `selection`, `text` and `path`, empty when there is
+//! none, and `cx.file(path)`, a file of the project in a Result. It gives a
+//! text, put in place of the selection; or a record with `replace`, `notify`
+//! or both; or `()` for nothing. Each may be in `Ok` or `Some`, and `None` is
+//! nothing; `Err(message)` tells the person why not.
+//!
+//! Sent without a command, the program is only checked: it is read, and must
+//! have its `run`.
+
+use rythme::builtins::{Builtin, BuiltinFn, Category};
+use rythme::diagnostic::{Diagnostic, keep_shown, take_kept};
+use rythme::driver::Driver;
+use rythme::interp::{Interp, Mode, Wrap};
+use rythme::lang::{self, Lang};
+use rythme::symbol::Sym;
+use rythme::value::{Record, Value};
+use std::cell::{Cell, RefCell};
+use std::path::Path;
+use std::rc::Rc;
+
+// The SDK by its file, not as a dependency: with one outside this workspace,
+// the module changes with the folder it is built in, and could not be checked.
+#[allow(dead_code)]
+#[path = "../../../crates/vyron-extension-sdk/src/lib.rs"]
+mod sdk;
+// Used here, and named by its code as things of the root of the crate.
+use sdk::{__alloc, __take};
+
+/// The calls a program may nest, before the stack of the sandbox ends: a
+/// message then says where.
+const DEPTH: usize = 600;
+
+thread_local! {
+    /// The language of the person: its place in the texts of [`said`].
+    static LOCALE: Cell<usize> = const { Cell::new(0) };
+    /// The name of the file of the program, for what is told of it.
+    static PROGRAM: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+fn program() -> String {
+    PROGRAM.with_borrow(String::clone)
+}
+
+/// A text in the language of the person: English, French or Spanish.
+fn said(texts: [&'static str; 3]) -> &'static str {
+    texts[LOCALE.get()]
+}
+
+/// `cx.file(path)`.
+const READ: BuiltinFn = |it, args, _| {
+    let read = match &args[0] {
+        Value::Text(path) => sdk::read_file(path.as_str()),
+        _ => Err(sdk::ReadError::NotFound),
+    };
+    Ok(match read {
+        Ok(text) => it.ok(Value::text(&text)),
+        Err(why) => it.err(Value::text(said(match why {
+            sdk::ReadError::Refused => [
+                "the extension has no permission project.read",
+                "l'extension n'a pas la permission project.read",
+                "la extensión no tiene el permiso project.read",
+            ],
+            sdk::ReadError::NotFound => [
+                "no such file in the project",
+                "ce fichier n'est pas dans le projet",
+                "ese archivo no está en el proyecto",
+            ],
+            sdk::ReadError::TooBig => [
+                "the file is too large",
+                "le fichier est trop gros",
+                "el archivo es demasiado grande",
+            ],
+        }))),
+    })
+};
+
+static READ_FILE: Builtin = Builtin {
+    name: "file",
+    sig: "file(path)",
+    min: 1,
+    max: 1,
+    cat: Category::Files,
+    en: "",
+    fr: "",
+    example: "",
+    func: READ,
+};
+
+/// What the language does on a computer or in a web page, and that an
+/// extension does not have: each answers that it is not here.
+macro_rules! not_here {
+    ($($name:ident)*) => {
+        [$(Builtin {
+            name: stringify!($name),
+            sig: stringify!($name),
+            min: 0,
+            max: usize::MAX,
+            cat: Category::Files,
+            en: "",
+            fr: "",
+            example: "",
+            func: |it, _, _| Ok(it.err(Value::text(&not_available(stringify!($name))))),
+        }),*]
+    };
+}
+
+static NOT_HERE: [Builtin; 17] = not_here!(
+    read_file read write_file append_file list_folder create_folder delete_file
+    file_info save_png input_lines read_key read_key_timeout http_get http_post serve
+    play app
+);
+
+/// The time does not pass here: it would wait until it is stopped.
+static SLEEP: Builtin = Builtin {
+    name: "sleep",
+    sig: "sleep(seconds)",
+    min: 1,
+    max: 1,
+    cat: Category::Dates,
+    en: "",
+    fr: "",
+    example: "",
+    func: |_, _, span| {
+        let why = said([
+            "`sleep` is not available in an extension: it has no clock",
+            "`sleep` n'est pas disponible dans une extension : elle n'a pas d'horloge",
+            "`sleep` no está disponible en una extensión: no tiene reloj",
+        ]);
+        Err(Diagnostic::error("E021", why.to_owned()).at(span).boxed())
+    },
+};
+
+fn not_available(name: &str) -> String {
+    let why = said([
+        "is not available in an extension: it has no network, no window, no keyboard, and no file but those `cx.file(path)` reads",
+        "n'est pas disponible dans une extension : elle n'a ni réseau, ni fenêtre, ni clavier, ni fichier autre que ceux que lit `cx.file(path)`",
+        "no está disponible en una extensión: no tiene red, ni ventana, ni teclado, ni más archivos que los que lee `cx.file(path)`",
+    ]);
+    format!("`{name}` {why}")
+}
+
+/// An error on one line, with its place, for the person; all of it, with the
+/// code it is about, goes to the log.
+fn told(error: &Diagnostic) -> String {
+    error.render(false).lines().for_each(sdk::log);
+    let place = error.span.map(rythme::source::location);
+    format!("{}: {}", place.unwrap_or_else(program), error.message)
+}
+
+/// The errors kept since the program was read, or run.
+fn first_kept() -> String {
+    let told: Vec<String> = take_kept().iter().map(told).collect();
+    told.into_iter().next().unwrap_or_else(program)
+}
+
+/// What the program answers to a command, as a record of the reply VYRON
+/// reads, or why it has none.
+fn answer(driver: &mut Driver, asked: &[(String, sdk::Value)]) -> Result<Record, String> {
+    let text = |key: &str| {
+        let value = asked.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        match value {
+            Some(sdk::Value::String(text)) => text.as_str(),
+            _ => "",
+        }
+    };
+    PROGRAM.set(text("main").to_owned());
+    // Before it is read: it may give these names to functions of its own.
+    for builtin in NOT_HERE.iter().chain([&SLEEP]) {
+        let globals = &mut driver.interp.globals;
+        globals.insert(Sym::new(builtin.name), Value::Builtin(builtin));
+    }
+    let module = driver
+        .load_source(&program(), text("program"), None, Path::new("."))
+        .ok_or_else(first_kept)?;
+    driver
+        .execute(&module, Mode::Run)
+        .map_err(|_| first_kept())?;
+    let name = driver.interp.stored(Sym::new("run"));
+    let Some(run) = driver.interp.globals.get(&name).cloned() else {
+        let why = said([
+            "it has no function run(cx)",
+            "il n'a pas de fonction run(cx)",
+            "no tiene ninguna función run(cx)",
+        ]);
+        return Err(format!("{}: {why}", program()));
+    };
+    if text("command").is_empty() {
+        return Ok(Record::new());
+    }
+    let mut cx = Record::new();
+    for key in ["command", "language", "locale", "selection", "text", "path"] {
+        cx.set(key.into(), Value::text(text(key)));
+    }
+    // Not `read`: the language has a function of that name.
+    cx.set("file".into(), Value::Builtin(&READ_FILE));
+    let given = driver
+        .interp
+        .call(run, vec![Value::Record(Rc::new(cx))], Default::default())
+        .map_err(|e| told(&e))?;
+    reply(&driver.interp, &given)
+}
+
+/// The reply that what `run` gave stands for.
+fn reply(it: &Interp, given: &Value) -> Result<Record, String> {
+    let mut reply = Record::new();
+    match (it.wrap(given), given) {
+        (Wrap::Err, _) => return Err(Interp::payload(given).display()),
+        (Wrap::Ok | Wrap::Some, _) => return self::reply(it, &Interp::payload(given)),
+        (Wrap::None, _) | (_, Value::Unit) => {}
+        (_, Value::Text(_)) => reply.set("replace_selection".into(), given.clone()),
+        (_, Value::Record(fields)) => {
+            for (name, value) in fields.iter() {
+                let key = match &**name {
+                    "replace" => "replace_selection",
+                    "notify" => "notify",
+                    _ => return Err(not_a_reply(&format!("{{{name}}}"))),
+                };
+                if let Some(text) = field(it, name, value)? {
+                    reply.set(key.into(), text);
+                }
+            }
+        }
+        _ => return Err(not_a_reply(&given.type_name())),
+    }
+    Ok(reply)
+}
+
+/// The text of a field of the reply, none for nothing. Only a text is one:
+/// another value would be written as code in the document of the person.
+fn field(it: &Interp, name: &str, value: &Value) -> Result<Option<Value>, String> {
+    match (it.wrap(value), value) {
+        (Wrap::Err, _) => Err(Interp::payload(value).display()),
+        (Wrap::Ok | Wrap::Some, _) => field(it, name, &Interp::payload(value)),
+        (Wrap::None, _) | (_, Value::Unit) => Ok(None),
+        (_, Value::Text(_)) => Ok(Some(value.clone())),
+        _ => Err(not_a_reply(&format!("{{{name}: {}}}", value.type_name()))),
+    }
+}
+
+/// `run` gave something VYRON can do nothing with.
+fn not_a_reply(what: &str) -> String {
+    let why = said([
+        "run(cx) gives a text, {replace notify} or (), not",
+        "run(cx) donne un texte, {replace notify} ou (), pas",
+        "run(cx) da un texto, {replace notify} o (), no",
+    ]);
+    format!("{}: {why} {what}", program())
+}
+
+/// Room for what VYRON sends.
+#[unsafe(no_mangle)]
+pub extern "C" fn vyron_alloc(len: u32) -> u32 {
+    __alloc(len)
+}
+
+/// Runs a command of the program it is sent.
+#[unsafe(no_mangle)]
+pub extern "C" fn vyron_run(ptr: u32, len: u32) -> u64 {
+    let input = __take((u64::from(ptr) << 32) | u64::from(len));
+    let asked = std::str::from_utf8(&input)
+        .ok()
+        .and_then(sdk::parse_object)
+        .unwrap_or_default();
+    let locale = asked.iter().find_map(|(key, value)| match value {
+        sdk::Value::String(code) if key == "locale" => Some(code.as_str()),
+        _ => None,
+    });
+    let locale = locale.unwrap_or_default();
+    LOCALE.set(
+        ["en", "fr", "es"]
+            .iter()
+            .position(|l| *l == locale)
+            .unwrap_or(0),
+    );
+    lang::set(lang::parse(locale).unwrap_or(Lang::En));
+    rythme::interp::set_max_depth(DEPTH);
+    rythme::interp::set_stack_budget(12 << 20);
+    // What the program prints is its log, like what goes wrong in it.
+    rythme::io::set_sink(Box::new(|text, _| text.lines().for_each(sdk::log)));
+    keep_shown();
+    let mut driver = Driver::new();
+    driver.hide_warnings = true;
+    // Before the program, which may give this name to something else.
+    let to_json = driver.interp.globals.get(&Sym::new("to_json")).cloned();
+    let reply = answer(&mut driver, &asked).unwrap_or_else(|why| {
+        let mut reply = Record::new();
+        reply.set("error".into(), Value::text(&why));
+        reply
+    });
+    if reply.is_empty() {
+        return 0;
+    }
+    let json = to_json.and_then(|write| {
+        let reply = vec![Value::Record(Rc::new(reply))];
+        driver.interp.call(write, reply, Default::default()).ok()
+    });
+    let Some(Value::Text(json)) = json else {
+        return 0;
+    };
+    let out = json.as_bytes().to_vec().into_boxed_slice();
+    let len = out.len() as u64;
+    let at = Box::leak(out).as_ptr() as usize as u64;
+    (at << 32) | len
+}

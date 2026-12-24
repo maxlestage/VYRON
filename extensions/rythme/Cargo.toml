@@ -1,0 +1,17 @@
+[package]
+name = "vyron-rythme"
+description = "The interpreter of Rythme that runs the extensions written in this language, as one WebAssembly module VYRON keeps."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish.workspace = true
+
+# Tried in the sandbox it is made for: crates/vyron-extensions/tests/rythme.rs.
+[lib]
+crate-type = ["cdylib"]
+test = false
+
+# Rythme 4.0.0, of a commit given: the module is the same everywhere. Without
+# its windows, and with only the languages it was written in.
+[dependencies]
+rythme = { git = "https://github.com/maxlestage/Rythme", rev = "39c1a9b54bdc3d6a862afbaf92268ad179d3bcdf", default-features = false, features = ["runtime-catalogs"] }

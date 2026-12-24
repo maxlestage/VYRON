@@ -64,7 +64,15 @@ fn the_catalog_installs_and_runs() {
     let sandbox = Sandbox::new();
     let packages: Vec<Package> = catalog(&sandbox).into_iter().map(Result::unwrap).collect();
     let ids: Vec<&str> = packages.iter().map(|p| p.manifest.id.as_str()).collect();
-    assert_eq!(ids, ["vyron.case", "vyron.encode", "vyron.text-stats"]);
+    assert_eq!(
+        ids,
+        [
+            "vyron.case",
+            "vyron.encode",
+            "vyron.lists",
+            "vyron.text-stats"
+        ]
+    );
 
     let dir = folder("catalog");
     let mut library = Library::open(&dir);
@@ -79,7 +87,10 @@ fn the_catalog_installs_and_runs() {
         .iter()
         .map(|e| e.manifest.name.as_str())
         .collect();
-    assert_eq!(names, ["Case", "Encode and decode", "Text statistics"]);
+    assert_eq!(
+        names,
+        ["Case", "Encode and decode", "Lists", "Text statistics"]
+    );
     assert!(library.broken.is_empty());
 
     let case = library.get("vyron.case").unwrap().runner(&library.sandbox);

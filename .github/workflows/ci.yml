@@ -1,7 +1,8 @@
 name: CI
 
 # Checks and tests the site (written in Rythme with Facile), tries its static
-# export, and tests the scripts in Python; checks, lints and tests the VYRON
+# export, tests the scripts in Python and the extensions in Rythme, and checks
+# the shell of the scripts and of the workflows; checks, lints and tests the VYRON
 # software (Rust) and the extensions that come with it (built again to
 # WebAssembly, the same bytes as those committed), and tests the software on
 # Windows too; then merges the branch into master by itself: nothing to do from
@@ -50,6 +51,23 @@ jobs:
       # The other scripts are of the shell; these need no package.
       - name: The scripts in Python compile without a warning, and pass their tests
         run: python3 -B -W error -m unittest discover -s scripts/tests
+      # Each of a version given, checked by its SHA-256.
+      - name: ShellCheck 0.12.0 and actionlint 1.7.12
+        run: |
+          mkdir "$RUNNER_TEMP/lint"
+          curl -fsSL -o "$RUNNER_TEMP/shellcheck.tar.gz" https://github.com/koalaman/shellcheck/releases/download/v0.12.0/shellcheck-v0.12.0.linux.x86_64.tar.gz
+          curl -fsSL -o "$RUNNER_TEMP/actionlint.tar.gz" https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "11b3672390576d2dc9d7172d52d51a90f917100b07e0f840a1a96bcc6bc9294e  $RUNNER_TEMP/shellcheck.tar.gz" | sha256sum -c -
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/shellcheck.tar.gz" -C "$RUNNER_TEMP/lint" --strip-components=1 shellcheck-v0.12.0/shellcheck
+          tar xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP/lint" actionlint
+          echo "$RUNNER_TEMP/lint" >> "$GITHUB_PATH"
+      # SC2016 is left out: a `$` or a backquote between single quotes is there
+      # on purpose, for perl or for Markdown.
+      - name: Nothing is found in the scripts of the shell
+        run: shellcheck -e SC2016 scripts/*.sh
+      - name: Nor in the workflows and the scripts they hold
+        run: actionlint
       - name: Rythme and Facile, ready-made programs (no Rust needed)
         run: |
           curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh
@@ -60,6 +78,13 @@ jobs:
         run: facile check site
       - name: The tests pass
         run: facile test site
+      - name: The extensions written in Rythme pass their checks and tests
+        run: |
+          for f in extensions/*/main.ry; do
+            rythme check "$f"
+            rythme fmt --check "$f"
+            rythme test "$f"
+          done
       - name: The static export works
         run: |
           scripts/export-pages.sh dist
@@ -343,9 +368,9 @@ jobs:
         run: |
           VYRON_COMMIT_DATE=$(git log -1 --format=%cs)
           export VYRON_COMMIT_DATE
-          targets="--target ${{ matrix.target }}"
-          if [ -n "${{ matrix.target2 }}" ]; then targets="$targets --target ${{ matrix.target2 }}"; fi
-          cargo build --release --locked -p vyron-app $targets
+          targets=(--target "${{ matrix.target }}")
+          if [ -n "${{ matrix.target2 }}" ]; then targets+=(--target "${{ matrix.target2 }}"); fi
+          cargo build --release --locked -p vyron-app "${targets[@]}"
       # A program of a rehearsal of a release trusts a trial key: none leaves
       # this job.
       - name: Every program built is for people
@@ -395,9 +420,11 @@ jobs:
             APPIMAGETOOL="$RUNNER_TEMP/appimagetool" APPIMAGE_RUNTIME="$RUNNER_TEMP/appimage-runtime" \
               scripts/installers.sh linux \
               "target/${{ matrix.target }}/release/vyron" "$(uname -m)" installers
-            echo "deb=$(ls installers/*.deb)" >> "$GITHUB_OUTPUT"
-            echo "rpm=$(ls installers/*.rpm)" >> "$GITHUB_OUTPUT"
-            echo "appimage=$(ls installers/*.AppImage)" >> "$GITHUB_OUTPUT"
+            {
+              echo "deb=$(ls installers/*.deb)"
+              echo "rpm=$(ls installers/*.rpm)"
+              echo "appimage=$(ls installers/*.AppImage)"
+            } >> "$GITHUB_OUTPUT"
           fi
       # Each installer is opened as a person would, and the program in it runs.
       - name: The installers work

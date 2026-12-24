@@ -35,7 +35,8 @@ impl Workbench {
             self.say(Level::Warn, t.ext_no_place.to_owned());
             return;
         };
-        let sandbox = library.sandbox.clone();
+        let locale = code(self.config.settings.locale());
+        let sandbox = library.sandbox.clone().speaking(locale);
         let Some(folder) = self.dialogs.open_folder(None) else {
             return;
         };
@@ -89,7 +90,8 @@ impl Workbench {
         let Some(library) = &self.app.extensions.library else {
             return;
         };
-        let sandbox = library.sandbox.clone();
+        let locale = code(self.config.settings.locale());
+        let sandbox = library.sandbox.clone().speaking(locale);
         let url = self.app.extensions.online_url.clone();
         let id = entry.id.clone();
         let job = Job::start(

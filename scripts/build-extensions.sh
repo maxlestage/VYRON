@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the extensions that come with VYRON to WebAssembly, each as
-# `extension.wasm` beside its `extension.toml`.
+# `extension.wasm` beside its `extension.toml`; and what runs those written
+# in Rythme, which have nothing to build: `rythme/rythme.wasm.gz`.
 #
 #   scripts/build-extensions.sh          # builds them
 #   scripts/build-extensions.sh --check  # fails if one differs from its build
@@ -24,7 +25,8 @@ RUSTFLAGS="--remap-path-prefix=$root=/vyron --remap-path-prefix=${CARGO_HOME:-$H
 
 status=0
 for dir in "$root"/extensions/*/; do
-  [[ -f "$dir/extension.toml" ]] || continue
+  # A program in Rythme is run as it is written.
+  [[ -f "$dir/extension.toml" && -f "$dir/Cargo.toml" ]] || continue
   name="$(basename "$dir")"
   built="$target/wasm32-unknown-unknown/release/vyron_ext_${name//-/_}.wasm"
   if $check; then
@@ -39,4 +41,18 @@ for dir in "$root"/extensions/*/; do
     echo "extensions/$name/extension.wasm: $(wc -c <"$dir/extension.wasm") bytes"
   fi
 done
+
+# It is in VYRON, so it is kept small. What is compared is what is in it: not
+# every gzip writes the same bytes.
+built="$target/wasm32-unknown-unknown/release/vyron_rythme.wasm"
+kept="$root/extensions/rythme/rythme.wasm.gz"
+if $check; then
+  if ! gzip -dc "$kept" | cmp -s "$built" -; then
+    echo "extensions/rythme/rythme.wasm.gz is not its build: run scripts/build-extensions.sh" >&2
+    status=1
+  fi
+else
+  gzip -9nc "$built" >"$kept"
+  echo "extensions/rythme/rythme.wasm.gz: $(wc -c <"$kept") bytes, $(wc -c <"$built") once open"
+fi
 exit $status

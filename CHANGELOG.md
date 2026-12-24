@@ -11,6 +11,7 @@ Première version publiée de VYRON, un éditeur de code pour Linux, Windows et 
 - **Lancer et déboguer** : Rust, C, C++, Python, Go et Rythme. En Rust, en Rythme, en Go et en Python, un clic au bout de la ligne lance le programme ou un test.
 - **Git** : l'historique, le rebase, les conflits ; un projet en ligne s'ouvre, et vos changements s'y publient, sans le cloner.
 - **Un très gros projet en ligne** peut s'ouvrir sans tout télécharger : vous choisissez ses dossiers, et vous voyez ce qui est resté en ligne. Pas encore essayé sur les vrais sites.
+- **Des extensions**, chacune avec les seules permissions que vous accordez. Vous pouvez en écrire une dans un seul fichier, en Rythme.
 - **L'IA de votre choix**, locale ou en ligne : VYRON cache les secrets qu'il reconnaît dans ce qu'il envoie à un modèle ; son agent liste chaque fichier qu'il modifie ou efface, à garder ou à annuler, et vous les retrouvez pendant 30 jours.
 - **Rien de ce que contient un dossier ne s'exécute** tant que vous ne l'avez pas approuvé. La seule exception : ce que vous tapez vous-même dans le terminal s'exécute.
 
@@ -37,6 +38,7 @@ The first released version of VYRON, a code editor for Linux, Windows and macOS.
 - **Run and debug**: Rust, C, C++, Python, Go and Rythme. In Rust, Rythme, Go and Python, a click at the end of the line runs the program or a test.
 - **Git**: history, rebase, conflicts; an online project opens, and your changes are published to it, without cloning it.
 - **A very large online project** can open without downloading everything: you choose its folders, and you see what stayed online. Not tried yet on the real sites.
+- **Extensions**, each with only the permissions you grant. You can write one in a single file, in Rythme.
 - **The AI of your choice**, local or online: VYRON hides the secrets it recognizes in what it sends to a model; its agent lists each file it changes or deletes, for you to keep or undo, and you can find them again for 30 days.
 - **Nothing a folder holds runs** until you trust it. The only exception: what you type yourself in the terminal runs.
 
@@ -63,6 +65,7 @@ La primera versión publicada de VYRON, un editor de código para Linux, Windows
 - **Ejecutar y depurar**: Rust, C, C++, Python, Go y Rythme. En Rust, en Rythme, en Go y en Python, un clic al final de la línea ejecuta el programa o un test.
 - **Git**: el historial, el rebase, los conflictos; un proyecto en línea se abre, y tus cambios se publican en él, sin clonarlo.
 - **Un proyecto en línea muy grande** puede abrirse sin descargarlo todo: eliges sus carpetas y ves lo que se ha quedado en línea. Aún sin probar en los sitios reales.
+- **Extensiones**, cada una solo con los permisos que concedes. Puedes escribir una en un solo archivo, en Rythme.
 - **La IA que elijas**, local o en línea: VYRON oculta los secretos que reconoce en lo que envía a un modelo; su agente enumera cada archivo que cambia o elimina, para que lo conserves o lo deshagas, y puedes recuperarlos durante 30 días.
 - **Nada de lo que contiene una carpeta se ejecuta** hasta que la apruebes. La única excepción: lo que tú escribes en la terminal se ejecuta.
 

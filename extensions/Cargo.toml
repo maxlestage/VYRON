@@ -6,7 +6,7 @@
 # `extension.toml`: a folder VYRON installs as it is.
 [workspace]
 resolver = "3"
-members = ["case", "stats", "encode", "lorem"]
+members = ["case", "stats", "encode", "lorem", "rythme"]
 
 [workspace.package]
 version = "1.0.0"

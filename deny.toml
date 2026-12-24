@@ -50,8 +50,11 @@ deny = [
     { crate = "ring", reason = "aws-lc-rs is the one engine of cryptography; see vendor/webpki" },
 ]
 
-# Only crates.io: no git dependency, no other registry.
+# Only crates.io, no other registry. One git dependency, for the extensions
+# that come with VYRON (extensions/Cargo.toml gives its commit): Rythme is not
+# on crates.io. The application itself has none.
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = ["https://github.com/maxlestage/Rythme"]

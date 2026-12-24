@@ -1,0 +1,134 @@
+# Lines into a list for code, JSON or SQL, and a list back into lines.
+#
+#   rythme test extensions/lists/main.ry
+
+## The items of some lines: each without the spaces around it, the empty ones left out.
+fn items(text) = lines(text) |> map(trim) |> filter(fn(line) = line != "")
+
+## Writes an item the way a command wants it.
+fn quoted(item command) = match command
+  "double" -> to_json(item)
+  "single" -> "'" + replace(item "'" "''") + "'"
+  _ -> item
+end
+
+# A text between single quotes, one of its own written twice as in SQL, or after a `\` as in code.
+in_sql = "'(?:[^']|'')*'"
+in_code = "'(?:[^'\\\\]|\\\\.)*'"
+
+## What an item of a list says, without its quotes when they are around all of it.
+fn unquoted(item)
+  inside = fn() = slice(item 1 -1)
+  if starts_with(item "\"") and matches(item "\"(?:[^\"\\\\]|\\\\.)*\"") then return unwrap_or(parse_json(item) inside())
+  if not starts_with(item "'") then return item
+  if matches(item in_sql) then return replace(inside() "''" "'")
+  if matches(item in_code) then replace(inside() "\\'" "'") else item
+end
+
+## How many brackets are open after a piece of a list.
+fn opened(before piece) = match piece
+  "(" | "[" | "\{" -> before + 1
+  ")" | "]" | "\}" -> before - 1
+  _ -> before
+end
+
+## The items of a list as they are written, with its brackets or without. A comma between quotes or in brackets of an item is not one that separates.
+fn written(text single)
+  pieces = find_all(text "[,()\\[\\]\{\}]|\\w(?:[^,()\\[\\]\{\}\"']*\\w)?[\"']?|\"(?:[^\"\\\\]|\\\\.)*\"|{single}|[\"']|[^,()\\[\\]\{\}\"'\\w]+")
+  depths = scan(pieces 0 opened)
+  # Brackets that are not in pairs are only characters.
+  paired = unwrap_or(last(depths) 0) == 0 and all(depths fn(depth) = depth >= 0)
+  around_all = paired and len(pieces) > 1 and index_of(depths 0) == Some(len(depths) - 1)
+  level = if around_all then 1 else 0
+  if around_all then
+    pieces = slice(pieces 1 -1)
+    depths = slice(depths 1 -1)
+  end
+  zip(pieces depths)
+    |> map(fn([piece depth]) = if piece == "," and (depth == level or not paired) then "\u{1f}" else piece)
+    |> join("")
+    |> split("\u{1f}")
+    |> map(trim)
+    |> filter(fn(item) = item != "")
+end
+
+## The items of a list, read as SQL; or as code, when that is what its quotes are for.
+fn read_list(text)
+  list = replace_all(trim(text) "[,;\\s]+$" "")
+  read = fn(items) = all(items fn(item) = not starts_with(item "'") or unquoted(item) != item)
+  as_sql = written(list in_sql)
+  if contains(list "\\'") and not read(as_sql) then
+    as_code = written(list in_code)
+    if read(as_code) then return map(as_code unquoted)
+  end
+  map(as_sql unquoted)
+end
+
+## The spaces a text starts with, and its last line break: what is around the lines stays.
+fn around(text new)
+  before = unwrap_or(find_first(text "^[ \\t]+") "")
+  after = if ends_with(text "\n") then "\n" else ""
+  before + new + after
+end
+
+fn nothing(locale) = match locale
+  "fr" -> "Sélectionnez d'abord les lignes, ou la liste."
+  "es" -> "Selecciona primero las líneas o la lista."
+  _ -> "Select the lines first, or the list."
+end
+
+## What VYRON calls: the command, and the text it is run on.
+fn run(cx)
+  if trim(cx.selection) == "" then return {notify: nothing(cx.locale)}
+  if cx.command == "lines" then
+    around(cx.selection join(read_list(cx.selection) "\n"))
+  else
+    around(cx.selection items(cx.selection) |> map(fn(item) = quoted(item cx.command)) |> join(", "))
+  end
+end
+
+fn asked(command selection) = run({command: command selection: selection locale: "en"})
+
+test "lines become a list, the empty ones left out" = assert_eq(asked("double" "red\n\n  green \nblue") "\"red\", \"green\", \"blue\"")
+
+test "each quote is written as its list wants it"
+  assert_eq(asked("single" "Nora's\ncafé") "'Nora''s', 'café'")
+  assert_eq(asked("double" "say \"hi\"\na\\b") "\"say \\\"hi\\\"\", \"a\\\\b\"")
+  assert_eq(asked("bare" "12\n15\n") "12, 15\n")
+end
+
+test "the spaces before the first line stay" = assert_eq(asked("bare" "    a\n    b\n") "    a, b\n")
+
+test "a list becomes lines, whatever its brackets"
+  assert_eq(asked("lines" "[\"a, b\", 'c''d', 3]") "a, b\nc'd\n3")
+  assert_eq(asked("lines" "(1, 2,\n 3);") "1\n2\n3")
+  assert_eq(asked("lines" "x y, z") "x y\nz")
+end
+
+test "only the brackets around the whole list are taken away"
+  assert_eq(asked("lines" "    [\"a\", (b), \"c\"],\n") "    a\n(b)\nc\n")
+  assert_eq(asked("lines" "a, (b)") "a\n(b)")
+  assert_eq(asked("lines" "(a), (b)") "(a)\n(b)")
+  assert_eq(asked("lines" "[f(a, b), [1, 2],];") "f(a, b)\n[1, 2]")
+  # Not in pairs, they are characters like any other.
+  assert_eq(asked("lines" "a), (b, c") "a)\n(b\nc")
+end
+
+test "a quote stays when it is not around the item"
+  assert_eq(asked("lines" "['it\\'s, or', 'b']") "it's, or\nb")
+  assert_eq(asked("lines" "it's, dogs', 5\" pipe, 6\"") "it's\ndogs'\n5\" pipe\n6\"")
+  assert_eq(asked("lines" "\{\"a\": \"b, c\", d as 'e, f'\}") "\"a\": \"b, c\"\nd as 'e, f'")
+  assert_eq(asked("lines" "\"a\": 1, 'b' + 'c'") "\"a\": 1\n'b' + 'c'")
+  assert_eq(asked("lines" "'C:\\', \"\\x\"") "C:\\\n\\x")
+end
+
+test "a list written then read is the same"
+  for names in [["a" "b"] ["it's" "a, b" "\"" "\\"] ["é" "日本"]] do
+    for command in ["double" "single"] do assert_eq(split(asked("lines" asked(command join(names "\n"))) "\n") names)
+  end
+end
+
+test "nothing selected is said in the language of the person"
+  assert_eq(run({command: "double" selection: " \n" locale: "fr"}).notify nothing("fr"))
+  assert(nothing("es") != nothing("en"))
+end

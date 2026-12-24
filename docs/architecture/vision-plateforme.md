@@ -80,7 +80,7 @@ Une représentation interactive de tout un projet : fichiers et modules, classes
 ### Les décisions verrouillées
 | Sujet | Décision |
 |---|---|
-| Langage | Depuis le 24/12/2026, à votre demande, cinq langages : Rust, Rythme, Go, Python et Shell. Chaque nouvelle partie prend celui qui la rend plus rapide à écrire et plus précise. Rust : l'application et son moteur. Rythme : le site, et maintenant aussi le logiciel et son dépôt, à commencer par les extensions et les nouveaux outils, dès que les mesures le permettent. Go : les services et les programmes en ligne de commande à côté de l'application (le serveur facultatif et les exécuteurs distants de la phase 6 restent « Rust ou Go, à choisir avec le premier usage réel »). Python : les mesures, les scripts qui calculent et les outils autour des modèles. Shell : les petits enchaînements de commandes, l'installation et la publication. Rien n'est réécrit, et le premier fichier d'un langage arrive avec ses contrôles dans la CI. VYRON accepte tous les langages et outils des projets qu'on y ouvre |
+| Langage | Depuis le 24/12/2026, à votre demande, cinq langages : Rust, Rythme, Go, Python et Shell. Chaque nouvelle partie prend celui qui la rend plus rapide à écrire et plus précise. Rust : l'application et son moteur. Rythme : le site et les extensions du logiciel, avec un seul interpréteur livré dans VYRON (0,8 Mo) et préparé seulement si l'une d'elles sert ; puis les nouveaux outils où il est plus court et plus précis. Go : les services et les programmes en ligne de commande à côté de l'application (le serveur facultatif et les exécuteurs distants de la phase 6 restent « Rust ou Go, à choisir avec le premier usage réel »). Python : les mesures, les scripts qui calculent et les outils autour des modèles. Shell : les petits enchaînements de commandes, l'installation et la publication. Rien n'est réécrit, et le premier fichier d'un langage arrive avec ses contrôles dans la CI. VYRON accepte tous les langages et outils des projets qu'on y ouvre |
 | Interface desktop | egui / eframe / wgpu |
 | Architecture | Un seul espace Cargo, modulaire, en cinq couches |
 | Plateforme et distribution | Desktop + Web + Mobile + Server ; le desktop pour Windows, macOS et Linux |
@@ -220,7 +220,7 @@ Comptes et équipes, espaces partagés, présence en temps réel, commentaires, 
 ### 5.6 Extension Platform
 | Demandé | État (`vyron-extensions`, `vyron-extension-sdk`) |
 |---|---|
-| SDK Rust, WebAssembly, API versionnée, permissions déclarées, bac à sable, limites de calcul et de mémoire, compatibilité | Fait (API 1.0) ; le SDK n'est pas encore publié pour d'autres que vous |
+| SDK Rust, extensions en Rythme sans rien à construire, WebAssembly, API versionnée, permissions déclarées, bac à sable, limites de calcul et de mémoire, compatibilité | Fait (API 1.1) ; le SDK n'est pas encore publié pour d'autres que vous |
 | Catalogue signé | Fait, pour vos extensions seulement |
 | Signature par l'auteur, dépendances entre extensions | Rien |
 | Mises à jour | En partie : proposées quand on regarde le catalogue |
@@ -336,7 +336,7 @@ Votre document est gardé tel que vous l'avez décidé. Le code le contredit sur
 5. **Le test des dépendances existe déjà**, et le critère de sortie de la phase 1 (« sans dépendances circulaires ») est déjà vrai. Il est gardé, avec une preuve de plus.
 6. **La recherche dans le projet n'a pas d'index** : chaque recherche relit tous les fichiers.
 7. **Aucun installateur n'est signé** par Apple ou Microsoft : vous l'aviez écarté le 13/12/2026. Votre document le redemande, la question vous est donc reposée.
-8. **Une bonne part de la phase 4 est faite** : SDK, API 1.0, permissions, catalogue signé.
+8. **Une bonne part de la phase 4 est faite** : SDK, API 1.1, extensions en Rust ou en Rythme, permissions, catalogue signé.
 9. **Priorités et phases ne disent pas la même chose** pour plusieurs crates. Les phases l'emportent.
 10. **Deux travaux ouverts manquaient** : le travail sur une autre machine par SSH et les projets en ligne. Ils ont leur place dans la feuille de route.
 11. **Deux phases demandent ce qui n'arrive qu'en phase 6** : les pipelines distants (phase 3) et les comptes (phase 5). Pour les pipelines, la feuille de route suit d'abord ceux des sites Git. Pour les comptes, elle propose un autre découpage, à confirmer (décision 11).

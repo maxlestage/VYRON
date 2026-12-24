@@ -225,7 +225,7 @@ Vos points et vos critères, tels quels ; P4-09, P8-03 et P9-02 y ajoutent ce qu
 | Code | Point | Déjà là |
 |---|---|---|
 | P4-01 | SDK officiel | Fait et documenté, mais ni publié ni utilisable par d'autres, licence comprise |
-| P4-02 | API publique versionnée | API 1.0 ; restent les événements, l'interface, le stockage isolé et les workflows, connecteurs compris |
+| P4-02 | API publique versionnée | API 1.1 ; restent les événements, l'interface, le stockage isolé et les workflows, connecteurs compris |
 | P4-03 | Catalogue d'extensions | Signé, pour vos extensions seulement |
 | P4-04 | Signature | Celle du catalogue ; pas celle de chaque auteur |
 | P4-05 | Permissions | Quatre, tenues par le bac à sable |
@@ -234,7 +234,7 @@ Vos points et vos critères, tels quels ; P4-09, P8-03 et P9-02 y ajoutent ce qu
 | P4-08 | Documentation pour développeurs tiers | Un guide ; pas de tutoriel complet |
 | P4-09 | Dépendances vérifiées entre extensions, et vos trois catégories (UI, Engine, Platform) ; demandées dans votre partie 6.6 | Rien |
 | P4-10 | Écrire une extension en Go | Rust seulement. Mesuré le 24/12/2026 : un module construit par Go 1.27.5 pour WebAssembly (`GOOS=wasip1`, 1,9 Mo) est refusé tel quel par le bac à sable. Il demande dix fonctions du système (horloge, hasard, sortie…) que VYRON ne donne pas, et veut être initialisé avant sa première commande |
-| P4-11 | Écrire une extension en Rythme, à votre demande du 24/12/2026 | Rust seulement ; en cours de mesure |
+| P4-11 | Écrire une extension en Rythme, à votre demande du 24/12/2026 | Écrit : un `main.ry` et rien à construire, avec les limites et les permissions des autres extensions ; « Listes », livrée avec VYRON, est écrite ainsi. Restent : la voir passer sous Windows et macOS, la publier dans le catalogue en ligne (il faut votre signature), et traduire en espagnol les erreurs du langage |
 
 ### Phase 5 : la collaboration
 
@@ -501,3 +501,4 @@ Répondez quand vous voulez, par le numéro. **« 3 oui » veut dire : je prends
 | 24/12/2026 | Langages | Rythme ne servait qu'au site ; Go et Python venaient d'être ajoutés. | À votre demande, Rust, Rythme, Go, Python et Shell servent tous à la suite, chacun là où il est le plus rapide et le plus précis, sans rien réécrire. P4-11 ajouté : écrire une extension en Rythme. | « Cinq langages pour la suite, Rythme compris » |
 | 24/12/2026 | P1-02 | Un projet renommé perdait sa courbe de santé, ses tests passés, le contrôle de ses dépendances et ses versions enregistrées ; son index était refait, et trois textes renvoyés au serveur qui le calcule. | Tout suit le projet. Deux copies ne se mélangent pas, même quand elles échangent leurs noms ; un dossier mis à la place d'un autre n'en reprend rien ; la confiance reste liée au chemin. Relecture : onze défauts trouvés, neuf corrigés, deux gardés et expliqués dans l'architecture de la plateforme. | « Un projet déplacé garde son histoire » |
 | 24/12/2026 | Langages | Pour Rust, Rythme, Go et Python, VYRON n'offrait pas la même chose : `F5` ne déboguait les tests qu'en Go, un clic pour lancer manquait en Rust et en Rythme sans leur serveur, l'agent « prouvait » un changement en Rythme ou en Python avec les tests de Rust, et une clé écrite dans un fichier Rythme n'était pas vue. | Quinze écarts comblés, autant que chaque langage le permet. `F5` lance les tests en Rust, en Go et en Python ; l'agent lance les tests du bon dossier ; Python se met en forme avec ruff et se teste sans pytest ; le Security Scanner lit Rythme. Relecture : neuf défauts trouvés et corrigés. Reste : déboguer les tests d'un fichier Rythme (à faire dans Rythme). | « Rust, Rythme, Go et Python à égalité » |
+| 24/12/2026 | P4-11 | Une extension s'écrivait seulement en Rust, ou à la main en WebAssembly. Aucun script Shell ni aucun workflow n'était contrôlé. Le site exporté pouvait être vide sans que la CI le dise. | Une extension tient dans un fichier Rythme ; une première, « Listes », est livrée. Un seul interpréteur sert à toutes : 0,8 Mo de plus, 2 s et 50 Mo de mémoire la première fois qu'on en utilise une, rien sinon. Une erreur est dite avec sa ligne, en français. ShellCheck et actionlint contrôlent les scripts et les workflows ; l'export du site s'arrête s'il manque quelque chose. Relecture : sept petits défauts trouvés et corrigés. | « Une extension peut s'écrire en Rythme » |

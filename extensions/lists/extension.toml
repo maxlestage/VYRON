@@ -1,0 +1,37 @@
+id = "vyron.lists"
+name = "Lists"
+version = "1.0.0"
+author = "VYRON"
+vyron = ">=0.1"
+api = "1.1"
+main = "main.ry"
+description = "Turns lines into a list for code, JSON or SQL, and a list back into lines."
+permissions = ["editor.read", "editor.write", "notify"]
+
+[names]
+fr = "Listes"
+es = "Listas"
+
+[descriptions]
+fr = "Transforme des lignes en une liste pour du code, du JSON ou du SQL, et une liste en lignes."
+es = "Convierte líneas en una lista para código, JSON o SQL, y una lista en líneas."
+
+[[commands]]
+id = "double"
+title = "Lines to a list: \"a\", \"b\""
+titles = { fr = "Lignes en liste : \"a\", \"b\"", es = "Líneas a lista: \"a\", \"b\"" }
+
+[[commands]]
+id = "single"
+title = "Lines to a list for SQL: 'a', 'b'"
+titles = { fr = "Lignes en liste pour SQL : 'a', 'b'", es = "Líneas a lista para SQL: 'a', 'b'" }
+
+[[commands]]
+id = "bare"
+title = "Lines to a list without quotes: a, b"
+titles = { fr = "Lignes en liste sans guillemets : a, b", es = "Líneas a lista sin comillas: a, b" }
+
+[[commands]]
+id = "lines"
+title = "List to lines"
+titles = { fr = "Liste en lignes", es = "Lista a líneas" }

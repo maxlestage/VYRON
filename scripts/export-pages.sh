@@ -25,6 +25,11 @@ for _ in $(seq 1 60); do
   curl -fs -o /dev/null "http://localhost:$PORT/health" && break
   sleep 1
 done
+# An empty site would be exported, and then published.
+curl -fs -o /dev/null "http://localhost:$PORT/health" || {
+  echo "the site did not start on port $PORT" >&2
+  exit 1
+}
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
@@ -32,23 +37,31 @@ cd "$OUT"
 host="http://localhost:$PORT"
 # The pages, by following their links, with what they need.
 wget -q --mirror --adjust-extension --page-requisites --no-host-directories -e robots=off \
-  "$host/" "$host/en/" "$host/es/" "$host/offline" "$host/en/offline" "$host/es/offline" || true
+  "$host/" "$host/en/" "$host/es/" "$host/offline" "$host/en/offline" "$host/es/offline" || {
+  echo "a page of the site, or what it needs, could not be read" >&2
+  exit 1
+}
 # What the pages and the service worker ask for from their scripts.
 extra="/sw.js /manifest.webmanifest /robots.txt /sitemap.xml /_facile/facile.css /_facile/facile.js /_facile/facile.wasm"
 extra="$extra $(curl -fs "$host/sw.js" | sed -n 's/^const PRECACHE = \[\(.*\)\];$/\1/p' | tr ',' '\n' | tr -d '"' | grep '^/[^ ]' | grep -v '/$' | grep '[.]' || true)"
 for f in $(cd "$ROOT/site/public" && find . -type f | sed 's|^\./||'); do
   extra="$extra /static/$f"
 done
+missing=0
 for path in $extra; do
   mkdir -p ".$(dirname "$path")"
-  curl -fs -o ".$path" "$host$path" || rm -f ".$path"
+  curl -fs -o ".$path" "$host$path" || {
+    echo "$path could not be read" >&2
+    missing=1
+  }
 done
+[ "$missing" = 0 ] || exit 1
 # A page that is not there.
-curl -s -o 404.html "$host/404" || true
+curl -s -o 404.html "$host/404"
 # The same page in English and in Spanish: the French one sends there.
 mkdir -p en es
-curl -s -o en/404.html "$host/en/404" || true
-curl -s -o es/404.html "$host/es/404" || true
+curl -s -o en/404.html "$host/en/404"
+curl -s -o es/404.html "$host/es/404"
 
 # Every path of the site starts with BASE.
 find . -type f \( -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.webmanifest' \) -print0 |

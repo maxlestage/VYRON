@@ -17,12 +17,18 @@ docs/        the guides and the roadmap
 ## Which language to write in
 
 - **Rust**: the application and its engine.
-- **Rythme**: the site, and the new tools or extensions where it is shorter and more exact.
+- **Rythme**: the site, the extensions, and the new tools where it is shorter and more exact.
 - **Python**: the scripts of the repository that compute (measures, state of the CI) and the tools around the models, with the standard library only.
 - **Go**: the services and the command-line programs beside the application. There are none yet.
 - **Shell**: the installers, the releases and the short chains of commands.
 
 The first file written in a language comes with its checks in the CI. Nothing is rewritten to change language.
+
+`extensions/` holds the extensions that come with VYRON, in Rust or in Rythme, and `extensions/rythme`, what runs those in Rythme. An extension in Rythme has nothing to build: a `main.ry` beside its `extension.toml`, like `extensions/lists`; run `rythme check`, `rythme fmt --check` and `rythme test` on it.
+
+After a change in `extensions/rythme`, in an extension in Rust or in the SDK, run `scripts/build-extensions.sh`: the CI refuses a module that is not the build of its source. When you change the version of Rythme, also read again the list `NOT_HERE` of `extensions/rythme/src/lib.rs`, the functions an extension does not have.
+
+The CI checks the scripts with ShellCheck and the workflows with actionlint; an exception is written with its reason beside it.
 
 ## Build and test
 

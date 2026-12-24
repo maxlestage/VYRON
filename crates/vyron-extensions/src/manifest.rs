@@ -19,7 +19,7 @@
 //! titles = { fr = "En snake_case" }
 //! ```
 
-use crate::api::{API, Api, FIRST, Side};
+use crate::api::{API, Api, FIRST, RYTHME, Side};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -123,7 +123,8 @@ pub struct Manifest {
     /// when absent. Its module must say the same.
     #[serde(default = "first_api")]
     pub api: Api,
-    /// Its WebAssembly module, beside the manifest.
+    /// What it runs, beside the manifest: its WebAssembly module, or its
+    /// program in Rythme, by its ending `.ry`.
     #[serde(default = "default_main")]
     pub main: String,
     /// What it may do.
@@ -156,6 +157,9 @@ pub enum ManifestError {
     Api(Api),
     /// Its module is not a plain file name beside the manifest.
     BadMain(String),
+    /// Its program is in Rythme, for a version of the interface that had
+    /// none: which. An older VYRON would take it for a broken module.
+    NoRythme(Api),
     /// It has no command, or two with the same id, or one without a title.
     BadCommands,
 }
@@ -170,6 +174,10 @@ impl fmt::Display for ManifestError {
             }
             ManifestError::Api(wants) => api_mismatch(f, *wants),
             ManifestError::BadMain(main) => write!(f, "invalid module: {main:?}"),
+            ManifestError::NoRythme(api) => write!(
+                f,
+                "extension API {api} has no extension in Rythme: write api = \"{RYTHME}\""
+            ),
             ManifestError::BadCommands => f.write_str("no command, or invalid commands"),
         }
     }
@@ -217,6 +225,9 @@ impl Manifest {
         {
             return Err(ManifestError::BadMain(manifest.main));
         }
+        if manifest.is_rythme() && manifest.api < RYTHME {
+            return Err(ManifestError::NoRythme(manifest.api));
+        }
         let mut ids: Vec<&str> = manifest.commands.iter().map(|c| c.id.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();
@@ -247,6 +258,11 @@ impl Manifest {
     /// What it does in a language, in English when it has no translation.
     pub fn description_in(&self, language: &str) -> &str {
         self.descriptions.get(language).unwrap_or(&self.description)
+    }
+
+    /// Whether it is written in Rythme, and not a module of its own.
+    pub fn is_rythme(&self) -> bool {
+        self.main.ends_with(".ry")
     }
 
     /// Whether it may do something.

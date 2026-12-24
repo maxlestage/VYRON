@@ -17,12 +17,18 @@ docs/        las guías y la hoja de ruta
 ## En qué lenguaje escribir
 
 - **Rust**: la aplicación y su motor.
-- **Rythme**: el sitio, y las nuevas herramientas o extensiones donde es más corto y más preciso.
+- **Rythme**: el sitio, las extensiones y las nuevas herramientas donde es más corto y más preciso.
 - **Python**: los scripts del repositorio que calculan (mediciones, estado de la CI) y las herramientas en torno a los modelos, solo con la biblioteca estándar.
 - **Go**: los servicios y los programas de línea de comandos junto a la aplicación. Aún no hay ninguno.
 - **Shell**: la instalación, la publicación y las cadenas cortas de comandos.
 
 El primer archivo escrito en un lenguaje llega con sus controles en la CI. Nada se reescribe para cambiar de lenguaje.
+
+`extensions/` contiene las extensiones incluidas en VYRON, en Rust o en Rythme, y `extensions/rythme`, lo que ejecuta las de Rythme. Una extensión en Rythme no necesita compilarse: un `main.ry` junto a su `extension.toml`, como `extensions/lists`; pásale `rythme check`, `rythme fmt --check` y `rythme test`.
+
+Tras un cambio en `extensions/rythme`, en una extensión en Rust o en el SDK, ejecuta `scripts/build-extensions.sh`: la CI rechaza un módulo que no es la compilación de su fuente. Si cambias la versión de Rythme, relee también la lista `NOT_HERE` de `extensions/rythme/src/lib.rs`, las funciones que una extensión no tiene.
+
+La CI controla los scripts con ShellCheck y los workflows con actionlint; una excepción se escribe con su motivo al lado.
 
 ## Compilar y probar
 

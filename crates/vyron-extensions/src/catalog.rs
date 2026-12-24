@@ -1,25 +1,39 @@
 //! The extensions that come with VYRON, built from `extensions/` with its
-//! SDK, ready to be installed without a network.
+//! SDK or written in Rythme, ready to be installed without a network.
 
 use crate::library::{InstallError, Package};
 use crate::sandbox::Sandbox;
 
 macro_rules! entry {
-    ($name:literal) => {
+    ($name:literal, $main:literal) => {
         (
             include_str!(concat!("../../../extensions/", $name, "/extension.toml")),
-            include_bytes!(concat!("../../../extensions/", $name, "/extension.wasm")).as_slice(),
+            include_bytes!(concat!("../../../extensions/", $name, "/", $main)).as_slice(),
         )
     };
 }
 
-/// Their manifests and modules.
-const ENTRIES: [(&str, &[u8]); 3] = [entry!("case"), entry!("encode"), entry!("stats")];
+/// Their manifests, and their modules or programs.
+const ENTRIES: [(&str, &[u8]); 4] = [
+    entry!("case", "extension.wasm"),
+    entry!("encode", "extension.wasm"),
+    entry!("lists", "main.ry"),
+    entry!("stats", "extension.wasm"),
+];
 
-/// The extensions of the catalog, checked.
+/// The extensions of the catalog, checked; but for the programs in Rythme,
+/// that a test checks: what runs them is not made ready to show a list.
 pub fn catalog(sandbox: &Sandbox) -> Vec<Result<Package, InstallError>> {
     ENTRIES
         .iter()
-        .map(|(manifest, wasm)| Package::new(sandbox, manifest, wasm.to_vec(), None))
+        .map(|(manifest, main)| {
+            let package = Package::unchecked(manifest, main.to_vec(), None)?;
+            if !package.manifest.is_rythme() {
+                sandbox
+                    .check(&package.wasm, &package.manifest)
+                    .map_err(InstallError::Module)?;
+            }
+            Ok(package)
+        })
         .collect()
 }

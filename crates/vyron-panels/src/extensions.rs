@@ -138,7 +138,7 @@ pub fn reason(error: &RunError, t: &Strings) -> String {
         RunError::TooMuchMemory => t.ext_too_much_memory.to_owned(),
         RunError::Refused(p) => fill(t.ext_refused, &[&t.ext_permissions[p.index()]]),
         RunError::Invalid(e) => fill(t.ext_invalid, &[e]),
-        RunError::Crashed(e) => fill(t.ext_crashed, &[e]),
+        RunError::Crashed(e) | RunError::Program(e) => fill(t.ext_crashed, &[e]),
         RunError::Modified => t.ext_modified.to_owned(),
         RunError::Api { .. } => fill(t.ext_invalid, &[&error.to_string()]),
     }
@@ -401,6 +401,7 @@ mod tests {
             for error in [
                 RunError::Refused(Permission::ProjectRead),
                 RunError::Crashed("unreachable".into()),
+                RunError::Program("main.ry:3:7: division by zero".into()),
             ] {
                 ui.label(reason(&error, t));
             }
@@ -414,6 +415,7 @@ mod tests {
             "No permission: it sees nothing of your files.",
             "it has no permission to “Read the files of the project”.",
             "it stopped on an error (unreachable).",
+            "it stopped on an error (main.ry:3:7: division by zero).",
         ]);
         *stage.view() = Locale::Es;
         stage.draw();

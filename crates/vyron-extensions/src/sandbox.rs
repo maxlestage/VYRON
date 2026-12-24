@@ -5,7 +5,7 @@
 //! time and of memory, and a fresh instance for every command, which
 //! forgets everything once it has answered.
 //!
-//! What a module exports, version 1.0 of the interface ([`API`]):
+//! What a module exports, version 1.0 of the interface ([`crate::api::MODULE`]):
 //!
 //! - `memory`;
 //! - `vyron_api() -> i32`, optional: the version of the interface it was
@@ -26,21 +26,27 @@
 //!   its path in the project, with the permission
 //!   [`Permission::ProjectRead`]; its content as `vyron_run` answers, or
 //!   a negative [`READ_REFUSED`], [`READ_NOT_FOUND`], [`READ_TOO_BIG`].
+//!
+//! An extension written in Rythme has no module of its own: that of VYRON,
+//! the interpreter of the language, is given its program with each command
+//! ([`crate::rythme`]), within the same limits and with the same permissions.
 
 use crate::api::{API, Api, FIRST};
 use crate::manifest::{Manifest, Permission, api_mismatch};
+use crate::rythme;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use wasmtime::{
     Caller, Config, Engine, Extern, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, Trap,
     UpdateDeadline,
 };
 
-/// The work a command may do: about a second.
+/// The work a command may do, counted in instructions, the same on every
+/// computer: about a tenth of a second.
 pub const FUEL: u64 = 1_000_000_000;
 /// The time a command may take, whatever it spends it on: its work, or
 /// what it asks VYRON to do (read files…), which its budget of work does
@@ -97,6 +103,28 @@ pub struct Reply {
     pub notify: Option<String>,
 }
 
+/// What a module is sent: a request, and for that of Rythme the program and
+/// the name of its file.
+#[derive(Serialize)]
+struct Sent<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    program: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    main: Option<&'a str>,
+    #[serde(flatten)]
+    request: &'a Request,
+}
+
+/// What the module of Rythme answers: a reply, or what is wrong in the
+/// program.
+#[derive(Deserialize)]
+struct Answer {
+    #[serde(default)]
+    error: Option<String>,
+    #[serde(flatten)]
+    reply: Reply,
+}
+
 /// What came of a command.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Outcome {
@@ -119,6 +147,9 @@ pub enum RunError {
     Invalid(String),
     /// It stopped on an error: which.
     Crashed(String),
+    /// Its program, in Rythme, has an error, or says why it did nothing:
+    /// where and what, in the language of the request.
+    Program(String),
     /// Its files changed since it was installed.
     Modified,
     /// Its module was made for a version of the interface that is not the
@@ -139,6 +170,7 @@ impl fmt::Display for RunError {
             RunError::Refused(p) => write!(f, "it has no permission {}", p.key()),
             RunError::Invalid(e) => write!(f, "invalid module: {e}"),
             RunError::Crashed(e) => write!(f, "it stopped: {e}"),
+            RunError::Program(e) => f.write_str(e),
             RunError::Modified => f.write_str("it was modified since it was installed"),
             RunError::Api { module, manifest } if module != manifest => write!(
                 f,
@@ -153,6 +185,19 @@ impl fmt::Display for RunError {
 #[derive(Clone)]
 pub struct Sandbox {
     engine: Engine,
+    /// What runs the extensions written in Rythme, compiled for the first
+    /// one: it takes seconds and tens of megabytes, once for all of them.
+    rythme: Arc<OnceLock<Result<Module, RunError>>>,
+    /// The language an error of a program is told in at install, English
+    /// when it is empty: a command gives its own.
+    locale: String,
+}
+
+/// What an extension runs: its module; or that of Rythme, and its program.
+#[derive(Debug, Clone)]
+pub(crate) struct Code {
+    module: Module,
+    program: Option<Arc<str>>,
 }
 
 impl fmt::Debug for Sandbox {
@@ -206,12 +251,27 @@ impl Sandbox {
         // an engine with them: Wasmtime refuses only settings it does not
         // support, which would be a mistake of this code.
         let engine = Engine::new(&config).expect("a Wasmtime engine");
-        Sandbox { engine }
+        Sandbox {
+            engine,
+            rythme: Arc::default(),
+            locale: String::new(),
+        }
+    }
+
+    /// The same, for a person who reads this language: `en`, `fr`, `es`.
+    pub fn speaking(mut self, locale: &str) -> Sandbox {
+        locale.clone_into(&mut self.locale);
+        self
     }
 
     /// Compiles a module, and checks that it exports what VYRON calls and
     /// imports nothing else than VYRON offers.
     pub fn compile(&self, bytes: &[u8]) -> Result<Module, RunError> {
+        self.compile_with(bytes, &[])
+    }
+
+    /// Compiles a module that may also import `more`, by module and name.
+    fn compile_with(&self, bytes: &[u8], more: &[(&str, &str)]) -> Result<Module, RunError> {
         let module =
             Module::new(&self.engine, bytes).map_err(|e| RunError::Invalid(first_line(&e)))?;
         for name in ["memory", "vyron_alloc", "vyron_run"] {
@@ -220,7 +280,10 @@ impl Sandbox {
             }
         }
         for import in module.imports() {
-            if import.module() != "vyron" || !["log", "read_file"].contains(&import.name()) {
+            let asked = (import.module(), import.name());
+            if ![("vyron", "log"), ("vyron", "read_file")].contains(&asked)
+                && !more.contains(&asked)
+            {
                 return Err(RunError::Invalid(format!(
                     "unknown import {}::{}",
                     import.module(),
@@ -246,6 +309,43 @@ impl Sandbox {
         Ok(module)
     }
 
+    /// What the file of an extension runs, checked as far as it is without
+    /// running it.
+    pub(crate) fn load(&self, bytes: Vec<u8>, manifest: &Manifest) -> Result<Code, RunError> {
+        if !manifest.is_rythme() {
+            let module = self.compile_for(&bytes, manifest)?;
+            return Ok(Code {
+                module,
+                program: None,
+            });
+        }
+        let program = rythme::program(bytes, &manifest.main)?;
+        let module = self.rythme.get_or_init(|| {
+            let module = rythme::module().map_err(RunError::Invalid)?;
+            self.compile_with(&module, &rythme::CLOCK)
+        });
+        Ok(Code {
+            module: module.clone()?,
+            program: Some(program.into()),
+        })
+    }
+
+    /// Whether the file of an extension is one VYRON can run. A program is
+    /// read, and must have its `run`: a wrong one is refused with its line.
+    pub(crate) fn check(&self, bytes: &[u8], manifest: &Manifest) -> Result<(), RunError> {
+        let code = self.load(bytes.to_vec(), manifest)?;
+        if code.program.is_some() {
+            // Without a command, nothing of it runs but its definitions.
+            let request = Request {
+                locale: self.locale.clone(),
+                ..Request::default()
+            };
+            let (checked, _) = self.run_code(&code, manifest, None, request);
+            checked?;
+        }
+        Ok(())
+    }
+
     /// The version of the interface a module was made for: what its
     /// `vyron_api` answers, in an instance of its own with no permission;
     /// the first, 1.0, when it has none.
@@ -256,7 +356,7 @@ impl Sandbox {
         let mut store = Store::new(&self.engine, Host::confined(None, false));
         store.limiter(|h| &mut h.limits);
         let _clock = self.time(&mut store)?;
-        let instance = linker(&self.engine)?
+        let instance = linker(&self.engine, false)?
             .instantiate(&mut store, module)
             .map_err(|e| failure(&e, &store))?;
         let api = instance
@@ -312,6 +412,22 @@ impl Sandbox {
         module: &Module,
         manifest: &Manifest,
         project: Option<&Path>,
+        request: Request,
+    ) -> (Result<Reply, RunError>, Vec<String>) {
+        let code = Code {
+            module: module.clone(),
+            program: None,
+        };
+        self.run_code(&code, manifest, project, request)
+    }
+
+    /// Runs a command of what [`Sandbox::load`] made ready, as
+    /// [`Sandbox::run_logged`] does.
+    pub(crate) fn run_code(
+        &self,
+        code: &Code,
+        manifest: &Manifest,
+        project: Option<&Path>,
         mut request: Request,
     ) -> (Result<Reply, RunError>, Vec<String>) {
         if !manifest.may(Permission::EditorRead) {
@@ -322,7 +438,7 @@ impl Sandbox {
         let host = Host::confined(project, manifest.may(Permission::ProjectRead));
         let mut store = Store::new(&self.engine, host);
         store.limiter(|h| &mut h.limits);
-        let reply = self.answer(&mut store, module, manifest, &request);
+        let reply = self.answer(&mut store, code, manifest, &request);
         (reply, std::mem::take(&mut store.data_mut().logs))
     }
 
@@ -330,16 +446,23 @@ impl Sandbox {
     fn answer(
         &self,
         store: &mut Store<Host>,
-        module: &Module,
+        code: &Code,
         manifest: &Manifest,
         request: &Request,
     ) -> Result<Reply, RunError> {
         let _clock = self.time(store)?;
-        let linker = linker(&self.engine)?;
+        let program = code.program.as_deref();
+        let linker = linker(&self.engine, program.is_some())?;
         let instance = linker
-            .instantiate(&mut *store, module)
+            .instantiate(&mut *store, &code.module)
             .map_err(|e| failure(&e, store))?;
-        let input = serde_json::to_vec(request).map_err(|e| RunError::Crashed(e.to_string()))?;
+        let main = program.map(|_| manifest.main.as_str());
+        let input = serde_json::to_vec(&Sent {
+            program,
+            main,
+            request,
+        })
+        .map_err(|e| RunError::Crashed(e.to_string()))?;
         let ptr = give(store, instance, &input).map_err(|e| failure(&e, store))?;
         let run = instance
             .get_typed_func::<(u32, u32), u64>(&mut *store, "vyron_run")
@@ -361,8 +484,18 @@ impl Sandbox {
             memory
                 .read(&*store, at, &mut bytes)
                 .map_err(|_| RunError::Invalid("answer outside its memory".into()))?;
-            serde_json::from_slice::<Reply>(&bytes)
-                .map_err(|e| RunError::Invalid(format!("answer: {e}")))?
+            let wrong = |e: serde_json::Error| RunError::Invalid(format!("answer: {e}"));
+            // Only what VYRON wrote itself says what is wrong: from another
+            // module, `error` is a field like any it does not know.
+            if program.is_some() {
+                let answer: Answer = serde_json::from_slice(&bytes).map_err(wrong)?;
+                if let Some(error) = answer.error {
+                    return Err(RunError::Program(error));
+                }
+                answer.reply
+            } else {
+                serde_json::from_slice(&bytes).map_err(wrong)?
+            }
         };
         if reply.replace_selection.is_some() && !manifest.may(Permission::EditorWrite) {
             return Err(RunError::Refused(Permission::EditorWrite));
@@ -409,9 +542,17 @@ impl Drop for Clock {
     }
 }
 
-/// What VYRON offers a module.
-fn linker(engine: &Engine) -> Result<Linker<Host>, RunError> {
+/// What VYRON offers a module; that of Rythme also asks for the time.
+fn linker(engine: &Engine, rythme: bool) -> Result<Linker<Host>, RunError> {
     let mut linker = Linker::new(engine);
+    if rythme {
+        // No extension has a clock: it is always the same moment.
+        let [now, offset] = rythme::CLOCK;
+        linker
+            .func_wrap(now.0, now.1, || 0.0_f64)
+            .and_then(|l| l.func_wrap(offset.0, offset.1, |_: f64| 0.0_f64))
+            .map_err(|e| RunError::Invalid(first_line(&e)))?;
+    }
     linker
         .func_wrap(
             "vyron",
@@ -508,10 +649,8 @@ pub fn inside(root: &Path, asked: &str) -> Option<PathBuf> {
 
 /// Why a call failed, from what it trapped on.
 fn failure(error: &wasmtime::Error, store: &Store<Host>) -> RunError {
-    if matches!(
-        error.downcast_ref::<Trap>(),
-        Some(Trap::OutOfFuel | Trap::Interrupt)
-    ) {
+    let trap = error.downcast_ref::<Trap>();
+    if matches!(trap, Some(Trap::OutOfFuel | Trap::Interrupt)) {
         return RunError::TooLong;
     }
     if store.get_fuel().is_ok_and(|f| f == 0) {
@@ -523,7 +662,8 @@ fn failure(error: &wasmtime::Error, store: &Store<Host>) -> RunError {
     {
         return RunError::TooMuchMemory;
     }
-    RunError::Crashed(first_line(error))
+    // The trap says what happened; the first line, only that there is one.
+    RunError::Crashed(trap.map_or_else(|| first_line(error), Trap::to_string))
 }
 
 /// The first line of an error, without its backtrace.

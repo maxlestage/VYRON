@@ -8,14 +8,13 @@
 
 use crate::kept::{self, Found, Held};
 use crate::manifest::{MANIFEST, Manifest, ManifestError};
-use crate::sandbox::{Outcome, Reply, Request, RunError, Sandbox};
+use crate::sandbox::{Code, Outcome, Reply, Request, RunError, Sandbox};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use wasmtime::Module;
 
 /// The file the extensions turned off are kept in.
 const STATE: &str = "state.toml";
@@ -29,7 +28,7 @@ pub struct Package {
     pub manifest: Manifest,
     /// Its `extension.toml`, as written.
     pub manifest_text: String,
-    /// Its WebAssembly module.
+    /// What it runs: its WebAssembly module, or its program in Rythme.
     pub wasm: Vec<u8>,
     /// Its README, if it has one.
     pub readme: Option<String>,
@@ -75,12 +74,21 @@ impl Package {
         wasm: Vec<u8>,
         readme: Option<String>,
     ) -> Result<Package, InstallError> {
-        let manifest = Manifest::parse(manifest_text).map_err(InstallError::Manifest)?;
+        let package = Package::unchecked(manifest_text, wasm, readme)?;
         sandbox
-            .compile_for(&wasm, &manifest)
+            .check(&package.wasm, &package.manifest)
             .map_err(InstallError::Module)?;
+        Ok(package)
+    }
+
+    /// An extension whose manifest alone is checked.
+    pub(crate) fn unchecked(
+        manifest_text: &str,
+        wasm: Vec<u8>,
+        readme: Option<String>,
+    ) -> Result<Package, InstallError> {
         Ok(Package {
-            manifest,
+            manifest: Manifest::parse(manifest_text).map_err(InstallError::Manifest)?,
             manifest_text: manifest_text.to_owned(),
             wasm,
             readme,
@@ -114,8 +122,8 @@ pub struct Installed {
     pub modified: bool,
     /// Its README, if it has one.
     pub readme: Option<String>,
-    /// Its module once compiled, the first time it runs.
-    module: Arc<OnceLock<Result<Module, RunError>>>,
+    /// What it runs, once ready: its module is compiled the first time.
+    module: Arc<OnceLock<Result<Code, RunError>>>,
     /// The fingerprint of its module, as it was installed.
     fingerprint: String,
 }
@@ -139,7 +147,7 @@ pub struct Runner {
     sandbox: Sandbox,
     manifest: Manifest,
     wasm: PathBuf,
-    module: Arc<OnceLock<Result<Module, RunError>>>,
+    module: Arc<OnceLock<Result<Code, RunError>>>,
     /// What its module must hash to; none when it was modified.
     fingerprint: Option<String>,
 }
@@ -166,12 +174,12 @@ impl Runner {
             if self.fingerprint.as_deref() != Some(&fingerprint(&bytes)) {
                 return Err(RunError::Modified);
             }
-            self.sandbox.compile_for(&bytes, &self.manifest)
+            self.sandbox.load(bytes, &self.manifest)
         });
         match module {
-            Ok(module) => self
+            Ok(code) => self
                 .sandbox
-                .run_logged(module, &self.manifest, project, request),
+                .run_code(code, &self.manifest, project, request),
             Err(e) => (Err(e.clone()), Vec::new()),
         }
     }
