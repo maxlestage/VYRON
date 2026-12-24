@@ -133,6 +133,24 @@ impl Drop for Unplugged<'_> {
     }
 }
 
+/// On Windows, the path of the disk has a mark, `\\?\`, that Git does not take
+/// for its own folder.
+#[test]
+fn a_light_copy_opens_from_the_path_of_the_disk() {
+    let bench = large("disk-path");
+    let place = Folder::new("disk-path-copy");
+    let real = Folder(std::fs::canonicalize(&place.0).unwrap());
+    let mut copy = light_in(&bench, &real, &["app"]);
+    assert!(is_there(&copy, "app/1.txt") && !is_there(&copy, "docs/1.txt"));
+    write(&copy, "app/1.txt", "changed\n");
+    done(publish(
+        &mut copy,
+        "One change",
+        Target::Current,
+        &Access::Own,
+    ));
+}
+
 #[test]
 fn a_partial_publication_loses_no_other_file() {
     let bench = large("partial");

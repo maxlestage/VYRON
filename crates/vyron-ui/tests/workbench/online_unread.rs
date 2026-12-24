@@ -27,7 +27,9 @@ fn open(h: &mut Window, path: &Path) {
     h.state_mut().open_path(path.to_path_buf());
     settle(h);
     let shown = h.state().active_document().and_then(|d| d.path.clone());
-    assert_eq!(shown.as_deref(), Some(path), "{}", message(h));
+    // Two ways to write one path, on Windows.
+    let real = |path: &Path| std::fs::canonicalize(path).unwrap();
+    assert_eq!(shown.map(|p| real(&p)), Some(real(path)), "{}", message(h));
 }
 
 /// Opens the project with a token the window does not keep: the next download

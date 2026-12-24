@@ -470,12 +470,9 @@ fn nothing_is_saved_pasted_nor_copied_over_what_is_only_online() {
     // A place that is free, in a folder that is only online, can be taken.
     std::fs::create_dir(folder.join("docs")).unwrap();
     run(&mut h, CommandId::SaveAs);
-    assert_eq!(
-        std::fs::read_to_string(folder.join("docs/new.md")).unwrap(),
-        "mine\n",
-        "{}",
-        message(&h)
-    );
+    let saved = std::fs::read_to_string(folder.join("docs/new.md")).unwrap();
+    // A new file has the line ends of the system.
+    assert_eq!(saved.replace("\r\n", "\n"), "mine\n", "{}", message(&h));
 
     // Pasted in its folder: the one of that name is only online.
     let mine = folder.join("src/guide.md");

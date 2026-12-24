@@ -24,6 +24,7 @@ use super::leave::{
 use super::parts::{Parts, WANTED};
 use super::take::told;
 use super::{Access, Fault, Kind, OnProgress, Sides, Step, Why, branches};
+use crate::worktree::for_git;
 use crate::{Change, run_in_own as run, run_in_own_with_input as run_with_input};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -462,7 +463,7 @@ impl Ground {
         let mut c = crate::git(&self.dir);
         clean(&mut c);
         let mut hooks = OsString::from("core.hooksPath=");
-        hooks.push(self.dir.join(GIT).join(NO_HOOKS));
+        hooks.push(for_git(&self.dir.join(GIT).join(NO_HOOKS)));
         c.arg("-c").arg(hooks);
         if self.odd_names {
             // These names are read and given back, never written on the disk.
@@ -473,7 +474,7 @@ impl Ground {
             // From a short path, Git loses sight of what it has once it is in
             // the opened folder, for a moment: as something can be missing in
             // such a copy, it would believe that everything is.
-            dir.push(self.dir.join(GIT));
+            dir.push(for_git(&self.dir.join(GIT)));
         } else {
             dir.push(GIT);
         }
@@ -1438,9 +1439,9 @@ impl Copy {
         let mut c = crate::git(&self.ground.dir);
         clean(&mut c);
         let mut hooks = OsString::from("core.hooksPath=");
-        hooks.push(self.git_dir().join(NO_HOOKS));
+        hooks.push(for_git(&self.git_dir().join(NO_HOOKS)));
         let mut dir = OsString::from("--git-dir=");
-        dir.push(&folder.0);
+        dir.push(for_git(&folder.0));
         c.arg("-c").arg(hooks).args(["-c", "gc.auto=0"]).arg(dir);
         c
     }
