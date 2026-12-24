@@ -65,13 +65,13 @@ fn trapped(dir: &Path) {
             .output();
         git.is_ok_and(|o| o.status.success())
     };
-    if !git(&["init", "-q"]) {
+    let has_git = git(&["init", "-q"]);
+    if !has_git {
         // No Git here: what makes it a repository is still there.
         std::fs::create_dir_all(dir.join(".git")).unwrap();
-        return;
     }
     #[cfg(unix)]
-    {
+    if has_git {
         use std::os::unix::fs::PermissionsExt;
         for (name, key) in [
             ("monitor.sh", Some("core.fsmonitor")),
@@ -324,9 +324,8 @@ fn trusting_the_folder_above_does_not_trust_another_repository() {
     settle(&mut h);
     assert!(!h.state().is_restricted());
 
-    // Open for itself, the folder runs what is its own (the trace is looked
-    // at where a shell starts in the folder: see above).
-    let own: &[&str] = if cfg!(unix) { &["own"] } else { &[] };
+    // Open for itself, the folder runs what is its own.
+    let own = ["own"];
     h.state_mut().open_path(above.join("todo.sh"));
     settle(&mut h);
     h.state_mut().run(CommandId::RunSelectionInTerminal);
@@ -371,7 +370,7 @@ fn trusting_the_folder_above_does_not_trust_another_repository() {
     settle(&mut h);
     h.state_mut().run(CommandId::RunSelectionInTerminal);
     until(&mut h, "the line of the project", |_| {
-        cfg!(windows) || traces(&above).contains(&"line".to_owned())
+        traces(&above).contains(&"line".to_owned())
     });
     let _ = std::fs::remove_dir_all(above);
 }

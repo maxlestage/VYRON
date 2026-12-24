@@ -248,7 +248,7 @@ impl Document {
             Some(p) => p
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| p.display().to_string()),
+                .unwrap_or_else(|| vyron_core::paths::readable(p)),
             None => self.untitled.clone(),
         }
     }

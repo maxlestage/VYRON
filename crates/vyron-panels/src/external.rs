@@ -63,7 +63,7 @@ impl Request {
     pub fn project(&self) -> String {
         match self.root.file_name() {
             Some(name) => name.to_string_lossy().into_owned(),
-            None => self.root.display().to_string(),
+            None => vyron_core::paths::readable(&self.root),
         }
     }
 }

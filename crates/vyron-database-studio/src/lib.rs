@@ -20,6 +20,7 @@ use std::sync::mpsc::Sender;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::process::plain;
 use vyron_db::{Conn, Engine, Risk, Rows, Source, Step, Table, Value};
 use vyron_filesystem::project::Job as Thread;
 use vyron_panel::ai_job::{AiJob, hides_secret};
@@ -471,6 +472,15 @@ impl DatabaseStudioState {
     }
 }
 
+/// A database as a person writes where it is, and it still opens: the one
+/// found in the project and the one typed in the address are then the same.
+fn typed(source: Source) -> Source {
+    match source {
+        Source::Sqlite(path) => Source::Sqlite(plain(&path)),
+        server => server,
+    }
+}
+
 impl DatabaseStudioState {
     /// Takes what the search for databases found, once it is over; the
     /// first one is proposed.
@@ -479,7 +489,8 @@ impl DatabaseStudioState {
             && let Some(found) = finding.thread.answer()
         {
             self.cut = found.cut.then(|| finding.looked());
-            self.found = found.databases;
+            let found = found.databases.into_iter();
+            self.found = found.map(|(source, from)| (typed(source), from)).collect();
             self.finding = None;
         }
         if self.finding.is_none()
@@ -536,6 +547,7 @@ impl DatabaseStudioState {
             }
             s => s,
         };
+        let source = typed(source);
         let mut read_only = self.read_only;
         let (jobs, inbox) = std::sync::mpsc::channel::<Job>();
         let opened = source.clone();
@@ -2944,6 +2956,33 @@ mod tests {
         }
         let found: Vec<_> = state.found.iter().map(|(_, file)| file.clone()).collect();
         assert_eq!(found, [PathBuf::from("data/shop.db")]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_database_found_is_named_as_a_person_does() {
+        let dir = std::env::temp_dir().join(format!("vyron-dbs-typed-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        // The folder of a project has the path of the disk.
+        let root = dir.canonicalize().unwrap();
+        let file = root.join("data").join("shop.db");
+        std::fs::write(&file, b"SQLite format 3\0").unwrap();
+        let app = vyron_panel::fake::Fake {
+            root: Some(root.clone()),
+            ..Default::default()
+        };
+        let mut state = DatabaseStudioState::default();
+        state.show(&app);
+        until(|| {
+            state.take_found();
+            state.finding.is_none()
+        });
+        assert_eq!(state.address, vyron_core::paths::readable(&file));
+        // Opened by its name in the project, it is the one found.
+        let name = PathBuf::from("data").join("shop.db");
+        state.connect(Source::Sqlite(name), &app);
+        assert_eq!(state.source.as_ref(), Some(&state.found[0].0));
+        drop(state);
         let _ = std::fs::remove_dir_all(&root);
     }
 

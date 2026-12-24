@@ -341,7 +341,7 @@ pub fn outputs(
 /// when it lives in the project's virtual environment.
 pub fn short_python(path: &std::path::Path) -> String {
     let name = path.file_name().map_or_else(
-        || path.display().to_string(),
+        || vyron_core::paths::readable(path),
         |n| n.to_string_lossy().into_owned(),
     );
     let env = path

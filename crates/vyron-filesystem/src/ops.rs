@@ -4,6 +4,7 @@
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use vyron_core::paths::readable;
 
 /// Why a name cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,7 +104,7 @@ pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
 pub fn to_trash(path: &Path) -> Result<(), String> {
     let since = std::time::SystemTime::now();
     trash::delete(path).map_err(|e| match hidden_in_trash(path, since) {
-        Some(copy) => format!("{e} ({})", copy.display()),
+        Some(copy) => format!("{e} ({})", readable(&copy)),
         None => e.to_string(),
     })
 }
@@ -256,13 +257,13 @@ pub fn copy_all_with(
     if std::fs::symlink_metadata(to).is_ok() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
-            to.display().to_string(),
+            readable(to),
         ));
     }
     if to.starts_with(from) && from.is_dir() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            from.display().to_string(),
+            readable(from),
         ));
     }
     let result = copy_one(from, to, done, cancel);

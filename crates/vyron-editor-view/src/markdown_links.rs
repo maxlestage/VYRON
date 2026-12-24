@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_core::paths::readable;
 use vyron_filesystem::project::Job;
 use vyron_lsp::Value;
 use vyron_lsp::proto::{Diagnostic, Encoding, Range, Severity};
@@ -166,7 +167,7 @@ pub fn follow_on_disk(
                 done.links += edits.len();
                 done.files += 1;
             }
-            Err(e) => done.failed.push(format!("{}: {e}", file.display())),
+            Err(e) => done.failed.push(format!("{}: {e}", readable(&file))),
         }
     }
     done

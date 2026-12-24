@@ -824,16 +824,24 @@ fn what_git_ignores_goes_to_the_trash_when_a_project_is_taken_again() {
     ask_for(&mut h, &server, &token);
     click(&mut h, "Start again from the online version");
     // Nothing went yet: it is told by its name first.
-    assert!(sees(&h, "will go to the Trash with them: debug.log"));
+    assert!(
+        sees(&h, "will go to the Trash with them: debug.log"),
+        "{}",
+        drawn(&h)
+    );
     assert!(log.is_file());
     // One that came since is not in what was agreed to.
     let other = bench.folder().join("other.log");
     std::fs::write(&other, "other\n").unwrap();
     click(&mut h, "Move to Trash and start again");
-    assert!(sees(&h, "Trash with them: debug.log, other.log"));
+    assert!(
+        sees(&h, "Trash with them: debug.log, other.log"),
+        "{}",
+        drawn(&h)
+    );
     assert!(log.is_file() && other.is_file());
     click(&mut h, "Move to Trash and start again");
-    assert!(h.state().is_online(), "{}", message(&h));
+    assert!(h.state().is_online(), "{} {}", message(&h), drawn(&h));
     assert!(bench.folder().join("src/lib.rs").is_file());
     assert!(!log.exists() && !other.exists());
 }

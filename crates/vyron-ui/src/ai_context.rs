@@ -263,10 +263,7 @@ impl Workbench {
         files.sort_by(|a, b| a.0.cmp(b.0));
         let mut lines = Vec::new();
         for (path, list) in files {
-            let shown = root
-                .as_ref()
-                .and_then(|r| path.strip_prefix(r).ok())
-                .unwrap_or(path);
+            let shown = vyron_core::paths::shown(path, root.as_deref());
             let mut sorted: Vec<_> = list.iter().collect();
             sorted.sort_by_key(|d| (d.severity, d.range.start));
             for d in sorted {
@@ -284,7 +281,7 @@ impl Workbench {
                 };
                 lines.push(format!(
                     "{}:{}:{}: {kind}: {}{by}",
-                    shown.display(),
+                    shown,
                     d.range.start.line + 1,
                     d.range.start.character + 1,
                     d.message.replace('\n', " ")

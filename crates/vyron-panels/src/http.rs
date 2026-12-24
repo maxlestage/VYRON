@@ -408,8 +408,8 @@ pub fn resolve(request: &Request, ctx: &Context) -> Result<Ready, Unready> {
         let full = ctx
             .dir
             .map_or_else(|| Path::new(path).to_path_buf(), |d| d.join(path));
-        let bytes =
-            std::fs::read(&full).map_err(|e| Unready::Other(format!("{}: {e}", full.display())))?;
+        let bytes = std::fs::read(&full)
+            .map_err(|e| Unready::Other(format!("{}: {e}", vyron_core::paths::readable(&full))))?;
         if request.body.trim_start().starts_with("<@") {
             fill(&String::from_utf8_lossy(&bytes), ctx)?.into_bytes()
         } else {

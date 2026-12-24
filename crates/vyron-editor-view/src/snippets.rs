@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vyron_core::language::Language;
+use vyron_core::process::plain;
 use vyron_core::snippet::Expanded;
 use vyron_editor::buffer::Selection;
 
@@ -575,8 +576,9 @@ pub fn variable(
     Some(match name {
         "TM_FILENAME" => path?.file_name()?.to_string_lossy().into_owned(),
         "TM_FILENAME_BASE" => path?.file_stem()?.to_string_lossy().into_owned(),
-        "TM_DIRECTORY" => path?.parent()?.to_string_lossy().into_owned(),
-        "TM_FILEPATH" => path?.to_string_lossy().into_owned(),
+        // Written in the document: as a person writes them.
+        "TM_DIRECTORY" => plain(path?.parent()?).to_string_lossy().into_owned(),
+        "TM_FILEPATH" => plain(path?).to_string_lossy().into_owned(),
         "RELATIVE_FILEPATH" => path?
             .strip_prefix(root?)
             .ok()?
@@ -726,6 +728,22 @@ mod tests {
         assert_eq!(read(&rust, Some("rust"), &["rust"]).len(), 1);
         assert!(read(&rust, Some("rust"), &["python"]).is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_paths_a_snippet_writes_are_those_of_a_person() {
+        let mut doc = crate::document::Document::untitled(1, "a".into());
+        let mut at = |file: &str, name: &str| {
+            doc.set_path(PathBuf::from(file));
+            variable(&doc, None, name).unwrap()
+        };
+        assert_eq!(at("/shop/src/a.rs", "TM_FILEPATH"), "/shop/src/a.rs");
+        assert_eq!(at("/shop/src/a.rs", "TM_DIRECTORY"), "/shop/src");
+        if cfg!(windows) {
+            let file = r"\\?\C:\shop\a.rs";
+            assert_eq!(at(file, "TM_FILEPATH"), r"C:\shop\a.rs");
+            assert_eq!(at(file, "TM_DIRECTORY"), r"C:\shop");
+        }
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! The problems the servers found: from one to the next, and their list.
 
 use super::*;
+use vyron_core::paths::shown;
 
 impl Workbench {
     /// Goes to the next problem of the active document (or the previous).
@@ -83,16 +84,12 @@ pub(crate) fn problems_view(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors
                 });
             }
             for (path, list) in files {
-                let shown = top
-                    .as_ref()
-                    .and_then(|r| path.strip_prefix(r).ok())
-                    .unwrap_or(path);
                 ui.add_space(4.0);
                 ui.label(
                     RichText::new(format!(
                         "{}  {}  ({})",
                         icons::NEW_FILE,
-                        shown.display(),
+                        shown(path, top.as_deref()),
                         list.len()
                     ))
                     .size(12.0)

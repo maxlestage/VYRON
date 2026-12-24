@@ -1,12 +1,18 @@
 //! The path of a file being typed in the code: in a string
 //! (`"./assets/lo`), a Markdown link (`](docs/gu`) or a CSS `url(img/`.
 //! The editor lists the files of its folder as one types. And what a
-//! file dropped from the explorer writes in a document. And a folder as it
-//! is shown to the person.
+//! file dropped from the explorer writes in a document.
+//!
+//! And the two forms a path has in VYRON. What comes in (a dialog, a file
+//! dropped, Git) takes the form of the disk, [`real`], before it is compared,
+//! kept or trusted: on Windows that is `\\?\C:\shop`, where a person writes
+//! `C:\shop`. What is told from a folder keeps the way that leads there,
+//! [`reached_from`]. What goes out takes the form of a person: [`readable`] or
+//! [`shown`] to be read, `process::plain` to be used again.
 
 use crate::language::Language;
 use crate::process::unmarked;
-use std::path::{Component, Path};
+use std::path::{Component, Path, PathBuf};
 
 /// The path typed just before the caret, from the text of the line
 /// before it: what follows the opening quote, `](` or `url(`. Only what
@@ -223,10 +229,55 @@ pub fn dropped(language: Language, from: &Path, file: &Path) -> String {
     }
 }
 
-/// A folder as the person knows it: Windows adds `\\?\` to the canonical
-/// ones.
-pub fn readable(folder: &Path) -> String {
-    crate::process::unmarked_text(&folder.display().to_string()).into_owned()
+/// A path as the disk writes it, for one that comes in: short names and links
+/// of Windows and of the others are followed. The same file then has one path,
+/// whoever named it. One that is not there is named from the folders above it
+/// that are.
+pub fn real(path: &Path) -> PathBuf {
+    let mut gone = Vec::new();
+    for place in path.ancestors() {
+        if let Ok(there) = place.canonicalize() {
+            let names = gone.into_iter().rev();
+            return names.fold(there, |path: PathBuf, name| path.join(name));
+        }
+        match place.file_name() {
+            Some(name) => gone.push(name),
+            None => break,
+        }
+    }
+    path.to_path_buf()
+}
+
+/// The path of a file as `folder`, a real one, reaches it: by the way it was
+/// named, but for what leads to `folder` itself, or to the last folder above
+/// it that they share. A link inside a project is not followed: its own files
+/// name it, and what it leads to can be elsewhere on another computer. What
+/// shares nothing with `folder` stays as it was named.
+pub fn reached_from(folder: &Path, path: &Path) -> PathBuf {
+    let ways = path.ancestors().skip(1).filter_map(|way| {
+        let there = way.canonicalize().ok()?;
+        let rest = path.strip_prefix(way).ok()?;
+        folder.starts_with(&there).then_some((there, rest))
+    });
+    match ways.max_by_key(|(there, _)| there.components().count()) {
+        Some((there, rest)) => there.join(rest),
+        None => path.to_path_buf(),
+    }
+}
+
+/// A path as the person knows it: Windows adds `\\?\` to the canonical ones.
+pub fn readable(path: &Path) -> String {
+    crate::process::unmarked_text(&path.display().to_string()).into_owned()
+}
+
+/// The same, from the folder of the project when it is in it: `src/main.rs`,
+/// with the separator of the system.
+pub fn shown(path: &Path, root: Option<&Path>) -> String {
+    let inside = root.and_then(|root| path.strip_prefix(root).ok());
+    match inside.filter(|path| !path.as_os_str().is_empty()) {
+        Some(inside) => inside.display().to_string(),
+        None => readable(path),
+    }
 }
 
 #[cfg(test)]
@@ -378,5 +429,82 @@ mod tests {
         assert_eq!(shown(r"\\?\C:\Users\Nora\shop"), r"C:\Users\Nora\shop");
         assert_eq!(shown("/home/nora/shop"), "/home/nora/shop");
         assert_eq!(shown(r"\\?\UNC\disk\shop"), r"\\disk\shop");
+    }
+
+    #[test]
+    fn a_path_is_shown_from_the_project() {
+        let root = Path::new("shop");
+        let file = root.join("src").join("main.rs");
+        let inside = Path::new("src").join("main.rs").display().to_string();
+        assert_eq!(shown(&file, Some(root)), inside);
+        assert_eq!(shown(root, Some(root)), "shop");
+        // Elsewhere, or with no project: all of it, as a person writes it.
+        let other = Path::new(r"\\?\C:\Nora\notes.md");
+        assert_eq!(shown(other, Some(root)), r"C:\Nora\notes.md");
+        assert_eq!(shown(other, None), r"C:\Nora\notes.md");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_inside_a_project_is_not_followed() {
+        let dir = std::env::temp_dir().join(format!("vyron-reached-{}", std::process::id()));
+        for folder in ["site/docs", "shared"] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+        }
+        let dir = dir.canonicalize().unwrap();
+        let link = |to: &str, at: &str| {
+            std::os::unix::fs::symlink(dir.join(to), dir.join(at)).unwrap();
+        };
+        link("shared", "site/docs/images");
+        link("shared", "site/assets");
+        link("site", "site/docs/up");
+        link("site", "way");
+        let docs = dir.join("site/docs");
+        let from_docs = |path: &str| relative(&docs, &reached_from(&docs, &dir.join(path)));
+        assert_eq!(from_docs("site/docs/images/a.png"), "images/a.png");
+        assert_eq!(from_docs("site/assets/a.png"), "../assets/a.png");
+        assert_eq!(from_docs("site/docs/up/a.png"), "up/a.png");
+        // Another way to the project, then the same links.
+        assert_eq!(from_docs("way/docs/a.png"), "a.png");
+        assert_eq!(from_docs("way/docs/images/a.png"), "images/a.png");
+        assert_eq!(from_docs("way/assets/a.png"), "../assets/a.png");
+        // Beside the project.
+        assert_eq!(from_docs("shared/a.png"), "../../shared/a.png");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn what_a_person_names_is_reached_from_a_real_folder() {
+        let dir = std::env::temp_dir().join(format!("vyron-reached-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("docs")).unwrap();
+        let disk = dir.canonicalize().unwrap();
+        let docs = disk.join("docs");
+        assert_eq!(reached_from(&docs, &dir.join("a.png")), disk.join("a.png"));
+        let other = Path::new(r"\\nas\nora\a.png");
+        assert_eq!(reached_from(&docs, other), other);
+        std::fs::remove_dir_all(disk).unwrap();
+    }
+
+    #[test]
+    fn what_comes_in_takes_the_form_of_the_disk() {
+        let dir = std::env::temp_dir().join(format!("vyron-real-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        let disk = dir.canonicalize().unwrap();
+        let round = dir.join("src").join("..");
+        assert_eq!(real(&round), disk);
+        // Before it is written, a file already has the path it will have.
+        let file = round.join("new.md");
+        let before = real(&file);
+        assert_eq!(before, disk.join("new.md"));
+        std::fs::write(&file, "").unwrap();
+        assert_eq!(real(&file), before);
+        // Nor is its folder there yet.
+        let far = round.join("none").join("a.md");
+        assert_eq!(real(&far), disk.join("none").join("a.md"));
+        // Nothing to follow.
+        let nowhere = Path::new("none").join("a.md");
+        assert_eq!(real(&nowhere), nowhere);
+        std::fs::remove_dir_all(disk).unwrap();
     }
 }

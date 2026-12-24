@@ -4,6 +4,7 @@ use crate::common::*;
 use egui::{Event, Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use vyron_core::CommandId;
+#[cfg(unix)]
 use vyron_settings::Paths;
 use vyron_ui::Options;
 

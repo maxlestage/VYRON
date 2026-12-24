@@ -135,13 +135,22 @@ fn a_signed_update_is_offered_downloaded_checked_and_put_in_place() {
             .last()
             .is_some_and(|p| p == "/download/v0.2.0/vyron-0.2.0-linux-x86_64")
     );
-    // The program is the new one, and nothing else is left beside it.
+    // The program is the new one, and nothing else is left beside it. Windows
+    // does not let go of a program that runs: the old one is put aside, and
+    // goes when VYRON starts again.
     assert_eq!(std::fs::read(&program).unwrap(), NEW_PROGRAM);
-    let left: Vec<String> = std::fs::read_dir(&folder)
+    let mut left: Vec<String> = std::fs::read_dir(&folder)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(left, ["vyron"]);
+    left.sort();
+    if cfg!(windows) {
+        assert_eq!(left, ["vyron", "vyron.old.exe"]);
+        let old = std::fs::read(folder.join("vyron.old.exe")).unwrap();
+        assert_eq!(old, b"VYRON 0.1.0");
+    } else {
+        assert_eq!(left, ["vyron"]);
+    }
     h.get_by_label_contains("VYRON 0.2.0 is installed.");
     h.get_by_label("Restart now");
     assert!(matches!(h.state().app.updates.status, Status::Done(..)));

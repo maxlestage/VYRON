@@ -180,6 +180,38 @@ fn pictures_go_into_markdown() {
         text(&h)
     );
     assert_eq!(h.state().documents().len(), 1, "not opened");
+
+    // Dropped by a way that is not the one of the disk: the same link.
+    #[cfg(unix)]
+    {
+        let way = other_way(&dir).join("shot.png");
+        h.input_mut()
+            .dropped_files
+            .push(std::sync::Arc::new(Dropped(way)));
+        h.run();
+        settle(&mut h);
+        assert!(
+            text(&h).ends_with("![shot](shot.png)![shot](shot.png)"),
+            "{}",
+            text(&h)
+        );
+        // From a folder of the project that is a link: by its name there, not
+        // by where it leads, which another computer has not.
+        let elsewhere = temp("md-pictures-shared");
+        std::fs::write(elsewhere.join("sea.png"), b"not read here").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, dir.join("shared")).unwrap();
+        let sea = dir.join("shared").join("sea.png");
+        h.input_mut()
+            .dropped_files
+            .push(std::sync::Arc::new(Dropped(sea)));
+        h.run();
+        settle(&mut h);
+        assert!(
+            text(&h).ends_with("![shot](shot.png)![sea](shared/sea.png)"),
+            "{}",
+            text(&h)
+        );
+    }
 }
 
 #[test]

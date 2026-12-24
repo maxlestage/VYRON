@@ -491,7 +491,7 @@ impl Workbench {
                     }
                     Err(e) => {
                         self.running.debug.run = None;
-                        let name = plan.adapter.program.display().to_string();
+                        let name = vyron_core::paths::readable(&plan.adapter.program);
                         self.running.debug.say(
                             Voice::Problem,
                             fill(t.dbg_adapter_closed, &[&format!("{name}: {e}")]),

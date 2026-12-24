@@ -755,6 +755,7 @@ mod tests {
         // Another folder, trusted, does not change that, and is not held.
         let other = std::env::temp_dir().join(format!("vyron-held-other-{}", std::process::id()));
         std::fs::create_dir_all(&other).unwrap();
+        let other = other.canonicalize().unwrap();
         wb.state.trust(&other);
         wb.open_folder(other.clone());
         assert!(!wb.is_restricted() && !wb.is_held(&other));
@@ -762,7 +763,7 @@ mod tests {
         assert!(!wb.may_run_in(&file));
         refused_of(&mut wb, &dir);
         // Trusted at last, with the folder that holds it.
-        wb.state.trust(&dir);
+        wb.state.trust(&canonical(&dir));
         assert!(!wb.is_held(&file));
         for folder in [dir, other] {
             let _ = std::fs::remove_dir_all(folder);

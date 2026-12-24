@@ -15,6 +15,7 @@ use crate::workbench::{RightView, Workbench};
 use egui::{
     Align, Frame, Id, Key, Layout, Margin, Modifiers, RichText, ScrollArea, Stroke, TextEdit, Ui,
 };
+use std::sync::{Arc, OnceLock};
 use vyron_agent::door::{self, Back, Question};
 use vyron_ai::{CATALOG, Event, Level, Message, Price, Provider, Role};
 use vyron_core::Strings;
@@ -432,12 +433,15 @@ impl Workbench {
         self.add_turn(answer);
         let name = provider_name(provider.entry, t);
         let lost = fill(t.task_lost, &[&name]);
+        let model = Arc::new(OnceLock::new());
+        let chosen = model.clone();
         let work = Task::spawn("vyron-assistant", &self.repaint, move |w| {
             let send = |event: Event| w.send(event);
             if let Err(why) = leave.ready(&mut provider, w.stop_flag(), t) {
                 send(Event::Error(why));
                 return;
             }
+            let _ = chosen.set(provider.model.clone());
             // A model with no setting of its own is told in words.
             if !hint.is_empty() && !provider.thinks_natively() {
                 system.push_str("\n\n");
@@ -449,7 +453,12 @@ impl Workbench {
                 .knowing(known);
             door::ask(&provider, &question, &Back::Text, w.stop_flag(), send);
         });
-        self.ai.assistant.answering = Some(Answering { work, lost, sent });
+        self.ai.assistant.answering = Some(Answering {
+            work,
+            lost,
+            sent,
+            model,
+        });
     }
 
     /// Asks again the last question.
@@ -499,6 +508,12 @@ impl Workbench {
         if ended.is_some() {
             // What it sent just before it ended.
             events.extend(answering.work.items());
+        }
+        if let Some(model) = answering.model.get()
+            && let Some(turn) = a.turns.last_mut()
+            && turn.model.is_empty()
+        {
+            turn.model.clone_from(model);
         }
         let mut end = None;
         for event in events {
@@ -1268,6 +1283,7 @@ mod tests {
             }),
             lost: "« Nora » stopped".into(),
             sent: 0,
+            model: Default::default(),
         });
         let start = std::time::Instant::now();
         while wb.ai.assistant.answering.is_some() {
@@ -1281,6 +1297,39 @@ mod tests {
         // What came stays; the answer is not taken for whole.
         assert_eq!(wb.ai.assistant.turns.last().unwrap().text, "Bonjour Nora");
         assert_eq!(wb.ai.assistant.error.as_deref(), Some("« Nora » stopped"));
+    }
+
+    /// Asked before the list of the models was there: the answer was left
+    /// without the name of the model that gave it.
+    #[test]
+    fn an_answer_names_the_model_found_while_it_was_asked() {
+        let mut wb = Workbench::new(crate::Options::default());
+        let a = &mut wb.ai.assistant;
+        a.turns
+            .push(Turn::new(Role::Assistant, String::new(), None));
+        let model = Arc::new(OnceLock::new());
+        let chosen = model.clone();
+        a.answering = Some(Answering {
+            work: Task::spawn("vyron-test-model", &Default::default(), move |w| {
+                chosen.set("tiny".to_owned()).unwrap();
+                w.send(Event::Text("Bonjour Nora".into()));
+                w.send(Event::Done);
+            }),
+            lost: String::new(),
+            sent: 8,
+            model,
+        });
+        let start = std::time::Instant::now();
+        while wb.ai.assistant.answering.is_some() {
+            assert!(start.elapsed().as_secs() < 10, "still answering");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            wb.assistant_poll();
+        }
+        let turn = wb.ai.assistant.turns.last().unwrap();
+        assert_eq!(
+            (turn.model.as_str(), turn.usage),
+            ("tiny", Some((2, 3, true)))
+        );
     }
 
     #[test]

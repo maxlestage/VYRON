@@ -556,7 +556,10 @@ fn row(
                             Some(pr) => {
                                 let mut hover = pr.command.clone();
                                 if let Some(cwd) = &pr.cwd {
-                                    hover.push_str(&format!("\n{}", cwd.display()));
+                                    hover.push_str(&format!(
+                                        "\n{}",
+                                        vyron_core::paths::readable(cwd)
+                                    ));
                                 }
                                 ui.label(RichText::new(&pr.name).strong().color(colors.text))
                                     .on_hover_text(hover);

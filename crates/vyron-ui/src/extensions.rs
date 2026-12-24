@@ -292,14 +292,10 @@ impl Workbench {
             if buffer.rope().len_chars() <= MOST_TEXT {
                 request.text = Some(buffer.text());
             }
-            request.path = doc.path.as_ref().map(|path| {
-                project
-                    .as_deref()
-                    .and_then(|root| path.strip_prefix(root).ok())
-                    .unwrap_or(path)
-                    .to_string_lossy()
-                    .replace('\\', "/")
-            });
+            request.path = doc
+                .path
+                .as_ref()
+                .map(|path| vyron_core::paths::shown(path, project.as_deref()).replace('\\', "/"));
             target = Some((doc.id, buffer.version(), range));
         }
         let answer = Task::spawn("vyron-extension", &self.repaint, move |_| {

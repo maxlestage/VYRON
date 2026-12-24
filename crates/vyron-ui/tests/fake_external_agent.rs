@@ -520,13 +520,13 @@ fn a_program_of_the_project_is_not_an_agent() {
     bench.put("shop/tools/agent", "#!/bin/sh\n");
     let mut h = bench.open();
     let inside = bench.shop.join("tools/agent").to_str().unwrap().to_owned();
-    let mut programs = vec![inside];
+    let programs = vec![inside];
     #[cfg(unix)]
-    {
+    let programs = {
         let link = bench.dir.join("agent-of-nora");
         std::os::unix::fs::symlink(bench.shop.join("tools/agent"), &link).unwrap();
-        programs.push(link.to_str().unwrap().to_owned());
-    }
+        [programs, vec![link.to_str().unwrap().to_owned()]].concat()
+    };
     ask(&mut h, "Say hello");
     until(&mut h, "the card", |h| shows(h, START));
     for program in programs {

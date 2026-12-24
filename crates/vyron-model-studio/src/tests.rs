@@ -447,10 +447,9 @@ fn the_data_tab_leads_to_the_faulty_lines_and_to_the_leaked_examples() {
         ("data/train.jsonl", &lines.join("\n")),
         ("data/valid.jsonl", &valid.join("\n")),
     ]);
-    let (train, valid) = (
-        folder.0.join("data").join("train.jsonl"),
-        folder.0.join("data").join("valid.jsonl"),
-    );
+    // As they are in the field: as a person writes them, not as the disk does.
+    let data = plain(&folder.0).join("data");
+    let (train, valid) = (data.join("train.jsonl"), data.join("valid.jsonl"));
     let mut stage = studio(Fake::on(&folder.0));
     stage.click("Data");
     // The examples that can be read, each figure above its name; 39 is also
@@ -511,7 +510,7 @@ fn the_labels_of_a_table_are_counted_and_told_when_unbalanced() {
     click_line(&mut stage, "45");
     assert_eq!(
         stage.host().places,
-        [(folder.0.join("reviews.csv"), 44, 0)],
+        [(plain(&folder.0).join("reviews.csv"), 44, 0)],
         "the row without a label"
     );
 }
@@ -579,7 +578,7 @@ fn a_new_project_is_chosen_named_and_written() {
             Level::Info,
             format!(
                 "Project nora-film-critic (scikit-learn) made in {}.",
-                made.display()
+                readable(&made)
             )
         )
     );
@@ -771,7 +770,7 @@ fn json_arrays_are_compared_by_example_and_lead_to_their_lines() {
     stage.assert_shows(&["Empty example · 1", "No example in common with valid.json."]);
     // The empty example starts on the eighth line.
     click_line(&mut stage, "8");
-    let place = (folder.0.join("data").join("train.json"), 7, 0);
+    let place = (plain(&folder.0).join("data").join("train.json"), 7, 0);
     assert_eq!(stage.host().places, [place]);
 }
 
@@ -780,7 +779,7 @@ fn the_lines_of_a_check_lead_to_the_file_checked_not_to_the_one_typed_since() {
     let folder = Folder::with(&[("data/train.jsonl", "{\"text\": \"one\"}\n{broken\n")]);
     let mut stage = studio(Fake::on(&folder.0));
     stage.click("Data");
-    let train = folder.0.join("data").join("train.jsonl");
+    let train = plain(&folder.0).join("data").join("train.jsonl");
     let typed = folder.0.join("other.jsonl").display().to_string();
     stage.write(&train.display().to_string(), &typed);
     assert_eq!(stage.view().data_path, typed);

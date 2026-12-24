@@ -822,10 +822,11 @@ fn the_caret_glides_when_moved_not_as_one_types() {
     // asked for the frame drawn after the key's.
     let editor_asks = |h: &mut Harness<'static, Workbench>| {
         h.step();
-        h.ctx
-            .repaint_causes()
-            .iter()
-            .any(|c| c.file.contains("vyron-editor-view/src/editor"))
+        h.ctx.repaint_causes().iter().any(|c| {
+            c.file
+                .replace('\\', "/")
+                .contains("vyron-editor-view/src/editor")
+        })
     };
     for c in ["z", "q", "x"] {
         h.event(egui::Event::Text(c.into()));

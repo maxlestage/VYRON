@@ -11,6 +11,7 @@ use vyron_ui::{Options, Workbench, icons};
 
 /// Not a text: bytes that no encoding would give back.
 const LOGO: &[u8] = b"\x00\xff\xfeVYRON\r\n\x80\x00";
+#[cfg(unix)]
 const MODE: u32 = 0o755;
 
 /// A project with a logo, and the folder where VYRON keeps its files.

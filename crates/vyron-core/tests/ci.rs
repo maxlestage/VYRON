@@ -604,7 +604,7 @@ fn a_check_nobody_waits_for_is_seen() {
 #[test]
 fn the_crates_that_wait_exist() {
     /// Their tests run on Windows and macOS: they never wait again.
-    const THERE: [&str; 22] = [
+    const THERE: [&str; 24] = [
         "vyron-acp",
         "vyron-agent",
         "vyron-ai",
@@ -616,6 +616,7 @@ fn the_crates_that_wait_exist() {
         "vyron-extensions",
         "vyron-filesystem",
         "vyron-forge",
+        "vyron-git",
         "vyron-highlight",
         "vyron-lsp",
         "vyron-markdown",
@@ -625,21 +626,21 @@ fn the_crates_that_wait_exist() {
         "vyron-panel",
         "vyron-security",
         "vyron-settings",
+        "vyron-terminal",
         "vyron-understand",
         "vyron-update",
     ];
     /// Nor do these on Windows.
-    const ON_WINDOWS: [&str; 7] = [
+    const ON_WINDOWS: [&str; 8] = [
         "vyron-database-studio",
         "vyron-db",
         "vyron-editor-view",
         "vyron-game-studio",
         "vyron-model-studio",
+        "vyron-panels",
         "vyron-security-toolkit",
         "vyron-tools",
     ];
-    /// Nor these on macOS.
-    const ON_MACOS: [&str; 2] = ["vyron-git", "vyron-terminal"];
     let text = std::fs::read_to_string(root().join(LIST)).unwrap();
     let list: toml::Table = text.parse().unwrap();
     let waiting = list["waiting"].as_table().unwrap();
@@ -660,9 +661,8 @@ fn the_crates_that_wait_exist() {
             // `cargo` says nothing of a name it does not know.
             let here = root().join("crates").join(name).join("Cargo.toml");
             assert!(here.is_file(), "{system}: {name} is no crate");
-            let passed = THERE.contains(&name)
-                || (system == "windows" && ON_WINDOWS.contains(&name))
-                || (system == "macos" && ON_MACOS.contains(&name));
+            let passed =
+                THERE.contains(&name) || (system == "windows" && ON_WINDOWS.contains(&name));
             assert!(!passed, "{system}: {name} passed there");
         }
     }

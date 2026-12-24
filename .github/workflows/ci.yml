@@ -114,7 +114,7 @@ jobs:
     runs-on: windows-latest
     # Twice what it takes without a cache: a first run that is cut would
     # keep nothing, and the next one would be cut too.
-    timeout-minutes: 75
+    timeout-minutes: 120
     env:
       # Nobody debugs there: less to build, to link and to keep.
       CARGO_PROFILE_DEV_DEBUG: 0
@@ -133,16 +133,6 @@ jobs:
       - name: The tests pass on Windows
         shell: bash
         run: scripts/tests-of-system.sh windows
-      # Until vyron-git no longer waits (set_aside.toml). What a disk makes of
-      # names, links and programs differs: README and readme are one file on
-      # Windows, which cannot write every name.
-      - name: Online projects work on Windows
-        shell: bash
-        run: |
-          failed=0
-          cargo test --locked --no-fail-fast -p vyron-git --test online || failed=1
-          cargo test --locked --no-fail-fast -p vyron-git --lib online:: || failed=1
-          exit $failed
 
   # What still fails on Windows in the crates that wait there (set_aside.toml):
   # told on the page of the run, and checked by nobody. No job waits for this

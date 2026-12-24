@@ -1,6 +1,7 @@
 //! The editor and its cards: the keys taken before it, the pointer after it, the help on hover.
 
 use super::*;
+use vyron_core::paths::shown;
 
 impl Workbench {
     /// Shows the help of the symbol at the caret.
@@ -55,8 +56,7 @@ impl Workbench {
             let place = match &followed.path {
                 Some(path) => {
                     let base = doc.path.as_ref().and_then(|p| p.parent());
-                    let name = base.and_then(|b| path.strip_prefix(b).ok()).unwrap_or(path);
-                    format!("{}:{}", name.display(), followed.line + 1)
+                    format!("{}:{}", shown(path, base), followed.line + 1)
                 }
                 None => format!(":{}", followed.line + 1),
             };

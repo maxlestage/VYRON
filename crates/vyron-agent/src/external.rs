@@ -1067,7 +1067,9 @@ impl<'a, S: FnMut(Update)> Talk<'a, S> {
             input: input.map(|text| short(&mask_text(&text), MAX_INPUT)),
             detail: tool.detail.as_deref().map(mask_text),
             paths: (paths.iter().take(MAX_PATHS))
-                .map(|path| inside(&self.root, path).unwrap_or_else(|| path.display().to_string()))
+                .map(|path| {
+                    inside(&self.root, path).unwrap_or_else(|| vyron_core::paths::readable(path))
+                })
                 .collect(),
         }
     }

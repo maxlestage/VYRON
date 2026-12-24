@@ -25,10 +25,10 @@ use std::time::{Duration, Instant};
 use take::{Held, Next, Parting};
 use vault::Queue;
 pub(crate) use vault::host;
-pub(crate) use visits::real;
 use visits::{AtRest, Ours, Visits, neovim_is_saved};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::paths::{readable, real};
 use vyron_core::{CommandId, Strings};
 use vyron_forge as forge;
 use vyron_git::online::{
@@ -1057,11 +1057,8 @@ impl Workbench {
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| path.display().to_string());
-        let parent = path
-            .parent()
-            .map(|p| p.display().to_string())
-            .unwrap_or_default();
+            .unwrap_or_else(|| readable(path));
+        let parent = path.parent().map(readable).unwrap_or_default();
         (name, parent)
     }
 
@@ -1069,7 +1066,7 @@ impl Workbench {
     /// the whole path elsewhere.
     pub(crate) fn shown_path(&self, path: &Path) -> String {
         let Some(place) = self.online.place_of(path) else {
-            return path.display().to_string();
+            return readable(path);
         };
         let address = &place.known.address;
         let label = format!("{} · {}", address.full_name(), place.known.branch);

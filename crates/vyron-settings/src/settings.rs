@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use vyron_core::paths::readable;
 use vyron_core::safe_file::{self, Held, How};
 use vyron_core::{CommandId, Locale, Shortcut};
 
@@ -868,18 +869,23 @@ fn merge(base: &mut toml::Table, layer: toml::Table) {
     }
 }
 
+/// What is wrong with a file, for a person to read.
+pub(crate) fn told(path: &Path, why: impl std::fmt::Display) -> String {
+    format!("{}: {why}", readable(path))
+}
+
 fn read_bytes(path: &Path) -> Result<Option<Vec<u8>>, String> {
     match std::fs::read(path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("{}: {e}", path.display())),
+        Err(e) => Err(told(path, e)),
     }
 }
 
 fn read_table(path: &Path, bytes: &[u8]) -> Result<toml::Table, String> {
-    let text = std::str::from_utf8(bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    let text = std::str::from_utf8(bytes).map_err(|e| told(path, e))?;
     text.parse::<toml::Table>()
-        .map_err(|e| format!("{}: {}", path.display(), e.message()))
+        .map_err(|e| told(path, e.message()))
 }
 
 /// Keeps the settings of the user, which could be read, beside their file.
@@ -980,7 +986,7 @@ impl Settings {
                             sources.push(path);
                             continue;
                         }
-                        Err(e) => problems.push(format!("{}: {}", path.display(), e.message())),
+                        Err(e) => problems.push(told(&path, e.message())),
                     }
                 }
                 Err(problem) => problems.push(problem),
@@ -1179,6 +1185,28 @@ mod tests {
         assert_eq!(loaded.problems.len(), 1);
         std::fs::write(&paths.settings, "[editor\n").unwrap();
         assert_eq!(Settings::load(&paths, None).problems.len(), 1);
+    }
+
+    #[test]
+    fn a_problem_names_its_file_as_a_person_does() {
+        let file = Path::new(r"\\?\C:\shop\.vyron\settings.toml");
+        for text in [&b"[editor"[..], b"\xff"] {
+            let problem = read_table(file, text).unwrap_err();
+            assert!(
+                problem.starts_with(r"C:\shop\.vyron\settings.toml: "),
+                "{problem}"
+            );
+        }
+        // Those of a project, whose folder has the path of the disk.
+        let dir = temp("told");
+        let folder = dir.canonicalize().unwrap();
+        std::fs::create_dir_all(folder.join(".vyron")).unwrap();
+        let file = folder.join(".vyron").join("settings.toml");
+        std::fs::write(&file, "[editor]\ntab_size = \"wide\"\n").unwrap();
+        let loaded = Settings::load(&Paths::under(&dir, &dir), Some(&folder));
+        assert_eq!(loaded.problems.len(), 1);
+        let problem = &loaded.problems[0];
+        assert!(problem.starts_with(&readable(&file)), "{problem}");
     }
 
     #[test]

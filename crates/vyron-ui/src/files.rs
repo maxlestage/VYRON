@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::paths::shown;
+use vyron_core::process::plain;
 use vyron_filesystem::ops::{self, NameProblem};
 use vyron_filesystem::project::Job;
 
@@ -224,15 +226,6 @@ fn problem_text(t: &Strings, problem: &NameProblem, root: Option<&Path>) -> Stri
     }
 }
 
-/// A path as the user knows it: from the folder of the project.
-pub(crate) fn shown(path: &Path, root: Option<&Path>) -> String {
-    root.and_then(|r| path.strip_prefix(r).ok())
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(path)
-        .display()
-        .to_string()
-}
-
 impl Workbench {
     pub(crate) fn root(&self) -> Option<PathBuf> {
         self.explorer.tree.as_ref().map(|t| t.root().to_path_buf())
@@ -246,7 +239,8 @@ impl Workbench {
             FileAction::NewFolder(dir) => self.ask_name(Naming::Folder(dir)),
             FileAction::Rename(path) => self.ask_name(Naming::Rename(path)),
             FileAction::Trash(path) => self.explorer.trashing = Some(path),
-            FileAction::CopyPath(path) => ctx.copy_text(path.display().to_string()),
+            // As other programs take it.
+            FileAction::CopyPath(path) => ctx.copy_text(plain(&path).display().to_string()),
             FileAction::CopyRelativePath(path) => {
                 ctx.copy_text(shown(&path, root.as_deref()).replace('\\', "/"))
             }

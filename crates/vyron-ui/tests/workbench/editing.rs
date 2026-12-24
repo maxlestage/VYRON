@@ -266,9 +266,12 @@ fn json_is_checked_formatted_and_followed_without_a_server() {
         .change_settings(|s| s.editor.format_on_save = true);
     h.state_mut().run(CommandId::Save);
     settle(&mut h);
+    // One line with no end of its own: those added are of this system.
+    let end = if cfg!(windows) { "\r\n" } else { "\n" };
+    let formatted = "{\n    \"a\": true,\n    \"a\": 1\n}\n";
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
-        "{\n    \"a\": true,\n    \"a\": 1\n}\n"
+        formatted.replace('\n', end)
     );
 
     // Closed: its problems go with it.

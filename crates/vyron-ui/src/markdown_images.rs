@@ -3,32 +3,14 @@
 //! document are linked where they are.
 
 use crate::workbench::Workbench;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use vyron_core::Language;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::paths::{reached_from, relative};
 
 /// The folder, beside the document, where pasted pictures go.
 pub const FOLDER: &str = "images";
-
-/// The path from a folder to a file, with `/`, going up with `..` where
-/// they part; the full path when they share nothing (another drive).
-pub fn relative(from: &Path, to: &Path) -> String {
-    let a: Vec<Component> = from.components().collect();
-    let b: Vec<Component> = to.components().collect();
-    let common = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
-    if common == 0 {
-        return to.to_string_lossy().replace('\\', "/");
-    }
-    let up = a.len() - common;
-    let rest = b[common..]
-        .iter()
-        .map(|c| c.as_os_str().to_string_lossy().into_owned());
-    std::iter::repeat_n("..".to_owned(), up)
-        .chain(rest)
-        .collect::<Vec<_>>()
-        .join("/")
-}
 
 /// The link to a picture: `![alt](path)`, the path between `<` and `>`
 /// when it holds spaces or brackets.
@@ -107,7 +89,8 @@ impl Workbench {
                     .file_stem()
                     .map(|s| s.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                link(&alt, &relative(&folder, p))
+                // Beside the document, whatever way its folder was written.
+                link(&alt, &relative(&folder, &reached_from(&folder, p)))
             })
             .collect();
         let b = &mut self.docs[i].buffer;

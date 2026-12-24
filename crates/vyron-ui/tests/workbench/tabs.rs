@@ -1500,7 +1500,7 @@ fn past_the_limit_the_tab_used_the_longest_ago_closes_and_tabs_sort_by_name() {
         .iter()
         .map(|t| t.path.clone())
         .collect();
-    assert_eq!(closed, [dir.join("a.txt")]);
+    assert_eq!(closed, [dir.canonicalize().unwrap().join("a.txt")]);
     // A pinned tab and one with changes stay: d goes.
     h.state_mut().toggle_pin(0);
     h.state_mut().activate(1);

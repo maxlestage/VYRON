@@ -2,7 +2,7 @@
 
 use egui::{Event, Key, Modifiers, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use vyron_core::Locale;
@@ -33,6 +33,30 @@ pub(crate) fn temp(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+/// A path of a project written with `/`, as this system shows it.
+pub(crate) fn native(path: &str) -> String {
+    path.replace('/', std::path::MAIN_SEPARATOR_STR)
+}
+
+/// Another way to a folder, by a link: a path that is not the one of the disk,
+/// as those of a dialog are on Windows.
+#[cfg(unix)]
+pub(crate) fn other_way(folder: &Path) -> PathBuf {
+    let link = temp("other-way").join("link");
+    std::os::unix::fs::symlink(folder, &link).unwrap();
+    link
+}
+
+/// The text of a file Git has just written. The Git of Windows ends its lines
+/// with `\r\n`, unless the person told it not to: that is not VYRON's doing.
+pub(crate) fn from_git(file: &Path) -> String {
+    let text = std::fs::read_to_string(file).unwrap();
+    if cfg!(windows) {
+        return text.replace("\r\n", "\n");
+    }
+    text
 }
 
 /// Who comes to a server of a test, which speaks HTTP. Port Monitor, in a test
@@ -78,6 +102,19 @@ pub(crate) fn harness_stepped(
     h
 }
 
+/// Windows names the paths of the disk with `\\?\`: a person never sees that,
+/// but in code, whose strings have each `\` twice.
+#[track_caller]
+fn paths_are_plain(h: &Harness<'static, Workbench>) {
+    let is_marked = |text: &str| text.contains(r"\\?\") && !text.contains(r"\\?\\");
+    let marked = |text: Option<String>| text.filter(|t| cfg!(windows) && is_marked(t));
+    let seen = h.query_all(egui_kittest::kittest::by()).find_map(|node| {
+        let node = NodeT::accesskit_node(&node);
+        marked(node.label()).or_else(|| marked(node.value()))
+    });
+    assert_eq!(seen, None, "a path as the disk writes it");
+}
+
 /// Lets the files thread (and git) finish, then draws until the window is
 /// still and has nothing more to do. What is drawn can begin something else, as
 /// the reading of the file just listed: it is waited for too, else the buttons
@@ -99,6 +136,7 @@ pub(crate) fn settle(h: &mut Harness<'static, Workbench>) {
                     // Nothing is waited for: this says what draws for ever.
                     h.run();
                 }
+                paths_are_plain(h);
                 return;
             }
         }
@@ -116,7 +154,7 @@ pub(crate) fn settle(h: &mut Harness<'static, Workbench>) {
 /// clock of the window follows that of the computer meanwhile: a frame of a
 /// test is a quarter of a second, and a message of the status bar, which stays
 /// for eight seconds, would be gone after 33 of them, whatever it had to say.
-fn wait(h: &mut Harness<'_, Workbench>, millis: u64) {
+pub(crate) fn wait(h: &mut Harness<'_, Workbench>, millis: u64) {
     let start = std::time::Instant::now();
     std::thread::sleep(std::time::Duration::from_millis(millis));
     let before = h.ctx.input(|i| i.time);

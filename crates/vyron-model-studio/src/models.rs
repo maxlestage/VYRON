@@ -1262,7 +1262,7 @@ pub fn create(kit: Kit, dir: &Path, name: &str) -> std::io::Result<Vec<std::path
     if dir.exists() && std::fs::read_dir(dir)?.next().is_some() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
-            format!("{} is not empty", dir.display()),
+            format!("{} is not empty", vyron_core::paths::readable(dir)),
         ));
     }
     let mut written = Vec::new();

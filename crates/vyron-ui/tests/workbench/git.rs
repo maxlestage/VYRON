@@ -125,7 +125,7 @@ fn changes_are_put_aside_and_brought_back() {
     h.key_press(Key::Enter);
     h.run();
     settle(&mut h);
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\n");
+    assert_eq!(from_git(&file), "one\n");
     assert!(!dir.join("new.txt").exists(), "the new files too");
     assert!(git(&["stash", "list"]).unwrap().ends_with(": half a login"));
     // The editor follows the file gone back.
@@ -145,6 +145,7 @@ fn changes_are_put_aside_and_brought_back() {
     h.get_by_label("half a login");
 
     // A file of the stash changed here too: git would stop half way.
+    let was = std::fs::read(&file).unwrap();
     std::fs::write(&file, "edited\n").unwrap();
     h.state_mut().run(CommandId::GitRefresh);
     settle(&mut h);
@@ -155,7 +156,7 @@ fn changes_are_put_aside_and_brought_back() {
     let said = h.state().message().unwrap().text.clone();
     assert!(said.starts_with("These changes touch a.txt"), "{said}");
     assert!(!dir.join("new.txt").exists(), "nothing done");
-    std::fs::write(&file, "one\n").unwrap();
+    std::fs::write(&file, was).unwrap();
     h.state_mut().run(CommandId::GitRefresh);
     settle(&mut h);
     h.state_mut().run(CommandId::GitStashes);
@@ -164,7 +165,8 @@ fn changes_are_put_aside_and_brought_back() {
     // Git works with a spinner meanwhile: steps, not a settled frame.
     h.run_steps(2);
     settle(&mut h);
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), "zero\none\n");
+    let said = h.state().message().map(|m| m.text.clone());
+    assert_eq!(from_git(&file), "zero\none\n", "{said:?}");
     assert!(dir.join("new.txt").exists());
     assert_eq!(git(&["stash", "list"]).unwrap(), "", "taken off the list");
     assert!(h.query_by_label_contains("STASHES  ").is_none());
@@ -356,10 +358,7 @@ fn commits_are_rewritten_and_a_stopped_rebase_given_up() {
         git(&["log", "--format=%s"]).unwrap(),
         "second, said better\nfirst"
     );
-    assert_eq!(
-        std::fs::read_to_string(dir.join("a.txt")).unwrap(),
-        "three\n"
-    );
+    assert_eq!(from_git(&dir.join("a.txt")), "three\n");
 }
 
 #[test]
@@ -540,7 +539,8 @@ fn parallel_workspaces_keep_the_tabs_of_each_branch() {
     h.state_mut().project.workspaces.branch = "feature/login".into();
     h.run();
     let other = dir.canonicalize().unwrap().join("app-feature-login");
-    h.get_by_value(&format!("New branch, checked out in {}", other.display()));
+    let place = vyron_panels::workspaces::short(&other);
+    h.get_by_value(&format!("New branch, checked out in {place}"));
     h.get_by_label_contains("Create").click();
     h.run();
     settle(&mut h);
@@ -567,10 +567,7 @@ fn parallel_workspaces_keep_the_tabs_of_each_branch() {
     settle(&mut h);
     wait(&mut h);
     assert_eq!(root(&h).as_deref(), Some(main.as_path()));
-    assert_eq!(
-        std::fs::read_to_string(other.join("a.txt")).unwrap(),
-        "changed on main\n"
-    );
+    assert_eq!(from_git(&other.join("a.txt")), "changed on main\n");
     let doc = h
         .state()
         .active_document()
@@ -581,8 +578,7 @@ fn parallel_workspaces_keep_the_tabs_of_each_branch() {
     h.get_by_label("Remove").click();
     h.run();
     h.get_by_value(&format!(
-        "{} has uncommitted changes: they will be lost. Remove anyway?",
-        other.display()
+        "{place} has uncommitted changes: they will be lost. Remove anyway?"
     ));
     // The button of the question, above the list.
     h.get_all_by_label("Remove").next().unwrap().click();

@@ -271,7 +271,7 @@ impl ThemeSet {
                 .map_err(|e| e.to_string())
                 .and_then(|text| set.add_text(&text));
             if let Err(e) = result {
-                problems.push(format!("{}: {e}", path.display()));
+                problems.push(crate::settings::told(&path, e));
             }
         }
         (set, problems)

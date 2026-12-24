@@ -161,7 +161,7 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                     }
                     (Some(k), _, _) => {
                         let state = if view.busy() { t.nb_busy } else { t.nb_ready };
-                        full = Some(k.python.display().to_string());
+                        full = Some(vyron_core::paths::readable(&k.python));
                         (
                             fill(state, &[&short_python(&k.python)]),
                             if view.busy() {

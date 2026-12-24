@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_core::process::unmarked;
 use vyron_filesystem::project::Job;
 use vyron_git::Repo;
 use vyron_git::worktree::{self, State, Worktree};
@@ -96,8 +97,14 @@ pub fn short(path: &Path) -> String {
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from);
-    match home.as_deref().and_then(|h| path.strip_prefix(h).ok()) {
-        Some(rest) => format!("~/{}", rest.display()),
+    short_from(path, home.as_deref())
+}
+
+fn short_from(path: &Path, home: Option<&Path>) -> String {
+    let path = unmarked(path);
+    let inside = home.and_then(|home| path.strip_prefix(unmarked(home)).ok());
+    match inside {
+        Some(rest) => Path::new("~").join(rest).display().to_string(),
         None => path.display().to_string(),
     }
 }
@@ -441,6 +448,25 @@ mod tests {
     use crate::git::tests::{commit, git, repository};
     use crate::stage::{Folder, Stage};
     use vyron_panel::fake::Fake;
+
+    #[test]
+    fn a_folder_is_shown_from_that_of_the_person() {
+        let home = std::env::temp_dir();
+        let from_home = |path: &Path| short_from(path, Some(&home));
+        let shop = Path::new("~").join("src").join("shop");
+        assert_eq!(
+            from_home(&home.join("src").join("shop")),
+            shop.display().to_string()
+        );
+        assert_eq!(short_from(Path::new("shop"), None), "shop");
+        if cfg!(windows) {
+            // As the disk names it, beside a home as a person does.
+            assert_eq!(from_home(Path::new(r"\\?\D:\shop")), r"D:\shop");
+            let home = Some(Path::new(r"C:\Users\nora"));
+            let shop = Path::new(r"\\?\C:\Users\nora\shop");
+            assert_eq!(short_from(shop, home), r"~\shop");
+        }
+    }
 
     /// Reads the workspaces again, as the window does.
     fn read(state: &mut WorkspacesState) {

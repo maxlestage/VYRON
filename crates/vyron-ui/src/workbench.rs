@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use vyron_core::i18n::fill;
 use vyron_core::log::{Level, LogBuffer};
+use vyron_core::paths::{readable, real};
 use vyron_core::safe_file::Held;
 use vyron_core::{CommandId, Strings};
 use vyron_editor::Indent;
@@ -751,7 +752,7 @@ impl Workbench {
         if !folder.is_dir() {
             let text = fill(
                 self.strings().file_error,
-                &[&folder.display(), &"not a folder"],
+                &[&readable(&folder), &"not a folder"],
             );
             self.say(Level::Error, text);
             return;
@@ -1280,7 +1281,8 @@ impl Workbench {
         let Some(path) = self.dialogs.save_file(folder.as_deref(), &name) else {
             return false;
         };
-        self.docs[index].set_path(path);
+        // The path it would have if it was opened: it has one tab.
+        self.docs[index].set_path(real(&path));
         // What was known is of the other file; for this one, they chose.
         let id = self.docs[index].id;
         self.guard.disk.stamps.remove(&id);
@@ -1870,12 +1872,12 @@ impl Workbench {
                             };
                             self.say(Level::Info, fill(saved, &[&title]));
                         }
-                        if self.paths.as_ref().is_some_and(|p| p.settings == path)
+                        // Opened in a tab, a file has the path of the disk.
+                        let of_vyron = |p: &Paths| {
+                            path == real(&p.settings) || path.starts_with(real(&p.themes))
+                        };
+                        if self.paths.as_ref().is_some_and(of_vyron)
                             || path.ends_with(".vyron/settings.toml")
-                            || self
-                                .paths
-                                .as_ref()
-                                .is_some_and(|p| path.starts_with(&p.themes))
                         {
                             self.reload_settings();
                         }

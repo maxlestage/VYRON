@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::paths::readable;
+use vyron_core::process::plain;
 use vyron_filesystem::exclude::Exclude;
 use vyron_panel::ai_job::{AiJob, first_code, hides_secret};
 use vyron_panel::host::{Host, MarkdownView};
@@ -193,7 +195,8 @@ impl GameStudioState {
                 .and_then(|r| r.parent().map(Path::to_path_buf))
                 .or_else(|| directories::UserDirs::new().map(|u| u.home_dir().to_path_buf()));
             if let Some(p) = parent {
-                self.folder = p.display().to_string();
+                // Written again, it must open the same folder.
+                self.folder = plain(&p).display().to_string();
             }
         }
         if self.name.is_empty() {
@@ -265,7 +268,7 @@ impl GameStudioState {
             Ok(files) => {
                 app.say(
                     Level::Info,
-                    fill(t.gm_created, &[&name, &engine.name(), &dir.display()]),
+                    fill(t.gm_created, &[&name, &engine.name(), &readable(&dir)]),
                 );
                 app.open_project(dir.clone());
                 if let Some(first) = files
@@ -279,7 +282,7 @@ impl GameStudioState {
             }
             Err(e) => app.say(
                 Level::Error,
-                fill(t.gm_create_failed, &[&dir.display(), &e]),
+                fill(t.gm_create_failed, &[&readable(&dir), &e]),
             ),
         }
     }
@@ -342,7 +345,7 @@ impl GameStudioState {
             .and_then(|()| std::fs::write(&path, code + "\n"));
         match written {
             Ok(()) => {
-                app.say(Level::Info, fill(t.gm_saved, &[&path.display()]));
+                app.say(Level::Info, fill(t.gm_saved, &[&readable(&path)]));
                 if hidden {
                     app.say(Level::Warn, t.ai_answer_hidden.to_owned());
                 }
@@ -350,7 +353,7 @@ impl GameStudioState {
                 self.open = false;
                 app.open_file(path, 0, 0);
             }
-            Err(e) => app.say(Level::Error, fill(t.file_error, &[&path.display(), &e])),
+            Err(e) => app.say(Level::Error, fill(t.file_error, &[&readable(&path), &e])),
         }
     }
 }
@@ -1203,7 +1206,7 @@ fn new_tab(
         });
     let (_, dir) = state.new_game();
     ui.label(
-        RichText::new(fill(t.gm_will_create, &[&dir.display()]))
+        RichText::new(fill(t.gm_will_create, &[&readable(&dir)]))
             .size(11.5)
             .color(colors.text_muted),
     );
@@ -1553,7 +1556,8 @@ mod tests {
         stage.click("LÖVE");
         stage.assert_shows(&["conf.lua  ·  main.lua"]);
         stage.write("Star Hunt", "Moon Run");
-        let dir = folder.0.join("moon-run");
+        // Told and opened as a person writes it, not as the disk does.
+        let dir = plain(&folder.0).join("moon-run");
         stage.assert_shows(&[&format!("Will be created in {}", dir.display())]);
         stage.click("Create and open the game");
         let conf = std::fs::read_to_string(dir.join("conf.lua")).unwrap();
@@ -1657,7 +1661,7 @@ mod tests {
         let shown = stage.texts();
         let shown = shown.iter().find_map(|s| s.strip_prefix(announced));
         let dir = PathBuf::from(shown.unwrap());
-        assert_eq!(dir.parent(), Some(folder.0.as_path()));
+        assert_eq!(dir.parent(), Some(plain(&folder.0).as_path()));
         assert!(!dir.exists());
         stage.click("Create and open the game");
         assert!(dir.is_dir(), "{:?}", stage.host().said);

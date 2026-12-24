@@ -1,6 +1,7 @@
 //! The tabs of the open files, their menu, and the path under them.
 
 use super::*;
+use vyron_core::paths::readable;
 
 pub(super) fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     let t = wb.strings();
@@ -396,7 +397,7 @@ pub(super) fn breadcrumbs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
                 parts.push(
                     at.file_name()
                         .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| at.display().to_string()),
+                        .unwrap_or_else(|| readable(at)),
                 );
                 places.push(at.to_path_buf());
             }

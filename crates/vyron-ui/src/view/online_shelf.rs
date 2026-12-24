@@ -275,7 +275,7 @@ fn broken(fault: &Fault, dir: &Path, t: &'static Strings) -> String {
         }
         // Being taken away by another window.
         Fault::InUse => t.oh_state_other.to_owned(),
-        _ => fill(t.oh_broken, &[&dir.display()]),
+        _ => fill(t.oh_broken, &[&vyron_core::paths::readable(dir)]),
     }
 }
 
@@ -461,7 +461,7 @@ fn details(
             notice(ui, icons::WARNING, colors.warning, &text, colors, |ui| {
                 // The other sentences have it.
                 if matches!(fault, Fault::Newer | Fault::LeftAside(_)) {
-                    explain(ui, &row.dir.display().to_string(), colors);
+                    explain(ui, &vyron_core::paths::readable(&row.dir), colors);
                 }
             });
             return;

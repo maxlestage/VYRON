@@ -26,6 +26,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::paths::readable;
+use vyron_core::process::plain;
 use vyron_core::{Language, Strings};
 use vyron_panel::ai_job::AiJob;
 use vyron_panel::host::{AnswerView, Host};
@@ -233,17 +235,17 @@ impl ModelStudioState {
             if s.model_path.is_empty()
                 && let Some(p) = s.found.0.first()
             {
-                s.model_path = p.display().to_string();
+                s.model_path = typed(p);
             }
             if s.data_path.is_empty()
                 && let Some(p) = s.found.1.first()
             {
-                s.data_path = p.display().to_string();
+                s.data_path = typed(p);
             }
             if s.run_path.is_empty()
                 && let Some(p) = s.found.2.first()
             {
-                s.run_path = p.display().to_string();
+                s.run_path = typed(p);
             }
             if s.name.is_empty() {
                 let folder = root.file_name().map_or_else(
@@ -261,13 +263,13 @@ impl ModelStudioState {
                     .extension()
                     .is_some_and(|e| e == "bin" && path.metadata().is_ok_and(|m| m.len() < 1024))
             {
-                s.model_path = path.display().to_string();
+                s.model_path = typed(&path);
                 s.tab = Tab::Model;
             } else if ml_runs::is_run(&path) {
-                s.run_path = path.display().to_string();
+                s.run_path = typed(&path);
                 s.tab = Tab::Runs;
             } else if ml_data::is_dataset(&path) {
-                s.data_path = path.display().to_string();
+                s.data_path = typed(&path);
                 s.tab = Tab::Data;
             }
         }
@@ -400,7 +402,7 @@ impl ModelStudioState {
             Ok(files) => {
                 app.say(
                     Level::Info,
-                    fill(t.ms_created, &[&name, &kit.name(), &dir.display()]),
+                    fill(t.ms_created, &[&name, &kit.name(), &readable(&dir)]),
                 );
                 if let Some(main) = files.iter().find(|f| f.ends_with(kit.main())) {
                     app.open_file(main.clone(), 0, 0);
@@ -410,13 +412,13 @@ impl ModelStudioState {
                 }
                 let s = &mut *self;
                 if kit == Kit::Lora {
-                    s.data_path = dir.join("data/train.jsonl").display().to_string();
+                    s.data_path = typed(&dir.join("data/train.jsonl"));
                 }
                 s.name = name;
             }
             Err(e) => app.say(
                 Level::Error,
-                fill(t.ms_create_failed, &[&dir.display(), &e]),
+                fill(t.ms_create_failed, &[&readable(&dir), &e]),
             ),
         }
     }
@@ -481,7 +483,7 @@ impl ModelStudioState {
                 };
                 let mut q = format!(
                     "Data set: {}\nShape: {}\nExamples: {}\nTokens: {} (mean {}, longest {})\n",
-                    s.data_checked.display(),
+                    readable(&s.data_checked),
                     r.shape.as_ref().map_or("?", |s| s.name()),
                     r.examples,
                     r.tokens,
@@ -669,7 +671,7 @@ pub fn window(
         && let Some(p) = app.pick_file()
     {
         let s = &mut *state;
-        let text = p.display().to_string();
+        let text = typed(&p);
         match tab {
             Tab::Model => {
                 s.model_path = text;
@@ -689,7 +691,7 @@ pub fn window(
         && let Some(p) = app.active_path()
     {
         let s = &mut *state;
-        let text = p.display().to_string();
+        let text = typed(&p);
         match tab {
             Tab::Model => {
                 s.model_path = text;
@@ -763,6 +765,11 @@ pub fn window(
     false
 }
 
+/// A path in a field: as a person writes it, and it still opens the file.
+fn typed(path: &Path) -> String {
+    plain(path).display().to_string()
+}
+
 fn muted(ui: &mut Ui, text: &str, colors: &Palette) {
     ui.add(egui::Label::new(RichText::new(text).size(12.0).color(colors.text_muted)).wrap());
 }
@@ -770,10 +777,9 @@ fn muted(ui: &mut Ui, text: &str, colors: &Palette) {
 /// Says that what follows is about the file `read`, and not about the one
 /// typed since, which the button `action` reads.
 fn other_file(ui: &mut Ui, read: &Path, action: &str, t: &Strings, colors: &Palette) {
-    let name = read.file_name().map_or_else(
-        || read.display().to_string(),
-        |n| n.to_string_lossy().into_owned(),
-    );
+    let name = read
+        .file_name()
+        .map_or_else(|| readable(read), |n| n.to_string_lossy().into_owned());
     ui.add_space(4.0);
     ui.label(
         RichText::new(format!(
@@ -783,7 +789,7 @@ fn other_file(ui: &mut Ui, read: &Path, action: &str, t: &Strings, colors: &Pale
         ))
         .color(colors.warning),
     )
-    .on_hover_text(read.display().to_string());
+    .on_hover_text(readable(read));
 }
 
 fn heading(ui: &mut Ui, text: &str, colors: &Palette) {
@@ -839,7 +845,7 @@ fn file_row(
                     .and_then(|d| d.file_name())
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                let chosen = *path == p.display().to_string();
+                let chosen = *path == typed(p);
                 if ui
                     .selectable_label(
                         chosen,
@@ -847,10 +853,10 @@ fn file_row(
                             .monospace()
                             .size(11.0),
                     )
-                    .on_hover_text(p.display().to_string())
+                    .on_hover_text(readable(p))
                     .clicked()
                 {
-                    *path = p.display().to_string();
+                    *path = typed(p);
                     go = true;
                 }
             }

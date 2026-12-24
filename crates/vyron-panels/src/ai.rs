@@ -11,6 +11,7 @@
 use egui::{CollapsingHeader, Frame, Margin, RichText, Stroke, Ui};
 use std::ops::Range;
 use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 use vyron_ai::{CUSTOM, Entry, Event, Level, Message, Model, Price, Role};
 use vyron_core::Strings;
 use vyron_markdown::{self as markdown, Placed};
@@ -157,6 +158,9 @@ pub struct Answering {
     /// The characters sent, to estimate the tokens when the provider does
     /// not count them.
     pub sent: usize,
+    /// The model that answers, when it had to be asked for first: the person
+    /// chose none, and the list was not there yet.
+    pub model: Arc<OnceLock<String>>,
 }
 
 /// The key of a provider, in the settings: typed, saved, tested.

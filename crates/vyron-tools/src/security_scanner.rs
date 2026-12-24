@@ -8,6 +8,7 @@ use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::paths::readable;
 use vyron_panel::ai_job::{AboutFile, AiJob};
 use vyron_panel::host::Host;
 use vyron_panel::host::MarkdownView;
@@ -433,8 +434,8 @@ impl SecurityScannerState {
         let path = root.join("security.sarif");
         let sarif = data.sarif(|id| title(t, id).to_owned());
         match std::fs::write(&path, sarif) {
-            Ok(()) => host.say(Level::Info, fill(t.sc_saved, &[&path.display()])),
-            Err(e) => host.say(Level::Error, format!("{}: {e}", path.display())),
+            Ok(()) => host.say(Level::Info, fill(t.sc_saved, &[&readable(&path)])),
+            Err(e) => host.say(Level::Error, format!("{}: {e}", readable(&path))),
         }
     }
 }

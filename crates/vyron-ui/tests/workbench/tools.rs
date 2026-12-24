@@ -403,7 +403,7 @@ fn code_radar_gathers_the_notes_and_the_secrets_of_the_project() {
     let radar = h.state().understand.radar.radar.as_ref().expect("read");
     assert_eq!(radar.markers.len(), 2);
     h.get_by_label("Notes (2)");
-    h.get_by_value("src/main.rs");
+    h.get_by_value(&native("src/main.rs"));
     h.get_by_label("read the arguments");
     h.get_by_label("too slow");
     // The secrets: only the start of the token is shown.
@@ -855,7 +855,7 @@ fn project_graph_links_the_files_and_finds_the_cycles() {
     h.event(Event::Text("app".into()));
     h.run();
     h.run();
-    h.get_by_value("src/app.js");
+    h.get_by_value(&native("src/app.js"));
     h.get_by_value("Uses (2)");
     h.get_by_value("Used by (0)");
     // By folder: one folder, no link.
@@ -1830,7 +1830,7 @@ fn the_env_inspector_compares_env_files_with_the_code() {
     // Where the code reads a key.
     h.get_by_label("API_KEY").click();
     h.run();
-    h.get_by_label("src/main.rs:2");
+    h.get_by_label(&native("src/main.rs:2"));
     // Fixed from the window.
     h.get_by_label("Add it to .gitignore").click();
     wait(&mut h);
@@ -2260,7 +2260,7 @@ fn color_studio_gathers_the_palette_and_merges_colours() {
     h.get_by_label(".muted");
     h.get_by_label("2.32:1");
     h.get_all_by_label("Fail").next().unwrap();
-    h.get_by_label("src/app.css:7").click();
+    h.get_by_label(&native("src/app.css:7")).click();
     settle(&mut h);
     assert!(!h.state().everyday.color_studio.open);
     assert_eq!(
@@ -3192,7 +3192,7 @@ fn game_studio_makes_a_game_shows_its_assets_and_saves_a_mechanic() {
     wait(&mut h);
     h.get_by_label("Assets (1)").click();
     h.run_steps(2);
-    h.get_by_label("art/fox.png").click();
+    h.get_by_label(&native("art/fox.png")).click();
     h.run_steps(2);
     h.get_by_label("Sprite sheet animator");
     h.state_mut().studios.game.grid = (4, 1);
@@ -3502,6 +3502,7 @@ fn model_studio_reads_a_model_its_data_and_its_training() {
     h.run_steps(2);
     h.get_by_label("Model Studio");
     let found = h.state().studios.model.found.clone();
+    let base = base.canonicalize().unwrap();
     assert_eq!(found.0, [base.join("model.safetensors")]);
     assert!(
         found.1.contains(&base.join("data/train.jsonl")),

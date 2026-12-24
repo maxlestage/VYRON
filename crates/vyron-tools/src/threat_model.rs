@@ -148,7 +148,10 @@ impl ThreatModelState {
         let path = root.join("THREAT_MODEL.md");
         match std::fs::write(&path, text) {
             Ok(()) => {
-                host.say(Level::Info, fill(t.tm_saved, &[&path.display()]));
+                host.say(
+                    Level::Info,
+                    fill(t.tm_saved, &[&vyron_core::paths::readable(&path)]),
+                );
                 self.open = false;
                 host.open_file(path, 0, 0);
             }

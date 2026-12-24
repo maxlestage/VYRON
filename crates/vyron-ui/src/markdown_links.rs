@@ -12,6 +12,7 @@ use std::time::Instant;
 use vyron_core::Language;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::paths::{readable, shown};
 pub use vyron_editor_view::markdown_links::*;
 use vyron_filesystem::project::Job;
 use vyron_lsp::Value;
@@ -131,7 +132,7 @@ impl Workbench {
                     }
                     let new: String = chars.into_iter().collect();
                     if let Err(e) = std::fs::write(&file, new) {
-                        self.say(Level::Error, format!("{}: {e}", file.display()));
+                        self.say(Level::Error, format!("{}: {e}", readable(&file)));
                     }
                 }
             }
@@ -405,10 +406,7 @@ impl Workbench {
             .map(|(i, f)| vyron_lsp::proto::CodeAction {
                 title: match f {
                     Fix::Replace(_, url) => fill(t.md_link_fix_use, &[url]),
-                    Fix::Create(file) => {
-                        let shown = file.strip_prefix(base).unwrap_or(file);
-                        fill(t.md_link_fix_create, &[&shown.display().to_string()])
-                    }
+                    Fix::Create(file) => fill(t.md_link_fix_create, &[&shown(file, Some(base))]),
                 },
                 kind: "quickfix".to_owned(),
                 preferred: i == 0,
@@ -471,12 +469,9 @@ impl Workbench {
                     Ok(()) => {
                         // Checked again at once: the link is good now.
                         self.editing.md_links.checked.clear();
-                        self.say(
-                            Level::Info,
-                            fill(t.md_link_created, &[&file.display().to_string()]),
-                        );
+                        self.say(Level::Info, fill(t.md_link_created, &[&readable(&file)]));
                     }
-                    Err(e) => self.say(Level::Error, format!("{}: {e}", file.display())),
+                    Err(e) => self.say(Level::Error, format!("{}: {e}", readable(&file))),
                 }
             }
         }

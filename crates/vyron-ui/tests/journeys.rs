@@ -367,9 +367,10 @@ fn commit_a_change() {
     );
 
     // The Git panel lists it; a message, Ctrl+Enter.
-    // The branch, in the status bar.
-    assert!(shows(&h, "main"), "the branch");
-    assert!(!shows(&h, "No Git repository"));
+    // The branch, in the status bar, once Git has been asked.
+    until(&mut h, "the branch", |h| {
+        shows(h, "main") && !shows(h, "No Git repository")
+    });
     h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::G);
     until(&mut h, "the change listed", |h| {
         !h.state().is_busy() && shows(h, "main.rs") && shows(h, "Commit")

@@ -417,7 +417,7 @@ impl AgentFilesState {
                 self.open = false;
             }
             Done::Text(place, Ok(None)) => {
-                let name = place.display();
+                let name = readable(&place);
                 host.say(Level::Warn, fill(t.file_binary, &[&name]));
             }
             Done::Text(_, Err(_)) => host.say(Level::Warn, t.fk_damaged.into()),

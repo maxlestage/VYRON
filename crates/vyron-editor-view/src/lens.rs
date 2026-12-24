@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use vyron_core::process::unmarked;
 use vyron_lsp::proto::CodeLens;
 
 /// The least time between two questions, while the text changes.
@@ -124,6 +125,9 @@ pub fn rythme_line(
 ) -> Option<(String, String)> {
     let testing = words.get(1).is_some_and(|w| w == "test");
     let file = Path::new(words.get(if testing { 2 } else { 1 })?);
+    // The server names a file as a person does, the project as the disk.
+    let root = root.map(unmarked);
+    let root = root.as_deref();
     let shown = |from: Option<&Path>| {
         let path = from.and_then(|f| file.strip_prefix(f).ok()).unwrap_or(file);
         path.to_string_lossy().replace('\\', "/")
@@ -189,9 +193,12 @@ mod tests {
         let top = std::env::temp_dir().join(format!("vyron-lens-ry-{}", std::process::id()));
         std::fs::create_dir_all(top.join("site/tests")).unwrap();
         std::fs::write(top.join("site/app.ry"), "app(\"a\")\n").unwrap();
+        // The project has the path of the disk, a file of the server has not.
+        let root = top.canonicalize().unwrap();
+        let top = vyron_core::process::plain(&root);
         let run = |words: &[&str]| {
             let words: Vec<String> = words.iter().map(|w| (*w).to_owned()).collect();
-            rythme_line(&words, Some(&top), |_| None).unwrap()
+            rythme_line(&words, Some(&root), |_| None).unwrap()
         };
         let path = |p: &str| top.join(p).to_string_lossy().into_owned();
         let quoted = |p: &str| {
@@ -247,7 +254,7 @@ mod tests {
             "rythme: site/tool.ry"
         );
         // Installed where the terminal does not look.
-        let found = rythme_line(&["rythme".to_owned(), a.clone()], Some(&top), |p| {
+        let found = rythme_line(&["rythme".to_owned(), a.clone()], Some(&root), |p| {
             Some(PathBuf::from(format!("/home/nora/.local/bin/{p}")))
         });
         assert!(found.unwrap().1.contains("/home/nora/.local/bin/rythme "));

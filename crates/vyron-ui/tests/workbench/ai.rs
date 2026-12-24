@@ -619,7 +619,14 @@ fn ollama_models_are_downloaded_and_removed_from_the_panel() {
     wait_for(&mut h, "qwen3:8b  ");
     h.get(egui_kittest::kittest::by().label_contains("qwen3:8b  "))
         .click();
-    h.run();
+    h.run_steps(2);
+    // The list is asked again after a download: the menu waits for it.
+    let start = std::time::Instant::now();
+    let removes = "Remove this model from the machine";
+    while h.query_all_by_label(removes).next().is_none() {
+        assert!(start.elapsed().as_secs() < 10, "no list");
+        wait(&mut h, 20);
+    }
     h.get_all(egui_kittest::kittest::by().label("Remove this model from the machine"))
         .next()
         .unwrap()

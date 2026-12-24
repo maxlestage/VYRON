@@ -417,10 +417,11 @@ fn the_explorer_creates_renames_and_trashes_files() {
     h.run();
     h.get_by_label("Move to Trash").click();
     h.run();
-    h.get_by_label("Move “src/core.rs” to the trash?");
+    h.get_by_label(&format!("Move “{}” to the trash?", native("src/core.rs")));
     h.get_by_label("Move to Trash").click();
     settle(&mut h);
-    assert!(!src.join("core.rs").exists());
+    let said = h.state().message().map(|m| m.text.clone());
+    assert!(!src.join("core.rs").exists(), "{said:?}");
     assert!(h.state().documents().is_empty());
     assert!(h.query_by_label("core.rs").is_none());
 }
@@ -553,6 +554,40 @@ fn a_file_is_compared_with_the_disk_the_copy_and_another_file() {
     assert!(h.state().files.compare.picked.is_none());
 }
 
+/// A file named by a dialog, or by a link, is the one of the project: it is
+/// told by its short name, and it is not compared with itself.
+#[cfg(unix)]
+#[test]
+fn a_file_named_another_way_is_compared_as_the_one_of_the_project() {
+    let dir = temp("compare-way");
+    std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+    std::fs::write(dir.join("b.txt"), "two\n").unwrap();
+    let way = other_way(&dir);
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().compare_pick(way.join("a.txt"));
+    h.state_mut().compare_pick(dir.join("a.txt"));
+    assert!(!h.state().files.compare.open, "with itself");
+    h.state_mut().compare_pick(way.join("b.txt"));
+    h.run();
+    let compare = &h.state().files.compare;
+    assert_eq!(
+        (compare.left_name.as_str(), compare.right_name.as_str()),
+        ("a.txt", "b.txt")
+    );
+    // Behind a link of the project, a file keeps its name there.
+    let elsewhere = temp("compare-shared");
+    std::fs::write(elsewhere.join("c.txt"), "three\n").unwrap();
+    std::os::unix::fs::symlink(&elsewhere, dir.join("shared")).unwrap();
+    h.state_mut().compare_pick(dir.join("shared/c.txt"));
+    h.state_mut().compare_pick(elsewhere.join("c.txt"));
+    assert!(h.state().files.compare.picked.is_some(), "with itself");
+    h.state_mut().compare_pick(dir.join("shared/c.txt"));
+    h.state_mut().compare_pick(dir.join("a.txt"));
+    assert_eq!(h.state().files.compare.left_name, "shared/c.txt");
+}
+
 #[test]
 fn files_keep_their_encoding_and_change_it_on_demand() {
     let dir = temp("encodings");
@@ -635,6 +670,8 @@ fn open_recent_brings_back_a_folder_by_its_name() {
     settle(&mut h);
     h.state_mut().run(CommandId::OpenFolder);
     settle(&mut h);
+    // As the disk names it, whatever the dialog gave.
+    let first = first.canonicalize().unwrap();
     assert!(h.state().recent_folders().contains(&first));
     h.state_mut().run(CommandId::OpenRecent);
     h.run();
@@ -645,7 +682,7 @@ fn open_recent_brings_back_a_folder_by_its_name() {
     settle(&mut h);
     assert!(!h.state().palette_is_open());
     let tree = h.state().tree().expect("a project");
-    assert_eq!(tree.root(), first.as_path());
+    assert_eq!(tree.root(), first);
 }
 
 #[test]

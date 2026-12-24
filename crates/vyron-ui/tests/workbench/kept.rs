@@ -424,6 +424,24 @@ fn turned_off_a_text_saved_does_not_come_back_with_the_others() {
     assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), "newer work");
 }
 
+/// Its folder is reached by a link, or named as Windows does: the file open in
+/// a tab has the path of the disk, and is the settings all the same.
+#[cfg(unix)]
+#[test]
+fn settings_saved_in_a_tab_are_read_whatever_way_leads_there() {
+    let data = other_way(&temp("kept-way"));
+    let paths = Paths::under(&data, &data);
+    let mut h = launched(&paths);
+    h.state_mut().change_settings(|s| s.editor.tab_size = 3);
+    h.state_mut().open_path_kept(paths.settings.clone());
+    settle(&mut h);
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.set_text("[editor]\ntab_size = 7\n");
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    assert_eq!(h.state().settings().editor.tab_size, 7);
+}
+
 /// Emptied to go back to the defaults, or by a full disk: the last settings
 /// come back, and the person is told where the file is.
 #[test]
@@ -558,8 +576,9 @@ fn a_text_that_comes_back_is_not_saved_over_what_another_program_wrote() {
             draft(&mut h, &ours, "again ");
         }
         // What nobody else wrote is saved by itself: the other had its turn.
+        // The file is written a moment before the window knows it.
         let start = std::time::Instant::now();
-        while read(&ours) != text {
+        while read(&ours) != text || drafts(&h).len() > 1 {
             assert!(start.elapsed().as_secs() < 20, "{}", read(&ours));
             h.run_steps(5);
             std::thread::sleep(std::time::Duration::from_millis(5));

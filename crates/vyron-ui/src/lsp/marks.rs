@@ -1,6 +1,7 @@
 //! What the servers draw in the text: outline, hints, lenses, colours, marks of a symbol.
 
 use super::*;
+use vyron_core::process::unmarked;
 
 impl Workbench {
     /// Asks the symbols of a document for its outline, quietly; the way its
@@ -98,8 +99,9 @@ impl Workbench {
                 .first()
                 .and_then(|a| a["label"].as_str())
                 .map_or_else(|| title.clone(), str::to_owned);
-            let folder = folder
-                .filter(|f| Some(f.as_path()) != self.explorer.tree.as_ref().map(|t| t.root()));
+            // The terminal opens there, whatever way the server writes it.
+            let root = self.explorer.tree.as_ref().map(|t| unmarked(t.root()));
+            let folder = folder.filter(|f| Some(unmarked(f)) != root);
             self.lens_start(label, crate::lens::shell_line(folder.as_deref(), &words));
             return;
         }

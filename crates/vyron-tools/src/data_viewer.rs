@@ -422,7 +422,7 @@ fn toolbar(
                     let on = state.path.as_ref() == Some(c);
                     if ui
                         .selectable_label(on, name(c))
-                        .on_hover_text(c.display().to_string())
+                        .on_hover_text(vyron_core::paths::readable(c))
                         .clicked()
                         && !on
                     {

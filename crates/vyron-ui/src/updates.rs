@@ -321,7 +321,7 @@ fn describe(e: &UpdateError, t: &Strings) -> String {
         UpdateError::NoFile => t.up_no_file.to_owned(),
         UpdateError::Expired(tag) => fill(t.up_expired, &[&tag.trim_start_matches('v')]),
         UpdateError::Moved { why, program } => {
-            fill(t.up_moved, &[&why, &program.display().to_string()])
+            fill(t.up_moved, &[&why, &vyron_core::paths::readable(program)])
         }
         other => fill(t.up_failed, &[&other.to_string()]),
     }

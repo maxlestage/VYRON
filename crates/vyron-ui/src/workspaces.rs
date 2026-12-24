@@ -156,7 +156,7 @@ impl Workbench {
             .iter()
             .find(|w| same(&w.path, &path))
             .map(Worktree::name)
-            .unwrap_or_else(|| path.display().to_string());
+            .unwrap_or_else(|| crate::trust::readable(&path));
         // A worktree of a repository trusted is trusted too.
         if !self.app.restricted {
             let canonical = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());

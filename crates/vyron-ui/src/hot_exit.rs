@@ -26,6 +26,7 @@ use std::time::{Duration, Instant};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::safe_file::{self, Held};
+use vyron_filesystem::LineEnding;
 use vyron_panel::task::{Ended, Task};
 
 /// A document kept aside.
@@ -42,6 +43,9 @@ pub(crate) struct Backup {
     /// not that any more, another program wrote it. None if that is not
     /// known, or if it had changed already.
     pub disk: Option<Stamp>,
+    /// How its lines end: a file that is gone cannot say it again. None in
+    /// what an older VYRON kept.
+    pub ending: Option<LineEnding>,
 }
 
 impl Backup {
@@ -53,6 +57,7 @@ impl Backup {
             "line": self.line,
             "column": self.column,
             "disk": self.disk.and_then(Stamp::to_json),
+            "ending": self.ending.map(|e| e.to_string()),
         });
         let fields = serde_json::to_string(&fields).map_err(std::io::Error::other)?;
         out.write_all(b"{\"text\":")?;
@@ -76,6 +81,10 @@ impl Backup {
             line: number("line"),
             column: number("column"),
             disk: v.get("disk").and_then(Stamp::from_json),
+            ending: v.get("ending").and_then(Value::as_str).and_then(|e| {
+                let known = [LineEnding::Lf, LineEnding::Crlf];
+                known.into_iter().find(|l| l.to_string() == e)
+            }),
         })
     }
 }
@@ -385,7 +394,7 @@ pub(crate) fn left_under(state: &Path, folder: &Path, mine: &[PathBuf]) -> Left 
         };
         let texts = backups.into_iter().filter_map(|b| {
             let path = b.path?;
-            let place = crate::domains::online::real(&path);
+            let place = vyron_core::paths::real(&path);
             (place.starts_with(folder) && !is_on_disk(&place, &b.text)).then_some(path)
         });
         let texts: Vec<PathBuf> = texts.collect();
@@ -495,6 +504,7 @@ impl Workbench {
                     line,
                     column,
                     disk: self.guard.disk.known(d.id),
+                    ending: Some(d.line_ending),
                 }
             })
             .collect();
@@ -586,19 +596,21 @@ impl Workbench {
                     line,
                     column,
                     self.guard.disk.known(d.id),
+                    d.line_ending,
                 )
             })
             .collect();
         self.guard.keeping = Some(Task::spawn("vyron-hot-exit", &self.repaint, move |_| {
             let backups: Vec<Backup> = pending
                 .into_iter()
-                .map(|(path, name, rope, line, column, disk)| Backup {
+                .map(|(path, name, rope, line, column, disk, ending)| Backup {
                     path,
                     name,
                     text: rope.text(),
                     line,
                     column,
                     disk,
+                    ending: Some(ending),
                 })
                 .chain(waiting)
                 .collect();
@@ -727,6 +739,9 @@ impl Workbench {
         if let Some(path) = b.path.clone() {
             doc.set_path(path);
         }
+        if let Some(ending) = b.ending {
+            doc.line_ending = ending;
+        }
         self.docs.push(doc);
         self.put_back(self.docs.len() - 1, &b);
         self.activate(self.docs.len() - 1);
@@ -818,6 +833,7 @@ mod tests {
                 line: 1,
                 column: 3,
                 disk: None,
+                ending: None,
             },
             Backup {
                 path: None,
@@ -826,6 +842,7 @@ mod tests {
                 line: 0,
                 column: 5,
                 disk: None,
+                ending: None,
             },
         ]
     }
@@ -847,6 +864,7 @@ mod tests {
             line: 0,
             column: 0,
             disk: None,
+            ending: None,
         };
         // Of an older VYRON, and of a window that was closed.
         let closed = dir.join("unsaved-1-0.json");
@@ -908,6 +926,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// The file is gone, so nothing else says how its lines ended: they took
+    /// the usual ending of the system, and a file in LF was saved in CRLF.
+    #[test]
+    fn a_text_whose_file_is_gone_keeps_how_its_lines_end() {
+        for ending in [LineEnding::Lf, LineEnding::Crlf] {
+            let mut wb = Workbench::new(crate::Options::default());
+            let mut kept = kept().remove(0);
+            kept.path = Some(std::env::temp_dir().join("vyron-no-such-file.rs"));
+            kept.ending = Some(ending);
+            let mut json = Vec::new();
+            kept.write_json(&mut json).unwrap();
+            let read = Backup::from_json(&serde_json::from_slice(&json).unwrap()).unwrap();
+            wb.bring_back(read);
+            assert_eq!(wb.docs[0].line_ending, ending);
+        }
+    }
+
     #[test]
     fn kept_aside_then_read_once() {
         let dir = std::env::temp_dir().join(format!("vyron-hot-exit-{}", std::process::id()));
@@ -921,6 +956,7 @@ mod tests {
                 line: 0,
                 column: 3,
                 disk: Some(Stamp::of(&std::env::current_exe().unwrap()).unwrap()),
+                ending: Some(LineEnding::Crlf),
             },
             Backup {
                 path: None,
@@ -929,6 +965,7 @@ mod tests {
                 line: 0,
                 column: 5,
                 disk: None,
+                ending: None,
             },
         ];
         write(&state, &backups).unwrap();

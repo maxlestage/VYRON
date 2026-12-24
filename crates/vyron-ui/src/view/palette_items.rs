@@ -204,12 +204,7 @@ fn project_symbol_items(wb: &mut Workbench, state: &PaletteState, t: &'static St
                 .and_then(|k| t.symbol_kinds.get(k))
                 .copied()
                 .unwrap_or_default();
-            let file = root
-                .as_deref()
-                .and_then(|r| s.path.strip_prefix(r).ok())
-                .unwrap_or(&s.path)
-                .to_string_lossy()
-                .into_owned();
+            let file = vyron_core::paths::shown(&s.path, root.as_deref());
             let mut detail = format!("{file}:{}", s.at.line + 1);
             if !s.container.is_empty() {
                 detail = format!("{}  {detail}", s.container);

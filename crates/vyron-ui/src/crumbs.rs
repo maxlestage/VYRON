@@ -9,6 +9,7 @@ use egui::{
     Sense, Stroke, vec2,
 };
 use vyron_core::Language;
+use vyron_core::paths::readable;
 use vyron_filesystem::Exclude;
 
 use crate::icons;
@@ -146,7 +147,7 @@ pub fn show(wb: &mut Workbench, ctx: &egui::Context, colors: &Palette) {
                         .folder
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| menu.folder.display().to_string());
+                        .unwrap_or_else(|| readable(&menu.folder));
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(icons::FOLDER_OPENED)

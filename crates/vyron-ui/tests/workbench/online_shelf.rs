@@ -211,8 +211,9 @@ fn what_would_go_with_a_project_is_told_line_by_line() {
     click(&mut h, "Move to Trash");
     assert!(
         message(&h).contains("app is in the Trash"),
-        "{}",
-        message(&h)
+        "{} {}",
+        message(&h),
+        drawn(&h)
     );
     assert!(!dir.exists() && !h.state().is_online());
 }

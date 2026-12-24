@@ -73,7 +73,7 @@ pub(super) fn notices(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                         let text = RichText::new(&notice.text).color(colors.text);
                         ui.add(egui::Label::new(text).wrap());
                         if let Some(path) = &notice.path {
-                            let path = path.display().to_string();
+                            let path = vyron_core::paths::readable(path);
                             ui.horizontal_wrapped(|ui| {
                                 let shown = RichText::new(&path).monospace();
                                 ui.add(egui::Label::new(shown.color(colors.text_muted)).wrap());

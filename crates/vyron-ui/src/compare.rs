@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::paths::{reached_from, real, shown};
 use vyron_git::DiffLine;
 
 /// The largest file compared, in bytes.
@@ -73,19 +74,22 @@ fn read(path: &Path) -> Option<String> {
 impl Workbench {
     /// The name of a file as the user knows it: from the folder of the project.
     fn compare_name(&self, path: &Path) -> String {
-        self.explorer
-            .tree
-            .as_ref()
-            .and_then(|t| path.strip_prefix(t.root()).ok())
-            .unwrap_or(path)
-            .display()
-            .to_string()
-            .replace('\\', "/")
+        shown(path, self.explorer.tree.as_ref().map(|t| t.root()))
+    }
+
+    /// The path of a file as the explorer has it, whatever way it was named.
+    fn compare_path(&self, path: &Path) -> PathBuf {
+        match &self.explorer.tree {
+            Some(tree) => reached_from(tree.root(), path),
+            None => real(path),
+        }
     }
 
     /// The text of a file: its document when it is open, else the disk.
     fn compare_text(&self, path: &Path) -> Option<String> {
-        match self.docs.iter().find(|d| d.is_file(path)) {
+        // A tab has the path of the disk.
+        let there = real(path);
+        match self.docs.iter().find(|d| d.is_file(&there)) {
             Some(d) => Some(d.buffer.text()),
             None => read(path),
         }
@@ -147,8 +151,10 @@ impl Workbench {
     /// `right`.
     pub(crate) fn compare_files(&mut self, left: Option<PathBuf>, right: PathBuf) {
         let t = self.strings();
+        // The one chosen in a dialog is the one of the explorer too.
+        let right = self.compare_path(&right);
         let left = match left {
-            Some(p) => p,
+            Some(p) => self.compare_path(&p),
             None => match self.active_document().and_then(|d| d.path.clone()) {
                 Some(p) => p,
                 None => {
@@ -203,8 +209,9 @@ impl Workbench {
     /// The file chosen in the explorer: kept, or compared with the one
     /// kept before.
     pub fn compare_pick(&mut self, path: PathBuf) {
+        let path = self.compare_path(&path);
         match self.files.compare.picked.take() {
-            Some(first) if first != path => self.compare_files(Some(first), path),
+            Some(first) if real(&first) != real(&path) => self.compare_files(Some(first), path),
             _ => {
                 let t = self.strings();
                 let name = self.compare_name(&path);

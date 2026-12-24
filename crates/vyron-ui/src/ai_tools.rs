@@ -311,7 +311,7 @@ impl Workbench {
             .explorer
             .tree
             .as_ref()
-            .map(|t| t.root().display().to_string())
+            .map(|t| vyron_core::process::plain(t.root()).display().to_string())
             .unwrap_or_default();
         let question = fill(t.ax_shell_question, &[&system(), &shell(), &folder, &wish]);
         let job = self.ask_ai(t.ax_shell_system, question);

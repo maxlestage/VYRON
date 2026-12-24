@@ -207,7 +207,7 @@ pub(crate) fn status_item(
         return;
     };
     let folder = live.server.root().file_name().map_or_else(
-        || live.server.root().display().to_string(),
+        || vyron_core::paths::readable(live.server.root()),
         |n| n.to_string_lossy().into_owned(),
     );
     let url = live.server.url();

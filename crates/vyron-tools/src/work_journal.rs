@@ -760,7 +760,7 @@ fn detail(
                 let link = ui
                     .add(
                         egui::Label::new(
-                            RichText::new(&f.file)
+                            RichText::new(vyron_core::process::unmarked_text(&f.file))
                                 .monospace()
                                 .size(12.0)
                                 .color(colors.accent),

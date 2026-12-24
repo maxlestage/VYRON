@@ -52,7 +52,7 @@ pub fn parse(text: &str) -> Vec<Worktree> {
         if key == "worktree" {
             list.extend(current.take());
             current = Some(Worktree {
-                path: PathBuf::from(value),
+                path: from_git(value, cfg!(windows)),
                 ..Worktree::default()
             });
             continue;
@@ -181,6 +181,15 @@ pub fn suggested_path(main: &Path, branch: &str) -> PathBuf {
     path
 }
 
+/// A path Git wrote: on Windows it puts `/` between the names, and the paths
+/// made from it would have both separators.
+fn from_git(path: &str, windows: bool) -> PathBuf {
+    if windows {
+        return path.replace('/', r"\").into();
+    }
+    path.into()
+}
+
 /// A path as Git takes it to make a folder: on Windows, without the `\\?\` of
 /// the paths of the disk, from which it cannot make one. The rest of VYRON
 /// has `plain` of `vyron-core` for this, which this crate does not depend on.
@@ -275,6 +284,15 @@ mod tests {
         assert_eq!(list[2].name(), "33333333");
         assert!(list[2].prunable.is_some());
         assert_eq!(list[2].path, Path::new("/src/app-try"));
+    }
+
+    #[test]
+    fn a_path_of_git_has_the_separators_of_the_system() {
+        let is = |path: &str, windows| from_git(path, windows).display().to_string();
+        assert_eq!(is("C:/src/app-login", true), r"C:\src\app-login");
+        assert_eq!(is("//disk/src/app", true), r"\\disk\src\app");
+        // Elsewhere `\` can be in a name.
+        assert_eq!(is(r"/src/my\app", false), r"/src/my\app");
     }
 
     #[test]

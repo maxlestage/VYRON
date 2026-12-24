@@ -1,6 +1,7 @@
 //! The server of a language: found on the computer, or proposed and installed.
 
 use super::*;
+use vyron_core::paths::readable;
 
 impl Workbench {
     /// The server installed for a language, looked for once.
@@ -243,7 +244,7 @@ pub(super) fn install_window(
                                 );
                             });
                             ui.label(
-                                RichText::new(fill(t.lsp_root, &[&root.display()]))
+                                RichText::new(fill(t.lsp_root, &[&readable(root)]))
                                     .size(12.0)
                                     .color(colors.text_muted),
                             );

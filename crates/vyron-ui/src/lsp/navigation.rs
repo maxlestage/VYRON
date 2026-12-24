@@ -1,6 +1,7 @@
 //! Going somewhere: definitions, references, calls, types, symbols, and the list of places found.
 
 use super::*;
+use vyron_core::paths::shown;
 
 impl Workbench {
     pub(super) fn lsp_open_location(&mut self, path: &Path, p: Position, enc: Encoding) {
@@ -626,16 +627,12 @@ pub(super) fn places_window(
                             let mut last: Option<&PathBuf> = None;
                             for (k, (path, line, _, text)) in places.items.iter().enumerate() {
                                 if last != Some(path) {
-                                    let shown = top
-                                        .as_ref()
-                                        .and_then(|r| path.strip_prefix(r).ok())
-                                        .unwrap_or(path);
                                     ui.add_space(4.0);
                                     ui.label(
                                         RichText::new(format!(
                                             "{}  {}",
                                             icons::NEW_FILE,
-                                            shown.display()
+                                            shown(path, top.as_deref())
                                         ))
                                         .size(12.0)
                                         .color(colors.text_muted),

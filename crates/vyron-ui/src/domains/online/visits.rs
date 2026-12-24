@@ -16,6 +16,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 use std::time::{Duration, Instant};
+use vyron_core::paths::real;
 use vyron_git::online::{Agreed, Copy, Fault, Removed, Visit};
 
 /// How long before a visit that could not be made is tried again.
@@ -97,23 +98,6 @@ impl Drop for Noted {
             }
         });
     }
-}
-
-/// Where a path leads, as the system names it. One that is not there is
-/// found by the folders above it that are.
-pub(crate) fn real(path: &Path) -> PathBuf {
-    let mut gone = Vec::new();
-    for place in path.ancestors() {
-        if let Ok(there) = std::fs::canonicalize(place) {
-            let names = gone.into_iter().rev();
-            return names.fold(there, |path: PathBuf, name| path.join(name));
-        }
-        match place.file_name() {
-            Some(name) => gone.push(name),
-            None => break,
-        }
-    }
-    path.to_path_buf()
 }
 
 /// What a fault says of a copy that is not the project open: it is not about

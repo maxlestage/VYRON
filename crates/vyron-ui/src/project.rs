@@ -931,6 +931,8 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         }
+        // As the explorer names what it lists.
+        let dir = dir.canonicalize().unwrap();
         let mut wb = Workbench::new(crate::Options::default());
         wb.open_folder(dir.clone());
         wb.wait_until_idle();
