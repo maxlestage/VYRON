@@ -3,5 +3,5 @@
 # makes its tests pass there. One line for each system, as
 # scripts/tests-of-system.sh reads them.
 [waiting]
-windows = ["vyron-app", "vyron-ui"]
-macos = ["vyron-app", "vyron-ui"]
+windows = ["vyron-ui"]
+macos = ["vyron-ui"]

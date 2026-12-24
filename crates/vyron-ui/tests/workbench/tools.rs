@@ -1993,7 +1993,11 @@ fn the_code_playground_runs_a_snippet_and_takes_the_selection() {
         vyron_core::Language::Shell
     );
     assert_eq!(h.state().everyday.playground.code, shell.example);
-    h.get_by_label("Ctrl+Enter runs the code.");
+    h.get_by_label(if cfg!(target_os = "macos") {
+        "⌘+Enter runs the code."
+    } else {
+        "Ctrl+Enter runs the code."
+    });
     h.key_press_modifiers(Modifiers::COMMAND, Key::Enter);
     wait(&mut h);
     h.get_by_label("rope 4\ncaret 5\ncursor 6");

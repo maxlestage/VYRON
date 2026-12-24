@@ -203,7 +203,12 @@ fn back_and_forward_follow_the_jumps() {
     assert_eq!(caret(&h).0, "b.txt");
 
     // Back with the keyboard: where the caret was in a.txt, then the start.
-    h.key_press_modifiers(Modifiers::ALT, Key::ArrowLeft);
+    let (held, back) = if cfg!(target_os = "macos") {
+        (Modifiers::CTRL, Key::Minus)
+    } else {
+        (Modifiers::ALT, Key::ArrowLeft)
+    };
+    h.key_press_modifiers(held, back);
     h.run();
     assert_eq!(caret(&h), ("a.txt".into(), 41));
     h.state_mut().run(CommandId::GoBack);
