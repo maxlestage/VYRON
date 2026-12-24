@@ -263,6 +263,37 @@ pub(super) fn drawn(h: &Window) -> String {
     found
 }
 
+/// What the trash of Windows says of each thing in a folder it refused whole,
+/// for a failed test to tell what stops it. Nothing on the other systems.
+pub(super) fn why_not_trashed(folder: &Path) -> String {
+    let mut said = String::new();
+    if !cfg!(windows) || !folder.exists() {
+        return said;
+    }
+    let aside = folder.with_extension("aside");
+    let moved = std::fs::rename(folder, &aside);
+    said.push_str(&format!("\nrenamed: {moved:?}"));
+    let _ = std::fs::rename(&aside, folder);
+    let mut left = vec![folder.to_path_buf()];
+    while let Some(path) = left.pop() {
+        let read_only = path
+            .symlink_metadata()
+            .map(|m| m.permissions().readonly())
+            .unwrap_or_default();
+        let Err(why) = vyron_filesystem::ops::to_trash(&path) else {
+            said.push_str(&format!("\ntaken: {}", path.display()));
+            continue;
+        };
+        said.push_str(&format!("\nrefused, read-only {read_only}: {why}"));
+        // Enough to understand, and each refusal takes a second.
+        if path.is_dir() && said.lines().count() < 60 {
+            let inside = std::fs::read_dir(&path).into_iter().flatten().flatten();
+            left.extend(inside.map(|e| e.path()));
+        }
+    }
+    said
+}
+
 pub(super) fn message(h: &Window) -> String {
     h.state()
         .message()
@@ -840,8 +871,16 @@ fn what_git_ignores_goes_to_the_trash_when_a_project_is_taken_again() {
         drawn(&h)
     );
     assert!(log.is_file() && other.is_file());
+    let dir = bench.folder().parent().unwrap().to_path_buf();
     click(&mut h, "Move to Trash and start again");
-    assert!(h.state().is_online(), "{} {}", message(&h), drawn(&h));
+    let is_back = h.state().is_online();
+    assert!(
+        is_back,
+        "{} {}{}",
+        message(&h),
+        drawn(&h),
+        why_not_trashed(&dir)
+    );
     assert!(bench.folder().join("src/lib.rs").is_file());
     assert!(!log.exists() && !other.exists());
 }

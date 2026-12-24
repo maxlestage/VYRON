@@ -103,10 +103,38 @@ pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
 /// a copy of it is in the trash all the same, the error says where.
 pub fn to_trash(path: &Path) -> Result<(), String> {
     let since = std::time::SystemTime::now();
-    trash::delete(path).map_err(|e| match hidden_in_trash(path, since) {
-        Some(copy) => format!("{e} ({})", readable(&copy)),
-        None => e.to_string(),
+    let mut left = if cfg!(windows) { 20 } else { 0 };
+    let said = loop {
+        match trash::delete(path) {
+            Err(e) if left > 0 && is_held(&e) && path.symlink_metadata().is_ok() => left -= 1,
+            said => break said,
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    said.map_err(|e| match hidden_in_trash(path, since) {
+        Some(copy) => format!("{} ({})", reason(&e), readable(&copy)),
+        None => reason(&e),
     })
+}
+
+/// Whether Windows refused because of a program that has something of it open:
+/// an antivirus reads for an instant what was just written, and Windows says
+/// then that access is denied, or that it is in use. It is tried again.
+fn is_held(e: &trash::Error) -> bool {
+    const ACCESS_DENIED: u32 = 0x8027_0021;
+    const IN_USE: u32 = 0x8027_0027;
+    matches!(e, trash::Error::Os { code, .. } if [ACCESS_DENIED, IN_USE].contains(&code.cast_unsigned()))
+}
+
+/// Why the trash refused, without the names its code has for it.
+fn reason(e: &trash::Error) -> String {
+    match e {
+        trash::Error::Os { description, .. } | trash::Error::Unknown { description } => description
+            .strip_prefix("windows error: ")
+            .unwrap_or(description)
+            .to_owned(),
+        _ => e.to_string(),
+    }
 }
 
 /// What a trash of another disk has of `path` after a failure: it copies
@@ -342,6 +370,23 @@ mod tests {
         std::fs::write(info("app.2"), "").unwrap();
         assert_eq!(find(now), None);
         let _ = std::fs::remove_dir_all(&trash);
+    }
+
+    #[test]
+    fn only_what_a_program_holds_is_given_again_to_the_trash() {
+        let refused = |code: u32| trash::Error::Os {
+            code: code.cast_signed(),
+            description: format!("windows error: C:\\app: no ({code:#010x})"),
+        };
+        assert!(is_held(&refused(0x8027_0021)) && is_held(&refused(0x8027_0027)));
+        // Too large for the trash: waiting changes nothing.
+        assert!(!is_held(&refused(0x8027_0031)));
+        assert_eq!(reason(&refused(0x8027_0021)), "C:\\app: no (0x80270021)");
+        let told = trash::Error::Unknown {
+            description: "it is full".into(),
+        };
+        assert!(!is_held(&told));
+        assert_eq!(reason(&told), "it is full");
     }
 
     #[test]

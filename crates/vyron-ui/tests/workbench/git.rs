@@ -147,6 +147,15 @@ fn changes_are_put_aside_and_brought_back() {
     // A file of the stash changed here too: git would stop half way.
     let was = std::fs::read(&file).unwrap();
     std::fs::write(&file, "edited\n").unwrap();
+    // The editor says that it read it again: not over what comes next.
+    let start = std::time::Instant::now();
+    while h.state().active_document().unwrap().buffer.text() != "edited\n" {
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(10),
+            "not reloaded"
+        );
+        settle(&mut h);
+    }
     h.state_mut().run(CommandId::GitRefresh);
     settle(&mut h);
     h.state_mut().run(CommandId::GitStashes);
