@@ -34,6 +34,22 @@ pub(crate) struct Line {
     folder: crate::folder::Folder,
 }
 
+/// The longest path of a meeting place: the system refuses those of more than
+/// 103 bytes on macOS, 107 on Linux.
+#[cfg(unix)]
+const LONGEST: usize = 100;
+
+/// A folder for the meeting place: in `top`, or in the common one, that
+/// nobody else can enter either, when its path would be too long.
+#[cfg(unix)]
+fn meeting_place(top: &std::path::Path) -> std::io::Result<crate::folder::Folder> {
+    let folder = crate::folder::Folder::new_in(top)?;
+    if folder.path().join("d").as_os_str().len() <= LONGEST {
+        return Ok(folder);
+    }
+    crate::folder::Folder::new_in(std::path::Path::new("/tmp"))
+}
+
 /// What the debugger writes, and where to write to it.
 pub(crate) type Ends = (Box<dyn Read + Send>, Box<dyn Write + Send>);
 
@@ -42,7 +58,7 @@ impl Line {
     pub fn open() -> std::io::Result<Line> {
         #[cfg(unix)]
         let line = {
-            let folder = crate::folder::Folder::new()?;
+            let folder = meeting_place(&std::env::temp_dir())?;
             Line {
                 listener: Listener::bind(folder.path().join("d"))?,
                 folder,
@@ -165,6 +181,20 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(5));
         #[cfg(unix)]
         assert!(!place.exists());
+    }
+
+    /// The system refuses a meeting place whose path is long.
+    #[cfg(unix)]
+    #[test]
+    fn temporary_files_far_away_do_not_stop_the_debugger() {
+        let top = crate::folder::Folder::new().unwrap();
+        let far = top.path().join("far-".repeat(30));
+        std::fs::create_dir(&far).unwrap();
+        let folder = meeting_place(&far).unwrap();
+        assert!(Listener::bind(folder.path().join("d")).is_ok());
+        assert_eq!(std::fs::read_dir(&far).unwrap().count(), 0);
+        let near = meeting_place(std::path::Path::new("/tmp")).unwrap();
+        assert!(near.path().starts_with("/tmp"));
     }
 
     /// Only one connection is taken; the place is closed after it.

@@ -507,7 +507,17 @@ fn the_code_timeline_shows_each_version_and_puts_one_back() {
 
 #[test]
 fn parallel_workspaces_keep_the_tabs_of_each_branch() {
-    let dir = temp("workspaces");
+    parallel_workspaces("workspaces", 1280.0);
+}
+
+/// The answers to its questions stay in the window.
+#[test]
+fn parallel_workspaces_of_a_long_path_can_be_removed() {
+    parallel_workspaces(&format!("workspaces-{}", "long-".repeat(18)), 700.0);
+}
+
+fn parallel_workspaces(name: &str, width: f32) {
+    let dir = temp(name);
     let main = dir.join("app");
     std::fs::create_dir_all(&main).unwrap();
     let git = |args: &[&str]| {
@@ -524,6 +534,7 @@ fn parallel_workspaces_keep_the_tabs_of_each_branch() {
     git(&["add", "."]);
     git(&["commit", "-qm", "First"]);
     let mut h = harness(Options::default(), vec![Some(main.clone())]);
+    h.set_size(egui::vec2(width, 800.0));
     h.state_mut().run(CommandId::OpenFolder);
     settle(&mut h);
     let main = std::fs::canonicalize(&main).unwrap();

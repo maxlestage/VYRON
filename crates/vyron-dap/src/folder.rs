@@ -62,9 +62,13 @@ fn make(path: &Path) -> std::io::Result<()> {
 impl Folder {
     /// Makes one, and removes those left by a VYRON stopped short.
     pub fn new() -> std::io::Result<Folder> {
+        Folder::new_in(&std::env::temp_dir())
+    }
+
+    /// The same, in a folder for temporary files.
+    pub(crate) fn new_in(top: &Path) -> std::io::Result<Folder> {
         static NEXT: AtomicU32 = AtomicU32::new(0);
-        let top = std::env::temp_dir();
-        remove_old(&top);
+        remove_old(top);
         // A name already taken may be a trap: another one is tried.
         for _ in 0..100 {
             let number = NEXT.fetch_add(1, Ordering::Relaxed);

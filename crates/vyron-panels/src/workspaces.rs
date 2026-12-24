@@ -3,7 +3,10 @@
 //! work on a feature, fix a bug on another, review a third, without
 //! stashing nor rebuilding everything (`vyron_git::worktree`).
 
-use egui::{Align, FontId, Frame, Layout, Margin, RichText, ScrollArea, TextEdit, Ui, Widget};
+use egui::{
+    Align, FontId, Frame, Label, Layout, Margin, RichText, ScrollArea, TextEdit, TextStyle, Ui,
+    Widget,
+};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use vyron_core::Strings;
@@ -92,6 +95,9 @@ impl WorkspacesState {
     }
 }
 
+/// The room for the two answers to a question, in the longest language.
+const ANSWERS: f32 = 220.0;
+
 /// `path` written short: `~` for the home folder.
 pub fn short(path: &Path) -> String {
     let home = std::env::var_os("HOME")
@@ -163,7 +169,7 @@ pub fn contents(
                 Work::Create { branch, .. } => fill(t.pw_creating, &[branch, &seconds]),
                 Work::Remove(path) => fill(t.pw_removing, &[&short(path), &seconds]),
             };
-            ui.label(text);
+            ui.add(Label::new(text).wrap());
         });
     }
     let busy = state.working.is_some();
@@ -190,18 +196,32 @@ pub fn contents(
             } else {
                 t.pw_remove_ask
             };
-            ui.label(fill(text, &[&short(&path)]));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.button(t.pw_cancel).clicked() {
-                    state.removing = None;
-                }
-                if ui
-                    .button(RichText::new(t.pw_remove).color(colors.error))
-                    .clicked()
-                {
-                    action = Some(Action::Remove(path.clone(), changed));
-                }
-            });
+            let text = fill(text, &[&short(&path)]);
+            let mut answers = |ui: &mut Ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.button(t.pw_cancel).clicked() {
+                        state.removing = None;
+                    }
+                    if ui
+                        .button(RichText::new(t.pw_remove).color(colors.error))
+                        .clicked()
+                    {
+                        action = Some(Action::Remove(path.clone(), changed));
+                    }
+                });
+            };
+            // Beside a long path, the answers would be out of the window.
+            let font = TextStyle::Body.resolve(ui.style());
+            let line = ui.painter().layout_no_wrap(text.clone(), font, colors.text);
+            if line.size().x + ANSWERS < ui.available_width() {
+                ui.label(text);
+                answers(ui);
+            } else {
+                ui.vertical(|ui| {
+                    ui.add(Label::new(text).wrap());
+                    ui.horizontal(answers);
+                });
+            }
         });
     }
     let list_h = ui.available_height() - 120.0;
