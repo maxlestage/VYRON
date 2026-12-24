@@ -2,22 +2,33 @@
 # Runs the tests on a system the "Software" job of the CI is not on:
 #
 #   scripts/tests-of-system.sh windows
+#   scripts/tests-of-system.sh windows interface
 #   scripts/tests-of-system.sh macos
-#   scripts/tests-of-system.sh windows waiting    (or macos waiting)
+#   scripts/tests-of-system.sh macos waiting      (or windows waiting)
+#
+# On Windows the crate of the interface has a job of its own: `windows` runs
+# the tests of all the others, `windows interface` those it left out.
 #
 # The crates that still wait there (crates/vyron-core/tests/set_aside.toml)
-# are left out. On Windows they must at least build: a change that does not
-# would reach master otherwise. On macOS the packages were just built from
-# them.
+# are left out too. On Windows everything must at least build: a change that
+# does not would reach master otherwise. On macOS the packages were just built
+# from it.
 #
 # With `waiting`, only the crates that wait are tried, one after the other,
 # and what fails is told, not held against anyone: it always succeeds.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-usage() { sed -n '2,6p' "$0" >&2; exit 2; }
-case ${1:-} in windows | macos) system=$1 ;; *) usage ;; esac
-case ${2:-} in "" | waiting) only=${2:-} ;; *) usage ;; esac
+usage() { sed -n '2,7p' "$0" >&2; exit 2; }
+system=${1:-}
+only=${2:-}
+case "$system $only" in
+  "windows " | "macos " | "windows waiting" | "macos waiting" | "windows interface") ;;
+  *) usage ;;
+esac
+# The only place that says it: what one job leaves out, the other runs.
+apart=
+if [ "$system" = windows ]; then apart=vyron-ui; fi
 list=crates/vyron-core/tests/set_aside.toml
 line=$(sed -n '/^\[waiting\]/,/^$/p' "$list" | grep -E "^$system = \[.*\]\$") || {
   # Said, rather than taken for "nothing waits".
@@ -79,13 +90,25 @@ if [ "$only" = waiting ]; then
   exit 0
 fi
 
-if [ "$system" = windows ] && [ "$count" -gt 0 ]; then
-  cargo build --workspace --locked
+if [ "$only" = interface ]; then
+  case " $crates " in *" $apart "*)
+    # Red, rather than a job that passes and has run nothing.
+    echo "$apart waits on $system: it has no test to pass" >&2
+    exit 1 ;;
+  esac
+  tests=(-p "$apart" --locked)
+  told="$apart alone"
+else
+  tests=(--workspace --locked)
+  told="$count crates to come"
+  if [ -n "$apart" ]; then
+    left+=(--exclude "$apart")
+    told="$told, $apart in its own job"
+    cargo build --workspace --locked
+  fi
+  # The Bash of macOS (3.2) takes an empty list for a variable never set.
+  tests+=(${left[@]+"${left[@]}"})
 fi
-
-tests=(--workspace --locked)
-# The Bash of macOS (3.2) takes an empty list for a variable never set.
-tests+=(${left[@]+"${left[@]}"})
 cargo test "${tests[@]}" --no-run
 # Everything is built: a red test, or the next push that stops this run, no
 # longer keeps rust-cache from saving it. Said sooner, it would save a part
@@ -96,7 +119,7 @@ code=0
 # `tee` always succeeds: with `pipefail`, the answer is that of the tests.
 cargo test "${tests[@]}" --no-fail-fast 2>&1 | tee "$out" || code=$?
 passed=$(sum passed)
-say "$system: $passed tests passed, $count crates to come"
+say "$system: $passed tests passed, $told"
 if [ "$code" -eq 0 ] && [ "$passed" -eq 0 ]; then
   echo "no test ran" >&2
   exit 1

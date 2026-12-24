@@ -553,9 +553,11 @@ fn a_project_cloned_again_without_its_history_is_asked_about() {
     assert!(commits(&shop, "Second"));
     let kept = shop.with_file_name("kept");
     std::fs::rename(&shop, &kept).unwrap();
-    let mut git = std::process::Command::new("git");
-    git.args(["clone", "-q", "--no-local", "--depth", "1"]);
-    assert!(git.args([&kept, &shop]).status().unwrap().success());
+    // From the folder that holds both: Git makes no folder from the path the
+    // disk of Windows gives (`\\?\C:\...`).
+    let above = shop.parent().unwrap();
+    let clone = ["clone", "-q", "--no-local", "--depth", "1", "kept", "shop"];
+    assert!(ran_git(above, &clone));
     std::fs::remove_dir_all(&kept).unwrap();
 
     let mut h = opens(&paths, &server, &shop);

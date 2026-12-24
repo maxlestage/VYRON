@@ -5,13 +5,14 @@ name: CI
 # the shell of the scripts and of the workflows; checks, lints and tests the VYRON
 # software (Rust) and the extensions that come with it (built again to
 # WebAssembly, the same bytes as those committed), and tests the software on
-# Windows too; then merges the branch into master by itself: nothing to do from
-# a phone but push. A branch whose name starts with wip/ is tested and never
-# merged.
+# Windows too, the interface in a job of its own; then merges the branch into
+# master by itself: nothing to do from a phone but push. A branch whose name
+# starts with wip/ is tested and never merged.
 # macOS holds no merge: its machines are rare, and sometimes none comes. Each
 # commit says where it was checked, and where it was not ("VYRON / macOS",
 # "VYRON / Windows": the systems job). A release waits for everything. What
-# still fails in the crates whose tests wait there is told, and holds nothing.
+# still fails in the crates whose tests wait on macOS is told, and holds
+# nothing.
 # After the merge, the site is published on GitHub Pages (pages.yml).
 # VYRON is also built for Linux (x86_64, ARM), Windows and macOS: the programs and their
 # installers (.deb, .rpm, AppImage, .dmg, .msi) are attached to the run (Artifacts);
@@ -134,9 +135,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: scripts/say-systems.sh not-yet "$GITHUB_SHA"
 
-  # The same tests as "Software", on Windows. Nothing broken there reaches
-  # master: `merge` waits for this job. It waits for none, so that a push
-  # takes little more time; the packages are built elsewhere.
+  # The same tests as "Software", on Windows, but those of the interface: the
+  # next job has them. Nothing broken there reaches master: `merge` waits for
+  # both. They wait for none, so that a push takes little more time; the
+  # packages are built elsewhere.
   windows:
     name: Tests on Windows
     if: github.event_name != 'schedule'
@@ -163,13 +165,16 @@ jobs:
         shell: bash
         run: scripts/tests-of-system.sh windows
 
-  # What still fails on Windows in the crates that wait there (set_aside.toml):
-  # told on the page of the run, and checked by nobody. No job waits for this
-  # one, which says nothing of a commit, and stays green when a test fails.
-  windows-waiting:
-    name: What still waits on Windows
-    if: github.event_name != 'schedule' && !startsWith(github.ref, 'refs/tags/')
+  # The tests of the window, which `windows` leaves out: apart because it
+  # already takes 50 minutes, and beside it rather than after it. The merge
+  # waits for both, and for the same reasons. Which crate is here and not
+  # there is said once, in the script.
+  windows-interface:
+    name: The interface on Windows
+    if: github.event_name != 'schedule'
     runs-on: windows-latest
+    # Three times what a first run without a cache takes.
+    timeout-minutes: 90
     env:
       # The same as in `windows`, or its cache would not be found.
       CARGO_PROFILE_DEV_DEBUG: 0
@@ -180,16 +185,15 @@ jobs:
         run: rustup toolchain install && rustc --version
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          # The cache of `windows` (its key, then its name), only read. One of
-          # its own would take more than a gigabyte, and could push out the
-          # one a merge waits for, to hurry a job nobody waits for.
+          # The cache of `windows` (its key, then its name), only read. With it
+          # this job builds in 4 minutes, in 9 without, and ends 25 minutes
+          # before `windows`: a cache of its own would hasten no merge, and
+          # its gigabyte could push out one that does.
           shared-key: tests-windows-windows
           save-if: false
-      - name: The crates that wait are tried
-        timeout-minutes: 60
-        continue-on-error: true
+      - name: The tests of the interface pass on Windows
         shell: bash
-        run: scripts/tests-of-system.sh windows waiting
+        run: scripts/tests-of-system.sh windows interface
 
   rust:
     name: Software
@@ -489,7 +493,7 @@ jobs:
           retention-days: 30
       # How a program is started, stopped with all it started, and given its
       # paths, and how VYRON replaces itself, differ on each system: tried
-      # here too (Windows has a job of its own). Last: the packages are
+      # here too (Windows has jobs of its own). Last: the packages are
       # already kept. A test that hangs does not hold the machine for hours.
       - name: The tests pass on macOS
         if: matrix.name == 'macos'
@@ -626,7 +630,7 @@ jobs:
   # a - (v0.3.0-beta.1) is a preview.
   release:
     name: Release on GitHub
-    needs: [test, deny, rust, old-git, windows, build, msi, msi-test]
+    needs: [test, deny, rust, old-git, windows, windows-interface, build, msi, msi-test]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     # The key that signs the updates lives in this environment: its
@@ -681,7 +685,7 @@ jobs:
 
   merge:
     name: Merge into master
-    needs: [test, deny, rust, old-git, windows]
+    needs: [test, deny, rust, old-git, windows, windows-interface]
     if: github.event_name == 'push' && github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/heads/wip/') && startsWith(github.ref, 'refs/heads/')
     runs-on: ubuntu-latest
     permissions:
@@ -755,7 +759,7 @@ jobs:
   systems:
     name: Where it was checked
     # `unchecked` only for the order: this job has the last word.
-    needs: [unchecked, windows, build, msi, msi-test, merge]
+    needs: [unchecked, windows, windows-interface, build, msi, msi-test, merge]
     if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

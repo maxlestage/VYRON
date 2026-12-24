@@ -84,7 +84,7 @@ fr = typographie.francais({
   faq_recherche: {placeholder: "Rechercher une question…" aucune: "Aucune question ne correspond." label: "Rechercher dans la FAQ" sur: "questions"}
   faq_plus: "Une autre question ? Posez-la sur GitHub."
   dl_etat_titre: "Pas encore de version officielle."
-  dl_etat_texte: "Dix des douze critères de la première version sont remplis. Restent les derniers défauts graves à corriger, et tous les tests à faire passer aussi sous Windows et macOS. En attendant, chaque modification produit une version de test, juste en dessous."
+  dl_etat_texte: "Dix des douze critères de la première version sont remplis. Restent les derniers défauts graves à corriger, et tous les tests à faire passer aussi sous macOS. En attendant, chaque modification produit une version de test, juste en dessous."
   dl_etapes_titre: "En attendant"
   dl_etapes: [
     ["Suivez le dépôt" "Mettez une étoile et activez les notifications sur GitHub pour voir chaque phase avancer."]
@@ -616,7 +616,7 @@ en = {
   faq_recherche: {placeholder: "Search for a question…" aucune: "No question matches." label: "Search the FAQ" sur: "questions"}
   faq_plus: "Another question? Ask it on GitHub."
   dl_etat_titre: "No official release yet."
-  dl_etat_texte: "Ten of the twelve criteria of the first release are met. The last serious defects remain to be fixed, and every test must pass on Windows and macOS too. Meanwhile, every change makes a test build, just below."
+  dl_etat_texte: "Ten of the twelve criteria of the first release are met. The last serious defects remain to be fixed, and every test must pass on macOS too. Meanwhile, every change makes a test build, just below."
   dl_etapes_titre: "Meanwhile"
   dl_etapes: [
     ["Follow the repository" "Star it and turn on notifications on GitHub to see every phase move forward."]
@@ -1148,7 +1148,7 @@ es = {
   faq_recherche: {placeholder: "Buscar una pregunta…" aucune: "Ninguna pregunta coincide." label: "Buscar en la FAQ" sur: "preguntas"}
   faq_plus: "¿Otra pregunta? Hazla en GitHub."
   dl_etat_titre: "Todavía no hay versión oficial."
-  dl_etat_texte: "Diez de los doce criterios de la primera versión se cumplen. Quedan por corregir los últimos defectos graves, y todas las pruebas deben pasar también en Windows y macOS. Mientras tanto, cada cambio produce una versión de prueba, justo debajo."
+  dl_etat_texte: "Diez de los doce criterios de la primera versión se cumplen. Quedan por corregir los últimos defectos graves, y todas las pruebas deben pasar también en macOS. Mientras tanto, cada cambio produce una versión de prueba, justo debajo."
   dl_etapes_titre: "Mientras tanto"
   dl_etapes: [
     ["Sigue el repositorio" "Dale una estrella y activa las notificaciones en GitHub para ver avanzar cada fase."]

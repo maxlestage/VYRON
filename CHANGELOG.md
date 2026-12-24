@@ -23,7 +23,7 @@ Première version publiée de VYRON, un éditeur de code pour Linux, Windows et 
 - Avant une commande de l'agent, VYRON copie les fichiers du projet que Git ne pourrait pas rendre. Ce qu'elle change dans les dossiers qu'il ne copie pas (il les nomme), ou hors du projet, ne se retrouve pas.
 - Les copies de ce que l'agent change prennent 1 Go au plus. Elles restent sur votre ordinateur et ne sont pas chiffrées.
 - Un agent externe, que vous ajoutez vous-même, lit sa copie du projet telle quelle : un secret écrit dans votre code n'y est pas caché. Il peut aussi agir hors de cette copie. Aucun vrai agent externe n'a encore été essayé.
-- La suite de tests complète tourne sous Linux ; sous Windows et macOS, une partie seulement.
+- La suite de tests tourne sous Linux et Windows ; sous macOS, une partie seulement. Les essais avec de vrais serveurs de langage, débogueurs et bases de données ne tournent que sous Linux.
 - Sous Linux, il faut glibc 2.39 ou plus récente (Ubuntu 24.04, Debian 13, Fedora 40).
 - La licence permet seulement d'évaluer VYRON à titre privé : tout autre usage, le travail compris, demande une autorisation écrite.
 - Vous aviez un paquet d'essai ? Installez celui-ci par-dessus : vos réglages restent.
@@ -50,7 +50,7 @@ Good to know:
 - Before a command of the agent, VYRON copies the project files that Git could not give back. What it changes in the folders VYRON does not copy (it names them), or outside the project, cannot be found again.
 - The copies of what the agent changes take 1 GB at most. They stay on your computer and are not encrypted.
 - An external agent, which you add yourself, reads its copy of the project as it is: a secret written in your code is not hidden there. It can also act outside that copy. No real external agent has been tried yet.
-- The whole test suite runs on Linux; on Windows and macOS, only part of it.
+- The test suite runs on Linux and Windows; on macOS, only part of it. The tests with real language servers, debuggers and databases run only on Linux.
 - On Linux, glibc 2.39 or newer is needed (Ubuntu 24.04, Debian 13, Fedora 40).
 - The license only lets you evaluate VYRON privately: any other use, work included, needs a written permission.
 - Did you have a trial package? Install this one over it: your settings stay.
@@ -77,7 +77,7 @@ Conviene saber:
 - Antes de un comando del agente, VYRON copia los archivos del proyecto que Git no podría devolver. Lo que cambie en las carpetas que VYRON no copia (las nombra), o fuera del proyecto, no se puede recuperar.
 - Las copias de lo que cambia el agente ocupan 1 GB como máximo. Se quedan en tu ordenador y no están cifradas.
 - Un agente externo, que añades tú, lee su copia del proyecto tal cual: un secreto escrito en tu código no se oculta en ella. También puede actuar fuera de esa copia. Todavía no se ha probado ningún agente externo real.
-- La batería completa de pruebas se ejecuta en Linux; en Windows y macOS, solo una parte.
+- La batería de pruebas se ejecuta en Linux y Windows; en macOS, solo una parte. Las pruebas con servidores de lenguaje, depuradores y bases de datos reales solo se ejecutan en Linux.
 - En Linux hace falta glibc 2.39 o más reciente (Ubuntu 24.04, Debian 13, Fedora 40).
 - La licencia solo te permite evaluar VYRON de forma privada: cualquier otro uso, incluido el trabajo, requiere un permiso por escrito.
 - ¿Tenías un paquete de prueba? Instala este encima: tus ajustes se conservan.

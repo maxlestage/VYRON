@@ -15,7 +15,7 @@ const DAILY: &str = "deny";
 
 /// The jobs that check nothing a merge or a version should wait for. A job
 /// that is not here is waited for by both: a new one has to choose.
-const NO_CHECK: [&str; 8] = [
+const NO_CHECK: [&str; 7] = [
     "measures",
     "merge",
     "publish-measures",
@@ -23,10 +23,6 @@ const NO_CHECK: [&str; 8] = [
     "size",
     "systems",
     "unchecked",
-    // It tries the crates that still wait on Windows (set_aside.toml), and
-    // only tells what fails: they would hold every merge until the last one
-    // passes. What it says is no word on a commit.
-    "windows-waiting",
 ];
 
 /// The start of the only step that may fail in silence: it tries the crates
@@ -204,18 +200,56 @@ fn nothing_reaches_master_before_windows() {
     let jobs = jobs(&workflow("ci.yml"));
     let before = waits_for(&jobs, "merge");
     assert_eq!(before, checks(&jobs, &FOR_A_VERSION));
-    for name in ["test", "deny", "rust", "windows"] {
+    for name in ["test", "deny", "rust", "windows", "windows-interface"] {
         assert!(before.contains(name), "{name}: {before:?}");
     }
 
-    let windows = &jobs["windows"];
-    assert_eq!(windows.condition, "github.event_name != 'schedule'");
-    assert!(windows.text.contains("    runs-on: windows-latest\n"));
-    // The whole line: no `|| true` after it.
-    let run = "        run: scripts/tests-of-system.sh windows\n";
-    assert!(windows.text.contains(run), "{}", windows.text);
-    let mut steps = windows.text.lines().filter(|l| l.starts_with("      "));
-    assert!(!steps.any(|l| l.trim_start().trim_start_matches("- ").starts_with("if:")));
+    // The tests are in two jobs, and each says this and nothing else: another
+    // shell or folder would make them pass without having run, and a first
+    // run cut by a shorter limit would keep nothing for the next one.
+    let tests = |job: &str, limit: u32, cache: &str, step: &str, asked: &str| {
+        let text = format!(
+            "    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    timeout-minutes: {limit}
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout
+      - name: Rust (the version of rust-toolchain.toml)
+        shell: bash
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache
+        with:
+{cache}
+      - name: {step}
+        shell: bash
+        run: scripts/tests-of-system.sh {asked}"
+        );
+        // Without its name, that another test knows, and the versions.
+        let lines = jobs[job].text.lines().skip(1);
+        let lines = lines.map(|l| match l.split_once('@') {
+            Some((action, _)) if l.starts_with("      - uses: ") => action,
+            _ => l,
+        });
+        assert_eq!(lines.collect::<Vec<_>>().join("\n"), text, "{job}");
+    };
+    // Only the first saves its cache, whose key ends with the name of its job
+    // and holds the settings of Cargo: a second one could push it out.
+    let saves = "          key: tests-windows
+          save-if: ${{ !startsWith(github.ref, 'refs/tags/') }}";
+    let reads = "          shared-key: tests-windows-windows
+          save-if: false";
+    let passes = "The tests pass on Windows";
+    tests("windows", 120, saves, passes, "windows");
+    let passes = "The tests of the interface pass on Windows";
+    tests("windows-interface", 90, reads, passes, "windows interface");
+    // Nor does the workflow choose a shell, a folder or a variable for them.
+    let text = workflow("ci.yml");
+    assert!(!text.contains("\ndefaults:"));
+    let env = "\nenv:\n  CARGO_TERM_COLOR: always\n  CARGO_INCREMENTAL: 0\n\njobs:\n";
+    assert!(text.contains(env));
+
     // What a stopped run built so far is not kept: nothing would replace it.
     // The script asks for it, once everything is built.
     for (name, job) in &jobs {
@@ -223,6 +257,12 @@ fn nothing_reaches_master_before_windows() {
         assert!(!job.text.contains("CACHE_ON_FAILURE"), "{name}");
     }
 
+    // A branch that is pushed, and never one of wip/.
+    assert_eq!(
+        jobs["merge"].condition,
+        "github.event_name == 'push' && github.ref != 'refs/heads/master' \
+         && !startsWith(github.ref, 'refs/heads/wip/') && startsWith(github.ref, 'refs/heads/')"
+    );
     // What was tested is what is merged, not what the branch has become.
     let merge = &jobs["merge"].text;
     assert!(merge.contains("git merge --no-edit \"$GITHUB_SHA\" "));
@@ -239,11 +279,15 @@ fn a_version_waits_for_every_check() {
     }
     let before = waits_for(&jobs, "release");
     assert_eq!(before, checks(&jobs, &[]));
-    for name in ["deny", "windows", "build"] {
+    for name in ["deny", "windows", "windows-interface", "build"] {
         assert!(before.contains(name), "{name}: {before:?}");
     }
+    // A condition that is never true would leave them out, and say nothing.
     let run = "        run: scripts/tests-of-system.sh macos\n";
-    assert!(jobs["build"].text.contains(run));
+    let macos = steps(&jobs["build"]);
+    let macos = macos.iter().find(|step| step.ends_with(run)).unwrap();
+    assert!(macos.contains("        if: matrix.name == 'macos'\n"));
+    assert!(macos.contains("        shell: bash\n"), "{macos}");
     // Both workspaces: that of VYRON, and that of its extensions.
     let deny = &jobs["deny"].text;
     assert!(deny.contains("run: cargo deny --all-features check\n"));
@@ -516,56 +560,30 @@ fn the_rehearsal_program_is_tried_but_never_on_a_tag() {
     }
 }
 
-/// What fails in the crates that wait is told by a job of Windows and by the
-/// last step of macOS. Neither holds anything, nor lets a check go.
+/// What fails in the crates that wait on a system is told by the last step of
+/// a job there, which holds nothing. Where none waits, nothing tells: a step
+/// that may fail in silence would only hide something.
 #[test]
 fn what_waits_is_told_and_holds_nothing() {
     let jobs = jobs(&workflow("ci.yml"));
-    let line = |system: &str| format!("run: scripts/tests-of-system.sh {system} waiting\n");
-    let told = |job: &str, system: &str| {
-        let last = steps(&jobs[job]).pop().unwrap();
-        assert!(last.starts_with(TOLD), "{job}: the last step: {last}");
-        assert!(last.ends_with(&line(system)), "{job}: {last}");
-        assert!(last.contains("        continue-on-error: true\n"), "{job}");
-        last
-    };
+    for (system, crates) in waiting() {
+        let line = format!("run: scripts/tests-of-system.sh {system} waiting\n");
+        let tells = jobs.values().filter(|job| job.text.contains(&line));
+        assert_eq!(tells.count(), usize::from(!crates.is_empty()), "{system}");
+    }
+    let line = "run: scripts/tests-of-system.sh macos waiting\n";
+    let macos = steps(&jobs["build"]).pop().unwrap();
+    assert!(macos.starts_with(TOLD), "the last step: {macos}");
+    assert!(macos.ends_with(line), "{macos}");
+    assert!(macos.contains("        continue-on-error: true\n"));
+    assert!(macos.contains("        timeout-minutes: 20\n"), "{macos}");
     // Not for a version, which would wait for it.
     let no_tag = "!startsWith(github.ref, 'refs/tags/')";
-    let macos = told("build", "macos");
-    assert!(macos.contains("        timeout-minutes: 20\n"), "{macos}");
     let only = format!("        if: ${{{{ matrix.name == 'macos' && {no_tag} }}}}\n");
     assert!(macos.contains(&only), "{macos}");
-    let windows = told("windows-waiting", "windows");
-    assert!(windows.contains("        timeout-minutes: "), "{windows}");
-    let job = &jobs["windows-waiting"];
-    assert!(job.condition.ends_with(no_tag), "{}", job.condition);
-    assert!(job.text.contains("    runs-on: windows-latest\n"));
-
-    let checks = jobs.iter().filter(|(name, _)| *name != "windows-waiting");
-    for (name, job) in checks {
-        let needed = job.needs.iter().any(|n| n == "windows-waiting");
-        assert!(!needed, "{name} waits for it");
+    for (name, job) in &jobs {
         assert!(!silent(job), "{name}");
     }
-    // What it says is no word on the commit.
-    assert!(!script("system-state.py").contains(&job.name));
-
-    // It reads the cache of the job that holds the merges, and saves none: the
-    // one it reads would be lost for want of room. The key of that one ends
-    // with the name of its job.
-    let key = "          key: tests-windows\n";
-    assert!(jobs["windows"].text.contains(key));
-    let shared = "          shared-key: tests-windows-windows\n          save-if: false\n";
-    assert!(job.text.contains(shared), "{}", job.text);
-    // The key also holds the settings of Cargo.
-    let settings = |job: &str| {
-        let lines = jobs[job].text.lines();
-        let env = lines.skip_while(|l| *l != "    env:").skip(1);
-        env.take_while(|l| l.starts_with("      "))
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(settings("windows"), settings("windows-waiting"));
-    assert_eq!(settings("windows"), ["      CARGO_PROFILE_DEV_DEBUG: 0"]);
 }
 
 #[test]
@@ -604,10 +622,11 @@ fn a_check_nobody_waits_for_is_seen() {
 #[test]
 fn the_crates_that_wait_exist() {
     /// Their tests run on Windows and macOS: they never wait again.
-    const THERE: [&str; 32] = [
+    const THERE: [&str; 33] = [
         "vyron-acp",
         "vyron-agent",
         "vyron-ai",
+        "vyron-app",
         "vyron-core",
         "vyron-dap",
         "vyron-database-studio",
@@ -638,18 +657,13 @@ fn the_crates_that_wait_exist() {
         "vyron-understand",
         "vyron-update",
     ];
+    /// On Windows, the interface too.
+    const THERE_ON_WINDOWS: &str = "vyron-ui";
     let text = std::fs::read_to_string(root().join(LIST)).unwrap();
-    let list: toml::Table = text.parse().unwrap();
-    let waiting = list["waiting"].as_table().unwrap();
+    let waiting = waiting();
     let systems: Vec<&str> = waiting.keys().map(String::as_str).collect();
     assert_eq!(systems, ["macos", "windows"]);
-    for (system, crates) in waiting {
-        let crates: Vec<&str> = crates
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|c| c.as_str().unwrap())
-            .collect();
+    for (system, crates) in &waiting {
         let quoted: Vec<String> = crates.iter().map(|c| format!("\"{c}\"")).collect();
         let line = format!("{system} = [{}]", quoted.join(", "));
         assert!(text.lines().any(|l| l == line), "{system}: on one line");
@@ -658,12 +672,21 @@ fn the_crates_that_wait_exist() {
             // `cargo` says nothing of a name it does not know.
             let here = root().join("crates").join(name).join("Cargo.toml");
             assert!(here.is_file(), "{system}: {name} is no crate");
-            assert!(!THERE.contains(&name), "{system}: {name} passed there");
+            let there =
+                THERE.contains(&name.as_str()) || (system == "windows" && name == THERE_ON_WINDOWS);
+            assert!(!there, "{system}: {name} passed there");
         }
     }
 }
 
 const LIST: &str = "crates/vyron-core/tests/set_aside.toml";
+
+/// The crates that wait, for each system.
+fn waiting() -> BTreeMap<String, Vec<String>> {
+    let text = std::fs::read_to_string(root().join(LIST)).unwrap();
+    let list: toml::Table = text.parse().unwrap();
+    list["waiting"].clone().try_into().unwrap()
+}
 
 fn script(name: &str) -> String {
     std::fs::read_to_string(root().join("scripts").join(name)).unwrap()
@@ -706,11 +729,18 @@ fn the_names_in_the_script_are_jobs() {
     let all = [
         "Build macos",
         "Tests on Windows",
+        "The interface on Windows",
         "Build windows-x86_64",
         "Installer for Windows",
         "The .msi installs on Windows",
     ];
     assert_eq!(said, all);
+    // It speaks when a job failed too, and after what is said first.
+    assert!(jobs["systems"].needs.iter().any(|n| n == "unchecked"));
+    assert_eq!(
+        jobs["systems"].condition,
+        "${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'schedule' }}"
+    );
 }
 
 /// GitHub refuses a longer description, and shows it to everyone.
@@ -808,12 +838,14 @@ mod scripts {
         )
         .unwrap();
 
+        const INTERFACE: &str = "The interface on Windows";
         const MSI: &str = "Installer for Windows";
         const MSI_TEST: &str = "The .msi installs on Windows";
         let old: Value = serde_json::from_str(NO_MACHINE).unwrap();
         // It made no .msi: it would now.
         let old = with(&with(&old, MSI, "success", "l"), MSI_TEST, "success", "w");
-        let run = with(&old, "Tests on Windows", "success", "w");
+        let alone = with(&old, "Tests on Windows", "success", "w");
+        let run = with(&alone, INTERFACE, "success", "w");
         let missing = "macOS no-machine pending";
         assert_eq!(
             said(&run, &none, false),
@@ -844,7 +876,15 @@ mod scripts {
         // All its jobs speak for Windows, the worst is said.
         let red = with(&run, "Build windows-x86_64", "failure", "w");
         assert_eq!(said(&red, &none, false)[1], "Windows failed failure");
-        let red = with(&run, "Tests on Windows", "failure", "w");
+        for name in ["Tests on Windows", INTERFACE] {
+            let red = with(&run, name, "failure", "w");
+            assert_eq!(said(&red, &none, false)[1], "Windows failed failure");
+            let red = with(&run, name, "cancelled", "");
+            assert_eq!(said(&red, &none, false)[1], "Windows no-machine pending");
+        }
+        // No machine for the first of them does not hide what the other found.
+        let red = with(&run, "Tests on Windows", "cancelled", "");
+        let red = with(&red, INTERFACE, "failure", "w");
         assert_eq!(said(&red, &none, false)[1], "Windows failed failure");
         // An installer that does not install, or that could not be made.
         let red = with(&run, MSI_TEST, "failure", "w");
@@ -861,8 +901,11 @@ mod scripts {
         assert_eq!(said(&red, &none, false)[1], "Windows no-machine pending");
         let red = with(&red, "Tests on Windows", "failure", "w");
         assert_eq!(said(&red, &none, false)[1], "Windows failed failure");
-        // Without the job of its tests, nothing was checked there.
+        // Without one of the two jobs of its tests, it was not checked.
         assert_eq!(said(&old, &none, false)[1], "Windows not-reached pending");
+        assert_eq!(said(&alone, &none, false)[1], "Windows not-reached pending");
+        let other = with(&old, INTERFACE, "success", "w");
+        assert_eq!(said(&other, &none, false)[1], "Windows not-reached pending");
 
         // "Software" failed: GitHub names the jobs of `build` only by their
         // pattern. The answer comes in two pages.
@@ -920,13 +963,17 @@ mod scripts {
         /// What lets rust-cache save after a failure.
         const KEPT: &str = "CACHE_ON_FAILURE=true\n";
         let dir = folder("tests");
-        let ran = |cargo: &str, system: &str| {
+        let ran = |cargo: &str, asked: &str| {
             program(
                 &dir,
                 "cargo",
-                &format!("#!/bin/sh\necho \"$*\" >> \"$FAKE/log\"\ncase $1 in {cargo} esac\n"),
+                &format!(
+                    "#!/bin/sh\necho \"$*\" >> \"$FAKE/log\"\n\
+                     echo \"${{HOME-}}${{SHELL-}}\" > \"$FAKE/home\"\ncase $1 in {cargo} esac\n"
+                ),
             );
-            let out = script("tests-of-system.sh", &[system], &dir);
+            let asked: Vec<&str> = asked.split(' ').collect();
+            let out = script("tests-of-system.sh", &asked, &dir);
             (out.status.code().unwrap(), take(&dir, "log"))
         };
         let ok = "test) echo 'test result: ok. 5 passed; 0 failed';; ";
@@ -936,21 +983,43 @@ mod scripts {
         assert_eq!(calls.len(), 3, "{log}");
         assert_eq!(calls[0], "build --workspace --locked");
         let tests = calls[1].strip_suffix(" --no-run").unwrap();
-        assert!(tests.starts_with("test --workspace --locked "));
-        assert!(tests.contains(" --exclude vyron-ui"));
-        assert!(!tests.contains(" --exclude vyron-core"));
+        // Nothing but the interface is left out, and the other job runs that.
+        let waiting = super::waiting();
+        let left = |crates: &[String]| {
+            let left: Vec<String> = crates.iter().map(|c| format!(" --exclude {c}")).collect();
+            format!("test --workspace --locked{}", left.concat())
+        };
+        let mut out = waiting["windows"].clone();
+        out.push("vyron-ui".to_owned());
+        assert_eq!(tests, left(&out));
         assert_eq!(calls[2], format!("{tests} --no-fail-fast"));
         assert_eq!(take(&dir, "env"), KEPT);
-        assert!(take(&dir, "summary").starts_with("windows: 5 tests passed, "));
+        let count = waiting["windows"].len();
+        let told =
+            format!("windows: 5 tests passed, {count} crates to come, vyron-ui in its own job\n");
+        assert_eq!(take(&dir, "summary"), told);
+        // The tests see no more than a VYRON opened from the menu.
+        assert_eq!(take(&dir, "home"), "\n");
+        let (code, log) = ran(ok, "windows interface");
+        let alone = "test -p vyron-ui --locked";
+        let both = format!("{alone} --no-run\n{alone} --no-fail-fast\n");
+        assert_eq!((code, log), (0, both));
+        let told = "windows: 5 tests passed, vyron-ui alone\n";
+        assert_eq!(take(&dir, "summary"), told);
+        assert_eq!(take(&dir, "home"), "\n");
 
-        // The packages of macOS were just built from what waits.
+        // The packages of macOS were just built from what waits. It has one
+        // machine: only what waits is left out.
         let (code, log) = ran(ok, "macos");
         assert_eq!((code, log.lines().count()), (0, 2), "{log}");
+        let tests = left(&waiting["macos"]);
+        assert!(log.starts_with(&format!("{tests} --no-run\n")), "{log}");
+        assert_eq!(ran(ok, "macos interface"), (2, String::new()));
 
         // What a red test built is kept for the next push.
         let red = "test) case $* in *--no-run) exit 0;; esac; \
                    echo 'test result: FAILED. 5 passed; 1 failed'; exit 101;; ";
-        for system in ["windows", "macos"] {
+        for system in ["windows", "windows interface", "macos"] {
             take(&dir, "env");
             let (code, log) = ran(red, system);
             assert_eq!(code, 101);
@@ -960,10 +1029,14 @@ mod scripts {
         // What does not build is red too, and a half of it is not kept.
         let (code, log) = ran(&format!("build) exit 101;; {ok}"), "windows");
         assert_eq!((code, log.lines().count()), (101, 1), "{log}");
-        let (code, log) = ran("test) exit 101;; ", "windows");
-        assert_eq!((code, log.lines().count()), (101, 2), "{log}");
-        assert_eq!(take(&dir, "env"), "");
-        assert_eq!(ran("test) ;;", "windows").0, 1, "no test ran");
+        for (asked, calls) in [("windows", 2), ("windows interface", 1)] {
+            let (code, log) = ran("test) exit 101;; ", asked);
+            assert_eq!((code, log.lines().count()), (101, calls), "{log}");
+            assert_eq!(take(&dir, "env"), "");
+        }
+        for asked in ["windows", "windows interface"] {
+            assert_eq!(ran("test) ;;", asked).0, 1, "no test ran");
+        }
         assert_eq!(ran(ok, "linux"), (2, String::new()));
 
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1050,6 +1123,9 @@ esac
         assert_eq!(ran("waiting"), (0, nothing, String::new()));
         // Another word is no way to pass without a test.
         assert_eq!(ran("wait"), (2, String::new(), String::new()));
+        // Nor is the job of the interface, if it had to wait again.
+        set(r#""vyron-ui""#);
+        assert_eq!(ran("interface"), (1, String::new(), String::new()));
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
