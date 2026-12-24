@@ -869,7 +869,9 @@ fn assistant_rows(
                     }
                 });
                 if key.saved {
-                    let (mark, text) = if key.in_keychain {
+                    let (mark, text) = if key.for_now {
+                        (icons::WARNING, t.ai_key_for_now)
+                    } else if key.in_keychain {
                         (icons::LOCK, t.ai_key_in_keychain)
                     } else {
                         (icons::FILE, t.ai_key_in_file)

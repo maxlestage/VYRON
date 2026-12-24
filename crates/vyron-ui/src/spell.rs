@@ -24,7 +24,8 @@ fn dictionary(file: &Path) -> std::io::Result<Vec<u8>> {
         Found::Good(words) | Found::Previous(words) => Ok(words),
         Found::Unreadable(e) => Err(e),
         Found::Damaged(None) => Err(std::io::ErrorKind::InvalidData.into()),
-        Found::Missing | Found::Damaged(Some(_)) | Found::Newer => Ok(Vec::new()),
+        Found::Newer => Err(std::io::ErrorKind::Unsupported.into()),
+        Found::Missing | Found::Damaged(Some(_)) => Ok(Vec::new()),
     }
 }
 

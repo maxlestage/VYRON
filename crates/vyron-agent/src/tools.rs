@@ -1634,9 +1634,11 @@ mod tests {
                 file: "src/main.rs".into(),
                 line: 2,
                 code: "let x = 1;".into(),
+                rest: Default::default(),
             }),
             author: "Nora Petit".into(),
             time: 0,
+            rest: Default::default(),
         });
         ws.set_memory(memory);
         let (text, _) = ws.read("src/main.rs", None, None).unwrap();

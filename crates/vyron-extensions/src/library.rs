@@ -48,6 +48,8 @@ pub enum InstallError {
     Module(RunError),
     /// It could not be written or removed: why.
     Disk(String),
+    /// A newer VYRON wrote what is turned off: nothing was changed.
+    Newer,
 }
 
 impl fmt::Display for InstallError {
@@ -58,6 +60,7 @@ impl fmt::Display for InstallError {
             InstallError::NoModule(name) => write!(f, "no module {name}"),
             InstallError::Module(e) => e.fmt(f),
             InstallError::Disk(e) => f.write_str(e),
+            InstallError::Newer => f.write_str("a newer VYRON wrote the list of the extensions"),
         }
     }
 }
@@ -196,6 +199,9 @@ struct State {
     disabled: Vec<String>,
     /// The fingerprints of each extension as it was installed.
     installed: BTreeMap<String, Fingerprints>,
+    /// What a newer VYRON keeps here, written again as it is.
+    #[serde(flatten)]
+    rest: toml::Table,
 }
 
 impl State {
@@ -206,13 +212,43 @@ impl State {
             self.disabled.push(id.to_owned());
         }
     }
+
+    /// Keeps the fingerprints of an extension. What a newer VYRON knows of
+    /// the one there stays with the same files only: another package is not
+    /// given what was agreed for that one.
+    fn put(&mut self, id: &str, mut prints: Fingerprints) {
+        if let Some(there) = self.installed.remove(id)
+            && there.is_of(&prints)
+        {
+            prints.rest = there.rest;
+        }
+        self.installed.insert(id.to_owned(), prints);
+    }
 }
 
 /// The fingerprints of the files of an extension.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Fingerprints {
     manifest: String,
     module: String,
+    /// What a newer VYRON keeps here. Nothing is decided on it.
+    #[serde(flatten)]
+    rest: toml::Table,
+}
+
+impl Fingerprints {
+    fn of(manifest: &[u8], module: &[u8]) -> Fingerprints {
+        Fingerprints {
+            manifest: fingerprint(manifest),
+            module: fingerprint(module),
+            rest: toml::Table::new(),
+        }
+    }
+
+    /// Whether the files are the same.
+    fn is_of(&self, other: &Fingerprints) -> bool {
+        self.manifest == other.manifest && self.module == other.module
+    }
 }
 
 /// The SHA-256 of some bytes, in hexadecimal.
@@ -236,6 +272,10 @@ pub struct Library {
     /// What is turned off was read from the copy of its file, which was
     /// damaged.
     pub from_previous: bool,
+    /// The file of what is turned off, when a newer VYRON wrote it: it is not
+    /// changed. Read so, every extension is off; noticed later, those that are
+    /// on can still be turned off, until VYRON closes.
+    pub newer: Option<PathBuf>,
     /// The fingerprints of what was installed.
     installed: BTreeMap<String, Fingerprints>,
 }
@@ -254,6 +294,7 @@ impl Library {
             list: Vec::new(),
             broken: Vec::new(),
             from_previous: false,
+            newer: None,
             installed: BTreeMap::new(),
         };
         let file = folder.join(STATE);
@@ -264,6 +305,10 @@ impl Library {
             Found::Previous(state) => {
                 library.from_previous = true;
                 state
+            }
+            Found::Newer => {
+                library.newer = Some(file.clone());
+                State::default()
             }
             Found::Missing | Found::Damaged | Found::Unreadable(_) => State::default(),
         };
@@ -284,13 +329,12 @@ impl Library {
                 .and_then(|text| Manifest::parse(text).map_err(InstallError::Manifest));
             match manifest {
                 Ok(manifest) if manifest.id == name => {
-                    let now = Fingerprints {
-                        manifest: fingerprint(text.as_deref().unwrap_or_default().as_bytes()),
-                        module: fingerprint(
-                            &std::fs::read(path.join(&manifest.main)).unwrap_or_default(),
-                        ),
-                    };
-                    let modified = state.installed.get(&manifest.id) != Some(&now);
+                    let now = Fingerprints::of(
+                        text.as_deref().unwrap_or_default().as_bytes(),
+                        &std::fs::read(path.join(&manifest.main)).unwrap_or_default(),
+                    );
+                    let kept = state.installed.get(&manifest.id);
+                    let modified = kept.is_none_or(|kept| !kept.is_of(&now));
                     library.list.push(Installed {
                         enabled: !modified && !state.disabled.contains(&manifest.id),
                         modified,
@@ -339,6 +383,7 @@ impl Library {
     /// Installs an extension, in place of another version of it: written
     /// beside, then put in place, so that a failure leaves the old one.
     pub fn install(&mut self, package: &Package) -> Result<Change, InstallError> {
+        self.may_change()?;
         let id = &package.manifest.id;
         let disk = |e: std::io::Error| InstallError::Disk(e.to_string());
         let partial = self.folder.join(format!("{id}.partial"));
@@ -368,10 +413,7 @@ impl Library {
         std::fs::rename(&partial, &folder).map_err(disk)?;
         // What was turned off stays off; what was modified is put back on.
         let enabled = self.get(id).is_none_or(|e| e.enabled || e.modified);
-        let prints = Fingerprints {
-            manifest: fingerprint(package.manifest_text.as_bytes()),
-            module: fingerprint(&package.wasm),
-        };
+        let prints = Fingerprints::of(package.manifest_text.as_bytes(), &package.wasm);
         self.list.retain(|e| &e.manifest.id != id);
         self.list.push(Installed {
             manifest: package.manifest.clone(),
@@ -382,12 +424,11 @@ impl Library {
             module: Arc::default(),
             fingerprint: prints.module.clone(),
         });
-        self.installed.insert(id.clone(), prints);
+        self.installed.insert(id.clone(), prints.clone());
         self.broken.retain(|(name, _)| name != id);
         self.sort();
-        let prints = self.installed.get(id).cloned().unwrap_or_default();
         self.save_state(|state| {
-            state.installed.insert(id.clone(), prints);
+            state.put(id, prints);
             state.turn(id, enabled);
         })?;
         Ok(change)
@@ -395,6 +436,7 @@ impl Library {
 
     /// Removes an extension, its folder with it.
     pub fn uninstall(&mut self, id: &str) -> Result<(), InstallError> {
+        self.may_change()?;
         let Some(at) = self.list.iter().position(|e| e.manifest.id == id) else {
             return Ok(());
         };
@@ -410,11 +452,27 @@ impl Library {
 
     /// Turns an extension on or off; one that was modified stays off.
     pub fn set_enabled(&mut self, id: &str, enabled: bool) -> Result<(), InstallError> {
-        if let Some(e) = self.list.iter_mut().find(|e| e.manifest.id == id) {
+        let may = self.may_change();
+        // One can always be stopped here, whatever the file says.
+        if (may.is_ok() || !enabled)
+            && let Some(e) = self.list.iter_mut().find(|e| e.manifest.id == id)
+        {
             e.enabled = enabled && !e.modified;
         }
+        may?;
         let on = self.get(id).is_none_or(|e| e.enabled);
         self.save_state(|state| state.turn(id, on))
+    }
+
+    /// Whether what is turned off can be written: asked before the files of an
+    /// extension change, for a newer VYRON may have passed since.
+    fn may_change(&mut self) -> Result<(), InstallError> {
+        let file = self.folder.join(STATE);
+        self.newer = kept::is_newer(&file).then_some(file);
+        match self.newer {
+            Some(_) => Err(InstallError::Newer),
+            None => Ok(()),
+        }
     }
 
     /// Writes what is turned off and what was installed, with a change made
@@ -429,9 +487,11 @@ impl Library {
         let mut state = match kept::read(&file, parse) {
             Found::Good(state) | Found::Previous(state) => state,
             Found::Unreadable(e) => return Err(disk(e)),
+            Found::Newer => return Err(InstallError::Newer),
             Found::Missing | Found::Damaged => State {
                 disabled: Vec::new(),
                 installed: self.installed.clone(),
+                rest: toml::Table::new(),
             },
         };
         for off in self.list.iter().filter(|e| !e.enabled) {

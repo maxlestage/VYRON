@@ -25,4 +25,5 @@ mod terminal;
 mod tools;
 mod trust;
 mod updates;
+mod versions;
 mod windows;

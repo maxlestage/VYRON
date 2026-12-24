@@ -123,6 +123,9 @@ type Changes = BTreeMap<String, Option<String>>;
 pub struct Keys {
     /// The keys of `keys.toml`.
     keys: BTreeMap<String, String>,
+    /// What else that file holds, which only a newer VYRON knows: written
+    /// again as it is.
+    rest: toml::Table,
     /// The changes that could not be written there: they last until VYRON
     /// closes, and go with the next one.
     unwritten: Changes,
@@ -136,6 +139,8 @@ pub struct Keys {
     moved: usize,
     /// Where the file is, when its keys could not be read.
     lost: Option<PathBuf>,
+    /// A newer VYRON wrote that file: it is not written over.
+    newer: bool,
 }
 
 impl std::fmt::Debug for Keys {
@@ -157,20 +162,18 @@ impl Keys {
     /// The keys kept in this file: none if it does not exist, or cannot be
     /// read. A damaged one is set aside: the next key does not erase it.
     pub fn load(path: &Path) -> Keys {
-        let (keys, lost) = match safe_file::read(path, HOW, parse) {
-            Found::Good(keys) => (keys, None),
-            Found::Damaged(Some(aside)) => (BTreeMap::new(), Some(aside)),
-            Found::Damaged(None) | Found::Unreadable(_) => {
-                (BTreeMap::new(), Some(path.to_path_buf()))
-            }
-            Found::Missing | Found::Previous(_) | Found::Newer => (BTreeMap::new(), None),
-        };
-        Keys {
-            keys,
+        let mut this = Keys {
             path: Some(path.to_path_buf()),
-            lost,
             ..Keys::default()
+        };
+        match safe_file::read(path, HOW, parse) {
+            Found::Good((keys, rest)) => (this.keys, this.rest) = (keys, rest),
+            Found::Damaged(Some(aside)) => this.lost = Some(aside),
+            Found::Damaged(None) | Found::Unreadable(_) => this.lost = this.path.clone(),
+            Found::Newer => this.newer = true,
+            Found::Missing | Found::Previous(_) => {}
         }
+        this
     }
 
     /// The keys of this file and of `vault`, when it works here; those of
@@ -226,6 +229,19 @@ impl Keys {
     /// it was set aside.
     pub fn lost(&self) -> Option<&Path> {
         self.lost.as_deref()
+    }
+
+    /// The file of the keys, when a newer VYRON wrote it: a key given now
+    /// lasts until VYRON closes, unless the keychain takes it.
+    pub fn newer(&self) -> Option<&Path> {
+        self.path.as_deref().filter(|_| self.newer)
+    }
+
+    /// Whether the key of a provider only serves until VYRON closes: it could
+    /// not be written.
+    pub fn is_for_now(&self, provider: &str) -> bool {
+        let given = self.unwritten.get(provider).cloned().flatten();
+        given.is_some() && given == self.get(provider)
     }
 
     /// Whether the keychain of the system is used.
@@ -329,23 +345,27 @@ impl Keys {
         };
         // Worth keeping even if another window is stuck.
         let _held = Held::lock(&path, LOCKED);
-        let there = match safe_file::read(&path, HOW, parse) {
-            Found::Good(keys) => {
-                self.keys = keys;
+        let read = safe_file::read(&path, HOW, parse);
+        self.newer = matches!(read, Found::Newer);
+        let there = match read {
+            Found::Good((keys, rest)) => {
+                (self.keys, self.rest) = (keys, rest);
                 Ok(())
             }
             // The last key was taken away in another window, or the person
             // deleted the file: those in memory are not to come back.
             Found::Missing => {
                 self.keys.clear();
+                self.rest.clear();
                 Ok(())
             }
+            Found::Newer => Err(io::ErrorKind::Unsupported.into()),
             Found::Unreadable(e) => Err(e),
             Found::Damaged(None) => Err(io::Error::other(format!(
                 "{} is damaged and cannot be moved",
                 path.display()
             ))),
-            _ => Ok(()),
+            Found::Damaged(Some(_)) | Found::Previous(_) => Ok(()),
         };
         let changes = self.unwritten.clone();
         self.apply();
@@ -368,13 +388,16 @@ impl Keys {
 
     /// Writes the keys of the file; with none left, the file goes.
     fn write(&self, path: &Path) -> io::Result<()> {
-        if self.keys.is_empty() && self.vault.is_some() {
+        if self.keys.is_empty() && self.rest.is_empty() && self.vault.is_some() {
             return match std::fs::remove_file(path) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
                 _ => Ok(()),
             };
         }
-        let text = toml::to_string(&self.keys).map_err(io::Error::other)?;
+        let mut all = self.rest.clone();
+        let keys = self.keys.iter();
+        all.extend(keys.map(|(provider, key)| (provider.clone(), key.as_str().into())));
+        let text = toml::to_string(&all).map_err(io::Error::other)?;
         let text = format!(
             "# The keys of the providers of the assistant of VYRON.\n# Keep this file to yourself.\n\n{text}"
         );
@@ -382,10 +405,28 @@ impl Keys {
     }
 }
 
-/// Reads the keys of a file. The reason one cannot be read is not told: it
-/// would quote the line, and the key on it.
-fn parse(bytes: &[u8]) -> Parsed<BTreeMap<String, String>> {
-    toml::from_slice(bytes).map_or(Parsed::Bad, Parsed::Good)
+/// The last version of the file this VYRON reads. It writes none: the day an
+/// older one would misread it, `version = 2` says so.
+const VERSION: i64 = 1;
+
+/// Reads the keys of a file, and apart what is no key. The reason one cannot
+/// be read is not told: it would quote the line, and the key on it.
+fn parse(bytes: &[u8]) -> Parsed<(BTreeMap<String, String>, toml::Table)> {
+    let Ok(table) = toml::from_slice::<toml::Table>(bytes) else {
+        return Parsed::Bad;
+    };
+    let version = table.get("version").and_then(toml::Value::as_integer);
+    if version.is_some_and(|v| v > VERSION) {
+        return Parsed::Newer;
+    }
+    let (mut keys, mut rest) = (BTreeMap::new(), toml::Table::new());
+    for (name, value) in table {
+        match value {
+            toml::Value::String(key) => drop(keys.insert(name, key)),
+            value => drop(rest.insert(name, value)),
+        }
+    }
+    Parsed::Good((keys, rest))
 }
 
 /// A vault in memory, for the tests: it can be made to fail.
@@ -606,6 +647,72 @@ mod tests {
         assert!(keys.set("groq", Some("words")).is_err());
         assert_eq!(keys.get("groq").as_deref(), Some("words"));
         assert!(path.is_dir());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_file_of_a_newer_vyron_is_left_as_it_is() {
+        let dir = dir("newer");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("keys.toml");
+        let newer = "version = 2\n[custom]\nkey = \"words\"\n";
+        std::fs::write(&path, newer).unwrap();
+        let there = || std::fs::read_to_string(&path).unwrap();
+        let mut keys = Keys::load(&path);
+        assert_eq!((keys.newer(), keys.lost()), (Some(path.as_path()), None));
+        for key in [Some("other words"), None] {
+            let e = keys.set("other", key).unwrap_err();
+            assert_eq!(e.kind(), io::ErrorKind::Unsupported);
+            assert!(!e.to_string().contains("words"), "{e}");
+            // It serves until VYRON closes.
+            assert_eq!(keys.get("other").as_deref(), key);
+            assert_eq!(keys.is_for_now("other"), key.is_some());
+            assert_eq!(there(), newer);
+        }
+        // With a keychain and no key of its own, the file does not go.
+        let vault = Arc::new(MemoryVault::default());
+        let mut keys = Keys::open(&path, vault.clone());
+        assert_eq!((keys.moved(), keys.get("custom")), (0, None));
+        keys.set("other", Some("other words")).unwrap();
+        assert!(!keys.is_for_now("other"));
+        keys.set("other", None).unwrap();
+        assert_eq!(there(), newer);
+        assert!(!format!("{keys:?}").contains("words"));
+        // It came while this window was open, with keys to take away.
+        std::fs::write(&path, "custom = \"words\"\n").unwrap();
+        let mut keys = Keys::load(&path);
+        std::fs::write(&path, newer).unwrap();
+        assert!(keys.set("custom", None).is_err());
+        assert_eq!(
+            (keys.newer(), there().as_str()),
+            (Some(path.as_path()), newer)
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn what_is_no_key_stays_in_the_file_and_never_shows() {
+        let dir = dir("rest");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("keys.toml");
+        let text = "custom = \"words\"\nversion = 1\n[teams]\nshop = \"secret words\"\n";
+        std::fs::write(&path, text).unwrap();
+        let table = || -> toml::Table { std::fs::read_to_string(&path).unwrap().parse().unwrap() };
+        let teams = table()["teams"].clone();
+        let mut keys = Keys::load(&path);
+        assert_eq!(
+            (keys.lost(), keys.get("custom").as_deref()),
+            (None, Some("words"))
+        );
+        assert!(!format!("{keys:?}").contains("words"));
+        keys.set("other", Some("other words")).unwrap();
+        assert_eq!(table()["teams"], teams);
+        assert_eq!(table()["other"].as_str(), Some("other words"));
+        // The keys move to the keychain: the rest keeps the file there.
+        let keys = Keys::open(&path, Arc::new(MemoryVault::default()));
+        assert_eq!(keys.moved(), 2);
+        assert_eq!(table().keys().collect::<Vec<_>>(), ["teams", "version"]);
+        assert_eq!(table()["teams"], teams);
         let _ = std::fs::remove_dir_all(dir);
     }
 

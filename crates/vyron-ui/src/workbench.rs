@@ -5,7 +5,7 @@ use crate::document::Document;
 use crate::domains::Domain;
 use crate::keys::Keymap;
 use crate::look;
-use crate::trust::Told;
+use crate::trust::{Refused, Told};
 use crate::view::Notice;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -384,7 +384,7 @@ impl Workbench {
             false => wb.trust_again(),
         };
         // Before any file comes back.
-        let refused_read = wb.refuse_again();
+        let refused = wb.refuse_again();
         if let Some(paths) = &wb.paths {
             wb.running.debug.launches = crate::debug::Launches::beside(&paths.state);
         }
@@ -396,7 +396,7 @@ impl Workbench {
             Told::KnownTrusted => wb.notice(Notice::new(t.sf_known_trusted)),
             Told::OlderPassed => wb.notice(Notice::new(t.sf_older_passed)),
         }
-        wb.tell_lost(refused_read);
+        wb.tell_lost(refused);
         if moved > 0 {
             let t = wb.strings();
             wb.say(Level::Info, fill(t.ai_keys_moved, &[&moved]));
@@ -619,12 +619,14 @@ impl Workbench {
                 problems.extend(loaded.problems);
                 self.config.settings = loaded.settings;
                 self.settings_emptied(user.emptied);
+                self.unknown_shortcuts(user.unknown_commands);
             }
-            None => self.config.settings = self.config.user.clone(),
+            None => {
+                let (settings, invalid) = self.config.user.clone().validated();
+                problems.extend(invalid);
+                self.config.settings = settings;
+            }
         }
-        let (settings, invalid) = self.config.settings.clone().validated();
-        problems.extend(invalid);
-        self.config.settings = settings;
         for p in &problems {
             tracing::warn!("{p}");
         }
@@ -643,6 +645,21 @@ impl Workbench {
             let file = paths.settings.clone();
             self.notice(Notice::with(self.strings().sf_settings_empty, file));
         }
+    }
+
+    /// Says which shortcuts are for commands this VYRON does not have: once,
+    /// from one launch to the next, until there is another one.
+    fn unknown_shortcuts(&mut self, commands: Vec<String>) {
+        if self.state.unknown_shortcuts == commands {
+            return;
+        }
+        let said = std::mem::replace(&mut self.state.unknown_shortcuts, commands);
+        let now = &self.state.unknown_shortcuts;
+        if now.iter().any(|command| !said.contains(command)) {
+            let text = fill(self.strings().sf_unknown_shortcut, &[&now.join(", ")]);
+            self.notice(Notice::new(&text));
+        }
+        self.save_state();
     }
 
     fn after_settings_change(&mut self) {
@@ -723,6 +740,7 @@ impl Workbench {
         };
         // Asked for again, it is said again.
         self.config.settings_emptied = false;
+        self.state.unknown_shortcuts.clear();
         self.load_settings(theme_problems);
         if self.config.settings_emptied && self.config.problems.is_empty() {
             // The band says what was read, and it is not that file.
@@ -893,12 +911,33 @@ impl Workbench {
         }
     }
 
-    /// At launch: what else was damaged, the folders refused (unless they
-    /// were read), the keys, the extensions.
-    fn tell_lost(&mut self, refused_read: bool) {
+    /// Says that a newer VYRON wrote a file, which is left as it is: once for
+    /// each, until VYRON closes.
+    pub(crate) fn tell_newer(&mut self, file: &Path) {
+        if self.is_new_newer(file) {
+            let text = self.strings().sf_kept_newer;
+            self.notice(Notice::with(text, file.to_path_buf()));
+        }
+    }
+
+    /// Whether the person was not told yet of this file of a newer VYRON:
+    /// they are about to be.
+    pub(crate) fn is_new_newer(&mut self, file: &Path) -> bool {
+        let known = self.config.newer.iter().any(|told| told == file);
+        if !known {
+            self.config.newer.push(file.to_path_buf());
+        }
+        !known
+    }
+
+    /// At launch: what else was damaged, or is of a newer VYRON: the folders
+    /// refused, the keys, the extensions, the arguments of the programs.
+    fn tell_lost(&mut self, refused: Refused) {
         let t = self.strings();
-        if !refused_read {
-            self.notice(Notice::new(t.sf_refused_lost));
+        match refused {
+            Refused::Read => {}
+            Refused::Lost => self.notice(Notice::new(t.sf_refused_lost)),
+            Refused::Newer => self.tell_refused_newer(),
         }
         if let Some(file) = self.config.keys.lost().map(Path::to_path_buf) {
             self.notice(Notice::with(t.sf_keys_lost, file));
@@ -906,6 +945,17 @@ impl Workbench {
         let library = self.app.extensions.library.as_ref();
         if library.is_some_and(|l| l.from_previous) {
             self.notice(Notice::new(t.sf_extensions_previous));
+        }
+        self.extensions_newer();
+        let keys = self.config.keys.newer();
+        let launches = self.running.debug.launches.newer();
+        let newer: Vec<PathBuf> = [keys, launches]
+            .into_iter()
+            .flatten()
+            .map(Path::to_path_buf)
+            .collect();
+        for file in newer {
+            self.tell_newer(&file);
         }
     }
 

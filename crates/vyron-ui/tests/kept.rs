@@ -249,12 +249,14 @@ fn launches() -> [Launch; 2] {
             program: path("/home/nora/shop/pay.py"),
             arguments: "--name \"Nora Petit\"".into(),
             every_error: true,
+            ..Launch::default()
         },
         Launch {
             project: None,
             program: path("/home/nora/notes.py"),
             arguments: "one".into(),
             every_error: false,
+            ..Launch::default()
         },
     ]
 }
@@ -392,6 +394,7 @@ fn project_memory() -> Memory {
         pin,
         author: "Nora Petit".into(),
         time: AT,
+        rest: Default::default(),
     };
     let mut memory = Memory::default();
     memory.entries = vec![
@@ -404,6 +407,7 @@ fn project_memory() -> Memory {
                 file: "src/café.rs".into(),
                 line: 12,
                 code: "fn price() -> u64 {".into(),
+                rest: Default::default(),
             }),
         ),
         entry(
@@ -969,6 +973,10 @@ fn the_memory_of_the_project() {
     let dir = temp("memory");
     put("memory.json", &memory::path(&dir));
     assert_eq!(Memory::load(&dir), Ok(project_memory()));
+    // It is in the Git of the project: written again, not a byte changes.
+    Memory::load(&dir).unwrap().save(&dir).unwrap();
+    let written = std::fs::read(memory::path(&dir)).unwrap();
+    assert!(written == std::fs::read(kept("memory.json")).unwrap());
     let _ = std::fs::remove_dir_all(dir);
 }
 

@@ -104,8 +104,19 @@ impl Workbench {
             return true;
         }
         let key = std::mem::take(&mut setup.key);
-        let kept = self.config.keys.set(&setup.provider, Some(key.trim()));
-        setup.key_error = kept.err().map(|e| e.to_string());
+        let provider = setup.provider.clone();
+        let kept = self.config.keys.set(&provider, Some(key.trim()));
+        let error = kept.err().map(|e| {
+            let why = self.key_not_kept(&e);
+            match self.config.keys.is_for_now(&provider) {
+                true => format!("{}. {why}", self.strings().ai_key_for_now),
+                false => why,
+            }
+        });
+        let Some(setup) = &mut self.understand.meaning.setup else {
+            return false;
+        };
+        setup.key_error = error;
         setup.unlist();
         setup.key_error.is_none()
     }

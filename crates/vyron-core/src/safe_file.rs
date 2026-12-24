@@ -56,6 +56,14 @@ pub enum Parsed<T> {
     Newer,
 }
 
+/// Whether a newer VYRON says it wrote this JSON: an object whose `version`
+/// is above `known`, the last this one can read. A format that was a list
+/// becomes such an object the day an older VYRON would misread it.
+pub fn is_newer(value: &serde_json::Value, known: u32) -> bool {
+    let version = value.get("version").and_then(serde_json::Value::as_f64);
+    version.is_some_and(|v| v > f64::from(known))
+}
+
 /// Reads a file, or the copy before it when it is damaged or gone. A
 /// damaged file is set aside: the next one written does not erase it. An
 /// empty one is damaged: that is what a full disk leaves.
@@ -491,6 +499,21 @@ mod tests {
     use super::*;
     use std::cell::RefCell;
     use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    #[test]
+    fn a_newer_json_says_its_version() {
+        let newer = |text: &str| is_newer(&serde_json::from_str(text).unwrap(), 1);
+        assert!(newer(r#"{"version": 2}"#) && newer(r#"{"version": 1.5}"#));
+        for text in [
+            r#"{"version": 1}"#,
+            r#"{"version": "2"}"#,
+            r#"{}"#,
+            "[2]",
+            "null",
+        ] {
+            assert!(!newer(text), "{text}");
+        }
+    }
 
     /// What happens at the places named by `cut_here`.
     enum Plan {

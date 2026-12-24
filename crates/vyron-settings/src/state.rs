@@ -116,6 +116,10 @@ pub struct State {
     /// [mark](crate::ExternalAgent::mark) of what they agreed to.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub external_agreed: BTreeMap<String, String>,
+    /// The commands given a shortcut that VYRON does not know, and that the
+    /// person was told: not at each launch, as nothing is wrong.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unknown_shortcuts: Vec<String>,
     /// The file is not to be written over: a newer VYRON wrote it, or it
     /// could not be read. What changes lasts until VYRON closes.
     #[serde(skip)]

@@ -306,10 +306,14 @@ pub(crate) fn signature<'a>(
 
 /// Reads the documents of the windows closed, and says in which files they
 /// were. Those of a window still open are left to it; that of an older VYRON
-/// is read when `old` says no other window reads it.
-fn take(state: &Path, old: bool) -> (Vec<Backup>, Vec<Taken>) {
-    let (mut backups, mut taken) = (Vec::new(), Vec::new());
+/// is read when `old` says no other window reads it. That of a newer VYRON
+/// stays in its place under its name, where it looks for it: the last ones
+/// are those.
+fn take(state: &Path, old: bool) -> (Vec<Backup>, Vec<Taken>, Vec<PathBuf>) {
+    let (mut backups, mut taken, mut newer) = (Vec::new(), Vec::new(), Vec::new());
     for file in files(state) {
+        let lock = file.with_extension("lock");
+        let had_lock = lock.exists();
         let held = if file == file_of(state) {
             if !old {
                 continue;
@@ -329,9 +333,22 @@ fn take(state: &Path, old: bool) -> (Vec<Backup>, Vec<Taken>) {
         };
         match std::fs::read(&this.file) {
             Ok(bytes) => {
-                let list: Option<Vec<Value>> = serde_json::from_slice(&bytes).ok();
-                this.damaged = list.is_none();
-                for value in list.unwrap_or_default() {
+                let list = match serde_json::from_slice(&bytes) {
+                    Ok(Value::Array(list)) => list,
+                    Ok(value) if safe_file::is_newer(&value, 1) => {
+                        // Its lock is given up: another window can take it.
+                        if this.held.take().is_some() && !had_lock {
+                            let _ = std::fs::remove_file(&lock);
+                        }
+                        newer.push(this.file);
+                        continue;
+                    }
+                    _ => {
+                        this.damaged = true;
+                        Vec::new()
+                    }
+                };
+                for value in list {
                     match Backup::from_json(&value) {
                         Some(backup) => backups.push(backup),
                         None => this.damaged = true,
@@ -346,7 +363,7 @@ fn take(state: &Path, old: bool) -> (Vec<Backup>, Vec<Taken>) {
         }
         taken.push(this);
     }
-    (backups, taken)
+    (backups, taken, newer)
 }
 
 /// What is kept aside for the files of a folder that is about to go.
@@ -646,7 +663,10 @@ impl Workbench {
         let alone = !names
             .as_ref()
             .is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock);
-        let (backups, taken) = take(&state, alone);
+        let (backups, taken, newer) = take(&state, alone);
+        for file in newer {
+            self.tell_newer(&file);
+        }
         if taken.is_empty() {
             return 0;
         }
@@ -816,7 +836,7 @@ mod tests {
     }
 
     fn take(state: &Path) -> Vec<Backup> {
-        let (backups, taken) = super::take(state, true);
+        let (backups, taken, _) = super::take(state, true);
         for file in taken {
             assert_eq!(file.done(), None);
         }
@@ -845,6 +865,32 @@ mod tests {
                 ending: None,
             },
         ]
+    }
+
+    #[test]
+    fn the_texts_of_a_newer_vyron_stay_in_their_place() {
+        let dir = std::env::temp_dir().join(format!("vyron-hot-exit-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let state = dir.join("state.toml");
+        let newer = dir.join("unsaved-9-0.json");
+        let text = r#"{"version": 2, "texts": ["a poem"]}"#;
+        std::fs::write(&newer, text).unwrap();
+        super::write(&dir.join("unsaved-1-0.json"), &kept()).unwrap();
+        for launch in 0..2 {
+            let (backups, taken, left) = super::take(&state, true);
+            // Those of this VYRON come back all the same.
+            assert_eq!(backups.len(), if launch == 0 { 2 } else { 0 });
+            for file in taken {
+                assert_eq!(file.done(), None);
+            }
+            assert_eq!(left, std::slice::from_ref(&newer));
+            assert_eq!(std::fs::read_to_string(&newer).unwrap(), text);
+            assert!(!newer.with_extension("lock").exists());
+        }
+        // Nobody knows what it holds: a folder that goes may be in it.
+        assert_eq!(left_under(&state, &dir, &[]), Left::Unread);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -174,6 +174,8 @@ pub struct KeyEntry {
     pub saved: bool,
     /// The key saved is in the keychain of the system (else in `keys.toml`).
     pub in_keychain: bool,
+    /// The key could not be kept: it serves until VYRON closes.
+    pub for_now: bool,
     /// Asked: save the key typed, and test the provider.
     pub save: bool,
     /// Asked: forget the key saved.

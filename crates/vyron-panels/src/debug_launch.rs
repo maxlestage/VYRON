@@ -25,6 +25,9 @@ pub struct Launch {
     pub arguments: String,
     /// It also stops at the errors it catches.
     pub every_error: bool,
+    /// What a newer VYRON keeps of it, written again as it is.
+    #[serde(flatten)]
+    pub rest: serde_json::Map<String, serde_json::Value>,
 }
 
 impl Launch {
@@ -34,7 +37,7 @@ impl Launch {
 
     /// Nothing was asked: there is nothing to keep.
     fn is_plain(&self) -> bool {
-        self.arguments.trim().is_empty() && !self.every_error
+        self.arguments.trim().is_empty() && !self.every_error && self.rest.is_empty()
     }
 }
 
@@ -43,6 +46,8 @@ impl Launch {
 pub struct Launches {
     /// Where it is kept; none keeps it only until VYRON closes.
     file: Option<PathBuf>,
+    /// A newer VYRON wrote that file: it is not written over.
+    newer: bool,
     list: Vec<Launch>,
 }
 
@@ -55,25 +60,50 @@ const HOW: How = How {
 /// The programs kept in `file`; none when it is missing, or broken: it is
 /// then set aside. The error is that of a file not to be written over.
 fn look(file: &Path) -> std::io::Result<Vec<Launch>> {
-    let parse = |bytes: &[u8]| serde_json::from_slice(bytes).map_or(Parsed::Bad, Parsed::Good);
     match safe_file::read(file, HOW, parse) {
         Found::Good(list) | Found::Previous(list) => Ok(list),
         Found::Missing | Found::Damaged(Some(_)) => Ok(Vec::new()),
-        Found::Damaged(None) | Found::Newer => Err(std::io::ErrorKind::InvalidData.into()),
+        Found::Damaged(None) => Err(std::io::ErrorKind::InvalidData.into()),
+        Found::Newer => Err(std::io::ErrorKind::Unsupported.into()),
         Found::Unreadable(e) => Err(e),
     }
 }
 
-/// The programs kept in `file`; none when it cannot be read.
-fn read(file: &Path) -> Vec<Launch> {
-    look(file).unwrap_or_default()
+fn parse(bytes: &[u8]) -> Parsed<Vec<Launch>> {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(bytes) else {
+        return Parsed::Bad;
+    };
+    if safe_file::is_newer(&value, 1) {
+        return Parsed::Newer;
+    }
+    serde_json::from_value(value).map_or(Parsed::Bad, Parsed::Good)
 }
 
 /// Puts a program first in a list, or takes it away when nothing is asked.
-fn put(list: &mut Vec<Launch>, launch: &Launch) {
-    list.retain(|l| !l.is_of(launch.project.as_deref(), &launch.program));
+/// What this VYRON does not know is as the list has it, whatever `launch`
+/// says: it was read some time ago. With `from`, what was known of that
+/// program comes too.
+fn put(list: &mut Vec<Launch>, launch: &Launch, from: Option<&Path>) {
+    let project = launch.project.as_deref();
+    let place = |list: &[Launch], program: &Path| {
+        let mut all = list.iter();
+        all.position(|l| l.is_of(project, program))
+    };
+    let mut launch = Launch {
+        rest: from
+            .and_then(|from| Some(list[place(list, from)?].rest.clone()))
+            .unwrap_or_default(),
+        ..launch.clone()
+    };
+    if from.is_some() && launch.is_plain() {
+        // Nothing comes: what the other one has stays.
+        return;
+    }
+    if let Some(place) = place(list, &launch.program) {
+        launch.rest.extend(list.remove(place).rest);
+    }
     if !launch.is_plain() {
-        list.insert(0, launch.clone());
+        list.insert(0, launch);
         list.truncate(KEPT);
     }
 }
@@ -82,10 +112,17 @@ impl Launches {
     /// What was kept next to `state`, the file of what VYRON remembers.
     pub fn beside(state: &Path) -> Launches {
         let file = state.with_file_name("debug.json");
+        let read = look(&file);
         Launches {
-            list: read(&file),
+            newer: matches!(&read, Err(e) if e.kind() == std::io::ErrorKind::Unsupported),
+            list: read.unwrap_or_default(),
             file: Some(file),
         }
+    }
+
+    /// The file, when a newer VYRON wrote it: nothing is kept there.
+    pub fn newer(&self) -> Option<&Path> {
+        self.file.as_deref().filter(|_| self.newer)
     }
 
     /// What is asked for a program; nothing when it is new.
@@ -113,28 +150,33 @@ impl Launches {
             return Ok(());
         }
         let program = to.to_path_buf();
-        self.keep(&Launch { program, ..asked })?;
-        if stays {
-            return Ok(());
-        }
-        self.keep(&Launch {
-            project: project.map(Path::to_path_buf),
-            program: from.to_path_buf(),
-            ..Launch::default()
+        let asked = Launch { program, ..asked };
+        self.change(|list| {
+            put(list, &asked, Some(from));
+            if !stays {
+                list.retain(|l| !l.is_of(project, from));
+            }
         })
     }
 
     /// Keeps what is asked for a program, here and in the file, which
     /// another window of VYRON may have changed since.
     pub fn keep(&mut self, launch: &Launch) -> std::io::Result<()> {
-        put(&mut self.list, launch);
+        self.change(|list| put(list, launch, None))
+    }
+
+    /// Changes the list, here and in the file as it is now.
+    fn change(&mut self, change: impl Fn(&mut Vec<Launch>)) -> std::io::Result<()> {
+        change(&mut self.list);
         let Some(file) = &self.file else {
             return Ok(());
         };
         let _held = Held::lock(file, Duration::from_millis(200));
-        let before = look(file)?;
+        let read = look(file);
+        self.newer = matches!(&read, Err(e) if e.kind() == std::io::ErrorKind::Unsupported);
+        let before = read?;
         let mut wanted = before.clone();
-        put(&mut wanted, launch);
+        change(&mut wanted);
         // One whose path cannot be written does not lose the others.
         let written = |p: &Path| p.to_str().is_some();
         wanted.retain(|l| written(&l.program) && l.project.as_deref().is_none_or(written));
@@ -150,6 +192,11 @@ impl Launches {
 mod tests {
     use super::*;
 
+    /// The programs kept in `file`; none when it cannot be read.
+    fn read(file: &Path) -> Vec<Launch> {
+        look(file).unwrap_or_default()
+    }
+
     #[test]
     fn the_arguments_are_kept_for_each_program_of_each_project() {
         let dir = std::env::temp_dir().join(format!("vyron-launches-{}", std::process::id()));
@@ -164,7 +211,7 @@ mod tests {
         // Another window, open since before, keeps its own beside.
         let mut window = Launches {
             file: launches.file.clone(),
-            list: Vec::new(),
+            ..Launches::default()
         };
         let mut second = window.of(None, Path::new("a.py"));
         second.every_error = true;
@@ -182,6 +229,107 @@ mod tests {
         // A broken file is as none.
         std::fs::write(dir.join("debug.json"), "{ not").unwrap();
         assert_eq!(Launches::beside(&state).list, []);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn what_a_newer_vyron_keeps_of_a_program_stays() {
+        let dir = std::env::temp_dir().join(format!("vyron-launches-rest-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("debug.json");
+        let newer = r#"[
+            {"project": "shop", "program": "a.py", "arguments": "--port 80",
+             "every_error": false, "folder": "src"},
+            {"project": null, "program": "b.py", "arguments": "-v",
+             "every_error": false, "speed": {"steps": 2}}
+        ]"#;
+        std::fs::write(&file, newer).unwrap();
+        let mut launches = Launches::beside(&dir.join("state.toml"));
+        let mut asked = launches.of(Some(Path::new("shop")), Path::new("a.py"));
+        asked.arguments = "--port 81".into();
+        launches.keep(&asked).unwrap();
+        let now: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+        assert_eq!(now[0]["arguments"], "--port 81");
+        assert_eq!(now[0]["folder"], "src");
+        assert_eq!(now[1]["speed"]["steps"], 2);
+        // Under another name it goes with the program, and once; cleared, it
+        // is there still.
+        let (shop, main) = (Some(Path::new("shop")), Path::new("main.py"));
+        launches.pass(shop, Path::new("a.py"), main, false).unwrap();
+        let mut asked = launches.of(shop, main);
+        asked.arguments.clear();
+        launches.keep(&asked).unwrap();
+        let now = read(&file);
+        assert_eq!(now.len(), 2);
+        assert_eq!(
+            (&now[0].program, now[0].arguments.as_str()),
+            (&asked.program, "")
+        );
+        assert_eq!(now[0].rest["folder"], "src");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn what_a_newer_window_took_away_does_not_come_back() {
+        let dir = std::env::temp_dir().join(format!("vyron-launches-away-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("debug.json");
+        let (a, b) = (Path::new("a.py"), Path::new("b.py"));
+        let text = |rest: &str| {
+            format!(r#"[{{"project": null, "program": "a.py", "arguments": "-v"{rest}}}]"#)
+        };
+        std::fs::write(&file, text(r#", "folder": "src""#)).unwrap();
+        let mut launches = Launches::beside(&dir.join("state.toml"));
+        let mut asked = launches.of(None, a);
+        // The field.
+        std::fs::write(&file, text("")).unwrap();
+        asked.arguments = "-q".into();
+        launches.keep(&asked).unwrap();
+        let now = read(&file);
+        assert_eq!((now[0].arguments.as_str(), now[0].rest.len()), ("-q", 0));
+        // The program, whose arguments are cleared here.
+        std::fs::write(&file, "[]").unwrap();
+        asked.arguments.clear();
+        launches.keep(&asked).unwrap();
+        assert_eq!(read(&file), []);
+        // Nor under another name, where what the other one has stays.
+        let other = r#"[{"program": "b.py", "arguments": "one"}]"#;
+        std::fs::write(&file, other).unwrap();
+        launches.pass(None, a, b, false).unwrap();
+        let now = read(&file);
+        assert_eq!(now.len(), 1);
+        assert_eq!((now[0].arguments.as_str(), now[0].rest.len()), ("one", 0));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn the_file_of_a_newer_vyron_is_left_as_it_is() {
+        let dir = std::env::temp_dir().join(format!("vyron-launches-new-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("debug.json");
+        let newer = r#"{"version": 2, "programs": []}"#;
+        std::fs::write(&file, newer).unwrap();
+        let mut launches = Launches::beside(&dir.join("state.toml"));
+        assert_eq!(launches.newer(), Some(file.as_path()));
+        let mut asked = launches.of(None, Path::new("a.py"));
+        asked.arguments = "-v".into();
+        let e = launches.keep(&asked).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::Unsupported);
+        // It serves until VYRON closes.
+        assert_eq!(launches.of(None, Path::new("a.py")), asked);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), newer);
+        assert_eq!(
+            std::fs::read_dir(&dir)
+                .unwrap()
+                .flatten()
+                .filter(|e| e.path() != dir.join("debug.lock"))
+                .count(),
+            1
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

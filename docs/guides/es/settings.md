@@ -4,7 +4,9 @@
 
 ## Los ajustes
 
-`Ctrl+,` abre las preferencias, con un buscador; cada ajuste muestra su clave. Todo está también en `settings.toml`, que solo guarda lo que difiere de los valores por defecto: elimínalo para recuperarlos todos. Un proyecto puede tener los suyos en `.vyron/settings.toml`, pero nunca elige los programas que VYRON inicia, adónde envía el código el asistente, los atajos de teclado ni las actualizaciones.
+`Ctrl+,` abre las preferencias, con un buscador; cada ajuste muestra su clave. Todo está también en `config.toml`, que solo guarda lo que difiere de los valores por defecto: elimínalo para recuperarlos todos. Un proyecto puede tener los suyos en `.vyron/settings.toml`, pero nunca elige los programas que VYRON inicia, adónde envía el código el asistente, los atajos de teclado ni las actualizaciones.
+
+Lo que VYRON no conoce en `config.toml`, como un ajuste de una versión más reciente, se queda ahí cuando cambias otro.
 
 Se siguen los archivos `.editorconfig`, antes que las preferencias.
 
@@ -26,4 +28,4 @@ La fuente del editor (`appearance.editor_font`), la altura de las líneas, las r
 
 ## Los atajos
 
-*Ayuda › Todos los atajos de teclado* los lista todos, para buscar por nombre o por tecla. Las preferencias los cambian, o la tabla `[keybindings]` de `settings.toml`: `"editor.rename" = "Mod+R"` (`Mod` es `Cmd` en macOS y `Ctrl` en los demás).
+*Ayuda › Todos los atajos de teclado* los lista todos, para buscar por nombre o por tecla. Las preferencias los cambian, o la tabla `[keybindings]` de `config.toml`: `"editor.rename" = "Mod+R"` (`Mod` es `Cmd` en macOS y `Ctrl` en los demás).

@@ -389,6 +389,89 @@ fn a_damaged_list_keeps_off_what_was_turned_off() {
 }
 
 #[test]
+fn what_a_newer_vyron_keeps_of_the_extensions_stays() {
+    let dir = folder("rest");
+    let mut library = Library::open(&dir);
+    library.install(&package("vyron.case")).unwrap();
+    library.install(&package("vyron.encode")).unwrap();
+    let state = dir.join("state.toml");
+    let table = || -> toml::Table { std::fs::read_to_string(&state).unwrap().parse().unwrap() };
+    let mut newer = table();
+    newer.insert("seen".into(), toml::toml! { at = 5 }.into());
+    newer.insert("version".into(), 1.into());
+    newer["installed"]["vyron.case"]
+        .as_table_mut()
+        .unwrap()
+        .insert("from".into(), "catalog".into());
+    let text = toml::to_string(&newer).unwrap();
+    for file in [state.clone(), dir.join("state.toml.previous")] {
+        std::fs::write(file, &text).unwrap();
+    }
+    let mut library = Library::open(&dir);
+    assert!(library.list.iter().all(|e| e.enabled && !e.modified));
+    library.set_enabled("vyron.encode", false).unwrap();
+    let now = table();
+    assert_eq!(now["seen"], newer["seen"]);
+    assert_eq!(now["installed"], newer["installed"]);
+    assert_eq!(now["disabled"].as_array().unwrap().len(), 1);
+    // What was agreed for a package is not agreed for another one.
+    library.install(&package("vyron.case")).unwrap();
+    assert_eq!(table()["installed"], newer["installed"], "the same bytes");
+    let mut other = package("vyron.case");
+    other.manifest_text.push('\n');
+    library.install(&other).unwrap();
+    assert!(table()["installed"]["vyron.case"].get("from").is_none());
+    assert_eq!(table()["seen"], newer["seen"]);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_list_of_a_newer_vyron_is_left_as_it_is_and_all_is_off() {
+    let dir = folder("newer");
+    let mut open = Library::open(&dir);
+    open.install(&package("vyron.case")).unwrap();
+    let state = dir.join("state.toml");
+    let newer = "version = 2\noff = [\"vyron.case\"]\n";
+    let kept = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    // The file as it is, or cut: its copy says who wrote it.
+    for there in [newer, "version = 2\nof", ""] {
+        std::fs::write(&state, there).unwrap();
+        std::fs::write(dir.join("state.toml.previous"), newer).unwrap();
+        let mut library = Library::open(&dir);
+        assert_eq!(library.newer.as_deref(), Some(state.as_path()), "{there}");
+        assert!(!library.get("vyron.case").unwrap().enabled);
+        for library in [&mut library, &mut open] {
+            let case = package("vyron.case");
+            let encode = package("vyron.encode");
+            assert_eq!(library.install(&case), Err(InstallError::Newer));
+            assert_eq!(library.install(&encode), Err(InstallError::Newer));
+            assert_eq!(library.uninstall("vyron.case"), Err(InstallError::Newer));
+            assert_eq!(
+                library.set_enabled("vyron.case", true),
+                Err(InstallError::Newer)
+            );
+        }
+        assert_eq!(
+            (
+                kept("state.toml").as_str(),
+                kept("state.toml.previous").as_str()
+            ),
+            (there, newer)
+        );
+        assert!(dir.join("vyron.case/extension.wasm").exists());
+        assert!(!dir.join("vyron.encode").exists());
+        assert!(!library.get("vyron.case").unwrap().enabled);
+    }
+    // Turned off in a window open since before: off until it closes.
+    assert_eq!(
+        open.set_enabled("vyron.case", false),
+        Err(InstallError::Newer)
+    );
+    assert!(!open.get("vyron.case").unwrap().enabled);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn what_changes_behind_its_back_runs_no_more() {
     let dir = folder("modified");
     let mut library = Library::open(&dir);
@@ -506,4 +589,29 @@ fn what_a_module_logged_is_kept_when_it_fails() {
     let (reply, logs) = sandbox.run_logged(&compiled.unwrap(), &manifest, None, Request::default());
     assert!(matches!(reply, Err(RunError::Crashed(_))), "{reply:?}");
     assert_eq!(logs, ["about to fail"]);
+}
+
+/// Found while a window is open: what runs there can be stopped, and nothing
+/// else starts.
+#[test]
+fn a_newer_list_found_late_lets_an_extension_be_turned_off_only() {
+    let dir = folder("newer-late");
+    let mut library = Library::open(&dir);
+    library.install(&package("vyron.case")).unwrap();
+    library.install(&package("vyron.encode")).unwrap();
+    library.set_enabled("vyron.encode", false).unwrap();
+    let newer = "version = 2\n";
+    std::fs::write(dir.join("state.toml"), newer).unwrap();
+    let on = |library: &Library, id: &str| library.get(id).unwrap().enabled;
+    let refused = library.set_enabled("vyron.encode", true);
+    assert_eq!(refused, Err(InstallError::Newer));
+    assert!(!on(&library, "vyron.encode") && on(&library, "vyron.case"));
+    let refused = library.set_enabled("vyron.case", false);
+    assert_eq!(refused, Err(InstallError::Newer));
+    assert!(!on(&library, "vyron.case"));
+    assert_eq!(
+        std::fs::read_to_string(dir.join("state.toml")).unwrap(),
+        newer
+    );
+    std::fs::remove_dir_all(dir).unwrap();
 }

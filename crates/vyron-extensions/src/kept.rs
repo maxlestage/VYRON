@@ -24,9 +24,15 @@ pub(crate) enum Found<T> {
     Previous(T),
     /// Neither can be read; the file was set aside.
     Damaged,
+    /// A newer VYRON wrote it: it is not to be written over.
+    Newer,
     /// It cannot be read, or not moved: it is not to be written over.
     Unreadable(io::Error),
 }
+
+/// The last version of the file this VYRON reads. It writes none: a number is
+/// for the day an older one would misread the file.
+const VERSION: i64 = 1;
 
 fn beside(path: &Path, ending: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
@@ -35,8 +41,31 @@ fn beside(path: &Path, ending: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// Whether the bytes are cut: its copy goes on where the file stops.
+fn is_cut(bytes: &[u8], copy: &[u8]) -> bool {
+    bytes.is_empty() || (copy != bytes && copy.starts_with(bytes))
+}
+
+/// Whether a newer VYRON wrote the file, or its copy when it is damaged.
+/// Moves nothing.
+pub(crate) fn is_newer(path: &Path) -> bool {
+    let says = |bytes: &[u8]| {
+        let table: toml::Table = toml::from_slice(bytes).ok()?;
+        let version = table.get("version").and_then(toml::Value::as_integer);
+        Some(version.is_some_and(|v| v > VERSION))
+    };
+    let copy = std::fs::read(beside(path, "previous")).unwrap_or_default();
+    let there = std::fs::read(path).unwrap_or_default();
+    let there = Some(there).filter(|bytes| !is_cut(bytes, &copy));
+    let there = there.and_then(|bytes| says(&bytes));
+    there.or_else(|| says(&copy)).unwrap_or(false)
+}
+
 /// Reads the file, or else its copy. A damaged one is given another name.
 pub(crate) fn read<T>(path: &Path, parse: impl Fn(&[u8]) -> Option<T>) -> Found<T> {
+    if is_newer(path) {
+        return Found::Newer;
+    }
     let copy = std::fs::read(beside(path, "previous")).unwrap_or_default();
     let before = || parse(&copy).filter(|_| !copy.is_empty());
     let bytes = match std::fs::read(path) {
@@ -47,7 +76,7 @@ pub(crate) fn read<T>(path: &Path, parse: impl Fn(&[u8]) -> Option<T>) -> Found<
         Ok(bytes) => bytes,
     };
     // Cut at the end of a line, it still reads: its copy says it is cut.
-    let whole = !bytes.is_empty() && (copy == bytes || !copy.starts_with(&bytes));
+    let whole = !is_cut(&bytes, &copy);
     if let Some(value) = parse(&bytes).filter(|_| whole) {
         return Found::Good(value);
     }

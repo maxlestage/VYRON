@@ -155,8 +155,6 @@ impl Workbench {
     /// `ai`, what is saved, and how the test went.
     pub(crate) fn key_entry_before(&mut self, ai: &vyron_settings::AiSettings) {
         let t = self.strings();
-        let place = self.config.keys.place(&ai.provider);
-        let saved = place.is_some();
         let k = &mut self.ai.assistant.key;
         if k.provider != ai.provider {
             *k = KeyEntry {
@@ -164,8 +162,8 @@ impl Workbench {
                 ..KeyEntry::default()
             };
         }
-        k.saved = saved;
-        k.in_keychain = place == Some(vyron_settings::Place::Keychain);
+        self.key_entry_place(&ai.provider);
+        let k = &mut self.ai.assistant.key;
         if let Some(test) = &mut k.test
             && let Some(ended) = test.poll()
         {
@@ -174,6 +172,30 @@ impl Workbench {
                 ended,
                 &fill(t.task_lost, &[&t.ai_key_save_test]),
             ));
+        }
+    }
+
+    /// Where the key of the provider shown in the settings is, if it has one.
+    fn key_entry_place(&mut self, provider: &str) {
+        let keys = &self.config.keys;
+        let place = keys.place(provider);
+        let k = &mut self.ai.assistant.key;
+        k.saved = place.is_some();
+        k.in_keychain = place == Some(vyron_settings::Place::Keychain);
+        k.for_now = keys.is_for_now(provider);
+    }
+
+    /// Why a key could not be written in its file, for the person.
+    pub(crate) fn key_not_kept(&mut self, e: &std::io::Error) -> String {
+        match self.config.keys.newer().map(std::path::Path::to_path_buf) {
+            Some(file) => {
+                self.tell_newer(&file);
+                fill(
+                    self.strings().sf_kept_newer,
+                    &[&crate::trust::readable(&file)],
+                )
+            }
+            None => e.to_string(),
         }
     }
 
@@ -193,20 +215,18 @@ impl Workbench {
         } else {
             Ok(())
         };
-        let k = &mut self.ai.assistant.key;
-        k.result = None;
-        if let Err(e) = written {
-            k.result = Some(Err(e.to_string()));
-            return;
-        }
-        let place = self.config.keys.place(&provider_id);
-        k.saved = place.is_some();
-        k.in_keychain = place == Some(vyron_settings::Place::Keychain);
+        let why = written.err().map(|e| self.key_not_kept(&e));
+        let failed = why.is_some();
+        self.ai.assistant.key.result = why.map(Err);
+        // Even one that could not be kept serves from now on.
+        self.key_entry_place(&provider_id);
         // The models are asked again, with the key.
         self.ai.assistant.models = Models::Unknown;
         self.ai.assistant.missing_key = None;
         self.ai.assistant.error = None;
-        if forget {
+        // The test would take the place of the reason; asked for again, it is
+        // made.
+        if forget || failed {
             return;
         }
         let provider = Provider {

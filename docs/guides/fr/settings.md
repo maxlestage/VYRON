@@ -4,7 +4,9 @@
 
 ## Les réglages
 
-`Ctrl+,` ouvre les préférences, avec une recherche ; chaque réglage montre sa clé. Tout est aussi dans `settings.toml`, qui ne garde que ce qui diffère des valeurs par défaut : supprimez-le pour les retrouver toutes. Un projet peut avoir les siens dans `.vyron/settings.toml`, mais il ne choisit jamais les programmes que VYRON lance, où l'assistant envoie le code, les raccourcis clavier ni les mises à jour.
+`Ctrl+,` ouvre les préférences, avec une recherche ; chaque réglage montre sa clé. Tout est aussi dans `config.toml`, qui ne garde que ce qui diffère des valeurs par défaut : supprimez-le pour les retrouver toutes. Un projet peut avoir les siens dans `.vyron/settings.toml`, mais il ne choisit jamais les programmes que VYRON lance, où l'assistant envoie le code, les raccourcis clavier ni les mises à jour.
+
+Ce que VYRON ne connaît pas dans `config.toml`, comme un réglage d'une version plus récente, y reste quand vous en changez un autre.
 
 Les fichiers `.editorconfig` sont suivis, avant les préférences.
 
@@ -26,4 +28,4 @@ La police de l'éditeur (`appearance.editor_font`), la hauteur des lignes, les r
 
 ## Les raccourcis
 
-*Aide › Tous les raccourcis clavier* les liste tous, à chercher par nom ou par touche. Les préférences les changent, ou la table `[keybindings]` de `settings.toml` : `"editor.rename" = "Mod+R"` (`Mod` vaut `Cmd` sous macOS, `Ctrl` ailleurs).
+*Aide › Tous les raccourcis clavier* les liste tous, à chercher par nom ou par touche. Les préférences les changent, ou la table `[keybindings]` de `config.toml` : `"editor.rename" = "Mod+R"` (`Mod` vaut `Cmd` sous macOS, `Ctrl` ailleurs).

@@ -11,6 +11,7 @@ use crate::modal::{self, chip};
 use crate::workbench::Workbench;
 use egui::{Frame, Margin, RichText, ScrollArea, Stroke, Ui};
 use std::collections::HashSet;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 use vyron_core::Strings;
@@ -131,12 +132,12 @@ fn now_ms() -> u64 {
 }
 
 impl Workbench {
-    /// Reads the memory of the project again.
+    /// Reads the memory of the project again. The entry being written stays:
+    /// Git may change the file while the person types.
     fn memory_load(&mut self) {
         let newer = self.strings().sf_newer_file;
         let state = &mut self.understand.memory;
         state.generation += 1;
-        state.form = None;
         state.lost.clear();
         let Some(root) = state.root.clone() else {
             state.memory = Memory::default();
@@ -150,34 +151,43 @@ impl Workbench {
                 state.error = None;
             }
             Err(e) => {
+                let is_newer = e == memory::NEWER;
                 state.memory = Memory::default();
-                state.error = Some(if e == memory::NEWER {
-                    newer.to_owned()
-                } else {
-                    e
-                });
+                state.error = Some(if is_newer { newer.to_owned() } else { e });
+                if is_newer {
+                    self.tell_newer(&memory::path(&root));
+                }
             }
         }
     }
 
-    /// Writes the memory; the pins of the documents are put again.
-    fn memory_write(&mut self) {
+    /// Writes the memory; the pins of the documents are put again. False when
+    /// Git brought a file that is not to be written over: what is in memory is
+    /// gone then, and the window says why.
+    fn memory_write(&mut self) -> bool {
         let state = &mut self.understand.memory;
         state.generation += 1;
         let (Some(root), None) = (state.root.clone(), &state.error) else {
-            return;
+            return true;
         };
         if self.online_keeps_from_writing(&memory::path(&root)) {
-            return;
+            return true;
         }
         let state = &mut self.understand.memory;
-        match state.memory.save(&root) {
-            Ok(()) => state.stamp = stamp(&root),
-            Err(e) => {
-                let text = fill(self.strings().pm_saved_error, &[&e]);
-                self.say(Level::Error, text);
-            }
+        let Err(e) = state.memory.save(&root) else {
+            state.stamp = stamp(&root);
+            return true;
+        };
+        // The band says it for one of a newer VYRON.
+        if e.kind() != ErrorKind::Unsupported {
+            let text = fill(self.strings().pm_saved_error, &[&e]);
+            self.say(Level::Error, text);
         }
+        let changed = matches!(e.kind(), ErrorKind::Unsupported | ErrorKind::InvalidData);
+        if changed {
+            self.memory_load();
+        }
+        !changed
     }
 
     /// Each frame: the memory of the project open, read again when its file
@@ -188,6 +198,7 @@ impl Workbench {
             self.understand.memory.canonical =
                 root.as_deref().and_then(|r| std::fs::canonicalize(r).ok());
             self.understand.memory.root = root;
+            self.understand.memory.form = None;
             self.memory_load();
         } else if let Some(root) = &self.understand.memory.root
             && self
@@ -282,9 +293,14 @@ impl Workbench {
                 file: key,
                 line: line + 1,
                 code: rope.line(line).trim().to_owned(),
+                rest: Default::default(),
             })
         });
         self.show_memory(None);
+        if self.understand.memory.error.is_some() {
+            // Nothing can be written there: the window says why.
+            return;
+        }
         self.understand.memory.form = Some(Form {
             pin,
             ..Form::default()
@@ -336,12 +352,20 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
             }
             if let Some(e) = &state.error {
                 ui.label(RichText::new(fill(t.pm_unreadable, &[&FILE, e])).color(colors.error));
+                // What was being typed can be copied, or saved once the file
+                // can be read.
+                if let Some(form) = &mut state.form {
+                    ui.add_space(8.0);
+                    if form_ui(ui, form, false, t, colors) == Some(false) {
+                        state.form = None;
+                    }
+                }
                 return;
             }
             toolbar(ui, state, t, colors);
             ui.add_space(6.0);
             if let Some(form) = &mut state.form {
-                match form_ui(ui, form, t, colors) {
+                match form_ui(ui, form, true, t, colors) {
                     Some(true) => {
                         asks.push(Ask::Save(form.clone()));
                     }
@@ -374,6 +398,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                     .and_then(vyron_git::user_name)
                     .unwrap_or_default();
                 let m = &mut wb.understand.memory.memory;
+                let typed = form.clone();
                 let title = form.title.trim().to_owned();
                 let body = form.body.trim().to_owned();
                 match form.id.and_then(|id| m.get_mut(id)) {
@@ -393,6 +418,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                             pin: form.pin,
                             author,
                             time: now_secs(),
+                            rest: Default::default(),
                         });
                         wb.understand.memory.focus = Some(id);
                         wb.understand.memory.scroll = true;
@@ -401,8 +427,9 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                 if let Some(id) = form.id {
                     wb.understand.memory.lost.remove(&id);
                 }
-                wb.understand.memory.form = None;
-                wb.memory_write();
+                // What was typed does not go with a file that cannot be read.
+                let written = wb.memory_write();
+                wb.understand.memory.form = (!written).then_some(typed);
             }
             Ask::Delete(id) => {
                 wb.understand.memory.memory.remove(id);
@@ -466,8 +493,15 @@ fn toolbar(ui: &mut Ui, state: &mut MemoryState, t: &'static Strings, colors: &P
     });
 }
 
-/// The form of an entry: Some(true) to save it, Some(false) to give up.
-fn form_ui(ui: &mut Ui, form: &mut Form, t: &'static Strings, colors: &Palette) -> Option<bool> {
+/// The form of an entry: Some(true) to save it, when it `can` be, Some(false)
+/// to give up.
+fn form_ui(
+    ui: &mut Ui,
+    form: &mut Form,
+    can: bool,
+    t: &'static Strings,
+    colors: &Palette,
+) -> Option<bool> {
     let mut done = None;
     Frame::new()
         .fill(mix(colors.surface, colors.background, 0.5))
@@ -536,7 +570,7 @@ fn form_ui(ui: &mut Ui, form: &mut Form, t: &'static Strings, colors: &Palette) 
                     }
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let ready = !form.title.trim().is_empty();
+                    let ready = can && !form.title.trim().is_empty();
                     let enter = title.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     if ui.add_enabled(ready, egui::Button::new(t.save)).clicked() || ready && enter
                     {
@@ -792,9 +826,11 @@ mod tests {
                 file: "src/db.rs".into(),
                 line: 3,
                 code: String::new(),
+                rest: Default::default(),
             }),
             author: "Ada".into(),
             time: 0,
+            rest: Default::default(),
         };
         assert!(matches(&e, ""));
         assert!(matches(&e, "sqlite server"));

@@ -19,6 +19,9 @@ pub const FILE: &str = ".vyron/memory.json";
 /// does not know all it holds, and must not write over it.
 pub const NEWER: &str = "written by a newer VYRON";
 
+/// The fields this VYRON does not know. Nothing is decided on them.
+pub type Unknown = serde_json::Map<String, serde_json::Value>;
+
 /// What an entry is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -57,6 +60,9 @@ pub struct Pin {
     /// found again when it moves.
     #[serde(default)]
     pub code: String,
+    /// What a newer VYRON keeps here, written again as it is.
+    #[serde(flatten)]
+    pub rest: Unknown,
 }
 
 /// A note, a decision or a warning.
@@ -82,6 +88,9 @@ pub struct Entry {
     /// When it was written, in seconds since 1970.
     #[serde(default)]
     pub time: i64,
+    /// What a newer VYRON keeps here, written again as it is.
+    #[serde(flatten)]
+    pub rest: Unknown,
 }
 
 fn first_version() -> u32 {
@@ -143,6 +152,9 @@ pub struct Memory {
     /// The entries, oldest first.
     #[serde(default)]
     pub entries: Vec<Entry>,
+    /// What a newer VYRON keeps here, written again as it is.
+    #[serde(flatten)]
+    pub rest: Unknown,
 }
 
 impl Default for Memory {
@@ -150,6 +162,7 @@ impl Default for Memory {
         Memory {
             version: first_version(),
             entries: Vec::new(),
+            rest: Unknown::new(),
         }
     }
 }
@@ -209,8 +222,7 @@ impl Memory {
             Ok(text) => {
                 let value: serde_json::Value =
                     serde_json::from_str(&text).map_err(|e| e.to_string())?;
-                let version = value.get("version").and_then(serde_json::Value::as_u64);
-                if version.is_some_and(|v| v > u64::from(first_version())) {
+                if safe_file::is_newer(&value, first_version()) {
                     return Err(NEWER.to_owned());
                 }
                 // Read again from the text: the error says where it is.
@@ -221,8 +233,15 @@ impl Memory {
         }
     }
 
-    /// Writes it, indented, so that it reads well in a diff.
+    /// Writes it, indented, so that it reads well in a diff. A file that
+    /// cannot be read, which Git may have just brought, is not written over:
+    /// the error is `Unsupported` for one of a newer VYRON.
     pub fn save(&self, root: &Path) -> std::io::Result<()> {
+        use std::io::{Error, ErrorKind};
+        Memory::load(root).map_err(|e| match e == NEWER {
+            true => Error::new(ErrorKind::Unsupported, e),
+            false => Error::new(ErrorKind::InvalidData, e),
+        })?;
         let file = safe_file::real(&path(root));
         if let Some(dir) = file.parent() {
             std::fs::create_dir_all(dir)?;
@@ -416,6 +435,7 @@ mod tests {
             file: "src/a.rs".into(),
             line,
             code: code.into(),
+            rest: Unknown::new(),
         }
     }
 
@@ -428,6 +448,7 @@ mod tests {
             pin,
             author: "Ada".into(),
             time: 1_700_000_000,
+            rest: Unknown::new(),
         }
     }
 
@@ -509,6 +530,65 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    /// The memory of a team, one of whom has a newer VYRON.
+    const SHARED: &str = r##"{
+  "version": 1,
+  "entries": [
+    {
+      "id": 1,
+      "kind": "decision",
+      "title": "Prices are in cents",
+      "pin": {
+        "file": "src/cart.rs",
+        "line": 8,
+        "code": "let total = 0;",
+        "column": 4
+      },
+      "author": "Nora Petit",
+      "time": 1700000000,
+      "seen_by": [
+        "nora@example.com"
+      ],
+      "color": {
+        "z": 1.5,
+        "a": null
+      }
+    },
+    {
+      "id": 2,
+      "kind": "note",
+      "title": "The logo is in assets",
+      "time": 1700000001,
+      "until": 1800000000
+    }
+  ],
+  "topics": [
+    "money"
+  ]
+}
+"##;
+
+    #[test]
+    fn what_a_newer_vyron_wrote_stays_in_the_memory() {
+        let root = std::env::temp_dir().join(format!("vyron-memory-rest-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(".vyron")).unwrap();
+        std::fs::write(path(&root), SHARED).unwrap();
+        let written = || std::fs::read_to_string(path(&root)).unwrap();
+        // One is added, one is changed, one is taken away.
+        let mut m = Memory::load(&root).unwrap();
+        m.entries.push(entry(3, Kind::Note, "New", None));
+        m.save(&root).unwrap();
+        let mut m = Memory::load(&root).unwrap();
+        m.get_mut(1).unwrap().title = "Prices are in euros".into();
+        m.save(&root).unwrap();
+        let mut m = Memory::load(&root).unwrap();
+        assert!(m.remove(3));
+        m.save(&root).unwrap();
+        assert_eq!(written(), SHARED.replace("in cents", "in euros"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
     #[test]
     fn the_assistant_reads_warnings_and_decisions_first() {
         let mut m = Memory::default();
@@ -547,6 +627,7 @@ mod tests {
                     file: format!("src/import/source{i}.rs"),
                     line: 3,
                     code: String::new(),
+                    rest: Unknown::new(),
                 }),
             );
             w.body =
@@ -562,6 +643,7 @@ mod tests {
                 file: "src/cart.rs".into(),
                 line: 8,
                 code: String::new(),
+                rest: Unknown::new(),
             }),
         ));
         m.entries.push(entry(
@@ -580,6 +662,7 @@ mod tests {
                 file: "src/discount.rs".into(),
                 line: 2,
                 code: String::new(),
+                rest: Unknown::new(),
             }),
         ));
         m
@@ -644,6 +727,16 @@ mod tests {
         let text = r#"{"version": 2, "entries": {"new": "shape"}}"#;
         std::fs::write(path(&root), text).unwrap();
         assert_eq!(Memory::load(&root), Err(NEWER.to_owned()));
+        // Nor written over, when it came after the memory was read; one with
+        // the marks of a merge neither.
+        for (there, kind) in [
+            (text, std::io::ErrorKind::Unsupported),
+            ("<<<<<<< HEAD\n{", std::io::ErrorKind::InvalidData),
+        ] {
+            std::fs::write(path(&root), there).unwrap();
+            assert_eq!(Memory::default().save(&root).unwrap_err().kind(), kind);
+            assert_eq!(std::fs::read_to_string(path(&root)).unwrap(), there);
+        }
         std::fs::write(path(&root), r#"{"version": 1, "entries": []}"#).unwrap();
         assert_eq!(Memory::load(&root), Ok(Memory::default()));
         let _ = std::fs::remove_dir_all(root);

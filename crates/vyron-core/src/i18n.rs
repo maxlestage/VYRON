@@ -6296,6 +6296,8 @@ pub struct Strings {
     pub ai_key_in_keychain: &'static str,
     /// The key is kept in keys.toml, there being no keychain.
     pub ai_key_in_file: &'static str,
+    /// The key serves until VYRON closes: its file could not be written.
+    pub ai_key_for_now: &'static str,
     /// The tests run, with their command.
     pub agent_test: &'static str,
     /// The proof of the work by the tests.
@@ -7927,6 +7929,12 @@ pub struct Strings {
     pub sf_extensions_previous: &'static str,
     /// Files VYRON keeps: Some documents kept aside cannot be read: where they are now.
     pub sf_unsaved_lost: &'static str,
+    /// Files VYRON keeps: A newer VYRON wrote this file, which stays as it is: where it is.
+    pub sf_kept_newer: &'static str,
+    /// Files VYRON keeps: A newer VYRON wrote the list of the folders refused.
+    pub sf_refused_newer: &'static str,
+    /// Files VYRON keeps: The shortcuts for commands that are not known: the names of the commands.
+    pub sf_unknown_shortcut: &'static str,
     /// Files VYRON keeps: Closes the messages.
     pub sf_got_it: &'static str,
     /// Files VYRON keeps: A file of a project was written by a newer VYRON.

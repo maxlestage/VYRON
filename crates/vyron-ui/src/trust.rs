@@ -7,6 +7,7 @@
 mod above;
 mod reach;
 
+use crate::view::Notice;
 use crate::workbench::Workbench;
 use reach::{Reach, apart, covers, is_in};
 use std::cell::RefCell;
@@ -30,6 +31,17 @@ pub(crate) enum Told {
     OlderPassed,
 }
 
+/// How the folders refused were read, at launch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refused {
+    /// All of them, or there was none.
+    Read,
+    /// The list is there and cannot be read.
+    Lost,
+    /// A newer VYRON wrote the list: it is left as it is.
+    Newer,
+}
+
 /// Where the folders refused are kept, next to what VYRON remembers.
 fn file_of(state: &Path) -> PathBuf {
     state.with_file_name("refused.json")
@@ -46,8 +58,7 @@ fn parse(bytes: &[u8]) -> Parsed<Vec<PathBuf>> {
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(bytes) else {
         return Parsed::Bad;
     };
-    let version = value.get("version").and_then(serde_json::Value::as_u64);
-    if version.is_some_and(|v| v > 1) {
+    if safe_file::is_newer(&value, 1) {
         return Parsed::Newer;
     }
     serde_json::from_value(value).map_or(Parsed::Bad, Parsed::Good)
@@ -482,6 +493,19 @@ impl Workbench {
         };
         if let Err(e) = change_file(&file, &known, change) {
             tracing::warn!("could not save {}: {e}", file.display());
+            if e.kind() == std::io::ErrorKind::Unsupported {
+                self.tell_refused_newer();
+            }
+        }
+    }
+
+    /// Says that a newer VYRON wrote the list of the folders refused: this
+    /// one does not know them, and which are is worth a look.
+    pub(crate) fn tell_refused_newer(&mut self) {
+        if let Some(file) = self.paths.as_ref().map(|p| file_of(&p.state))
+            && self.is_new_newer(&file)
+        {
+            self.notice(Notice::new(self.strings().sf_refused_newer));
         }
     }
 
@@ -544,13 +568,13 @@ impl Workbench {
 
     /// At launch, before any file opens: the folders refused before still
     /// are. Those opened lately and never trusted are too, for the versions
-    /// of VYRON that kept no list. False when the list is there and cannot be
-    /// read: the person is to be told.
-    pub(crate) fn refuse_again(&mut self) -> bool {
+    /// of VYRON that kept no list. The person is to be told of a list that
+    /// was not read.
+    pub(crate) fn refuse_again(&mut self) -> Refused {
         if !self.app.trust_folders {
-            return true;
+            return Refused::Read;
         }
-        let mut told = true;
+        let mut read = Refused::Read;
         let mut known = Vec::new();
         if let Some(file) = self.paths.as_ref().map(|p| file_of(&p.state)) {
             let _held = file
@@ -564,7 +588,8 @@ impl Workbench {
                     known = folders;
                 }
                 Found::Missing => {}
-                Found::Damaged(_) | Found::Newer | Found::Unreadable(_) => told = false,
+                Found::Newer => read = Refused::Newer,
+                Found::Damaged(_) | Found::Unreadable(_) => read = Refused::Lost,
             }
         }
         known.extend(self.state.recent_folders.iter().cloned());
@@ -582,7 +607,7 @@ impl Workbench {
                 vyron_git::trust::trust(folder);
             }
         }
-        told
+        read
     }
 }
 

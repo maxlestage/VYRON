@@ -12,7 +12,8 @@ use vyron_core::i18n::{Strings, fill};
 use vyron_core::log::Level;
 use vyron_extensions::api::Side;
 use vyron_extensions::{
-    API, Change, Entry, Index, Package, Permission, Request, RunError, catalog, online,
+    API, Change, Entry, Index, InstallError, Package, Permission, Request, RunError, catalog,
+    online,
 };
 use vyron_filesystem::project::Job;
 use vyron_panel::task::{Ended, Task};
@@ -202,7 +203,16 @@ impl Workbench {
                 let text = fill(t.ext_done_installed, &[&name, &m.version.to_string()]);
                 self.say(Level::Info, text);
             }
+            Err(InstallError::Newer) => self.extensions_newer(),
             Err(e) => self.say(Level::Error, fill(t.ext_install_error, &[&e])),
+        }
+    }
+
+    /// Says that a newer VYRON wrote the list of the extensions, if it did.
+    pub(crate) fn extensions_newer(&mut self) {
+        let library = self.app.extensions.library.as_ref();
+        if let Some(file) = library.and_then(|l| l.newer.clone()) {
+            self.tell_newer(&file);
         }
     }
 
@@ -222,6 +232,7 @@ impl Workbench {
             .unwrap_or_default();
         match library.uninstall(id) {
             Ok(()) => self.say(Level::Info, fill(t.ext_done_removed, &[&name])),
+            Err(InstallError::Newer) => self.extensions_newer(),
             Err(e) => self.say(Level::Error, e.to_string()),
         }
     }
@@ -231,7 +242,10 @@ impl Workbench {
         if let Some(library) = &mut self.app.extensions.library
             && let Err(e) = library.set_enabled(id, enabled)
         {
-            self.say(Level::Error, e.to_string());
+            match e {
+                InstallError::Newer => self.extensions_newer(),
+                e => self.say(Level::Error, e.to_string()),
+            }
         }
     }
 
@@ -414,6 +428,11 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             if checking {
                 busy(ui, t.ext_checking, colors);
             }
+            if let Some(file) = &library.newer {
+                let why = fill(t.sf_kept_newer, &[&crate::trust::readable(file)]);
+                let why = RichText::new(format!("{} {why}", icons::WARNING));
+                ui.add(egui::Label::new(why.color(colors.warning)).wrap());
+            }
             ui.add_space(4.0);
             section_title(ui, &fill(t.ext_installed, &[&library.list.len()]), colors);
             ui.add_space(4.0);
@@ -429,6 +448,11 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                         && log(ui, id, lines, colors, t)
                     {
                         act = Some(Act::ClearLog(id.clone()));
+                    }
+                    let newer = library.newer.is_some();
+                    if newer && !e.enabled {
+                        // Nothing says what it is, and it cannot be changed.
+                        return;
                     }
                     ui.add_space(6.0);
                     if e.modified {
@@ -472,6 +496,10 @@ pub(crate) fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
                         ui.label(RichText::new(t.ext_enabled).color(colors.text_muted));
                         if on != e.enabled {
                             act = Some(Act::Enable(id.clone(), on));
+                        }
+                        if newer {
+                            // On since before: it can only be turned off.
+                            return;
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.small_button(t.ext_uninstall).clicked() {

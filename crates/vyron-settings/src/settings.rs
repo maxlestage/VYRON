@@ -790,6 +790,10 @@ pub struct Loaded {
     pub settings: Settings,
     /// What went wrong, in words, for the user.
     pub problems: Vec<String>,
+    /// The commands given a shortcut that this VYRON does not have: one that
+    /// has another name now, or that a newer VYRON has. Their shortcuts stay
+    /// in the file.
+    pub unknown_commands: Vec<String>,
     /// The files read, in order.
     pub sources: Vec<PathBuf>,
     /// The file of the user is empty, and their last settings, which are not
@@ -865,6 +869,67 @@ fn merge(base: &mut toml::Table, layer: toml::Table) {
             (_, value) => {
                 base.insert(key, value);
             }
+        }
+    }
+}
+
+/// What the settings are with only `layer` over the defaults.
+fn over_defaults(layer: toml::Table) -> Result<Settings, toml::de::Error> {
+    let mut all = toml::Table::try_from(Settings::default()).unwrap_or_default();
+    merge(&mut all, layer);
+    all.try_into()
+}
+
+/// What `written` holds that `known`, all that this VYRON understands of it,
+/// does not: what a newer one wrote.
+fn unknown(written: &toml::Table, known: &toml::Table) -> toml::Table {
+    let mut out = toml::Table::new();
+    for (key, value) in written {
+        match (value, known.get(key)) {
+            (toml::Value::Table(w), Some(toml::Value::Table(k))) => {
+                let rest = unknown(w, k);
+                if !rest.is_empty() {
+                    out.insert(key.clone(), rest.into());
+                }
+            }
+            (_, Some(_)) => {}
+            (value, None) => {
+                out.insert(key.clone(), value.clone());
+            }
+        }
+    }
+    out
+}
+
+/// The external agents of the settings, one table each.
+fn agents(settings: &toml::Table) -> Vec<toml::Table> {
+    let list = settings.get("ai").and_then(|ai| ai.get("external"));
+    let list = list.and_then(toml::Value::as_array).into_iter().flatten();
+    // One place for each, whatever it is: they are followed by their place.
+    list.map(|agent| agent.as_table().cloned().unwrap_or_default())
+        .collect()
+}
+
+/// Gives back to the agents of `out`, about to be written, what `written`
+/// holds of each that is not in `known`. Each is found by its name, or by its
+/// place when it was renamed.
+fn keep_of_agents(out: &mut toml::Table, written: &toml::Table, known: &toml::Table) {
+    let (before, understood) = (agents(written), agents(known));
+    let names = |agents: &[toml::Table]| -> Vec<Option<toml::Value>> {
+        agents.iter().map(|a| a.get("name").cloned()).collect()
+    };
+    let (old, new) = (names(&understood), names(&agents(out)));
+    let list = out.get_mut("ai").and_then(|ai| ai.get_mut("external"));
+    let list = list.and_then(toml::Value::as_array_mut).into_iter();
+    for (i, agent) in list.flatten().enumerate() {
+        let same = |at: &usize| old.get(*at).is_some_and(|name| *name == new[i]);
+        let renamed = || old.len() == new.len() && !new.contains(&old[i]);
+        let at = Some(i)
+            .filter(same)
+            .or_else(|| (0..old.len()).find(same))
+            .or_else(|| (!old.contains(&new[i]) && renamed()).then_some(i));
+        if let (Some(at), Some(agent)) = (at, agent.as_table_mut()) {
+            merge(agent, unknown(&before[at], &understood[at]));
         }
     }
 }
@@ -1001,24 +1066,61 @@ impl Settings {
             }
         }
         let settings: Settings = table.try_into().unwrap_or_default();
-        let (settings, more) = settings.validated();
+        let (settings, more) = settings.within_limits();
         problems.extend(more);
+        let unknown_commands = settings.unknown_commands().map(str::to_owned).collect();
         Loaded {
             settings,
             problems,
+            unknown_commands,
             sources,
             emptied,
         }
     }
 
-    /// Writes into the file of the user what differs from the defaults.
+    /// What the file of the user holds now. Emptied, it is what it held
+    /// before, when that is understood; none when there is no file.
+    fn written(paths: &Paths) -> std::io::Result<toml::Table> {
+        let bytes = match std::fs::read(&paths.settings) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(toml::Table::new()),
+            Err(e) => return Err(e),
+        };
+        if bytes.trim_ascii().is_empty() {
+            let copy = safe_file::previous_of(&paths.settings);
+            let Ok(bytes) = std::fs::read(&copy) else {
+                return Ok(toml::Table::new());
+            };
+            let before = read_table(&copy, &bytes).ok();
+            if let Some(before) = before.filter(|b| over_defaults(b.clone()).is_ok()) {
+                return Ok(before);
+            }
+            // Read without it, the settings are saved without it. It is about
+            // to be written over, and nothing else has these ones any more.
+            let _ = safe_file::set_aside(&copy);
+            return Ok(toml::Table::new());
+        }
+        read_table(&paths.settings, &bytes)
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+    }
+
+    /// Writes into the file of the user what differs from the defaults, and
+    /// what is there that this VYRON does not know. A file that cannot be
+    /// understood is not written over.
     pub fn save(&self, paths: &Paths) -> std::io::Result<()> {
+        let written = Settings::written(paths)?;
+        let known = over_defaults(written.clone())
+            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+        let known = toml::Table::try_from(known).map_err(std::io::Error::other)?;
         let base = Settings::default();
         let mut mine = toml::Table::try_from(self).map_err(std::io::Error::other)?;
         let mut base = toml::Table::try_from(base).map_err(std::io::Error::other)?;
         tidy_floats(&mut mine);
         tidy_floats(&mut base);
-        let text = toml::to_string_pretty(&diff(&mine, &base)).map_err(std::io::Error::other)?;
+        let mut out = diff(&mine, &base);
+        keep_of_agents(&mut out, &written, &known);
+        merge(&mut out, unknown(&written, &known));
+        let text = toml::to_string_pretty(&out).map_err(std::io::Error::other)?;
         let text = format!("{HEADER}{text}");
         safe_file::write_both(&paths.settings, text.as_bytes(), How::default())
     }
@@ -1048,8 +1150,23 @@ impl Settings {
         Ok(true)
     }
 
-    /// Brings every value back within its limits.
-    pub fn validated(mut self) -> (Settings, Vec<String>) {
+    /// Brings every value back within its limits, and says what is wrong, the
+    /// shortcuts for unknown commands too.
+    pub fn validated(self) -> (Settings, Vec<String>) {
+        let (settings, mut problems) = self.within_limits();
+        for command in settings.unknown_commands() {
+            problems.push(format!("keybindings: unknown command `{command}`"));
+        }
+        (settings, problems)
+    }
+
+    /// The commands given a shortcut that this VYRON does not have.
+    fn unknown_commands(&self) -> impl Iterator<Item = &str> {
+        let names = self.keybindings.keys().map(String::as_str);
+        names.filter(|name| name.parse::<CommandId>().is_err())
+    }
+
+    fn within_limits(mut self) -> (Settings, Vec<String>) {
         let mut problems = Vec::new();
         let mut clamp = |name: &str, value: &mut f32, min: f32, max: f32| {
             if !(min..=max).contains(value) || value.is_nan() {
@@ -1097,10 +1214,10 @@ impl Settings {
             self.ai.level = AiSettings::default().level;
         }
         for (command, shortcut) in &self.keybindings {
-            if let Err(e) = command.parse::<CommandId>() {
-                problems.push(format!("keybindings: {e}"));
-            }
-            if !shortcut.is_empty()
+            // One for a command of a newer VYRON may be written as only it
+            // knows.
+            if command.parse::<CommandId>().is_ok()
+                && !shortcut.is_empty()
                 && let Err(e) = shortcut.parse::<Shortcut>()
             {
                 problems.push(format!("keybindings.\"{command}\": {e}"));
@@ -1555,6 +1672,207 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
+    /// The settings of Nora, written by a newer VYRON: a section, a key at
+    /// each level and a field of an agent that this one does not know.
+    const NEWER: &str = r#"
+[focus]
+quiet = true
+level = 0.30000000000000004
+
+[editor]
+tab_size = 2
+ghost_lines = "soft"
+
+[explorer.file_nesting]
+depth = 3
+
+[ai]
+memory_days = 30
+
+[[ai.external]]
+name = "First"
+program = "/opt/first"
+args = []
+keep = []
+asks = []
+color = "blue"
+
+[[ai.external]]
+name = "Second"
+program = "/opt/second"
+args = []
+keep = []
+asks = []
+limits = { tokens = 5 }
+
+[keybindings]
+"file.save" = "Mod+Alt+W"
+"planet.land" = "Mod+Alt+L"
+"#;
+
+    fn table(path: &Path) -> toml::Table {
+        std::fs::read_to_string(path).unwrap().parse().unwrap()
+    }
+
+    #[test]
+    fn what_a_newer_vyron_wrote_stays_when_a_setting_changes() {
+        let dir = temp("newer");
+        let paths = Paths::under(&dir, &dir);
+        std::fs::write(&paths.settings, NEWER).unwrap();
+        let mut s = Settings::load(&paths, None).settings;
+        s.appearance.ui_scale = 1.25;
+        let mut wanted: toml::Table = NEWER.parse().unwrap();
+        wanted.insert("appearance".into(), toml::toml! { ui_scale = 1.25 }.into());
+        // Twice: the copy of before turns with it.
+        for _ in 0..2 {
+            s.save(&paths).unwrap();
+            assert_eq!(table(&paths.settings), wanted);
+            assert_eq!(table(&safe_file::previous_of(&paths.settings)), wanted);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_shortcut_for_an_unknown_command_is_no_problem() {
+        let dir = temp("shortcut");
+        let paths = Paths::under(&dir, &dir);
+        std::fs::write(&paths.settings, NEWER).unwrap();
+        let loaded = Settings::load(&paths, None);
+        // A problem would stop the workbench from saving every setting.
+        assert_eq!(loaded.problems, [""; 0]);
+        assert_eq!(loaded.unknown_commands, ["planet.land"]);
+        // Written as only a newer VYRON knows; one of ours must be right.
+        for (name, problems) in [("planet.land", 0), ("file.save", 1)] {
+            let text = format!("[keybindings]\n\"{name}\" = \"Voice+Left\"\n");
+            std::fs::write(&paths.settings, text).unwrap();
+            let loaded = Settings::load(&paths, None);
+            assert_eq!(loaded.problems.len(), problems, "{:?}", loaded.problems);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn what_is_put_back_to_its_default_leaves_the_file_of_a_newer_vyron() {
+        let dir = temp("newer-back");
+        let paths = Paths::under(&dir, &dir);
+        std::fs::write(&paths.settings, NEWER).unwrap();
+        let mut s = Settings::load(&paths, None).settings;
+        s.editor.tab_size = Settings::default().editor.tab_size;
+        s.keybindings.clear();
+        s.save(&paths).unwrap();
+        let there = table(&paths.settings);
+        assert_eq!(there["editor"], toml::toml! { ghost_lines = "soft" }.into());
+        assert!(there.get("keybindings").is_none(), "{there}");
+        // It does not come back with the next change either.
+        s.save(&paths).unwrap();
+        assert_eq!(table(&paths.settings), there);
+        assert_eq!(Settings::load(&paths, None).settings, s);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn what_a_newer_vyron_knows_of_an_agent_follows_it() {
+        let named = |name: &str| ExternalAgent {
+            name: name.into(),
+            ..agent()
+        };
+        type Change = fn(&mut AiSettings, ExternalAgent);
+        // The color of each agent, then the limits, once it changed.
+        let cases: [(Change, [Option<&str>; 3]); 5] = [
+            (
+                |ai, new| ai.put_agent(None, new),
+                [Some("First"), Some("Second"), None],
+            ),
+            (
+                |ai, new| ai.put_agent(Some("First"), new),
+                [Some("First"), Some("Second"), None],
+            ),
+            (
+                |ai, _| ai.remove_agent("First"),
+                [Some("Second"), None, None],
+            ),
+            (
+                |ai, _| ai.external.reverse(),
+                [Some("Second"), Some("First"), None],
+            ),
+            (|ai, _| ai.external.clear(), [None, None, None]),
+        ];
+        for (n, (change, wanted)) in cases.into_iter().enumerate() {
+            let dir = temp("newer-agents");
+            let paths = Paths::under(&dir, &dir);
+            std::fs::write(&paths.settings, NEWER).unwrap();
+            let mut s = Settings::load(&paths, None).settings;
+            change(&mut s.ai, named("New"));
+            s.save(&paths).unwrap();
+            let there = agents(&table(&paths.settings));
+            assert_eq!(there.len(), s.ai.external.len(), "{n}");
+            let had = |i: usize| -> Option<&str> {
+                let agent = there.get(i)?;
+                let first = agent.get("color").map(|_| "First");
+                first.or(agent.get("limits").map(|_| "Second"))
+            };
+            assert_eq!([had(0), had(1), had(2)], wanted, "{n}");
+            assert_eq!(Settings::load(&paths, None).settings, s);
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn a_file_emptied_gets_back_what_a_newer_vyron_wrote() {
+        let dir = temp("newer-emptied");
+        let paths = Paths::under(&dir, &dir);
+        std::fs::write(&paths.settings, NEWER).unwrap();
+        Settings::load(&paths, None);
+        std::fs::write(&paths.settings, "\r\n").unwrap();
+        let loaded = Settings::load(&paths, None);
+        assert!(loaded.emptied);
+        loaded.settings.save(&paths).unwrap();
+        assert_eq!(table(&paths.settings), NEWER.parse().unwrap());
+        // Taken away on purpose: nothing comes back.
+        std::fs::remove_file(&paths.settings).unwrap();
+        Settings::default().save(&paths).unwrap();
+        assert!(table(&paths.settings).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_file_that_is_not_understood_is_not_written_over() {
+        let dir = temp("newer-value");
+        let paths = Paths::under(&dir, &dir);
+        for text in [
+            "[files]\nauto_save = \"sometimes\"\n",
+            "[files",
+            "x = \"\u{0}\"\n",
+        ] {
+            std::fs::write(&paths.settings, text).unwrap();
+            assert!(Settings::default().save(&paths).is_err(), "{text}");
+            assert_eq!(std::fs::read_to_string(&paths.settings).unwrap(), text);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_copy_that_is_not_understood_does_not_stop_a_file_emptied_from_being_saved() {
+        for newer in ["[files]\nauto_save = \"sometimes\"\n", "[files"] {
+            let dir = temp("newer-copy");
+            let paths = Paths::under(&dir, &dir);
+            safe_file::write_both(&paths.settings, newer.as_bytes(), How::default()).unwrap();
+            std::fs::write(&paths.settings, "").unwrap();
+            let loaded = Settings::load(&paths, None);
+            assert_eq!(loaded.problems, [""; 0]);
+            let mut s = loaded.settings;
+            for size in [3, 5] {
+                s.editor.tab_size = size;
+                s.save(&paths).unwrap();
+                assert_eq!(Settings::load(&paths, None).settings, s);
+            }
+            // The last trace of these settings is still there.
+            let aside = safe_file::last_aside(&safe_file::previous_of(&paths.settings));
+            assert_eq!(std::fs::read_to_string(aside.unwrap()).unwrap(), newer);
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
     #[cfg(unix)]
     #[test]
     fn settings_kept_elsewhere_by_a_link_stay_a_link() {
@@ -1562,18 +1880,17 @@ mod tests {
         let paths = Paths::under(&dir, &dir);
         std::fs::create_dir(dir.join("dotfiles")).unwrap();
         let real = dir.join("dotfiles/vyron.toml");
-        std::fs::write(&real, "").unwrap();
+        std::fs::write(&real, "[focus]\nquiet = true\n").unwrap();
         std::os::unix::fs::symlink(&real, &paths.settings).unwrap();
         let mut s = Settings::default();
         s.editor.tab_size = 3;
         s.save(&paths).unwrap();
         let link = std::fs::symlink_metadata(&paths.settings).unwrap();
         assert!(link.is_symlink());
-        assert!(
-            std::fs::read_to_string(real)
-                .unwrap()
-                .contains("tab_size = 3")
-        );
+        let text = std::fs::read_to_string(real).unwrap();
+        for kept in ["tab_size = 3", "quiet = true"] {
+            assert!(text.contains(kept), "{text}");
+        }
         assert_eq!(Settings::load(&paths, None).settings, s);
         let _ = std::fs::remove_dir_all(dir);
     }

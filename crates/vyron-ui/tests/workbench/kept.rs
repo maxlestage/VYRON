@@ -11,10 +11,10 @@ use vyron_panel::host::Host;
 use vyron_settings::{Paths, State};
 use vyron_ui::{Options, Workbench};
 
-type Window = Harness<'static, Workbench>;
+pub(crate) type Window = Harness<'static, Workbench>;
 
 /// VYRON started on what it kept, where a folder must be trusted.
-fn launched(paths: &Paths) -> Window {
+pub(crate) fn launched(paths: &Paths) -> Window {
     let options = Options {
         paths: Some(paths.clone()),
         trust_folders: true,
@@ -32,12 +32,12 @@ fn cut(file: &Path) {
 }
 
 /// The sentence of a text that ends with the place of a file.
-fn sentence(text: &str) -> &str {
+pub(crate) fn sentence(text: &str) -> &str {
     text.trim_end_matches("{}").trim_end()
 }
 
 /// The files set aside beside `file`.
-fn aside(file: &Path) -> Vec<PathBuf> {
+pub(crate) fn aside(file: &Path) -> Vec<PathBuf> {
     let name = file.file_name().unwrap().to_string_lossy();
     let start = format!("{name}.damaged-");
     let mut found: Vec<PathBuf> = std::fs::read_dir(file.parent().unwrap())
@@ -53,7 +53,7 @@ fn aside(file: &Path) -> Vec<PathBuf> {
 }
 
 /// The files open, by name.
-fn tabs(h: &Window) -> Vec<String> {
+pub(crate) fn tabs(h: &Window) -> Vec<String> {
     let mut names: Vec<String> = h.state().documents().iter().map(|d| d.title()).collect();
     names.sort();
     names
@@ -283,7 +283,7 @@ fn unsaved(paths: &Paths) -> Vec<PathBuf> {
 }
 
 /// The texts not saved of a window.
-fn drafts(h: &Window) -> Vec<String> {
+pub(crate) fn drafts(h: &Window) -> Vec<String> {
     let docs = h.state().documents().iter();
     let mut texts: Vec<String> = docs
         .filter(|d| d.is_dirty())
@@ -294,14 +294,14 @@ fn drafts(h: &Window) -> Vec<String> {
 }
 
 /// Types in a new document of a window.
-fn types(h: &mut Window, text: &str) {
+pub(crate) fn types(h: &mut Window, text: &str) {
     h.state_mut().run(CommandId::NewFile);
     h.run();
     h.event(egui::Event::Text(text.into()));
     h.run();
 }
 
-fn closes(mut h: Window) {
+pub(crate) fn closes(mut h: Window) {
     h.state_mut().quit();
     h.step();
     assert!(h.state().is_closing());
@@ -681,7 +681,7 @@ fn closed_before_the_files_are_read_nothing_is_lost() {
 
 /// What a VYRON of before 20 December 2026 does each time it saves: it writes
 /// in place only what it knows, and touches no other file.
-fn older_saves(paths: &Paths, change: impl FnOnce(&mut State)) {
+pub(crate) fn older_saves(paths: &Paths, change: impl FnOnce(&mut State)) {
     let file = temp("kept-older").join("state.toml");
     std::fs::copy(&paths.state, &file).unwrap();
     let mut state = State::load(&file);
@@ -701,14 +701,14 @@ fn older_saves(paths: &Paths, change: impl FnOnce(&mut State)) {
 }
 
 /// A folder of a project, by the name the disk has for it.
-fn folder(name: &str) -> PathBuf {
+pub(crate) fn folder(name: &str) -> PathBuf {
     let dir = temp(name);
     std::fs::write(dir.join("notes.txt"), "notes").unwrap();
     std::fs::canonicalize(dir).unwrap()
 }
 
 /// Whether the folder is trusted, once it is open.
-fn trusts(h: &mut Window, folder: &Path) -> bool {
+pub(crate) fn trusts(h: &mut Window, folder: &Path) -> bool {
     h.state_mut().open_folder(folder.to_path_buf());
     settle(h);
     !h.state().is_restricted()
@@ -947,7 +947,7 @@ fn what_is_not_known_of_the_tabs_follows_a_folder_opened_again() {
 }
 
 /// The lines of the journal.
-fn journal(paths: &Paths) -> usize {
+pub(crate) fn journal(paths: &Paths) -> usize {
     let files = std::fs::read_dir(paths.state.with_file_name("journal"));
     let files = files.into_iter().flatten().flatten();
     files
@@ -957,14 +957,19 @@ fn journal(paths: &Paths) -> usize {
 
 /// Changes and saves a file.
 fn works(h: &mut Window, file: &Path) {
-    std::fs::write(file, "notes").unwrap();
+    // It may be open since the visit before: only the window writes it then.
+    if !file.exists() {
+        std::fs::write(file, "notes").unwrap();
+    }
+    let before = std::fs::read_to_string(file).unwrap();
     h.state_mut().open_path_kept(file.to_path_buf());
     settle(h);
     h.event(egui::Event::Text("more ".into()));
     h.run();
     h.state_mut().run(CommandId::Save);
     settle(h);
-    assert!(std::fs::read_to_string(file).unwrap().contains("more"));
+    let after = std::fs::read_to_string(file).unwrap();
+    assert_eq!(after.len(), before.len() + "more ".len(), "{after}");
 }
 
 #[test]
@@ -1039,5 +1044,92 @@ fn a_paused_journal_does_not_start_again_when_the_state_is_not_read() {
         h.state_mut().set_journal_paused(false);
         works(&mut h, &file);
         assert!(journal(&paths) > written, "{case}");
+    }
+}
+
+/// A command that has another name now, or that a newer VYRON has: its
+/// shortcut waits in the file, and the settings are saved all the same.
+#[test]
+fn a_shortcut_for_an_unknown_command_does_not_stop_the_settings() {
+    let data = temp("kept-shortcut");
+    let paths = Paths::under(&data, &data);
+    let newer = "[focus]\nquiet = true\n\n[keybindings]\n\"planet.land\" = \"Mod+Alt+L\"\n";
+    std::fs::write(&paths.settings, newer).unwrap();
+    let mut h = launched(&paths);
+    let read = || std::fs::read_to_string(&paths.settings).unwrap();
+    h.state_mut().change_settings(|s| s.editor.tab_size = 3);
+    h.run();
+    for kept in [
+        "tab_size = 3",
+        "quiet = true",
+        "\"planet.land\" = \"Mod+Alt+L\"",
+    ] {
+        assert!(read().contains(kept), "{kept}: {}", read());
+    }
+    assert!(h.query_by_label(EN.sf_settings_not_saved).is_none());
+    assert_eq!(h.state().problems(), [""; 0]);
+    // Said, by its name, and once.
+    h.get_by_label(&vyron_core::i18n::fill(
+        EN.sf_unknown_shortcut,
+        &[&"planet.land"],
+    ));
+    h.get_by_label(EN.sf_got_it).click();
+    h.run();
+    h.state_mut().change_settings(|s| s.editor.tab_size = 5);
+    h.run();
+    assert!(h.query_by_label(EN.sf_got_it).is_none());
+    // Set back to its default, a setting leaves the file.
+    h.state_mut().change_settings(|s| s.editor.tab_size = 4);
+    assert!(!read().contains("tab_size"), "{}", read());
+}
+
+/// Nothing is wrong and nothing can be done: told at the first launch, not at
+/// each one. Another shortcut, or the settings read again, and it is said.
+#[test]
+fn a_shortcut_for_an_unknown_command_is_not_said_at_each_launch() {
+    let data = temp("kept-shortcut-once");
+    let paths = Paths::under(&data, &data);
+    let lands = "[keybindings]\n\"planet.land\" = \"Mod+Alt+L\"\n";
+    let leaves = format!("{lands}\"planet.leave\" = \"Mod+Alt+J\"\n");
+    for (text, said) in [
+        (lands, true),
+        (lands, false),
+        (&*leaves, true),
+        (&*leaves, false),
+    ] {
+        std::fs::write(&paths.settings, text).unwrap();
+        let mut h = launched(&paths);
+        let band = |h: &Window| h.query_by_label(EN.sf_got_it).is_some();
+        assert_eq!(band(&h), said, "{text}");
+        if said {
+            h.get_by_label(EN.sf_got_it).click();
+            h.run();
+        }
+        assert!(!band(&h));
+        h.state_mut().run(CommandId::ReloadSettings);
+        h.run();
+        assert!(band(&h), "asked for again");
+        closes(h);
+    }
+}
+
+/// Emptied, with a copy only a newer VYRON understands: the settings are the
+/// defaults, and what the person changes is kept.
+#[test]
+fn settings_emptied_with_a_copy_not_understood_can_be_changed() {
+    let data = temp("kept-emptied-newer");
+    let paths = Paths::under(&data, &data);
+    let newer = "[files]\nauto_save = \"sometimes\"\n";
+    let copy = vyron_core::safe_file::previous_of(&paths.settings);
+    std::fs::write(copy, newer).unwrap();
+    std::fs::write(&paths.settings, "").unwrap();
+    for size in [3, 5] {
+        let mut h = launched(&paths);
+        h.state_mut().change_settings(|s| s.editor.tab_size = size);
+        h.run();
+        assert_eq!(h.state().settings().editor.tab_size, size);
+        let text = std::fs::read_to_string(&paths.settings).unwrap();
+        assert!(text.contains(&format!("tab_size = {size}")), "{text}");
+        closes(h);
     }
 }

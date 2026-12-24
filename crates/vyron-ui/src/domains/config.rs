@@ -4,6 +4,7 @@
 
 use crate::keys::Keymap;
 use crate::workbench::Workbench;
+use std::path::PathBuf;
 use vyron_core::CommandId;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -42,6 +43,8 @@ pub struct Config {
     /// The file of the settings is empty, and the person was told that the
     /// last ones are used.
     pub(crate) settings_emptied: bool,
+    /// The files of a newer VYRON the person was told of.
+    pub(crate) newer: Vec<PathBuf>,
 }
 
 impl Config {
@@ -63,6 +66,7 @@ impl Config {
             state_unsaved: false,
             settings_unsaved: false,
             settings_emptied: false,
+            newer: Vec::new(),
         }
     }
 }

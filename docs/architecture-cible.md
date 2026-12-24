@@ -36,7 +36,7 @@ Pour chacune : son rôle, sa taille (code, et tests à part quand il y en a), ce
 ### Le socle (couche 0)
 
 **`vyron-core`** · commandes, raccourcis, textes traduits, langages des fichiers, chemins, journal · 14 301 lignes, 63 tests.
-- Va bien : aucune dépendance interne ; les traductions sont dans un fichier par langue (A-21). Depuis le 23/12/2026 (P0-06 de la 4.0), `safe_file` est la seule façon d'écrire et de relire ce que VYRON garde pour lui : une coupure ne fait rien perdre.
+- Va bien : aucune dépendance interne ; les traductions sont dans un fichier par langue (A-21). Depuis le 23/12/2026 (P0-06 de la 4.0), `safe_file` écrit et relit les dossiers et les onglets, les réglages, les clés, les dossiers refusés, le dictionnaire et les arguments du débogueur : une coupure ne fait rien perdre. Le reste (textes non enregistrés, mémoire du projet, extensions, projets en ligne, historique, index) écrit encore à sa façon, presque toujours en remplaçant le fichier d'un coup ; l'y amener se décidera avec P1-04.
 - Gêne : `i18n.rs` fait encore 6 287 lignes (la déclaration de chaque texte, à tenir à la main en face des trois fichiers de langue) ; `command.rs` 1 893 (les 385 commandes en un seul `enum`). `regex_lab`, `emmet`, `json` et `tags` sont des outils plus que des fondations, partagés par l'éditeur, les outils et l'interface.
 - Cible : rester le socle. La déclaration des textes vérifiée contre les fichiers de langue (ou générée depuis eux) ; les commandes regroupées par domaine quand B-03 les répartit. Les outils peuvent rester tant qu'ils sont partagés : à revoir après B-05.
 
@@ -134,11 +134,19 @@ Liens acceptés dans une même couche, depuis B-05 : entre services, `vyron-secu
 
 Le test `crates/vyron-core/tests/layers.rs` lit ce schéma, puis les `Cargo.toml` : une crate absente du schéma, un lien qui monte, ou un lien de même couche qui n'est pas dans sa liste, et la CI échoue.
 
-Trois règles qui vont avec :
+Quatre règles qui vont avec :
 
 1. **Les couches sont vérifiées** (B-08) : un test lit les `Cargo.toml` des crates et refuse toute dépendance vers une couche au-dessus. Il n'y a plus d'écart : `vyron-panel` → `vyron-ai` et `vyron-editor-view` → `vyron-insight` ont disparu le 22/12/2026 avec B-05, `vyron-dap` → `vyron-lsp` le même jour avec B-10. La liste des exceptions du test est vide, et doit le rester.
 2. **Une seule façon de faire les choses communes** : les tâches de fond (`vyron_panel::task`, B-01), le client HTTP (`vyron-net`, B-02), l'hôte des panneaux (`Host`) pour parler à la fenêtre.
 3. **Une crate se juge à ce qu'elle sert** : comprendre le code (`vyron-understand`), le garder sûr (`vyron-security`), l'écrire (`vyron-editor`, `vyron-editor-view`, `vyron-lsp`, `vyron-agent`) ; ce qui n'en relève pas va dans un studio ou un outil, qui pourront devenir des extensions un jour sans rien changer au reste.
+4. **Un fichier que VYRON garde survit à un changement de version**, dans les deux sens (P1-01 de la 4.0) :
+   - il a un numéro ; sans numéro, c'est le premier format. Un numéro plus grand que celui qu'on connaît : le fichier n'est pas touché, et une phrase le dit (`sf_kept_newer`). Les réglages, lus un par un, n'en ont pas besoin ;
+   - ce qu'on ne connaît pas est gardé tel quel (`rest`, `#[serde(flatten)]`) et ne décide de rien ;
+   - un champ nouveau a une valeur par défaut, et ne change pas le numéro. Le numéro monte seulement si une version plus ancienne se tromperait en lisant : un champ qui change de sens, une valeur de plus dans une liste fermée ;
+   - un index ou un journal, relu ligne à ligne ou refait, n'a pas de numéro : s'il change de forme, il prend un autre nom de fichier ;
+   - une migration écrit le nouveau fichier, le relit, laisse l'ancien, et peut être refaite ;
+   - baisser une limite efface des données : les notes de version le disent ;
+   - un fichier nouveau a son cas dans `crates/vyron-ui/tests/workbench/versions.rs`, et un exemple dans `crates/vyron-ui/tests/kept/`.
 
 ## Ce que cela ajoute à la feuille de route
 

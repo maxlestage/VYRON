@@ -4,7 +4,9 @@
 
 ## Settings
 
-`Ctrl+,` opens the preferences, with a search; each setting shows its key. Everything is also in `settings.toml`, which keeps only what differs from the defaults: delete it to go back to them all. A project can have its own in `.vyron/settings.toml`, but it never chooses the programs VYRON starts, where the assistant sends code, the keyboard shortcuts nor the updates.
+`Ctrl+,` opens the preferences, with a search; each setting shows its key. Everything is also in `config.toml`, which keeps only what differs from the defaults: delete it to go back to them all. A project can have its own in `.vyron/settings.toml`, but it never chooses the programs VYRON starts, where the assistant sends code, the keyboard shortcuts nor the updates.
+
+What VYRON does not know in `config.toml`, such as a setting of a newer version, stays there when you change another one.
 
 `.editorconfig` files are followed, before the preferences.
 
@@ -26,4 +28,4 @@ The font of the editor (`appearance.editor_font`), the height of lines, rulers, 
 
 ## Shortcuts
 
-*Help › Every Keyboard Shortcut* lists them all, searchable by name or key. The preferences change them, or the `[keybindings]` table of `settings.toml`: `"editor.rename" = "Mod+R"` (`Mod` is `Cmd` on macOS, `Ctrl` elsewhere).
+*Help › Every Keyboard Shortcut* lists them all, searchable by name or key. The preferences change them, or the `[keybindings]` table of `config.toml`: `"editor.rename" = "Mod+R"` (`Mod` is `Cmd` on macOS, `Ctrl` elsewhere).

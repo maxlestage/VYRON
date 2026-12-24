@@ -201,11 +201,9 @@ impl Workbench {
             // A folder is still the name of what its other files make.
             let stays = shown != file;
             let passed = debug.launches.pass(top.as_deref(), shown, &program, stays);
-            if let Err(e) = passed {
-                tracing::warn!("the arguments of a program could not be kept: {e}");
-            }
+            self.launches_kept(passed);
         }
-        debug.target = Some((file.to_path_buf(), program.clone()));
+        self.running.debug.target = Some((file.to_path_buf(), program.clone()));
         self.launch_of(&program)
     }
 
@@ -232,10 +230,18 @@ impl Workbench {
     /// Keeps the arguments typed in the panel.
     pub(crate) fn keep_debug_arguments(&mut self) {
         let debug = &mut self.running.debug;
-        if let Some(typed) = debug.typed.take()
-            && let Err(e) = debug.launches.keep(&typed)
-        {
+        if let Some(typed) = debug.typed.take() {
+            let kept = debug.launches.keep(&typed);
+            self.launches_kept(kept);
+        }
+    }
+
+    fn launches_kept(&mut self, kept: std::io::Result<()>) {
+        if let Err(e) = kept {
             tracing::warn!("the arguments of a program could not be kept: {e}");
+        }
+        if let Some(file) = self.running.debug.launches.newer().map(Path::to_path_buf) {
+            self.tell_newer(&file);
         }
     }
 
