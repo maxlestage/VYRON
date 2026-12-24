@@ -34,6 +34,7 @@ const STARTS: &[&str] = &[
     "Permit::new(",
     "Client::start",
     "Session::start",
+    "Session::start_for",
     "Neovim::start",
     "Kernel::start",
     "adapters::prepare",
@@ -97,7 +98,7 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-dap/src/lib.rs",
-        functions: &["start"],
+        functions: &["begin"],
         settled: false,
         why: "starts a debugger: `start_debugging_file` asks",
     },
@@ -112,6 +113,18 @@ const KNOWN: &[Known] = &[
         ],
         settled: false,
         why: "chooses the debugger and builds what is debugged: `start_debugging_file` asks",
+    },
+    Known {
+        file: "vyron-dap/src/go.rs",
+        functions: &["ask_version", "build"],
+        settled: false,
+        why: "builds what is debugged: `start_debugging_file` asks",
+    },
+    Known {
+        file: "vyron-dap/src/call.rs",
+        functions: &["is_of"],
+        settled: true,
+        why: "a tool of Windows, that tells who called: nothing of the folder",
     },
     Known {
         file: "vyron-lsp/src/lib.rs",
@@ -225,7 +238,7 @@ const KNOWN: &[Known] = &[
     // Programs of the system, on nothing of the project.
     Known {
         file: "vyron-core/src/process.rs",
-        functions: &["kill_tree"],
+        functions: &["kill_group"],
         settled: true,
         why: "ends a program",
     },

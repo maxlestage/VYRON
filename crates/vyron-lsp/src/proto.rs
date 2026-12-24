@@ -938,6 +938,21 @@ pub fn rythme_runnable(command: &str, arguments: &[Value]) -> Option<Vec<String>
     Some(words.into_iter().map(str::to_owned).collect())
 }
 
+/// The settings a server asks for: none, except the Python of the project's
+/// environment, which Pyright does not look for by itself. Without it, what
+/// is installed there is not found.
+pub fn configuration(params: &Value, python: impl Fn() -> Option<PathBuf>) -> Value {
+    let items = params["items"].as_array().map_or(&[][..], Vec::as_slice);
+    let answer = |item: &Value| match item["section"].as_str() {
+        Some("python") => match python() {
+            Some(path) => json!({ "pythonPath": unmarked_text(&path.to_string_lossy()) }),
+            None => Value::Null,
+        },
+        _ => Value::Null,
+    };
+    Value::Array(items.iter().map(answer).collect())
+}
+
 /// A program a lens of rust-analyzer runs (`rust-analyzer.runSingle`):
 /// the folder, then the command line.
 pub fn cargo_runnable(arguments: &[Value]) -> Option<(Option<PathBuf>, Vec<String>)> {
@@ -2172,6 +2187,20 @@ mod tests {
         assert_eq!(places.len(), 2);
         assert_eq!(places[1].path, PathBuf::from("/a/y.rs"));
         assert!(cargo_runnable(&[json!({ "kind": "shell" })]).is_none());
+    }
+
+    #[test]
+    fn a_server_is_told_the_python_of_the_project() {
+        let asked = json!({ "items": [
+            { "section": "python" }, { "section": "python.analysis" }, {},
+        ] });
+        let own = || Some(PathBuf::from("/home/nora/shop/.venv/bin/python"));
+        assert_eq!(
+            configuration(&asked, own),
+            json!([{ "pythonPath": "/home/nora/shop/.venv/bin/python" }, null, null])
+        );
+        assert_eq!(configuration(&asked, || None), json!([null, null, null]));
+        assert_eq!(configuration(&Value::Null, own), json!([]));
     }
 
     #[test]

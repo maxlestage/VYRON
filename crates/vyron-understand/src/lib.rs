@@ -42,6 +42,7 @@ pub mod build_flow;
 pub mod change;
 pub mod changelog;
 pub mod ci;
+mod go;
 pub mod graph;
 pub mod health;
 pub mod health_days;

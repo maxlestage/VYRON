@@ -10,7 +10,7 @@ Un programme qui veut écrire dans votre presse-papiers demande d'abord.
 
 ## Les tâches
 
-VYRON trouve ce que le projet sait faire : `Cargo.toml`, les scripts de `package.json`, un `Makefile`, un `justfile`, `go.mod`, `rythme.toml`, une application Facile (`app.ry`).
+VYRON trouve ce que le projet sait faire : `Cargo.toml`, les scripts de `package.json`, un `Makefile`, un `justfile`, `go.mod`, un projet Python (`pyproject.toml`, `requirements.txt`, `manage.py`…), `rythme.toml`, une application Facile (`app.ry`).
 
 - `Ctrl+Maj+B` compile ; *Lancer les tests* lance les tests ; *Lancer une tâche…* liste tout ; *Relancer la dernière tâche* relance la dernière.
 - Vos propres tâches vont dans `.vyron/tasks.toml` :
@@ -25,13 +25,13 @@ group = "run"   # build, test, run ou other
 ## Déboguer
 
 1. Cliquez dans la marge (ou `F9`) pour poser un point d'arrêt.
-2. `F5` compile et démarre le programme sous le débogueur (lldb-dap ou GDB pour Rust, C et C++, debugpy pour Python, celui de Rythme pour Rythme).
+2. `F5` compile et démarre le programme sous le débogueur (lldb-dap ou GDB pour Rust, C et C++, debugpy pour Python, Delve pour Go, celui de Rythme pour Rythme).
 3. Quand il s'arrête, le panneau *Débogage* montre les variables, la pile d'appels et une console ; les valeurs s'écrivent aussi au bout des lignes.
 4. `F10`, `F11`, `Maj+F11` passent par-dessus, entrent, sortent ; `F6` met en pause, `Maj+F5` arrête.
 
 ### Quand le programme plante
 
-Il s'arrête de lui-même là où l'erreur s'est produite, sans point d'arrêt : une exception que rien ne rattrape en Python ou en C++, un accès interdit à la mémoire ou une division par zéro en C, un `panic!` en Rust, une erreur en Rythme. La raison est écrite au bout de la ligne et en haut du panneau, et vous pouvez regarder les variables.
+Il s'arrête de lui-même là où l'erreur s'est produite, sans point d'arrêt : une exception que rien ne rattrape en Python ou en C++, un accès interdit à la mémoire ou une division par zéro en C, un `panic!` en Rust, un `panic` en Go, une erreur en Rythme. La raison est écrite au bout de la ligne et en haut du panneau, et vous pouvez regarder les variables.
 
 En Python et en C++, cochez *S'arrêter aussi sur les erreurs que le programme rattrape* pour voir chaque erreur dès qu'elle est lancée. La case agit aussitôt, même pendant que le programme tourne ; avec GDB, VYRON le met en pause un court instant pour cela, puis le relance.
 
@@ -49,9 +49,15 @@ VYRON lance votre programme avec l'environnement du projet (`.venv`, `venv` ou `
 
 Les autres programmes Python que le vôtre démarre tournent normalement, sans s'arrêter aux points d'arrêt.
 
+### Go
+
+`F5` compile et lance le paquet du fichier ouvert, s'il est un programme (`package main`) ; dans un fichier `_test.go`, il lance les tests du paquet. Dans une bibliothèque, il vous demande d'ouvrir l'un ou l'autre. Il faut Go et son débogueur, Delve : s'il en manque un, ou s'il est trop ancien, VYRON vous dit comment l'installer.
+
 ## Les tests
 
-*Comprendre › Test Radar* (`Ctrl+Alt+Q`) lance les tests et garde leur histoire : le test qui vient de casser, les instables, les plus lents.
+*Comprendre › Test Radar* (`Ctrl+Alt+Q`) lance les tests et garde leur histoire : le test qui vient de casser, les instables, les plus lents. En Python, il utilise pytest et l'environnement du projet ; en Go, `go test`.
+
+Pour un seul test de Python ou de Go, cliquez sur *Lancer le test* au bout de sa ligne : il s'exécute dans le terminal.
 
 ## Essayer, prévisualiser, mesurer
 

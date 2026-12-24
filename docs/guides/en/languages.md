@@ -10,6 +10,8 @@ A language server reads your code as the compiler does. VYRON starts one per pro
 
 **Missing one?** A banner says so and offers **Install**: the command for your computer runs in the terminal, and the server starts when it is there. *Later* silences it.
 
+In Python, Pyright reads what is installed in the environment of the project (`.venv`, `venv` or `env`).
+
 ## What it gives
 
 - Errors as you type, listed in *Problems* (`Ctrl+Shift+M`); `F8` goes to the next one.
@@ -17,11 +19,13 @@ A language server reads your code as the compiler does. VYRON starts one per pro
 - `Ctrl+.` offers fixes: import a name, extract a function…
 - `F2` renames everywhere; renaming a file in the explorer updates its imports.
 - `Shift+Alt+F` formats (or at each save: *Format on save*); `Shift+Alt+O` organizes imports.
-- Grey hints in the text (types, parameter names) and ▶︎ Run above a `main` or a test.
+- Grey hints in the text (types, parameter names) and, at the end of the line of a `main` or a test, what runs it.
 - `F12`, `Shift+F12`, `Ctrl+F12`, `Shift+Alt+H` go to the definition, the uses, the implementations, the calls.
 
 Each of them can be turned off in the preferences (`editor.inlay_hints`, `editor.code_lens`…).
 
 ## Without a server
+
+In Python and Go, VYRON itself offers to run the program or a test, at the end of its line.
 
 Words of the open files are suggested, paths are completed in strings and links, and a file dropped with `Shift` held is written as the language wants it (`<img src="…">`, `import … from "…"`).

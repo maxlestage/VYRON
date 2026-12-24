@@ -7,6 +7,7 @@
 mod fake;
 
 use std::time::{Duration, Instant};
+use vyron_dap::adapters::{Adapter, Kind, Plan};
 use vyron_dap::{Incoming, Session, json};
 
 fn start(scenario: &str) -> Session {
@@ -96,9 +97,80 @@ fn a_late_answer_is_dropped() {
     ));
 }
 
+/// The same debugger, which calls VYRON as Delve does.
+fn called_by(scenario: &str) -> Session {
+    let plan = Plan {
+        adapter: Adapter {
+            kind: Kind::Delve,
+            program: std::env::current_exe().unwrap(),
+            args: vec![fake::ARG.to_owned(), scenario.to_owned()],
+        },
+        launch: json!({}),
+        cwd: std::env::temp_dir(),
+        built: None,
+    };
+    Session::start_for(&plan, || {}).unwrap()
+}
+
+fn a_debugger_that_calls_is_heard() {
+    let mut session = called_by("late");
+    let seq = session.request("threads", json!({}));
+    let m = session.wait(Duration::from_secs(20));
+    assert!(
+        matches!(m, Some(Incoming::Response { request_seq, result: Ok(_), .. }) if request_seq == seq),
+        "{m:?}"
+    );
+}
+
+fn a_debugger_that_leaves_without_a_call_is_told_at_once() {
+    let start = Instant::now();
+    let mut session = called_by("no-call");
+    session.request("initialize", json!({}));
+    assert_eq!(
+        session.wait(Duration::from_secs(20)),
+        Some(Incoming::Closed("this debugger does not start".into()))
+    );
+    assert!(start.elapsed() < Duration::from_secs(20));
+}
+
+/// Delve that is killed, or falls, leaves its program running.
+fn the_program_debugged_does_not_outlive_its_session() {
+    let written = |scenario: &str| {
+        std::env::temp_dir().join(format!("vyron-dap-{scenario}-{}", std::process::id()))
+    };
+    let scenarios = ["left-hanging", "left-dead"];
+    for scenario in scenarios {
+        let file = written(scenario);
+        let _ = std::fs::remove_file(&file);
+        let mut session = called_by(scenario);
+        session.request("launch", json!({ "program": file }));
+        let m = session.wait(Duration::from_secs(20));
+        assert!(
+            matches!(&m, Some(Incoming::Event { event, .. }) if event == "process"),
+            "{m:?}"
+        );
+    }
+    std::thread::sleep(fake::RUNS + Duration::from_secs(2));
+    for scenario in scenarios {
+        assert!(!written(scenario).exists(), "{scenario}: it went on");
+    }
+}
+
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 3] = [
+    let tests: [(&str, fn()); 6] = [
+        (
+            "a_debugger_that_calls_is_heard",
+            a_debugger_that_calls_is_heard,
+        ),
+        (
+            "a_debugger_that_leaves_without_a_call_is_told_at_once",
+            a_debugger_that_leaves_without_a_call_is_told_at_once,
+        ),
+        (
+            "the_program_debugged_does_not_outlive_its_session",
+            the_program_debugged_does_not_outlive_its_session,
+        ),
         (
             "a_silent_debugger_runs_out_of_time",
             a_silent_debugger_runs_out_of_time,

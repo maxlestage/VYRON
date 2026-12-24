@@ -2648,6 +2648,14 @@ pub struct Strings {
     pub lens_nothing: &'static str,
     /// VYRON cannot do what a code lens says. {} is its title.
     pub lens_unsupported: &'static str,
+    /// A code lens of Python or Go: starts the program of the file.
+    pub lens_run: &'static str,
+    /// A code lens: runs one test.
+    pub lens_run_test: &'static str,
+    /// A code lens: runs the tests of a class.
+    pub lens_run_tests: &'static str,
+    /// A code lens: runs one benchmark.
+    pub lens_run_benchmark: &'static str,
     /// The setting of semantic coloring.
     pub l_semantic: &'static str,
     /// What semantic coloring does.
@@ -6749,6 +6757,16 @@ pub struct Strings {
     pub dbg_no_program: &'static str,
     /// F5 on a file of an application of Facile.
     pub dbg_facile: &'static str,
+    /// F5 on a file of a library of Go: what to open.
+    pub dbg_go_library: &'static str,
+    /// What to open, when no file of the project is found to say.
+    pub dbg_go_open: &'static str,
+    /// Go is too old for its debugger: its version, the oldest that will do.
+    pub dbg_go_old: &'static str,
+    /// The debugger of Go is too old: the version of Go, the command that installs the newest.
+    pub dbg_delve_old: &'static str,
+    /// The debugger of Go is too old for VYRON: the command that installs the newest.
+    pub dbg_delve_ancient: &'static str,
     /// The debugger.
     pub dbg_no_file: &'static str,
     /// The debugger.

@@ -1,8 +1,8 @@
 //! Project Graph: which file of the project uses which. Read from the
 //! code itself: `mod` and `use` in Rust (from one crate of a workspace to
 //! another too), `import` and `require` in JavaScript and TypeScript,
-//! `import` in Python, `use` in Rythme, the packages of the module in Go, `#include "…"` in
-//! C and C++.
+//! `import` in Python, `use` in Rythme, the packages of the modules of the
+//! project in Go, `#include "…"` in C and C++.
 
 use regex::Regex;
 use std::collections::{HashMap, HashSet};
@@ -166,6 +166,7 @@ pub const MOST_FILES: usize = 3_000;
 /// Blocks: run it on a thread.
 pub fn build(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Graph {
     let (files, _) = vyron_filesystem::project::list_files(root, exclude, cancel);
+    let go_modules = crate::go::modules(root, &files);
     let files: Vec<PathBuf> = files
         .into_iter()
         .filter(|f| {
@@ -180,15 +181,6 @@ pub fn build(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Graph {
         .collect();
     let set: HashSet<&Path> = files.iter().map(PathBuf::as_path).collect();
     let crates = rust_crates(root);
-    let go_module = std::fs::read_to_string(root.join("go.mod"))
-        .ok()
-        .and_then(|t| {
-            t.lines().find_map(|l| {
-                l.trim()
-                    .strip_prefix("module ")
-                    .map(|m| m.trim().to_owned())
-            })
-        });
     let index: HashMap<&Path, usize> = files
         .iter()
         .enumerate()
@@ -210,7 +202,7 @@ pub fn build(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Graph {
             "rs" => rust_uses(rel, &text, &crates, &set),
             "py" => python_uses(rel, &text, &set),
             "ry" => rythme_uses(rel, &text, &set),
-            "go" => go_uses(rel, &text, go_module.as_deref(), &files),
+            "go" => go_uses(rel, &text, &go_modules, &files),
             "c" | "h" | "cc" | "cpp" | "hpp" | "cxx" => c_uses(rel, &text, &set),
             _ => js_uses(rel, &text, &set),
         };
@@ -593,11 +585,42 @@ fn rythme_uses(rel: &Path, text: &str, set: &HashSet<&Path>) -> Vec<PathBuf> {
 
 // ── Python ──────────────────────────────────────────────────────────────
 
+// The names come after `import` up to the end of the line, or between
+// parentheses over several ones, where a comment may follow each.
 static PY_FROM: LazyLock<Regex> = LazyLock::new(|| {
-    crate::pattern::fixed(r"(?m)^\s*from\s+(\.*)([A-Za-z0-9_.]*)\s+import\s+([A-Za-z0-9_, ()*]+)")
+    crate::pattern::fixed(
+        r"(?m)^[ \t]*from[ \t]+(\.*)[ \t]*([\w.]*)[ \t]+import[ \t]*(\((?:[^)#]|#[^\n]*)*\)|(?:[^\n\\#(;]|\\\r?\n)+)",
+    )
 });
 static PY_IMPORT: LazyLock<Regex> =
-    LazyLock::new(|| crate::pattern::fixed(r"(?m)^\s*import\s+([A-Za-z0-9_., ]+)"));
+    LazyLock::new(|| crate::pattern::fixed(r"(?m)^[ \t]*import[ \t]+([\w., \t]+)"));
+
+/// The names in what [`PY_FROM`] took after `import`, without their `as`.
+fn python_names(list: &str) -> Vec<&str> {
+    list.trim()
+        .trim_matches(['(', ')'])
+        .lines()
+        .map(|line| line.split('#').next().unwrap_or(line))
+        .flat_map(|line| line.split(','))
+        .filter_map(|name| name.split_whitespace().find(|word| *word != "\\"))
+        .filter(|name| *name != "*")
+        .collect()
+}
+
+/// Where Python looks for the modules a file names: beside its package (the
+/// folder of a script is one such place), then in the folders above it, up
+/// to the project; in each, its `src` too.
+fn python_roots(rel: &Path, set: &HashSet<&Path>) -> Vec<PathBuf> {
+    let mut top = rel.parent().unwrap_or(Path::new(""));
+    while set.contains(top.join("__init__.py").as_path())
+        && let Some(above) = top.parent()
+    {
+        top = above;
+    }
+    top.ancestors()
+        .flat_map(|dir| [dir.to_path_buf(), dir.join("src")])
+        .collect()
+}
 
 fn python_uses(rel: &Path, text: &str, set: &HashSet<&Path>) -> Vec<PathBuf> {
     let dir = rel.parent().unwrap_or(Path::new(""));
@@ -612,7 +635,7 @@ fn python_uses(rel: &Path, text: &str, set: &HashSet<&Path>) -> Vec<PathBuf> {
             .collect();
         first_existing([path.with_extension("py"), path.join("__init__.py")], set)
     };
-    let roots = [PathBuf::new(), PathBuf::from("src")];
+    let roots = python_roots(rel, set);
     let mut out = Vec::new();
     for c in PY_FROM.captures_iter(text) {
         let dots = c[1].len();
@@ -624,41 +647,26 @@ fn python_uses(rel: &Path, text: &str, set: &HashSet<&Path>) -> Vec<PathBuf> {
             }
             vec![b]
         } else {
-            roots.to_vec()
+            roots.clone()
         };
         for base in bases {
             // `from . import x` and `from a import b`: b may be a module.
-            let mut found = false;
-            for item in c[3].split(',') {
-                let item = item
-                    .trim()
-                    .trim_matches(['(', ')'])
-                    .split(" as ")
-                    .next()
-                    .unwrap_or("")
-                    .trim();
-                if item.is_empty() || item == "*" {
-                    continue;
-                }
-                if let Some(f) = module(base.clone(), &format!("{name}.{item}")) {
-                    out.push(f);
-                    found = true;
-                }
+            let before = out.len();
+            for item in python_names(&c[3]) {
+                out.extend(module(base.clone(), &format!("{name}.{item}")));
             }
-            if !found && let Some(f) = module(base, name) {
-                out.push(f);
+            if out.len() == before {
+                out.extend(module(base, name));
+            }
+            if out.len() > before {
+                break;
             }
         }
     }
     for c in PY_IMPORT.captures_iter(text) {
         for name in c[1].split(',') {
-            let name = name.split(" as ").next().unwrap_or("").trim();
-            for base in &roots {
-                if let Some(f) = module(base.clone(), name) {
-                    out.push(f);
-                    break;
-                }
-            }
+            let name = name.split_whitespace().next().unwrap_or("");
+            out.extend(roots.iter().find_map(|base| module(base.clone(), name)));
         }
     }
     out
@@ -668,15 +676,18 @@ fn python_uses(rel: &Path, text: &str, set: &HashSet<&Path>) -> Vec<PathBuf> {
 
 static GO_IMPORT: LazyLock<Regex> = LazyLock::new(|| crate::pattern::fixed(r#""([^"\n]+)""#));
 
-fn go_uses(rel: &Path, text: &str, module: Option<&str>, files: &[PathBuf]) -> Vec<PathBuf> {
-    let Some(module) = module else {
-        return Vec::new();
-    };
+fn go_uses(
+    rel: &Path,
+    text: &str,
+    modules: &[crate::go::Module],
+    files: &[PathBuf],
+) -> Vec<PathBuf> {
     // The import lines: `import "x"` and the block `import ( … )`.
     let mut specs = Vec::new();
     let mut block = false;
     for line in text.lines() {
-        let l = line.trim();
+        // An import kept in a comment is not one. No path holds `//`.
+        let l = line.split("//").next().unwrap_or(line).trim();
         if block {
             if l.starts_with(')') {
                 block = false;
@@ -694,10 +705,7 @@ fn go_uses(rel: &Path, text: &str, module: Option<&str>, files: &[PathBuf]) -> V
     let own_dir = rel.parent().unwrap_or(Path::new(""));
     let mut out = Vec::new();
     for spec in specs {
-        let Some(dir) = spec
-            .strip_prefix(module)
-            .map(|d| PathBuf::from(d.trim_start_matches('/')))
-        else {
+        let Some(dir) = crate::go::folder_of(&spec, modules) else {
             continue;
         };
         if dir == own_dir {
@@ -928,6 +936,20 @@ mod tests {
             ),
             ("internal/db/db.go", "package db\n"),
             ("internal/db/db_test.go", "package db\n"),
+            // A module of its own, in a folder: each may use the other.
+            (
+                "tools/go.mod",
+                "module \"example.com/shop/tools\" // the tools\n\ngo 1.23\n",
+            ),
+            (
+                "tools/list/list.go",
+                "package list\n\nimport (\n\t// \"example.com/shop/old\"\n\t\"example.com/shop/internal/db\"\n)\n",
+            ),
+            (
+                "tools/main.go",
+                "package main\n\nimport \"example.com/shop/tools/list\"\n",
+            ),
+            ("old/old.go", "package old\n"),
             ("src/x.c", "#include \"x.h\"\n#include <stdio.h>\n"),
             ("src/x.h", ""),
         ]);
@@ -942,11 +964,14 @@ mod tests {
             ("main.py", "pkg/core.py"),
             ("main.py", "pkg/util.py"),
             ("cmd/main.go", "internal/db/db.go"),
+            ("tools/main.go", "tools/list/list.go"),
+            ("tools/list/list.go", "internal/db/db.go"),
             ("src/x.c", "src/x.h"),
         ] {
             assert!(has(&g, a, b), "{a} → {b}: {:?}", edges(&g));
         }
         assert!(!has(&g, "cmd/main.go", "internal/db/db_test.go"));
+        assert!(!has(&g, "tools/list/list.go", "old/old.go"));
         assert!(g.cycles().is_empty());
         let (folders, of) = g.by_folder();
         // In JavaScript, a circle is one.
@@ -962,6 +987,53 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root2);
         assert_eq!(of.len(), g.nodes.len());
         assert!(folders.nodes.iter().any(|n| n.file == Path::new("pkg")));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn python_finds_what_a_person_and_its_formatter_write() {
+        let root = project(&[
+            ("shop/__init__.py", ""),
+            ("shop/cart.py", ""),
+            ("shop/price.py", ""),
+            ("shop/stock/__init__.py", ""),
+            (
+                "shop/stock/count.py",
+                "from .. import (  # two of them (and no more)\n    cart,\n    price as p,  # the price (in euros)\n)\nfrom ..cart import Cart, \\\n    total\n",
+            ),
+            // The folder of a script comes first, before that of the project.
+            ("scripts/report.py", "import helper\nimport os, helper\n"),
+            ("scripts/helper.py", "from shop import cart\n"),
+            ("helper.py", ""),
+            // A service with its own packages, in a bigger project.
+            (
+                "services/api/tests/test_app.py",
+                "from app.routes import home\nfrom shared import tools\n",
+            ),
+            ("services/api/app/routes.py", ""),
+            ("services/api/src/shared/tools.py", ""),
+        ]);
+        let g = build(&root, &Exclude::default(), &AtomicBool::new(false));
+        let mut wanted: Vec<(String, String)> = [
+            ("shop/stock/count.py", "shop/cart.py"),
+            ("shop/stock/count.py", "shop/price.py"),
+            ("scripts/report.py", "scripts/helper.py"),
+            ("scripts/helper.py", "shop/cart.py"),
+            (
+                "services/api/tests/test_app.py",
+                "services/api/app/routes.py",
+            ),
+            (
+                "services/api/tests/test_app.py",
+                "services/api/src/shared/tools.py",
+            ),
+        ]
+        .map(|(a, b)| (a.to_owned(), b.to_owned()))
+        .into();
+        let mut found = edges(&g);
+        wanted.sort();
+        found.sort();
+        assert_eq!(found, wanted);
         let _ = std::fs::remove_dir_all(&root);
     }
 }

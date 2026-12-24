@@ -412,6 +412,95 @@ fn an_error_without_a_word_is_asked_about() {
     }
 }
 
+/// Delve tells only that there was a panic, or cuts what it is about: it is
+/// asked, and the error is said once, when it is known whole. It speaks on a
+/// connection of its own.
+fn a_panic_of_go_is_told_whole() {
+    for (scenario, said) in [
+        ("crash-go", "panic: no price for the tea"),
+        ("crash-go-long", "panic: no price at all"),
+        (
+            "crash-go-asleep",
+            "fatal error: all goroutines are asleep - deadlock!",
+        ),
+    ] {
+        let within = Duration::from_secs(20);
+        let (dir, mut h) = project_with(Kind::Delve, "main.go", scenario, within);
+        h.state_mut().run(CommandId::StartDebugging);
+        until(&mut h, "the error", |h| {
+            the_error_of_the_editor(h).is_some_and(|(line, told)| (line, &told[..]) == (3, said))
+        });
+        assert!(shows(&h, "Stopped on an error"));
+        // In the panel, and once in the console.
+        let told = |said: &str| h.query_all(by().label_contains(said)).count();
+        assert_eq!(told(said), told("Stopped on an error") + 1, "{scenario}");
+        assert_eq!(told("no price a..."), 0);
+        assert_eq!(told("dlv help"), 0);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+/// What Delve needs is said in the words of VYRON.
+fn a_go_too_old_for_its_debugger_is_told() {
+    let within = Duration::from_secs(20);
+    let (dir, mut h) = project_with(Kind::Delve, "main.go", "go-too-old", within);
+    h.state_mut().run(CommandId::StartDebugging);
+    until(&mut h, "the reason", |h| {
+        shows(h, "Go 1.24.7 is too old: the Delve debugger needs Go 1.26")
+    });
+    until(&mut h, "the end of the session", |h| {
+        shows(h, "Debugging session ended.")
+    });
+    assert!(!shows(&h, "check-go-version"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A Delve older than the way VYRON has it call leaves before a word.
+fn a_debugger_of_go_too_old_to_call_is_told() {
+    let within = Duration::from_secs(20);
+    let (dir, mut h) = project_with(Kind::Delve, "main.go", "no-call-old", within);
+    h.state_mut().run(CommandId::StartDebugging);
+    until(&mut h, "the reason", |h| {
+        shows(
+            h,
+            "The Delve debugger is too old. To update it: go install github.com/go-delve/",
+        )
+    });
+    until(&mut h, "the end of the session", |h| {
+        shows(h, "Debugging session ended.")
+    });
+    assert!(!shows(&h, "unknown port"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// What the panel shows is what the program is given, also when the file
+/// became the program, or its folder a module, since it was typed.
+fn the_arguments_shown_are_given_to_a_program_of_go() {
+    let main = "package main\n\nfunc main() {\n}\n";
+    for (before, module_before) in [(main, false), ("", true)] {
+        let within = Duration::from_secs(20);
+        let (dir, mut h) = project_with(Kind::Delve, "main.go", "crash-go", within);
+        let module = || std::fs::write(dir.join("go.mod"), "module shop\n").unwrap();
+        if module_before {
+            module();
+        }
+        std::fs::write(dir.join("main.go"), before).unwrap();
+        type_arguments(&mut h, "--port 8080");
+        std::fs::write(dir.join("main.go"), main).unwrap();
+        module();
+        // Then once more, from what was kept.
+        for _ in 0..2 {
+            h.state_mut().run(CommandId::StartDebugging);
+            until(&mut h, "the stop", |h| shows(h, "Stopped on an error"));
+            assert!(shows(&h, "[--port]") && shows(&h, "[8080]"), "{before:?}");
+            assert!(h.query_all_by_value("--port 8080").next().is_some());
+            h.state_mut().run(CommandId::StopDebugging);
+            settle(&mut h, 100);
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 /// Nothing is known of the error, nor of its place: the panel says it.
 fn an_error_without_a_call_stack_is_told() {
     let (dir, mut h) = project("crash-no-stack", Duration::from_secs(20));
@@ -452,7 +541,20 @@ fn a_quote_left_open_does_not_start_the_program() {
 
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 18] = [
+    let tests: [(&str, fn()); 22] = [
+        (
+            "a_debugger_of_go_too_old_to_call_is_told",
+            a_debugger_of_go_too_old_to_call_is_told,
+        ),
+        (
+            "the_arguments_shown_are_given_to_a_program_of_go",
+            the_arguments_shown_are_given_to_a_program_of_go,
+        ),
+        ("a_panic_of_go_is_told_whole", a_panic_of_go_is_told_whole),
+        (
+            "a_go_too_old_for_its_debugger_is_told",
+            a_go_too_old_for_its_debugger_is_told,
+        ),
         (
             "what_is_asked_while_the_program_starts_is_told_to_gdb",
             what_is_asked_while_the_program_starts_is_told_to_gdb,

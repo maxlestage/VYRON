@@ -49,6 +49,7 @@ pub(super) fn folders(home: Option<&Path>) -> Vec<PathBuf> {
     } else if cfg!(windows) {
         all.extend(set("APPDATA").map(|data| data.join("npm")));
     }
+    all.extend(super::go::itself());
     all.retain(|folder| folder.is_absolute() && std::env::join_paths([folder]).is_ok());
     all
 }

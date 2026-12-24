@@ -78,7 +78,19 @@ pub fn start(command: &mut Command) -> std::io::Result<(Child, Tie)> {
 
 /// Stops a program that was asked to leave: it has `grace` to do so, then
 /// it goes with all it started. Does not wait for it.
-pub fn let_go(mut child: Child, tie: Tie, grace: Duration) {
+pub fn let_go(child: Child, tie: Tie, grace: Duration) {
+    let_go_then(child, tie, grace, |_| {});
+}
+
+/// The same, then does `then`, on a thread, before the program is let go:
+/// told whether it left in time and without an error. One that was stopped
+/// short, by someone else, may have left behind what it had started.
+pub fn let_go_then(
+    mut child: Child,
+    tie: Tie,
+    grace: Duration,
+    then: impl FnOnce(bool) + Send + 'static,
+) {
     tie.leaves();
     let pid = child.id();
     let watched = std::thread::Builder::new()
@@ -86,7 +98,9 @@ pub fn let_go(mut child: Child, tie: Tie, grace: Duration) {
         .spawn(move || {
             let until = Instant::now() + grace;
             while Instant::now() < until {
-                if matches!(child.try_wait(), Ok(Some(_))) {
+                if let Ok(Some(status)) = child.try_wait() {
+                    then(status.success());
+                    drop(tie);
                     return;
                 }
                 std::thread::sleep(LOOK);
@@ -94,6 +108,7 @@ pub fn let_go(mut child: Child, tie: Tie, grace: Duration) {
             stop(&[pid]);
             let _ = child.kill();
             let _ = child.wait();
+            then(false);
             drop(tie);
         });
     if watched.is_err() {

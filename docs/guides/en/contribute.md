@@ -14,6 +14,15 @@ scripts/     installers, releases, measures
 docs/        the guides and the roadmap
 ```
 
+## Which language to write in
+
+- **Rust**: the application and its engine.
+- **Python**: the scripts of the repository that compute (measures, state of the CI) and the tools around the models, with the standard library only. Short chains of commands stay in shell.
+- **Go**: the services and the command-line programs beside the application. There are none yet.
+- **Rythme**: the site.
+
+The first file written in a language comes with its checks in the CI. Nothing is rewritten to change language.
+
 ## Build and test
 
 ```sh
@@ -22,9 +31,10 @@ cargo fmt --all
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace
 cargo deny check
+python3 -B -W error -m unittest discover -s scripts/tests
 ```
 
-Every push checks the formatting, the dependencies (`cargo deny`: no known flaw, no yanked version, the licenses and sources of `deny.toml`), runs Clippy and the tests (some drive the window: clicks, keys, typing), then builds VYRON and its installers for Linux, Windows and macOS.
+Every push checks the formatting, the dependencies (`cargo deny`: no known flaw, no yanked version, the licenses and sources of `deny.toml`), runs Clippy, the tests of the Python scripts and those of VYRON (some drive the window: clicks, keys, typing), then builds VYRON and its installers for Linux, Windows and macOS.
 
 `scripts/mesures.sh path/to/vyron` measures processor, memory and frame times on test files; `scripts/mesures-site.py` makes the figures of the website's performance page (`site/mesures.json`), which the CI replaces with those of each build; `scripts/chiffres.sh > docs/chiffres.md` counts again the commits, crates, lines and tests.
 

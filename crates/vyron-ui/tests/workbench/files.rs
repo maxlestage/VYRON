@@ -731,6 +731,30 @@ fn editorconfig_sets_the_indentation_and_tidies_the_save() {
     assert!(!doc.indent_from_editorconfig);
 }
 
+/// `gofmt` writes tabs and `make` wants them: a new file starts with them,
+/// whatever the preference is.
+#[test]
+fn a_new_file_of_go_or_make_is_indented_with_tabs() {
+    let dir = temp("tabs-of-go");
+    let mut h = harness(Options::default(), vec![]);
+    let mut spaces = |name: &str, text: &str| {
+        let file = dir.join(name);
+        std::fs::write(&file, text).unwrap();
+        h.state_mut().open_path(file);
+        settle(&mut h);
+        let doc = h.state().active_document().unwrap();
+        doc.buffer.indent.insert_spaces
+    };
+    assert!(!spaces("main.go", "package main\n"));
+    assert!(!spaces("Makefile", "all:\n"));
+    assert!(spaces("main.py", "import os\n"));
+    // What the file already does wins.
+    assert!(spaces(
+        "old.go",
+        "package main\n\nfunc a() {\n    b()\n    c()\n}\n"
+    ));
+}
+
 #[test]
 fn a_part_of_the_breadcrumbs_lists_its_folder() {
     let dir = temp("crumbs");

@@ -10,6 +10,8 @@ Un serveur de langage lit votre code comme le compilateur. VYRON en démarre un 
 
 **Il en manque un ?** Un bandeau le dit et propose **Installer** : la commande adaptée à votre ordinateur s'exécute dans le terminal, et le serveur démarre dès qu'il est là. *Plus tard* le fait taire.
 
+En Python, Pyright lit ce qui est installé dans l'environnement du projet (`.venv`, `venv` ou `env`).
+
 ## Ce qu'il apporte
 
 - Les erreurs à la frappe, listées dans *Problèmes* (`Ctrl+Maj+M`) ; `F8` va à la suivante.
@@ -17,11 +19,13 @@ Un serveur de langage lit votre code comme le compilateur. VYRON en démarre un 
 - `Ctrl+.` propose des corrections : importer un nom, extraire une fonction…
 - `F2` renomme partout ; renommer un fichier dans l'explorateur met à jour ses imports.
 - `Maj+Alt+F` met en forme (ou à chaque enregistrement : *Mettre en forme à l'enregistrement*) ; `Maj+Alt+O` range les imports.
-- Des indications grises dans le texte (types, noms des paramètres) et ▶︎ Run au-dessus d'un `main` ou d'un test.
+- Des indications grises dans le texte (types, noms des paramètres) et, au bout de la ligne d'un `main` ou d'un test, de quoi le lancer.
 - `F12`, `Maj+F12`, `Ctrl+F12`, `Maj+Alt+H` mènent à la définition, aux utilisations, aux implémentations, aux appels.
 
 Chacun se désactive dans les préférences (`editor.inlay_hints`, `editor.code_lens`…).
 
 ## Sans serveur
+
+En Python et en Go, VYRON propose lui-même de lancer le programme ou un test, au bout de sa ligne.
 
 Les mots des fichiers ouverts sont proposés, les chemins se complètent dans les chaînes et les liens, et un fichier déposé avec `Maj` enfoncée s'écrit comme le langage le veut (`<img src="…">`, `import … from "…"`).

@@ -30,6 +30,10 @@ const COMMIT: Origin = Origin {
 /// debugger with the program it runs, the language servers.
 const LEAVING: Duration = Duration::from_secs(1);
 
+/// How long the last program debugged may take to stop as VYRON closes: its
+/// debugger has two seconds to do it, then goes.
+const CLEANING: Duration = Duration::from_secs(3);
+
 struct App {
     workbench: Workbench,
     /// Dropped after the workbench, which asks them to leave.
@@ -141,6 +145,8 @@ fn main() -> ExitCode {
     // The window is closed: the threads that stop the programs end with
     // `main`, and nothing must be left running.
     vyron_core::process::finish(LEAVING);
+    // The threads that clean after the debugger end with `main`.
+    vyron_ui::debug::finish(CLEANING);
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

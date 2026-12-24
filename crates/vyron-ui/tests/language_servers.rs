@@ -99,6 +99,50 @@ fn go_to_symbol_with_pyright() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// What is installed in the environment of the project is found: Pyright is
+/// told where its Python is.
+#[test]
+#[ignore = "needs pyright-langserver and python3"]
+fn pyright_reads_the_environment_of_the_project() {
+    let dir = std::env::temp_dir().join(format!("vyron-ui-venv-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let python = vyron_core::python::of_computer().expect("python3");
+    let made = std::process::Command::new(python)
+        .args(["-m", "venv", "--without-pip", ".venv"])
+        .current_dir(&dir)
+        .status();
+    assert!(made.unwrap().success());
+    // `lib/python3.14/site-packages`, or `Lib/site-packages` on Windows.
+    let lib = dir.join(".venv").join("lib");
+    let own = std::fs::read_dir(&lib)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path().join("site-packages"));
+    let packages = own.chain([lib.join("site-packages")]).find(|p| p.is_dir());
+    std::fs::write(packages.unwrap().join("basket.py"), "LIMIT = 3\n").unwrap();
+    let file = dir.join("shop.py");
+    std::fs::write(&file, "import basket\nimport nowhere\n").unwrap();
+    let mut wb = Workbench::new(Options {
+        folder: Some(dir.clone()),
+        files: vec![file],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    let mut h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    until(&mut h, "the file", |wb| wb.active_document().is_some());
+    until(&mut h, "the problems", |wb| wb.problem_counts() != (0, 0));
+    h.state_mut().run(CommandId::ShowProblems);
+    h.run_steps(3);
+    let (errors, warnings) = h.state().problem_counts();
+    assert_eq!(errors + warnings, 1, "{}", on_screen(&h));
+    assert!(on_screen(&h).contains("\"nowhere\""), "{}", on_screen(&h));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 #[ignore = "needs clangd"]
 fn format_on_save_with_clangd() {

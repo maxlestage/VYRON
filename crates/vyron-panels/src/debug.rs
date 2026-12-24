@@ -113,6 +113,9 @@ pub enum Pending {
     Pause,
     /// More about the error the program stopped on (the number of the stop).
     Fault(u64),
+    /// The same, asked of a debugger that has more than one question: the
+    /// one asked.
+    FaultOf(u64, &'static str),
     /// An expression typed in the console.
     Evaluate,
     /// The threads of the program; then pause one, when asked.
@@ -203,6 +206,9 @@ pub struct Run {
     pub stop: u64,
     /// The error the program is stopped on.
     pub fault: Option<Fault>,
+    /// What to ask the debugger about that error, which it did not tell
+    /// whole: it is said once that is known.
+    pub fault_question: Option<&'static str>,
     /// The frame where the error is told.
     pub fault_frame: usize,
     /// The program is stopped, and the debugger has no call stack to show.
@@ -241,6 +247,7 @@ impl Run {
             capabilities: Value::Null,
             stop: 0,
             fault: None,
+            fault_question: None,
             fault_frame: 0,
             no_stack: false,
             pausing: None,
@@ -284,6 +291,7 @@ impl Run {
         self.epoch += 1;
         self.stop += 1;
         self.fault = None;
+        self.fault_question = None;
         self.fault_frame = 0;
         self.no_stack = false;
         self.frames.clear();
@@ -460,6 +468,14 @@ pub fn problem_text(t: &Strings, problem: &Problem) -> String {
         Problem::Build(_) => t.dbg_build_failed.to_owned(),
         Problem::Facile => t.dbg_facile.to_owned(),
         Problem::NoProgram => t.dbg_no_program.to_owned(),
+        Problem::GoLibrary { open: Some(file) } => fill(t.dbg_go_library, &[file]),
+        Problem::GoLibrary { open: None } => fill(t.dbg_go_library, &[&t.dbg_go_open]),
+        Problem::OldGo { has, needs } => fill(t.dbg_go_old, &[has, needs]),
+        Problem::OldDelve {
+            go: Some(go),
+            install,
+        } => fill(t.dbg_delve_old, &[go, install]),
+        Problem::OldDelve { go: None, install } => fill(t.dbg_delve_ancient, &[install]),
         Problem::Other(e) => e.clone(),
         Problem::Cancelled => t.dbg_ended.to_owned(),
     }

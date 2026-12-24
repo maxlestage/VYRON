@@ -2,7 +2,7 @@
 //!
 //! The Debug Adapter Protocol (DAP) lets one editor drive the debugger of
 //! every language: lldb-dap or gdb for Rust, C and C++, debugpy for Python,
-//! `rythme dap` for Rythme. A [`Session`] starts an adapter, writes to it and reads
+//! `rythme dap` for Rythme, Delve for Go. A [`Session`] starts an adapter, writes to it and reads
 //! from it on threads of their own, and hands what came to the interface,
 //! which asks again each frame. [`adapters`] knows which adapter goes with
 //! which language, how to start it, and how to build the program to debug;
@@ -14,14 +14,18 @@
 
 pub mod adapters;
 pub mod arguments;
+mod call;
 pub mod faults;
+pub mod folder;
+mod go;
 
 pub use serde_json::{Value, json};
 
 use std::collections::{HashMap, VecDeque};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -136,6 +140,26 @@ pub struct Session {
     waiting: HashMap<i64, (String, Instant, Duration)>,
     /// Every request waits this long, when set (tests).
     timeout: Option<Duration>,
+    /// The session is over: the call of the debugger is not waited for.
+    over: Arc<AtomicBool>,
+    /// The program debugged, while it runs, when a debugger that is killed
+    /// would leave it running; else 0.
+    debugged: Arc<AtomicU32>,
+}
+
+/// Follows the program debugged, from what the debugger tells of it.
+fn follow(message: &Incoming, debugged: &AtomicU32) {
+    if let Incoming::Event { event, body } = message {
+        match event.as_str() {
+            "process" => {
+                let pid = body["systemProcessId"].as_u64();
+                let pid = pid.and_then(|pid| u32::try_from(pid).ok());
+                debugged.store(pid.unwrap_or(0), Ordering::Relaxed);
+            }
+            "exited" | "terminated" => debugged.store(0, Ordering::Relaxed),
+            _ => {}
+        }
+    }
 }
 
 impl Session {
@@ -147,6 +171,32 @@ impl Session {
         cwd: &Path,
         wake: impl Fn() + Send + Sync + 'static,
     ) -> std::io::Result<Session> {
+        Self::begin(program, args, cwd, None, Arc::new(wake))
+    }
+
+    /// Starts the debugger of a plan, the way it speaks.
+    pub fn start_for(
+        plan: &adapters::Plan,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> std::io::Result<Session> {
+        let adapters::Adapter {
+            kind,
+            program,
+            args,
+        } = &plan.adapter;
+        let line = kind.calls().then(call::Line::open).transpose()?;
+        Self::begin(program, args, &plan.cwd, line, Arc::new(wake))
+    }
+
+    /// Starts an adapter that speaks on its standard streams, or that calls
+    /// on `line`.
+    fn begin(
+        program: &Path,
+        args: &[String],
+        cwd: &Path,
+        line: Option<call::Line>,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> std::io::Result<Session> {
         let mut command = Command::new(program);
         command
             .args(args)
@@ -154,23 +204,32 @@ impl Session {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        if let Some(line) = &line {
+            command.arg(line.argument()?);
+            // The program debugged has nothing to read, as with the others.
+            command.stdin(Stdio::null()).stdout(Stdio::null());
+        }
         process::no_window(&mut command);
         let (mut child, tie) = process::start(&mut command)?;
-        let (Some(stdin), Some(stdout), Some(stderr)) =
-            (child.stdin.take(), child.stdout.take(), child.stderr.take())
-        else {
+        let (pid, stderr) = (child.id(), child.stderr.take());
+        let ends = child.stdin.take().zip(child.stdout.take());
+        let (Some(stderr), true) = (stderr, ends.is_some() || line.is_some()) else {
             let _ = child.kill();
             return Err(std::io::Error::other("its pipes could not be opened"));
         };
-        let wake: Arc<dyn Fn() + Send + Sync> = Arc::new(wake);
+        let (over, debugged) = (Arc::new(AtomicBool::new(false)), Arc::default());
 
         let (writer, to_write) = channel::<Vec<u8>>();
+        // Where to write comes once the debugger called.
+        let (called, end) = channel::<Box<dyn Write + Send>>();
         std::thread::Builder::new()
             .name("vyron-dap-write".into())
             .spawn(move || {
-                let mut stdin = stdin;
+                let Ok(mut end) = end.recv() else {
+                    return;
+                };
                 for bytes in to_write {
-                    if stdin.write_all(&bytes).and_then(|_| stdin.flush()).is_err() {
+                    if end.write_all(&bytes).and_then(|_| end.flush()).is_err() {
                         break;
                     }
                 }
@@ -178,6 +237,7 @@ impl Session {
 
         let errors = Arc::new(Mutex::new(VecDeque::<String>::new()));
         let kept = errors.clone();
+        let left = over.clone();
         std::thread::Builder::new()
             .name("vyron-dap-stderr".into())
             .spawn(move || {
@@ -189,20 +249,40 @@ impl Session {
                         }
                     }
                 }
+                // The debugger is gone: it will not call any more.
+                left.store(true, Ordering::Relaxed);
             })?;
 
         let (sender, incoming) = channel();
-        let woken = wake.clone();
+        let (waited, followed) = (over.clone(), Arc::clone(&debugged));
+        let follows = line.is_some();
         std::thread::Builder::new()
             .name("vyron-dap-read".into())
             .spawn(move || {
-                let mut reader = BufReader::new(stdout);
+                let ends: Option<call::Ends> = match (line, ends) {
+                    (Some(line), _) => line.wait(pid, &waited).ok(),
+                    (None, Some((stdin, stdout))) => Some((Box::new(stdout), Box::new(stdin))),
+                    (None, None) => None,
+                };
+                let from: Box<dyn Read + Send> = match ends {
+                    Some((from, to)) => {
+                        let _ = called.send(to);
+                        from
+                    }
+                    None => Box::new(std::io::empty()),
+                };
+                let mut reader = BufReader::new(from);
                 while let Some(message) = read_message(&mut reader) {
                     if let Some(m) = classify(&message) {
-                        if sender.send(m).is_err() {
+                        if follows {
+                            follow(&m, &followed);
+                        }
+                        // Even once the session is over, what becomes of
+                        // the program debugged is followed.
+                        if sender.send(m).is_err() && !follows {
                             return;
                         }
-                        woken();
+                        wake();
                     }
                 }
                 std::thread::sleep(std::time::Duration::from_millis(100));
@@ -211,7 +291,7 @@ impl Session {
                     .map(|e| e.iter().cloned().collect::<Vec<_>>().join("\n"))
                     .unwrap_or_default();
                 let _ = sender.send(Incoming::Closed(last));
-                woken();
+                wake();
             })?;
 
         Ok(Session {
@@ -221,6 +301,8 @@ impl Session {
             next_seq: 1,
             waiting: HashMap::new(),
             timeout: None,
+            over,
+            debugged,
         })
     }
 
@@ -340,9 +422,19 @@ impl Drop for Session {
             "arguments": { "terminateDebuggee": true },
         });
         let _ = self.writer.send(frame(&message));
-        if let Some((child, tie)) = self.child.take() {
-            process::let_go(child, tie, GRACE);
-        }
+        self.over.store(true, Ordering::Relaxed);
+        let Some((child, tie)) = self.child.take() else {
+            return;
+        };
+        let debugged = Arc::clone(&self.debugged);
+        process::let_go_then(child, tie, GRACE, move |well| {
+            // The debugger ended its program, unless it was itself stopped
+            // short.
+            match debugged.swap(0, Ordering::Relaxed) {
+                pid if pid != 0 && !well => process::kill_group(pid),
+                _ => {}
+            }
+        });
     }
 }
 

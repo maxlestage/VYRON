@@ -33,12 +33,25 @@
 //!   it only when asked, `crash-signal` as GDB does, by a number to ask;
 //!   `crash-no-stack` names nothing, no thread, and has no call stack;
 //!   `crash-names-a-signal` has the name of one in its message;
-//!   `crash-no-filters` cannot be asked to stop at the errors.
+//!   `crash-no-filters` cannot be asked to stop at the errors;
+//! - `crash-go…`: a panic of Go as Delve tells it, with little to say of it:
+//!   `crash-go` is one of a test, caught and thrown again, `crash-go-long`
+//!   comes from a Go that Delve knows less, and is cut; `crash-go-asleep` is
+//!   not in a thread, and only the first one has a call stack;
+//! - `go-too-old`: Delve refuses to launch what this Go made;
+//! - `no-call`: leaves without a word, but one on its error output;
+//!   `no-call-old` with what a Delve that cannot call as asked says;
+//! - `left-hanging`, `left-dead`: the program debugged runs, then the
+//!   debugger hears nothing more, or is gone; the program writes the file
+//!   named by its argument after a while.
+//!
+//! With `--client-addr=`, it is as Delve: it calls there, and speaks on that
+//! connection.
 
 #![allow(dead_code)]
 
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 
 /// The argument that makes the test program an adapter.
 pub const ARG: &str = "--fake-dap";
@@ -46,9 +59,37 @@ pub const ARG: &str = "--fake-dap";
 /// The thread of the program debugged.
 pub const THREAD: i64 = 7;
 
+/// The argument that makes the test program one that is debugged: it writes
+/// the file named after it, once it ran for a while.
+pub const DEBUGGED: &str = "--fake-debugged";
+
+/// How long the program debugged runs before it writes.
+pub const RUNS: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Where to read the requests, and to write.
+type Ends = (Box<dyn Read>, Box<dyn Write>);
+
+#[cfg(unix)]
+fn call(at: &str) -> std::io::Result<Ends> {
+    let at = at.strip_prefix("unix:").unwrap_or(at);
+    let stream = std::os::unix::net::UnixStream::connect(at)?;
+    Ok((Box::new(stream.try_clone()?), Box::new(stream)))
+}
+
+#[cfg(not(unix))]
+fn call(at: &str) -> std::io::Result<Ends> {
+    let stream = std::net::TcpStream::connect(at)?;
+    Ok((Box::new(stream.try_clone()?), Box::new(stream)))
+}
+
 /// Runs as an adapter when asked to, and then exits; otherwise returns.
 pub fn serve_if_asked() {
     let args: Vec<String> = std::env::args().collect();
+    if let Some(at) = args.iter().position(|a| a == DEBUGGED) {
+        std::thread::sleep(RUNS);
+        std::fs::write(&args[at + 1], "still runs").unwrap();
+        std::process::exit(0);
+    }
     let named = std::path::Path::new(&args[0])
         .file_stem()
         .is_some_and(|n| n == "fake-dap");
@@ -63,7 +104,20 @@ pub fn serve_if_asked() {
             .trim()
             .to_owned(),
     };
-    serve(&scenario);
+    if scenario == "no-call" {
+        eprintln!("this debugger does not start");
+        std::process::exit(1);
+    }
+    if scenario == "no-call-old" {
+        eprintln!("Failed to connect to the DAP client: dial tcp: lookup tcp//tmp/d: unknown port");
+        std::process::exit(1);
+    }
+    let called = args.iter().find_map(|a| a.strip_prefix("--client-addr="));
+    let ends: Ends = match called {
+        Some(at) => call(at).unwrap(),
+        None => (Box::new(std::io::stdin()), Box::new(std::io::stdout())),
+    };
+    serve(&scenario, ends);
     std::process::exit(0);
 }
 
@@ -89,6 +143,7 @@ fn read(input: &mut impl BufRead) -> Option<Value> {
 
 struct Out {
     seq: i64,
+    to: Box<dyn Write>,
 }
 
 impl Out {
@@ -96,9 +151,8 @@ impl Out {
         self.seq += 1;
         message["seq"] = json!(self.seq);
         let body = message.to_string();
-        let mut out = std::io::stdout().lock();
-        let _ = write!(out, "Content-Length: {}\r\n\r\n{body}", body.len());
-        let _ = out.flush();
+        let _ = write!(self.to, "Content-Length: {}\r\n\r\n{body}", body.len());
+        let _ = self.to.flush();
     }
 
     fn answer(&mut self, request: &Value, body: Value) {
@@ -126,15 +180,22 @@ impl Out {
 
 /// The call stack of the stop `n`: one frame, of id `n`, at line `2 + 2n`.
 fn stack(n: i64) -> Value {
+    let folder = std::env::current_dir().unwrap();
+    let go = folder.join("main.go");
+    let file = if go.is_file() {
+        go
+    } else {
+        folder.join("main.c")
+    };
     json!({ "stackFrames": [{
         "id": n, "name": format!("main#{n}"), "line": 2 + 2 * n, "column": 1,
-        "source": { "path": std::env::current_dir().unwrap().join("main.c") },
+        "source": { "path": file },
     }], "totalFrames": 1 })
 }
 
-fn serve(scenario: &str) {
-    let mut input = BufReader::new(std::io::stdin().lock());
-    let mut out = Out { seq: 0 };
+fn serve(scenario: &str, (from, to): Ends) {
+    let mut input = BufReader::new(from);
+    let mut out = Out { seq: 0, to };
     let mut stops = 0;
     let mut held: Option<Value> = None;
     // "gdb", "gdb-14": the launch asked, answered once the configuration is done.
@@ -244,6 +305,43 @@ fn serve(scenario: &str) {
                 out.event("initialized", json!({}));
             }
             "launch" if scenario == "hang-launch" => {}
+            "launch" if scenario == "go-too-old" => out.refuse(
+                &request,
+                "Failed to launch: Go version go1.24.7 is too old for this version of Delve \
+                 (minimum supported version 1.26, suppress this error with \
+                 --check-go-version=false)",
+            ),
+            "launch" if scenario.starts_with("left-") => {
+                let mut debugged = std::process::Command::new(std::env::current_exe().unwrap())
+                    .arg(DEBUGGED)
+                    .arg(request["arguments"]["program"].as_str().unwrap())
+                    .spawn()
+                    .unwrap();
+                out.event("process", json!({ "systemProcessId": debugged.id() }));
+                if scenario == "left-dead" {
+                    std::process::exit(3);
+                }
+                // Hears nothing more, for as long as it runs.
+                let _ = debugged.wait();
+            }
+            "evaluate" if scenario.starts_with("crash-go") => {
+                let asked = request["arguments"]["expression"].as_str().unwrap_or("");
+                let answer = match (scenario, asked) {
+                    ("crash-go", "(*msgs).link.repanicked") => "true",
+                    ("crash-go", "(*msgs).link.arg.(data)") => "\"no price for the tea\"",
+                    ("crash-go-long", "(*msgs).arg.(data)") => "\"no price at all\"",
+                    _ => {
+                        out.refuse(&request, "Unable to evaluate expression");
+                        continue;
+                    }
+                };
+                out.answer(&request, json!({ "result": answer }));
+            }
+            "stackTrace"
+                if scenario == "crash-go-asleep" && request["arguments"]["threadId"] != 1 =>
+            {
+                out.refuse(&request, "Unable to produce stack trace");
+            }
             "launch" if scenario.starts_with("crash") => {
                 out.answer(&request, json!({}));
                 for arg in request["arguments"]["args"].as_array().into_iter().flatten() {
@@ -284,6 +382,17 @@ fn serve(scenario: &str) {
                     }
                     "crash-signal" => stopped["reason"] = json!("signal"),
                     "crash-no-stack" => stopped = json!({ "reason": "exception" }),
+                    "crash-go" => stopped["description"] = json!("panic"),
+                    "crash-go-long" => {
+                        stopped["description"] = json!("panic");
+                        stopped["text"] = json!("\"no price a...");
+                    }
+                    "crash-go-asleep" => {
+                        let line = "Type 'dlv help' for list of commands.\n";
+                        out.event("output", json!({ "category": "console", "output": line }));
+                        stopped = json!({ "reason": "exception", "description": "fatal error",
+                            "text": "\"all goroutines are asleep - deadlock!\"" });
+                    }
                     "crash-written" => {
                         stopped["description"] = json!("signal SIGABRT");
                         for piece in [

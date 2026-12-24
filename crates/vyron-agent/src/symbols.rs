@@ -124,12 +124,19 @@ static GO: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
         ),
         pattern(r"^type\s+([A-Za-z_][A-Za-z0-9_]*)", Kind::Fixed("type"), 1),
         pattern(
-            r"^(?:const|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s",
-            Kind::Fixed("var"),
-            1,
+            r"^(const|var)\s+([A-Za-z_][A-Za-z0-9_]*)\s",
+            Kind::Group(1),
+            2,
         ),
     ]
 });
+
+/// What opens a group of definitions in Go, `const (`, then each of its
+/// lines, which gofmt indents by one tab.
+static GO_GROUP: LazyLock<Pattern> =
+    LazyLock::new(|| pattern(r"^(const|var|type)\s*\(\s*(?://.*)?$", Kind::Group(1), 1));
+static GO_GROUPED: LazyLock<Pattern> =
+    LazyLock::new(|| pattern(r"^\t([A-Za-z_][A-Za-z0-9_]*)\b", Kind::Fixed("const"), 1));
 
 static C_LIKE: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
     vec![
@@ -236,10 +243,24 @@ pub fn definitions(path: &str, text: &str) -> Vec<Symbol> {
         return Vec::new();
     };
     let mut out = Vec::new();
+    let go = path.ends_with(".go");
+    // The word before the parenthesis of the group a line of Go is in.
+    let mut group: Option<&str> = None;
     for (i, line) in text.lines().enumerate() {
         if line.len() > 2000 {
             continue;
         }
+        if go && let Some(c) = GO_GROUP.regex.captures(line) {
+            group = c.get(1).map(|m| m.as_str());
+            continue;
+        }
+        if line.starts_with(')') {
+            group = None;
+        }
+        let patterns = match group {
+            Some(_) => std::slice::from_ref(&*GO_GROUPED),
+            None => patterns,
+        };
         for p in patterns {
             let Some(c) = p.regex.captures(line) else {
                 continue;
@@ -247,13 +268,13 @@ pub fn definitions(path: &str, text: &str) -> Vec<Symbol> {
             let Some(name) = c.get(p.name).map(|m| m.as_str()) else {
                 continue;
             };
-            if NOT_NAMES.contains(&name) {
+            if NOT_NAMES.contains(&name) || name == "_" {
                 continue;
             }
-            let kind = match p.kind {
+            let kind = group.unwrap_or(match p.kind {
                 Kind::Group(g) => c.get(g).map_or("", |m| m.as_str()),
                 Kind::Fixed(k) => k,
-            };
+            });
             out.push(Symbol {
                 name: name.to_owned(),
                 kind: kind.split_whitespace().next().unwrap_or(kind).to_owned(),
@@ -374,6 +395,20 @@ mod tests {
                 ("type", "Server", 3),
                 ("func", "Start", 5),
                 ("func", "main", 9)
+            ])
+        );
+        // Most constants of Go are written in groups.
+        let go = "package main\n\nconst Limit = 4\n\nconst (\n\t// The states.\n\tOpen = iota\n\t_\n\tClosed\n)\n\ntype (\n\tCart struct {\n\t\tTotal int\n\t}\n\tID string\n)\n\nvar (\n\tErrFull = errors.New(\"full\")\n)\n\nfunc run() {\n\tstart()\n}\n";
+        assert_eq!(
+            names("state.go", go),
+            own(&[
+                ("const", "Limit", 3),
+                ("const", "Open", 7),
+                ("const", "Closed", 9),
+                ("type", "Cart", 13),
+                ("type", "ID", 16),
+                ("var", "ErrFull", 20),
+                ("func", "run", 23),
             ])
         );
     }

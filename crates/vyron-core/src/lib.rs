@@ -12,6 +12,8 @@
 //!   of the project);
 //! - [`process`]: where a program of the computer is, and how to stop one
 //!   with all it started;
+//! - [`go`]: what a file of Go says of itself, for the debugger and the
+//!   terminal;
 //! - [`python`]: the Python of a project, for the notebooks and the debugger;
 //! - [`messages`]: the messages of language servers and debuggers, framed;
 //! - [`csv`]: CSV read as rows of cells;
@@ -24,6 +26,7 @@ pub mod crash;
 pub mod csv;
 pub mod emmet;
 pub mod facile;
+pub mod go;
 pub mod i18n;
 pub mod json;
 pub mod language;

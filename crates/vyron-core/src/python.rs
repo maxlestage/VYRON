@@ -1,10 +1,11 @@
 //! The Python of a project: that of its virtual environment, else that of
-//! the computer. The notebooks and the debugger look for it here.
+//! the computer. The notebooks, the debugger, the tasks and the tests look
+//! for it here.
 //!
 //! An environment is code of the project: what is found here only runs once
 //! the folder is trusted.
 
-use crate::process::which;
+use crate::process::{find, which};
 use std::path::{Path, PathBuf};
 
 /// The names a virtual environment has in a project, the most usual first.
@@ -58,6 +59,50 @@ pub fn python_for(dir: &Path) -> Option<PathBuf> {
         .or_else(of_computer)
 }
 
+/// The Python of the environment of the project that `dir` is in: that of
+/// the first one that works, in `dir` or above it inside `top`.
+pub fn of_project(dir: &Path, top: &Path) -> Option<PathBuf> {
+    dir.ancestors()
+        .take_while(|here| here.starts_with(top))
+        .flat_map(|here| ENVIRONMENTS.iter().map(move |name| here.join(name)))
+        .map(|environment| python_in(&environment))
+        .find(|python| python.is_file())
+}
+
+/// What a terminal opened in `top` types to start the Python of `dir`: that
+/// of the environment of the project, by its path from `top`, or the name of
+/// the one of the computer. pytest and what the project uses are installed in
+/// the first one, and often nowhere else.
+pub fn command_for(dir: &Path, top: &Path) -> String {
+    let own = of_project(dir, top);
+    if let Some(own) = own.as_deref().and_then(|own| own.strip_prefix(top).ok()) {
+        return own.to_string_lossy().into_owned();
+    }
+    if cfg!(windows) || find(COMMAND).is_some() {
+        COMMAND.to_owned()
+    } else {
+        "python".to_owned()
+    }
+}
+
+/// Whether the project in `root` seems to test its Python with pytest, which
+/// also runs the tests written for `unittest`.
+pub fn is_tested(root: &Path) -> bool {
+    let files = [
+        "pytest.ini",
+        "pyproject.toml",
+        "setup.cfg",
+        "tox.ini",
+        "conftest.py",
+    ];
+    files.iter().any(|file| root.join(file).exists())
+        || std::fs::read_dir(root.join("tests")).is_ok_and(|entries| {
+            entries
+                .flatten()
+                .any(|e| e.path().extension().is_some_and(|x| x == "py"))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,6 +137,14 @@ mod tests {
         environment(&deep.join(".venv"), false);
         assert_eq!(environment_for(&deep, &top), Some(deep.join(".venv")));
         assert_eq!(python_for(&deep), Some(python_in(&top.join(".venv"))));
+        // A terminal types it by its path from the project.
+        let own = python_in(Path::new(".venv")).to_string_lossy().into_owned();
+        assert_eq!(command_for(&deep, &top), own);
+        assert_eq!(command_for(&top, &top), own);
+        // Without one that works, it is that of the computer.
+        std::fs::remove_file(python_in(&top.join(".venv"))).unwrap();
+        std::fs::remove_file(python_in(&top.join("venv"))).unwrap();
+        assert!(["python3", "python"].contains(&command_for(&top, &top).as_str()));
         // A file outside of the project: its own folder only.
         let alone = outside.join("alone");
         std::fs::create_dir_all(&alone).unwrap();

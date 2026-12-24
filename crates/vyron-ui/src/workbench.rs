@@ -977,7 +977,18 @@ impl Workbench {
         let rope = doc.buffer.rope();
         let lines = rope.len_lines().min(2000);
         let head = rope.slice(0, rope.line_to_char(lines)).to_string();
-        Indent::detect(&head, settings).unwrap_or(settings)
+        Indent::detect(&head, settings).unwrap_or_else(|| {
+            // Nothing is indented yet. `gofmt` writes tabs, and `make`
+            // refuses the spaces.
+            let tabs = matches!(
+                doc.language,
+                vyron_core::Language::Go | vyron_core::Language::Makefile
+            );
+            Indent {
+                insert_spaces: settings.insert_spaces && !tabs,
+                ..settings
+            }
+        })
     }
 
     /// Gives a document its indentation, and remembers where it came from.

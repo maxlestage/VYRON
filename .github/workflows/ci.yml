@@ -1,11 +1,12 @@
 name: CI
 
-# Checks and tests the site (written in Rythme with Facile) and tries its
-# static export; checks, lints and tests the VYRON software (Rust) and the
-# extensions that come with it (built again to WebAssembly, the same bytes
-# as those committed), and tests the software on Windows too; then
-# merges the branch into master by itself: nothing to do from a phone but
-# push. A branch whose name starts with wip/ is tested and never merged.
+# Checks and tests the site (written in Rythme with Facile), tries its static
+# export, and tests the scripts in Python; checks, lints and tests the VYRON
+# software (Rust) and the extensions that come with it (built again to
+# WebAssembly, the same bytes as those committed), and tests the software on
+# Windows too; then merges the branch into master by itself: nothing to do from
+# a phone but push. A branch whose name starts with wip/ is tested and never
+# merged.
 # macOS holds no merge: its machines are rare, and sometimes none comes. Each
 # commit says where it was checked, and where it was not ("VYRON / macOS",
 # "VYRON / Windows": the systems job). A release waits for everything. What
@@ -46,6 +47,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The other scripts are of the shell; these need no package.
+      - name: The scripts in Python compile without a warning, and pass their tests
+        run: python3 -B -W error -m unittest discover -s scripts/tests
       - name: Rythme and Facile, ready-made programs (no Rust needed)
         run: |
           curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh
@@ -189,7 +193,7 @@ jobs:
         run: |
           cargo clippy -p vyron-app --all-targets --features rehearsal --locked -- -D warnings
           cargo test -p vyron-app --features rehearsal --locked
-      - name: Real language servers and debuggers (clangd 22, pyright, rust-analyzer, gdb, debugpy, Rythme)
+      - name: Real language servers and debuggers (clangd 22, pyright, rust-analyzer, gdb, debugpy, Delve, Rythme)
         run: |
           curl -fsSL https://pub-557c67d3ac8344c8a14acaf22f106562.r2.dev/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
@@ -204,6 +208,14 @@ jobs:
           # The system refuses that pip adds to its own Python.
           python3 -m venv "$RUNNER_TEMP/debugpy"
           "$RUNNER_TEMP/debugpy/bin/python" -m pip install -q debugpy==1.8.23
+          # Go and its debugger, each of a version given: Go is checked by its
+          # SHA-256, and checks Delve itself (sum.golang.org).
+          mkdir "$RUNNER_TEMP/golang"
+          curl -fsSL -o "$RUNNER_TEMP/go.tar.gz" https://go.dev/dl/go1.27.5.linux-amd64.tar.gz
+          echo "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91  $RUNNER_TEMP/go.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/go.tar.gz" -C "$RUNNER_TEMP/golang"
+          GOBIN="$RUNNER_TEMP/golang" "$RUNNER_TEMP/golang/go/bin/go" install github.com/go-delve/delve/cmd/dlv@v1.28.0
+          "$RUNNER_TEMP/golang/go/bin/go" version && "$RUNNER_TEMP/golang/dlv" version
           # rust-analyzer reads the standard library from its sources: without
           # them, it knows nothing of `std` (no import of `HashMap`).
           rustup component add rust-analyzer rust-src
@@ -217,8 +229,9 @@ jobs:
           RA_LOG: warn,rust_analyzer::reload=info,project_model=info
           RA_LOG_FILE: ${{ runner.temp }}/rust-analyzer.log
         run: |
-          # The Python that has debugpy, before that of the system.
-          export PATH="$RUNNER_TEMP/debugpy/bin:$PATH"
+          # The Python that has debugpy and the Go of Delve, before those of
+          # the system.
+          export PATH="$RUNNER_TEMP/debugpy/bin:$RUNNER_TEMP/golang:$RUNNER_TEMP/golang/go/bin:$PATH"
           cargo test --locked --no-fail-fast -p vyron-ui --test language_servers --test debugger -- --ignored --test-threads=1
           cargo test --locked -p vyron-dap --test real -- --ignored --test-threads=1
       - name: The extensions that come with VYRON pass their checks and tests

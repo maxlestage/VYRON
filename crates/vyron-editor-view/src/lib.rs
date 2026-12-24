@@ -27,6 +27,7 @@ pub mod markdown_tools;
 pub mod matching;
 pub mod memory;
 pub mod outline;
+pub mod runnable;
 pub mod semantic;
 pub mod snippets;
 pub mod spell;

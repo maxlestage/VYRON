@@ -91,6 +91,9 @@ impl Workbench {
         else {
             return;
         };
+        if self.own_lens_run(index, &command) {
+            return;
+        }
         let t = self.strings();
         let title = command.title.trim().to_owned();
         if let Some((folder, words)) = proto::cargo_runnable(&command.arguments) {
@@ -107,12 +110,7 @@ impl Workbench {
         }
         if let Some(words) = proto::rythme_runnable(&command.command, &command.arguments) {
             let root = self.explorer.tree.as_ref().map(|t| t.root());
-            // The folders its installer uses may not be in the `PATH` of
-            // the terminal.
-            let hidden = |program: &str| match vyron_core::process::find(program) {
-                Some(_) => None,
-                None => vyron_core::process::which(program),
-            };
+            let hidden = crate::lens::hidden;
             if let Some((label, line)) = crate::lens::rythme_line(&words, root, hidden) {
                 self.lens_start(label, line);
             }
@@ -157,7 +155,7 @@ impl Workbench {
 
     /// Runs the command line of a lens once the files are saved: what runs
     /// is what the person sees.
-    pub(super) fn lens_start(&mut self, label: String, line: String) {
+    pub(crate) fn lens_start(&mut self, label: String, line: String) {
         let path = self.active_document().and_then(|d| d.path.clone());
         if path.is_some_and(|p| !self.may_run_in(&p)) {
             return;
@@ -300,6 +298,7 @@ impl Workbench {
         v: &Value,
         ctx: &egui::Context,
     ) {
+        let t = self.strings();
         let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) else {
             return;
         };
@@ -308,10 +307,14 @@ impl Workbench {
             return;
         }
         let lines = d.buffer.rope().len_lines();
-        let list = proto::code_lenses(v)
+        let mut list: Vec<_> = proto::code_lenses(v)
             .into_iter()
             .filter(|l| l.range.start.line < lines)
             .collect();
+        if let Some(own) = crate::lens::own_lenses(d, t) {
+            list.extend(own);
+            list.sort_by_key(|l| l.range.start.line);
+        }
         let unresolved = d.view.lens.answered(version, list);
         if self.language.lsp.servers[s].caps.code_lens_resolve {
             let lenses = d.view.lens.list.clone();

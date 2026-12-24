@@ -14,7 +14,8 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
-use vyron_core::process;
+use vyron_core::{process, python};
+use vyron_filesystem::exclude::Exclude;
 
 /// How a test ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -148,28 +149,13 @@ pub fn suggest(root: &Path) -> Vec<Suggestion> {
             command: if facile { "facile test" } else { "rythme test" }.into(),
         });
     }
-    let python = [
-        "pytest.ini",
-        "pyproject.toml",
-        "setup.cfg",
-        "tox.ini",
-        "conftest.py",
-    ]
-    .iter()
-    .any(|f| has(f))
-        || std::fs::read_dir(root.join("tests")).is_ok_and(|d| {
-            d.flatten()
-                .any(|e| e.path().extension().is_some_and(|x| x == "py"))
-        });
-    if python {
-        let program = if process::find("python3").is_some() {
-            "python3"
-        } else {
-            "python"
-        };
+    if python::is_tested(root) {
         out.push(Suggestion {
             kind: Kind::Pytest,
-            command: format!("{program} -m pytest -v --durations=0"),
+            command: format!(
+                "{} -m pytest -v --durations=0",
+                python::command_for(root, root)
+            ),
         });
     }
     out
@@ -184,13 +170,33 @@ static CARGO_RUNNING: LazyLock<Regex> = LazyLock::new(|| {
 static CARGO_TEST: LazyLock<Regex> =
     LazyLock::new(|| crate::pattern::fixed(r"^test (\S+)(?: - [^.]*)? \.\.\. (ok|FAILED|ignored)"));
 static PYTEST: LazyLock<Regex> = LazyLock::new(|| {
-    crate::pattern::fixed(r"^(\S+?)::(\S+) (PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)\b")
+    crate::pattern::fixed(r"^(\S+?)::(.+?) (PASSED|FAILED|ERROR|SKIPPED|XFAIL|XPASS)\b")
 });
 static PYTEST_DURATION: LazyLock<Regex> = LazyLock::new(|| {
-    crate::pattern::fixed(r"^(\d+(?:\.\d+)?)s (call|setup|teardown)\s+(\S+?)::(\S+)")
+    crate::pattern::fixed(r"^(\d+(?:\.\d+)?)s (call|setup|teardown)\s+(\S+?)::(.+?)\s*$")
 });
-static PYTEST_HEADER: LazyLock<Regex> =
-    LazyLock::new(|| crate::pattern::fixed(r"^_{3,} (\S+) _{3,}$"));
+static PYTEST_HEADER: LazyLock<Regex> = LazyLock::new(|| {
+    crate::pattern::fixed(r"^_{3,} (?:ERROR at (?:setup|teardown) of )?(.+?) _{3,}$")
+});
+// `=== RUN   TestA`: what comes next is said by this test.
+static GO_TEST: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"^=== (RUN|CONT|NAME|PAUSE)\s+(\S+)$"));
+// `FAIL  example.com/shop [build failed]`: none of its tests ran.
+static GO_BROKEN: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"^FAIL\s+(\S+) \[(?:build|setup) failed\]$"));
+// What the compiler says comes after `# example.com/shop`, or
+// `# example.com/shop [example.com/shop.test]`; go vet writes
+// `# [example.com/shop]`.
+static GO_BUILDS: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"^# \[?([^\s\[\]]+)\]?(?: \[\S+\])?$"));
+static GO_ERROR: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"^(?:\S+\.(?:go|s|c|h|mod):\d+|\t|too many errors)"));
+// The line that ends a package, and those just before it.
+static GO_END: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"^(?:FAIL|PASS|exit status \d+|ok\s.*|FAIL\s.*)$"));
+// Where a test failed: the file has no folder.
+static GO_PLACE: LazyLock<Regex> =
+    LazyLock::new(|| crate::pattern::fixed(r"(?m)^(\s*)([^\s:/\\]+\.go)(:\d+: )"));
 static GO_RESULT: LazyLock<Regex> = LazyLock::new(|| {
     crate::pattern::fixed(r"^\s*--- (PASS|FAIL|SKIP): (\S+) \((\d+(?:\.\d+)?)s\)")
 });
@@ -206,6 +212,7 @@ static RYTHME_COMMAND: LazyLock<Regex> = LazyLock::new(|| {
         r#"(?:^|[;&|(])\s*(?:\w+=\S*\s+)*(?:\S*[/\\])?(rythme|facile)(?:\.exe)?["']?\s(?:[^;&|]*?\s)?test\b([^;&|]*)"#,
     )
 });
+static GO_COMMAND: LazyLock<Regex> = LazyLock::new(|| crate::pattern::fixed(r"\bgo\s+test\b"));
 // A duration has the decimal sign of the language: `1.25 s` or `1,25 s`.
 static RYTHME_TEST: LazyLock<Regex> =
     LazyLock::new(|| crate::pattern::fixed(r"^  ([✓✗]) (.+?)(?: \((\d+(?:[.,]\d+)?) (ms|s)\))?$"));
@@ -242,6 +249,15 @@ pub struct Reader {
     collecting: Option<(usize, Section)>,
     /// Go tests waiting for the line of their package.
     go_pending: Vec<usize>,
+    /// The Go tests that run, with what each said: `go test -v` writes it
+    /// before the result.
+    go_said: HashMap<String, String>,
+    /// The one speaking.
+    go_test: Option<String>,
+    /// The Go packages that do not build, with what the compiler said.
+    go_broken: HashMap<String, String>,
+    /// The one it speaks of.
+    go_package: Option<String>,
     /// The last lines, in case no test is found.
     tail: Vec<String>,
 }
@@ -298,7 +314,9 @@ pub fn has_rythme_tests(path: &Path) -> bool {
 enum Section {
     Cargo,
     Pytest,
-    Go,
+    /// Whether everything goes with the failure until the next result: a
+    /// panic, or what an example printed, is not indented.
+    Go(bool),
     /// Whether the place of the failure was read: its message may have
     /// empty lines before it.
     Rythme(bool),
@@ -339,9 +357,11 @@ impl Reader {
         reader
     }
 
-    /// Whether `command` runs tests written in Rythme.
-    fn is_rythme(command: &str) -> bool {
-        RYTHME_COMMAND.is_match(command)
+    /// Whether what `command` writes on its two outputs is read together:
+    /// the mark of a test and why it failed, in Rythme, or the name of a
+    /// package and why it does not build, in Go.
+    fn mixes_outputs(command: &str) -> bool {
+        RYTHME_COMMAND.is_match(command) || GO_COMMAND.is_match(command)
     }
 
     /// The file whose tests come next, when a line says it.
@@ -378,10 +398,19 @@ impl Reader {
                         || line.starts_with("test result:")
                 }
                 Section::Pytest => PYTEST_HEADER.is_match(line) || line.starts_with("===="),
-                Section::Go => {
-                    !(line.starts_with(' ') || line.starts_with('\t'))
-                        || line.trim_start().starts_with("--- ")
-                        || line.trim_start().starts_with("=== ")
+                Section::Go(all) => {
+                    if line == "got:" || line.starts_with("panic: ") {
+                        self.collecting = Some((i, Section::Go(true)));
+                    }
+                    let start = line.trim_start();
+                    let more = all
+                        || line == "got:"
+                        || line.starts_with("panic: ")
+                        || line.starts_with([' ', '\t']);
+                    !more
+                        || start.starts_with("--- ")
+                        || start.starts_with("=== ")
+                        || GO_END.is_match(line)
                 }
                 // The frame of a failure ends with an empty line.
                 Section::Rythme(placed) => {
@@ -397,11 +426,7 @@ impl Reader {
             if ends {
                 self.collecting = None;
             } else {
-                let m = &mut self.results[i].message;
-                if m.len() < MOST_MESSAGE {
-                    m.push_str(line);
-                    m.push('\n');
-                }
+                keep(&mut self.results[i].message, line);
                 return;
             }
         }
@@ -447,22 +472,20 @@ impl Reader {
                 _ => Outcome::Skipped,
             };
             let key = (c[1].to_owned(), c[2].to_owned());
-            // pytest names a test that failed again in its summary.
-            if !self
+            // Named again when what comes after it fails (its teardown).
+            match self
                 .results
-                .iter()
-                .any(|r| r.suite == key.0 && r.name == key.1)
+                .iter_mut()
+                .find(|r| r.suite == key.0 && r.name == key.1)
             {
-                self.push(key.0, key.1, outcome, None);
+                Some(r) if outcome == Outcome::Failed => r.outcome = outcome,
+                Some(_) => {}
+                None => self.push(key.0, key.1, outcome, None),
             }
             return;
         }
         if let Some(c) = PYTEST_HEADER.captures(line) {
-            let name = c[1].replace('.', "::");
-            if let Some(i) = self.results.iter().rposition(|r| {
-                r.outcome == Outcome::Failed
-                    && (r.name == name || r.name.ends_with(&format!("::{name}")))
-            }) {
+            if let Some(i) = self.failed_pytest(&c[1]) {
                 self.collecting = Some((i, Section::Pytest));
             }
             return;
@@ -481,6 +504,53 @@ impl Reader {
             }
             return;
         }
+        self.go_line(line);
+    }
+
+    /// The test of a header of pytest over a failure: `test_a`,
+    /// `TestCart.test_a`, `test_a[1.5]`, and `test_a (i=1)` or `test_a [why]`
+    /// for one of its subtests, whose test may be said to pass.
+    fn failed_pytest(&mut self, header: &str) -> Option<usize> {
+        // A file that does not even load: none of its tests ran, and pytest
+        // then runs no other.
+        if let Some(file) = header.strip_prefix("ERROR collecting ") {
+            self.results.push(TestResult {
+                suite: file.to_owned(),
+                name: file.to_owned(),
+                outcome: Outcome::Failed,
+                ms: None,
+                message: String::new(),
+            });
+            return Some(self.results.len() - 1);
+        }
+        let find = |results: &[TestResult], header: &str, failed: bool| {
+            let (test, case) = header.split_at(header.find('[').unwrap_or(header.len()));
+            let name = format!("{}{case}", test.replace('.', "::"));
+            results.iter().rposition(|r| {
+                (!failed || r.outcome == Outcome::Failed)
+                    && (r.name == name || r.name.ends_with(&format!("::{name}")))
+            })
+        };
+        if let Some(i) = find(&self.results, header, true) {
+            return Some(i);
+        }
+        let end = [" (", " ["].iter().filter_map(|open| header.find(open));
+        let i = find(&self.results, &header[..end.min()?], false)?;
+        self.results[i].outcome = Outcome::Failed;
+        Some(i)
+    }
+
+    /// A line of `go test`: what a test says, with `-v`, comes before its
+    /// result; the name of the package, after those of all its tests.
+    fn go_line(&mut self, line: &str) {
+        if let Some(c) = GO_TEST.captures(line) {
+            self.go_package = None;
+            self.go_test = (&c[1] != "PAUSE").then(|| c[2].to_owned());
+            if let Some(name) = &self.go_test {
+                self.go_said.entry(name.clone()).or_default();
+            }
+            return;
+        }
         if let Some(c) = GO_RESULT.captures(line) {
             let outcome = match &c[1] {
                 "PASS" => Outcome::Passed,
@@ -491,24 +561,65 @@ impl Reader {
                 .parse::<f64>()
                 .ok()
                 .map(|s| (s * 1000.0).round() as u64);
-            self.push(String::new(), c[2].to_owned(), outcome, ms);
-            let i = self.results.len() - 1;
-            self.go_pending.push(i);
+            let said = self.go_said.remove(&c[2]).unwrap_or_default();
+            self.go_test = None;
+            self.go_result(c[2].to_owned(), outcome, ms, said);
             if outcome == Outcome::Failed {
-                self.collecting = Some((i, Section::Go));
+                self.collecting = Some((self.results.len() - 1, Section::Go(false)));
             }
             return;
         }
-        if !self.go_pending.is_empty()
-            && (line.starts_with("ok ")
-                || line.starts_with("ok\t")
-                || line.starts_with("FAIL\t")
-                || line.starts_with("FAIL "))
+        if let Some(c) = GO_BROKEN.captures(line) {
+            self.go_package = None;
+            self.go_broken.entry(c[1].to_owned()).or_default();
+            self.push(c[1].to_owned(), c[1].to_owned(), Outcome::Failed, None);
+            return;
+        }
+        if let Some(c) = GO_BUILDS.captures(line) {
+            self.go_package = Some(c[1].to_owned());
+            return;
+        }
+        if let Some(package) = &self.go_package
+            && GO_ERROR.is_match(line)
+        {
+            keep(self.go_broken.entry(package.clone()).or_default(), line);
+            return;
+        }
+        if (line.starts_with("ok ")
+            || line.starts_with("ok\t")
+            || line.starts_with("FAIL\t")
+            || line.starts_with("FAIL "))
             && let Some(c) = GO_PACKAGE.captures(line)
         {
+            // A test that ended the whole program (a time limit, an exit)
+            // has no result: it is the last one that spoke. Else what is
+            // around the tests failed, and the package says it.
+            let failed = |i: &usize| self.results[*i].outcome == Outcome::Failed;
+            if line.starts_with("FAIL") && !self.go_pending.iter().any(failed) {
+                let name = self.go_test.take().unwrap_or_else(|| c[1].to_owned());
+                let said = self.go_said.remove(&name).unwrap_or_default();
+                self.go_result(name, Outcome::Failed, None, said);
+            }
+            self.go_said.clear();
+            self.go_test = None;
             for i in self.go_pending.drain(..) {
                 self.results[i].suite = c[1].to_owned();
             }
+            return;
+        }
+        if let Some(said) = self.go_test.as_ref().and_then(|t| self.go_said.get_mut(t)) {
+            keep(said, line);
+        }
+    }
+
+    /// The result of a Go test, whose package is said later.
+    fn go_result(&mut self, name: String, outcome: Outcome, ms: Option<u64>, said: String) {
+        self.push(String::new(), name, outcome, ms);
+        self.go_pending.push(self.results.len() - 1);
+        if outcome == Outcome::Failed
+            && let Some(r) = self.results.last_mut()
+        {
+            r.message = said;
         }
     }
 
@@ -570,6 +681,11 @@ impl Reader {
     /// The tests found, and the end of the output if there were none.
     pub fn finish(mut self) -> (Vec<TestResult>, String) {
         for r in &mut self.results {
+            if let Some(said) = self.go_broken.remove(&r.suite)
+                && r.name == r.suite
+            {
+                r.message = said;
+            }
             let trimmed = r.message.trim_end().len();
             r.message.truncate(trimmed);
         }
@@ -584,6 +700,40 @@ impl Reader {
     /// How many tests ended this way so far.
     pub fn count(&self, outcome: Outcome) -> usize {
         self.results.iter().filter(|r| r.outcome == outcome).count()
+    }
+}
+
+/// Adds a line to what a test said, which has a limit.
+fn keep(said: &mut String, line: &str) {
+    if said.len() < MOST_MESSAGE {
+        said.push_str(line);
+        said.push('\n');
+    }
+}
+
+/// Go writes the file of a failure without its folder: it is given back,
+/// from the root of the project, so that a click or the agent finds it.
+fn place_in_go(results: &mut [TestResult], root: &Path) {
+    let has = |r: &TestResult| r.outcome == Outcome::Failed && GO_PLACE.is_match(&r.message);
+    if !results.iter().any(has) {
+        return;
+    }
+    let never = AtomicBool::new(false);
+    let (files, _) = vyron_filesystem::project::list_files(root, &Exclude::default(), &never);
+    let modules = crate::go::modules(root, &files);
+    for r in results.iter_mut().filter(|r| has(r)) {
+        let Some(folder) = crate::go::folder_of(&r.suite, &modules) else {
+            continue;
+        };
+        let whole = GO_PLACE.replace_all(&r.message, |c: &regex::Captures| {
+            let file = folder.join(&c[2]);
+            if !root.join(&file).is_file() {
+                return c[0].to_owned();
+            }
+            let file = file.to_string_lossy().replace('\\', "/");
+            format!("{}{file}{}", &c[1], &c[3])
+        });
+        r.message = whole.into_owned();
     }
 }
 
@@ -719,9 +869,10 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
         shell.env("PATH", path);
     }
     // Rythme writes the marks of the tests on one output and why they
-    // failed on the other: only one pipe for both keeps their order.
+    // failed on the other, and Go does the like: only one pipe for both
+    // keeps their order.
     let mut both = None;
-    if Reader::is_rythme(command)
+    if Reader::mixes_outputs(command)
         && let Ok((read, write)) = std::io::pipe()
         && let Ok(again) = write.try_clone()
     {
@@ -831,6 +982,7 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
     };
     done.took_ms = start.elapsed().as_millis() as u64;
     let (mut results, tail) = reader.finish();
+    place_in_go(&mut results, root);
     if let Ok(text) = std::fs::read_to_string(&json) {
         results.extend(read_js(&text, root));
         let _ = std::fs::remove_file(&json);
@@ -1170,6 +1322,196 @@ mod tests {
         assert_eq!(out[3].suite, "example.com/calc");
         assert_eq!(out[4].suite, "example.com/calc/other");
         assert_eq!(out[4].outcome, Outcome::Skipped);
+    }
+
+    /// What Go 1.27 writes with `-v`, on both outputs.
+    #[test]
+    fn reads_why_go_tests_fail() {
+        let out = read(
+            "# example.com/shop/broken [example.com/shop/broken.test]\n\
+             broken/b.go:3:23: cannot use \"a\" (untyped string constant) as int value\n\
+             === RUN   TestFine\n\
+             --- PASS: TestFine (0.00s)\n\
+             === RUN   TestBoom\n\
+             --- FAIL: TestBoom (0.00s)\n\
+             panic: assignment to entry in nil map [recovered, repanicked]\n\
+             \n\
+             goroutine 21 [running]:\n\
+             example.com/shop/boom.TestBoom(0xc000082e00?)\n\
+             \t/home/nora/shop/boom/b_test.go:6 +0x28\n\
+             FAIL\texample.com/shop/boom\t0.005s\n\
+             FAIL\texample.com/shop/broken [build failed]\n\
+             === RUN   TestTotal\n\
+             printed by the program\n\
+             \x20   cart_test.go:8: Total(2) = 4, want 5\n\
+             \x20       second line\n\
+             --- FAIL: TestTotal (0.00s)\n\
+             === RUN   TestPar\n\
+             === RUN   TestPar/a\n\
+             === PAUSE TestPar/a\n\
+             === RUN   TestPar/b\n\
+             === PAUSE TestPar/b\n\
+             === CONT  TestPar/a\n\
+             \x20   cart_test.go:20: a bad\n\
+             === CONT  TestPar/b\n\
+             \x20   cart_test.go:21: log b\n\
+             --- FAIL: TestPar (0.00s)\n\
+             \x20   --- FAIL: TestPar/a (0.00s)\n\
+             \x20   --- PASS: TestPar/b (0.00s)\n\
+             === RUN   ExampleTotal\n\
+             --- FAIL: ExampleTotal (0.00s)\n\
+             got:\n\
+             4\n\
+             want:\n\
+             5\n\
+             FAIL\n\
+             FAIL\texample.com/shop/cart\t0.002s\n\
+             ?   \texample.com/shop/empty\t[no test files]\n\
+             === RUN   TestLong\n\
+             panic: test timed out after 1s\n\
+             \trunning tests:\n\
+             \t\tTestLong (1s)\n\
+             FAIL\texample.com/shop/long\t1.006s\n\
+             === RUN   TestQuick\n\
+             --- PASS: TestQuick (0.00s)\n\
+             PASS\n\
+             exit status 3\n\
+             FAIL\texample.com/shop/main\t0.002s\n\
+             FAIL\n",
+        );
+        let of = |name: &str| {
+            let r = out.iter().find(|r| r.name == name).unwrap();
+            (r.suite.as_str(), r.outcome, r.message.as_str())
+        };
+        let boom = of("TestBoom");
+        assert_eq!(boom.0, "example.com/shop/boom");
+        assert!(boom.2.starts_with("panic: assignment"), "{}", boom.2);
+        assert!(boom.2.ends_with("b_test.go:6 +0x28"), "{}", boom.2);
+        // One that does not build is not silent because the others pass.
+        let broken = "example.com/shop/broken";
+        assert_eq!(
+            of(broken),
+            (
+                broken,
+                Outcome::Failed,
+                "broken/b.go:3:23: cannot use \"a\" (untyped string constant) as int value"
+            )
+        );
+        let cart = "example.com/shop/cart";
+        assert_eq!(
+            of("TestTotal"),
+            (
+                cart,
+                Outcome::Failed,
+                "printed by the program\n    cart_test.go:8: Total(2) = 4, want 5\n        second line"
+            )
+        );
+        assert_eq!(
+            of("TestPar/a"),
+            (cart, Outcome::Failed, "    cart_test.go:20: a bad")
+        );
+        assert_eq!(of("TestPar/b"), (cart, Outcome::Passed, ""));
+        assert_eq!(
+            of("ExampleTotal"),
+            (cart, Outcome::Failed, "got:\n4\nwant:\n5")
+        );
+        // No result was written for this one, nor for what follows the tests.
+        let long = of("TestLong");
+        assert_eq!((long.0, long.1), ("example.com/shop/long", Outcome::Failed));
+        assert!(long.2.starts_with("panic: test timed out"), "{}", long.2);
+        let main = "example.com/shop/main";
+        assert_eq!(of(main), (main, Outcome::Failed, ""));
+        assert_eq!(out.len(), 11, "{out:?}");
+    }
+
+    #[test]
+    fn a_go_failure_has_its_place_in_the_project() {
+        let dir = std::env::temp_dir().join(format!("vyron-radar-go-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("server/cart")).unwrap();
+        std::fs::write(dir.join("server/go.mod"), "module example.com/shop\n").unwrap();
+        std::fs::write(dir.join("server/cart/cart_test.go"), "package cart\n").unwrap();
+        let mut results = vec![result("TestTotal", Outcome::Failed)];
+        results[0].suite = "example.com/shop/cart".into();
+        results[0].message = "    cart_test.go:8: no\n    other.go:2: x".into();
+        place_in_go(&mut results, &dir);
+        assert_eq!(
+            results[0].message,
+            "    server/cart/cart_test.go:8: no\n    other.go:2: x"
+        );
+        assert_eq!(
+            places(&results[0].message, &dir),
+            [(Path::new("server/cart/cart_test.go").to_path_buf(), 8)]
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// What pytest 9 writes for names with spaces, subtests and a teardown.
+    #[test]
+    fn reads_every_test_of_pytest() {
+        let out = read(
+            "tests/test_cart.py::test_param[a b] FAILED              [ 40%]\n\
+             tests/test_cart.py::test_param[1.5] FAILED              [ 60%]\n\
+             tests/test_cart.py::CartCase::test_sub \n\
+             tests/test_cart.py::CartCase::test_sub PASSED           [ 80%]\n\
+             tests/test_cart.py::test_end PASSED                     [100%]\n\
+             tests/test_cart.py::test_end ERROR                      [100%]\n\
+             \n\
+             ==================================== ERRORS ====================================\n\
+             ________________________ ERROR at teardown of test_end _________________________\n\
+             E       OSError: gone\n\
+             ____________________ ERROR collecting tests/test_broken.py _____________________\n\
+             E   ModuleNotFoundError: No module named 'nothing_here'\n\
+             =================================== FAILURES ===================================\n\
+             _______________________________ test_param[a b] ________________________________\n\
+             E       AssertionError: assert 'a b' == 'c'\n\
+             _______________________________ test_param[1.5] ________________________________\n\
+             E       AssertionError: assert 1.5 == 'c'\n\
+             ___________________________ CartCase.test_sub (i=1) ____________________________\n\
+             E               AssertionError: 1 != 0\n\
+             ============================== slowest durations ===============================\n\
+             0.25s call     tests/test_cart.py::test_param[a b]\n\
+             =========================== short test summary info ============================\n\
+             FAILED tests/test_cart.py::test_param[a b] - AssertionError: assert 'a b' ==...\n\
+             SUBFAILED(i=1) tests/test_cart.py::CartCase::test_sub - AssertionError: 1 != 0\n",
+        );
+        let found: Vec<(&str, Outcome, &str)> = out
+            .iter()
+            .map(|r| {
+                (
+                    r.name.as_str(),
+                    r.outcome,
+                    r.message.trim_start_matches("E ").trim(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (
+                    "test_param[a b]",
+                    Outcome::Failed,
+                    "AssertionError: assert 'a b' == 'c'"
+                ),
+                (
+                    "test_param[1.5]",
+                    Outcome::Failed,
+                    "AssertionError: assert 1.5 == 'c'"
+                ),
+                (
+                    "CartCase::test_sub",
+                    Outcome::Failed,
+                    "AssertionError: 1 != 0"
+                ),
+                ("test_end", Outcome::Failed, "OSError: gone"),
+                (
+                    "tests/test_broken.py",
+                    Outcome::Failed,
+                    "ModuleNotFoundError: No module named 'nothing_here'"
+                ),
+            ]
+        );
+        assert_eq!(out[0].ms, Some(250));
     }
 
     #[test]

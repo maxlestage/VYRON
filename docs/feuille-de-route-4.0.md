@@ -199,7 +199,7 @@ Des écarts avec votre liste. Workflow Studio, votre deuxième point, vient pres
 - [ ] **P3-10 · Test Center : le bon test, tout de suite.** *Ce qui change* : lancer un seul test depuis sa ligne, ou seulement ceux qui ont échoué ; lire les rapports standard de n'importe quel outil. *Déjà là* : Test Radar, avec son historique. *Fait quand* : le parcours passe pour chaque outil déjà connu. *Taille* : moyenne.
 - [ ] **P3-11 · Ce que les tests essaient vraiment.** *Ce qui change* : une couleur en marge montre les lignes essayées, aussi dans « Comprendre ce changement » ; les tests de bout en bout gardent leurs captures d'écran. *Déjà là* : la liste des tests d'un fichier. *Fait quand* : sur un projet d'essai, une ligne jamais essayée est signalée. *Taille* : moyenne.
 - [ ] **P3-12 · Build Center.** *Ce qui change* : un écran pour tous les langages : erreurs cliquables, durée, comparaison avec la construction d'avant. *Déjà là* : Build Flow, pour Rust, dernière construction seulement. *Fait quand* : une erreur mène à sa ligne dans trois langages au moins, et l'historique survit à un redémarrage. *Taille* : moyenne.
-- [ ] **P3-13 · Déboguer aussi JavaScript, TypeScript et Go.** *Ce qui change* : F5 marche pour eux ; un point d'arrêt peut avoir une condition ; on se branche sur un programme déjà lancé. *Déjà là* : Rust, C, C++, Python et Rythme. *Fait quand* : les vrais débogueurs passent dans la CI. *Taille* : moyenne.
+- [ ] **P3-13 · Déboguer aussi JavaScript, TypeScript et Go.** *Ce qui change* : F5 marche pour eux ; un point d'arrêt peut avoir une condition ; on se branche sur un programme déjà lancé. *Déjà là* : Rust, C, C++, Python et Rythme ; Go depuis le 24/12/2026, à votre demande : F5 lance un programme ou les tests de son paquet avec Delve, et la CI l'essaie avec le vrai Delve. *Reste* : JavaScript, TypeScript, les conditions, se brancher sur un programme déjà lancé. *Fait quand* : les vrais débogueurs passent dans la CI. *Taille* : moyenne.
 
 ### Mesurer, garder, montrer
 
@@ -214,7 +214,7 @@ Des écarts avec votre liste. Workflow Studio, votre deuxième point, vient pres
 
 ## Phases 4 à 9
 
-Vos points et vos critères, tels quels ; P4-09, P8-03 et P9-02 y ajoutent ce que votre document demande ailleurs. Chaque phase sera découpée comme les précédentes quand son tour viendra, d'après le code de ce jour-là.
+Vos points et vos critères, tels quels ; P4-09, P8-03 et P9-02 y ajoutent ce que votre document demande ailleurs, et P4-10 ce que permet votre choix de Go. Chaque phase sera découpée comme les précédentes quand son tour viendra, d'après le code de ce jour-là.
 
 ### Phase 4 : l'écosystème d'extensions
 
@@ -231,6 +231,7 @@ Vos points et vos critères, tels quels ; P4-09, P8-03 et P9-02 y ajoutent ce qu
 | P4-07 | Gestion des incompatibilités | Fait pour l'API 1.0 |
 | P4-08 | Documentation pour développeurs tiers | Un guide ; pas de tutoriel complet |
 | P4-09 | Dépendances vérifiées entre extensions, et vos trois catégories (UI, Engine, Platform) ; demandées dans votre partie 6.6 | Rien |
+| P4-10 | Écrire une extension en Go | Rust seulement. Mesuré le 24/12/2026 : un module construit par Go 1.27.5 pour WebAssembly (`GOOS=wasip1`, 1,9 Mo) est refusé tel quel par le bac à sable. Il demande dix fonctions du système (horloge, hasard, sortie…) que VYRON ne donne pas, et veut être initialisé avant sa première commande |
 
 ### Phase 5 : la collaboration
 
@@ -258,13 +259,13 @@ Quand cette phase sera découpée, vos sept essais y auront chacun leur point : 
 
 | Code | Point | Déjà là |
 |---|---|---|
-| P6-01 | Serveur Rust auto-hébergeable | Des services qui ne dépendent pas de l'interface |
+| P6-01 | Serveur auto-hébergeable, en Rust ou en Go : à choisir avec le premier usage réel | Des services qui ne dépendent pas de l'interface |
 | P6-02 | API REST | Les contrats de la phase 1 |
 | P6-03 | WebSocket (événements en direct) | Rien |
 | P6-04 | Authentification | Rien |
 | P6-05 | Gestion des équipes | Rien |
 | P6-06 | Gestion des sessions | Rien ; la suite du travail à distance (P1-12) trouvera sa place ici |
-| P6-07 | Workers (exécuteurs distants) | Le moteur de la phase 3 |
+| P6-07 | Workers (exécuteurs distants), en Rust ou en Go comme le serveur | Le moteur de la phase 3 |
 | P6-08 | Stockage des artefacts | Celui de P3-16 |
 | P6-09 | Administration | Rien |
 
@@ -428,7 +429,7 @@ Répondez quand vous voulez, par le numéro. **« 3 oui » veut dire : je prends
 - Conseillé : que chacun héberge le sien d'abord.
 - À trancher avant : la phase 6.
 
-**13. Sur téléphone, une page web avant de vraies applications ?** Les applications demandent un peu de Swift et de Kotlin, malgré la règle « tout en Rust ».
+**13. Sur téléphone, une page web avant de vraies applications ?** Les applications demandent un peu de Swift et de Kotlin, alors que l'application est en Rust.
 - Conseillé : oui.
 - À trancher avant : la phase 7.
 
@@ -487,3 +488,4 @@ Répondez quand vous voulez, par le numéro. **« 3 oui » veut dire : je prends
 | 24/12/2026 | Petits défauts notés pendant la phase 0 | Un débogueur bloqué, et le programme qu'il lançait, restaient ouverts après VYRON. Un fichier privé lu par une commande de l'agent n'était pas retenu comme tel. Un dossier non approuvé affichait « Pas de dépôt Git ». Les tailles étaient écrites « 2.2 KB » en français. À 700 points de large, les deux côtés de la barre d'état se chevauchaient. Échap ne fermait pas les réglages. | En se fermant, VYRON arrête ce qu'il a lancé, en une seconde ou deux. Un fichier privé qu'une commande nomme ou montre est retenu, et l'accord est demandé avant qu'il parte. La barre dit « Git attend votre accord », écrit « 2,2 Ko » et cède de la place dans l'ordre. Échap ferme les réglages. Quinze défauts sur seize, chacun avec son essai ; trois autres trouvés à la relecture, corrigés. Laissé de côté : un avertissement réglé reste ses huit secondes. | « Petits défauts : fermeture, fichiers privés, barre d'état » |
 | 24/12/2026 | P0-06, P0-12 | P0-06 attendait un message jamais vu sous macOS. Deux crates attendaient encore sous Windows et macOS : l'interface et le programme lui-même. | Le message s'affiche sous macOS : P0-06 est fait. Le programme passe sur les deux systèmes et rejoint les essais obligatoires. À l'interface, il restait 2 échecs sur 481 essais sous Windows et 2 sur 499 sous macOS, tous dans les essais eux-mêmes (raccourcis du Mac, attente trop courte) ; ils sont corrigés. Elle rejoindra les autres après un passage sans échec. | « Le programme est essayé aussi sous Windows et macOS » |
 | 24/12/2026 | P0-19, P0-12 | Sous Windows, un projet ouvert par une partie de ses dossiers était refusé par Git quand son chemin venait du disque sous sa forme longue (`\\?\C:\…`). Sept essais de l'interface sur 863 échouaient, dont cinq pour cette raison. | Le chemin est donné à Git sous la forme qu'il lit, avec un essai. Les deux autres essais comparaient des fins de ligne de Linux et un dossier écrit de deux façons. À confirmer sous Windows. | « Une copie partielle s'ouvre aussi depuis la forme longue d'un chemin Windows » |
+| 24/12/2026 | Python et Go, langages de la plateforme (votre demande) ; P3-13 | Rust était le seul langage permis pour la plateforme, alors que des scripts étaient déjà en Python, sans contrôle. Dans l'éditeur, F5 refusait Go ; un projet Python n'avait pas de tâches ; ni Python ni Go ne proposaient de lancer un test au bout de sa ligne ; Pyright ne voyait pas ce qui est installé dans le projet ; Test Radar taisait un paquet Go qui ne compile pas et des échecs de pytest. | La règle dit où va chaque langage (`docs/architecture/vision-plateforme.md`), et la CI essaie les scripts Python. F5 débogue Go avec Delve, et tous ces manques sont comblés, avec un essai pour chacun. Reste à essayer sous Windows et macOS. | « Python et Go, langages de la plateforme » |

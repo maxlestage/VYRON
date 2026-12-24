@@ -1,10 +1,10 @@
 //! The debugger: breakpoints in the margin of the editor, a session with
 //! the debugger of the language (lldb-dap or GDB for Rust, C and C++,
-//! debugpy for Python, `rythme dap`), the line where the program stopped lit in the
+//! debugpy for Python, `rythme dap`, Delve for Go), the line where the program stopped lit in the
 //! editor, and a panel with the call stack, the variables and a console
 //! where expressions are evaluated.
 //!
-//! F5 builds what must be built (Cargo, the C compiler), starts the
+//! F5 builds what must be built (Cargo, the C compiler, Go), starts the
 //! program and stops at the breakpoints; F10, F11 and Shift+F11 go a step
 //! further, F5 again lets the program go on, Shift+F5 stops it.
 //!
@@ -30,6 +30,12 @@ pub use vyron_editor_view::debug::{Breakpoints, Mark, Moved, moved_lines};
 use vyron_panel::task::{Ended, Task as Work};
 pub use vyron_panels::debug::*;
 pub(crate) use vyron_panels::debug_launch::{Launch, Launches};
+
+/// VYRON closes: what was built for the last program debugged goes with it.
+/// Waits at most `most` for that program to stop.
+pub fn finish(most: Duration) {
+    vyron_dap::folder::finish(most);
+}
 
 /// The scope to open after `reference`, which has no variable: the next one
 /// that costs little to read, if those before it have none either.
@@ -166,7 +172,7 @@ impl Workbench {
         self.running.debug.location = None;
         self.keep_debug_arguments();
         let mut run = Run::new(file);
-        let launch = self.launch_of(&self.debug_program(&run.file));
+        let launch = self.launch_to_start(&run.file);
         match arguments::split(&launch.arguments) {
             Ok(args) => run.args = args,
             Err(arguments::Unclosed(quote)) => {
@@ -178,6 +184,29 @@ impl Workbench {
         run.every_error = launch.every_error;
         self.save_all();
         self.running.debug.run = Some(run);
+    }
+
+    /// What was asked for the program of a file that is about to start: what
+    /// the panel shows. The name of that program depends on what is around
+    /// the file, and in Go on what it says: when it changed since the panel
+    /// looked, what was asked follows it.
+    fn launch_to_start(&mut self, file: &Path) -> Launch {
+        let program = self.debug_program(file);
+        let top = self.debug_top().map(Path::to_path_buf);
+        let debug = &mut self.running.debug;
+        if let Some((of, shown)) = &debug.target
+            && of == file
+            && *shown != program
+        {
+            // A folder is still the name of what its other files make.
+            let stays = shown != file;
+            let passed = debug.launches.pass(top.as_deref(), shown, &program, stays);
+            if let Err(e) = passed {
+                tracing::warn!("the arguments of a program could not be kept: {e}");
+            }
+        }
+        debug.target = Some((file.to_path_buf(), program.clone()));
+        self.launch_of(&program)
     }
 
     /// The program of a file, under which its arguments are kept.
@@ -357,6 +386,7 @@ impl Workbench {
                             launch: adapters::launch_arguments(adapter.kind, &file, &args, &cwd),
                             adapter,
                             cwd,
+                            built: None,
                         }),
                         None => adapters::prepare(
                             &file,
@@ -458,7 +488,7 @@ impl Workbench {
                     .adapter
                     .as_ref()
                     .map(|(_, _, within)| *within);
-                match Session::start(&plan.adapter.program, &plan.adapter.args, &plan.cwd, wake) {
+                match Session::start_for(&plan, wake) {
                     Ok(mut session) => {
                         if let Some(within) = within {
                             session.set_timeout(within);
@@ -531,10 +561,11 @@ impl Workbench {
         };
         for (path, lines) in files {
             let breakpoints: Vec<Value> = lines.iter().map(|l| json!({ "line": l + 1 })).collect();
+            let source = vyron_core::process::plain(&path);
             run.ask(
                 "setBreakpoints",
                 json!({
-                    "source": { "path": path, "name": path.file_name().map(|n| n.to_string_lossy().into_owned()) },
+                    "source": { "path": source, "name": path.file_name().map(|n| n.to_string_lossy().into_owned()) },
                     "breakpoints": breakpoints,
                 }),
                 Pending::Breakpoints(path),
@@ -658,9 +689,15 @@ impl Workbench {
                                 what,
                                 Pending::Launch | Pending::Initialize | Pending::Configured
                             ) {
-                                self.running
-                                    .debug
-                                    .say(Voice::Problem, format!("{command}: {e}"));
+                                // What it lacks, in the words of VYRON.
+                                let lacks = (self.running.debug.run.as_ref())
+                                    .and_then(Run::kind)
+                                    .and_then(|kind| adapters::refusal(kind, &e));
+                                let said = lacks.map_or_else(
+                                    || format!("{command}: {e}"),
+                                    |problem| problem_text(t, &problem),
+                                );
+                                self.running.debug.say(Voice::Problem, said);
                                 self.stop_debugging();
                                 return;
                             }
@@ -720,12 +757,17 @@ impl Workbench {
                     }
                 }
                 Incoming::Closed(why) => {
-                    if self.running.debug.run.is_some() {
-                        let why = why.lines().last().unwrap_or_default().to_owned();
-                        if !why.is_empty() {
-                            self.running
-                                .debug
-                                .say(Voice::Problem, fill(t.dbg_adapter_closed, &[&why]));
+                    if let Some(run) = &self.running.debug.run {
+                        // What it lacks, when that is why it left.
+                        let lacks = run.kind().and_then(|kind| adapters::refusal(kind, &why));
+                        let why = why.lines().last().unwrap_or_default();
+                        let said = match lacks {
+                            Some(problem) => problem_text(t, &problem),
+                            None if why.is_empty() => String::new(),
+                            None => fill(t.dbg_adapter_closed, &[&why]),
+                        };
+                        if !said.is_empty() {
+                            self.running.debug.say(Voice::Problem, said);
                         }
                         self.stop_debugging();
                     }
@@ -746,6 +788,9 @@ impl Workbench {
         match what {
             Pending::StackTrace(epoch) if run.epoch == *epoch => run.no_stack = true,
             Pending::Pause => run.pausing = None,
+            Pending::FaultOf(stop, asked) if run.stop == *stop => {
+                self.fault_answered(asked, None);
+            }
             Pending::Errors if run.every_error => {
                 self.running.debug.say(Voice::Problem, t.dbg_every_unknown);
             }
@@ -766,6 +811,35 @@ impl Workbench {
             self.running.debug.say(Voice::Problem, words);
         }
         self.running.debug.values_dirty = true;
+    }
+
+    /// Asks the debugger more about the error of the stop, in the first
+    /// frame of its call stack.
+    fn ask_about_fault(&mut self, question: &'static str) {
+        let Some(run) = self.running.debug.run.as_mut() else {
+            return;
+        };
+        let context = run.kind().map_or("repl", Kind::console_context);
+        let mut arguments = json!({ "expression": question, "context": context });
+        if let Some(frame) = run.frames.first() {
+            arguments["frameId"] = json!(frame.id);
+        }
+        let stop = run.stop;
+        run.ask("evaluate", arguments, Pending::FaultOf(stop, question));
+    }
+
+    /// The debugger answered a question about the error, or could not.
+    fn fault_answered(&mut self, question: &'static str, answer: Option<&str>) {
+        match faults::next_question(question, answer) {
+            faults::Learnt::Ask(next) => self.ask_about_fault(next),
+            faults::Learnt::Known(fault) => self.fault_known(fault),
+            faults::Learnt::Nothing => {
+                let run = self.running.debug.run.as_ref();
+                if let Some(fault) = run.and_then(|r| r.fault.clone()) {
+                    self.fault_known(fault);
+                }
+            }
+        }
     }
 
     fn debug_answer(&mut self, what: Pending, body: Value) {
@@ -970,6 +1044,12 @@ impl Workbench {
                     self.fault_known(fault);
                 }
             }
+            Pending::FaultOf(stop, question) => {
+                let run = self.running.debug.run.as_ref();
+                if run.is_some_and(|r| r.stop == stop) {
+                    self.fault_answered(question, body["result"].as_str());
+                }
+            }
             Pending::Evaluate => {
                 let result = body["result"].as_str().unwrap_or_default().to_owned();
                 self.running.debug.say(Voice::Value, result);
@@ -989,10 +1069,14 @@ impl Workbench {
         let known = on_top.as_ref().and_then(|(_, fault)| fault.clone());
         let known = known.filter(|_| run.fault.is_none());
         let faulty = run.fault.is_some() || known.is_some();
+        // A program of Go that is paused is most often in Go itself, which
+        // waits: the sources of Go are there, and say nothing.
+        let paused = run.kind() == Some(Kind::Delve)
+            && matches!(&run.phase, Phase::Stopped(_, why) if why == "pause");
         let has_file = |f: &StackFrame| f.path.as_ref().is_some_and(|p| p.is_file());
         // An error often comes from a library: where the person called it
         // says more.
-        let own = faulty.then(|| {
+        let own = (faulty || paused).then(|| {
             let root = top.filter(|top| run.file.starts_with(top));
             let root = root.as_deref().or(run.file.parent())?;
             own_frame(&frames, root)
@@ -1012,8 +1096,12 @@ impl Workbench {
                 Pending::Fault(stop),
             );
         }
+        let question = run.fault_question.take();
         if let Some(fault) = known {
             self.fault_known(fault);
+        }
+        if let Some(question) = question {
+            self.ask_about_fault(question);
         }
         self.choose_frame(first);
     }
@@ -1058,6 +1146,7 @@ impl Workbench {
                 // Without its thread (all stopped): the last one known.
                 let thread = body["threadId"]
                     .as_i64()
+                    .or(kind.first_thread())
                     .or_else(|| run.threads.first().copied())
                     .unwrap_or(1);
                 run.thread_seen(thread);
@@ -1080,7 +1169,13 @@ impl Workbench {
                     json!({ "threadId": thread, "startFrame": 0, "levels": 64 }),
                     Pending::StackTrace(epoch),
                 );
-                if let Some(fault) = faults::of_stop(kind, &body) {
+                if let (Some(fault), Some(question)) =
+                    (faults::of_stop(kind, &body), faults::question(kind, &body))
+                {
+                    // Said once it is known whole.
+                    run.fault = Some(fault);
+                    run.fault_question = Some(question);
+                } else if let Some(fault) = faults::of_stop(kind, &body) {
                     // Without a word on the error: more is asked.
                     if fault.said.is_empty()
                         && run.capabilities["supportsExceptionInfoRequest"] == true
@@ -1112,6 +1207,9 @@ impl Workbench {
                     "stderr" => Voice::Err,
                     "important" => Voice::Problem,
                     "telemetry" => return,
+                    // Delve says it whatever starts it: its commands are
+                    // those of a terminal.
+                    _ if text.starts_with("Type 'dlv help'") => return,
                     _ => Voice::Info,
                 };
                 self.running.debug.output(kind, text);

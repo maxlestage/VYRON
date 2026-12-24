@@ -4,9 +4,10 @@
 
 mod closing;
 mod folder;
+mod go;
 mod shell;
 
-pub use closing::{Tie, descendants, finish, let_go, start};
+pub use closing::{Tie, descendants, finish, let_go, let_go_then, start};
 pub use folder::{is_reserved, plain, unmarked, unmarked_text};
 pub use shell::{shell, shell_starts_in};
 
@@ -67,14 +68,29 @@ pub fn which(program: &str) -> Option<PathBuf> {
     first_in(folders, program, &endings)
 }
 
+/// Where a program that `go install` brings is: first where that command
+/// puts it, then as [`which`]. The command that VYRON proposes to have a
+/// newer one is then of use when an older one comes first in `PATH`.
+pub fn which_of_go(program: &str) -> Option<PathBuf> {
+    let home = home();
+    let mut folders = go::tools(home.as_deref());
+    folders.extend(home.map(|home| home.join("go/bin")));
+    first_in(folders, program, &endings()).or_else(|| which(program))
+}
+
+/// The folder of the person.
+fn home() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+}
+
 /// Folders where programs are often installed but that a window opened
 /// from the desktop does not always have in its `PATH`, those of the
 /// managers of versions included.
 pub fn usual_folders() -> Vec<PathBuf> {
     let mut folders = Vec::new();
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from);
+    let home = home();
     if let Some(home) = &home {
         for sub in [
             ".cargo/bin",
@@ -85,8 +101,14 @@ pub fn usual_folders() -> Vec<PathBuf> {
             ".bun/bin",
             ".deno/bin",
         ] {
+            // Where the person has Go put them comes before its usual place.
+            if sub == "go/bin" {
+                folders.extend(go::tools(Some(home)));
+            }
             folders.push(home.join(sub));
         }
+    } else {
+        folders.extend(go::tools(None));
     }
     // Where the installer of Rythme puts it: the `PATH` it changes is only
     // that of the programs started later.
@@ -144,12 +166,25 @@ pub fn no_window(command: &mut Command) -> &mut Command {
 
 /// Stops a program and every program it started.
 pub fn kill_tree(child: &mut std::process::Child) {
-    let pid = child.id().to_string();
+    kill_group(child.id());
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Stops a program, and the group of processes it leads, if it leads one; on
+/// Windows, it and what it started. Only for one that is known to run: once
+/// it is gone, its number may be that of another.
+pub fn kill_group(pid: u32) {
+    // Not programs: `-0` is the group of VYRON, and `-1` everything.
+    if pid <= 1 {
+        return;
+    }
+    let pid = pid.to_string();
     if cfg!(unix) {
         // It leads a process group of its own: the whole group goes.
         let _ = Command::new("kill")
             // The POSIX form: `kill -KILL -<pid>` of procps does nothing.
-            .args(["-s", "KILL", "--", &format!("-{pid}")])
+            .args(["-s", "KILL", "--", &format!("-{pid}"), &pid])
             .stderr(Stdio::null())
             .status();
     } else if cfg!(windows) {
@@ -159,8 +194,6 @@ pub fn kill_tree(child: &mut std::process::Child) {
             .stderr(Stdio::null())
             .status();
     }
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 #[cfg(test)]
@@ -198,6 +231,48 @@ mod tests {
         assert_eq!(which("cmd.exe").as_deref(), Some(cmd.as_path()));
         assert_eq!(find("no-such-program-of-nora-petit"), None);
         assert_eq!(which("no-such-program-of-nora-petit"), None);
+    }
+
+    /// The folders are those of a program that has other ones: this test
+    /// itself, started again.
+    #[test]
+    fn a_tool_of_go_is_first_looked_for_where_go_puts_it() {
+        const ASKED: &str = "VYRON_TEST_TOOL_OF_GO";
+        if std::env::var_os(ASKED).is_some() {
+            let shown = |found: Option<PathBuf>| found.unwrap_or_default().display().to_string();
+            println!("<{}>", shown(which_of_go("nora-dlv")));
+            return;
+        }
+        // Windows writes a path in several ways.
+        let plainly = |text: &str| text.to_lowercase().replace('\\', "/");
+        let top = std::env::temp_dir().join(format!("vyron-of-go-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        let put = |folder: &str| {
+            let program = format!("nora-dlv{}", std::env::consts::EXE_SUFFIX);
+            let place = top.join(folder).join(program);
+            std::fs::create_dir_all(place.parent().unwrap()).unwrap();
+            std::fs::write(&place, "").unwrap();
+            plainly(&format!("<{}>", place.display()))
+        };
+        let found = |place: &str| {
+            let said = Command::new(std::env::current_exe().unwrap())
+                .args(["a_tool_of_go_is_first_looked_for", "--nocapture"])
+                .env(ASKED, "1")
+                .env("PATH", top.join("system"))
+                .env("HOME", &top)
+                .env("GOENV", "off")
+                .env("GOBIN", "")
+                .env("GOPATH", top.join("path"))
+                .output()
+                .unwrap();
+            let said = plainly(&String::from_utf8_lossy(&said.stdout));
+            assert!(said.contains(place), "{place} in {said}");
+        };
+        // That of the system, older, is found until Go installs another.
+        found(&put("system"));
+        found(&put("go/bin"));
+        found(&put("path/bin"));
+        let _ = std::fs::remove_dir_all(&top);
     }
 
     /// Where VYRON starts a program: each file does it without a black

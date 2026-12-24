@@ -419,8 +419,11 @@ impl Workbench {
             Incoming::Request { id, method, params } => {
                 let answer = match method.as_str() {
                     "workspace/configuration" => {
-                        let n = params["items"].as_array().map_or(0, Vec::len);
-                        Some(Value::Array(vec![Value::Null; n]))
+                        let root = self.language.lsp.servers[s].root.clone();
+                        Some(proto::configuration(&params, || {
+                            let top = self.top_of(&root);
+                            vyron_core::python::of_project(&root, &top)
+                        }))
                     }
                     "client/registerCapability"
                     | "client/unregisterCapability"

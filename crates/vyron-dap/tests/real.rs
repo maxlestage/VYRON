@@ -172,8 +172,7 @@ fn a_rythme_program_stops_at_a_breakpoint_and_shows_its_variables() {
 /// Debugs `file` until its breakpoint, where `total` is 10, then to its end.
 fn stops_and_shows_total(plan: adapters::Plan, file: &Path, line: usize) {
     eprintln!("debugger: {:?}", plan.adapter);
-    let mut session =
-        Session::start(&plan.adapter.program, &plan.adapter.args, &plan.cwd, || {}).unwrap();
+    let mut session = Session::start_for(&plan, || {}).unwrap();
     let mut seen = Vec::new();
 
     let init = session.request(
@@ -290,6 +289,8 @@ fn ready(dir: &Path, file: &Path, adapter: Option<adapters::Adapter>) -> adapter
 /// window, up to the end of the configuration.
 struct Errors {
     session: Session,
+    /// What was built for it stays as long as it.
+    _plan: adapters::Plan,
     seen: Vec<Incoming>,
     kind: Kind,
     /// What the program and the debugger wrote.
@@ -300,8 +301,7 @@ impl Errors {
     fn start(plan: adapters::Plan, language: Language, every: bool) -> Errors {
         eprintln!("debugger: {:?}", plan.adapter);
         let kind = plan.adapter.kind;
-        let mut session =
-            Session::start(&plan.adapter.program, &plan.adapter.args, &plan.cwd, || {}).unwrap();
+        let mut session = Session::start_for(&plan, || {}).unwrap();
         let mut seen = Vec::new();
         let init = session.request("initialize", adapters::initialize_arguments(kind, "en"));
         let able = answer(&mut session, &mut seen, init);
@@ -324,6 +324,7 @@ impl Errors {
         configured(&mut session, &mut seen, kind, &able, &plan.launch, launch);
         Errors {
             session,
+            _plan: plan,
             seen,
             kind,
             wrote: String::new(),
@@ -349,6 +350,29 @@ impl Errors {
             );
             let number = answer(session, seen, number);
             fault = faults::of_signal(number["result"].as_str().unwrap()).unwrap();
+        }
+        let mut question = faults::question(self.kind, &stopped);
+        while let Some(asked) = question {
+            let about = session.request(
+                "evaluate",
+                json!({ "expression": asked, "frameId": frames[0]["id"],
+                    "context": self.kind.console_context() }),
+            );
+            let about = wait_for(
+                session,
+                seen,
+                |m| matches!(m, Incoming::Response { request_seq, .. } if *request_seq == about),
+            );
+            let about = match &about {
+                Incoming::Response { result: Ok(b), .. } => b["result"].as_str(),
+                _ => None,
+            };
+            question = None;
+            match faults::next_question(asked, about) {
+                faults::Learnt::Ask(next) => question = Some(next),
+                faults::Learnt::Known(known) => fault = known,
+                faults::Learnt::Nothing => {}
+            }
         }
         let line = frames
             .iter()
@@ -656,5 +680,255 @@ fn a_rythme_program_stops_on_its_error() {
     assert_eq!(line, 2);
     assert!(fault.said.contains("out of range"), "{fault:?}");
     assert!(run.wrote.contains("\"Nora Petit\""), "{}", run.wrote);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A folder with the files of a project of Go in it.
+fn go_project(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let (dir, _) = program(name, files[0].0, files[0].1);
+    for (file, text) in &files[1..] {
+        let file = dir.join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
+    dir
+}
+
+/// Every file under a folder.
+fn all_files(folder: &Path) -> Vec<PathBuf> {
+    let mut all = Vec::new();
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            all.extend(all_files(&path));
+        } else {
+            all.push(path);
+        }
+    }
+    all.sort();
+    all
+}
+
+const GO_MOD: &str = "module example.com/shop\n\ngo 1.26\n";
+
+/// The program is in two files, and the module is above it: a breakpoint in
+/// one, its variables, a step into the other. Nothing stays in the project,
+/// nor in the folder of VYRON.
+#[test]
+#[ignore = "needs Go and Delve"]
+fn a_go_program_stops_at_a_breakpoint_and_goes_a_step_further() {
+    let dir = go_project(
+        "go",
+        &[
+            ("go.mod", GO_MOD),
+            (
+                "cmd/count/main.go",
+                "package main\n\nimport \"fmt\"\n\nfunc main() {\n\ttotal := 0\n\tfor i := 1; i <= 4; i++ {\n\t\ttotal += i\n\t}\n\tfmt.Println(twice(total))\n}\n",
+            ),
+            (
+                "cmd/count/twice.go",
+                "package main\n\nfunc twice(n int) int {\n\treturn 2 * n\n}\n",
+            ),
+        ],
+    );
+    let before = all_files(&dir);
+    let file = dir.join("cmd/count/main.go");
+    let plan = ready(&dir, &file, None);
+    let built = PathBuf::from(plan.launch["program"].as_str().unwrap());
+    assert!(built.is_file());
+    stops_and_shows_total(plan, &file, 10);
+    assert!(!built.exists());
+
+    let plan = ready(&dir, &dir.join("cmd/count/twice.go"), None);
+    let built = PathBuf::from(plan.launch["program"].as_str().unwrap());
+    let mut session = Session::start_for(&plan, || {}).unwrap();
+    let mut seen = Vec::new();
+    let kind = plan.adapter.kind;
+    let init = session.request("initialize", adapters::initialize_arguments(kind, "en"));
+    let able = answer(&mut session, &mut seen, init);
+    let launch = session.request("launch", plan.launch.clone());
+    let pid = event(&mut session, &mut seen, "process")["systemProcessId"].clone();
+    event(&mut session, &mut seen, "initialized");
+    let set = session.request(
+        "setBreakpoints",
+        json!({ "source": { "path": file }, "breakpoints": [{ "line": 10 }] }),
+    );
+    answer(&mut session, &mut seen, set);
+    configured(
+        &mut session,
+        &mut seen,
+        kind,
+        &able,
+        &plan.launch,
+        Some(launch),
+    );
+    let mut thread = event(&mut session, &mut seen, "stopped")["threadId"].clone();
+    let step = session.request("stepIn", json!({ "threadId": thread }));
+    answer(&mut session, &mut seen, step);
+    let stopped = event(&mut session, &mut seen, "stopped");
+    assert_eq!(faults::reason(kind, &stopped), "step");
+    thread = stopped["threadId"].clone();
+    let trace = session.request("stackTrace", json!({ "threadId": thread, "levels": 20 }));
+    let trace = answer(&mut session, &mut seen, trace);
+    let top = &trace["stackFrames"][0];
+    assert_eq!(
+        (&top["name"], &top["line"]),
+        (&json!("main.twice"), &json!(3))
+    );
+    // The session ends while the program is stopped: both go.
+    drop(session);
+    drop(plan);
+    assert!(!built.exists());
+    if cfg!(target_os = "linux") {
+        let there = PathBuf::from(format!("/proc/{pid}"));
+        let start = Instant::now();
+        while there.exists() {
+            assert!(start.elapsed() < Duration::from_secs(10), "it still runs");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+    assert_eq!(all_files(&dir), before);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What a program of Go panics with, once it wrote its arguments.
+fn go_panics(name: &str, body: &str) -> (Fault, i64) {
+    let text = format!(
+        "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {{\n\tfor _, given := range os.Args[1:] {{\n\t\tfmt.Printf(\"[%s]\\n\", given)\n\t}}\n\tdefer fmt.Println(\"no more\")\n{body}}}\n\ntype tea struct{{ Name string }}\n"
+    );
+    let dir = go_project(name, &[("go.mod", GO_MOD), ("main.go", &text)]);
+    let file = dir.join("main.go");
+    let mut run = Errors::start(ready(&dir, &file, None), Language::Go, false);
+    let told = run.next(&file);
+    run.was_given_all();
+    let _ = std::fs::remove_dir_all(&dir);
+    told
+}
+
+#[test]
+#[ignore = "needs Go and Delve"]
+fn a_go_program_stops_where_it_panics() {
+    let long = "a price that takes many words to be told, far more than Delve writes at once";
+    let shelf = "\tshelf := []int{1, 2}\n\tfmt.Println(shelf[len(os.Args)-1])\n";
+    let custom = "\tpanic(tea{\"green\"})\n";
+    let empty = "\tvar prices map[string]int\n\tprices[\"tea\"] = 3\n";
+    for (name, body, line, said) in [
+        (
+            "go-index",
+            shelf,
+            14,
+            "panic: runtime error: index out of range [6] with length 2".to_owned(),
+        ),
+        (
+            "go-long",
+            &format!("\tpanic(\"{long}\")\n"),
+            13,
+            format!("panic: {long}"),
+        ),
+        (
+            "go-custom",
+            custom,
+            13,
+            "panic: main.tea {Name: \"green\"}".to_owned(),
+        ),
+        (
+            "go-map",
+            empty,
+            14,
+            "panic: assignment to entry in nil map".to_owned(),
+        ),
+    ] {
+        let (fault, at) = go_panics(name, body);
+        assert_eq!((fault.cause, fault.said, at), (Cause::Other, said, line));
+    }
+    // Every part of the program waits for another: Delve names none.
+    let (fault, line) = go_panics("go-asleep", "\t<-make(chan int)\n");
+    assert_eq!(
+        fault.said,
+        "fatal error: all goroutines are asleep - deadlock!"
+    );
+    assert_eq!(line, 13);
+}
+
+/// The tests of a package, in a module that a workspace holds and that uses
+/// another one of it: they stop in the test that panics. The arguments are
+/// those of the program of the tests.
+#[test]
+#[ignore = "needs Go and Delve"]
+fn the_tests_of_a_go_package_are_debugged() {
+    let dir = go_project(
+        "go-tests",
+        &[
+            ("go.work", "go 1.26\n\nuse (\n\t./price\n\t./shop\n)\n"),
+            ("price/go.mod", "module example.com/price\n\ngo 1.26\n"),
+            (
+                "price/price.go",
+                "package price\n\nfunc Of(shelf []int, at int) int {\n\treturn shelf[at]\n}\n",
+            ),
+            ("shop/go.mod", GO_MOD),
+            (
+                "shop/till_test.go",
+                "package shop\n\nimport (\n\t\"testing\"\n\n\t\"example.com/price\"\n)\n\nfunc TestFirst(t *testing.T) { t.Fatal(\"not asked\") }\n\nfunc TestLast(t *testing.T) {\n\tprice.Of([]int{1}, 4)\n}\n",
+            ),
+        ],
+    );
+    let before = all_files(&dir);
+    let file = dir.join("shop/till_test.go");
+    let args = vec!["-test.run=TestLast".to_owned()];
+    let plan = adapters::prepare(
+        &file,
+        Language::Go,
+        Some(&dir),
+        &args,
+        &mut |l| eprintln!("{l}"),
+        &Default::default(),
+    )
+    .unwrap_or_else(|p| panic!("{p:?}"));
+    assert_eq!(plan.cwd, dir.join("shop"));
+    let mut run = Errors::start(plan, Language::Go, false);
+    let (fault, line) = run.next(&dir.join("price/price.go"));
+    assert_eq!(
+        fault.said,
+        "panic: runtime error: index out of range [4] with length 1"
+    );
+    assert_eq!(line, 4);
+    assert!(run.wrote.contains("=== RUN   TestLast"), "{}", run.wrote);
+    assert!(!run.wrote.contains("not asked"), "{}", run.wrote);
+    drop(run);
+    assert_eq!(all_files(&dir), before);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A small program without a module, as those tried on the side.
+#[test]
+#[ignore = "needs Go and Delve"]
+fn a_go_file_without_a_module_is_debugged() {
+    let (dir, file) = program(
+        "go-alone",
+        "count.go",
+        "package main\n\nfunc main() {\n\ttotal := 0\n\tfor i := range 5 {\n\t\ttotal += i\n\t}\n\tprintln(total)\n}\n",
+    );
+    stops_and_shows_total(ready(&dir, &file, None), &file, 8);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What the compiler refuses is told, and nothing is left behind.
+#[test]
+#[ignore = "needs Go and Delve"]
+fn a_go_program_that_does_not_build_says_why() {
+    let text = "package main\n\nfunc main() {\n\tprintln(price)\n}\n";
+    let dir = go_project("go-wrong", &[("go.mod", GO_MOD), ("main.go", text)]);
+    let refused = adapters::prepare(
+        &dir.join("main.go"),
+        Language::Go,
+        Some(&dir),
+        &[],
+        &mut |_| {},
+        &Default::default(),
+    );
+    match refused {
+        Err(adapters::Problem::Build(said)) => assert!(said.contains("undefined: price"), "{said}"),
+        other => panic!("{other:?}"),
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }

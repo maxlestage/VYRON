@@ -1084,7 +1084,7 @@ pub fn fence_language(name: &str) -> Option<Language> {
     let ext = match name.as_str() {
         "" => return None,
         "rust" => "rs",
-        "python" => "py",
+        "python" | "python3" | "py3" | "pycon" => "py",
         "javascript" | "jsx" => "js",
         "typescript" | "tsx" => "ts",
         "bash" | "shell" | "zsh" | "console" => "sh",

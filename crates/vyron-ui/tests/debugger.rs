@@ -251,6 +251,18 @@ fn a_python_program_stops_on_its_error() {
 }
 
 #[test]
+#[ignore = "needs Go and Delve"]
+fn a_go_program_stops_on_its_error() {
+    stops_on_its_error(
+        "go-error",
+        "price.go",
+        "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tfmt.Println(\"given\", os.Args[2])\n\tprices := []int{3}\n\tfmt.Println(prices[len(os.Args)])\n}\n",
+        11,
+        "panic: runtime error: index out of range [3] with length 1",
+    );
+}
+
+#[test]
 #[ignore = "needs a C++ compiler and lldb-dap or gdb"]
 fn a_cpp_program_stops_on_its_error() {
     stops_on_its_error(

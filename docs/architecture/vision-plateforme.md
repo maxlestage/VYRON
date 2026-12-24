@@ -80,7 +80,7 @@ Une représentation interactive de tout un projet : fichiers et modules, classes
 ### Les décisions verrouillées
 | Sujet | Décision |
 |---|---|
-| Langage | Rust exclusivement pour les composants natifs ; VYRON accepte tous les langages et outils des projets qu'on y ouvre |
+| Langage | Rust pour l'application et son moteur. Depuis le 24/12/2026, à votre demande : Go possible pour les services et les programmes en ligne de commande à côté de l'application (le serveur facultatif et les exécuteurs distants de la phase 6 restent « Rust ou Go, à choisir avec le premier usage réel ») ; Python pour les scripts du dépôt, les mesures et les outils autour des modèles ; Rythme pour le site. Rien n'est réécrit, et le premier fichier d'un langage arrive avec ses contrôles dans la CI. VYRON accepte tous les langages et outils des projets qu'on y ouvre |
 | Interface desktop | egui / eframe / wgpu |
 | Architecture | Un seul espace Cargo, modulaire, en cinq couches |
 | Plateforme et distribution | Desktop + Web + Mobile + Server ; le desktop pour Windows, macOS et Linux |
@@ -131,7 +131,7 @@ Les 33 crates et leur rôle sont la base officielle. Leur liste, leur couche et 
 | `vyron-identity` | Comptes, sessions, rôles, permissions, appareils, clés, authentification | VYRON doit reconnaître une personne lui-même, sans passer par un site Git | services | phase 5 |
 | `vyron-sync` | Synchronisation des projets, des préférences autorisées, des annotations et des espaces de travail ; résolution des conflits | une donnée que Git ne transporte pas doit se retrouver sur deux appareils | services | phase 5 |
 | `vyron-collaboration` | Présence, commentaires, revues, partage de contexte, sessions | deux personnes partagent quelque chose que Git ou le site Git ne porte pas | services | phase 5 |
-| `vyron-server` | Serveur Rust auto-hébergeable : API, WebSocket, sessions, services collaboratifs | un service doit continuer quand aucun VYRON n'est ouvert | assemblage (un second programme, à côté de `vyron-app`, qui ne dépend jamais de lui) | phase 6 |
+| `vyron-server` | Serveur auto-hébergeable, en Rust ou en Go (à choisir avec le premier usage réel) : API, WebSocket, sessions, services collaboratifs | un service doit continuer quand aucun VYRON n'est ouvert | assemblage (un second programme, à côté de `vyron-app`, qui ne dépend jamais de lui) | phase 6 |
 | `vyron-observability` | Métriques, traces, journaux structurés, diagnostics, rapports de fonctionnement | un deuxième programme (serveur, exécuteur distant) doit rendre les mêmes comptes que le premier ; d'ici là, les journaux de `vyron-app` suffisent | socle | phase 6 |
 
 Une dixième, `vyron-forge` (services), vient des projets en ligne que vous avez demandés, pas de ce document. Elle naît avec la liste de vos dépôts sur GitHub, GitLab et Gitea (P0-17).

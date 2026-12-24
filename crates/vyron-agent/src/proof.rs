@@ -14,25 +14,63 @@ const MOST: usize = 12;
 /// A test slower than this, in its median, is slow.
 const SLOW_MS: u64 = 1000;
 
+/// The runner of the tests of a file, by its language.
+fn runner_of(file: &Path) -> Option<Kind> {
+    Some(match file.extension()?.to_str()? {
+        "rs" => Kind::Cargo,
+        "go" => Kind::Go,
+        "py" | "pyi" => Kind::Pytest,
+        "ry" => Kind::Rythme,
+        "js" | "jsx" | "mjs" | "cjs" | "ts" | "tsx" | "mts" | "cts" | "vue" | "svelte" => Kind::Js,
+        _ => return None,
+    })
+}
+
 /// The command that runs the tests about `path` (relative to the root),
-/// or every test without it, with the runner the project uses.
+/// or every test without it, with the runner the project uses: that of the
+/// language of the file, when the project has several.
 pub fn command(root: &Path, path: Option<&str>) -> Option<String> {
-    let found = test_radar::suggest(root).into_iter().next()?;
+    let mut all = test_radar::suggest(root);
     let Some(path) = path
         .map(|p| p.trim().trim_start_matches("./"))
         .filter(|p| !p.is_empty() && *p != ".")
     else {
-        return Some(found.command);
+        return all.into_iter().next().map(|s| s.command);
     };
     let rel = Path::new(path);
+    let runner = runner_of(rel);
+    if runner == Some(Kind::Go)
+        && let Some(command) = go_module(root, rel)
+    {
+        return Some(command);
+    }
+    let own = all.iter().position(|s| Some(s.kind) == runner);
+    if all.is_empty() {
+        return None;
+    }
+    let found = all.swap_remove(own.unwrap_or(0));
     let stem = rel.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
     Some(match found.kind {
         Kind::Cargo => cargo(root, rel, &found.command),
         Kind::Pytest => {
             let test_file = stem.starts_with("test_") || stem.ends_with("_test");
             let full = root.join(rel);
+            let folder = rel.parent().filter(|d| *d != Path::new(""));
+            let name = folder.and_then(|d| d.file_name()).and_then(|n| n.to_str());
             if (test_file && full.is_file()) || full.is_dir() {
                 format!("{} {}", found.command, quote(path))
+            } else if stem == "conftest" {
+                // What the tests of its folder share.
+                match folder {
+                    Some(folder) => format!("{} {}", found.command, quote(&slashed(folder))),
+                    None => found.command,
+                }
+            } else if matches!(stem, "__init__" | "__main__") {
+                // The package itself: no test bears this name.
+                match name {
+                    Some(name) => format!("{} -k {}", found.command, quote(name)),
+                    None => found.command,
+                }
             } else {
                 format!("{} -k {}", found.command, quote(stem))
             }
@@ -43,9 +81,7 @@ pub fn command(root: &Path, path: Option<&str>) -> Option<String> {
             } else {
                 rel.parent()
             };
-            let dir = dir
-                .map(|d| d.to_string_lossy().replace('\\', "/"))
-                .filter(|d| !d.is_empty());
+            let dir = dir.map(slashed).filter(|d| !d.is_empty());
             let package = dir.map_or_else(|| ".".to_owned(), |d| format!("./{d}"));
             found.command.replace("./...", &quote(&package))
         }
@@ -66,6 +102,31 @@ pub fn command(root: &Path, path: Option<&str>) -> Option<String> {
             format!("{} {}", found.command, quote(name))
         }
     })
+}
+
+/// A path as every shell and every runner reads it.
+fn slashed(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+/// The tests of a Go file whose module is in a folder of the project (a
+/// service, a tool): `go` runs from there. None when it is at the root, or
+/// when there is none.
+fn go_module(root: &Path, rel: &Path) -> Option<String> {
+    let folder = rel.parent()?;
+    let module = folder
+        .ancestors()
+        .find(|d| root.join(d).join("go.mod").is_file())
+        .filter(|d| *d != Path::new(""))?;
+    let package = match folder.strip_prefix(module).map(slashed) {
+        Ok(inside) if !inside.is_empty() => format!("./{inside}"),
+        _ => ".".to_owned(),
+    };
+    Some(format!(
+        "cd {} && go test -v {}",
+        quote(&slashed(module)),
+        quote(&package)
+    ))
 }
 
 /// The tests of a Rust file: its package, and its module or its target.
@@ -498,6 +559,27 @@ mod tests {
             "go test -v ./cart"
         );
         assert_eq!(command(&go, Some("main.go")).unwrap(), "go test -v .");
+
+        // Several languages in one project: each file has its own runner.
+        std::fs::create_dir_all(go.join("services/stock/count")).unwrap();
+        std::fs::write(go.join("services/stock/go.mod"), "module stock\n").unwrap();
+        std::fs::write(go.join("pytest.ini"), "[pytest]\n").unwrap();
+        std::fs::write(go.join("Cargo.toml"), "[package]\nname = \"shop\"\n").unwrap();
+        let c = |p: &str| command(&go, Some(p)).unwrap();
+        assert_eq!(c("cart/cart.go"), "go test -v ./cart");
+        assert_eq!(
+            c("services/stock/count/count.go"),
+            "cd services/stock && go test -v ./count"
+        );
+        assert_eq!(
+            c("services/stock/main.go"),
+            "cd services/stock && go test -v ."
+        );
+        assert!(c("scripts/report.py").ends_with(" --durations=0 -k report"));
+        assert!(c("shop/__init__.py").ends_with(" --durations=0 -k shop"));
+        assert!(c("tests/conftest.py").ends_with(" --durations=0 tests"));
+        assert!(c("conftest.py").ends_with(" --durations=0"));
+        assert!(c("src/cart.rs").starts_with("cargo test"));
 
         let js = folder("js");
         std::fs::write(

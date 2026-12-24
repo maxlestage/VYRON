@@ -98,6 +98,32 @@ impl Launches {
         })
     }
 
+    /// Has the program `to` be given what was asked for `from`, if anything
+    /// was: the same one, that has another name now. `from` keeps it too when
+    /// it is still the name of something: `stays`.
+    pub fn pass(
+        &mut self,
+        project: Option<&Path>,
+        from: &Path,
+        to: &Path,
+        stays: bool,
+    ) -> std::io::Result<()> {
+        let asked = self.of(project, from);
+        if asked.is_plain() {
+            return Ok(());
+        }
+        let program = to.to_path_buf();
+        self.keep(&Launch { program, ..asked })?;
+        if stays {
+            return Ok(());
+        }
+        self.keep(&Launch {
+            project: project.map(Path::to_path_buf),
+            program: from.to_path_buf(),
+            ..Launch::default()
+        })
+    }
+
     /// Keeps what is asked for a program, here and in the file, which
     /// another window of VYRON may have changed since.
     pub fn keep(&mut self, launch: &Launch) -> std::io::Result<()> {
@@ -157,6 +183,24 @@ mod tests {
         std::fs::write(dir.join("debug.json"), "{ not").unwrap();
         assert_eq!(Launches::beside(&state).list, []);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn what_was_asked_follows_a_program_that_has_another_name() {
+        let mut launches = Launches::default();
+        let (file, folder) = (Path::new("shop/main.go"), Path::new("shop"));
+        let mut asked = launches.of(None, file);
+        asked.arguments = "--port 8080".into();
+        launches.keep(&asked).unwrap();
+        let of = |launches: &Launches, program: &Path| launches.of(None, program).arguments;
+        launches.pass(None, file, folder, false).unwrap();
+        assert_eq!(of(&launches, folder), "--port 8080");
+        assert_eq!(of(&launches, file), "");
+        // Nothing was asked: what the other one has stays.
+        launches.pass(None, file, folder, false).unwrap();
+        assert_eq!(of(&launches, folder), "--port 8080");
+        launches.pass(None, folder, file, true).unwrap();
+        assert_eq!(of(&launches, folder), of(&launches, file));
     }
 
     #[test]

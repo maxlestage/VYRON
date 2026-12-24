@@ -1,11 +1,14 @@
 //! Which debugger goes with which language, how to start it, and how to
 //! get the program it debugs: built with Cargo for Rust, compiled with the
-//! C compiler for a C or C++ file, as it is for Python and Rythme.
+//! C compiler for a C or C++ file, built with Go for Go (see `go.rs`), as it
+//! is for Python and Rythme.
 
+use crate::folder::Folder;
 use crate::{Value, json};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
@@ -24,6 +27,8 @@ pub enum Kind {
     Debugpy,
     /// `rythme dap`, which comes with Rythme.
     Rythme,
+    /// Delve, for Go: `dlv dap`.
+    Delve,
 }
 
 impl Kind {
@@ -34,7 +39,21 @@ impl Kind {
             Kind::Gdb => "GDB",
             Kind::Debugpy => "debugpy",
             Kind::Rythme => "Rythme",
+            Kind::Delve => "Delve",
         }
+    }
+
+    /// Whether it speaks on a connection, on which it calls VYRON (see
+    /// `call.rs`), rather than on its standard streams.
+    pub fn calls(self) -> bool {
+        self == Kind::Delve
+    }
+
+    /// The thread to look at when a stop names none: Delve does not when
+    /// none of the program runs, each part waiting for another. The first
+    /// one, where the program starts, is always there.
+    pub fn first_thread(self) -> Option<i64> {
+        (self == Kind::Delve).then_some(1)
     }
 
     /// Whether `launch` waits for the breakpoints: GDB may start the program
@@ -83,6 +102,7 @@ impl Kind {
             Kind::Gdb => "gdb",
             Kind::Debugpy => "debugpy",
             Kind::Rythme => "rythme",
+            Kind::Delve => "go",
         }
     }
 }
@@ -125,6 +145,26 @@ pub enum Problem {
     Build(String),
     /// The build made no program to run (a library).
     NoProgram,
+    /// A file of a library of Go: what to open to debug it, when it is known.
+    GoLibrary {
+        /// A file, as the person sees it from the folder open.
+        open: Option<String>,
+    },
+    /// Go is too old for Delve.
+    OldGo {
+        /// Its version.
+        has: String,
+        /// The oldest that Delve takes.
+        needs: String,
+    },
+    /// Delve is too old.
+    OldDelve {
+        /// The version of Go it does not know; none when it is too old for
+        /// VYRON itself, whatever Go is.
+        go: Option<String>,
+        /// The command that installs the newest Delve.
+        install: String,
+    },
     /// Something else went wrong, in a sentence.
     Other(String),
     /// The session was stopped while it got ready: the build was stopped.
@@ -140,6 +180,9 @@ pub struct Plan {
     pub launch: Value,
     /// Where the debugger runs.
     pub cwd: PathBuf,
+    /// The folder of what was built for this session alone: it goes with
+    /// the last one that holds it.
+    pub built: Option<Arc<Folder>>,
 }
 
 /// The arguments of `initialize`.
@@ -178,6 +221,21 @@ pub fn launch_arguments(kind: Kind, program: &Path, args: &[String], cwd: &Path)
             "console": "internalConsole", "justMyCode": true, "redirectOutput": true,
             "subProcess": false,
         }),
+        // Already built. What the program writes comes in messages, as with
+        // the others: it would be lost on the output of Delve.
+        Kind::Delve => json!({
+            "mode": "exec", "program": program, "args": args, "cwd": cwd,
+            "stopOnEntry": false, "outputMode": "remote",
+        }),
+    }
+}
+
+/// What the debugger needs, from the words with which it refuses to start
+/// the program, or leaves; none when they are for the person as they are.
+pub fn refusal(kind: Kind, words: &str) -> Option<Problem> {
+    match kind {
+        Kind::Delve => crate::go::refusal(words),
+        _ => None,
     }
 }
 
@@ -453,14 +511,22 @@ pub fn root_with(file: &Path, marker: &str, top: Option<&Path>) -> Option<PathBu
 pub fn debugs(language: Language) -> bool {
     matches!(
         language,
-        Language::Rust | Language::C | Language::Cpp | Language::Python | Language::Rythme
+        Language::Rust
+            | Language::C
+            | Language::Cpp
+            | Language::Python
+            | Language::Rythme
+            | Language::Go
     )
 }
 
 /// The program a file belongs to, known before it is built: what the person
 /// asks of it (its arguments) is kept under this name. Any file of a package
-/// of Rust stands for its program; elsewhere, a file is its program.
+/// of Rust or of Go stands for its program; elsewhere, a file is its program.
 pub fn program_of(file: &Path, language: Language, top: Option<&Path>) -> PathBuf {
+    if language == Language::Go {
+        return crate::go::program_of(file);
+    }
     if language != Language::Rust {
         return file.to_path_buf();
     }
@@ -498,6 +564,7 @@ pub fn prepare(
                 launch: launch_arguments(adapter.kind, &program, args, &cwd),
                 adapter,
                 cwd,
+                built: None,
             })
         }
         Language::C | Language::Cpp => {
@@ -507,6 +574,7 @@ pub fn prepare(
                 launch: launch_arguments(adapter.kind, &program, args, &folder),
                 adapter,
                 cwd: folder,
+                built: None,
             })
         }
         Language::Rythme if in_facile(file, top) => Err(Problem::Facile),
@@ -519,6 +587,7 @@ pub fn prepare(
                 launch,
                 adapter,
                 cwd,
+                built: None,
             })
         }
         Language::Rythme => {
@@ -528,8 +597,10 @@ pub fn prepare(
                 launch: launch_arguments(adapter.kind, file, args, &cwd),
                 adapter,
                 cwd,
+                built: None,
             })
         }
+        Language::Go => crate::go::prepare(file, top, args, say, cancel),
         other => Err(Problem::Unsupported(other)),
     }
 }
@@ -878,7 +949,13 @@ mod tests {
         assert_eq!(a["program"], "/p/a.py");
         assert_eq!(a["console"], "internalConsole");
         assert_eq!(a["subProcess"], false);
-        for kind in [Kind::Lldb, Kind::Gdb, Kind::Debugpy, Kind::Rythme] {
+        for kind in [
+            Kind::Lldb,
+            Kind::Gdb,
+            Kind::Debugpy,
+            Kind::Rythme,
+            Kind::Delve,
+        ] {
             let launch = launch_arguments(kind, Path::new("/p/a"), &args, Path::new("/p"));
             assert_eq!(launch["args"], json!(["two words"]), "{kind:?}");
         }

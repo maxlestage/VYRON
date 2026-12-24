@@ -10,6 +10,8 @@ Un servidor de lenguaje lee tu código como el compilador. VYRON inicia uno por 
 
 **¿Falta uno?** Un aviso lo dice y propone **Instalar**: el comando adecuado para tu ordenador se ejecuta en el terminal, y el servidor arranca en cuanto está. *Más tarde* lo calla.
 
+En Python, Pyright lee lo que está instalado en el entorno del proyecto (`.venv`, `venv` o `env`).
+
 ## Lo que aporta
 
 - Los errores mientras escribes, listados en *Problemas* (`Ctrl+Mayús+M`); `F8` va al siguiente.
@@ -17,11 +19,13 @@ Un servidor de lenguaje lee tu código como el compilador. VYRON inicia uno por 
 - `Ctrl+.` propone correcciones: importar un nombre, extraer una función…
 - `F2` renombra en todas partes; renombrar un archivo en el explorador actualiza sus imports.
 - `Mayús+Alt+F` da formato (o al guardar: *Formatear al guardar*); `Mayús+Alt+O` ordena los imports.
-- Indicaciones grises en el texto (tipos, nombres de parámetros) y ▶︎ Run encima de un `main` o de un test.
+- Indicaciones grises en el texto (tipos, nombres de parámetros) y, al final de la línea de un `main` o de un test, con qué ejecutarlo.
 - `F12`, `Mayús+F12`, `Ctrl+F12`, `Mayús+Alt+H` llevan a la definición, los usos, las implementaciones, las llamadas.
 
 Cada uno se desactiva en las preferencias (`editor.inlay_hints`, `editor.code_lens`…).
 
 ## Sin servidor
+
+En Python y en Go, el propio VYRON propone ejecutar el programa o un test, al final de su línea.
 
 Se proponen las palabras de los archivos abiertos, las rutas se completan en las cadenas y los enlaces, y un archivo soltado con `Mayús` pulsada se escribe como lo quiere el lenguaje (`<img src="…">`, `import … from "…"`).

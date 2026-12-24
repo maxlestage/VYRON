@@ -3,8 +3,9 @@
 //! `.vyron/tasks.toml`. VYRON runs them in the terminal.
 //!
 //! Read from: `Cargo.toml`, `package.json` (with npm, pnpm, yarn or bun,
-//! after the lock file), `Makefile`, `justfile`, `go.mod`, `rythme.toml`,
-//! and `app.ry` for a web application written in Rythme with Facile.
+//! after the lock file), `Makefile`, `justfile`, `go.mod`, the manifests of
+//! Python (`pyproject.toml`, `requirements.txt`…), `rythme.toml`, and
+//! `app.ry` for a web application written in Rythme with Facile.
 
 use serde::Deserialize;
 use std::path::Path;
@@ -17,6 +18,17 @@ const MAKEFILES: [&str; 3] = ["Makefile", "makefile", "GNUmakefile"];
 
 /// The names a justfile can have.
 const JUSTFILES: [&str; 3] = ["justfile", "Justfile", ".justfile"];
+
+/// What makes a folder a project in Python. A script alone does not.
+const PYTHON: [&str; 7] = [
+    "pyproject.toml",
+    "requirements.txt",
+    "setup.py",
+    "setup.cfg",
+    "pytest.ini",
+    "tox.ini",
+    "manage.py",
+];
 
 /// The files [`detect`] reads at the root of a project, but for
 /// [`USER_FILE`]: a folder that holds one has something to run.
@@ -31,6 +43,7 @@ pub fn files() -> impl Iterator<Item = &'static str> {
     .into_iter()
     .chain(MAKEFILES)
     .chain(JUSTFILES)
+    .chain(PYTHON)
 }
 
 /// The most tasks read from one file.
@@ -52,6 +65,8 @@ pub enum Source {
     Just,
     /// `go.mod`.
     Go,
+    /// `pyproject.toml` and the like.
+    Python,
     /// `rythme.toml`.
     Rythme,
     /// `app.ry`: a web application of Facile, the framework of Rythme.
@@ -94,6 +109,7 @@ impl Source {
             Source::Make => "make",
             Source::Just => "just",
             Source::Go => "go",
+            Source::Python => "python",
             Source::Rythme => "rythme",
             Source::Facile => "facile",
         })
@@ -177,6 +193,9 @@ pub fn detect(root: &Path) -> (Vec<Task>, Option<String>) {
     }
     if root.join("go.mod").is_file() {
         tasks.extend(go());
+    }
+    if PYTHON.iter().any(|name| root.join(name).is_file()) {
+        tasks.extend(python(root));
     }
     if root.join("rythme.toml").is_file() {
         tasks.extend(rythme());
@@ -388,6 +407,26 @@ fn go() -> Vec<Task> {
     ]
 }
 
+/// What a Python project does with the Python of its environment: its tests,
+/// and its program when its name says it is one.
+fn python(root: &Path) -> Vec<Task> {
+    let own = vyron_core::python::command_for(root, root);
+    let p = |group, name: &str, line: &str| {
+        Task::new(Source::Python, group, name, format!("{own} {line}"))
+    };
+    let mut tasks = Vec::new();
+    if vyron_core::python::is_tested(root) {
+        tasks.push(p(Group::Test, "test", "-m pytest"));
+    }
+    // Django writes this one.
+    if root.join("manage.py").is_file() {
+        tasks.push(p(Group::Run, "run", "manage.py runserver"));
+    } else if root.join("main.py").is_file() {
+        tasks.push(p(Group::Run, "run", "main.py"));
+    }
+    tasks
+}
+
 fn rythme() -> Vec<Task> {
     let r = |group, name: &str, command: &str| {
         Task::new(Source::Rythme, group, name, command.to_owned())
@@ -496,6 +535,33 @@ mod tests {
         );
         // A program that is only called so.
         let dir = project("not-facile", &[("app.ry", "print(\"hi\")\n")]);
+        assert!(detect(&dir).0.is_empty());
+    }
+
+    #[test]
+    fn a_python_project_tests_and_runs_with_its_own_python() {
+        let own = vyron_core::python::python_in(Path::new(".venv"));
+        let own = own.to_string_lossy();
+        let files = [
+            ("pyproject.toml", "[project]\nname = \"shop\"\n"),
+            ("main.py", "print(1)\n"),
+            (&*own, ""),
+        ];
+        let dir = project("python", &files);
+        let (tasks, problem) = detect(&dir);
+        assert!(problem.is_none());
+        let test = default_for(&tasks, Group::Test).unwrap();
+        assert_eq!(test.title(), "python: test");
+        assert_eq!(test.command, format!("{own} -m pytest"));
+        let run = default_for(&tasks, Group::Run).unwrap();
+        assert_eq!(run.command, format!("{own} main.py"));
+
+        let dir = project("django", &[("manage.py", ""), ("main.py", "")]);
+        let (tasks, _) = detect(&dir);
+        assert_eq!(tasks.len(), 1, "nothing says how it is tested");
+        assert!(tasks[0].command.ends_with(" manage.py runserver"));
+        // A script in a folder is not a project.
+        let dir = project("script", &[("main.py", "")]);
         assert!(detect(&dir).0.is_empty());
     }
 

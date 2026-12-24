@@ -10,7 +10,7 @@ Un programa que quiere escribir en tu portapapeles pregunta antes.
 
 ## Las tareas
 
-VYRON encuentra lo que el proyecto sabe hacer: `Cargo.toml`, los scripts de `package.json`, un `Makefile`, un `justfile`, `go.mod`, `rythme.toml`, una aplicación Facile (`app.ry`).
+VYRON encuentra lo que el proyecto sabe hacer: `Cargo.toml`, los scripts de `package.json`, un `Makefile`, un `justfile`, `go.mod`, un proyecto de Python (`pyproject.toml`, `requirements.txt`, `manage.py`…), `rythme.toml`, una aplicación Facile (`app.ry`).
 
 - `Ctrl+Mayús+B` compila; *Ejecutar las pruebas* lanza los tests; *Ejecutar una tarea…* lo lista todo; *Repetir la última tarea* repite la última.
 - Tus propias tareas van en `.vyron/tasks.toml`:
@@ -25,13 +25,13 @@ group = "run"   # build, test, run u other
 ## Depurar
 
 1. Haz clic en el margen (o `F9`) para poner un punto de interrupción.
-2. `F5` compila e inicia el programa bajo el depurador (lldb-dap o GDB para Rust, C y C++, debugpy para Python, el del propio Rythme para Rythme).
+2. `F5` compila e inicia el programa bajo el depurador (lldb-dap o GDB para Rust, C y C++, debugpy para Python, Delve para Go, el del propio Rythme para Rythme).
 3. Cuando se detiene, el panel *Depuración* muestra las variables, la pila de llamadas y una consola; los valores también se escriben al final de las líneas.
 4. `F10`, `F11`, `Mayús+F11` pasan por encima, entran, salen; `F6` pausa, `Mayús+F5` detiene.
 
 ### Cuando el programa falla
 
-Se detiene solo donde ocurrió el error, sin punto de interrupción: una excepción que nada captura en Python o C++, un acceso a memoria prohibida o una división entre cero en C, un `panic!` en Rust, un error en Rythme. El motivo se escribe al final de la línea y arriba en el panel, y puedes mirar las variables.
+Se detiene solo donde ocurrió el error, sin punto de interrupción: una excepción que nada captura en Python o C++, un acceso a memoria prohibida o una división entre cero en C, un `panic!` en Rust, un `panic` en Go, un error en Rythme. El motivo se escribe al final de la línea y arriba en el panel, y puedes mirar las variables.
 
 En Python y C++, marca *Detenerse también en los errores que el programa captura* para ver cada error en cuanto se lanza. Actúa enseguida, incluso mientras el programa se ejecuta; con GDB, VYRON lo pausa un instante para ello y luego lo reanuda.
 
@@ -49,9 +49,15 @@ VYRON ejecuta tu programa con el entorno del proyecto (`.venv`, `venv` o `env`, 
 
 Los otros programas de Python que inicia el tuyo se ejecutan normalmente, sin detenerse en los puntos de interrupción.
 
+### Go
+
+`F5` compila e inicia el paquete del archivo abierto, si es un programa (`package main`); en un archivo `_test.go`, ejecuta los tests del paquete. En una biblioteca, te pide que abras uno u otro. Hacen falta Go y su depurador, Delve: si falta uno, o si es demasiado antiguo, VYRON te dice cómo instalarlo.
+
 ## Los tests
 
-*Entender › Test Radar* (`Ctrl+Alt+Q`) ejecuta los tests y guarda su historia: el test que acaba de romperse, los inestables, los más lentos.
+*Entender › Test Radar* (`Ctrl+Alt+Q`) ejecuta los tests y guarda su historia: el test que acaba de romperse, los inestables, los más lentos. En Python usa pytest y el entorno del proyecto; en Go, `go test`.
+
+Para un solo test de Python o de Go, haz clic en *Ejecutar la prueba* al final de su línea: se ejecuta en el terminal.
 
 ## Probar, previsualizar, medir
 

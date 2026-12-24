@@ -8,6 +8,34 @@ use vyron_core::CommandId;
 use vyron_settings::Paths;
 use vyron_ui::Options;
 
+/// No server offers it in Python: VYRON does, without one.
+#[test]
+fn a_program_and_a_test_of_python_run_from_their_line() {
+    let dir = temp("run-python");
+    let file = dir.join("test_cart.py");
+    std::fs::write(
+        &file,
+        "def test_total():\n    pass\n\n\nif __name__ == \"__main__\":\n    test_total()\n",
+    )
+    .unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let start = std::time::Instant::now();
+    while h.query_by_label("Run the test").is_none() {
+        assert!(start.elapsed().as_secs() < 20, "no lens");
+        wait(&mut h, 20);
+    }
+    h.get_by_label("Run");
+    h.get_by_label("Run the test").click();
+    h.run();
+    settle(&mut h);
+    let title = "test_total (test_cart.py)".to_owned();
+    assert_eq!(h.state().terminals().0, [title]);
+}
+
 #[test]
 fn tasks_run_in_a_terminal_of_their_own() {
     // Without a folder, it says what to do.

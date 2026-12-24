@@ -4,9 +4,10 @@
 //! Each debugger tells an error its own way: debugpy and Rythme give its
 //! name and its message, lldb-dap the name of a signal in a sentence, GDB
 //! only that there was a signal. An exception of C++ that nothing catches
-//! ends in `abort`, and a panic of Rust in a function of its library.
+//! ends in `abort`, and a panic of Rust in a function of its library. Delve
+//! tells a panic of Go and what it is about, cut when it is long.
 //!
-//! The words of debugpy and Rythme are those of the program: they may hold
+//! The words of debugpy, Rythme and Delve are those of the program: they may hold
 //! the name of a signal, or anything else, that says nothing of the stop.
 //! So the debugger that speaks always tells how its words are read.
 
@@ -128,6 +129,11 @@ fn tells_signals(kind: Kind) -> bool {
 /// word of the protocol, put right for those that take a pause for an error.
 pub fn reason(kind: Kind, body: &Value) -> &str {
     let reason = body["reason"].as_str().unwrap_or("pause");
+    // A step asked while another was cut short: nothing went wrong in the
+    // program.
+    if kind == Kind::Delve && body["description"] == "invalid command" {
+        return "pause";
+    }
     let paused = |said: &str| PAUSES.iter().any(|p| said.contains(p));
     if reason == "exception"
         && tells_signals(kind)
@@ -146,7 +152,100 @@ pub fn of_stop(kind: Kind, body: &Value) -> Option<Fault> {
     }
     let text = body["text"].as_str().unwrap_or_default().trim();
     let more = body["description"].as_str().unwrap_or_default().trim();
+    if kind == Kind::Delve {
+        return Some(of_go(more, text));
+    }
     Some(of_words(kind, text, more))
+}
+
+/// The error of a program of Go, from its kind (`panic`, `fatal error`) and
+/// what it is about: as Go writes it. A text comes in quotes, as in a
+/// program.
+fn of_go(what: &str, about: &str) -> Fault {
+    let about = unquoted(about);
+    let said = match (what, about.lines().next().unwrap_or_default()) {
+        (what, "") => what.to_owned(),
+        // What the system refused, already in words.
+        ("runtime error" | "", first) => first.to_owned(),
+        (what, _) => format!("{what}: {about}"),
+    };
+    Fault {
+        cause: Cause::Other,
+        said,
+    }
+}
+
+/// A text of Go without its quotes; another value, as it is.
+fn unquoted(text: &str) -> String {
+    let inside = text.strip_prefix('"').and_then(|t| t.strip_suffix('"'));
+    let Some(inside) = inside else {
+        return text.to_owned();
+    };
+    let mut out = String::with_capacity(inside.len());
+    let mut letters = inside.chars();
+    while let Some(letter) = letters.next() {
+        if letter != '\\' {
+            out.push(letter);
+            continue;
+        }
+        match letters.next() {
+            Some('n') => out.push('\n'),
+            Some('t') => out.push('\t'),
+            Some('r') => out.push('\r'),
+            Some(size @ ('x' | 'u' | 'U')) => {
+                let digits = match size {
+                    'x' => 2,
+                    'u' => 4,
+                    _ => 8,
+                };
+                let code: String = letters.by_ref().take(digits).collect();
+                let code = u32::from_str_radix(&code, 16).ok();
+                out.push(code.and_then(char::from_u32).unwrap_or('\u{fffd}'));
+            }
+            Some(other) => out.push(other),
+            None => {}
+        }
+    }
+    out
+}
+
+/// What Delve is asked at a panic it does not tell whole: whether it is one
+/// that was caught and thrown again, as those of the tests are.
+const AGAIN: &str = "(*msgs).link.repanicked";
+/// Then what it is about: that of the first of the two, already in words,
+const FIRST: &str = "(*msgs).link.arg.(data)";
+/// or its own.
+const ONLY: &str = "(*msgs).arg.(data)";
+
+/// What is asked first about the error of a stop that is not told whole, in
+/// the first frame of its stack; none when all is known. The answer goes to
+/// [`next_question`].
+pub fn question(kind: Kind, body: &Value) -> Option<&'static str> {
+    let text = body["text"].as_str().unwrap_or_default().trim_end();
+    let whole = !text.is_empty() && !text.ends_with("...") && !text.ends_with("...\"");
+    (kind == Kind::Delve && body["description"] == "panic" && !whole).then_some(AGAIN)
+}
+
+/// What the answer to a question gives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Learnt {
+    /// Something else to ask.
+    Ask(&'static str),
+    /// The error.
+    Known(Fault),
+    /// Nothing more than what was known.
+    Nothing,
+}
+
+/// What to do after the answer to `question`; none when Delve could not
+/// tell.
+pub fn next_question(question: &str, answer: Option<&str>) -> Learnt {
+    match (question, answer) {
+        (AGAIN, Some("true")) => Learnt::Ask(FIRST),
+        (AGAIN, _) | (FIRST, None) => Learnt::Ask(ONLY),
+        (_, Some(about)) if !about.is_empty() => Learnt::Known(of_go("panic", about)),
+        _ => Learnt::Nothing,
+    }
 }
 
 /// The error a debugger tells with a name and a message, each of which may
@@ -318,6 +417,66 @@ mod tests {
             assert_eq!(exception_breakpoints(&none, true), None);
             assert!(!can_stop_at_every(&none));
         }
+    }
+
+    #[test]
+    fn a_panic_of_go_is_told_as_go_writes_it() {
+        let of = |what: &str, text: &str| {
+            let body = json!({ "reason": "exception", "description": what, "text": text });
+            let fault = of_stop(Kind::Delve, &body);
+            (
+                fault.map(|f| f.said),
+                question(Kind::Delve, &body).is_some(),
+            )
+        };
+        let told = |said: &str, more| (Some(said.to_owned()), more);
+        let index = "runtime error: index out of range [6] with length 2";
+        assert_eq!(
+            of("panic", &format!("\"{index}\"")),
+            told(&format!("panic: {index}"), false)
+        );
+        // The name of a signal in it says nothing of the stop.
+        assert_eq!(
+            of("panic", r#""no \"SIGINT\" \u00e9\n\tC:\\ 100%""#),
+            told("panic: no \"SIGINT\" é\n\tC:\\ 100%", false)
+        );
+        assert_eq!(of("panic", ""), told("panic", true));
+        assert_eq!(
+            of("panic", "\"no price for the tea of..."),
+            told("panic: \"no price for the tea of...", true)
+        );
+        assert_eq!(
+            of("fatal error", "\"all goroutines are asleep - deadlock!\""),
+            told("fatal error: all goroutines are asleep - deadlock!", false)
+        );
+        assert_eq!(of("runtime error", "bad\nmore"), told("bad", false));
+        assert_eq!(of("invalid command", "Unable to step"), (None, false));
+        for unended in ["\"\\\"", "\"\\u12\"", "\"", "\"\\uZZZZ\""] {
+            unquoted(unended);
+        }
+    }
+
+    #[test]
+    fn a_panic_that_is_not_told_whole_is_asked_about() {
+        let known = |said: &str| Learnt::Known(fault(Cause::Other, said));
+        // One of a program: its own words.
+        assert_eq!(next_question(AGAIN, Some("false")), Learnt::Ask(ONLY));
+        assert_eq!(
+            next_question(ONLY, Some("main.item {Name: \"tea\", Price: 3}")),
+            known("panic: main.item {Name: \"tea\", Price: 3}")
+        );
+        // One of a test, that `testing` caught and threw again.
+        assert_eq!(next_question(AGAIN, Some("true")), Learnt::Ask(FIRST));
+        assert_eq!(
+            next_question(FIRST, Some("\"no tea\"")),
+            known("panic: no tea")
+        );
+        // Another Go, that keeps them another way.
+        assert_eq!(next_question(AGAIN, None), Learnt::Ask(ONLY));
+        assert_eq!(next_question(FIRST, None), Learnt::Ask(ONLY));
+        assert_eq!(next_question(ONLY, None), Learnt::Nothing);
+        // What it is about may be a boolean.
+        assert_eq!(next_question(ONLY, Some("true")), known("panic: true"));
     }
 
     #[test]
