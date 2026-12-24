@@ -22,8 +22,8 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_filesystem::ops::folder_size;
 use vyron_git::online::{
-    Access, Address, Agreed, Copy, Fault, Halfway, History, How, Known, Look, Progress, Removed,
-    Sides, Unpublished,
+    Access, Address, Agreed, Copy, Fault, Halfway, History, How, Kind, Known, Look, Progress,
+    Removed, Sides, Unpublished,
 };
 use vyron_panel::task::{Ended, Task, Worker};
 use vyron_settings::Keys;
@@ -90,6 +90,12 @@ impl Row {
             trouble: None,
             stale: true,
         }
+    }
+
+    /// The software of its host: some faults are told in its own words.
+    pub fn kind(&self) -> Kind {
+        let known = self.known.as_ref();
+        known.map_or(Kind::Other, |known| known.address.kind())
     }
 
     /// To be looked at again. What was found is not shown meanwhile: it could
@@ -163,7 +169,8 @@ pub(crate) struct Acting {
     pub progress: Option<Progress>,
     /// The number of the task, to sign in.
     turn: u64,
-    origin: String,
+    /// The key of its token.
+    key: String,
     job: Task<Reply, Progress>,
 }
 
@@ -708,9 +715,10 @@ impl Workbench {
     /// when the person does not see it there.
     fn online_shelf_refuse(&mut self, dir: &Path, trouble: Trouble) {
         let t = self.strings();
-        let mut text = trouble.text(t);
         let over = self.online.opening.open;
         let shelf = &mut self.online.shelf;
+        let kind = shelf.row(dir).map_or(Kind::Other, Row::kind);
+        let mut text = trouble.text_at(kind, t);
         let mut shown = false;
         if let Some(row) = shelf.row_mut(dir) {
             row.trouble = Some(trouble);
@@ -742,7 +750,7 @@ impl Workbench {
             what,
             progress: None,
             turn,
-            origin: known.address.origin().to_owned(),
+            key: known.address.account().to_owned(),
             job: Task::spawn("vyron-online-act", &self.repaint, work),
         });
         // It may have to leave this one.
@@ -753,7 +761,7 @@ impl Workbench {
     fn online_host_of(&self, address: &Address) -> Host {
         Host {
             address: address.clone(),
-            way: self.online.usual_way(address.origin(), &self.state),
+            way: self.online.usual_way(address.account(), &self.state),
             keys: self.config.keys.clone(),
         }
     }
@@ -796,7 +804,7 @@ impl Workbench {
         }
         self.run(CommandId::OpenOnlineProject);
         self.online.accounts.show(Screen::Address);
-        let known = self.online.known_token(address.origin(), &self.state);
+        let known = self.online.known_token(address.account(), &self.state);
         let mut sign_in = std::mem::take(&mut self.online.opening.sign_in);
         sign_in.follow(&address, &self.online, &self.state);
         sign_in.token = !address.is_ssh();
@@ -1002,7 +1010,7 @@ impl Workbench {
             (None, None) => t.oh_looking.to_owned(),
             // Waiting would not help.
             (None, Some(Trouble::Fault(Fault::InUse))) => Trouble::OtherWindow.text(t),
-            (None, Some(trouble)) => trouble.text(t),
+            (None, Some(trouble)) => trouble.text_at(p.address.kind(), t),
         };
         self.say(Level::Warn, why);
         true
@@ -1200,7 +1208,7 @@ impl Workbench {
             Ok(Done::Brought(History::Cut)) => self.online_shelf_refuse(&dir, Trouble::Cut),
             Err(trouble) => {
                 if trouble == Trouble::Forgotten {
-                    self.online_token_gone(&acting.origin, acting.turn);
+                    self.online_token_gone(&acting.key, acting.turn);
                 }
                 self.online_shelf_refuse(&dir, trouble);
             }
@@ -1256,7 +1264,7 @@ impl Workbench {
         p.looking = None;
         let then = p.then.take();
         let dir = p.dir.clone();
-        let origin = p.address.origin().to_owned();
+        let key = p.address.account().to_owned();
         let reply = match ended {
             Ended::Done(reply) => reply,
             Ended::Lost => Reply::of(Err(Trouble::Lost)),
@@ -1275,7 +1283,7 @@ impl Workbench {
             Err(trouble) => trouble,
         };
         if trouble == Trouble::Forgotten {
-            self.online_token_gone(&origin, turn);
+            self.online_token_gone(&key, turn);
         }
         self.online_shelf_refuse(&dir, trouble);
     }

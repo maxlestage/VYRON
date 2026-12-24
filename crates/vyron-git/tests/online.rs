@@ -18,6 +18,8 @@ mod killed;
 mod leave;
 #[path = "online/page.rs"]
 mod page;
+#[path = "online/sites.rs"]
+mod sites;
 #[path = "online/take.rs"]
 mod take;
 

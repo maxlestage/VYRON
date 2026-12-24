@@ -3,14 +3,16 @@
 mod fake;
 
 use fake::{
-    Entry, Reply, Server, api, before, blames_the_token, goes_on, lacks_a_right, list, list_body,
-    next, says_archived, says_internal, says_rights, secret, working,
+    Entry, Reply, Server, all_at_once, api, before, blames_the_token, dated, endless, goes_on,
+    has_names, in_order, lacks_a_right, list, list_body, next, nora, nothing_there, path_of,
+    places, says_archived, says_internal, says_rights, secret, sent, tells_itself, to_know_who,
+    working,
 };
 use std::io::{Read, Write};
 use std::time::Duration;
 use vyron_forge::{
-    Account, Address, Fault, Files, Forge, Kind, May, Project, Token, Visibility, Why, connect,
-    identify, locate,
+    Address, Fault, Files, Forge, Kind, May, Project, Token, Visibility, Why, connect, identify,
+    locate,
 };
 
 const APP: Entry = Entry::new("nora/app");
@@ -46,16 +48,16 @@ fn the_token_says_who_it_belongs_to() {
     for kind in Kind::ALL {
         let server = Server::new(move |asked| working(kind, asked, &[], 50));
         let account = server.connect(kind).who().unwrap();
-        let nora = Account {
-            login: "nora".to_owned(),
-            name: Some("Nora Petit".to_owned()),
-        };
-        assert_eq!(account, nora, "{kind:?}");
+        assert_eq!(account, nora(kind), "{kind:?}");
         let seen = server.seen();
-        assert_eq!(seen.len(), 1);
-        assert!(seen[0].header("user-agent").unwrap().starts_with("VYRON/"));
-        // The token is in its header, and there alone.
-        assert_eq!(seen[0].head.matches(&secret()).count(), 1);
+        assert_eq!(seen.len(), to_know_who(kind));
+        for asked in seen {
+            assert!(asked.header("user-agent").unwrap().starts_with("VYRON/"));
+            // The token is in its header, and there alone.
+            assert_eq!(asked.head.matches(&sent(kind)).count(), 1);
+            let plain = usize::from(sent(kind) == secret());
+            assert_eq!(asked.head.matches(&secret()).count(), plain);
+        }
     }
 }
 
@@ -72,13 +74,13 @@ fn the_projects_come_most_recent_first_page_by_page() {
         let server = Server::new(move |asked| working(kind, asked, &FIVE, 2));
         let forge = server.connect(kind);
         let first = forge.projects("", None, &|| true).unwrap();
-        assert_eq!(paths(&first.projects), ["nora/one", "nora/two"]);
-        assert!(first.next.is_some() && !first.incomplete);
-        assert_eq!(
-            paths(&all(&*forge, "")),
-            FIVE.map(|entry| entry.path),
-            "{kind:?}"
-        );
+        let order = in_order(kind, &FIVE.map(|entry| entry.path));
+        // One that lists all at once has nothing left for a second page.
+        let page = if all_at_once(kind) { 5 } else { 2 };
+        assert_eq!(paths(&first.projects), order[..page]);
+        assert_eq!(first.next.is_some(), page < 5);
+        assert!(!first.incomplete);
+        assert_eq!(paths(&all(&*forge, "")), order, "{kind:?}");
         // The order is asked to the server, the way it knows.
         let seen = server.seen();
         let asked = seen.iter().find(|a| a.path == list(kind)).unwrap();
@@ -87,13 +89,15 @@ fn the_projects_come_most_recent_first_page_by_page() {
             Kind::GitLab => (("order_by", "last_activity_at"), ("sort", "desc")),
             Kind::Gitea => (("sort", "updated"), ("order", "desc")),
             Kind::Bitbucket => (("sort", "-updated_on"), ("pagelen", "100")),
+            // It has no order to ask for: nothing else is asked.
+            Kind::Azure => (("api-version", "5.0"), ("api-version", "5.0")),
         };
         for (name, value) in [sort, order] {
             assert_eq!(asked.value(name).as_deref(), Some(value), "{kind:?}");
         }
         // Only the projects of the account.
         match kind {
-            Kind::GitHub | Kind::Bitbucket => {}
+            Kind::GitHub | Kind::Bitbucket | Kind::Azure => {}
             Kind::GitLab => assert_eq!(asked.value("membership").as_deref(), Some("true")),
             Kind::Gitea => assert_eq!(asked.value("uid").as_deref(), Some("42")),
         }
@@ -105,7 +109,7 @@ fn a_list_that_never_ends_is_ended() {
     for kind in Kind::ALL {
         let server = Server::new(move |asked| {
             let reply = working(kind, asked, &[APP], 50);
-            next(kind, reply, "/again")
+            endless(kind, reply)
         });
         let forge = server.connect(kind);
         let mut after = None;
@@ -120,7 +124,8 @@ fn a_list_that_never_ends_is_ended() {
         };
         let asked = server.seen();
         let asked = asked.iter().filter(|a| a.path == list(kind)).count();
-        assert_eq!(asked, 500, "{kind:?}");
+        let asks = if all_at_once(kind) { 1 } else { 500 };
+        assert_eq!(asked, asks, "{kind:?}");
         // One of a site with several lists passes over the pages with nothing.
         if kind != Kind::Bitbucket {
             assert_eq!(pages, 500, "{kind:?}");
@@ -145,7 +150,7 @@ fn a_search_is_among_the_projects_of_the_account() {
         let forge = server.connect(kind);
         assert_eq!(
             paths(&all(&*forge, " MAPS ")),
-            ["nora/maps", "maps/engine"],
+            in_order(kind, &["nora/maps", "maps/engine"]),
             "{kind:?}"
         );
         assert_eq!(paths(&all(&*forge, "équipe, &")), ["team/tiles"]);
@@ -186,6 +191,7 @@ fn a_search_finds_the_same_projects_on_every_server() {
             ("nora/app", &["nora/app"]),
         ] {
             let page = forge.projects(find, None, &|| true).unwrap();
+            let expected = in_order(kind, expected);
             assert_eq!(paths(&page.projects), expected, "{kind:?} {find}");
             assert!(page.next.is_none() && !page.incomplete);
         }
@@ -250,14 +256,21 @@ fn unusual_names_and_every_visibility_are_kept() {
         let server = Server::new(move |asked| working(kind, asked, &ODD, 50));
         let page = server.connect(kind).projects("", None, &|| true).unwrap();
         assert!(!page.incomplete);
-        let [deep, spaces, old, signs] = &page.projects[..] else {
-            panic!("{kind:?}: {page:?}");
+        assert_eq!(page.projects.len(), ODD.len(), "{kind:?}");
+        let [deep, spaces, old, signs] = ODD.map(|entry| {
+            let path = path_of(kind, entry.path);
+            let found = page.projects.iter().find(|project| project.path == path);
+            found.unwrap_or_else(|| panic!("{kind:?}: {path} {page:?}"))
+        });
+        let name = if has_names(kind) {
+            "Éditeur de cartes"
+        } else {
+            "éditeur"
         };
-        assert_eq!(deep.path, "groupe/sous-groupe/outils/éditeur");
-        assert_eq!(deep.name, "Éditeur de cartes");
+        assert_eq!(deep.name, name);
         assert_eq!(deep.visibility, Visibility::Private);
         assert_eq!(deep.branch.as_deref(), Some("main"));
-        assert_eq!(deep.updated, Some(1_796_112_000));
+        assert_eq!(deep.updated, dated(kind).then_some(1_796_112_000));
         // Never said more open than it is.
         let members = if says_internal(kind) {
             Visibility::Internal
@@ -271,14 +284,18 @@ fn unusual_names_and_every_visibility_are_kept() {
             (false, says_archived(kind))
         );
         // The addresses are on this server, whatever the answer says.
-        let at = |path: &str| format!("{}/{path}", server.origin);
-        assert_eq!(
-            deep.clone,
-            at("groupe/sous-groupe/outils/%C3%A9diteur.git"),
-            "{kind:?}"
-        );
-        assert_eq!(spaces.web, at("nora%20petit/my%20app"));
-        assert_eq!(signs.web, at("nora/a%3Fb%23c%252F"));
+        let at = |path: &str| {
+            let (web, clone) = places(kind, &path_of(kind, path).replace(' ', "%20"));
+            [web, clone].map(|place| format!("{}/{place}", server.origin))
+        };
+        for (project, path) in [
+            (deep, "groupe/sous-groupe/outils/%C3%A9diteur"),
+            (spaces, "nora%20petit/my%20app"),
+            (signs, "nora/a%3Fb%23c%252F"),
+        ] {
+            let found = [&project.web, &project.clone];
+            assert_eq!(found, at(path).each_ref(), "{kind:?}");
+        }
     }
 }
 
@@ -313,6 +330,7 @@ fn a_missing_right_is_named() {
             Kind::GitLab => "read_api",
             Kind::Gitea => "read:repository",
             Kind::Bitbucket => "read:repository:bitbucket",
+            Kind::Azure => "Code: Read",
         });
         assert_eq!(fault, Fault::MissingRight { needs }, "{kind:?}");
     }
@@ -491,12 +509,12 @@ fn a_server_of_another_kind_or_none_is_said() {
         let page = Server::new(|_| Reply::new(200, "<html>Welcome</html>"));
         let missing = Server::new(|_| Reply::new(404, "<html>Not found</html>"));
         let other = Server::new(|_| Reply::new(200, r#"{"hello":"world"}"#));
-        for server in [page, missing, other] {
-            assert_eq!(
-                server.connect(kind).who(),
-                Err(Fault::NotThisServer),
-                "{kind:?}"
-            );
+        for (server, fault) in [
+            (page, Fault::NotThisServer),
+            (missing, nothing_there(kind)),
+            (other, Fault::NotThisServer),
+        ] {
+            assert_eq!(server.connect(kind).who(), Err(fault), "{kind:?}");
         }
         let down = Server::new(|_| Reply::new(503, "<html>Back soon</html>"));
         assert_eq!(down.connect(kind).who(), Err(Fault::Status(503)));
@@ -559,12 +577,16 @@ fn no_fault_shows_the_token() {
             for fault in faults(&*server.connect(kind)) {
                 let shown = format!("{fault:?} {fault}");
                 assert!(!shown.contains(&secret()), "{kind:?} {status}: {shown}");
+                assert!(!shown.contains(&sent(kind)), "{kind:?} {status}: {shown}");
             }
         }
         // One that sends to a server named after the token, cut or not.
         let token = secret();
         let cut = token.replacen('-', ".", 1);
-        for host in [token.to_uppercase(), format!("a.{cut}")] {
+        // The form it is sent in too, with the letters a host may have.
+        let coded = sent(kind).replace(['=', '+', '/'], "-");
+        let coded = coded.trim_end_matches('-').to_owned();
+        for host in [token.to_uppercase(), format!("a.{cut}"), coded] {
             let server = Server::new(move |_| {
                 let to = format!("https://{host}.example.com/");
                 Reply::new(302, "").with("Location", to)
@@ -689,7 +711,7 @@ fn an_unknown_server_tells_its_kind_without_a_token() {
     for kind in Kind::ALL {
         let server = stranger(kind, false);
         // One that is on its site alone is not looked for elsewhere.
-        let told = (!kind.is_one_site()).then_some(kind);
+        let told = tells_itself(kind).then_some(kind);
         assert_eq!(identify(&server.address()), Ok(told));
     }
     let server = stranger(Kind::GitHub, true);
@@ -766,7 +788,14 @@ fn a_search_told_to_stop_gives_what_it_has() {
         forge.who().unwrap();
         // Every project is listed: GitLab would find these by itself.
         let find = "ma";
-        let asked = |server: &Server| server.seen().len() - 1;
+        let asked = |server: &Server| server.seen().len() - to_know_who(kind);
+        if all_at_once(kind) {
+            // It has them all since the account was asked for.
+            let page = forge.projects(find, None, &|| false).unwrap();
+            assert_eq!(paths(&page.projects), ["nora/maps", "team/maps"]);
+            assert_eq!((page.next, page.stopped, asked(&server)), (None, None, 0));
+            continue;
+        }
         let page = forge.projects(find, None, &|| false).unwrap();
         let first = before(kind);
         assert_eq!(asked(&server), first + 1, "{kind:?}");
@@ -807,6 +836,13 @@ fn a_search_says_why_it_stopped() {
             });
             let forge = server.connect(kind);
             let page = forge.projects("ma", None, &|| true).unwrap();
+            if all_at_once(kind) {
+                // There is no second page to be refused.
+                assert_eq!(paths(&page.projects), ["nora/maps", "team/maps"]);
+                assert_eq!((page.next, page.stopped), (None, None));
+                assert_eq!(server.seen().len(), 1);
+                continue;
+            }
             assert_eq!(paths(&page.projects), ["nora/maps"], "{kind:?}");
             assert_eq!(page.stopped, Some(fault), "{kind:?}");
             // It goes on from the page that was refused.
@@ -822,8 +858,7 @@ fn a_search_says_why_it_stopped() {
 
 #[test]
 fn a_page_of_a_project_leads_to_its_server() {
-    let elsewhere = |kind: &Kind| !kind.is_one_site();
-    for kind in Kind::ALL.into_iter().filter(elsewhere) {
+    for kind in Kind::ALL.into_iter().filter(|kind| tells_itself(*kind)) {
         for folder in ["", "/gitlab"] {
             let server = Server::new(move |asked| {
                 assert_eq!(asked.header("authorization"), None);

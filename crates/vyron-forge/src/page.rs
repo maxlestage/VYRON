@@ -46,6 +46,8 @@ pub fn boxes(kind: Kind, purpose: Purpose) -> &'static [&'static str] {
             "read:repository:bitbucket",
             "write:repository:bitbucket",
         ],
+        (Kind::Azure, Purpose::Read) => &["Code: Read"],
+        (Kind::Azure, Purpose::Publish) => &["Code: Read & write"],
     }
 }
 
@@ -58,7 +60,10 @@ pub fn boxes(kind: Kind, purpose: Purpose) -> &'static [&'static str] {
 /// docs.gitlab.com/security/tokens/access_token_scopes; docs.gitea.com/
 /// development/api-usage and forgejo.org/docs/latest/user/token-scope;
 /// support.atlassian.com/bitbucket-cloud/docs/using-api-tokens (they are made
-/// in the account of Atlassian, on another site than Bitbucket).
+/// in the account of Atlassian, on another site than Bitbucket);
+/// learn.microsoft.com/azure/devops/organizations/accounts/
+/// use-personal-access-tokens-to-authenticate (they are made in one
+/// organization).
 ///
 /// A token of GitHub made so reaches the projects of one owner. Its page
 /// also asks which ones, and no address answers for the person. Changes to
@@ -80,7 +85,7 @@ pub fn token_page(kind: Kind, address: &Address, purpose: Purpose) -> TokenPage 
             let scopes = boxes.join(",");
             (format!("{page}?name=VYRON&scopes={scopes}"), true)
         }
-        Kind::Gitea | Kind::Bitbucket => (page, false),
+        Kind::Gitea | Kind::Bitbucket | Kind::Azure => (page, false),
     };
     TokenPage {
         address,
@@ -102,6 +107,7 @@ pub fn tokens_page(kind: Kind, address: &Address) -> String {
         Kind::GitLab => format!("{web}/-/user_settings/personal_access_tokens"),
         Kind::Gitea => format!("{web}/user/settings/applications"),
         Kind::Bitbucket => "https://id.atlassian.com/manage-profile/security/api-tokens".to_owned(),
+        Kind::Azure => format!("{web}/_usersSettings/tokens"),
     }
 }
 
@@ -145,6 +151,18 @@ mod tests {
         );
         assert_eq!(bitbucket.boxes.len(), 3);
         assert!(!bitbucket.ticked);
+        let azure = page(
+            Kind::Azure,
+            "https://dev.azure.com/nora/Web/_git/app",
+            Purpose::Publish,
+        );
+        assert_eq!(
+            azure.address,
+            "https://dev.azure.com/nora/_usersSettings/tokens"
+        );
+        // It gives the right to read too.
+        assert_eq!(azure.boxes, ["Code: Read & write"]);
+        assert!(!azure.ticked);
     }
 
     #[test]
@@ -177,6 +195,11 @@ mod tests {
                 Kind::Gitea,
                 "git.example.com:3000",
                 "https://git.example.com:3000/user/settings/applications",
+            ),
+            (
+                Kind::Azure,
+                "https://azure.example.com/tfs/Nora%20Petit",
+                "https://azure.example.com/tfs/Nora%20Petit/_usersSettings/tokens",
             ),
         ] {
             let address = Address::parse(typed).unwrap();

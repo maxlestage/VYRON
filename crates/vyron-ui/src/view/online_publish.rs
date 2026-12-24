@@ -114,18 +114,18 @@ pub(super) fn window(
                 }
                 Stage::Latest => online_take::latest(ui, &mut ask, t, colors),
                 Stage::Taken(taken) => {
-                    online_take::taken(ui, &mut w, &taken, &mut ask, t, colors);
+                    online_take::taken(ui, &mut w, &taken, &project, &mut ask, t, colors);
                 }
                 Stage::PutBack(undo, back) => {
                     let done = (undo, &*back);
-                    online_take::was_put_back(ui, &mut w, done, &mut ask, t, colors);
+                    online_take::was_put_back(ui, &mut w, done, &project, &mut ask, t, colors);
                 }
                 Stage::NotTaken => {
                     online_take::not_taken(wb, ui, &mut w, &project, &mut ask, t, colors);
                 }
                 Stage::Done(done) => finished(ui, &done, &project, &mut ask, t, colors),
                 Stage::Unsure(why) => {
-                    let why = why.map(|f| fault_text(&f, t));
+                    let why = why.map(|f| fault_text(&f, project.address.kind(), t));
                     unsure(wb, ui, &mut w, why, &project, &mut ask, t, colors);
                 }
             }
@@ -279,7 +279,9 @@ fn differences(ui: &mut Ui, w: &Publishing, t: &'static Strings, colors: &Palett
                 Differences::Unreadable(why) => {
                     explain(ui, &fill(t.ol_unreadable, &[&t.plain(why)]), colors);
                 }
-                Differences::Failed(fault) => explain(ui, &fault_text(fault, t), colors),
+                Differences::Failed(fault) => {
+                    explain(ui, &fault_text(fault, Kind::Other, t), colors)
+                }
             }
         });
 }
@@ -494,7 +496,7 @@ pub(super) fn refused(
     if w.refused.is_some()
         && let Some(trouble) = &w.trouble
     {
-        let text = trouble.text(t);
+        let text = trouble.text_at(project.address.kind(), t);
         notice(ui, icons::WARNING, colors.warning, &text, colors, |_| {});
         ui.add_space(8.0);
     }
@@ -521,7 +523,7 @@ pub(super) fn refused(
         }
         (Some(Sent::NameTaken(taken)), _) if taken == branch => fill(t.ol_taken, &[taken]),
         (Some(Sent::NameTaken(taken)), _) => fill(t.ol_taken_near, &[&branch, taken]),
-        (_, Some(trouble)) => trouble.text(t),
+        (_, Some(trouble)) => trouble.text_at(project.address.kind(), t),
         _ => return,
     };
     notice(ui, icons::WARNING, colors.warning, &text, colors, |ui| {
@@ -895,7 +897,8 @@ fn unsure(
                 |ui| {
                     ui.add_space(4.0);
                     explain(ui, &fill(t.ol_unsure_help, &[&branch]), colors);
-                    let trouble = w.trouble.as_ref().map(|trouble| trouble.text(t));
+                    let kind = project.address.kind();
+                    let trouble = w.trouble.as_ref().map(|trouble| trouble.text_at(kind, t));
                     if let Some(why) = trouble.or(why) {
                         ui.add_space(4.0);
                         explain(ui, &why, colors);

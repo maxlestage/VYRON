@@ -36,12 +36,21 @@ impl Secret {
     }
 }
 
-/// A token, the name it goes with, and the only host it is for.
+/// A token, the way it is sent, and the only account it is for.
 #[derive(Clone)]
 pub struct Token {
-    origin: String,
-    user: String,
+    account: String,
+    scheme: Scheme,
     secret: Secret,
+}
+
+/// How a token is written in the header `Authorization`.
+#[derive(Clone)]
+enum Scheme {
+    /// With the name it goes with.
+    Basic(String),
+    /// Alone.
+    Bearer,
 }
 
 /// Who the person is for the host.
@@ -56,27 +65,32 @@ pub enum Access {
 
 impl Access {
     /// A token for the host of `address`, and for no other. `user`: the name
-    /// it goes with; the one each host expects when none.
+    /// it goes with; the one each host expects when none, or no name at all
+    /// where a token goes alone.
     pub fn token(address: &Address, user: Option<&str>, secret: Secret) -> Result<Access, Fault> {
         if !matches!(address.way(), Way::Https | Way::Http) {
             return Err(Fault::NoToken);
         }
-        let user = match user.map(str::trim).filter(|u| !u.is_empty()) {
+        let scheme = match user.map(str::trim).filter(|u| !u.is_empty()) {
             Some(user) if user.contains(':') || user.chars().any(char::is_control) => {
                 return Err(Fault::SignIn);
             }
-            Some(user) => user,
+            Some(user) => Scheme::Basic(user.to_owned()),
             None => match address.kind() {
-                Kind::GitHub => "x-access-token",
-                Kind::GitLab => "oauth2",
-                Kind::Bitbucket => "x-bitbucket-api-token-auth",
-                Kind::Azure => "",
-                Kind::Gitea | Kind::BitbucketServer | Kind::Other => "git",
+                Kind::GitHub => Scheme::basic("x-access-token"),
+                Kind::GitLab => Scheme::basic("oauth2"),
+                Kind::Bitbucket => Scheme::basic("x-bitbucket-api-token-auth"),
+                // It takes any name, but its guides do not agree on whether
+                // there may be none.
+                Kind::Azure => Scheme::basic("git"),
+                // There, the name would be that of the person.
+                Kind::BitbucketServer => Scheme::Bearer,
+                Kind::Gitea | Kind::Other => Scheme::basic("git"),
             },
         };
         Ok(Access::Token(Token {
-            origin: address.origin().to_owned(),
-            user: user.to_owned(),
+            account: address.account().to_owned(),
+            scheme,
             secret,
         }))
     }
@@ -86,16 +100,33 @@ impl Access {
         let Access::Token(token) = self else {
             return text.to_owned();
         };
-        text.replace(&token.basic(), "***")
+        text.replace(&token.sent(), "***")
             .replace(&STANDARD.encode(&token.secret.0), "***")
             .replace(&token.secret.0, "***")
     }
 }
 
+impl Scheme {
+    fn basic(user: &str) -> Scheme {
+        Scheme::Basic(user.to_owned())
+    }
+}
+
 impl Token {
-    /// The value of `Authorization: Basic`.
-    fn basic(&self) -> String {
-        STANDARD.encode(format!("{}:{}", self.user, self.secret.0))
+    /// The word before what is sent.
+    fn word(&self) -> &'static str {
+        match self.scheme {
+            Scheme::Basic(_) => "Basic",
+            Scheme::Bearer => "Bearer",
+        }
+    }
+
+    /// What is sent, in the form it has in the header.
+    fn sent(&self) -> String {
+        match &self.scheme {
+            Scheme::Basic(user) => STANDARD.encode(format!("{user}:{}", self.secret.0)),
+            Scheme::Bearer => self.secret.0.clone(),
+        }
     }
 }
 
@@ -246,7 +277,7 @@ pub(super) fn armed(
         Way::Folder => "file",
     };
     if let Access::Token(token) = access {
-        if token.origin != address.origin() {
+        if token.account != address.account() {
             return Err(Fault::OtherHost);
         }
         protocols = match address.way() {
@@ -261,7 +292,8 @@ pub(super) fn armed(
         // An empty one first: it takes away those set before.
         let header = format!("http.{url}.extraHeader");
         set(header.clone(), "");
-        set(header, &format!("Authorization: Basic {}", token.basic()));
+        let value = format!("Authorization: {} {}", token.word(), token.sent());
+        set(header, &value);
         // The token alone: no other sign-in is tried, none is kept.
         set("credential.helper".into(), "");
         command
@@ -515,8 +547,9 @@ fn progress(line: &[u8], now: &mut Progress) {
     *now = Progress { step, percent };
 }
 
-/// What a failed command says, once read.
-pub(super) fn fault(err: &str) -> Fault {
+/// What a failed command says, once read. `address`: the project it was
+/// about, as the same words do not mean the same on every host.
+pub(super) fn fault(err: &str, address: &Address) -> Fault {
     let has = |words: &[&str]| words.iter().any(|w| err.contains(w));
     let line = |start: &[&str]| {
         err.lines()
@@ -536,8 +569,9 @@ pub(super) fn fault(err: &str) -> Fault {
     if has(&["Host key verification failed"]) {
         return Fault::HostKey;
     }
-    // Only SSH says it so: a token would be of no help.
-    if has(&["Permission denied ("]) {
+    // Only SSH says it so: a token would be of no help. The second is of
+    // Azure DevOps.
+    if has(&["Permission denied (", "Public key authentication failed"]) {
         return Fault::SshKey;
     }
     if has(&[
@@ -552,8 +586,26 @@ pub(super) fn fault(err: &str) -> Fault {
     if has(&["returned error: 403"]) {
         return Fault::Forbidden;
     }
+    // The first two are of any host; the last is Git's own since 2.54.
+    if has(&[
+        "returned error: 429",
+        "returned error: 503",
+        "rate limited by '",
+    ]) {
+        return Fault::Busy;
+    }
+    // What Bitbucket answers to a password of the kind it gave up.
+    if address.kind() == Kind::Bitbucket && has(&["returned error: 410"]) {
+        return Fault::SignIn;
+    }
+    // Azure DevOps sends to its page where one signs in. On a server of a
+    // company, it can be that the project moved.
+    if address.is_azure_site() && has(&["returned error: 30"]) {
+        return Fault::SignIn;
+    }
     if has(&["returned error: 404", "returned error: 410"])
-        || has(&["does not appear to be a git repository"])
+        // The number is that of Azure DevOps for a project not there.
+        || has(&["does not appear to be a git repository", "TF401019:"])
         || err.lines().any(|l| {
             let l = l.to_ascii_lowercase();
             l.contains("repository") && l.contains("not found")
@@ -656,7 +708,7 @@ pub(super) fn list(address: &Address, access: &Access, on: OnProgress) -> Result
     };
     let said = long(ask()?, access, Step::Asking, on)?;
     if !said.ok {
-        return Err(fault(&said.err));
+        return Err(fault(&said.err, address));
     }
     if let Some(remote) = read_list(&String::from_utf8_lossy(&said.out), address) {
         return Ok(remote);
@@ -669,7 +721,7 @@ pub(super) fn list(address: &Address, access: &Access, on: OnProgress) -> Result
     let said = long(c, access, Step::Asking, on)?;
     let (heard, own): (Vec<&str>, Vec<&str>) = said.err.lines().partition(|l| is_packet(l));
     if !said.ok {
-        return Err(fault(&own.join("\n")));
+        return Err(fault(&own.join("\n"), address));
     }
     let none = if heard.is_empty() {
         Fault::Page
@@ -817,6 +869,45 @@ mod tests {
     }
 
     #[test]
+    fn the_token_of_an_organization_is_not_for_another() {
+        let at = |typed: &str| Address::parse(typed).unwrap();
+        let of = |typed: &str| {
+            let secret = Secret::new(&token()).unwrap();
+            Access::token(&at(typed), None, secret).unwrap()
+        };
+        let sent = |access: &Access, typed: &str| {
+            armed(Command::new("git"), &at(typed), access).map(|_| ())
+        };
+        let nora = [
+            "https://dev.azure.com/nora/Web/_git/app",
+            "https://dev.azure.com/NORA/Site/_git/other",
+            "https://nora.visualstudio.com/Web/_git/app",
+            "https://Nora.VisualStudio.com/DefaultCollection/Web/_git/app",
+        ];
+        let others = [
+            "https://dev.azure.com/other/Web/_git/app",
+            "https://dev.azure.com/Other/nora/_git/app",
+            "https://other.visualstudio.com/nora/_git/app",
+            "https://dev.azure.com:8443/nora/Web/_git/app",
+            "https://nora.visualstudio.com.example.com/Web/_git/app",
+        ];
+        for one in nora {
+            let access = of(one);
+            for same in nora {
+                assert_eq!(sent(&access, same), Ok(()), "{one} {same}");
+            }
+            for other in others {
+                assert_eq!(sent(&access, other), Err(Fault::OtherHost), "{one} {other}");
+                assert_eq!(
+                    sent(&of(other), one),
+                    Err(Fault::OtherHost),
+                    "{other} {one}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn an_address_with_a_token_is_not_replaced() {
         let a = address();
         let access = Access::token(&a, None, Secret::new(&token()).unwrap()).unwrap();
@@ -849,6 +940,56 @@ mod tests {
         assert!(Secret::new("a\nX-Other: b").is_none());
         let named = Access::token(&a, Some("a:b"), Secret::new(&token).unwrap());
         assert!(named.is_err());
+    }
+
+    /// What Git is given in the header, with the name typed.
+    fn header(address: &Address, user: Option<&str>, token: &str) -> String {
+        let access = Access::token(address, user, Secret::new(token).unwrap()).unwrap();
+        let mut c = Command::new("git");
+        c.args(["fetch", "--", address.url()]);
+        let c = armed(c, address, &access).unwrap();
+        assert!(c.get_args().all(|p| !p.to_string_lossy().contains(token)));
+        let sent = c
+            .get_envs()
+            .filter_map(|(_, v)| v?.to_str())
+            .find_map(|v| v.strip_prefix("Authorization: "))
+            .unwrap()
+            .to_owned();
+        // Whatever Git shows of it is hidden.
+        let shown = access.mask(&format!("a {sent} b {token} c {}", STANDARD.encode(token)));
+        let word = sent.split(' ').next().unwrap();
+        assert_eq!(shown, format!("a {word} *** b *** c ***"));
+        sent
+    }
+
+    #[test]
+    fn a_token_goes_with_the_name_each_host_expects() {
+        let token = token();
+        let basic = |user: &str| format!("Basic {}", STANDARD.encode(format!("{user}:{token}")));
+        for (text, name) in [
+            ("https://github.com/nora/app", "x-access-token"),
+            ("https://gitlab.com/nora/app", "oauth2"),
+            ("https://codeberg.org/nora/app", "git"),
+            (
+                "https://bitbucket.org/nora/app",
+                "x-bitbucket-api-token-auth",
+            ),
+            ("https://dev.azure.com/nora/Web/_git/app", "git"),
+            ("https://nora.visualstudio.com/Web/_git/app", "git"),
+            ("https://git.example.com/nora/app", "git"),
+        ] {
+            let address = Address::parse(text).unwrap();
+            assert_eq!(header(&address, None, &token), basic(name), "{text}");
+            // The state file keeps an empty name for the usual one.
+            assert_eq!(header(&address, Some(" "), &token), basic(name), "{text}");
+        }
+        // Bitbucket on a server of a company wants no name, or that of the
+        // person.
+        let company = Address::parse("https://bitbucket.example.com/scm/KEY/app.git").unwrap();
+        for none in [None, Some("")] {
+            assert_eq!(header(&company, none, &token), format!("Bearer {token}"));
+        }
+        assert_eq!(header(&company, Some("nora"), &token), basic("nora"));
     }
 
     #[test]
@@ -996,7 +1137,66 @@ mod tests {
                 Fault::Git("unpack-objects failed".into()),
             ),
         ] {
-            assert_eq!(fault(&text), why, "{text}");
+            assert_eq!(fault(&text, &address()), why, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_same_words_are_read_as_each_host_means_them() {
+        let at = |text: &str, kind| Address::parse_as(text, kind).unwrap();
+        let bitbucket = at("https://bitbucket.org/nora/app", None);
+        let company = at("https://bitbucket.example.com/scm/KEY/app.git", None);
+        let azure = at("https://dev.azure.com/nora/Web/_git/app", None);
+        let older = at("https://nora.visualstudio.com/Web/_git/app", None);
+        let server = at(
+            "https://tfs.example.com/Work/Web/_git/app",
+            Some(Kind::Azure),
+        );
+        let other = address();
+        let all = [&bitbucket, &company, &azure, &older, &server, &other];
+        let status = |n: u16| {
+            format!("fatal: unable to access 'x': The requested URL returned error: {n}\n")
+        };
+        let read = |text: &str| all.map(|a| fault(text, a));
+        use Fault::*;
+        // An app password, that Bitbucket takes no more.
+        let gone = [SignIn, NotFound, NotFound, NotFound, NotFound, NotFound];
+        assert_eq!(read(&status(410)), gone);
+        // The page where one signs in; elsewhere, the project moved.
+        let sent = [Elsewhere, Elsewhere, SignIn, SignIn, Elsewhere, Elsewhere];
+        assert_eq!(read(&status(302)), sent);
+        for (text, why) in [
+            (status(401), SignIn),
+            (status(403), Forbidden),
+            (status(404), NotFound),
+            (status(429), Busy),
+            (status(503), Busy),
+            (
+                "fatal: rate limited by 'https://git.example.com/nora/app.git/', \
+                 please try again in 30 seconds\n"
+                    .into(),
+                Busy,
+            ),
+            // It may be the page of the network: the token can be good.
+            (
+                "fatal: x/info/refs not valid: is this a git repository?\n".into(),
+                Page,
+            ),
+            (
+                "remote: Public key authentication failed.\n\
+                 fatal: Could not read from remote repository.\n"
+                    .into(),
+                SshKey,
+            ),
+            (
+                "remote: TF401019: The Git repository with name or identifier app does not \
+                 exist or you do not have permissions for the operation you are attempting.\n\
+                 fatal: Could not read from remote repository.\n"
+                    .into(),
+                NotFound,
+            ),
+        ] {
+            assert_eq!(read(&text), [(); 6].map(|()| why.clone()), "{text}");
         }
     }
 

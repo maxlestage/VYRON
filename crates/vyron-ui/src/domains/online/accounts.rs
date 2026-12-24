@@ -4,7 +4,8 @@
 //!
 //! The engine is [`vyron_forge`], always asked in a task. The token is the
 //! one VYRON has for the host, given here or for a project: there is one for
-//! each host, and it is kept, used and forgotten in the same way.
+//! each host, or for each organization or collection of Azure DevOps, and it
+//! is kept, used and forgotten in the same way.
 
 use super::words::{Trouble, forge_kind, git_kind, needs};
 use super::{Accepted, Chosen, Online, Pass, TokenField, Used, Way, host};
@@ -20,7 +21,13 @@ use vyron_settings::{GitAccount, Keys, State};
 
 /// The public sites one click away. Without any of them, only the buttons
 /// are missing.
-pub(crate) const SITES: &[&str] = &["github.com", "gitlab.com", "gitea.com", "bitbucket.org"];
+pub(crate) const SITES: &[&str] = &[
+    "github.com",
+    "gitlab.com",
+    "gitea.com",
+    "bitbucket.org",
+    "dev.azure.com",
+];
 
 /// How long a list read before is shown without being read again, in
 /// seconds.
@@ -63,7 +70,8 @@ pub(crate) struct Accounts {
     /// The server found there.
     pub place: Option<Place>,
     /// The address of the server as it is typed, when it is asked: a page was
-    /// given, for a site that does not tell its software.
+    /// given, for a site that does not tell its software. That of a collection
+    /// on Azure DevOps.
     pub server: Option<String>,
     /// The software the person chose: `Some(None)` is another one.
     pub chosen: Option<Option<forge::Kind>>,
@@ -75,20 +83,20 @@ pub(crate) struct Accounts {
     pub lacks: bool,
     /// What went wrong while connecting.
     pub trouble: Option<Trouble>,
-    /// The origin whose account is to be forgotten, once confirmed.
+    /// The key of the account to be forgotten, once confirmed.
     pub asked: Option<String>,
     /// What was forgotten, to be read.
     pub said: Option<String>,
     /// The projects of the account shown.
     pub list: Listing,
-    /// By origin, the accounts of this session only: their token is not
+    /// By key, the accounts of this session only: their token is not
     /// kept.
     visiting: BTreeMap<String, GitAccount>,
-    /// The origins whose account was read from the server with the token
+    /// The accounts read from the server, by key, with the token
     /// used now, and what that token may do. For the others, the name written
     /// may be that of another.
     checked: HashMap<String, Option<forge::Rights>>,
-    /// By origin, until when the server asked to wait.
+    /// By key, until when the server asked to wait.
     waits: HashMap<String, f64>,
     looking: Option<Looking>,
     connecting: Option<Connecting>,
@@ -104,7 +112,7 @@ pub(crate) struct Place {
 /// An account VYRON can list the projects of.
 #[derive(Clone)]
 pub(crate) struct Account {
-    pub origin: String,
+    pub key: String,
     pub address: forge::Address,
     pub kind: forge::Kind,
     pub login: String,
@@ -146,6 +154,8 @@ struct Tried {
 /// An account the server knows, that lists its projects.
 struct Connected {
     used: Used,
+    /// Where it is: above what was given, when that was only a part of it.
+    address: forge::Address,
     account: forge::Account,
     rights: Option<forge::Rights>,
     /// The start of the list; its fault, when it is a passing one.
@@ -156,8 +166,8 @@ struct Connected {
 /// The projects of an account.
 #[derive(Default)]
 pub(crate) struct Listing {
-    /// The origin of the account; none before one is shown.
-    pub origin: Option<String>,
+    /// The key of the account; none before one is shown.
+    pub key: Option<String>,
     forge: Option<Arc<dyn Forge>>,
     pub rights: Option<forge::Rights>,
     /// The words searched, as they are typed.
@@ -243,7 +253,7 @@ pub(crate) enum More {
 
 /// A host VYRON has something of, in the list of the accounts.
 pub(crate) struct Site {
-    pub origin: String,
+    pub key: String,
     pub account: Option<Account>,
     /// Its projects can be listed.
     pub lists: bool,
@@ -272,14 +282,14 @@ fn name(address: &forge::Address) -> String {
 }
 
 impl Account {
-    /// The account the state has for `origin`. One whose address is not that
-    /// of its origin is not used: a file changed by hand must not send a
+    /// The account the state has for `key`. One whose address is not that
+    /// of its key is not used: a file changed by hand must not send a
     /// token elsewhere.
-    fn read(origin: &str, account: &GitAccount) -> Option<Account> {
-        let address = forge::Address::parse(&account.web).ok()?;
+    fn read(key: &str, account: &GitAccount) -> Option<Account> {
         let kind = forge::Kind::from_id(&account.kind)?;
-        (address.origin() == origin).then(|| Account {
-            origin: origin.to_owned(),
+        let address = seen_as(forge::Address::parse(&account.web).ok()?, kind);
+        (address.account() == key).then(|| Account {
+            key: key.to_owned(),
             address,
             kind,
             login: account.login.clone(),
@@ -304,6 +314,32 @@ impl Account {
     }
 }
 
+/// The address to ask for, for a server of this software with that page: it
+/// is to be corrected, since nothing tells the folder of a server from what a
+/// page of it has there. None when there is nothing to ask.
+fn asked_at(page: &forge::Address, kind: Option<forge::Kind>) -> Option<String> {
+    match kind {
+        Some(forge::Kind::Azure) => Some(page.collection().web()),
+        _ => page.has_folder().then(|| page.origin().to_owned()),
+    }
+}
+
+/// The address of a server, once its software is known: a token of Azure
+/// DevOps is for a collection of its server, and not for all of it.
+fn seen_as(address: forge::Address, kind: forge::Kind) -> forge::Address {
+    match kind {
+        forge::Kind::Azure => address.collection(),
+        _ => address,
+    }
+}
+
+/// The software of the server of an account, when its address tells it: that
+/// of a public site, or that of a collection of Azure DevOps Server.
+fn told_by_key(address: &forge::Address) -> Option<forge::Kind> {
+    let collection = address.account() != address.origin();
+    forge::Kind::known(address).or(collection.then_some(forge::Kind::Azure))
+}
+
 /// What the state keeps of an account.
 fn written(address: &forge::Address, kind: forge::Kind, account: &forge::Account) -> GitAccount {
     GitAccount {
@@ -322,7 +358,11 @@ fn git_address(
 ) -> Option<Address> {
     // The software is told: the name of a host can make one think of another.
     let address = Address::parse_as(&project.clone, Some(git_kind(kind))).ok()?;
-    (address.origin() == site.origin() && address.url() == project.clone).then_some(address)
+    let here = format!("{}/", site.origin());
+    let same = address.account() == site.account()
+        && address.url() == project.clone
+        && project.clone.starts_with(&here);
+    same.then_some(address)
 }
 
 /// A server asked with this token, for a task.
@@ -354,23 +394,34 @@ fn connect(way: Way, place: &Place, kind: forge::Kind, keys: &Keys, w: &Worker<D
         if matches!(way, Way::Kept(_)) {
             w.send(Doing::Keychain);
         }
-        let (pass, used) = way.pass(place.address.origin(), keys)?;
+        let (pass, used) = way.pass(place.address.account(), keys)?;
         if let Used::Read(pass) = &used {
             read = Some(pass.clone());
         }
         w.send(Doing::Server);
         let pass = pass.ok_or(Trouble::Forgotten)?;
-        let forge = signed_in(&place.address, kind, &pass)?;
-        let said = |fault| said_by(&place.address, kind, fault);
-        let account = forge.who().map_err(said)?;
+        let mut address = place.address.clone();
+        let mut forge = signed_in(&address, kind, &pass)?;
+        let who = |forge: &dyn Forge, address: &forge::Address| {
+            forge.who().map_err(|fault| said_by(address, kind, fault))
+        };
+        let mut account = who(&*forge, &address)?;
+        // The page of a project, given for that of its collection. On the
+        // same server, the token is for the whole of it.
+        if let Some(whole) = forge.whole() {
+            address = whole;
+            forge = signed_in(&address, kind, &pass)?;
+            account = who(&*forge, &address)?;
+        }
         let rights = forge.rights().ok();
         let first = forge.projects("", None, &|| !w.stopped());
         // A token that cannot list is of no use here. Anything else passes.
         if let Err(fault @ forge::Fault::MissingRight { .. }) = first {
-            return Err(said(fault));
+            return Err(said_by(&address, kind, fault));
         }
         Ok(Connected {
             used,
+            address,
             account,
             rights,
             first,
@@ -400,9 +451,9 @@ impl Loaded {
 }
 
 impl Listing {
-    fn of(origin: &str) -> Listing {
+    fn of(key: &str) -> Listing {
         Listing {
-            origin: Some(origin.to_owned()),
+            key: Some(key.to_owned()),
             ..Listing::default()
         }
     }
@@ -629,6 +680,18 @@ impl Accounts {
         self.chosen = None;
     }
 
+    /// The software of the server that does not tell it. The address asked
+    /// for is the one this software needs, unless the person wrote another.
+    pub fn choose(&mut self, kind: Option<forge::Kind>) {
+        let before = self.chosen.flatten();
+        self.chosen = Some(kind);
+        if let Some(place) = &self.place
+            && self.server == asked_at(&place.address, before)
+        {
+            self.server = asked_at(&place.address, kind);
+        }
+    }
+
     /// Whether what is said of a server that does not tell its software is
     /// enough to go on.
     pub fn is_told(&self) -> bool {
@@ -637,54 +700,54 @@ impl Accounts {
     }
 
     /// Until when the server asked to wait, in seconds from now.
-    pub fn wait_left(&self, origin: &str, now: f64) -> Option<f64> {
-        let left = self.waits.get(origin)? - now;
+    pub fn wait_left(&self, key: &str, now: f64) -> Option<f64> {
+        let left = self.waits.get(key)? - now;
         (left > 0.0).then_some(left)
     }
 
     /// Remembers that the server asked to wait.
-    fn note(&mut self, origin: &str, trouble: &Trouble, now: f64) {
+    fn note(&mut self, key: &str, trouble: &Trouble, now: f64) {
         if let Trouble::Forge {
             fault: forge::Fault::TooMany { wait },
             ..
         } = trouble
         {
             let until = now + wait.as_secs_f64();
-            self.waits.insert(origin.to_owned(), until);
+            self.waits.insert(key.to_owned(), until);
         }
     }
 
     /// The token of this host is another one: whose it is, and what it shows,
     /// are to be asked again.
-    pub(super) fn another_token(&mut self, origin: &str) {
-        self.checked.remove(origin);
-        self.waits.remove(origin);
-        if self.list.origin.as_deref() == Some(origin) {
-            self.list = Listing::of(origin);
+    pub(super) fn another_token(&mut self, key: &str) {
+        self.checked.remove(key);
+        self.waits.remove(key);
+        if self.list.key.as_deref() == Some(key) {
+            self.list = Listing::of(key);
         }
     }
 
     /// The account of this host is in the state now.
-    pub(super) fn kept(&mut self, origin: &str) {
-        self.visiting.remove(origin);
+    pub(super) fn kept(&mut self, key: &str) {
+        self.visiting.remove(key);
     }
 
     /// The account of this host is for this session.
-    pub(super) fn visits(&mut self, origin: &str, account: GitAccount) {
-        self.visiting.insert(origin.to_owned(), account);
+    pub(super) fn visits(&mut self, key: &str, account: GitAccount) {
+        self.visiting.insert(key.to_owned(), account);
     }
 
     /// The account of this host, when it is for this session.
-    pub(super) fn visiting(&self, origin: &str) -> Option<&GitAccount> {
-        self.visiting.get(origin)
+    pub(super) fn visiting(&self, key: &str) -> Option<&GitAccount> {
+        self.visiting.get(key)
     }
 
     /// Nothing is left here of this host.
-    pub(super) fn forget(&mut self, origin: &str) {
-        self.another_token(origin);
-        self.visiting.remove(origin);
+    pub(super) fn forget(&mut self, key: &str) {
+        self.another_token(key);
+        self.visiting.remove(key);
         self.asked = None;
-        if self.list.origin.as_deref() == Some(origin) {
+        if self.list.key.as_deref() == Some(key) {
             self.list = Listing::default();
             if self.screen == Screen::Projects {
                 self.show(Screen::Accounts);
@@ -693,14 +756,14 @@ impl Accounts {
         if self
             .connecting
             .as_ref()
-            .is_some_and(|c| c.place.address.origin() == origin)
+            .is_some_and(|c| c.place.address.account() == key)
         {
             self.connecting = None;
         }
         if self
             .place
             .as_ref()
-            .is_some_and(|p| p.address.origin() == origin)
+            .is_some_and(|p| p.address.account() == key)
         {
             self.token.clear();
             self.lacks = false;
@@ -730,61 +793,91 @@ impl Online {
     }
 
     /// The account of this host.
-    pub(crate) fn account(&self, origin: &str, state: &State) -> Option<Account> {
-        let account = self.accounts.visiting(origin);
-        Account::read(origin, account.or_else(|| state.git_accounts.get(origin))?)
+    pub(crate) fn account(&self, key: &str, state: &State) -> Option<Account> {
+        let account = self.accounts.visiting(key);
+        Account::read(key, account.or_else(|| state.git_accounts.get(key))?)
     }
 
     /// The accounts whose projects can be shown now, by their host.
     pub(crate) fn listed(&self, state: &State) -> Vec<Account> {
         let kept = state.git_accounts.keys();
-        let origins: BTreeSet<&String> = kept.chain(self.accounts.visiting.keys()).collect();
-        origins
-            .into_iter()
-            .filter(|origin| self.known_token(origin, state).is_some())
-            .filter_map(|origin| self.account(origin, state))
+        let keys: BTreeSet<&String> = kept.chain(self.accounts.visiting.keys()).collect();
+        keys.into_iter()
+            .filter(|key| self.known_token(key, state).is_some())
+            .filter_map(|key| self.account(key, state))
             .collect()
     }
 
     /// Whether VYRON knows that it cannot list the projects of this host.
     fn cannot_list(&self, address: &forge::Address, state: &State) -> bool {
-        let named = Kind::of_host(address.host());
-        let told = self.known_kind(address.origin(), state);
-        named == Some(Kind::Azure) || matches!(told, Some(Kind::BitbucketServer | Kind::Azure))
+        self.known_kind(address.account(), state) == Some(Kind::BitbucketServer)
     }
 
-    /// The hosts VYRON has a token of, or still has to erase one of.
-    pub(crate) fn sites(&self, state: &State) -> Vec<Site> {
-        let origins: BTreeSet<&String> = state
+    /// Whether the server of this page is an Azure DevOps Server, that tells
+    /// nothing to a stranger: no other software has such a page, or the
+    /// person said it before.
+    fn is_azure(&self, page: &forge::Address, state: &State) -> bool {
+        // Only there is a token for a part of the server: its keys tell.
+        let here = format!("{}/", page.origin());
+        let known = self.places.iter().map(|place| &place.known.address);
+        let mut known = known.filter(|a| a.kind() == Kind::Azure);
+        page.web().contains("/_git/")
+            || self.keys(state).iter().any(|key| key.starts_with(&here))
+            || known.any(|a| a.account().starts_with(&here))
+    }
+
+    /// The collection of an account VYRON has, that this address is in: a
+    /// project of it, given for a collection. Its token serves.
+    fn collection_of(&self, address: &forge::Address, state: &State) -> Option<forge::Address> {
+        let kept = state.git_accounts.keys();
+        let above = |key: &&String| address.account().starts_with(&format!("{key}/"));
+        let keys = kept.chain(self.accounts.visiting.keys()).filter(above);
+        let key = keys.max_by_key(|key| key.len())?;
+        let account = self.account(key, state)?;
+        (account.kind == forge::Kind::Azure).then_some(account.address)
+    }
+
+    /// The keys of all that VYRON has a token of, or still has to erase one
+    /// of.
+    fn keys<'a>(&'a self, state: &'a State) -> BTreeSet<&'a String> {
+        state
             .git_accounts
             .keys()
             .chain(self.accounts.visiting.keys())
             .chain(state.git_tokens.keys())
             .chain(self.tokens.keys())
             .chain(&state.git_to_forget)
-            .collect();
-        let site = |origin: &String| {
-            let account = self.account(origin, state);
-            let address = forge::Address::parse(origin).ok();
-            let known = self.known_kind(origin, state);
-            let named = address.as_ref().and_then(forge::Kind::known);
+            .collect()
+    }
+
+    /// The hosts VYRON has a token of, or still has to erase one of.
+    pub(crate) fn sites(&self, state: &State) -> Vec<Site> {
+        let site = |key: &String| {
+            let account = self.account(key, state);
+            let whole = forge::Address::of_account(key);
+            // One kept before the accounts of a site were told apart is
+            // shown, and serves no more.
+            let is_whole = whole.is_some();
+            let address = whole.or_else(|| forge::Address::parse(key).ok());
+            let known = self.known_kind(key, state);
+            let named = address.as_ref().and_then(told_by_key);
             let kind = named.or_else(|| forge_kind(known?));
             let at = account.as_ref().map(|a| &a.address).or(address.as_ref());
             Site {
                 lists: account.is_some()
                     || address
                         .as_ref()
-                        .is_some_and(|a| !self.cannot_list(a, state)),
-                kept: super::kept_token(origin, state).is_some(),
-                used: account.is_some() || self.known_token(origin, state).is_some(),
-                writing: self.vault.concerns(origin),
-                left: state.git_to_forget.contains(origin),
+                        .is_some_and(|a| is_whole && !self.cannot_list(a, state)),
+                kept: super::kept_token(key, state).is_some(),
+                used: account.is_some() || self.known_token(key, state).is_some(),
+                writing: self.vault.concerns(key),
+                left: state.git_to_forget.contains(key),
                 page: at.zip(kind).map(|(at, kind)| forge::tokens_page(kind, at)),
-                origin: origin.clone(),
+                key: key.clone(),
                 account,
             }
         };
-        origins.into_iter().map(site).collect()
+        self.keys(state).into_iter().map(site).collect()
     }
 }
 
@@ -799,7 +892,7 @@ impl Workbench {
             return;
         }
         match self.online_account_shown() {
-            Some(origin) => self.online_projects(&origin),
+            Some(key) => self.online_projects(&key),
             None => self.online.accounts.show(Screen::Address),
         }
     }
@@ -807,18 +900,18 @@ impl Workbench {
     /// The account shown last, or the first one.
     fn online_account_shown(&self) -> Option<String> {
         let accounts = self.online.listed(&self.state);
-        let here = |origin: &&String| accounts.iter().any(|a| a.origin == **origin);
-        let last = self.online.accounts.list.origin.as_ref().filter(here);
+        let here = |key: &&String| accounts.iter().any(|a| a.key == **key);
+        let last = self.online.accounts.list.key.as_ref().filter(here);
         let last = last.or_else(|| self.state.git_last.as_ref().filter(here));
         last.cloned()
-            .or_else(|| accounts.first().map(|a| a.origin.clone()))
+            .or_else(|| accounts.first().map(|a| a.key.clone()))
     }
 
     /// Goes to the projects: those of an account, or first the site to
     /// connect.
     pub(crate) fn online_choose_from(&mut self) {
         match self.online_account_shown() {
-            Some(origin) => self.online_projects(&origin),
+            Some(key) => self.online_projects(&key),
             None => self.online_other_site(),
         }
     }
@@ -869,8 +962,8 @@ impl Workbench {
 
     /// Asks for another token for the account shown.
     pub(crate) fn online_another_token(&mut self) {
-        let origin = self.online.accounts.list.origin.clone();
-        let account = origin.and_then(|origin| self.online.account(&origin, &self.state));
+        let key = self.online.accounts.list.key.clone();
+        let account = key.and_then(|key| self.online.account(&key, &self.state));
         if let Some(account) = account {
             // It stays there: one can come back without another token.
             let trouble = self.online.accounts.list.trouble.clone();
@@ -882,13 +975,13 @@ impl Workbench {
     /// token was refused, it would lead here again.
     pub(crate) fn online_token_back(&mut self) {
         let place = self.online.accounts.place.take();
-        let origin = place.map(|place| place.address.origin().to_owned());
+        let key = place.map(|place| place.address.account().to_owned());
         let listed = self.online.listed(&self.state);
-        let here = |origin: &String| listed.iter().any(|a| a.origin == *origin);
+        let here = |key: &String| listed.iter().any(|a| a.key == *key);
         let list = &self.online.accounts.list;
-        let screen = if origin.is_none() || origin != list.origin {
+        let screen = if key.is_none() || key != list.key {
             Screen::Site
-        } else if list.is_read() && origin.as_ref().is_some_and(here) {
+        } else if list.is_read() && key.as_ref().is_some_and(here) {
             Screen::Projects
         } else if self.online.sites(&self.state).is_empty() {
             Screen::Site
@@ -911,6 +1004,8 @@ impl Workbench {
         let address = match forge::Address::parse(&accounts.site) {
             Ok(address) => address,
             Err(fault) => {
+                // What is missing is typed after what is there.
+                accounts.focus = fault == forge::Fault::NoOrganization;
                 accounts.trouble = Some(Trouble::Forge {
                     fault,
                     host: String::new(),
@@ -927,6 +1022,11 @@ impl Workbench {
             self.online.accounts.unlisted = true;
             return;
         }
+        if self.online.is_azure(&address, &self.state) {
+            self.online_unknown(address);
+            self.online.accounts.choose(Some(forge::Kind::Azure));
+            return;
+        }
         let page = address.clone();
         let look = move |_: &Worker<()>| forge::locate(&page);
         self.online.accounts.looking = Some(Looking {
@@ -936,10 +1036,34 @@ impl Workbench {
         });
     }
 
+    /// Goes to the site of this name, one click away.
+    pub(crate) fn online_take_site(&mut self, site: &str) {
+        self.online.accounts.site = match forge::Address::parse(site) {
+            // Its organization is to be written after it.
+            Err(forge::Fault::NoOrganization) => format!("https://{site}/"),
+            _ => site.to_owned(),
+        };
+        self.online_site();
+    }
+
+    /// The server at this address does not tell its software: the person
+    /// does.
+    fn online_unknown(&mut self, page: forge::Address) {
+        let accounts = &mut self.online.accounts;
+        accounts.show(Screen::Kind);
+        accounts.chosen = None;
+        // A folder of the server, or a project of it: nothing tells.
+        accounts.server = asked_at(&page, None);
+        accounts.place = Some(Place {
+            address: page,
+            kind: None,
+        });
+    }
+
     /// The server is known. The person chooses whether the token VYRON has
     /// for it serves, or another one.
     fn online_placed(&mut self, address: forge::Address, kind: forge::Kind) {
-        let known = self.online.known_token(address.origin(), &self.state);
+        let known = self.online.known_token(address.account(), &self.state);
         let place = Place {
             address,
             kind: Some(kind),
@@ -966,10 +1090,10 @@ impl Workbench {
         let Some(place) = &self.online.accounts.place else {
             return;
         };
-        let origin = place.address.origin().to_owned();
-        let account = self.online.account(&origin, &self.state);
+        let key = place.address.account().to_owned();
+        let account = self.online.account(&key, &self.state);
         if account.is_some_and(|a| a.address == place.address && Some(a.kind) == place.kind) {
-            self.online_projects(&origin);
+            self.online_projects(&key);
         } else {
             self.online_connect(true);
         }
@@ -1009,7 +1133,9 @@ impl Workbench {
                 }
             };
         }
-        self.online_placed(address, kind);
+        let address = seen_as(address, kind);
+        let known = self.online.collection_of(&address, &self.state);
+        self.online_placed(known.unwrap_or(address), kind);
     }
 
     /// Goes to the server a site sends to. The token is typed again: none
@@ -1029,8 +1155,8 @@ impl Workbench {
         let Some(place) = accounts.place.clone() else {
             return;
         };
-        let origin = place.address.origin().to_owned();
-        let waits = accounts.wait_left(&origin, self.now).is_some();
+        let key = place.address.account().to_owned();
+        let waits = accounts.wait_left(&key, self.now).is_some();
         let Some(kind) = place
             .kind
             .filter(|_| accounts.connecting.is_none() && !waits)
@@ -1040,7 +1166,7 @@ impl Workbench {
         accounts.trouble = None;
         accounts.lacks = false;
         let way = if known {
-            self.online.known_token(&origin, &self.state)
+            self.online.known_token(&key, &self.state)
         } else if forge::Token::new(&accounts.token).is_ok() {
             Some(Way::Typed {
                 pass: Pass {
@@ -1075,62 +1201,67 @@ impl Workbench {
 
     /// The account of this host is that one: in the state when its token is
     /// kept, else for this session.
-    pub(super) fn online_know(&mut self, origin: &str, account: Option<GitAccount>) {
+    pub(super) fn online_know(&mut self, key: &str, account: Option<GitAccount>) {
         let Some(account) = account else {
             return;
         };
-        let kept = super::kept_token(origin, &self.state).is_some();
+        let kept = super::kept_token(key, &self.state).is_some();
         let known = |s: &mut State| {
-            s.git_accounts.insert(origin.to_owned(), account.clone());
+            s.git_accounts.insert(key.to_owned(), account.clone());
         };
-        if self.state.git_accounts.get(origin) == Some(&account)
+        if self.state.git_accounts.get(key) == Some(&account)
             || (kept && self.online_change_git(known))
         {
-            self.online.accounts.kept(origin);
+            self.online.accounts.kept(key);
         } else {
-            self.online.accounts.visits(origin, account);
+            self.online.accounts.visits(key, account);
         }
     }
 
     // ── The list ────────────────────────────────────────────────────────
 
     /// Shows the projects of an account, read again when they are old.
-    pub(crate) fn online_projects(&mut self, origin: &str) {
-        let Some(account) = self.online.account(origin, &self.state) else {
+    pub(crate) fn online_projects(&mut self, key: &str) {
+        let Some(account) = self.online.account(key, &self.state) else {
             // A token given for a project: its server may list too.
             let accounts = &mut self.online.accounts;
             accounts.show(Screen::Site);
-            accounts.site = origin.to_owned();
-            self.online_site();
+            accounts.site = key.to_owned();
+            let address = forge::Address::of_account(key);
+            match address.map(|address| (told_by_key(&address), address)) {
+                // The key says more than an address one types.
+                Some((Some(kind), address)) => self.online_placed(address, kind),
+                _ => self.online_site(),
+            }
             match &mut self.online.accounts.looking {
                 Some(looking) => looking.known = true,
                 None => self.online_try_known(),
             }
             return;
         };
-        if self.online.known_token(origin, &self.state).is_none() {
+        if self.online.known_token(key, &self.state).is_none() {
             self.online_ask_token(account.place(), None);
             return;
         }
         self.online.opening.trouble = None;
         let accounts = &mut self.online.accounts;
         accounts.show(Screen::Projects);
-        if accounts.list.origin.as_deref() != Some(origin) {
-            accounts.list = Listing::of(origin);
+        if accounts.list.key.as_deref() != Some(key) {
+            accounts.list = Listing::of(key);
             // It was asked with the account, once.
-            accounts.list.rights = accounts.checked.get(origin).cloned().flatten();
+            accounts.list.rights = accounts.checked.get(key).cloned().flatten();
         }
         let read_at = accounts.list.read_at;
-        self.online_shown_last(origin);
+        self.online_shown_last(key);
         if read_at.is_none_or(|at| self.now - at > FRESH) {
             self.online_read_again();
         }
     }
 
     /// The window opens on this account the next time.
-    fn online_shown_last(&mut self, origin: &str) {
-        let last = Some(origin.to_owned());
-        if self.state.git_accounts.contains_key(origin) && self.state.git_last != last {
+    fn online_shown_last(&mut self, key: &str) {
+        let last = Some(key.to_owned());
+        if self.state.git_accounts.contains_key(key) && self.state.git_last != last {
             // Not worth a message when it cannot be written.
             self.online_change_git(|s| s.git_last.clone_from(&last));
         }
@@ -1189,14 +1320,14 @@ impl Workbench {
             list.wanted = Some(wanted);
             return;
         }
-        let Some(origin) = list.origin.clone() else {
+        let Some(key) = list.key.clone() else {
             return;
         };
-        let Some(account) = self.online.account(&origin, &self.state) else {
+        let Some(account) = self.online.account(&key, &self.state) else {
             return;
         };
         let accounts = &mut self.online.accounts;
-        if let Some(left) = accounts.wait_left(&origin, self.now) {
+        if let Some(left) = accounts.wait_left(&key, self.now) {
             // The server is not asked before it said.
             let wait = Duration::from_secs_f64(left);
             let fault = forge::Fault::TooMany { wait };
@@ -1206,9 +1337,9 @@ impl Workbench {
         }
         accounts.list.trouble = None;
         accounts.list.failed = None;
-        let check = !accounts.checked.contains_key(&origin);
+        let check = !accounts.checked.contains_key(&key);
         let known = accounts.list.forge.clone();
-        let Some(way) = self.online.known_token(&origin, &self.state) else {
+        let Some(way) = self.online.known_token(&key, &self.state) else {
             self.online_ask_token(account.place(), Some(Trouble::Forgotten));
             return;
         };
@@ -1250,7 +1381,7 @@ impl Workbench {
     /// Asks for the branches of the project of a row.
     pub(crate) fn online_choose(&mut self, row: usize) {
         let accounts = &mut self.online.accounts;
-        let Some(origin) = accounts.list.origin.clone() else {
+        let Some(key) = accounts.list.key.clone() else {
             return;
         };
         let Some(project) = accounts.list.project(row).cloned() else {
@@ -1259,7 +1390,7 @@ impl Workbench {
         accounts.list.selected = row;
         accounts.list.trouble = None;
         self.online.opening.trouble = None;
-        let Some(account) = self.online.account(&origin, &self.state) else {
+        let Some(account) = self.online.account(&key, &self.state) else {
             return;
         };
         let accounts = &mut self.online.accounts;
@@ -1271,17 +1402,17 @@ impl Workbench {
             accounts.list.trouble = Some(Trouble::Address);
             return;
         };
-        let waits = accounts.wait_left(&origin, self.now).is_some();
+        let waits = accounts.wait_left(&key, self.now).is_some();
         let chosen = Chosen {
             path: project.path,
             archived: project.archived,
-            closed: project.files == forge::Files::Closed,
+            files: project.files,
             needs: needs(account.kind),
             forge: accounts.list.forge.clone().filter(|_| !waits),
             host: account.site(),
             kind: account.kind,
         };
-        let Some(way) = self.online.known_token(&origin, &self.state) else {
+        let Some(way) = self.online.known_token(&key, &self.state) else {
             self.online_ask_token(account.place(), Some(Trouble::Forgotten));
             return;
         };
@@ -1315,9 +1446,9 @@ impl Workbench {
         if !shown || self.online.accounts.screen != Screen::Projects {
             return;
         }
-        let origin = self.online.accounts.list.origin.as_ref();
+        let key = self.online.accounts.list.key.as_ref();
         let accounts = self.online.listed(&self.state);
-        if !accounts.iter().any(|a| Some(&a.origin) == origin) {
+        if !accounts.iter().any(|a| Some(&a.key) == key) {
             // Another window forgot it.
             self.online.accounts.show(Screen::Accounts);
         } else if self.online.list_waits() {
@@ -1344,16 +1475,7 @@ impl Workbench {
             Ended::Done(Ok(None)) if Kind::of_host(typed.host()) == Some(Kind::BitbucketServer) => {
                 accounts.unlisted = true;
             }
-            Ended::Done(Ok(None)) => {
-                accounts.show(Screen::Kind);
-                accounts.chosen = None;
-                // A folder of the server, or a project of it: nothing tells.
-                accounts.server = typed.has_folder().then(|| typed.origin().to_owned());
-                accounts.place = Some(Place {
-                    address: typed,
-                    kind: None,
-                });
-            }
+            Ended::Done(Ok(None)) => self.online_unknown(typed),
             Ended::Done(Err(fault)) => {
                 accounts.trouble = Some(Trouble::Forge {
                     fault,
@@ -1383,7 +1505,7 @@ impl Workbench {
         else {
             return;
         };
-        let origin = place.address.origin().to_owned();
+        let key = place.address.account().to_owned();
         let tried = match ended {
             Ended::Done(tried) => tried,
             Ended::Lost => Tried {
@@ -1394,8 +1516,8 @@ impl Workbench {
         let found = match tried.found {
             Ok(found) => found,
             Err(trouble) => {
-                accounts.note(&origin, &trouble, now);
-                self.online_read_kept(&origin, turn, tried.read);
+                accounts.note(&key, &trouble, now);
+                self.online_read_kept(&key, turn, tried.read);
                 self.online_not_connected(place, known, turn, trouble);
                 return;
             }
@@ -1403,11 +1525,13 @@ impl Workbench {
         let Some(kind) = place.kind else {
             return;
         };
+        let address = found.address;
+        let key = address.account().to_owned();
         let took = self.online_accept(Accepted {
-            origin: origin.clone(),
+            key: key.clone(),
             turn,
             used: found.used,
-            account: Some(written(&place.address, kind, &found.account)),
+            account: Some(written(&address, kind, &found.account)),
         });
         if !took {
             // Another order was given since.
@@ -1418,12 +1542,10 @@ impl Workbench {
         accounts.forget = false;
         accounts.place = None;
         accounts.site.clear();
-        accounts
-            .checked
-            .insert(origin.clone(), found.rights.clone());
+        accounts.checked.insert(key.clone(), found.rights.clone());
         // What was said of the token before is over.
         self.online.opening.trouble = None;
-        let mut list = Listing::of(&origin);
+        let mut list = Listing::of(&key);
         list.forge = Some(found.forge);
         list.rights = found.rights;
         accounts.list = list;
@@ -1431,13 +1553,11 @@ impl Workbench {
             find: String::new(),
             after: None,
         };
-        let page = found
-            .first
-            .map_err(|fault| said_by(&place.address, kind, fault));
-        if let Some(account) = self.online.account(&origin, &self.state) {
+        let page = found.first.map_err(|fault| said_by(&address, kind, fault));
+        if let Some(account) = self.online.account(&key, &self.state) {
             self.online_take_page(&account, first, page);
         }
-        self.online_shown_last(&origin);
+        self.online_shown_last(&key);
         if let Some(ctx) = self.repaint.get() {
             TokenField::Account.empty(ctx);
         }
@@ -1445,10 +1565,10 @@ impl Workbench {
 
     /// The token read from the keychain is held: it is not asked again,
     /// whatever the server said.
-    fn online_read_kept(&mut self, origin: &str, turn: u64, read: Option<Pass>) {
+    fn online_read_kept(&mut self, key: &str, turn: u64, read: Option<Pass>) {
         if let Some(pass) = read {
             self.online_accept(Accepted {
-                origin: origin.to_owned(),
+                key: key.to_owned(),
                 turn,
                 used: Used::Read(pass),
                 account: None,
@@ -1460,7 +1580,7 @@ impl Workbench {
     /// known before stays.
     fn online_not_connected(&mut self, place: Place, known: bool, turn: u64, trouble: Trouble) {
         if trouble == Trouble::Forgotten {
-            self.online_token_gone(place.address.origin(), turn);
+            self.online_token_gone(place.address.account(), turn);
         }
         if known && trouble.is_sign_in() && trouble != Trouble::Locked {
             self.online_ask_token(place, Some(trouble));
@@ -1493,7 +1613,7 @@ impl Workbench {
         let Some(ended) = job.task.poll() else {
             return;
         };
-        let (Some(job), Some(origin)) = (list.job.take(), list.origin.clone()) else {
+        let (Some(job), Some(key)) = (list.job.take(), list.key.clone()) else {
             return;
         };
         let next = list.wanted.take();
@@ -1501,28 +1621,28 @@ impl Workbench {
             list.trouble = Some(Trouble::Lost);
             return;
         };
-        if self.online_is_old(&origin, job.turn) {
+        if self.online_is_old(&key, job.turn) {
             return;
         }
-        self.online_read_kept(&origin, job.turn, listed.read);
+        self.online_read_kept(&key, job.turn, listed.read);
         let accounts = &mut self.online.accounts;
         if let Some(forge) = listed.forge {
             accounts.list.forge = Some(forge);
         }
         if let Some((who, rights)) = listed.who {
-            accounts.checked.insert(origin.clone(), rights.clone());
+            accounts.checked.insert(key.clone(), rights.clone());
             accounts.list.rights = rights;
             // The token can be that of another account since.
-            if let Some(account) = self.online.account(&origin, &self.state) {
+            if let Some(account) = self.online.account(&key, &self.state) {
                 let account = written(&account.address, account.kind, &who);
-                self.online_know(&origin, Some(account));
+                self.online_know(&key, Some(account));
             }
         }
-        let Some(account) = self.online.account(&origin, &self.state) else {
+        let Some(account) = self.online.account(&key, &self.state) else {
             return;
         };
         if matches!(listed.page, Err(Trouble::Forgotten)) {
-            self.online_token_gone(&origin, job.turn);
+            self.online_token_gone(&key, job.turn);
         }
         // Words that are not looked for any more.
         let stale = next.is_some() && !job.wanted.find.is_empty();
@@ -1530,7 +1650,7 @@ impl Workbench {
             self.online_take_page(&account, job.wanted, listed.page);
         } else if let Err(trouble) = &listed.page {
             let accounts = &mut self.online.accounts;
-            accounts.note(&origin, trouble, now);
+            accounts.note(&key, trouble, now);
         }
         // A refusal of the token led to another screen.
         if let Some(next) = next
@@ -1565,7 +1685,7 @@ impl Workbench {
             }
             Err(trouble) => (trouble, wanted),
         };
-        accounts.note(&account.origin, &trouble, now);
+        accounts.note(&account.key, &trouble, now);
         let other = matches!(
             trouble,
             Trouble::Forgotten
@@ -1601,7 +1721,7 @@ fn list_part(
     let forge = match &listed.forge {
         Some(forge) => forge.clone(),
         None => {
-            let (pass, used) = way.pass(&account.origin, keys)?;
+            let (pass, used) = way.pass(&account.key, keys)?;
             if let Used::Read(pass) = used {
                 listed.read = Some(pass);
             }
@@ -1690,7 +1810,8 @@ mod tests {
             let project = project(&site, path);
             let address = git_address(&site, kind, &project).expect(path);
             assert_eq!(address.url(), project.clone);
-            assert_eq!(address.origin(), site.origin());
+            assert_eq!(address.account(), site.account());
+            assert!(address.url().starts_with(site.origin()));
             assert_eq!(forge_kind(address.kind()), Some(kind));
         }
         // GitHub has no folder: Git would be sent elsewhere.
@@ -1709,8 +1830,8 @@ mod tests {
             web: web.to_owned(),
             login: "nora".to_owned(),
         };
-        let origin = "https://git.example.com";
-        let read = |kind: &str, web: &str| Account::read(origin, &written(kind, web));
+        let key = "https://git.example.com";
+        let read = |kind: &str, web: &str| Account::read(key, &written(kind, web));
         assert!(read("gitlab", "https://git.example.com").is_some());
         assert!(read("gitlab", "https://git.example.com/gitlab").is_some());
         // A file changed by hand sends the token nowhere.
@@ -1724,6 +1845,101 @@ mod tests {
             assert!(read("gitlab", web).is_none(), "{web}");
         }
         assert!(read("of tomorrow", "https://git.example.com").is_none());
+    }
+
+    #[test]
+    fn an_organization_of_azure_is_an_account_of_its_own() {
+        let nora = "https://dev.azure.com/nora";
+        let read = |key: &str, web: &str| {
+            let account = GitAccount {
+                kind: "gitlab".to_owned(),
+                web: web.to_owned(),
+                login: "nora".to_owned(),
+            };
+            Account::read(key, &account)
+        };
+        for web in [nora, "https://nora.visualstudio.com"] {
+            let account = read(nora, web).unwrap();
+            assert_eq!(account.site(), "dev.azure.com/nora");
+        }
+        // Neither for another one, nor under the keys of before.
+        assert!(read(nora, "https://dev.azure.com/other").is_none());
+        for key in ["https://dev.azure.com", "https://nora.visualstudio.com"] {
+            assert!(read(key, nora).is_none(), "{key}");
+            assert!(read(key, key).is_none(), "{key}");
+        }
+        // Nor does a project lead to another one, or to another server.
+        let site = forge::Address::parse(nora).unwrap();
+        let mut project = project(&site, "Web/app");
+        assert!(git_address(&site, forge::Kind::GitLab, &project).is_some());
+        for clone in [
+            "https://dev.azure.com/other/Web/app.git",
+            "https://nora.visualstudio.com/Web/app.git",
+        ] {
+            project.clone = clone.to_owned();
+            assert!(git_address(&site, forge::Kind::GitLab, &project).is_none());
+        }
+    }
+
+    #[test]
+    fn a_collection_of_a_server_is_an_account_of_its_own() {
+        let written = |kind: &str, web: &str| GitAccount {
+            kind: kind.to_owned(),
+            web: web.to_owned(),
+            login: "nora".to_owned(),
+        };
+        let web = "https://azure.example.com/tfs/Nora%20Petit";
+        let key = web.to_lowercase();
+        let account = Account::read(&key, &written("azure", web)).unwrap();
+        assert_eq!(account.site(), "azure.example.com/tfs/Nora%20Petit");
+        // Neither for another one, nor for the whole server.
+        for other in [
+            "https://azure.example.com/tfs/other",
+            "https://azure.example.com",
+        ] {
+            assert!(Account::read(other, &written("azure", web)).is_none());
+        }
+        // Another software keeps the key of its server, whatever its folder.
+        let server = "https://azure.example.com";
+        assert!(Account::read(server, &written("gitlab", web)).is_some());
+        assert!(Account::read(&key, &written("gitlab", web)).is_none());
+        // Its projects are under it, and those of another are refused.
+        let mut project = project(&account.address, "Web/app");
+        let mut at = |clone: String| {
+            project.clone = clone;
+            git_address(&account.address, forge::Kind::Azure, &project)
+        };
+        let address = at(format!("{web}/Web/_git/app")).unwrap();
+        assert_eq!(address.account(), key);
+        for clone in [
+            "https://azure.example.com/tfs/other/Web/_git/app",
+            "https://azure.example.com/Web/_git/app",
+        ] {
+            assert!(at(clone.to_owned()).is_none(), "{clone}");
+        }
+    }
+
+    #[test]
+    fn a_project_of_azure_is_at_its_page() {
+        let site = forge::Address::parse("https://dev.azure.com/nora").unwrap();
+        let mut project = project(&site, "Web/app");
+        let mut at = |clone: &str| {
+            project.clone = clone.to_owned();
+            git_address(&site, forge::Kind::Azure, &project)
+        };
+        let clone = "https://dev.azure.com/nora/%C3%89quipe%20web/_git/mon%20app";
+        let address = at(clone).unwrap();
+        assert_eq!((address.url(), address.kind()), (clone, Kind::Azure));
+        assert_eq!(address.account(), site.account());
+        for wrong in [
+            "https://dev.azure.com/other/Web/_git/app",
+            "https://nora.visualstudio.com/Web/_git/app",
+            "https://dev.azure.com/nora/Web/app",
+            // A name that ends so is not one Git can be given here.
+            "https://dev.azure.com/nora/Web/_git/app.git",
+        ] {
+            assert!(at(wrong).is_none(), "{wrong}");
+        }
     }
 
     #[test]

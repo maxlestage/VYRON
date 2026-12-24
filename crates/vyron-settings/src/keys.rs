@@ -108,11 +108,11 @@ pub enum NotKept {
     NoKeychain,
 }
 
-/// The name of the token of a Git host in the keychain. `origin` is its
-/// scheme, its name and its port: the token of a host is not that of
-/// another one.
-pub fn git_id(origin: &str) -> String {
-    format!("git:{origin}")
+/// The name of the token of a Git host in the keychain. `key` is its scheme,
+/// its name and its port, and on Azure DevOps the organization, or the
+/// collection of a server, too: the token of one is not that of another.
+pub fn git_id(key: &str) -> String {
+    format!("git:{key}")
 }
 
 /// The new key of each provider; none for one taken away.

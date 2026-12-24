@@ -272,7 +272,7 @@ impl Workbench {
         sign_in.follow(&address, &self.online, &self.state);
         let way = sign_in
             .way(&address, &self.online, &self.state)
-            .unwrap_or_else(|| self.online.usual_way(address.origin(), &self.state));
+            .unwrap_or_else(|| self.online.usual_way(address.account(), &self.state));
         if let Some(p) = &mut self.online.project {
             p.publishing.sign_in = sign_in;
         }
@@ -434,10 +434,11 @@ impl Workbench {
     /// Something could not be done: the window says it, or the status bar
     /// when it is closed.
     pub(super) fn online_trouble(&mut self, trouble: Trouble) {
-        let text = trouble.text(self.strings());
+        let t = self.strings();
         let Some(p) = &mut self.online.project else {
             return;
         };
+        let text = trouble.text_at(p.address.kind(), t);
         p.stale = true;
         let w = &mut p.publishing;
         if matches!(w.stage, Stage::Saving | Stage::Asking | Stage::Taking) {

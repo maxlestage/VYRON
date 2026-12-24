@@ -7388,6 +7388,14 @@ pub struct Strings {
     pub ol_f_unexpected: &'static str,
     /// Online projects: The server answered with a page, not with a project.
     pub ol_f_page: &'static str,
+    /// Online projects: The server has too much to do.
+    pub ol_f_busy: &'static str,
+    /// Online projects: Bitbucket refuses the sign-in.
+    pub ol_f_sign_in_bitbucket: &'static str,
+    /// Online projects: Azure DevOps refuses the sign-in.
+    pub ol_f_sign_in_azure: &'static str,
+    /// Online projects: Azure DevOps refuses the SSH key.
+    pub ol_f_ssh_key_azure: &'static str,
     /// Online projects: Files Git was told not to look at were changed: their names.
     pub oh_hidden: &'static str,
     /// Online projects: Other folders work with this copy (`git worktree`): the folders.
@@ -7534,6 +7542,8 @@ pub struct Strings {
     pub ac_rights_gitea: &'static str,
     /// Accounts of online projects: The same on Bitbucket: its rights.
     pub ac_rights_bitbucket: &'static str,
+    /// Accounts of online projects: The same on Azure DevOps: its right.
+    pub ac_rights_azure: &'static str,
     /// Accounts of online projects: Opens the list of the projects of the person.
     pub ac_choose: &'static str,
     /// Accounts of online projects: What it is for.
@@ -7548,6 +7558,8 @@ pub struct Strings {
     pub ac_site_help: &'static str,
     /// Accounts of online projects: It is not an address.
     pub ac_site_bad: &'static str,
+    /// Accounts of online projects: An address of Azure DevOps names no organization.
+    pub ac_azure_org: &'static str,
     /// Accounts of online projects: Goes on.
     pub ac_next: &'static str,
     /// Accounts of online projects: VYRON finds out what the server is: the site.
@@ -7568,6 +7580,10 @@ pub struct Strings {
     pub ac_server_at: &'static str,
     /// Accounts of online projects: When to add a folder.
     pub ac_server_at_help: &'static str,
+    /// Accounts of online projects: The label of the address of a collection of Azure DevOps Server.
+    pub ac_collection: &'static str,
+    /// Accounts of online projects: An example of one.
+    pub ac_collection_help: &'static str,
     /// Accounts of online projects: The title of the token: the site.
     pub ac_token_title: &'static str,
     /// Accounts of online projects: What a token is.
@@ -7584,6 +7600,8 @@ pub struct Strings {
     pub ac_step_github: &'static str,
     /// Accounts of online projects: What to choose on the page of Bitbucket.
     pub ac_step_bitbucket: &'static str,
+    /// Accounts of online projects: What else the page of Azure DevOps asks, and what to do where tokens are forbidden.
+    pub ac_step_azure: &'static str,
     /// Accounts of online projects: No real account was tried on this site yet.
     pub ac_untried: &'static str,
     /// Accounts of online projects: The end date of a token.
@@ -7630,6 +7648,8 @@ pub struct Strings {
     pub ac_github_missing: &'static str,
     /// Accounts of online projects: The order of the projects of Bitbucket, and which can be missing.
     pub ac_order_workspace: &'static str,
+    /// Accounts of online projects: Under a list of Azure DevOps: the order it is in, and why.
+    pub ac_order_name: &'static str,
     /// Accounts of online projects: A mark: a private project.
     pub ac_private: &'static str,
     /// Accounts of online projects: A mark: a project for the members of the site.
@@ -7642,6 +7662,10 @@ pub struct Strings {
     pub ac_closed: &'static str,
     /// Accounts of online projects: The account may not read the files of the project chosen.
     pub ac_f_closed: &'static str,
+    /// Accounts of online projects: A mark: a project its site keeps closed to everyone for now.
+    pub ac_disabled: &'static str,
+    /// Accounts of online projects: That project was chosen: why nobody can open it.
+    pub ac_f_disabled: &'static str,
     /// Accounts of online projects: What an archived project does not allow.
     pub ac_archived_note: &'static str,
     /// Accounts of online projects: What a click on a project does.
@@ -7674,6 +7698,8 @@ pub struct Strings {
     pub ac_forgetting: &'static str,
     /// Accounts of online projects: The server refuses the token: the site.
     pub ac_f_token: &'static str,
+    /// Accounts of online projects: The same on Azure DevOps, that gives no reason: the organization, and the right.
+    pub ac_f_token_azure: &'static str,
     /// Accounts of online projects: The token lacks a right: its name.
     pub ac_f_right: &'static str,
     /// Accounts of online projects: The token lacks a right that is not named.
@@ -7682,6 +7708,8 @@ pub struct Strings {
     pub ac_f_too_many: &'static str,
     /// Accounts of online projects: The list is not found: the site.
     pub ac_f_not_found: &'static str,
+    /// Accounts of online projects: The same on Azure DevOps: the address, whose name may be mistyped.
+    pub ac_f_no_org: &'static str,
     /// Accounts of online projects: The site sends to another one: its address.
     pub ac_f_moved: &'static str,
     /// Accounts of online projects: The site sends to another page.

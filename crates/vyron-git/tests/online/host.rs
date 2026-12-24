@@ -168,6 +168,22 @@ impl Host {
         self.send("main");
     }
 
+    /// The same repository at another place of the host, `nora/Web/_git/app`:
+    /// what the colleague did after is not there.
+    pub fn also_at(&self, path: &str) -> PathBuf {
+        let place = self.home.0.join(path);
+        std::fs::create_dir_all(place.parent().unwrap()).unwrap();
+        told(
+            &self.home.0,
+            &self.home.0,
+            &["clone", "-q", "--bare", "app.git", path],
+        );
+        for key in ["http.receivepack", "uploadpack.allowFilter"] {
+            told(&self.home.0, &place, &["config", key, "true"]);
+        }
+        place
+    }
+
     /// What the host itself says.
     pub fn says(&self, args: &[&str]) -> String {
         told(&self.home.0, &self.bare(), args)
@@ -223,7 +239,7 @@ type Also = Box<dyn Fn(&str) -> Option<Vec<u8>> + Send>;
 struct Shared {
     home: PathBuf,
     also: Mutex<Option<Also>>,
-    /// `Basic …`, the only ones accepted.
+    /// `Basic …` or `Bearer …`, the only ones accepted.
     wanted: Mutex<Vec<String>>,
     /// Whether it answers those who do not sign in too.
     public: AtomicBool,
@@ -310,6 +326,11 @@ impl Server {
         self.shared.wanted.lock().unwrap().push(more);
     }
 
+    /// Accepts this token alone, without a name, and nothing else.
+    pub fn wants_alone(&self, token: &str) {
+        *self.shared.wanted.lock().unwrap() = vec![format!("Bearer {token}")];
+    }
+
     /// Answers more than Git: `answer` is given the head of each request, and
     /// what it does not answer goes to Git.
     pub fn also(&self, answer: impl Fn(&str) -> Option<Vec<u8>> + Send + 'static) {
@@ -345,6 +366,22 @@ fn basic(user: &str, token: &str) -> String {
     let both = format!("{user}:{token}");
     let both = base64::engine::general_purpose::STANDARD.encode(both);
     format!("Basic {both}")
+}
+
+/// A path as the folders have it: `%20` is a space.
+fn decoded(path: &str) -> String {
+    let mut out = Vec::new();
+    let mut rest = path.bytes();
+    while let Some(b) = rest.next() {
+        if b == b'%' {
+            let digits: Vec<u8> = rest.by_ref().take(2).collect();
+            let digits = String::from_utf8(digits).unwrap();
+            out.push(u8::from_str_radix(&digits, 16).unwrap());
+        } else {
+            out.push(b);
+        }
+    }
+    String::from_utf8(out).unwrap()
 }
 
 /// Waits for another mood than `held`, or for the end of the test.
@@ -456,7 +493,7 @@ fn answer(shared: &Shared, mut stream: TcpStream) -> std::io::Result<()> {
         .env("GIT_PROJECT_ROOT", &shared.home)
         .env("GIT_HTTP_EXPORT_ALL", "1")
         .env("REQUEST_METHOD", method)
-        .env("PATH_INFO", path)
+        .env("PATH_INFO", decoded(path))
         .env("QUERY_STRING", query)
         .env("REMOTE_USER", "nora")
         .env("REMOTE_ADDR", "127.0.0.1")

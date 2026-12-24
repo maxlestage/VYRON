@@ -81,6 +81,8 @@ pub enum Trouble {
     Gone(String, String),
     /// The account sees the project chosen in the list, and not its files.
     Closed,
+    /// Its site keeps the project chosen in the list closed to everyone.
+    Disabled,
     /// The task ended without an answer.
     Lost,
 }
@@ -116,10 +118,15 @@ impl Trouble {
         )
     }
 
-    /// The sentence that says it.
+    /// The sentence that says it, whatever the host.
     pub fn text(&self, t: &'static Strings) -> String {
+        self.text_at(Kind::Other, t)
+    }
+
+    /// The same, with what is particular to a host of this software.
+    pub fn text_at(&self, kind: Kind, t: &'static Strings) -> String {
         match self {
-            Trouble::Fault(fault) => fault_text(fault, t),
+            Trouble::Fault(fault) => fault_text(fault, kind, t),
             Trouble::Locked => t.ol_f_locked.to_owned(),
             Trouble::Forgotten => t.ol_f_forgotten.to_owned(),
             Trouble::NoKeychain => t.ac_f_no_keychain.to_owned(),
@@ -146,6 +153,7 @@ impl Trouble {
             Trouble::Git(needs) => fill(t.ac_f_git, &[needs]),
             Trouble::Gone(project, needs) => fill(t.ac_f_gone, &[project, needs]),
             Trouble::Closed => t.ac_f_closed.to_owned(),
+            Trouble::Disabled => t.ac_f_disabled.to_owned(),
             Trouble::Lost => t.ol_f_unexpected.to_owned(),
         }
     }
@@ -162,13 +170,22 @@ pub fn forge_text(
     use forge::{Fault as F, Why as W};
     match fault {
         F::BadAddress => t.ac_site_bad.to_owned(),
+        F::NoOrganization => t.ac_azure_org.to_owned(),
         F::NotSecure => t.ol_bad_not_secure.to_owned(),
-        F::BadToken => fill(t.ac_f_token, &[&host]),
+        // It refuses in the same way a token of another organization, or one
+        // that lacks the right.
+        F::BadToken => match kind {
+            Some(kind @ forge::Kind::Azure) => fill(t.ac_f_token_azure, &[&host, &needs(kind)]),
+            _ => fill(t.ac_f_token, &[&host]),
+        },
         F::MissingRight { needs: Some(right) } => fill(t.ac_f_right, &[right]),
         F::MissingRight { needs: None } => t.ac_f_right_unsaid.to_owned(),
         F::KeptOut => fill(t.ac_f_kept_out, &[&host]),
         F::TooMany { wait } => fill(t.ac_f_too_many, &[&host, &wait_text(*wait)]),
-        F::NotFound => fill(t.ac_f_not_found, &[&host]),
+        F::NotFound => match kind {
+            Some(forge::Kind::Azure) => fill(t.ac_f_no_org, &[&host]),
+            _ => fill(t.ac_f_not_found, &[&host]),
+        },
         F::Moved { to: Some(to) } => fill(t.ac_f_moved, &[to]),
         F::Moved { to: None } => t.ac_f_moved_unsaid.to_owned(),
         F::Unreachable(W::Name) => fill(t.ac_f_name, &[&host]),
@@ -205,6 +222,7 @@ pub fn git_kind(kind: forge::Kind) -> Kind {
         forge::Kind::GitLab => Kind::GitLab,
         forge::Kind::Gitea => Kind::Gitea,
         forge::Kind::Bitbucket => Kind::Bitbucket,
+        forge::Kind::Azure => Kind::Azure,
     }
 }
 
@@ -215,7 +233,8 @@ pub fn forge_kind(kind: Kind) -> Option<forge::Kind> {
         Kind::GitLab => Some(forge::Kind::GitLab),
         Kind::Gitea => Some(forge::Kind::Gitea),
         Kind::Bitbucket => Some(forge::Kind::Bitbucket),
-        Kind::BitbucketServer | Kind::Azure | Kind::Other => None,
+        Kind::Azure => Some(forge::Kind::Azure),
+        Kind::BitbucketServer | Kind::Other => None,
     }
 }
 
@@ -224,24 +243,32 @@ pub fn needs(kind: forge::Kind) -> String {
     forge::boxes(kind, PURPOSE).join(", ")
 }
 
-/// The sentence of a fault.
-pub fn fault_text(fault: &Fault, t: &'static Strings) -> String {
+/// The sentence of a fault, met with a host of this software.
+pub fn fault_text(fault: &Fault, kind: Kind, t: &'static Strings) -> String {
     let text = match fault {
         Fault::NoGit(_) => t.ol_f_no_git,
         Fault::OldGit(version) => return fill(t.ol_f_old_git, &[version]),
         Fault::Network(_) => t.ol_f_network,
         Fault::Certificate(_) => t.ol_f_certificate,
-        Fault::SignIn => t.ol_f_sign_in,
+        Fault::SignIn => match kind {
+            Kind::Bitbucket => t.ol_f_sign_in_bitbucket,
+            Kind::Azure => t.ol_f_sign_in_azure,
+            _ => t.ol_f_sign_in,
+        },
         Fault::Forbidden => t.ol_f_forbidden,
         Fault::NotFound => t.ol_f_not_found,
         Fault::Elsewhere => t.ol_f_elsewhere,
         Fault::HostKey => t.ol_f_host_key,
         Fault::HostChanged => t.ol_f_host_changed,
-        Fault::SshKey => t.ol_f_ssh_key,
+        Fault::SshKey => match kind {
+            Kind::Azure => t.ol_f_ssh_key_azure,
+            _ => t.ol_f_ssh_key,
+        },
         Fault::OtherHost => t.ol_f_other_host,
         Fault::NoToken => t.ol_f_no_token,
         Fault::Empty => t.ol_f_empty,
         Fault::Page => t.ol_f_page,
+        Fault::Busy => t.ol_f_busy,
         Fault::NoBranch(name) => return fill(t.ol_f_no_branch, &[name]),
         Fault::BadBranch(name) => return fill(t.ol_f_bad_branch, &[name]),
         Fault::BranchTaken(name) => return fill(t.ol_f_branch_taken, &[name]),
@@ -338,6 +365,7 @@ pub fn rights(kind: Kind, t: &'static Strings) -> String {
         forge::Kind::GitLab => t.ac_rights_gitlab,
         forge::Kind::Gitea => t.ac_rights_gitea,
         forge::Kind::Bitbucket => t.ac_rights_bitbucket,
+        forge::Kind::Azure => t.ac_rights_azure,
     };
     fill(text, &[&needs(kind)])
 }
@@ -402,6 +430,7 @@ mod tests {
         use forge::{Fault as F, Why as W};
         let mut faults = vec![
             F::BadAddress,
+            F::NoOrganization,
             F::NotSecure,
             F::BadToken,
             F::MissingRight { needs: None },
@@ -458,10 +487,31 @@ mod tests {
                 Trouble::ToSettle,
                 Fault::HalfTrashed(String::new(), "/online/app".into()).into(),
                 Fault::HalfTrashed("full".into(), "/online/app".into()).into(),
+                Trouble::Disabled,
             ] {
                 let text = trouble.text(t);
                 assert!(!text.is_empty() && !text.contains("{}"), "{text}");
             }
+        }
+    }
+
+    #[test]
+    fn what_azure_refuses_without_saying_why_is_told_in_full() {
+        let says =
+            |fault: forge::Fault, kind, t| forge_text(&fault, "dev.azure.com/nora", Some(kind), t);
+        for locale in Locale::ALL {
+            let t = locale.strings();
+            let token = |kind| says(forge::Fault::BadToken, kind, t);
+            assert!(token(forge::Kind::Azure).contains("Code: Read & write"));
+            assert!(!token(forge::Kind::Azure).contains("{}"));
+            assert_eq!(
+                token(forge::Kind::GitHub),
+                fill(t.ac_f_token, &[&"dev.azure.com/nora"])
+            );
+            let none = says(forge::Fault::NotFound, forge::Kind::Azure, t);
+            assert_eq!(none, fill(t.ac_f_no_org, &[&"dev.azure.com/nora"]));
+            // The way to sign in it names is the one the window shows.
+            assert!(t.ac_step_azure.contains(t.ol_own), "{}", t.ac_step_azure);
         }
     }
 
@@ -475,6 +525,30 @@ mod tests {
             assert_eq!(trouble.text(t), t.ol_f_page);
             assert_ne!(t.ol_f_page, t.ol_f_empty);
         }
+    }
+
+    #[test]
+    fn a_refusal_is_told_in_the_words_of_its_host() {
+        let says = |fault: Fault, kind, t| Trouble::Fault(fault).text_at(kind, t);
+        for locale in Locale::ALL {
+            let t = locale.strings();
+            let sign_in = |kind| says(Fault::SignIn, kind, t);
+            assert_eq!(sign_in(Kind::Bitbucket), t.ol_f_sign_in_bitbucket);
+            assert_eq!(sign_in(Kind::Azure), t.ol_f_sign_in_azure);
+            let key = |kind| says(Fault::SshKey, kind, t);
+            assert_eq!(key(Kind::Azure), t.ol_f_ssh_key_azure);
+            for kind in [Kind::GitHub, Kind::BitbucketServer, Kind::Other] {
+                assert_eq!(sign_in(kind), t.ol_f_sign_in);
+                assert_eq!(key(kind), t.ol_f_ssh_key);
+                assert_eq!(says(Fault::Busy, kind, t), t.ol_f_busy);
+            }
+            // The site itself is named.
+            assert!(sign_in(Kind::Bitbucket).contains("Bitbucket"));
+            assert!(sign_in(Kind::Azure).contains("Azure DevOps"));
+            assert!(key(Kind::Azure).contains("RSA"));
+        }
+        // To wait is what helps, and not another way to sign in.
+        assert!(!Trouble::Fault(Fault::Busy).is_sign_in());
     }
 
     #[test]

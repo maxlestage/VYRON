@@ -1,6 +1,8 @@
 //! The requests: the only place where the token is read.
 
 use crate::{Address, Fault, Kind, Why};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
 use serde::de::DeserializeOwned;
 use std::fmt;
 use std::io::ErrorKind;
@@ -46,7 +48,12 @@ impl Token {
     /// The header the server reads it in. It is marked sensitive: the HTTP
     /// client does not show it either.
     fn header(&self, kind: Kind) -> Result<HeaderValue, Fault> {
-        let mut value = HeaderValue::from_str(&format!("{} {}", kind.scheme(), self.0))
+        let written = match kind {
+            // The password of no name.
+            Kind::Azure => STANDARD.encode(format!(":{}", self.0)),
+            _ => self.0.clone(),
+        };
+        let mut value = HeaderValue::from_str(&format!("{} {written}", kind.scheme()))
             .map_err(|_| Fault::BadToken)?;
         value.set_sensitive(true);
         Ok(value)
@@ -115,6 +122,13 @@ impl Api {
             account: signed,
             headers: account.map_or(&[], |(kind, _)| kind.headers(address)),
         })
+    }
+
+    /// The same, signed in the same way, at `base`, on the same server under
+    /// `address`.
+    pub(crate) fn at(&self, base: String, address: &Address) -> Result<Api, Fault> {
+        let account = self.account.as_ref();
+        Api::new(base, address, account.map(|a| (a.kind, &a.token)))
     }
 
     /// Asks for `path`, that starts with `/`, and gives any answer.
@@ -249,14 +263,14 @@ fn names_a_next_page(link: &str) -> bool {
         .any(|relation| relation.eq_ignore_ascii_case("next"))
 }
 
-/// The other server a redirect leads to.
+/// The other server, or the other organization, a redirect leads to.
 pub(crate) fn elsewhere(headers: &HeaderMap, from: &str) -> Option<String> {
     let location = headers.get("location")?.to_str().ok()?;
     // Without a scheme, it is a page of the same server.
     location.split_once("://")?;
     let to = Address::parse(location).ok()?;
     let from = Address::parse(from).ok()?;
-    (to.origin() != from.origin()).then(|| to.origin().to_owned())
+    (to.account() != from.account()).then(|| to.account().to_owned())
 }
 
 /// How long a refusal asks to wait, if that is what it says.
@@ -404,6 +418,40 @@ pub(crate) fn encode(text: &str) -> String {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_redirect_tells_the_server_or_the_organization_it_leads_to() {
+        let to = |from: &str, location: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert("location", HeaderValue::from_str(location).unwrap());
+            elsewhere(&headers, from)
+        };
+        let azure = "https://dev.azure.com/nora/_apis";
+        for (from, location, expected) in [
+            (
+                "https://a.example.com/git",
+                "https://b.example.com/git/x",
+                Some("https://b.example.com"),
+            ),
+            (
+                "https://a.example.com/git",
+                "https://a.example.com/login",
+                None,
+            ),
+            ("https://a.example.com/git", "/login", None),
+            (
+                azure,
+                "https://dev.azure.com/other/_apis",
+                Some("https://dev.azure.com/other"),
+            ),
+            (azure, "https://nora.visualstudio.com/_apis", None),
+            // The page of a site, and of no organization.
+            (azure, "https://dev.azure.com/_signin", None),
+        ] {
+            let said = to(from, location);
+            assert_eq!(said.as_deref(), expected, "{location}");
+        }
+    }
+
     fn answer(status: u16, headers: &[(&'static str, &str)], body: &str) -> Answer {
         let headers = headers
             .iter()
@@ -484,6 +532,10 @@ mod tests {
         let header = token.header(Kind::GitHub).unwrap();
         assert_eq!(header.to_str().unwrap(), format!("Bearer {text}"));
         assert!(!format!("{header:?}").contains(&text));
+        // The same, as the password of a name that is empty.
+        let header = token.header(Kind::Azure).unwrap();
+        assert_eq!(header.to_str().unwrap(), "Basic OnRva2VuMTIz");
+        assert!(!format!("{header:?}").contains("OnRva2VuMTIz"));
         for wrong in ["", "  ", "two words", "a\r\nHost: b", "clé"] {
             assert!(matches!(Token::new(wrong), Err(Fault::BadToken)), "{wrong}");
         }

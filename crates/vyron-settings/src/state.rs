@@ -76,7 +76,8 @@ pub struct State {
     /// VYRON first ran: the folders opened before are then trusted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trusted_folders: Option<Vec<PathBuf>>,
-    /// The Git hosts whose token is in the keychain, by their origin, with
+    /// The Git hosts whose token is in the keychain, by the key of
+    /// [`git_id`](crate::git_id), as in the three fields after, with
     /// the name that goes with it (empty: the usual one). Never the token.
     /// Here and not in the settings, which a project can change.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]

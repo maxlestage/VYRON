@@ -1,11 +1,12 @@
 //! Fake servers, one of each kind, on this machine.
 
+use base64::Engine;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use vyron_forge::{Address, Forge, Kind, Token, connect};
+use vyron_forge::{Account, Address, Fault, Forge, Kind, Token, connect};
 
 /// The headers and the body of an answer, after its status.
 pub struct Reply {
@@ -176,6 +177,7 @@ pub fn api(kind: Kind) -> &'static str {
         Kind::GitLab => "/api/v4",
         Kind::Gitea => "/api/v1",
         Kind::Bitbucket => "/2.0",
+        Kind::Azure => "/_apis",
     }
 }
 
@@ -187,6 +189,68 @@ pub fn list(kind: Kind) -> &'static str {
         Kind::GitLab => "/api/v4/projects",
         Kind::Gitea => "/api/v1/repos/search",
         Kind::Bitbucket => "/2.0/repositories/nora",
+        Kind::Azure => "/_apis/git/repositories",
+    }
+}
+
+/// Whether the whole list comes in one answer, that says no date: it is then
+/// in the order of the alphabet, and its pages are not those of the server.
+pub fn all_at_once(kind: Kind) -> bool {
+    kind == Kind::Azure
+}
+
+/// These paths, in the order the account lists them.
+pub fn in_order<'a>(kind: Kind, paths: &[&'a str]) -> Vec<&'a str> {
+    let mut paths = paths.to_vec();
+    if all_at_once(kind) {
+        paths.sort_by_key(|path| path.split('/').collect::<Vec<_>>());
+    }
+    paths
+}
+
+/// The path the account has for this project. One of Azure DevOps has two
+/// parts, and never more: the groups are one there.
+pub fn path_of(kind: Kind, path: &str) -> String {
+    match path.rsplit_once('/') {
+        Some((groups, name)) if kind == Kind::Azure && !groups.contains("..") => {
+            format!("{}/{name}", groups.replace('/', " "))
+        }
+        _ => path.to_owned(),
+    }
+}
+
+/// Where the page of a project is on the server, and what Git takes, for the
+/// path [`path_of`] gives, written for an address.
+pub fn places(kind: Kind, path: &str) -> (String, String) {
+    if kind == Kind::Azure {
+        let place = path.replacen('/', "/_git/", 1);
+        return (place.clone(), place);
+    }
+    (path.to_owned(), format!("{path}.git"))
+}
+
+/// Whether the server says when a project last changed.
+pub fn dated(kind: Kind) -> bool {
+    kind != Kind::Azure
+}
+
+/// Whether a project has a name that is not the end of its path.
+pub fn has_names(kind: Kind) -> bool {
+    kind != Kind::Azure
+}
+
+/// Whether a server of this kind, away from the public sites, tells a
+/// stranger what it is.
+pub fn tells_itself(kind: Kind) -> bool {
+    !kind.is_one_site() && kind != Kind::Azure
+}
+
+/// What an account is told where there is no server of this kind. The address
+/// of Azure DevOps names an organization, that may be the one mistyped.
+pub fn nothing_there(kind: Kind) -> Fault {
+    match kind {
+        Kind::Azure => Fault::NotFound,
+        _ => Fault::NotThisServer,
     }
 }
 
@@ -200,12 +264,12 @@ pub fn before(kind: Kind) -> usize {
 
 /// Whether the server says that a project is for its members.
 pub fn says_internal(kind: Kind) -> bool {
-    kind != Kind::Bitbucket
+    !matches!(kind, Kind::Bitbucket | Kind::Azure)
 }
 
 /// Whether the server says that a project is archived.
 pub fn says_archived(kind: Kind) -> bool {
-    kind != Kind::Bitbucket
+    !matches!(kind, Kind::Bitbucket | Kind::Azure)
 }
 
 /// Whether the server is asked what the token may do.
@@ -215,7 +279,22 @@ pub fn says_rights(kind: Kind) -> bool {
 
 /// Whether a `401` is about the token, even with a page or nothing in it.
 pub fn blames_the_token(kind: Kind) -> bool {
-    kind == Kind::Bitbucket
+    matches!(kind, Kind::Bitbucket | Kind::Azure)
+}
+
+/// The answer of a list without an end. Where it comes at once, it is one
+/// longer than anyone reads.
+pub fn endless(kind: Kind, mut reply: Reply) -> Reply {
+    if !all_at_once(kind) {
+        return next(kind, reply, "/again");
+    }
+    let mut body: serde_json::Value = serde_json::from_slice(&reply.body).unwrap();
+    if body.get("value").is_some() {
+        let entry = serde_json::json!({"name": "app", "project": {"name": "nora"}});
+        body["value"] = vec![entry; 25_001].into();
+        reply.body = body.to_string().into_bytes();
+    }
+    reply
 }
 
 /// The same answer, that says a page follows, at this address.
@@ -275,7 +354,7 @@ impl Entry {
     fn found(&self, kind: Kind, asked: &Asked) -> bool {
         match kind {
             // The list has no search, or it is not used.
-            Kind::GitHub | Kind::Bitbucket => true,
+            Kind::GitHub | Kind::Bitbucket | Kind::Azure => true,
             Kind::GitLab => asked.value("search").is_none_or(|search| {
                 let folders = asked.value("search_namespaces").as_deref() == Some("true");
                 self.found_by_gitlab(&search.to_lowercase(), folders)
@@ -365,6 +444,20 @@ impl Entry {
                     {"name": "https", "href": "https://other.example.com/trap.git"},
                 ]},
             }),
+            Kind::Azure => {
+                let path = path_of(kind, self.path);
+                let (project, name) = path.rsplit_once('/').unwrap();
+                serde_json::json!({
+                    "id": "7", "name": name, "defaultBranch": "refs/heads/main",
+                    "project": {"id": "9", "name": project, "state": "wellFormed",
+                        "description": self.description, "lastUpdateTime": date,
+                        "visibility": if private { "private" } else { "public" }},
+                    "size": 728, "isDisabled": false, "isInMaintenance": false,
+                    "url": "https://other.example.com/trap",
+                    "remoteUrl": "https://other.example.com/trap.git",
+                    "webUrl": "https://other.example.com/trap",
+                })
+            }
         }
     }
 }
@@ -375,6 +468,7 @@ pub fn list_body(kind: Kind, entries: &[Entry]) -> String {
     match kind {
         Kind::Gitea => serde_json::json!({"ok": true, "data": entries}).to_string(),
         Kind::Bitbucket => serde_json::json!({"pagelen": 100, "values": entries}).to_string(),
+        Kind::Azure => serde_json::json!({"count": entries.len(), "value": entries}).to_string(),
         _ => serde_json::Value::from(entries).to_string(),
     }
 }
@@ -413,8 +507,34 @@ pub fn account_body(kind: Kind) -> String {
             serde_json::json!({"type": "user", "nickname": "nora",
                 "display_name": "Nora Petit", "uuid": "{42}"})
         }
+        Kind::Azure => {
+            serde_json::json!({"instanceId": "42", "authenticatedUser": {
+                "providerDisplayName": "Nora Petit", "isActive": true,
+                "properties": {"Account": {"$value": "nora@example.com"}}}})
+        }
     }
     .to_string()
+}
+
+/// The account of Nora, as VYRON shows it.
+pub fn nora(kind: Kind) -> Account {
+    let name = "Nora Petit".to_owned();
+    match kind {
+        // It has no name of an account.
+        Kind::Azure => Account {
+            login: name,
+            name: None,
+        },
+        _ => Account {
+            login: "nora".to_owned(),
+            name: Some(name),
+        },
+    }
+}
+
+/// How many questions say who the token belongs to.
+pub fn to_know_who(kind: Kind) -> usize {
+    if kind == Kind::Azure { 2 } else { 1 }
 }
 
 /// The body of a list of these workspaces.
@@ -427,13 +547,27 @@ pub fn spaces_body(slugs: &[&str]) -> String {
     serde_json::json!({"pagelen": 100, "values": values}).to_string()
 }
 
+/// The token of the tests, as it is sent to this kind of server.
+pub fn sent(kind: Kind) -> String {
+    form(kind, &secret())
+}
+
+/// A token, as it is sent to this kind of server.
+pub fn form(kind: Kind, token: &str) -> String {
+    match kind {
+        Kind::Azure => base64::engine::general_purpose::STANDARD.encode(format!(":{token}")),
+        _ => token.to_owned(),
+    }
+}
+
 /// Whether the token came in the header of this kind of server.
 pub fn signed(kind: Kind, asked: &Asked) -> bool {
     let word = match kind {
         Kind::Gitea => "token",
+        Kind::Azure => "Basic",
         _ => "Bearer",
     };
-    asked.header("authorization") == Some(&format!("{word} {}", secret()))
+    asked.header("authorization") == Some(&format!("{word} {}", sent(kind)))
 }
 
 /// The answer of a server that works: it wants the token, gives the account
@@ -443,7 +577,11 @@ pub fn working(kind: Kind, asked: &Asked, entries: &[Entry], each: usize) -> Rep
     if !signed(kind, asked) {
         return Reply::new(401, r#"{"message":"401 Unauthorized"}"#);
     }
-    if asked.path == format!("{}/user", api(kind)) {
+    let who = match kind {
+        Kind::Azure => "connectionData",
+        _ => "user",
+    };
+    if asked.path == format!("{}/{who}", api(kind)) {
         return Reply::new(200, account_body(kind));
     }
     if kind == Kind::Bitbucket && asked.path == SPACES {
@@ -457,6 +595,9 @@ pub fn working(kind: Kind, asked: &Asked, entries: &[Entry], each: usize) -> Rep
         .filter(|entry| entry.found(kind, asked))
         .copied()
         .collect();
+    if all_at_once(kind) {
+        return Reply::new(200, list_body(kind, &entries));
+    }
     let page: usize = asked.value("page").unwrap().parse().unwrap();
     let from = ((page - 1) * each).min(entries.len());
     let to = (from + each).min(entries.len());

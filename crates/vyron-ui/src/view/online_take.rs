@@ -55,7 +55,7 @@ pub(super) fn arrived(
     let sure = question.is_none();
     page(ui, "vyron-take-new", |ui| {
         // Bringing it in was asked, and not possible.
-        troubles(ui, w, t, colors);
+        troubles(ui, w, project, t, colors);
         if let Some(text) = &question {
             notice(ui, icons::WARNING, colors.warning, text, colors, |ui| {
                 if incoming.how != How::Apart {
@@ -160,6 +160,7 @@ pub(super) fn taken(
     ui: &mut Ui,
     w: &mut Publishing,
     taken: &Taken,
+    project: &Project,
     ask: &mut Option<Ask>,
     t: &'static Strings,
     colors: &Palette,
@@ -176,7 +177,7 @@ pub(super) fn taken(
                 ui.add(egui::Label::new(text).wrap());
             }
         }
-        troubles(ui, w, t, colors);
+        troubles(ui, w, project, t, colors);
         // What is to be done comes first.
         clash_list(ui, w, ask, t, colors);
         if !taken.joined.is_empty() {
@@ -229,6 +230,7 @@ pub(super) fn was_put_back(
     ui: &mut Ui,
     w: &mut Publishing,
     (undo, back): (Undo, &Back),
+    project: &Project,
     ask: &mut Option<Ask>,
     t: &'static Strings,
     colors: &Palette,
@@ -239,7 +241,7 @@ pub(super) fn was_put_back(
             Undo::Forth => t.ol_forth_done,
         };
         heading(ui, text, colors);
-        troubles(ui, w, t, colors);
+        troubles(ui, w, project, t, colors);
         if !back.left.is_empty() {
             let text = fill(t.ol_back_left, &[&list(&back.left)]);
             notice(ui, icons::WARNING, colors.warning, &text, colors, |_| {});
@@ -323,10 +325,10 @@ pub(super) fn not_taken(
 
 /// What went wrong since, under what was done. That files are to be settled
 /// is said by their list, when they are in it.
-fn troubles(ui: &mut Ui, w: &Publishing, t: &'static Strings, colors: &Palette) {
+fn troubles(ui: &mut Ui, w: &Publishing, project: &Project, t: &'static Strings, colors: &Palette) {
     let is_told = |trouble: &&Trouble| !is_to_settle(trouble) || w.clashes.is_empty();
     if let Some(trouble) = w.trouble.as_ref().filter(is_told) {
-        let text = trouble.text(t);
+        let text = trouble.text_at(project.address.kind(), t);
         notice(ui, icons::WARNING, colors.warning, &text, colors, |_| {});
         ui.add_space(8.0);
     }

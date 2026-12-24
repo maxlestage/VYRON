@@ -1,0 +1,46 @@
+# What an address is the account of: the key its token is kept under. Read by
+# the tests of vyron-forge and by those of vyron-git, which each find it in
+# their own way and must agree. On each line, the address of a project, then
+# the account.
+
+# An organization of Azure DevOps, in every way its address is written.
+https://dev.azure.com/nora/Web/_git/app https://dev.azure.com/nora
+https://dev.azure.com/nora/_git/app https://dev.azure.com/nora
+https://dev.azure.com/Nora/Web/_git/app?version=GBmain https://dev.azure.com/nora
+HTTPS://Dev.Azure.com:443/NORA/Web/_git/app https://dev.azure.com/nora
+https://dev.azure.com./nora/Web/_git/app https://dev.azure.com/nora
+https://nora@dev.azure.com/nora/Web/_git/app https://dev.azure.com/nora
+https://Nora@dev.azure.com/nora/Web/_git/app https://dev.azure.com/nora
+https://nora.visualstudio.com/Web/_git/app https://dev.azure.com/nora
+https://Nora.VisualStudio.com/DefaultCollection/Web/_git/app https://dev.azure.com/nora
+https://nora.visualstudio.com:443/_git/app https://dev.azure.com/nora
+https://nora.visualstudio.com./Web/_git/app https://dev.azure.com/nora
+https://dev.azure.com/other/Web/_git/app https://dev.azure.com/other
+https://dev.azure.com/no%72a/Web/_git/app https://dev.azure.com/nora
+https://dev.azure.com/%C3%89quipe/Web/_git/app https://dev.azure.com/%C3%A9quipe
+
+# A server of a company: the collection, that a token is for too. Its project
+# is left out of the page of a repository that has its name.
+https://tfs.example.com/tfs/DefaultCollection/Web/_git/app https://tfs.example.com/tfs/defaultcollection
+https://tfs.example.com/tfs/Other/Web/_git/app https://tfs.example.com/tfs/other
+https://tfs.example.com/TFS/DEFAULTCOLLECTION/_git/app?version=GBmain https://tfs.example.com/tfs/defaultcollection
+https://azure.example.com:8443/Nora/Web/_git/app https://azure.example.com:8443/nora
+https://azure.example.com/Nora/_git/app https://azure.example.com/nora
+https://azure.example.com/tfs/%C3%89quipe%20(v2)/R&D/_git/app https://azure.example.com/tfs/%C3%A9quipe%20%28v2%29
+http://127.0.0.1:8080/nora/Web/_git/app http://127.0.0.1:8080/nora
+
+# What only looks like the site is such a server, and never its organization.
+https://dev.azure.com:8443/nora/Web/_git/app https://dev.azure.com:8443/nora
+https://nora.visualstudio.com:8443/Nora/Web/_git/app https://nora.visualstudio.com:8443/nora
+https://team.nora.visualstudio.com/Nora/Web/_git/app https://team.nora.visualstudio.com/nora
+https://dev.azure.com.example.com/nora/Web/_git/app https://dev.azure.com.example.com/nora
+
+# The others: the server.
+https://github.com/nora/app https://github.com
+https://www.github.com/nora/app https://github.com
+https://gitlab.com/team/group/app https://gitlab.com
+https://codeberg.org/nora/app https://codeberg.org
+https://bitbucket.org/nora/app https://bitbucket.org
+https://git.example.com:3000/nora/app https://git.example.com:3000
+https://Git.Example.com/tools/nora/app https://git.example.com
+https://bitbucket.example.com/scm/KEY/app https://bitbucket.example.com

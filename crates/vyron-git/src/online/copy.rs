@@ -534,7 +534,7 @@ impl Ground {
         if said.err.contains(NO_SUCH_REF) {
             return Err(no_branch(address, branch, access, on));
         }
-        Err(fault(&said.err))
+        Err(fault(&said.err, address))
     }
 
     /// Asks the host for `from`, a name or a commit, and puts it under the
@@ -730,7 +730,7 @@ impl Copy {
         let commit = ground.line(&["rev-parse", "--verify", &tracking])?;
         ground.ask(&["update-ref", &format!("refs/heads/{branch}"), &commit])?;
         ground.ask(&["update-ref", BASE, &commit])?;
-        fill(&mut ground, names, access, on)?;
+        fill(&mut ground, &address, names, access, on)?;
         let meta = Meta {
             version: FIRST_VERSION,
             url: address.url().to_owned(),
@@ -1628,6 +1628,7 @@ fn setting(key: &str, value: &str) -> String {
 /// Writes the files of the commit on the disk, but for those it cannot hold.
 fn fill(
     ground: &mut Ground,
+    address: &Address,
     names: Option<Names>,
     access: &Access,
     on: OnProgress,
@@ -1660,7 +1661,7 @@ fn fill(
     if said.ok {
         Ok(())
     } else {
-        Err(fault(&said.err))
+        Err(fault(&said.err, address))
     }
 }
 

@@ -482,7 +482,7 @@ impl Copy {
                 Ok(Some(said)) if said.ok => {}
                 // The version online is here: this is only for the person to
                 // know how it follows.
-                Ok(Some(said)) => match super::access::fault(&said.err) {
+                Ok(Some(said)) => match super::access::fault(&said.err, self.address()) {
                     fault @ Fault::Network(_) => return Err(fault),
                     _ => return Ok(Found::Unknown),
                 },

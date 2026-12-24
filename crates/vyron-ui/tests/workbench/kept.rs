@@ -564,6 +564,9 @@ fn a_text_that_comes_back_is_not_saved_over_what_another_program_wrote() {
             h.run_steps(5);
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        // On the disk, it is saved for the window once the files thread says
+        // so.
+        settle(&mut h);
         h.run_steps(5);
         assert_eq!(read(&theirs), "of another program");
         assert_eq!(drafts(&h), ["draft notes"]);

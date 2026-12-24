@@ -115,6 +115,6 @@ impl Copy {
         if has("shallow.lock") {
             return Err(Fault::Used("shallow.lock".into()));
         }
-        Err(fault(&said.err))
+        Err(fault(&said.err, address))
     }
 }

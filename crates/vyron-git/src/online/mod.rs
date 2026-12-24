@@ -117,6 +117,9 @@ pub enum Fault {
     /// The host answered with a page, and not with a project: often one to
     /// sign in, of the host or of the network in between.
     Page,
+    /// The host has too much to do, or received too many requests: it asks to
+    /// come back later.
+    Busy,
     /// The project has no such branch.
     NoBranch(String),
     /// Git would not take this name for a branch.
@@ -220,6 +223,7 @@ impl std::fmt::Display for Fault {
             Fault::NoToken => "a token does not work with SSH",
             Fault::Empty => "the project has no commit yet",
             Fault::Page => "the host answered with a page, not with a project",
+            Fault::Busy => "the host is busy, or received too many requests",
             Fault::Cancelled => "stopped",
             Fault::Already(_) => "the project is already open",
             Fault::InUse => "another window uses this copy",

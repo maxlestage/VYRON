@@ -75,10 +75,12 @@ pub struct Online {
     project: Option<Project>,
     /// The copy just opened, for the folder about to be.
     arrived: Option<Copy>,
-    /// The tokens of this session, by origin: the only place where they are
+    /// The tokens of this session, by key (what a token is for, see
+    /// [`Address::account`]): the only place where they are
     /// in memory, and never written.
     tokens: HashMap<String, Pass>,
-    /// The origins the person signed in to last as their own Git does.
+    /// The accounts the person signed in to last as their own Git does, by
+    /// key.
     own: HashSet<String>,
     /// The window that opens a project.
     pub(crate) opening: Opening,
@@ -97,19 +99,19 @@ pub struct Online {
     /// The number of the last task that signs in, or of the last order the
     /// person gave about a token.
     turn: u64,
-    /// By origin, the number of the last order: a token given, or forgotten.
+    /// By key, the number of the last order: a token given, or forgotten.
     /// What an older task brings changes nothing.
     last: HashMap<String, u64>,
     /// What is to be written in the keychain, one after the other.
     vault: Queue,
-    /// The origins whose token the keychain was asked to give up again.
+    /// The keys whose token the keychain was asked to give up again.
     tried: HashSet<String>,
     /// Something true of the hosts could not be written: what is in memory is
     /// more recent than the state file.
     ahead: bool,
     /// The window is to close once the copy being taken away is gone.
     closing: bool,
-    /// The token of this origin is to be forgotten: asked while drawing, and
+    /// The key of the token to be forgotten: asked while drawing, and
     /// done after, when everything is back in its place.
     pub(crate) forget_wanted: Option<String>,
 }
@@ -272,18 +274,18 @@ pub(crate) struct SignIn {
     /// Another token is given in place of the one known.
     pub other: bool,
     /// The host all this is for.
-    origin: String,
+    key: String,
 }
 
 impl SignIn {
     /// Follows the address: what was typed for a host is never sent to
     /// another one.
     pub fn follow(&mut self, address: &Address, online: &Online, state: &State) {
-        if self.origin != address.origin() {
+        if self.key != address.account() {
             *self = SignIn {
-                token: online.usual_way(address.origin(), state).is_token(),
+                token: online.usual_way(address.account(), state).is_token(),
                 forget: self.forget,
-                origin: address.origin().to_owned(),
+                key: address.account().to_owned(),
                 ..SignIn::default()
             };
         }
@@ -306,12 +308,12 @@ impl SignIn {
         if self.other {
             return None;
         }
-        online.known_token(address.origin(), state)
+        online.known_token(address.account(), state)
     }
 
-    /// Empties the field when it is for this origin.
-    fn clear(&mut self, origin: &str) {
-        if self.origin == origin {
+    /// Empties the field when it is for the account of this key.
+    fn clear(&mut self, key: &str) {
+        if self.key == key {
             self.text.clear();
             self.other = false;
         }
@@ -354,7 +356,7 @@ pub(crate) enum Used {
 
 /// A sign-in the host accepted, to be used again.
 pub(crate) struct Accepted {
-    origin: String,
+    key: String,
     /// The number of the task.
     turn: u64,
     used: Used,
@@ -367,7 +369,7 @@ impl Accepted {
     /// token to be kept is so only now: a wrong one never is.
     pub fn new(address: &Address, turn: u64, used: Used) -> Accepted {
         Accepted {
-            origin: address.origin().to_owned(),
+            key: address.account().to_owned(),
             turn,
             used,
             account: None,
@@ -392,7 +394,7 @@ impl Way {
     /// What Git is given for the project of `address`, and what was used. It
     /// can wait for the keychain.
     pub fn access(self, address: &Address, keys: &Keys) -> Result<(Access, Used), Trouble> {
-        let (pass, used) = self.pass(address.origin(), keys)?;
+        let (pass, used) = self.pass(address.account(), keys)?;
         let access = match pass {
             Some(pass) => pass.access(address)?,
             None => Access::Own,
@@ -402,12 +404,12 @@ impl Way {
 
     /// The token for this host, none for the sign-in of Git, and what was
     /// used. It can wait for the keychain.
-    fn pass(self, origin: &str, keys: &Keys) -> Result<(Option<Pass>, Used), Trouble> {
+    fn pass(self, key: &str, keys: &Keys) -> Result<(Option<Pass>, Used), Trouble> {
         Ok(match self {
             Way::Own => (None, Used::Own),
             Way::Held(pass) => (Some(pass), Used::Held),
             Way::Typed { pass, keep } => (Some(pass.clone()), Used::Given { pass, keep }),
-            Way::Kept(user) => match keys.read_safe(&git_id(origin)) {
+            Way::Kept(user) => match keys.read_safe(&git_id(key)) {
                 Safe::Found(text) => {
                     let text = text.into();
                     let pass = Pass { user, text };
@@ -468,8 +470,8 @@ pub(crate) struct Chosen {
     path: String,
     /// Nothing can be published on it.
     pub archived: bool,
-    /// The server said nothing of its code: the account may not read it.
-    closed: bool,
+    /// What the server said of its files.
+    files: forge::Files,
     /// The rights its token takes.
     needs: String,
     /// The account, to ask whether its token is still good; none while its
@@ -493,7 +495,8 @@ impl Chosen {
         };
         match who {
             // Another token of this account would not help.
-            Ok(_) if self.closed => Trouble::Closed,
+            Ok(_) if self.files == forge::Files::Closed => Trouble::Closed,
+            Ok(_) if self.files == forge::Files::Disabled => Trouble::Disabled,
             // Some servers answer so to a token without the right.
             Ok(_) if *fault == Fault::NotFound => {
                 Trouble::Gone(self.path.clone(), self.needs.clone())
@@ -594,9 +597,9 @@ impl Opening {
 
 /// The name that goes with the token the keychain has for a host. One that
 /// is to be forgotten is not used any more, even if it is still there.
-pub(crate) fn kept_token<'a>(origin: &str, state: &'a State) -> Option<&'a String> {
-    let kept = state.git_tokens.get(origin)?;
-    (!state.git_to_forget.contains(origin)).then_some(kept)
+pub(crate) fn kept_token<'a>(key: &str, state: &'a State) -> Option<&'a String> {
+    let kept = state.git_tokens.get(key)?;
+    (!state.git_to_forget.contains(key)).then_some(kept)
 }
 
 /// What keeps a copy from being taken away, if anything does.
@@ -701,18 +704,18 @@ impl Online {
 
     /// The token known for a host: that of this session, else that of the
     /// keychain.
-    pub(crate) fn known_token(&self, origin: &str, state: &State) -> Option<Way> {
-        match self.tokens.get(origin) {
+    pub(crate) fn known_token(&self, key: &str, state: &State) -> Option<Way> {
+        match self.tokens.get(key) {
             Some(pass) => Some(Way::Held(pass.clone())),
-            None => kept_token(origin, state).cloned().map(Way::Kept),
+            None => kept_token(key, state).cloned().map(Way::Kept),
         }
     }
 
     /// How to sign in to a host when the person is not asked.
-    pub(crate) fn usual_way(&self, origin: &str, state: &State) -> Way {
-        let known = self.known_token(origin, state);
+    pub(crate) fn usual_way(&self, key: &str, state: &State) -> Way {
+        let known = self.known_token(key, state);
         known
-            .filter(|_| !self.own.contains(origin))
+            .filter(|_| !self.own.contains(key))
             .unwrap_or(Way::Own)
     }
 
@@ -734,14 +737,14 @@ impl Online {
 
     /// The software of this host, as its account says it, or as the person
     /// gave it before.
-    pub(crate) fn known_kind(&self, origin: &str, state: &State) -> Option<Kind> {
-        if let Some(account) = self.account(origin, state) {
+    pub(crate) fn known_kind(&self, key: &str, state: &State) -> Option<Kind> {
+        if let Some(account) = self.account(key, state) {
             return Some(words::git_kind(account.kind));
         }
         self.places
             .iter()
             .map(|p| &p.known.address)
-            .find(|a| a.origin() == origin)
+            .find(|a| a.account() == key)
             .map(Address::kind)
     }
 }
@@ -1150,7 +1153,7 @@ impl Workbench {
         };
         let way = if with_token {
             // Accepted a moment ago: the keychain is not asked again.
-            self.online.known_token(address.origin(), &self.state)
+            self.online.known_token(address.account(), &self.state)
         } else {
             Some(Way::Own)
         };
@@ -1305,8 +1308,8 @@ impl Workbench {
             self.online_places();
             self.online_distrust();
         }
-        if let Some(origin) = self.online.forget_wanted.take() {
-            self.online_forget(&origin);
+        if let Some(key) = self.online.forget_wanted.take() {
+            self.online_forget(&key);
         }
         self.online_vault_poll();
         self.online_accounts_poll();
@@ -1435,8 +1438,8 @@ impl Workbench {
                 let turn = opening.turn;
                 let asked = opening.asked.as_ref();
                 if let Some((address, _)) = asked.filter(|_| forgotten) {
-                    let origin = address.origin().to_owned();
-                    self.online_token_gone(&origin, turn);
+                    let key = address.account().to_owned();
+                    self.online_token_gone(&key, turn);
                 }
             }
         }

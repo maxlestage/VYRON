@@ -1,7 +1,7 @@
 //! The kinds of servers, and how to tell them apart.
 
 use crate::http::{Answer, Api, elsewhere};
-use crate::{Address, Fault, bitbucket};
+use crate::{Address, Fault, azure, bitbucket};
 use serde::Deserialize;
 
 /// A kind of server.
@@ -15,11 +15,19 @@ pub enum Kind {
     Gitea,
     /// Bitbucket, on its site: the one on servers speaks another way.
     Bitbucket,
+    /// Azure DevOps, and Azure DevOps Server.
+    Azure,
 }
 
 impl Kind {
     /// The kinds, in the order to offer them.
-    pub const ALL: [Kind; 4] = [Kind::GitHub, Kind::GitLab, Kind::Gitea, Kind::Bitbucket];
+    pub const ALL: [Kind; 5] = [
+        Kind::GitHub,
+        Kind::GitLab,
+        Kind::Gitea,
+        Kind::Bitbucket,
+        Kind::Azure,
+    ];
 
     /// The name of the kind.
     pub fn name(self) -> &'static str {
@@ -28,6 +36,7 @@ impl Kind {
             Kind::GitLab => "GitLab",
             Kind::Gitea => "Gitea / Forgejo",
             Kind::Bitbucket => "Bitbucket",
+            Kind::Azure => "Azure DevOps",
         }
     }
 
@@ -44,6 +53,7 @@ impl Kind {
             Kind::GitLab => "gitlab",
             Kind::Gitea => "gitea",
             Kind::Bitbucket => "bitbucket",
+            Kind::Azure => "azure",
         }
     }
 
@@ -60,6 +70,7 @@ impl Kind {
             "gitlab.com" => Some(Kind::GitLab),
             "gitea.com" | "codeberg.org" => Some(Kind::Gitea),
             "bitbucket.org" => Some(Kind::Bitbucket),
+            _ if address.is_azure_site() => Some(Kind::Azure),
             _ => None,
         }
     }
@@ -67,8 +78,10 @@ impl Kind {
     /// Where the API is. Read on 2026-12-23: docs.github.com/en/
     /// enterprise-server@latest/rest/meta/meta (`/api/v3`), docs.github.com/
     /// en/enterprise-cloud@latest/admin/data-residency (`api.….ghe.com`),
-    /// docs.gitlab.com/api/rest, docs.gitea.com/development/api-usage and
-    /// developer.atlassian.com/cloud/bitbucket/rest/intro.
+    /// docs.gitlab.com/api/rest, docs.gitea.com/development/api-usage,
+    /// developer.atlassian.com/cloud/bitbucket/rest/intro and
+    /// learn.microsoft.com/rest/api/azure/devops (under the organization, or
+    /// the collection of a server).
     pub(crate) fn api(self, address: &Address) -> String {
         match self {
             // Neither has a folder nor a port.
@@ -83,6 +96,7 @@ impl Kind {
             }
             // Only the servers of the tests: it is on its site alone.
             Kind::Bitbucket => format!("{}/2.0", address.web()),
+            Kind::Azure => format!("{}/_apis", address.web()),
         }
     }
 
@@ -91,12 +105,15 @@ impl Kind {
     /// authentication); Forgejo asks for the word `token` (forgejo.org/docs/
     /// latest/user/api-usage); Bitbucket takes its tokens in this way too,
     /// and then does not ask for the mail address of the person
-    /// (support.atlassian.com/bitbucket-cloud/docs/using-api-tokens). Read on
-    /// 2026-12-23.
+    /// (support.atlassian.com/bitbucket-cloud/docs/using-api-tokens). Azure
+    /// DevOps reads them as the password of a person whose name is left empty
+    /// (learn.microsoft.com/azure/devops/integrate/get-started/authentication/
+    /// pats). Read on 2026-12-23.
     pub(crate) fn scheme(self) -> &'static str {
         match self {
             Kind::GitHub | Kind::GitLab | Kind::Bitbucket => "Bearer",
             Kind::Gitea => "token",
+            Kind::Azure => "Basic",
         }
     }
 
@@ -109,16 +126,18 @@ impl Kind {
             Kind::GitHub if Kind::known(address) == Some(Kind::GitHub) => {
                 &[("X-GitHub-Api-Version", "2026-03-10")]
             }
+            Kind::Azure => azure::HEADERS,
             _ => &[],
         }
     }
 
     /// What an answer refuses, when this kind says it in a way of its own;
     /// none to read it as the others.
-    pub(crate) fn refuses(self, _address: &Address, answer: &Answer) -> Option<Fault> {
+    pub(crate) fn refuses(self, address: &Address, answer: &Answer) -> Option<Fault> {
         match self {
             Kind::GitHub | Kind::GitLab | Kind::Gitea => None,
             Kind::Bitbucket => bitbucket::refuses(answer),
+            Kind::Azure => azure::refuses(address, answer),
         }
     }
 
@@ -130,6 +149,9 @@ impl Kind {
             Kind::GitLab | Kind::Gitea => "/version",
             // Never asked: it is known by its name, or it is not there.
             Kind::Bitbucket => "/user",
+            // Never asked either: nothing documented tells this server to a
+            // stranger. The person chooses it.
+            Kind::Azure => "/connectionData",
         }
     }
 
@@ -157,7 +179,7 @@ impl Kind {
                 answer.status == 401 && said.message.as_deref() == Some("401 Unauthorized")
             }
             Kind::Gitea => answer.status == 200 && said.version.is_some(),
-            Kind::Bitbucket => false,
+            Kind::Bitbucket | Kind::Azure => false,
         }
     }
 }
@@ -176,7 +198,7 @@ pub fn identify(address: &Address) -> Result<Option<Kind>, Fault> {
         let api = Api::new(kind.api(address), address, None)?;
         match api.ask(kind.probe()) {
             Ok(answer) if (300..400).contains(&answer.status) => {
-                moved = moved.or_else(|| elsewhere(&answer.headers, address.origin()));
+                moved = moved.or_else(|| elsewhere(&answer.headers, &address.web()));
             }
             Ok(answer) if kind.answers_like(&answer) => return Ok(Some(kind)),
             Ok(_) | Err(Fault::Unreadable) => {}
@@ -221,7 +243,7 @@ mod tests {
         // They are in the files of people: they stay as they are.
         assert_eq!(
             Kind::ALL.map(Kind::id),
-            ["github", "gitlab", "gitea", "bitbucket"]
+            ["github", "gitlab", "gitea", "bitbucket", "azure"]
         );
     }
 
@@ -248,6 +270,16 @@ mod tests {
                 "https://bitbucket.org/nora/app/src/main",
                 "https://api.bitbucket.org/2.0",
             ),
+            (
+                Kind::Azure,
+                "https://dev.azure.com/Nora/Web/_git/app",
+                "https://dev.azure.com/nora/_apis",
+            ),
+            (
+                Kind::Azure,
+                "https://example.com/tfs/DefaultCollection",
+                "https://example.com/tfs/DefaultCollection/_apis",
+            ),
         ] {
             assert_eq!(api(kind, typed), expected);
         }
@@ -258,8 +290,14 @@ mod tests {
             "ghe.com",
             "bitbucket.example.com",
             "bitbucket.org.example.com",
+            "dev.azure.com:8443/nora",
+            "dev.azure.com.example.com/nora",
         ] {
             assert_eq!(Kind::known(&Address::parse(typed).unwrap()), None);
+        }
+        for typed in ["dev.azure.com/nora", "nora.visualstudio.com"] {
+            let known = Kind::known(&Address::parse(typed).unwrap());
+            assert_eq!(known, Some(Kind::Azure), "{typed}");
         }
     }
 }

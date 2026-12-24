@@ -627,6 +627,29 @@ fn a_token_is_asked_where_one_can_be_given() {
     assert!(wb.online.shelf.open);
 }
 
+/// Where to make another token differs from one host to the other.
+#[test]
+fn a_refusal_is_told_in_the_words_of_its_host() {
+    let bench = Bench::new("shelf-words");
+    let mut wb = bench.shelf();
+    wb.online_shelf_close();
+    let dir = bench.dir();
+    let t = wb.strings();
+    for (url, said) in [
+        (
+            "https://dev.azure.com/nora/Web/_git/app",
+            t.ol_f_sign_in_azure,
+        ),
+        ("https://bitbucket.org/nora/app", t.ol_f_sign_in_bitbucket),
+        ("https://git.example.com/nora/app.git", t.ol_f_sign_in),
+    ] {
+        let row = wb.online.shelf.row_mut(&dir).unwrap();
+        row.known.as_mut().unwrap().address = Address::parse(url).unwrap();
+        wb.online_shelf_refuse(&dir, Trouble::Fault(Fault::SignIn));
+        assert!(message(&wb).contains(said), "{url}: {}", message(&wb));
+    }
+}
+
 /// Until what is waited for is there, while the rest is still at work.
 fn wait(wb: &mut Workbench, what: &str, done: impl Fn(&Workbench) -> bool) {
     let start = Instant::now();

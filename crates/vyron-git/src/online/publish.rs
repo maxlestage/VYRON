@@ -9,7 +9,7 @@ use super::access::{NOT_A_PROJECT, armed, fault, is_commit, list, long};
 use super::copy::{
     BASE, Changed, Copy, Mode, PENDING, Pending, ended, from_git, read_index, spelled, to_git,
 };
-use super::{Access, Fault, OnProgress, Remote, Step, Why};
+use super::{Access, Address, Fault, OnProgress, Remote, Step, Why};
 use crate::{Change, LogCommit, parse_log, run_in_own_with_input as run_with_input};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -599,7 +599,7 @@ impl Copy {
             }
         };
         let out = access.mask(&String::from_utf8_lossy(&said.out));
-        let sent = match verdict(&out, &said.err, &to) {
+        let sent = match verdict(&out, &said.err, &to, self.address()) {
             Verdict::Sent => return Ok(self.finish_or_say(true)),
             Verdict::Unknown => {
                 let ended = self.ended(true, access, on);
@@ -1026,7 +1026,7 @@ fn push_args(url: &str, commit: &str, to: &str, new: bool) -> Vec<String> {
 }
 
 /// Reads what `git push --porcelain` said of the branch `to`.
-fn verdict(out: &str, err: &str, to: &str) -> Verdict {
+fn verdict(out: &str, err: &str, to: &str, address: &Address) -> Verdict {
     let ending = format!(":{to}");
     let line = out.lines().find_map(|l| {
         let mut parts = l.splitn(3, '\t');
@@ -1048,6 +1048,7 @@ fn verdict(out: &str, err: &str, to: &str) -> Verdict {
             "Authentication failed",
             "Could not read from remote repository",
             "' not found",
+            "rate limited by '",
         ];
         // For a web page, Git tries another way to send, with a program that
         // first asks whether it can lock, and that some Gits come without. No
@@ -1065,7 +1066,7 @@ fn verdict(out: &str, err: &str, to: &str) -> Verdict {
         return if page {
             Verdict::NotSent(Fault::Page)
         } else if never.iter().any(|w| own.contains(w)) {
-            Verdict::NotSent(fault(err))
+            Verdict::NotSent(fault(err, address))
         } else {
             Verdict::Unknown
         };
@@ -1095,7 +1096,12 @@ fn verdict(out: &str, err: &str, to: &str) -> Verdict {
         "must be made through a pull request",
         "must use a pull request",
         "permission denied to update branch",
+        // Bitbucket on a server of a company.
+        "can only be modified through pull requests",
     ])
+        // Azure DevOps, for a right that is missing. When it is that of making
+        // a branch, another one would not help.
+        || (has(&["tf401027"]) && !has(&["createbranch"]))
         // Such a rule can also refuse what is sent, and not where it goes.
         || (has(&["repository rule violations"]) && !has(&["secret"]))
     {
@@ -1105,6 +1111,8 @@ fn verdict(out: &str, err: &str, to: &str) -> Verdict {
         "failed to update ref",
         "reference already exists",
         "incorrect old value",
+        // Azure DevOps, when others published meanwhile.
+        "tf401028",
     ]) {
         Verdict::Clash(words)
     } else {
@@ -1135,9 +1143,13 @@ fn host_words(err: &str, reason: &str) -> String {
 mod tests {
     use super::*;
 
+    fn host() -> Address {
+        Address::parse("https://git.example.com/nora/app").unwrap()
+    }
+
     fn said(line: &str, err: &str) -> Verdict {
         let out = format!("To https://git.example.com/nora/app.git\n{line}\nDone\n");
-        verdict(&out, err, "refs/heads/fix")
+        verdict(&out, err, "refs/heads/fix", &host())
     }
 
     #[test]
@@ -1198,6 +1210,50 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_refusals_of_bitbucket_and_azure() {
+        let id = "1".repeat(40);
+        let refused = |reason: &str, words: &str| {
+            let line = format!("!\t{id}:refs/heads/fix\t[remote rejected] ({reason})");
+            said(&line, words)
+        };
+        let hook = "pre-receive hook declined";
+        for (reason, words) in [
+            (hook, "remote: permission denied to update branch develop\n"),
+            (
+                hook,
+                "remote: Branch refs/heads/fix can only be modified through pull requests.\n",
+            ),
+            (
+                "TF402455: Pushes to this branch are not permitted; you must use a pull \
+                 request to update this branch.",
+                "",
+            ),
+            // The right to write there, or the branch is locked.
+            (
+                "TF401027: You need the Git 'GenericContribute' permission to perform this \
+                 action. Details: identity 'nora', scope 'branch'.",
+                "",
+            ),
+        ] {
+            let answer = refused(reason, words);
+            assert!(matches!(answer, Verdict::Protected(_)), "{answer:?}");
+        }
+        // Another branch would be refused too: the words of the host are what
+        // helps.
+        for reason in [
+            "TF401027: You need the Git 'CreateBranch' permission to perform this action.",
+            "VS403658: The push was rejected because it holds a file that is too large.",
+            hook,
+        ] {
+            let why = Fault::Refused(reason.into());
+            assert_eq!(refused(reason, ""), Verdict::NotSent(why));
+        }
+        let moved = "TF401028: The reference 'refs/heads/fix' has already been updated by \
+                     another client, so you cannot update it. Please try again.";
+        assert_eq!(refused(moved, ""), Verdict::Clash(moved.into()));
+    }
+
+    #[test]
     fn nothing_is_ever_forced() {
         let to = "refs/heads/fix";
         for new in [false, true] {
@@ -1221,16 +1277,31 @@ mod tests {
         let refused =
             format!("fatal: unable to access '{url}': The requested URL returned error: 403");
         assert_eq!(
-            verdict("", &refused, to),
+            verdict("", &refused, to, &host()),
             Verdict::NotSent(Fault::Forbidden)
+        );
+        for busy in [
+            refused.replace("403", "429"),
+            format!("fatal: rate limited by '{url}', please try again later"),
+        ] {
+            let answer = verdict("", &busy, to, &host());
+            assert_eq!(answer, Verdict::NotSent(Fault::Busy), "{busy}");
+        }
+        // The page of Azure DevOps where one signs in.
+        let azure = Address::parse("https://dev.azure.com/nora/Web/_git/app").unwrap();
+        let sent = refused.replace("403", "302");
+        assert_eq!(
+            verdict("", &sent, to, &azure),
+            Verdict::NotSent(Fault::SignIn)
         );
         for cut in [
             "error: RPC failed; HTTP 502 curl 22 The requested URL returned error: 502",
+            "error: RPC failed; HTTP 429 curl 22 The requested URL returned error: 429",
             "fatal: the remote end hung up unexpectedly",
             // Words of the host prove nothing.
             "remote: fatal: unable to access 'x': error: 403\nfatal: the remote end hung up",
         ] {
-            assert_eq!(verdict("", cut, to), Verdict::Unknown, "{cut}");
+            assert_eq!(verdict("", cut, to, &host()), Verdict::Unknown, "{cut}");
         }
     }
 
@@ -1251,7 +1322,7 @@ mod tests {
                  is this a git repository?\n"
             ),
         ] {
-            let answer = verdict("", &page, to);
+            let answer = verdict("", &page, to, &host());
             assert_eq!(answer, Verdict::NotSent(Fault::Page), "{page}");
         }
         for cut in [
@@ -1262,7 +1333,7 @@ mod tests {
             // Words of the host prove nothing.
             format!("remote: {locks}\n{failed}\n"),
         ] {
-            assert_eq!(verdict("", &cut, to), Verdict::Unknown, "{cut}");
+            assert_eq!(verdict("", &cut, to, &host()), Verdict::Unknown, "{cut}");
         }
     }
 

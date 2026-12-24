@@ -26,7 +26,7 @@ pub(super) struct Queue {
 enum Work {
     /// Keeps the token of a host.
     Keep {
-        origin: String,
+        key: String,
         pass: Pass,
         /// Whose it is, when its projects are listed.
         account: Option<GitAccount>,
@@ -35,7 +35,7 @@ enum Work {
     },
     /// Takes the token of a host away.
     Forget {
-        origin: String,
+        key: String,
         /// The person asked for it, and waits for the answer.
         told: bool,
         /// A publication that has the token was leaving at that moment.
@@ -56,15 +56,15 @@ enum Said {
 }
 
 impl Work {
-    fn origin(&self) -> &str {
+    fn key(&self) -> &str {
         match self {
-            Work::Keep { origin, .. } | Work::Forget { origin, .. } => origin,
+            Work::Keep { key, .. } | Work::Forget { key, .. } => key,
         }
     }
 
     /// Writes it, for a task: the keychain can wait for a person.
     fn done(&self, keys: &Keys) -> Said {
-        let id = git_id(self.origin());
+        let id = git_id(self.key());
         match self {
             Work::Keep { pass, .. } => match keys.keep_safe(&id, Some(&pass.text)) {
                 Ok(()) => Said::Kept,
@@ -99,18 +99,18 @@ impl Queue {
     }
 
     /// Whether something waits to be written for this host.
-    fn waits(&self, origin: &str) -> bool {
-        self.waiting.iter().any(|w| w.origin() == origin)
+    fn waits(&self, key: &str) -> bool {
+        self.waiting.iter().any(|w| w.key() == key)
     }
 
     /// Whether the keychain is about to change for this host.
-    pub(super) fn concerns(&self, origin: &str) -> bool {
-        self.waits(origin) || self.job.as_ref().is_some_and(|(w, _)| w.origin() == origin)
+    pub(super) fn concerns(&self, key: &str) -> bool {
+        self.waits(key) || self.job.as_ref().is_some_and(|(w, _)| w.key() == key)
     }
 
     /// Adds an order, in place of the one that still waits for the same host.
     fn push(&mut self, mut work: Work) {
-        let same = |w: &Work| w.origin() == work.origin();
+        let same = |w: &Work| w.key() == work.key();
         let before = self.waiting.iter().find(|w| same(w)).cloned();
         let before = before.or_else(|| self.job.as_ref().map(|(w, _)| w.clone()).filter(same));
         // The person still waits for the answer to the first one.
@@ -126,33 +126,34 @@ impl Queue {
             *told |= asked;
             *sending |= sent;
         }
-        self.waiting.retain(|w| w.origin() != work.origin());
+        self.waiting.retain(|w| w.key() != work.key());
         self.waiting.push_back(work);
     }
 }
 
 /// The keychain has a token for this host, with the name `user`. Without
 /// `account`, whose it is stays as it was: the server is asked again.
-fn has_token(state: &mut State, origin: &str, user: &str, account: Option<&GitAccount>) {
-    state.git_tokens.insert(origin.to_owned(), user.to_owned());
-    state.git_to_forget.remove(origin);
+fn has_token(state: &mut State, key: &str, user: &str, account: Option<&GitAccount>) {
+    state.git_tokens.insert(key.to_owned(), user.to_owned());
+    state.git_to_forget.remove(key);
     if let Some(account) = account {
         let account = account.clone();
-        state.git_accounts.insert(origin.to_owned(), account);
+        state.git_accounts.insert(key.to_owned(), account);
     }
 }
 
 /// The state keeps no account for this host any more.
-pub(super) fn no_account(state: &mut State, origin: &str) {
-    state.git_accounts.remove(origin);
-    if state.git_last.as_deref() == Some(origin) {
+pub(super) fn no_account(state: &mut State, key: &str) {
+    state.git_accounts.remove(key);
+    if state.git_last.as_deref() == Some(key) {
         state.git_last = None;
     }
 }
 
-/// The host of an origin, to show.
-pub(crate) fn host(origin: &str) -> &str {
-    origin.split_once("://").map_or(origin, |(_, host)| host)
+/// The host of a key, to show; with the organization, or the collection, on
+/// Azure DevOps.
+pub(crate) fn host(key: &str) -> &str {
+    key.split_once("://").map_or(key, |(_, host)| host)
 }
 
 impl Workbench {
@@ -164,52 +165,49 @@ impl Workbench {
 
     /// Whether what the task `turn` brings for this host is older than the
     /// last order the person gave.
-    pub(super) fn online_is_old(&self, origin: &str, turn: u64) -> bool {
-        self.online
-            .last
-            .get(origin)
-            .is_some_and(|last| turn <= *last)
+    pub(super) fn online_is_old(&self, key: &str, turn: u64) -> bool {
+        self.online.last.get(key).is_some_and(|last| turn <= *last)
     }
 
     /// The host accepted a sign-in: it is used again, unless the person gave
     /// another order since. Says whether it is.
     pub(super) fn online_accept(&mut self, accepted: Accepted) -> bool {
         let Accepted {
-            origin,
+            key,
             turn,
             used,
             account,
         } = accepted;
-        if self.online_is_old(&origin, turn) {
+        if self.online_is_old(&key, turn) {
             return false;
         }
         let online = &mut self.online;
         match used {
             // The token stays: it is for the next time the person wants it.
             Used::Own => {
-                online.own.insert(origin);
+                online.own.insert(key);
             }
             Used::Held => {
-                online.own.remove(&origin);
-                self.online_know(&origin, account);
+                online.own.remove(&key);
+                self.online_know(&key, account);
             }
             Used::Read(pass) => {
-                online.own.remove(&origin);
-                online.tokens.entry(origin.clone()).or_insert(pass);
-                self.online_know(&origin, account);
+                online.own.remove(&key);
+                online.tokens.entry(key.clone()).or_insert(pass);
+                self.online_know(&key, account);
             }
             Used::Given { pass, keep } => {
-                online.last.insert(origin.clone(), turn);
-                online.own.remove(&origin);
-                let before = online.tokens.insert(origin.clone(), pass.clone());
+                online.last.insert(key.clone(), turn);
+                online.own.remove(&key);
+                let before = online.tokens.insert(key.clone(), pass.clone());
                 if before.is_none_or(|before| before.text != pass.text) {
-                    online.accounts.another_token(&origin);
+                    online.accounts.another_token(&key);
                 }
                 if keep {
-                    self.online_keep(origin, pass, account);
+                    self.online_keep(key, pass, account);
                 } else {
-                    self.online_drop_kept(&origin);
-                    self.online_know(&origin, account);
+                    self.online_drop_kept(&key);
+                    self.online_know(&key, account);
                 }
             }
         }
@@ -217,29 +215,28 @@ impl Workbench {
     }
 
     /// Keeps a token the host accepted in the keychain.
-    fn online_keep(&mut self, origin: String, pass: Pass, account: Option<GitAccount>) {
+    fn online_keep(&mut self, key: String, pass: Pass, account: Option<GitAccount>) {
         let t = self.strings();
         self.online_refresh_git();
         if !self.config.keys.in_keychain() {
             self.say(Level::Warn, t.ol_no_keychain.to_owned());
-            self.online_drop_kept(&origin);
-            self.online_know(&origin, account);
+            self.online_drop_kept(&key);
+            self.online_know(&key, account);
             return;
         }
         let state = &self.state;
-        let before =
-            state.git_tokens.contains_key(&origin) || state.git_to_forget.contains(&origin);
-        if !self.online_change_git(|s| has_token(s, &origin, &pass.user, account.as_ref())) {
+        let before = state.git_tokens.contains_key(&key) || state.git_to_forget.contains(&key);
+        if !self.online_change_git(|s| has_token(s, &key, &pass.user, account.as_ref())) {
             self.say(Level::Warn, t.ac_not_written.to_owned());
-            self.online_drop_kept(&origin);
-            self.online_know(&origin, account);
+            self.online_drop_kept(&key);
+            self.online_know(&key, account);
             return;
         }
         if account.is_some() {
-            self.online.accounts.kept(&origin);
+            self.online.accounts.kept(&key);
         }
         self.online.vault.push(Work::Keep {
-            origin,
+            key,
             pass,
             account,
             before,
@@ -248,24 +245,24 @@ impl Workbench {
 
     /// The account of this host is for this session only: its token is not
     /// kept.
-    fn online_account_visits(&mut self, origin: &str) {
-        if let Some(account) = self.state.git_accounts.get(origin).cloned() {
-            self.online.accounts.visits(origin, account);
+    fn online_account_visits(&mut self, key: &str) {
+        if let Some(account) = self.state.git_accounts.get(key).cloned() {
+            self.online.accounts.visits(key, account);
         }
     }
 
     /// The token of this host in the keychain, if there is one, is not to be
     /// used any more. That of this session stays.
-    fn online_drop_kept(&mut self, origin: &str) {
+    fn online_drop_kept(&mut self, key: &str) {
         self.online_refresh_git();
-        self.online_account_visits(origin);
-        if self.state.git_tokens.contains_key(origin) || self.state.git_to_forget.contains(origin) {
+        self.online_account_visits(key);
+        if self.state.git_tokens.contains_key(key) || self.state.git_to_forget.contains(key) {
             self.online_change_git_anyway(|s| {
-                s.git_to_forget.insert(origin.to_owned());
-                no_account(s, origin);
+                s.git_to_forget.insert(key.to_owned());
+                no_account(s, key);
             });
             self.online.vault.push(Work::Forget {
-                origin: origin.to_owned(),
+                key: key.to_owned(),
                 told: false,
                 sending: false,
             });
@@ -277,17 +274,17 @@ impl Workbench {
     ///
     /// What is being published is not cut: its task has the token already,
     /// ends with it, and brings nothing back.
-    pub(crate) fn online_forget(&mut self, origin: &str) {
+    pub(crate) fn online_forget(&mut self, key: &str) {
         let turn = self.online_turn();
-        self.online.last.insert(origin.to_owned(), turn);
-        self.online.tokens.remove(origin);
-        self.online.own.remove(origin);
+        self.online.last.insert(key.to_owned(), turn);
+        self.online.tokens.remove(key);
+        self.online.own.remove(key);
         let opening = &mut self.online.opening;
-        opening.sign_in.clear(origin);
+        opening.sign_in.clear(key);
         if opening
             .asked
             .as_ref()
-            .is_some_and(|(a, _)| a.origin() == origin)
+            .is_some_and(|(a, _)| a.account() == key)
         {
             // What the task was about to give is not wanted any more.
             opening.job = None;
@@ -295,35 +292,35 @@ impl Workbench {
             opening.changed();
         }
         if let Some(p) = &mut self.online.project
-            && p.address.origin() == origin
+            && p.address.account() == key
         {
             // Another way to sign in is needed to publish.
-            p.publishing.sign_in.clear(origin);
+            p.publishing.sign_in.clear(key);
             p.publishing.sign_in_open = true;
         }
         if let Some(ctx) = self.repaint.get() {
             TokenField::ALL.into_iter().for_each(|f| f.empty(ctx));
         }
-        self.online.accounts.forget(origin);
+        self.online.accounts.forget(key);
         self.online_refresh_git();
-        let sending = self.online_sends_token(origin);
-        let kept = self.state.git_tokens.contains_key(origin)
-            || self.state.git_to_forget.contains(origin)
-            || self.online.vault.concerns(origin);
-        if kept || self.state.git_accounts.contains_key(origin) {
+        let sending = self.online_sends_token(key);
+        let kept = self.state.git_tokens.contains_key(key)
+            || self.state.git_to_forget.contains(key)
+            || self.online.vault.concerns(key);
+        if kept || self.state.git_accounts.contains_key(key) {
             self.online_change_git_anyway(|s| {
-                if s.git_tokens.contains_key(origin) {
-                    s.git_to_forget.insert(origin.to_owned());
+                if s.git_tokens.contains_key(key) {
+                    s.git_to_forget.insert(key.to_owned());
                 }
-                no_account(s, origin);
+                no_account(s, key);
             });
         }
         if !kept {
-            self.online_say_forgotten(origin, sending);
+            self.online_say_forgotten(key, sending);
             return;
         }
         self.online.vault.push(Work::Forget {
-            origin: origin.to_owned(),
+            key: key.to_owned(),
             told: true,
             sending,
         });
@@ -331,33 +328,33 @@ impl Workbench {
 
     /// Asks the keychain again to erase the token it still has, when the
     /// person wants it. One given since, for this session, stays.
-    pub(crate) fn online_erase(&mut self, origin: &str) {
+    pub(crate) fn online_erase(&mut self, key: &str) {
         self.online_refresh_git();
-        if self.state.git_to_forget.contains(origin) && !self.online.vault.concerns(origin) {
+        if self.state.git_to_forget.contains(key) && !self.online.vault.concerns(key) {
             self.online.vault.push(Work::Forget {
-                origin: origin.to_owned(),
-                told: self.online.known_token(origin, &self.state).is_none(),
+                key: key.to_owned(),
+                told: self.online.known_token(key, &self.state).is_none(),
                 sending: false,
             });
         }
     }
 
     /// Whether a publication is leaving for this host with a token.
-    fn online_sends_token(&self, origin: &str) -> bool {
+    fn online_sends_token(&self, key: &str) -> bool {
         self.online
             .project
             .as_ref()
-            .is_some_and(|p| p.address.origin() == origin && p.publishing.sends_token())
+            .is_some_and(|p| p.address.account() == key && p.publishing.sends_token())
     }
 
-    fn online_say_forgotten(&mut self, origin: &str, sending: bool) {
+    fn online_say_forgotten(&mut self, key: &str, sending: bool) {
         let t = self.strings();
         let text = if sending {
             t.ac_forgotten_sending
         } else {
             t.ac_forgotten
         };
-        let text = fill(text, &[&host(origin)]);
+        let text = fill(text, &[&host(key)]);
         // The window hides the status bar.
         self.online.accounts.said = Some(text.clone());
         self.say(Level::Info, text);
@@ -371,10 +368,10 @@ impl Workbench {
             return;
         }
         let left: Vec<String> = self.state.git_to_forget.iter().cloned().collect();
-        for origin in left {
-            if !self.online.vault.concerns(&origin) && self.online.tried.insert(origin.clone()) {
+        for key in left {
+            if !self.online.vault.concerns(&key) && self.online.tried.insert(key.clone()) {
                 self.online.vault.push(Work::Forget {
-                    origin,
+                    key,
                     told: false,
                     sending: false,
                 });
@@ -383,12 +380,12 @@ impl Workbench {
     }
 
     /// The keychain had no token for this host, though the state said so.
-    pub(super) fn online_token_gone(&mut self, origin: &str, turn: u64) {
+    pub(super) fn online_token_gone(&mut self, key: &str, turn: u64) {
         // Another one given since is on its way there.
-        if !self.online_is_old(origin, turn) && !self.online.vault.concerns(origin) {
+        if !self.online_is_old(key, turn) && !self.online.vault.concerns(key) {
             self.online_change_git_anyway(|s| {
-                s.git_tokens.remove(origin);
-                no_account(s, origin);
+                s.git_tokens.remove(key);
+                no_account(s, key);
             });
         }
     }
@@ -401,7 +398,7 @@ impl Workbench {
             && let Some((work, _)) = vault.job.take()
         {
             // The answer says nothing of what the next order will leave.
-            if !vault.waits(work.origin()) {
+            if !vault.waits(work.key()) {
                 let said = match ended {
                     Ended::Done(said) => said,
                     Ended::Lost => work.lost(),
@@ -423,22 +420,22 @@ impl Workbench {
     /// Writes down what the keychain holds, and says what it refused.
     fn online_vault_said(&mut self, work: &Work, said: Said) {
         let t = self.strings();
-        let origin = work.origin();
+        let key = work.key();
         match said {
             Said::Kept => {
                 if let Work::Keep { pass, account, .. } = work {
                     let account = account.as_ref();
-                    self.online_change_git_anyway(|s| has_token(s, origin, &pass.user, account));
+                    self.online_change_git_anyway(|s| has_token(s, key, &pass.user, account));
                 }
             }
             Said::NotKept { why, clean } => {
                 let older = matches!(work, Work::Keep { before: true, .. });
-                self.online_account_visits(origin);
+                self.online_account_visits(key);
                 self.online_change_git_anyway(|s| {
-                    s.git_tokens.remove(origin);
-                    no_account(s, origin);
+                    s.git_tokens.remove(key);
+                    no_account(s, key);
                     if older && !clean {
-                        s.git_to_forget.insert(origin.to_owned());
+                        s.git_to_forget.insert(key.to_owned());
                     }
                 });
                 let text = match why {
@@ -449,8 +446,8 @@ impl Workbench {
             }
             Said::Forgotten => {
                 self.online_change_git_anyway(|s| {
-                    s.git_tokens.remove(origin);
-                    s.git_to_forget.remove(origin);
+                    s.git_tokens.remove(key);
+                    s.git_to_forget.remove(key);
                 });
                 if let Work::Forget {
                     told: true,
@@ -458,20 +455,20 @@ impl Workbench {
                     ..
                 } = work
                 {
-                    let sending = *sending && self.online_sends_token(origin);
-                    self.online_say_forgotten(origin, sending);
+                    let sending = *sending && self.online_sends_token(key);
+                    self.online_say_forgotten(key, sending);
                 }
             }
             Said::StillThere(why) => {
                 self.online_change_git_anyway(|s| {
-                    s.git_to_forget.insert(origin.to_owned());
+                    s.git_to_forget.insert(key.to_owned());
                 });
                 if matches!(work, Work::Forget { told: true, .. }) {
                     let text = match why {
                         NotKept::Locked => t.ac_refused,
                         NotKept::NoKeychain => t.ac_refused_none,
                     };
-                    self.say(Level::Warn, fill(text, &[&host(origin)]));
+                    self.say(Level::Warn, fill(text, &[&host(key)]));
                 }
             }
         }

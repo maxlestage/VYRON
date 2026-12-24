@@ -10,7 +10,7 @@ use crate::domains::online::shelf::{Doing, Row, Shelf, Work};
 use crate::domains::online::words::{
     Trouble, agreed_names, fault_text, list as path_list, progress_text,
 };
-use vyron_git::online::{Agreed, Fault, Known, Progress};
+use vyron_git::online::{Agreed, Fault, Kind, Known, Progress};
 use vyron_panel::{chrome, modal};
 
 /// The height of a project in the list.
@@ -270,7 +270,9 @@ fn name(row: &Row) -> String {
 /// Why a copy cannot be used.
 fn broken(fault: &Fault, dir: &Path, t: &'static Strings) -> String {
     match fault {
-        Fault::Newer | Fault::LeftAside(_) | Fault::HalfTrashed(..) => fault_text(fault, t),
+        Fault::Newer | Fault::LeftAside(_) | Fault::HalfTrashed(..) => {
+            fault_text(fault, Kind::Other, t)
+        }
         // Being taken away by another window.
         Fault::InUse => t.oh_state_other.to_owned(),
         _ => fill(t.oh_broken, &[&dir.display()]),
@@ -307,7 +309,7 @@ fn state(wb: &Workbench, row: &Row, t: &'static Strings, colors: &Palette) -> (S
     if let Some(trouble) = row.trouble.as_ref().filter(|_| !chosen) {
         // What was asked was not done. That of the one chosen is said in full
         // under the list.
-        return (trouble.text(t), colors.warning);
+        return (trouble.text_at(row.kind(), t), colors.warning);
     }
     let mut said = Vec::new();
     let mut color = colors.text_muted;
@@ -338,7 +340,7 @@ fn state(wb: &Workbench, row: &Row, t: &'static Strings, colors: &Palette) -> (S
             color = colors.info;
         }
         Some(Err(trouble)) => {
-            said.push(trouble.text(t));
+            said.push(trouble.text_at(row.kind(), t));
             color = colors.warning;
         }
         None => said.push(t.ol_looking.to_owned()),
@@ -478,7 +480,7 @@ fn details(
                 ui.add_space(8.0);
             }
             if let Some(trouble) = &row.trouble {
-                went_wrong(ui, trouble, &mut asked, t, colors);
+                went_wrong(ui, trouble, row.kind(), &mut asked, t, colors);
                 ui.add_space(8.0);
             }
             if wb.online_waits(&row.dir) && past == Some(false) && at_work.is_none() {
@@ -558,6 +560,7 @@ fn doing(
 fn went_wrong(
     ui: &mut Ui,
     trouble: &Trouble,
+    kind: Kind,
     act: &mut Option<Act>,
     t: &'static Strings,
     colors: &Palette,
@@ -566,7 +569,7 @@ fn went_wrong(
     let text = match trouble {
         // It says the same, and where.
         Trouble::Fault(Fault::SignIn) => t.oh_sign_in.to_owned(),
-        trouble => trouble.text(t),
+        trouble => trouble.text_at(kind, t),
     };
     let button = match trouble {
         _ if sign_in => Some((t.oh_sign_in_go, Act::SignIn)),
@@ -602,7 +605,7 @@ fn holds(ui: &mut Ui, row: &Row, unsaved: Option<&Trouble>, t: &'static Strings,
         Some(Err(trouble)) => {
             // The same here.
             if row.trouble.as_ref() != Some(trouble) {
-                let text = trouble.text(t);
+                let text = trouble.text_at(row.kind(), t);
                 notice(ui, icons::WARNING, colors.warning, &text, colors, |_| {});
                 ui.add_space(8.0);
             }

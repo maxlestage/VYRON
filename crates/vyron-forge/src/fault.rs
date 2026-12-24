@@ -11,6 +11,9 @@ use std::time::Duration;
 pub enum Fault {
     /// This is not the address of a server.
     BadAddress,
+    /// The site is shared by organizations, and the address names none: it
+    /// is Azure DevOps, where a token is for one of them.
+    NoOrganization,
     /// The address is not in HTTPS: the token would travel in clear.
     NotSecure,
     /// The server does not know this token: mistyped, expired or revoked.
@@ -75,6 +78,7 @@ impl fmt::Display for Fault {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Fault::BadAddress => f.write_str("this is not the address of a server"),
+            Fault::NoOrganization => f.write_str("the address names no organization"),
             Fault::NotSecure => f.write_str("the address must start with https://"),
             Fault::BadToken => f.write_str("the server refuses this token"),
             Fault::MissingRight { needs: Some(needs) } => {

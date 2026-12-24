@@ -60,9 +60,29 @@ fn git_user(kind: Kind) -> &'static str {
     match kind {
         Kind::GitHub => "x-access-token",
         Kind::GitLab => "oauth2",
-        Kind::Gitea => "git",
+        Kind::Gitea | Kind::Azure => "git",
         Kind::Bitbucket => "x-bitbucket-api-token-auth",
     }
+}
+
+/// Where the account is on this kind of server: Azure DevOps Server has each
+/// in a collection.
+fn folder(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Azure => "/Team",
+        _ => "",
+    }
+}
+
+/// Where Git finds `nora/app` on this kind of server.
+fn git_place(kind: Kind) -> String {
+    let place = format!("{}/{}", folder(kind), fake::places(kind, "nora/app").1);
+    place.trim_start_matches('/').to_owned()
+}
+
+/// Whether what is asked is for Git, and not about the account.
+fn for_git(path: &str) -> bool {
+    path.contains("/_git/") || path.ends_with(".git") || path.contains(".git/")
 }
 
 /// What tells the software of a server to a stranger.
@@ -74,14 +94,14 @@ fn told_by(kind: Kind, asked: &Asked) -> Option<Reply> {
     let probe = match kind {
         Kind::GitHub => "/meta",
         Kind::GitLab | Kind::Gitea => "/version",
-        // Its name tells it, and nothing else.
-        Kind::Bitbucket => return None,
+        // Its name tells it, and nothing else; or the person does.
+        Kind::Bitbucket | Kind::Azure => return None,
     };
     let is_probe = asked.path == format!("{}{probe}", api(kind));
     is_probe.then(|| match kind {
         Kind::GitHub => Reply::new(200, r#"{"installed_version":"3.23.0"}"#),
         Kind::GitLab => Reply::new(401, r#"{"message":"401 Unauthorized"}"#),
-        Kind::Gitea | Kind::Bitbucket => Reply::new(200, r#"{"version":"1.26.0"}"#),
+        _ => Reply::new(200, r#"{"version":"1.26.0"}"#),
     })
 }
 
@@ -96,8 +116,15 @@ fn server_of(kind: Kind, host: &Host) -> (Server, Arc<Mutex<Api>>) {
     let with = api.clone();
     server.also(move |head| {
         let asked = Asked::from_head(head)?;
-        if asked.path.ends_with(".git") || asked.path.contains(".git/") {
+        if for_git(&asked.path) {
             return None;
+        }
+        let mut asked = asked;
+        // Under its collection; elsewhere, there is none.
+        let inside = asked.path.strip_prefix(folder(kind)).map(str::to_owned);
+        let nothing = inside.is_none();
+        if let Some(inside) = inside {
+            asked.path = inside;
         }
         let mut api = with.lock().unwrap();
         let instead = api.instead.as_ref().and_then(|instead| instead(&asked));
@@ -105,6 +132,7 @@ fn server_of(kind: Kind, host: &Host) -> (Server, Arc<Mutex<Api>>) {
             api.asked.push(asked.clone());
         }
         let reply = instead
+            .or_else(|| nothing.then(|| Reply::new(404, "<html>Not found</html>")))
             .or_else(|| told_by(kind, &asked))
             .unwrap_or_else(|| working(kind, &asked, &api.entries, api.each));
         Some(reply.bytes())
@@ -115,19 +143,7 @@ fn server_of(kind: Kind, host: &Host) -> (Server, Arc<Mutex<Api>>) {
 impl Site {
     fn new(kind: Kind, name: &str) -> Site {
         let (bench, vault) = Bench::watched(&format!("{name}-{}", kind.id()));
-        let home = &bench.host.home.0;
-        std::fs::create_dir_all(home.join("nora")).unwrap();
-        told(
-            home,
-            home,
-            &["clone", "-q", "--bare", "work", "nora/app.git"],
-        );
-        for (key, value) in [
-            ("http.receivepack", "true"),
-            ("uploadpack.allowFilter", "true"),
-        ] {
-            told(home, &home.join("nora/app.git"), &["config", key, value]);
-        }
+        bench.host.also_at(&git_place(kind));
         let (server, api) = server_of(kind, &bench.host);
         let site = Site {
             kind,
@@ -163,8 +179,32 @@ impl Site {
             click(h, "Accounts…");
             click(h, "See its projects");
         } else {
-            to_token(h, &self.server.url(""));
+            open(h);
+            click(h, "Choose from my projects");
+            self.to_site(h);
         }
+    }
+
+    /// Gives its address, and its software when it does not tell it.
+    fn to_site(&self, h: &mut Window) {
+        write(h, "Address of the site", &self.web());
+        click(h, "Continue");
+        if self.kind == Kind::Azure {
+            assert!(sees(h, "VYRON does not recognise"), "{}", all(h));
+            h.get_by_label("Azure DevOps Server").click();
+            h.run();
+            click(h, "Continue");
+        }
+    }
+
+    /// The address of its first project.
+    fn project(&self) -> String {
+        self.server.url(&git_place(self.kind))
+    }
+
+    /// The name of its account, as the window shows it.
+    fn login(&self) -> String {
+        fake::nora(self.kind).login
     }
 
     /// Connects its account with this token.
@@ -178,8 +218,25 @@ impl Site {
         format!("http://{}", self.server.address)
     }
 
+    /// Where the account is.
+    fn web(&self) -> String {
+        format!("{}{}", self.origin(), folder(self.kind))
+    }
+
+    /// What VYRON keeps the account and its token under.
+    fn key(&self) -> String {
+        self.web().to_lowercase()
+    }
+
     fn name(&self) -> String {
-        self.server.address.to_string()
+        format!("{}{}", self.server.address, folder(self.kind))
+    }
+
+    /// Its first project, as the window names it to open it.
+    fn first(&self) -> String {
+        format!("{}/nora/app", folder(self.kind))
+            .trim_start_matches('/')
+            .to_owned()
     }
 
     /// What the server answers instead, from now on.
@@ -264,6 +321,16 @@ fn choose(h: &mut Window, project: &str) {
     settle(h);
 }
 
+/// Chooses another account in the list of them.
+fn choose_account(h: &mut Window, account: &str) {
+    h.get(by().role(egui::Role::ComboBox)).click();
+    h.run_steps(3);
+    h.get(by().role(egui::Role::Button).label_contains(account))
+        .click();
+    h.run_steps(2);
+    settle(h);
+}
+
 /// The names of the rows, in order.
 fn rows(h: &Window) -> Vec<String> {
     h.query_all(by().role(egui::Role::RadioButton))
@@ -299,16 +366,21 @@ fn an_account_lists_its_projects_and_opens_one() {
     for kind in Kind::ALL {
         let site = Site::new(kind, "account");
         let mut h = site.connected();
-        assert!(sees(&h, &format!("nora · {}", site.name())));
+        assert!(sees(&h, &format!("{} · {}", site.login(), site.name())));
         assert_eq!(rows(&h).len(), 4);
         choose(&mut h, "nora/app");
-        assert!(sees(&h, "Open nora/app, branch main"), "{}", all(&h));
-        click(&mut h, "Open nora/app, branch main");
+        assert!(
+            sees(&h, &format!("Open {}, branch main", site.first())),
+            "{}",
+            all(&h)
+        );
+        click(&mut h, &format!("Open {}, branch main", site.first()));
         assert!(h.state().is_online(), "{}", message(&h));
         // One token, typed once, for the list and for Git.
         assert!(site.asked().iter().all(|asked| signed(kind, asked)));
         let git = site.server.seen();
-        let git: Vec<_> = git.iter().filter(|s| s.line.contains(".git")).collect();
+        let place = format!("/{}/", git_place(kind));
+        let git: Vec<_> = git.iter().filter(|s| s.line.contains(&place)).collect();
         assert!(!git.is_empty());
         let signed = |s: &&&crate::online::host::Seen| {
             s.authorization
@@ -320,13 +392,13 @@ fn an_account_lists_its_projects_and_opens_one() {
         assert_eq!(site.vault.orders(), ["keep"]);
         assert_eq!(site.vault.holds(), [secret()]);
         let state = h.state().remembered();
-        let account = &state.git_accounts[&site.origin()];
+        let account = &state.git_accounts[&site.key()];
         assert_eq!(
             (account.kind.as_str(), account.login.as_str()),
-            (kind.id(), "nora")
+            (kind.id(), site.login().as_str())
         );
-        assert_eq!(account.web, site.origin());
-        assert_eq!(state.git_last, Some(site.origin()));
+        assert_eq!(account.web, site.web());
+        assert_eq!(state.git_last, Some(site.key()));
         nowhere(&site);
     }
 }
@@ -359,16 +431,22 @@ fn the_account_shown_is_that_of_the_token() {
             let body = match kind {
                 Kind::GitLab => r#"{"id":43,"username":"nora-work","name":"Nora"}"#,
                 Kind::Bitbucket => r#"{"nickname":"nora-work","display_name":"Nora"}"#,
+                Kind::Azure => r#"{"authenticatedUser":{"providerDisplayName":"nora-work"}}"#,
                 _ => r#"{"id":43,"login":"nora-work","name":"Nora"}"#,
             };
-            let user = asked.path == format!("{}/user", api(kind));
+            let who = if kind == Kind::Azure {
+                "connectionData"
+            } else {
+                "user"
+            };
+            let user = asked.path == format!("{}/{who}", api(kind));
             user.then(|| Reply::new(200, body))
         });
         let mut h = site.bench.window();
         open(&mut h);
         assert!(sees(&h, "nora-work · "), "{kind:?}: {}", all(&h));
         let state = h.state().remembered();
-        assert_eq!(state.git_accounts[&site.origin()].login, "nora-work");
+        assert_eq!(state.git_accounts[&site.key()].login, "nora-work");
     }
 }
 
@@ -387,29 +465,28 @@ fn a_token_that_cannot_list_leads_to_another() {
         site.instead(move |asked| {
             let given = asked.header("authorization")?;
             given
-                .ends_with(&refused)
+                .ends_with(&fake::form(kind, &refused))
                 .then(|| lacks_a_right(kind, "insufficient_scope"))
         });
         let mut h = site.bench.window();
         open(&mut h);
-        write(
-            &mut h,
-            "Address of the project",
-            &site.server.url("nora/app.git"),
-        );
+        write(&mut h, "Address of the project", &site.project());
         h.get_by_label("An access token").click();
         h.run();
         write(&mut h, "Token", &old);
         click(&mut h, "See the branches");
-        assert!(sees(&h, "Open nora/app, branch main"), "{}", all(&h));
+        assert!(
+            sees(&h, &format!("Open {}, branch main", site.first())),
+            "{}",
+            all(&h)
+        );
         click(&mut h, "Change something");
 
         click(&mut h, "Choose from my projects");
         // The account known from another day has a token now: its list is
         // asked for at once.
         if !kind.is_one_site() {
-            write(&mut h, "Address of the site", &site.origin());
-            click(&mut h, "Continue");
+            site.to_site(&mut h);
             assert!(sees(&h, "VYRON already has a token for"), "{}", all(&h));
             click(&mut h, "Use this token");
         }
@@ -438,6 +515,10 @@ fn the_rights_told_are_those_the_list_needs() {
         (
             "https://bitbucket.org/nora/app",
             vec!["read:workspace:bitbucket", "write:repository:bitbucket"],
+        ),
+        (
+            "https://dev.azure.com/nora/Web/_git/app",
+            vec!["Code: Read & write", "for this organization"],
         ),
     ] {
         let mut h = bench.window();
@@ -475,6 +556,7 @@ fn a_token_that_is_refused_is_not_kept() {
             Kind::Gitea => "read:repository",
             Kind::GitHub => "right",
             Kind::Bitbucket => "read:repository:bitbucket",
+            Kind::Azure => "Code: Read",
         };
         assert!(sees(&h, right), "{}", all(&h));
         assert!(sees(&h, "Create the token"));
@@ -581,14 +663,13 @@ fn a_server_not_recognised_asks_its_software() {
 
 #[test]
 fn a_site_without_a_list_leads_to_its_address() {
+    // That of Azure DevOps is listed, once its organization is named.
     let bench = Bench::new("no-list");
     let mut h = bench.window();
     to_token(&mut h, "https://dev.azure.com/nora");
-    assert!(sees(&h, "VYRON cannot list the projects of this site yet"));
-    assert!(!sees(&h, "Create the token"));
-    click(&mut h, "Open by its address");
-    assert!(sees(&h, "Address of the project"));
-    // Nor does a server nobody knows.
+    assert!(!sees(&h, "VYRON cannot list the projects of this site yet"));
+    assert!(sees(&h, "Create the token"));
+    // A server nobody knows is not.
     let site = Site::new(Kind::Gitea, "nobody");
     site.instead(|_| Some(Reply::new(404, "<html>Nothing</html>")));
     let mut h = site.bench.window();
@@ -598,6 +679,7 @@ fn a_site_without_a_list_leads_to_its_address() {
     assert!(sees(&h, "VYRON cannot list the projects of this site yet"));
     assert!(!sees(&h, "Continue"));
     click(&mut h, "Open by its address");
+    assert!(sees(&h, "Address of the project"));
     assert!(site.asked().is_empty());
 }
 
@@ -624,25 +706,41 @@ fn bitbucket_is_one_click_away_and_says_what_was_not_tried() {
 
 #[test]
 fn a_project_of_bitbucket_is_published_on_a_new_branch() {
+    let page = "nora/app/pull-requests/new?source=say-who-wrote-it&dest=main";
+    // Not in the order of the dates alone, and it is said.
+    published(Kind::Bitbucket, "most recent first in each", page);
+}
+
+#[test]
+fn a_project_of_azure_is_published_on_a_new_branch() {
+    let page = "nora/_git/app/pullrequestcreate?sourceRef=say-who-wrote-it&targetRef=main";
+    published(Kind::Azure, "they are in alphabetical order", page);
+}
+
+/// Opens a project of the list, whose `order` is said, publishes a change on
+/// a new branch, and goes to the page that proposes it.
+fn published(kind: Kind, order: &str, page: &str) {
     if !can_serve() {
         return;
     }
-    let site = Site::new(Kind::Bitbucket, "publish");
+    let site = Site::new(kind, "publish");
     let mut h = site.connected();
-    // Not in the order of the dates alone, and it is said.
-    assert!(sees(&h, "most recent first in each"), "{}", all(&h));
+    assert!(sees(&h, order), "{}", all(&h));
     choose(&mut h, "nora/app");
-    click(&mut h, "Open nora/app, branch main");
+    click(&mut h, &format!("Open {}, branch main", site.first()));
     site.bench.known_to_git();
     site.bench.change(&mut h, "// Nora\n");
     settle(&mut h);
     publish(&mut h);
     write(&mut h, "What did you change?", "Say who wrote it");
     click(&mut h, "Check before publishing");
-    click(&mut h, "nora/app, branch say-who-wrote-it");
+    click(
+        &mut h,
+        &format!("{}, branch say-who-wrote-it", site.first()),
+    );
     assert!(sees(&h, "Published on the branch"), "{}", all(&h));
     let home = &site.bench.host.home.0;
-    let bare = home.join("nora/app.git");
+    let bare = home.join(git_place(kind));
     let sent = told(home, &bare, &["show", "say-who-wrote-it:src/lib.rs"]);
     assert!(sent.contains("// Nora"), "{sent}");
     // The page that proposes it knows both branches.
@@ -655,8 +753,7 @@ fn a_project_of_bitbucket_is_published_on_a_new_branch() {
             _ => None,
         })
     });
-    let page = "nora/app/pull-requests/new?source=say-who-wrote-it&dest=main";
-    assert_eq!(opened, Some(format!("{}/{page}", site.origin())));
+    assert_eq!(opened, Some(format!("{}/{page}", site.web())));
     nowhere(&site);
 }
 
@@ -755,14 +852,6 @@ fn two_servers_keep_their_tokens_apart() {
     assert_eq!(site.vault.holds().len(), 2);
 
     // From one to the other, by the list of the accounts.
-    let choose_account = |h: &mut Window, account: &str| {
-        h.get(by().role(egui::Role::ComboBox)).click();
-        h.run_steps(3);
-        h.get(by().role(egui::Role::Button).label_contains(account))
-            .click();
-        h.run_steps(2);
-        settle(h);
-    };
     choose_account(&mut h, &site.name());
     assert_eq!(rows(&h).len(), 4, "{}", all(&h));
     // The last one shown opens the next time.
@@ -792,7 +881,10 @@ fn another_account_of_the_same_server_replaces_the_first() {
 
 #[test]
 fn the_list_goes_on_and_shows_nothing_twice() {
-    for kind in Kind::ALL {
+    // The pages of Azure DevOps are not those of the server: see
+    // `the_long_list_of_azure_is_asked_for_once`.
+    let by_the_server = |kind: &Kind| !fake::all_at_once(*kind);
+    for kind in Kind::ALL.into_iter().filter(by_the_server) {
         let site = Site::new(kind, "pages");
         site.api.lock().unwrap().each = 2;
         let mut h = site.connected();
@@ -841,6 +933,10 @@ fn a_search_filters_first_then_asks() {
         assert_eq!(rows(&h).len(), 4);
         key(&mut h, egui::Key::Escape);
         assert!(!sees(&h, "Search my projects"));
+        if fake::all_at_once(kind) {
+            // The rest of its list never needs the server.
+            continue;
+        }
 
         // With one page here, the server is asked after a pause, for the
         // last words only.
@@ -1720,4 +1816,628 @@ fn only_a_token_for_chosen_projects_is_said_to_hide_the_others() {
     open(&mut h);
     assert_eq!(rows(&h).len(), 4, "{}", all(&h));
     assert!(!sees(&h, missing), "{}", all(&h));
+}
+
+// Azure DevOps Server, on this computer: the person says what it is.
+
+/// What is in the field of this name.
+fn typed(h: &Window, label: &str) -> Option<String> {
+    h.query_all(by().role(egui::Role::TextInput))
+        .find(|n| n.accesskit_node().label().as_deref() == Some(label))
+        .and_then(|n| n.accesskit_node().value())
+}
+
+#[test]
+fn a_page_of_a_collection_leads_to_its_projects() {
+    if !can_serve() {
+        return;
+    }
+    const COLLECTION: &str = "/tfs/Nora%20Petit";
+    const TEAM: [Entry; 3] = [
+        Entry::new("Équipe web/mon app"),
+        Entry::new("R&D (v2)/été 100%"),
+        Entry::new("atelier/cartes"),
+    ];
+    let site = Site::new(Kind::Azure, "collection");
+    let git = "tfs/Nora Petit/Équipe web/_git/mon app";
+    let bare = site.bench.host.also_at(git);
+    site.instead(|asked| {
+        let mut asked = asked.clone();
+        asked.path = asked.path.strip_prefix(COLLECTION)?.to_owned();
+        Some(working(Kind::Azure, &asked, &TEAM, 50))
+    });
+    let at = format!("{}{COLLECTION}", site.origin());
+    let page = format!("{at}/%C3%89quipe%20web/_git/mon%20app?version=GBmain");
+    let mut h = site.bench.window();
+    to_token(&mut h, &page);
+    // The page says what the server is, that would not tell it.
+    assert!(site.server.seen().is_empty(), "nothing was asked");
+    assert_eq!(typed(&h, "Address of the collection"), Some(at.clone()));
+    click(&mut h, "Continue");
+    assert!(sees(&h, &format!("{at}/_usersSettings/tokens")));
+    write(&mut h, "Token", &secret());
+    click(&mut h, "Connect");
+    assert_eq!(
+        rows(&h),
+        ["atelier/cartes", "Équipe web/mon app", "R&D (v2)/été 100%"],
+        "{}",
+        all(&h)
+    );
+    // The account and its list: two questions, and no more.
+    assert_eq!(site.asked().len(), 2);
+    // The names are found without their accents too.
+    write(&mut h, "Search my projects", "equipe");
+    assert_eq!(rows(&h), ["Équipe web/mon app"], "{}", all(&h));
+    choose(&mut h, "Équipe web/mon app");
+    // The folder of the collection is a part of its place on the server.
+    let whole = "tfs/Nora Petit/Équipe web/mon app, branch";
+    click(&mut h, &format!("Open {whole} main"));
+    assert!(h.state().is_online(), "{}", message(&h));
+    site.bench.known_to_git();
+    site.bench.change(&mut h, "// Nora\n");
+    settle(&mut h);
+    publish(&mut h);
+    write(&mut h, "What did you change?", "Say who wrote it");
+    click(&mut h, "Check before publishing");
+    click(&mut h, &format!("{whole} say-who-wrote-it"));
+    assert!(sees(&h, "Published on the branch"), "{}", all(&h));
+    let home = &site.bench.host.home.0;
+    let sent = told(home, &bare, &["show", "say-who-wrote-it:src/lib.rs"]);
+    assert!(sent.contains("// Nora"), "{sent}");
+    let account = &h.state().remembered().git_accounts[&at.to_lowercase()];
+    assert_eq!(account.web, at);
+    nowhere(&site);
+}
+
+#[test]
+fn the_address_asked_for_is_the_one_of_the_software() {
+    let site = Site::new(Kind::GitLab, "follows");
+    site.instead(|_| Some(Reply::new(404, "<html>Nothing</html>")));
+    let mut h = site.bench.window();
+    let page = site.server.url("tfs/Nora");
+    to_token(&mut h, &page);
+    let of_a_server = || Some(site.origin());
+    assert_eq!(typed(&h, "Address of the server"), of_a_server());
+    let say = |h: &mut Window, software: &str| {
+        h.get_by_label(software).click();
+        h.run();
+    };
+    say(&mut h, "Azure DevOps Server");
+    assert_eq!(typed(&h, "Address of the server"), None);
+    assert_eq!(typed(&h, "Address of the collection"), Some(page));
+    say(&mut h, "GitLab");
+    assert_eq!(typed(&h, "Address of the server"), of_a_server());
+    // What the person wrote stays.
+    enter(&mut h, "Address of the server", "/git");
+    say(&mut h, "Azure DevOps Server");
+    let written = Some(site.server.url("git"));
+    assert_eq!(typed(&h, "Address of the collection"), written);
+}
+
+#[test]
+fn an_address_without_an_organization_or_a_collection_is_told() {
+    let site = Site::new(Kind::Azure, "no-collection");
+    site.instead(|asked| {
+        let azure = asked.path.starts_with("/_apis");
+        azure.then(|| Reply::new(404, "<html>Not found</html>"))
+    });
+    let mut h = site.bench.window();
+    site.connect(&mut h, &secret());
+    let says = format!(
+        "There is no organization or collection at this address: {}",
+        site.name()
+    );
+    assert!(sees(&h, &says), "{}", all(&h));
+    assert!(site.vault.orders().is_empty());
+    // A page to sign in, that says nothing: all that it may be is told.
+    site.instead(|asked| {
+        let azure = asked.path.starts_with("/_apis");
+        azure.then(|| Reply::new(203, "<html>Sign in</html>"))
+    });
+    write(&mut h, "Token", &secret());
+    click(&mut h, "Connect");
+    let says = "was made for another organization, or lacks this right: Code: Read & write";
+    assert!(sees(&h, says), "{}", all(&h));
+    assert!(site.vault.orders().is_empty());
+    nowhere(&site);
+}
+
+#[test]
+fn the_long_list_of_azure_is_asked_for_once() {
+    let entry = |n: usize| {
+        let path: &'static str = format!("web/app-{n:03}").leak();
+        Entry::new(path)
+    };
+    let site = Site::new(Kind::Azure, "long-list");
+    site.api.lock().unwrap().entries = (0..120).map(entry).collect();
+    let mut h = site.connected_with("web/app-000");
+    assert_eq!((site.asked().len(), site.lists()), (2, 1));
+    // The server has another since: the list begun goes on as it was.
+    site.api.lock().unwrap().entries.insert(0, entry(999));
+    // To the last row, that shows more of them while there are.
+    let further = |h: &mut Window| {
+        for _ in 0..40 {
+            key(h, egui::Key::PageDown);
+        }
+        let more = sees(h, "Show more");
+        if more {
+            key(h, egui::Key::Enter);
+        }
+        more
+    };
+    assert!(further(&mut h), "{}", all(&h));
+    assert!(further(&mut h), "{}", all(&h));
+    assert!(!further(&mut h), "{}", all(&h));
+    assert_eq!(rows(&h).last().unwrap(), "web/app-119", "{}", all(&h));
+    assert_eq!(site.lists(), 1);
+    // One that is not in the first page is found.
+    click(&mut h, "Read the list again");
+    assert_eq!(site.lists(), 2);
+    write(&mut h, "Search my projects", "web app-11");
+    assert_eq!(rows(&h)[0], "web/app-110", "{}", all(&h));
+    write(&mut h, "Search my projects", "9");
+    assert_eq!(rows(&h), ["web/app-119"], "{}", all(&h));
+    assert!(sees(&h, "in alphabetical order"), "{}", all(&h));
+    write(&mut h, "Search my projects", "9");
+    assert!(rows(&h).is_empty(), "{}", all(&h));
+    assert!(!sees(&h, "in alphabetical order"), "{}", all(&h));
+    assert_eq!(site.lists(), 2, "the server is not searched");
+}
+
+#[test]
+fn a_repository_closed_to_everyone_is_not_said_to_lack_a_right() {
+    if !can_serve() {
+        return;
+    }
+    let site = Site::new(Kind::Azure, "disabled");
+    site.instead(|asked| {
+        (asked.path == list(Kind::Azure)).then(|| {
+            let body = r#"{"count": 1, "value": [{"name": "old", "isDisabled": true,
+                "project": {"name": "nora", "visibility": "private"}}]}"#;
+            Reply::new(200, body)
+        })
+    });
+    let mut h = site.connected_with("nora/old");
+    assert_eq!(rows(&h), ["nora/old, Private, Closed for now"]);
+    choose(&mut h, "nora/old");
+    assert!(sees(&h, "nobody can open it for now"), "{}", all(&h));
+    // No one is sent to ask for an access that would change nothing.
+    assert!(!sees(&h, "may not read its files"), "{}", all(&h));
+    assert!(!sees(&h, "Ask the person"), "{}", all(&h));
+}
+
+/// A server that has these collections, each with a token of its own, and that
+/// answers under each of their projects with its repositories alone.
+fn with_collections(site: &Site, collections: &'static [(&'static str, &str, &'static [Entry])]) {
+    let tokens: Vec<_> = collections
+        .iter()
+        .map(|(_, token, _)| token.to_string())
+        .collect();
+    site.instead(move |asked| {
+        let (place, _) = asked.path.split_once("/_apis")?;
+        let mut there = asked.clone();
+        there.path = asked.path[place.len()..].to_owned();
+        for ((at, _, entries), token) in collections.iter().zip(&tokens) {
+            let Some(project) = place.strip_prefix(at) else {
+                continue;
+            };
+            let given = asked.header("authorization").unwrap_or_default();
+            if !given.ends_with(&fake::form(Kind::Azure, token)) {
+                return Some(Reply::new(401, ""));
+            }
+            // What the fake server knows is the token of the others.
+            let ours = fake::form(Kind::Azure, token);
+            there.head = asked.head.replace(&ours, &fake::sent(Kind::Azure));
+            let project = project.trim_start_matches('/');
+            let of = |e: &&Entry| project.is_empty() || e.path.split('/').next() == Some(project);
+            let its: Vec<Entry> = entries.iter().filter(of).copied().collect();
+            return Some(working(Kind::Azure, &there, &its, 50));
+        }
+        Some(Reply::new(404, "<html>Not found</html>"))
+    });
+}
+
+/// Connects the collection at this address of a server, with this token.
+fn to_collection(h: &mut Window, typed: &str) {
+    write(h, "Address of the site", typed);
+    click(h, "Continue");
+    if h.query_by_label("Azure DevOps Server").is_some() {
+        h.get_by_label("Azure DevOps Server").click();
+        h.run();
+        click(h, "Continue");
+    }
+}
+
+#[test]
+fn two_collections_of_a_server_are_connected_together() {
+    if !can_serve() {
+        return;
+    }
+    const SALES: &str = "made-up-token-of-sales";
+    const WORKSHOP: &str = "made-up-token-of-the-workshop";
+    const COLLECTIONS: &[(&str, &str, &[Entry])] = &[
+        (
+            "/tfs/Sales",
+            SALES,
+            &[Entry::new("Web/prices"), Entry::new("Web/shop")],
+        ),
+        (
+            "/tfs/Workshop",
+            WORKSHOP,
+            &[Entry::new("Cut/plans"), Entry::new("Web/tools")],
+        ),
+    ];
+    let site = Site::new(Kind::Azure, "two-collections");
+    let bare = site.bench.host.also_at("tfs/Sales/Web/_git/shop");
+    assert!(bare.is_dir());
+    site.server.accepts("git", SALES);
+    with_collections(&site, COLLECTIONS);
+    let at = |name: &str| format!("{}/tfs/{name}", site.origin());
+    let mut h = site.bench.window();
+    open(&mut h);
+    click(&mut h, "Choose from my projects");
+    to_collection(&mut h, &at("Sales"));
+    write(&mut h, "Token", SALES);
+    click(&mut h, "Connect");
+    assert_eq!(rows(&h), ["Web/prices", "Web/shop"], "{}", all(&h));
+
+    // Nothing is said, nor sent, of the token of the first to the second.
+    click(&mut h, "Accounts…");
+    click(&mut h, "Connect another site…");
+    let before = site.asked().len();
+    to_collection(&mut h, &at("Workshop"));
+    assert!(!sees(&h, "VYRON already has a token"), "{}", all(&h));
+    assert!(!sees(&h, "will replace"), "{}", all(&h));
+    assert!(sees(&h, "Create the token"), "{}", all(&h));
+    assert_eq!(site.asked().len(), before);
+    write(&mut h, "Token", WORKSHOP);
+    click(&mut h, "Connect");
+    assert_eq!(rows(&h), ["Cut/plans", "Web/tools"], "{}", all(&h));
+
+    // Both are kept, each with its own.
+    let state = h.state().remembered();
+    let keys: Vec<_> = state.git_accounts.keys().cloned().collect();
+    assert_eq!(keys, [at("sales"), at("workshop")]);
+    assert_eq!(state.git_tokens.keys().cloned().collect::<Vec<_>>(), keys);
+    assert_eq!(site.vault.holds().len(), 2);
+    drop(h);
+
+    // Another day too: the first one opens its project with its token.
+    let mut h = site.bench.window();
+    open(&mut h);
+    choose_account(&mut h, &format!("{}/tfs/Sales", site.server.address));
+    choose(&mut h, "Web/shop");
+    click(&mut h, "Open tfs/Sales/Web/shop, branch main");
+    assert!(h.state().is_online(), "{}", message(&h));
+    // Known again when it is typed, whatever its capitals.
+    open(&mut h);
+    click(&mut h, "Accounts…");
+    click(&mut h, "Connect another site…");
+    to_collection(&mut h, &format!("{}/_git/prices", at("SALES")));
+    assert!(sees(&h, "VYRON already has a token for"), "{}", all(&h));
+}
+
+#[test]
+fn the_page_of_a_project_leads_to_its_whole_collection() {
+    if !can_serve() {
+        return;
+    }
+    const TOKEN: &str = "made-up-token-of-nora";
+    const COLLECTIONS: &[(&str, &str, &[Entry])] = &[(
+        "/tfs/Nora",
+        TOKEN,
+        &[
+            Entry::new("Maps/tiles"),
+            Entry::new("Web/app"),
+            Entry::new("Web/site"),
+        ],
+    )];
+    let site = Site::new(Kind::Azure, "project-page");
+    site.bench.host.also_at("tfs/Nora/Web/_git/app");
+    site.server.accepts("git", TOKEN);
+    with_collections(&site, COLLECTIONS);
+    let mut h = site.bench.window();
+    open(&mut h);
+    click(&mut h, "Choose from my projects");
+    // The home of the project, that nothing tells from a collection.
+    let page = format!("{}/tfs/Nora/Web", site.origin());
+    to_collection(&mut h, &page);
+    write(&mut h, "Token", TOKEN);
+    click(&mut h, "Connect");
+    assert_eq!(
+        rows(&h),
+        ["Maps/tiles", "Web/app", "Web/site"],
+        "{}",
+        all(&h)
+    );
+    let state = h.state().remembered();
+    let accounts: Vec<_> = state.git_accounts.values().map(|a| a.web.clone()).collect();
+    assert_eq!(accounts, [format!("{}/tfs/Nora", site.origin())]);
+    choose(&mut h, "Web/app");
+    click(&mut h, "Open tfs/Nora/Web/app, branch main");
+    assert!(h.state().is_online(), "{}", message(&h));
+    // Once the collection is known, its token serves for such a page.
+    open(&mut h);
+    click(&mut h, "Accounts…");
+    click(&mut h, "Connect another site…");
+    let before = site.asked().len();
+    to_collection(&mut h, &page);
+    let says = format!(
+        "VYRON already has a token for {}/tfs/Nora.",
+        site.server.address
+    );
+    assert!(sees(&h, &says), "{}", all(&h));
+    assert_eq!(site.asked().len(), before);
+    // Forgotten, what the server is stays known by the project opened.
+    click(&mut h, "Accounts…");
+    click(&mut h, "Forget this account");
+    click(&mut h, "Forget this account");
+    assert!(h.state().remembered().git_accounts.is_empty());
+    click(&mut h, "Connect another site…");
+    let other = format!("{}/tfs/Other", site.origin());
+    write(&mut h, "Address of the site", &other);
+    click(&mut h, "Continue");
+    assert_eq!(typed(&h, "Address of the collection"), Some(other));
+}
+
+#[test]
+fn a_page_with_the_signs_of_a_browser_leads_to_its_collection() {
+    let bench = Bench::new("azure-signs");
+    let mut h = bench.window();
+    let server = "https://azure.example.com/tfs/Nora";
+    for page in [
+        "Équipe%20(v2)/_git/app",
+        "R&D/_git/app+tools",
+        "L'atelier/_git/app",
+    ] {
+        to_token(&mut h, &format!("{server}/{page}"));
+        assert!(
+            !sees(&h, "not the address of a site"),
+            "{page}: {}",
+            all(&h)
+        );
+        let field = typed(&h, "Address of the collection");
+        assert_eq!(field.as_deref(), Some(server), "{page}");
+        key(&mut h, egui::Key::Escape);
+    }
+    // One typed with its space.
+    to_token(&mut h, &format!("{server}/Web/_git/app"));
+    write_over(
+        &mut h,
+        "Address of the collection",
+        "https://azure.example.com/tfs/Équipe web",
+    );
+    click(&mut h, "Continue");
+    assert!(sees(&h, "Create the token"), "{}", all(&h));
+    let page = "https://azure.example.com/tfs/%C3%89quipe%20web/_usersSettings/tokens";
+    assert!(sees(&h, page), "{}", all(&h));
+}
+
+#[test]
+fn a_token_given_for_a_project_of_a_server_lists_its_collection() {
+    if !can_serve() {
+        return;
+    }
+    const TOKEN: &str = "made-up-token-of-a-project";
+    const COLLECTIONS: &[(&str, &str, &[Entry])] = &[(
+        "/tfs/nora",
+        TOKEN,
+        &[Entry::new("Web/app"), Entry::new("Maps/tiles")],
+    )];
+    let site = Site::new(Kind::Azure, "project-token");
+    site.bench.host.also_at("tfs/nora/Web/_git/app");
+    site.server.accepts("git", TOKEN);
+    with_collections(&site, COLLECTIONS);
+    let mut h = site.bench.window();
+    open(&mut h);
+    let project = site.server.url("tfs/nora/Web/_git/app");
+    write(&mut h, "Address of the project", &project);
+    h.get_by_label("An access token").click();
+    h.run();
+    write(&mut h, "Token", TOKEN);
+    click(&mut h, "See the branches");
+    click(&mut h, "Change something");
+    // It is not known to another collection of the same server.
+    address(&mut h, &site.server.url("tfs/other/Web/_git/app"));
+    assert!(!sees(&h, "is in the keychain"), "{}", all(&h));
+    click(&mut h, "Choose from my projects");
+    click(&mut h, "Accounts…");
+    assert!(sees(&h, "Token given for a project"), "{}", all(&h));
+    // The key says what the server is: nobody is asked.
+    click(&mut h, "See its projects");
+    assert_eq!(rows(&h), ["Maps/tiles", "Web/app"], "{}", all(&h));
+}
+
+// Azure DevOps: all its organizations are on one site, and a token is for one.
+// These addresses are only written in the window: nothing is asked of them.
+
+/// A project of this organization of Azure DevOps.
+fn of_azure(organization: &str) -> String {
+    format!("https://dev.azure.com/{organization}/Web/_git/app")
+}
+
+/// A window whose keychain has a token under each of these keys.
+fn with_keys(name: &str, keys: &[&str]) -> (Bench, Arc<Watched>, Window) {
+    let (bench, vault) = Bench::watched(name);
+    let mut state = State::default();
+    for key in keys {
+        let token = made_up_token();
+        vyron_settings::Vault::set(&*vault, &git_id(key), Some(&token)).unwrap();
+        state.git_tokens.insert((*key).to_owned(), String::new());
+    }
+    state.save(&bench.paths().state).unwrap();
+    let mut h = bench.window();
+    open(&mut h);
+    (bench, vault, h)
+}
+
+/// Writes this address in place of the one there.
+fn address(h: &mut Window, typed: &str) {
+    write_over(h, "Address of the project", typed);
+}
+
+/// Writes this in a field, in place of what is there.
+fn write_over(h: &mut Window, field: &str, typed: &str) {
+    h.get(by().role(egui::Role::TextInput).label(field)).focus();
+    h.run();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+    h.run();
+    write(h, field, typed);
+}
+
+/// Whether the window says that the keychain has the token of this place.
+fn is_kept(h: &Window, place: &str) -> bool {
+    sees(h, &format!("The token of {place} is in the keychain"))
+}
+
+/// What is in the field of the token: its length, that alone is read there.
+fn token_typed(h: &Window) -> usize {
+    let field = h.get(by().role(egui::Role::PasswordInput));
+    let value = field.accesskit_node().value().unwrap_or_default();
+    value.chars().count()
+}
+
+#[test]
+fn azure_is_one_click_away_and_asks_for_the_organization() {
+    let bench = Bench::new("azure");
+    let mut h = bench.window();
+    open(&mut h);
+    click(&mut h, "Choose from my projects");
+    click(&mut h, "dev.azure.com");
+    assert!(sees(&h, "Add the name of your organization"), "{}", all(&h));
+    let field = "Address of the site";
+    let site = "https://dev.azure.com/";
+    assert_eq!(typed(&h, field).as_deref(), Some(site));
+    // The rest is typed after it, without a click.
+    h.event(egui::Event::Text("nora".to_owned()));
+    h.run_steps(2);
+    let whole = format!("{site}nora");
+    assert_eq!(typed(&h, field).as_deref(), Some(whole.as_str()));
+    assert!(!sees(&h, "Add the name of your organization"));
+    key(&mut h, egui::Key::Enter);
+    assert!(sees(&h, "Create the token"), "{}", all(&h));
+    assert!(sees(&h, "Connect an account of dev.azure.com/nora"));
+    assert!(sees(&h, &format!("{whole}/_usersSettings/tokens")));
+    assert!(sees(&h, "Code: Read & write"), "{}", all(&h));
+    assert!(sees(&h, "Choose this organization only"), "{}", all(&h));
+    assert!(sees(&h, "Not tried"), "{}", all(&h));
+}
+
+#[test]
+fn the_token_of_an_organization_is_not_known_to_another() {
+    let nora = "https://dev.azure.com/nora";
+    let (_bench, vault, mut h) = with_keys("azure-known", &[nora]);
+    for same in [
+        of_azure("nora"),
+        of_azure("Nora"),
+        "https://nora.visualstudio.com/Web/_git/app".to_owned(),
+    ] {
+        address(&mut h, &same);
+        assert!(is_kept(&h, "dev.azure.com/nora"), "{same}: {}", all(&h));
+    }
+    for other in [
+        of_azure("other"),
+        "https://other.visualstudio.com/Web/_git/app".to_owned(),
+        "https://dev.azure.com:8443/nora/Web/_git/app".to_owned(),
+    ] {
+        address(&mut h, &other);
+        assert!(!sees(&h, "is in the keychain"), "{other}: {}", all(&h));
+        // Asked for, as for any site VYRON has no token of.
+        h.get_by_label("An access token").click();
+        h.run();
+        assert!(!sees(&h, "is in the keychain"), "{other}: {}", all(&h));
+        assert_eq!(token_typed(&h), 0);
+        assert!(is_disabled(&h, "See the branches"));
+    }
+    assert_eq!(vault.times("read"), 0);
+}
+
+#[test]
+fn a_token_typed_for_an_organization_leaves_with_its_address() {
+    let (_bench, vault, mut h) = with_keys("azure-typed", &[]);
+    let token = made_up_token();
+    address(&mut h, &of_azure("nora"));
+    h.get_by_label("An access token").click();
+    h.run();
+    write(&mut h, "Token", &token);
+    assert_eq!(token_typed(&h), token.chars().count());
+    // The same organization, by its other address.
+    address(&mut h, "https://nora.visualstudio.com/Site/_git/app");
+    assert_eq!(token_typed(&h), token.chars().count());
+    address(&mut h, &of_azure("other"));
+    h.get_by_label("An access token").click();
+    h.run();
+    assert_eq!(token_typed(&h), 0);
+    // Nor does it come back.
+    address(&mut h, &of_azure("nora"));
+    h.get_by_label("An access token").click();
+    h.run();
+    assert_eq!(token_typed(&h), 0);
+    assert!(vault.holds().is_empty() && vault.orders().is_empty());
+}
+
+#[test]
+fn forgetting_an_organization_keeps_the_other() {
+    let (nora, other) = ("https://dev.azure.com/nora", "https://dev.azure.com/other");
+    let (_bench, vault, mut h) = with_keys("azure-forget", &[nora, other]);
+    address(&mut h, &of_azure("nora"));
+    click(&mut h, "Forget it");
+    assert!(!is_kept(&h, "dev.azure.com/nora"), "{}", all(&h));
+    assert_eq!(vault.holds().len(), 1);
+    let state = h.state().remembered();
+    assert_eq!(state.git_tokens.keys().collect::<Vec<_>>(), [other]);
+    address(&mut h, &of_azure("other"));
+    assert!(is_kept(&h, "dev.azure.com/other"), "{}", all(&h));
+}
+
+#[test]
+fn a_token_kept_for_the_whole_site_is_shown_and_never_used() {
+    // As VYRON kept them before it told the organizations apart.
+    let before = ["https://dev.azure.com", "https://nora.visualstudio.com"];
+    let (_bench, vault, mut h) = with_keys("azure-before", &before);
+    for typed in [
+        of_azure("nora"),
+        "https://nora.visualstudio.com/Web/_git/app".to_owned(),
+    ] {
+        address(&mut h, &typed);
+        h.get_by_label("An access token").click();
+        h.run();
+        assert!(!sees(&h, "is in the keychain"), "{typed}: {}", all(&h));
+        assert_eq!(token_typed(&h), 0);
+    }
+    assert_eq!(vault.times("read"), 0);
+    // Not erased either: the person sees them, and forgets them.
+    click(&mut h, "Accounts…");
+    assert!(sees(&h, "dev.azure.com"), "{}", all(&h));
+    assert!(sees(&h, "nora.visualstudio.com"), "{}", all(&h));
+    assert!(!sees(&h, "See its projects"), "{}", all(&h));
+    assert_eq!(h.query_all_by_label("Forget this account").count(), 2);
+    of_account(&mut h, 0, "Forget this account");
+    of_account(&mut h, 0, "Forget this account");
+    let state = h.state().remembered();
+    assert_eq!(state.git_tokens.keys().collect::<Vec<_>>(), [before[1]]);
+    assert_eq!(vault.holds().len(), 1);
+}
+
+#[test]
+fn a_token_kept_before_for_another_host_is_still_the_one_used() {
+    let hosts = [
+        ("https://github.com", "https://github.com/nora/app"),
+        ("https://gitlab.com", "https://gitlab.com/nora/app"),
+        ("https://codeberg.org", "https://codeberg.org/nora/app"),
+        ("https://bitbucket.org", "https://bitbucket.org/nora/app"),
+        (
+            "https://git.example.com:3000",
+            "https://git.example.com:3000/nora/app",
+        ),
+    ];
+    let keys = hosts.map(|(key, _)| key);
+    let (_bench, vault, mut h) = with_keys("same-keys", &keys);
+    for (key, typed) in hosts {
+        address(&mut h, typed);
+        let place = key.trim_start_matches("https://");
+        assert!(is_kept(&h, place), "{typed}: {}", all(&h));
+    }
+    assert_eq!(vault.holds().len(), keys.len());
+    assert_eq!(h.state().remembered().git_tokens.len(), keys.len());
 }

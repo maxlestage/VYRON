@@ -846,7 +846,7 @@ impl Workbench {
         });
         let way = typed
             .flatten()
-            .unwrap_or_else(|| self.online.usual_way(p.address.origin(), &self.state));
+            .unwrap_or_else(|| self.online.usual_way(p.address.account(), &self.state));
         let keys = self.config.keys.clone();
         let address = p.address.clone();
         let turn = self.online_turn();
@@ -972,15 +972,16 @@ impl Workbench {
                     }
                 }
                 let closed = !w.open && taking;
-                let text = trouble.text(self.config.settings.locale().strings());
+                let t = self.config.settings.locale().strings();
+                let text = trouble.text_at(p.address.kind(), t);
                 w.sign_in_open |= trouble.is_sign_in();
                 let forgotten = trouble == Trouble::Forgotten;
                 w.sign_in.other |= forgotten || trouble == Trouble::NoKeychain;
                 w.trouble = Some(trouble);
                 p.stale |= taking;
                 if forgotten {
-                    let (origin, turn) = (p.address.origin().to_owned(), w.turn);
-                    self.online_token_gone(&origin, turn);
+                    let (key, turn) = (p.address.account().to_owned(), w.turn);
+                    self.online_token_gone(&key, turn);
                 }
                 if closed {
                     self.say(Level::Warn, text);

@@ -71,8 +71,11 @@ pub(super) enum Way {
 pub struct Address {
     kind: Kind,
     way: Way,
-    /// `https://git.example.com:8443`.
+    /// `https://git.example.com:8443`. Not shown outside: a token is not kept
+    /// for it, but for the account.
     origin: String,
+    /// What a token is kept for; see [`Address::account`].
+    account: String,
     /// The path of the project, without `.git`.
     path: Vec<String>,
     /// What Git is given.
@@ -179,6 +182,7 @@ impl Address {
             kind: Kind::Other,
             way: Way::Folder,
             origin: "file://".into(),
+            account: "file://".into(),
             path: vec![name.trim_end_matches(".git").to_owned()],
             url,
             shown: Vec::new(),
@@ -203,9 +207,13 @@ impl Address {
         self.kind
     }
 
-    /// The host with its scheme: `https://github.com`. A token is for one.
-    pub fn origin(&self) -> &str {
-        &self.origin
+    /// What a token is for, and the key it is kept under: the host with its
+    /// scheme, `https://github.com`; on the site of Azure DevOps, that all
+    /// organizations share, the organization: `https://dev.azure.com/nora`,
+    /// whichever of its two addresses is used; on an Azure DevOps Server, the
+    /// collection: `https://example.com/tfs/collection`.
+    pub fn account(&self) -> &str {
+        &self.account
     }
 
     /// The host, to show: `github.com`.
@@ -253,6 +261,12 @@ impl Address {
 
     pub(super) fn way(&self) -> Way {
         self.way
+    }
+
+    /// Whether it is on the site of Azure DevOps, and not on a server of a
+    /// company.
+    pub(super) fn is_azure_site(&self) -> bool {
+        Kind::of_host(self.host()) == Some(Kind::Azure)
     }
 
     /// The same project with `.git` at the end, or without: hosts send from
@@ -457,12 +471,62 @@ fn web(rest: &str, secure: bool, told: Option<Kind>) -> Result<Address, BadAddre
     };
     Ok(Address {
         kind,
+        account: account(kind, &origin, &path),
         way: if secure { Way::Https } else { Way::Http },
         url: format!("{origin}/{}{ending}", encoded(&path)),
         origin,
         path,
         shown,
     })
+}
+
+/// What a token is for, at this origin; see [`Address::account`]. The site
+/// that lists the projects finds the same in vyron-forge.
+fn account(kind: Kind, origin: &str, path: &[String]) -> String {
+    let host = origin.strip_prefix("https://").unwrap_or_default();
+    // A final dot is of the same host.
+    let host = host.strip_suffix('.').unwrap_or(host);
+    let organization = if host == "dev.azure.com" {
+        path.first().map(String::as_str)
+    } else {
+        // `nora.visualstudio.com` alone, without a port.
+        host.strip_suffix(".visualstudio.com")
+            .filter(|name| !name.contains('.'))
+    };
+    match organization {
+        // Its capitals change nothing there.
+        Some(name) => format!(
+            "https://dev.azure.com/{}",
+            encode_part(&name.to_lowercase())
+        ),
+        None => collection(kind, origin, path),
+    }
+}
+
+/// The same on a server. On one of Azure DevOps, which `_git` tells even when
+/// its software is not known, it is the collection: what comes before the
+/// project.
+fn collection(kind: Kind, origin: &str, path: &[String]) -> String {
+    let mut account = origin.to_owned();
+    if !matches!(kind, Kind::Azure | Kind::Other) {
+        return account;
+    }
+    let before = path.iter().position(|part| part == "_git");
+    let mut parts = &path[..before.unwrap_or(0)];
+    // A repository named like its project has an address without it. `tfs` is
+    // the folder many servers have before the collection.
+    let folder = parts
+        .first()
+        .is_some_and(|part| part.eq_ignore_ascii_case("tfs"));
+    if parts.len() > 1 + usize::from(folder) {
+        parts = &parts[..parts.len() - 1];
+    }
+    for part in parts {
+        // Its capitals change nothing there.
+        account.push('/');
+        account.push_str(&encode_part(&part.to_lowercase()));
+    }
+    account
 }
 
 /// Takes `.git` off the name of the project; whether it was there.
@@ -625,9 +689,19 @@ fn scp(user: &str, host: &str, path: &str, told: Option<Kind>) -> Result<Address
     let user = user_name(user)?;
     let (host, _) = host_and_port(host)?;
     let root = if path.starts_with('/') { "/" } else { "" };
-    let mut path = parts(path, false)?;
-    let typed = strip_git(&mut path);
-    let before = format!("{user}@{host}:{root}{}", path.join("/"));
+    let mut plain = parts(path, false)?;
+    let typed = strip_git(&mut plain);
+    let before = format!("{user}@{host}:{root}{}", plain.join("/"));
+    // Azure DevOps gives this address with its spaces and accents in `%XX`.
+    // Git sends them as they are: only the name and the pages need them read.
+    let coded = told.or_else(|| Kind::of_host(&host)) == Some(Kind::Azure);
+    let path = if coded {
+        let mut path = parts(path, true)?;
+        strip_git(&mut path);
+        path
+    } else {
+        plain
+    };
     over_ssh(&host, host.clone(), path, typed, before, told)
 }
 
@@ -653,6 +727,7 @@ fn over_ssh(
         kind,
         way: Way::Ssh,
         origin: format!("ssh://{place}"),
+        account: format!("ssh://{place}"),
         path,
         url: format!("{before}{ending}"),
         shown: Vec::new(),
@@ -790,7 +865,26 @@ mod tests {
                 "git@ssh.dev.azure.com:v3/org/My%20Project/app",
                 Azure,
                 "git@ssh.dev.azure.com:v3/org/My%20Project/app",
-                "org/My%20Project/app",
+                "org/My Project/app",
+            ),
+            (
+                "nora@vs-ssh.visualstudio.com:v3/nora/%C3%89quipe%20web/mon%20app",
+                Azure,
+                "nora@vs-ssh.visualstudio.com:v3/nora/%C3%89quipe%20web/mon%20app",
+                "nora/Équipe web/mon app",
+            ),
+            (
+                "ssh://git@ssh.dev.azure.com/v3/nora/Équipe%20web/R%26D%20%28v2%29",
+                Azure,
+                "ssh://git@ssh.dev.azure.com/v3/nora/%C3%89quipe%20web/R%26D%20%28v2%29",
+                "nora/Équipe web/R&D (v2)",
+            ),
+            // Only there: elsewhere, `%20` can be in the name of a folder.
+            (
+                "nora@server:projects/My%20app",
+                Other,
+                "nora@server:projects/My%20app",
+                "projects/My%20app",
             ),
             (
                 "https://git.example.com:8443/~nora/app",
@@ -912,7 +1006,7 @@ mod tests {
         ] {
             let a = read(text);
             assert_eq!(a.url(), "https://gitea.example.com/tools/nora/app.git");
-            assert_eq!(a.origin(), "https://gitea.example.com");
+            assert_eq!(a.origin, "https://gitea.example.com");
         }
         // A page of a project still leads to it.
         for text in [
@@ -999,6 +1093,66 @@ mod tests {
             a.propose_page("main", "fix").unwrap(),
             "https://git.example.com/team/app/compare/main...fix"
         );
+    }
+
+    #[test]
+    fn a_token_is_for_the_account_and_not_always_for_the_host() {
+        let table = include_str!("../../../vyron-forge/tests/accounts.txt");
+        let lines = table
+            .lines()
+            .filter(|l| !l.is_empty() && !l.starts_with('#'));
+        let mut seen = 0;
+        for line in lines {
+            let (typed, expected) = line.split_once(' ').unwrap();
+            let address = Address::parse(typed).unwrap();
+            assert_eq!(address.account(), expected, "{typed}");
+            // Whatever the person says of its software.
+            let told = Address::parse_as(typed, Some(Kind::Other)).unwrap();
+            assert_eq!(told.account(), expected, "{typed}");
+            // Read again from a copy, whose address stays as it was.
+            let again = Address::stored(address.url(), address.kind(), false).unwrap();
+            assert_eq!(again.account(), expected, "{typed}");
+            seen += 1;
+        }
+        assert!(seen > 20);
+        // With SSH there is no token: it is the host.
+        for (typed, expected) in [
+            ("git@github.com:nora/app.git", "ssh://github.com"),
+            (
+                "git@ssh.dev.azure.com:v3/nora/Web/app",
+                "ssh://ssh.dev.azure.com",
+            ),
+            (
+                "ssh://git@git.example.com:2222/nora/app",
+                "ssh://git.example.com:2222",
+            ),
+        ] {
+            assert_eq!(Address::parse(typed).unwrap().account(), expected);
+        }
+    }
+
+    #[test]
+    fn the_pages_of_azure_are_the_same_from_ssh_and_from_https() {
+        let page = "https://dev.azure.com/nora/%C3%89quipe%20web/_git/R%26D%20%28v2%29";
+        for text in [
+            "git@ssh.dev.azure.com:v3/nora/%C3%89quipe%20web/R%26D%20%28v2%29",
+            "git@ssh.dev.azure.com:v3/nora/Équipe%20web/R%26D%20(v2)",
+            "nora@vs-ssh.visualstudio.com:v3/nora/%C3%89quipe%20web/R%26D%20%28v2%29",
+            "ssh://git@ssh.dev.azure.com/v3/nora/%C3%89quipe%20web/R%26D%20%28v2%29",
+            "https://nora@dev.azure.com/nora/Équipe%20web/_git/R&D%20(v2)",
+        ] {
+            assert_eq!(read(text).page().as_deref(), Some(page), "{text}");
+        }
+        // A coded name leads nowhere else.
+        for text in [
+            "git@ssh.dev.azure.com:v3/nora/a%2Fb/app",
+            "git@ssh.dev.azure.com:v3/nora/%2e%2e/app",
+            "git@ssh.dev.azure.com:v3/nora/a%0Ab/app",
+            "git@ssh.dev.azure.com:v3/nora/a%zz/app",
+        ] {
+            let answer = Address::parse(text).err();
+            assert_eq!(answer, Some(BadAddress::Unreadable), "{text}");
+        }
     }
 
     #[test]

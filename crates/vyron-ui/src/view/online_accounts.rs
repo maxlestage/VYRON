@@ -6,6 +6,8 @@ use super::*;
 use crate::domains::online::accounts::{Accounts, Doing, More, SITES, Screen, Site};
 use crate::domains::online::words::{PURPOSE, Trouble, forge_text};
 use crate::domains::online::{Opening, TokenField, host};
+use egui::text::{CCursor, CCursorRange};
+use egui::text_edit::TextEditState;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use vyron_forge as forge;
@@ -25,8 +27,8 @@ pub(super) enum Act {
     Shelf,
     Manage,
     OtherSite,
-    /// The site of this address.
-    Take(String),
+    /// One of the public sites.
+    Take(&'static str),
     Next,
     UseToken,
     GiveAnother,
@@ -62,10 +64,7 @@ pub(super) fn run(wb: &mut Workbench, act: Act) {
         Act::Shelf => wb.run(CommandId::ShowOnlineProjects),
         Act::Manage => wb.online.accounts.show(Screen::Accounts),
         Act::OtherSite => wb.online_other_site(),
-        Act::Take(site) => {
-            wb.online.accounts.site = site;
-            wb.online_site();
-        }
+        Act::Take(site) => wb.online_take_site(site),
         Act::Next => wb.online_site(),
         Act::UseToken => wb.online_use_token(),
         Act::GiveAnother => wb.online_give_another(),
@@ -76,22 +75,22 @@ pub(super) fn run(wb: &mut Workbench, act: Act) {
         Act::LeaveToken => wb.online_token_back(),
         Act::Stop => wb.online.accounts.stop(),
         Act::Page(page) => wb.app.open_url = Some(page),
-        Act::Projects(origin) => wb.online_projects(&origin),
+        Act::Projects(key) => wb.online_projects(&key),
         Act::Refresh => wb.online_read_again(),
         Act::TryAgain => wb.online_try_again(),
         Act::More => wb.online_more(),
         Act::StopSearch => wb.online.accounts.list.stop(),
         Act::Project(row) => wb.online_choose(row),
         Act::ReplaceToken => wb.online_another_token(),
-        Act::AskForget(origin) => {
+        Act::AskForget(key) => {
             wb.online.accounts.show(Screen::Accounts);
-            wb.online.accounts.asked = Some(origin);
+            wb.online.accounts.asked = Some(key);
         }
-        Act::Forget(origin) => {
+        Act::Forget(key) => {
             wb.online.accounts.asked = None;
-            wb.online_forget(&origin);
+            wb.online_forget(&key);
         }
-        Act::Erase(origin) => wb.online_erase(&origin),
+        Act::Erase(key) => wb.online_erase(&key),
     }
 }
 
@@ -150,7 +149,7 @@ pub(super) fn bottom(
             left.extend(manage);
             main = Some(match &a.place {
                 Some(place) => {
-                    let waits = a.wait_left(place.address.origin(), wb.now).is_some();
+                    let waits = a.wait_left(place.address.account(), wb.now).is_some();
                     (t.ac_use_token, Act::UseToken, !waits)
                 }
                 None if a.unlisted => {
@@ -213,8 +212,8 @@ fn heading(ui: &mut Ui, text: &str) {
 
 /// Whether the token typed can be tried.
 fn can_connect(a: &Accounts, now: f64) -> bool {
-    let origin = a.place.as_ref().map(|place| place.address.origin());
-    let waits = origin.is_some_and(|origin| a.wait_left(origin, now).is_some());
+    let key = a.place.as_ref().map(|place| place.address.account());
+    let waits = key.is_some_and(|key| a.wait_left(key, now).is_some());
     !a.token.trim().is_empty() && !waits
 }
 
@@ -232,7 +231,15 @@ fn went_wrong(
         return;
     };
     ui.add_space(10.0);
-    notice(ui, icons::WARNING, colors.warning, &text, colors, |ui| {
+    // Nothing is wrong yet: the rest of the address is to be written.
+    let (icon, color) = match trouble {
+        Trouble::Forge {
+            fault: forge::Fault::NoOrganization,
+            ..
+        } => (icons::INFO, colors.info),
+        _ => (icons::WARNING, colors.warning),
+    };
+    notice(ui, icon, color, &text, colors, |ui| {
         if let Trouble::Forge {
             fault: forge::Fault::Moved { to: Some(to) },
             ..
@@ -293,6 +300,12 @@ fn site(
         .labelled_by(label.id);
     if std::mem::take(&mut a.focus) {
         field.request_focus();
+        // What is typed goes on from what is there: the name of an
+        // organization, after the address of its site.
+        let mut state = TextEditState::load(ui.ctx(), field.id).unwrap_or_default();
+        let end = CCursor::new(a.site.chars().count());
+        state.cursor.set_char_range(Some(CCursorRange::one(end)));
+        state.store(ui.ctx(), field.id);
     }
     if field.changed() {
         // What was found was for another address.
@@ -312,7 +325,7 @@ fn site(
     ui.horizontal_wrapped(|ui| {
         for site in SITES {
             if ui.button(*site).clicked() {
-                *act = Some(Act::Take((*site).to_owned()));
+                *act = Some(Act::Take(site));
             }
         }
     });
@@ -331,7 +344,7 @@ fn site(
     }
     let mut wait = None;
     if let Some(place) = &a.place {
-        wait = a.wait_left(place.address.origin(), now);
+        wait = a.wait_left(place.address.account(), now);
         if a.connecting().is_none() && a.trouble.is_none() {
             ui.add_space(10.0);
             let text = fill(t.ac_has_token, &[&place.name()]);
@@ -366,7 +379,7 @@ fn kind(
     let Some(place) = &a.place else {
         return;
     };
-    heading(ui, &fill(t.ac_unknown, &[&host(place.address.origin())]));
+    heading(ui, &fill(t.ac_unknown, &[&host(place.address.account())]));
     explain(ui, t.ac_unknown_help, colors);
     ui.add_space(10.0);
     // One that is a site alone is known by its name: it is not this server.
@@ -375,16 +388,20 @@ fn kind(
         let name = match kind {
             forge::Kind::GitHub | forge::Kind::GitLab | forge::Kind::Bitbucket => kind.name(),
             forge::Kind::Gitea => t.ol_gitea,
+            // The one of the cloud is known by its name.
+            forge::Kind::Azure => "Azure DevOps Server",
         };
         (Some(kind), name)
     });
     for (kind, name) in names.chain([(None, t.ol_server_other)]) {
         let r = ui.radio(a.chosen == Some(kind), name);
-        if std::mem::take(&mut a.focus) {
+        // The one that is chosen already, or the first.
+        if a.focus && a.chosen.is_none_or(|chosen| chosen == kind) {
+            a.focus = false;
             r.request_focus();
         }
         if r.clicked() {
-            a.chosen = Some(kind);
+            a.choose(kind);
         }
         ui.add_space(2.0);
         // Once it is chosen, Enter goes on.
@@ -410,8 +427,12 @@ fn kind(
             |_| {},
         );
     } else if let Some(server) = &mut a.server {
+        let (label, help) = match a.chosen {
+            Some(Some(forge::Kind::Azure)) => (t.ac_collection, t.ac_collection_help),
+            _ => (t.ac_server_at, t.ac_server_at_help),
+        };
         ui.add_space(8.0);
-        let label = ui.label(RichText::new(t.ac_server_at).strong());
+        let label = ui.label(RichText::new(label).strong());
         let field = ui
             .add(
                 TextEdit::singleline(server)
@@ -425,7 +446,7 @@ fn kind(
         if field.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && a.is_told() {
             *act = Some(Act::KindChosen);
         }
-        explain(ui, t.ac_server_at_help, colors);
+        explain(ui, help, colors);
     }
     if let Some(trouble) = &a.trouble {
         went_wrong(ui, trouble, None, act, t, colors);
@@ -447,9 +468,9 @@ fn token(
     let Some(kind) = place.kind else {
         return;
     };
-    let origin = place.address.origin();
-    let connected = wb.online.account(origin, &wb.state);
-    let known = wb.online.known_token(origin, &wb.state).is_some();
+    let key = place.address.account();
+    let connected = wb.online.account(key, &wb.state);
+    let known = wb.online.known_token(key, &wb.state).is_some();
     let site = place.name();
     let a = &mut wb.online.accounts;
     heading(ui, &fill(t.ac_token_title, &[&site]));
@@ -472,7 +493,7 @@ fn token(
         explain(ui, t.ac_token_what, colors);
     }
     // No account of the real site was tried yet: only the server of the tests.
-    if kind == forge::Kind::Bitbucket {
+    if matches!(kind, forge::Kind::Bitbucket | forge::Kind::Azure) {
         ui.add_space(8.0);
         notice(ui, icons::INFO, colors.info, t.ac_untried, colors, |_| {});
     }
@@ -491,8 +512,10 @@ fn token(
             .size(11.0)
             .color(colors.text_muted);
         ui.add(egui::Label::new(text).truncate().selectable(true));
-        if kind == forge::Kind::Bitbucket {
-            explain(ui, t.ac_step_bitbucket, colors);
+        match kind {
+            forge::Kind::Bitbucket => explain(ui, t.ac_step_bitbucket, colors),
+            forge::Kind::Azure => explain(ui, t.ac_step_azure, colors),
+            _ => {}
         }
     });
 
@@ -539,7 +562,7 @@ fn token(
         }
     });
     if let Some(trouble) = &a.trouble {
-        let wait = a.wait_left(origin, now);
+        let wait = a.wait_left(key, now);
         went_wrong(ui, trouble, wait, act, t, colors);
         if ui.ctx().data(|d| d.get_temp(seen_id())) != Some(trouble.text(t)) {
             // It is under the steps: it is not left out of sight.
@@ -668,12 +691,12 @@ fn projects(
     let now = wb.now;
     let accounts = wb.online.listed(&wb.state);
     let a = &mut wb.online.accounts;
-    let shown = |origin: &str| a.list.origin.as_deref() == Some(origin);
-    let Some(account) = accounts.iter().find(|x| shown(&x.origin)) else {
+    let shown = |key: &str| a.list.key.as_deref() == Some(key);
+    let Some(account) = accounts.iter().find(|x| shown(&x.key)) else {
         return;
     };
     let idle = !o.working();
-    let wait = a.wait_left(&account.origin, now);
+    let wait = a.wait_left(&account.key, now);
     // Before the list draws: it would close, then leave the key to the rest.
     let popup = egui::Popup::is_any_open(ui.ctx());
 
@@ -697,9 +720,9 @@ fn projects(
                             .truncate()
                             .show_ui(ui, |ui| {
                                 for other in &accounts {
-                                    let this = other.origin == account.origin;
+                                    let this = other.key == account.key;
                                     if ui.selectable_label(this, other.name()).clicked() && !this {
-                                        *act = Some(Act::Projects(other.origin.clone()));
+                                        *act = Some(Act::Projects(other.key.clone()));
                                     }
                                 }
                             })
@@ -863,7 +886,7 @@ fn projects(
     }
     let trouble = o.trouble.as_ref().or(a.list.trouble.as_ref());
     if let Some(trouble) = trouble {
-        list_trouble(ui, trouble, (wait, &account.origin), act, t, colors);
+        list_trouble(ui, trouble, (wait, &account.key), act, t, colors);
     }
     if a.list.is_read() && trouble.is_none() {
         let mut said = Vec::new();
@@ -875,8 +898,10 @@ fn projects(
         } else if account.kind == forge::Kind::GitHub && more.is_none() && chosen {
             said.push(t.ac_github_missing);
         }
-        if account.kind == forge::Kind::Bitbucket {
-            said.push(t.ac_order_workspace);
+        match account.kind {
+            forge::Kind::Bitbucket => said.push(t.ac_order_workspace),
+            forge::Kind::Azure if count > 0 => said.push(t.ac_order_name),
+            _ => {}
         }
         if let Some(rights) = rights {
             if rights.list == forge::May::PublicOnly {
@@ -902,7 +927,7 @@ fn projects(
 fn list_trouble(
     ui: &mut Ui,
     trouble: &Trouble,
-    (wait, origin): (Option<f64>, &str),
+    (wait, key): (Option<f64>, &str),
     act: &mut Option<Act>,
     t: &'static Strings,
     colors: &Palette,
@@ -921,7 +946,7 @@ fn list_trouble(
         Trouble::Forge { fault, .. } => match fault {
             F::BadToken => {
                 buttons.push((t.ol_token_other, Act::ReplaceToken));
-                buttons.push((t.ac_forget, Act::AskForget(origin.to_owned())));
+                buttons.push((t.ac_forget, Act::AskForget(key.to_owned())));
             }
             F::MissingRight { .. } => buttons.push((t.ol_token_other, Act::ReplaceToken)),
             F::KeptOut => {
@@ -1003,6 +1028,7 @@ fn project_row(
 ) -> bool {
     let empty = p.files == forge::Files::Empty;
     let closed = p.files == forge::Files::Closed;
+    let disabled = p.files == forge::Files::Disabled;
     let marks = [
         (
             p.visibility == forge::Visibility::Private,
@@ -1017,6 +1043,7 @@ fn project_row(
         (p.archived, t.ac_archived, colors.warning),
         (empty, t.ac_empty, colors.text_muted),
         (closed, t.ac_closed, colors.text_muted),
+        (disabled, t.ac_disabled, colors.text_muted),
     ];
     let marks: Vec<_> = marks.iter().filter(|(on, ..)| *on).collect();
     let mut name = p.path.clone();
@@ -1035,7 +1062,12 @@ fn project_row(
     }
     let painter = ui.painter_at(rect);
     let small = FontId::proportional(11.0);
-    let line = rect.top() + 14.0;
+    let about = p.description.as_deref().filter(|d| !d.is_empty());
+    // A name without a line under it is in the middle of its row.
+    let line = match about {
+        Some(_) => rect.top() + 14.0,
+        None => rect.center().y,
+    };
     let mut right = rect.right() - 10.0;
     if let Some(updated) = p.updated {
         let text = ago(t, secs.saturating_sub(updated));
@@ -1057,7 +1089,7 @@ fn project_row(
         right = chip.left() - 6.0;
     }
     let left = rect.left() + 10.0;
-    let color = if empty || closed {
+    let color = if empty || closed || disabled {
         colors.text_muted
     } else {
         colors.text
@@ -1065,7 +1097,7 @@ fn project_row(
     let path = shortened(&painter, &p.path, (right - left - 6.0).max(40.0), color);
     let whole = path.text() == p.path;
     painter.galley(pos2(left, line - path.size().y / 2.0), path, color);
-    if let Some(about) = p.description.as_deref().filter(|d| !d.is_empty()) {
+    if let Some(about) = about {
         let about = about.lines().next().unwrap_or_default().to_owned();
         let mut job = egui::text::LayoutJob::simple_singleline(
             about,
@@ -1136,7 +1168,7 @@ fn accounts(
     }
     for site in &sites {
         // The one asked about has the keyboard, else the first.
-        let here = a.asked.as_ref().is_none_or(|asked| *asked == site.origin);
+        let here = a.asked.as_ref().is_none_or(|asked| *asked == site.key);
         let mut none = false;
         let focus = if here { &mut focus } else { &mut none };
         account(ui, (a, focus), site, keychain, act, t, colors);
@@ -1154,8 +1186,8 @@ fn account(
     t: &'static Strings,
     colors: &Palette,
 ) {
-    let name = host(&site.origin).to_owned();
-    let asked = a.asked.as_deref() == Some(&site.origin);
+    let name = host(&site.key).to_owned();
+    let asked = a.asked.as_deref() == Some(&site.key);
     let link = |ui: &mut Ui, act: &mut Option<Act>| {
         if let Some(page) = &site.page
             && ui.link(t.ac_site_tokens).clicked()
@@ -1197,7 +1229,7 @@ fn account(
             ui.horizontal_wrapped(|ui| {
                 let text = RichText::new(t.ac_forget).color(colors.error);
                 if ui.button(text).clicked() {
-                    *act = Some(Act::Forget(site.origin.clone()));
+                    *act = Some(Act::Forget(site.key.clone()));
                 }
                 let r = ui.button(t.cancel);
                 if std::mem::take(focus) {
@@ -1217,7 +1249,7 @@ fn account(
                         r.request_focus();
                     }
                     if r.clicked() {
-                        *act = Some(Act::Projects(site.origin.clone()));
+                        *act = Some(Act::Projects(site.key.clone()));
                     }
                 }
                 let r = ui.button(t.ac_forget);
@@ -1225,7 +1257,7 @@ fn account(
                     r.request_focus();
                 }
                 if r.clicked() {
-                    a.asked = Some(site.origin.clone());
+                    a.asked = Some(site.key.clone());
                     a.said = None;
                     a.focus = true;
                 }
@@ -1253,7 +1285,7 @@ fn account(
             link(ui, act);
             // Without a keychain, only the next start of VYRON helps.
             if keychain && ui.button(t.ol_try_again).clicked() {
-                *act = Some(Act::Erase(site.origin.clone()));
+                *act = Some(Act::Erase(site.key.clone()));
             }
         });
     });

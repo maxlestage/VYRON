@@ -45,6 +45,9 @@ pub enum Files {
     Empty,
     /// The account sees the project, and not its files.
     Closed,
+    /// Nobody can open it for now: it is disabled on its site, or being
+    /// repaired there. No right would change it.
+    Disabled,
 }
 
 /// A project of an account.
@@ -186,13 +189,19 @@ impl Cursor {
             ..self
         })
     }
+
+    /// How many entries come before this page, with `each` on a page.
+    pub(crate) fn passed(self, each: usize) -> usize {
+        let pages = usize::try_from(self.at.saturating_sub(1)).unwrap_or(usize::MAX);
+        pages.saturating_mul(each)
+    }
 }
 
 impl Project {
     /// Whether the project has all these words: those the search of
     /// [`crate::Forge::projects`] finds it with, and no others.
     pub fn has(&self, find: &str) -> bool {
-        Words::new(find).are_within(&self.searched)
+        Words::new(find).are_of(self)
     }
 
     /// The project, unless its path cannot be one.
@@ -283,28 +292,41 @@ pub(crate) fn words(find: &str) -> String {
 /// The words of a search. They are looked for here, in what the server lists:
 /// each server searches in its own way, and leaves projects out without
 /// saying it.
-pub(crate) struct Words(Vec<String>);
+pub(crate) struct Words {
+    /// In small letters: a server is told them so.
+    small: Vec<String>,
+    /// Written [`plain`]ly: they are looked for here so. A server may tell
+    /// `é` from `e`, and find nothing for a word without its accent.
+    plain: Vec<String>,
+}
 
 impl Words {
-    /// The words of this search, in small letters.
+    /// The words of this search.
     pub(crate) fn new(find: &str) -> Words {
         let find = words(find).to_lowercase();
-        Words(find.split_whitespace().map(str::to_owned).collect())
+        let small: Vec<_> = find.split_whitespace().map(str::to_owned).collect();
+        let plain = small.iter().map(|word| plain(word)).collect();
+        Words { small, plain }
     }
 
-    /// The words, one by one.
+    /// The words, one by one, in small letters and with their accents.
     pub(crate) fn iter(&self) -> impl Iterator<Item = &str> {
-        self.0.iter().map(String::as_str)
+        self.small.iter().map(String::as_str)
     }
 
     /// Whether all of them are in what is said of a project.
     fn are_in(&self, raw: &Raw) -> bool {
-        self.0.is_empty() || self.are_within(&searched(raw))
+        self.small.is_empty() || self.are_within(&searched(raw))
+    }
+
+    /// Whether the project has all of them.
+    pub(crate) fn are_of(&self, project: &Project) -> bool {
+        self.are_within(&project.searched)
     }
 
     /// Whether all of them are in this text, that [`searched`] gave.
     fn are_within(&self, searched: &str) -> bool {
-        self.iter().all(|word| searched.contains(word))
+        self.plain.iter().all(|word| searched.contains(word))
     }
 
     /// Reads the list with `page`, that gives the page at this place, until
@@ -328,7 +350,7 @@ impl Words {
         go_on: &dyn Fn() -> bool,
         page: impl Fn(Cursor) -> Result<Page, Fault>,
     ) -> Result<Page, Fault> {
-        let enough = if self.0.is_empty() { least } else { ENOUGH };
+        let enough = if self.small.is_empty() { least } else { ENOUGH };
         let mut found = page(after.unwrap_or(Cursor::START))?;
         for _ in 1..PAGES_A_SEARCH {
             let Some(next) = found.next.filter(|_| found.projects.len() < enough) else {
@@ -354,14 +376,43 @@ impl Words {
     }
 }
 
-/// All that is said of a project, in small letters, for its words to be
+/// The text in small letters and without the accents of the languages of
+/// Europe's west: `equipe` finds `Équipe`, and `é` comes with `e` in a list.
+pub(crate) fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars().flat_map(char::to_lowercase) {
+        let plain = match c {
+            // An accent written apart from its letter, as macOS does.
+            '\u{300}'..='\u{36f}' => continue,
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => "a",
+            'ç' => "c",
+            'è' | 'é' | 'ê' | 'ë' => "e",
+            'ì' | 'í' | 'î' | 'ï' => "i",
+            'ñ' => "n",
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' => "o",
+            'ù' | 'ú' | 'û' | 'ü' => "u",
+            'ý' | 'ÿ' => "y",
+            'æ' => "ae",
+            'œ' => "oe",
+            'ß' => "ss",
+            _ => {
+                out.push(c);
+                continue;
+            }
+        };
+        out.push_str(plain);
+    }
+    out
+}
+
+/// All that is said of a project, written [`plain`]ly, for its words to be
 /// looked for.
 fn searched(raw: &Raw) -> String {
     let said = [&raw.name, &raw.groups, &raw.description];
-    let mut whole = raw.path.to_lowercase();
+    let mut whole = plain(&raw.path);
     for text in said.into_iter().flatten() {
         whole.push('\n');
-        whole.push_str(&text.to_lowercase());
+        whole.push_str(&plain(text));
     }
     whole
 }
@@ -374,6 +425,19 @@ pub(crate) fn entries(answer: &Answer) -> Result<Vec<Value>, Fault> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accents_and_capitals_do_not_count() {
+        let text = "ÉQUIPE Œuvre Straße niño e\u{301}te\u{301} Ελλάδα";
+        assert_eq!(plain(text), "equipe oeuvre strasse nino ete ελλάδα");
+        let project = project("Équipe web/Réservation", "Réservation").unwrap();
+        for find in ["equipe", "ÉQUIPE reserv", "équipe", "e\u{301}quipe"] {
+            assert!(project.has(find), "{find}");
+        }
+        assert!(!project.has("equipes"));
+        // A server is told the accents.
+        assert_eq!(Words::new("RÉSEAU ete").iter().next(), Some("réseau"));
+    }
 
     fn project(path: &str, name: &str) -> Option<Project> {
         Project::new(

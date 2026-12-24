@@ -8,7 +8,9 @@ use crate::domains::online::shelf::Doing;
 use crate::domains::online::words::{
     agreed_list, bad_address, fault_text, kind_name, list as path_list, progress_text, rights,
 };
-use crate::domains::online::{Opening, SignIn, TokenField, count_text, full_address, kept_token};
+use crate::domains::online::{
+    Opening, SignIn, TokenField, count_text, full_address, host, kept_token,
+};
 use vyron_git::online::{Address, BadAddress, Fault, Halfway, Kind};
 use vyron_panel::{chrome, modal};
 use vyron_panels::git::ARROW_DOWN;
@@ -126,22 +128,25 @@ pub(super) fn sign_in(
     if !s.token {
         return;
     }
-    let known = wb.online.known_token(address.origin(), &wb.state).is_some();
+    let known = wb
+        .online
+        .known_token(address.account(), &wb.state)
+        .is_some();
     ui.indent("vyron-online-token", |ui| {
         if known && !s.other {
-            let text = if kept_token(address.origin(), &wb.state).is_some() {
+            let text = if kept_token(address.account(), &wb.state).is_some() {
                 t.ol_token_kept
             } else {
                 t.ol_token_given
             };
-            explain(ui, &fill(text, &[&address.host()]), colors);
+            explain(ui, &fill(text, &[&host(address.account())]), colors);
             ui.horizontal(|ui| {
                 if ui.button(t.ol_token_other).clicked() {
                     s.other = true;
                 }
                 if ui.button(t.ol_token_forget).clicked() {
                     // Not now: what it empties is out of the workbench.
-                    wb.online.forget_wanted = Some(address.origin().to_owned());
+                    wb.online.forget_wanted = Some(address.account().to_owned());
                     ui.ctx().request_repaint();
                     s.other = false;
                 }
@@ -150,7 +155,8 @@ pub(super) fn sign_in(
         }
         token_field(ui, which, &mut s.text, t);
         if known {
-            explain(ui, &fill(t.ac_replaces_token, &[&address.host()]), colors);
+            let place = host(address.account());
+            explain(ui, &fill(t.ac_replaces_token, &[&place]), colors);
         }
         explain(ui, &rights(address.kind(), t), colors);
         // The others have a name that goes with every token.
@@ -241,7 +247,8 @@ pub(super) fn window(
                     }
                     if let Some(trouble) = &o.trouble {
                         ui.add_space(10.0);
-                        let text = trouble.text(t);
+                        let kind = o.asked_address().map_or(Kind::Other, Address::kind);
+                        let text = trouble.text_at(kind, t);
                         notice(ui, icons::WARNING, colors.warning, &text, colors, |_| {});
                     }
                 });
@@ -332,7 +339,7 @@ fn address(
         && o.kind.is_none()
         && Kind::of_host(typed.host()).is_none()
     {
-        o.kind = wb.online.known_kind(typed.origin(), &wb.state);
+        o.kind = wb.online.known_kind(typed.account(), &wb.state);
     }
     let address = match o.parsed() {
         Ok(address) => address,
@@ -643,7 +650,8 @@ pub(crate) fn card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     };
     let (name, branch) = (p.address.full_name(), p.branch.clone());
     let server = p.address.host().to_owned();
-    let trouble = p.trouble.as_ref().map(|trouble| trouble.text(t));
+    let trouble = p.trouble.as_ref();
+    let trouble = trouble.map(|trouble| trouble.text_at(p.address.kind(), t));
     let mut again = false;
     let past = p.history;
     let mut bringing = p
@@ -717,7 +725,7 @@ pub(crate) fn card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                 return;
             }
             if let Some(halfway) = halfway {
-                let text = fault_text(&Fault::Halfway(halfway), t);
+                let text = fault_text(&Fault::Halfway(halfway), Kind::Other, t);
                 let text = RichText::new(text).size(12.0).color(colors.warning);
                 ui.add(egui::Label::new(text).wrap());
                 ui.add_space(4.0);
