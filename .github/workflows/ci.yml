@@ -460,23 +460,12 @@ jobs:
       # already kept. A test that hangs does not hold the machine for hours.
       - name: The tests pass on macOS
         if: matrix.name == 'macos'
-        timeout-minutes: 25
+        timeout-minutes: 45
         shell: bash
         env:
           # Nobody debugs there: less to build, to link and to keep.
           CARGO_PROFILE_DEV_DEBUG: 0
         run: scripts/tests-of-system.sh macos
-      # What a disk makes of names, links and programs differs too: README and
-      # readme are one file on both, and Windows cannot write them all.
-      - name: Online projects work on this system
-        if: ${{ !cancelled() && matrix.name == 'macos' }}
-        timeout-minutes: 25
-        shell: bash
-        env:
-          CARGO_PROFILE_DEV_DEBUG: 0
-        run: |
-          cargo test --locked --no-fail-fast -p vyron-git --test online
-          cargo test --locked --no-fail-fast -p vyron-git --lib online::
 
       # What still fails in the crates that wait there: told on the page of the
       # run, and checked by nobody. The last step, on the only machine of macOS,

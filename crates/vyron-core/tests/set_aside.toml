@@ -4,4 +4,4 @@
 # scripts/tests-of-system.sh reads them.
 [waiting]
 windows = ["vyron-app", "vyron-git", "vyron-panels", "vyron-terminal", "vyron-ui"]
-macos = ["vyron-ai", "vyron-app", "vyron-database-studio", "vyron-db", "vyron-editor", "vyron-editor-view", "vyron-extension-sdk", "vyron-extensions", "vyron-game-studio", "vyron-git", "vyron-highlight", "vyron-markdown", "vyron-model-studio", "vyron-net", "vyron-nvim-view", "vyron-panel", "vyron-panels", "vyron-security", "vyron-security-toolkit", "vyron-settings", "vyron-terminal", "vyron-tools", "vyron-ui", "vyron-understand"]
+macos = ["vyron-app", "vyron-database-studio", "vyron-db", "vyron-editor-view", "vyron-game-studio", "vyron-model-studio", "vyron-panels", "vyron-security-toolkit", "vyron-tools", "vyron-ui"]

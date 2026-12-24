@@ -604,40 +604,42 @@ fn a_check_nobody_waits_for_is_seen() {
 #[test]
 fn the_crates_that_wait_exist() {
     /// Their tests run on Windows and macOS: they never wait again.
-    const THERE: [&str; 10] = [
+    const THERE: [&str; 22] = [
         "vyron-acp",
         "vyron-agent",
+        "vyron-ai",
         "vyron-core",
         "vyron-dap",
         "vyron-deps",
-        "vyron-filesystem",
-        "vyron-forge",
-        "vyron-lsp",
-        "vyron-nvim",
-        "vyron-update",
-    ];
-    /// Nor do these on Windows.
-    const ON_WINDOWS: [&str; 19] = [
-        "vyron-ai",
-        "vyron-database-studio",
-        "vyron-db",
         "vyron-editor",
-        "vyron-editor-view",
         "vyron-extension-sdk",
         "vyron-extensions",
-        "vyron-game-studio",
+        "vyron-filesystem",
+        "vyron-forge",
         "vyron-highlight",
+        "vyron-lsp",
         "vyron-markdown",
-        "vyron-model-studio",
         "vyron-net",
+        "vyron-nvim",
         "vyron-nvim-view",
         "vyron-panel",
         "vyron-security",
-        "vyron-security-toolkit",
         "vyron-settings",
-        "vyron-tools",
         "vyron-understand",
+        "vyron-update",
     ];
+    /// Nor do these on Windows.
+    const ON_WINDOWS: [&str; 7] = [
+        "vyron-database-studio",
+        "vyron-db",
+        "vyron-editor-view",
+        "vyron-game-studio",
+        "vyron-model-studio",
+        "vyron-security-toolkit",
+        "vyron-tools",
+    ];
+    /// Nor these on macOS.
+    const ON_MACOS: [&str; 2] = ["vyron-git", "vyron-terminal"];
     let text = std::fs::read_to_string(root().join(LIST)).unwrap();
     let list: toml::Table = text.parse().unwrap();
     let waiting = list["waiting"].as_table().unwrap();
@@ -658,8 +660,9 @@ fn the_crates_that_wait_exist() {
             // `cargo` says nothing of a name it does not know.
             let here = root().join("crates").join(name).join("Cargo.toml");
             assert!(here.is_file(), "{system}: {name} is no crate");
-            let passed =
-                THERE.contains(&name) || (system == "windows" && ON_WINDOWS.contains(&name));
+            let passed = THERE.contains(&name)
+                || (system == "windows" && ON_WINDOWS.contains(&name))
+                || (system == "macos" && ON_MACOS.contains(&name));
             assert!(!passed, "{system}: {name} passed there");
         }
     }
