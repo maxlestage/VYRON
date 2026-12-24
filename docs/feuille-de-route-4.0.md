@@ -16,6 +16,8 @@ Cette feuille de route suit [la vision de la plateforme](architecture/vision-pla
 
 **Vaut pour chaque point, sans être répété** : on mesure ou on reproduit avant, puis après ; chaque correction a son test ; les textes et le guide sont à jour en français, anglais et espagnol ; la CI est verte sur Linux, Windows et macOS ; une ligne s'ajoute au journal, en bas. Quand un point fixe un contrat, une page courte l'explique dans `docs/`, écrite avec lui et jamais à sa place.
 
+**Dans quel langage** : depuis le 24/12/2026, à votre demande, Rust, Rythme, Go, Python et Shell servent tous à la suite. Chaque nouvelle partie prend celui qui la rend plus rapide à écrire et plus précise ; Rythme ne sert donc plus seulement au site. Ce qui existe n'est pas réécrit. [Qui fait quoi](guides/fr/contribute.md#dans-quel-langage-écrire).
+
 ### Les mots de cette page
 
 Crate, couche, contrat, événement, bac à sable, artefact et P95 sont expliqués [au début de la vision](architecture/vision-plateforme.md#quelques-mots-une-fois-pour-toutes). S'y ajoutent :
@@ -214,7 +216,7 @@ Des écarts avec votre liste. Workflow Studio, votre deuxième point, vient pres
 
 ## Phases 4 à 9
 
-Vos points et vos critères, tels quels ; P4-09, P8-03 et P9-02 y ajoutent ce que votre document demande ailleurs, et P4-10 ce que permet votre choix de Go. Chaque phase sera découpée comme les précédentes quand son tour viendra, d'après le code de ce jour-là.
+Vos points et vos critères, tels quels ; P4-09, P8-03 et P9-02 y ajoutent ce que votre document demande ailleurs, P4-10 et P4-11 ce que permettent vos choix de Go et de Rythme. Chaque phase sera découpée comme les précédentes quand son tour viendra, d'après le code de ce jour-là.
 
 ### Phase 4 : l'écosystème d'extensions
 
@@ -232,6 +234,7 @@ Vos points et vos critères, tels quels ; P4-09, P8-03 et P9-02 y ajoutent ce qu
 | P4-08 | Documentation pour développeurs tiers | Un guide ; pas de tutoriel complet |
 | P4-09 | Dépendances vérifiées entre extensions, et vos trois catégories (UI, Engine, Platform) ; demandées dans votre partie 6.6 | Rien |
 | P4-10 | Écrire une extension en Go | Rust seulement. Mesuré le 24/12/2026 : un module construit par Go 1.27.5 pour WebAssembly (`GOOS=wasip1`, 1,9 Mo) est refusé tel quel par le bac à sable. Il demande dix fonctions du système (horloge, hasard, sortie…) que VYRON ne donne pas, et veut être initialisé avant sa première commande |
+| P4-11 | Écrire une extension en Rythme, à votre demande du 24/12/2026 | Rust seulement ; en cours de mesure |
 
 ### Phase 5 : la collaboration
 
@@ -495,3 +498,4 @@ Répondez quand vous voulez, par le numéro. **« 3 oui » veut dire : je prends
 | 24/12/2026 | P0-19 | Le moteur savait télécharger un gros fichier LFS, mais rien ne le proposait à l'écran : le fichier s'ouvrait toujours comme trois lignes de texte, que « Remplacer dans tout le projet » pouvait même modifier. | L'ouvrir montre une page avec sa taille et « Télécharger », puis la progression et « Arrêter ». Le fichier s'ouvre ensuite comme les autres. Un fichier renommé avant son téléchargement se télécharge quand même. Remplacer, comparer et l'agent de VYRON ne touchent plus à ces trois lignes. Huit défauts trouvés à la relecture, corrigés, dont un qui rouvrait les onglets dans un autre ordre. Essai complet dans la vraie application, avec un serveur local ; de vrais serveurs restent à essayer. | « Les gros fichiers LFS se téléchargent depuis la fenêtre » |
 | 24/12/2026 | P0-19, P0-12 | Sous Windows, les 7 échecs de l'interface ont disparu, mais 2 essais y échouaient encore. Un vrai défaut : Git recevait aussi, par ses variables, un chemin sous la forme longue (`\\?\C:\…`), et un projet ouvert par une partie de ses dossiers pouvait être refusé. | Tous les chemins donnés à Git ainsi passent par la même règle, et un essai refuse le prochain oubli. L'autre échec était celui d'un essai : un long nom de dossier poussait un bouton hors de l'écran. Sous macOS, 5 essais comparaient deux écritures du même chemin ; ils passent dans les mêmes conditions sous Linux. À confirmer dans la CI. | « Git reçoit partout un chemin de Windows qu'il sait lire » |
 | 24/12/2026 | P3-13, P0-12 | Toute l'interface essayée avec un dossier temporaire au nom très long : le débogueur de Go n'y démarrait jamais, sans dire pourquoi (sur Mac et Linux, son point de rendez-vous a une longueur maximale), et la question « Supprimer quand même ? » d'un espace de travail avait ses boutons hors de la fenêtre. | Le rendez-vous se fait ailleurs quand le chemin est trop long, dans un dossier que vous seul pouvez ouvrir. Les réponses passent sous la question quand elles ne tiennent pas à côté. | « Un très long chemin n'empêche plus de déboguer ni de répondre » |
+| 24/12/2026 | Langages | Rythme ne servait qu'au site ; Go et Python venaient d'être ajoutés. | À votre demande, Rust, Rythme, Go, Python et Shell servent tous à la suite, chacun là où il est le plus rapide et le plus précis, sans rien réécrire. P4-11 ajouté : écrire une extension en Rythme. | « Cinq langages pour la suite, Rythme compris » |

@@ -17,9 +17,10 @@ docs/        the guides and the roadmap
 ## Which language to write in
 
 - **Rust**: the application and its engine.
-- **Python**: the scripts of the repository that compute (measures, state of the CI) and the tools around the models, with the standard library only. Short chains of commands stay in shell.
+- **Python**: the scripts of the repository that compute (measures, state of the CI) and the tools around the models, with the standard library only.
+- **Shell**: the installers, the releases and the short chains of commands.
 - **Go**: the services and the command-line programs beside the application. There are none yet.
-- **Rythme**: the site.
+- **Rythme**: the site, and the new tools or extensions where it is shorter and more exact.
 
 The first file written in a language comes with its checks in the CI. Nothing is rewritten to change language.
 

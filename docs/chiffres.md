@@ -1,6 +1,6 @@
 # Les chiffres de VYRON
 
-Mesurés le 24/12/2026 sur le commit `241099e` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
+Mesurés le 24/12/2026 sur le commit `4878f82` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
 
 Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires compris). Le **code** est tout fichier `.rs` d'une crate hors de son dossier `tests/` et de ses fichiers `tests.rs` ; les tests écrits dans un module (`mod tests`) restent comptés dans le code, comme dans les audits.
 
@@ -8,11 +8,11 @@ Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires
 
 | Mesure | Valeur |
 |---|---|
-| Commits | 645 |
+| Commits | 647 |
 | Crates | 34 |
-| Lignes de Rust | 372 894, dont 299 558 de code et 73 336 de tests à part |
+| Lignes de Rust | 372 959, dont 299 612 de code et 73 347 de tests à part |
 | `vyron-ui` | 75 016 lignes de code, 25 % du code |
-| Fonctions de test | 3 037, dont 47 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
+| Fonctions de test | 3 039, dont 47 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
 | Commandes | 392 |
 | `Workbench` | 34 champs ; `Workbench::run` fait 31 lignes |
 | Fils lancés à la main dans le code du programme (B-01) | 35 (3 par `thread::spawn`) |
@@ -30,7 +30,7 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-ai` | 2 461 | 0 | 27 | 6 | 0 | net |
 | `vyron-app` | 1 057 | 442 | 18 | 8 | 1 (1 par `thread::spawn`) | core, settings, ui, update |
 | `vyron-core` | 20 386 | 2 311 | 161 | 33 | 1 | — |
-| `vyron-dap` | 3 293 | 1 830 | 56 | 7 | 5 | core |
+| `vyron-dap` | 3 327 | 1 830 | 57 | 7 | 5 | core |
 | `vyron-database-studio` | 3 831 | 0 | 33 | 2 | 0 | core, db, filesystem, panel |
 | `vyron-db` | 4 201 | 440 | 32 | 4 | 0 | — |
 | `vyron-deps` | 2 052 | 0 | 13 | 4 | 0 | net |
@@ -50,13 +50,13 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-nvim-view` | 1 767 | 0 | 4 | 1 | 0 | nvim |
 | `vyron-nvim` | 2 859 | 492 | 15 | 4 | 1 | — |
 | `vyron-panel` | 2 600 | 374 | 17 | 17 | 1 | core, filesystem, git, highlight, settings |
-| `vyron-panels` | 19 471 | 0 | 142 | 28 | 5 | agent, ai, core, dap, editor, editor-view, extensions, filesystem, git, highlight, markdown, net, panel, security, settings, terminal, understand |
+| `vyron-panels` | 19 491 | 0 | 142 | 28 | 5 | agent, ai, core, dap, editor, editor-view, extensions, filesystem, git, highlight, markdown, net, panel, security, settings, terminal, understand |
 | `vyron-security-toolkit` | 6 261 | 1 198 | 62 | 11 | 0 | core, net, panel |
 | `vyron-security` | 8 682 | 0 | 60 | 10 | 0 | core, filesystem, git, net |
 | `vyron-settings` | 5 410 | 0 | 76 | 5 | 0 | core |
 | `vyron-terminal` | 1 225 | 0 | 11 | 4 | 1 | — |
 | `vyron-tools` | 29 246 | 392 | 174 | 36 | 2 | core, deps, editor-view, filesystem, git, panel, security, understand |
-| `vyron-ui` | 75 016 | 38 783 | 873 | 159 | 0 | agent, ai, core, dap, database-studio, db, deps, editor, editor-view, extensions, filesystem, forge, game-studio, git, highlight, lsp, markdown, model-studio, nvim, nvim-view, panel, panels, security, security-toolkit, settings, terminal, tools, understand, update |
+| `vyron-ui` | 75 016 | 38 794 | 874 | 159 | 0 | agent, ai, core, dap, database-studio, db, deps, editor, editor-view, extensions, filesystem, forge, game-studio, git, highlight, lsp, markdown, model-studio, nvim, nvim-view, panel, panels, security, security-toolkit, settings, terminal, tools, understand, update |
 | `vyron-understand` | 15 310 | 0 | 127 | 26 | 3 | core, deps, filesystem, git, net, security |
 | `vyron-update` | 2 147 | 1 406 | 31 | 6 | 2 (2 par `thread::spawn`) | net |
 

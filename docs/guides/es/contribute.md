@@ -17,9 +17,10 @@ docs/        las guías y la hoja de ruta
 ## En qué lenguaje escribir
 
 - **Rust**: la aplicación y su motor.
-- **Python**: los scripts del repositorio que calculan (mediciones, estado de la CI) y las herramientas en torno a los modelos, solo con la biblioteca estándar. Las cadenas cortas de comandos siguen en shell.
+- **Python**: los scripts del repositorio que calculan (mediciones, estado de la CI) y las herramientas en torno a los modelos, solo con la biblioteca estándar.
+- **Shell**: la instalación, la publicación y las cadenas cortas de comandos.
 - **Go**: los servicios y los programas de línea de comandos junto a la aplicación. Aún no hay ninguno.
-- **Rythme**: el sitio.
+- **Rythme**: el sitio, y las nuevas herramientas o extensiones donde es más corto y más preciso.
 
 El primer archivo escrito en un lenguaje llega con sus controles en la CI. Nada se reescribe para cambiar de lenguaje.
 

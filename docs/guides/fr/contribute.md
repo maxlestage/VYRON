@@ -17,9 +17,10 @@ docs/        les guides et la feuille de route
 ## Dans quel langage écrire
 
 - **Rust** : l'application et son moteur.
-- **Python** : les scripts du dépôt qui calculent (mesures, état de la CI) et les outils autour des modèles, avec la bibliothèque standard seulement. Les petits enchaînements de commandes restent en shell.
+- **Python** : les scripts du dépôt qui calculent (mesures, état de la CI) et les outils autour des modèles, avec la bibliothèque standard seulement.
+- **Shell** : l'installation, la publication et les petits enchaînements de commandes.
 - **Go** : les services et les programmes en ligne de commande à côté de l'application. Il n'y en a pas encore.
-- **Rythme** : le site.
+- **Rythme** : le site, et les nouveaux outils ou extensions où il est plus court et plus précis.
 
 Le premier fichier écrit dans un langage arrive avec ses contrôles dans la CI. Rien n'est réécrit pour changer de langage.
 
