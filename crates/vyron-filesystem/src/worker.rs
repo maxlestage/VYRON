@@ -9,9 +9,21 @@ use crate::io::{ReadError, read_text, write_atomic};
 use crate::nesting::Nesting;
 use crate::text::{self, Decoded, Encoding, LineEnding};
 use crate::tree::{Entry, read_dir_sorted, read_dir_with};
-use std::path::PathBuf;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
+
+/// The files that are not to be opened, by what they begin with. It is looked
+/// at in the same trip, so that the files come in the order they were asked.
+#[derive(Debug, Clone, Copy)]
+pub struct Unless {
+    /// How many bytes to look at, at most.
+    pub most: u64,
+    /// Whether a file that begins so is one of them.
+    pub begins: fn(&[u8]) -> bool,
+}
 
 /// What the interface asks for.
 #[derive(Debug, Clone)]
@@ -33,6 +45,15 @@ pub enum Request {
         path: PathBuf,
         /// The largest size to read, in bytes.
         limit: u64,
+        /// When this says so, it is not opened: [`Response::Peeked`] answers.
+        unless: Option<Unless>,
+    },
+    /// The beginning of a file, to know what it is before it is opened.
+    Peek {
+        /// The file.
+        path: PathBuf,
+        /// How many bytes to read, at most.
+        most: u64,
     },
     /// Writes a document into its file.
     Save {
@@ -69,6 +90,13 @@ pub enum Response {
         path: PathBuf,
         /// Its text, or why it could not be read.
         result: Result<Decoded, ReadError>,
+    },
+    /// The beginning of a file, that was not opened.
+    Peeked {
+        /// The file.
+        path: PathBuf,
+        /// Its first bytes; none if it could not be read.
+        start: Option<Vec<u8>>,
     },
     /// A document was written, or not.
     Saved {
@@ -154,12 +182,26 @@ fn handle(request: Request) -> Response {
                 .map_err(|e| e.to_string());
             Response::Dir { dir, result }
         }
-        Request::Open { path, limit } => {
+        Request::Open {
+            path,
+            limit,
+            unless,
+        } => {
+            if let Some(Unless { most, begins }) = unless
+                && let Some(start) = beginning(&path, most).filter(|start| begins(start))
+            {
+                let start = Some(start);
+                return Response::Peeked { path, start };
+            }
             let result = read_text(&path, limit);
             if let Err(e) = &result {
                 tracing::warn!("{}: {e}", path.display());
             }
             Response::Opened { path, result }
+        }
+        Request::Peek { path, most } => {
+            let start = beginning(&path, most);
+            Response::Peeked { path, start }
         }
         Request::Save {
             document,
@@ -190,6 +232,13 @@ fn handle(request: Request) -> Response {
             }
         }
     }
+}
+
+/// The first bytes of a file; none if it cannot be read.
+fn beginning(path: &Path, most: u64) -> Option<Vec<u8>> {
+    let mut start = Vec::new();
+    let read = File::open(path).and_then(|f| f.take(most).read_to_end(&mut start));
+    read.is_ok().then_some(start)
 }
 
 #[cfg(test)]
@@ -240,6 +289,7 @@ mod tests {
         worker.send(Request::Open {
             path: file.clone(),
             limit: 1 << 20,
+            unless: None,
         });
         let Some(Response::Opened { result: Ok(d), .. }) = worker.wait() else {
             panic!("opened");
@@ -271,5 +321,31 @@ mod tests {
         }
         assert_eq!(woken.load(Ordering::SeqCst), 3);
         assert!(worker.answers().is_empty());
+        // One that is not to be opened, for what it begins with.
+        for (path, says_no) in [(&file, true), (&dir.join("main.txt"), false)] {
+            worker.send(Request::Open {
+                path: path.clone(),
+                limit: 1 << 20,
+                unless: Some(Unless {
+                    most: 3,
+                    begins: |start| start == b"pub",
+                }),
+            });
+            match worker.wait() {
+                Some(Response::Peeked { start, .. }) if says_no => {
+                    assert_eq!(start.as_deref(), Some(&b"pub"[..]));
+                }
+                Some(Response::Opened { .. }) if !says_no => {}
+                _ => panic!("{path:?}"),
+            }
+        }
+        // The beginning of a file, and of one that is not there.
+        for (path, first) in [(file, Some(b"pub".to_vec())), (dir.join("none"), None)] {
+            worker.send(Request::Peek { path, most: 3 });
+            let Some(Response::Peeked { start, .. }) = worker.wait() else {
+                panic!("looked at");
+            };
+            assert_eq!(start, first);
+        }
     }
 }

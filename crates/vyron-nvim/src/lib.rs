@@ -325,17 +325,19 @@ if cwd == folder or cwd:sub(1, #folder + 1) == folder .. '/' then
 end
 "#;
 
-/// Leaves the buffers of a file that is not on the disk, when nothing was
-/// typed in them, and says whether one with changes stays.
-const LEAVE_EMPTY: &str = r#"
-local file = ...
+/// Leaves the buffers of a file when nothing was typed in them, and says
+/// whether one with changes stays. One with a text goes too if `read`: it only
+/// has what the disk has.
+const LEAVE_BUFFERS: &str = r#"
+local file, read = ...
 local plain = function(path) return (path:gsub('\\', '/')) end
 local stays = false
 for _, b in ipairs(vim.api.nvim_list_bufs()) do
   local name = vim.api.nvim_buf_get_name(b)
   if name ~= '' and plain(vim.fn.fnamemodify(name, ':p')) == plain(file) then
     local lines = vim.api.nvim_buf_get_lines(b, 0, 2, false)
-    if vim.api.nvim_buf_get_option(b, 'modified') or #lines > 1 or (lines[1] or '') ~= '' then
+    local empty = #lines < 2 and (lines[1] or '') == ''
+    if vim.api.nvim_buf_get_option(b, 'modified') or not (read or empty) then
       stays = true
     else
       pcall(vim.api.nvim_buf_delete, b, {})
@@ -1000,12 +1002,23 @@ impl Neovim {
     /// Leaves the empty buffer of a file that is not on the disk: written, it
     /// would make one. [`Neovim::take_left`] says when it is done.
     pub fn leave_empty(&self, file: &Path) {
-        let args = Value::Array(vec![self.path_arg(file)]);
-        self.client
-            .notify("nvim_exec_lua", vec![LEAVE_EMPTY.into(), args]);
+        self.leave_buffers(file, false);
     }
 
-    /// The files left since the last call, by [`Neovim::leave_empty`], and
+    /// The same for a file whose text is of no use to the person. The buffer
+    /// goes if it is as it was read.
+    pub fn leave_unchanged(&self, file: &Path) {
+        self.leave_buffers(file, true);
+    }
+
+    fn leave_buffers(&self, file: &Path, read: bool) {
+        let args = Value::Array(vec![self.path_arg(file), read.into()]);
+        self.client
+            .notify("nvim_exec_lua", vec![LEAVE_BUFFERS.into(), args]);
+    }
+
+    /// The files left since the last call, by [`Neovim::leave_empty`] or
+    /// [`Neovim::leave_unchanged`], and
     /// whether a buffer stays because something was typed in it.
     pub fn take_left(&mut self) -> Vec<(PathBuf, bool)> {
         std::mem::take(&mut self.left)

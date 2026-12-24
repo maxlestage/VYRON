@@ -7543,6 +7543,18 @@ pub struct Strings {
     pub ob_quota: &'static str,
     /// Online projects: The large files are on another server: its name.
     pub ob_other_server: &'static str,
+    /// Online projects: The page of a large file that is not here: its size.
+    pub ob_page: &'static str,
+    /// Online projects: How much of a large file came: that, and its size.
+    pub ob_progress: &'static str,
+    /// Online projects: The button that stops the download of a large file.
+    pub ob_stop: &'static str,
+    /// Online projects: An update names a new content of large files: their names.
+    pub ob_new_version: &'static str,
+    /// Online projects: The host does not let a large file be downloaded.
+    pub ob_forbidden: &'static str,
+    /// Online projects: What stands for a large file is not in the project.
+    pub ob_unknown: &'static str,
     /// Online projects: Files Git was told not to look at were changed: their names.
     pub oh_hidden: &'static str,
     /// Online projects: Other folders work with this copy (`git worktree`): the folders.

@@ -12,6 +12,7 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::paths::{reached_from, real, shown};
 use vyron_git::DiffLine;
+use vyron_git::online::Pointer;
 
 /// The largest file compared, in bytes.
 const LARGEST: u64 = 8 * 1024 * 1024;
@@ -95,6 +96,20 @@ impl Workbench {
         }
     }
 
+    /// Whether a file is only the small text of a large one, that is not here:
+    /// it is not compared. The person is told, and its page downloads it.
+    fn compare_large(&mut self, path: &Path) -> bool {
+        let there = real(path);
+        let Some(pointer) = Pointer::at(&there).filter(|_| self.online_holds_file(&there)) else {
+            return false;
+        };
+        let t = self.strings();
+        let page = fill(t.ob_page, &[&t.size(pointer.size())]);
+        let text = format!("{} · {page}", self.compare_name(path));
+        self.say(Level::Warn, text);
+        true
+    }
+
     /// Compares the document being edited with what is saved on the disk.
     pub(crate) fn compare_with_saved(&mut self) {
         let t = self.strings();
@@ -107,6 +122,9 @@ impl Workbench {
             return;
         };
         let (text, version) = (d.buffer.text(), d.buffer.version());
+        if self.compare_large(&path) {
+            return;
+        }
         let Some(saved) = read(&path) else {
             self.say(
                 Level::Warn,
@@ -163,6 +181,15 @@ impl Workbench {
                 }
             },
         };
+        for path in [&left, &right] {
+            let there = real(path);
+            // A document is compared as it is in the editor.
+            let open = self.docs.iter().any(|d| d.is_file(&there));
+            if !open && self.compare_large(path) {
+                self.open_path(there);
+                return;
+            }
+        }
         let (Some(a), Some(b)) = (self.compare_text(&left), self.compare_text(&right)) else {
             let bad = if self.compare_text(&left).is_none() {
                 &left

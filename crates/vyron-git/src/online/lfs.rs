@@ -55,6 +55,20 @@ pub struct Pointer {
 }
 
 impl Pointer {
+    /// How much of a file is enough to know whether it is one.
+    pub const MOST: u64 = MOST;
+
+    /// Whether a file of so many bytes can be one: no other is to be read.
+    pub fn fits(len: u64) -> bool {
+        (LEAST..MOST).contains(&len)
+    }
+
+    /// The pointer that stands in the place of a file on the disk, if one
+    /// does. A file that cannot be read is none.
+    pub fn at(path: &Path) -> Option<Pointer> {
+        pointer_at(path, &std::fs::metadata(path).ok()?)
+    }
+
     /// The pointer to a content of this SHA-256, in small letters; none when
     /// it is not one.
     pub fn new(oid: &str, size: u64) -> Option<Pointer> {
@@ -280,13 +294,22 @@ impl Copy {
         let versions = self.versions_of(std::slice::from_ref(&raw))?;
         let ids = versions.get(&raw).into_iter().flat_map(Contents::all);
         let known = self.pointers(ids.map(String::as_str))?;
-        if !known.values().any(|one| *one == pointer) {
+        if !known.values().any(|one| *one == pointer) && !self.has_somewhere(&pointer)? {
             return Err(other());
         }
         if pointer.needs_program() {
             return Err(Fault::NeedsProgram);
         }
         Ok((place, text, pointer))
+    }
+
+    /// Whether the project has this pointer, at any path: the person can have
+    /// moved or copied the file here before its content came.
+    fn has_somewhere(&self, pointer: &Pointer) -> Result<bool, Fault> {
+        let (index, head) = (self.index()?, self.tree("HEAD")?);
+        let files = index.iter().chain(&head).filter(|(_, e)| e.mode.is_file());
+        let pointers = self.pointers(files.map(|(_, e)| e.id.as_str()))?;
+        Ok(pointers.values().any(|one| one == pointer))
     }
 
     /// Puts the content of a large file in the place of its pointer. It is
@@ -352,9 +375,7 @@ impl Copy {
         let lacks = self.lacks(unknown.iter().copied())?;
         unknown.retain(|id| !lacks.contains(*id));
         let sizes = self.sizes_of(unknown.iter().copied())?;
-        let small = sizes
-            .iter()
-            .filter(|(_, size)| (LEAST..MOST).contains(size));
+        let small = sizes.iter().filter(|(_, size)| Pointer::fits(**size));
         let small: Vec<&str> = small.map(|(id, _)| id.as_str()).collect();
         let mut read = self.small_texts(&small)?;
         if let Ok(mut known) = self.large.pointers.lock() {
@@ -714,7 +735,7 @@ pub(super) fn is_big(changed: &super::Changed, place: &Path) -> bool {
 
 /// The pointer that a file is the text of.
 fn pointer_at(place: &Path, meta: &Metadata) -> Option<Pointer> {
-    if !meta.is_file() || !(LEAST..MOST).contains(&meta.len()) {
+    if !meta.is_file() || !Pointer::fits(meta.len()) {
         return None;
     }
     Pointer::read(&std::fs::read(place).ok()?)
@@ -785,8 +806,12 @@ fn in_letters(hash: Sha256) -> String {
 /// one. It tells the content as it is there; none when something else is there
 /// now: it stays.
 fn put_over(from: &Path, place: &Path, text: &[u8]) -> Result<Option<Stamp>, Fault> {
-    let meta = std::fs::symlink_metadata(place)?;
-    let rights = meta.permissions();
+    let rights = match std::fs::symlink_metadata(place) {
+        Ok(meta) => meta.permissions(),
+        // Moved or deleted since.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
     if let Ok(file) = File::options().write(true).open(from) {
         // Git looks again at the files as recent as its index. The date is
         // that of the content: it is no other for being a little earlier.
@@ -887,6 +912,24 @@ mod tests {
         }
         assert_eq!(Pointer::new(SUM, 12345).unwrap().text(), usual);
         assert_eq!(Pointer::new("4d7a", 1), None);
+    }
+
+    #[test]
+    fn a_pointer_is_found_at_a_place() {
+        let dir = std::env::temp_dir().join(format!("vyron-pointer-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (one, other) = (dir.join("film.bin"), dir.join("notes.txt"));
+        let pointer = Pointer::new(SUM, 12345).unwrap();
+        std::fs::write(&one, pointer.text()).unwrap();
+        std::fs::write(&other, "-".repeat(pointer.text().len())).unwrap();
+        assert!(Pointer::fits(pointer.text().len() as u64));
+        assert_eq!(Pointer::at(&one), Some(pointer));
+        for path in [&other, &dir, &dir.join("none")] {
+            assert_eq!(Pointer::at(path), None, "{path:?}");
+        }
+        assert!(!Pointer::fits(0));
+        assert!(!Pointer::fits(Pointer::MOST));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

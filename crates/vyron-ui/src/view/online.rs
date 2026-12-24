@@ -190,12 +190,24 @@ pub(super) fn working(
     t: &'static Strings,
     colors: &Palette,
 ) -> bool {
+    working_until(ui, text, stopping, t.cancel, t, colors)
+}
+
+/// The same, the button that stops it having this name.
+pub(super) fn working_until(
+    ui: &mut Ui,
+    text: &str,
+    stopping: bool,
+    button: &str,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
     let mut stop = false;
     ui.horizontal(|ui| {
         crate::spinner::spinner(ui);
         let text = if stopping { t.ol_stopping } else { text };
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            stop = ui.add_enabled(!stopping, Button::new(t.cancel)).clicked();
+            stop = ui.add_enabled(!stopping, Button::new(button)).clicked();
             // On two lines in a narrow panel, that a long one would widen.
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                 ui.add(egui::Label::new(RichText::new(text).color(colors.text)).wrap());
@@ -710,16 +722,14 @@ pub(crate) fn card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     }
     let address = p.address.clone();
     let light = p.away().map_or(0, |away| away.len());
-    let coming = p
-        .download()
-        .map(|(_, progress, stopping)| (progress_text(progress, &address, t), stopping));
+    let coming = p.download_line(t);
     let not_come = online_folders::why_not(p, t);
     let ends_undo = p.ends_undo();
     let mut parts = None;
     let special = &p.special;
     let mut apart = Vec::new();
     for (count, text) in [
-        (special.lfs.len(), t.ol_special_lfs),
+        (p.large_to_download(), t.ol_special_lfs),
         (special.submodules.len(), t.ol_special_submodules),
         (special.absent.len(), t.ol_special_absent),
     ] {

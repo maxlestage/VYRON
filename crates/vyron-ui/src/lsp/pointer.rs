@@ -2,6 +2,7 @@
 
 use super::*;
 use vyron_core::paths::shown;
+use vyron_git::online::Pointer;
 
 impl Workbench {
     /// Shows the help of the symbol at the caret.
@@ -37,7 +38,11 @@ impl Workbench {
             Some((_, _, crate::links::Target::File(path, _, _)))
                 if crate::image_view::is_image(&path) =>
             {
-                let read = crate::image_view::decode(&path, CARD_IMAGE, self.strings());
+                let t = self.strings();
+                let read = match Pointer::at(&path) {
+                    Some(pointer) => Err(fill(t.ob_page, &[&t.size(pointer.size())])),
+                    None => crate::image_view::decode(&path, CARD_IMAGE, t),
+                };
                 Some(CardImage {
                     path,
                     read,

@@ -19,6 +19,7 @@ use vyron_core::log::Level;
 use vyron_core::search::Query;
 use vyron_filesystem::PathFilter;
 use vyron_filesystem::project::{Found, Job, Replaced, list_files, replace, search};
+use vyron_git::online::Pointer;
 use vyron_panel::unread::{self, Unread};
 
 const CASE: &str = "\u{EAB1}";
@@ -307,8 +308,27 @@ impl Workbench {
             return;
         }
         let wake = self.waker();
+        let t = self.strings();
+        let online = self.online_holds_file(&root);
         self.project.search.replace_job = Some(Job::start(
-            move |stop| replace(&root, &closed, &query, &with, stop),
+            move |stop| {
+                // What stands for a large file is not its text: written over,
+                // nothing would tell any more that it can be downloaded.
+                let mut left = Vec::new();
+                if online {
+                    closed.retain(|file| match Pointer::at(&root.join(file)) {
+                        Some(pointer) => {
+                            let why = fill(t.ob_page, &[&t.size(pointer.size())]);
+                            left.push((file.clone(), why));
+                            false
+                        }
+                        None => true,
+                    });
+                }
+                let mut done = replace(&root, &closed, &query, &with, stop);
+                done.failed.extend(left);
+                done
+            },
             wake,
         ));
     }

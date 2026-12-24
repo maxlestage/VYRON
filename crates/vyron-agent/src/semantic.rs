@@ -16,6 +16,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
 use vyron_ai::Provider;
 use vyron_filesystem::Exclude;
 use vyron_filesystem::text::decode;
+use vyron_git::online::Pointer;
 
 /// The lines of a piece.
 pub const PIECE_LINES: usize = 40;
@@ -138,12 +139,16 @@ pub fn gather(
     out
 }
 
-/// The text of a file, if it is text and not too large.
+/// The text of a file, if it is text and not too large. What stands for a
+/// large file kept apart is not its text.
 pub(crate) fn text_of(full: &Path) -> Option<String> {
     if std::fs::metadata(full).ok()?.len() > MOST_BYTES {
         return None;
     }
     let bytes = std::fs::read(full).ok()?;
+    if Pointer::read(&bytes).is_some() {
+        return None;
+    }
     decode(&bytes).ok().map(|d| d.text)
 }
 

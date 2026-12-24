@@ -3,7 +3,7 @@
 //! one, then the change. Until the last step nothing is touched, and nothing
 //! is shown as changed.
 
-use super::{Change, HIDDEN, Workspace, clear, counts, loose_find, show};
+use super::{Change, HIDDEN, Workspace, absent, clear, counts, loose_find, show};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use vyron_filesystem::copies::{Copied, Doing, Keeper, LARGEST, NotKept, Stamp};
@@ -167,6 +167,11 @@ impl Workspace {
         let plan = self.plan(path, false)?;
         if plan.full.is_dir() {
             return Err(format!("{} is a folder", show(&plan.rel)));
+        }
+        if let Before::Bytes(bytes) = &plan.before
+            && let Some(why) = absent::stands_for(bytes, &plan.rel)
+        {
+            return Err(why);
         }
         let (encoding, ending) = match self.read_text(&plan.full, &plan.rel) {
             Ok((before, encoding, ending)) => {

@@ -211,8 +211,12 @@ enum Done {
     Removed(Removed),
     /// It already had the latest version.
     Latest,
-    /// With the files others moved to where nothing was downloaded.
-    Updated(Vec<PathBuf>),
+    Updated {
+        /// The files others moved to where nothing was downloaded.
+        now_away: Vec<PathBuf>,
+        /// The large files with a new content to download.
+        to_download: Vec<PathBuf>,
+    },
     /// Some of it is for the person to settle: the project is opened on it.
     ToSettle,
     Brought(History),
@@ -387,7 +391,10 @@ fn update(
             Look::New(_) | Look::Gone => return Err(Trouble::Decide),
         };
         match copy.take(incoming, sides, on) {
-            Ok(taken) if taken.clashes.is_empty() => Ok(Done::Updated(taken.now_away)),
+            Ok(taken) if taken.clashes.is_empty() => Ok(Done::Updated {
+                now_away: taken.now_away,
+                to_download: taken.to_download,
+            }),
             Ok(_) => Ok(Done::ToSettle),
             Err(_) if copy.halfway().is_some() => Ok(Done::ToSettle),
             Err(fault) => Err(fault.into()),
@@ -1219,10 +1226,16 @@ impl Workbench {
                 self.online_shelf_tell(text);
             }
             Ok(Done::Latest) => self.online_shelf_tell(t.ol_latest.to_owned()),
-            Ok(Done::Updated(now_away)) => {
+            Ok(Done::Updated {
+                now_away,
+                to_download,
+            }) => {
                 let mut text = fill(t.oh_updated, &[&acting.name]);
                 if !now_away.is_empty() {
                     text = format!("{text} {}", fill(t.oa_now_away, &[&list(&now_away)]));
+                }
+                if !to_download.is_empty() {
+                    text = format!("{text} {}", fill(t.ob_new_version, &[&list(&to_download)]));
                 }
                 self.online_shelf_tell(text);
             }

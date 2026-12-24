@@ -80,7 +80,7 @@ pub(super) fn row<'a>(h: &'a Window, name: &'a str) -> egui_kittest::Node<'a> {
 }
 
 /// Opens the folder of the explorer that is only online.
-fn unfold(h: &mut Window, name: &str) {
+pub(super) fn unfold(h: &mut Window, name: &str) {
     row(h, &format!("▸ {name}")).click();
     settle(h);
 }
@@ -133,7 +133,7 @@ pub(super) fn run(h: &mut Window, command: CommandId) {
     settle(h);
 }
 
-fn caret_at(h: &mut Window, line: usize, column: usize) {
+pub(super) fn caret_at(h: &mut Window, line: usize, column: usize) {
     let doc = h.state_mut().active_document_mut().unwrap();
     let at = doc.buffer.position_at(line, column);
     doc.buffer.set_caret(at, false);

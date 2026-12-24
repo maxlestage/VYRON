@@ -190,6 +190,22 @@ impl Workbench {
         self.restored(None);
     }
 
+    /// A file of the session that is not read as a document: its caret, its
+    /// bookmarks and its pin, for what is shown in its place.
+    pub(crate) fn kept_of_session(&mut self, path: &Path) -> OpenFile {
+        let restoring = self.files.restoring.as_mut();
+        let kept = restoring.and_then(|r| r.carets.remove(path));
+        let (line, column, bookmarks, pinned) = kept.unwrap_or_default();
+        OpenFile {
+            path: path.to_path_buf(),
+            line,
+            column,
+            bookmarks,
+            pinned,
+            ..OpenFile::default()
+        }
+    }
+
     /// A file of the session was read (or could not be): puts its caret
     /// back; once they are all there, shows the tab that was shown.
     pub(crate) fn restored(&mut self, path: Option<&Path>) {

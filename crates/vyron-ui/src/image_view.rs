@@ -128,7 +128,8 @@ impl ImageState {
         self.path.is_some()
     }
 
-    fn close(&mut self) {
+    /// Closes it.
+    pub(crate) fn close(&mut self) {
         *self = ImageState {
             backdrop: self.backdrop,
             ..Default::default()
@@ -227,7 +228,10 @@ impl Workbench {
         } else {
             (at + all.len() - 1) % all.len()
         };
-        self.image_open(all[next].clone());
+        let next = all[next].clone();
+        if !self.online_large_gate(&next) {
+            self.image_open(next);
+        }
     }
 }
 

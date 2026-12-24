@@ -567,6 +567,7 @@ impl Workbench {
                 d.set_path(p);
             }
         }
+        self.online_pages_follow(from, to);
         self.explorer_changed(from);
         self.explorer_changed(to);
         self.git_refresh();
@@ -617,6 +618,7 @@ impl Workbench {
                 i += 1;
             }
         }
+        self.online_pages_trashed(path);
         self.explorer_changed(path);
         self.git_refresh();
         self.say(Level::Info, fill(t.ex_trashed, &[&name]));

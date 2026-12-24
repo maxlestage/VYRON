@@ -1,11 +1,13 @@
 //! What the online projects say to the person: a sentence for each thing
 //! that can go wrong, and what to do then.
 
+use super::parts::Doing;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_forge as forge;
+use vyron_forge::lfs::Now;
 use vyron_git::online::{
     Address, Agreed, Apart, BadAddress, Fault, Halfway, Kind, Progress, Step, Why,
 };
@@ -83,6 +85,10 @@ pub enum Trouble {
     Closed,
     /// Its site keeps the project chosen in the list closed to everyone.
     Disabled,
+    /// The host does not let the person download a large file.
+    LargeRefused,
+    /// What stands for a large file is not in the project online.
+    LargeUnknown,
     /// The task ended without an answer.
     Lost,
 }
@@ -110,6 +116,7 @@ impl Trouble {
                 | Trouble::NoKeychain
                 | Trouble::BadToken
                 | Trouble::Git(_)
+                | Trouble::LargeRefused
                 | Trouble::Gone(..)
                 | Trouble::Forge {
                     fault: forge::Fault::BadToken | forge::Fault::MissingRight { .. },
@@ -154,6 +161,8 @@ impl Trouble {
             Trouble::Gone(project, needs) => fill(t.ac_f_gone, &[project, needs]),
             Trouble::Closed => t.ac_f_closed.to_owned(),
             Trouble::Disabled => t.ac_f_disabled.to_owned(),
+            Trouble::LargeRefused => t.ob_forbidden.to_owned(),
+            Trouble::LargeUnknown => t.ob_unknown.to_owned(),
             Trouble::Lost => t.ol_f_unexpected.to_owned(),
         }
     }
@@ -424,6 +433,17 @@ pub fn progress_text(progress: Option<Progress>, address: &Address, t: &'static 
     }
 }
 
+/// The same for what comes from the page of a file, or from the explorer.
+pub(crate) fn doing_text(doing: Option<Doing>, address: &Address, t: &'static Strings) -> String {
+    match doing {
+        Some(Doing::Parts(progress)) => progress_text(Some(progress), address, t),
+        Some(Doing::Large(Now::Receiving { received, size })) => {
+            fill(t.ob_progress, &[&t.size(received), &t.size(size)])
+        }
+        Some(Doing::Large(Now::Asking)) | None => progress_text(None, address, t),
+    }
+}
+
 /// The first of these paths, to be read in a sentence.
 pub fn list(paths: &[PathBuf]) -> String {
     let names: Vec<String> = paths.iter().take(8).map(|p| shown(p)).collect();
@@ -559,6 +579,7 @@ mod tests {
             let t = locale.strings();
             let mut said = vec![why_text(Why::Unseen, t).to_owned()];
             assert_ne!(said[0], why_text(Why::Name, t));
+            said.extend([Trouble::LargeRefused, Trouble::LargeUnknown].map(|no| no.text(t)));
             for fault in [
                 Fault::NoFilter,
                 Fault::NoPieces,

@@ -14,6 +14,7 @@ use crate::workbench::Workbench;
 use std::time::Instant;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_git::online::Pointer;
 pub use vyron_panels::ai_context::*;
 use vyron_security::veil::Known;
 
@@ -175,6 +176,12 @@ impl Workbench {
                     .find(|d| d.path.as_deref() == Some(full.as_path()))
                     .map(|d| d.buffer.rope().text())
                     .or_else(|| std::fs::read_to_string(&full).ok());
+                // What stands for a large file is not its text.
+                let pointer = text.as_ref().and_then(|t| Pointer::read(t.as_bytes()));
+                if let Some(pointer) = pointer {
+                    let why = fill(t.ob_page, &[&t.size(pointer.size())]);
+                    return nothing(label, &why);
+                }
                 match text {
                     Some(text) => Context {
                         label,

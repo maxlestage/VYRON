@@ -66,11 +66,16 @@ Pour ouvrir un projet par son adresse, VYRON utilise ce que Git utilise déjà, 
 - **Bitbucket** : sur bitbucket.org, la liste n'a que les projets de vos espaces de travail. Si l'on vous a invité à un projet d'un autre espace, ouvrez-le par son adresse.
 - **Azure DevOps** : un jeton ne sert que pour une organisation. Donnez l'adresse avec son nom, par exemple `https://dev.azure.com/mon-organisation` ; pour une autre organisation, il faut un autre jeton. Sur le serveur d'une entreprise, donnez l'adresse de la collection, par exemple `https://serveur.exemple.fr/tfs/DefaultCollection`. Si votre organisation interdit les jetons, ouvrez le projet par son adresse, avec *Ma connexion Git habituelle*.
 
-**Ce qui n'est pas encore essayé** : de vrais projets publics de GitHub, GitLab et Gitea se sont ouverts. Le reste n'a été essayé que sur des serveurs d'imitation : connecter un compte, ne télécharger que certains dossiers, publier, reprendre ce que d'autres ont changé et récupérer l'historique complet, sur tous ces sites ; et même ouvrir un projet, sur Forgejo, Bitbucket, Azure DevOps et les serveurs d'entreprise.
+**Ce qui n'est pas encore essayé** : de vrais projets publics de GitHub, GitLab et Gitea se sont ouverts. Le reste n'a été essayé que sur des serveurs d'imitation : connecter un compte, ne télécharger que certains dossiers, publier, reprendre ce que d'autres ont changé, récupérer l'historique complet et télécharger un gros fichier de Git LFS, sur tous ces sites ; et même ouvrir un projet, sur Forgejo, Bitbucket, Azure DevOps et les serveurs d'entreprise.
 
 *Comptes…*, dans la fenêtre *Ouvrir un projet en ligne*, montre les sites connectés et les oublie : VYRON efface alors le jeton de cet ordinateur. Il existe toujours sur le site ; un lien mène à la page où le supprimer. Dans le trousseau du système, un jeton est au nom de `VYRON`, avec `git:` suivi de l'adresse du site, par exemple `git:https://git.exemple.fr` (sur Azure DevOps, avec l'organisation : `git:https://dev.azure.com/mon-organisation`).
 
-Ce que VYRON ne fait pas encore : récupérer les versions (tags), dont Changelog Writer a besoin, et télécharger les gros fichiers de Git LFS et les sous-modules. Il faut Git 2.31 ou plus récent.
+**Les gros fichiers de Git LFS** ne viennent pas avec le projet : à leur place, ouvrir un de ces fichiers montre une page avec sa taille et *Télécharger*. Vous voyez où en est le téléchargement, et *Arrêter* l'arrête aussitôt. Une fois arrivé, le fichier s'ouvre comme les autres. Quand d'autres changent un gros fichier que vous avez, VYRON vous dit après la mise à jour qu'une nouvelle version est à télécharger.
+
+- Un gros fichier que vous avez changé ne peut pas encore être publié : VYRON le montre dans la fenêtre de publication et ne l'envoie pas.
+- VYRON ne télécharge pas un gros fichier qu'un programme doit transformer, ni ceux qu'un projet garde sur un autre serveur que le sien.
+
+Ce que VYRON ne fait pas encore : récupérer les versions (tags), dont Changelog Writer a besoin, publier un gros fichier de Git LFS changé, et télécharger les sous-modules. Il faut Git 2.31 ou plus récent.
 
 Les dix dernières copies de votre travail mises à part restent dans le projet, sous les noms `refs/vyron/aside/` de Git.
 
@@ -86,7 +91,7 @@ Pour un très gros projet : vous voyez tout, et vous ne téléchargez que ce qu'
 - **Publier** : rien ne se perd, ce que vous n'avez pas téléchargé reste en ligne tel quel. Si un programme a écrit à la place d'un fichier que vous n'avez jamais vu, VYRON ne le publie pas sans vous : *Télécharger la version en ligne et comparer* montre les différences et garde votre version.
 - **Si le serveur ne sait pas envoyer un projet par morceaux**, VYRON le dit : ouvrez alors le projet en entier, avec le bouton à côté.
 - **Si une ouverture en entier est longue**, VYRON propose *Arrêter et choisir les dossiers* quand le serveur le permet. Ce qui était déjà reçu est perdu.
-- **Les limites** : ce qui est en ligne seulement ne peut être ni renommé, ni déplacé, ni supprimé avant d'être téléchargé. Un programme lancé ici ne voit pas ces fichiers : une compilation peut échouer. VYRON ne sait pas retirer un seul dossier déjà téléchargé : pour libérer la place, publiez votre travail, retirez le projet (*Fichier › Mes projets en ligne…*), puis rouvrez-le avec *Choisir les dossiers…*. Les gros fichiers de Git LFS ne viennent pas, même avec *Tout télécharger*.
+- **Les limites** : ce qui est en ligne seulement ne peut être ni renommé, ni déplacé, ni supprimé avant d'être téléchargé. Un programme lancé ici ne voit pas ces fichiers : une compilation peut échouer. VYRON ne sait pas retirer un seul dossier déjà téléchargé : pour libérer la place, publiez votre travail, retirez le projet (*Fichier › Mes projets en ligne…*), puis rouvrez-le avec *Choisir les dossiers…*. Les gros fichiers de Git LFS ne viennent pas avec *Tout télécharger* : ouvrez celui qu'il vous faut, puis *Télécharger*.
 
 ## Mettre de côté, regarder en arrière
 

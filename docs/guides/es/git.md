@@ -66,11 +66,16 @@ Para abrir un proyecto por su dirección, VYRON usa lo que Git ya usa, o un toke
 - **Bitbucket**: en bitbucket.org, la lista solo tiene los proyectos de tus espacios de trabajo. Si te invitaron a un proyecto de otro espacio, ábrelo por su dirección.
 - **Azure DevOps**: un token solo sirve para una organización. Da la dirección con su nombre, por ejemplo `https://dev.azure.com/mi-organizacion`; para otra organización hace falta otro token. En el servidor de una empresa, da la dirección de la colección, por ejemplo `https://servidor.ejemplo.es/tfs/DefaultCollection`. Si tu organización prohíbe los tokens, abre el proyecto por su dirección, con *Mi conexión habitual de Git*.
 
-**Lo que aún no se ha probado**: se han abierto proyectos públicos reales de GitHub, GitLab y Gitea. Lo demás solo se ha probado en servidores de imitación: conectar una cuenta, descargar solo algunas carpetas, publicar, traer lo que otros han cambiado y traer todo el historial, en todos estos sitios; e incluso abrir un proyecto, en Forgejo, Bitbucket, Azure DevOps y los servidores de empresa.
+**Lo que aún no se ha probado**: se han abierto proyectos públicos reales de GitHub, GitLab y Gitea. Lo demás solo se ha probado en servidores de imitación: conectar una cuenta, descargar solo algunas carpetas, publicar, traer lo que otros han cambiado, traer todo el historial y descargar un archivo grande de Git LFS, en todos estos sitios; e incluso abrir un proyecto, en Forgejo, Bitbucket, Azure DevOps y los servidores de empresa.
 
 *Cuentas…*, en la ventana *Abrir un proyecto en línea*, muestra los sitios conectados y los olvida: VYRON borra entonces el token de este ordenador. Sigue existiendo en el sitio; un enlace lleva a la página donde borrarlo. En el llavero del sistema, un token está a nombre de `VYRON`, con `git:` seguido de la dirección del sitio, por ejemplo `git:https://git.ejemplo.es` (en Azure DevOps, con la organización: `git:https://dev.azure.com/mi-organizacion`).
 
-Lo que VYRON aún no hace: traer las versiones (tags), que Changelog Writer necesita, y descargar los archivos grandes de Git LFS y los submódulos. Se necesita Git 2.31 o posterior.
+**Los archivos grandes de Git LFS** no vienen con el proyecto: al abrir uno, una página ocupa su lugar, con su tamaño y *Descargar*. Ves por dónde va la descarga, y *Detener* la detiene al momento. Cuando llega, el archivo se abre como los demás. Cuando otros cambian un archivo grande que tienes, VYRON te dice después de la actualización que hay una versión nueva para descargar.
+
+- Un archivo grande que has cambiado aún no se puede publicar: VYRON lo muestra en la ventana de publicación y no lo envía.
+- VYRON no descarga un archivo grande que un programa debe transformar, ni los que un proyecto guarda en un servidor distinto del suyo.
+
+Lo que VYRON aún no hace: traer las versiones (tags), que Changelog Writer necesita, publicar un archivo grande de Git LFS cambiado, y descargar los submódulos. Se necesita Git 2.31 o posterior.
 
 Las diez últimas copias de tu trabajo guardadas aparte quedan en el proyecto, con los nombres `refs/vyron/aside/` de Git.
 
@@ -86,7 +91,7 @@ Para un proyecto muy grande: lo ves todo y solo descargas lo que necesitas. Si n
 - **Publicar**: no se pierde nada, lo que no has descargado sigue en línea tal como está. Si un programa escribió en el lugar de un archivo que nunca has visto, VYRON no lo publica sin ti: *Descargar la versión en línea y comparar* muestra las diferencias y conserva tu versión.
 - **Si el servidor no sabe enviar un proyecto por partes**, VYRON lo dice: abre entonces el proyecto entero, con el botón de al lado.
 - **Si abrir el proyecto entero tarda mucho**, VYRON propone *Parar y elegir carpetas* cuando el servidor lo permite. Lo que ya se había recibido se pierde.
-- **Los límites**: lo que está solo en línea no se puede renombrar, mover ni borrar antes de descargarlo. Un programa ejecutado aquí no ve esos archivos: una compilación puede fallar. VYRON no sabe quitar una sola carpeta ya descargada: para liberar el espacio, publica tu trabajo, quita el proyecto (*Archivo › Mis proyectos en línea…*) y vuelve a abrirlo con *Elegir carpetas…*. Los archivos grandes de Git LFS no vienen, ni siquiera con *Descargar todo*.
+- **Los límites**: lo que está solo en línea no se puede renombrar, mover ni borrar antes de descargarlo. Un programa ejecutado aquí no ve esos archivos: una compilación puede fallar. VYRON no sabe quitar una sola carpeta ya descargada: para liberar el espacio, publica tu trabajo, quita el proyecto (*Archivo › Mis proyectos en línea…*) y vuelve a abrirlo con *Elegir carpetas…*. Los archivos grandes de Git LFS no vienen con *Descargar todo*: abre el que necesites y pulsa *Descargar*.
 
 ## Apartar, mirar atrás
 

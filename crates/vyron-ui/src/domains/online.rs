@@ -191,6 +191,8 @@ struct Seen {
     halfway: Option<Halfway>,
     /// Looked for once: it takes longer.
     special: Option<Special>,
+    /// How many large files are not here, when it was asked.
+    large: Option<usize>,
     light: bool,
     /// The last update can be undone.
     undo: bool,
@@ -1669,6 +1671,7 @@ impl Workbench {
                     // Brought before, or by a command of the terminal.
                     past = seen.history == Some(true) && p.history != Some(true);
                     p.history = seen.history.or(p.history);
+                    p.parts.large = seen.large.or(p.parts.large);
                     if let Some(special) = seen.special {
                         p.special = special;
                     }
@@ -1686,11 +1689,13 @@ impl Workbench {
         if p.stale
             && p.looking.is_none()
             && !p.publishing.is_busy()
+            && !p.parts.holds_copy()
             && let Some(copy) = p.copy.clone()
         {
             p.stale = false;
             p.looked = now;
             let first = p.unpublished.is_none();
+            let count = std::mem::take(&mut p.parts.recount) || p.parts.large.is_none();
             // It ends by itself, the project being closed meanwhile.
             let noted = self.online.ours.note(&p.dir);
             let (folder, before) = (p.folder.clone(), p.parts.list());
@@ -1715,6 +1720,10 @@ impl Workbench {
                     halfway: copy.halfway(),
                     unpublished,
                     whole,
+                    large: count
+                        .then(|| copy.large_files().ok())
+                        .flatten()
+                        .map(|files| files.to_download().count()),
                     special: first.then(|| copy.special()).transpose()?,
                     light: copy.is_light(),
                     undo: copy.undo().is_some(),

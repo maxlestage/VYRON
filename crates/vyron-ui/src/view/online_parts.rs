@@ -1,11 +1,15 @@
 //! What is shown in place of a file that is only online: a page that says so
 //! and downloads it. Never an editor, whose empty text could be saved.
+//!
+//! The same for a large file kept apart (Git LFS): what is here only stands
+//! for it.
 
-use super::online::{explain, notice, working};
+use super::online::{explain, notice, working, working_until};
 use super::*;
 use crate::domains::online::Project;
-use crate::domains::online::words::{Trouble, progress_text};
-use vyron_git::online::{Fault, Progress};
+use crate::domains::online::parts::Doing;
+use crate::domains::online::words::{Trouble, doing_text};
+use vyron_git::online::{Fault, Pointer};
 
 /// How wide the page is: a short text is read more easily.
 const WIDTH: f32 = 520.0;
@@ -14,6 +18,8 @@ const WIDTH: f32 = 520.0;
 enum Act {
     /// The file alone.
     Download,
+    /// The content of a large file.
+    Large,
     /// Its folder, with all it holds.
     Folder(PathBuf),
     Stop,
@@ -23,8 +29,8 @@ enum Act {
 }
 
 /// Where a download is, in a few words.
-fn doing(p: &Project, progress: Option<Progress>, t: &'static Strings) -> String {
-    progress_text(progress, &p.address, t)
+fn doing(p: &Project, progress: Option<Doing>, t: &'static Strings) -> String {
+    doing_text(progress, &p.address, t)
 }
 
 /// The page shown, under the tabs.
@@ -37,6 +43,7 @@ pub(super) fn page(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
         return;
     };
     let path = page.file.path.clone();
+    let large = page.large.clone();
     let mut act = None;
     ScrollArea::vertical()
         .id_salt("vyron-online-page")
@@ -49,12 +56,19 @@ pub(super) fn page(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                 ui.add_space(side);
                 ui.vertical(|ui| {
                     ui.set_max_width((room - 2.0 * side).max(120.0));
-                    content(ui, p, &path, focus, &mut act, t, colors);
+                    name(ui, p, &path, colors);
+                    match &large {
+                        Some(pointer) => {
+                            large_content(ui, p, &path, pointer, focus, &mut act, t, colors)
+                        }
+                        None => content(ui, p, &path, focus, &mut act, t, colors),
+                    }
                 });
             });
         });
     match act {
         Some(Act::Download) => wb.online_download(&path, false),
+        Some(Act::Large) => wb.online_download_large(&path),
         Some(Act::Folder(dir)) => wb.online_download(&dir, true),
         Some(Act::Stop) => wb.online_stop_download(),
         Some(Act::Again) => wb.online_retry(),
@@ -80,15 +94,8 @@ fn closed_by_key(wb: &mut Workbench, ui: &Ui) -> bool {
     escape
 }
 
-fn content(
-    ui: &mut Ui,
-    p: &Project,
-    path: &Path,
-    focus: bool,
-    act: &mut Option<Act>,
-    t: &'static Strings,
-    colors: &Palette,
-) {
+/// The file, and where it is in the project.
+fn name(ui: &mut Ui, p: &Project, path: &Path, colors: &Palette) {
     ui.label(
         RichText::new(icons::CLOUD)
             .font(icon(34.0))
@@ -100,6 +107,63 @@ fn content(
     ui.add(egui::Label::new(title).wrap());
     explain(ui, &p.name_in(path), colors);
     ui.add_space(10.0);
+}
+
+/// The button that downloads the file.
+fn download_button(ui: &mut Ui, focus: bool, t: &'static Strings, colors: &Palette) -> bool {
+    let text = RichText::new(t.oa_download).color(colors.accent_text);
+    let button = ui.add(egui::Button::new(text).fill(colors.accent));
+    if focus {
+        button.request_focus();
+    }
+    button.clicked()
+}
+
+/// What is said of a large file kept apart: its size, and what brings it.
+#[allow(clippy::too_many_arguments)]
+fn large_content(
+    ui: &mut Ui,
+    p: &Project,
+    path: &Path,
+    pointer: &Pointer,
+    focus: bool,
+    act: &mut Option<Act>,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    let text = fill(t.ob_page, &[&t.size(pointer.size())]);
+    ui.add(egui::Label::new(RichText::new(text).color(colors.text)).wrap());
+    ui.add_space(12.0);
+    if pointer.needs_program() {
+        let text = t.ob_needs_program;
+        notice(ui, icons::INFO, colors.info, text, colors, |_| {});
+        return;
+    }
+    if let Some((progress, stopping)) = p.downloading(path) {
+        let text = doing(p, progress, t);
+        if working_until(ui, &text, stopping, t.ob_stop, t, colors) {
+            *act = Some(Act::Stop);
+        }
+        return;
+    }
+    if download_button(ui, focus, t, colors) {
+        *act = Some(Act::Large);
+    }
+    if let Some(trouble) = p.not_downloaded(path) {
+        ui.add_space(12.0);
+        went_wrong(ui, trouble, p.address.kind(), act, t, colors);
+    }
+}
+
+fn content(
+    ui: &mut Ui,
+    p: &Project,
+    path: &Path,
+    focus: bool,
+    act: &mut Option<Act>,
+    t: &'static Strings,
+    colors: &Palette,
+) {
     let kind = p.address.kind();
     if let Some(text) = p.no_list(t) {
         // It is not known whether there is such a file.
@@ -129,12 +193,7 @@ fn content(
     // That of a file at the top is the whole project.
     let folder = path.parent().filter(|dir| *dir != away.root());
     ui.horizontal_wrapped(|ui| {
-        let text = RichText::new(t.oa_download).color(colors.accent_text);
-        let button = ui.add(egui::Button::new(text).fill(colors.accent));
-        if focus {
-            button.request_focus();
-        }
-        if button.clicked() {
+        if download_button(ui, focus, t, colors) {
             *act = Some(Act::Download);
         }
         if let Some(dir) = folder
@@ -231,7 +290,12 @@ pub(super) fn downloading(wb: &Workbench, ui: &mut Ui, t: &'static Strings, colo
         return;
     }
     let text = format!("{} · {}", p.order_name(order), doing(p, progress, t));
-    if working(ui, &text, stopping, t, colors) {
+    let button = if order.is_large() {
+        t.ob_stop
+    } else {
+        t.cancel
+    };
+    if working_until(ui, &text, stopping, button, t, colors) {
         wb.online_stop_download();
     }
 }

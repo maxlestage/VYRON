@@ -208,6 +208,22 @@ impl Workbench {
     pub(crate) fn reload_document(&mut self, index: usize) -> Option<bool> {
         let limit = self.config.settings.files.large_file_mb * 1024 * 1024;
         let t = self.strings();
+        let d = self.docs.get(index)?;
+        let (id, dirty, path) = (d.id, d.is_dirty(), d.path.clone()?);
+        if let Some(pointer) = self.online_finds_pointer(&path) {
+            // Its content went away. The page takes the place of the document,
+            // and never the small text that stands for it.
+            self.stamp(id, &path);
+            if dirty {
+                // Their text stays, and only the person saves it.
+                self.guard.disk.both.insert(id);
+                let page = fill(t.ob_page, &[&t.size(pointer.size())]);
+                let kept = fill(t.disk_changed_dirty, &[&self.docs[index].title()]);
+                self.say(Level::Warn, format!("{page} {kept}"));
+                return None;
+            }
+            return Some(false);
+        }
         let d = self.docs.get_mut(index)?;
         let path = d.path.clone()?;
         let read = if d.encoding_chosen {

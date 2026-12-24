@@ -232,7 +232,7 @@ pub struct Workbench {
     /// VYRON itself: the extensions, the updates, the palette, the windows
     /// that tell about it, the trust in the folder, its closing.
     pub app: crate::domains::app::App,
-    worker: Worker,
+    pub(crate) worker: Worker,
     pub(crate) repaint: Arc<OnceLock<egui::Context>>,
     /// The explorer: the tree of the folder, what it hides and nests, the
     /// files being named, copied or trashed, the keyboard in it.
@@ -584,6 +584,7 @@ impl Workbench {
     /// Files being read or written by the files thread.
     fn files_busy(&self) -> bool {
         !self.files.opening.is_empty()
+            || !self.files.peeking_again.is_empty()
             || self.docs.iter().any(|d| d.saving.is_some())
             || self.explorer.tree.as_ref().is_some_and(|t| t.is_loading())
     }
@@ -1226,6 +1227,13 @@ impl Workbench {
             self.files.preview_wanted = None;
             return;
         }
+        if !self.online_large_gate(&path) {
+            self.open_here(path);
+        }
+    }
+
+    /// The same, once it is known that the file is here.
+    pub(crate) fn open_here(&mut self, path: PathBuf) {
         if path.is_dir() {
             self.open_folder(path);
             return;
@@ -1243,7 +1251,12 @@ impl Workbench {
         }
         if self.files.opening.insert(path.clone()) {
             let limit = self.config.settings.files.large_file_mb * 1024 * 1024;
-            self.worker.send(Request::Open { path, limit });
+            let unless = self.online_not_pointer(&path);
+            self.worker.send(Request::Open {
+                path,
+                limit,
+                unless,
+            });
         }
     }
 
@@ -1629,7 +1642,7 @@ impl Workbench {
 
     /// Puts the tabs opened again back in their place, in the order they
     /// were closed in, as they open; a file that did not open is passed.
-    fn place_reopened(&mut self) {
+    pub(crate) fn place_reopened(&mut self) {
         while let Some(tab) = self.tabs.reopen_queue.front() {
             let Some(i) = self.docs.iter().position(|d| d.is_file(&tab.path)) else {
                 if self.files.opening.contains(&tab.path) {
@@ -1946,6 +1959,7 @@ impl Workbench {
                 }
                 self.online_came(&path);
             }
+            Response::Peeked { path, start } => self.online_peeked(path, start),
             Response::Saved {
                 document,
                 path,

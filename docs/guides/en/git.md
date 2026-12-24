@@ -66,11 +66,16 @@ To open a project by its address, VYRON uses what Git already uses, or an access
 - **Bitbucket**: on bitbucket.org, the list only has the projects of your workspaces. If you were invited to a project of another workspace, open it by its address.
 - **Azure DevOps**: a token is for one organization only. Give the address with its name, for example `https://dev.azure.com/my-organization`; another organization takes another token. On a company server, give the address of the collection, for example `https://server.example.com/tfs/DefaultCollection`. If your organization forbids tokens, open the project by its address, with *My own Git sign-in*.
 
-**What is not tried yet**: real public projects of GitHub, GitLab and Gitea have been opened. The rest was only tried on imitation servers: connecting an account, downloading only some folders, publishing, bringing in what others changed and getting the whole history, on all these sites; and even opening a project, on Forgejo, Bitbucket, Azure DevOps and the servers of companies.
+**What is not tried yet**: real public projects of GitHub, GitLab and Gitea have been opened. The rest was only tried on imitation servers: connecting an account, downloading only some folders, publishing, bringing in what others changed, getting the whole history and downloading a large file of Git LFS, on all these sites; and even opening a project, on Forgejo, Bitbucket, Azure DevOps and the servers of companies.
 
 *Accounts…*, in the window *Open an Online Project*, shows the sites connected and forgets them: VYRON then erases the token from this computer. It still exists on the site; a link leads to the page where it is deleted. In the keychain of the system, a token is under the name `VYRON`, with `git:` and the address of the site, for example `git:https://git.example.com` (on Azure DevOps, with the organization: `git:https://dev.azure.com/my-organization`).
 
-What VYRON does not do yet: bring the versions (tags), which Changelog Writer needs, and download the large files of Git LFS and the submodules. Git 2.31 or later is needed.
+**The large files of Git LFS** do not come with the project: opening one shows a page in its place, with its size and *Download*. You see how far the download is, and *Stop* stops it at once. Once here, the file opens as the others do. When others change a large file you have, VYRON tells you after the update that a new version can be downloaded.
+
+- A large file you changed cannot be published yet: VYRON shows it in the window that publishes, and does not send it.
+- VYRON does not download a large file that a program must transform, nor those a project keeps on another server than its own.
+
+What VYRON does not do yet: bring the versions (tags), which Changelog Writer needs, publish a large file of Git LFS that changed, and download the submodules. Git 2.31 or later is needed.
 
 The last ten copies of your work put aside stay in the project, under the names `refs/vyron/aside/` of Git.
 
@@ -86,7 +91,7 @@ For a very large project: you see everything, and download only what you need. I
 - **Publish**: nothing is lost, what you did not download stays online as it is. If a program wrote in the place of a file you have never seen, VYRON does not publish it without you: *Download the online version and compare* shows the differences and keeps your version.
 - **If the server cannot send a project in parts**, VYRON says so: open the project whole then, with the button beside.
 - **If opening the whole project takes long**, VYRON offers *Stop and choose folders* when the server allows it. What was already received is lost.
-- **The limits**: what is online only cannot be renamed, moved or deleted before it is downloaded. A program run here does not see these files: a build can fail. VYRON cannot remove a single folder once it is downloaded: to free the space, publish your work, remove the project (*File › My Online Projects…*), then open it again with *Choose folders…*. The large files of Git LFS do not come, even with *Download everything*.
+- **The limits**: what is online only cannot be renamed, moved or deleted before it is downloaded. A program run here does not see these files: a build can fail. VYRON cannot remove a single folder once it is downloaded: to free the space, publish your work, remove the project (*File › My Online Projects…*), then open it again with *Choose folders…*. The large files of Git LFS do not come with *Download everything*: open the one you need, then *Download*.
 
 ## Put aside, look back
 

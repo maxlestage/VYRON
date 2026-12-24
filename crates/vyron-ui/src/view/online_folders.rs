@@ -1,12 +1,12 @@
 //! The window that chooses the folders to download, and what the card of the
 //! project says when only some of its files are on this computer.
 
-use super::online::{explain, notice, working};
+use super::online::{explain, notice, working_until};
 use super::online_accounts::{Rows, moved};
 use super::*;
 use crate::domains::online::Project;
 use crate::domains::online::folders::{Choosing, Folder, Tick};
-use crate::domains::online::words::{Trouble, progress_text};
+use crate::domains::online::words::Trouble;
 use egui::accesskit;
 use vyron_git::online::Fault;
 use vyron_panel::{chrome, modal};
@@ -57,7 +57,7 @@ pub(super) fn run(wb: &mut Workbench, act: Act) {
 pub(super) fn card(
     ui: &mut Ui,
     away: usize,
-    coming: Option<(String, bool)>,
+    coming: Option<(String, bool, &str)>,
     trouble: Option<&(String, bool)>,
     ends_undo: bool,
     t: &'static Strings,
@@ -70,9 +70,9 @@ pub(super) fn card(
     };
     let text = RichText::new(format!("{}  {text}", icons::CLOUD)).color(colors.text);
     ui.add(egui::Label::new(text).wrap());
-    if let Some((text, stopping)) = coming {
+    if let Some((text, stopping, button)) = coming {
         ui.add_space(4.0);
-        if working(ui, &text, stopping, t, colors) {
+        if working_until(ui, &text, stopping, button, t, colors) {
             act = Some(Act::Stop);
         }
         return act;
@@ -101,7 +101,8 @@ pub(super) fn card(
 /// Why the last download failed, in words, and whether another way to sign in
 /// may help.
 pub(super) fn why_not(p: &Project, t: &'static Strings) -> Option<(String, bool)> {
-    let (_, trouble) = p.last_trouble()?;
+    // That of a large file is told on its page.
+    let (_, trouble) = p.last_trouble().filter(|(order, _)| !order.is_large())?;
     let text = match trouble {
         // It says the same, and where.
         Trouble::Fault(Fault::SignIn) => t.oh_sign_in.to_owned(),
@@ -566,9 +567,8 @@ fn bottom(
     t: &'static Strings,
     colors: &Palette,
 ) {
-    if let Some((_, progress, stopping)) = p.download() {
-        let text = progress_text(progress, &p.address, t);
-        if working(ui, &text, stopping, t, colors) {
+    if let Some((text, stopping, button)) = p.download_line(t) {
+        if working_until(ui, &text, stopping, button, t, colors) {
             *act = Some(Act::Stop);
         }
         return;

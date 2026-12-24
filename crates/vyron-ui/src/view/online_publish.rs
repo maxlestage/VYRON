@@ -7,7 +7,7 @@ use super::*;
 use crate::domains::online::parts::Order;
 use crate::domains::online::publish::{Differences, Part, Publishing, Stage, Warning};
 use crate::domains::online::words::{
-    Trouble, fault_text, kept_text, progress_text, shown, why_text,
+    Trouble, doing_text, fault_text, kept_text, progress_text, shown, why_text,
 };
 use crate::domains::online::{TokenField, count_text};
 use vyron_git::Change;
@@ -75,7 +75,7 @@ impl Project {
     fn of(p: &crate::domains::online::Project, t: &'static Strings) -> Project {
         let compared = |order: &Order| Some(p.in_project(order.compared()?));
         let comparing = p.download().and_then(|(order, progress, stopping)| {
-            let text = progress_text(progress, &p.address, t);
+            let text = doing_text(progress, &p.address, t);
             Some((compared(order)?, text, stopping))
         });
         let not_compared = p.last_trouble().and_then(|(order, trouble)| {

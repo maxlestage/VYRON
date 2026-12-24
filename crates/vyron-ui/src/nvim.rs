@@ -375,11 +375,24 @@ impl Workbench {
         if !self.neovim_running() {
             return;
         }
-        if let Some(file) = &self.app.nvim.followed
-            && self.is_away(file)
+        let Some(file) = self.app.nvim.followed.clone() else {
+            return;
+        };
+        if !self.is_away(&file) {
+            // It may show the small text of a large file.
+            self.online_may_be_large(&file);
+        } else if let Some(view) = &self.app.nvim.view {
+            view.nvim.leave_empty(&plain(&file));
+        }
+    }
+
+    /// Neovim shows the small text that stands for a large file: it is left if
+    /// nothing was typed in it, and the page takes its place.
+    pub(crate) fn nvim_leave_pointer(&self, file: &Path) {
+        if self.app.nvim.followed.as_deref() == Some(file)
             && let Some(view) = &self.app.nvim.view
         {
-            view.nvim.leave_empty(&plain(file));
+            view.nvim.leave_unchanged(&plain(file));
         }
     }
 

@@ -918,7 +918,7 @@ pub(super) fn publish(h: &mut Window) {
 }
 
 /// Opens the project of a server with a token, on `main`.
-fn with_token(bench: &Bench, server: &Server, token: &str) -> Window {
+pub(super) fn with_token(bench: &Bench, server: &Server, token: &str) -> Window {
     let mut h = bench.window();
     ask_for(&mut h, server, token);
     assert!(h.state().is_online(), "{}", message(&h));

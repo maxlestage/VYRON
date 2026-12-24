@@ -16,6 +16,11 @@ pub struct Files {
     pub(crate) untitled: usize,
     /// The files being read.
     pub(crate) opening: HashSet<PathBuf>,
+    /// Those of them that are not read as documents, and whose beginning tells
+    /// first whether they are shown.
+    pub(crate) peeking: HashSet<PathBuf>,
+    /// The files that are looked at again, and are not to be opened.
+    pub(crate) peeking_again: HashSet<PathBuf>,
     /// The file being opened in a preview tab.
     pub(crate) preview_wanted: Option<PathBuf>,
     /// The files of the session being opened again.
@@ -43,6 +48,8 @@ impl Default for Files {
             next_id: 1,
             untitled: 0,
             opening: HashSet::new(),
+            peeking: HashSet::new(),
+            peeking_again: HashSet::new(),
             preview_wanted: None,
             restoring: None,
             notebooks: HashMap::new(),

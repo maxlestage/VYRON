@@ -9,7 +9,7 @@
 //! take the work of others away without a word.
 
 use super::publish::{Listing, Reply, Stage, left_by_neovim, named};
-use super::words::Trouble;
+use super::words::{Trouble, list};
 use super::{Accepted, Project};
 use crate::workbench::Workbench;
 use std::path::{Path, PathBuf};
@@ -557,14 +557,17 @@ impl Workbench {
         p.stale = true;
         // Files came, and others can have gone.
         p.parts.unsure();
+        p.parts.recount = true;
         p.looking = None;
         let mut now_away = Vec::new();
+        let mut to_download = Vec::new();
         let branch = p.branch.clone();
         let w = &mut p.publishing;
         let (text, fault) = match did {
             Did::Took(taken) => match *taken {
                 Ok(taken) => {
                     now_away.clone_from(&taken.now_away);
+                    to_download.clone_from(&taken.to_download);
                     if w.message.trim().is_empty() {
                         w.message = taken.by_hand.join("\n");
                     }
@@ -622,6 +625,10 @@ impl Workbench {
                 let mut text = text.to_owned();
                 if !w.clashes.is_empty() {
                     text = format!("{text} {}", fill(t.ol_settle, &[&w.clashes.len()]));
+                }
+                if !to_download.is_empty() {
+                    let names = list(&to_download);
+                    text = format!("{text} {}", fill(t.ob_new_version, &[&names]));
                 }
                 self.say(Level::Info, text);
             }

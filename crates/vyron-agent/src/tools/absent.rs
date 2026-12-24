@@ -1,10 +1,14 @@
 //! The files of the project that are not on this computer: in a large online
 //! project, some are only online. The agent is told so of each. Taken for
 //! missing, it would make them again, over what others wrote.
+//!
+//! So are the large files kept apart (Git LFS) that were not downloaded: the
+//! small text that stands for one is not given for the file.
 
 use super::{Workspace, show, size_of};
 use std::path::{Path, PathBuf};
 use vyron_filesystem::Away;
+use vyron_git::online::Pointer;
 
 /// What is said after the name of a file or a folder that is only online.
 const ONLINE: &str = "(online, not downloaded)";
@@ -15,6 +19,15 @@ fn files(count: usize, what: &str) -> String {
         1 => format!("1 file of the project is not on this computer and was not {what}."),
         n => format!("{n} files of the project are not on this computer and were not {what}."),
     }
+}
+
+/// What the model is told of a file whose bytes only stand for a large one.
+pub(super) fn stands_for(bytes: &[u8], rel: &str) -> Option<String> {
+    let size = size_of(Pointer::read(bytes)?.size());
+    Some(format!(
+        "{} is a large file kept apart (Git LFS, {size}) and is not downloaded: its content is not on this computer. Ask the person to download it; do not write in its place.",
+        show(rel)
+    ))
 }
 
 /// One line of a listing.

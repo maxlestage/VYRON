@@ -16,6 +16,7 @@ use vyron_filesystem::copies::{self, Keeper};
 use vyron_filesystem::inside::{self, Outside};
 use vyron_filesystem::text::decode;
 use vyron_filesystem::{Away, Encoding, Exclude, LineEnding};
+use vyron_git::online::Pointer;
 use vyron_security::secrets::DOTS;
 use vyron_security::veil::Known;
 
@@ -660,6 +661,9 @@ impl Workspace {
             ));
         }
         let bytes = std::fs::read(full).map_err(|e| e.to_string())?;
+        if let Some(why) = absent::stands_for(&bytes, rel) {
+            return Err(why);
+        }
         let decoded = decode(&bytes).map_err(|_| format!("{} is not text", show(rel)))?;
         Ok((decoded.text, decoded.encoding, decoded.line_ending))
     }
@@ -841,6 +845,10 @@ impl Workspace {
             let Ok(bytes) = std::fs::read(&full) else {
                 continue;
             };
+            // What stands for a large file is not its text.
+            if Pointer::read(&bytes).is_some() {
+                continue;
+            }
             let Ok(decoded) = decode(&bytes) else {
                 continue;
             };
@@ -1577,6 +1585,40 @@ mod tests {
         let one = "1 file of the project is not on this computer and was not searched.";
         assert!(found.trim_end().ends_with(one), "{found}");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn what_stands_for_a_large_file_is_not_taken_for_it() {
+        for review in [false, true] {
+            let (dir, mut ws) = project();
+            if review {
+                ws.set_review();
+            }
+            let film = Pointer::new(&"4d7a".repeat(16), 3 << 20).unwrap();
+            std::fs::write(dir.join("film.svg"), film.text()).unwrap();
+            let refused = [
+                ws.read("film.svg", None, None).unwrap_err(),
+                ws.write("film.svg", "mine\n").unwrap_err(),
+                ws.edit("film.svg", "size", "mine", false).unwrap_err(),
+            ];
+            for told in refused {
+                let start = "film.svg is a large file kept apart (Git LFS, 3.0 MB)";
+                assert!(told.starts_with(start), "{told}");
+                assert!(!told.contains("4d7a"), "{told}");
+            }
+            let go = AtomicBool::new(false);
+            let found = ws.search("sha256", ".", false, &go).unwrap();
+            assert!(found.starts_with("No line"), "{found}");
+            let there = std::fs::read_to_string(dir.join("film.svg")).unwrap();
+            assert_eq!(there, film.text());
+            let open = HashMap::new();
+            let root = dir.canonicalize().unwrap();
+            let gathered =
+                crate::semantic::gather(&root, &Exclude::default(), "", &open, &go).pieces;
+            assert!(!gathered.is_empty());
+            assert!(!gathered.iter().any(|p| p.path == "film.svg"));
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 
     #[test]

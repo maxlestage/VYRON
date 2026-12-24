@@ -283,6 +283,49 @@ fn only_the_content_of_the_project_takes_the_place() {
     clean(&bench, &copy);
 }
 
+#[test]
+fn a_large_file_that_was_moved_or_copied_here_can_still_come() {
+    let bench = film_bench("large-moved-here");
+    let mut copy = bench.open("main");
+    let one = film(1);
+    let folder = copy.folder();
+    std::fs::create_dir(folder.join("films")).unwrap();
+    std::fs::copy(folder.join("film.bin"), folder.join("films/copy.bin")).unwrap();
+    std::fs::rename(folder.join("film.bin"), folder.join("films/one.bin")).unwrap();
+    for path in ["films/one.bin", "films/copy.bin"] {
+        assert_eq!(copy.large_file(Path::new(path)), Ok(pointer(&one)));
+        put(&mut copy, path, &one);
+        assert_eq!(bytes(&copy, path), one, "{path}");
+    }
+    tidy(&bench, &copy);
+    // Put back, it is as it was.
+    std::fs::remove_file(folder.join("films/copy.bin")).unwrap();
+    std::fs::rename(folder.join("films/one.bin"), folder.join("film.bin")).unwrap();
+    clean(&bench, &copy);
+
+    // One the project has nowhere is still a text of the person.
+    write(&copy, "mine.bin", &text(b"mine"));
+    let answer = copy.large_file(Path::new("mine.bin"));
+    assert_eq!(answer, Err(Fault::ChangedMeanwhile("mine.bin".into())));
+}
+
+#[test]
+fn a_large_file_that_leaves_its_place_meanwhile_is_told_as_changed() {
+    let one = content(1, 5000);
+    let bench = Bench::new("large-leaves", &[RULE, ("film.bin", &text(&one))]);
+    let mut copy = bench.open("main");
+    let place = copy.folder().join("film.bin");
+    let moved = copy.folder().join("moved.bin");
+    let mut from = Then(&one, || {
+        let _ = std::fs::rename(&place, &moved);
+    });
+    let answer = copy.put_large(Path::new("film.bin"), &mut from, &mut on);
+    assert_eq!(answer, Err(Fault::ChangedMeanwhile("film.bin".into())));
+    assert!(!place.exists());
+    assert_eq!(std::fs::read(&moved).unwrap(), text(&one));
+    tidy(&bench, &copy);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_program_that_is_large_keeps_its_rights() {

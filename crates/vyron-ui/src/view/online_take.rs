@@ -198,6 +198,11 @@ pub(super) fn taken(
             });
             ui.add_space(8.0);
         }
+        if !taken.to_download.is_empty() {
+            let text = fill(t.ob_new_version, &[&list(&taken.to_download)]);
+            notice(ui, icons::CLOUD, colors.info, &text, colors, |_| {});
+            ui.add_space(8.0);
+        }
         if !taken.submodules.is_empty() {
             let text = fill(t.ol_took_submodules, &[&list(&taken.submodules)]);
             notice(ui, icons::WARNING, colors.warning, &text, colors, |_| {});

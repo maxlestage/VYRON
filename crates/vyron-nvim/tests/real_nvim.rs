@@ -151,6 +151,47 @@ fn the_empty_buffer_of_a_file_that_is_not_there_is_left() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn a_buffer_as_it_was_read_is_left_when_its_text_is_of_no_use() {
+    if find_program("", &NeovideConfig::default()).is_none() {
+        eprintln!("no nvim: skipped");
+        return;
+    }
+    let dir = folder("unchanged");
+    let file = dir.join("large.txt");
+    std::fs::write(dir.join("one.txt"), "text\n").unwrap();
+    std::fs::write(&file, "it stands\nfor another\n").unwrap();
+    let mut nvim = start(&dir, "vim.o.swapfile = false\nvim.o.hidden = true\n", None);
+    nvim.open(&dir.join("one.txt"));
+    let shows = |text: &'static str| move |n: &Neovim| n.screen().text().contains(text);
+    wait(&mut nvim, "the first file", shows("text"));
+    for (keys, stays) in [("", false), ("ityped<Esc>", true)] {
+        nvim.input(&format!(":e large.txt<CR>{keys}"));
+        let there = if stays { "typed" } else { "for another" };
+        wait(&mut nvim, "the other file", shows(there));
+        nvim.leave_unchanged(&file);
+        let start = Instant::now();
+        loop {
+            nvim.poll();
+            if let [(left, kept)] = &nvim.take_left()[..] {
+                assert!(left.ends_with("large.txt"), "{left:?}");
+                assert_eq!(*kept, stays, "{keys}");
+                break;
+            }
+            assert!(start.elapsed() < Duration::from_secs(15), "no answer");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        if !stays {
+            let one = |n: &Neovim| n.current_file().is_some_and(|f| f.ends_with("one.txt"));
+            wait(&mut nvim, "the file before", one);
+        }
+    }
+    let there = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(there, "it stands\nfor another\n");
+    quit_without_saving(&mut nvim);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn quit_without_saving(nvim: &mut Neovim) {
     nvim.input("<Esc>:qa!<CR>");
     let start = Instant::now();

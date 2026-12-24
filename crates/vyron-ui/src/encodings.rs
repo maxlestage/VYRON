@@ -82,6 +82,10 @@ impl Workbench {
             self.say(Level::Warn, fill(t.enc_dirty, &[&name]));
             return;
         }
+        // Its page comes in place of the document.
+        if self.online_finds_pointer(&path).is_some() {
+            return;
+        }
         let limit = self.config.settings.files.large_file_mb * 1024 * 1024;
         match vyron_filesystem::read_text_as(&path, limit, encoding) {
             Ok(decoded) => {

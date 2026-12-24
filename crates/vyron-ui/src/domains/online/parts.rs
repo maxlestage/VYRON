@@ -7,9 +7,11 @@
 //! What is on the disk always counts first: the list was made by a task, a
 //! moment ago.
 
+mod large;
+
 use super::folders::Choosing;
 use super::publish::Part;
-use super::words::{Trouble, list as names_of, shown};
+use super::words::{Trouble, doing_text, list as names_of, shown};
 use super::{Accepted, Access, Address, Copy, Fault, Host, Progress, Project, held, seen};
 use crate::workbench::Workbench;
 use std::path::{Component, Path, PathBuf};
@@ -19,7 +21,8 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::paths::real;
 use vyron_filesystem::Away;
-use vyron_git::online::{Brought, OnProgress, Wanted};
+use vyron_forge::lfs::Now;
+use vyron_git::online::{Brought, OnProgress, Pointer, Wanted};
 use vyron_panel::task::{Ended, Task, Worker};
 use vyron_panel::unread::Unread;
 use vyron_settings::OpenFile;
@@ -45,6 +48,10 @@ pub(crate) struct Parts {
     shown: Option<PathBuf>,
     /// The document shown before a page was.
     before: Option<u64>,
+    /// How many large files are not here, once counted, and whether that can
+    /// have changed since.
+    pub(super) large: Option<usize>,
+    pub(super) recount: bool,
     /// The page was just opened to stay: its button takes the keyboard.
     pub(super) focus: bool,
 }
@@ -58,6 +65,9 @@ pub(crate) struct Page {
     pub preview: bool,
     /// The file came: it opens as soon as its page is shown.
     pub here: bool,
+    /// What stands for its content, when it is a large file kept apart
+    /// (Git LFS) that was not downloaded.
+    pub large: Option<Pointer>,
     /// The person asked for it, and not the session of last time: if there is
     /// no such file, they are told.
     asked: bool,
@@ -88,12 +98,28 @@ pub(crate) struct Order {
     all: bool,
     /// Asked by the window that publishes, that shows the differences then.
     compares: bool,
+    /// It is the content of a large file kept apart.
+    large: bool,
+}
+
+/// Where a download is.
+#[derive(Clone, Copy)]
+pub(crate) enum Doing {
+    /// That of files that are only online.
+    Parts(Progress),
+    /// That of a large file kept apart.
+    Large(Now),
 }
 
 impl Order {
     /// Whether this file was asked for, alone or with its folder.
     pub fn has(&self, path: &Path) -> bool {
         self.paths.iter().any(|asked| path.starts_with(asked))
+    }
+
+    /// Whether it is the content of a large file kept apart.
+    pub fn is_large(&self) -> bool {
+        self.large
     }
 
     /// The file to be compared, when it is what for.
@@ -108,9 +134,9 @@ impl Order {
 /// Files being downloaded.
 pub(super) struct Download {
     order: Order,
-    progress: Option<Progress>,
+    progress: Option<Doing>,
     turn: u64,
-    job: Task<Reply, Progress>,
+    job: Task<Reply, Doing>,
 }
 
 /// How a download ended.
@@ -145,10 +171,10 @@ fn download(
     wanted: Option<&[Wanted]>,
     host: Host,
     turn: u64,
-    w: &Worker<Progress>,
+    w: &Worker<Doing>,
 ) -> Reply {
     let on = &mut |p| {
-        w.send(p);
+        w.send(Doing::Parts(p));
         !w.stopped()
     };
     let (address, access, used) = match host.access() {
@@ -209,6 +235,11 @@ impl Parts {
         self.download.is_some()
     }
 
+    /// A large file is being downloaded: nothing else has the copy until then.
+    pub(super) fn holds_copy(&self) -> bool {
+        self.download.as_ref().is_some_and(|d| d.order.large)
+    }
+
     /// What kept a file from being compared is not said again.
     pub(super) fn forget_compared(&mut self) {
         self.trouble.take_if(|(order, _)| order.compares);
@@ -249,6 +280,7 @@ impl Parts {
         if let Some(there) = self.page_mut(&page.file.path) {
             there.preview &= page.preview;
             there.here = page.here;
+            there.large = page.large;
             there.asked |= page.asked;
             if (page.file.line, page.file.column) != (0, 0) {
                 there.file.line = page.file.line;
@@ -265,6 +297,11 @@ impl Parts {
 }
 
 impl Project {
+    /// How many large files kept apart are not here, once counted.
+    pub(crate) fn large_to_download(&self) -> usize {
+        self.parts.large.unwrap_or_default()
+    }
+
     /// Which of its files are only online, once known.
     pub(crate) fn away(&self) -> Option<&Arc<Away>> {
         self.parts.away.as_ref()
@@ -285,9 +322,26 @@ impl Project {
         }
     }
 
+    /// The download that runs, in a line: what it does, whether it was asked to
+    /// stop, and the name of the button that stops it. A large file is named:
+    /// it is not what these windows are about.
+    pub(crate) fn download_line(
+        &self,
+        t: &'static Strings,
+    ) -> Option<(String, bool, &'static str)> {
+        let (order, progress, stopping) = self.download()?;
+        let text = doing_text(progress, &self.address, t);
+        Some(if order.large {
+            let text = format!("{} · {text}", self.order_name(order));
+            (text, stopping, t.ob_stop)
+        } else {
+            (text, stopping, t.cancel)
+        })
+    }
+
     /// The download that runs: what for, where it is, and whether it was asked
     /// to stop.
-    pub(crate) fn download(&self) -> Option<(&Order, Option<Progress>, bool)> {
+    pub(crate) fn download(&self) -> Option<(&Order, Option<Doing>, bool)> {
         let download = self.parts.download.as_ref()?;
         let stopping = download.job.stopping();
         Some((&download.order, download.progress, stopping))
@@ -305,7 +359,7 @@ impl Project {
     }
 
     /// The same for this file, asked for alone or with its folder.
-    pub(crate) fn downloading(&self, path: &Path) -> Option<(Option<Progress>, bool)> {
+    pub(crate) fn downloading(&self, path: &Path) -> Option<(Option<Doing>, bool)> {
         let (order, progress, stopping) = self.download()?;
         order.has(path).then_some((progress, stopping))
     }
@@ -551,27 +605,31 @@ impl Workbench {
         let (line, column) = goto.map_or((0, 0), |(_, line, column)| (line, column));
         let preview = self.files.preview_wanted.as_deref() == Some(path);
         let file = OpenFile {
-            path: at.clone(),
             line,
             column,
-            ..OpenFile::default()
+            ..large::plain(&at)
         };
         if preview {
-            // One preview at a time, a document or a page.
-            for i in (0..self.docs.len()).rev() {
-                if self.docs[i].preview && !self.docs[i].is_dirty() {
-                    self.remove(i);
-                }
-            }
+            self.close_preview();
         }
         self.online_add_page(Page {
             file,
             preview,
             here: false,
+            large: None,
             asked: true,
         });
         self.online_show_page(&at);
         true
+    }
+
+    /// One preview at a time, a document or a page: that of a document goes.
+    fn close_preview(&mut self) {
+        for i in (0..self.docs.len()).rev() {
+            if self.docs[i].preview && !self.docs[i].is_dirty() {
+                self.remove(i);
+            }
+        }
     }
 
     /// Shows a folder of the explorer, open.
@@ -744,6 +802,36 @@ impl Workbench {
         }
     }
 
+    /// A file or a folder has another name here: its pages follow it, and what
+    /// is told of the download of a large one.
+    pub(crate) fn online_pages_follow(&mut self, from: &Path, to: &Path) {
+        let Some(p) = &mut self.online.project else {
+            return;
+        };
+        let parts = &mut p.parts;
+        let running = parts.download.as_mut().map(|d| &mut d.order);
+        let failed = parts.trouble.as_mut().map(|(order, _)| order);
+        let orders = running.into_iter().chain(failed).filter(|o| o.large);
+        let pages = parts.pages.iter_mut().map(|page| &mut page.file.path);
+        let paths = pages.chain(&mut parts.shown);
+        for path in paths.chain(orders.flat_map(|order| &mut order.paths)) {
+            if let Some(now) = vyron_filesystem::ops::moved(path, from, to) {
+                *path = now;
+            }
+        }
+    }
+
+    /// A file or a folder was put in the trash: its pages go with it.
+    pub(crate) fn online_pages_trashed(&mut self, gone: &Path) {
+        let project = self.online.project.as_ref();
+        let pages = project.into_iter().flat_map(|p| &p.parts.pages);
+        let paths = pages.map(|page| page.file.path.clone());
+        let paths: Vec<PathBuf> = paths.filter(|path| path.starts_with(gone)).collect();
+        for path in paths {
+            self.online_close_page(&path);
+        }
+    }
+
     /// The list changed: a page is that of a file still only online, or the
     /// file came, or there is no such file.
     fn online_pages_again(&mut self) {
@@ -752,12 +840,17 @@ impl Workbench {
         };
         let away = p.parts.away.clone();
         let mut gone = Vec::new();
+        let mut large = Vec::new();
         for page in &mut p.parts.pages {
             let path = page.file.path.clone();
-            page.here = path.symlink_metadata().is_ok();
-            if page.here {
+            let there = path.symlink_metadata().is_ok();
+            page.here = there && page.large.is_none();
+            if there {
+                // What is there may only stand for the file.
+                large.extend(page.large.is_some().then_some(path));
                 continue;
             }
+            page.large = None;
             // As the project writes it: a link can have other capitals.
             match away.as_ref().and_then(|away| away.named(&path)) {
                 Some(named) => {
@@ -778,6 +871,14 @@ impl Workbench {
                 self.open_path(path);
             }
         }
+        for path in large {
+            self.online_peek_again(&path);
+        }
+        self.online_page_here();
+    }
+
+    /// The page shown gives its place to its file, if it came.
+    fn online_page_here(&mut self) {
         if let Some(page) = self.online_page().filter(|page| page.here) {
             let path = page.file.path.clone();
             self.online_open_page(&path);
@@ -807,32 +908,42 @@ impl Workbench {
                 }
                 continue;
             }
-            let (line, column) = doc.buffer.caret_position();
-            let file = OpenFile {
-                path: now.clone(),
-                line,
-                column,
-                bookmarks: doc.bookmarks.lines(),
-                pinned: doc.pinned,
-                ..OpenFile::default()
-            };
-            let preview = doc.preview;
             if self.active == Some(i) && !self.neovim_running() {
-                show = Some(now);
+                show = Some(now.clone());
             }
-            self.remove(i);
-            // It is still there, as a page.
-            self.tabs.closed.retain(|tab| tab.path != path);
-            self.online_add_page(Page {
-                file,
-                preview,
-                here: false,
-                asked: false,
-            });
+            self.online_document_to_page(i, now, None);
         }
         if let Some(path) = show {
             self.online_show_page(&path);
         }
+    }
+
+    /// The page of its file, now at `path`, takes the place of a document
+    /// without changes.
+    fn online_document_to_page(&mut self, i: usize, path: PathBuf, large: Option<Pointer>) {
+        let doc = &self.docs[i];
+        let (line, column) = doc.buffer.caret_position();
+        let file = OpenFile {
+            path,
+            line,
+            column,
+            bookmarks: doc.bookmarks.lines(),
+            pinned: doc.pinned,
+            ..OpenFile::default()
+        };
+        let (preview, before) = (doc.preview, doc.path.clone());
+        self.remove(i);
+        // It is still there, as a page.
+        self.tabs
+            .closed
+            .retain(|tab| Some(&tab.path) != before.as_ref());
+        self.online_add_page(Page {
+            file,
+            preview,
+            here: false,
+            large,
+            asked: false,
+        });
     }
 
     /// Others moved files of this computer to these places, that were not
@@ -960,6 +1071,7 @@ impl Workbench {
             },
             preview: false,
             here: false,
+            large: None,
             asked: false,
         });
         true
@@ -1052,7 +1164,7 @@ impl Workbench {
         let order = Order {
             paths: vec![folder],
             all: true,
-            compares: false,
+            ..Order::default()
         };
         self.online_order(order, true);
     }
@@ -1066,8 +1178,8 @@ impl Workbench {
         };
         let order = Order {
             paths: vec![path.components().fold(folder, |at, part| at.join(part))],
-            all: false,
             compares: true,
+            ..Order::default()
         };
         self.online_order(order, false);
     }
@@ -1086,27 +1198,35 @@ impl Workbench {
         }
     }
 
-    /// Starts a download, of folders or of files.
-    fn online_order(&mut self, order: Order, folders: bool) {
+    /// The copy, when a download can start, and what it is for, relative to the
+    /// opened folder. Says what it waits for otherwise.
+    fn online_ready(&mut self, order: &Order) -> Option<(super::Shared, Vec<PathBuf>)> {
         let t = self.strings();
-        let Some(p) = &mut self.online.project else {
-            return;
-        };
+        let p = self.online.project.as_mut()?;
         if p.is_at_work() {
             self.say(Level::Info, t.oh_busy.to_owned());
-            return;
+            return None;
         }
         let inside = |path: &PathBuf| path.strip_prefix(&p.folder).ok().map(Path::to_path_buf);
-        let Some(paths) = order.paths.iter().map(inside).collect::<Option<Vec<_>>>() else {
-            return;
-        };
+        let paths = order.paths.iter().map(inside).collect::<Option<_>>()?;
         let Some(copy) = p.copy() else {
             // Tried again if it was not possible: that can be over.
             self.say(Level::Info, t.oa_not_yet.to_owned());
             self.online_hold();
-            return;
+            return None;
         };
         p.parts.trouble = None;
+        Some((copy, paths))
+    }
+
+    /// Starts a download, of folders or of files.
+    fn online_order(&mut self, order: Order, folders: bool) {
+        let Some((copy, paths)) = self.online_ready(&order) else {
+            return;
+        };
+        let Some(p) = &self.online.project else {
+            return;
+        };
         let (dir, address, root) = (p.dir.clone(), p.address.clone(), p.folder.clone());
         let wanted: Option<Vec<Wanted>> = match folders {
             _ if order.all => None,
@@ -1118,7 +1238,7 @@ impl Workbench {
         let turn = self.online_turn();
         // It ends a moment after the project is closed.
         let noted = self.online.ours.note(&dir);
-        let work = move |w: &Worker<Progress>| {
+        let work = move |w: &Worker<Doing>| {
             let _noted = noted;
             let known = (&*root, before.as_ref());
             download(&copy, known, wanted.as_deref(), host, turn, w)
@@ -1167,7 +1287,10 @@ impl Workbench {
         let order = download.order.clone();
         let dir = p.dir.clone();
         p.parts.download = None;
-        p.parts.unsure();
+        p.parts.recount = true;
+        if !order.large {
+            p.parts.unsure();
+        }
         // A look that began before knows less.
         p.looking = None;
         p.stale = true;
@@ -1232,6 +1355,7 @@ impl Workbench {
             }
         }
         if reply.done.is_ok()
+            && !order.large
             && let Some(p) = &mut self.online.project
         {
             // What it was opened for is done.
@@ -1242,6 +1366,9 @@ impl Workbench {
         }
         if reply.away.is_some() {
             self.online_listed(reply.away);
+        }
+        if order.large && reply.done.is_ok() {
+            self.online_large_came(&order);
         }
         self.online_shelf_again(&dir);
         if order.compares && reply.done.is_ok() {
