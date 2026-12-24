@@ -670,7 +670,12 @@ fn the_selection_grows_and_shrinks_by_steps_of_code() {
     let selected = |h: &Harness<'static, Workbench>| {
         h.state().active_document().unwrap().buffer.selected_text()
     };
-    let grow = Modifiers::ALT | Modifiers::SHIFT;
+    // macOS keeps Option and Shift for the words.
+    let grow = if cfg!(target_os = "macos") {
+        Modifiers::COMMAND | Modifiers::CTRL | Modifiers::SHIFT
+    } else {
+        Modifiers::ALT | Modifiers::SHIFT
+    };
     for expected in ["Petit", "Nora Petit", "\"Nora Petit\"", "\"Nora Petit\", 2"] {
         h.key_press_modifiers(grow, Key::ArrowRight);
         h.run();

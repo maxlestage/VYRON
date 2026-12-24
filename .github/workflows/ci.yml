@@ -450,7 +450,7 @@ jobs:
       # already kept. A test that hangs does not hold the machine for hours.
       - name: The tests pass on macOS
         if: matrix.name == 'macos'
-        timeout-minutes: 45
+        timeout-minutes: 60
         shell: bash
         env:
           # Nobody debugs there: less to build, to link and to keep.

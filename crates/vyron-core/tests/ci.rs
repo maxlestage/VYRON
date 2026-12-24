@@ -604,42 +604,39 @@ fn a_check_nobody_waits_for_is_seen() {
 #[test]
 fn the_crates_that_wait_exist() {
     /// Their tests run on Windows and macOS: they never wait again.
-    const THERE: [&str; 24] = [
+    const THERE: [&str; 32] = [
         "vyron-acp",
         "vyron-agent",
         "vyron-ai",
         "vyron-core",
         "vyron-dap",
+        "vyron-database-studio",
+        "vyron-db",
         "vyron-deps",
         "vyron-editor",
+        "vyron-editor-view",
         "vyron-extension-sdk",
         "vyron-extensions",
         "vyron-filesystem",
         "vyron-forge",
+        "vyron-game-studio",
         "vyron-git",
         "vyron-highlight",
         "vyron-lsp",
         "vyron-markdown",
+        "vyron-model-studio",
         "vyron-net",
         "vyron-nvim",
         "vyron-nvim-view",
         "vyron-panel",
+        "vyron-panels",
         "vyron-security",
+        "vyron-security-toolkit",
         "vyron-settings",
         "vyron-terminal",
+        "vyron-tools",
         "vyron-understand",
         "vyron-update",
-    ];
-    /// Nor do these on Windows.
-    const ON_WINDOWS: [&str; 8] = [
-        "vyron-database-studio",
-        "vyron-db",
-        "vyron-editor-view",
-        "vyron-game-studio",
-        "vyron-model-studio",
-        "vyron-panels",
-        "vyron-security-toolkit",
-        "vyron-tools",
     ];
     let text = std::fs::read_to_string(root().join(LIST)).unwrap();
     let list: toml::Table = text.parse().unwrap();
@@ -661,9 +658,7 @@ fn the_crates_that_wait_exist() {
             // `cargo` says nothing of a name it does not know.
             let here = root().join("crates").join(name).join("Cargo.toml");
             assert!(here.is_file(), "{system}: {name} is no crate");
-            let passed =
-                THERE.contains(&name) || (system == "windows" && ON_WINDOWS.contains(&name));
-            assert!(!passed, "{system}: {name} passed there");
+            assert!(!THERE.contains(&name), "{system}: {name} passed there");
         }
     }
 }
