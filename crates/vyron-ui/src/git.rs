@@ -19,7 +19,7 @@ use vyron_core::{CommandId, Strings};
 pub use vyron_editor_view::git::{Base, DocGit};
 use vyron_filesystem::project::Job;
 use vyron_git::sequence::Operation;
-use vyron_git::{Change, DiffLine, GitError, HunkKind, Repo, Status};
+use vyron_git::{Change, GitError, HunkKind, Repo, Status};
 pub use vyron_panel::ago;
 pub(crate) use vyron_panel::diff_view::{Stamp, numbered as diff_rows, split_lines};
 pub use vyron_panels::git::*;
@@ -29,6 +29,24 @@ impl Workbench {
     pub(crate) fn git_refresh(&mut self) {
         self.git.state.stale = true;
         self.online_look();
+    }
+
+    /// Texts of the last commit came with a download: those that could not be
+    /// read are read again.
+    pub(crate) fn git_texts_again(&mut self) {
+        let state = &mut self.git.state;
+        if state
+            .diff_head
+            .take_if(|(_, _, text)| text.is_none())
+            .is_some()
+        {
+            state.diff_shown = None;
+        }
+        for doc in &mut self.docs {
+            if matches!(doc.git.base, Base::Unknown) {
+                doc.git.commit = None;
+            }
+        }
     }
 
     /// Starts reading the state of the repository, if it is time.
@@ -394,6 +412,19 @@ impl Workbench {
             }
             None => usual.to_owned(),
         }
+    }
+
+    /// Why Git is not asked for the last commit of the folder open, when it
+    /// is because nobody trusted it: a file is not new for all that.
+    fn git_held(&self) -> Option<String> {
+        if self.git.state.repo.is_some() {
+            return None;
+        }
+        let t = self.strings();
+        if self.is_restricted() {
+            return Some(t.diff_untrusted.to_owned());
+        }
+        (self.git.state.held.is_some()).then(|| self.git_no_repo(t.git_not_repo))
     }
 
     /// Checks out a branch of the list.
@@ -1181,35 +1212,43 @@ pub fn diff_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings,
     };
     let commit = wb.git.state.status.as_ref().and_then(|s| s.commit.clone());
     let key = (path.clone(), commit.clone(), Stamp::of(wb, &path));
+    let held = wb.git_held();
     // Found again only when the text or the commit changed.
     let shown = match wb.git.state.diff_shown.clone() {
-        Some(shown) if shown.key == key => shown,
+        Some(shown) if shown.key == key && shown.held == held => shown,
         _ => {
-            let shown = Arc::new(find_differences(wb, key));
+            let shown = Arc::new(find_differences(wb, key, held));
             wb.git.state.diff_shown = Some(shown.clone());
             shown
         }
     };
-    let DiffShown {
-        old_lines,
-        new_lines,
-        lines,
-        changed,
-        added,
-        removed,
-        ..
-    } = &*shown;
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    show_differences(
-        wb, ctx, t, colors, &path, &name, old_lines, new_lines, lines, *changed, *added, *removed,
-    );
+    show_differences(wb, ctx, t, colors, &path, &name, &shown);
 }
 
 /// Finds the differences of a file with its last commit.
-fn find_differences(wb: &mut Workbench, key: (PathBuf, Option<String>, Stamp)) -> DiffShown {
+fn find_differences(
+    wb: &mut Workbench,
+    key: (PathBuf, Option<String>, Stamp),
+    held: Option<String>,
+) -> DiffShown {
+    let nothing = |key, only_online, held| DiffShown {
+        key,
+        old_lines: Vec::new(),
+        new_lines: Vec::new(),
+        lines: Vec::new(),
+        changed: false,
+        only_online,
+        held,
+        added: 0,
+        removed: 0,
+    };
+    if held.is_some() {
+        return nothing(key, false, held);
+    }
     let (path, commit, _) = &key;
     let (path, commit) = (path.clone(), commit.clone());
     // The text now: the open document if there is one, else the file.
@@ -1225,22 +1264,19 @@ fn find_differences(wb: &mut Workbench, key: (PathBuf, Option<String>, Stamp)) -
         .as_ref()
         .is_some_and(|(p, c, _)| *p == path && *c == commit);
     if !fresh {
-        let text = wb
-            .git
-            .state
-            .repo
-            .as_ref()
-            .and_then(|r| r.head_text(&path))
-            .unwrap_or_default();
+        let repo = wb.git.state.repo.as_ref();
+        let text = match repo.and_then(|r| r.head_text(&path)) {
+            // Taken for a new file, all of it would be shown as added.
+            None if repo.is_some_and(|r| r.lacks_head_text(&path)) => None,
+            text => Some(text.unwrap_or_default()),
+        };
         wb.git.state.diff_head = Some((path.clone(), commit, text));
     }
-    let old = wb
-        .git
-        .state
-        .diff_head
-        .as_ref()
-        .map(|(_, _, t)| t.clone())
-        .unwrap_or_default();
+    let old = wb.git.state.diff_head.as_ref();
+    let old = old.map_or(Some(String::new()), |(_, _, t)| t.clone());
+    let Some(old) = old else {
+        return nothing(key, true, None);
+    };
     let old_lines = split_lines(&old);
     let new_lines = split_lines(&now);
     let old_lines = if old.is_empty() {
@@ -1258,13 +1294,14 @@ fn find_differences(wb: &mut Workbench, key: (PathBuf, Option<String>, Stamp)) -
         new_lines,
         lines,
         changed: !hunks.is_empty(),
+        only_online: false,
+        held: None,
         added,
         removed,
     }
 }
 
 /// Draws the window of the differences of a file.
-#[allow(clippy::too_many_arguments)]
 fn show_differences(
     wb: &mut Workbench,
     ctx: &egui::Context,
@@ -1272,13 +1309,19 @@ fn show_differences(
     colors: &Palette,
     path: &Path,
     name: &str,
-    old_lines: &[String],
-    new_lines: &[String],
-    lines: &[DiffLine],
-    changed: bool,
-    added: usize,
-    removed: usize,
+    shown: &DiffShown,
 ) {
+    let DiffShown {
+        old_lines,
+        new_lines,
+        lines,
+        changed,
+        only_online,
+        held,
+        added,
+        removed,
+        ..
+    } = shown;
     let mut open = true;
     let mut edit = false;
     let screen = ctx.content_rect();
@@ -1318,21 +1361,24 @@ fn show_differences(
                     });
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(format!("+{added}"))
-                                .color(colors.success)
-                                .strong(),
-                        );
-                        ui.label(
-                            RichText::new(format!("−{removed}"))
-                                .color(colors.error)
-                                .strong(),
-                        );
-                        ui.label(
-                            RichText::new(t.diff_help)
-                                .size(12.0)
-                                .color(colors.text_muted),
-                        );
+                        // Nothing was compared: there is nothing to count.
+                        if held.is_none() && !only_online {
+                            ui.label(
+                                RichText::new(format!("+{added}"))
+                                    .color(colors.success)
+                                    .strong(),
+                            );
+                            ui.label(
+                                RichText::new(format!("−{removed}"))
+                                    .color(colors.error)
+                                    .strong(),
+                            );
+                            ui.label(
+                                RichText::new(t.diff_help)
+                                    .size(12.0)
+                                    .color(colors.text_muted),
+                            );
+                        }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if ui.button(t.diff_open_file).clicked() {
                                 edit = true;
@@ -1340,6 +1386,16 @@ fn show_differences(
                         });
                     });
                     ui.separator();
+                    if let Some(why) = held {
+                        ui.add_space(12.0);
+                        ui.label(why);
+                        return;
+                    }
+                    if *only_online {
+                        ui.add_space(12.0);
+                        crate::view::to_compare(wb, ui, path, t, colors);
+                        return;
+                    }
                     if !changed {
                         ui.add_space(20.0);
                         ui.vertical_centered(|ui| {

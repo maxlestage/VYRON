@@ -363,10 +363,7 @@ pub(super) fn long_until(
     on: OnProgress,
     stop: Option<&str>,
 ) -> Result<Option<Said>, Fault> {
-    let mut now = Progress {
-        step,
-        percent: None,
-    };
+    let mut now = Progress::of(step);
     // Asked first: one that is stopped at once downloads nothing.
     if !on(now) {
         return Err(Fault::Cancelled);
@@ -550,7 +547,32 @@ fn progress(line: &[u8], now: &mut Progress) {
         .and_then(|l| l.rsplit(' ').next())
         .and_then(|n| n.parse::<u8>().ok())
         .filter(|n| *n <= 100);
-    *now = Progress { step, percent };
+    // The end of `Resolving deltas` tells no size: what came still came.
+    let received = received(line).or(now.received.filter(|_| now.step == step));
+    *now = Progress {
+        step,
+        percent,
+        received: received.filter(|_| step == Step::Receiving),
+    };
+}
+
+/// Reads the size in `Receiving objects:  45% (9/20), 1.20 MiB | 3 MiB/s`.
+fn received(line: &str) -> Option<u64> {
+    let size = line.split_once("), ")?.1;
+    let size = size.split([',', '|']).next()?.trim();
+    let (number, unit) = size.split_once(' ')?;
+    let unit: u64 = match unit {
+        "bytes" | "byte" => 1,
+        "KiB" => 1 << 10,
+        "MiB" => 1 << 20,
+        "GiB" => 1 << 30,
+        _ => return None,
+    };
+    // Git writes two digits after the dot, whatever the language.
+    let (whole, part) = number.split_once('.').unwrap_or((number, "0"));
+    let digits = u32::try_from(part.len()).ok().filter(|n| *n <= 3)?;
+    let whole = whole.parse::<u64>().ok()?.checked_mul(unit)?;
+    Some(whole + part.parse::<u64>().ok()? * unit / 10u64.pow(digits))
 }
 
 /// What a failed command says, once read. `address`: the project it was
@@ -702,6 +724,23 @@ pub fn branches(address: &Address, access: &Access, on: OnProgress) -> Result<Re
         },
         answer => answer,
     }
+}
+
+/// Whether a host says it can send a project in parts. Nothing is written,
+/// and nothing of the project comes.
+pub fn sends_parts(address: &Address, access: &Access, on: OnProgress) -> Result<bool, Fault> {
+    ready()?;
+    let mut c = armed(nowhere(), address, access)?;
+    // What a host can do is only in what Git writes down of the exchange.
+    c.env("GIT_TRACE_PACKET", "1")
+        .args(["ls-remote", "--", address.url(), "HEAD"]);
+    let said = long(c, access, Step::Asking, on)?;
+    let (heard, own): (Vec<&str>, Vec<&str>) = said.err.lines().partition(|l| is_packet(l));
+    if !said.ok {
+        return Err(fault(&own.join("\n"), address));
+    }
+    // A branch of that name is written `refs/heads/filter`.
+    Ok((heard.iter()).any(|line| line.split_whitespace().any(|word| word == "filter")))
 }
 
 /// The branches at an address, as it is.
@@ -1036,10 +1075,7 @@ mod tests {
 
     #[test]
     fn reads_where_git_is() {
-        let mut now = Progress {
-            step: Step::Asking,
-            percent: None,
-        };
+        let mut now = Progress::of(Step::Asking);
         let mut lines = Lines::default();
         lines.add(b"remote: Counting objects:  12% (1/8)   \r", &mut now);
         assert_eq!((now.step, now.percent), (Step::Asking, Some(12)));
@@ -1048,8 +1084,12 @@ mod tests {
             &mut now,
         );
         assert_eq!((now.step, now.percent), (Step::Receiving, Some(45)));
+        assert_eq!(now.received, Some((1 << 20) + (1 << 20) / 5));
+        lines.add(b"Resolving deltas:  10% (1/10)\r", &mut now);
+        assert_eq!(now.received, Some((1 << 20) + (1 << 20) / 5), "it came");
         lines.add(b"Updating files: 100% (20/20), done.\nfatal: no", &mut now);
         assert_eq!((now.step, now.percent), (Step::Writing, Some(100)));
+        assert_eq!(now.received, None);
         assert_eq!(
             lines.end(),
             "Updating files: 100% (20/20), done.\nfatal: no"
@@ -1059,6 +1099,28 @@ mod tests {
         assert_eq!((now.step, now.percent), (Step::Sending, Some(50)));
         progress(b"remote: Resolving deltas:  10% (1/10)", &mut now);
         assert_eq!((now.step, now.percent), (Step::Sending, Some(50)));
+        assert_eq!(now.received, None, "it leaves");
+    }
+
+    #[test]
+    fn reads_how_much_came() {
+        for (line, bytes) in [
+            (
+                "Receiving objects: 100% (3/3), 512 bytes | 512.00 KiB/s, done.",
+                Some(512),
+            ),
+            ("Receiving objects:   1% (3/300), 2.50 KiB", Some(2560)),
+            (
+                "Receiving objects:  45% (9/20), 1.02 GiB | 3 MiB/s",
+                Some((1 << 30) + (2 << 30) / 100),
+            ),
+            ("Receiving objects:  45% (9/20)", None),
+            ("Receiving objects:  45% (9/20), done.", None),
+            ("Receiving objects:  45% (9/20), a lot", None),
+            ("Receiving objects:  45% (9/20), 1.x MiB", None),
+        ] {
+            assert_eq!(received(line), bytes, "{line}");
+        }
     }
 
     #[test]

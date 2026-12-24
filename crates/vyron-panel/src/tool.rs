@@ -3,6 +3,7 @@
 
 use crate::host::Host;
 use crate::look::Palette;
+use crate::unread::Unread;
 use vyron_core::Strings;
 
 /// A tool with a window of its own: it opens, takes what its work done
@@ -15,6 +16,11 @@ pub trait Tool: Default {
     fn show(&mut self, host: &mut dyn Host);
     /// Takes what its work done elsewhere found.
     fn poll(&mut self, _host: &mut dyn Host) {}
+    /// What its last reading of the project left out, for a tool that reads
+    /// it: its window says so. None for a tool that reads nothing of it.
+    fn unread(&self) -> Option<&Unread> {
+        None
+    }
     /// Draws its window; `true` when the person closed it.
     fn window(
         &mut self,

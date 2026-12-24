@@ -10,6 +10,7 @@ use egui::{Align2, Frame, Margin, RichText, ScrollArea, TextEdit, vec2};
 use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_panel::unread::Unread;
 use vyron_understand::tours::{self, Found, Tour};
 
 /// A step being written: where, and what to say.
@@ -188,6 +189,14 @@ impl Workbench {
 
     fn tour_write(&mut self, i: usize, tour: Tour) {
         let state = &mut self.project.tours;
+        let (Some(root), Some(found)) = (&state.root, state.tours.get(i)) else {
+            return;
+        };
+        let file = root.join(&found.path);
+        if self.online_keeps_from_writing(&file) {
+            return;
+        }
+        let state = &mut self.project.tours;
         let (Some(root), Some(found)) = (&state.root, state.tours.get_mut(i)) else {
             return;
         };
@@ -209,6 +218,9 @@ impl Workbench {
             return;
         }
         let path = tours::new_path(&root, &title);
+        if self.online_keeps_from_writing(&root.join(&path)) {
+            return;
+        }
         let tour = Tour {
             title,
             ..Tour::default()
@@ -324,6 +336,8 @@ fn list(
     } else {
         fill(t.ct_summary, &[&wb.project.tours.tours.len()])
     };
+    // Tours can be among what is online only.
+    wb.say_unread(ctx, &Unread::NotRead);
     let state = &mut wb.project.tours;
     let header = modal::show(
         ctx,

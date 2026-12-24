@@ -67,6 +67,11 @@ pub(crate) struct DiskState {
 }
 
 impl DiskState {
+    /// The person was told that the file of this document is gone, and why.
+    pub(crate) fn known_gone(&mut self, id: u64) {
+        self.gone.insert(id);
+    }
+
     /// The file of a document, as it was when its text was read or saved;
     /// none if it changed since, or is not known.
     pub(crate) fn known(&self, id: u64) -> Option<Stamp> {

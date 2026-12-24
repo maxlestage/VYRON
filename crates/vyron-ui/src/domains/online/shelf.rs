@@ -10,7 +10,7 @@
 use super::accounts::Screen;
 use super::take::sides;
 use super::visits::{AtRest, neovim_is_saved};
-use super::words::Trouble;
+use super::words::{Trouble, list};
 use super::{Accepted, OTHERS, Shared, Used, Way, kept_by, real, seen};
 use crate::workbench::Workbench;
 use std::collections::{HashMap, HashSet};
@@ -96,6 +96,11 @@ impl Row {
     pub fn kind(&self) -> Kind {
         let known = self.known.as_ref();
         known.map_or(Kind::Other, |known| known.address.kind())
+    }
+
+    /// Whether only some of its files are on this computer.
+    pub fn is_light(&self) -> bool {
+        self.known.as_ref().is_ok_and(|known| known.light)
     }
 
     /// To be looked at again. What was found is not shown meanwhile: it could
@@ -206,7 +211,8 @@ enum Done {
     Removed(Removed),
     /// It already had the latest version.
     Latest,
-    Updated,
+    /// With the files others moved to where nothing was downloaded.
+    Updated(Vec<PathBuf>),
     /// Some of it is for the person to settle: the project is opened on it.
     ToSettle,
     Brought(History),
@@ -331,14 +337,14 @@ fn measure(it: &ToSee, w: &Worker<(PathBuf, Seen)>) -> Size {
 }
 
 /// The place on the host, and how to sign in there, for a task.
-struct Host {
+pub(super) struct Host {
     address: Address,
     way: Way,
     keys: Keys,
 }
 
 impl Host {
-    fn access(self) -> Result<(Address, Access, Used), Trouble> {
+    pub(super) fn access(self) -> Result<(Address, Access, Used), Trouble> {
         let (access, used) = self.way.access(&self.address, &self.keys)?;
         Ok((self.address, access, used))
     }
@@ -381,7 +387,7 @@ fn update(
             Look::New(_) | Look::Gone => return Err(Trouble::Decide),
         };
         match copy.take(incoming, sides, on) {
-            Ok(taken) if taken.clashes.is_empty() => Ok(Done::Updated),
+            Ok(taken) if taken.clashes.is_empty() => Ok(Done::Updated(taken.now_away)),
             Ok(_) => Ok(Done::ToSettle),
             Err(_) if copy.halfway().is_some() => Ok(Done::ToSettle),
             Err(fault) => Err(fault.into()),
@@ -758,7 +764,7 @@ impl Workbench {
     }
 
     /// How to sign in to the host of a project, without asking.
-    fn online_host_of(&self, address: &Address) -> Host {
+    pub(super) fn online_host_of(&self, address: &Address) -> Host {
         Host {
             address: address.clone(),
             way: self.online.usual_way(address.account(), &self.state),
@@ -797,6 +803,11 @@ impl Workbench {
             return;
         };
         let address = known.address.clone();
+        self.online_give_token(&address);
+    }
+
+    /// Asks for a token for the host of a project.
+    pub(super) fn online_give_token(&mut self, address: &Address) {
         if self.online.opening.working() {
             // It says what it does.
             self.online.opening.open = true;
@@ -806,7 +817,7 @@ impl Workbench {
         self.online.accounts.show(Screen::Address);
         let known = self.online.known_token(address.account(), &self.state);
         let mut sign_in = std::mem::take(&mut self.online.opening.sign_in);
-        sign_in.follow(&address, &self.online, &self.state);
+        sign_in.follow(address, &self.online, &self.state);
         sign_in.token = !address.is_ssh();
         // The one VYRON has did not do.
         sign_in.other = known.is_some();
@@ -948,7 +959,7 @@ impl Workbench {
             return;
         }
         let (dir, address) = (p.dir.clone(), p.address.clone());
-        if p.publishing.is_busy() {
+        if p.publishing.is_busy() || p.parts.is_downloading() {
             self.online_shelf_refuse(&dir, Trouble::Busy);
             return;
         }
@@ -1022,6 +1033,11 @@ impl Workbench {
     pub(crate) fn online_needs_files(&mut self) -> bool {
         let light = self.online.project.as_ref().is_some_and(|p| p.light);
         if light {
+            // What to do about it is there.
+            self.online_folders();
+            if let Some(p) = &mut self.online.project {
+                p.choosing_mut().needs_all = true;
+            }
             let t = self.strings();
             self.say(Level::Warn, t.oa_needs_all.to_owned());
         }
@@ -1203,8 +1219,12 @@ impl Workbench {
                 self.online_shelf_tell(text);
             }
             Ok(Done::Latest) => self.online_shelf_tell(t.ol_latest.to_owned()),
-            Ok(Done::Updated) => {
-                self.online_shelf_tell(fill(t.oh_updated, &[&acting.name]));
+            Ok(Done::Updated(now_away)) => {
+                let mut text = fill(t.oh_updated, &[&acting.name]);
+                if !now_away.is_empty() {
+                    text = format!("{text} {}", fill(t.oa_now_away, &[&list(&now_away)]));
+                }
+                self.online_shelf_tell(text);
             }
             Ok(Done::ToSettle) => {
                 // Opening it leaves the folder open: only for who waits here.

@@ -1,6 +1,7 @@
 //! What the online projects say to the person: a sentence for each thing
 //! that can go wrong, and what to do then.
 
+use crate::view::human_size;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use vyron_core::Strings;
@@ -395,8 +396,18 @@ pub fn progress_text(progress: Option<Progress>, address: &Address, t: &'static 
         Step::Joining => t.ol_joining.to_owned(),
         Step::Sending => t.ol_sending.to_owned(),
     };
-    match progress.and_then(|p| p.percent) {
-        Some(percent) => format!("{text} {percent} %"),
+    let part = progress.and_then(|p| p.percent);
+    let part = part.map(|percent| format!("{percent} %"));
+    // What came tells more than how many files did: one can be very large.
+    if let Some(bytes) = progress.and_then(|p| p.received) {
+        let text = fill(t.oa_downloading, &[&human_size(bytes)]);
+        return match part {
+            Some(part) => format!("{text} · {part}"),
+            None => text,
+        };
+    }
+    match part {
+        Some(part) => format!("{text} {part}"),
         None => text,
     }
 }

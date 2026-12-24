@@ -10,6 +10,7 @@ use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal;
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_panel::unread::Unread;
 use vyron_understand::hotspots::{FileHeat, Hotspots};
 
 /// The Hotspots window.
@@ -23,6 +24,8 @@ pub struct HotspotsState {
     /// What was found.
     pub data: Option<Hotspots>,
     job: Option<Task<Hotspots>>,
+    /// What the last reading of the project left out.
+    unread: Unread,
 }
 
 impl Default for HotspotsState {
@@ -33,6 +36,7 @@ impl Default for HotspotsState {
             days: 90,
             data: None,
             job: None,
+            unread: Unread::default(),
         }
     }
 }
@@ -52,6 +56,7 @@ impl HotspotsState {
             return;
         };
         let exclude = host.exclude();
+        self.unread = host.unread();
         let days = self.days;
         self.job = Some(Task::spawn("vyron-hotspots", &host.repaint(), move |w| {
             vyron_understand::hotspots::scan(&root, &exclude, days, w.stop_flag())
@@ -62,6 +67,10 @@ impl HotspotsState {
 impl Tool for HotspotsState {
     fn is_open(&self) -> bool {
         self.open
+    }
+
+    fn unread(&self) -> Option<&Unread> {
+        Some(&self.unread)
     }
 
     /// Opens Hotspots and reads the project.

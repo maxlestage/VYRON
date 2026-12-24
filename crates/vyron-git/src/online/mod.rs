@@ -24,11 +24,12 @@ pub mod parts;
 pub mod publish;
 pub mod take;
 
-pub use access::{Access, Remote, Secret, branches};
+pub use access::{Access, Remote, Secret, branches, sends_parts};
 pub use address::{Address, BadAddress, Kind};
 pub use copy::{Changed, Copy, Known, Mode, OnDisk, Special};
 pub use history::History;
 pub use leave::{Agreed, Apart, Removed, Unpublished, Visit};
+pub use parts::FolderSize;
 pub use publish::{Confirmed, Past, Published, Review, Sent, Target};
 pub use take::{
     Arrived, Back, Brought, Clash, ClashKind, Halfway, How, Incoming, Kept, Look, Side, Sides,
@@ -60,6 +61,20 @@ pub struct Progress {
     pub step: Step,
     /// How much of this step is done, out of 100, when Git tells.
     pub percent: Option<u8>,
+    /// How many bytes came since the call began, while files come and Git
+    /// tells.
+    pub received: Option<u64>,
+}
+
+impl Progress {
+    /// The start of a step, of which nothing is known yet.
+    pub fn of(step: Step) -> Progress {
+        Progress {
+            step,
+            percent: None,
+            received: None,
+        }
+    }
 }
 
 /// Told where a call is; it answers whether to go on.

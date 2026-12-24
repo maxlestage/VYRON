@@ -14,6 +14,7 @@ use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal;
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_panel::unread::Unread;
 use vyron_understand::last_check::LastCheck;
 
 /// Which dependencies are listed.
@@ -77,6 +78,8 @@ pub struct GuardianState {
     pub filter: Filter,
     /// Where the check asks (others in the tests).
     pub sources: Option<Sources>,
+    /// What the last reading of the project left out.
+    unread: Unread,
 }
 
 impl GuardianState {
@@ -110,6 +113,7 @@ impl GuardianState {
             // A check still going is about the other project.
             self.checking = None;
         }
+        self.unread = host.unread();
         self.deps = root.as_deref().map(vyron_deps::scan).unwrap_or_default();
         self.root = root;
         // What the last check found is still true. It is read against the
@@ -178,6 +182,12 @@ impl GuardianState {
             &stamp,
             env!("CARGO_PKG_VERSION"),
         );
+        // Who reads the bill later does not see this window.
+        let left_out = g.unread.text(t);
+        let text = match &left_out {
+            Some(_) => in_part(text),
+            None => text,
+        };
         let components = serde_json::from_str::<serde_json::Value>(&text)
             .ok()
             .map(|b| {
@@ -186,6 +196,9 @@ impl GuardianState {
             })
             .unwrap_or_default();
         let file = "sbom.cdx.json";
+        if host.keeps_from_writing(&root.join(file)) {
+            return;
+        }
         match std::fs::write(root.join(file), text) {
             Ok(()) => {
                 let (level, message) = if findings.is_some() {
@@ -203,6 +216,10 @@ impl GuardianState {
                         vyron_core::log::Level::Info,
                         fill(t.dg_sbom_unchecked, &[&file, &components.0]),
                     )
+                };
+                let (level, message) = match left_out {
+                    Some(why) => (vyron_core::log::Level::Warn, format!("{message} {why}")),
+                    None => (level, message),
                 };
                 host.say(level, message);
                 host.refresh_explorer();
@@ -240,6 +257,10 @@ impl Tool for GuardianState {
         self.open
     }
 
+    fn unread(&self) -> Option<&Unread> {
+        Some(&self.unread)
+    }
+
     fn show(&mut self, host: &mut dyn Host) {
         self.show_dependencies(host);
     }
@@ -257,6 +278,16 @@ impl Tool for GuardianState {
     ) -> bool {
         window(self, host, ctx, t, colors)
     }
+}
+
+/// A bill of materials that says it does not name everything: some files of
+/// the project were not there to be read.
+fn in_part(text: String) -> String {
+    let Ok(mut bill) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return text;
+    };
+    bill["compositions"] = serde_json::json!([{ "aggregate": "incomplete" }]);
+    serde_json::to_string_pretty(&bill).unwrap_or(text)
 }
 
 /// A small coloured label.
@@ -348,6 +379,7 @@ fn window(
                             }
                         });
                     });
+                    vyron_panel::modal::not_read_line(ui, colors);
                     ui.add_space(6.0);
                     if g.root.is_none() {
                         ui.label(RichText::new(t.dg_no_project).color(colors.text_muted));

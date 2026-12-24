@@ -3,8 +3,10 @@
 //! A folder is read when it is opened, not before: opening a project with
 //! millions of files costs as much as opening a small one.
 
+use crate::away::Away;
 use crate::exclude::Exclude;
 use std::collections::{HashMap, HashSet};
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 /// A file or a folder.
@@ -16,6 +18,8 @@ pub struct Entry {
     pub path: PathBuf,
     /// Whether it is a folder.
     pub is_dir: bool,
+    /// Whether it is only online: in the project, not on this computer.
+    pub away: bool,
     /// The files nested under this one (see [`crate::nesting`]).
     pub children: Vec<Entry>,
 }
@@ -38,16 +42,39 @@ pub fn read_dir_sorted(dir: &Path, exclude: &Exclude) -> std::io::Result<Vec<Ent
                 name,
                 path,
                 is_dir,
+                away: false,
                 children: Vec::new(),
             })
         })
         .collect();
-    entries.sort_by(|a, b| {
-        b.is_dir
-            .cmp(&a.is_dir)
-            .then_with(|| natural_key(&a.name).cmp(&natural_key(&b.name)))
-    });
+    sort(&mut entries);
     Ok(entries)
+}
+
+/// [`read_dir_sorted`], with what the folder holds that is only online. What
+/// is on the disk comes first: of one name, only that is shown. A folder that
+/// is only online is not an error.
+pub fn read_dir_with(dir: &Path, exclude: &Exclude, away: &Away) -> std::io::Result<Vec<Entry>> {
+    let mut online = away.children(dir);
+    online.retain(|e| !exclude.matches(&e.name));
+    let mut entries = match read_dir_sorted(dir, exclude) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == ErrorKind::NotFound && away.count_under(dir) > 0 => Vec::new(),
+        Err(e) => return Err(e),
+    };
+    if online.is_empty() {
+        return Ok(entries);
+    }
+    let key = |e: &Entry| e.path.file_name().map(|name| away.name_key(name));
+    let here: HashSet<_> = entries.iter().map(key).collect();
+    entries.extend(online.into_iter().filter(|e| !here.contains(&key(e))));
+    sort(&mut entries);
+    Ok(entries)
+}
+
+/// Folders first, then files, by name.
+fn sort(entries: &mut [Entry]) {
+    entries.sort_by_cached_key(|e| (!e.is_dir, natural_key(&e.name)));
 }
 
 /// Sorts names as people do: `file2` before `file10`, case aside.
@@ -123,6 +150,14 @@ impl FileTree {
     /// What a folder holds, as far as it is known.
     pub fn folder(&self, dir: &Path) -> Option<&Folder> {
         self.folders.get(dir)
+    }
+
+    /// What was read of a file or a folder, by its path.
+    pub fn entry(&self, path: &Path) -> Option<&Entry> {
+        let Some(Folder::Loaded(entries)) = self.folders.get(path.parent()?) else {
+            return None;
+        };
+        entries.iter().find(|e| e.path == path)
     }
 
     /// Whether a folder is open.
@@ -322,6 +357,7 @@ mod tests {
             name: path.file_name().unwrap().to_string_lossy().into_owned(),
             path: path.to_path_buf(),
             is_dir: true,
+            away: false,
             children: Vec::new(),
         }
     }
@@ -350,6 +386,7 @@ mod tests {
             name: "App.java".into(),
             path: java.join("App.java"),
             is_dir: false,
+            away: false,
             children: Vec::new(),
         };
         tree.set_folder(java.clone(), Ok(vec![file]));
@@ -388,6 +425,38 @@ mod tests {
             ["Docs", "src", "Cargo.toml", "file2.rs", "file10.rs"]
         );
         assert!(entries[0].is_dir && !entries[2].is_dir);
+    }
+
+    #[test]
+    fn what_is_only_online_is_among_the_rest() {
+        let dir = std::env::temp_dir().join(format!("vyron-tree-away-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("file10.rs"), "").unwrap();
+        std::fs::write(dir.join("here.md"), "").unwrap();
+        let files = ["src/a.rs", "docs/a.md", "file2.rs", "here.md", "gone.log"];
+        let files = files.map(PathBuf::from);
+        let away = Away::new(&dir, &files, false, |s| s.into());
+        let read = |at: &Path| {
+            let read = read_dir_with(at, &Exclude::new(&["*.log"]), &away);
+            let shown = read.map(|e| e.into_iter().map(|e| (e.name, e.is_dir, e.away)));
+            shown.map(Iterator::collect::<Vec<_>>)
+        };
+        let row = |name: &str, is_dir, away| (name.to_owned(), is_dir, away);
+        let rows = [
+            row("docs", true, true),
+            row("src", true, false),
+            row("file2.rs", false, true),
+            row("file10.rs", false, false),
+            // Something is there: it is shown as it is.
+            row("here.md", false, false),
+        ];
+        assert_eq!(read(&dir).unwrap(), rows);
+        assert_eq!(read(&dir.join("src")).unwrap(), [row("a.rs", false, true)]);
+        // A folder that is only online is read as the others.
+        assert_eq!(read(&dir.join("docs")).unwrap(), [row("a.md", false, true)]);
+        assert!(read(&dir.join("nowhere")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

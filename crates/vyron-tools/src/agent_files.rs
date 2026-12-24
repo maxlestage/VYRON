@@ -319,7 +319,7 @@ impl AgentFilesState {
             host.say(Level::Warn, fill(t.fk_unsaved, &[&file.path]));
             return false;
         }
-        true
+        !host.keeps_from_writing(&full)
     }
 
     /// Looks at what is there: something else is only replaced after a yes.

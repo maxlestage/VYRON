@@ -2,6 +2,7 @@
 
 use crate::ai_job::{AboutFile, AiJob};
 use crate::look::Palette;
+use crate::unread::Unread;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use vyron_core::log::Level;
@@ -47,6 +48,12 @@ pub trait Host {
     fn excluded(&self) -> Vec<String>;
     /// The same, ready to match paths.
     fn exclude(&self) -> Arc<Exclude>;
+    /// What a reading of the project leaves out now: the files that are only
+    /// online. A tool keeps it with what it reads.
+    fn unread(&self) -> Unread;
+    /// Whether something of this path is only online: nothing is written at
+    /// its place, and the window says why.
+    fn keeps_from_writing(&mut self, path: &Path) -> bool;
     /// Opens a folder as the project.
     fn open_project(&mut self, folder: PathBuf);
     /// Opens a file at a line and column (counted from 0).
@@ -85,7 +92,8 @@ pub trait Host {
     /// files.
     fn copies_dir(&self) -> Option<PathBuf>;
     /// Where the person wants a file of this name saved, from the project
-    /// when one is open.
+    /// when one is open. None too where nothing can be written: the reason is
+    /// said.
     fn save_place(&mut self, name: &str) -> Option<PathBuf>;
     /// Whether a file is open with changes not saved yet.
     fn is_unsaved(&self, path: &Path) -> bool;

@@ -560,6 +560,25 @@ impl Repo {
         Some(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
+    /// Whether the last commit has this file, and its text is not on this
+    /// computer: [`Repo::head_text`] gives none, and the file is not new. Nothing is
+    /// asked of the host of an online project.
+    pub fn lacks_head_text(&self, path: &Path) -> bool {
+        let Some(rel) = self.relative(path) else {
+            return false;
+        };
+        let mut c = self.command();
+        // A name, and not a pattern.
+        c.args(["--literal-pathspecs", "ls-tree", "HEAD", "--"])
+            .arg(slash(&rel));
+        let in_commit = run(c).is_ok_and(|out| {
+            // The mode, the kind, the content.
+            let kind = out.stdout.split(|b| *b == b' ').nth(1);
+            kind == Some(b"blob")
+        });
+        in_commit && self.head_text(path).is_none()
+    }
+
     fn with_paths(&self, args: &[&str], paths: &[PathBuf]) -> Result<(), GitError> {
         if paths.is_empty() {
             return Ok(());

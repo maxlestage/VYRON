@@ -1999,6 +1999,7 @@ impl Copy {
             on(Progress {
                 step: Step::Writing,
                 percent,
+                received: None,
             });
             let step = &steps[n];
             let again;
@@ -2690,10 +2691,7 @@ impl Listed {
 
 /// Asks whether to go on, while nothing was changed.
 fn go_on(on: OnProgress, step: Step) -> Result<(), Fault> {
-    if on(Progress {
-        step,
-        percent: None,
-    }) {
+    if on(Progress::of(step)) {
         Ok(())
     } else {
         Err(Fault::Cancelled)

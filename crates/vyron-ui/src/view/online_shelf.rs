@@ -316,6 +316,9 @@ fn state(wb: &Workbench, row: &Row, t: &'static Strings, colors: &Palette) -> (S
     if wb.online_open_at(&row.dir).is_some() {
         said.push(t.oh_state_here.to_owned());
     }
+    if row.is_light() {
+        said.push(t.oa_state.to_owned());
+    }
     let unsaved = wb.online.shelf.unsaved(row);
     if let Some(trouble) = unsaved {
         said.push(unsaved_text(trouble, t));
@@ -488,6 +491,9 @@ fn details(
                 ui.add_space(8.0);
             }
             holds(ui, row, wb.online.shelf.unsaved(row), t, colors);
+            if row.is_light() {
+                explain(ui, t.oa_state_help, colors);
+            }
             if let Some(size) = row.size {
                 let sizes = [human_size(size.files), human_size(size.git)];
                 explain(ui, &fill(t.oh_size, &[&sizes[0], &sizes[1]]), colors);

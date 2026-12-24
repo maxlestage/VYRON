@@ -3,11 +3,12 @@
 //! The interface sends requests and goes on drawing; the answers come back
 //! when they are ready, and the worker wakes the interface up.
 
+use crate::away::Away;
 use crate::exclude::Exclude;
 use crate::io::{ReadError, read_text, write_atomic};
 use crate::nesting::Nesting;
 use crate::text::{self, Decoded, Encoding, LineEnding};
-use crate::tree::{Entry, read_dir_sorted};
+use crate::tree::{Entry, read_dir_sorted, read_dir_with};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -23,6 +24,8 @@ pub enum Request {
         exclude: Arc<Exclude>,
         /// The files to show under others.
         nesting: Arc<Nesting>,
+        /// The files of the project that are only online, if some are.
+        away: Option<Arc<Away>>,
     },
     /// The text of a file.
     Open {
@@ -136,12 +139,17 @@ fn handle(request: Request) -> Response {
             dir,
             exclude,
             nesting,
+            away,
         } => {
             let dirname = dir
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let result = read_dir_sorted(&dir, &exclude)
+            let read = match &away {
+                Some(away) => read_dir_with(&dir, &exclude, away),
+                None => read_dir_sorted(&dir, &exclude),
+            };
+            let result = read
                 .map(|entries| nesting.group(entries, &dirname))
                 .map_err(|e| e.to_string());
             Response::Dir { dir, result }
@@ -238,10 +246,12 @@ mod tests {
         };
         assert_eq!(d.text, "pub fn a() {}\n");
         assert_eq!(d.line_ending, LineEnding::Crlf);
+        let online = ["docs/a.md", "main.rs", "main.txt"].map(PathBuf::from);
         worker.send(Request::ReadDir {
             dir: dir.clone(),
             exclude: Arc::new(Exclude::default()),
             nesting: Arc::new(Nesting::new([("*.rs", "${capture}.txt")])),
+            away: Some(Arc::new(Away::new(&dir, &online, false, |s| s.into()))),
         });
         let Some(Response::Dir {
             result: Ok(entries),
@@ -250,7 +260,10 @@ mod tests {
         else {
             panic!("read");
         };
-        assert_eq!(entries[0].name, "src");
+        // What is only online is there too, nested as the rest.
+        let shown: Vec<_> = entries.iter().map(|e| (&*e.name, e.away)).collect();
+        assert_eq!(shown, [("docs", true), ("src", false), ("main.rs", true)]);
+        assert_eq!(entries[2].children[0].name, "main.txt");
         // The wake-up comes just after the answer: give it a moment.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while woken.load(Ordering::SeqCst) < 3 && std::time::Instant::now() < deadline {

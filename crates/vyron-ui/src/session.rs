@@ -52,8 +52,22 @@ impl Workbench {
                 pinned: doc.pinned,
             });
         }
-        // Closed before the tabs of last time were all read: they stay.
         let folder = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
+        // Those of an online project that are pages, not being here.
+        let (pages, shown) = folder
+            .as_deref()
+            .map(|folder| self.online_session(folder))
+            .unwrap_or_default();
+        for page in pages {
+            if files.iter().any(|f| f.path == page.path) {
+                continue;
+            }
+            if shown.as_ref() == Some(&page.path) {
+                active = Some(files.len());
+            }
+            files.push(page);
+        }
+        // Closed before the tabs of last time were all read: they stay.
         if let Some(restoring) = &self.files.restoring
             && let Some(last) = self.state.session(folder.as_deref())
         {
@@ -137,6 +151,9 @@ impl Workbench {
         let mut paths = Vec::new();
         for (i, file) in session.files.iter().enumerate() {
             if !file.path.is_file() {
+                if self.online_page_back(file) && session.active == Some(i) {
+                    restoring.active = Some(file.path.clone());
+                }
                 continue;
             }
             let path = std::fs::canonicalize(&file.path).unwrap_or(file.path.clone());
@@ -155,6 +172,10 @@ impl Workbench {
             paths.push(path);
         }
         if paths.is_empty() {
+            match restoring.active {
+                Some(path) => self.online_show_page(&path),
+                None => self.online_page_left(),
+            }
             return;
         }
         self.files.restoring = Some(restoring);
@@ -192,8 +213,11 @@ impl Workbench {
         let active = restoring.active.take();
         let split = restoring.split.take();
         self.files.restoring = None;
-        if let Some(i) = active.and_then(|p| self.docs.iter().position(|d| d.is_file(&p))) {
-            self.activate(i);
+        if let Some(path) = active {
+            match self.docs.iter().position(|d| d.is_file(&path)) {
+                Some(i) => self.activate(i),
+                None => self.online_show_page(&path),
+            }
         }
         // The other side of the split editor, as it was.
         if let Some((path, how)) = split

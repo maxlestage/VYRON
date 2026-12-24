@@ -104,7 +104,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 391],
+    pub commands: [&'static str; 392],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -1225,6 +1225,8 @@ pub struct Strings {
     pub diff_help: &'static str,
     /// No differences.
     pub diff_none: &'static str,
+    /// In place of the differences, while the folder is not trusted: Git does not run in it.
+    pub diff_untrusted: &'static str,
     /// Open the file.
     pub diff_open_file: &'static str,
     /// "{} lines alike".
@@ -1327,6 +1329,10 @@ pub struct Strings {
     pub live_no_folder: &'static str,
     /// Stop asked while no Live Preview runs.
     pub live_not_running: &'static str,
+    /// Live Preview: The page shown in the browser for a file that is only online; {} is its path.
+    pub live_online: &'static str,
+    /// Live Preview: Files the pages asked for, that are only online; {} is their paths.
+    pub live_missing: &'static str,
     /// The status bar item of the Live Preview: its port.
     pub live_status: &'static str,
     /// Hover text of the status bar item: folder, address, pages listening.
@@ -5671,6 +5677,8 @@ pub struct Strings {
     pub md_link_created: &'static str,
     /// Said once the Markdown links to a renamed file are changed: {} links, in {} files.
     pub md_links_moved: &'static str,
+    /// Links of Markdown: No link was found to a file that moved, among the files read.
+    pub md_links_none_moved: &'static str,
     pub md_links_following: &'static str,
     /// A Markdown title renamed: the links written again, and in how many files.
     pub md_title_renamed: &'static str,
@@ -6485,6 +6493,8 @@ pub struct Strings {
     /// External agent: the files that changed on both sides, the project
     /// keeping its own.
     pub xa_clashes: &'static str,
+    /// External agents: what they made where a file is only online: their names.
+    pub xa_online: &'static str,
     /// External agent: the files of the project that changed while it worked.
     pub xa_meanwhile: &'static str,
     /// External agent: not all the new files of the project were looked at.
@@ -7410,6 +7420,90 @@ pub struct Strings {
     pub oa_not_there: &'static str,
     /// Online projects: A tool reads every file, and some are online only.
     pub oa_needs_all: &'static str,
+    /// Online projects: Downloads a file that is online only, or a folder.
+    pub oa_download: &'static str,
+    /// Online projects: Downloads the folder a file that is online only is in.
+    pub oa_download_folder: &'static str,
+    /// Online projects: What the explorer says of a file that is online only.
+    pub oa_only_online: &'static str,
+    /// Online projects: What the explorer says of a folder that is online only.
+    pub oa_only_online_folder: &'static str,
+    /// Online projects: Nothing is made at the place of a file that is online only: its name.
+    pub oa_exists: &'static str,
+    /// Online projects: Something that is online only, or in part, is neither moved nor deleted: its name.
+    pub oa_not_whole: &'static str,
+    /// Online projects: Which files are online only is not known yet: nothing is made meanwhile.
+    pub oa_not_yet: &'static str,
+    /// Online projects: Which files are online only cannot be known: why.
+    pub oa_not_known: &'static str,
+    /// Online projects: What a download left as it was: their names.
+    pub oa_kept: &'static str,
+    /// Online projects: The files this disk cannot hold beside the others: their names.
+    pub oa_not_held: &'static str,
+    /// Online projects: What was downloaded is here: how many files.
+    pub oa_here: &'static str,
+    /// Online projects: The files others moved to a folder that is online only: their names.
+    pub oa_now_away: &'static str,
+    /// Online projects: What a download ends.
+    pub oa_ends_undo: &'static str,
+    /// Online projects: How many files of the project were not read by what is shown.
+    pub oa_not_searched: &'static str,
+    /// Online projects: The same, for one file.
+    pub oa_not_searched_one: &'static str,
+    /// Online projects: The same, while it is not known which files they are.
+    pub oa_not_searched_some: &'static str,
+    /// Online projects: Files came or went after a tool read the project.
+    pub oa_changed_since: &'static str,
+    /// Online projects: Files of tasks or of rules that are only online; {} is their paths.
+    pub oa_not_followed: &'static str,
+    /// Online projects: Opens a project of which only some folders are downloaded, or their choice again.
+    pub oa_choose: &'static str,
+    /// Online projects: What it is for.
+    pub oa_choose_help: &'static str,
+    /// Online projects: The window that chooses folders.
+    pub oa_choose_title: &'static str,
+    /// Online projects: Why it tells no size.
+    pub oa_choose_size: &'static str,
+    /// Online projects: The field that searches the folders.
+    pub oa_find_folder: &'static str,
+    /// Online projects: No folder has the words searched.
+    pub oa_no_folder: &'static str,
+    /// Online projects: The project has no folder.
+    pub oa_no_folders: &'static str,
+    /// Online projects: How many files a folder has.
+    pub oa_files_in: &'static str,
+    /// Online projects: The same, for one file.
+    pub oa_files_in_one: &'static str,
+    /// Online projects: The same, and how many of them are here.
+    pub oa_files_part: &'static str,
+    /// Online projects: A folder that is all here.
+    pub oa_all_here: &'static str,
+    /// Online projects: The whole project is here.
+    pub oa_whole: &'static str,
+    /// Online projects: Downloads the folders ticked: how many files.
+    pub oa_download_some: &'static str,
+    /// Online projects: The same, for one file.
+    pub oa_download_one: &'static str,
+    /// Online projects: Downloads all that is online only.
+    pub oa_download_all: &'static str,
+    /// Online projects: How much came so far: the size.
+    pub oa_downloading: &'static str,
+    /// Online projects: Many files were downloaded: how many.
+    pub oa_came: &'static str,
+    /// Online projects: How many files of the project are online only.
+    pub oa_card: &'static str,
+    /// Online projects: The same, for one file.
+    pub oa_card_one: &'static str,
+    /// Online projects: A project takes long to come.
+    pub oa_hint: &'static str,
+    /// Online projects: What the button beside it does.
+    pub oa_hint_button: &'static str,
+    /// Online projects: Under a file whose online version was never seen.
+    pub oa_compare: &'static str,
+    /// Online projects: What the list of the projects says of one that is not all here.
+    pub oa_state: &'static str,
+    /// Online projects: The same, in full.
+    pub oa_state_help: &'static str,
     /// Online projects: Files Git was told not to look at were changed: their names.
     pub oh_hidden: &'static str,
     /// Online projects: Other folders work with this copy (`git worktree`): the folders.

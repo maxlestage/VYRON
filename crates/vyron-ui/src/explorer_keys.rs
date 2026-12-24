@@ -7,7 +7,7 @@
 //! to the next name that starts with them. `Escape` gives the keyboard
 //! back to the editor.
 
-use crate::files::{FileAction, FileClip};
+use crate::files::FileAction;
 use crate::workbench::Workbench;
 use egui::{Event, Id, Key, Modifiers};
 use std::path::{Path, PathBuf};
@@ -253,10 +253,13 @@ impl Workbench {
             })
         });
         if let Some(cut) = clip {
-            self.explorer.file_clip = Some(FileClip {
-                path: row.path,
-                cut,
-            });
+            self.file_action(
+                match cut {
+                    true => FileAction::Cut(row.path),
+                    false => FileAction::Copy(row.path),
+                },
+                ctx,
+            );
         } else if paste && self.explorer.file_clip.is_some() {
             self.file_action(FileAction::Paste(dir), ctx);
         } else if !typed.trim().is_empty() {

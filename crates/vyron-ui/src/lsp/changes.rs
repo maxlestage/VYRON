@@ -65,6 +65,12 @@ impl Workbench {
             .lsp
             .pending
             .retain(|_, p| !matches!(p, Pending::WillRename));
+        // Before anything: what refers to the file would lead nowhere. A
+        // download can have ended since the servers were asked.
+        let why = self.online_not_renamed(&r.from, &r.to);
+        if self.online_says_no(why) {
+            return;
+        }
         let mut changes = 0;
         let mut files = 0;
         for (enc, edits) in &r.edits {
@@ -482,5 +488,80 @@ pub(super) fn rename_box(wb: &mut Workbench, ctx: &egui::Context, t: &Strings, c
     } else if cancel {
         wb.language.lsp.rename = None;
         wb.focus_editor = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+    use vyron_git::online::{Access, Address};
+
+    fn git(dir: &Path, args: &[&str]) {
+        let mut c = Command::new("git");
+        c.args([
+            "-c",
+            "user.name=Nora Petit",
+            "-c",
+            "user.email=nora@example.com",
+        ]);
+        c.args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"]);
+        let done = c.current_dir(dir).args(args).output().unwrap();
+        assert!(done.status.success(), "{args:?}: {done:?}");
+    }
+
+    #[test]
+    fn a_rename_that_is_refused_leaves_the_imports_as_they_were() {
+        let home = std::env::temp_dir().join(format!("vyron-rename-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let (work, bare) = (home.join("work"), home.join("app.git"));
+        std::fs::create_dir_all(work.join("docs")).unwrap();
+        std::fs::write(work.join("main.py"), "import one\n").unwrap();
+        std::fs::write(work.join("one.py"), "1\n").unwrap();
+        std::fs::write(work.join("docs/two.py"), "2\n").unwrap();
+        git(&work, &["init", "-q", "-b", "main"]);
+        git(&work, &["add", "."]);
+        git(&work, &["commit", "-q", "-m", "First"]);
+        git(&home, &["clone", "-q", "--bare", "work", "app.git"]);
+        git(&bare, &["config", "uploadpack.allowFilter", "true"]);
+        git(&bare, &["config", "uploadpack.allowAnySHA1InWant", "true"]);
+
+        let paths = vyron_settings::Paths::under(&home.join("config"), &home.join("data"));
+        let mut wb = Workbench::new(crate::Options {
+            paths: Some(paths),
+            trust_folders: true,
+            ..Default::default()
+        });
+        let address = Address::for_tests(&bare);
+        wb.open_online_light(&address, "main", &[], &Access::Own)
+            .unwrap();
+        let root = wb.online_trusts().unwrap();
+        let edit = TextEdit {
+            range: proto::Range {
+                start: proto::Position {
+                    line: 0,
+                    character: 7,
+                },
+                end: proto::Position {
+                    line: 0,
+                    character: 10,
+                },
+            },
+            text: "docs.two".into(),
+        };
+        // The server answered; the new name is one that is only online.
+        wb.language.lsp.file_rename = Some(FileRename {
+            from: root.join("one.py"),
+            to: root.join("docs/two.py"),
+            waiting: 0,
+            edits: vec![(Encoding::Utf16, vec![(root.join("main.py"), vec![edit])])],
+            since: std::time::Instant::now(),
+        });
+        wb.lsp_finish_file_rename();
+        let main = std::fs::read_to_string(root.join("main.py")).unwrap();
+        assert_eq!(main, "import one\n");
+        assert!(root.join("one.py").is_file() && !root.join("docs").exists());
+        drop(wb);
+        let _ = std::fs::remove_dir_all(&home);
     }
 }

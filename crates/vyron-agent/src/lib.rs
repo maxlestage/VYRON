@@ -300,6 +300,9 @@ fn brief(task: &Task, ws: &Workspace) -> String {
         .unwrap_or_default();
     let files = ws.list(".", 1).unwrap_or_default();
     let mut text = format!("Project: {name}\n\nAt its root:\n{files}\n\n");
+    if let Some(away) = ws.away_told() {
+        text.push_str(&format!("{away}\n\n"));
+    }
     if let Some(context) = &task.context {
         // Its secrets are hidden by the door, as those of the request.
         text.push_str(context);

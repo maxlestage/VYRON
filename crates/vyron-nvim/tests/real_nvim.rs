@@ -106,6 +106,51 @@ fn all_the_files_of_the_buffers_are_told() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A file that is only online has no text here: its empty buffer goes, and one
+/// with something typed in it stays.
+#[test]
+fn the_empty_buffer_of_a_file_that_is_not_there_is_left() {
+    if find_program("", &NeovideConfig::default()).is_none() {
+        eprintln!("no nvim: skipped");
+        return;
+    }
+    let dir = folder("empty");
+    std::fs::write(dir.join("one.txt"), "text\n").unwrap();
+    let mut nvim = start(&dir, "vim.o.swapfile = false\nvim.o.hidden = true\n", None);
+    nvim.open(&dir.join("one.txt"));
+    let away = dir.join("away.txt");
+    let left = |nvim: &mut Neovim| {
+        let start = Instant::now();
+        loop {
+            nvim.poll();
+            if let [(file, stays)] = &nvim.take_left()[..] {
+                assert!(file.ends_with("away.txt"), "{file:?}");
+                return *stays;
+            }
+            assert!(start.elapsed() < Duration::from_secs(15), "no answer");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let shows =
+        |name: &'static str| move |n: &Neovim| n.current_file().is_some_and(|f| f.ends_with(name));
+    wait(&mut nvim, "the first file", shows("one.txt"));
+    nvim.input(":e away.txt<CR>");
+    wait(&mut nvim, "the file that is not there", shows("away.txt"));
+    nvim.leave_empty(&away);
+    assert!(!left(&mut nvim), "nothing was typed");
+    wait(&mut nvim, "the file before", shows("one.txt"));
+    assert_eq!(nvim.files().len(), 1);
+    nvim.input(":e away.txt<CR>ityped<Esc>");
+    wait(&mut nvim, "the text", |n| {
+        n.screen().text().contains("typed")
+    });
+    nvim.leave_empty(&away);
+    assert!(left(&mut nvim), "what was typed is kept");
+    assert!(!away.exists());
+    quit_without_saving(&mut nvim);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn quit_without_saving(nvim: &mut Neovim) {
     nvim.input("<Esc>:qa!<CR>");
     let start = Instant::now();

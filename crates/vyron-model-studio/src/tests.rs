@@ -151,6 +151,20 @@ fn the_file_shown_in_the_editor_chooses_the_tab() {
 }
 
 #[test]
+fn no_project_is_made_in_a_folder_that_is_only_online() {
+    let dir = folder("new-online");
+    let mut app = Fake::on_part(&dir, &["shop/train.py", "shop/README.md"]);
+    let mut s = ModelStudioState {
+        name: "shop".into(),
+        ..Default::default()
+    };
+    s.create_model_project(&mut app);
+    assert!(!dir.join("shop").exists());
+    assert!(app.opened.is_empty());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
 fn a_new_project_is_made_and_opened() {
     let dir = folder("new");
     let mut app = Fake {

@@ -5,6 +5,7 @@
 //! - [`io`]: reading a text file within a size limit, saving atomically.
 //! - [`copies`]: what the agent changes or deletes, kept to be found again.
 //! - [`inside`]: whether a path stays in the project.
+//! - [`away`]: the files of an online project that were not downloaded.
 //! - [`tree`]: the folders of a project, as the explorer shows them.
 //! - [`exclude`]: the names hidden from the explorer.
 //! - [`nesting`]: files shown under others (`Cargo.lock` under `Cargo.toml`).
@@ -14,6 +15,7 @@
 //! - [`worker`]: a thread that does all of this away from the interface,
 //!   which never waits for the disk.
 
+pub mod away;
 pub mod copies;
 pub mod editorconfig;
 pub mod exclude;
@@ -29,6 +31,7 @@ pub mod text;
 pub mod tree;
 pub mod worker;
 
+pub use away::Away;
 pub use encoding_rs;
 pub use exclude::Exclude;
 pub use io::{ReadError, read_bytes, read_text, read_text_as, replace_atomic, write_atomic};

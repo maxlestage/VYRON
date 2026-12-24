@@ -11,6 +11,7 @@ use vyron_agent::symbols;
 use vyron_ai::Provider;
 use vyron_filesystem::Exclude;
 use vyron_panel::task::{self, Repaint, Task};
+use vyron_panel::unread::Unread;
 
 /// The most pieces shown.
 pub const SHOWN: usize = 20;
@@ -155,6 +156,8 @@ pub struct Meaning {
     pub question: String,
     /// The only folder searched, relative to the root; empty: everywhere.
     pub under: String,
+    /// What the last search left out of the project.
+    pub unread: Unread,
     /// The question takes the keyboard at the next frame.
     pub focus: bool,
     /// The choice of the model, while it is shown.
@@ -293,7 +296,7 @@ impl Meaning {
 }
 
 /// A folder as the person writes it, relative to the root with `/`.
-fn folder(written: &str) -> String {
+pub fn folder(written: &str) -> String {
     let path = written.trim().replace('\\', "/");
     path.split('/')
         .filter(|part| !part.is_empty() && *part != ".")

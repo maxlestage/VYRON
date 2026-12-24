@@ -14,6 +14,7 @@ use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_panel::unread::Unread;
 
 /// Which part of the window shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -43,6 +44,8 @@ pub struct ColorStudioState {
     /// The colour it is compared with.
     pub with: Option<String>,
     job: Option<Task<Studio>>,
+    /// What the last reading of the project left out.
+    unread: Unread,
 }
 
 impl ColorStudioState {
@@ -87,6 +90,7 @@ impl ColorStudioState {
             return;
         };
         let exclude = host.exclude();
+        self.unread = host.unread();
         self.job = Some(Task::spawn("vyron-colors", &host.repaint(), move |w| {
             vyron_editor_view::colors::scan(&root, &exclude, w.stop_flag())
         }));
@@ -172,6 +176,10 @@ impl ColorStudioState {
 impl Tool for ColorStudioState {
     fn is_open(&self) -> bool {
         self.open
+    }
+
+    fn unread(&self) -> Option<&Unread> {
+        Some(&self.unread)
     }
 
     fn show(&mut self, host: &mut dyn Host) {

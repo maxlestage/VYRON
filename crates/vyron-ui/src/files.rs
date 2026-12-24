@@ -77,6 +77,10 @@ pub(crate) struct NameBox {
 /// An action of the explorer on a path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum FileAction {
+    /// Download a file of the online project that is not here.
+    Download(PathBuf),
+    /// Download a folder of the online project, with all it holds.
+    DownloadFolder(PathBuf),
     NewFile(PathBuf),
     NewFolder(PathBuf),
     Rename(PathBuf),
@@ -115,6 +119,39 @@ pub(crate) enum FileAction {
 pub(crate) struct FileClip {
     pub path: PathBuf,
     pub cut: bool,
+}
+
+/// The menu of a row that is only online: `path` is the file, or the folder.
+/// Nothing else can be done with it before it is here.
+pub(crate) fn away_menu(
+    ui: &mut egui::Ui,
+    t: &Strings,
+    path: &Path,
+    is_dir: bool,
+    root: &Path,
+) -> Option<FileAction> {
+    let mut chosen = None;
+    let mut item = |ui: &mut egui::Ui, label: &str, action: FileAction| {
+        if ui.button(label).clicked() {
+            chosen = Some(action);
+            ui.close();
+        }
+    };
+    let path = path.to_path_buf();
+    if is_dir {
+        item(ui, t.oa_download, FileAction::DownloadFolder(path.clone()));
+    } else {
+        item(ui, t.oa_download, FileAction::Download(path.clone()));
+        // That of a file at the top is the whole project.
+        if let Some(dir) = path.parent().filter(|dir| *dir != root) {
+            let dir = dir.to_path_buf();
+            item(ui, t.oa_download_folder, FileAction::DownloadFolder(dir));
+        }
+    }
+    ui.separator();
+    item(ui, t.ex_copy_path, FileAction::CopyPath(path.clone()));
+    item(ui, t.ex_copy_relative, FileAction::CopyRelativePath(path));
+    chosen
 }
 
 /// The menu of a row of the explorer: `path` is the file or the folder,
@@ -234,7 +271,21 @@ impl Workbench {
     /// Does what the menu of the explorer asked.
     pub(crate) fn file_action(&mut self, action: FileAction, ctx: &egui::Context) {
         let root = self.root();
+        // Said before anything is asked of the person.
+        let why = match &action {
+            FileAction::Rename(path)
+            | FileAction::Trash(path)
+            | FileAction::Copy(path)
+            | FileAction::Cut(path)
+            | FileAction::Duplicate(path) => self.online_in_parts(path),
+            _ => None,
+        };
+        if self.online_says_no(why) {
+            return;
+        }
         match action {
+            FileAction::Download(path) => self.online_download(&path, false),
+            FileAction::DownloadFolder(dir) => self.online_download(&dir, true),
             FileAction::NewFile(dir) => self.ask_name(Naming::File(dir)),
             FileAction::NewFolder(dir) => self.ask_name(Naming::Folder(dir)),
             FileAction::Rename(path) => self.ask_name(Naming::Rename(path)),
@@ -292,6 +343,14 @@ impl Workbench {
         };
         if moved {
             return self.rename_path(from, &to);
+        }
+        // Nor in a folder that is not here.
+        let nowhere = (!dir.is_dir()).then(|| self.online_in_parts(dir)).flatten();
+        let why = nowhere
+            .or_else(|| self.online_in_parts(from))
+            .or_else(|| self.online_taken(&to));
+        if self.online_says_no(why) {
+            return false;
         }
         self.file_job(FileWork::Copy {
             from: from.to_path_buf(),
@@ -399,6 +458,10 @@ impl Workbench {
             return;
         };
         let to = ops::copy_path(dir, &name.to_string_lossy(), path.is_dir());
+        let why = (self.online_in_parts(path)).or_else(|| self.online_taken(&to));
+        if self.online_says_no(why) {
+            return;
+        }
         // Its name is asked once it is copied.
         self.file_job(FileWork::Copy {
             from: path.to_path_buf(),
@@ -441,6 +504,14 @@ impl Workbench {
     fn finish_naming(&mut self, b: NameBox, to: PathBuf) {
         let t = self.strings();
         let root = self.root();
+        let why = match &b.what {
+            Naming::Rename(from) => self.online_in_parts(from),
+            Naming::File(_) | Naming::Folder(_) => None,
+        };
+        let why = why.or_else(|| self.online_taken(&to));
+        if self.online_says_no(why) {
+            return;
+        }
         let result = match &b.what {
             Naming::File(_) => ops::create_file(&to),
             Naming::Folder(_) => ops::create_folder(&to),
@@ -478,6 +549,10 @@ impl Workbench {
     /// Renames a file or a folder; its documents follow it. False when it
     /// could not.
     pub(crate) fn rename_path(&mut self, from: &Path, to: &Path) -> bool {
+        let why = self.online_not_renamed(from, to);
+        if self.online_says_no(why) {
+            return false;
+        }
         if let Err(e) = ops::rename(from, to) {
             let t = self.strings();
             let root = self.root();
@@ -521,6 +596,10 @@ impl Workbench {
     /// Puts a file or a folder in the trash; the documents of it without
     /// changes close, the others stay.
     pub(crate) fn trash(&mut self, path: PathBuf) {
+        let why = self.online_in_parts(&path);
+        if self.online_says_no(why) {
+            return;
+        }
         self.file_job(FileWork::Trash(path));
     }
 
@@ -583,6 +662,8 @@ fn name_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
         ),
     };
     let target = wb.name_target(&b);
+    // Told while it is typed; asked again of the disk once it is given.
+    let taken = (target.as_ref().ok()).and_then(|to| wb.online_taken_at(to));
     let typed = !b.text.trim().is_empty();
     let mut done = None;
     let mut keep = true;
@@ -618,21 +699,15 @@ fn name_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
             field.state.store(ui.ctx(), id);
         }
         ui.add_space(4.0);
-        match &target {
-            Err(p) if typed => {
-                ui.label(
-                    RichText::new(problem_text(t, p, root.as_deref()))
-                        .color(ui.visuals().error_fg_color),
-                );
-            }
-            _ => {
-                ui.label("");
-            }
-        }
+        let problem = match &target {
+            Err(p) if typed => problem_text(t, p, root.as_deref()),
+            _ => taken.clone().unwrap_or_default(),
+        };
+        ui.label(RichText::new(problem).color(ui.visuals().error_fg_color));
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             let ok = ui.add_enabled(
-                target.is_ok(),
+                target.is_ok() && taken.is_none(),
                 egui::Button::new(RichText::new(action).strong()),
             );
             if ok.clicked() {
@@ -644,6 +719,7 @@ fn name_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
         });
         if ui.input(|i| i.key_pressed(Key::Enter))
             && let Ok(to) = &target
+            && taken.is_none()
         {
             done = Some(to.clone());
         }

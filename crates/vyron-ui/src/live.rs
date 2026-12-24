@@ -5,12 +5,16 @@
 use crate::workbench::Workbench;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_panels::live::LiveServer;
+use vyron_panels::live::{LiveServer, Online};
 
 /// How long the text rests before the page follows it.
 const SETTLE: f64 = 0.3;
+
+/// How many of the files its pages miss are named.
+const MOST_NAMED: usize = 12;
 
 /// A document followed by the Live Preview.
 struct Followed {
@@ -86,6 +90,7 @@ impl Workbench {
                 }
             }
         }
+        self.live_online();
         // What is typed and not saved yet is in the page from the start.
         self.live_tick_at(f64::INFINITY);
         let Some(live) = &self.files.live else {
@@ -113,10 +118,27 @@ impl Workbench {
         if self.files.live.is_none() {
             return;
         }
+        self.live_online();
         let now = ctx.input(|i| i.time);
         if self.live_tick_at(now) {
             ctx.request_repaint_after(std::time::Duration::from_secs_f64(SETTLE));
         }
+    }
+
+    /// Tells the server which files are only online: its pages say so.
+    fn live_online(&self) {
+        let Some(live) = &self.files.live else {
+            return;
+        };
+        let online = self.away().filter(|away| !away.is_empty()).map(|away| {
+            let wake = self.waker();
+            Online {
+                away: away.clone(),
+                words: self.strings().live_online.to_owned(),
+                wake: Arc::new(wake),
+            }
+        });
+        live.server.set_online(online);
     }
 
     /// Sends the texts that rested since `now - SETTLE`; true while some
@@ -228,5 +250,45 @@ pub(crate) fn status_item(
     }
     if r.secondary_clicked() {
         wb.queue.push(vyron_core::CommandId::StopLivePreview);
+    }
+    missing(wb, ui, t, colors);
+}
+
+/// The files its pages asked for that are only online, beside it: a click
+/// downloads them, and the pages show them then.
+fn missing(
+    wb: &mut Workbench,
+    ui: &mut egui::Ui,
+    t: &'static vyron_core::i18n::Strings,
+    colors: &crate::look::Palette,
+) {
+    let Some(live) = &wb.files.live else {
+        return;
+    };
+    let files = live.server.missing();
+    if files.is_empty() {
+        return;
+    }
+    let root = live.server.root().to_path_buf();
+    let text = format!("{}  {}", crate::icons::CLOUD, files.len());
+    let shown = files.iter().take(MOST_NAMED).map(String::as_str);
+    let mut names = shown.collect::<Vec<_>>().join(", ");
+    if files.len() > MOST_NAMED {
+        names.push_str(", …");
+    }
+    let help = fill(t.live_missing, &[&names]);
+    let button =
+        egui::Button::new(egui::RichText::new(text).size(11.5).color(colors.warning)).frame(false);
+    let r = ui.add(button);
+    r.widget_info(|| {
+        let label = format!("{help} — {}", t.oa_download);
+        egui::WidgetInfo::labeled(egui::accesskit::Role::Button, true, label)
+    });
+    let mut hover = format!("{help}\n{}", t.oa_download);
+    if let Some(ends_undo) = wb.online_download_ends_undo() {
+        hover = format!("{hover}\n{ends_undo}");
+    }
+    if r.on_hover_text(hover).clicked() {
+        wb.online_download_from(&root, &files);
     }
 }

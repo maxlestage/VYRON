@@ -325,6 +325,26 @@ if cwd == folder or cwd:sub(1, #folder + 1) == folder .. '/' then
 end
 "#;
 
+/// Leaves the buffers of a file that is not on the disk, when nothing was
+/// typed in them, and says whether one with changes stays.
+const LEAVE_EMPTY: &str = r#"
+local file = ...
+local plain = function(path) return (path:gsub('\\', '/')) end
+local stays = false
+for _, b in ipairs(vim.api.nvim_list_bufs()) do
+  local name = vim.api.nvim_buf_get_name(b)
+  if name ~= '' and plain(vim.fn.fnamemodify(name, ':p')) == plain(file) then
+    local lines = vim.api.nvim_buf_get_lines(b, 0, 2, false)
+    if vim.api.nvim_buf_get_option(b, 'modified') or #lines > 1 or (lines[1] or '') ~= '' then
+      stays = true
+    else
+      pcall(vim.api.nvim_buf_delete, b, {})
+    end
+  end
+end
+vim.rpcnotify(0, 'vyron_left', file, stays)
+"#;
+
 /// Commands of Neovide, for configurations that use them.
 const NEOVIDE_COMMANDS: &str = r#"
 local chan, config = ...
@@ -465,6 +485,8 @@ pub struct Neovim {
     current: Option<PathBuf>,
     /// The files of all its buffers, the hidden ones included.
     files: Vec<PathBuf>,
+    /// Those it was asked to leave, and left, or not.
+    left: Vec<(PathBuf, bool)>,
     exited: bool,
     /// Asked to quit, and it did not say that it stays.
     leaving: bool,
@@ -606,6 +628,7 @@ impl Neovim {
             "vyron_vars",
             "vyron_buf",
             "vyron_files",
+            "vyron_left",
             "vyron_stays",
         ] {
             client.notify("nvim_subscribe", vec![event.into()]);
@@ -680,6 +703,7 @@ impl Neovim {
             error: None,
             current: None,
             files: Vec::new(),
+            left: Vec::new(),
             exited: false,
             leaving: false,
             size: (cols, rows),
@@ -725,6 +749,16 @@ impl Neovim {
                             .collect();
                         changed |= files != self.files;
                         self.files = files;
+                    } else if method == "vyron_left"
+                        && let Some(file) = args.first().and_then(Value::as_str)
+                    {
+                        let file = match self.wsl {
+                            true => from_wsl(file),
+                            false => PathBuf::from(file),
+                        };
+                        let stays = args.get(1).and_then(Value::as_bool);
+                        self.left.push((file, stays.unwrap_or_default()));
+                        changed = true;
                     } else if method == "vyron_stays" {
                         self.leaving = false;
                         changed = true;
@@ -961,6 +995,20 @@ impl Neovim {
         let args = vec![self.path_arg(folder), self.path_arg(to)];
         self.client
             .notify("nvim_exec_lua", vec![LEAVE.into(), Value::Array(args)]);
+    }
+
+    /// Leaves the empty buffer of a file that is not on the disk: written, it
+    /// would make one. [`Neovim::take_left`] says when it is done.
+    pub fn leave_empty(&self, file: &Path) {
+        let args = Value::Array(vec![self.path_arg(file)]);
+        self.client
+            .notify("nvim_exec_lua", vec![LEAVE_EMPTY.into(), args]);
+    }
+
+    /// The files left since the last call, by [`Neovim::leave_empty`], and
+    /// whether a buffer stays because something was typed in it.
+    pub fn take_left(&mut self) -> Vec<(PathBuf, bool)> {
+        std::mem::take(&mut self.left)
     }
 
     /// The files under `folder` with changes that are not on the disk; with

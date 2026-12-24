@@ -323,7 +323,11 @@ impl Workbench {
             && p.publishing.job.is_some()
         {
             let percent = None;
-            p.publishing.progress = Some(Progress { step, percent });
+            p.publishing.progress = Some(Progress {
+                step,
+                percent,
+                received: None,
+            });
             p.held = Some(Held::of(&p.folder));
         }
         self.online_hold_documents();
@@ -395,6 +399,7 @@ impl Workbench {
     /// Lets go of the project open. What writes in it goes on, its documents
     /// held to the end.
     pub(super) fn online_let_go(&mut self) {
+        self.online_leave_pages();
         let Some(mut project) = self.online.project.take() else {
             return;
         };
@@ -550,11 +555,16 @@ impl Workbench {
             return;
         };
         p.stale = true;
+        // Files came, and others can have gone.
+        p.parts.unsure();
+        p.looking = None;
+        let mut now_away = Vec::new();
         let branch = p.branch.clone();
         let w = &mut p.publishing;
         let (text, fault) = match did {
             Did::Took(taken) => match *taken {
                 Ok(taken) => {
+                    now_away.clone_from(&taken.now_away);
                     if w.message.trim().is_empty() {
                         w.message = taken.by_hand.join("\n");
                     }
@@ -616,6 +626,7 @@ impl Workbench {
             }
             None => {}
         }
+        self.online_moved_away(&now_away);
     }
 }
 

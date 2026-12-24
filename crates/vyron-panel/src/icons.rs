@@ -93,6 +93,8 @@ pub const SPLIT: &str = "\u{EB56}";
 pub const CHECK: &str = "\u{EAB2}";
 pub const EDIT: &str = "\u{EA73}";
 pub const COLOR_MODE: &str = "\u{EAC6}";
+/// A cloud (`cloud`): what is only online.
+pub const CLOUD: &str = "\u{EBAA}";
 pub const GLOBE: &str = "\u{EB01}";
 pub const CODE: &str = "\u{EAC4}";
 pub const ROCKET: &str = "\u{EB44}";

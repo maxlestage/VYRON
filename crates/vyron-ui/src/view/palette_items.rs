@@ -1,6 +1,7 @@
 //! What the command palette lists, for each of its uses.
 
 use super::*;
+use vyron_filesystem::tasks::USER_FILE;
 
 /// The lines found, and what to say when there is none.
 type Found = (Vec<Item>, Option<String>);
@@ -120,6 +121,13 @@ fn task_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> Foun
             keys: None,
             choice: Choice::Task(i),
         })
+        .chain(wb.tasks_away().then(|| Item {
+            category: String::new(),
+            name: format!("{} {USER_FILE}", t.oa_download),
+            detail: wb.online_download_ends_undo().unwrap_or_default().into(),
+            keys: None,
+            choice: Choice::Download(USER_FILE),
+        }))
         .collect();
     (items, None)
 }
@@ -597,30 +605,27 @@ fn file_items(wb: &mut Workbench, state: &mut PaletteState, t: &'static Strings)
     let Some(root) = wb.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) else {
         return (Vec::new(), Some(t.files_no_folder.to_owned()));
     };
-    let Some(files) = wb.project_file_names() else {
+    let Some((here, away, turn)) = wb.go_to_files() else {
         return (Vec::new(), Some(t.files_loading.to_owned()));
     };
-    let fresh = state
-        .found_files
-        .as_ref()
-        .is_some_and(|(q, n, _)| *q == state.query && *n == files.len());
-    if !fresh {
-        let best = if state.query.trim().is_empty() {
-            (0..files.len().min(crate::palette::MAX_SHOWN_FILES)).collect()
-        } else {
-            crate::palette::best_files(&state.query, &files)
-        };
-        state.found_files = Some((state.query.clone(), files.len(), best));
+    // Nothing is compared with a file that is not here; it can be gone to.
+    let away = match state.mode {
+        Mode::Files => away,
+        _ => Default::default(),
+    };
+    let found = state.find_files([&here, &away], turn, &wb.repaint);
+    let best = (state.found_files.as_ref()).map_or_else(Vec::new, |found| found.2.clone());
+    if !found && best.is_empty() {
+        return (Vec::new(), Some(t.files_loading.to_owned()));
     }
-    let best = state
-        .found_files
-        .as_ref()
-        .map(|f| f.2.clone())
-        .unwrap_or_default();
     let items = best
         .into_iter()
-        .filter_map(|i| files.get(i))
-        .map(|rel| {
+        .filter_map(|i| {
+            let online = i.checked_sub(here.len());
+            let rel = online.map_or_else(|| here.get(i), |i| away.get(i))?;
+            Some((rel, online.is_some()))
+        })
+        .map(|(rel, online)| {
             let (dir, name) = match rel.rfind('/') {
                 Some(k) => (rel[..k].to_owned(), rel[k + 1..].to_owned()),
                 None => (String::new(), rel.clone()),
@@ -630,7 +635,10 @@ fn file_items(wb: &mut Workbench, state: &mut PaletteState, t: &'static Strings)
                 name,
                 detail: dir,
                 keys: None,
-                choice: Choice::File(root.join(rel)),
+                choice: match online {
+                    true => Choice::Online(root.join(rel)),
+                    false => Choice::File(root.join(rel)),
+                },
             }
         })
         .collect();

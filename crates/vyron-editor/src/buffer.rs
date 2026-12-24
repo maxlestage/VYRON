@@ -17,7 +17,7 @@ mod testing;
 mod typing;
 mod words;
 
-pub use case::Case;
+pub use case::{Case, without_accents};
 pub use lines::natural_order;
 pub use replace::LineRewrite;
 

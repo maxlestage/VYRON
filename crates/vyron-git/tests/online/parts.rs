@@ -478,6 +478,31 @@ fn rules_of_away_folders_count() {
 }
 
 #[test]
+fn a_file_of_the_commit_whose_content_is_not_here_is_not_a_new_one() {
+    let bench = large("no-head-text");
+    let copy = light(&bench, &["app"]);
+    vyron_git::trust::trust(&copy.folder());
+    let repo = vyron_git::Repo::discover(&copy.folder()).unwrap();
+    let place = |path: &str| copy.folder().join(path);
+    // Written by hand at the same place, its text is not all added.
+    std::fs::create_dir_all(place("docs")).unwrap();
+    std::fs::write(place("docs/1.txt"), "mine\n").unwrap();
+    assert_eq!(repo.head_text(&place("docs/1.txt")), None);
+    assert!(repo.lacks_head_text(&place("docs/1.txt")));
+    // Here, in no commit, or a folder.
+    for path in [
+        "app/1.txt",
+        "app/new.txt",
+        "docs/new.txt",
+        "docs",
+        "app/*.txt",
+    ] {
+        assert!(!repo.lacks_head_text(&place(path)), "{path}");
+    }
+    vyron_git::trust::distrust(&copy.folder());
+}
+
+#[test]
 fn a_host_without_filters_is_told() {
     if !can_serve() {
         return;
@@ -498,12 +523,15 @@ fn a_host_without_filters_is_told() {
         .host
         .says(&["config", "uploadpack.allowFilter", "false"]);
     assert_eq!(open().err(), Some(Fault::NoFilter));
+    let sends = || vyron_git::online::sends_parts(&address, &Access::Own, &mut on);
+    assert_eq!(sends(), Ok(false), "known before anything is asked for");
     // Nothing is left of these.
     assert_eq!(Copy::list(&bench.place.0).len(), 0);
     assert_eq!(files_of(&bench.place.0), [bench.place.0.join("no-config")]);
     bench
         .host
         .says(&["config", "uploadpack.allowFilter", "true"]);
+    assert_eq!(sends(), Ok(true));
     let copy = open().unwrap();
     assert_eq!(copy.changed().unwrap(), []);
     assert!(is_there(&copy, "app/1.txt") && !is_there(&copy, "docs"));

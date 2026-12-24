@@ -22,6 +22,7 @@ use crate::ai::{self, Context};
 use crate::changes::{self, Fate, FileChange, How, Kept, May, PAGE, Rules, Want};
 use crate::writing::{self, Writing};
 use egui::{Color32, Frame, Label, Margin, RichText, ScrollArea, Ui};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -170,6 +171,8 @@ pub struct Finished {
     pub files: Vec<FileChange>,
     /// The files that also changed in the project, which keeps its own.
     pub clashes: Vec<String>,
+    /// The files made where the project has one that is only online.
+    pub online: Vec<String>,
     /// What stayed in the copy, and why.
     pub left: Vec<Left>,
     /// Some new files were not looked at.
@@ -191,11 +194,15 @@ pub struct Finished {
 impl Finished {
     /// The end the engine tells, for the project at `root`. `kept` is
     /// what keeps the files it replaces.
-    pub fn of(ended: engine::Ended, root: &Path, kept: Kept) -> Finished {
+    pub fn of(mut ended: engine::Ended, root: &Path, kept: Kept) -> Finished {
+        // Told apart: the project did not change there.
+        let online: HashSet<&String> = ended.online.iter().collect();
+        ended.clashes.retain(|path| !online.contains(path));
         Finished {
             outcome: Ending::Told(ended.outcome),
             files: changes::proposals(root, ended.changes, kept),
             clashes: ended.clashes,
+            online: ended.online,
             left: ended.left,
             cut: ended.cut,
             meanwhile: ended.meanwhile,
@@ -213,6 +220,7 @@ impl Finished {
             outcome: Ending::Lost,
             files: Vec::new(),
             clashes: Vec::new(),
+            online: Vec::new(),
             left: Vec::new(),
             cut: false,
             meanwhile: Vec::new(),
@@ -228,6 +236,7 @@ impl Finished {
     fn is_empty(&self) -> bool {
         self.files.is_empty()
             && self.clashes.is_empty()
+            && self.online.is_empty()
             && self.left.is_empty()
             && !self.cut
             && self.meanwhile.is_empty()
@@ -1479,6 +1488,7 @@ mod tests {
             outcome,
             changes: Vec::new(),
             clashes: Vec::new(),
+            online: Vec::new(),
             left: Vec::new(),
             cut: false,
             meanwhile: Vec::new(),
@@ -2216,7 +2226,14 @@ mod tests {
         let done = || Outcome::Answered(Stop::Done);
         // One thing left is enough: the agent worked.
         type Change = fn(&mut engine::Ended);
-        let cases: [(Change, &str); 6] = [
+        let cases: [(Change, &str); 7] = [
+            (
+                |end| {
+                    end.clashes = vec!["docs/a.md".into()];
+                    end.online = end.clashes.clone();
+                },
+                "They exist online, not on this computer: docs/a.md",
+            ),
             (
                 |end| end.clashes = vec!["a.txt".into()],
                 "your version is kept: a.txt",

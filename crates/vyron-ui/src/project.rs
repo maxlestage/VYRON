@@ -19,6 +19,7 @@ use vyron_core::log::Level;
 use vyron_core::search::Query;
 use vyron_filesystem::PathFilter;
 use vyron_filesystem::project::{Found, Job, Replaced, list_files, replace, search};
+use vyron_panel::unread::{self, Unread};
 
 const CASE: &str = "\u{EAB1}";
 const WORD: &str = "\u{EB7E}";
@@ -29,7 +30,13 @@ pub struct ProjectFiles {
     root: PathBuf,
     /// The files, relative to the root, with `/` between folders.
     names: Option<Arc<Vec<String>>>,
-    job: Option<Job<Vec<String>>>,
+    /// Those that are only online, for Go to File: they come after.
+    away: Arc<Vec<String>>,
+    /// What was not there when they were listed.
+    unread: Unread,
+    /// Which listing this is: what was found in another is found again.
+    turn: usize,
+    job: Option<Job<(Vec<String>, Vec<String>)>>,
 }
 
 /// The search in the project.
@@ -53,8 +60,12 @@ pub struct ProjectSearch {
     pub exclude: String,
     /// The query of the results shown, or being searched.
     searched: Option<(PathBuf, Query, PathFilter)>,
+    /// What was not there when it was searched.
+    unread: Unread,
     results: Option<Arc<Found>>,
-    job: Option<Job<Found>>,
+    /// The results, and how many files that would have been searched are only
+    /// online.
+    job: Option<Job<(Found, usize)>>,
     /// The files whose lines are hidden.
     folded: HashSet<PathBuf>,
     /// The field of the replacement is shown.
@@ -81,6 +92,9 @@ impl ProjectSearch {
         self.job.is_some() || self.replace_job.is_some()
     }
 }
+
+/// The names of some files of the project.
+type Names = Arc<Vec<String>>;
 
 fn names_of(files: Vec<PathBuf>) -> Vec<String> {
     files
@@ -126,15 +140,38 @@ impl Workbench {
         if self.project.files.root != root {
             self.project.files = ProjectFiles {
                 root: root.clone(),
+                turn: self.project.files.turn,
                 ..ProjectFiles::default()
             };
         }
         let exclude = self.explorer.exclude.clone();
         let wake = self.waker();
+        self.project.files.unread = self.unread();
+        let away = self.away().cloned();
         self.project.files.job = Some(Job::start(
-            move |stop| names_of(list_files(&root, &exclude, stop).0),
+            move |stop| {
+                let here = list_files(&root, &exclude, stop).0;
+                let left = away.map(|away| away.left_out(&root, &exclude, &here));
+                (names_of(here), names_of(left.unwrap_or_default()))
+            },
             wake,
         ));
+    }
+
+    /// Lists the files again when some were downloaded, or went away.
+    fn list_files_that_came(&mut self) {
+        let files = &self.project.files;
+        if files.names.is_some() && files.job.is_none() && !files.unread.is(&self.unread()) {
+            self.list_project_files();
+        }
+    }
+
+    /// The files Go to File looks among: those here, then those that are only
+    /// online, and which listing it is.
+    pub(crate) fn go_to_files(&mut self) -> Option<(Names, Names, usize)> {
+        self.list_files_that_came();
+        let files = &self.project.files;
+        Some((files.names.clone()?, files.away.clone(), files.turn))
     }
 
     /// The files of the project, if they were listed.
@@ -147,6 +184,7 @@ impl Workbench {
         if self.project.files.names.is_none() && self.project.files.job.is_none() {
             self.list_project_files();
         }
+        self.list_files_that_came();
         self.project.files.names.clone()
     }
 
@@ -201,11 +239,17 @@ impl Workbench {
 
     /// Takes the answers of the threads.
     pub(crate) fn poll_project(&mut self) {
-        if let Some(names) = self.project.files.job.as_ref().and_then(Job::answer) {
-            self.project.files.names = Some(Arc::new(names));
-            self.project.files.job = None;
+        if let Some((names, away)) = self.project.files.job.as_ref().and_then(Job::answer) {
+            let files = &mut self.project.files;
+            files.names = Some(Arc::new(names));
+            files.away = Arc::new(away);
+            files.turn += 1;
+            files.job = None;
         }
-        if let Some(found) = self.project.search.job.as_ref().and_then(Job::answer) {
+        if let Some((found, left)) = self.project.search.job.as_ref().and_then(Job::answer) {
+            if let Unread::Files(_, count) = &mut self.project.search.unread {
+                *count = left;
+            }
             self.project.search.results = Some(Arc::new(found));
             self.project.search.job = None;
         }
@@ -303,9 +347,12 @@ impl Workbench {
         };
         let filter = PathFilter::new(&self.project.search.include, &self.project.search.exclude);
         let wanted = Some((root.clone(), query.clone(), filter.clone()));
-        if self.project.search.searched == wanted {
+        // Files that came since are searched too.
+        let unread = self.unread();
+        if self.project.search.searched == wanted && self.project.search.unread.is(&unread) {
             return;
         }
+        self.project.search.unread = unread;
         self.project.search.searched = wanted;
         self.project.search.confirm = false;
         if query.text.chars().count() < 2 || query.error().is_some() {
@@ -325,11 +372,16 @@ impl Workbench {
             .collect();
         let exclude = self.explorer.exclude.clone();
         let wake = self.waker();
+        let away = self.away().cloned();
         self.project.search.job = Some(Job::start(
             move |stop| {
                 let mut files = list_files(&root, &exclude, stop).0;
+                let left = away.map_or(0, |away| {
+                    let left = away.left_out(&root, &exclude, &files);
+                    left.iter().filter(|f| filter.allows(f)).count()
+                });
                 files.retain(|f| filter.allows(f));
-                search(&root, &files, &query, &open, stop)
+                (search(&root, &files, &query, &open, stop), left)
             },
             wake,
         ));
@@ -459,6 +511,10 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
         return;
     }
     ui.label(RichText::new(status).size(12.0).color(colors.text_muted));
+    // "Nothing found" is only true of the files that are here.
+    if wb.project.search.job.is_none() && wb.project.search.results.is_some() {
+        unread::line(ui, wb.project.search.unread.text(t).as_deref(), colors);
+    }
     if let Some(found) = wb.project.search.results.clone()
         && found.truncated
     {

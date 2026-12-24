@@ -225,6 +225,7 @@ pub fn section(
     let root = wb.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
     let mut wanted = Wanted::default();
     let mut again = false;
+    let left_out = wb.unread().text(t);
     let state = &mut wb.git.change;
     Frame::new()
         .fill(mix(colors.surface, colors.accent, 0.05))
@@ -232,6 +233,7 @@ pub fn section(
         .inner_margin(Margin::same(10))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            vyron_panel::unread::line(ui, left_out.as_deref(), colors);
             let read = state
                 .read
                 .as_ref()
@@ -266,7 +268,10 @@ pub fn section(
                     None => muted(ui, t.gc_nothing, colors),
                 },
                 Some((_, Err(e))) => {
-                    if !e.is_empty() {
+                    if left_out.is_some() && !e.is_empty() {
+                        // Git misses the versions of files that are online only.
+                        muted(ui, t.oa_needs_all, colors);
+                    } else if !e.is_empty() {
                         ui.add(Label::new(RichText::new(e).size(12.0).color(colors.error)).wrap());
                     }
                     ui.horizontal_wrapped(|ui| {

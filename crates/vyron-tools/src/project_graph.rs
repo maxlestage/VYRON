@@ -11,6 +11,7 @@ use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_panel::unread::Unread;
 use vyron_understand::graph::Graph;
 
 /// Above this many files, the graph opens by folder.
@@ -171,6 +172,8 @@ pub struct GraphState {
     fit: bool,
     dragging: Option<usize>,
     job: Option<Task<Graph>>,
+    /// What the last reading of the project left out.
+    unread: Unread,
 }
 
 impl Default for GraphState {
@@ -188,6 +191,7 @@ impl Default for GraphState {
             fit: true,
             dragging: None,
             job: None,
+            unread: Unread::default(),
         }
     }
 }
@@ -245,6 +249,7 @@ impl GraphState {
             return;
         };
         let exclude = host.exclude();
+        self.unread = host.unread();
         self.job = Some(Task::spawn("vyron-graph", &host.repaint(), move |w| {
             vyron_understand::graph::build(&root, &exclude, w.stop_flag())
         }));
@@ -263,6 +268,10 @@ impl GraphState {
 impl Tool for GraphState {
     fn is_open(&self) -> bool {
         self.open
+    }
+
+    fn unread(&self) -> Option<&Unread> {
+        Some(&self.unread)
     }
 
     fn show(&mut self, host: &mut dyn Host) {

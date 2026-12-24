@@ -93,6 +93,10 @@ pub(crate) fn harness_stepped(
         s.appearance.locale = Some(Locale::En);
         s.editor.cursor_blink = false;
     });
+    // The servers of this computer would speak in the middle of a test.
+    for language in vyron_core::Language::ALL {
+        wb.use_no_language_server(language);
+    }
     let mut h = Harness::builder()
         .with_size(vec2(1280.0, 800.0))
         .with_step_dt(step)
@@ -364,9 +368,18 @@ pub(crate) fn wait_for(h: &mut egui_kittest::Harness<'_, Workbench>, label: &str
 
 /// A model that gives each reply in turn, and lists one model.
 pub(crate) fn script_server(replies: Vec<&'static str>) -> String {
+    script_server_asked(replies).0
+}
+
+/// The same, and the requests it received.
+pub(crate) fn script_server_asked(
+    replies: Vec<&'static str>,
+) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
     std::thread::spawn(move || {
         let mut replies = replies.into_iter();
         for mut socket in visitors(listener) {
@@ -411,6 +424,7 @@ pub(crate) fn script_server(replies: Vec<&'static str>) -> String {
                     ),
                 )
             };
+            log.lock().unwrap().push(text);
             let _ = socket.write_all(
                 format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -420,7 +434,7 @@ pub(crate) fn script_server(replies: Vec<&'static str>) -> String {
             );
         }
     });
-    endpoint
+    (endpoint, seen)
 }
 
 /// Draws until the command of an extension has answered.

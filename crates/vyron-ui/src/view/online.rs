@@ -2,6 +2,7 @@
 //! the Git view and the status bar say of the project once it is open.
 
 use super::online_accounts::{self, Act, Rows};
+use super::online_folders;
 use super::*;
 use crate::domains::online::accounts::Screen;
 use crate::domains::online::shelf::Doing;
@@ -33,7 +34,11 @@ const ROW: f32 = 28.0;
 #[derive(Clone)]
 enum Ask {
     Branches,
-    Open,
+    /// The branch chosen; only the names of its files when it is to choose
+    /// its folders.
+    Open(bool),
+    /// It is stopped, to choose the folders.
+    Fewer,
     Resume,
     Again(bool),
     Stop,
@@ -189,9 +194,12 @@ pub(super) fn working(
     ui.horizontal(|ui| {
         crate::spinner::spinner(ui);
         let text = if stopping { t.ol_stopping } else { text };
-        ui.label(RichText::new(text).color(colors.text));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             stop = ui.add_enabled(!stopping, Button::new(t.cancel)).clicked();
+            // On two lines in a narrow panel, that a long one would widen.
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(egui::Label::new(RichText::new(text).color(colors.text)).wrap());
+            });
         });
     });
     stop
@@ -226,7 +234,11 @@ pub(super) fn window(
         (620.0, 600.0),
         listing.then_some(t.ac_refresh),
         |ui| {
-            let footer = 44.0;
+            // A sentence can come above the buttons, on two lines as they are.
+            let footer_id = egui::Id::unique("vyron-online-open-footer");
+            let tall = o.offers_parts(wb.now) || on_branches && o.already.is_none() && !o.working();
+            let footer = ui.data(|d| d.get_temp::<f32>(footer_id));
+            let footer = footer.filter(|_| tall).unwrap_or(36.0).max(36.0) + 12.0;
             let height = (ui.available_height() - footer).max(60.0);
             let by_address = on_branches || wb.online.accounts.screen == Screen::Address;
             ScrollArea::vertical()
@@ -253,11 +265,15 @@ pub(super) fn window(
                     }
                 });
             ui.add_space(8.0);
-            if by_address || o.working() {
-                bottom(wb, ui, &mut o, &mut ask, t, colors);
-            } else {
-                online_accounts::bottom(wb, ui, &mut act, t, colors);
-            }
+            let shown = ui.scope(|ui| {
+                if by_address || o.working() {
+                    bottom(wb, ui, &mut o, &mut ask, t, colors);
+                } else {
+                    online_accounts::bottom(wb, ui, &mut act, t, colors);
+                }
+            });
+            let used = shown.response.rect.height();
+            ui.data_mut(|d| d.insert_temp(footer_id, used));
         },
     );
     if header.refresh && !o.working() {
@@ -279,7 +295,8 @@ pub(super) fn window(
     wb.online.opening = o;
     match ask {
         Some(Ask::Branches) => wb.online_ask_branches(),
-        Some(Ask::Open) => wb.online_open_branch(),
+        Some(Ask::Open(light)) => wb.online_open_branch(light),
+        Some(Ask::Fewer) => wb.online.opening.stop_to_choose(),
         Some(Ask::Resume) => wb.online_resume(),
         Some(Ask::Again(sure)) => wb.online_again(sure),
         Some(Ask::Stop) => wb.online.opening.stop(),
@@ -597,6 +614,15 @@ fn bottom(
     colors: &Palette,
 ) {
     if o.working() {
+        if o.offers_parts(wb.now) {
+            notice(ui, icons::CLOUD, colors.info, t.oa_hint, colors, |ui| {
+                ui.add_space(4.0);
+                if ui.button(t.oa_hint_button).clicked() {
+                    *ask = Some(Ask::Fewer);
+                }
+            });
+            ui.add_space(6.0);
+        }
         let text = o
             .asked_address()
             .map(|address| progress_text(o.progress, address, t))
@@ -606,38 +632,48 @@ fn bottom(
         }
         return;
     }
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        if let Some(remote) = &o.remote {
-            // The copy here has buttons of its own.
-            if o.already.is_some() {
-                return;
-            }
-            let text = fill(t.ol_open_button, &[&remote.address.full_name(), &o.branch]);
-            let ready = remote.branches.contains(&o.branch);
-            // Enter opens it, unless it is for what has the keyboard.
-            let entered = ready
-                && ui.memory(|m| m.focused().is_none_or(|f| f == branches_id()))
-                && ui.input(|i| i.key_pressed(Key::Enter));
+    if let Some(remote) = &o.remote {
+        // The copy here has buttons of its own.
+        if o.already.is_some() {
+            return;
+        }
+        explain(ui, t.oa_choose_help, colors);
+        ui.add_space(4.0);
+        let text = fill(t.ol_open_button, &[&remote.address.full_name(), &o.branch]);
+        let ready = remote.branches.contains(&o.branch);
+        // Enter opens it, unless it is for what has the keyboard.
+        let entered = ready
+            && ui.memory(|m| m.focused().is_none_or(|f| f == branches_id()))
+            && ui.input(|i| i.key_pressed(Key::Enter));
+        let line = Layout::right_to_left(Align::Center).with_main_wrap(true);
+        let size = vec2(ui.available_width(), ui.spacing().interact_size.y);
+        ui.allocate_ui_with_layout(size, line, |ui| {
             if chrome::primary(ui, ready, text, colors) || entered {
-                *ask = Some(Ask::Open);
+                *ask = Some(Ask::Open(false));
             }
-        } else {
-            let ready = o
-                .parsed()
-                .is_ok_and(|a| o.sign_in.way(&a, &wb.online, &wb.state).is_some());
-            if chrome::primary(ui, ready, t.ol_see_branches.to_owned(), colors) {
-                *ask = Some(Ask::Branches);
+            let choose = ui.add_enabled(ready, Button::new(t.oa_choose));
+            if choose.on_hover_text(t.oa_choose_help).clicked() {
+                *ask = Some(Ask::Open(true));
             }
-            if wb.online.has_copies() {
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    if ui
-                        .button(t.command(CommandId::ShowOnlineProjects))
-                        .clicked()
-                    {
-                        *ask = Some(Ask::Account(Act::Shelf));
-                    }
-                });
-            }
+        });
+        return;
+    }
+    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+        let ready = o
+            .parsed()
+            .is_ok_and(|a| o.sign_in.way(&a, &wb.online, &wb.state).is_some());
+        if chrome::primary(ui, ready, t.ol_see_branches.to_owned(), colors) {
+            *ask = Some(Ask::Branches);
+        }
+        if wb.online.has_copies() {
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                if ui
+                    .button(t.command(CommandId::ShowOnlineProjects))
+                    .clicked()
+                {
+                    *ask = Some(Ask::Account(Act::Shelf));
+                }
+            });
         }
     });
 }
@@ -673,6 +709,13 @@ pub(crate) fn card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
         bringing = Some((text, acting.stopping(), acting.progress));
     }
     let address = p.address.clone();
+    let light = p.away().map_or(0, |away| away.len());
+    let coming = p
+        .download()
+        .map(|(_, progress, stopping)| (progress_text(progress, &address, t), stopping));
+    let not_come = online_folders::why_not(p, t);
+    let ends_undo = p.ends_undo();
+    let mut parts = None;
     let special = &p.special;
     let mut apart = Vec::new();
     for (count, text) in [
@@ -765,6 +808,18 @@ pub(crate) fn card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
             for text in &apart {
                 explain(ui, text, colors);
             }
+            if light > 0 {
+                ui.add_space(6.0);
+                parts = online_folders::card(
+                    ui,
+                    light,
+                    coming,
+                    not_come.as_ref(),
+                    ends_undo,
+                    t,
+                    colors,
+                );
+            }
             ui.add_space(6.0);
             let pull = CommandId::GitPull;
             let text = RichText::new(format!("{ARROW_DOWN}  {}", t.ol_take_card));
@@ -807,6 +862,9 @@ pub(crate) fn card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     }
     if stop {
         wb.online_stop_history();
+    }
+    if let Some(parts) = parts {
+        online_folders::run(wb, parts);
     }
     if finish {
         wb.online_finish_taking();

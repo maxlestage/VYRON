@@ -1032,6 +1032,7 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     let context = wb.assistant_context(None);
     let answering = wb.ai.assistant.is_answering();
     let rules = wb.project_rules();
+    let rules_away = wb.project_rules_away();
     let external = wb.external_panel();
     let id = Id::unique("vyron-ai-question");
     let focused = ui.memory(|m| m.has_focus(id));
@@ -1085,6 +1086,7 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     let mut toggle = false;
     let mut agent = false;
     let mut review = false;
+    let mut fetch_rules = false;
     let current_level = Level::parse(&wb.config.settings.ai.level).unwrap_or_default();
     let mut level = None;
     {
@@ -1157,6 +1159,16 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                         .color(colors.text_muted),
                     )
                     .on_hover_text(t.ai_rules_hint);
+                }
+                if !rules_away.is_empty() {
+                    let text = fill(t.oa_not_followed, &[&rules_away.join(", ")]);
+                    vyron_panel::unread::line(ui, Some(&text), colors);
+                    let idle = wb.online.project().is_some_and(|p| p.download().is_none());
+                    let ends_undo = wb.online_download_ends_undo();
+                    fetch_rules = ui
+                        .add_enabled(idle, egui::Button::new(t.oa_download).small())
+                        .on_hover_text(ends_undo.unwrap_or(t.ai_rules_hint))
+                        .clicked();
                 }
                 let row = egui::vec2(ui.available_width(), 26.0);
                 ui.allocate_ui_with_layout(row, Layout::right_to_left(Align::Center), |ui| {
@@ -1249,6 +1261,9 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     if agent {
         wb.ai.assistant.agent = !wb.ai.assistant.agent;
         wb.ai.assistant.focus = true;
+    }
+    if fetch_rules {
+        wb.online_download_files(&rules_away);
     }
     if review {
         wb.change_settings(|s| s.ai.agent_review = !s.ai.agent_review);

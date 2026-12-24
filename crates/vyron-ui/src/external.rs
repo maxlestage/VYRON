@@ -185,6 +185,9 @@ impl Workbench {
                 return Err(Held::Because(Blocked::Untrusted { online }));
             }
         }
+        if let Some(why) = self.online_keeps_agents() {
+            return Err(Held::Because(Blocked::Online(why)));
+        }
         let agents = &self.config.settings.ai.external;
         let Some(from) = agents.iter().find(|agent| agent.name == name).cloned() else {
             // Taken away since, or renamed.
@@ -513,6 +516,7 @@ impl Workbench {
             folder,
             place: self.agent_copies(),
             exclude: self.config.settings.files.exclude.clone(),
+            away: self.away().cloned(),
             request: words,
             before,
             context,

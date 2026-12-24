@@ -82,6 +82,8 @@ pub struct Knowledge {
     pub files: Vec<FileKnowledge>,
     /// Whether the project is in Git.
     pub in_git: bool,
+    /// Git could not read the history: nobody is known, and that says nothing.
+    pub no_history: bool,
     /// When it was read, in seconds.
     pub now: i64,
 }
@@ -293,6 +295,7 @@ pub fn build<'a>(
         people,
         files: out,
         in_git: true,
+        no_history: false,
         now,
     }
 }
@@ -321,8 +324,12 @@ pub fn scan(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Knowledge {
         };
     };
     let prefix = crate::inside(root, repo.root());
-    let contributions = repo.contributions(MOST_COMMITS).unwrap_or_default();
-    build(&contributions, files, &prefix, now)
+    let read = repo.contributions(MOST_COMMITS);
+    let no_history = read.is_err();
+    Knowledge {
+        no_history,
+        ..build(&read.unwrap_or_default(), files, &prefix, now)
+    }
 }
 
 #[cfg(test)]

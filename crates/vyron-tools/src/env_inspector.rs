@@ -12,6 +12,7 @@ use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_panel::unread::Unread;
 
 /// The Env Inspector window.
 #[derive(Default)]
@@ -27,6 +28,8 @@ pub struct EnvInspectorState {
     /// The key chosen.
     pub selected: Option<String>,
     job: Option<Task<Inspection>>,
+    /// What the last reading of the project left out.
+    unread: Unread,
 }
 
 impl EnvInspectorState {
@@ -65,6 +68,7 @@ impl EnvInspectorState {
             return;
         };
         let exclude = host.exclude();
+        self.unread = host.unread();
         self.job = Some(Task::spawn("vyron-env", &host.repaint(), move |w| {
             crate::env::inspect(&root, &exclude, w.stop_flag())
         }));
@@ -83,7 +87,11 @@ impl EnvInspectorState {
             return;
         };
         let t = host.strings();
-        match std::fs::write(root.join(rel), text) {
+        let file = root.join(rel);
+        if host.keeps_from_writing(&file) {
+            return;
+        }
+        match std::fs::write(file, text) {
             Ok(()) => host.say(Level::Info, fill(t.ei_written, &[&rel.display()])),
             Err(e) => host.say(Level::Error, e.to_string()),
         }
@@ -143,6 +151,10 @@ impl EnvInspectorState {
 impl Tool for EnvInspectorState {
     fn is_open(&self) -> bool {
         self.open
+    }
+
+    fn unread(&self) -> Option<&Unread> {
+        Some(&self.unread)
     }
 
     fn show(&mut self, host: &mut dyn Host) {

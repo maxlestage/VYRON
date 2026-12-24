@@ -501,6 +501,8 @@ pub struct Places {
     pub title: String,
     /// Each place: file, line, column, and the text of the line.
     pub items: Vec<(PathBuf, usize, usize, String)>,
+    /// What was not searched, said above them.
+    pub unread: Option<String>,
 }
 
 /// The server offered for a language that has none on the computer.

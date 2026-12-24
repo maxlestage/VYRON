@@ -110,7 +110,7 @@ struct Plan {
 impl Copy {
     /// Downloads the contents of some files that are away, and changes nothing
     /// else: [`Copy::bring`] is quick after it. For the copy to be looked at
-    /// meanwhile.
+    /// meanwhile. What `bring` would refuse is refused here, before the wait.
     pub fn download(
         &self,
         wanted: &[Wanted],
@@ -120,8 +120,32 @@ impl Copy {
         if !self.is_light() {
             return Ok(());
         }
-        let plan = self.plan(&Asked::of(wanted)?)?;
-        self.fetch_missing(&plan.ids, access, on)
+        self.download_asked(&Asked::of(wanted)?, access, on)
+    }
+
+    /// The same for everything: [`Copy::bring_all`] is quick after it.
+    pub fn download_all(&self, access: &Access, on: OnProgress) -> Result<(), Fault> {
+        if !self.is_light() {
+            return Ok(());
+        }
+        let all = Asked {
+            all: true,
+            ..Asked::default()
+        };
+        self.download_asked(&all, access, on)
+    }
+
+    fn download_asked(&self, asked: &Asked, access: &Access, on: OnProgress) -> Result<(), Fault> {
+        self.may_bring(access, on)?;
+        self.fetch_missing(&self.plan(asked)?.ids, access, on)
+    }
+
+    /// Refuses while something is to be ended or settled first.
+    fn may_bring(&self, access: &Access, on: OnProgress) -> Result<(), Fault> {
+        self.idle()?;
+        self.head()?;
+        self.bring_rules(access, on)?;
+        self.nothing_to_settle()
     }
 
     /// Brings files that are away. Stopped or failed, each file is here whole,
@@ -163,10 +187,7 @@ impl Copy {
         if !self.is_light() {
             return Ok(Brought::default());
         }
-        self.idle()?;
-        self.head()?;
-        self.bring_rules(access, on)?;
-        self.nothing_to_settle()?;
+        self.may_bring(access, on)?;
         self.fetch_missing(&self.plan(asked)?.ids, access, on)?;
 
         // Held for no command to change the project meanwhile. It can have
@@ -378,12 +399,10 @@ impl Copy {
                 on(Progress {
                     step: Step::Writing,
                     percent: u8::try_from(done).ok(),
+                    received: None,
                 })
             };
-            if !whole(Progress {
-                step: Step::Writing,
-                percent: None,
-            }) {
+            if !whole(Progress::of(Step::Writing)) {
                 return Err(Fault::Cancelled);
             }
             let left = self.write_batch(batch, &rules, &mut whole)?;

@@ -1,6 +1,8 @@
 //! The command palette: what it lists, and its window.
 
 use super::*;
+use vyron_filesystem::tasks::USER_FILE;
+use vyron_panel::unread::{self, Unread};
 
 /// The menu a command belongs to, shown before its name.
 pub(super) fn category_of(command: CommandId, t: &'static Strings) -> &'static str {
@@ -23,6 +25,10 @@ pub(super) fn category_of(command: CommandId, t: &'static Strings) -> &'static s
 pub(super) enum Choice {
     Command(CommandId),
     File(PathBuf),
+    /// A file that is only online: its page says so, and downloads it.
+    Online(PathBuf),
+    /// A file that is only online, to be downloaded.
+    Download(&'static str),
     Line(usize, usize),
     Task(usize),
     Symbol(usize),
@@ -82,6 +88,16 @@ pub(super) fn palette(
     // The keys are for the window in front, such as the settings opened over
     // the palette.
     let front = modal::is_front(ctx, window);
+    let left_out = match state.mode {
+        // They are listed, once known.
+        Mode::Files | Mode::Tasks => Some(wb.unread()).filter(|u| matches!(u, Unread::Unsure)),
+        Mode::CompareWith | Mode::ProjectSymbols => Some(wb.unread()),
+        _ => None,
+    };
+    let left_out = match state.mode {
+        Mode::Tasks if wb.tasks_away() => Some(fill(t.oa_not_followed, &[&USER_FILE])),
+        _ => left_out.and_then(|unread| unread.text(t)),
+    };
     let (down, up, enter) = ctx.input_mut(|i| {
         (
             front && i.consume_key(Modifiers::NONE, Key::ArrowDown),
@@ -89,6 +105,11 @@ pub(super) fn palette(
             front && i.consume_key(Modifiers::NONE, Key::Enter),
         )
     });
+    // Enter before the files are found: the first one opens once they are.
+    let asked = state.scoring.is_none() && std::mem::take(&mut state.enter_waits);
+    let waits = enter && state.scoring.is_some();
+    state.enter_waits |= waits;
+    let enter = (enter && !waits) || asked;
     if down {
         state.selected = (state.selected + 1).min(found.len().saturating_sub(1));
     }
@@ -155,6 +176,7 @@ pub(super) fn palette(
                         }
                         if state.query != before {
                             state.selected = 0;
+                            state.enter_waits = false;
                         }
                     });
                     let sep = ui.available_rect_before_wrap();
@@ -165,6 +187,13 @@ pub(super) fn palette(
                         colors,
                     );
                     ui.add_space(6.0);
+                    if let Some(text) = &left_out {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.add_space(14.0);
+                            unread::line(ui, Some(text), colors);
+                        });
+                        ui.add_space(4.0);
+                    }
                     if let Some(note) = &note {
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
@@ -203,7 +232,13 @@ pub(super) fn palette(
                                 Sense::click(),
                             );
                             r.widget_info(|| {
-                                WidgetInfo::selected(Role::Button, true, selected, &item.name)
+                                let name = match &item.choice {
+                                    Choice::Online(_) => {
+                                        format!("{} — {}", item.name, t.oa_only_online)
+                                    }
+                                    _ => item.name.clone(),
+                                };
+                                WidgetInfo::selected(Role::Button, true, selected, name)
                             });
                             if selected && (up || down) {
                                 r.scroll_to_me(None);
@@ -284,6 +319,17 @@ fn palette_row(
         );
         x += 30.0;
     }
+    let online = matches!(item.choice, Choice::Online(_) | Choice::Download(_));
+    if online {
+        painter.text(
+            pos2(x, rect.center().y),
+            Align2::LEFT_CENTER,
+            icons::CLOUD,
+            FontId::proportional(13.0),
+            colors.text_muted,
+        );
+        x += 30.0;
+    }
     if !item.category.is_empty() {
         let cat = painter.layout_no_wrap(
             item.category.clone(),
@@ -298,13 +344,13 @@ fn palette_row(
         );
         x += w + 6.0;
     }
-    let name = painter.layout_no_wrap(item.name.clone(), FontId::proportional(13.5), colors.text);
+    let color = match online {
+        true => colors.text_muted,
+        false => colors.text,
+    };
+    let name = painter.layout_no_wrap(item.name.clone(), FontId::proportional(13.5), color);
     let w = name.size().x;
-    painter.galley(
-        pos2(x, rect.center().y - name.size().y / 2.0),
-        name,
-        colors.text,
-    );
+    painter.galley(pos2(x, rect.center().y - name.size().y / 2.0), name, color);
     x += w + 8.0;
     if !item.detail.is_empty() {
         let room = rect.right() - x - 12.0;
@@ -345,7 +391,8 @@ fn palette_choose(wb: &mut Workbench, mode: Mode, choice: Choice) {
             wb.queue.push(command);
         }
         Choice::File(path) if mode == Mode::CompareWith => wb.compare_files(None, path),
-        Choice::File(path) => wb.open_path(path),
+        Choice::File(path) | Choice::Online(path) => wb.open_path(path),
+        Choice::Download(file) => wb.online_download_files(&[file.to_owned()]),
         Choice::Line(line, column) => {
             if let Some(d) = wb.active_document_mut() {
                 let at = d.buffer.position_at(line, column);

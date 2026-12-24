@@ -1682,6 +1682,63 @@ fn an_online_project_needs_its_own_trust() {
     assert_eq!(text(), "pub fn two() {}\n");
 }
 
+fn an_agent_does_not_make_again_what_is_only_online() {
+    let bench = Bench::new(json!([
+        write("docs/guide.md", "of the agent\n"),
+        write("src/lib.rs", "pub fn two() {}\n"),
+    ]));
+    let host = host::Host::new(
+        "agent-part",
+        &[
+            ("src/lib.rs", b"pub fn one() {}\n"),
+            ("docs/guide.md", b"# Guide\n"),
+            ("docs/notes.md", b"# Notes\n"),
+        ],
+    );
+    let mut h = bench.open_with(|o| {
+        o.folder = Some(bench.dir.clone());
+        o.trust_folders = true;
+    });
+    h.state_mut().trust_folder();
+    settle(&mut h, 100);
+    let address = vyron_git::online::Address::for_tests(&host.bare());
+    let access = vyron_git::online::Access::Own;
+    let folders = [PathBuf::from("src")];
+    (h.state_mut()
+        .open_online_light(&address, "main", &folders, &access))
+    .unwrap();
+    until(&mut h, "the online project", |h| h.state().is_online());
+    settle(&mut h, 300);
+    let folder = h.state().tree().unwrap().root().to_path_buf();
+    let guide = folder.join("docs/guide.md");
+    assert!(!guide.exists());
+    h.state_mut().trust_folder();
+    h.state_mut().run(CommandId::AskAssistant);
+    settle(&mut h, 100);
+
+    ask(&mut h, "Make it two, and tell it in the guide");
+    until(&mut h, "the card", |h| shows(h, START));
+    click(&mut h, START);
+    until(&mut h, "the changes", |h| shows(h, WRITE));
+    over(&mut h);
+    let prompt = bench.prompt();
+    assert!(
+        prompt.contains("2 files of the project are online only: missing from this copy"),
+        "{prompt}"
+    );
+    assert!(shows(
+        &h,
+        "They exist online, not on this computer: docs/guide.md"
+    ));
+    // The project has not changed there: it is not said.
+    assert!(!shows(&h, "your version is kept"));
+    click(&mut h, WRITE);
+    until(&mut h, "the writing", |h| shows(h, "Undo all"));
+    let lib = std::fs::read_to_string(folder.join("src/lib.rs")).unwrap();
+    assert_eq!(lib, "pub fn two() {}\n");
+    assert!(!guide.exists(), "never made in the place of the one online");
+}
+
 // ── With Neovim ─────────────────────────────────────────────────────────
 
 /// Neovim on the file of the shop, this typed in it and not saved.
@@ -2785,6 +2842,10 @@ fn main() {
         (
             "an_online_project_needs_its_own_trust",
             an_online_project_needs_its_own_trust,
+        ),
+        (
+            "an_agent_does_not_make_again_what_is_only_online",
+            an_agent_does_not_make_again_what_is_only_online,
         ),
         (
             "neovim_saves_first_and_is_asked_after",

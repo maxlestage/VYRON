@@ -16,6 +16,7 @@ use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_panel::unread::Unread;
 use vyron_security::security::{Finding, OWASP, Report, Severity};
 use vyron_security::veil::Hidden;
 
@@ -67,6 +68,8 @@ pub struct SecurityScannerState {
     /// What the model is answering.
     pub ai: Option<AiTask>,
     job: Option<Task<Report>>,
+    /// What the last reading of the project left out.
+    unread: Unread,
 }
 
 impl SecurityScannerState {
@@ -192,11 +195,23 @@ fn severity_name(severity: Severity, t: &Strings) -> &'static str {
 
 pub use crate::grade_colour;
 
+/// A SARIF report that says what its run did not read.
+fn with_notice(sarif: String, text: &str) -> String {
+    let Ok(mut report) = serde_json::from_str::<serde_json::Value>(&sarif) else {
+        return sarif;
+    };
+    report["runs"][0]["invocations"] = serde_json::json!([{
+        "executionSuccessful": true,
+        "toolExecutionNotifications": [{ "level": "warning", "message": { "text": text } }],
+    }]);
+    serde_json::to_string_pretty(&report).unwrap_or(sarif)
+}
+
 /// The report in Markdown.
-pub fn markdown(data: &Report, t: &Strings) -> String {
+pub fn markdown(data: &Report, unread: &Unread, t: &Strings) -> String {
     let score = data.score();
     let mut out = format!(
-        "# {}\n\n**{}: {score}/100 ({})** · {}\n\n| | CWE | OWASP | |\n|---|---|---|---|\n",
+        "# {}\n\n**{}: {score}/100 ({})** · {}\n\n",
         t.sc_title,
         t.sc_score,
         Report::grade(score),
@@ -205,6 +220,10 @@ pub fn markdown(data: &Report, t: &Strings) -> String {
             &[&data.findings.len(), &files_with(data), &data.files]
         ),
     );
+    if let Some(left_out) = unread.text(t) {
+        out.push_str(&format!("> {left_out}\n\n"));
+    }
+    out.push_str("| | CWE | OWASP | |\n|---|---|---|---|\n");
     for f in &data.findings {
         out.push_str(&format!(
             "| {} — {} | CWE-{} | {} | `{}:{}` |\n",
@@ -277,6 +296,7 @@ impl SecurityScannerState {
             return;
         };
         let exclude = host.exclude();
+        self.unread = host.unread();
         self.job = Some(Task::spawn("vyron-security", &host.repaint(), move |w| {
             vyron_security::security::scan(&root, &exclude, w.stop_flag())
         }));
@@ -432,7 +452,13 @@ impl SecurityScannerState {
             return;
         };
         let path = root.join("security.sarif");
-        let sarif = data.sarif(|id| title(t, id).to_owned());
+        if host.keeps_from_writing(&path) {
+            return;
+        }
+        let mut sarif = data.sarif(|id| title(t, id).to_owned());
+        if let Some(left_out) = self.unread.text(t) {
+            sarif = with_notice(sarif, &left_out);
+        }
         match std::fs::write(&path, sarif) {
             Ok(()) => host.say(Level::Info, fill(t.sc_saved, &[&readable(&path)])),
             Err(e) => host.say(Level::Error, format!("{}: {e}", readable(&path))),
@@ -443,6 +469,10 @@ impl SecurityScannerState {
 impl Tool for SecurityScannerState {
     fn is_open(&self) -> bool {
         self.open
+    }
+
+    fn unread(&self) -> Option<&Unread> {
+        Some(&self.unread)
     }
 
     fn show(&mut self, host: &mut dyn Host) {
@@ -542,7 +572,7 @@ fn window(
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button(t.sc_copy_md).clicked() {
-                        asked.copy = Some(markdown(data, t));
+                        asked.copy = Some(markdown(data, &state.unread, t));
                     }
                     if ui
                         .button(t.sc_sarif)

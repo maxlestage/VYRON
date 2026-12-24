@@ -434,7 +434,8 @@ pub(super) fn follow_link(
         .as_ref()
         .and_then(|p| p.parent().map(Path::to_path_buf));
     // A Markdown file opens at the title its anchor names.
-    if let Some(followed) = crate::markdown_links::resolve("", link, base.as_deref())
+    if let Some(followed) =
+        crate::markdown_links::resolve("", link, base.as_deref(), &|p| wb.online_has(p))
         && let Some(path) = followed.path
     {
         wb.open_at(path, followed.line, 0);
@@ -455,7 +456,9 @@ pub(super) fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
     let panel = egui::CentralPanel::default()
         .frame(Frame::new())
         .show(ui, |ui| {
-            if wb.neovim_running()
+            let page = wb.online_page().is_some();
+            if !page
+                && wb.neovim_running()
                 && let Some(view) = &mut wb.app.nvim.view
             {
                 // Neovim draws everything: its windows, tabs and status lines.
@@ -481,6 +484,11 @@ pub(super) fn central(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
             )
             .show(ui, |ui| {
                 ui.set_min_size(ui.available_size());
+                if page {
+                    tabs(wb, ui, colors);
+                    online_parts::page(wb, ui, t, colors);
+                    return;
+                }
                 if wb.docs.is_empty() {
                     wb.navigation.split = None;
                     wb.navigation.pane = 0;

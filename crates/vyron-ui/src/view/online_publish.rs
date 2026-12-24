@@ -4,13 +4,14 @@
 use super::online::{choice, explain, notice, sign_in, working};
 use super::online_take::{self, clash_list, kept_aside, put_back};
 use super::*;
+use crate::domains::online::parts::Order;
 use crate::domains::online::publish::{Differences, Part, Publishing, Stage, Warning};
 use crate::domains::online::words::{
     Trouble, fault_text, kept_text, progress_text, shown, why_text,
 };
 use crate::domains::online::{TokenField, count_text};
 use vyron_git::Change;
-use vyron_git::online::{Address, Changed, Kind, Published, Sent, Side};
+use vyron_git::online::{Address, Changed, Fault, Kind, Published, Sent, Side, Why};
 use vyron_panel::{chrome, modal};
 use vyron_panels::git::{ARROW_DOWN, change_color};
 
@@ -42,6 +43,14 @@ pub(super) enum Ask {
     Choose(PathBuf, Side),
     Open(PathBuf),
     Forget(u32),
+    /// The window that chooses the folders to download.
+    Folders,
+    /// The online version of this file, to see the differences with it.
+    Compare(PathBuf),
+    /// The download of one.
+    StopCompare,
+    /// A token, for the server of the project.
+    SignIn,
 }
 
 /// What the window shows of the project.
@@ -52,6 +61,40 @@ pub(super) struct Project {
     pub branch: String,
     /// How many files are still only here.
     left: usize,
+    /// The file whose online version is being downloaded, where that is, and
+    /// whether it was asked to stop.
+    comparing: Option<(PathBuf, String, bool)>,
+    /// The one whose online version did not come, and why.
+    not_compared: Option<(PathBuf, String, bool)>,
+    /// Downloading ends what lets the last update be undone.
+    ends_undo: bool,
+}
+
+impl Project {
+    /// What the window shows of this project.
+    fn of(p: &crate::domains::online::Project, t: &'static Strings) -> Project {
+        let compared = |order: &Order| Some(p.in_project(order.compared()?));
+        let comparing = p.download().and_then(|(order, progress, stopping)| {
+            let text = progress_text(progress, &p.address, t);
+            Some((compared(order)?, text, stopping))
+        });
+        let not_compared = p.last_trouble().and_then(|(order, trouble)| {
+            let text = match trouble {
+                Trouble::Fault(Fault::SignIn) => t.oh_sign_in.to_owned(),
+                trouble => trouble.text_at(p.address.kind(), t),
+            };
+            Some((compared(order)?, text, trouble.is_sign_in()))
+        });
+        Project {
+            address: p.address.clone(),
+            full: p.full_address(),
+            branch: p.branch.clone(),
+            left: p.count(),
+            comparing,
+            not_compared,
+            ends_undo: p.ends_undo(),
+        }
+    }
 }
 
 /// The window that publishes.
@@ -66,12 +109,7 @@ pub(super) fn window(
     };
     // Out of the workbench while it is drawn.
     let mut w = std::mem::take(&mut p.publishing);
-    let project = Project {
-        address: p.address.clone(),
-        full: p.full_address(),
-        branch: p.branch.clone(),
-        left: p.count(),
-    };
+    let project = Project::of(p, t);
     let mut ask = None;
     let (icon, title) = if w.is_taking() {
         (ARROW_DOWN, t.ol_take_card)
@@ -173,6 +211,16 @@ pub(super) fn window(
             wb.online_open_clash(&path);
         }
         Some(Ask::Forget(number)) => wb.online_forget_aside(number),
+        Some(Ask::Folders) => wb.online_folders(),
+        Some(Ask::Compare(path)) => wb.online_compare(&path),
+        Some(Ask::StopCompare) => wb.online_stop_download(),
+        Some(Ask::SignIn) => {
+            if let Some(p) = wb.online.project_mut() {
+                p.publishing.open = false;
+                p.publishing.closed();
+            }
+            wb.online_project_sign_in();
+        }
         Some(Ask::Close) | None => {}
     }
 }
@@ -278,6 +326,10 @@ fn differences(ui: &mut Ui, w: &Publishing, t: &'static Strings, colors: &Palett
                 Differences::Link(to) => explain(ui, &fill(t.ol_link, &[to]), colors),
                 Differences::Unreadable(why) => {
                     explain(ui, &fill(t.ol_unreadable, &[&t.plain(why)]), colors);
+                }
+                // What is beside the file says how to have it.
+                Differences::Failed(Fault::Away) => {
+                    explain(ui, why_text(Why::Unseen, t), colors);
                 }
                 Differences::Failed(fault) => {
                     explain(ui, &fault_text(fault, Kind::Other, t), colors)
@@ -401,7 +453,7 @@ fn choosing(
             connection(wb, ui, w, project, t, colors);
             ui.add_space(12.0);
         }
-        choose_files(ui, w, t, colors);
+        choose_files(ui, w, project, ask, t, colors);
         kept_aside(ui, w, ask, t, colors);
         if w.commits > 0 {
             explain(ui, &fill(t.ol_commits, &[&w.commits]), colors);
@@ -532,6 +584,13 @@ pub(super) fn refused(
             ui.add_space(4.0);
             explain(ui, &fill(t.ol_host_says, &[&words]), colors);
         }
+        // The files are not listed then: what helps is here.
+        if let Some(Trouble::Fault(Fault::Blocked(path, Why::Unseen))) = &w.trouble
+            && !w.files.iter().any(|file| file.path == *path)
+        {
+            ui.add_space(6.0);
+            compare(ui, path, project, ask, t, colors);
+        }
         let take = match &w.refused {
             Some(Sent::Moved | Sent::Restarted | Sent::Behind) => {
                 Some((t.ol_take.to_owned(), Ask::Take))
@@ -571,7 +630,14 @@ pub(super) fn refused(
 }
 
 /// The files changed, to tick.
-fn choose_files(ui: &mut Ui, w: &mut Publishing, t: &'static Strings, colors: &Palette) {
+fn choose_files(
+    ui: &mut Ui,
+    w: &mut Publishing,
+    project: &Project,
+    ask: &mut Option<Ask>,
+    t: &'static Strings,
+    colors: &Palette,
+) {
     if w.files.is_empty() {
         return;
     }
@@ -610,7 +676,13 @@ fn choose_files(ui: &mut Ui, w: &mut Publishing, t: &'static Strings, colors: &P
                     changes.push((file.path.clone(), on));
                 }
                 if let Some(why) = file.blocked {
-                    ui.indent(&file.path, |ui| explain(ui, why_text(why, t), colors));
+                    ui.indent(&file.path, |ui| {
+                        explain(ui, why_text(why, t), colors);
+                        if why == Why::Unseen {
+                            ui.add_space(4.0);
+                            compare(ui, &file.path, project, ask, t, colors);
+                        }
+                    });
                 }
                 // The disk of Windows does not say what is a program.
                 if cfg!(windows) && selected && on && file.before.is_none() {
@@ -635,6 +707,40 @@ fn choose_files(ui: &mut Ui, w: &mut Publishing, t: &'static Strings, colors: &P
         w.selected = select;
     }
     ui.add_space(10.0);
+}
+
+/// Under a file whose online version the person never saw: brings it, for the
+/// differences to be shown.
+fn compare(
+    ui: &mut Ui,
+    path: &Path,
+    project: &Project,
+    ask: &mut Option<Ask>,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    if let Some((_, text, stopping)) = project.comparing.as_ref().filter(|c| c.0 == path) {
+        if working(ui, text, *stopping, t, colors) {
+            *ask = Some(Ask::StopCompare);
+        }
+        return;
+    }
+    let idle = project.comparing.is_none();
+    let button = Button::new(t.oa_compare).wrap();
+    if ui.add_enabled(idle, button).clicked() {
+        *ask = Some(Ask::Compare(path.to_path_buf()));
+    }
+    if project.ends_undo {
+        explain(ui, t.oa_ends_undo, colors);
+    }
+    if let Some((_, text, signs_in)) = project.not_compared.as_ref().filter(|c| c.0 == path) {
+        let text = RichText::new(text).size(12.0).color(colors.warning);
+        ui.add(egui::Label::new(text).wrap());
+        if *signs_in && ui.button(t.oh_sign_in_go).clicked() {
+            *ask = Some(Ask::SignIn);
+        }
+    }
+    ui.add_space(4.0);
 }
 
 /// On a new branch, or on the one the project was opened on.
@@ -969,6 +1075,9 @@ mod tests {
             full: "git.example.com/nora/app".into(),
             branch: "main".into(),
             left: 1,
+            comparing: None,
+            not_compared: None,
+            ends_undo: false,
         };
         let drawn = |refused: Sent| {
             let mut w = Publishing::default();

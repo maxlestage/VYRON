@@ -298,6 +298,7 @@ impl Workbench {
         };
         view.nvim.poll();
         let requests = view.nvim.take_requests();
+        let left = view.nvim.take_left();
         let version = view.nvim.version().map(String::from);
         let error = view.nvim.error().map(String::from);
         let root = self.explorer.tree.as_ref().map(|t| t.root());
@@ -307,6 +308,7 @@ impl Workbench {
             self.app.nvim.aside = false;
             self.app.nvim.fonts = None;
             self.say(Level::Info, self.strings().nvim_exited.to_owned());
+            self.online_page_left();
             if std::mem::take(&mut self.app.nvim.quit_after) {
                 self.external_quit_after_neovim();
             }
@@ -345,6 +347,39 @@ impl Workbench {
                 self.read_dirs(read);
             }
             self.app.nvim.followed = current;
+            self.nvim_check_away();
+        }
+        for (file, stays) in left {
+            let file = as_shown(&file, self.root().as_deref());
+            if stays {
+                // Typed in it: it is the person's, and must not be written.
+                let why = self.online_taken(&file);
+                self.online_says_no(why);
+            } else {
+                // Its page, or the file if it came meanwhile.
+                self.open_path(file);
+            }
+        }
+    }
+
+    /// The keyboard goes to Neovim, that is seen again.
+    pub(crate) fn nvim_focus(&mut self) {
+        if let Some(view) = &mut self.app.nvim.view {
+            view.focused_once = false;
+        }
+    }
+
+    /// Neovim shows a file that was not downloaded, by its own `:edit`: the
+    /// empty buffer is left, and the page takes its place.
+    pub(crate) fn nvim_check_away(&mut self) {
+        if !self.neovim_running() {
+            return;
+        }
+        if let Some(file) = &self.app.nvim.followed
+            && self.is_away(file)
+            && let Some(view) = &self.app.nvim.view
+        {
+            view.nvim.leave_empty(&plain(file));
         }
     }
 
@@ -396,6 +431,7 @@ impl Workbench {
             Some(view) => {
                 view.nvim.open(&plain(path));
                 view.focused_once = false;
+                self.online_hide_page();
                 true
             }
             None => false,

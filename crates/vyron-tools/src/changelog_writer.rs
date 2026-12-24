@@ -184,6 +184,9 @@ impl ChangelogState {
             host.say(Level::Warn, fill(t.ug_unsaved, &[&"CHANGELOG.md"]));
             return;
         }
+        if host.keeps_from_writing(&path) {
+            return;
+        }
         let old = std::fs::read_to_string(&path).unwrap_or_default();
         let new = vyron_understand::changelog::insert(&old, &self.markdown(t));
         match std::fs::write(&path, new) {

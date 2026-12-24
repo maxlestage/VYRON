@@ -32,7 +32,12 @@ impl Workbench {
     fn can_auto_save(&self, index: usize) -> bool {
         let d = &self.docs[index];
         let both = self.guard.disk.both.contains(&d.id);
-        d.path.is_some() && d.is_dirty() && d.saving.is_none() && !both
+        d.path.is_some()
+            && d.is_dirty()
+            && d.saving.is_none()
+            && !both
+            // The person is told why when they save it themselves.
+            && !d.path.as_ref().is_some_and(|p| self.online_lists(p))
     }
 
     /// Saves without a message; `tidy` also trims as a save asked for does.

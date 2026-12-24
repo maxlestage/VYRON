@@ -219,6 +219,7 @@ mod tests {
                 name: n.to_string(),
                 path: PathBuf::from(n),
                 is_dir: n.ends_with('/'),
+                away: false,
                 children: Vec::new(),
             })
             .collect()

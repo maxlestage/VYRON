@@ -15,10 +15,11 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{File, TryLockError};
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use vyron_filesystem::text::decode;
-use vyron_filesystem::{Encoding, Exclude};
+use vyron_filesystem::{Away, Encoding, Exclude};
 
 use crate::tools::{Change, Proposed, excluded, is_git_folder};
 
@@ -107,6 +108,9 @@ pub struct Compared {
     /// The files changed on both sides, or made where the project has one
     /// the agent was not given: the project keeps its own.
     pub clashes: Vec<String>,
+    /// Those of them made where the project has a file that is only online:
+    /// the agent could not see it.
+    pub online: Vec<String>,
     /// What the agent left in the copy that does not come back.
     pub left: Vec<Left>,
     /// There were too many new files: some were not looked at.
@@ -176,6 +180,9 @@ pub struct Aside {
     repositories: HashSet<String>,
     left: Vec<Left>,
     limits: Limits,
+    /// The files of the project that are only online, and how their list
+    /// writes the folder of the project.
+    away: Option<(Arc<Away>, PathBuf)>,
 }
 
 impl Aside {
@@ -222,12 +229,29 @@ impl Aside {
             repositories: HashSet::new(),
             left: Vec::new(),
             limits,
+            away: None,
         };
         // From here, what is copied goes away with `aside`.
         private_folder(&aside.folder)?;
         std::fs::create_dir(&aside.root)?;
         aside.fill(cancel)?;
         Ok(aside)
+    }
+
+    /// Some files of the project are only online: the copy has them not, and
+    /// what the agent makes at their place is a clash.
+    pub fn keep_away(&mut self, away: Arc<Away>) {
+        let folder = away.folder(&self.project);
+        self.away = Some((away, folder.unwrap_or_else(|| self.project.clone())));
+    }
+
+    /// Whether something made at this path takes the place of what is only
+    /// online.
+    fn is_online(&self, path: &str) -> bool {
+        let Some((away, folder)) = &self.away else {
+            return false;
+        };
+        away.in_the_way(&at(folder, path))
     }
 
     fn fill(&mut self, cancel: &AtomicBool) -> Result<(), Problem> {
@@ -410,6 +434,7 @@ impl Aside {
             .sort_by(|a, b| (!deleted(a), &a.path).cmp(&(!deleted(b), &b.path)));
         out.clashes.sort();
         out.clashes.dedup();
+        out.online.sort();
         out.left.sort_by(|a, b| a.path.cmp(&b.path));
         out.left.dedup();
         Ok(out)
@@ -567,6 +592,9 @@ impl Aside {
         };
         if after == before {
             return Verdict::Same;
+        }
+        if before.is_none() && self.is_online(path) {
+            return Verdict::Online;
         }
         let untouched = match (&before, base) {
             (Some(bytes), Some(_)) => same(bytes),
@@ -781,6 +809,10 @@ impl Compared {
             Verdict::Same => {}
             Verdict::Changed(change) => self.changes.push(change),
             Verdict::Clash => self.clashes.push(path.to_owned()),
+            Verdict::Online => {
+                self.clashes.push(path.to_owned());
+                self.online.push(path.to_owned());
+            }
             Verdict::Left(why) => self.left.push(Left {
                 path: path.to_owned(),
                 why,
@@ -1048,6 +1080,8 @@ enum Verdict {
     Same,
     Changed(Change),
     Clash,
+    /// A clash with a file that is only online.
+    Online,
     Left(Why),
 }
 
@@ -1450,6 +1484,36 @@ mod tests {
 
     fn paths(compared: &Compared) -> Vec<&str> {
         compared.changes.iter().map(|c| c.path.as_str()).collect()
+    }
+
+    #[test]
+    fn what_is_made_where_a_file_is_only_online_is_a_clash() {
+        let b = Bench::new("online");
+        let files = ["docs/guide.md", "web/a/b.js", "src/tax.rs"].map(PathBuf::from);
+        let root = b.project.canonicalize().unwrap();
+        let away = Away::new(&root, &files, false, |name| name.into());
+        let mut copy = b.copy();
+        copy.keep_away(Arc::new(away));
+        // Nothing made: what is missing is not told as deleted.
+        assert_eq!(copy.compare(&GO).unwrap(), Compared::default());
+        put(copy.root(), "docs/guide.md", "mine\n");
+        // Where a folder is, and under what is a file.
+        put(copy.root(), "web/a", "mine\n");
+        put(copy.root(), "src/tax.rs/more.rs", "mine\n");
+        // Beside them.
+        put(copy.root(), "docs/new.md", "new\n");
+        put(copy.root(), "src/cart.rs", "ONE\ntwo\nthree\n");
+        let done = copy.compare(&GO).unwrap();
+        let online = ["docs/guide.md", "src/tax.rs/more.rs", "web/a"];
+        assert_eq!(done.clashes, online);
+        assert_eq!(done.online, online);
+        assert_eq!(paths(&done), ["docs/new.md", "src/cart.rs"]);
+
+        // Downloaded since: the person's file is there, a clash like others.
+        b.put("docs/guide.md", "# Guide\n");
+        let done = copy.compare(&GO).unwrap();
+        assert_eq!(done.clashes, online);
+        assert_eq!(done.online, online[1..]);
     }
 
     #[test]

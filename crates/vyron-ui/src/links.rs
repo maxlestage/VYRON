@@ -53,11 +53,15 @@ impl Workbench {
                 if let Some(tree) = &self.explorer.tree {
                     bases.push(tree.root().to_path_buf());
                 }
-                let found = if written.is_absolute() {
-                    written.is_file().then_some(written)
+                let places: Vec<PathBuf> = if written.is_absolute() {
+                    vec![written]
                 } else {
-                    bases.iter().map(|b| b.join(&written)).find(|p| p.is_file())
-                }?;
+                    bases.iter().map(|b| b.join(&written)).collect()
+                };
+                let here = places.iter().find(|p| p.is_file());
+                let found = here
+                    .or_else(|| places.iter().find(|p| self.is_away(p)))
+                    .cloned()?;
                 Target::File(
                     found,
                     line.unwrap_or(1).saturating_sub(1),

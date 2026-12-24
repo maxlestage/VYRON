@@ -296,6 +296,7 @@ impl Domain {
             CommandId::ToggleAutoSave => Domain::Guard,
             CommandId::OpenOnlineProject
             | CommandId::ShowOnlineProjects
+            | CommandId::OnlineFolders
             | CommandId::PublishOnline => Domain::Online,
             CommandId::GoToSymbol
             | CommandId::GoToSymbolInProject

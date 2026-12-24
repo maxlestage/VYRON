@@ -23,8 +23,9 @@ pub fn link(alt: &str, path: &str) -> String {
 }
 
 /// A file name for a picture of a document that is not yet in the folder:
-/// `notes-1.png`, `notes-2.png`…
-pub fn free_name(folder: &Path, document: &Path) -> PathBuf {
+/// `notes-1.png`, `notes-2.png`… `taken` says that one that is not on the
+/// disk is not free all the same.
+pub fn free_name(folder: &Path, document: &Path, taken: &dyn Fn(&Path) -> bool) -> PathBuf {
     let stem: String = document
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
@@ -40,7 +41,7 @@ pub fn free_name(folder: &Path, document: &Path) -> PathBuf {
         .collect();
     (1..)
         .map(|n| folder.join(format!("{stem}-{n}.png")))
-        .find(|p| !p.exists())
+        .find(|p| !p.exists() && !taken(p))
         .unwrap_or_else(|| folder.join(format!("{stem}.png")))
 }
 
@@ -119,9 +120,15 @@ impl Workbench {
             self.say(Level::Warn, t.md_image_untitled.to_owned());
             return;
         };
+        // No name is free there: the picture can be pasted again.
+        let why = self.online_no_folder(&folder.join(FOLDER));
+        if self.online_says_no(why) {
+            return;
+        }
         let document = self.docs[i].path.clone().unwrap_or_default();
         for image in images {
-            let path = free_name(&folder.join(FOLDER), &document);
+            let online = |path: &Path| self.online_has(path);
+            let path = free_name(&folder.join(FOLDER), &document, &online);
             if let Err(e) = save_png(&image, &path) {
                 self.say(Level::Error, fill(t.md_image_error, &[&e]));
                 return;
@@ -167,7 +174,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("vyron-md-img-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let doc = dir.join("My notes.md");
-        let first = free_name(&dir.join(FOLDER), &doc);
+        let first = free_name(&dir.join(FOLDER), &doc, &|_| false);
         assert_eq!(first, dir.join("images/My-notes-1.png"));
         let image = egui::ColorImage::new([3, 2], vec![egui::Color32::RED; 6]);
         save_png(&image, &first).unwrap();
@@ -175,7 +182,7 @@ mod tests {
         assert_eq!(back.dimensions(), (3, 2));
         assert_eq!(back.get_pixel(0, 0).0, [255, 0, 0, 255]);
         assert_eq!(
-            free_name(&dir.join(FOLDER), &doc),
+            free_name(&dir.join(FOLDER), &doc, &|_| false),
             dir.join("images/My-notes-2.png")
         );
         let _ = std::fs::remove_dir_all(&dir);

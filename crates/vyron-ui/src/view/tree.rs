@@ -11,6 +11,8 @@ pub(super) struct TreeCtx<'a> {
     pub(super) picked: Option<&'a Path>,
     /// What was copied or cut: a cut one is drawn faded.
     pub(super) clip: Option<&'a crate::files::FileClip>,
+    /// What is only online, when the project is an online one.
+    pub(super) away: Option<&'a vyron_filesystem::Away>,
     /// The rows drawn, for the keyboard.
     pub(super) rows: std::cell::RefCell<Vec<crate::explorer_keys::Visible>>,
     /// The row of the keyboard, when the explorer has it.
@@ -71,6 +73,12 @@ pub(super) fn entry_rows(
         vec![entry.path.clone()]
     };
     let path = chain.last().unwrap_or(&entry.path);
+    // The last folder of a chain can be only online, and not the first.
+    let away = if path == &entry.path {
+        entry.away
+    } else {
+        cx.tree.entry(path).is_some_and(|last| last.away)
+    };
     let open_dir = entry.is_dir && chain.iter().all(|d| cx.tree.is_open(d));
     let nested = !entry.children.is_empty();
     let open_nest = nested && cx.tree.nest_is_open(path, cx.expand);
@@ -124,6 +132,10 @@ pub(super) fn entry_rows(
         },
         selected,
         cut: cx.clip.is_some_and(|c| c.cut && c.path == *path),
+        away: away.then_some(match entry.is_dir {
+            true => cx.t.oa_only_online_folder,
+            false => cx.t.oa_only_online,
+        }),
         cursor: cx.cursor == Some(path),
         git: cx.git.mark(path),
     };
@@ -141,16 +153,19 @@ pub(super) fn entry_rows(
         let take = entry.is_dir || r.secondary_clicked();
         actions.push(TreeAction::Focus(path.to_path_buf(), take));
     }
-    // Dragged onto a folder (or a file of it): moved there.
-    r.dnd_set_drag_payload(crate::files::Dragged(path.to_path_buf()));
-    let dir = if entry.is_dir {
-        path
-    } else {
-        path.parent().unwrap_or(path)
-    };
-    drop_target(ui, &r, dir, cx.colors, actions);
-    let r = match row.git {
-        Some((change, false)) => r.on_hover_text(crate::git::change_name(change, cx.t)),
+    if !away {
+        // Dragged onto a folder (or a file of it): moved there.
+        r.dnd_set_drag_payload(crate::files::Dragged(path.to_path_buf()));
+        let dir = if entry.is_dir {
+            path
+        } else {
+            path.parent().unwrap_or(path)
+        };
+        drop_target(ui, &r, dir, cx.colors, actions);
+    }
+    let r = match (row.away, row.git) {
+        (Some(why), _) => r.on_hover_text(why),
+        (None, Some((change, false))) => r.on_hover_text(crate::git::change_name(change, cx.t)),
         _ => r,
     };
     r.context_menu(|ui| {
@@ -159,7 +174,24 @@ pub(super) fn entry_rows(
         } else {
             path.parent().unwrap_or(path)
         };
-        if let Some(a) = crate::files::menu(ui, cx.t, path, dir, false, cx.picked, cx.clip) {
+        let root = cx.tree.root();
+        let some_away = cx.away.is_some_and(|list| list.count_under(path) > 0);
+        let chosen = if away {
+            crate::files::away_menu(ui, cx.t, path, entry.is_dir, root)
+        } else {
+            // A folder that is here in part: the rest of it.
+            let rest = some_away && ui.button(cx.t.oa_download).clicked();
+            if some_away {
+                ui.separator();
+            }
+            if rest {
+                ui.close();
+                Some(crate::files::FileAction::DownloadFolder(path.to_path_buf()))
+            } else {
+                crate::files::menu(ui, cx.t, path, dir, false, cx.picked, cx.clip)
+            }
+        };
+        if let Some(a) = chosen {
             actions.push(TreeAction::File(a));
         }
     });
@@ -264,6 +296,8 @@ pub(super) struct Row<'a> {
     pub(super) selected: bool,
     /// Cut, waiting to be pasted elsewhere: faded.
     pub(super) cut: bool,
+    /// Only online: greyed, with a cloud, and what is said of it.
+    pub(super) away: Option<&'static str>,
     /// The row of the keyboard: framed.
     pub(super) cursor: bool,
     /// What Git says of it: its change, and whether it is a folder holding one.
@@ -410,6 +444,10 @@ pub(super) fn tree_row(ui: &mut Ui, row: &Row, colors: &Palette) -> (egui::Respo
         RowKind::Folder { open } => format!("{} {}", if open { "▾" } else { "▸" }, row.name),
         _ => row.name.to_owned(),
     };
+    let label = match row.away {
+        Some(why) => format!("{label} · {why}"),
+        None => label,
+    };
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, &label));
     let x0 = rect.left() + 12.0 + row.depth as f32 * 14.0;
     let chevron_rect =
@@ -472,11 +510,28 @@ pub(super) fn tree_row(ui: &mut Ui, row: &Row, colors: &Palette) -> (egui::Respo
     };
     let name_color = if row.cut {
         name_color.gamma_multiply(0.45)
+    } else if row.away.is_some() {
+        colors.text_muted
     } else {
         name_color
     };
+    // Its icon fades, and its name can still be read.
+    let faded = |color: Color32| match row.away {
+        Some(_) => color.gamma_multiply(0.45),
+        None => color,
+    };
     // The mark of Git, on the right: a letter, or a dot for a folder.
     let mark_width = match (row.git, git_color) {
+        _ if row.away.is_some() => {
+            painter.text(
+                egui::pos2(rect.right() - 14.0, mid),
+                Align2::CENTER_CENTER,
+                icons::CLOUD,
+                icon(12.0),
+                colors.text_muted,
+            );
+            22.0
+        }
         (Some((change, false)), Some(c)) => {
             painter.text(
                 egui::pos2(rect.right() - 14.0, mid),
@@ -505,11 +560,11 @@ pub(super) fn tree_row(ui: &mut Ui, row: &Row, colors: &Palette) -> (egui::Respo
             // A folder: a tab and a body.
             let body =
                 egui::Rect::from_center_size(egui::pos2(icon_x + 8.0, mid + 1.0), vec2(15.0, 10.5));
-            let tint = if *open {
+            let tint = faded(if *open {
                 colors.accent
             } else {
                 mix(colors.accent, colors.text_muted, 0.45)
-            };
+            });
             painter.rect_filled(
                 egui::Rect::from_min_size(body.left_top() + vec2(0.0, -2.5), vec2(6.5, 4.0)),
                 1.5,
@@ -529,7 +584,7 @@ pub(super) fn tree_row(ui: &mut Ui, row: &Row, colors: &Palette) -> (egui::Respo
             if let Some((open, _)) = nested {
                 chevron(painter, egui::pos2(x0 + 6.5, mid), *open, muted);
             }
-            let tint = language_color(*language, colors);
+            let tint = faded(language_color(*language, colors));
             let chip =
                 egui::Rect::from_center_size(egui::pos2(icon_x + 8.0, mid), vec2(17.0, 13.0));
             painter.rect_filled(chip, 3.5, tint.gamma_multiply(0.16));

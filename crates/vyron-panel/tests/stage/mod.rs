@@ -86,7 +86,14 @@ impl<T: Tool + 'static> Stage<T> {
     pub fn of(host: Fake, view: T) -> Stage<T> {
         Stage::with(host, view, |ui, view, host, t, colors| {
             view.poll(host);
-            view.window(host, &ui.ctx().clone(), t, colors)
+            // As the window of VYRON does around a tool.
+            let ctx = ui.ctx().clone();
+            if let Some(read) = view.unread() {
+                vyron_panel::unread::say(&ctx, host, read);
+            }
+            let closed = view.window(host, &ctx, t, colors);
+            vyron_panel::modal::not_read(&ctx, None);
+            closed
         })
     }
 }

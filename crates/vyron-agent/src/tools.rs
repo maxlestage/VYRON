@@ -15,7 +15,7 @@ use vyron_core::search::Query;
 use vyron_filesystem::copies::{self, Keeper};
 use vyron_filesystem::inside::{self, Outside};
 use vyron_filesystem::text::decode;
-use vyron_filesystem::{Encoding, Exclude, LineEnding};
+use vyron_filesystem::{Away, Encoding, Exclude, LineEnding};
 use vyron_security::secrets::DOTS;
 use vyron_security::veil::Known;
 
@@ -24,6 +24,7 @@ use crate::lookup::{self, Ask, Lookup, Place};
 use crate::semantic::{self, Semantic};
 use crate::symbols::{self, Symbol};
 
+mod absent;
 mod planned;
 mod to_lose;
 
@@ -199,6 +200,8 @@ pub struct Workspace {
     /// What the tools of the project read besides it: the runs of the
     /// tests, the findings of the Dependency Guardian.
     sources: vyron_understand::brief::Sources,
+    /// The files that are only online, and how their list writes the root.
+    away: Option<(Arc<Away>, PathBuf)>,
     /// The changes wait for the person before they are written: they are
     /// kept here, the bytes of each file, or none for a file deleted.
     staged: Option<BTreeMap<String, Option<Vec<u8>>>>,
@@ -233,6 +236,7 @@ impl Workspace {
             lookup: None,
             semantic: None,
             sources: Default::default(),
+            away: None,
             staged: None,
             memory: None,
             told: Default::default(),
@@ -394,6 +398,11 @@ impl Workspace {
     /// The runs of the tests and the findings on the dependencies, for
     /// [`Workspace::project_fact`].
     pub fn set_sources(&mut self, sources: vyron_understand::brief::Sources) {
+        self.away = sources.away.as_ref().map(|away| {
+            // The person opened the project, or a folder of it.
+            let root = away.folder(&self.root);
+            (away.clone(), root.unwrap_or_else(|| self.root.clone()))
+        });
         self.sources = sources;
     }
 
@@ -410,6 +419,9 @@ impl Workspace {
             None
         } else {
             let (full, rel) = self.resolve(path)?;
+            if let Some(why) = self.not_here(&full, &rel) {
+                return Err(why);
+            }
             if !full.is_file() {
                 return Err(format!("{rel} is not a file"));
             }
@@ -453,7 +465,8 @@ impl Workspace {
         let semantic::Gathered { pieces, left_out } =
             semantic::gather(&self.root, &self.exclude, under, &HashMap::new(), cancel);
         if pieces.is_empty() {
-            return Ok("No file of code or text to search there.".into());
+            let none = "No file of code or text to search there.".to_owned();
+            return Ok(self.with_left_out(none, path, "searched"));
         }
         let Some(search) = self.semantic.as_mut() else {
             return Err("no model of embeddings is chosen".into());
@@ -481,7 +494,7 @@ impl Workspace {
                 semantic::MOST_PIECES
             ));
         }
-        Ok(out.join("\n\n"))
+        Ok(self.with_left_out(out.join("\n\n"), path, "searched"))
     }
 
     /// Asks the language servers of the editor first, the index after.
@@ -600,8 +613,9 @@ impl Workspace {
     /// The files and folders under a folder, to a depth.
     pub fn list(&self, path: &str, depth: usize) -> Result<String, String> {
         let (dir, rel) = self.resolve(if path.trim().is_empty() { "." } else { path })?;
-        if !dir.is_dir() {
-            return Err(format!("{} is not a folder", show(&rel)));
+        if !self.has_folder(&dir) {
+            let why = self.not_here(&dir, &rel);
+            return Err(why.unwrap_or_else(|| format!("{} is not a folder", show(&rel))));
         }
         let mut out = Vec::new();
         let mut cut = false;
@@ -618,35 +632,6 @@ impl Workspace {
         Ok(text)
     }
 
-    fn walk(&self, dir: &Path, level: usize, depth: usize, out: &mut Vec<String>, cut: &mut bool) {
-        let Ok(entries) = std::fs::read_dir(dir) else {
-            return;
-        };
-        let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
-        entries.sort_by_key(|e| (!e.path().is_dir(), e.file_name()));
-        for e in entries {
-            if out.len() >= LIST_ENTRIES {
-                *cut = true;
-                return;
-            }
-            let name = e.file_name().to_string_lossy().into_owned();
-            if self.exclude.matches(&name) {
-                continue;
-            }
-            let indent = "  ".repeat(level);
-            let Ok(kind) = e.file_type() else { continue };
-            if kind.is_dir() {
-                out.push(format!("{indent}{name}/"));
-                if level + 1 < depth {
-                    self.walk(&e.path(), level + 1, depth, out, cut);
-                }
-            } else {
-                let size = e.metadata().map(|m| m.len()).unwrap_or(0);
-                out.push(format!("{indent}{name}  ({})", size_of(size)));
-            }
-        }
-    }
-
     /// The text of a file, and how it is written.
     fn read_text(&self, full: &Path, rel: &str) -> Result<(String, Encoding, LineEnding), String> {
         if let Some(proposed) = self.staged.as_ref().and_then(|s| s.get(rel)) {
@@ -656,7 +641,10 @@ impl Workspace {
             let decoded = decode(bytes).map_err(|_| format!("{} is not text", show(rel)))?;
             return Ok((decoded.text, decoded.encoding, decoded.line_ending));
         }
-        let meta = std::fs::metadata(full).map_err(|_| format!("{} does not exist", show(rel)))?;
+        let meta = std::fs::metadata(full).map_err(|_| {
+            let why = self.not_here(full, rel);
+            why.unwrap_or_else(|| format!("{} does not exist", show(rel)))
+        })?;
         if meta.is_dir() {
             return Err(format!("{} is a folder: list it", show(rel)));
         }
@@ -752,7 +740,7 @@ impl Workspace {
             return Err("the name is empty".into());
         }
         if let Some(found) = self.served_references(name, path, cancel) {
-            return Ok(found);
+            return Ok(self.with_left_out(found, path, "searched"));
         }
         let mut q = Query::new(name);
         q.whole_word = true;
@@ -821,12 +809,21 @@ impl Workspace {
         if let Some(e) = q.error() {
             return Err(format!("the regular expression is wrong: {e}"));
         }
-        let (dir, _) = self.resolve(if path.trim().is_empty() { "." } else { path })?;
+        let (dir, rel) = self.resolve(if path.trim().is_empty() { "." } else { path })?;
+        if let Some(why) = self.not_here(&dir, &rel)
+            && !self.has_folder(&dir)
+        {
+            return Err(why);
+        }
+        let mut left_out = None;
         let files = if dir.is_file() {
             vec![PathBuf::new()]
         } else {
-            vyron_filesystem::project::list_files(&dir, &self.exclude, cancel).0
+            let files = vyron_filesystem::project::list_files(&dir, &self.exclude, cancel).0;
+            left_out = self.left_out(&dir, &files, "searched");
+            files
         };
+        let left_out = left_out.map_or_else(String::new, |left| format!("\n{left}"));
         let mut out = Vec::new();
         let mut count = 0;
         for f in files {
@@ -873,12 +870,13 @@ impl Workspace {
             }
         }
         if out.is_empty() {
-            return Ok(format!("No line holds {query:?}."));
+            return Ok(format!("No line holds {query:?}.{left_out}"));
         }
         let mut text = out.join("\n");
         if count > out.len() {
             text.push_str(&format!("\n… ({count} lines in all: search more narrowly)"));
         }
+        text.push_str(&left_out);
         Ok(text)
     }
 
@@ -937,6 +935,11 @@ impl Workspace {
         let query = query.trim();
         let path = path.trim();
         let (full, rel) = self.resolve(if path.is_empty() { "." } else { path })?;
+        if let Some(why) = self.not_here(&full, &rel)
+            && !self.has_folder(&full)
+        {
+            return Err(why);
+        }
         let file = full.is_file();
         if query.is_empty() && !file {
             return Err(
@@ -968,7 +971,8 @@ impl Workspace {
                         .then(a.1.path.cmp(&b.1.path))
                         .then(a.1.line.cmp(&b.1.line))
                 });
-                return Ok(Self::show_symbols(&found));
+                let found = Self::show_symbols(&found);
+                return Ok(self.with_left_out(found, path, "read"));
             }
         }
         let mut found: Vec<(u8, &Symbol)> = self
@@ -978,9 +982,9 @@ impl Workspace {
             .filter_map(|s| symbols::rank(&s.name, query).map(|r| (r, s)))
             .collect();
         if found.is_empty() {
-            return Ok(format!(
-                "No symbol matches {query:?}: try a shorter part of the name, or search."
-            ));
+            let none =
+                format!("No symbol matches {query:?}: try a shorter part of the name, or search.");
+            return Ok(self.with_left_out(none, path, "read"));
         }
         if !file {
             found.sort_by(|a, b| {
@@ -989,7 +993,11 @@ impl Workspace {
                     .then(a.1.line.cmp(&b.1.line))
             });
         }
-        Ok(Self::show_symbols(&found))
+        let found = Self::show_symbols(&found);
+        Ok(match file {
+            true => found,
+            false => self.with_left_out(found, path, "read"),
+        })
     }
 
     /// Symbols, one a line.
@@ -1052,14 +1060,15 @@ impl Workspace {
                 close.sort_unstable();
                 close.dedup();
                 close.truncate(10);
-                return Ok(if close.is_empty() {
+                let none = if close.is_empty() {
                     format!("No definition of {name:?} in the project: search for it instead.")
                 } else {
                     format!(
                         "No definition of {name:?}. Close names: {}.",
                         close.join(", ")
                     )
-                });
+                };
+                return Ok(self.with_left_out(none, ".", "read"));
             }
         };
         Ok(self.show_definitions(&defs))
@@ -1512,6 +1521,106 @@ mod tests {
                 .unwrap()
                 .starts_with("No line")
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The same project, of which these files are only online.
+    fn in_part(files: &[&str]) -> (PathBuf, Workspace) {
+        let (dir, mut ws) = project();
+        let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
+        let away = Away::new(&dir.canonicalize().unwrap(), &files, false, |name| {
+            name.into()
+        });
+        ws.set_sources(vyron_understand::brief::Sources {
+            away: Some(Arc::new(away)),
+            ..Default::default()
+        });
+        (dir, ws)
+    }
+
+    const ONLINE: [&str; 4] = ["docs/guide.md", "docs/old/a.md", "src/b.rs", "target/c"];
+
+    #[test]
+    fn what_is_only_online_is_not_taken_for_missing() {
+        let (dir, ws) = in_part(&ONLINE);
+        let told = |path: &str| {
+            format!(
+                "{path} exists in the online project but is not on this computer. Ask the person to download it; do not create it."
+            )
+        };
+        let list = ws.list(".", 2).unwrap();
+        for line in [
+            "docs/  (online, not downloaded)\n  old/  (online, not downloaded)\n  guide.md  (online, not downloaded)\n",
+            "src/\n  b.rs  (online, not downloaded)\n  main.rs  (",
+        ] {
+            assert!(list.contains(line), "{line} is not in {list}");
+        }
+        assert!(!list.contains("target"), "never looked into: {list}");
+        let docs = ws.list("docs", 1).unwrap();
+        assert!(
+            docs.contains("guide.md  (online, not downloaded)"),
+            "{docs}"
+        );
+
+        assert_eq!(
+            ws.read("docs/guide.md", None, None),
+            Err(told("docs/guide.md"))
+        );
+        let nowhere = ws.read("docs/none.md", None, None).unwrap_err();
+        assert!(!nowhere.contains("online"), "{nowhere}");
+
+        // Every search says what it left out, whether it found something.
+        let go = AtomicBool::new(false);
+        let left = "3 files of the project are not on this computer and were not searched.";
+        for (words, start) in [("println", "src/main.rs:3"), ("nowhere", "No line")] {
+            let found = ws.search(words, ".", false, &go).unwrap();
+            assert!(found.starts_with(start), "{found}");
+            assert!(found.trim_end().ends_with(left), "{found}");
+        }
+        let found = ws.search("println", "src", false, &go).unwrap();
+        let one = "1 file of the project is not on this computer and was not searched.";
+        assert!(found.trim_end().ends_with(one), "{found}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn nothing_is_made_in_the_place_of_what_is_only_online() {
+        for review in [false, true] {
+            let (dir, mut ws) = in_part(&ONLINE);
+            if review {
+                ws.set_review();
+            }
+            let online = "exists in the online project but is not on this computer";
+            for path in ["docs/guide.md", "docs", "docs/guide.md/more.md"] {
+                let refused = ws.write(path, "mine\n").unwrap_err();
+                assert!(refused.contains(online), "{path}: {refused}");
+            }
+            let refused = ws.edit("src/b.rs", "a", "b", false).unwrap_err();
+            assert!(refused.contains(online), "{refused}");
+            let refused = ws.delete("src/b.rs").unwrap_err();
+            assert!(refused.contains(online), "{refused}");
+            assert!(!dir.join("docs").exists());
+            assert!(ws.changes().is_empty());
+
+            // Beside it, and once it is downloaded, the agent works.
+            ws.write("src/new.rs", "new\n").unwrap();
+            std::fs::write(dir.join("src/b.rs"), "a\n").unwrap();
+            ws.edit("src/b.rs", "a", "b", false).unwrap();
+            assert_eq!(ws.changes().len(), 2);
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+
+    #[test]
+    fn the_agent_knows_from_the_start_what_is_only_online() {
+        let (dir, ws) = in_part(&["docs/guide.md"]);
+        let told = ws.away_told().unwrap();
+        assert!(told.starts_with("1 file of the project is online only"));
+        assert!(told.contains("Never create a file in the place of one."));
+        let _ = std::fs::remove_dir_all(dir);
+        let (dir, ws) = in_part(&[]);
+        assert_eq!(ws.away_told(), None);
+        assert!(!ws.list(".", 2).unwrap().contains("online"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2258,6 +2367,7 @@ mod tests {
             message: "boom".into(),
         });
         ws.set_sources(vyron_understand::brief::Sources {
+            away: None,
             runs: vec![run],
             findings: None,
             history: None,

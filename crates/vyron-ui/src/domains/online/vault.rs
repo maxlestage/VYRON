@@ -182,6 +182,12 @@ impl Workbench {
             return false;
         }
         let online = &mut self.online;
+        if let Some(p) = online.project.as_mut()
+            && p.address.account() == key
+        {
+            // What the host refused before, it may not refuse any more.
+            p.parts.forget_sign_in();
+        }
         match used {
             // The token stays: it is for the next time the person wants it.
             Used::Own => {

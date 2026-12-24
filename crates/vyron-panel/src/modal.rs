@@ -177,6 +177,28 @@ pub fn is_shown(ctx: &egui::Context) -> bool {
     ctx.data(|d| d.get_temp::<u64>(last_shown())) == Some(ctx.cumulative_frame_nr())
 }
 
+/// Where what the next window did not read of the project is kept.
+fn unread() -> Id {
+    Id::unique("vyron-modal-unread")
+}
+
+/// Says what the next window did not read of the project: a line under its
+/// title. It is for that window only.
+pub fn not_read(ctx: &egui::Context, text: Option<String>) {
+    ctx.data_mut(|d| {
+        d.remove::<String>(unread());
+        if let Some(text) = text {
+            d.insert_temp(unread(), text);
+        }
+    });
+}
+
+/// Draws that line, once: a window with a frame of its own calls it too.
+pub fn not_read_line(ui: &mut Ui, colors: &Palette) {
+    let text: Option<String> = ui.data_mut(|d| d.remove_temp(unread()));
+    crate::unread::line(ui, text.as_deref(), colors);
+}
+
 /// Shows a window: `icon` and `title` on top, then `subtitle` in grey,
 /// with a refresh button when `refresh` is given. The contents fill a box
 /// of at most `width` × `height`.
@@ -244,6 +266,7 @@ pub fn show(
                             }
                         });
                     });
+                    not_read_line(ui, colors);
                     ui.add_space(6.0);
                     add(ui);
                 });

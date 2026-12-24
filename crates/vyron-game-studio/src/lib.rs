@@ -25,6 +25,7 @@ use vyron_panel::host::{Host, MarkdownView};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
+use vyron_panel::unread::{self, Unread};
 use vyron_panel::{icons, spinner};
 use vyron_understand::observatory::bytes;
 
@@ -68,6 +69,8 @@ pub struct GameStudioState {
     pub root: Option<PathBuf>,
     /// What was read.
     pub data: Option<Game>,
+    /// What the last reading of the project left out.
+    unread: Unread,
     /// The tab shown.
     pub tab: Tab,
     /// The scene shown.
@@ -104,6 +107,7 @@ impl Default for GameStudioState {
             open: false,
             root: None,
             data: None,
+            unread: Unread::default(),
             tab: Tab::default(),
             scene: 0,
             asset: None,
@@ -215,6 +219,7 @@ impl GameStudioState {
             return;
         };
         let exclude = Exclude::new(&app.excluded());
+        self.unread = app.unread();
         self.job = Some(Task::spawn("vyron-game-studio", &app.repaint(), move |w| {
             game::scan(&root, &exclude, w.stop_flag())
         }));
@@ -264,6 +269,9 @@ impl GameStudioState {
             return;
         };
         let (name, dir) = s.new_game();
+        if app.keeps_from_writing(&dir) {
+            return;
+        }
         match game::create(template, &dir, &name) {
             Ok(files) => {
                 app.say(
@@ -338,6 +346,9 @@ impl GameStudioState {
             // Beside the one that is there.
             path.set_file_name(format!("{stem}-{n}.{}", engine.extension()));
             n += 1;
+        }
+        if app.keeps_from_writing(&path) {
+            return;
         }
         let written = path
             .parent()
@@ -449,6 +460,7 @@ pub fn window(
         }
         None => String::new(),
     };
+    unread::say(ctx, app, &state.unread);
     let header = modal::show(
         ctx,
         "vyron-game-studio",
@@ -1380,6 +1392,25 @@ mod tests {
         });
         stage.wait(|p| !p.view.studio.reading());
         stage
+    }
+
+    #[test]
+    fn no_game_is_made_in_a_folder_that_is_only_online() {
+        let folder = Folder::with(&[("README.md", "# Games\n")]);
+        let mut app = Fake::on_part(&folder.0, &["star-hunt/project.godot"]);
+        let mut studio = GameStudioState {
+            folder: folder.0.display().to_string(),
+            name: "Star Hunt".into(),
+            ..Default::default()
+        };
+        let dir = studio.new_game().1;
+        assert_eq!(dir, folder.0.join("star-hunt"));
+        studio.create_game(&mut app);
+        assert!(!dir.exists() && app.opened.is_empty());
+        // Another name is free.
+        studio.name = "Moon Hunt".into();
+        studio.create_game(&mut app);
+        assert!(folder.0.join("moon-hunt").is_dir());
     }
 
     /// A Godot game: two scenes, one an instance in the other, a sprite

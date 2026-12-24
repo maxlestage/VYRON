@@ -188,6 +188,16 @@ pub(super) fn taken(
         if !taken.by_hand.is_empty() {
             explain(ui, t.ol_took_commits, colors);
         }
+        if !taken.now_away.is_empty() {
+            let text = fill(t.oa_now_away, &[&list(&taken.now_away)]);
+            notice(ui, icons::CLOUD, colors.info, &text, colors, |ui| {
+                ui.add_space(4.0);
+                if ui.button(t.oa_choose).clicked() {
+                    *ask = Some(Ask::Folders);
+                }
+            });
+            ui.add_space(8.0);
+        }
         if !taken.submodules.is_empty() {
             let text = fill(t.ol_took_submodules, &[&list(&taken.submodules)]);
             notice(ui, icons::WARNING, colors.warning, &text, colors, |_| {});

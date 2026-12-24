@@ -68,7 +68,11 @@ impl Workbench {
         }
         items.sort_by(|a, b| (&a.0, a.1, a.2).cmp(&(&b.0, b.1, b.2)));
         items.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1 && a.2 == b.2);
-        self.language.lsp.places = Some(Places { title, items });
+        self.language.lsp.places = Some(Places {
+            title,
+            items,
+            unread: None,
+        });
     }
 
     /// Goes to the definition of what is at `at` (the caret when `None`).
@@ -621,6 +625,7 @@ pub(super) fn places_window(
                             }
                         });
                     });
+                    vyron_panel::unread::line(ui, places.unread.as_deref(), colors);
                     ui.add_space(4.0);
                     ScrollArea::vertical()
                         .max_height(screen.height() * 0.55)

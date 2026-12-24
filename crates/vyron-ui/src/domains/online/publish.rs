@@ -624,10 +624,15 @@ impl Workbench {
             self.say(Level::Info, t.oh_past_working.to_owned());
             return;
         }
+        if p.parts.is_downloading() {
+            self.say(Level::Info, t.oh_busy.to_owned());
+            return;
+        }
         if next.writes() && self.ai.assistant.agent_running() {
             self.online_trouble(Trouble::Agent);
             return;
         }
+        p.parts.forget_compared();
         let w = &mut p.publishing;
         w.open = true;
         // What is being done goes on; what is not known is shown again.
@@ -737,6 +742,10 @@ impl Workbench {
         };
         if p.bringing.is_some() {
             self.say(Level::Info, t.oh_past_working.to_owned());
+            return;
+        }
+        if p.parts.is_downloading() {
+            self.say(Level::Info, t.oh_busy.to_owned());
             return;
         }
         let Some(copy) = p.copy().filter(|_| p.publishing.job.is_none()) else {

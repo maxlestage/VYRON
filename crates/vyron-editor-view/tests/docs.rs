@@ -141,7 +141,7 @@ fn no_link_of_the_documentation_leads_nowhere() {
     let mut broken = Vec::new();
     for file in files {
         let text = read(&file);
-        for link in broken_links(&text, file.parent().unwrap()) {
+        for link in broken_links(&text, file.parent().unwrap(), &|_| false) {
             let what = match link.broken {
                 Broken::NoFile(f) => format!("no file {f}"),
                 Broken::NoTitle(a) => format!("no title #{a}"),

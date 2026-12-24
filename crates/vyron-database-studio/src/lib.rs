@@ -28,6 +28,7 @@ use vyron_panel::host::{Host, MarkdownView};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{Ended, Task};
+use vyron_panel::unread::{self, Unread};
 use vyron_panel::{icons, spinner};
 
 /// How many rows a page of a table has.
@@ -137,6 +138,8 @@ pub struct DatabaseStudioState {
     pub finding: Option<Finding>,
     /// The files looked at, when the search stopped at its limit.
     pub cut: Option<usize>,
+    /// What that search left out of the project.
+    unread: Unread,
     /// A file or an address typed.
     pub address: String,
     /// Whether nothing may be changed.
@@ -213,6 +216,7 @@ impl Default for DatabaseStudioState {
             found: Vec::new(),
             finding: None,
             cut: None,
+            unread: Unread::default(),
             address: String::new(),
             read_only: true,
             source: None,
@@ -514,7 +518,11 @@ impl DatabaseStudioState {
             }
         };
         let state = self;
-        if root != state.root {
+        let unread = app.unread();
+        let first = matches!(state.unread, Unread::NotRead);
+        // One downloaded since is looked for too.
+        if root != state.root || !(first || state.unread.is(&unread)) {
+            state.unread = unread;
             // Looked for on a thread: a big project never makes the
             // interface wait. Folders Git ignores are left out.
             state.found.clear();
@@ -948,6 +956,7 @@ pub fn window(
         }
         None => String::new(),
     };
+    unread::say(ctx, app, &state.unread);
     let header = modal::show(
         ctx,
         "vyron-database-studio",

@@ -141,6 +141,9 @@ impl Workspace {
     /// A plan for this file: what is there is read after its stamp.
     fn plan(&self, path: &str, link: bool) -> Result<Planned, String> {
         let (full, rel) = self.resolve(path)?;
+        if let Some(why) = self.not_here(&full, &rel) {
+            return Err(why);
+        }
         let read = || -> io::Result<_> {
             let stamp = Stamp::of(&full)?;
             Ok((stamp, Before::of(&full, link)?))

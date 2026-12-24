@@ -1,5 +1,8 @@
 //! The command palette: every command, found by typing a few letters.
 
+use std::sync::Arc;
+use vyron_panel::task::{Ended, Repaint, Task, Worker};
+
 /// How well a query matches a title, if it does: higher is better.
 ///
 /// The letters of the query must appear in the title in order; a letter at
@@ -128,8 +131,18 @@ pub enum Mode {
     InsertValue,
 }
 
+/// The best files for a query, being looked for by a task.
+#[derive(Debug)]
+pub struct Scoring {
+    /// What was typed.
+    query: String,
+    /// Which list it is looked for in.
+    turn: usize,
+    job: Task<Vec<usize>>,
+}
+
 /// The state of the palette while it is open.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct PaletteState {
     /// What it lists.
     pub mode: Mode,
@@ -138,8 +151,13 @@ pub struct PaletteState {
     /// The highlighted line.
     pub selected: usize,
     /// The files found for the query, best first, and what they were found
-    /// in: the query and the length of the list.
+    /// in: the query and which list.
     pub found_files: Option<(String, usize, Vec<usize>)>,
+    /// Those of a large project are looked for by a task: the ones found
+    /// before stay meanwhile.
+    pub scoring: Option<Scoring>,
+    /// Enter was pressed before they were found.
+    pub enter_waits: bool,
     /// Which opening of the palette this is: each one gets a window of its
     /// own, so the size of a short list typed before is not kept.
     pub opening: u64,
@@ -153,15 +171,75 @@ impl Default for PaletteState {
             query: String::new(),
             selected: 0,
             found_files: None,
+            scoring: None,
+            enter_waits: false,
             opening: OPENINGS.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         }
     }
 }
 
+/// How many paths are scored while the window waits: more take longer than an
+/// image lasts.
+const MOST_AT_ONCE: usize = 20_000;
+
 impl PaletteState {
     /// The id of its window.
     pub(crate) fn window(&self) -> egui::Id {
         egui::Id::unique(("vyron-palette", self.opening))
+    }
+
+    /// Finds the best files for what is typed, among those of two lists that
+    /// follow each other; `turn` tells which lists they are. Says whether the
+    /// ones found are for these words: a task can still look for them.
+    pub fn find_files(
+        &mut self,
+        lists: [&Arc<Vec<String>>; 2],
+        turn: usize,
+        repaint: &Repaint,
+    ) -> bool {
+        if let Some(scoring) = &mut self.scoring
+            && let Some(ended) = scoring.job.poll()
+        {
+            if let Ended::Done(best) = ended {
+                self.found_files = Some((scoring.query.clone(), scoring.turn, best));
+            } else {
+                // Nothing would come any more.
+                self.found_files = Some((self.query.clone(), turn, Vec::new()));
+            }
+            self.scoring = None;
+        }
+        // Their places are those of another list.
+        self.found_files.take_if(|(_, known, _)| *known != turn);
+        if (self.found_files.as_ref()).is_some_and(|(query, ..)| *query == self.query) {
+            self.scoring = None;
+            return true;
+        }
+        let count = lists[0].len() + lists[1].len();
+        if self.query.trim().is_empty() || count <= MOST_AT_ONCE {
+            let best = match self.query.trim().is_empty() {
+                true => (0..count.min(MAX_SHOWN_FILES)).collect(),
+                false => best_paths(&self.query, lists.into_iter().flat_map(|l| l.iter())),
+            };
+            self.found_files = Some((self.query.clone(), turn, best));
+            self.scoring = None;
+            return true;
+        }
+        let is_it = |s: &Scoring| s.query == self.query && s.turn == turn;
+        if !self.scoring.as_ref().is_some_and(is_it) {
+            let query = self.query.clone();
+            let lists = lists.map(Arc::clone);
+            let find = move |w: &Worker<()>| {
+                let paths = lists.iter().flat_map(|list| list.iter());
+                // Another letter was typed: nobody waits for these.
+                best_paths(&query, paths.take_while(|_| !w.stopped()))
+            };
+            self.scoring = Some(Scoring {
+                query: self.query.clone(),
+                turn,
+                job: Task::spawn("vyron-go-to-file", repaint, find),
+            });
+        }
+        false
     }
 }
 
@@ -181,8 +259,12 @@ pub fn score_path(query: &str, path: &str) -> Option<i32> {
 
 /// The best files for a query, as indexes into `paths`.
 pub fn best_files(query: &str, paths: &[String]) -> Vec<usize> {
+    best_paths(query, paths.iter())
+}
+
+/// The same, for paths of several lists that follow each other.
+pub fn best_paths<'a>(query: &str, paths: impl Iterator<Item = &'a String>) -> Vec<usize> {
     let mut found: Vec<(i32, usize)> = paths
-        .iter()
         .enumerate()
         .filter_map(|(i, p)| score_path(query, p).map(|s| (s, i)))
         .collect();

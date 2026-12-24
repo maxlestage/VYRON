@@ -103,8 +103,9 @@ pub struct GitState {
     pub confirm_drop: Option<String>,
     /// Giving up the merge or rebase in progress awaits a second click.
     pub confirm_abort: bool,
-    /// The text at the last commit of the file whose differences are shown.
-    pub diff_head: Option<(PathBuf, Option<String>, String)>,
+    /// The text at the last commit of the file whose differences are shown:
+    /// none when the commit has it and it is only online.
+    pub diff_head: Option<(PathBuf, Option<String>, Option<String>)>,
     /// The differences shown in the window, found again only when the
     /// text or the commit changes.
     pub diff_shown: Option<Arc<DiffShown>>,
@@ -122,6 +123,10 @@ pub struct DiffShown {
     pub lines: Vec<DiffLine>,
     /// The two texts differ.
     pub changed: bool,
+    /// The text before is only online: nothing was compared.
+    pub only_online: bool,
+    /// Why Git could not be asked for the text before: nothing was compared.
+    pub held: Option<String>,
     /// The lines added.
     pub added: usize,
     /// The lines removed.

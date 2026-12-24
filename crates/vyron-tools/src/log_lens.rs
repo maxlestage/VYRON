@@ -16,6 +16,7 @@ use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_panel::unread::Unread;
 
 /// How often a followed file is read again.
 const FOLLOW_EVERY: Duration = Duration::from_millis(500);
@@ -69,6 +70,8 @@ pub struct LogLensState {
     scan: Option<Task<Vec<PathBuf>>>,
     last_read: Option<Instant>,
     shown: Shown,
+    /// What the last reading of the project left out.
+    unread: Unread,
 }
 
 impl Default for LogLensState {
@@ -91,6 +94,7 @@ impl Default for LogLensState {
             scan: None,
             last_read: None,
             shown: Shown::default(),
+            unread: Unread::default(),
         }
     }
 }
@@ -159,6 +163,7 @@ impl LogLensState {
             return;
         };
         let exclude = host.exclude();
+        self.unread = host.unread();
         let job = Task::spawn("vyron-log-files", &host.repaint(), move |w| {
             let (files, _) = vyron_filesystem::project::list_files(&root, &exclude, w.stop_flag());
             let mut logs: Vec<PathBuf> = files
@@ -262,6 +267,10 @@ impl LogLensState {
 impl Tool for LogLensState {
     fn is_open(&self) -> bool {
         self.open
+    }
+
+    fn unread(&self) -> Option<&Unread> {
+        Some(&self.unread)
     }
 
     fn show(&mut self, host: &mut dyn Host) {

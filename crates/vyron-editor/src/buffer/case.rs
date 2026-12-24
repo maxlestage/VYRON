@@ -126,7 +126,7 @@ impl Buffer {
 /// The text with its Latin letters stripped of their accents, and the
 /// letters made of two written in two: `æ` → `ae`, `ß` → `ss`. The case
 /// stays: `Œuvre` → `OEuvre`.
-fn without_accents(text: &str) -> String {
+pub fn without_accents(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         let lower = c.to_lowercase().next().unwrap_or(c);

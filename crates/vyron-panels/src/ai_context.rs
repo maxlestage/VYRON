@@ -14,6 +14,7 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
+use vyron_filesystem::Away;
 use vyron_security::veil::Known;
 pub use vyron_understand::brief::Fact;
 
@@ -117,6 +118,26 @@ pub fn rules(root: &Path) -> Option<Rules> {
             text.trim_end()
         ),
     })
+}
+
+/// The files of rules of the project at `root` that are only online: they are
+/// not followed.
+pub fn rules_away(root: &Path, away: &Away) -> Vec<String> {
+    let files = RULE_FILES.iter().map(|file| (*file).to_owned());
+    let mut found: Vec<String> = files
+        .filter(|file| away.contains(&root.join(file)))
+        .collect();
+    for folder in RULE_FOLDERS {
+        let names = away.files_under(&root.join(folder)).filter_map(|file| {
+            let name = file.to_str()?;
+            // Those of the folder itself, as they are read.
+            let one = file.components().count() == 1;
+            let rule = name.ends_with(".md") || name.ends_with(".mdc");
+            (one && rule).then(|| format!("{folder}/{name}"))
+        });
+        found.extend(names);
+    }
+    found
 }
 
 /// What a question names with `@`.
@@ -321,6 +342,25 @@ mod tests {
         .iter()
         .map(|s| (*s).to_owned())
         .collect()
+    }
+
+    #[test]
+    fn the_rules_that_are_only_online_are_known() {
+        let root = std::env::temp_dir().join("shop");
+        let files = [
+            "AGENTS.md",
+            ".vyron/rules.md",
+            ".vyron/rules/a.md",
+            ".vyron/rules/deep/b.md",
+            ".vyron/rules/notes.txt",
+            "docs/AGENTS.md",
+        ];
+        let files: Vec<_> = files.iter().map(std::path::PathBuf::from).collect();
+        let away = Away::new(&root, &files, false, |s| std::borrow::Cow::Borrowed(s));
+        assert_eq!(
+            rules_away(&root, &away),
+            ["AGENTS.md", ".vyron/rules.md", ".vyron/rules/a.md"]
+        );
     }
 
     #[test]

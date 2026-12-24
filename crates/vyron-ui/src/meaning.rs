@@ -63,6 +63,10 @@ impl Workbench {
             .filter(|d| d.is_dirty())
             .filter_map(|d| Some((relative(&root, d.path.as_ref()?)?, d.buffer.text())))
             .collect();
+        let under = root.join(vyron_panels::meaning::folder(
+            &self.understand.meaning.under,
+        ));
+        self.understand.meaning.unread = self.unread().under(&under);
         let ask = Ask {
             exclude: self.explorer.exclude.clone(),
             file: self.embeddings_file(&root, &provider),
@@ -198,6 +202,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
     let list_open = egui::Popup::is_any_open(ctx);
     let mut asked = Asked::default();
+    wb.say_unread(ctx, &wb.understand.meaning.unread);
     let m = &mut wb.understand.meaning;
     let header = modal::show(
         ctx,

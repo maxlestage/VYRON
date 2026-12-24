@@ -24,6 +24,8 @@ pub enum CommandId {
     OpenOnlineProject,
     /// The online projects kept on this computer: their size, updating and removing them.
     ShowOnlineProjects,
+    /// The folders of the online project open that are to be downloaded.
+    OnlineFolders,
     /// A folder opened before, chosen by its name.
     OpenRecent,
     /// Save the active document.
@@ -863,7 +865,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 391] = [
+    pub const ALL: [CommandId; 392] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -871,6 +873,7 @@ impl CommandId {
         CommandId::OpenFolder,
         CommandId::OpenOnlineProject,
         CommandId::ShowOnlineProjects,
+        CommandId::OnlineFolders,
         CommandId::OpenRecent,
         CommandId::Save,
         CommandId::SaveAs,
@@ -1282,6 +1285,7 @@ impl CommandId {
             CommandId::OpenFolder => "file.open_folder",
             CommandId::OpenOnlineProject => "online.open",
             CommandId::ShowOnlineProjects => "online.projects",
+            CommandId::OnlineFolders => "online.folders",
             CommandId::OpenRecent => "file.open_recent",
             CommandId::Save => "file.save",
             CommandId::SaveAs => "file.save_as",

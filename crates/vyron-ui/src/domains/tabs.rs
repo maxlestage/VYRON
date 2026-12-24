@@ -36,6 +36,9 @@ pub struct Tabs {
 impl Workbench {
     /// Runs a command of the tabs; false when it is not one.
     pub(crate) fn run_tabs(&mut self, command: CommandId) -> bool {
+        if self.online_run_tabs(command) {
+            return true;
+        }
         let active = self.active;
         match command {
             CommandId::CloseTab => {

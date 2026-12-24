@@ -11,6 +11,7 @@ use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_panel::unread::Unread;
 use vyron_understand::radar::{Kind, Marker, Radar};
 
 /// Which list is shown.
@@ -39,6 +40,8 @@ pub struct RadarState {
     pub hidden: HashSet<Kind>,
     /// The oldest notes first, instead of file by file.
     pub oldest: bool,
+    /// What the last reading of the project left out.
+    unread: Unread,
 }
 
 impl RadarState {
@@ -67,6 +70,10 @@ impl Tool for RadarState {
         self.open
     }
 
+    fn unread(&self) -> Option<&Unread> {
+        Some(&self.unread)
+    }
+
     /// Opens Code Radar and reads the project again.
     fn show(&mut self, host: &mut dyn Host) {
         let root = host.root();
@@ -81,6 +88,7 @@ impl Tool for RadarState {
             return;
         };
         let exclude = host.exclude();
+        self.unread = host.unread();
         self.job = Some(Task::spawn("vyron-radar", &host.repaint(), move |w| {
             vyron_understand::radar::scan(&root, &exclude, w.stop_flag())
         }));

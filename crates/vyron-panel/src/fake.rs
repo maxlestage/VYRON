@@ -4,6 +4,7 @@
 use crate::ai_job::{AboutFile, AiJob};
 use crate::host::{AnswerView, CodeView, Host, MarkdownView};
 use crate::look::Palette;
+use crate::unread::Unread;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use vyron_core::log::Level;
@@ -48,6 +49,8 @@ pub struct Fake {
     pub reloaded: Vec<PathBuf>,
     /// The folders the person has not trusted: nothing runs in them.
     pub held: Vec<PathBuf>,
+    /// The files of the project that are only online.
+    pub away: Option<Arc<vyron_filesystem::Away>>,
 }
 
 impl Fake {
@@ -56,6 +59,18 @@ impl Fake {
         Fake {
             root: Some(root.to_path_buf()),
             ..Fake::default()
+        }
+    }
+
+    /// The window of a project, these files being only online.
+    pub fn on_part(root: &Path, away: &[&str]) -> Fake {
+        let files: Vec<PathBuf> = away.iter().map(PathBuf::from).collect();
+        let away = vyron_filesystem::Away::new(root, &files, false, |name| {
+            std::borrow::Cow::Borrowed(name)
+        });
+        Fake {
+            away: Some(Arc::new(away)),
+            ..Fake::on(root)
         }
     }
 
@@ -126,6 +141,16 @@ impl Host for Fake {
     }
     fn exclude(&self) -> Arc<vyron_filesystem::Exclude> {
         Arc::new(vyron_filesystem::Exclude::default())
+    }
+    fn unread(&self) -> Unread {
+        match (&self.away, &self.root) {
+            (Some(away), Some(root)) => Unread::of(away, root),
+            _ => Unread::Nothing,
+        }
+    }
+    fn keeps_from_writing(&mut self, path: &Path) -> bool {
+        let away = self.away.as_ref();
+        away.is_some_and(|away| away.in_the_way(path) && !path.exists())
     }
     fn open_project(&mut self, _: PathBuf) {}
     fn open_file(&mut self, path: PathBuf, line: usize, column: usize) {

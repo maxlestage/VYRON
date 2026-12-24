@@ -156,6 +156,7 @@ impl Bench {
             folder: TrustedFolder::new(self.project.clone(), Permit::new(true)).unwrap(),
             place: self.place.clone(),
             exclude: Vec::new(),
+            away: None,
             request: "Fix the cart\nof Nora".into(),
             before: Vec::new(),
             context: None,

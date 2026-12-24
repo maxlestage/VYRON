@@ -48,6 +48,8 @@ pub mod web_security;
 pub mod work_journal;
 
 #[cfg(test)]
+mod in_part;
+#[cfg(test)]
 #[path = "../../vyron-panel/tests/stage/mod.rs"]
 mod stage;
 

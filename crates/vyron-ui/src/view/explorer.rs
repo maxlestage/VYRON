@@ -168,6 +168,7 @@ pub(super) fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, col
         restricted_banner(wb, ui, t, colors);
     }
     file_jobs(wb, ui, t, colors);
+    online_parts::downloading(wb, ui, t, colors);
     if !wb.docs.is_empty() {
         open_editors(wb, ui, t, colors);
     }
@@ -217,7 +218,9 @@ pub(super) fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, col
     });
     dragged_label(ui.ctx(), t, colors);
     ui.add_space(2.0);
+    let page = wb.online_page().map(|page| page.file.path.clone());
     let active = match wb.nvim_file() {
+        _ if page.is_some() => page,
         Some(file) => Some(file.to_path_buf()),
         None if wb.neovim_running() => None,
         None => wb.active_document().and_then(|d| d.path.clone()),
@@ -242,6 +245,7 @@ pub(super) fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, col
                 active: active.as_deref(),
                 picked: wb.files.compare.picked.as_deref(),
                 clip: wb.explorer.file_clip.as_ref(),
+                away: wb.away().map(|away| &**away),
                 expand: wb.config.settings.explorer.file_nesting.expand,
                 compact: wb.config.settings.explorer.compact_folders,
                 t,

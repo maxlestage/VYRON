@@ -167,6 +167,10 @@ impl Workbench {
         let (Some(root), None) = (state.root.clone(), &state.error) else {
             return;
         };
+        if self.online_keeps_from_writing(&memory::path(&root)) {
+            return;
+        }
+        let state = &mut self.understand.memory;
         match state.memory.save(&root) {
             Ok(()) => state.stamp = stamp(&root),
             Err(e) => {
@@ -307,6 +311,15 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     };
     let mut asks = Vec::new();
     let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+    // Notes that are only online are not "no note". By the list and what was
+    // last read: nothing looks at the disk here.
+    let file = (wb.understand.memory.root.as_deref()).map(memory::path);
+    let online = wb.understand.memory.stamp.is_none()
+        && (wb.away().zip(file)).is_some_and(|(away, file)| away.contains(&file));
+    modal::not_read(
+        ctx,
+        online.then(|| format!("{FILE} · {}", t.oa_only_online)),
+    );
     let state = &mut wb.understand.memory;
     let header = modal::show(
         ctx,

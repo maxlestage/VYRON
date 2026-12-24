@@ -7,6 +7,8 @@
 //! project is, so that no other window publishes from it.
 
 pub(crate) mod accounts;
+pub(crate) mod folders;
+pub(crate) mod parts;
 pub mod publish;
 pub(crate) mod shelf;
 pub(crate) mod take;
@@ -16,8 +18,9 @@ pub mod words;
 
 use crate::workbench::Workbench;
 use accounts::Accounts;
+use parts::Parts;
 use publish::Publishing;
-use shelf::{Bringing, Shelf};
+use shelf::{Bringing, Host, Shelf};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
@@ -30,10 +33,11 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::paths::{readable, real};
 use vyron_core::{CommandId, Strings};
+use vyron_filesystem::Away;
 use vyron_forge as forge;
 use vyron_git::online::{
     Access, Address, Agreed, BadAddress, Clash, Copy, Fault, Halfway, Kind, Known, Progress,
-    Remote, Removed, Secret, Special, Unpublished, branches,
+    Remote, Removed, Secret, Special, Step, Unpublished, branches, sends_parts,
 };
 use vyron_panel::task::{Ended, Task, Worker};
 use vyron_settings::{GitAccount, Keys, Safe, State, git_id};
@@ -42,6 +46,10 @@ use words::Trouble;
 /// How long between two looks at what is not published, in seconds: a
 /// command of the terminal changes files too.
 const LOOK_EVERY: f64 = 15.0;
+
+/// How long the files of a project come, in seconds, before the person is told
+/// that some of its folders can be enough.
+const LONG: f64 = 15.0;
 
 /// How long another window has to let go of a copy.
 const OTHERS: Duration = Duration::from_secs(3);
@@ -96,6 +104,8 @@ pub struct Online {
     ours: Ours,
     /// The window of the projects kept here.
     pub(crate) shelf: Shelf,
+    /// The pages of the project that was just left.
+    left: parts::Left,
     /// The number of the last task that signs in, or of the last order the
     /// person gave about a token.
     turn: u64,
@@ -142,7 +152,7 @@ pub(crate) struct Project {
     wanted: Option<Next>,
     /// The documents held while its files are written.
     held: Option<Held>,
-    looking: Option<Task<Result<Seen, Fault>>>,
+    looking: Option<Task<Result<Seen, Fault>, Arc<Away>>>,
     /// The work that is only here, once looked for.
     pub(crate) unpublished: Option<Unpublished>,
     /// Whether every folder was read for that, and which could not be: done
@@ -157,6 +167,8 @@ pub(crate) struct Project {
     pub(crate) special: Special,
     /// Some of its files are only online.
     pub(crate) light: bool,
+    /// Which ones, and what is shown in their place.
+    parts: Parts,
     /// Whether all its past commits are here, once known.
     pub(crate) history: Option<bool>,
     /// They are being brought.
@@ -180,6 +192,8 @@ struct Seen {
     /// Looked for once: it takes longer.
     special: Option<Special>,
     light: bool,
+    /// The last update can be undone.
+    undo: bool,
     history: Option<bool>,
 }
 
@@ -203,6 +217,7 @@ impl Project {
     fn is_at_work(&self) -> bool {
         self.publishing.is_busy()
             || self.bringing.is_some()
+            || self.parts.is_downloading()
             || self.resuming.is_some() && self.held.is_some()
     }
 
@@ -464,6 +479,27 @@ pub(crate) struct Opening {
     turn: u64,
     /// The copy it takes away, to start again.
     again: Option<PathBuf>,
+    /// Only the names of the files come: the person chooses the folders after.
+    light: bool,
+    /// When its files began to come.
+    since: Option<f64>,
+    /// The person stopped it to open it so.
+    then_light: bool,
+    /// Whether the host can send a project in parts: asked once the files
+    /// have been coming for long.
+    parts: SendsParts,
+}
+
+/// Whether the host of the project being opened can send it in parts.
+#[derive(Default)]
+enum SendsParts {
+    /// Not asked.
+    #[default]
+    Unasked,
+    /// The host is asked.
+    Asked(Task<bool>),
+    /// It said so, or gave no answer: that is a no.
+    Known(bool),
 }
 
 /// A project chosen in the list of an account.
@@ -566,6 +602,27 @@ impl Opening {
         }
     }
 
+    /// Whether choosing some folders is offered: the files have been coming
+    /// for long, and the host can send only some.
+    pub fn offers_parts(&self, now: f64) -> bool {
+        matches!(self.parts, SendsParts::Known(true)) && self.is_long(now)
+    }
+
+    /// Whether the files have been coming for long: some folders can be
+    /// enough.
+    fn is_long(&self, now: f64) -> bool {
+        let long = self.since.is_some_and(|since| now - since > LONG);
+        // Once they all came, stopping would only lose them.
+        let coming = self.progress.is_some_and(|p| p.step == Step::Receiving);
+        long && coming && self.working() && !self.light && !self.stopping()
+    }
+
+    /// Stops it, to choose the folders.
+    pub fn stop_to_choose(&mut self) {
+        self.then_light = true;
+        self.stop();
+    }
+
     /// The copy the task takes away, to start again.
     fn leaving(&self) -> Option<&Path> {
         self.again.as_deref().filter(|_| self.working())
@@ -630,11 +687,11 @@ fn kept_by(work: &Unpublished) -> Option<Trouble> {
     (work.aside > 0).then_some(Trouble::Aside)
 }
 
-/// Opens a copy, for a task.
+/// Opens a copy, for a task; only with the files at its root when `light`.
 fn open_copy(
     root: &Path,
     address: &Address,
-    branch: &str,
+    (branch, light): (&str, bool),
     access: &Access,
     w: &Worker<Progress>,
 ) -> Result<Found, Trouble> {
@@ -642,7 +699,17 @@ fn open_copy(
         w.send(p);
         !w.stopped()
     };
-    match Copy::open(root, address, branch, access, on) {
+    let opened = if light {
+        let copy = Copy::open_light(root, address, branch, &[], access, on);
+        copy.map(|mut copy| {
+            // Its files can all be at its root.
+            parts::finish(&mut copy, access, on);
+            copy
+        })
+    } else {
+        Copy::open(root, address, branch, access, on)
+    };
+    match opened {
         Ok(copy) => Ok(Found::Copy(Box::new(copy))),
         Err(Fault::Already(dir)) => Ok(Found::Already(dir)),
         Err(e) => Err(e.into()),
@@ -690,6 +757,8 @@ impl Online {
                 p.resuming.is_some()
                     || p.looking.is_some()
                     || p.bringing.is_some()
+                    || p.parts.is_downloading()
+                    || p.parts.choosing.is_reading()
                     || p.stale && p.copy.is_some()
                     || p.publishing.is_busy()
             })
@@ -766,6 +835,7 @@ impl Workbench {
                 self.online_first_screen();
             }
             CommandId::ShowOnlineProjects => self.online_shelf(None),
+            CommandId::OnlineFolders => self.online_folders(),
             CommandId::PublishOnline => self.online_publish(None),
             _ => return false,
         }
@@ -902,6 +972,7 @@ impl Workbench {
             halfway: None,
             special: Special::default(),
             light,
+            parts: Parts::default(),
             history: None,
             bringing: None,
             then: None,
@@ -1141,12 +1212,58 @@ impl Workbench {
         let with_token = matches!(access, Access::Token(_));
         self.online.opening.asked = Some((address, with_token));
         branch.clone_into(&mut self.online.opening.branch);
-        self.online_open_branch();
+        self.online_open_branch(false);
     }
 
-    /// Opens the branch chosen.
-    pub(crate) fn online_open_branch(&mut self) {
+    /// Opens the branch chosen; `light`, to choose which of its folders are
+    /// downloaded.
+    pub(crate) fn online_open_branch(&mut self, light: bool) {
+        self.online.opening.light = light;
         self.online_bring(None);
+    }
+
+    /// How the project being opened is signed in to; none when its token was
+    /// taken away.
+    fn online_way(&self, address: &Address, with_token: bool) -> Option<Way> {
+        if with_token {
+            // Accepted a moment ago: the keychain is not asked again.
+            self.online.known_token(address.account(), &self.state)
+        } else {
+            Some(Way::Own)
+        }
+    }
+
+    /// Asks the host whether it can send a project in parts, for one that
+    /// takes long: what came would be lost for nothing if it cannot.
+    fn online_ask_parts(&mut self) {
+        let opening = &mut self.online.opening;
+        if let SendsParts::Asked(job) = &mut opening.parts {
+            if let Some(ended) = job.poll() {
+                opening.parts = SendsParts::Known(matches!(ended, Ended::Done(true)));
+            }
+            return;
+        }
+        if !matches!(opening.parts, SendsParts::Unasked) || !opening.is_long(self.now) {
+            return;
+        }
+        let Some((address, with_token)) = opening.asked.clone() else {
+            return;
+        };
+        let way = self.online_way(&address, with_token);
+        let keys = self.config.keys.clone();
+        self.online.opening.parts = match way {
+            Some(way) => SendsParts::Asked(Task::spawn(
+                "vyron-online-parts",
+                &self.repaint,
+                move |w: &Worker<()>| {
+                    let Ok((access, _)) = way.access(&address, &keys) else {
+                        return false;
+                    };
+                    sends_parts(&address, &access, &mut |_| !w.stopped()).unwrap_or(false)
+                },
+            )),
+            None => SendsParts::Known(false),
+        };
     }
 
     /// Opens the branch chosen; with `again`, in place of the copy there.
@@ -1159,13 +1276,7 @@ impl Workbench {
         else {
             return;
         };
-        let way = if with_token {
-            // Accepted a moment ago: the keychain is not asked again.
-            self.online.known_token(address.account(), &self.state)
-        } else {
-            Some(Way::Own)
-        };
-        let Some(way) = way else {
+        let Some(way) = self.online_way(&address, with_token) else {
             // Another window took it away since.
             let opening = &mut self.online.opening;
             opening.changed();
@@ -1179,7 +1290,11 @@ impl Workbench {
         let opening = &mut self.online.opening;
         opening.trouble = None;
         opening.progress = None;
+        opening.since = None;
+        opening.then_light = false;
+        opening.parts = SendsParts::Unasked;
         opening.turn = turn;
+        let light = opening.light;
         // The copy here keeps its buttons: it stays if this fails.
         if again.is_none() {
             opening.already = None;
@@ -1216,7 +1331,7 @@ impl Workbench {
                             Removed::Deleted | Removed::InTrash(_) => {}
                         }
                     }
-                    open_copy(&root, &address, &branch, &access, w)
+                    open_copy(&root, &address, (&branch, light), &access, w)
                 };
                 Answer {
                     found: open(),
@@ -1231,9 +1346,14 @@ impl Workbench {
         let Some(already) = self.online.opening.already.take() else {
             return;
         };
+        let light = self.online.opening.light;
         self.online.opening = Opening::default();
         self.online.accounts.close();
         self.online_go_to(&already.dir);
+        if light && self.online_open_at(&already.dir).is_some() {
+            // What was asked for, of the copy that is here.
+            self.online_folders();
+        }
     }
 
     /// Opens the project of a copy.
@@ -1324,6 +1444,8 @@ impl Workbench {
         self.online_opening_poll();
         self.online_parting_poll();
         self.online_project_poll();
+        self.online_download_poll();
+        self.online_folders_poll();
         self.online_publish_poll();
         self.online_shelf_poll();
         self.online_visits();
@@ -1367,11 +1489,15 @@ impl Workbench {
     }
 
     fn online_opening_poll(&mut self) {
+        self.online_ask_parts();
         let opening = &mut self.online.opening;
         let Some(job) = &mut opening.job else {
             return;
         };
         if let Some(p) = job.items().pop() {
+            if p.step == Step::Receiving {
+                opening.since.get_or_insert(self.now);
+            }
             opening.progress = Some(p);
         }
         let Some(ended) = job.poll() else {
@@ -1379,7 +1505,9 @@ impl Workbench {
         };
         let stopped = opening.stopping();
         opening.job = None;
+        opening.parts = SendsParts::Unasked;
         let again = opening.again.take();
+        let then_light = std::mem::take(&mut opening.then_light);
         opening.progress = None;
         // Taken away, then stopped: there is nothing left to resume.
         opening.already = opening.already.take().filter(|a| a.dir.is_dir());
@@ -1439,6 +1567,10 @@ impl Workbench {
                     also: Some(also),
                 });
             }
+            // Stopped for that: the names of its files come alone now.
+            Err(Trouble::Fault(Fault::Cancelled)) if then_light => {
+                self.online_open_branch(true);
+            }
             Err(e) => {
                 let forgotten = e == Trouble::Forgotten;
                 opening.sign_in.other |= forgotten || e == Trouble::NoKeychain;
@@ -1457,6 +1589,8 @@ impl Workbench {
     fn online_opened(&mut self, copy: Copy) {
         let folder = copy.folder();
         let name = copy.address().full_name();
+        let choose = self.online.opening.light && copy.is_light();
+        let dir = copy.dir().to_path_buf();
         self.online.opening = Opening::default();
         self.online.accounts.close();
         self.online_shelf_close();
@@ -1466,6 +1600,9 @@ impl Workbench {
         self.online.arrived = None;
         let t = self.strings();
         self.say(Level::Info, fill(t.ol_opened, &[&name]));
+        if choose && self.online_open_at(&dir).is_some() {
+            self.online_folders();
+        }
     }
 
     fn online_project_poll(&mut self) {
@@ -1507,7 +1644,10 @@ impl Workbench {
         let Some(p) = &mut self.online.project else {
             return;
         };
-        if let Some(ended) = p.looking.as_mut().and_then(Task::poll) {
+        let ended = p.looking.as_mut().and_then(Task::poll);
+        // What was sent before the end is taken with it.
+        let mut listed = (p.looking.as_mut()).and_then(|look| look.items().pop().map(Some));
+        if let Some(ended) = ended {
             p.looking = None;
             match ended {
                 Ended::Done(Ok(seen)) => {
@@ -1522,6 +1662,10 @@ impl Workbench {
                         p.publishing.halfway = seen.halfway;
                     }
                     p.light = seen.light;
+                    p.parts.undo = seen.undo;
+                    if !seen.light {
+                        listed = Some(None);
+                    }
                     // Brought before, or by a command of the terminal.
                     past = seen.history == Some(true) && p.history != Some(true);
                     p.history = seen.history.or(p.history);
@@ -1549,9 +1693,14 @@ impl Workbench {
             let first = p.unpublished.is_none();
             // It ends by itself, the project being closed meanwhile.
             let noted = self.online.ours.note(&p.dir);
-            p.looking = Some(Task::spawn("vyron-online-look", &self.repaint, move |_| {
+            let (folder, before) = (p.folder.clone(), p.parts.list());
+            let look = move |w: &Worker<Arc<Away>>| {
                 let _noted = noted;
                 let copy = seen(&copy);
+                // First: files wait for it to be opened, or made.
+                if copy.is_light() {
+                    w.send(parts::list(&copy, &folder, before.as_ref())?);
+                }
                 let (unpublished, whole) = match deep.then(|| copy.all_unpublished()) {
                     Some(Ok(work)) => (work, Some(Ok(()))),
                     // What Git tells is known all the same.
@@ -1568,9 +1717,14 @@ impl Workbench {
                     whole,
                     special: first.then(|| copy.special()).transpose()?,
                     light: copy.is_light(),
+                    undo: copy.undo().is_some(),
                     history: copy.has_history().ok(),
                 })
-            }));
+            };
+            p.looking = Some(Task::spawn("vyron-online-look", &self.repaint, look));
+        }
+        if let Some(away) = listed {
+            self.online_listed(away);
         }
         if past {
             self.online_authors();

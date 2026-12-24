@@ -46,6 +46,14 @@ impl Workbench {
         cache.read.as_ref().and_then(|(_, _, r)| r.clone())
     }
 
+    /// The files of rules that are only online, relative to the project.
+    pub(crate) fn project_rules_away(&self) -> Vec<String> {
+        match (self.explorer.tree.as_ref(), self.away()) {
+            (Some(tree), Some(away)) => rules_away(tree.root(), away),
+            _ => Vec::new(),
+        }
+    }
+
     /// The files of the project, if they were listed, else none.
     pub(crate) fn mention_files(&self) -> Vec<String> {
         self.project_file_names()
@@ -131,6 +139,7 @@ impl Workbench {
                 .unwrap_or_default(),
             findings: self.understand.guardian.findings.clone(),
             history,
+            away: self.away().cloned(),
         }
     }
 
@@ -174,6 +183,7 @@ impl Workbench {
                         caret: None,
                         file: Some(full),
                     },
+                    None if self.is_away(&full) => nothing(label, t.oa_only_online),
                     None => nothing(label, t.ai_at_unreadable),
                 }
             }

@@ -15,6 +15,7 @@ use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_panel::unread::Unread;
 
 /// The height of a row.
 const ROW: f32 = 22.0;
@@ -58,6 +59,8 @@ pub struct DataViewerState {
     stats: Option<(usize, Column)>,
     job: Option<Task<Loaded>>,
     scan: Option<Task<Vec<PathBuf>>>,
+    /// What the last reading of the project left out.
+    unread: Unread,
 }
 
 impl DataViewerState {
@@ -147,6 +150,7 @@ impl DataViewerState {
             return;
         };
         let exclude = host.exclude();
+        self.unread = host.unread();
         let job = Task::spawn("vyron-data-files", &host.repaint(), move |_| {
             let stop = std::sync::atomic::AtomicBool::new(false);
             let (files, _) = vyron_filesystem::project::list_files(&root, &exclude, &stop);
@@ -227,6 +231,10 @@ impl DataViewerState {
 impl Tool for DataViewerState {
     fn is_open(&self) -> bool {
         self.open
+    }
+
+    fn unread(&self) -> Option<&Unread> {
+        Some(&self.unread)
     }
 
     fn show(&mut self, host: &mut dyn Host) {

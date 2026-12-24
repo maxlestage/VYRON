@@ -36,11 +36,18 @@ impl Workbench {
             );
         }
         self.running.tasks.list = list;
-        if self.running.tasks.list.is_empty() {
+        // The palette says so, and downloads it.
+        if self.running.tasks.list.is_empty() && !self.tasks_away() {
             self.say(Level::Info, t.tasks_none.to_owned());
             return false;
         }
         true
+    }
+
+    /// Whether the tasks the project wrote down are only online.
+    pub(crate) fn tasks_away(&self) -> bool {
+        let root = self.explorer.tree.as_ref().map(|t| t.root());
+        root.is_some_and(|root| self.online_lists(&root.join(tasks::USER_FILE)))
     }
 
     /// Lists the tasks in the palette.
@@ -65,7 +72,14 @@ impl Workbench {
             return;
         }
         match tasks::default_for(&self.running.tasks.list, group).cloned() {
-            Some(task) => self.run_task(task),
+            Some(task) => {
+                if self.tasks_away() {
+                    // Theirs would have come first.
+                    let text = self.strings().oa_not_followed;
+                    self.say(Level::Warn, fill(text, &[&tasks::USER_FILE]));
+                }
+                self.run_task(task);
+            }
             None => {
                 let t = self.strings();
                 let text = match group {

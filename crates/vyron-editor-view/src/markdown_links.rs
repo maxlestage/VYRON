@@ -49,6 +49,8 @@ pub struct Following {
     pub looked: Arc<AtomicUsize>,
     /// What the open documents had changed already: links, documents.
     pub open: (usize, usize),
+    /// The folder looked in.
+    pub scope: PathBuf,
 }
 
 /// What the files on the disk changed.
@@ -322,7 +324,12 @@ pub struct Followed {
 /// covers: a link `[text](address)` or `[text][name]`, the address of a
 /// definition `[name]: address`, a note `[^1]`. None for a web address,
 /// a file that is not there, a title this text does not have.
-pub fn follow_at(text: &str, at: usize, base: Option<&Path>) -> Option<(Span<usize>, Followed)> {
+pub fn follow_at(
+    text: &str,
+    at: usize,
+    base: Option<&Path>,
+    online: &dyn Fn(&Path) -> bool,
+) -> Option<(Span<usize>, Followed)> {
     if text.len() > MAX_CHECKED {
         return None;
     }
@@ -368,13 +375,19 @@ pub fn follow_at(text: &str, at: usize, base: Option<&Path>) -> Option<(Span<usi
             .next_back();
     }
     let (range, url) = link.filter(|(_, u)| !u.is_empty() && !elsewhere(u))?;
-    Some((range, resolve(text, &url, base)?))
+    Some((range, resolve(text, &url, base, online)?))
 }
 
 /// Where an address written in a Markdown text leads, from the folder of
 /// that text: none for a web address, a file that is not there, a title
-/// the text does not have.
-pub fn resolve(text: &str, url: &str, base: Option<&Path>) -> Option<Followed> {
+/// the text does not have. `online` says of a file that is not there that it
+/// is in the project all the same, and only online.
+pub fn resolve(
+    text: &str,
+    url: &str,
+    base: Option<&Path>,
+    online: &dyn Fn(&Path) -> bool,
+) -> Option<Followed> {
     if url.is_empty() || elsewhere(url) {
         return None;
     }
@@ -385,7 +398,7 @@ pub fn resolve(text: &str, url: &str, base: Option<&Path>) -> Option<Followed> {
         (None, Some(text.to_owned()))
     } else {
         let path = base?.join(decode(file));
-        if !path.is_file() {
+        if !path.is_file() && !online(&path) {
             return None;
         }
         let markdown = path
@@ -676,8 +689,9 @@ pub fn decode(path: &str) -> String {
 }
 
 /// The broken links of a document whose folder is `base`; the titles of
-/// the other Markdown files are read from the disk.
-pub fn broken_links(text: &str, base: &Path) -> Vec<BrokenLink> {
+/// the other Markdown files are read from the disk. `online` says of what is
+/// not on the disk that it is in the project all the same: its link is good.
+pub fn broken_links(text: &str, base: &Path, online: &dyn Fn(&Path) -> bool) -> Vec<BrokenLink> {
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
@@ -713,7 +727,7 @@ pub fn broken_links(text: &str, base: &Path) -> Vec<BrokenLink> {
             let name = decode(file);
             let path = base.join(&name);
             if !path.exists() {
-                Some(Broken::NoFile(name))
+                (!online(&plain_path(&path))).then_some(Broken::NoFile(name))
             } else if let Some(anchor) = anchor.filter(|a| !a.is_empty())
                 && path.extension().is_some_and(|e| {
                     e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown")
@@ -1045,12 +1059,15 @@ pub fn follow_move(
 pub fn markdown_files(base: &Path) -> Vec<PathBuf> {
     files_under(base)
         .into_iter()
-        .filter(|f| {
-            let f = f.to_lowercase();
-            f.ends_with(".md") || f.ends_with(".markdown")
-        })
+        .filter(|f| is_markdown(Path::new(f)))
         .map(|f| base.join(f))
         .collect()
+}
+
+/// Whether the links of a file are read, by its name.
+pub fn is_markdown(file: &Path) -> bool {
+    file.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("md") || e.eq_ignore_ascii_case("markdown"))
 }
 
 /// What is wrong, for people.
@@ -1085,6 +1102,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_link_to_what_is_only_online_is_not_broken() {
+        let base = std::env::temp_dir().join("vyron-md-not-there").join("docs");
+        let away = base.with_file_name("src").join("a.md");
+        let online = |path: &Path| path == away || path == base.with_file_name("src");
+        let text = "[a](../src/a.md#top) [folder](../src/) [lost](../src/b.md)\n";
+        let found = broken_links(text, &base, &online);
+        let said: Vec<&Broken> = found.iter().map(|l| &l.broken).collect();
+        assert_eq!(said, [&Broken::NoFile("../src/b.md".into())]);
+    }
+
+    #[test]
     fn broken_links_are_found() {
         let dir = std::env::temp_dir().join(format!("vyron-md-links-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("docs")).unwrap();
@@ -1096,7 +1124,7 @@ mod tests {
             [web](https://example.com) [mail](mailto:nora@example.com) [racine](/abs.md)\n\
             [perdu](#nulle-part) [absent](docs/absent.md) [titre absent](docs/guide.md#fin)\n\
             ![schéma](img/schema.png)\n\n```\n[dans le code](rien.md)\n```\n";
-        let found = broken_links(text, &dir);
+        let found = broken_links(text, &dir, &|_| false);
         let what: Vec<(String, Broken)> = found
             .iter()
             .map(|l| {
@@ -1134,7 +1162,7 @@ mod tests {
         std::fs::write(dir.join("docs/notes-nora.md"), "# Notes\n").unwrap();
         std::fs::write(dir.join("img/schema.png"), b"").unwrap();
         let text = "# Projet\n\n## Plan\n\n[a](#pln) [b](docs/guide.md#instaler) [c](docs/note-nora.md#haut) [d](img/shema.png) [e](loin/rien.md)\n";
-        let found = broken_links(text, &dir);
+        let found = broken_links(text, &dir, &|_| false);
         assert_eq!(found.len(), 5);
         let all: Vec<Vec<Fix>> = found.iter().map(|l| fixes(text, &dir, l)).collect();
         let at = |l: &BrokenLink| l.start..l.end;
@@ -1347,9 +1375,9 @@ mod tests {
         .unwrap();
         let text = "# Nora Petit\n\nVoir [ici](#nora-petit), [là](guide.md#installer), [rien](#perdu), [web](https://example.com) et [ailleurs][g].\n\n[g]: guide.md\n";
         let at = |what: &str| text.find(what).unwrap() + 1;
-        let (_, here) = follow_at(text, at("[ici]"), Some(&dir)).unwrap();
+        let (_, here) = follow_at(text, at("[ici]"), Some(&dir), &|_| false).unwrap();
         assert_eq!((here.path, here.line), (None, 0));
-        let (span, there) = follow_at(text, at("[là]"), Some(&dir)).unwrap();
+        let (span, there) = follow_at(text, at("[là]"), Some(&dir), &|_| false).unwrap();
         assert_eq!(&text[span], "[là](guide.md#installer)");
         assert_eq!(there.path, Some(dir.join("guide.md")));
         assert_eq!(there.line, 2);
@@ -1357,12 +1385,17 @@ mod tests {
             there.section.as_deref(),
             Some("## Installer\n\nPas à pas.\n\n### Linux")
         );
-        assert_eq!(follow_at(text, at("[rien]"), Some(&dir)), None);
-        assert_eq!(follow_at(text, at("[web]"), Some(&dir)), None);
-        let (_, defined) = follow_at(text, at("[ailleurs]"), Some(&dir)).unwrap();
+        assert_eq!(follow_at(text, at("[rien]"), Some(&dir), &|_| false), None);
+        assert_eq!(follow_at(text, at("[web]"), Some(&dir), &|_| false), None);
+        let (_, defined) = follow_at(text, at("[ailleurs]"), Some(&dir), &|_| false).unwrap();
         assert_eq!(defined.path, Some(dir.join("guide.md")));
         assert_eq!(github_line("L12-L20"), Some(11));
         assert_eq!(github_line("installer"), None);
+        // One that is only online is followed too, without its titles.
+        let online = |path: &Path| path == dir.join("away.md");
+        let away = resolve("", "away.md#plan", Some(&dir), &online).unwrap();
+        assert_eq!((away.path, away.line), (Some(dir.join("away.md")), 0));
+        assert_eq!(resolve("", "lost.md", Some(&dir), &online), None);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -1378,7 +1411,7 @@ mod tests {
             "%2F%2Fserver/share/a.md",
         ] {
             let text = format!("[a]({url}) and [b](no-such-file.md)");
-            let found = broken_links(&text, &base);
+            let found = broken_links(&text, &base, &|_| false);
             let said: Vec<&Broken> = found.iter().map(|l| &l.broken).collect();
             assert_eq!(said, [&Broken::NoFile("no-such-file.md".into())], "{url}");
         }
@@ -1403,7 +1436,7 @@ mod tests {
         let own = "## Installer\n\n[haut](#installer)\n";
         assert_eq!(links_to(own, &guide, &guide, None), []);
         assert_eq!(links_to(own, &guide, &guide, Some("installer")), [(2, 7)]);
-        let followed = resolve("", "guide.md#installer", Some(&dir)).unwrap();
+        let followed = resolve("", "guide.md#installer", Some(&dir), &|_| false).unwrap();
         assert_eq!(followed.line, 2);
         std::fs::remove_dir_all(&dir).ok();
     }

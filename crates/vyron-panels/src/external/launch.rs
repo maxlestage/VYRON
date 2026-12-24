@@ -79,6 +79,8 @@ pub enum Blocked {
     Unsaved(String),
     /// These files changed in VYRON and on the disk.
     Both(String),
+    /// Which files are only online is not known: why, in a sentence.
+    Online(String),
 }
 
 impl Blocked {
@@ -178,6 +180,7 @@ pub fn blocked(ui: &mut Ui, why: &Blocked, t: &Strings, colors: &Palette) -> Opt
         Blocked::Inside(name, file) => (fill(t.xa_inside, &[name, file]), fix()),
         Blocked::Unsaved(files) => (fill(t.xa_unsaved, &[files]), None),
         Blocked::Both(files) => (fill(t.xa_both, &[files]), None),
+        Blocked::Online(why) => (why.clone(), None),
     };
     card(ui, colors, |ui| {
         let text = RichText::new(format!("{}  {text}", icons::WARNING));
@@ -343,6 +346,11 @@ mod tests {
             (
                 Blocked::Both("a.txt".into()),
                 fill(t.xa_both, &[&"a.txt"]),
+                None,
+            ),
+            (
+                Blocked::Online(t.oa_not_yet.to_owned()),
+                t.oa_not_yet.to_owned(),
                 None,
             ),
         ];

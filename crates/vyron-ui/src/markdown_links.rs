@@ -17,6 +17,7 @@ pub use vyron_editor_view::markdown_links::*;
 use vyron_filesystem::project::Job;
 use vyron_lsp::Value;
 use vyron_lsp::proto::{Diagnostic, Encoding, Location, Position, Range};
+use vyron_panel::unread::Unread;
 
 impl Workbench {
     /// The text of the Markdown title on the line of the caret, when no
@@ -83,10 +84,12 @@ impl Workbench {
             .clone()
             .unwrap_or_else(|| PathBuf::from("untitled.md"));
         let mut files = vec![this.clone()];
-        if self.docs[index].path.is_some()
-            && let Some(scope) = self.root().or_else(|| this.parent().map(Path::to_path_buf))
-        {
-            files.extend(markdown_files(&scope).into_iter().filter(|f| *f != this));
+        let scope = self.docs[index]
+            .path
+            .as_ref()
+            .and_then(|_| self.root().or_else(|| this.parent().map(Path::to_path_buf)));
+        if let Some(scope) = &scope {
+            files.extend(markdown_files(scope).into_iter().filter(|f| *f != this));
             for d in &self.docs {
                 if let Some(p) = &d.path
                     && d.language == Language::Markdown
@@ -139,7 +142,11 @@ impl Workbench {
         }
         self.editing.md_links.checked.clear();
         let t = self.strings();
-        self.say(Level::Info, fill(t.md_title_renamed, &[&changes, &changed]));
+        let text = fill(t.md_title_renamed, &[&changes, &changed]);
+        match scope.filter(|_| !renamed.is_empty()) {
+            Some(scope) => self.markdown_say(text, &scope),
+            None => self.say(Level::Info, text),
+        }
         true
     }
 
@@ -204,12 +211,37 @@ impl Workbench {
         }
         let t = self.strings();
         if found.is_empty() {
-            self.say(Level::Info, t.lsp_no_references.to_owned());
+            self.markdown_say(t.lsp_no_references.to_owned(), &base);
         } else {
             let title = fill(t.lsp_references_of, &[&name, &found.len()]);
             self.lsp_show_places(title, &found, Encoding::Utf32);
+            let unread = self.markdown_unread(&base).text(t);
+            if let Some(places) = &mut self.language.lsp.places {
+                places.unread = unread;
+            }
         }
         true
+    }
+
+    /// The Markdown files under a folder that are only online: their links
+    /// are not read.
+    fn markdown_unread(&self, base: &Path) -> Unread {
+        match self.unread() {
+            Unread::Files(away, _) => {
+                let count = away.files_under(base).filter(|f| is_markdown(f)).count();
+                Unread::Files(away, count)
+            }
+            other => other,
+        }
+    }
+
+    /// Says what was done with the links of the Markdown files under a
+    /// folder, and that some were not read.
+    fn markdown_say(&mut self, text: String, base: &Path) {
+        match self.markdown_unread(base).text(self.strings()) {
+            Some(unread) => self.say(Level::Warn, format!("{text} {unread}")),
+            None => self.say(Level::Info, text),
+        }
     }
 
     /// Where the Markdown link at a character of a document leads, and
@@ -230,7 +262,8 @@ impl Workbench {
         let text = rope.text();
         let at = text.char_indices().nth(at).map_or(text.len(), |(b, _)| b);
         let base = doc.path.as_ref().and_then(|p| p.parent());
-        let (range, followed) = follow_at(&text, at, base)?;
+        let online = |path: &Path| self.online_has(path);
+        let (range, followed) = follow_at(&text, at, base, &online)?;
         let start = text[..range.start].chars().count();
         let chars = start..start + text[range].chars().count();
         Some((chars, followed))
@@ -263,7 +296,7 @@ impl Workbench {
             let list: Vec<Diagnostic> = match path.parent() {
                 Some(base) if doc.buffer.rope().len_chars() <= MAX_CHECKED => {
                     let text = doc.buffer.rope().text();
-                    broken_links(&text, base)
+                    broken_links(&text, base, &|path| self.online_has(path))
                         .iter()
                         .take(200)
                         .map(|l| diagnostic(doc, t, l))
@@ -336,6 +369,7 @@ impl Workbench {
         }
         let looked = Arc::new(AtomicUsize::new(0));
         let count = looked.clone();
+        let under = scope.clone();
         let (from, to) = (from.to_path_buf(), to.to_path_buf());
         let job = Job::start(
             move |cancel| follow_on_disk(&scope, &open, (&from, &to), &count, cancel),
@@ -345,6 +379,7 @@ impl Workbench {
             job,
             looked,
             open: (links, files),
+            scope: under,
         });
     }
 
@@ -364,7 +399,12 @@ impl Workbench {
             if links > 0 {
                 self.editing.md_links.checked.clear();
                 let t = self.strings();
-                self.say(Level::Info, fill(t.md_links_moved, &[&links, &files]));
+                let text = fill(t.md_links_moved, &[&links, &files]);
+                self.markdown_say(text, &f.scope);
+            } else if !self.markdown_unread(&f.scope).is_whole() {
+                // Those that led to it can all be there.
+                let t = self.strings();
+                self.markdown_say(t.md_links_none_moved.to_owned(), &f.scope);
             }
         }
     }
@@ -389,7 +429,7 @@ impl Workbench {
         let text = doc.buffer.text();
         let caret = doc.buffer.selection().head;
         let (line, _) = doc.buffer.caret_position();
-        let links = broken_links(&text, base);
+        let links = broken_links(&text, base, &|path| self.online_has(path));
         let line_of = |at: usize| text.chars().take(at).filter(|&c| c == '\n').count();
         let Some(link) = links
             .iter()
@@ -444,6 +484,10 @@ impl Workbench {
                 );
             }
             Fix::Create(file) => {
+                let why = self.online_taken(&file);
+                if self.online_says_no(why) {
+                    return;
+                }
                 let made = file
                     .parent()
                     .map_or(Ok(()), std::fs::create_dir_all)

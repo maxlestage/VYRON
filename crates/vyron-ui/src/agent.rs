@@ -45,6 +45,12 @@ impl Workbench {
             self.ai.assistant.error = Some(t.agent_no_folder.to_owned());
             return;
         };
+        if let Some(why) = self.online_keeps_agents() {
+            // Only to be sent again in a moment.
+            self.ai.assistant.give_back(request);
+            self.ai.assistant.error = Some(why);
+            return;
+        }
         let Some(mut provider) = self.ready_provider() else {
             return;
         };

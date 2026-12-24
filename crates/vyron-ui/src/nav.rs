@@ -147,7 +147,7 @@ impl Workbench {
 
     fn can_reach(&self, place: &Place) -> bool {
         match &place.path {
-            Some(path) => path.is_file(),
+            Some(path) => path.is_file() || self.is_away(path),
             None => self.index_of(place.doc).is_some(),
         }
     }

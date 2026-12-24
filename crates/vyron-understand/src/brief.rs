@@ -11,8 +11,10 @@ use crate::knowledge::Knowledge;
 use crate::test_radar::{Outcome, Run};
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use vyron_deps::{Dependency, Findings};
+use vyron_filesystem::Away;
 use vyron_filesystem::exclude::Exclude;
 
 /// The most files, people, tests or commits a summary lists.
@@ -113,6 +115,9 @@ pub fn hotspots(h: &Hotspots, focus: Option<&Path>) -> String {
 pub fn experts(k: &Knowledge, focus: Option<&Path>) -> String {
     if !k.in_git {
         return "The project is not in Git: nobody is known to have written it.".into();
+    }
+    if k.no_history {
+        return "Git gave no history of the project here: who knows the code is not known.".into();
     }
     let person = |i: usize| {
         let p = &k.people[i];
@@ -484,11 +489,56 @@ pub struct Sources {
     pub findings: Option<Findings>,
     /// Where Test Radar keeps its runs: those of the agent go there too.
     pub history: Option<crate::test_radar::History>,
+    /// The files of the project that are only online.
+    pub away: Option<Arc<Away>>,
 }
 
 /// Runs the tool of a fact on the project at `root` and sums it up, about
 /// the file `focus` (relative to the root) if given. Blocks.
 pub fn gather(
+    fact: Fact,
+    root: &Path,
+    exclude: &Exclude,
+    focus: Option<&Path>,
+    sources: &Sources,
+    cancel: &AtomicBool,
+) -> String {
+    let away = sources.away.as_ref();
+    let missing = away.map_or(0, |away| away.missing_from(root));
+    if missing == 0 || fact == Fact::Tests {
+        return gathered(fact, root, exclude, focus, sources, cancel);
+    }
+    // Of a file that was not read, "nothing uses it" would be a guess.
+    if let Some(f) = focus
+        && fact != Fact::Dependencies
+        && root.join(f).symlink_metadata().is_err()
+        && away.is_some_and(|away| {
+            let place = away.folder(root).map(|root| root.join(f));
+            place.is_some_and(|place| away.contains(&place))
+        })
+    {
+        return format!(
+            "{} is in the project but not on this computer: nothing is known of it here.",
+            shown(f)
+        );
+    }
+    let text = gathered(fact, root, exclude, focus, sources, cancel);
+    if fact == Fact::History {
+        // Git follows a file by its past versions, that may be online only.
+        return match text.strip_prefix("No commit of ") {
+            Some(what) => format!("The commits are not known on this computer: {what}"),
+            None => text,
+        };
+    }
+    let files = match missing {
+        1 => "1 file of the project is".to_owned(),
+        n => format!("{n} files of the project are"),
+    };
+    format!("{text}\n{files} not on this computer: this says nothing of them.")
+}
+
+/// The same, of the files that are here.
+fn gathered(
     fact: Fact,
     root: &Path,
     exclude: &Exclude,
@@ -606,6 +656,43 @@ mod tests {
             Path::new(""),
             NOW,
         )
+    }
+
+    #[test]
+    fn a_brief_says_what_is_not_on_this_computer() {
+        let dir = std::env::temp_dir().join(format!("vyron-brief-away-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src/a.py"), "import b\n").unwrap();
+        let root = dir.canonicalize().unwrap();
+        let files = ["src/b.py", "docs/c.py"].map(std::path::PathBuf::from);
+        let list = Away::new(&root, &files, false, |s| std::borrow::Cow::Borrowed(s));
+        let sources = Sources {
+            away: Some(Arc::new(list)),
+            ..Sources::default()
+        };
+        let told = |fact, focus: Option<&str>, sources: &Sources| {
+            let focus = focus.map(Path::new);
+            let stop = AtomicBool::new(false);
+            gather(fact, &root, &Exclude::default(), focus, sources, &stop)
+        };
+        let line = "2 files of the project are not on this computer: this says nothing of them.";
+        assert!(told(Fact::Graph, None, &sources).ends_with(line));
+        assert!(told(Fact::Dependencies, None, &sources).ends_with(line));
+        // "Nothing uses it" would be a guess.
+        assert_eq!(
+            told(Fact::Graph, Some("src/b.py"), &sources),
+            "src/b.py is in the project but not on this computer: nothing is known of it here."
+        );
+        assert!(told(Fact::Graph, Some("src/a.py"), &sources).starts_with("src/a.py uses"));
+        assert!(!told(Fact::Graph, None, &Sources::default()).contains("not on this computer"));
+        // A history that Git could not read is not one without authors.
+        let unread = Knowledge {
+            in_git: true,
+            no_history: true,
+            ..Knowledge::default()
+        };
+        assert!(experts(&unread, None).contains("is not known"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

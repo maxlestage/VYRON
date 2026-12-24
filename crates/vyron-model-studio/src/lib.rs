@@ -34,6 +34,7 @@ use vyron_panel::host::{AnswerView, Host};
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
+use vyron_panel::unread::{self, Unread};
 use vyron_panel::{icons, spinner};
 
 /// The tabs.
@@ -64,6 +65,8 @@ pub struct ModelStudioState {
     pub tab: Tab,
     /// The files of the project: weights, data sets, runs.
     pub found: (Vec<PathBuf>, Vec<PathBuf>, Vec<PathBuf>),
+    /// What was not there when they were looked for.
+    unread: Unread,
     /// The file of weights, and what it holds.
     pub model_path: String,
     /// What it holds.
@@ -111,6 +114,7 @@ impl Default for ModelStudioState {
             open: false,
             tab: Tab::Model,
             found: Default::default(),
+            unread: Unread::default(),
             model_path: String::new(),
             model: None,
             model_read: PathBuf::new(),
@@ -231,6 +235,7 @@ impl ModelStudioState {
         let s = &mut *self;
         s.open = true;
         if let Some(root) = app.root() {
+            s.unread = app.unread();
             s.found = discover(&root);
             if s.model_path.is_empty()
                 && let Some(p) = s.found.0.first()
@@ -398,6 +403,9 @@ impl ModelStudioState {
         };
         let kit = s.kit;
         let dir = root.join(&name);
+        if app.keeps_from_writing(&dir) {
+            return;
+        }
         match models::create(kit, &dir, &name) {
             Ok(files) => {
                 app.say(
@@ -408,6 +416,7 @@ impl ModelStudioState {
                     app.open_file(main.clone(), 0, 0);
                 }
                 if let Some(root) = app.root() {
+                    self.unread = app.unread();
                     self.found = discover(&root);
                 }
                 let s = &mut *self;
@@ -628,6 +637,7 @@ pub fn window(
         ..Asked::default()
     };
     let total_ram = models::memory_here() as f64;
+    unread::say(ctx, app, &state.unread);
     let header = modal::show(
         ctx,
         "vyron-model-studio",

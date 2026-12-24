@@ -232,9 +232,18 @@ fn a_download_waits_for_the_conflicts() {
     assert_eq!(clashes(&taken), [("app/1.txt", ClashKind::Lines)]);
     let before = state(&bench, &copy);
     let no = copy.bring(&[folder("docs")], &Access::Own, &mut on);
-    assert_eq!(no, Err(Fault::Blocked("app/1.txt".into(), Why::Conflict)));
+    let conflict = Err(Fault::Blocked("app/1.txt".into(), Why::Conflict));
+    assert_eq!(no, conflict);
     assert_eq!(state(&bench, &copy), before);
     assert!(copy.undo().is_some());
+    // Said before the wait: nothing is asked of the host.
+    {
+        let _alone = Unplugged::new(&bench);
+        let no = copy.download(&[folder("docs")], &Access::Own, &mut on);
+        assert_eq!(no.map(|()| Brought::default()), conflict);
+        let no = copy.download_all(&Access::Own, &mut on);
+        assert_eq!(no.map(|()| Brought::default()), conflict);
+    }
     write(&copy, "app/1.txt", "both\n");
     by_hand(&bench, &copy, &["add", "app/1.txt"]);
     bring(&mut copy, &[folder("docs")]);
@@ -681,4 +690,73 @@ fn a_removal_sees_unseen_files() {
     write(&copy, "app/1.txt", "app 1\n");
     removed(copy).unwrap();
     assert!(!dir.exists());
+}
+
+#[test]
+fn the_folders_tell_how_many_files_they_have_and_how_many_are_away() {
+    let bench = large("folders");
+    let mut copy = light(&bench, &["app"]);
+    let all = tree(&bench, "main");
+    let of = |copy: &Copy| {
+        let sizes = copy.folders().unwrap();
+        let sizes = sizes.into_iter().map(|f| (f.path, (f.files, f.away)));
+        sizes.collect::<std::collections::BTreeMap<PathBuf, (usize, usize)>>()
+    };
+    let sizes = of(&copy);
+    let away = copy.away().unwrap();
+    for (folder, (files, not_here)) in &sizes {
+        let within = |path: &str| std::path::Path::new(path).starts_with(folder);
+        // Another repository is no file of this one.
+        let there = |mode: &str| !mode.starts_with("160000");
+        let count = all.iter().filter(|(p, m)| within(p) && there(m)).count();
+        assert_eq!(*files, count, "{folder:?}");
+        let count = away.iter().filter(|p| p.starts_with(folder)).count();
+        assert_eq!(*not_here, count, "{folder:?}");
+    }
+    assert_eq!(sizes[&PathBuf::from("app")].1, 0);
+    assert_eq!(
+        sizes[&PathBuf::from("lib")],
+        sizes[&PathBuf::from("lib/core")]
+    );
+    // A file written where another is only online is there: it is to be seen,
+    // and not to be brought with its folder.
+    let before = sizes[&PathBuf::from("docs")];
+    write(&copy, "docs/3.txt", "a program\n");
+    assert_eq!(of(&copy)[&PathBuf::from("docs")], (before.0, before.1 - 1));
+    std::fs::remove_file(copy.folder().join("docs/3.txt")).unwrap();
+    bring(&mut copy, &[folder("lib")]);
+    assert_eq!(of(&copy)[&PathBuf::from("lib")].1, 0);
+    copy.bring_all(&Access::Own, &mut on).unwrap();
+    assert!(of(&copy).values().all(|(_, away)| *away == 0));
+}
+
+#[test]
+fn what_came_is_told_and_everything_can_come_while_the_copy_is_looked_at() {
+    let bench = large("received");
+    // Contents nothing makes smaller: more than Git tells at the end alone.
+    let mut noise = Vec::new();
+    let mut n = 1u32;
+    while noise.len() < 3 << 20 {
+        n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        noise.extend(n.to_be_bytes());
+    }
+    bench
+        .host
+        .change("Large", &[("large/one.bin", Some(&noise))]);
+    let mut copy = light(&bench, &["app"]);
+    let mut told = Vec::new();
+    copy.download_all(&Access::Own, &mut |p| {
+        told.extend(p.received);
+        true
+    })
+    .unwrap();
+    assert!(told.is_sorted(), "{told:?}");
+    let last = told.last().copied().unwrap_or(0);
+    assert!(last as usize >= noise.len() / 2, "{last}");
+    // The files are not there yet, and need the host no more.
+    assert!(copy.is_light() && !is_there(&copy, "docs/1.txt"));
+    assert_eq!(copy.changed().unwrap(), []);
+    let _alone = Unplugged::new(&bench);
+    bring(&mut copy, &[folder("docs"), folder("large")]);
+    assert!(here(&copy, "large/one.bin"));
 }

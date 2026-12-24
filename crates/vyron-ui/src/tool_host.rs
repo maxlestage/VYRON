@@ -11,6 +11,7 @@ use vyron_filesystem::Exclude;
 use vyron_panel::ai_job::{AboutFile, AiJob};
 use vyron_panel::host::{AnswerView, CodeView, Host, MarkdownView};
 use vyron_panel::tool::Tool;
+use vyron_panel::unread::Unread;
 
 impl Host for Workbench {
     fn strings(&self) -> &'static Strings {
@@ -56,6 +57,14 @@ impl Host for Workbench {
 
     fn root(&self) -> Option<PathBuf> {
         self.explorer.tree.as_ref().map(|t| t.root().to_path_buf())
+    }
+
+    fn unread(&self) -> Unread {
+        Workbench::unread(self)
+    }
+
+    fn keeps_from_writing(&mut self, path: &Path) -> bool {
+        self.online_keeps_from_writing(path)
     }
 
     fn active_path(&self) -> Option<PathBuf> {
@@ -137,7 +146,9 @@ impl Host for Workbench {
 
     fn save_place(&mut self, name: &str) -> Option<PathBuf> {
         let folder = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
-        self.dialogs.save_file(folder.as_deref(), name)
+        let place = self.dialogs.save_file(folder.as_deref(), name)?;
+        // The dialog of the system cannot show what is only online.
+        (!self.online_keeps_from_writing(&place)).then_some(place)
     }
 
     fn kept_file(&self, name: &str) -> Option<PathBuf> {
@@ -264,7 +275,12 @@ pub(crate) fn tool_window<T: Tool>(
         return;
     }
     let mut state = std::mem::take(pick(wb));
+    if let Some(read) = state.unread() {
+        wb.say_unread(ctx, read);
+    }
     let closed = state.window(wb, ctx, t, colors);
+    // Not for another window, if this one drew nothing.
+    vyron_panel::modal::not_read(ctx, None);
     *pick(wb) = state;
     if closed {
         wb.focus_editor = true;

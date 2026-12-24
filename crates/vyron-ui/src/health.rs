@@ -13,6 +13,7 @@ use vyron_core::command::CommandId;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_panel::task::{self, Task};
+use vyron_panel::unread::{self, Unread};
 use vyron_tools::guardian::LAST_CHECKS;
 use vyron_tools::work_journal::day_name;
 use vyron_understand::health::{Health, Item, Kind, MOST, Step, Tool};
@@ -38,6 +39,8 @@ pub struct HealthState {
     pub data: Option<Health>,
     /// Its last days, and what gets worse.
     pub trend: Trend,
+    /// What the last reading of the project left out.
+    pub(crate) unread: Unread,
     job: Option<Task<(Health, Trend)>>,
     /// Notes that the news of the day was told.
     telling: Option<Task<()>>,
@@ -108,8 +111,10 @@ impl Workbench {
             kept("test-radar").map(|d| vyron_understand::test_radar::History::of(&d, &root));
         let last = kept(LAST_CHECKS).map(|d| LastCheck::of(&d, &root));
         let days = kept(DAYS_KEPT).map(|d| Days::of(&d, &root));
-        // Read without Git, the score of a folder not trusted is not its own.
-        let whole = !self.app.restricted;
+        self.understand.health.unread = self.unread();
+        // Read without Git, the score of a folder not trusted is not its own;
+        // nor is that of a part of the files.
+        let whole = !self.app.restricted && self.understand.health.unread.is_whole();
         self.understand.health.job = Some(Task::spawn("vyron-health", &self.repaint, move |w| {
             let runs = history.and_then(|h| h.read().ok()).unwrap_or_default();
             let health = vyron_understand::health::scan(
@@ -495,8 +500,10 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     let has_root = wb.understand.health.root.is_some();
     // The tests keep no file, and a folder not trusted has no day yet.
     let restricted = wb.is_restricted();
+    let whole = wb.understand.health.unread.is_whole();
     let keeps_days =
-        wb.paths.is_some() && (!restricted || !wb.understand.health.trend.days.is_empty());
+        wb.paths.is_some() && (!restricted && whole || !wb.understand.health.trend.days.is_empty());
+    wb.say_unread(ctx, &wb.understand.health.unread);
     let data = wb.understand.health.data.as_ref();
     let trend = &wb.understand.health.trend;
     let header = modal::show(
@@ -546,8 +553,17 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                         ui.add_space(8.0);
                     }
                     worse_card(ui, trend, t, colors, &mut asked);
+                    if !whole {
+                        // Who wrote what is in the past versions of all files.
+                        let text = format!("{} · {}", t.km_title, t.oa_needs_all);
+                        ui.label(RichText::new(text).size(12.0).color(colors.text_muted));
+                        ui.add_space(4.0);
+                    }
                     if h.steps.is_empty() {
-                        ui.label(RichText::new(t.ph_all_good).color(colors.success));
+                        // Not of a part of the project: its line is above.
+                        if whole {
+                            ui.label(RichText::new(t.ph_all_good).color(colors.success));
+                        }
                         return;
                     }
                     ui.label(RichText::new(t.ph_first).strong().color(colors.accent));
@@ -660,6 +676,7 @@ pub fn welcome_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors
                     });
                 }
                 (Some(h), false) => match h.steps.first() {
+                    None if !wb.understand.health.unread.is_whole() => {}
                     None => {
                         ui.label(
                             RichText::new(t.ph_all_good)
@@ -693,6 +710,10 @@ pub fn welcome_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors
                     .size(12.0)
                     .color(colors.warning),
                 );
+            }
+            if !wb.understand.health.reading() {
+                let left_out = wb.understand.health.unread.told(&wb.unread(), t);
+                unread::line(ui, left_out.as_deref(), colors);
             }
             if wb.is_restricted() {
                 ui.label(

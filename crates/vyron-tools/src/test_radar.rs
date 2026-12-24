@@ -16,6 +16,7 @@ use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
 use vyron_panel::took;
 use vyron_panel::tool::Tool;
+use vyron_panel::unread::Unread;
 use vyron_understand::test_radar::{Event, History, Outcome, Run, Stats};
 
 /// Which tests the list shows.
@@ -66,6 +67,8 @@ pub struct TestRadarState {
     /// Whether forgetting the history waits for a second click.
     pub clearing: bool,
     going: Option<Going>,
+    /// What the last reading of the project left out.
+    unread: Unread,
 }
 
 impl TestRadarState {
@@ -131,6 +134,7 @@ impl TestRadarState {
             self.stop_tests();
             let state = &mut *self;
             state.root = root.clone();
+            state.unread = host.unread();
             state.selected = None;
             state.found = root
                 .as_deref()
@@ -263,6 +267,10 @@ impl TestRadarState {
 impl Tool for TestRadarState {
     fn is_open(&self) -> bool {
         self.open
+    }
+
+    fn unread(&self) -> Option<&Unread> {
+        Some(&self.unread)
     }
 
     fn show(&mut self, host: &mut dyn Host) {

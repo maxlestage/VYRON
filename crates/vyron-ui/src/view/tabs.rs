@@ -10,10 +10,14 @@ pub(super) fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
     let mut close_many = None;
     let mut run = None;
     let closed_count = wb.closed_tabs().len();
-    let closed_any = closed_count > 0;
+    // A page over Neovim has its own tab: the documents wait for the editor
+    // of VYRON.
+    let over = wb.neovim_running();
+    let closed_any = closed_count > 0 && !over;
     let mut file_action = None;
     let mut pin = None;
     let mut keep = None;
+    let mut of_page = None;
     let mut rects = Vec::with_capacity(wb.docs.len());
     let mut dragged = None;
     let height = 42.0;
@@ -59,7 +63,8 @@ pub(super) fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
         .show(&mut child, |ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.horizontal(|ui| {
-                for (i, doc) in wb.docs.iter().enumerate() {
+                let docs = wb.docs.iter().enumerate();
+                for (i, doc) in docs.filter(|_| !over) {
                     let selected = wb.active == Some(i);
                     let title = doc.title();
                     let dirty = doc.is_dirty();
@@ -207,8 +212,15 @@ pub(super) fn tabs(wb: &mut Workbench, ui: &mut Ui, colors: &Palette) {
                         }
                     });
                 }
+                of_page = online_parts::page_tabs(wb, ui, height, t, colors);
             });
         });
+    match of_page {
+        Some(online_parts::TabAct::Show(path)) => wb.online_show_page(&path),
+        Some(online_parts::TabAct::Close(path)) => wb.online_close_page(&path),
+        Some(online_parts::TabAct::Keep(path)) => wb.online_keep_page(&path),
+        None => {}
+    }
     if let Some(i) = activate {
         wb.activate(i);
     }

@@ -561,6 +561,7 @@ impl Workbench {
             || self.security.secret_history.reading()
             || self.security.threat_model.reading()
             || self.language.lsp.renaming_file()
+            || (self.app.palette.as_ref()).is_some_and(|p| p.scoring.is_some())
             || !self.explorer.file_jobs.is_empty()
             || self.project.workspaces.working()
             || self.editing.md_links.following()
@@ -912,11 +913,13 @@ impl Workbench {
     }
 
     pub(crate) fn read_dirs(&mut self, dirs: Vec<PathBuf>) {
+        let away = self.away().cloned();
         for dir in dirs {
             self.worker.send(Request::ReadDir {
                 dir,
                 exclude: self.explorer.exclude.clone(),
                 nesting: self.explorer.nesting.clone(),
+                away: away.clone(),
             });
         }
     }
@@ -1127,6 +1130,7 @@ impl Workbench {
         for i in old.into_iter().rev() {
             self.remove(i);
         }
+        self.online_one_preview(self.docs.get(index).and_then(|d| d.path.clone()));
         // In the place of the one it replaces.
         if let (Some(place), Some(from)) = (place, self.index_of(id)) {
             self.move_tab(from, place.min(self.docs.len() - 1));
@@ -1142,6 +1146,12 @@ impl Workbench {
             if let Some(i) = self.docs.iter().position(|d| d.is_file(&path)) {
                 self.docs[i].preview = false;
             }
+            self.online_keep_page(&path);
+        }
+        // In place of an empty text, for a file that was not downloaded.
+        if self.online_gate(&path) {
+            self.files.preview_wanted = None;
+            return;
         }
         if path.is_dir() {
             self.open_folder(path);
@@ -1168,6 +1178,7 @@ impl Workbench {
     pub fn activate(&mut self, index: usize) {
         if index < self.docs.len() {
             self.active = Some(index);
+            self.online_hide_page();
             self.focus_editor = true;
             if let (Some(tree), Some(path)) =
                 (&mut self.explorer.tree, self.docs[index].path.clone())
@@ -1223,7 +1234,10 @@ impl Workbench {
     /// Writes a document that has a file; `tidy` trims it first as the
     /// settings ask.
     pub(crate) fn write(&mut self, index: usize, tidy: bool) -> bool {
-        if self.docs.get(index).is_none_or(|d| d.path.is_none()) || !self.may_overwrite(index) {
+        let Some(path) = self.docs.get(index).and_then(|d| d.path.clone()) else {
+            return false;
+        };
+        if self.online_keeps_from_writing(&path) || !self.may_overwrite(index) {
             return false;
         }
         // Its file is being replaced: this text is that of before.
@@ -1290,6 +1304,9 @@ impl Workbench {
         let Some(path) = self.dialogs.save_file(folder.as_deref(), &name) else {
             return false;
         };
+        if self.online_keeps_from_writing(&path) {
+            return false;
+        }
         // The path it would have if it was opened: it has one tab.
         self.docs[index].set_path(real(&path));
         // What was known is of the other file; for this one, they chose.
@@ -1376,7 +1393,8 @@ impl Workbench {
     /// Whether a closed tab can be opened again: its file is still there,
     /// and not open already.
     fn can_reopen(&self, tab: &ClosedTab) -> bool {
-        tab.path.is_file() && !self.docs.iter().any(|d| d.is_file(&tab.path))
+        (tab.path.is_file() || self.is_away(&tab.path))
+            && !self.docs.iter().any(|d| d.is_file(&tab.path))
     }
 
     /// Opens again the last tab closed that is not open, and still there,
@@ -1605,7 +1623,7 @@ impl Workbench {
             .collect()
     }
 
-    fn remove(&mut self, index: usize) {
+    pub(crate) fn remove(&mut self, index: usize) {
         let doc = self.docs.remove(index);
         self.running.debug.keep(&doc);
         if let Some(path) = doc.path {
@@ -1637,6 +1655,7 @@ impl Workbench {
             other => other,
         };
         self.focus_editor = self.active.is_some();
+        self.online_page_left();
     }
 
     pub(crate) fn index_of(&self, id: u64) -> Option<usize> {
@@ -1849,6 +1868,7 @@ impl Workbench {
                 {
                     self.bring_alone(kept);
                 }
+                self.online_came(&path);
             }
             Response::Saved {
                 document,
@@ -2436,7 +2456,9 @@ impl Workbench {
 
     fn update_title(&mut self, ctx: &egui::Context) {
         let mut parts = Vec::new();
-        if self.neovim_running()
+        if let Some(page) = self.online_page() {
+            parts.push(page.title());
+        } else if self.neovim_running()
             && let Some(view) = &self.app.nvim.view
         {
             let title = &view.nvim.screen().title;

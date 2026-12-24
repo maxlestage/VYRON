@@ -98,6 +98,9 @@ impl End<'_> {
         if !end.clashes.is_empty() {
             self.named(ui, "clashes", t.xa_clashes, &end.clashes, colors.text);
         }
+        if !end.online.is_empty() {
+            self.named(ui, "online", t.xa_online, &end.online, colors.warning);
+        }
         if !end.meanwhile.is_empty() {
             let files = &end.meanwhile;
             self.named(ui, "meanwhile", t.xa_meanwhile, files, colors.warning);

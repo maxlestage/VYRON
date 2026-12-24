@@ -12,6 +12,7 @@ use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_panel::unread::Unread;
 use vyron_security::unicode::{Finding, Guard, Kind, Severity};
 
 /// The Unicode Guard window.
@@ -26,6 +27,8 @@ pub struct UnicodeGuardState {
     /// Only the findings of this severity, or all.
     pub only: Option<Severity>,
     job: Option<Task<Guard>>,
+    /// What the last reading of the project left out.
+    unread: Unread,
 }
 
 impl UnicodeGuardState {
@@ -75,6 +78,7 @@ impl UnicodeGuardState {
             return;
         };
         let exclude = host.exclude();
+        self.unread = host.unread();
         self.job = Some(Task::spawn("vyron-unicode", &host.repaint(), move |w| {
             vyron_security::unicode::scan(&root, &exclude, w.stop_flag())
         }));
@@ -135,6 +139,10 @@ impl UnicodeGuardState {
 impl Tool for UnicodeGuardState {
     fn is_open(&self) -> bool {
         self.open
+    }
+
+    fn unread(&self) -> Option<&Unread> {
+        Some(&self.unread)
     }
 
     fn show(&mut self, host: &mut dyn Host) {

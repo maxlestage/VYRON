@@ -20,6 +20,7 @@ use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_panel::unread::Unread;
 use vyron_security::threat::{self, Brief, Stride, Threat};
 
 /// The Threat Model window; `true` when the person closed it.
@@ -41,6 +42,8 @@ pub struct ThreatModelState {
     pub show_brief: bool,
     read: bool,
     job: Option<Task<Brief>>,
+    /// What the last reading of the project left out.
+    unread: Unread,
 }
 
 impl ThreatModelState {
@@ -86,6 +89,7 @@ impl ThreatModelState {
             return;
         };
         let exclude = host.exclude();
+        self.unread = host.unread();
         self.job = Some(Task::spawn(
             "vyron-threat-model",
             &host.repaint(),
@@ -98,7 +102,7 @@ impl ThreatModelState {
 
     /// Takes the brief (and sends it), and what the model answers.
     fn threat_model_poll(&mut self, host: &mut dyn Host) {
-        if let Some(brief) = task::take(&mut self.job, host, |t| t.tm_title) {
+        if let Some(mut brief) = task::take(&mut self.job, host, |t| t.tm_title) {
             let t = host.strings();
             let name = self
                 .root
@@ -106,6 +110,10 @@ impl ThreatModelState {
                 .and_then(|r| r.file_name())
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
+            // The model must not take what is missing for what is safe.
+            if let Some(left_out) = self.unread.text(t) {
+                brief.text.push_str(&format!("\n\n{left_out}\n"));
+            }
             let question = fill(t.tm_question, &[&name, &brief.text]);
             self.brief = Some(brief);
             let job = host.ask_ai(t.tm_ai_system, question);
@@ -140,12 +148,19 @@ impl ThreatModelState {
             .to_zoned_datetime(jiff::tz::TimeZone::system());
         let date = format!("{:04}-{:02}-{:02}", z.year(), z.month(), z.day());
         let mut text = threat::markdown(&name, &self.threats, &date);
+        // In English, like the page: its readers do not see this window.
+        if let Some(left_out) = self.unread.text(vyron_core::Locale::En.strings()) {
+            text.push_str(&format!("\n> {left_out}\n"));
+        }
         if let Some(job) = &self.ai {
             text.push_str("\n---\n\n");
             text.push_str(&job.answer);
             text.push('\n');
         }
         let path = root.join("THREAT_MODEL.md");
+        if host.keeps_from_writing(&path) {
+            return;
+        }
         match std::fs::write(&path, text) {
             Ok(()) => {
                 host.say(
@@ -163,6 +178,10 @@ impl ThreatModelState {
 impl Tool for ThreatModelState {
     fn is_open(&self) -> bool {
         self.open
+    }
+
+    fn unread(&self) -> Option<&Unread> {
+        Some(&self.unread)
     }
 
     fn show(&mut self, host: &mut dyn Host) {

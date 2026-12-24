@@ -9,7 +9,7 @@
 //! listens on `/__vyron/live`; when only style sheets changed they are
 //! swapped in place, without reloading the page.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
@@ -17,6 +17,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
+use vyron_core::i18n::fill;
+use vyron_filesystem::{Away, Entry};
 
 /// Where the injected script listens.
 const EVENTS: &str = "/__vyron/live";
@@ -39,9 +41,36 @@ struct State {
     /// The files served, with their time of change on disk, to follow
     /// those changed by other programs (a build, a formatter).
     served: HashMap<PathBuf, Option<SystemTime>>,
+    /// What is only online in its folder.
+    online: Option<Online>,
+    /// The files asked for that are only online, as their addresses write
+    /// them.
+    missing: BTreeSet<String>,
     /// Ended.
     stopped: bool,
 }
+
+/// What the server knows of the files that are only online.
+#[derive(Clone)]
+pub struct Online {
+    /// Which ones they are.
+    pub away: Arc<Away>,
+    /// What the page says in place of one; `{}` is its path.
+    pub words: String,
+    /// Called when one is asked for, from the thread of the visit.
+    pub wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl Online {
+    /// Where the list writes the files of a folder served, or none for one
+    /// that is not of the project. It reads the disk.
+    fn base(&self, root: &Path) -> Option<PathBuf> {
+        self.away.folder(root)
+    }
+}
+
+/// The names a folder is shown by.
+const INDEXES: [&str; 2] = ["index.html", "index.htm"];
 
 struct Shared {
     state: Mutex<State>,
@@ -191,6 +220,31 @@ impl LiveServer {
         if state.texts.remove(&full).is_some() {
             self.shared.bump(&mut state, &[&full]);
         }
+    }
+
+    /// What is only online now. The pages that asked for a file that came
+    /// since are loaded again.
+    pub fn set_online(&self, online: Option<Online>) {
+        let mut state = self.shared.lock();
+        let same = match (&state.online, &online) {
+            (Some(a), Some(b)) => Arc::ptr_eq(&a.away, &b.away) && a.words == b.words,
+            (None, None) => true,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        state.online = online;
+        if !std::mem::take(&mut state.missing).is_empty() {
+            // They say again what they still miss.
+            self.shared.bump(&mut state, &[&self.root]);
+        }
+    }
+
+    /// The files its pages asked for that are only online, relative to its
+    /// folder, with `/` between the names.
+    pub fn missing(&self) -> Vec<String> {
+        self.shared.lock().missing.iter().cloned().collect()
     }
 
     /// The pages open on it now.
@@ -352,7 +406,17 @@ fn answer(stream: TcpStream, root: &Path, port: u16, shared: &Shared) -> io::Res
         );
     }
     let mut file = root.join(&rel);
-    if file.is_dir() {
+    let online = shared.lock().online.clone();
+    // Its place as the list writes it: the folder served is followed through
+    // the links.
+    let listed = online.and_then(|online| {
+        let place = online.base(root)?.join(&rel);
+        Some((online, place))
+    });
+    let folder_online = listed
+        .as_ref()
+        .is_some_and(|(online, place)| online.away.count_under(place) > 0);
+    if file.is_dir() || folder_online {
         if !path.ends_with('/') {
             let to = format!("{path}/");
             let text = format!(
@@ -360,14 +424,24 @@ fn answer(stream: TcpStream, root: &Path, port: u16, shared: &Shared) -> io::Res
             );
             return out.write_all(text.as_bytes());
         }
-        let index = ["index.html", "index.htm"]
-            .iter()
-            .map(|n| file.join(n))
-            .find(|p| p.is_file());
-        match index {
-            Some(index) => file = index,
-            None => {
-                let page = inject(&listing(root, &file, path));
+        let index = INDEXES.iter().map(|n| file.join(n)).find(|p| p.is_file());
+        let index_online = listed.as_ref().and_then(|(online, place)| {
+            let name = INDEXES
+                .iter()
+                .find(|n| online.away.contains(&place.join(n)))?;
+            Some((online, name))
+        });
+        match (index, index_online) {
+            (Some(index), _) => file = index,
+            (None, Some((online, name))) => {
+                return only_online(&mut out, online, &rel.join(name), shared, head);
+            }
+            (None, None) => {
+                let others = listed
+                    .as_ref()
+                    .map(|(online, place)| online.away.children(place))
+                    .unwrap_or_default();
+                let page = inject(&listing(root, &file, path, &others));
                 return reply(
                     &mut out,
                     200,
@@ -386,6 +460,12 @@ fn answer(stream: TcpStream, root: &Path, port: u16, shared: &Shared) -> io::Res
         (None, true) => std::fs::read(&file).ok(),
         (None, false) => None,
     };
+    if body.is_none()
+        && let Some((online, place)) = &listed
+        && online.away.contains(place)
+    {
+        return only_online(&mut out, online, &rel, shared, head);
+    }
     let Some(mut body) = body else {
         let page = inject(&not_found(path));
         return reply(
@@ -406,6 +486,25 @@ fn answer(stream: TcpStream, root: &Path, port: u16, shared: &Shared) -> io::Res
         body = inject(&String::from_utf8_lossy(&body)).into_bytes();
     }
     reply(&mut out, 200, kind, &body, head)
+}
+
+/// Answers for a file that is only online: the page says so, and VYRON lists
+/// it with what the pages miss.
+fn only_online(
+    out: &mut TcpStream,
+    online: &Online,
+    rel: &Path,
+    shared: &Shared,
+    head: bool,
+) -> io::Result<()> {
+    let names: Vec<_> = rel.iter().map(|name| name.to_string_lossy()).collect();
+    let name = names.join("/");
+    let page = inject(&message(&fill(&online.words, &[&name])));
+    if shared.lock().missing.insert(name) {
+        (online.wake)();
+    }
+    let kind = "text/html; charset=utf-8";
+    reply(out, 404, kind, page.as_bytes(), head)
 }
 
 fn reply(out: &mut TcpStream, code: u16, kind: &str, body: &[u8], head: bool) -> io::Result<()> {
@@ -544,8 +643,9 @@ fn escape(text: &str) -> String {
 
 const STYLE: &str = "<style>body{font:15px/1.6 system-ui,sans-serif;margin:2rem auto;max-width:46rem;padding:0 1rem;color:#d8d6e8;background:#16151f}a{color:#a99cff;text-decoration:none}a:hover{text-decoration:underline}li{list-style:none}small{color:#8b88a3}</style>";
 
-/// The files of a folder with no `index.html`.
-fn listing(root: &Path, dir: &Path, path: &str) -> String {
+/// The files of a folder with no `index.html`, and those that are only
+/// online.
+fn listing(root: &Path, dir: &Path, path: &str, online: &[Entry]) -> String {
     let mut entries: Vec<(bool, String)> = std::fs::read_dir(dir)
         .map(|r| {
             r.flatten()
@@ -557,6 +657,13 @@ fn listing(root: &Path, dir: &Path, path: &str) -> String {
                 .collect()
         })
         .unwrap_or_default();
+    for entry in online {
+        let name = entry.name.clone();
+        // A folder can be there with some of its files.
+        if !name.starts_with('.') && !entries.iter().any(|(_, known)| *known == name) {
+            entries.push((entry.is_dir, name));
+        }
+    }
     entries.sort_by(|a, b| {
         b.0.cmp(&a.0)
             .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
@@ -580,9 +687,14 @@ fn listing(root: &Path, dir: &Path, path: &str) -> String {
 }
 
 fn not_found(path: &str) -> String {
+    message(path)
+}
+
+/// The page that says why there is none.
+fn message(text: &str) -> String {
     format!(
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>404</title>{STYLE}</head><body><h1>404</h1><p>{}</p><p><a href=\"/\">/</a></p><small>VYRON Live Preview</small></body></html>",
-        escape(path)
+        escape(text)
     )
 }
 
@@ -738,6 +850,49 @@ mod tests {
             format!("http://127.0.0.1:{port}/css/site.css")
         );
         assert!(live.url_for(Path::new("/elsewhere/x.html")).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn what_is_only_online_is_told_and_comes() {
+        let dir = folder("online");
+        let live = LiveServer::start(&dir).unwrap();
+        let host = format!("127.0.0.1:{}", live.port());
+        let list = |files: &[&str]| {
+            let files: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
+            let away = Away::new(&dir, &files, false, |s| std::borrow::Cow::Borrowed(s));
+            Some(Online {
+                away: Arc::new(away),
+                words: "{} is online".to_owned(),
+                wake: Arc::new(|| {}),
+            })
+        };
+        live.set_online(list(&[
+            "css/a & b.css",
+            "far/index.html",
+            "far/.env",
+            "deep/x.png",
+        ]));
+        assert_eq!(live.version(), 0);
+        let ask = |path: &str| get(live.port(), path, &host);
+        let (code, body) = ask("/css/a%20%26%20b.css");
+        assert_eq!(code, 404);
+        assert!(body.contains("css/a &amp; b.css is online"), "{body}");
+        assert_eq!(ask("/far").0, 301, "as a folder that is here");
+        assert!(ask("/far/").1.contains("far/index.html is online"));
+        // Its folder lists what is not here too, and nothing hidden.
+        assert!(ask("/css/").1.contains("a &amp; b.css"));
+        assert!(ask("/deep/").1.contains("x.png"));
+        assert!(!ask("/far/.env").1.contains("is online"));
+        assert!(!ask("/none.css").1.contains("is online"));
+        let missed = ["css/a & b.css", "far/index.html"];
+        assert_eq!(live.missing(), missed);
+        // One came: the pages are loaded again, and say what they still miss.
+        std::fs::write(dir.join("css/a & b.css"), "h1{}").unwrap();
+        live.set_online(list(&["far/index.html"]));
+        assert_eq!(live.version(), 1);
+        assert!(live.missing().is_empty());
+        assert_eq!(ask("/css/a%20%26%20b.css").0, 200);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

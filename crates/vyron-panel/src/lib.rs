@@ -18,6 +18,7 @@ pub mod modal;
 pub mod spinner;
 pub mod task;
 pub mod tool;
+pub mod unread;
 
 /// A time as shown: `340 ms`, `12 s`.
 pub fn took(t: &vyron_core::Strings, d: std::time::Duration) -> String {

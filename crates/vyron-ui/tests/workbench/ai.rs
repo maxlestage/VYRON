@@ -605,7 +605,7 @@ fn ollama_models_are_downloaded_and_removed_from_the_panel() {
     h.get(egui_kittest::kittest::by().label("qwen3:8b")).click();
     h.run();
     h.get(egui_kittest::kittest::by().label("Download")).click();
-    h.run();
+    // Its bar moves as long as the model comes: the window is never still.
     wait_for(&mut h, "qwen3:8b is ready.");
     assert_eq!(h.state().settings().ai.model(), "qwen3:8b");
     assert!(

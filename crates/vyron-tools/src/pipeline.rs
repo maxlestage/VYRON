@@ -16,6 +16,7 @@ use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
+use vyron_panel::unread::Unread;
 use vyron_understand::pipeline::{Job, Provider, Workflow};
 use vyron_understand::runs::{Run, RunJob, State};
 
@@ -69,6 +70,8 @@ pub struct PipelineState {
     /// The last runs, by file of workflow, and when they were read.
     pub runs: HashMap<PathBuf, (Last, Instant)>,
     fetch: Option<Fetch>,
+    /// What the last reading of the project left out.
+    unread: Unread,
 }
 
 impl PipelineState {
@@ -94,6 +97,7 @@ impl PipelineState {
         let state = &mut *self;
         let before = state.workflows.get(state.chosen).map(|w| w.file.clone());
         state.open = true;
+        state.unread = host.unread();
         state.workflows = root
             .as_deref()
             .map(vyron_understand::pipeline::read)
@@ -200,6 +204,10 @@ impl PipelineState {
 impl Tool for PipelineState {
     fn is_open(&self) -> bool {
         self.open
+    }
+
+    fn unread(&self) -> Option<&Unread> {
+        Some(&self.unread)
     }
 
     fn show(&mut self, host: &mut dyn Host) {

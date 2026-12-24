@@ -263,6 +263,8 @@ impl Ground {
         on: OnProgress,
     ) -> Result<(), Fault> {
         let all: Vec<&str> = ids.iter().copied().collect();
+        // What the parts before this one weighed.
+        let mut before = 0;
         for (n, batch) in all.chunks(BATCH).enumerate() {
             // Too many for the arguments of a command.
             let list = self.passing(WANTED);
@@ -278,16 +280,20 @@ impl Ground {
                 .args(["--no-recurse-submodules", "--no-write-fetch-head"])
                 .arg("--no-auto-maintenance")
                 .stdin(std::fs::File::open(&list.0)?);
+            let mut came = 0;
             let mut whole = |now: Progress| {
+                came = now.received.unwrap_or(came);
                 let part = usize::from(now.percent.unwrap_or(0)) * batch.len();
                 let part = if now.step == Step::Receiving { part } else { 0 };
                 let done = (n * BATCH * 100 + part) / all.len();
                 on(Progress {
                     step: Step::Receiving,
                     percent: u8::try_from(done).ok(),
+                    received: Some(before + came).filter(|n| *n > 0),
                 })
             };
             let said = self.fetch_light(c, address, &[], access, &mut whole)?;
+            before += came;
             if !said.ok {
                 return Err(if said.err.contains("unadvertised object") {
                     Fault::NoPieces
@@ -502,6 +508,17 @@ pub(super) struct Theirs {
     expected: Expected,
 }
 
+/// A folder of the project, and how much of it is on this computer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderSize {
+    /// Relative to the opened folder; empty for that one.
+    pub path: PathBuf,
+    /// How many files it has, those of its own folders too.
+    pub files: usize,
+    /// How many of them are only online.
+    pub away: usize,
+}
+
 impl Copy {
     /// Opens a project of which only some files are downloaded: those at the
     /// root and those of `folders`, relative to the opened one. All the names
@@ -529,11 +546,51 @@ impl Copy {
         Ok(self.looked_at(None)?.away.iter().map(|p| told(p)).collect())
     }
 
+    /// The folders of the project, in the order of Git, that of the root
+    /// first with an empty path: how many files each has, those of its own
+    /// folders too, and how many of them are not on this computer. The files
+    /// this disk cannot hold, and the other repositories, are not counted.
+    pub fn folders(&self) -> Result<Vec<FolderSize>, Fault> {
+        let marked = self.looked_at(None)?;
+        let away: HashSet<&Vec<u8>> = marked.away.iter().collect();
+        let absent: HashSet<&Vec<u8>> = marked.absent.iter().collect();
+        let mut found: BTreeMap<Vec<u8>, (usize, usize)> = BTreeMap::new();
+        found.insert(Vec::new(), (0, 0));
+        for (path, entry) in &self.index()? {
+            if entry.mode == Mode::Submodule || absent.contains(path) {
+                continue;
+            }
+            let is_away = usize::from(away.contains(path));
+            for folder in std::iter::once(&b""[..]).chain(above(path)) {
+                // Most of the files share their folders: they are not written
+                // down again.
+                if let Some((files, there)) = found.get_mut(folder) {
+                    *files += 1;
+                    *there += is_away;
+                } else {
+                    found.insert(folder.to_vec(), (1, is_away));
+                }
+            }
+        }
+        let found = found.into_iter().map(|(path, (files, away))| FolderSize {
+            path: told(&path),
+            files,
+            away,
+        });
+        Ok(found.collect())
+    }
+
     /// The files that something wrote at the place of those that are not here.
     /// Nobody saw their version online.
     pub fn unseen(&self) -> Result<Vec<PathBuf>, Fault> {
         let marked = self.looked_at(None)?;
         Ok(marked.unseen.iter().map(|one| told(&one.path)).collect())
+    }
+
+    /// Whether this disk takes two names for one when only their capitals
+    /// differ: a list of [these files](Copy::away) is then searched so.
+    pub fn one_case(&self) -> Result<bool, Fault> {
+        Ok(self.names()?.one_case)
     }
 
     /// The files this disk cannot hold beside those that are here. In a light

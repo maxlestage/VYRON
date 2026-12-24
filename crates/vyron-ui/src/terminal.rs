@@ -1530,7 +1530,9 @@ fn open_link(wb: &mut Workbench, ui: &Ui, link: Link, t: &Strings) {
                     .map(|d| d.join(&given))
                     .collect()
             };
-            match candidates.into_iter().find(|p| p.is_file()) {
+            let here = candidates.iter().find(|p| p.is_file());
+            let found = here.or_else(|| candidates.iter().find(|p| wb.is_away(p)));
+            match found.cloned() {
                 Some(found) => {
                     let line = line.unwrap_or(1).saturating_sub(1);
                     let column = column.unwrap_or(1).saturating_sub(1);
