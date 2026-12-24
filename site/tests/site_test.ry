@@ -377,12 +377,16 @@ test "the guide finds an action by its name or by its keys"
 end
 
 test "the online projects are told with their hosts and what is not tried, in three languages"
-  for [chemin liste essai ouvrir] in [["/tools" "vous les mettez à jour ou les retirez sans perdre votre travail" "pas encore été essayés avec un vrai compte" "ni ouvrir un projet sur les vrais sites de Forgejo, Bitbucket et Azure DevOps"] ["/en/tools" "you update or remove them without losing your work" "have not been tried yet with a real account" "nor opening a project on the real sites of Forgejo, Bitbucket and Azure DevOps"] ["/es/tools" "los actualizas o los quitas sin perder tu trabajo" "aún no se han probado con una cuenta real" "ni abrir un proyecto en los sitios reales de Forgejo, Bitbucket y Azure DevOps"]] do
+  for [chemin dossiers liste essai ouvrir] in [["/tools" "vous pouvez ne télécharger que les dossiers choisis" "vous les mettez à jour ou les retirez sans perdre votre travail" "pas encore été essayés avec un vrai compte" "ni ouvrir un projet sur les vrais sites de Forgejo, Bitbucket et Azure DevOps"] ["/en/tools" "you can download only the folders you choose" "you update or remove them without losing your work" "have not been tried yet with a real account" "nor opening a project on the real sites of Forgejo, Bitbucket and Azure DevOps"] ["/es/tools" "puedes descargar solo las carpetas que elijas" "los actualizas o los quitas sin perder tu trabajo" "aún no se han probado con una cuenta real" "ni abrir un proyecto en los sitios reales de Forgejo, Bitbucket y Azure DevOps"]] do
     page = client.get(chemin).body
     assert(page.contains("(GitHub, GitLab, Gitea, Forgejo, Bitbucket, Azure DevOps)") "the hosts on {chemin}")
+    assert(page.contains(dossiers) "the folders of a very large one on {chemin}")
     assert(page.contains(liste) "the list of those kept on {chemin}")
     assert(page.contains(essai) "what is not tried on {chemin}")
     assert(page.contains(ouvrir) "what was never opened on {chemin}")
+  end
+  for [chemin deux] in [["/roadmap" "choisis dans votre liste ou ouverts par leur adresse"] ["/en/roadmap" "chosen in your list or opened from their address"] ["/es/roadmap" "elegidos en tu lista o abiertos con su dirección"]] do
+    assert(client.get(chemin).body.contains(deux) "the two ways to open one on {chemin}")
   end
 end
 

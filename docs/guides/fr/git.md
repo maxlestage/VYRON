@@ -38,18 +38,18 @@ Un clic sur la branche dans la barre d'état liste les branches ; tapez un nouve
 - **Dans la liste des vôtres** : *Choisir dans mes projets…*, sur GitHub, GitLab, Gitea, Forgejo, Bitbucket ou Azure DevOps, serveurs d'entreprise compris. Vous connectez votre compte une fois : VYRON ouvre la page du site où créer un jeton, dit quels droits choisir, et vous collez le jeton. Vos projets s'affichent ; tapez pour chercher, `↑` `↓` et `Entrée` pour choisir.
 - **Par son adresse**, sur n'importe quel serveur Git.
 
-Choisissez une branche : le projet s'ouvre comme un dossier.
+Choisissez une branche : le projet s'ouvre comme un dossier. S'il est très gros, vous pouvez [ne télécharger que certains dossiers](#ne-télécharger-que-certains-dossiers).
 
 - **Ce qui est sur votre ordinateur** : une copie légère, sans l'historique, que VYRON range pour vous. Vous n'avez rien à cloner. Elle ne se met pas à jour toute seule : vous le demandez quand vous voulez. Votre code s'exécute ici, pas sur le serveur.
 - **Ce qui n'est pas publié n'existe qu'ici.** Enregistrer écrit sur cet ordinateur. Le titre de la fenêtre dit combien de fichiers ne sont pas publiés.
 - **Publier** : *Fichier › Publier…*. Cochez les fichiers, lisez les différences, dites ce que vous avez changé, choisissez une nouvelle branche ou celle du projet. VYRON montre ce qui va partir, et signale les mots de passe et les fichiers privés. Il ouvre ensuite dans votre navigateur la page où proposer la branche.
 - **Rien n'est écrasé** : si quelqu'un a changé la branche entre-temps, VYRON s'arrête et vous laisse choisir : reprendre ces changements, ou publier sur une nouvelle branche.
-- **Reprendre ce qui a changé en ligne** : le bouton est dans la vue Git (ou *Git : tirer (pull)*). Votre travail est d'abord copié à part, puis réuni avec celui des autres. Si les deux ne vont pas ensemble, VYRON montre les fichiers à régler : vous gardez votre version, celle en ligne, ou vous ouvrez le fichier. *Remettre mon travail comme avant* annule tout, jusqu'à la prochaine publication. Si la branche a été réécrite en ligne, VYRON vous le demande avant de changer quoi que ce soit.
+- **Reprendre ce qui a changé en ligne** : le bouton est dans la vue Git (ou *Git : tirer (pull)*). Votre travail est d'abord copié à part, puis réuni avec celui des autres. Si les deux ne vont pas ensemble, VYRON montre les fichiers à régler : vous gardez votre version, celle en ligne, ou vous ouvrez le fichier. *Remettre mon travail comme avant* annule tout, tant que vous n'avez ni publié, ni téléchargé d'autres fichiers du projet depuis. Si la branche a été réécrite en ligne, VYRON vous le demande avant de changer quoi que ce soit.
 - **Mode restreint** : tant que vous n'approuvez pas le projet, rien de ce qu'il contient ne s'exécute.
 - **Ranger vos projets** : *Fichier › Mes projets en ligne…* montre ceux qui sont sur cet ordinateur, la place qu'ils prennent, et lesquels contiennent du travail non publié. Vous les ouvrez, les mettez à jour ou les retirez d'ici.
   - *Mettre à jour* apporte la dernière version. Si VYRON a besoin de votre avis, il ne change rien et propose *Ouvrir et mettre à jour*.
   - *Retirer…* ne change rien en ligne. VYRON refuse si le projet contient du travail non publié, un document pas encore enregistré compris. Il ne voit pas le texte non enregistré dans d'autres programmes : fermez-les d'abord. S'il contient des fichiers que Git ignore, ou des tags et des notes créés ici, VYRON vous en montre la liste, puis met le projet dans la Corbeille : la place est libérée quand vous la videz. Pour le retrouver, remettez-le à sa place, puis relancez VYRON.
-- **Avoir l'historique** : dans la même fenêtre, *Récupérer l'historique complet* télécharge tous les anciens commits de la branche. Hotspots, Knowledge Map, Secret History, l'historique du dépôt et l'auteur de chaque ligne marchent ensuite dans ce projet, une fois approuvé. Pour un vieux projet, cela peut être long ; vous pouvez l'arrêter.
+- **Avoir l'historique** : dans la même fenêtre, *Récupérer l'historique complet* télécharge tous les anciens commits de la branche. Hotspots, Knowledge Map, Secret History, l'historique du dépôt et l'auteur de chaque ligne marchent ensuite dans ce projet, une fois approuvé ; certains demandent aussi [tous ses fichiers](#ne-télécharger-que-certains-dossiers). Pour un vieux projet, cela peut être long ; vous pouvez l'arrêter.
 
 Pour ouvrir un projet par son adresse, VYRON utilise ce que Git utilise déjà, ou un jeton d'accès ; pour la liste de vos projets, il faut un jeton. C'est le même pour tout un site (sur Azure DevOps, pour une organisation) : il sert à lister, à ouvrir et à publier. Un jeton va dans le trousseau de votre ordinateur, ou n'est gardé que jusqu'à la fermeture ; jamais dans un fichier. Donnez-lui ces droits, et pas plus :
 
@@ -66,13 +66,27 @@ Pour ouvrir un projet par son adresse, VYRON utilise ce que Git utilise déjà, 
 - **Bitbucket** : sur bitbucket.org, la liste n'a que les projets de vos espaces de travail. Si l'on vous a invité à un projet d'un autre espace, ouvrez-le par son adresse.
 - **Azure DevOps** : un jeton ne sert que pour une organisation. Donnez l'adresse avec son nom, par exemple `https://dev.azure.com/mon-organisation` ; pour une autre organisation, il faut un autre jeton. Sur le serveur d'une entreprise, donnez l'adresse de la collection, par exemple `https://serveur.exemple.fr/tfs/DefaultCollection`. Si votre organisation interdit les jetons, ouvrez le projet par son adresse, avec *Ma connexion Git habituelle*.
 
-**Ce qui n'est pas encore essayé** : de vrais projets publics de GitHub, GitLab et Gitea se sont ouverts. Le reste n'a été essayé que sur des serveurs d'imitation : connecter un compte, publier, reprendre ce que d'autres ont changé et récupérer l'historique complet, sur tous ces sites ; et même ouvrir un projet, sur Forgejo, Bitbucket, Azure DevOps et les serveurs d'entreprise.
+**Ce qui n'est pas encore essayé** : de vrais projets publics de GitHub, GitLab et Gitea se sont ouverts. Le reste n'a été essayé que sur des serveurs d'imitation : connecter un compte, ne télécharger que certains dossiers, publier, reprendre ce que d'autres ont changé et récupérer l'historique complet, sur tous ces sites ; et même ouvrir un projet, sur Forgejo, Bitbucket, Azure DevOps et les serveurs d'entreprise.
 
 *Comptes…*, dans la fenêtre *Ouvrir un projet en ligne*, montre les sites connectés et les oublie : VYRON efface alors le jeton de cet ordinateur. Il existe toujours sur le site ; un lien mène à la page où le supprimer. Dans le trousseau du système, un jeton est au nom de `VYRON`, avec `git:` suivi de l'adresse du site, par exemple `git:https://git.exemple.fr` (sur Azure DevOps, avec l'organisation : `git:https://dev.azure.com/mon-organisation`).
 
 Ce que VYRON ne fait pas encore : récupérer les versions (tags), dont Changelog Writer a besoin, et télécharger les gros fichiers de Git LFS et les sous-modules. Il faut Git 2.31 ou plus récent.
 
 Les dix dernières copies de votre travail mises à part restent dans le projet, sous les noms `refs/vyron/aside/` de Git.
+
+### Ne télécharger que certains dossiers
+
+Pour un très gros projet : vous voyez tout, et vous ne téléchargez que ce qu'il vous faut. S'il n'est pas si gros, ouvrez-le en entier : rien n'y manquera.
+
+- **Choisir** : une fois la branche choisie, cliquez sur *Choisir les dossiers…*. Le projet s'ouvre avec les seuls fichiers de sa racine. Cochez les dossiers voulus, puis *Télécharger*. VYRON dit combien de fichiers ils ont ; leur taille n'est pas connue d'avance.
+- **En choisir d'autres plus tard** : *Fichier › Dossiers du projet en ligne…*, ou *Choisir les dossiers…* dans la vue Git. *Tout télécharger* apporte le reste.
+- **Les noms gris avec un nuage** sont en ligne seulement. Ouvrez un de ces fichiers : une page propose *Télécharger* ou *Télécharger son dossier*. VYRON ne le montre jamais vide, et refuse de créer un fichier à sa place.
+- **La recherche et les outils** ne lisent que ce qui est sur votre ordinateur, et disent combien de fichiers leur manquent. Les agents sont prévenus aussi : ils ne doivent pas recréer ces fichiers.
+- **Ce qui demande tous les fichiers** : Knowledge Map, Code Timeline, Repo Weight, Secret History, l'auteur de chaque ligne et les différences d'un ancien commit. Utilisez d'abord *Tout télécharger*. Knowledge Map, Secret History et l'auteur de chaque ligne demandent en plus *Récupérer l'historique complet* ; Hotspots n'a besoin que de l'historique.
+- **Publier** : rien ne se perd, ce que vous n'avez pas téléchargé reste en ligne tel quel. Si un programme a écrit à la place d'un fichier que vous n'avez jamais vu, VYRON ne le publie pas sans vous : *Télécharger la version en ligne et comparer* montre les différences et garde votre version.
+- **Si le serveur ne sait pas envoyer un projet par morceaux**, VYRON le dit : ouvrez alors le projet en entier, avec le bouton à côté.
+- **Si une ouverture en entier est longue**, VYRON propose *Arrêter et choisir les dossiers* quand le serveur le permet. Ce qui était déjà reçu est perdu.
+- **Les limites** : ce qui est en ligne seulement ne peut être ni renommé, ni déplacé, ni supprimé avant d'être téléchargé. Un programme lancé ici ne voit pas ces fichiers : une compilation peut échouer. VYRON ne sait pas retirer un seul dossier déjà téléchargé : pour libérer la place, publiez votre travail, retirez le projet (*Fichier › Mes projets en ligne…*), puis rouvrez-le avec *Choisir les dossiers…*. Les gros fichiers de Git LFS ne viennent pas, même avec *Tout télécharger*.
 
 ## Mettre de côté, regarder en arrière
 
