@@ -143,12 +143,53 @@ fn a_light_copy_opens_from_the_path_of_the_disk() {
     let mut copy = light_in(&bench, &real, &["app"]);
     assert!(is_there(&copy, "app/1.txt") && !is_there(&copy, "docs/1.txt"));
     write(&copy, "app/1.txt", "changed\n");
+    // What others did comes in, is taken back, then comes in again.
+    let theirs: (&str, Option<&[u8]>) = ("app/2.txt", Some(b"theirs\n"));
+    bench.host.change("Theirs", &[theirs]);
+    let came = |copy: &Copy| take::read(copy, "app/2.txt").trim_end() == "theirs";
+    take::take(&mut copy);
+    assert!(came(&copy));
+    copy.put_back().unwrap();
+    assert!(!came(&copy));
+    copy.put_back().unwrap();
+    assert!(came(&copy));
+    assert_eq!(take::read(&copy, "app/1.txt"), "changed\n");
     done(publish(
         &mut copy,
         "One change",
         Target::Current,
         &Access::Own,
     ));
+}
+
+/// The other paths that Git is given by its variables: without the mark too.
+#[test]
+fn git_is_given_the_paths_it_can_read() {
+    fn look(folder: &Path, bad: &mut Vec<String>, seen: &mut usize) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                look(&path, bad, seen);
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            // On one line, wherever the format cut it.
+            let text: String = text.split_whitespace().collect();
+            for name in ["GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_WORK_TREE"] {
+                for (at, given) in text.match_indices(&format!("env(\"{name}\",")) {
+                    *seen += 1;
+                    if !text[at + given.len()..].starts_with("for_git(") {
+                        bad.push(format!("{name} in {}", path.display()));
+                    }
+                }
+            }
+        }
+    }
+    let (mut bad, mut seen) = (Vec::new(), 0);
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/online");
+    look(&source, &mut bad, &mut seen);
+    assert!(bad.is_empty(), "{bad:?}");
+    assert!(seen >= 9, "{seen}");
 }
 
 #[test]

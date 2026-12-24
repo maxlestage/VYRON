@@ -20,6 +20,7 @@ use crate::online::Fault;
 use crate::online::copy::{Changed, Copy, Loose, Settling, ended, to_git, unspelled};
 use crate::online::parts::Parts;
 use crate::online::publish::{free_name, in_the_way};
+use crate::worktree::for_git;
 use crate::{failure, feed, run_in_own_with_input as run_with_input};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -326,7 +327,7 @@ impl Copy {
         let paths: Vec<Vec<u8>> = paths.collect();
         let mut c = self.git();
         let mut folder = std::ffi::OsString::from("--work-tree=");
-        folder.push(&work.0);
+        folder.push(for_git(&work.0));
         c.arg(folder).args([
             "--no-literal-pathspecs",
             "check-ignore",

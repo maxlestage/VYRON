@@ -1126,7 +1126,7 @@ impl Copy {
     pub(super) fn changed_in(&self, within: Option<&Path>) -> Result<Vec<Changed>, Fault> {
         let mut c = self.ground.git();
         if let Some(index) = within {
-            c.env("GIT_INDEX_FILE", index);
+            c.env("GIT_INDEX_FILE", for_git(index));
         }
         c.args(["status", "--porcelain=v2", "-z", "-uall"])
             .args(["--no-renames", "--ignore-submodules=all"]);
@@ -1291,7 +1291,7 @@ impl Copy {
         }
         let mut c = self.ground.git();
         if let Some(index) = within {
-            c.env("GIT_INDEX_FILE", index);
+            c.env("GIT_INDEX_FILE", for_git(index));
         }
         c.args(["check-attr", "-z", "--stdin"]);
         if within.is_some() {
@@ -1417,7 +1417,7 @@ impl Copy {
         input: &[u8],
     ) -> Result<Vec<u8>, Fault> {
         let mut c = self.git();
-        c.env("GIT_INDEX_FILE", index).args(args);
+        c.env("GIT_INDEX_FILE", for_git(index)).args(args);
         Ok(run_with_input(c, input)?.stdout)
     }
 

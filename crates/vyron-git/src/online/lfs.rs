@@ -20,6 +20,7 @@
 use super::copy::{Copy, Entry, Mode, ReviewIndex, ended, from_git, next, rename};
 use super::take::{Contents, Listed, Stamp, Tree, Versions, on_disk, told};
 use super::{Fault, OnProgress, Progress, Step};
+use crate::worktree::for_git;
 use crate::{run_in_own as run, run_in_own_with_input as run_with_input};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -593,9 +594,12 @@ impl Copy {
         std::fs::write(folder.0.join("info/attributes"), rule)?;
         let asks = |some: &[Vec<u8>]| {
             let mut c = self.git_asking(&folder);
-            c.env("GIT_INDEX_FILE", index)
-                .env("GIT_OBJECT_DIRECTORY", self.git_dir().join("objects"))
-                .env("GIT_WORK_TREE", files)
+            c.env("GIT_INDEX_FILE", for_git(index))
+                .env(
+                    "GIT_OBJECT_DIRECTORY",
+                    for_git(&self.git_dir().join("objects")),
+                )
+                .env("GIT_WORK_TREE", for_git(files))
                 .env("HOME", &folder.0)
                 .env("XDG_CONFIG_HOME", &folder.0)
                 .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -620,7 +624,7 @@ impl Copy {
     /// others that are marked.
     pub(super) fn differ_in(&self, index: &Path) -> Result<HashSet<Vec<u8>>, Fault> {
         let mut c = self.git();
-        c.env("GIT_INDEX_FILE", index)
+        c.env("GIT_INDEX_FILE", for_git(index))
             .args(["diff-files", "--name-only", "-z", "--no-renames"])
             .arg("--ignore-submodules=all");
         let out = run(c)?.stdout;

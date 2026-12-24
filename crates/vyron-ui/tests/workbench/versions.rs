@@ -496,6 +496,9 @@ fn an_extension_on_can_be_turned_off_when_a_newer_list_comes() {
     let newer = "version = 2\n";
     std::fs::write(&file, newer).unwrap();
     for (name, left) in [(&names[1], [true, false]), (&names[0], [false, false])] {
+        // Below what is seen when the place of the file, said above, is long.
+        h.get_by_label(name).scroll_to_me();
+        h.run();
         h.get_by_label(name).click();
         h.run();
         assert_eq!(shown(&h), left);

@@ -30,6 +30,7 @@ use super::copy::{
 use super::lfs::Held;
 use super::take::{Tree, above, folded, is_absent, told};
 use super::{Access, Address, Fault, OnProgress, Progress, Step, Why};
+use crate::worktree::for_git;
 use crate::{Change, run_in_own_with_input as run_with_input};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -313,7 +314,7 @@ impl Ground {
     pub(super) fn index_of(&self, index: &Path, tree: &str) -> Result<(), Fault> {
         let on_index = |args: &[&str], input: &[u8]| -> Result<(), Fault> {
             let mut c = self.git();
-            c.env("GIT_INDEX_FILE", index).args(args);
+            c.env("GIT_INDEX_FILE", for_git(index)).args(args);
             run_with_input(c, input)?;
             Ok(())
         };
@@ -711,8 +712,11 @@ impl Copy {
         // knows no remote, and says what is missing without looking for it.
         let folder = self.asking()?;
         let mut c = self.git_asking(&folder);
-        c.env("GIT_OBJECT_DIRECTORY", self.git_dir().join("objects"))
-            .args(["cat-file", "--batch-check=%(objectname)"]);
+        c.env(
+            "GIT_OBJECT_DIRECTORY",
+            for_git(&self.git_dir().join("objects")),
+        )
+        .args(["cat-file", "--batch-check=%(objectname)"]);
         let input: String = ids.iter().map(|id| format!("{id}\n")).collect();
         let out = run_with_input(c, input.as_bytes())?.stdout;
         let out = String::from_utf8_lossy(&out);

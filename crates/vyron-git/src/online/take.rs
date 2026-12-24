@@ -42,6 +42,7 @@ use super::lfs::Held;
 use super::parts::NO_FILTER;
 use super::publish::in_the_way;
 use super::{Access, Fault, OnProgress, Progress, Step, Why};
+use crate::worktree::for_git;
 use crate::{Change, run_in_own as run, run_in_own_with_input as run_with_input};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -1187,7 +1188,7 @@ impl Copy {
         }
         let mut c = self.git();
         c.args(["pack-objects", "-q", "--window=0"])
-            .arg(self.git_dir().join("objects/pack/pack"));
+            .arg(for_git(&self.git_dir().join("objects/pack/pack")));
         run_with_input(c, &list)?;
         let _ = self.ask(&["prune-packed", "-q"]);
         Ok(())
@@ -1647,14 +1648,10 @@ impl Copy {
         // one named counts.
         let mut c = self.git();
         let mut folder = std::ffi::OsString::from("--work-tree=");
-        folder.push(&work.0);
-        c.env("GIT_INDEX_FILE", &index.0).arg(folder).args([
-            "checkout-index",
-            "-f",
-            "-q",
-            "-z",
-            "--stdin",
-        ]);
+        folder.push(for_git(&work.0));
+        c.env("GIT_INDEX_FILE", for_git(&index.0))
+            .arg(folder)
+            .args(["checkout-index", "-f", "-q", "-z", "--stdin"]);
         run_with_input(c, &super::copy::ended(paths))?;
         let files: Result<Vec<PathBuf>, Fault> = paths
             .iter()
