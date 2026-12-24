@@ -5856,6 +5856,8 @@ pub struct Strings {
     pub ext_invalid: &'static str,
     /// Extensions: The document changed while it worked: name.
     pub ext_changed: &'static str,
+    /// Extensions: A command works, for longer than a moment: name.
+    pub ext_working: &'static str,
     /// Extensions: Another command of an extension runs: name.
     pub ext_busy: &'static str,
     /// Extensions: A folder of extensions that is not loaded: why.

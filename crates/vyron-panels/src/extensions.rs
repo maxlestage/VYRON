@@ -61,6 +61,8 @@ pub struct Running {
     /// The document it was run on, its version then, and what its answer
     /// replaces.
     pub target: Option<(u64, u64, Range<usize>)>,
+    /// When it was asked for.
+    pub since: std::time::Instant,
     /// Its answer and what it logged, once it ends.
     pub answer: Task<(Result<Reply, RunError>, Vec<String>)>,
 }

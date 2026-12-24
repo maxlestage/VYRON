@@ -7,7 +7,7 @@ use crate::icons;
 use crate::look::{Palette, mix};
 use crate::workbench::{LeftView, Workbench};
 use egui::{Id, RichText, Ui, WidgetInfo};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use vyron_core::i18n::{Strings, fill};
 use vyron_core::log::Level;
 use vyron_extensions::api::Side;
@@ -321,6 +321,7 @@ impl Workbench {
             id: id.to_owned(),
             name,
             target,
+            since: Instant::now(),
             answer,
         });
     }
@@ -387,6 +388,23 @@ impl Workbench {
         if let Some(message) = reply.notify {
             self.say(Level::Info, format!("{} · {message}", running.name));
         }
+    }
+}
+
+/// How long a command works before the status bar says so: most end sooner,
+/// and a word that only blinks says nothing.
+const SAID_AFTER: Duration = Duration::from_millis(400);
+
+/// What the status bar says of the command running: the first one of an
+/// extension written in Rythme takes seconds, once.
+pub(crate) fn working(wb: &Workbench, ctx: &egui::Context, t: &Strings) -> Option<String> {
+    let running = wb.app.extensions.running.as_ref()?;
+    match SAID_AFTER.checked_sub(running.since.elapsed()) {
+        Some(left) if !left.is_zero() => {
+            ctx.request_repaint_after(left);
+            None
+        }
+        _ => Some(fill(t.ext_working, &[&running.name])),
     }
 }
 
@@ -758,5 +776,46 @@ pub(crate) fn windows(
         if yes {
             wb.install_extension(&package);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The first command of an extension in Rythme takes seconds: the bar
+    /// says who works, then no more. One that ends at once is not told.
+    #[test]
+    fn a_command_that_lasts_is_told() {
+        let mut wb = Workbench::new(crate::Options::default());
+        let ctx = egui::Context::default();
+        let t = wb.strings();
+        assert_eq!(working(&wb, &ctx, t), None);
+        let (end, ended) = std::sync::mpsc::channel::<()>();
+        wb.app.extensions.running = Some(Running {
+            id: "nora.words".into(),
+            name: "Words".into(),
+            target: None,
+            since: Instant::now() + Duration::from_secs(60),
+            answer: Task::spawn("vyron-extension", &wb.repaint, move |_| {
+                let _ = ended.recv();
+                (Ok(vyron_extensions::Reply::default()), Vec::new())
+            }),
+        });
+        assert_eq!(working(&wb, &ctx, t), None, "it has just begun");
+        if let Some(running) = &mut wb.app.extensions.running {
+            running.since = Instant::now();
+        }
+        std::thread::sleep(SAID_AFTER);
+        assert_eq!(
+            working(&wb, &ctx, t),
+            Some(fill(t.ext_working, &[&"Words"]))
+        );
+        end.send(()).unwrap();
+        while wb.app.extensions.is_running() {
+            wb.extensions_poll();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(working(&wb, &ctx, t), None);
     }
 }

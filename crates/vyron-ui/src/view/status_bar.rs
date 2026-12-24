@@ -302,7 +302,17 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                         wb.queue.push(CommandId::ToggleMacroRecording);
                     }
                 }
+                let working = crate::extensions::working(wb, ui.ctx(), t);
                 match &wb.message {
+                    // What is being done now, rather than what was said.
+                    _ if working.is_some() => {
+                        if let Some(text) = working {
+                            let free = room(ui, later).max(24.0);
+                            ui.allocate_ui(egui::vec2(free, height), |ui| {
+                                ui.add(egui::Label::new(small(text, colors.text)).truncate())
+                            });
+                        }
+                    }
                     Some(m) => {
                         let (icon, color) = level_look(m.level, colors);
                         ui.label(small(icon.to_owned(), color));
