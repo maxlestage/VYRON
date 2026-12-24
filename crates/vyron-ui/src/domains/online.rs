@@ -8,20 +8,25 @@
 
 pub(crate) mod accounts;
 pub mod publish;
+pub(crate) mod shelf;
 pub(crate) mod take;
 mod vault;
+mod visits;
 pub mod words;
 
 use crate::workbench::Workbench;
 use accounts::Accounts;
 use publish::Publishing;
+use shelf::{Bringing, Shelf};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::{Duration, Instant};
 use take::{Held, Next, Parting};
 use vault::Queue;
 pub(crate) use vault::host;
+pub(crate) use visits::real;
+use visits::{AtRest, Ours, Visits, neovim_is_saved};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::{CommandId, Strings};
@@ -38,16 +43,25 @@ use words::Trouble;
 /// command of the terminal changes files too.
 const LOOK_EVERY: f64 = 15.0;
 
+/// How long another window has to let go of a copy.
+const OTHERS: Duration = Duration::from_secs(3);
+
 /// How long Neovim has to say what it has not saved.
 const NEOVIM_ANSWERS: Duration = Duration::from_secs(5);
 
 /// The copy of a project, shared with the task that works on it. The
 /// interface never waits for it: only the tasks do.
-pub(crate) type Shared = Arc<Mutex<Copy>>;
+pub(crate) type Shared = Arc<RwLock<Copy>>;
 
-/// The copy, for a task.
-pub(crate) fn held(copy: &Shared) -> MutexGuard<'_, Copy> {
-    copy.lock().unwrap_or_else(PoisonError::into_inner)
+/// The copy, for a task that changes it.
+pub(crate) fn held(copy: &Shared) -> RwLockWriteGuard<'_, Copy> {
+    copy.write().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The copy, for a task that leaves it as it is: others can look at it
+/// meanwhile, however long this one takes.
+pub(crate) fn seen(copy: &Shared) -> RwLockReadGuard<'_, Copy> {
+    copy.read().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// What the online projects keep.
@@ -74,6 +88,12 @@ pub struct Online {
     sweeping: Option<Task<()>>,
     /// What still writes in a project that is not open any more.
     parting: Vec<Parting>,
+    /// The copies this window has something open in.
+    visits: Visits,
+    /// Those its tasks hold for a moment.
+    ours: Ours,
+    /// The window of the projects kept here.
+    pub(crate) shelf: Shelf,
     /// The number of the last task that signs in, or of the last order the
     /// person gave about a token.
     turn: u64,
@@ -87,6 +107,8 @@ pub struct Online {
     /// Something true of the hosts could not be written: what is in memory is
     /// more recent than the state file.
     ahead: bool,
+    /// The window is to close once the copy being taken away is gone.
+    closing: bool,
     /// The token of this origin is to be forgotten: asked while drawing, and
     /// done after, when everything is back in its place.
     pub(crate) forget_wanted: Option<String>,
@@ -121,6 +143,9 @@ pub(crate) struct Project {
     looking: Option<Task<Result<Seen, Fault>>>,
     /// The work that is only here, once looked for.
     pub(crate) unpublished: Option<Unpublished>,
+    /// Whether every folder was read for that, and which could not be: done
+    /// while the list of the projects is shown, that says all there is.
+    whole: Option<Result<(), Fault>>,
     /// How many files are left to settle since the changes of others are
     /// here.
     pub(crate) to_settle: usize,
@@ -128,6 +153,12 @@ pub(crate) struct Project {
     pub(crate) halfway: Option<Halfway>,
     /// What VYRON does not handle in it.
     pub(crate) special: Special,
+    /// Whether all its past commits are here, once known.
+    pub(crate) history: Option<bool>,
+    /// They are being brought.
+    pub(crate) bringing: Option<Bringing>,
+    /// The command that waits for them.
+    then: Option<CommandId>,
     /// Something changed since the last look.
     stale: bool,
     looked: f64,
@@ -138,10 +169,13 @@ pub(crate) struct Project {
 /// What a look at the copy finds.
 struct Seen {
     unpublished: Unpublished,
+    /// See [`Project::whole`].
+    whole: Option<Result<(), Fault>>,
     clashes: Vec<Clash>,
     halfway: Option<Halfway>,
     /// Looked for once: it takes longer.
     special: Option<Special>,
+    history: Option<bool>,
 }
 
 impl Project {
@@ -158,6 +192,13 @@ impl Project {
     /// How many files are not published, once known.
     pub(crate) fn count(&self) -> usize {
         self.unpublished.as_ref().map_or(0, |u| u.files.len())
+    }
+
+    /// Whether a task writes in it, or holds its copy for long.
+    fn is_at_work(&self) -> bool {
+        self.publishing.is_busy()
+            || self.bringing.is_some()
+            || self.resuming.is_some() && self.held.is_some()
     }
 
     /// The copy, when it can be worked on.
@@ -416,6 +457,8 @@ pub(crate) struct Opening {
     job: Option<Task<Answer, Progress>>,
     /// The number of that task.
     turn: u64,
+    /// The copy it takes away, to start again.
+    again: Option<PathBuf>,
 }
 
 /// A project chosen in the list of an account.
@@ -477,10 +520,7 @@ pub(crate) struct Already {
 
 /// A copy to be taken again from the online version.
 struct Again {
-    dir: PathBuf,
-    /// The copy as this window had it: a task that looks at it, or reads a
-    /// file, still holds it for a moment once the project is closed.
-    ours: Weak<Mutex<Copy>>,
+    copy: AtRest,
     /// What the person saw, and agreed to let go to the Trash; anything else
     /// is told first.
     agreed: Option<Agreed>,
@@ -518,6 +558,11 @@ impl Opening {
         if let Some(job) = &self.job {
             job.stop();
         }
+    }
+
+    /// The copy the task takes away, to start again.
+    fn leaving(&self) -> Option<&Path> {
+        self.again.as_deref().filter(|_| self.working())
     }
 
     /// The address the task works on.
@@ -598,35 +643,30 @@ fn open_copy(
     }
 }
 
-/// Opens a copy made before, for a task. The window that had it may be
-/// letting it go.
-fn resume(dir: &Path, stopped: &dyn Fn() -> bool) -> Result<Copy, Fault> {
-    let start = Instant::now();
+/// Opens a copy made before, for a task: `open` is [`Copy::resume`], or
+/// [`Copy::peek`] to change nothing in it. The window that had it may be
+/// letting it go: it has `others` for it. One of `ours`, the tasks of this
+/// window, is waited for as long as it takes, as a history that comes.
+fn resume(
+    open: fn(&Path) -> Result<Copy, Fault>,
+    dir: &Path,
+    others: Duration,
+    ours: &Ours,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Copy, Fault> {
+    let mut start = Instant::now();
     loop {
-        match Copy::resume(dir) {
-            Err(Fault::InUse) if start.elapsed() < Duration::from_secs(3) && !stopped() => {
+        let waits = ours.has(dir);
+        if waits {
+            start = Instant::now();
+        }
+        match open(dir) {
+            Err(Fault::InUse) if (waits || start.elapsed() < others) && !stopped() => {
                 std::thread::sleep(Duration::from_millis(100));
             }
             answer => return answer,
         }
     }
-}
-
-/// The same for a copy this window just let go of. What its own tasks still do
-/// with it ends by itself, however long Git takes in a large project: it is
-/// waited for, and never taken for another window.
-fn resume_ours(
-    dir: &Path,
-    ours: &Weak<Mutex<Copy>>,
-    stopped: &dyn Fn() -> bool,
-) -> Result<Copy, Fault> {
-    while ours.strong_count() > 0 {
-        if stopped() {
-            return Err(Fault::Cancelled);
-        }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    resume(dir, stopped)
 }
 
 impl Online {
@@ -637,11 +677,13 @@ impl Online {
             || self.vault.is_busy()
             || self.accounts.is_busy()
             || !self.parting.is_empty()
+            || self.shelf.is_busy()
             || self.search_waits()
             || self.list_waits()
             || self.project.as_ref().is_some_and(|p| {
                 p.resuming.is_some()
                     || p.looking.is_some()
+                    || p.bringing.is_some()
                     || p.stale && p.copy.is_some()
                     || p.publishing.is_busy()
             })
@@ -672,6 +714,11 @@ impl Online {
         known
             .filter(|_| !self.own.contains(origin))
             .unwrap_or(Way::Own)
+    }
+
+    /// Whether there is any on this computer.
+    pub(crate) fn has_copies(&self) -> bool {
+        !self.places.is_empty()
     }
 
     /// The copy `path` is in.
@@ -712,6 +759,7 @@ impl Workbench {
                 self.online_forget_again();
                 self.online_first_screen();
             }
+            CommandId::ShowOnlineProjects => self.online_shelf(None),
             CommandId::PublishOnline => self.online_publish(None),
             _ => return false,
         }
@@ -755,7 +803,7 @@ impl Workbench {
             return;
         };
         self.online.base = std::fs::canonicalize(root).ok();
-        self.online.places = Copy::list(root)
+        let mut places: Vec<Place> = Copy::list(root)
             .into_iter()
             .map(|known| Place {
                 folder: std::fs::canonicalize(&known.folder)
@@ -763,6 +811,17 @@ impl Workbench {
                 known,
             })
             .collect();
+        // One this window is taking away has another name for a while: it can
+        // come back.
+        let own: Vec<PathBuf> = self.online_leaving().map(Path::to_path_buf).collect();
+        let before = std::mem::take(&mut self.online.places);
+        for place in before {
+            let dir = &place.known.dir;
+            if own.contains(dir) && !places.iter().any(|p| p.known.dir == *dir) {
+                places.push(place);
+            }
+        }
+        self.online.places = places;
     }
 
     /// The folder of the online project `path` is in, to be trusted by its
@@ -831,9 +890,13 @@ impl Workbench {
             held: None,
             looking: None,
             unpublished: None,
+            whole: None,
             to_settle: 0,
             halfway: None,
             special: Special::default(),
+            history: None,
+            bringing: None,
+            then: None,
             stale: true,
             looked: self.now,
             publishing: Publishing::default(),
@@ -843,7 +906,7 @@ impl Workbench {
         self.online_let_go();
         project.copy = arrived
             .filter(|c| c.dir() == dir)
-            .map(|copy| Arc::new(Mutex::new(copy)));
+            .map(|copy| Arc::new(RwLock::new(copy)));
         let here = project.copy.is_some();
         self.online.project = Some(project);
         if !here {
@@ -869,10 +932,15 @@ impl Workbench {
             .places
             .iter()
             .find(|place| place.known.dir == dir);
-        if place.is_some_and(|place| place.known.halfway) {
+        // So does an update asked from the list, that is not over.
+        let updating = self.online.shelf.is_updating(&dir);
+        if updating || place.is_some_and(|place| place.known.halfway) {
             p.held = Some(Held::of(&p.folder));
         }
-        let work = move |w: &Worker<()>| resume(&dir, &|| w.stopped());
+        // The person first: what only looks lets go of it.
+        self.online.shelf.rest();
+        let ours = self.online.ours.clone();
+        let work = move |w: &Worker<()>| resume(Copy::resume, &dir, OTHERS, &ours, &|| w.stopped());
         p.resuming = Some(Task::spawn("vyron-online-resume", &self.repaint, work));
     }
 
@@ -898,6 +966,18 @@ impl Workbench {
     /// Whether the project open is an online one.
     pub fn is_online(&self) -> bool {
         self.online.project.is_some()
+    }
+
+    /// The project open, when it is the one of this copy.
+    pub(crate) fn online_open_at(&self, dir: &Path) -> Option<&Project> {
+        self.online.project.as_ref().filter(|p| p.dir == dir)
+    }
+
+    /// Whether the past commits of the folder open can be read: those of an
+    /// online project come when they are asked for.
+    pub(crate) fn has_history(&self) -> bool {
+        let project = self.online.project.as_ref();
+        project.is_none_or(|p| p.history == Some(true))
     }
 
     /// Something may have changed in the project: its unpublished files are
@@ -1093,6 +1173,7 @@ impl Workbench {
         if again.is_none() {
             opening.already = None;
         }
+        opening.again = again.as_ref().map(|a| a.copy.dir.clone());
         opening.job = Some(Task::spawn(
             "vyron-online-open",
             &self.repaint,
@@ -1100,15 +1181,12 @@ impl Workbench {
                 let open = || -> Result<Found, Trouble> {
                     let (access, _) = way.access(&address, &keys)?;
                     if let Some(Again {
-                        dir,
-                        ours,
+                        copy,
                         agreed,
                         unsaved,
                     }) = again
                     {
-                        if let Some(unsaved) = unsaved
-                            && unsaved.wait(NEOVIM_ANSWERS).is_none_or(|n| !n.is_empty())
-                        {
+                        if !neovim_is_saved(unsaved) {
                             return Err(Trouble::Open);
                         }
                         // The host first: with no answer, nothing is lost.
@@ -1119,14 +1197,10 @@ impl Workbench {
                         if !remote.branches.contains(&branch) {
                             return Err(Fault::NoBranch(branch.clone()).into());
                         }
-                        let copy = resume_ours(&dir, &ours, &|| w.stopped())?;
-                        // Looked at here for its reasons to be told one by
-                        // one; the removal looks again by itself.
-                        if let Some(trouble) = kept_by(&copy.all_unpublished()?) {
-                            return Err(trouble);
-                        }
+                        let dir = copy.dir.clone();
+                        let stopped = || w.stopped();
                         let mut trash = |path: &Path| vyron_filesystem::ops::to_trash(path);
-                        match copy.remove(agreed.as_ref(), true, &mut trash)? {
+                        match copy.take_away(agreed.as_ref(), true, &stopped, &mut trash)? {
                             Removed::Ask(also) => return Ok(Found::Asks(dir, also)),
                             Removed::Deleted | Removed::InTrash(_) => {}
                         }
@@ -1148,18 +1222,24 @@ impl Workbench {
         };
         self.online.opening = Opening::default();
         self.online.accounts.close();
+        self.online_go_to(&already.dir);
+    }
+
+    /// Opens the project of a copy.
+    fn online_go_to(&mut self, dir: &Path) {
+        self.online_shelf_close();
+        // Another window may have made it: known here, it is held.
         self.online_places();
-        let folder = self.online.folder_of(&already.dir);
-        if self
-            .online
-            .project
-            .as_ref()
-            .is_some_and(|p| p.dir == already.dir)
-        {
+        let open = self.online.project.as_ref();
+        if open.is_some_and(|p| p.dir == dir) {
             // The one open: nothing more to do, once it is held.
             self.online_hold();
-        } else if let Some(folder) = folder {
+        } else if let Some(folder) = self.online.folder_of(dir) {
             self.open_folder(folder);
+        } else {
+            // Another window took it away a moment ago.
+            let text = Trouble::from(Fault::Gone).text(self.strings());
+            self.say(Level::Warn, text);
         }
     }
 
@@ -1172,53 +1252,17 @@ impl Workbench {
         };
         let dir = already.dir.clone();
         let agreed = already.also.clone().filter(|_| sure);
-        self.online_places();
-        let mut unsaved = None;
-        let mut ours = Weak::new();
-        if let Some(folder) = self.online.folder_of(&dir) {
-            let open = self.online.project.as_ref().filter(|p| p.dir == dir);
-            let is_open = open.is_some();
-            if let Some(copy) = open.and_then(|p| p.copy.as_ref()) {
-                ours = Arc::downgrade(copy);
-            }
-            let work = open.and_then(|p| kept_by(p.unpublished.as_ref()?));
-            // Its documents can be open without it.
-            let trouble = if work.is_some() {
-                work
-            } else if !self.online_unsaved(&folder).is_empty() {
-                Some(Trouble::Open)
-            } else if self.online_terminal(&folder) {
-                Some(Trouble::Terminal)
-            } else {
-                None
-            };
-            if trouble.is_some() {
-                self.online.opening.trouble = trouble;
-                return;
-            }
-            unsaved = self.nvim_unsaved(&folder, false);
-            // Its tabs would show files that are not there any more.
-            let mine = |p: &PathBuf| self.is_under(p, &folder);
-            let tabs = self
-                .docs
-                .iter()
-                .filter(|d| d.path.as_ref().is_some_and(mine))
-                .map(|d| d.id)
-                .collect();
-            self.close_many(tabs);
-            if is_open {
-                self.stop_debugging();
-                self.close_folder();
-            }
-            // Windows does not let a folder go while a program is in it.
-            self.lsp_stop();
-            if let Some(base) = self.online.base.clone() {
-                self.nvim_cd(&base);
-            }
+        let open = self.online.project.as_ref().filter(|p| p.dir == dir);
+        let work = open.and_then(|p| kept_by(p.unpublished.as_ref()?));
+        // Its documents can be open without it.
+        if let Some(trouble) = work.or_else(|| self.online_keeps(&dir)) {
+            self.online.opening.trouble = Some(trouble);
+            return;
         }
+        let copy = self.online_at_rest(&dir);
+        let unsaved = self.online_vacate(&dir);
         self.online_bring(Some(Again {
-            dir,
-            ours,
+            copy,
             agreed,
             unsaved,
         }));
@@ -1227,22 +1271,7 @@ impl Workbench {
     /// Whether a file is under `folder`, which is as the system names it: a
     /// document can be known by another way that leads there.
     fn is_under(&self, path: &Path, folder: &Path) -> bool {
-        path.starts_with(folder)
-            || std::fs::canonicalize(path).is_ok_and(|path| path.starts_with(folder))
-    }
-
-    /// Whether a terminal still at work is in `folder`.
-    fn online_terminal(&self, folder: &Path) -> bool {
-        self.running.terminal.tabs.iter().any(|tab| {
-            let Some(session) = tab.session.as_ref().filter(|s| s.exited().is_none()) else {
-                return false;
-            };
-            let places = [session.directory(), tab.directory.as_ref()];
-            places
-                .into_iter()
-                .flatten()
-                .any(|d| self.is_under(d, folder))
-        })
+        path.starts_with(folder) || real(path).starts_with(folder)
     }
 
     /// The documents under `folder` with changes not on the disk yet. The
@@ -1285,6 +1314,34 @@ impl Workbench {
         self.online_parting_poll();
         self.online_project_poll();
         self.online_publish_poll();
+        self.online_shelf_poll();
+        self.online_visits();
+        if self.online.closing && !self.online_is_removing() {
+            self.online.closing = false;
+            // What was typed since is looked after as usual.
+            self.quit();
+        }
+    }
+
+    /// Whether this window is taking a copy away.
+    fn online_is_removing(&self) -> bool {
+        self.online.shelf.is_removing() || self.online.opening.leaving().is_some()
+    }
+
+    /// Whether the window has to wait before it closes, and says so: a Trash
+    /// on another disk stopped halfway would leave a part of a project here,
+    /// and the rest there. It closes by itself after.
+    pub(crate) fn online_holds_closing(&mut self) -> bool {
+        if !self.online_is_removing() {
+            return false;
+        }
+        if self.online.opening.leaving().is_some() {
+            // The project is not wanted back at once any more.
+            self.online.opening.stop();
+        }
+        self.online.closing = true;
+        self.say(Level::Warn, self.strings().oh_closing.to_owned());
+        true
     }
 
     /// Counts again from time to time while the window has the focus.
@@ -1311,13 +1368,28 @@ impl Workbench {
         };
         let stopped = opening.stopping();
         opening.job = None;
+        let again = opening.again.take();
         opening.progress = None;
         // Taken away, then stopped: there is nothing left to resume.
         opening.already = opening.already.take().filter(|a| a.dir.is_dir());
+        let was_again = again.is_some();
+        if let Some(dir) = again {
+            // Gone, back in its place, or another one there.
+            self.online_shelf_again(&dir);
+        }
+        let opening = &mut self.online.opening;
         let Ended::Done(answer) = ended else {
             opening.trouble = Some(Trouble::Lost);
             return;
         };
+        let stays = match &answer.found {
+            Ok(found) => matches!(found, Found::Asks(..)),
+            Err(trouble) => *trouble != Trouble::Fault(Fault::Cancelled),
+        };
+        if was_again && stays && std::mem::take(&mut self.online.closing) {
+            // It was to go, and did not: the person is to see why.
+            opening.open = true;
+        }
         if let Some(accepted) = answer.accepted {
             self.online_accept(accepted);
         }
@@ -1376,6 +1448,7 @@ impl Workbench {
         let name = copy.address().full_name();
         self.online.opening = Opening::default();
         self.online.accounts.close();
+        self.online_shelf_close();
         self.online_places();
         self.online.arrived = Some(copy);
         self.open_folder(folder);
@@ -1390,6 +1463,7 @@ impl Workbench {
             return;
         };
         let mut settle = false;
+        let mut past = false;
         let mut begin = None;
         let mut free = None;
         if let Some(ended) = p.resuming.as_mut().and_then(Task::poll) {
@@ -1403,7 +1477,7 @@ impl Workbench {
                     p.halfway = copy.halfway();
                     settle = copy.is_pending();
                     begin = wanted;
-                    p.copy = Some(Arc::new(Mutex::new(copy)));
+                    p.copy = Some(Arc::new(RwLock::new(copy)));
                 }
                 Ended::Done(Err(fault)) => p.trouble = Some(fault.into()),
                 Ended::Lost => p.trouble = Some(Trouble::Lost),
@@ -1418,6 +1492,7 @@ impl Workbench {
             Some(held) => self.online_free(held),
             None => self.online_hold_documents(),
         }
+        let deep = self.online.shelf.open;
         let Some(p) = &mut self.online.project else {
             return;
         };
@@ -1427,6 +1502,7 @@ impl Workbench {
                 Ended::Done(Ok(seen)) => {
                     p.trouble = None;
                     p.unpublished = Some(seen.unpublished);
+                    p.whole = seen.whole;
                     p.to_settle = seen.clashes.len();
                     p.halfway = seen.halfway;
                     // A command, or the editor, can have settled some.
@@ -1434,6 +1510,9 @@ impl Workbench {
                         p.publishing.clashes = seen.clashes;
                         p.publishing.halfway = seen.halfway;
                     }
+                    // Brought before, or by a command of the terminal.
+                    past = seen.history == Some(true) && p.history != Some(true);
+                    p.history = seen.history.or(p.history);
                     if let Some(special) = seen.special {
                         p.special = special;
                     }
@@ -1447,6 +1526,7 @@ impl Workbench {
             }
         }
         // Not while something is sent: the copy is held for all that time.
+        // The history that comes lets it be looked at.
         if p.stale
             && p.looking.is_none()
             && !p.publishing.is_busy()
@@ -1455,17 +1535,32 @@ impl Workbench {
             p.stale = false;
             p.looked = now;
             let first = p.unpublished.is_none();
+            // It ends by itself, the project being closed meanwhile.
+            let noted = self.online.ours.note(&p.dir);
             p.looking = Some(Task::spawn("vyron-online-look", &self.repaint, move |_| {
-                let mut copy = held(&copy);
+                let _noted = noted;
+                let copy = seen(&copy);
+                let (unpublished, whole) = match deep.then(|| copy.all_unpublished()) {
+                    Some(Ok(work)) => (work, Some(Ok(()))),
+                    // What Git tells is known all the same.
+                    Some(Err(fault @ Fault::Unread(_))) => (copy.unpublished()?, Some(Err(fault))),
+                    Some(Err(fault)) => return Err(fault),
+                    None => (copy.unpublished()?, None),
+                };
                 Ok(Seen {
                     // What keeps them from being known is told when it
                     // matters.
                     clashes: copy.clashes().unwrap_or_default(),
                     halfway: copy.halfway(),
-                    unpublished: copy.unpublished()?,
+                    unpublished,
+                    whole,
                     special: first.then(|| copy.special()).transpose()?,
+                    history: copy.has_history().ok(),
                 })
             }));
+        }
+        if past {
+            self.online_authors();
         }
         if settle {
             self.online_settle();

@@ -453,15 +453,24 @@ fn what_would_change_the_history_is_refused_with_what_to_do() {
         for (command, says) in [
             (CommandId::GitSwitchBranch, "stays on its branch"),
             (CommandId::GitCreateBranch, "stays on its branch"),
-            (CommandId::ShowGitHistory, "without its history"),
-            (CommandId::ShowHotspots, "without its history"),
-            (CommandId::ShowKnowledgeMap, "without its history"),
-            (CommandId::ShowChangelogWriter, "without its history"),
+            (CommandId::ShowGitHistory, "needs the history"),
+            (CommandId::ShowHotspots, "needs the history"),
+            (CommandId::ShowKnowledgeMap, "needs the history"),
+            (
+                CommandId::ShowChangelogWriter,
+                "does not bring its versions",
+            ),
             (CommandId::ShowWorkspaces, "a single workspace"),
         ] {
             h.state_mut().run(command);
             h.run();
             assert!(message(&h).contains(says), "{command:?}: {}", message(&h));
+            // And how to have it.
+            if says == "needs the history" {
+                settle(&mut h);
+                assert!(sees(&h, "Get the whole history"), "{command:?}");
+                close(&mut h);
+            }
         }
     }
     // The Git view has none of them either, and commits by publishing.
@@ -1813,6 +1822,76 @@ fn a_terminal_in_the_project_keeps_it_from_being_taken_again() {
     assert!(h.state().is_online());
     h.state_mut().run(CommandId::KillTerminal);
     settle(&mut h);
+    click(&mut h, "Start again from the online version");
+    assert!(message(&h).contains("app is open"), "{}", message(&h));
+}
+
+#[test]
+fn what_another_window_has_of_a_project_keeps_it_from_being_taken_again() {
+    if !can_serve() {
+        return;
+    }
+    let bench = Bench::new("other-window");
+    let token = made_up_token();
+    let server = Server::new(&bench.host, "git", &token);
+    let mut h = with_token(&bench, &server, &token);
+    let lib = bench.folder().join("src/lib.rs");
+    let again = |h: &mut Window| {
+        click(h, "Start again from the online version");
+        assert!(sees(h, "Another window of VYRON uses this project"));
+        assert!(lib.is_file());
+    };
+    // It shows a file of it, without its project.
+    let mut other = bench.window();
+    other.state_mut().open_path(lib.clone());
+    settle(&mut other);
+    assert!(!other.state().is_online());
+    ask_for(&mut h, &server, &token);
+    again(&mut h);
+    // Nothing was closed here.
+    assert!(h.state().is_online());
+    other.state_mut().close(0);
+    settle(&mut other);
+    #[cfg(unix)]
+    {
+        // A terminal in it goes on when its project is closed.
+        h.state_mut().run(CommandId::CloseFolder);
+        settle(&mut h);
+        other.state_mut().open_folder(bench.folder());
+        settle(&mut other);
+        other.state_mut().run(CommandId::NewTerminal);
+        other.run_steps(5);
+        other.state_mut().run(CommandId::CloseFolder);
+        settle(&mut other);
+        again(&mut h);
+        other.state_mut().run(CommandId::KillTerminal);
+        settle(&mut other);
+    }
+    click(&mut h, "Start again from the online version");
+    assert!(message(&h).contains("app is open"), "{}", message(&h));
+}
+
+#[test]
+fn a_text_kept_for_a_project_keeps_it_from_being_taken_again() {
+    if !can_serve() {
+        return;
+    }
+    let bench = Bench::new("kept-text");
+    let token = made_up_token();
+    let server = Server::new(&bench.host, "git", &token);
+    let mut h = with_token(&bench, &server, &token);
+    let lib = bench.folder().join("src/lib.rs");
+    // Left by a window that was closed since this one was opened.
+    let kept = bench.paths().state.with_file_name("unsaved-1-0.json");
+    let path = lib.to_string_lossy().replace('\\', "\\\\");
+    let text = format!("[{{\"path\": \"{path}\", \"text\": \"typed\"}}]");
+    std::fs::write(&kept, &text).unwrap();
+    ask_for(&mut h, &server, &token);
+    click(&mut h, "Start again from the online version");
+    assert!(sees(&h, "keeps text not saved for these files: src/lib.rs"));
+    assert!(h.state().is_online() && lib.is_file());
+    assert_eq!(std::fs::read_to_string(&kept).unwrap(), text);
+    std::fs::remove_file(&kept).unwrap();
     click(&mut h, "Start again from the online version");
     assert!(message(&h).contains("app is open"), "{}", message(&h));
 }

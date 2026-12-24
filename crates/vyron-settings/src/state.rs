@@ -479,6 +479,25 @@ impl State {
         }
     }
 
+    /// Forgets a folder that VYRON took away, and all that was in it: what
+    /// was opened there, and the trust in it.
+    pub fn forget_folder(&mut self, folder: &Path) {
+        let is_out = |path: &Path| !path.starts_with(folder);
+        self.recent_folders.retain(|f| is_out(f));
+        self.recent_files.retain(|f| is_out(f));
+        self.sessions
+            .retain(|s| s.folder.as_deref().is_none_or(is_out));
+        for session in &mut self.sessions {
+            session.closed.retain(|f| is_out(&f.path));
+        }
+        if self.reopen.as_deref().is_some_and(|f| !is_out(f)) {
+            self.reopen = None;
+        }
+        if let Some(trusted) = &mut self.trusted_folders {
+            trusted.retain(|f| is_out(f));
+        }
+    }
+
     /// Keeps the tabs of a folder, in place of those kept before.
     pub fn remember_session(&mut self, session: Session) {
         self.sessions.retain(|s| s.folder != session.folder);
@@ -876,6 +895,56 @@ mod tests {
         s.forget_missing();
         assert_eq!(s.reopen, None);
         assert_eq!(s.sessions, vec![Session::default()]);
+    }
+
+    #[test]
+    fn a_folder_taken_away_leaves_nothing_behind() {
+        let (dir, path) = place("taken-away");
+        let gone = Path::new("/data/online/app-1a2b3c4d/app");
+        let near = Path::new("/data/online/app-1a2b3c4d/app-two");
+        let mut s = State {
+            reopen: Some(gone.join("web")),
+            ..State::default()
+        };
+        for folder in [gone, &gone.join("web"), near] {
+            s.remember_folder(folder);
+            s.remember_file(&folder.join("a.rs"));
+            s.trust(folder);
+            s.remember_session(Session {
+                folder: Some(folder.into()),
+                ..Session::default()
+            });
+        }
+        // Files of it opened alone, and closed since.
+        s.remember_session(Session {
+            closed: [gone, near]
+                .map(|f| ClosedFile {
+                    path: f.join("a.rs"),
+                    ..ClosedFile::default()
+                })
+                .into(),
+            ..Session::default()
+        });
+        s.save_but_git(&path).unwrap();
+        s.forget_folder(gone);
+        assert_eq!(s.reopen, None);
+        assert_eq!(s.recent_folders, [near]);
+        assert_eq!(s.recent_files, [near.join("a.rs")]);
+        assert_eq!(s.trusted_folders.as_deref(), Some(&[near.into()][..]));
+        let folders: Vec<_> = s.sessions.iter().map(|s| s.folder.as_deref()).collect();
+        assert_eq!(folders, [None, Some(near)]);
+        assert_eq!(s.sessions[0].closed.len(), 1);
+        // The trust does not come back with the copy before.
+        s.save_but_git(&path).unwrap();
+        cut(&path);
+        let (there, how) = State::open(&path);
+        assert_eq!(how, Loaded::FromPrevious);
+        assert!(!there.trusts(gone) && there.trusts(near));
+        // Nothing is asked of a state that never had a folder.
+        let mut s = State::default();
+        s.forget_folder(gone);
+        assert_eq!(s, State::default());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

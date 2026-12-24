@@ -147,7 +147,16 @@ augroup vyron
   autocmd!
   autocmd VimEnter,ColorScheme,OptionSet * call VyronVars()
   autocmd BufEnter * call rpcnotify(0, 'vyron_buf', &buftype ==# '' ? expand('<afile>:p') : '')
+  autocmd BufEnter,BufReadPost,BufNewFile,BufFilePost * call VyronFiles()
+  " The buffer is still there while these run.
+  autocmd BufUnload,BufDelete,BufWipeout * call timer_start(0, 'VyronFiles')
 augroup END
+function! VyronFiles(...) abort
+  let l:files = filter(getbufinfo({'bufloaded': 1}),
+    \ {_, b -> b.name !=# '' && getbufvar(b.bufnr, '&buftype') ==# ''})
+  call rpcnotify(0, 'vyron_files', map(l:files, {_, b -> fnamemodify(b.name, ':p')}))
+endfunction
+call VyronFiles()
 ]]
 if vim.api.nvim_exec2 then vim.api.nvim_exec2(src, {}) else vim.api.nvim_exec(src, false) end
 "#;
@@ -217,6 +226,14 @@ mod tests {
             "/mnt/c/Users/me/a.rs"
         );
         assert_eq!(wsl_path(Path::new("/home/me/a.rs")), "/home/me/a.rs");
+        // And back.
+        for (inside, outside) in [
+            ("/mnt/c/Users/me/a.rs", r"C:\Users\me\a.rs"),
+            ("/home/me/a.rs", "/home/me/a.rs"),
+            ("/mnt/wsl/a.rs", "/mnt/wsl/a.rs"),
+        ] {
+            assert_eq!(from_wsl(inside), PathBuf::from(outside));
+        }
     }
 }
 
@@ -295,6 +312,19 @@ pub enum WindowRequest {
     Focus,
 }
 
+/// Leaves a folder that is about to go.
+const LEAVE: &str = r#"
+local folder, to = ...
+local real = (vim.uv or vim.loop).fs_realpath
+local plain = function(path) return (path:gsub('\\', '/')) end
+folder = plain(real(folder) or folder)
+local cwd = vim.fn.getcwd()
+cwd = plain(real(cwd) or cwd)
+if cwd == folder or cwd:sub(1, #folder + 1) == folder .. '/' then
+  vim.cmd('cd ' .. vim.fn.fnameescape(to))
+end
+"#;
+
 /// Commands of Neovide, for configurations that use them.
 const NEOVIDE_COMMANDS: &str = r#"
 local chan, config = ...
@@ -364,6 +394,23 @@ pub fn wsl_path(path: &Path) -> String {
     }
 }
 
+/// The other way: `/mnt/c/a/b` → `C:\a\b`. What is of Linux stays so.
+fn from_wsl(path: &str) -> PathBuf {
+    let inside = path.strip_prefix("/mnt/").and_then(|rest| {
+        let mut chars = rest.chars();
+        let drive = chars.next().filter(char::is_ascii_alphabetic)?;
+        let rest = chars.as_str();
+        (rest.is_empty() || rest.starts_with('/')).then_some((drive, rest))
+    });
+    match inside {
+        Some((drive, rest)) => {
+            let rest = rest.replace('/', "\\");
+            format!("{}:{rest}", drive.to_ascii_uppercase()).into()
+        }
+        None => PathBuf::from(path),
+    }
+}
+
 type Pipes = (
     Box<dyn std::io::Read + Send>,
     Box<dyn std::io::Write + Send>,
@@ -416,6 +463,8 @@ pub struct Neovim {
     attached: Option<Receiver<Answer>>,
     error: Option<String>,
     current: Option<PathBuf>,
+    /// The files of all its buffers, the hidden ones included.
+    files: Vec<PathBuf>,
     exited: bool,
     /// Asked to quit, and it did not say that it stays.
     leaving: bool,
@@ -552,7 +601,13 @@ impl Neovim {
             client.notify("nvim_set_var", vec!["neovide".into(), true.into()]);
         }
         // Before 0.11, `rpcnotify(0, …)` only reaches the channels that subscribed.
-        for event in ["vyron_var", "vyron_vars", "vyron_buf", "vyron_stays"] {
+        for event in [
+            "vyron_var",
+            "vyron_vars",
+            "vyron_buf",
+            "vyron_files",
+            "vyron_stays",
+        ] {
             client.notify("nvim_subscribe", vec![event.into()]);
         }
         client.notify("nvim_exec_lua", vec![WATCH.into(), Value::Array(vec![])]);
@@ -624,6 +679,7 @@ impl Neovim {
             attached: Some(attached),
             error: None,
             current: None,
+            files: Vec::new(),
             exited: false,
             leaving: false,
             size: (cols, rows),
@@ -656,6 +712,19 @@ impl Neovim {
                             .filter(|p| !p.is_empty())
                             .map(PathBuf::from);
                         changed = true;
+                    } else if method == "vyron_files" {
+                        let names = args.first().and_then(Value::as_array);
+                        let files: Vec<PathBuf> = names
+                            .into_iter()
+                            .flatten()
+                            .filter_map(Value::as_str)
+                            .map(|name| match self.wsl {
+                                true => from_wsl(name),
+                                false => PathBuf::from(name),
+                            })
+                            .collect();
+                        changed |= files != self.files;
+                        self.files = files;
                     } else if method == "vyron_stays" {
                         self.leaving = false;
                         changed = true;
@@ -782,6 +851,12 @@ impl Neovim {
         self.current.as_deref()
     }
 
+    /// The files Neovim has in memory, the one shown and the hidden ones:
+    /// any of them can have text that is not saved.
+    pub fn files(&self) -> &[PathBuf] {
+        &self.files
+    }
+
     /// A `g:neovide_*` variable of the configuration.
     pub fn var(&self, name: &str) -> Option<&Value> {
         self.vars.get(name)
@@ -878,6 +953,14 @@ impl Neovim {
             "nvim_exec_lua",
             vec![lua.into(), Value::Array(vec![self.path_arg(dir)])],
         );
+    }
+
+    /// Goes to `to` when the working folder is `folder`, or in it: it is
+    /// about to go. Elsewhere, Neovim stays where the person put it.
+    pub fn leave(&self, folder: &Path, to: &Path) {
+        let args = vec![self.path_arg(folder), self.path_arg(to)];
+        self.client
+            .notify("nvim_exec_lua", vec![LEAVE.into(), Value::Array(args)]);
     }
 
     /// The files under `folder` with changes that are not on the disk; with

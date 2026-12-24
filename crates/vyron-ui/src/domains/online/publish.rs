@@ -5,7 +5,7 @@
 
 use super::take::{Did, Next};
 use super::words::Trouble;
-use super::{Accepted, SignIn, held};
+use super::{Accepted, SignIn, held, seen};
 use crate::workbench::Workbench;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -619,6 +619,11 @@ impl Workbench {
             self.online_hold();
             return;
         }
+        if p.bringing.is_some() {
+            // It would wait for the copy without a word.
+            self.say(Level::Info, t.oh_past_working.to_owned());
+            return;
+        }
         if next.writes() && self.ai.assistant.agent_running() {
             self.online_trouble(Trouble::Agent);
             return;
@@ -726,9 +731,14 @@ impl Workbench {
         work: impl FnOnce(&mut Copy, &Worker<Progress>) -> Reply + Send + 'static,
     ) {
         let turn = self.online.turn;
+        let t = self.strings();
         let Some(p) = &mut self.online.project else {
             return;
         };
+        if p.bringing.is_some() {
+            self.say(Level::Info, t.oh_past_working.to_owned());
+            return;
+        }
         let Some(copy) = p.copy().filter(|_| p.publishing.job.is_none()) else {
             return;
         };
@@ -1132,7 +1142,7 @@ impl Workbench {
             return;
         }
         // Held by a task: at the next frame.
-        let Some(Ok(copy)) = p.copy.as_ref().map(|c| c.try_lock()) else {
+        let Some(Ok(copy)) = p.copy.as_ref().map(|c| c.try_read()) else {
             return;
         };
         w.branch = match copy.suggested_target(&w.message) {
@@ -1191,7 +1201,7 @@ impl Workbench {
             "vyron-online-differences",
             &self.repaint,
             move |_| {
-                let what = differences(&held(&copy), &file, key.1);
+                let what = differences(&seen(&copy), &file, key.1);
                 Shown {
                     key,
                     what: Arc::new(what.unwrap_or_else(Differences::Failed)),

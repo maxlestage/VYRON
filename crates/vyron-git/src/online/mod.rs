@@ -27,7 +27,7 @@ pub use access::{Access, Remote, Secret, branches};
 pub use address::{Address, BadAddress, Kind};
 pub use copy::{Changed, Copy, Known, Mode, OnDisk, Special};
 pub use history::History;
-pub use leave::{Agreed, Apart, Removed, Unpublished};
+pub use leave::{Agreed, Apart, Removed, Unpublished, Visit};
 pub use publish::{Confirmed, Past, Published, Review, Sent, Target};
 pub use take::{
     Arrived, Back, Clash, ClashKind, Halfway, How, Incoming, Kept, Look, Side, Sides, Taken, Undo,
@@ -166,7 +166,7 @@ pub enum Fault {
     Untrashed(String),
     /// The Trash of the system copied the copy, then could not delete all of
     /// it here: its words, and where the rest is. What is missing there may
-    /// be in the Trash alone.
+    /// be in the Trash alone. Without words, VYRON was stopped meanwhile.
     HalfTrashed(String, PathBuf),
     /// The copy is there, whole: it was being taken away, and could not get
     /// its place back. The next sweep puts it back.

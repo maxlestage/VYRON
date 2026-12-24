@@ -21,6 +21,8 @@ pub(super) enum Act {
     /// The projects of the account shown last, or a site to connect.
     Choose,
     ByAddress,
+    /// The projects kept here, in their window.
+    Shelf,
     Manage,
     OtherSite,
     /// The site of this address.
@@ -57,6 +59,7 @@ pub(super) fn run(wb: &mut Workbench, act: Act) {
     match act {
         Act::Choose => wb.online_choose_from(),
         Act::ByAddress => wb.online_by_address(),
+        Act::Shelf => wb.run(CommandId::ShowOnlineProjects),
         Act::Manage => wb.online.accounts.show(Screen::Accounts),
         Act::OtherSite => wb.online_other_site(),
         Act::Take(site) => {
@@ -172,7 +175,12 @@ pub(super) fn bottom(
             left.extend(manage);
             main = Some((t.ac_connect, Act::Connect, can_connect(a, wb.now)));
         }
-        Screen::Projects => left.push(by_address),
+        Screen::Projects => {
+            left.push(by_address);
+            if wb.online.has_copies() {
+                left.push((t.command(CommandId::ShowOnlineProjects), Act::Shelf));
+            }
+        }
         Screen::Accounts => {
             if !wb.online.listed(&wb.state).is_empty() {
                 left.push((t.ac_back, Act::Choose));
@@ -565,15 +573,19 @@ pub(super) struct Rows<'a> {
 impl Rows<'_> {
     pub(super) fn show(self, ui: &mut Ui, scroll: &mut f32, mut row: impl FnMut(&mut Ui, usize)) {
         ui.spacing_mut().item_spacing.y = 2.0;
+        let step = self.row + ui.spacing().item_spacing.y;
+        // Not over what is under a short list: it is framed when it has the
+        // keyboard.
+        let height = self.height.min(self.count.max(1) as f32 * step);
         if let Some(shown) = self.shown {
-            let top = shown as f32 * (self.row + ui.spacing().item_spacing.y);
-            let lowest = top + self.row - self.height;
+            let top = shown as f32 * step;
+            let lowest = top + self.row - height;
             *scroll = scroll.clamp(lowest.min(top), top).max(0.0);
         }
         let seen = ScrollArea::vertical()
             .id_salt(self.id)
-            .max_height(self.height)
-            .min_scrolled_height(self.height.min(self.row * 2.0))
+            .max_height(height)
+            .min_scrolled_height(height.min(self.row * 2.0))
             .auto_shrink([false, true])
             .vertical_scroll_offset(*scroll)
             .show_rows(ui, self.row, self.count, |ui, range| {
@@ -592,7 +604,8 @@ impl Rows<'_> {
             ui.painter().rect_stroke(
                 seen.inner_rect,
                 6.0,
-                ui.visuals().selection.stroke,
+                // Seen on a light theme too, and as on a button.
+                ui.visuals().widgets.active.bg_stroke,
                 egui::StrokeKind::Inside,
             );
         }

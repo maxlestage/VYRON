@@ -22,6 +22,8 @@ pub enum CommandId {
     OpenFolder,
     /// Open a project by its address on a Git host, without cloning it.
     OpenOnlineProject,
+    /// The online projects kept on this computer: their size, updating and removing them.
+    ShowOnlineProjects,
     /// A folder opened before, chosen by its name.
     OpenRecent,
     /// Save the active document.
@@ -861,13 +863,14 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 390] = [
+    pub const ALL: [CommandId; 391] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
         CommandId::OpenFile,
         CommandId::OpenFolder,
         CommandId::OpenOnlineProject,
+        CommandId::ShowOnlineProjects,
         CommandId::OpenRecent,
         CommandId::Save,
         CommandId::SaveAs,
@@ -1278,6 +1281,7 @@ impl CommandId {
             CommandId::OpenFile => "file.open",
             CommandId::OpenFolder => "file.open_folder",
             CommandId::OpenOnlineProject => "online.open",
+            CommandId::ShowOnlineProjects => "online.projects",
             CommandId::OpenRecent => "file.open_recent",
             CommandId::Save => "file.save",
             CommandId::SaveAs => "file.save_as",

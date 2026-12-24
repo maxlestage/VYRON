@@ -31,9 +31,7 @@ impl Workbench {
                 self.online_take(command == CommandId::GitPull);
             }
             CommandId::GitPush if self.is_online() => self.online_publish(None),
-            CommandId::ShowGitHistory if self.is_online() => {
-                self.online_refuses(|t| t.ol_no_history);
-            }
+            CommandId::ShowGitHistory if self.online_needs_history(command) => {}
             CommandId::GitSwitchBranch => self.git_branches(),
             CommandId::GitStash => self.git_stash_ask(),
             CommandId::GitStashes => self.git_stash_list(),

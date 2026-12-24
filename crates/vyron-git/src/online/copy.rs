@@ -6,6 +6,7 @@
 //!
 //! ```text
 //! app-1a2b3c4d.lock      held by the window that uses the copy
+//! app-1a2b3c4d.visit     held by those that only have something in it open
 //! app-1a2b3c4d/
 //!     online.toml        where it comes from
 //!     vyron-git/         the folder of Git, without the history
@@ -17,7 +18,9 @@
 
 use super::access::{Said, armed, clean, fault, is_commit, list, long, ready};
 use super::address::Address;
-use super::leave::{LEAVING, LEFT, forget_lock, is_gone, restore};
+use super::leave::{
+    LEAVING, LEFT, VISIT, forget_lock, forget_visit, is_gone, is_marked_cut, restore,
+};
 use super::{Access, Fault, Kind, OnProgress, Sides, Step, Why, branches};
 use crate::{Change, run_in_own as run, run_in_own_with_input as run_with_input};
 use serde::{Deserialize, Serialize};
@@ -188,7 +191,9 @@ pub struct OnDisk {
     pub dir: PathBuf,
     /// The copy, or why VYRON cannot use it: [`Fault::Gone`] when it cannot
     /// read what the copy says of itself, [`Fault::Newer`] when a newer VYRON
-    /// made it, [`Fault::LeftAside`] while it is being taken away.
+    /// made it, [`Fault::LeftAside`] while it is being taken away,
+    /// [`Fault::HalfTrashed`] when VYRON was stopped while the Trash of the
+    /// system took it: what is missing is there.
     pub state: Result<Known, Fault>,
 }
 
@@ -405,6 +410,9 @@ pub(super) struct Ground {
     pub(super) dir: PathBuf,
     pub(super) folder: String,
     odd_names: bool,
+    /// Settings that the copy should have, given to each command: it is only
+    /// [looked at](Copy::peek), and nothing is written in it.
+    given: Vec<(String, String)>,
 }
 
 impl Ground {
@@ -421,6 +429,14 @@ impl Ground {
         c.arg(format!("--git-dir={GIT}"))
             .arg(format!("--work-tree={}", self.folder))
             .arg("--literal-pathspecs");
+        if !self.given.is_empty() {
+            // Not `-c`: a name can have a `=`.
+            c.env("GIT_CONFIG_COUNT", self.given.len().to_string());
+            for (i, (key, value)) in self.given.iter().enumerate() {
+                c.env(format!("GIT_CONFIG_KEY_{i}"), key)
+                    .env(format!("GIT_CONFIG_VALUE_{i}"), value);
+            }
+        }
         c
     }
 
@@ -704,6 +720,7 @@ impl Copy {
             dir: making.dir.clone(),
             folder: folder_name(address.name()),
             odd_names: false,
+            given: Vec::new(),
         };
         let sha256 = commit.len() == 64;
         let filters = prepare(&ground, &address, branch, sha256)?;
@@ -750,23 +767,8 @@ impl Copy {
     /// host. When a publication was cut short, [`Copy::is_pending`] says so:
     /// [settle](Copy::settle) it. When a taking in was, it is ended here.
     pub fn resume(dir: &Path) -> Result<Copy, Fault> {
-        ready()?;
-        let dir = std::path::absolute(dir)?;
-        if !dir.join(META).is_file() {
-            return Err(Fault::Gone);
-        }
-        let lock_path = beside(&dir, LOCK);
-        let lock = lock(&lock_path)?;
-        let meta = Meta::read(&dir)?;
-        let address = meta.address()?;
-        let ground = Ground {
-            dir,
-            folder: meta.folder.clone(),
-            odd_names: meta.odd_names,
-        };
-        if !is_whole(&ground.dir, &ground.folder) {
-            return Err(Fault::Gone);
-        }
+        let mut copy = Copy::hold_as_is(dir)?;
+        let ground = &copy.ground;
         let folder = ground.dir.join(&ground.folder);
         // The person may have lost it with a command: Git finds its folder
         // again. One that is there is theirs.
@@ -794,17 +796,7 @@ impl Copy {
         for (key, value) in missing {
             ground.set(&key, &value)?;
         }
-        let mut copy = Copy {
-            ground,
-            address,
-            meta,
-            filters,
-            names: None,
-            cut: AtomicU32::new(0),
-            moment: None,
-            lock_path,
-            _lock: lock,
-        };
+        copy.filters = filters;
         if copy.meta.taking.is_some() {
             // Cut in the middle. If it cannot be ended now, the copy opens
             // all the same, and `halfway` says it.
@@ -813,6 +805,53 @@ impl Copy {
             copy.sweep_taking();
         }
         Ok(copy)
+    }
+
+    /// Holds a copy only to look at it: nothing is swept, ended or written.
+    /// The person may be using their own Git in it at this moment, and the
+    /// locks and the half received files of theirs are not ours to take away.
+    /// One whose taking in was cut stays [halfway](Copy::halfway).
+    pub fn peek(dir: &Path) -> Result<Copy, Fault> {
+        let mut copy = Copy::hold_as_is(dir)?;
+        let (filters, missing) = copy.ground.quiet_filters();
+        copy.filters = filters;
+        copy.ground.given = missing;
+        Ok(copy)
+    }
+
+    /// Takes the lock of a copy and reads what it says of itself.
+    fn hold_as_is(dir: &Path) -> Result<Copy, Fault> {
+        ready()?;
+        let dir = std::path::absolute(dir)?;
+        if !dir.join(META).is_file() {
+            return Err(Fault::Gone);
+        }
+        let lock_path = beside(&dir, LOCK);
+        let lock = lock(&lock_path)?;
+        let meta = Meta::read(&dir)?;
+        let address = meta.address()?;
+        if !is_whole(&dir, &meta.folder) {
+            return Err(Fault::Gone);
+        }
+        if is_marked_cut(&dir) {
+            return Err(Fault::HalfTrashed(String::new(), dir));
+        }
+        Ok(Copy {
+            ground: Ground {
+                dir,
+                folder: meta.folder.clone(),
+                odd_names: meta.odd_names,
+                given: Vec::new(),
+            },
+            address,
+            meta,
+            filters: Vec::new(),
+            names: None,
+            cut: AtomicU32::new(0),
+            moment: None,
+            lock_path,
+            _lock: lock,
+        })
     }
 
     /// The copies in `root` that can be opened, used by a window or not.
@@ -841,13 +880,29 @@ impl Copy {
                 state: if ends(&dir, LEAVING) {
                     Err(Fault::LeftAside(dir.clone()))
                 } else {
-                    known(&dir)
+                    known(&dir).and_then(|known| match is_marked_cut(&dir) {
+                        true => Err(Fault::HalfTrashed(String::new(), dir.clone())),
+                        false => Ok(known),
+                    })
                 },
                 dir,
             })
             .collect();
         found.sort_by(|a, b| a.dir.cmp(&b.dir));
         found
+    }
+
+    /// Whether a window has this copy, or is taking it away: a folder told by
+    /// [`Fault::LeftAside`] is then in good hands.
+    pub fn is_in_use(dir: &Path) -> bool {
+        let place = if ends(dir, LEAVING) {
+            dir.with_extension("")
+        } else {
+            dir.to_path_buf()
+        };
+        let path = beside(&place, LOCK);
+        // Looked at first: no lock is made for nothing.
+        path.exists() && lock(&path).is_err_and(|fault| fault == Fault::InUse)
     }
 
     /// Puts in order what a VYRON stopped in the middle left in `root`. A
@@ -857,6 +912,9 @@ impl Copy {
         restore(root);
         for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
             let path = entry.path();
+            if ends(&path, VISIT) {
+                forget_visit(&path.with_extension(""));
+            }
             if !ends(&path, PARTIAL) {
                 continue;
             }
@@ -1368,21 +1426,49 @@ impl Drop for Held {
 
 /// Opens and holds the lock of a copy.
 pub(super) fn lock(path: &Path) -> Result<Held, Fault> {
+    hold(path, false)
+}
+
+/// Opens a lock and holds it: alone, or with all those that share it.
+pub(super) fn hold(path: &Path, shared: bool) -> Result<Held, Fault> {
     loop {
         let file = File::options()
             .create(true)
             .truncate(false)
+            // Some disks only share a lock on a file open to be read.
+            .read(true)
             .write(true)
             .open(path)?;
-        match file.try_lock() {
+        let held = if shared {
+            file.try_lock_shared()
+        } else {
+            file.try_lock()
+        };
+        match held {
             Ok(()) => {}
             Err(TryLockError::WouldBlock) => return Err(Fault::InUse),
             Err(TryLockError::Error(e)) => return Err(e.into()),
         }
         // Another window may have removed it just before it was held.
-        if path.exists() {
+        if is_at(&file, path) {
             return Ok(Held(file));
         }
+    }
+}
+
+/// Whether an open file is still the one at this path.
+fn is_at(file: &File, path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let id = |meta: std::fs::Metadata| (meta.dev(), meta.ino());
+        let there = std::fs::metadata(path).map(id).ok();
+        there.is_some() && there == file.metadata().map(id).ok()
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = file;
+        path.exists()
     }
 }
 

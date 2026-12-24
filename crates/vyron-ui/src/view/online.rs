@@ -4,6 +4,7 @@
 use super::online_accounts::{self, Act, Rows};
 use super::*;
 use crate::domains::online::accounts::Screen;
+use crate::domains::online::shelf::Doing;
 use crate::domains::online::words::{
     agreed_list, bad_address, fault_text, kind_name, list as path_list, progress_text, rights,
 };
@@ -256,7 +257,8 @@ pub(super) fn window(
         act = Some(Act::Refresh);
     }
     let ask = ask.or(act.map(Ask::Account));
-    if header.close {
+    let shelf = matches!(ask, Some(Ask::Account(Act::Shelf)));
+    if header.close || shelf {
         // What comes later would come as a surprise.
         o.stop();
         o.open = false;
@@ -619,6 +621,16 @@ fn bottom(
             if chrome::primary(ui, ready, t.ol_see_branches.to_owned(), colors) {
                 *ask = Some(Ask::Branches);
             }
+            if wb.online.has_copies() {
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    if ui
+                        .button(t.command(CommandId::ShowOnlineProjects))
+                        .clicked()
+                    {
+                        *ask = Some(Ask::Account(Act::Shelf));
+                    }
+                });
+            }
         }
     });
 }
@@ -633,6 +645,26 @@ pub(crate) fn card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     let server = p.address.host().to_owned();
     let trouble = p.trouble.as_ref().map(|trouble| trouble.text(t));
     let mut again = false;
+    let past = p.history;
+    let mut bringing = p
+        .bringing
+        .as_ref()
+        .map(|b| (t.oh_past_working, b.stopping(), b.progress));
+    // Asked from the list, then opened meanwhile: it is waited for.
+    if let Some(acting) = wb
+        .online
+        .shelf
+        .acting()
+        .filter(|a| wb.online_open_at(&a.dir).is_some())
+        && acting.can_stop()
+    {
+        let text = match acting.what {
+            Doing::Updating => t.oh_updating,
+            _ => t.oh_past_working,
+        };
+        bringing = Some((text, acting.stopping(), acting.progress));
+    }
+    let address = p.address.clone();
     let special = &p.special;
     let mut apart = Vec::new();
     for (count, text) in [
@@ -654,6 +686,8 @@ pub(crate) fn card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     let undo_asked = p.publishing.undo_asked;
     let mut finish = false;
     let mut back = false;
+    let mut shelf = false;
+    let mut stop = false;
     let known = p.unpublished.as_ref().map(|u| (u.files.len(), u.commits));
     // Without the rest of the Git view, the button to publish is here.
     let alone = wb.is_restricted();
@@ -733,6 +767,19 @@ pub(crate) fn card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
             {
                 wb.queue.push(pull);
             }
+            if let Some((text, stopping, progress)) = bringing {
+                ui.add_space(4.0);
+                stop = working(ui, text, stopping, t, colors);
+                if let Some(progress) = progress.filter(|_| !stopping) {
+                    explain(ui, &progress_text(Some(progress), &address, t), colors);
+                }
+            } else if past == Some(false) {
+                ui.add_space(4.0);
+                // It says there what it takes before it is asked.
+                let text = RichText::new(format!("{}  {}…", icons::HISTORY, t.oh_past));
+                let r = ui.add(Button::new(text).wrap());
+                shelf = r.on_hover_text(t.oh_past_help).clicked();
+            }
             if alone {
                 ui.add_space(4.0);
                 let publish = CommandId::PublishOnline;
@@ -745,6 +792,13 @@ pub(crate) fn card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     ui.add_space(8.0);
     if again {
         wb.online_retry();
+    }
+    if shelf {
+        // On the project open.
+        wb.queue.push(CommandId::ShowOnlineProjects);
+    }
+    if stop {
+        wb.online_stop_history();
     }
     if finish {
         wb.online_finish_taking();

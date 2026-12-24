@@ -247,8 +247,12 @@ fn understand_tiles(
             t.un_agent_hint,
         ),
     ];
-    // The first two read the history: an online project has none.
-    let tiles = if wb.is_online() { &tiles[2..] } else { &tiles };
+    // The first two read the history: an online project can be without it.
+    let tiles = if wb.has_history() {
+        &tiles[..]
+    } else {
+        &tiles[2..]
+    };
     let guide = format!("{}  {}", icons::BOOK, t.gt_project);
     let link = |ui: &mut Ui| {
         ui.add(Button::new(RichText::new(&guide).size(12.0).color(colors.accent)).frame(false))

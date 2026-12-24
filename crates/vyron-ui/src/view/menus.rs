@@ -73,6 +73,7 @@ fn file_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
         CommandId::OpenFile,
         CommandId::OpenFolder,
         CommandId::OpenOnlineProject,
+        CommandId::ShowOnlineProjects,
         CommandId::OpenRecent,
     ] {
         item(ui, wb, t, c);

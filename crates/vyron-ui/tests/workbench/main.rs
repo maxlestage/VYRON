@@ -13,6 +13,7 @@ mod kept;
 mod markdown;
 mod online;
 mod online_accounts;
+mod online_shelf;
 mod online_take;
 mod search;
 mod tabs;

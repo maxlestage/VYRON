@@ -1645,6 +1645,9 @@ impl Workbench {
     /// Asks to quit; asks first if an external agent would lose its work, or
     /// if documents have changes.
     pub fn quit(&mut self) {
+        if self.online_holds_closing() {
+            return;
+        }
         // What was accepted for an earlier wish to quit no longer counts.
         self.app.agent_left = None;
         if !self.external_asks_first(Leaving::Quit) {
@@ -2149,11 +2152,14 @@ impl Workbench {
         }
         self.track_navigation();
         self.update_title(&ctx);
+        // The only place all the ways to close go through.
+        if self.app.closing && !self.app.close_sent && self.online_holds_closing() {
+            self.app.closing = false;
+        }
         if self.app.closing && !self.app.close_sent {
             self.app.close_sent = true;
             // What is being typed for the program to debug.
             self.keep_debug_arguments();
-            // The only place all the ways to close go through.
             self.external_close();
             if self.paths.is_some() {
                 self.remember_session();
@@ -2205,7 +2211,7 @@ impl Workbench {
     fn handle_window(&mut self, ctx: &egui::Context) {
         if ctx.input(|i| i.viewport().close_requested()) && !self.app.closing {
             self.app.agent_left = None;
-            if self.external_asks_first(Leaving::Quit) {
+            if self.online_holds_closing() || self.external_asks_first(Leaving::Quit) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             } else if self.nvim_quit_first() {
                 // As in Neovide: Neovim asks about its unsaved buffers first.

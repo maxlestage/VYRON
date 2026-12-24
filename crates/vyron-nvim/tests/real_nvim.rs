@@ -58,6 +58,54 @@ fn start(dir: &std::path::Path, init: &str, clipboard: Option<MemoryClipboard>) 
     .expect("nvim starts")
 }
 
+/// A hidden buffer is a file Neovim has, until it is let go.
+#[test]
+fn all_the_files_of_the_buffers_are_told() {
+    if find_program("", &NeovideConfig::default()).is_none() {
+        eprintln!("no nvim: skipped");
+        return;
+    }
+    let dir = folder("files");
+    for name in ["one.txt", "two.txt"] {
+        std::fs::write(dir.join(name), "text\n").unwrap();
+    }
+    let mut nvim = start(&dir, "vim.o.swapfile = false\nvim.o.hidden = true\n", None);
+    let has = |n: &Neovim, names: &[&str]| {
+        let mut files: Vec<_> = n.files().iter().filter_map(|f| f.file_name()).collect();
+        files.sort();
+        files == names
+    };
+    nvim.open(&dir.join("one.txt"));
+    wait(&mut nvim, "the first file", |n| has(n, &["one.txt"]));
+    nvim.input("ityped<Esc>");
+    nvim.open(&dir.join("two.txt"));
+    wait(&mut nvim, "both files", |n| has(n, &["one.txt", "two.txt"]));
+    assert!(nvim.files().iter().all(|f| f.is_absolute()));
+    // A terminal is not a file.
+    nvim.input(":enew | terminal<CR>");
+    wait(&mut nvim, "the terminal", |n| n.current_file().is_none());
+    assert!(has(&nvim, &["one.txt", "two.txt"]));
+    nvim.input("<C-\\><C-n>:bdelete! two.txt<CR>");
+    // It only leaves a folder it is in.
+    let cwd = |n: &Neovim| n.lua("return vim.fn.getcwd()").unwrap();
+    let (sub, other) = (dir.join("sub"), dir.join("other"));
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::create_dir_all(&other).unwrap();
+    let before = cwd(&nvim);
+    nvim.leave(&sub, &other);
+    assert_eq!(cwd(&nvim), before);
+    nvim.cd(&sub);
+    nvim.leave(&sub, &other);
+    let now = cwd(&nvim);
+    assert!(
+        now.as_str().is_some_and(|dir| dir.ends_with("other")),
+        "{now:?}"
+    );
+    wait(&mut nvim, "the hidden one alone", |n| has(n, &["one.txt"]));
+    quit_without_saving(&mut nvim);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 fn quit_without_saving(nvim: &mut Neovim) {
     nvim.input("<Esc>:qa!<CR>");
     let start = Instant::now();

@@ -411,6 +411,14 @@ impl Workbench {
         }
     }
 
+    /// Neovim leaves this folder for `to`, if it is in it: Windows does not
+    /// let a folder go while a program works in it.
+    pub(crate) fn nvim_leave(&self, folder: &Path, to: &Path) {
+        if let Some(view) = &self.app.nvim.view {
+            view.nvim.leave(&plain(folder), &plain(to));
+        }
+    }
+
     /// The files under `folder` that Neovim has not saved, once a task waits
     /// for them; with `write`, those it could not. None without Neovim.
     pub(crate) fn nvim_unsaved(&self, folder: &Path, write: bool) -> Option<vyron_nvim::Unsaved> {
@@ -493,6 +501,14 @@ impl Workbench {
         }
         // Taken by `nvim_poll`, before each image.
         self.app.nvim.followed.as_deref()
+    }
+
+    /// The files Neovim has in memory, even while it is set aside: a hidden
+    /// one can have text that is not saved.
+    pub(crate) fn nvim_files(&self) -> impl Iterator<Item = &Path> {
+        let view = self.app.nvim.view.iter();
+        view.flat_map(|view| view.nvim.files())
+            .map(std::path::PathBuf::as_path)
     }
 }
 

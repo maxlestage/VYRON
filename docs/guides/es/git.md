@@ -46,6 +46,8 @@ Elige una rama: el proyecto se abre como una carpeta.
 - **No se sobrescribe nada**: si alguien cambió la rama mientras tanto, VYRON se detiene y te deja elegir: traer esos cambios, o publicar en una rama nueva.
 - **Traer lo que cambió en línea**: el botón está en la vista de Git (o *Git: integrar (pull)*). Primero se guarda aparte una copia de tu trabajo y luego se une con el de los demás. Si no encajan, VYRON muestra los archivos por resolver: te quedas con tu versión, con la versión en línea, o abres el archivo. *Dejar mi trabajo como antes* lo deshace todo, hasta la próxima publicación. Si la rama se ha reescrito en línea, VYRON te lo pregunta antes de cambiar nada.
 - **Modo restringido**: mientras no confíes en el proyecto, nada de lo que contiene se ejecuta.
+- **Ordenar tus proyectos**: *Archivo › Mis proyectos en línea…* muestra los que están en este ordenador y el espacio que ocupan. Los abres, los actualizas o los quitas de aquí; quitar un proyecto no cambia nada en línea. VYRON se niega si tiene trabajo sin publicar, incluido un documento sin guardar. Si tiene archivos que Git ignora, o tags y notas creados aquí, VYRON te enseña la lista y luego mueve el proyecto a la Papelera: el espacio se libera cuando la vacías. Para recuperarlo, restáuralo y reinicia VYRON.
+- **Tener el historial**: en la misma ventana, *Traer todo el historial* descarga todos los commits anteriores de la rama. Hotspots, Knowledge Map, Secret History, el historial del repositorio y el autor de cada línea funcionan entonces en este proyecto, una vez que confías en él. En un proyecto antiguo puede tardar; puedes pararlo.
 
 Para abrir un proyecto por su dirección, VYRON usa lo que Git ya usa, o un token de acceso; para la lista de tus proyectos hace falta un token. Es el mismo para todo un sitio: sirve para listar, abrir y publicar. Un token va al llavero de tu ordenador, o solo se guarda hasta que se cierra VYRON; nunca en un archivo. Dale estos permisos, y ninguno más:
 
@@ -57,7 +59,7 @@ Para abrir un proyecto por su dirección, VYRON usa lo que Git ya usa, o un toke
 
 *Cuentas…*, en la misma ventana, muestra los sitios conectados y los olvida: VYRON borra entonces el token de este ordenador. Sigue existiendo en el sitio; un enlace lleva a la página donde borrarlo. En el llavero del sistema, un token está a nombre de `VYRON`, con `git:` seguido de la dirección del sitio, por ejemplo `git:https://git.ejemplo.es`.
 
-Lo que VYRON aún no hace: mostrar el historial, descargar los archivos grandes de Git LFS y los submódulos. Se necesita Git 2.31 o posterior.
+Lo que VYRON aún no hace: traer las versiones (tags), que Changelog Writer necesita, y descargar los archivos grandes de Git LFS y los submódulos. Se necesita Git 2.31 o posterior.
 
 Las diez últimas copias de tu trabajo guardadas aparte quedan en el proyecto, con los nombres `refs/vyron/aside/` de Git.
 

@@ -340,6 +340,82 @@ fn take(state: &Path, old: bool) -> (Vec<Backup>, Vec<Taken>) {
     (backups, taken)
 }
 
+/// What is kept aside for the files of a folder that is about to go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Left {
+    /// Nothing that is not on the disk.
+    Nothing,
+    /// A window that was closed left text for these files.
+    Texts(Vec<PathBuf>),
+    /// Another window is open, and keeps text for one of them.
+    ElsewhereOpen,
+    /// Something is there that cannot be read, or understood.
+    Unread,
+}
+
+/// Looks for texts kept aside for the files under `folder`, which is as the
+/// system names it: they come back at the next launch, and there would be no
+/// file to put them in. Nothing is changed. `mine` are the files whose texts
+/// this window already has.
+pub(crate) fn left_under(state: &Path, folder: &Path, mine: &[PathBuf]) -> Left {
+    let others = || files(state).into_iter().filter(|f| !mine.contains(f));
+    if others().next().is_none() {
+        return Left::Nothing;
+    }
+    // A window that opens is taking the texts of others: they are nowhere to
+    // be read for a moment.
+    let names = Held::lock(&file_of(state), Duration::from_millis(200));
+    if names
+        .as_ref()
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock)
+    {
+        return Left::ElsewhereOpen;
+    }
+    let mut left = Vec::new();
+    for file in others() {
+        let bytes = match std::fs::read(&file) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return Left::Unread,
+        };
+        let list: Option<Vec<Value>> = serde_json::from_slice(&bytes).ok();
+        let backups = list.map(|l| l.iter().map(Backup::from_json).collect());
+        let Some(backups): Option<Vec<Backup>> = backups.flatten() else {
+            return Left::Unread;
+        };
+        let texts = backups.into_iter().filter_map(|b| {
+            let path = b.path?;
+            let place = crate::domains::online::real(&path);
+            (place.starts_with(folder) && !is_on_disk(&place, &b.text)).then_some(path)
+        });
+        let texts: Vec<PathBuf> = texts.collect();
+        // The lock of an older VYRON is that of the names.
+        let is_open = file != file_of(state)
+            && Held::lock(&file, Duration::ZERO)
+                .is_err_and(|e| e.kind() == std::io::ErrorKind::WouldBlock);
+        if is_open && !texts.is_empty() {
+            return Left::ElsewhereOpen;
+        }
+        left.extend(texts);
+    }
+    left.sort();
+    left.dedup();
+    if left.is_empty() {
+        Left::Nothing
+    } else {
+        Left::Texts(left)
+    }
+}
+
+/// Whether a file holds this text already.
+fn is_on_disk(path: &Path, text: &str) -> bool {
+    let bytes = std::fs::read(path).unwrap_or_default();
+    // An empty text for a file that is not there is one more thing to lose.
+    path.is_file()
+        && vyron_filesystem::text::decode(&bytes)
+            .is_ok_and(|there| !there.lossy && there.text == text.replace("\r\n", "\n"))
+}
+
 impl Workbench {
     /// The file of this window, its lock held from now on.
     fn own_file(&mut self) -> Option<PathBuf> {
@@ -349,6 +425,15 @@ impl Workbench {
             Own::new(state)
         });
         Some(own.file.clone())
+    }
+
+    /// The files whose texts this window has in its documents, or keeps for
+    /// one that is being opened.
+    pub(crate) fn unsaved_files(&self) -> Vec<PathBuf> {
+        let aside = &self.guard.aside;
+        let taken = aside.taken.iter().filter(|t| !t.damaged);
+        let own = aside.own.iter().map(|own| &own.file);
+        own.chain(taken.map(|t| &t.file)).cloned().collect()
     }
 
     /// The texts taken from other files are in that of this window: those
@@ -743,6 +828,71 @@ mod tests {
                 disk: None,
             },
         ]
+    }
+
+    #[test]
+    fn a_text_left_in_a_folder_is_found_without_being_taken() {
+        let dir = std::env::temp_dir().join(format!("vyron-hot-exit-left-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let folder = dir.join("project");
+        std::fs::create_dir_all(&folder).unwrap();
+        let folder = std::fs::canonicalize(&folder).unwrap();
+        let state = dir.join("state.toml");
+        assert_eq!(left_under(&state, &folder, &[]), Left::Nothing);
+        assert!(!dir.join("unsaved.lock").exists(), "nothing was looked for");
+        let backup = |name: &str, text: &str| Backup {
+            path: Some(folder.join(name)),
+            name: String::new(),
+            text: text.into(),
+            line: 0,
+            column: 0,
+            disk: None,
+        };
+        // Of an older VYRON, and of a window that was closed.
+        let closed = dir.join("unsaved-1-0.json");
+        std::fs::write(folder.join("a.rs"), "one\r\ntwo\r\n").unwrap();
+        for file in [file_of(&state), closed.clone()] {
+            let see = |backups: &[Backup]| {
+                super::write(&file, backups).unwrap();
+                let bytes = std::fs::read(&file).unwrap();
+                let left = left_under(&state, &folder, &[]);
+                assert_eq!(std::fs::read(&file).unwrap(), bytes, "it is still there");
+                left
+            };
+            // What the disk has is no loss, nor what is elsewhere.
+            let mut near = backup("a.rs", "x");
+            near.path = Some(dir.join("project-two/a.rs"));
+            let mut alone = backup("a.rs", "x");
+            alone.path = None;
+            let same = [backup("a.rs", "one\ntwo\n"), near, alone];
+            assert_eq!(see(&same), Left::Nothing);
+            let texts = [backup("sub/new.rs", ""), backup("a.rs", "one\n")];
+            let paths = vec![folder.join("a.rs"), folder.join("sub/new.rs")];
+            assert_eq!(see(&texts), Left::Texts(paths));
+            assert_eq!(
+                left_under(&state, &folder, std::slice::from_ref(&file)),
+                Left::Nothing
+            );
+            if file == closed {
+                let open = Held::lock(&file, Duration::ZERO).unwrap();
+                assert_eq!(see(&texts), Left::ElsewhereOpen);
+                assert_eq!(see(&same), Left::Nothing);
+                drop(open);
+            }
+            for broken in ["[{\"path\":\"/p/a.rs\"}]", "[{\"text\":\"cut", ""] {
+                std::fs::write(&file, broken).unwrap();
+                assert_eq!(left_under(&state, &folder, &[]), Left::Unread);
+            }
+            std::fs::remove_file(&file).unwrap();
+        }
+        // Another window is taking them.
+        super::write(&closed, &[]).unwrap();
+        std::fs::write(&closed, "[]").unwrap();
+        let names = Held::lock(&file_of(&state), Duration::ZERO).unwrap();
+        assert_eq!(left_under(&state, &folder, &[]), Left::ElsewhereOpen);
+        drop(names);
+        assert_eq!(left_under(&state, &folder, &[]), Left::Nothing);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Written by VYRON 0.1.0: what someone did not save must still come back

@@ -104,7 +104,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 390],
+    pub commands: [&'static str; 391],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -7042,8 +7042,6 @@ pub struct Strings {
     pub ol_no_switch: &'static str,
     /// Online projects: Amend, rebase, revert and cherry-pick are refused.
     pub ol_no_rewrite: &'static str,
-    /// Online projects: The history cannot be shown.
-    pub ol_no_history: &'static str,
     /// Online projects: A workspace cannot be made.
     pub ol_no_workspace: &'static str,
     /// Online projects: Publish outside an online project.
@@ -7410,6 +7408,108 @@ pub struct Strings {
     pub oh_tagged: &'static str,
     /// Online projects: The Trash copied a copy and could not delete all of it here: what the system said, and where the rest is.
     pub oh_f_half_trashed: &'static str,
+    /// Online projects: What to do when another window uses a project to be taken away or updated.
+    pub oh_other_window: &'static str,
+    /// Online projects: What to do while VYRON is at work in the project.
+    pub oh_busy: &'static str,
+    /// Online projects: What to do when text not saved of a closed window waits; `{}`: the files.
+    pub oh_kept: &'static str,
+    /// Online projects: The same, when that text cannot be read.
+    pub oh_kept_unread: &'static str,
+    /// Online projects: A project not open was updated; `{}`: its name.
+    pub oh_updated: &'static str,
+    /// Online projects: An update that is not a simple one.
+    pub oh_update_open: &'static str,
+    /// Online projects: While the past commits of a project come.
+    pub oh_past_working: &'static str,
+    /// Online projects: They came.
+    pub oh_past_done: &'static str,
+    /// Online projects: The same, but a command that reads them waits for the trust.
+    pub oh_trust: &'static str,
+    /// Online projects: They could not all come.
+    pub oh_cut: &'static str,
+    /// Online projects: A project was taken away; `{}`: its name.
+    pub oh_removed: &'static str,
+    /// Online projects: It went to the Trash; `{}`: its name, then the one it has there.
+    pub oh_in_trash: &'static str,
+    /// Online projects: What the window of the projects kept here is for.
+    pub oh_help: &'static str,
+    /// Online projects: No project is kept here.
+    pub oh_none: &'static str,
+    /// Online projects: How many projects, and what they take on the disk.
+    pub oh_total: &'static str,
+    /// Online projects: The same for one project; `{}`: what it takes.
+    pub oh_total_one: &'static str,
+    /// Online projects: While the size of a project is measured.
+    pub oh_measuring: &'static str,
+    /// Online projects: What the files of a project take, then what Git keeps.
+    pub oh_size: &'static str,
+    /// Online projects: What a command says when the project was not looked at yet.
+    pub oh_looking: &'static str,
+    /// Online projects: State of a project: work that is only here.
+    pub oh_state_work: &'static str,
+    /// Online projects: State of a project: it is the one open.
+    pub oh_state_here: &'static str,
+    /// Online projects: State of a project: another window has it.
+    pub oh_state_other: &'static str,
+    /// Online projects: State of a project: all its past commits are here.
+    pub oh_state_past: &'static str,
+    /// Online projects: Opens the project chosen.
+    pub oh_open: &'static str,
+    /// Online projects: Brings in what is new online in the project chosen.
+    pub oh_update: &'static str,
+    /// Online projects: While it does.
+    pub oh_updating: &'static str,
+    /// Online projects: Opens the project, then does it there with the person.
+    pub oh_open_update: &'static str,
+    /// Online projects: Brings all the past commits of a project.
+    pub oh_past: &'static str,
+    /// Online projects: What that means, before it is asked.
+    pub oh_past_help: &'static str,
+    /// Online projects: Why a command that reads the past commits does not run.
+    pub oh_needs: &'static str,
+    /// Online projects: What to do when the server asks who the person is.
+    pub oh_sign_in: &'static str,
+    /// Online projects: Goes where a token is given.
+    pub oh_sign_in_go: &'static str,
+    /// Online projects: Why Changelog Writer does not run.
+    pub oh_no_versions: &'static str,
+    /// Online projects: Asks to take a project away.
+    pub oh_remove: &'static str,
+    /// Online projects: While what it would lose is looked for.
+    pub oh_remove_looking: &'static str,
+    /// Online projects: The question when nothing would go with it; `{}`: its name.
+    pub oh_remove_sure: &'static str,
+    /// Online projects: What VYRON cannot see before a project goes.
+    pub oh_other_programs: &'static str,
+    /// Online projects: Takes it away.
+    pub oh_remove_go: &'static str,
+    /// Online projects: The question when something would go with it, before the list.
+    pub oh_also: &'static str,
+    /// Online projects: What going to the Trash means.
+    pub oh_trash_help: &'static str,
+    /// Online projects: Sends it there.
+    pub oh_trash_go: &'static str,
+    /// Online projects: While it goes.
+    pub oh_removing: &'static str,
+    /// Online projects: A copy VYRON cannot read; `{}`: its folder.
+    pub oh_broken: &'static str,
+    /// Online projects: The Trash was taking a project when VYRON was closed; `{}`: where the rest is.
+    pub oh_f_half_cut: &'static str,
+    /// Online projects: In the list, a project with text typed that is not on the disk.
+    pub oh_state_unsaved: &'static str,
+    /// Online projects: In the list, a project with nothing to publish, but with things VYRON never publishes.
+    pub oh_state_apart: &'static str,
+    /// Online projects: The same, for the project chosen: the names of these things.
+    pub oh_only_here: &'static str,
+    /// Online projects: The window was closed and something more would go with the project: it stayed. `{}`: its name.
+    pub oh_asked_again: &'static str,
+    /// Online projects: An update made from the list left files for the person to settle.
+    pub oh_to_settle: &'static str,
+    /// Online projects: A message about a project that is not the one shown: its name, then the message.
+    pub oh_about: &'static str,
+    /// Online projects: The window is asked to close while a project is being removed.
+    pub oh_closing: &'static str,
     /// Accounts of online projects: The state could not be written: the token is not kept.
     pub ac_not_written: &'static str,
     /// Accounts of online projects: The token of a site was forgotten: the site.

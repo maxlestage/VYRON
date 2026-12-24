@@ -33,7 +33,7 @@ impl Copy {
     /// What is left to settle after a taking in, in the order of the paths.
     /// The texts saved without the marks are settled first, and are not in
     /// it. Refused, as a review, while something is not finished here.
-    pub fn clashes(&mut self) -> Result<Vec<Clash>, Fault> {
+    pub fn clashes(&self) -> Result<Vec<Clash>, Fault> {
         self.idle()?;
         self.head()?;
         let mut torn = self.unsettled()?;

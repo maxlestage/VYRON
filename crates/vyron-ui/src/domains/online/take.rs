@@ -102,8 +102,15 @@ pub(super) struct Parting {
     ended: Box<dyn FnMut() -> bool>,
 }
 
+impl Parting {
+    /// Whether the project was in this folder.
+    pub fn is_under(&self, folder: &Path) -> bool {
+        self.held.folder.starts_with(folder)
+    }
+}
+
 /// The names written beside the marks of a conflict.
-fn sides(t: &'static vyron_core::Strings) -> Sides {
+pub(super) fn sides(t: &'static vyron_core::Strings) -> Sides {
     Sides {
         mine: t.ol_side_mine.to_owned(),
         before: t.ol_side_before.to_owned(),
@@ -391,6 +398,9 @@ impl Workbench {
         let Some(mut project) = self.online.project.take() else {
             return;
         };
+        if let Some(copy) = &project.copy {
+            self.online.ours.close(&project.dir, copy);
+        }
         let Some(held) = project.held.take() else {
             return;
         };

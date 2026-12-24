@@ -294,7 +294,9 @@ impl Domain {
             | CommandId::UnderstandChange
             | CommandId::ShowGitHistory => Domain::Git,
             CommandId::ToggleAutoSave => Domain::Guard,
-            CommandId::OpenOnlineProject | CommandId::PublishOnline => Domain::Online,
+            CommandId::OpenOnlineProject
+            | CommandId::ShowOnlineProjects
+            | CommandId::PublishOnline => Domain::Online,
             CommandId::GoToSymbol
             | CommandId::GoToSymbolInProject
             | CommandId::TriggerSuggest

@@ -6,7 +6,9 @@ use super::take::{copy_folder, state, write};
 use super::*;
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use vyron_git::online::{Apart, Unpublished};
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+use vyron_git::online::{Apart, Unpublished, Visit};
 
 /// Everything in the folder of a copy, the objects of Git apart: it may keep
 /// more of them.
@@ -80,7 +82,6 @@ fn commit_in(bench: &Bench, folder: &Path) {
 /// Git given something it cannot do to the end: it stops in the middle.
 fn stops(bench: &Bench, folder: &Path, args: &[&str], input: &str) {
     use std::io::Write;
-    use std::process::Stdio;
     let mut child = super::host::git(&bench.host.home.0, folder)
         .args(args)
         .stdin(Stdio::piped())
@@ -850,6 +851,110 @@ fn what_a_trash_leaves_halfway_is_not_taken_for_the_project() {
     assert!(list.iter().any(|one| all(&one.dir) == before));
 }
 
+/// VYRON stopped while the Trash of another disk deletes here what it copied.
+#[test]
+fn what_a_trash_cut_halfway_left_is_not_taken_for_the_project() {
+    let bench = bench("cut-trash");
+    let place = &bench.place.0;
+    let copy = bench.open("main");
+    write(&copy, "debug.log", b"log\n");
+    let dir = closed(copy);
+    let before = all(&dir);
+    let agreed = Agreed {
+        ignored: vec!["debug.log".into()],
+        apart: vec![],
+    };
+    let cut = |deletes: fn(&Path)| {
+        let copy = Copy::resume(&dir).unwrap();
+        let mut trash = far_trash(place, deletes);
+        let mut stopped = |dir: &Path| -> Result<(), String> {
+            trash(dir).unwrap_err();
+            panic!("stopped by the test")
+        };
+        let answer = catch_unwind(AssertUnwindSafe(|| {
+            copy.remove(Some(&agreed), false, &mut stopped)
+        }));
+        assert!(answer.is_err() && !dir.exists());
+        Copy::sweep(place);
+    };
+    let told = || {
+        let found = Copy::found(place);
+        found.into_iter().find(|one| one.dir == dir).unwrap().state
+    };
+    // It was still copying: nothing is missing here.
+    cut(|_| {});
+    assert!(all(&dir) == before);
+    assert!(!beside(&dir, "left").exists());
+    std::fs::remove_dir_all(in_trash(&dir)).unwrap();
+
+    // It had begun to delete: two files of the project look deleted by hand.
+    cut(|dir| {
+        std::fs::remove_file(dir.join("app/a.txt")).unwrap();
+        std::fs::remove_file(dir.join("app/src/lib.rs")).unwrap();
+    });
+    let fault = Fault::HalfTrashed(String::new(), dir.clone());
+    for _ in 0..2 {
+        assert_eq!(told(), Err(fault.clone()));
+        assert_eq!(Copy::resume(&dir).err(), Some(fault.clone()));
+        assert!(Copy::list(place).is_empty());
+        Copy::sweep(place);
+    }
+    // The same project is opened again beside it.
+    let again = closed(bench.open("main"));
+    assert_ne!(again, dir);
+    std::fs::remove_dir_all(again).unwrap();
+    // Taken out of the Trash, it is a project again; the rest is still told.
+    std::fs::rename(in_trash(&dir), beside(&dir, "leaving")).unwrap();
+    Copy::sweep(place);
+    let list = Copy::list(place);
+    assert_eq!(list.len(), 1);
+    assert!(all(&list[0].dir) == before);
+    assert_eq!(told(), Err(fault));
+    // What was missing put back, so is the rest.
+    let whole = list[0].dir.join("app");
+    for file in ["a.txt", "src/lib.rs"] {
+        std::fs::copy(whole.join(file), dir.join("app").join(file)).unwrap();
+    }
+    Copy::sweep(place);
+    assert!(told().is_ok() && !beside(&dir, "left").exists());
+    drop(Copy::resume(&dir).unwrap());
+}
+
+/// The person can be using their own Git in a copy that is only looked at.
+#[test]
+fn looking_at_a_copy_changes_nothing_in_it() {
+    let bench = bench("peek");
+    let copy = bench.open("main");
+    write(&copy, "new.txt", b"mine\n");
+    let dir = closed(copy);
+    let git = dir.join("vyron-git");
+    std::fs::write(git.join("shallow.lock"), "theirs\n").unwrap();
+    std::fs::create_dir_all(git.join("objects/pack")).unwrap();
+    std::fs::write(git.join("objects/pack/tmp_pack_theirs"), "half\n").unwrap();
+    std::fs::remove_file(dir.join("app/.git")).unwrap();
+    // A program of theirs that VYRON does not run, set since.
+    let ran = dir.join("ran");
+    let run = |args: &[&str]| told(&bench.host.home.0, &git, args);
+    let clean = format!("touch '{}' && cat", ran.display());
+    run(&["--git-dir=.", "config", "filter.a=b.clean", &clean]);
+    std::fs::write(dir.join("app/.gitattributes"), "*.txt filter=a=b\n").unwrap();
+    // The same size: Git reads it to know whether it changed.
+    std::fs::write(dir.join("app/a.txt"), "z\n").unwrap();
+    let before = all(&dir);
+    let copy = Copy::peek(&dir).unwrap();
+    let work = copy.all_unpublished().unwrap();
+    assert!(work.files.contains(&"new.txt".into()), "{work:?}");
+    assert!(work.files.contains(&"a.txt".into()), "{work:?}");
+    assert_eq!(copy.has_history(), Ok(false));
+    assert_eq!(Copy::peek(&dir).err(), Some(Fault::InUse));
+    drop(copy);
+    assert!(all(&dir) == before);
+    assert!(git.join("objects/pack/tmp_pack_theirs").is_file());
+    // Opening it to work in it takes away what a killed Git left.
+    drop(Copy::resume(&dir).unwrap());
+    assert!(!git.join("shallow.lock").exists());
+}
+
 #[test]
 fn a_copy_that_lost_its_repository_does_not_keep_its_place() {
     let bench = bench("no-repository");
@@ -1002,8 +1107,10 @@ fn one_that_was_leaving_is_never_deleted_to_make_room() {
     assert_eq!(found.len(), 1);
     assert_eq!(found[0].state, Err(Fault::LeftAside(leaving.clone())));
     assert_eq!(Copy::list(place), []);
+    assert!(Copy::is_in_use(&leaving));
     lock.unlock().unwrap();
     drop(lock);
+    assert!(!Copy::is_in_use(&leaving));
 
     // Opening it again finds it.
     let open = || Copy::open(place, &bench.address(), "main", &Access::Own, &mut on);
@@ -1116,4 +1223,135 @@ fn a_copy_that_goes_leaves_its_project_online() {
     removed(copy).unwrap();
     assert_eq!(bench.host.says(&["show-ref"]), host);
     assert_eq!(state(&bench, &bench.open("main")), before);
+}
+
+/// Where the other process comes in.
+const VISITS: &str = "VYRON_TEST_VISITS";
+
+/// Not a test by itself: another window that shows a file of a copy, until
+/// nobody writes to it any more.
+#[test]
+fn visitor() {
+    use std::io::Read;
+    let Some(dir) = std::env::var_os(VISITS) else {
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    let _visit = Visit::shared(&dir).unwrap();
+    std::fs::write(beside(&dir, "came"), "").unwrap();
+    let _ = std::io::stdin().read(&mut [0]);
+}
+
+/// Another process in the copy, once it is there.
+fn visitor_in(dir: &Path) -> Child {
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args(["leave::visitor", "--exact", "--test-threads=1"])
+        .env(VISITS, dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let start = Instant::now();
+    while !beside(dir, "came").exists() {
+        assert!(start.elapsed() < Duration::from_secs(60), "it never came");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    child
+}
+
+#[test]
+fn a_visitor_keeps_the_copy() {
+    let bench = bench("visitors");
+    let dir = closed(bench.open("main"));
+    let before = all(&dir);
+    let stays = |who: &str| {
+        let answer = removed(Copy::resume(&dir).unwrap());
+        assert_eq!(answer, Err(Fault::InUse), "{who}");
+        assert!(all(&dir) == before, "{who}");
+        assert!(!beside(&dir, "leaving").exists(), "{who}");
+    };
+    // Several at once, and it goes only after the last one.
+    let first = Visit::shared(&dir).unwrap();
+    let second = Visit::shared(&dir).unwrap();
+    stays("two");
+    drop(first);
+    stays("one");
+    drop(second);
+    // Another VYRON, that closes or is killed.
+    for killed in [false, true] {
+        let mut other = visitor_in(&dir);
+        stays("another process");
+        if killed {
+            other.kill().unwrap();
+        } else {
+            drop(other.stdin.take());
+        }
+        other.wait().unwrap();
+        std::fs::remove_file(beside(&dir, "came")).unwrap();
+    }
+    assert_eq!(removed(Copy::resume(&dir).unwrap()), Ok(()));
+    for ending in ["lock", "visit", "leaving", "partial"] {
+        assert!(!beside(&dir, ending).exists(), "{ending}");
+    }
+    // Nothing is made beside a copy that is gone.
+    assert_eq!(Visit::shared(&dir).err(), Some(Fault::Gone));
+    assert!(!beside(&dir, "visit").exists());
+}
+
+#[test]
+fn an_update_from_the_list_waits_for_visitors() {
+    let bench = bench("alone");
+    let dir = closed(bench.open("main"));
+    let visit = Visit::shared(&dir).unwrap();
+    assert_eq!(Visit::alone(&dir).err(), Some(Fault::InUse));
+    drop(visit);
+    let alone = Visit::alone(&dir).unwrap();
+    assert_eq!(Visit::shared(&dir).err(), Some(Fault::InUse));
+    assert_eq!(Visit::alone(&dir).err(), Some(Fault::InUse));
+    // It is not the lock of the copy: its files can be changed meanwhile.
+    drop(Copy::resume(&dir).unwrap());
+    drop(alone);
+    drop(Visit::shared(&dir).unwrap());
+}
+
+#[test]
+fn nobody_comes_in_a_copy_that_leaves() {
+    let bench = bench("comes-late");
+    let mut copy = bench.open("main");
+    write(&copy, "debug.log", b"log\n");
+    let dir = copy.dir().to_path_buf();
+    copy.at_each_moment(|_, leaving| {
+        let dir = leaving.with_extension("");
+        assert_eq!(Visit::shared(&dir).err(), Some(Fault::Gone));
+        // Even under a name that came back meanwhile.
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(Visit::shared(&dir).err(), Some(Fault::InUse));
+        std::fs::remove_dir(&dir).unwrap();
+    });
+    let answer = copy.remove(None, false, &mut no_trash).unwrap();
+    assert!(matches!(answer, Removed::Ask(_)), "{answer:?}");
+    // Back in its place, one can.
+    drop(Visit::shared(&dir).unwrap());
+}
+
+#[test]
+fn a_lock_of_visitors_without_a_copy_is_swept() {
+    let bench = bench("swept-visit");
+    let place = &bench.place.0;
+    let dir = closed(bench.open("main"));
+    drop(Visit::shared(&dir).unwrap());
+    let old = place.join("gone-1a2b3c4d.visit");
+    std::fs::write(&old, "").unwrap();
+    let held = place.join("held-1a2b3c4d.visit");
+    let other = std::fs::File::create(&held).unwrap();
+    other.try_lock_shared().unwrap();
+    // One cut while it was leaving is put back, with its own.
+    let cut = place.join("cut-1a2b3c4d");
+    copy_folder(&dir, &beside(&cut, "leaving"));
+    std::fs::write(beside(&cut, "visit"), "").unwrap();
+    Copy::sweep(place);
+    assert!(!old.exists() && held.exists());
+    assert!(beside(&dir, "visit").exists() && dir.is_dir());
+    assert!(beside(&cut, "visit").exists() && cut.is_dir());
 }

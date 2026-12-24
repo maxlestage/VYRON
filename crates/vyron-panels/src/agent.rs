@@ -144,6 +144,12 @@ impl Run {
         self.files.iter().filter(|f| f.not_done()).count()
     }
 
+    /// How many of its files would be lost with it: proposed, or accepted and
+    /// not written yet.
+    pub fn at_stake(&self) -> usize {
+        self.files.iter().filter(|f| f.at_stake()).count()
+    }
+
     /// Refuses every change proposed: nothing is written.
     pub fn refuse_all(&mut self) {
         changes::refuse_all(&mut self.files);

@@ -48,6 +48,21 @@ pub enum Trouble {
     Open,
     /// A terminal is in its folder.
     Terminal,
+    /// Another window uses the project, or a file of it.
+    OtherWindow,
+    /// VYRON itself is working in the project.
+    Busy,
+    /// Text not saved of a window that was closed waits for these files:
+    /// their names.
+    Kept(String),
+    /// Such a text cannot be read: nobody knows of which project it is.
+    KeptUnread,
+    /// What is new online cannot be brought in without the person.
+    Decide,
+    /// It was brought in, and left files for the person to settle.
+    ToSettle,
+    /// The host has not the whole history any more.
+    Cut,
     /// The server that lists the projects.
     Forge {
         /// What it said, or why it did not.
@@ -119,6 +134,13 @@ impl Trouble {
             Trouble::Agent => t.ol_take_agent.to_owned(),
             Trouble::Open => t.ol_again_unsaved.to_owned(),
             Trouble::Terminal => t.ol_again_terminal.to_owned(),
+            Trouble::OtherWindow => t.oh_other_window.to_owned(),
+            Trouble::Busy => t.oh_busy.to_owned(),
+            Trouble::Kept(files) => fill(t.oh_kept, &[files]),
+            Trouble::KeptUnread => t.oh_kept_unread.to_owned(),
+            Trouble::Decide => t.oh_update_open.to_owned(),
+            Trouble::ToSettle => t.oh_to_settle.to_owned(),
+            Trouble::Cut => t.oh_cut.to_owned(),
             Trouble::Forge { fault, host, kind } => forge_text(fault, host, *kind, t),
             Trouble::Address => t.ac_f_address.to_owned(),
             Trouble::Git(needs) => fill(t.ac_f_git, &[needs]),
@@ -250,6 +272,9 @@ pub fn fault_text(fault: &Fault, t: &'static Strings) -> String {
         Fault::Unkept(why) => return fill(t.ol_f_unkept, &[&t.plain(why.trim())]),
         Fault::Unread(path) => return fill(t.oh_f_unread, &[&shown(path)]),
         Fault::Untrashed(why) => return fill(t.oh_f_untrashed, &[&t.plain(why.trim())]),
+        Fault::HalfTrashed(why, rest) if why.is_empty() => {
+            return fill(t.oh_f_half_cut, &[&shown(rest)]);
+        }
         Fault::HalfTrashed(why, rest) => {
             return fill(t.oh_f_half_trashed, &[&t.plain(why.trim()), &shown(rest)]);
         }
@@ -346,7 +371,7 @@ pub fn list(paths: &[PathBuf]) -> String {
 
 /// All that goes to the Trash with a copy. Nothing is left out: the person
 /// agrees to what they can read.
-pub fn agreed_list(agreed: &Agreed, t: &'static Strings) -> String {
+pub fn agreed_names(agreed: &Agreed, t: &'static Strings) -> Vec<String> {
     let apart = agreed.apart.iter().map(|one| match one {
         Apart::Tag(name) => fill(t.oh_a_tag, &[name]),
         Apart::Notes(name) => fill(t.oh_a_notes, &[name]),
@@ -354,8 +379,12 @@ pub fn agreed_list(agreed: &Agreed, t: &'static Strings) -> String {
         Apart::Beside(path) => format!("../{}", shown(path)),
     });
     let ignored = agreed.ignored.iter().map(|path| shown(path));
-    let all: Vec<String> = ignored.chain(apart).collect();
-    all.join(", ")
+    ignored.chain(apart).collect()
+}
+
+/// The same, in a sentence.
+pub fn agreed_list(agreed: &Agreed, t: &'static Strings) -> String {
+    agreed_names(agreed, t).join(", ")
 }
 
 /// A path of the project, written the same on every system.
@@ -426,6 +455,9 @@ mod tests {
                 Trouble::Gone("nora/app".into(), "read_api".into()),
                 Trouble::NoKeychain,
                 Trouble::Closed,
+                Trouble::ToSettle,
+                Fault::HalfTrashed(String::new(), "/online/app".into()).into(),
+                Fault::HalfTrashed("full".into(), "/online/app".into()).into(),
             ] {
                 let text = trouble.text(t);
                 assert!(!text.is_empty() && !text.contains("{}"), "{text}");

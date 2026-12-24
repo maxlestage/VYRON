@@ -289,6 +289,7 @@ const TOPICS: &[Topic] = &[
             C::OpenOnlineProject,
             C::PublishOnline,
             C::GitPull,
+            C::ShowOnlineProjects,
             C::TrustFolder,
         ],
     },

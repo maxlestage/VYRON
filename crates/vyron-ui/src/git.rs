@@ -62,9 +62,9 @@ impl Workbench {
             .iter()
             .filter_map(|d| Some((d.path.clone()?, d.git.commit.clone())))
             .collect();
-        // An online project has no history: git would name for each line the
-        // person of the last commit, who may not have written it.
-        let history = !self.is_online();
+        // An online project without its history: git would name for each line
+        // the person of the last commit, who may not have written it.
+        let history = self.has_history();
         let wake = self.waker();
         self.git.state.job = Some(Job::start(
             move |_| {
@@ -1521,10 +1521,14 @@ pub fn header_actions(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colo
         wb.queue.push(CommandId::GitRefresh);
     }
     // Of all these, an online project has only its window to publish, that
-    // brings in too.
+    // brings in too, and its history once it is here.
     if wb.is_online() {
         if small_button(ui, ARROW_DOWN, t.ol_take_card, colors) {
             wb.queue.push(CommandId::GitPull);
+        }
+        let history = CommandId::ShowGitHistory;
+        if wb.has_history() && small_button(ui, icons::HISTORY, t.command(history), colors) {
+            wb.queue.push(history);
         }
         return;
     }

@@ -51,14 +51,13 @@ impl Workbench {
     /// Runs a command of the domain; false when it is not one.
     pub(crate) fn run_understand(&mut self, command: CommandId) -> bool {
         match command {
-            // They read the history: an online project has none.
-            CommandId::ShowHotspots
-            | CommandId::ShowKnowledgeMap
-            | CommandId::ShowChangelogWriter
-                if self.is_online() =>
-            {
-                self.online_refuses(|t| t.ol_no_history);
+            // It starts from the last tag, that VYRON does not bring.
+            CommandId::ShowChangelogWriter if self.is_online() => {
+                self.online_refuses(|t| t.oh_no_versions);
             }
+            // They read the history: an online project comes without it.
+            CommandId::ShowHotspots | CommandId::ShowKnowledgeMap
+                if self.online_needs_history(command) => {}
             CommandId::ShowProjectHealth => self.show_health(),
             CommandId::SearchByMeaning => self.show_meaning(),
             CommandId::ShowMemory => self.show_memory(None),

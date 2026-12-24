@@ -11,8 +11,9 @@
 //!    comes;
 //! 2. everything in it is looked at. Work that is only here, or something
 //!    that could not be read, and it gets its name back;
-//! 3. an empty file, `app-1a2b3c4d.left`, says that this name is not to be
-//!    used again;
+//! 3. a file, `app-1a2b3c4d.left`, says that this name is not to be used
+//!    again. It is empty but while the Trash has the copy: then it lists all
+//!    that was in it;
 //! 4. all of it is online: it is renamed `app-1a2b3c4d.partial`, which may be
 //!    deleted whenever it is found, and deleted. Something was never
 //!    published, and the person agreed to let it go: the whole goes to the
@@ -20,16 +21,21 @@
 //!
 //! A Trash on another disk copies the whole, then deletes it here. When it
 //! cannot end that, what is left is put back and told as such: it is not the
-//! project any more.
+//! project any more. Stopped there, the list of `.left` tells the next start
+//! that something is missing.
 //!
 //! One found under the name of the first step is put back, never deleted:
 //! [`restore`].
+//!
+//! Before all this, nobody else is in it. The window that has the project
+//! open holds its lock; one that only shows a file of it, or has a terminal
+//! in it, holds a [`Visit`].
 
 use super::Fault;
 use super::access::is_commit;
 use super::copy::{
-    ASKED, BASE, BUSY, Copy, Entry, GIT, LOCK, META, Mode, PARTIAL, beside, delete_folder, ends,
-    free_from, from_git, known, lock, mode_of, odd_on_windows, read_index, rename,
+    ASKED, BASE, BUSY, Copy, Entry, GIT, Held, LOCK, META, Mode, PARTIAL, beside, delete_folder,
+    ends, free_from, from_git, hold, known, lock, mode_of, odd_on_windows, read_index, rename,
 };
 use super::take::{Listed, folded, is_absent, told};
 use std::collections::HashSet;
@@ -40,6 +46,44 @@ use std::path::{Path, PathBuf};
 pub(super) const LEAVING: &str = "leaving";
 /// The ending of the empty file that says that a name was used.
 pub(super) const LEFT: &str = "left";
+/// The ending of the lock of those that are in a copy without its project
+/// being open there.
+pub(super) const VISIT: &str = "visit";
+
+/// Someone is in a copy: a window that shows a document of it, or where a
+/// terminal or an agent works in it. Held as long as it lives, whether the
+/// project is open there too or not.
+#[derive(Debug)]
+pub struct Visit(#[allow(dead_code, reason = "held, and let go when dropped")] Held);
+
+impl Visit {
+    /// Comes in the copy of this folder, with the others that are there: it
+    /// is not taken away as long as this is held. [`Fault::InUse`] while it
+    /// is being taken away, or changed by one that is [alone](Visit::alone).
+    pub fn shared(dir: &Path) -> Result<Visit, Fault> {
+        Visit::enter(dir, true)
+    }
+
+    /// Comes in with nobody else there, and keeps the others out: to change
+    /// the files behind their back, or to take them away.
+    pub fn alone(dir: &Path) -> Result<Visit, Fault> {
+        Visit::enter(dir, false)
+    }
+
+    fn enter(dir: &Path, shared: bool) -> Result<Visit, Fault> {
+        let dir = std::path::absolute(dir)?;
+        // Looked at first, for no lock to be made beside nothing; then once
+        // it is held, for the copy can have gone meanwhile.
+        if is_gone(&dir) {
+            return Err(Fault::Gone);
+        }
+        let held = hold(&beside(&dir, VISIT), shared)?;
+        if is_gone(&dir) {
+            return Err(Fault::Gone);
+        }
+        Ok(Visit(held))
+    }
+}
 
 /// The work of a copy that the host does not have.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -546,9 +590,10 @@ impl Copy {
 
     /// Takes the copy away from this computer; the host keeps the project.
     ///
-    /// Refused with [`Fault::Unpublished`] while there is work that is
-    /// nowhere else, with [`Fault::Unfinished`] while Git is in the middle of
-    /// something, and with another fault when it is not known: then it is
+    /// Refused with [`Fault::InUse`] while there is a [`Visit`] in it, with
+    /// [`Fault::Unpublished`] while there is work that is nowhere else, with
+    /// [`Fault::Unfinished`] while Git is in the middle of something, and
+    /// with another fault when it is not known: then it is
     /// where it was, as it was, but after [`Fault::LeftAside`] and
     /// [`Fault::HalfTrashed`]. `agreed` is
     /// what the person agreed to let go; anything more is asked first, by
@@ -566,10 +611,9 @@ impl Copy {
         if self.meta.taking.is_some() {
             return Err(Fault::Unpublished);
         }
-        // Here, before anything moves, is the place to refuse with
-        // `Fault::InUse` while another window only shows a file of this copy,
-        // or has a terminal in it: the lock of the copy does not tell it.
         let place = self.dir().to_path_buf();
+        // Held to the end: nobody comes in meanwhile.
+        let alone = Visit::alone(&place)?;
         let leaving = beside(&place, LEAVING);
         if !is_gone(&leaving) {
             // It can hold work: never deleted to make room.
@@ -584,6 +628,8 @@ impl Copy {
         self.tell(1);
         let answer = self.let_go(&place, agreed, again, trash);
         if matches!(answer, Ok(Removed::Deleted | Removed::InTrash(_))) {
+            drop(alone);
+            forget_visit(&place);
             forget_lock(&place);
             return answer;
         }
@@ -639,10 +685,19 @@ impl Copy {
             return Ok(Removed::Deleted);
         }
         let before = under(leaving);
+        // Stopped while the Trash empties it, what is left would pass for the
+        // project, with files deleted by the person.
+        let mark = beside(place, LEFT);
+        write_list(&mark, leaving, &before)?;
         let opened = open_up(&before);
         let said = trash(leaving);
         if is_gone(leaving) {
             // Only the Trash was given it, whatever it said.
+            if again {
+                let _ = std::fs::remove_file(&mark);
+            } else {
+                let _ = std::fs::File::create(&mark);
+            }
             let name = place.file_name().unwrap_or_default();
             return Ok(Removed::InTrash(name.to_string_lossy().into_owned()));
         }
@@ -723,6 +778,45 @@ fn under(folder: &Path) -> Vec<PathBuf> {
     found
 }
 
+/// Writes in the mark of a name all that is in a copy given to the Trash. A
+/// name of the disk never has a zero: one ends each.
+fn write_list(mark: &Path, folder: &Path, all: &[PathBuf]) -> Result<(), Fault> {
+    use std::io::Write;
+    let mut text = Vec::new();
+    for path in all.iter().filter_map(|p| p.strip_prefix(folder).ok()) {
+        text.extend_from_slice(path.as_os_str().as_encoded_bytes());
+        text.push(0);
+    }
+    let mut file = std::fs::File::create(mark)?;
+    file.write_all(&text)?;
+    file.sync_all()?;
+    Ok(())
+}
+
+/// Whether something of the list in a mark is not in this folder any more:
+/// the Trash was deleting it when VYRON was stopped. A list not written to
+/// the end is that of a copy the Trash was not given.
+fn lacks(folder: &Path, list: &[u8]) -> bool {
+    let whole = list.iter().rposition(|b| *b == 0).unwrap_or(0);
+    let mut names = list[..whole].split(|b| *b == 0).filter(|n| !n.is_empty());
+    if whole == 0 {
+        return false;
+    }
+    let all = under(folder);
+    let here: HashSet<&[u8]> = all
+        .iter()
+        .filter_map(|p| p.strip_prefix(folder).ok())
+        .map(|p| p.as_os_str().as_encoded_bytes())
+        .collect();
+    names.any(|name| !here.contains(name))
+}
+
+/// Whether what stands at this place is what a Trash that was stopped left
+/// of a copy: [`restore`] keeps the list then, and only then.
+pub(super) fn is_marked_cut(place: &Path) -> bool {
+    std::fs::metadata(beside(place, LEFT)).is_ok_and(|meta| meta.len() > 0)
+}
+
 /// Makes the folders that nobody can write in like the others: a Trash that
 /// copies to another disk could not empty them, and would stop halfway. Gives
 /// those that changed, with the rights they had.
@@ -764,6 +858,22 @@ fn put_back(leaving: &Path, place: &Path) -> Result<(), Fault> {
     Ok(())
 }
 
+/// Removes the lock of the visitors of a place, once there is no copy there
+/// and nobody holds it.
+pub(super) fn forget_visit(place: &Path) {
+    let is_empty = || is_gone(place) && is_gone(&beside(place, LEAVING));
+    let path = beside(place, VISIT);
+    if is_empty()
+        && !is_gone(&path)
+        && let Ok(held) = hold(&path, false)
+    {
+        if is_empty() {
+            let _ = std::fs::remove_file(&path);
+        }
+        drop(held);
+    }
+}
+
 /// Removes the lock of a place, held by the caller, once nothing of a copy
 /// is left there.
 pub(super) fn forget_lock(place: &Path) {
@@ -777,12 +887,40 @@ pub(super) fn forget_lock(place: &Path) {
     }
 }
 
+/// Takes away the mark of a copy that stands whole at its place: VYRON was
+/// stopped just before it could, or the person put back what was missing.
+fn forget_list(place: &Path) {
+    if is_marked_cut(place)
+        && known(place) != Err(Fault::Gone)
+        && let Ok(held) = lock(&beside(place, LOCK))
+    {
+        if is_gone(&beside(place, LEAVING)) && !is_gone(place) && !is_cut(place, place) {
+            let _ = std::fs::remove_file(beside(place, LEFT));
+        }
+        drop(held);
+    }
+}
+
+/// Whether the Trash was emptying this folder, whose place it was, when
+/// VYRON was stopped.
+fn is_cut(leaving: &Path, place: &Path) -> bool {
+    // One that cannot be read is told as cut: nobody knows.
+    match std::fs::read(beside(place, LEFT)) {
+        Ok(list) => lacks(leaving, &list),
+        Err(e) => !is_absent(&e),
+    }
+}
+
 /// Puts back the copies of `root` whose removal was cut before they could
 /// go, and those the person took out of the Trash: each is renamed, never
 /// deleted. When its place was taken since, it gets the next one.
 pub(super) fn restore(root: &Path) {
     for entry in std::fs::read_dir(root).into_iter().flatten().flatten() {
         let leaving = entry.path();
+        if ends(&leaving, LEFT) {
+            forget_list(&leaving.with_extension(""));
+            continue;
+        }
         if !ends(&leaving, LEAVING) || !leaving.is_dir() {
             continue;
         }
@@ -795,9 +933,26 @@ pub(super) fn restore(root: &Path) {
             // It just did.
             forget_lock(&place);
         } else if is_gone(&place) {
-            let _ = put_back(&leaving, &place);
+            if is_cut(&leaving, &place) {
+                // The mark stays, with its list.
+                let _ = rename(&leaving, &place);
+            } else {
+                let _ = put_back(&leaving, &place);
+            }
         } else if let Ok((other, other_held, _)) = free_from(&place) {
-            if put_back(&leaving, &other).is_err() {
+            // The list goes with what it is about: what is at the usual
+            // place may be the rest of another one.
+            let mark = beside(&place, LEFT);
+            let back = if is_cut(&leaving, &place) {
+                let copied = std::fs::copy(&mark, beside(&other, LEFT));
+                copied
+                    .map_err(Fault::from)
+                    .and_then(|_| rename(&leaving, &other))
+            } else {
+                put_back(&leaving, &other)
+            };
+            if back.is_err() {
+                let _ = std::fs::remove_file(beside(&other, LEFT));
                 forget_lock(&other);
             }
             drop(other_held);

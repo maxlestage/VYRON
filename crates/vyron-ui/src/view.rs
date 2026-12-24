@@ -11,6 +11,7 @@ mod notices;
 pub(crate) mod online;
 mod online_accounts;
 mod online_publish;
+mod online_shelf;
 mod online_take;
 mod palette_items;
 mod settings;
@@ -115,6 +116,9 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     crate::git_history::window(wb, &ctx, t, &colors);
     crate::bug_report::window(wb, &ctx, t, &colors);
     crate::updates::window(wb, &ctx, t, &colors);
+    // Before the window that opens a project: it goes behind it for a moment,
+    // and the same Escape does not close both.
+    online_shelf::window(wb, &ctx, t, &colors);
     online::window(wb, &ctx, t, &colors);
     online_publish::window(wb, &ctx, t, &colors);
     crate::domains::project::windows(wb, &ctx, t, &colors);
