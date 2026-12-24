@@ -116,6 +116,86 @@ fn copy_of(root: &Path, name: &str) -> String {
     String::from_utf8(bytes).unwrap()
 }
 
+/// A command the person let run shows a private file to the model as
+/// `read_file` does: the window is told, and is not when it was refused.
+#[test]
+fn a_private_file_a_command_reads_is_told() {
+    const READ: &str = if cfg!(windows) {
+        "type .env"
+    } else {
+        "cat .env"
+    };
+    const FOUND: &str = if cfg!(windows) {
+        "findstr /s CITY *"
+    } else {
+        "grep -r CITY ."
+    };
+    let root = project("told");
+    write(&root, ".env", "CITY=Lyon\n");
+    let told = |updates: &[Update]| {
+        let is = |u: &&Update| matches!(u, Update::PrivateRead(p) if p == ".env");
+        updates.iter().filter(is).count()
+    };
+    for command in [READ, FOUND] {
+        let updates = work(task("", &root, "Read it"), &[command], |_, _| {
+            Approval::Once
+        });
+        let shown = |u: &Update| matches!(u, Update::Result(true, r) if r.contains("Lyon"));
+        assert!(updates.iter().any(shown), "{command}: {updates:?}");
+        assert_eq!(told(&updates), 1, "{command}: {updates:?}");
+    }
+    let updates = work(task("", &root, "Read it"), &[READ], |_, _| {
+        Approval::Refused
+    });
+    assert_eq!(told(&updates), 0, "{updates:?}");
+    clean(&root);
+}
+
+/// The names of the private files the window is told of.
+fn told(updates: &[Update]) -> Vec<&str> {
+    let mut names = Vec::new();
+    for update in updates {
+        if let Update::PrivateRead(path) = update {
+            names.push(path.as_str());
+        }
+    }
+    names
+}
+
+/// A private file is told also when it was not there before the command:
+/// the command makes it, or Git still has it.
+#[test]
+fn a_private_file_that_was_not_there_is_told() {
+    let Some(root) = repository("told-later") else {
+        return;
+    };
+    let reads = if cfg!(windows) { "type" } else { "cat" };
+    let made = format!("echo CITY=Lyon> .env.local && {reads} .env.local");
+    let taken = format!("{made} && {}", deletes(".env.local"));
+    write(&root, "old.key", "CITY=Lyon\n");
+    git(&root, &["add", "old.key"]);
+    git(&root, &["commit", "-q", "-m", "second"]);
+    git(&root, &["rm", "-q", "old.key"]);
+    git(&root, &["commit", "-q", "-m", "third"]);
+    for (command, name) in [
+        (made.as_str(), ".env.local"),
+        (&taken, ".env.local"),
+        ("git show HEAD~1:old.key", "old.key"),
+        ("git log -p -- old.key", "old.key"),
+        ("git log -p", "old.key"),
+        ("git grep CITY HEAD~1", "old.key"),
+    ] {
+        std::fs::remove_file(root.join(".env.local")).ok();
+        let updates = work(task("", &root, "Read it"), &[command], |_, _| {
+            Approval::Once
+        });
+        let shown = |u: &Update| matches!(u, Update::Result(true, r) if r.contains("Lyon"));
+        assert!(updates.iter().any(shown), "{command}: {updates:?}");
+        assert_eq!(told(&updates), [name], "{command}: {updates:?}");
+    }
+    clean(&root);
+}
+
 #[test]
 fn what_git_cannot_give_back_is_found_again_after_a_command() {
     let Some(root) = repository("command-git") else {

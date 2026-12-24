@@ -1849,10 +1849,13 @@ impl Workbench {
                         self.git_refresh();
                     }
                     Err(ReadError::TooLarge { size }) => {
-                        let mb = format!("{:.1}", size as f64 / 1_048_576.0);
                         let text = fill(
                             t.file_too_large,
-                            &[&name, &mb, &self.config.settings.files.large_file_mb],
+                            &[
+                                &name,
+                                &t.size(size),
+                                &self.config.settings.files.large_file_mb,
+                            ],
                         );
                         self.say(Level::Warn, text);
                     }

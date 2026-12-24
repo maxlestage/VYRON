@@ -3,8 +3,9 @@
 //! processor and of the memory they take, moment by moment, what they read
 //! and write on the disk, and which of them cost the most.
 
-use std::collections::{HashMap, HashSet};
-use std::io::{BufRead, BufReader, Read};
+use crate::outputs::Output;
+use std::collections::HashMap;
+use std::io::Read;
 use std::path::Path;
 use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,10 +14,16 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-use vyron_core::process;
+use vyron_core::process::{self, descendants};
 
 /// How often the processes are measured.
 pub const EVERY: Duration = Duration::from_millis(250);
+
+/// How long the outputs of a command are still read once it ended.
+const LAST_WORDS: Duration = Duration::from_secs(1);
+
+/// How long a command that was killed has to go.
+const TO_STOP: Duration = Duration::from_secs(5);
 
 /// The processes that cost the most, kept at the end of a run.
 const KEPT: usize = 12;
@@ -134,11 +141,12 @@ pub fn cores() -> usize {
 
 /// Runs `command` in `dir`, through the shell of the system, and watches it.
 pub fn observe(command: &str, dir: &Path) -> std::io::Result<Run> {
-    let mut child = process::shell(command, dir)?
+    let mut shell = process::shell(command, dir)?;
+    shell
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
+        .stderr(Stdio::piped());
+    let (mut child, tie) = process::start(&mut shell)?;
     let (tx, events) = channel();
     let stop = Arc::new(AtomicBool::new(false));
     let mut readers = Vec::new();
@@ -161,18 +169,18 @@ pub fn observe(command: &str, dir: &Path) -> std::io::Result<Run> {
     let flag = stop.clone();
     // The command waits in a slot: if the watcher cannot start, it is
     // taken back and stopped.
-    let slot = Arc::new(std::sync::Mutex::new(Some(child)));
+    let slot = Arc::new(std::sync::Mutex::new(Some((child, tie))));
     let given = slot.clone();
     let watched = thread::Builder::new()
         .name("vyron-observe".into())
         .spawn(move || {
             let child = given.lock().ok().and_then(|mut c| c.take());
-            if let Some(child) = child {
+            if let Some((child, _tie)) = child {
                 watch(child, flag, tx, readers);
             }
         });
     if let Err(e) = watched {
-        if let Some(mut child) = slot.lock().ok().and_then(|mut c| c.take()) {
+        if let Some((mut child, _tie)) = slot.lock().ok().and_then(|mut c| c.take()) {
             let _ = child.kill();
             let _ = child.wait();
         }
@@ -186,26 +194,16 @@ fn read_lines(
     name: &str,
     from: impl Read + Send + 'static,
     tx: Sender<Event>,
-) -> std::io::Result<thread::JoinHandle<()>> {
-    thread::Builder::new().name(name.into()).spawn(move || {
-        let mut reader = BufReader::new(from);
-        let mut line = Vec::new();
-        loop {
-            line.clear();
-            match reader.read_until(b'\n', &mut line) {
-                Ok(0) | Err(_) => break,
-                Ok(_) => {
-                    let text = String::from_utf8_lossy(&line);
-                    let text = strip_ansi(text.trim_end_matches(['\n', '\r']));
-                    // Progress bars redraw themselves with `\r`: the last state.
-                    let text = text.rsplit('\r').next().unwrap_or_default().to_owned();
-                    if tx.send(Event::Output(text)).is_err() {
-                        break;
-                    }
-                }
-            }
-        }
-    })
+) -> std::io::Result<Output> {
+    Output::read(name, from, move |line| tx.send(said(line)).is_ok())
+}
+
+/// A line of an output, as it is shown.
+fn said(line: &[u8]) -> Event {
+    let text = String::from_utf8_lossy(line);
+    let text = strip_ansi(text.trim_end_matches(['\n', '\r']));
+    // Progress bars redraw themselves with `\r`: the last state.
+    Event::Output(text.rsplit('\r').next().unwrap_or_default().to_owned())
 }
 
 /// What is known of a process seen during the run.
@@ -217,12 +215,7 @@ struct Seen {
 }
 
 /// Measures the processes of the command until it ends.
-fn watch(
-    mut child: Child,
-    stop: Arc<AtomicBool>,
-    tx: Sender<Event>,
-    readers: Vec<thread::JoinHandle<()>>,
-) {
+fn watch(mut child: Child, stop: Arc<AtomicBool>, tx: Sender<Event>, outputs: Vec<Output>) {
     let start = Instant::now();
     let root = Pid::from_u32(child.id());
     let mut system = match System::new() {
@@ -241,7 +234,7 @@ fn watch(
         .with_cmd(UpdateKind::OnlyIfNotSet);
     let mut seen: HashMap<Pid, Seen> = HashMap::new();
     let mut samples: Vec<Sample> = Vec::new();
-    let mut stopped = false;
+    let mut stopped = None;
     let status = loop {
         system.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
         let at = start.elapsed().as_secs_f32();
@@ -296,8 +289,8 @@ fn watch(
                 stop.store(true, Ordering::Relaxed);
             }
         }
-        if stop.load(Ordering::Relaxed) && !stopped {
-            stopped = true;
+        if stop.load(Ordering::Relaxed) && stopped.is_none() {
+            stopped = Some(Instant::now());
             // The deepest first, so that none starts another.
             for pid in tree.iter().rev() {
                 if let Some(p) = system.process(Pid::from_u32(*pid)) {
@@ -308,15 +301,26 @@ fn watch(
         }
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
+            // One the system does not let go is not waited for.
+            Ok(None) if stopped.is_some_and(|at: Instant| at.elapsed() > TO_STOP) => break None,
             Ok(None) => {}
             Err(_) => break None,
         }
         thread::sleep(EVERY);
     };
-    for reader in readers {
-        let _ = reader.join();
-    }
     let wall = start.elapsed();
+    // A program it left behind may hold its outputs open: their end may
+    // never come.
+    let ended = Instant::now();
+    while !outputs.iter().all(Output::is_finished)
+        && ended.elapsed() < LAST_WORDS
+        && !stop.load(Ordering::Relaxed)
+    {
+        thread::sleep(Duration::from_millis(5));
+    }
+    for line in outputs.into_iter().filter_map(Output::leave) {
+        let _ = tx.send(said(&line));
+    }
     let mut summary = summarize(
         &samples,
         seen.into_values()
@@ -324,47 +328,13 @@ fn watch(
             .collect(),
         wall,
     );
-    summary.code = if stopped {
+    summary.code = if stopped.is_some() {
         None
     } else {
         status.and_then(|s| s.code())
     };
-    summary.stopped = stopped;
+    summary.stopped = stopped.is_some();
     let _ = tx.send(Event::Done(summary));
-}
-
-/// The processes under `root` in a table of who started whom, `root`
-/// first, each before those it started.
-pub fn descendants(processes: impl IntoIterator<Item = (u32, Option<u32>)>, root: u32) -> Vec<u32> {
-    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-    let mut known = HashSet::new();
-    for (pid, parent) in processes {
-        known.insert(pid);
-        if let Some(parent) = parent
-            && parent != pid
-        {
-            children.entry(parent).or_default().push(pid);
-        }
-    }
-    if !known.contains(&root) {
-        return Vec::new();
-    }
-    let mut found = vec![root];
-    let mut visited = HashSet::from([root]);
-    let mut i = 0;
-    while i < found.len() {
-        if let Some(under) = children.get(&found[i]) {
-            let mut under = under.clone();
-            under.sort_unstable();
-            for pid in under {
-                if visited.insert(pid) {
-                    found.push(pid);
-                }
-            }
-        }
-        i += 1;
-    }
-    found
 }
 
 /// What a process worked on, from its arguments: the crate a `rustc`
@@ -464,23 +434,6 @@ pub fn strip_ansi(text: &str) -> String {
         }
     }
     out
-}
-
-/// A size: `512 B`, `3.4 MB`, `1.20 GB`.
-pub fn bytes(n: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
-    let mut value = n as f64;
-    let mut unit = 0;
-    while value >= 1024.0 && unit < UNITS.len() - 1 {
-        value /= 1024.0;
-        unit += 1;
-    }
-    match unit {
-        0 => format!("{n} B"),
-        _ if value >= 100.0 => format!("{value:.0} {}", UNITS[unit]),
-        _ if value >= 10.0 => format!("{value:.1} {}", UNITS[unit]),
-        _ => format!("{value:.2} {}", UNITS[unit]),
-    }
 }
 
 /// A duration: `850 ms`, `4.2 s`, `2 min 05 s`.
@@ -589,11 +542,7 @@ mod tests {
     }
 
     #[test]
-    fn writes_sizes_durations_and_changes() {
-        assert_eq!(bytes(512), "512 B");
-        assert_eq!(bytes(3_565_158), "3.40 MB");
-        assert_eq!(bytes(52_428_800), "50.0 MB");
-        assert_eq!(bytes(1_288_490_189), "1.20 GB");
+    fn writes_durations_and_changes() {
         assert_eq!(duration(Duration::from_millis(850)), "850 ms");
         assert_eq!(duration(Duration::from_millis(4210)), "4.2 s");
         assert_eq!(duration(Duration::from_secs(125)), "2 min 05 s");
@@ -652,6 +601,28 @@ mod tests {
         let mark = std::fs::read_to_string(dir.join("its mark.txt")).unwrap();
         assert_eq!(mark.trim(), "ran");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A program the command left behind holds its output open: the command
+    /// is over all the same, and its last words are not lost.
+    #[cfg(unix)]
+    #[test]
+    fn does_not_wait_for_what_a_command_left_behind() {
+        let run = observe("sleep 25 & printf 'one\\nlast'", &std::env::temp_dir()).unwrap();
+        let start = Instant::now();
+        let mut events = Vec::new();
+        while !events.iter().any(|e| matches!(e, Event::Done(_))) {
+            assert!(start.elapsed() < Duration::from_secs(15), "still waiting");
+            events.extend(run.events());
+            thread::sleep(Duration::from_millis(20));
+        }
+        let said = |line: &str| events.contains(&Event::Output(line.into()));
+        assert!(said("one") && said("last"), "{events:?}");
+        let Some(Event::Done(summary)) = events.last() else {
+            panic!("{events:?}");
+        };
+        assert_eq!(summary.code, Some(0));
+        assert!(!summary.stopped);
     }
 
     #[test]

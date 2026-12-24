@@ -5809,7 +5809,6 @@ dependencies = [
  "vyron-core",
  "vyron-filesystem",
  "vyron-panel",
- "vyron-understand",
 ]
 
 [[package]]

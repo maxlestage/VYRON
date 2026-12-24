@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 use vyron_core::Language;
-use vyron_core::process::{kill_tree, no_window, plain, unmarked, which};
+use vyron_core::process::{self, kill_tree, no_window, plain, unmarked, which};
 use vyron_core::python;
 
 /// The debuggers VYRON knows.
@@ -553,7 +553,8 @@ pub fn run_build(
     // compiler) stops with it.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
-    let mut child = command.spawn().map_err(|e| Problem::Other(e.to_string()))?;
+    let (mut child, _tie) =
+        process::start(&mut command).map_err(|e| Problem::Other(e.to_string()))?;
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
         let _ = child.kill();
         return Err(Problem::Other("its pipes could not be opened".into()));

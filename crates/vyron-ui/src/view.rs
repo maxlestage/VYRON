@@ -60,9 +60,8 @@ use self::settings::*;
 pub use self::settings::{Category, Preferences};
 use self::settings_editor::*;
 use self::settings_rows::*;
-pub use self::sidebars::human_size;
 use self::sidebars::*;
-pub(crate) use self::status_bar::status_right_id;
+pub(crate) use self::status_bar::fitted;
 use self::status_bar::*;
 use self::tabs::*;
 use self::title_bar::*;
@@ -230,13 +229,6 @@ mod tests {
         assert!(parse_rulers("").is_empty());
         assert_eq!(rulers(&[80, 100]), [80, 100, 0, 0]);
         assert_eq!(rulers(&[1, 2, 3, 4, 5]), [1, 2, 3, 4]);
-    }
-
-    #[test]
-    fn sizes_for_people() {
-        assert_eq!(human_size(12), "12 B");
-        assert_eq!(human_size(2048), "2.0 KB");
-        assert_eq!(human_size(5 * 1024 * 1024 + 1), "5.0 MB");
     }
 
     #[test]

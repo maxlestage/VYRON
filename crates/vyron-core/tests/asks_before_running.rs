@@ -45,6 +45,7 @@ const STARTS: &[&str] = &[
     "test_radar::start",
     "observatory::observe",
     "process::shell",
+    "process::start",
     "playground::execute",
     "proof::run",
     "external::run",
@@ -227,6 +228,18 @@ const KNOWN: &[Known] = &[
         functions: &["kill_tree"],
         settled: true,
         why: "ends a program",
+    },
+    Known {
+        file: "vyron-core/src/process/closing.rs",
+        functions: &["stop", "parents"],
+        settled: true,
+        why: "ends the programs left as VYRON closes, found in the list of the computer",
+    },
+    Known {
+        file: "vyron-core/src/process/closing.rs",
+        functions: &["start"],
+        settled: false,
+        why: "starts a command it is given, and ties it to VYRON: those that call it ask",
     },
     Known {
         file: "vyron-core/src/process/shell.rs",

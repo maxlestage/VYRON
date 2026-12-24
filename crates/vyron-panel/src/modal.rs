@@ -139,6 +139,42 @@ pub fn escape(ctx: &Context, window: Id) -> bool {
         && ctx.input(|i| i.key_pressed(egui::Key::Escape))
 }
 
+/// The same, for a window with fields: Escape leaves the one being typed in
+/// first. egui takes the keyboard from it before anything is drawn, so
+/// [`note_typing`] says each time whether there was one.
+pub fn escape_after_typing(ctx: &Context, window: Id) -> bool {
+    let typing: Option<bool> = ctx.data(|d| d.get_temp(window.with("typing")));
+    escape(ctx, window) && typing != Some(true)
+}
+
+/// To call once such a window is drawn.
+pub fn note_typing(ctx: &Context, window: Id) {
+    let typing = ctx.text_edit_focused();
+    ctx.data_mut(|d| d.insert_temp(window.with("typing"), typing));
+}
+
+/// Draws the ring of the cross that egui puts in the title of its own
+/// windows, when the keyboard is on it: egui only thickens its lines. To call
+/// once the window is drawn.
+pub fn ring_on_cross(ctx: &Context, window: Id, colors: &Palette) {
+    let focused = ctx.memory(|m| m.focused());
+    let widget = focused.and_then(|id| ctx.viewport(|v| v.this_pass.widgets.get(id).copied()));
+    let area = ctx.memory(|m| m.area_rect(window));
+    let (Some(widget), Some(area)) = (widget, area) else {
+        return;
+    };
+    // Nothing else is so high: the title holds only its text and the cross.
+    if widget.layer_id.id != window || widget.rect.top() > area.top() + 24.0 {
+        return;
+    }
+    ctx.layer_painter(widget.layer_id).rect_stroke(
+        widget.rect.expand(3.0),
+        6.0,
+        Stroke::new(1.5, colors.accent),
+        egui::StrokeKind::Outside,
+    );
+}
+
 /// Whether the last window has just closed. To ask once all are drawn.
 pub fn just_closed(ctx: &Context) -> bool {
     let last = Keyboard::of(ctx).last;

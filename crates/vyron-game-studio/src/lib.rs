@@ -27,7 +27,6 @@ use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::unread::{self, Unread};
 use vyron_panel::{icons, spinner};
-use vyron_understand::observatory::bytes;
 
 /// The tabs of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -646,7 +645,7 @@ fn game_tab(
             ui,
             width,
             t.gm_images,
-            bytes(data.weight(AssetKind::Image)),
+            t.size(data.weight(AssetKind::Image)),
             colors.text,
             colors,
         );
@@ -654,7 +653,7 @@ fn game_tab(
             ui,
             width,
             t.gm_sounds,
-            bytes(data.weight(AssetKind::Audio)),
+            t.size(data.weight(AssetKind::Audio)),
             colors.text,
             colors,
         );
@@ -663,7 +662,7 @@ fn game_tab(
         } else {
             colors.success
         };
-        tile(ui, width, t.gm_unused, bytes(unused), colour, colors);
+        tile(ui, width, t.gm_unused, t.size(unused), colour, colors);
     });
     if data.cut {
         ui.label(RichText::new(t.gm_cut).size(11.5).color(colors.warning));
@@ -947,7 +946,7 @@ fn assets_tab(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| {
                                             ui.label(
-                                                RichText::new(bytes(a.bytes))
+                                                RichText::new(t.size(a.bytes))
                                                     .monospace()
                                                     .size(11.5)
                                                     .color(colors.text_muted),
@@ -1363,6 +1362,7 @@ mod tests {
     use super::*;
     use crate::stage::{Folder, Stage};
     use egui::{Key, Modifiers};
+    use vyron_core::i18n::EN;
     use vyron_panel::fake::Fake;
 
     /// The studio on stage, and what it copied last.
@@ -1494,9 +1494,9 @@ mod tests {
             ("Engine", "Godot".to_owned()),
             ("Language", "GDScript".to_owned()),
             ("Scripts", "1".to_owned()),
-            ("Images", bytes(weight("hero.png") + weight("moon.png"))),
-            ("Sounds", "1.50 KB".to_owned()),
-            ("Unused", bytes(weight("moon.png") + 1536)),
+            ("Images", EN.size(weight("hero.png") + weight("moon.png"))),
+            ("Sounds", "1.5 KB".to_owned()),
+            ("Unused", EN.size(weight("moon.png") + 1536)),
         ] {
             assert_eq!(after(&stage, label), value, "{label}");
         }
@@ -1551,7 +1551,7 @@ mod tests {
         let mut stage = opened(&folder.0);
         stage.click("Assets (3)");
         stage.assert_shows(&[
-            "hero.png", "8×4", "moon.png", "2×2", "boom.wav", "1.50 KB", "sound",
+            "hero.png", "8×4", "moon.png", "2×2", "boom.wav", "1.5 KB", "sound",
         ]);
         let unused = stage.texts().iter().filter(|s| *s == "unused").count();
         assert_eq!(unused, 2);

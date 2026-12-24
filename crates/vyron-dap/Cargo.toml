@@ -19,3 +19,7 @@ workspace = true
 [[test]]
 name = "misbehaving_adapter"
 harness = false
+
+[[test]]
+name = "closing"
+harness = false

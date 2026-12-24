@@ -1,6 +1,7 @@
 //! The pictures a document shows, read from the disk.
 
 use std::path::Path;
+use vyron_core::Strings;
 
 /// The largest file shown, in bytes.
 const LARGEST: u64 = 256 * 1024 * 1024;
@@ -47,11 +48,12 @@ impl Decoded {
     }
 }
 
-/// Reads a picture; `largest` is the largest side a texture can have.
-pub fn decode(path: &Path, largest: usize) -> Result<Decoded, String> {
+/// Reads a picture; `largest` is the largest side a texture can have. In
+/// place of one too heavy, its size, in the language of the person.
+pub fn decode(path: &Path, largest: usize, t: &Strings) -> Result<Decoded, String> {
     let bytes = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if bytes > LARGEST {
-        return Err(format!("{} MB", bytes / 1_048_576));
+        return Err(t.size(bytes));
     }
     let reader = image::ImageReader::open(path)
         .map_err(|e| e.to_string())?

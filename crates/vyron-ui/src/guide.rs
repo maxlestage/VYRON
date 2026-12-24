@@ -761,6 +761,7 @@ pub(crate) fn window(
                 });
             }
         });
+    crate::modal::ring_on_cross(ctx, window, colors);
     if escape {
         open = false;
     }

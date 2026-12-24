@@ -1133,8 +1133,8 @@ impl Workspace {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
-        let mut child = match cmd.spawn() {
-            Ok(c) => c,
+        let (mut child, _tie) = match process::start(&mut cmd) {
+            Ok(started) => started,
             Err(e) => return format!("The command could not start: {e}"),
         };
         let output = Arc::new(Mutex::new(Vec::new()));
@@ -1367,13 +1367,9 @@ fn show(rel: &str) -> &str {
     if rel.is_empty() { "." } else { rel }
 }
 
-/// A size, for a person.
+/// A size, for the model: what the tools say is in English.
 fn size_of(bytes: u64) -> String {
-    match bytes {
-        b if b < 1024 => format!("{b} B"),
-        b if b < 1024 * 1024 => format!("{:.1} KB", b as f64 / 1024.0),
-        b => format!("{:.1} MB", b as f64 / 1024.0 / 1024.0),
-    }
+    vyron_core::i18n::EN.size(bytes)
 }
 
 #[cfg(test)]

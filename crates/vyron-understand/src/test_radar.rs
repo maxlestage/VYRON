@@ -3,16 +3,18 @@
 //! ones broke, which are slow, and which pass or fail by chance (flaky).
 
 use crate::lines::{self, Line};
+use crate::outputs::Output;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
-use std::io::{BufRead, BufReader, Read};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
+use vyron_core::process;
 
 /// How a test ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -160,7 +162,7 @@ pub fn suggest(root: &Path) -> Vec<Suggestion> {
                 .any(|e| e.path().extension().is_some_and(|x| x == "py"))
         });
     if python {
-        let program = if vyron_core::process::find("python3").is_some() {
+        let program = if process::find("python3").is_some() {
             "python3"
         } else {
             "python"
@@ -672,6 +674,10 @@ pub fn code_state(root: &Path) -> Option<String> {
     ))
 }
 
+/// How long nothing comes, once the tests ended, before they are not listened
+/// to any more: a program they started may hold their output.
+const QUIET: Duration = Duration::from_millis(300);
+
 /// Runs the tests, sending what it reads. Blocks until they end or
 /// `cancel` is set.
 pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Event>) -> Run {
@@ -690,7 +696,7 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
     };
     // Before Git reads the state of the code: where the shell does not go,
     // nothing at all starts.
-    let mut shell = match vyron_core::process::shell(&line, root) {
+    let mut shell = match process::shell(&line, root) {
         Ok(shell) => shell,
         Err(e) => {
             done.tail = e.to_string();
@@ -709,7 +715,7 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
         .stderr(Stdio::piped());
     // Opened from the desktop, VYRON may not know the folders of Cargo or
     // of Rythme.
-    if let Some(path) = vyron_core::process::wide_path() {
+    if let Some(path) = process::wide_path() {
         shell.env("PATH", path);
     }
     // Rythme writes the marks of the tests on one output and why they
@@ -725,8 +731,8 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut shell, 0);
     let start = Instant::now();
-    let mut child = match shell.spawn() {
-        Ok(c) => c,
+    let (mut child, _tie) = match process::start(&mut shell) {
+        Ok(started) => started,
         Err(e) => {
             done.tail = e.to_string();
             return done;
@@ -736,41 +742,28 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
     // tests do.
     drop(shell);
     let (tx, rx) = std::sync::mpsc::channel::<String>();
-    fn lines(
-        name: &str,
-        pipe: impl Read + Send + 'static,
-        tx: Sender<String>,
-    ) -> std::io::Result<()> {
-        std::thread::Builder::new()
-            .name(name.into())
-            .spawn(move || {
-                let mut reader = BufReader::new(pipe);
-                let mut buf = Vec::new();
-                while reader.read_until(b'\n', &mut buf).is_ok_and(|n| n > 0) {
-                    if tx.send(String::from_utf8_lossy(&buf).into_owned()).is_err() {
-                        break;
-                    }
-                    buf.clear();
-                }
-            })?;
-        Ok(())
-    }
+    let mut outputs = Vec::new();
+    let mut lines = |name: &str, pipe: Box<dyn Read + Send>, tx: Sender<String>| {
+        let say = move |line: &[u8]| tx.send(String::from_utf8_lossy(line).into_owned()).is_ok();
+        outputs.push(Output::read(name, pipe, say)?);
+        std::io::Result::Ok(())
+    };
     let read = (|| {
         if let Some(p) = both {
-            return lines("vyron-tests-output", p, tx);
+            return lines("vyron-tests-output", Box::new(p), tx);
         }
         if let Some(p) = child.stdout.take() {
-            lines("vyron-tests-stdout", p, tx.clone())?;
+            lines("vyron-tests-stdout", Box::new(p), tx.clone())?;
         }
         if let Some(p) = child.stderr.take() {
-            lines("vyron-tests-stderr", p, tx)?;
+            lines("vyron-tests-stderr", Box::new(p), tx)?;
         }
         std::io::Result::Ok(())
     })();
     if let Err(e) = read {
         // A computer that cannot start a thread: the tests are stopped,
         // and the reason is what is left to read.
-        vyron_core::process::kill_tree(&mut child);
+        process::kill_tree(&mut child);
         let _ = child.wait();
         done.tail = e.to_string();
         return done;
@@ -778,9 +771,11 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
     let mut reader = Reader::of(command, root);
     let mut last_sent = Instant::now();
     let mut ended = false;
+    let mut heard = Instant::now();
     loop {
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(l) => {
+                heard = Instant::now();
                 reader.line(&l);
                 if last_sent.elapsed() > Duration::from_millis(100) {
                     last_sent = Instant::now();
@@ -794,33 +789,46 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
                 }
             }
             Err(RecvTimeoutError::Disconnected) => break,
-            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Timeout) => {
+                // A program it started may hold the pipes after it ended:
+                // it is not waited for once nothing comes.
+                let quiet = heard.elapsed() > QUIET && start.elapsed() > Duration::from_secs(1);
+                if ended && quiet {
+                    break;
+                }
+            }
         }
         if cancel.load(Ordering::Relaxed) {
-            vyron_core::process::kill_tree(&mut child);
+            process::kill_tree(&mut child);
             done.stopped = true;
             break;
         }
         if !ended && let Ok(Some(_)) = child.try_wait() {
+            // What it wrote last may still be on its way.
             ended = true;
-        }
-        // A program it started may hold the pipes after it ended.
-        if ended && start.elapsed() > Duration::from_secs(1) && rx.try_recv().is_err() {
-            let wait = Instant::now();
-            let mut more = false;
-            while wait.elapsed() < Duration::from_millis(300) {
-                if let Ok(l) = rx.recv_timeout(Duration::from_millis(50)) {
-                    reader.line(&l);
-                    more = true;
-                    break;
-                }
-            }
-            if !more {
-                break;
-            }
+            heard = Instant::now();
         }
     }
-    done.exit = child.wait().ok().and_then(|s| s.code());
+    // What came meanwhile, then the lines left without a line break.
+    let last: Vec<Vec<u8>> = outputs.into_iter().filter_map(Output::leave).collect();
+    for l in rx.try_iter() {
+        reader.line(&l);
+    }
+    for l in last {
+        reader.line(&String::from_utf8_lossy(&l));
+    }
+    // One that closed its outputs may go on: it can still be stopped.
+    done.exit = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status.code(),
+            Ok(None) if cancel.load(Ordering::Relaxed) => {
+                process::kill_tree(&mut child);
+                done.stopped = true;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(_) => break None,
+        }
+    };
     done.took_ms = start.elapsed().as_millis() as u64;
     let (mut results, tail) = reader.finish();
     if let Ok(text) = std::fs::read_to_string(&json) {
@@ -1040,7 +1048,7 @@ pub fn places(message: &str, root: &Path) -> Vec<(PathBuf, usize)> {
         // On Windows the root may start with `\\?\`, which no program writes.
         let rel = path
             .strip_prefix(root)
-            .or_else(|_| path.strip_prefix(vyron_core::process::plain(root)))
+            .or_else(|_| path.strip_prefix(process::plain(root)))
             .unwrap_or(path)
             .to_path_buf();
         // `\src\a.rs`, from the top of the disk, is not absolute on Windows.
@@ -1298,6 +1306,43 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    /// A program the tests left behind holds their output open: the last
+    /// line is read all the same, though it has no line break.
+    #[cfg(unix)]
+    #[test]
+    fn the_last_line_is_not_lost_without_a_line_break() {
+        let dir = std::env::temp_dir();
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let start = Instant::now();
+        let run = run(
+            &dir,
+            "sleep 20 & printf 'error: one\\nerror: the last'; exit 101",
+            &AtomicBool::new(false),
+            &tx,
+        );
+        assert!(start.elapsed() < Duration::from_secs(15), "it was waited");
+        assert_eq!(run.exit, Some(101));
+        assert!(run.tail.ends_with("error: one\nerror: the last"), "{run:?}");
+    }
+
+    /// The tests ended, and what they wrote is still being read: not a line
+    /// of it is left out.
+    #[cfg(unix)]
+    #[test]
+    fn no_line_is_lost_as_the_tests_end() {
+        let dir = std::env::temp_dir();
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let run = run(
+            &dir,
+            "sleep 1.1; i=0; while [ $i -lt 5000 ]; do i=$((i+1)); echo said $i; done",
+            &AtomicBool::new(false),
+            &tx,
+        );
+        let last = run.tail.lines().count();
+        let expected: Vec<String> = (5001 - last..=5000).map(|i| format!("said {i}")).collect();
+        assert!(last > 10 && run.tail.lines().eq(expected.iter()), "{run:?}");
+    }
+
     #[test]
     fn a_place_is_of_the_project_when_its_path_is_whole() {
         let dir = std::env::temp_dir().join(format!("vyron-radar-at-{}", std::process::id()));
@@ -1307,7 +1352,7 @@ mod tests {
         std::fs::write(dir.join("other.js"), "").unwrap();
         let root = dir.join("app").canonicalize().unwrap();
         // As a program writes it, without the `\\?\` of Windows.
-        let whole = vyron_core::process::plain(&root);
+        let whole = process::plain(&root);
         let at = |path: &Path| places(&format!("at sum ({}:3:5)", path.display()), &root);
         let sum = Path::new("src").join("sum.js");
         assert_eq!(at(&sum), [(sum.clone(), 3)]);

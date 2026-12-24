@@ -26,6 +26,14 @@ pub(crate) fn private(c: &Context) -> bool {
     file.is_some_and(|p| crate::ai_private::is_private(p))
 }
 
+/// Remembers a file the agent read, when it is private: what it says next
+/// may have its lines.
+fn read_private(read: &mut Vec<PathBuf>, path: PathBuf) {
+    if crate::ai_private::is_private(&path) && !read.contains(&path) {
+        read.push(path);
+    }
+}
+
 /// The files of a turn being written, or put back.
 pub(crate) fn writing_of(turn: &Turn) -> Option<&Writing> {
     let own = turn.run.as_deref().and_then(|run| run.writing.as_ref());
@@ -337,15 +345,13 @@ impl Workbench {
                 Update::Thinking(piece) => run.thinking.push_str(&piece),
                 Update::Said(text) => run.steps.push(Step::Said(text)),
                 Update::Act(act) => {
-                    // Read, with the person's yes: what it says next may
-                    // have its lines.
                     if let vyron_agent::Act::Read(path, _) = &act {
-                        let path = run.root.join(path);
-                        if crate::ai_private::is_private(&path) && !turn.private.contains(&path) {
-                            turn.private.push(path);
-                        }
+                        read_private(&mut turn.private, run.root.join(path));
                     }
                     run.steps.push(Step::Act(act, None, false));
+                }
+                Update::PrivateRead(path) => {
+                    read_private(&mut turn.private, run.root.join(path));
                 }
                 Update::Result(ok, text) => {
                     Step::result(&mut run.steps, ok, text);

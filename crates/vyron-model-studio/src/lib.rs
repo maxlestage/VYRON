@@ -466,7 +466,7 @@ impl ModelStudioState {
                     "File: {}\nFormat: {}\nSize: {}\nParameters: {}\nSafety: {}\n",
                     s.model_path,
                     m.format.name(),
-                    models::human(m.size as f64),
+                    t.size_by_thousands(m.size as f64),
                     models::count(m.parameters() as f64),
                     safety_text(t, &m.safety)
                 );
@@ -521,7 +521,7 @@ impl ModelStudioState {
                 q.push_str(&format!(
                     "Model size planned: {} parameters; memory with QLoRA: {}\n",
                     s.params,
-                    models::human(models::training(&s.shape, Training::Qlora, s.batch).total)
+                    t.size_by_thousands(models::training(&s.shape, Training::Qlora, s.batch).total)
                 ));
                 q
             }
@@ -989,7 +989,7 @@ fn model_tab(
     ui.add_space(8.0);
     ui.horizontal_wrapped(|ui| {
         stat(ui, t.ms_format, m.format.name(), colors);
-        stat(ui, t.ms_size, &models::human(m.size as f64), colors);
+        stat(ui, t.ms_size, &t.size_by_thousands(m.size as f64), colors);
         if m.parameters() > 0 {
             stat(
                 ui,
@@ -1106,7 +1106,7 @@ fn fits(ui: &mut Ui, need: f64, ram: f64, t: &Strings, colors: &Palette) {
             let ok = need <= gb * 1e9 * 0.95;
             chip(
                 ui,
-                &format!("GPU {gb:.0} GB"),
+                &format!("GPU {gb:.0} G{}", t.byte_letter),
                 if ok {
                     colors.success
                 } else {
@@ -1119,7 +1119,7 @@ fn fits(ui: &mut Ui, need: f64, ram: f64, t: &Strings, colors: &Palette) {
             let ok = need <= ram * 0.8;
             chip(
                 ui,
-                &fill(t.ms_this_computer, &[&models::human(ram)]),
+                &fill(t.ms_this_computer, &[&t.size_by_thousands(ram)]),
                 if ok { colors.success } else { colors.error },
                 colors,
             );
@@ -1188,9 +1188,9 @@ fn memory_tab(
     let need = models::inference(&s.shape, s.precision, s.context);
     heading(ui, t.ms_to_answer, colors);
     ui.horizontal_wrapped(|ui| {
-        stat(ui, t.ms_weights, &models::human(need.weights), colors);
-        stat(ui, t.ms_kv_cache, &models::human(need.extra), colors);
-        stat(ui, t.ms_total, &models::human(need.total), colors);
+        stat(ui, t.ms_weights, &t.size_by_thousands(need.weights), colors);
+        stat(ui, t.ms_kv_cache, &t.size_by_thousands(need.extra), colors);
+        stat(ui, t.ms_total, &t.size_by_thousands(need.total), colors);
     });
     fits(ui, need.total, ram, t, colors);
     // Every precision at a glance.
@@ -1200,7 +1200,7 @@ fn memory_tab(
             for p in Precision::ALL {
                 let n = models::inference(&s.shape, p, s.context);
                 ui.label(RichText::new(p.name()).monospace().size(11.5));
-                ui.label(RichText::new(models::human(n.total)).size(11.5));
+                ui.label(RichText::new(t.size_by_thousands(n.total)).size(11.5));
                 ui.end_row();
             }
         });
@@ -1222,7 +1222,7 @@ fn memory_tab(
         let n = models::training(&s.shape, how, s.batch);
         ui.horizontal(|ui| {
             ui.label(RichText::new(label).strong());
-            ui.label(RichText::new(models::human(n.total)).color(colors.text));
+            ui.label(RichText::new(t.size_by_thousands(n.total)).color(colors.text));
         });
         fits(ui, n.total, 0.0, t, colors);
     }

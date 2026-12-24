@@ -376,7 +376,7 @@ fn the_model_tab_shows_what_a_file_holds_then_the_memory_it_needs() {
     // Two bytes for each parameter, the cache of 8192 tokens on two layers,
     // and both with what the runtime adds.
     assert_eq!(stage.view().tab, Tab::Memory);
-    stage.assert_shows(&["165m", "329 MB", "67 MB", "743 MB"]);
+    stage.assert_shows(&["165m", "329 MB", "67.1 MB", "743 MB"]);
 }
 
 #[test]

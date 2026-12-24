@@ -1481,22 +1481,6 @@ pub fn memory_here() -> u64 {
     })
 }
 
-/// A size in words: `1.2 GB`, `350 MB`.
-pub fn human(bytes: f64) -> String {
-    let gb = bytes / 1e9;
-    if gb >= 100.0 {
-        format!("{gb:.0} GB")
-    } else if gb >= 1.0 {
-        format!("{gb:.1} GB")
-    } else if bytes >= 1e6 {
-        format!("{:.0} MB", bytes / 1e6)
-    } else if bytes >= 1e3 {
-        format!("{:.0} KB", bytes / 1e3)
-    } else {
-        format!("{bytes:.0} B")
-    }
-}
-
 /// A count of parameters in words: `7.24 B`, `125 M`.
 pub fn count(n: f64) -> String {
     if n >= 1e9 {
@@ -1734,9 +1718,6 @@ mod tests {
         assert_eq!(parse_count("350m"), Some(350e6));
         assert_eq!(parse_count("abc"), None);
         assert_eq!(count(7.24e9), "7.24 B");
-        assert_eq!(human(4.5e9), "4.5 GB");
-        assert_eq!(human(227_358.0), "227 KB");
-        assert_eq!(human(350e6), "350 MB");
         assert_eq!(Precision::of_dtype("Q4_K"), Some(Precision::Q4));
         assert_eq!(Precision::of_dtype("BF16"), Some(Precision::F16));
     }

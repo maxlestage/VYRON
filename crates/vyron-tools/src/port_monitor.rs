@@ -15,7 +15,6 @@ use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
-use vyron_understand::observatory::bytes;
 
 /// How often the list is read again when live.
 const EVERY: Duration = Duration::from_millis(2500);
@@ -602,7 +601,7 @@ fn row(
                             said.push(fill(t.pt_for, &[&uptime(now - pr.started)]));
                         }
                         if pr.memory > 0 {
-                            said.push(bytes(pr.memory));
+                            said.push(t.size(pr.memory));
                         }
                     }
                     said.push(p.addresses.join(", "));

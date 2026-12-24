@@ -136,7 +136,7 @@ fn files_rows(ui: &mut Ui, rows: &mut Rows, prefs: &mut Preferences, t: &'static
             ui.add(
                 egui::DragValue::new(&mut d.files.large_file_mb)
                     .range(1..=4096)
-                    .suffix(" MB"),
+                    .suffix(format!(" M{}", t.byte_letter)),
             );
         },
     );

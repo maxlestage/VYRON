@@ -2047,3 +2047,30 @@ fn work_only_kept_aside_keeps_the_copy() {
     assert!(sees(&h, "keeps aside work"), "{}", message(&h));
     assert!(folder.is_dir());
 }
+
+#[test]
+fn the_versions_of_the_host_are_not_said_to_be_commits_made_here() {
+    let bench = Bench::new("host-versions");
+    // A version on a commit of its own, as many projects have.
+    let tree = bench.host.says(&["rev-parse", "main^{tree}"]);
+    let version = ["commit-tree", "-p", "main", "-m", "Version", &tree];
+    let version = bench.host.says(&version);
+    bench.host.says(&["tag", "v1.0", &version]);
+    let mut h = bench.opened();
+    let folder = bench.folder();
+    let git = |args: &[&str]| told(&bench.host.home.0, &folder, args);
+    git(&["fetch", "-q", "--tags", "origin"]);
+    h.state_mut().run(CommandId::GitRefresh);
+    settle(&mut h);
+    let by_hand = "Commits made by hand";
+    assert!(!sees(&h, by_hand), "{}", drawn(&h));
+    // One made here is counted, alone.
+    git(&["commit", "-q", "--allow-empty", "-m", "By hand"]);
+    h.state_mut().run(CommandId::GitRefresh);
+    settle(&mut h);
+    assert!(
+        sees(&h, "Commits made by hand, not published: 1"),
+        "{}",
+        drawn(&h)
+    );
+}

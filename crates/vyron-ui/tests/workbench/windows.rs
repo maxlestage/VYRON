@@ -325,8 +325,7 @@ fn a_window_opened_from_another_is_in_front() {
     // Escape is for the one in front: it does not close the one behind.
     h.key_press(Key::Escape);
     h.run_steps(4);
-    assert!(is_open(&h, "vyron-regex-lab"));
-    close(&mut h, "vyron-preferences");
+    assert!(!is_open(&h, "vyron-preferences"));
     assert!(is_open(&h, "vyron-regex-lab"), "one at a time");
     close(&mut h, "vyron-regex-lab");
 }
@@ -596,8 +595,7 @@ fn what_is_behind_does_not_take_the_keyboard_from_the_window_in_front() {
         // Escape does not close the one behind.
         h.key_press(Key::Escape);
         h.run_steps(4);
-        assert!(is_open(&h, id), "{behind:?}");
-        close(&mut h, "vyron-preferences");
+        assert!(!is_open(&h, "vyron-preferences"), "{behind:?}");
         assert!(is_open(&h, id), "{behind:?}");
         close(&mut h, id);
         h.event(Event::Text("x".into()));
@@ -653,4 +651,153 @@ fn the_settings_make_room_for_their_file() {
     h.event(Event::Text("x".into()));
     h.run_steps(3);
     assert_eq!(text(&h), format!("x{before}"));
+}
+
+/// The place of the focused widget, in this window.
+fn focused(h: &Window) -> Option<egui::WidgetRect> {
+    let id = h.ctx.memory(|m| m.focused())?;
+    h.ctx.viewport(|v| v.prev_pass.widgets.get(id).cloned())
+}
+
+#[test]
+fn escape_closes_the_settings_once_nothing_else_wants_it() {
+    let settings = "vyron-preferences";
+    let mut h = with_a_file();
+    for (command, id) in [
+        (CommandId::OpenSettings, settings),
+        (CommandId::About, "vyron-about"),
+    ] {
+        open(&mut h, command);
+        assert!(is_open(&h, id));
+        h.key_press(Key::Escape);
+        h.run_steps(4);
+        assert!(!is_open(&h, id), "{command:?}");
+    }
+
+    // In a field, it leaves the field first.
+    open(&mut h, CommandId::OpenSettings);
+    search_of_the_settings(&h).click();
+    h.run_steps(2);
+    h.event(Event::Text("theme".into()));
+    h.run_steps(2);
+    h.key_press(Key::Escape);
+    h.run_steps(4);
+    assert!(is_open(&h, settings));
+    let field = search_of_the_settings(&h);
+    assert_eq!(field.value().as_deref(), Some("theme"));
+    assert!(focused(&h).is_none());
+
+    // An open list closes first.
+    h.query_all_by_role(Role::ComboBox).next().unwrap().click();
+    h.run_steps(4);
+    assert!(egui::Popup::is_any_open(&h.ctx));
+    h.key_press(Key::Escape);
+    h.run_steps(4);
+    assert!(!egui::Popup::is_any_open(&h.ctx) && is_open(&h, settings));
+    h.key_press(Key::Escape);
+    h.run_steps(4);
+    assert!(!is_open(&h, settings));
+
+    // The keyboard goes back to the text.
+    h.event(Event::Text("x".into()));
+    h.run_steps(3);
+    assert!(text(&h).starts_with("xlet"));
+}
+
+/// Whether a line in the colour of the theme goes all around `rect`.
+fn is_ringed(h: &Window, rect: egui::Rect) -> bool {
+    fn around(shape: &egui::Shape, rect: egui::Rect) -> bool {
+        match shape {
+            egui::Shape::Rect(r) => {
+                r.stroke.width > 0.0
+                    && r.stroke.color.a() > 0
+                    && r.rect.expand(3.0).contains_rect(rect)
+                    && rect.expand(8.0).contains_rect(r.rect)
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().any(|s| around(s, rect)),
+            _ => false,
+        }
+    }
+    let shapes = &h.output().shapes;
+    shapes.iter().any(|s| around(&s.shape, rect))
+}
+
+#[test]
+fn the_cross_that_tab_reaches_has_a_ring() {
+    for (command, id, name) in [
+        (CommandId::ShowRegexLab, "vyron-regex-lab", "Close"),
+        (CommandId::OpenSettings, "vyron-preferences", "Close window"),
+        (CommandId::ShowGuide, "vyron-guide", "Close window"),
+        (CommandId::About, "vyron-about", "Close window"),
+    ] {
+        let mut h = with_a_file();
+        open(&mut h, command);
+        let window = h.ctx.memory(|m| m.area_rect(egui::Id::unique(id))).unwrap();
+        let cross = |h: &Window| {
+            let nodes = h.query_all(by().role(Role::Button).label(name));
+            let mut rects = nodes.map(|n| n.rect());
+            rects.find(|r| window.contains(r.center())).unwrap()
+        };
+        assert!(!is_ringed(&h, cross(&h)), "{command:?}");
+        let mut reached = false;
+        for _ in 0..80 {
+            h.key_press(Key::Tab);
+            h.run_steps(2);
+            let at = cross(&h);
+            if focused(&h).is_some_and(|w| w.rect.center().distance(at.center()) < 1.0) {
+                reached = true;
+                break;
+            }
+        }
+        assert!(reached, "{command:?}: Tab does not reach the cross");
+        assert!(is_ringed(&h, cross(&h)), "{command:?}");
+    }
+}
+
+#[test]
+fn a_control_of_the_settings_never_covers_its_title() {
+    for locale in vyron_core::Locale::ALL {
+        let t = locale.strings();
+        let mut h = with_a_file();
+        h.state_mut()
+            .change_settings(|s| s.appearance.locale = Some(locale));
+        open(&mut h, CommandId::OpenSettings);
+        for width in [1280.0, 900.0, 760.0, 700.0, 640.0] {
+            h.set_size(vec2(width, 600.0));
+            h.run_steps(4);
+            for (row, about) in [
+                (t.l_break_every, t.d_break_every),
+                (t.theme, t.d_theme),
+                (t.interface_language, t.d_locale),
+                (t.font_size, t.d_font_size),
+            ] {
+                search_of_the_settings(&h).click();
+                h.run_steps(2);
+                h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+                h.event(Event::Text(row.into()));
+                h.run_steps(4);
+                let window = h
+                    .ctx
+                    .memory(|m| m.area_rect(egui::Id::unique("vyron-preferences")))
+                    .unwrap();
+                assert!(
+                    window.width() <= (width - 80.0).min(960.0) + 0.5,
+                    "{row} at {width} pushes the window: {window:?}"
+                );
+                let title = h.get(by().role(Role::Label).label(row)).rect();
+                let about = h.get(by().role(Role::Label).label(about)).rect();
+                for role in [Role::Slider, Role::SpinButton, Role::ComboBox] {
+                    for control in h.query_all_by_role(role) {
+                        let rect = control.rect();
+                        assert!(
+                            !rect.intersects(title)
+                                && !rect.intersects(about)
+                                && rect.right() < window.right(),
+                            "{row} at {width}: {role:?} {rect:?}, {title:?}, {about:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }

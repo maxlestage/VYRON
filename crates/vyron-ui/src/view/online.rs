@@ -739,7 +739,10 @@ pub(crate) fn card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     let mut back = false;
     let mut shelf = false;
     let mut stop = false;
-    let known = p.unpublished.as_ref().map(|u| (u.files.len(), u.commits));
+    let known = p
+        .unpublished
+        .as_ref()
+        .map(|u| (u.files.len(), u.made_here()));
     // Without the rest of the Git view, the button to publish is here.
     let alone = wb.is_restricted();
     Frame::new()
@@ -890,7 +893,7 @@ pub(super) fn status(
     let Some(p) = wb.online.project() else {
         return;
     };
-    let commits = p.unpublished.as_ref().map_or(0, |u| u.commits);
+    let commits = p.unpublished.as_ref().map_or(0, |u| u.made_here());
     // Nothing can be published before they are settled.
     let settle = p.to_settle > 0;
     let text = match (p.count(), commits) {

@@ -19,6 +19,7 @@ mod online_shelf;
 mod online_take;
 mod online_unread;
 mod search;
+mod status_bar;
 mod tabs;
 mod terminal;
 mod tools;

@@ -105,7 +105,7 @@ impl Workbench {
                     };
                     return Refreshed {
                         repo: None,
-                        held: vyron_git::trust::held_repository(&folder),
+                        held: vyron_git::trust::waiting_repository(&folder),
                         status,
                         heads: Vec::new(),
                         stashes: Vec::new(),
@@ -406,6 +406,9 @@ impl Workbench {
     /// repository, or that its repository is not trusted.
     pub(crate) fn git_no_repo(&self, usual: &str) -> String {
         match &self.git.state.held {
+            // Trusting the folder open comes first, wherever its repository
+            // begins: the banner is there for that.
+            Some(_) if self.app.restricted => self.strings().git_waits_help.to_owned(),
             Some(root) => {
                 let root = crate::trust::readable(root);
                 fill(self.strings().git_repo_held, &[&root])

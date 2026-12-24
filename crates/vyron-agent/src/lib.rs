@@ -15,6 +15,7 @@ pub mod external;
 pub mod known;
 pub mod lookup;
 pub mod permit;
+mod private_run;
 pub mod proof;
 pub mod protocol;
 pub mod review;
@@ -28,6 +29,7 @@ pub use protocol::{Call, parse, words};
 pub use tools::{Change, NotReverted, OnDisk, Planned, Proposed, Workspace, counts, revert};
 
 use before_run::{Accepted, allowed};
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -211,6 +213,10 @@ pub enum Update {
     /// A private file (`.env`, a key…) waits for the person: read it, and
     /// send it to the model? Its path in the project.
     ApproveRead(String),
+    /// A command the person let run reads this private file, or printed
+    /// lines of it: they are for the model, as with [`Act::Read`]. Its path
+    /// in the project, or the whole one outside of it.
+    PrivateRead(String),
     /// A file waits for the person before it is changed or deleted: it is
     /// private, or VYRON could not keep a copy of it. Once, or not at all.
     ApproveTouch {
@@ -711,7 +717,9 @@ fn act(
             allowed(ws, &command, answers, cancel, always, send)?;
             // The answer took its time: the folder may have changed.
             always.may_start(send)?;
+            let told = tell_named(ws, &command, send);
             let out = ws.run(&command, &always.permit, COMMAND_LIMIT, cancel);
+            tell_shown(ws, &command, &out, &told, send);
             ws.copies().after_command();
             // The command may have changed any file.
             ws.forget_symbols();
@@ -732,9 +740,11 @@ fn act(
             }
             allowed(ws, &command, answers, cancel, always, send)?;
             always.may_start(send)?;
+            let told = tell_named(ws, &command, send);
             let ran = ws.run_tests(&command, &always.permit, cancel);
             ws.copies().after_command();
             let (run, text) = ran?;
+            tell_shown(ws, &command, &text, &told, send);
             ws.forget_symbols();
             let passed = !run.results.is_empty()
                 && run.count(vyron_understand::test_radar::Outcome::Failed) == 0;
@@ -742,6 +752,32 @@ fn act(
             if passed { Ok(text) } else { Err(text) }
         }
         other => Err(format!("{other} is not a tool")),
+    }
+}
+
+/// Tells the private files a command names, before it runs: it may take
+/// them away. Gives them back.
+fn tell_named(ws: &Workspace, command: &str, send: &mut impl FnMut(Update)) -> BTreeSet<String> {
+    let named = private_run::named(ws.root(), command);
+    for path in &named {
+        send(Update::PrivateRead(path.clone()));
+    }
+    named
+}
+
+/// Tells the private files a command showed, besides those told: the ones it
+/// printed lines of, and the ones it names that it made itself.
+fn tell_shown(
+    ws: &Workspace,
+    command: &str,
+    output: &str,
+    told: &BTreeSet<String>,
+    send: &mut impl FnMut(Update),
+) {
+    let mut shown = private_run::named(ws.root(), command);
+    shown.extend(private_run::printed(ws.root(), command, output));
+    for path in shown.difference(told) {
+        send(Update::PrivateRead(path.clone()));
     }
 }
 

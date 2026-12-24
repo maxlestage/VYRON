@@ -165,6 +165,16 @@ pub fn command(dir: &Path) -> Option<Command> {
     trust::wanting(dir).is_none().then(|| git(dir))
 }
 
+/// No console window flashes at each call, on Windows.
+fn no_window(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command
+}
+
 fn git(dir: &Path) -> Command {
     let mut c = Command::new("git");
     // VYRON never needs the file system monitor of a repository, which
@@ -175,12 +185,7 @@ fn git(dir: &Path) -> Command {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // No console window flashing for each call.
-        c.creation_flags(0x0800_0000);
-    }
+    no_window(&mut c);
     c
 }
 
@@ -282,7 +287,7 @@ fn feed(mut command: Command, input: &[u8]) -> Result<Output, GitError> {
 
 /// Whether git can be run on this computer.
 pub fn available() -> bool {
-    Command::new("git")
+    no_window(&mut Command::new("git"))
         .arg("--version")
         .stdin(std::process::Stdio::null())
         .output()

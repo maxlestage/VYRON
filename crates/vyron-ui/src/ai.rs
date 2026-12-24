@@ -753,6 +753,7 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
                 }
                 ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
                     for m in &list {
+                        let size = m.size.map(|size| t.size(size));
                         let badges: &[(&str, egui::Color32)] = if m.free && !provider.entry.local {
                             &[(t.ai_free, colors.success)]
                         } else {
@@ -764,7 +765,7 @@ fn header(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette
                                 m.id == shown,
                                 &m.id,
                                 badges,
-                                m.detail.as_deref(),
+                                size.as_deref().or(m.detail.as_deref()),
                                 colors,
                             ) {
                                 choice = Some(m.id.clone());

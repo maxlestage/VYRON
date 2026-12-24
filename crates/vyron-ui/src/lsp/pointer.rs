@@ -37,7 +37,7 @@ impl Workbench {
             Some((_, _, crate::links::Target::File(path, _, _)))
                 if crate::image_view::is_image(&path) =>
             {
-                let read = crate::image_view::decode(&path, CARD_IMAGE);
+                let read = crate::image_view::decode(&path, CARD_IMAGE, self.strings());
                 Some(CardImage {
                     path,
                     read,

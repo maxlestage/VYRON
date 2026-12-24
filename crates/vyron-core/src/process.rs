@@ -1,10 +1,12 @@
 //! The programs of the computer: where one is, how to start one without a
 //! window, how to give a command to the shell, and how to stop a program with
-//! all it started.
+//! all it started, at the latest when VYRON closes.
 
+mod closing;
 mod folder;
 mod shell;
 
+pub use closing::{Tie, descendants, finish, let_go, start};
 pub use folder::{is_reserved, plain, unmarked, unmarked_text};
 pub use shell::{shell, shell_starts_in};
 
@@ -218,6 +220,20 @@ mod tests {
                 continue;
             }
             starting += 1;
+            // Git is started all the time: wherever it is, not only once in
+            // the file, whoever does it hides its window.
+            for (at, _) in code.match_indices("Command::new(\"git\")") {
+                let end = code[at..].find("\n}").map_or(code.len(), |n| at + n);
+                let start = at.saturating_sub(16);
+                assert!(
+                    code[at..end].contains("no_window(")
+                        || code[at..end].contains("creation_flags(")
+                        || code
+                            .get(start..at)
+                            .is_some_and(|b| b.contains("no_window(")),
+                    "{path}: git is started with its window"
+                );
+            }
             let hidden = code.contains("no_window(") || code.contains("creation_flags(");
             let shown = SHOWN
                 .iter()

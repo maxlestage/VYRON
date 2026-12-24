@@ -28,3 +28,7 @@ workspace = true
 [[test]]
 name = "failing_server"
 harness = false
+
+[[test]]
+name = "closing"
+harness = false

@@ -318,20 +318,6 @@ pub fn status_color(status: u16, colors: &Palette) -> Color32 {
     }
 }
 
-/// A size, as it can be read.
-fn size(bytes: usize, t: &Strings) -> String {
-    if bytes < 1024 {
-        fill(t.hc_bytes, &[&bytes])
-    } else if bytes < 1024 * 1024 {
-        fill(t.hc_kib, &[&format!("{:.1}", bytes as f64 / 1024.0)])
-    } else {
-        fill(
-            t.hc_mib,
-            &[&format!("{:.1}", bytes as f64 / 1024.0 / 1024.0)],
-        )
-    }
-}
-
 fn mono(ui: &mut Ui, text: &str) {
     ui.add(
         egui::Label::new(RichText::new(text).font(FontId::monospace(12.5)))
@@ -427,7 +413,7 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                     RichText::new(format!(
                         "{} · {}",
                         fill(t.hc_ms, &[&r.elapsed.as_millis()]),
-                        size(r.body.len(), t)
+                        t.size(r.body.len() as u64)
                     ))
                     .color(colors.text_muted),
                 );
@@ -557,8 +543,11 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                                 }
                                 None => {
                                     ui.label(
-                                        RichText::new(fill(t.hc_binary, &[&size(r.body.len(), t)]))
-                                            .color(colors.text_muted),
+                                        RichText::new(fill(
+                                            t.hc_binary,
+                                            &[&t.size(r.body.len() as u64)],
+                                        ))
+                                        .color(colors.text_muted),
                                     );
                                 }
                             }

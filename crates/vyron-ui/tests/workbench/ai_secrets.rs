@@ -750,6 +750,67 @@ fn what_was_said_of_a_private_file_does_not_go_to_another_provider() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The agent read a private file with a command the person let run: as when
+/// it reads it itself, another provider has what was said only with a yes.
+#[test]
+fn a_private_file_read_by_a_command_of_the_agent_is_remembered() {
+    let dir = temp("private-command");
+    std::fs::write(dir.join(".env"), "CITY=Lyon\n").unwrap();
+    let endpoint = script_server(vec![
+        if cfg!(windows) {
+            "```json\n{\"tool\":\"run\",\"command\":\"type .env\"}\n```"
+        } else {
+            "```json\n{\"tool\":\"run\",\"command\":\"cat .env\"}\n```"
+        },
+        "```json\n{\"tool\":\"finish\",\"summary\":\"The city is Grenadine.\"}\n```",
+    ]);
+    let (other_endpoint, other) = model_server("Done.");
+    let mut h = harness(crate::ai::with_a_place(), vec![]);
+    let address = |h: &mut Window, endpoint: String| {
+        h.state_mut().change_settings(|s| {
+            s.ai.provider = "custom".into();
+            s.ai.addresses.insert("custom".into(), endpoint);
+        });
+    };
+    address(&mut h, endpoint);
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    let ask = |h: &mut Window, command: CommandId, question: &str| {
+        h.state_mut().run(command);
+        h.run_steps(3);
+        h.event(Event::Text(question.into()));
+        h.run_steps(2);
+        h.key_press(Key::Enter);
+        h.run_steps(2);
+    };
+    ask(&mut h, CommandId::AskAgent, "Which city");
+    wait_for(&mut h, "The agent wants to run this command");
+    let allow = || egui_kittest::kittest::by().label_contains("Allow");
+    h.get(allow()).scroll_to_me();
+    h.run();
+    h.get(allow()).click();
+    wait_for(&mut h, "The city is Grenadine.");
+
+    // The agent of another provider goes on without what was said.
+    address(&mut h, other_endpoint);
+    ask(&mut h, CommandId::AskAgent, "And how big");
+    let all = asked(&mut h, &other, 1, &password());
+    assert!(all.contains("Earlier in this conversation"), "{all}");
+    assert!(!all.contains("Grenadine"), "{all}");
+    wait(&mut h, "still at work", |h| !shows(h, t().ai_stop));
+    // Its model asks the person.
+    let before = sent(&other).len();
+    let agent = format!("{}  {}", vyron_ui::icons::ROCKET, t().agent);
+    h.get_by_label(&agent).click();
+    h.run_steps(3);
+    ask(&mut h, CommandId::AskAssistant, "And how old");
+    wait(&mut h, "nothing was asked", |h| {
+        shows(h, t().ai_private_title)
+    });
+    assert_eq!(sent(&other).len(), before);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn the_question_about_a_private_file_leaves_with_what_asked_it() {
     let (mut h, seen, dir) = private("private-left", "Lyon.");

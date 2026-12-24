@@ -92,6 +92,10 @@ pub struct Unpublished {
     pub files: Vec<PathBuf>,
     /// The commits made here by hand, put aside ones included.
     pub commits: usize,
+    /// How many of these commits only a tag leads to: they are kept like the
+    /// others, but nobody said they were made here, and none of them is
+    /// published.
+    pub by_tags: usize,
     /// The tags that lead to all of these commits, when nothing else does.
     /// Often the versions of the host, brought by `git fetch --tags`: VYRON
     /// cannot tell without asking it.
@@ -135,6 +139,12 @@ pub enum Apart {
 }
 
 impl Unpublished {
+    /// The commits to say were made here: those only a tag leads to are most
+    /// often the versions of the host.
+    pub fn made_here(&self) -> usize {
+        self.commits.saturating_sub(self.by_tags)
+    }
+
     /// Nothing would be lost, but for what Git ignores and what is
     /// [apart](Unpublished::apart): the person decides of these.
     pub fn is_empty(&self) -> bool {
@@ -191,7 +201,11 @@ impl Copy {
     pub fn unpublished(&self) -> Result<Unpublished, Fault> {
         let mut files: Vec<PathBuf> = self.changed()?.into_iter().map(|c| c.path).collect();
         let commits = self.commits_here(true)?;
-        let tagged = if commits > 0 && self.commits_here(false)? == 0 {
+        let by_tags = match commits {
+            0 => 0,
+            _ => commits.saturating_sub(self.commits_here(false)?),
+        };
+        let tagged = if by_tags > 0 && by_tags == commits {
             self.tags_only_here()?
         } else {
             Vec::new()
@@ -219,6 +233,7 @@ impl Copy {
         Ok(Unpublished {
             files,
             commits,
+            by_tags,
             tagged,
             unfinished: in_the_middle(&self.git_dir()),
             pending: self.is_pending(),

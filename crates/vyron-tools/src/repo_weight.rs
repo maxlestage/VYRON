@@ -11,7 +11,6 @@ use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{Ended, Task};
 use vyron_panel::tool::Tool;
-use vyron_understand::observatory::bytes;
 use vyron_understand::repo_weight::{Advice, File, Share, Weight};
 
 /// The tabs of the window.
@@ -181,7 +180,7 @@ impl RepoWeightState {
                     if let Some(before) = self.packing.take() {
                         host.say(
                             Level::Info,
-                            fill(t.rw_gc_done, &[&bytes(before), &bytes(w.git_dir)]),
+                            fill(t.rw_gc_done, &[&t.size(before), &t.size(w.git_dir)]),
                         );
                     }
                     self.data = Some(*w);
@@ -229,7 +228,7 @@ fn window(
     let mut closed = false;
     let mut asked = Asked::default();
     let subtitle = match &me.data {
-        Some(d) => fill(t.rw_summary, &[&bytes(d.git_dir), &d.commits]),
+        Some(d) => fill(t.rw_summary, &[&t.size(d.git_dir), &d.commits]),
         None => String::new(),
     };
     let state = &mut *me;
@@ -360,7 +359,7 @@ fn tiles(ui: &mut Ui, data: &Weight, t: &Strings, colors: &Palette) {
             ui,
             width,
             t.rw_git_dir,
-            bytes(data.git_dir),
+            t.size(data.git_dir),
             colors.accent,
             colors,
         );
@@ -368,12 +367,12 @@ fn tiles(ui: &mut Ui, data: &Weight, t: &Strings, colors: &Palette) {
             ui,
             width,
             t.rw_history,
-            bytes(data.history),
+            t.size(data.history),
             colors.text,
             colors,
         );
-        tile(ui, width, t.rw_head, bytes(data.head), colors.text, colors);
-        tile(ui, width, t.rw_gone, bytes(data.gone), gone, colors);
+        tile(ui, width, t.rw_head, t.size(data.head), colors.text, colors);
+        tile(ui, width, t.rw_gone, t.size(data.gone), gone, colors);
         tile(
             ui,
             width,
@@ -499,7 +498,7 @@ fn file_row(ui: &mut Ui, f: &File, top: u64, picked: bool, t: &Strings, colors: 
                 ui.add_sized(
                     [72.0, 16.0],
                     egui::Label::new(
-                        RichText::new(bytes(f.disk))
+                        RichText::new(t.size(f.disk))
                             .monospace()
                             .size(12.0)
                             .color(colors.text),
@@ -576,9 +575,9 @@ fn detail(ui: &mut Ui, f: &File, t: &Strings, colors: &Palette, asked: &mut Aske
             ui.add_space(4.0);
             ui.horizontal_wrapped(|ui| marks(ui, f, t, colors));
             ui.add_space(6.0);
-            ui.label(RichText::new(bytes(f.disk)).size(18.0).strong());
+            ui.label(RichText::new(t.size(f.disk)).size(18.0).strong());
             ui.label(
-                RichText::new(fill(t.rw_unpacked, &[&bytes(f.size)]))
+                RichText::new(fill(t.rw_unpacked, &[&t.size(f.size)]))
                     .size(12.0)
                     .color(colors.text_muted),
             );
@@ -593,7 +592,7 @@ fn detail(ui: &mut Ui, f: &File, t: &Strings, colors: &Palette, asked: &mut Aske
             );
             if let Some(now) = f.now {
                 ui.label(
-                    RichText::new(fill(t.rw_now, &[&bytes(now)]))
+                    RichText::new(fill(t.rw_now, &[&t.size(now)]))
                         .size(12.0)
                         .color(colors.text_muted),
                 );
@@ -647,7 +646,7 @@ fn shares(ui: &mut Ui, salt: &str, list: &[Share], unnamed: &str, t: &Strings, c
                     bar(ui, 160.0, s.disk, top, colors.accent, colors);
                     ui.add_sized(
                         [72.0, 16.0],
-                        egui::Label::new(RichText::new(bytes(s.disk)).monospace().size(12.0)),
+                        egui::Label::new(RichText::new(t.size(s.disk)).monospace().size(12.0)),
                     );
                     let name = if s.name.is_empty() { unnamed } else { &s.name };
                     ui.add_sized(
@@ -661,7 +660,7 @@ fn shares(ui: &mut Ui, salt: &str, list: &[Share], unnamed: &str, t: &Strings, c
                     );
                     if s.now > 0 {
                         ui.label(
-                            RichText::new(fill(t.rw_now, &[&bytes(s.now)]))
+                            RichText::new(fill(t.rw_now, &[&t.size(s.now)]))
                                 .size(12.0)
                                 .color(colors.text_muted),
                         );
@@ -736,7 +735,7 @@ fn advice_tab(
                             if a.saves() > 0 {
                                 chip(
                                     ui,
-                                    &fill(t.rw_saves, &[&bytes(a.saves())]),
+                                    &fill(t.rw_saves, &[&t.size(a.saves())]),
                                     colors.success,
                                     colors,
                                 );

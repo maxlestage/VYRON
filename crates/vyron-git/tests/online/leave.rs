@@ -602,11 +602,13 @@ fn the_tags_of_the_host_are_told_by_their_names() {
     // The one on the version of the copy brings nothing.
     assert_eq!(work.tagged, ["v1.0", "v1.1"], "{work:#?}");
     assert!(work.commits > 0 && work.files.is_empty());
+    assert_eq!(work.made_here(), 0, "{work:#?}");
     assert_eq!(work.apart.len(), 3);
     // With a commit made here too, there is something to publish.
     commit_in(&bench, &copy.folder());
     let work = copy.unpublished().unwrap();
     assert!(work.commits > 0 && work.tagged.is_empty(), "{work:#?}");
+    assert_eq!(work.made_here(), 1, "{work:#?}");
     by_hand(&bench, &copy, &["reset", "-q", "--hard", "HEAD~1"]);
     let dir = closed(copy);
     let answer = removed(Copy::resume(&dir).unwrap());

@@ -1,6 +1,7 @@
 //! The status bar.
 
 use super::*;
+use crate::word_count::Stats;
 
 /// A ring that fills as the time of work goes toward the next break.
 pub(super) fn work_ring(ui: &mut Ui, done: f32, colors: &Palette) -> egui::Response {
@@ -38,6 +39,54 @@ pub(crate) fn status_right_id() -> egui::Id {
     egui::Id::unique("vyron-status-right")
 }
 
+/// The width a text of the bar takes.
+fn text_width(ui: &Ui, text: &str) -> f32 {
+    let font = egui::FontId::proportional(11.5);
+    let galley = ui
+        .painter()
+        .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
+    galley.size().x
+}
+
+/// A button of the left of the bar: `whole` when it fits in `room`, else
+/// `short`, which says the same to a screen reader.
+pub(crate) fn fitted(
+    ui: &mut Ui,
+    room: f32,
+    short: &str,
+    whole: &str,
+    color: Color32,
+) -> egui::Response {
+    let shown = if text_width(ui, whole) <= room {
+        whole
+    } else {
+        short
+    };
+    let text = RichText::new(shown).size(11.5).color(color);
+    let r = ui.add(Button::new(text).frame(false));
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, whole));
+    r
+}
+
+/// What the right of the bar can do without, the first to go first. Where
+/// the cursor is, what is selected and a file that cannot be written stay.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Spare {
+    Words,
+    Indent,
+    Ending,
+    Encoding,
+    Minutes,
+    Language,
+    Assistant,
+    Locale,
+}
+
+/// What the left keeps in any case, in a bar of this width.
+fn kept_for_left(bar: f32) -> f32 {
+    (bar * 0.35).min(260.0)
+}
+
 /// What a click on the right of the bar asks for, done once it is drawn.
 #[derive(Default)]
 struct Asked {
@@ -64,36 +113,48 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                 ui.spacing_mut().item_spacing.x = 16.0;
                 let small = |s: String, c: Color32| RichText::new(s).size(11.5).color(c);
                 let folder = wb.project_name();
+                let whole = ui.available_width();
                 // The left keeps out of the right of the bar (as wide as at
                 // the last frame): long names stop with an ellipsis, and the
                 // least useful items give way in a small window.
                 let right = ui
                     .data(|d| d.get_temp::<f32>(status_right_id()))
                     .unwrap_or(420.0);
-                let room = |ui: &Ui| ui.available_width() - right - 24.0;
+                let recording = wb.navigation.macros.is_recording();
+                let nvim = wb.neovim_running() && wb.app.nvim.view.is_some();
+                // What must still be told further on, at least by its icon.
+                let mut later = 0.0;
+                for (shown, width) in [
+                    (wb.app.restricted, 30.0),
+                    (nvim, 70.0),
+                    (recording, 30.0),
+                    (wb.message.is_some(), 80.0),
+                ] {
+                    later += if shown { width } else { 0.0 };
+                }
+                let room = |ui: &Ui, later: f32| ui.available_width() - right - 24.0 - later;
                 let height = ui.available_height();
-                ui.allocate_ui(egui::vec2((room(ui) * 0.45).max(24.0), height), |ui| {
-                    ui.add(
-                        egui::Label::new(small(
-                            format!(
-                                "{}  {}",
-                                icons::FOLDER,
-                                folder.as_deref().unwrap_or(vyron_core::NAME)
-                            ),
-                            mix(colors.text_muted, colors.text, 0.35),
-                        ))
-                        .truncate(),
-                    )
-                });
-                if wb.app.restricted {
-                    let r = ui
-                        .add(
-                            Button::new(small(
-                                format!("{}  {}", icons::SHIELD, t.trust_status),
-                                colors.warning,
+                ui.allocate_ui(
+                    egui::vec2((room(ui, later) * 0.45).max(24.0), height),
+                    |ui| {
+                        ui.add(
+                            egui::Label::new(small(
+                                format!(
+                                    "{}  {}",
+                                    icons::FOLDER,
+                                    folder.as_deref().unwrap_or(vyron_core::NAME)
+                                ),
+                                mix(colors.text_muted, colors.text, 0.35),
                             ))
-                            .frame(false),
+                            .truncate(),
                         )
+                    },
+                );
+                if wb.app.restricted {
+                    later -= 30.0;
+                    let text = format!("{}  {}", icons::SHIELD, t.trust_status);
+                    let free = room(ui, later);
+                    let r = fitted(ui, free, icons::SHIELD, &text, colors.warning)
                         .on_hover_text(wb.trust_reason());
                     if r.clicked() {
                         wb.queue.push(CommandId::ShowExplorer);
@@ -106,11 +167,9 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                     let mode = view.nvim.screen().current_mode().name;
                     let shown = mode.split('_').next().unwrap_or_default().to_uppercase();
                     let version = view.nvim.version().unwrap_or("…");
-                    let r = ui
-                        .add(
-                            Button::new(small(format!("NVIM {version}  {shown}"), colors.success))
-                                .frame(false),
-                        )
+                    later -= 70.0;
+                    let text = format!("NVIM {version}  {shown}");
+                    let r = fitted(ui, room(ui, later), &shown, &text, colors.success)
                         .on_hover_text(t.command(CommandId::ToggleNeovim));
                     if r.clicked() {
                         wb.queue.push(CommandId::ToggleNeovim);
@@ -119,7 +178,9 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                 match wb.git.state.branch_label() {
                     // The name of an online project says its branch: what
                     // is not published yet is worth more.
-                    _ if wb.is_online() => crate::view::online::status(wb, ui, t, colors, room(ui)),
+                    _ if wb.is_online() => {
+                        crate::view::online::status(wb, ui, t, colors, room(ui, later))
+                    }
                     Some(branch) => {
                         let changes = wb.git.state.status.as_ref().map_or(0, |s| s.files.len());
                         let text = if changes > 0 {
@@ -127,9 +188,9 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                         } else {
                             format!("{}  {branch}", icons::BRANCH)
                         };
-                        if room(ui) > 40.0 {
+                        if room(ui, later) > 40.0 {
                             let r = ui
-                                .allocate_ui(egui::vec2(room(ui) * 0.6, height), |ui| {
+                                .allocate_ui(egui::vec2(room(ui, later) * 0.6, height), |ui| {
                                     ui.add(
                                         Button::new(small(text, colors.text_muted))
                                             .frame(false)
@@ -143,8 +204,26 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                             }
                         }
                     }
-                    None if room(ui) > 40.0 => {
-                        ui.allocate_ui(egui::vec2(room(ui) * 0.6, height), |ui| {
+                    // There is one, where Git does not run yet: the banner
+                    // of the explorer is where to trust it.
+                    None if wb.git.state.held.is_some() => {
+                        let free = room(ui, later);
+                        if free > 16.0 {
+                            let text = format!("{}  {}", icons::BRANCH, t.git_waits);
+                            let r = fitted(ui, free, icons::BRANCH, &text, colors.text_muted)
+                                .on_hover_text(wb.git_no_repo(t.git_not_repo_help));
+                            if r.clicked() {
+                                wb.queue.push(if wb.app.restricted {
+                                    CommandId::ShowExplorer
+                                } else {
+                                    // It says which folder to open.
+                                    CommandId::ShowGit
+                                });
+                            }
+                        }
+                    }
+                    None if room(ui, later) > 40.0 => {
+                        ui.allocate_ui(egui::vec2(room(ui, later) * 0.6, height), |ui| {
                             ui.add(
                                 egui::Label::new(small(
                                     format!("{}  {}", icons::BRANCH, t.no_branch),
@@ -167,7 +246,7 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                 } else {
                     colors.text_muted
                 };
-                if room(ui) > 70.0 {
+                if room(ui, later) > 70.0 {
                     let r = ui
                         .add(
                             Button::new(small(
@@ -188,28 +267,30 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                     }
                 }
                 // A newer version first: it is what matters most here.
-                if room(ui) > 120.0 {
+                if room(ui, later) > 120.0 {
                     crate::updates::status_item(wb, ui, t, colors);
                 }
-                crate::lsp::status_item(wb, ui, t, colors);
-                crate::live::status_item(wb, ui, t, colors);
+                if room(ui, later) > 16.0 {
+                    crate::lsp::status_item(wb, ui, t, colors, room(ui, later));
+                }
+                if room(ui, later) > 16.0 {
+                    crate::live::status_item(wb, ui, t, colors, room(ui, later));
+                }
                 if wb.config.settings.layout.frame_times
                     && let Some(s) = wb.app.frames.last
                 {
                     let ms = |v: f32| crate::ai::decimal(f64::from(v), 1, t);
-                    ui.label(small(
-                        fill(t.frame_times, &[&s.frames, &ms(s.p50), &ms(s.p95)]),
-                        colors.text_muted,
-                    ))
-                    .on_hover_text(t.frame_times_help);
+                    let text = fill(t.frame_times, &[&s.frames, &ms(s.p50), &ms(s.p95)]);
+                    if text_width(ui, &text) <= room(ui, later) {
+                        ui.label(small(text, colors.text_muted))
+                            .on_hover_text(t.frame_times_help);
+                    }
                 }
-                if wb.navigation.macros.is_recording() {
-                    let r = ui
-                        .add(
-                            Button::new(small(format!("●  {}", t.macro_status), colors.error))
-                                .frame(false),
-                        )
-                        .on_hover_text(fill(
+                if recording {
+                    later -= 30.0;
+                    let text = format!("●  {}", t.macro_status);
+                    let r =
+                        fitted(ui, room(ui, later), "●", &text, colors.error).on_hover_text(fill(
                             t.macro_recording,
                             &[&wb
                                 .config
@@ -237,7 +318,7 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                             None => first.to_owned(),
                         };
                         let r = ui
-                            .allocate_ui(egui::vec2(room(ui).max(40.0), height), |ui| {
+                            .allocate_ui(egui::vec2(room(ui, 0.0).max(24.0), height), |ui| {
                                 ui.add(egui::Label::new(small(text, color)).truncate())
                             })
                             .inner;
@@ -247,11 +328,11 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                     }
                     None => {
                         // Left out when the right of the bar needs the room.
-                        if room(ui) > 60.0 {
+                        if room(ui, later) > 60.0 {
                             ui.label(small(t.ready.to_owned(), colors.text_muted));
                         }
                         if let Some(keys) = wb.config.keymap.label(CommandId::ShowGuide)
-                            && room(ui) > 90.0
+                            && room(ui, later) > 90.0
                         {
                             let hint = fill(t.guide_help_hint, &[&keys]);
                             let r = ui
@@ -270,7 +351,7 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                     }
                 }
                 let right = ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    status_right(wb, ui, t, colors, &mut asked);
+                    status_right(wb, ui, t, colors, whole, &mut asked);
                 });
                 let width = right.response.rect.width();
                 ui.data_mut(|d| d.insert_temp(status_right_id(), width));
@@ -299,15 +380,88 @@ fn status_right(
     ui: &mut Ui,
     t: &'static Strings,
     colors: &Palette,
+    bar: f32,
     asked: &mut Asked,
 ) {
     let words = wb.word_stats();
     ui.spacing_mut().item_spacing.x = 16.0;
     let small = |s: String| RichText::new(s).size(11.5).color(colors.text_muted);
-    // The time of work, and the rest for the eyes.
     let comfort = &wb.config.settings.comfort;
     let minutes = wb.layout.comfort.minutes(wb.now);
     let every = comfort.break_every;
+    let spent = format!("{minutes} {}", t.minutes);
+    // Who answers in the assistant: the agent chosen, which asks nothing of
+    // the provider, or the provider.
+    let agent = wb.external_panel();
+    let answers = agent.as_deref().map_or_else(
+        || {
+            let entry = vyron_ai::find(&wb.config.settings.ai.provider);
+            crate::ai::provider_name(entry, t).to_owned()
+        },
+        shortened,
+    );
+    let answers = format!("{}  {answers}", icons::SPARKLE);
+    let current = wb.config.settings.locale();
+    let locale = match current {
+        Locale::Fr => "FR",
+        Locale::En => "EN",
+        Locale::Es => "ES",
+    };
+    let locale = format!("{}  {locale}", icons::GLOBE);
+    let eyes = wb.layout.comfort.eye_until.map(|until| {
+        let left = (until - wb.now).max(0.0).ceil() as u32;
+        format!("{}  {} · {left}", icons::EYE, t.eye_rest)
+    });
+    let doc = wb.active_document().map(|doc| Shown::of(doc, words, t));
+
+    // What there is no room for gives way: it is measured before anything is
+    // drawn, for the two sides not to be over each other.
+    let gap = 16.0;
+    let padding = 2.0 * ui.spacing().button_padding.x;
+    let mut spare = vec![
+        (Spare::Minutes, text_width(ui, &spent) + 6.0),
+        (Spare::Assistant, text_width(ui, &answers) + padding + gap),
+        (Spare::Locale, text_width(ui, &locale) + padding + gap),
+    ];
+    let mut width = 14.0 + eyes.as_ref().map_or(0.0, |s| text_width(ui, s) + gap);
+    if let Some(doc) = &doc {
+        for (part, text) in [
+            (Spare::Language, &doc.language),
+            (Spare::Ending, &doc.ending),
+            (Spare::Encoding, &doc.encoding),
+            (Spare::Indent, &doc.indent),
+        ] {
+            spare.push((part, text_width(ui, text) + gap));
+        }
+        if let Some((text, _)) = &doc.words {
+            spare.push((Spare::Words, text_width(ui, text) + gap));
+        }
+        for text in doc.always() {
+            width += text_width(ui, text) + gap;
+        }
+    }
+    width += spare.iter().map(|(_, w)| w).sum::<f32>();
+    let most = bar - kept_for_left(bar);
+    for part in [
+        Spare::Words,
+        Spare::Indent,
+        Spare::Ending,
+        Spare::Encoding,
+        Spare::Minutes,
+        Spare::Language,
+        Spare::Assistant,
+        Spare::Locale,
+    ] {
+        if width <= most {
+            break;
+        }
+        if let Some(i) = spare.iter().position(|(p, _)| *p == part) {
+            width -= spare.swap_remove(i).1;
+        }
+    }
+    let fits = |part: Spare| spare.iter().any(|(p, _)| *p == part);
+
+    // The time of work, and the rest for the eyes.
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
         let hint = format!(
@@ -315,9 +469,10 @@ fn status_right(
             fill(t.session_time, &[&minutes]),
             t.command(CommandId::TakeBreak)
         );
-        let text = ui
-            .add(egui::Label::new(small(format!("{minutes} {}", t.minutes))).sense(Sense::click()))
-            .on_hover_text(&hint);
+        let text = fits(Spare::Minutes).then(|| {
+            ui.add(egui::Label::new(small(spent)).sense(Sense::click()))
+                .on_hover_text(&hint)
+        });
         let done = if every > 0 {
             minutes as f32 / every as f32
         } else {
@@ -327,70 +482,54 @@ fn status_right(
         ring.widget_info(|| {
             WidgetInfo::labeled(Role::Button, true, t.command(CommandId::TakeBreak))
         });
-        if text.clicked() || ring.clicked() {
+        if text.is_some_and(|r| r.clicked()) || ring.clicked() {
             wb.queue.push(CommandId::TakeBreak);
         }
     });
-    // The model that helps, and the language: one click to
-    // change either.
-    let entry = vyron_ai::find(&wb.config.settings.ai.provider);
-    let r = ui
-        .add(
-            Button::new(small(format!(
-                "{}  {}",
-                icons::SPARKLE,
-                crate::ai::provider_name(entry, t)
-            )))
-            .frame(false),
-        )
-        .on_hover_text(t.wl_ai_hint);
-    if r.clicked() {
-        asked.open_ai_settings = true;
+    // Who answers, and the language: one click to change either.
+    if fits(Spare::Assistant) {
+        let hint = match &agent {
+            Some(name) => format!("{name}\n{}", t.wl_agent_hint),
+            None => t.wl_ai_hint.to_owned(),
+        };
+        let r = ui
+            .add(Button::new(small(answers)).frame(false))
+            .on_hover_text(hint);
+        if r.clicked() {
+            asked.open_ai_settings = true;
+        }
     }
-    let current = wb.config.settings.locale();
-    ui.menu_button(
-        small(format!(
-            "{}  {}",
-            icons::GLOBE,
-            match current {
-                Locale::Fr => "FR",
-                Locale::En => "EN",
-                Locale::Es => "ES",
-            }
-        )),
-        |ui| {
+    if fits(Spare::Locale) {
+        ui.menu_button(small(locale), |ui| {
             for l in Locale::ALL {
                 if ui.selectable_label(l == current, l.native_name()).clicked() {
                     asked.chosen_locale = Some(l);
                     ui.close();
                 }
             }
-        },
-    )
-    .response
-    .on_hover_text(t.interface_language);
-    if let Some(until) = wb.layout.comfort.eye_until {
-        let left = (until - wb.now).max(0.0).ceil() as u32;
-        ui.label(
-            RichText::new(format!("{}  {} · {left}", icons::EYE, t.eye_rest))
-                .size(11.5)
-                .color(colors.accent),
-        );
+        })
+        .response
+        .on_hover_text(t.interface_language);
     }
+    if let Some(eyes) = eyes {
+        ui.label(RichText::new(eyes).size(11.5).color(colors.accent));
+    }
+    let Some(shown) = doc else { return };
     let Some(doc) = wb.active_document() else {
         return;
     };
-    let language = RichText::new(format!("● {}", doc.language.name()))
-        .size(11.5)
-        .color(language_color(doc.language, colors));
-    let r = ui.label(language);
-    let name = doc.language.name();
-    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
-    if doc.buffer.is_read_only() {
-        let text = format!("{}  {}", icons::LOCK, t.read_only_badge);
+    if fits(Spare::Language) {
+        let language = RichText::new(shown.language)
+            .size(11.5)
+            .color(language_color(doc.language, colors));
+        let r = ui.label(language);
+        let name = doc.language.name();
+        r.widget_info(|| WidgetInfo::labeled(Role::Label, true, name));
+    }
+    if let Some(text) = &shown.read_only {
         let r = ui
             .add(
-                egui::Label::new(RichText::new(&text).size(11.5).color(colors.warning))
+                egui::Label::new(RichText::new(text).size(11.5).color(colors.warning))
                     .sense(Sense::click()),
             )
             .on_hover_text(t.read_only_tip)
@@ -398,73 +537,130 @@ fn status_right(
         r.widget_info(|| WidgetInfo::labeled(Role::Button, true, t.read_only_badge));
         asked.toggle_read_only = r.clicked();
     }
-    let eol = doc.line_ending.to_string();
-    let r = ui
-        .add(egui::Label::new(small(eol.clone())).sense(Sense::click()))
-        .on_hover_text(t.eol_tip)
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &eol));
-    if r.clicked() {
-        asked.open_mode = Some(crate::palette::Mode::LineEnding);
+    if fits(Spare::Ending) {
+        let r = ui
+            .add(egui::Label::new(small(shown.ending.clone())).sense(Sense::click()))
+            .on_hover_text(t.eol_tip)
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &shown.ending));
+        if r.clicked() {
+            asked.open_mode = Some(crate::palette::Mode::LineEnding);
+        }
     }
-    let encoding = doc.encoding.to_string();
-    let r = ui
-        .add(egui::Label::new(small(encoding.clone())).sense(Sense::click()))
-        .on_hover_text(t.enc_tip)
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &encoding));
-    if r.clicked() {
-        asked.open_mode = Some(crate::palette::Mode::EncodingAction);
+    if fits(Spare::Encoding) {
+        let r = ui
+            .add(egui::Label::new(small(shown.encoding.clone())).sense(Sense::click()))
+            .on_hover_text(t.enc_tip)
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &shown.encoding));
+        if r.clicked() {
+            asked.open_mode = Some(crate::palette::Mode::EncodingAction);
+        }
     }
-    let indent = doc.buffer.indent;
-    let indent = if indent.insert_spaces {
-        fill(t.spaces, &[&indent.tab_size])
-    } else {
-        fill(t.tab_size_status, &[&indent.tab_size])
-    };
-    let r = ui
-        .add(egui::Label::new(small(indent)).sense(Sense::click()))
-        .on_hover_text(if doc.indent_from_editorconfig {
-            t.indent_editorconfig
-        } else {
-            t.tab_size
-        })
-        .on_hover_cursor(egui::CursorIcon::PointingHand);
-    if r.clicked() {
-        asked.open_editor_settings = true;
+    if fits(Spare::Indent) {
+        let r = ui
+            .add(egui::Label::new(small(shown.indent)).sense(Sense::click()))
+            .on_hover_text(if doc.indent_from_editorconfig {
+                t.indent_editorconfig
+            } else {
+                t.tab_size
+            })
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if r.clicked() {
+            asked.open_editor_settings = true;
+        }
     }
-    if let Some((whole, picked)) = words {
-        let text = match picked {
-            Some(p) => fill(t.wc_some_words, &[&p.words, &whole.words]),
-            None if whole.words == 1 => t.wc_one_word.to_owned(),
-            None => fill(t.wc_words, &[&whole.words]),
-        };
-        let s = picked.unwrap_or(whole);
-        let tip = fill(
-            t.wc_tip,
-            &[
-                &s.words,
-                &s.chars,
-                &s.chars_no_spaces,
-                &s.lines,
-                &s.paragraphs,
-                &s.reading_minutes(),
-            ],
-        );
+    if let Some((text, tip)) = shown.words.filter(|_| fits(Spare::Words)) {
         let r = ui.label(small(text.clone())).on_hover_text(tip);
         r.widget_info(|| WidgetInfo::labeled(Role::Label, true, &text));
     }
-    let selected = doc.buffer.selection().range().len();
-    if selected > 0 {
-        ui.label(small(fill(t.selected, &[&selected])));
+    if let Some(selected) = shown.selected {
+        ui.label(small(selected));
     }
-    let carets = doc.buffer.caret_count();
-    if carets > 1 {
-        ui.label(small(fill(t.carets, &[&carets])))
-            .on_hover_text(t.carets_mouse_help);
+    if let Some(carets) = shown.carets {
+        ui.label(small(carets)).on_hover_text(t.carets_mouse_help);
     }
-    let (line, col) = doc.buffer.caret_position();
-    ui.label(small(fill(t.line_col, &[&(line + 1), &(col + 1)])));
+    ui.label(small(shown.place));
+}
+
+/// The start of a name the person chose, for the bar: whole in the hint.
+fn shortened(name: &str) -> String {
+    const MOST: usize = 24;
+    match name.chars().count() {
+        n if n > MOST => name.chars().take(MOST - 1).collect::<String>() + "…",
+        _ => name.to_owned(),
+    }
+}
+
+/// What the bar says of the open file.
+struct Shown {
+    language: String,
+    read_only: Option<String>,
+    ending: String,
+    encoding: String,
+    indent: String,
+    /// The count of words, and all it counts.
+    words: Option<(String, String)>,
+    selected: Option<String>,
+    carets: Option<String>,
+    place: String,
+}
+
+impl Shown {
+    fn of(
+        doc: &crate::document::Document,
+        words: Option<(Stats, Option<Stats>)>,
+        t: &Strings,
+    ) -> Self {
+        let indent = doc.buffer.indent;
+        let words = words.map(|(whole, picked)| {
+            let text = match &picked {
+                Some(p) => fill(t.wc_some_words, &[&p.words, &whole.words]),
+                None if whole.words == 1 => t.wc_one_word.to_owned(),
+                None => fill(t.wc_words, &[&whole.words]),
+            };
+            let s = picked.unwrap_or(whole);
+            let tip = fill(
+                t.wc_tip,
+                &[
+                    &s.words,
+                    &s.chars,
+                    &s.chars_no_spaces,
+                    &s.lines,
+                    &s.paragraphs,
+                    &s.reading_minutes(),
+                ],
+            );
+            (text, tip)
+        });
+        let selected = doc.buffer.selection().range().len();
+        let carets = doc.buffer.caret_count();
+        let (line, col) = doc.buffer.caret_position();
+        Self {
+            language: format!("● {}", doc.language.name()),
+            read_only: doc
+                .buffer
+                .is_read_only()
+                .then(|| format!("{}  {}", icons::LOCK, t.read_only_badge)),
+            ending: doc.line_ending.to_string(),
+            encoding: doc.encoding.to_string(),
+            indent: if indent.insert_spaces {
+                fill(t.spaces, &[&indent.tab_size])
+            } else {
+                fill(t.tab_size_status, &[&indent.tab_size])
+            },
+            words,
+            selected: (selected > 0).then(|| fill(t.selected, &[&selected])),
+            carets: (carets > 1).then(|| fill(t.carets, &[&carets])),
+            place: fill(t.line_col, &[&(line + 1), &(col + 1)]),
+        }
+    }
+
+    /// What is shown in a window of any width.
+    fn always(&self) -> impl Iterator<Item = &String> {
+        let some = [&self.read_only, &self.selected, &self.carets];
+        some.into_iter().flatten().chain([&self.place])
+    }
 }
 
 /// The icon and the colour of a message.

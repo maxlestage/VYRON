@@ -594,8 +594,15 @@ impl Workbench {
     }
 }
 
-/// The state of the server of the active document, in the status bar.
-pub(crate) fn status_item(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
+/// The state of the server of the active document, in the status bar, in
+/// `room` at most.
+pub(crate) fn status_item(
+    wb: &mut Workbench,
+    ui: &mut Ui,
+    t: &Strings,
+    colors: &Palette,
+    room: f32,
+) {
     let Some(doc) = wb.active_document() else {
         return;
     };
@@ -673,12 +680,7 @@ pub(crate) fn status_item(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: 
     if text.chars().count() > 60 {
         text = text.chars().take(59).collect::<String>() + "…";
     }
-    // It stops before the right of the bar (as wide as at the last frame),
-    // with an ellipsis; the icon alone when there is no more room.
-    let right = ui
-        .data(|d| d.get_temp::<f32>(crate::view::status_right_id()))
-        .unwrap_or(420.0);
-    let room = ui.available_width() - right - 24.0;
+    // It stops with an ellipsis; the icon alone when there is no more room.
     if room < 60.0 {
         text = text.split("  ").next().unwrap_or_default().to_owned();
     }

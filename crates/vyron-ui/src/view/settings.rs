@@ -169,6 +169,13 @@ impl Preferences {
     }
 }
 
+/// Under this width, the control of a setting goes under its words: beside
+/// them it would cover them.
+const BESIDE: f32 = 480.0;
+
+/// The room for the value beside a slider, with what is between them.
+const VALUE: f32 = 86.0;
+
 /// Lays out the rows of the settings, and filters them by the search.
 pub(super) struct Rows<'a> {
     pub(super) search: String,
@@ -211,24 +218,38 @@ impl Rows<'_> {
             .inner_margin(Margin::symmetric(14, 10))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                let control_width = (ui.available_width() * 0.42).clamp(150.0, 300.0);
+                let width = ui.available_width();
+                let words = |ui: &mut Ui| {
+                    ui.label(RichText::new(title).font(strong(13.5)).color(colors.text));
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(description)
+                                .size(12.0)
+                                .color(colors.text_muted),
+                        )
+                        .wrap(),
+                    );
+                    ui.label(RichText::new(key).monospace().size(11.0).color(mix(
+                        colors.text_muted,
+                        colors.accent,
+                        0.35,
+                    )));
+                };
+                if width < BESIDE {
+                    words(ui);
+                    ui.add_space(4.0);
+                    // Wider, it would push the window out of its size.
+                    let slider = &mut ui.spacing_mut().slider_width;
+                    *slider = slider.min(width - VALUE);
+                    control(ui);
+                    return;
+                }
+                // At least what a slider takes with its value.
+                let control_width = (width * 0.42).clamp(240.0, 300.0);
                 ui.horizontal_top(|ui| {
                     ui.vertical(|ui| {
-                        ui.set_width((ui.available_width() - control_width - 12.0).max(120.0));
-                        ui.label(RichText::new(title).font(strong(13.5)).color(colors.text));
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(description)
-                                    .size(12.0)
-                                    .color(colors.text_muted),
-                            )
-                            .wrap(),
-                        );
-                        ui.label(RichText::new(key).monospace().size(11.0).color(mix(
-                            colors.text_muted,
-                            colors.accent,
-                            0.35,
-                        )));
+                        ui.set_width(ui.available_width() - control_width - 12.0);
+                        words(ui);
                     });
                     ui.with_layout(Layout::top_down(Align::Max), |ui| {
                         ui.set_width(control_width);
@@ -308,6 +329,7 @@ pub(super) fn preferences(
         (screen.height() - 150.0).clamp(260.0, 640.0),
     );
     let window = Id::unique("vyron-preferences");
+    let escape = modal::escape_after_typing(ctx, window);
     modal::veil(ctx, window);
     egui::Window::new(t.settings_title)
         .id(window)
@@ -405,6 +427,7 @@ pub(super) fn preferences(
                                                 mix(colors.text, colors.text_muted, 0.4)
                                             },
                                         );
+                                        chrome::focus_ring(ui, &r, 8.0, colors);
                                         if r.clicked() {
                                             prefs.category = category;
                                             prefs.search.clear();
@@ -485,6 +508,8 @@ pub(super) fn preferences(
                 });
             });
         });
+    modal::note_typing(ctx, window);
+    modal::ring_on_cross(ctx, window, colors);
     wb.key_entry_after(&prefs.draft.ai);
     if prefs.draft != prefs.base {
         let draft = prefs.draft.clone();
@@ -494,7 +519,7 @@ pub(super) fn preferences(
     }
     // After the rest: what it changes of the settings is read again before
     // the next drawing.
-    open &= !wb.agents_after();
+    open &= !wb.agents_after() && !escape;
     if open_file {
         // The file opens in the editor, behind: the settings make room.
         open = false;

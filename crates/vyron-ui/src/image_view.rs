@@ -32,7 +32,6 @@ pub fn is_image(path: &Path) -> bool {
 }
 
 pub use vyron_markdown::picture::{Decoded, decode};
-pub use vyron_panel::size;
 
 /// The pictures of a folder, by name.
 pub fn neighbors(path: &Path) -> Vec<PathBuf> {
@@ -153,8 +152,9 @@ impl Workbench {
     pub fn image_open(&mut self, path: PathBuf) {
         let largest = self.files.image_largest;
         let read = path.clone();
+        let t = self.strings();
         let loading = Task::spawn("vyron-image", &self.repaint, move |_| {
-            decode(&read, largest)
+            decode(&read, largest, t)
         });
         let backdrop = self.files.image.backdrop;
         let neighbors = self.files.image.neighbors.take();
@@ -279,7 +279,7 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
                             .color(colors.text),
                     );
                     ui.label(
-                        RichText::new(format!("{}  ·  {}", d.format, size(d.bytes)))
+                        RichText::new(format!("{}  ·  {}", d.format, t.size(d.bytes)))
                             .color(colors.text_muted),
                     );
                     ui.label(
@@ -559,8 +559,6 @@ mod tests {
     fn colors_are_written_in_hex() {
         assert_eq!(hex([255, 0, 16, 255]), "#FF0010");
         assert_eq!(hex([255, 0, 16, 128]), "#FF001080");
-        assert_eq!(size(512), "512 B");
-        assert_eq!(size(2048), "2.0 KB");
     }
 
     #[test]
@@ -585,13 +583,13 @@ mod tests {
         picture.save(&path).unwrap();
         std::fs::write(dir.join("a.png"), std::fs::read(&path).unwrap()).unwrap();
         std::fs::write(dir.join("notes.txt"), "x").unwrap();
-        let d = decode(&path, 4096).unwrap();
+        let d = decode(&path, 4096, &vyron_core::i18n::EN).unwrap();
         assert_eq!((d.width, d.height), (4, 3));
         assert_eq!(d.format, "PNG");
         assert_eq!(d.pixel(2, 1), Some([10, 20, 30, 255]));
         assert_eq!(d.pixel(4, 0), None);
         // Larger than a texture: shown smaller, read whole.
-        let d = decode(&path, 2).unwrap();
+        let d = decode(&path, 2, &vyron_core::i18n::EN).unwrap();
         assert_eq!(d.texture_image().resolution(), [2, 1]);
         assert_eq!(d.pixel(2, 1), Some([10, 20, 30, 255]));
         let names: Vec<String> = neighbors(&path)

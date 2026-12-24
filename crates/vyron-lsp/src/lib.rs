@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use vyron_core::messages::{Frame, frame, read_frame, write_frame};
+use vyron_core::process::{self, Tie};
 
 /// How the error of a request that ran out of time begins.
 pub const TIMED_OUT: &str = "no answer within";
@@ -117,12 +118,12 @@ pub fn starts(program: &Path, root: &Path) -> bool {
     let mut command = Command::new(program);
     command
         .arg("--version")
-        .current_dir(vyron_core::process::plain(root))
+        .current_dir(process::plain(root))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    vyron_core::process::no_window(&mut command);
-    let Ok(mut child) = command.spawn() else {
+    process::no_window(&mut command);
+    let Ok((mut child, _tie)) = process::start(&mut command) else {
         return false;
     };
     let until = Instant::now() + Duration::from_secs(10);
@@ -138,9 +139,12 @@ pub fn starts(program: &Path, root: &Path) -> bool {
     false
 }
 
+/// How long a server has to leave before it is stopped.
+const GRACE: Duration = Duration::from_secs(1);
+
 /// A language server running.
 pub struct Client {
-    child: Option<Child>,
+    child: Option<(Child, Tie)>,
     writer: Sender<Out>,
     /// The messages given and not written yet.
     backlog: Arc<AtomicUsize>,
@@ -180,7 +184,7 @@ impl Client {
         command
             .args(args)
             // Often a script of `cmd`, which leaves the folder it does not take.
-            .current_dir(vyron_core::process::plain(root))
+            .current_dir(process::plain(root))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -190,7 +194,7 @@ impl Client {
             // No console window, and below the normal priority.
             command.creation_flags(0x0800_0000 | 0x0000_4000);
         }
-        let mut child = command.spawn()?;
+        let (mut child, tie) = process::start(&mut command)?;
         #[cfg(unix)]
         lower_priority(&child);
         let (Some(stdin), Some(stdout), Some(stderr)) =
@@ -284,7 +288,7 @@ impl Client {
             })?;
 
         Ok(Client {
-            child: Some(child),
+            child: Some((child, tie)),
             writer,
             backlog,
             incoming,
@@ -423,21 +427,9 @@ impl Drop for Client {
         let id = self.next_id;
         self.send(json!({ "jsonrpc": "2.0", "id": id, "method": "shutdown", "params": null }));
         self.notify("exit", Value::Null);
-        let Some(mut child) = self.child.take() else {
-            return;
-        };
-        let _ = std::thread::Builder::new()
-            .name("vyron-lsp-stop".into())
-            .spawn(move || {
-                for _ in 0..20 {
-                    if matches!(child.try_wait(), Ok(Some(_))) {
-                        return;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                }
-                let _ = child.kill();
-                let _ = child.wait();
-            });
+        if let Some((child, tie)) = self.child.take() {
+            process::let_go(child, tie, GRACE);
+        }
     }
 }
 

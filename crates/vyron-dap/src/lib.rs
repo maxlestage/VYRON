@@ -26,6 +26,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use vyron_core::messages::{frame, read_message};
+use vyron_core::process::{self, Tie};
 
 /// What came from an adapter.
 #[derive(Debug, Clone, PartialEq)]
@@ -121,9 +122,13 @@ pub fn classify(v: &Value) -> Option<Incoming> {
     }
 }
 
+/// How long an adapter has to leave, with the program it runs, before both
+/// are stopped.
+const GRACE: Duration = Duration::from_secs(2);
+
 /// An adapter running.
 pub struct Session {
-    child: Option<Child>,
+    child: Option<(Child, Tie)>,
     writer: Sender<Vec<u8>>,
     incoming: Receiver<Incoming>,
     next_seq: i64,
@@ -145,12 +150,12 @@ impl Session {
         let mut command = Command::new(program);
         command
             .args(args)
-            .current_dir(vyron_core::process::plain(cwd))
+            .current_dir(process::plain(cwd))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        vyron_core::process::no_window(&mut command);
-        let mut child = command.spawn()?;
+        process::no_window(&mut command);
+        let (mut child, tie) = process::start(&mut command)?;
         let (Some(stdin), Some(stdout), Some(stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
@@ -210,7 +215,7 @@ impl Session {
             })?;
 
         Ok(Session {
-            child: Some(child),
+            child: Some((child, tie)),
             writer,
             incoming,
             next_seq: 1,
@@ -335,21 +340,9 @@ impl Drop for Session {
             "arguments": { "terminateDebuggee": true },
         });
         let _ = self.writer.send(frame(&message));
-        let Some(mut child) = self.child.take() else {
-            return;
-        };
-        let _ = std::thread::Builder::new()
-            .name("vyron-dap-stop".into())
-            .spawn(move || {
-                for _ in 0..40 {
-                    if matches!(child.try_wait(), Ok(Some(_))) {
-                        return;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                }
-                let _ = child.kill();
-                let _ = child.wait();
-            });
+        if let Some((child, tie)) = self.child.take() {
+            process::let_go(child, tie, GRACE);
+        }
     }
 }
 

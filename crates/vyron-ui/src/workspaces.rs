@@ -39,8 +39,11 @@ impl Workbench {
         let Some(repo) = state.repo.clone() else {
             let held = root
                 .as_deref()
-                .and_then(vyron_git::trust::held_repository)
-                .map(|r| fill(t.git_repo_held, &[&crate::trust::readable(&r)]));
+                .and_then(vyron_git::trust::waiting_repository)
+                .map(|r| match self.app.restricted {
+                    true => t.git_waits_help.to_owned(),
+                    false => fill(t.git_repo_held, &[&crate::trust::readable(&r)]),
+                });
             state.list.clear();
             state.error = Some(match held {
                 Some(held) => held,

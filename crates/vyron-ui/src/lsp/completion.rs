@@ -254,6 +254,7 @@ impl Workbench {
             b.0.cmp(&a.0)
                 .then_with(|| vyron_editor::buffer::natural_order(&a.1, &b.1))
         });
+        let strings = self.strings();
         let items = found
             .into_iter()
             .enumerate()
@@ -262,7 +263,7 @@ impl Workbench {
                 proto::Completion {
                     label: text.clone(),
                     kind: if is_dir { 19 } else { 17 },
-                    detail: (!is_dir).then(|| crate::image_view::size(len)),
+                    detail: (!is_dir).then(|| strings.size(len)),
                     documentation: None,
                     insert: text,
                     snippet: false,

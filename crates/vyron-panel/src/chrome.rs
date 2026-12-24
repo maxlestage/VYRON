@@ -7,6 +7,16 @@ use egui::{
     WidgetInfo, pos2, vec2,
 };
 
+/// The ring around what the keyboard is on, for what is painted here: the
+/// buttons of egui have theirs.
+pub fn focus_ring(ui: &Ui, r: &Response, radius: f32, colors: &Palette) {
+    if r.has_focus() {
+        let ring = Stroke::new(1.5, colors.accent);
+        let painter = ui.painter();
+        painter.rect_stroke(r.rect, radius, ring, StrokeKind::Inside);
+    }
+}
+
 /// A square button with an icon, without a frame until it is hovered.
 pub fn icon_button(
     ui: &mut Ui,
@@ -39,6 +49,7 @@ pub fn icon_button(
             FontId::proportional((size * 0.55).round()),
             color,
         );
+        focus_ring(ui, &r, 6.0, colors);
     }
     r.on_hover_text(label)
 }
@@ -119,6 +130,11 @@ pub fn switch(ui: &mut Ui, on: &mut bool, colors: &Palette) -> Response {
         }
         let x = egui::lerp((rect.left() + 10.0)..=(rect.right() - 10.0), t);
         painter.circle_filled(pos2(x, rect.center().y), 7.0, Color32::WHITE);
+        if r.has_focus() {
+            // Outside: on, the switch has the colour of the ring.
+            let ring = Stroke::new(1.5, colors.accent);
+            painter.rect_stroke(rect.expand(1.0), 11.0, ring, StrokeKind::Outside);
+        }
     }
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
@@ -133,6 +149,35 @@ pub fn primary(ui: &mut Ui, enabled: bool, text: String, colors: &Palette) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_button_the_keyboard_is_on_has_a_ring() {
+        let theme = vyron_settings::ThemeSet::built_in();
+        let colors = Palette::of(&theme.all()[0]);
+        let ctx = egui::Context::default();
+        let mut on = false;
+        let mut rings = |focus: Option<usize>| {
+            let mut drawn = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let close = icon_button(ui, "x", "Close", 24.0, false, &colors);
+                let switch = switch(ui, &mut on, &colors);
+                if let Some(i) = focus {
+                    [&close, &switch][i].request_focus();
+                }
+            });
+            // Nothing paints them here.
+            drawn.textures_delta.clear();
+            let ring = |s: &&egui::epaint::ClippedShape| match &s.shape {
+                egui::Shape::Rect(r) => r.stroke.color == colors.accent && r.stroke.width > 0.0,
+                _ => false,
+            };
+            drawn.shapes.iter().filter(ring).count()
+        };
+        assert_eq!(rings(None), 0);
+        for i in 0..2 {
+            rings(Some(i));
+            assert_eq!(rings(None), 1, "{i}");
+        }
+    }
 
     #[test]
     fn shortcut_caps() {

@@ -14,6 +14,7 @@ pub(super) fn about(
     let mut open = true;
     let mut copy = false;
     let window = Id::unique("vyron-about");
+    let escape = modal::escape(ctx, window);
     modal::veil(ctx, window);
     egui::Window::new(t.command(CommandId::About))
         .id(window)
@@ -55,7 +56,8 @@ pub(super) fn about(
                     .clicked();
             });
         });
-    wb.app.about = open;
+    modal::ring_on_cross(ctx, window, colors);
+    wb.app.about = open && !escape;
     if copy {
         ctx.copy_text(vyron_core::origin::identity());
         wb.say(Level::Info, t.about_copied.to_owned());

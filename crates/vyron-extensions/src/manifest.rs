@@ -263,7 +263,8 @@ impl Manifest {
     }
 }
 
-/// Whether an id may name an extension, and its folder.
+/// Whether an id may name an extension, and its folder, on every system:
+/// Windows keeps some names for itself, with an ending too (`nul.clock`).
 pub fn valid_id(id: &str) -> bool {
     (3..=64).contains(&id.len())
         && id
@@ -272,6 +273,16 @@ pub fn valid_id(id: &str) -> bool {
         && id.starts_with(|c: char| c.is_ascii_lowercase())
         && !id.contains("..")
         && !id.ends_with('.')
+        && !is_reserved(id)
+}
+
+/// Whether Windows takes this id, in small letters, for a device: what is
+/// before its first point says it.
+fn is_reserved(id: &str) -> bool {
+    let first = id.split('.').next().unwrap_or_default();
+    let numbered = first.strip_prefix("com").or(first.strip_prefix("lpt"));
+    ["con", "prn", "aux", "nul"].contains(&first)
+        || numbered.is_some_and(|n| matches!(n.as_bytes(), [b'1'..=b'9']))
 }
 
 #[cfg(test)]
@@ -388,6 +399,19 @@ titles = { fr = "En snake_case" }
             Manifest::parse(&text),
             Err(ManifestError::Unreadable(_))
         ));
+    }
+
+    /// The folder of an extension has its id for a name, on every system.
+    #[test]
+    fn an_id_is_never_a_name_that_windows_keeps() {
+        for id in ["nul.clock", "con", "aux.a.b", "prn.x", "com1.case", "lpt9"] {
+            assert!(!valid_id(id), "{id}");
+            let named = Manifest::parse(&GOOD.replace("vyron.case", id));
+            assert!(matches!(named, Err(ManifestError::BadId(_))), "{id}");
+        }
+        for id in ["null.clock", "console", "com10.case", "com.nora", "a.nul"] {
+            assert!(valid_id(id), "{id}");
+        }
     }
 
     #[test]

@@ -621,7 +621,7 @@ impl AgentFilesState {
         let mut asked = None;
         ui.separator();
         ui.horizontal(|ui| {
-            let room = fill(t.fk_room, &[&vyron_panel::size(size)]);
+            let room = fill(t.fk_room, &[&t.size(size)]);
             ui.label(RichText::new(room).size(12.0).color(colors.text_muted));
             // A search shows some of them: the button is about all.
             if !self.search.trim().is_empty() {
@@ -715,7 +715,7 @@ fn row(
             };
             chip(ui, done_text(file, t), color, colors);
             if file.kept && file.link.is_none() {
-                let size = RichText::new(vyron_panel::size(file.size)).size(11.5);
+                let size = RichText::new(t.size(file.size)).size(11.5);
                 ui.label(size.color(colors.text_muted));
             }
         });

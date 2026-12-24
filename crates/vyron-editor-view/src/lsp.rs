@@ -957,7 +957,7 @@ pub fn image_in_card(ui: &mut Ui, image: &CardImage, t: &Strings, colors: &Palet
                     read.width,
                     read.height,
                     read.format,
-                    vyron_panel::size(read.bytes)
+                    t.size(read.bytes)
                 ))
                 .size(11.5)
                 .color(colors.text_muted),

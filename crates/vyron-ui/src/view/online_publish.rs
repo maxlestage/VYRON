@@ -306,8 +306,7 @@ fn differences(ui: &mut Ui, w: &Publishing, t: &'static Strings, colors: &Palett
                 crate::spinner::spinner(ui);
                 return;
             };
-            let size =
-                |n: Option<u64>| n.map_or_else(|| t.ol_no_file.to_owned(), vyron_panel::size);
+            let size = |n: Option<u64>| n.map_or_else(|| t.ol_no_file.to_owned(), |n| t.size(n));
             match &*what {
                 Differences::Text { lines, .. } if lines.is_empty() => {
                     explain(ui, t.ol_same_text, colors);

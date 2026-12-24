@@ -17,7 +17,7 @@ use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
 use vyron_panel::tool::Tool;
-use vyron_understand::observatory::{self, Event, Run, Sample, Summary, bytes, change, duration};
+use vyron_understand::observatory::{self, Event, Run, Sample, Summary, change, duration};
 
 /// The lines of output kept.
 const OUTPUT: usize = 400;
@@ -575,22 +575,22 @@ fn tiles(
                 ),
                 (
                     t.po_memory_peak,
-                    bytes(s.peak_memory),
+                    t.size(s.peak_memory),
                     changed(|s| s.peak_memory as f64),
                 ),
                 (
                     t.po_disk,
-                    format!("{} · {}", bytes(s.read), bytes(s.written)),
+                    format!("{} · {}", t.size(s.read), t.size(s.written)),
                     None,
                 ),
             ],
             None => [
                 (t.po_cpu_now, format!("{:.0} %", now.cpu), None),
                 (t.po_cpu_peak, format!("{:.0} %", peak(|s| s.cpu)), None),
-                (t.po_memory_now, bytes(now.memory), None),
+                (t.po_memory_now, t.size(now.memory), None),
                 (
                     t.po_memory_peak,
-                    bytes(samples.iter().map(|s| s.memory).max().unwrap_or(0)),
+                    t.size(samples.iter().map(|s| s.memory).max().unwrap_or(0)),
                     None,
                 ),
                 (t.po_processes, now.processes.to_string(), None),
@@ -634,7 +634,7 @@ fn chart(
     };
     let (title, top_label) = match which {
         Chart::Cpu => (t.po_cpu_chart, format!("{top:.0} %")),
-        Chart::Memory => (t.po_memory_chart, bytes(top as u64)),
+        Chart::Memory => (t.po_memory_chart, t.size(top as u64)),
     };
     ui.horizontal(|ui| {
         ui.label(RichText::new("●").size(10.0).color(color));
@@ -705,7 +705,7 @@ fn chart(
             painter.circle_filled(p, 3.5, color);
             let text = match which {
                 Chart::Cpu => format!("{:.0} %", s.cpu),
-                Chart::Memory => bytes(s.memory),
+                Chart::Memory => t.size(s.memory),
             };
             response.on_hover_text(fill(
                 t.po_at,
@@ -819,7 +819,7 @@ fn heaviest(ui: &mut Ui, summary: Option<&Summary>, end: f32, t: &Strings, color
                                     ],
                                 ));
                                 ui.label(
-                                    RichText::new(bytes(p.peak_memory))
+                                    RichText::new(t.size(p.peak_memory))
                                         .size(11.0)
                                         .color(memory_color(colors)),
                                 );
@@ -1060,7 +1060,7 @@ mod tests {
         // One measure is enough for the figures.
         stage.click("#1 echo hi");
         assert_eq!(nothing(&stage), 0);
-        stage.assert_shows(&["40 %", "3.00 MB", "at most 1 at once"]);
+        stage.assert_shows(&["40 %", "3.0 MB", "at most 1 at once"]);
     }
 
     #[test]
@@ -1113,7 +1113,7 @@ mod tests {
         stage.assert_shows(&[
             "150 %",
             "80 %",
-            "4.00 KB · 2.00 KB",
+            "4.0 KB · 2.0 KB",
             "2 processes started · at most 2 at once",
             "Finished",
         ]);

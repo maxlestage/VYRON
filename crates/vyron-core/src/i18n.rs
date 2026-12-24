@@ -236,10 +236,15 @@ pub struct Strings {
     /// "Tab size: {}".
     pub tab_size_status: &'static str,
     pub no_branch: &'static str,
+    /// In place of [`Strings::no_branch`]: the folder is in a repository,
+    /// where Git does not run before the person trusts it.
+    pub git_waits: &'static str,
+    /// Why Git waits, and how to trust the folder.
+    pub git_waits_help: &'static str,
     pub ready: &'static str,
 
     // Messages.
-    /// "{} is too large to open ({} MB, the limit is {} MB)."
+    /// "{} is too large to open ({}, the limit is {} MB)."
     pub file_too_large: &'static str,
     /// "{} looks like a binary file: VYRON does not open it as text."
     pub file_binary: &'static str,
@@ -1516,6 +1521,8 @@ pub struct Strings {
     pub wl_ai: &'static str,
     /// Hover of the AI chip.
     pub wl_ai_hint: &'static str,
+    /// The same, when an external agent answers.
+    pub wl_agent_hint: &'static str,
     /// A word added to one's own dictionary; {} is the word.
     pub sp_added: &'static str,
     /// The spell checker turned on.
@@ -3404,12 +3411,6 @@ pub struct Strings {
     pub hc_sending: &'static str,
     /// A duration.
     pub hc_ms: &'static str,
-    /// A size in bytes.
-    pub hc_bytes: &'static str,
-    /// A size in kibibytes.
-    pub hc_kib: &'static str,
-    /// A size in mebibytes.
-    pub hc_mib: &'static str,
     /// The request could not be sent.
     pub hc_failed: &'static str,
     /// No request where the caret is.
@@ -5883,6 +5884,8 @@ pub struct Strings {
     pub ai_edit_same: &'static str,
     /// The mark between the units and the decimals of a number.
     pub ai_decimal: &'static str,
+    /// The letter of a byte in a size, as in `KB`: see [`Strings::size`].
+    pub byte_letter: &'static str,
     /// What the price of a model means.
     pub ai_price_hint: &'static str,
     /// What the count under an answer means.
@@ -8009,6 +8012,33 @@ impl Strings {
         let name = self.phase_names[phase.clamp(1, 10) - 1];
         fill(self.coming_in_phase, &[&phase, &name])
     }
+
+    /// A size, for a person: `512 B`, `2.2 KB`, `293 MB`; `2,2 Ko` in
+    /// French. Every size shown is written here.
+    pub fn size(&self, bytes: u64) -> String {
+        self.scaled(bytes as f64, 1024.0)
+    }
+
+    /// The same by thousands, as the sites that give models write their size
+    /// and the makers of graphics cards their memory.
+    pub fn size_by_thousands(&self, bytes: f64) -> String {
+        self.scaled(bytes, 1000.0)
+    }
+
+    fn scaled(&self, bytes: f64, step: f64) -> String {
+        const PREFIXES: [&str; 5] = ["", "K", "M", "G", "T"];
+        // From here on, it is written without a decimal.
+        const WHOLE: f64 = 99.95;
+        let (mut value, mut prefix) = (bytes, 0);
+        // Not `1024 KB`, once rounded, for what is a hair under 1 MB.
+        while value.round() >= step && prefix + 1 < PREFIXES.len() {
+            value /= step;
+            prefix += 1;
+        }
+        let places = usize::from(prefix > 0 && value < WHOLE);
+        let number = format!("{value:.places$}").replace('.', self.ai_decimal);
+        format!("{number} {}{}", PREFIXES[prefix], self.byte_letter)
+    }
 }
 
 // The statics `FR`, `EN` and `ES`, written by `build.rs` from
@@ -8024,6 +8054,35 @@ mod tests {
         assert_eq!(fill("Ln {}, Col {}", &[&3, &14]), "Ln 3, Col 14");
         assert_eq!(fill("{} and {}", &[&"a"]), "a and {}");
         assert_eq!(fill("none", &[&1]), "none");
+    }
+
+    #[test]
+    fn a_size_is_written_as_in_the_language() {
+        assert_eq!(FR.size(2253), "2,2 Ko");
+        assert_eq!(EN.size(2253), "2.2 KB");
+        assert_eq!(ES.size(2253), "2,2 KB");
+        assert_eq!(FR.size(0), "0 o");
+        assert_eq!(EN.size(12), "12 B");
+        assert_eq!(EN.size(512), "512 B");
+        assert_eq!(EN.size(2048), "2.0 KB");
+        assert_eq!(EN.size(5 * 1024 * 1024 + 1), "5.0 MB");
+        assert_eq!(EN.size(3_565_158), "3.4 MB");
+        assert_eq!(EN.size(52_428_800), "50.0 MB");
+        assert_eq!(EN.size(1_288_490_189), "1.2 GB");
+        assert_eq!(EN.size(1023), "1023 B");
+        assert_eq!(EN.size(1024), "1.0 KB");
+        assert_eq!(FR.size(5 * 1024 * 1024 + 1), "5,0 Mo");
+        assert_eq!(FR.size(300 * 1024), "300 Ko");
+        assert_eq!(FR.size(3 << 40), "3,0 To");
+        assert_eq!(EN.size(5000 << 40), "5000 TB");
+        // Rounded, it changes of unit rather than reach the next one.
+        assert_eq!(EN.size(1024 * 1024 - 1), "1.0 MB");
+        assert_eq!(EN.size(102_390), "100 KB");
+        assert_eq!(FR.size_by_thousands(4.5e9), "4,5 Go");
+        assert_eq!(EN.size_by_thousands(4.5e9), "4.5 GB");
+        assert_eq!(EN.size_by_thousands(227_358.0), "227 KB");
+        assert_eq!(EN.size_by_thousands(350e6), "350 MB");
+        assert_eq!(EN.size_by_thousands(999_999.0), "1.0 MB");
     }
 
     #[test]

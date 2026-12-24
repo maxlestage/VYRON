@@ -653,7 +653,7 @@ fn ollama_models_are_downloaded_and_removed_from_the_panel() {
 }
 
 /// Where VYRON keeps its files: the agent copies there what it changes.
-fn with_a_place() -> Options {
+pub(crate) fn with_a_place() -> Options {
     let data = temp("agent-data");
     Options {
         paths: Some(vyron_settings::Paths::under(&data, &data)),

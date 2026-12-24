@@ -62,6 +62,17 @@ pub fn held_repository(dir: &Path) -> Option<PathBuf> {
     (!allowed(root)).then(|| root.to_path_buf())
 }
 
+/// The repository `dir` is in, when git does not run there before the person
+/// trusts it: because of `dir`, or of the repository alone. Git is not asked.
+pub fn waiting_repository(dir: &Path) -> Option<PathBuf> {
+    if allowed(dir) {
+        return held_repository(dir);
+    }
+    let dir = canonical(dir);
+    let root = dir.ancestors().find(|f| f.join(".git").exists());
+    root.map(Path::to_path_buf)
+}
+
 /// The folder to trust before git runs in `dir`; none when it may.
 pub(crate) fn wanting(dir: &Path) -> Option<PathBuf> {
     if allowed(dir) {

@@ -11,6 +11,7 @@ mod rehearsal;
 
 use eframe::egui;
 use std::process::ExitCode;
+use std::time::Duration;
 use vyron_core::log::LogBuffer;
 use vyron_core::origin::{self, Origin};
 use vyron_settings::Paths;
@@ -25,8 +26,26 @@ const COMMIT: Origin = Origin {
     local: !matches!(env!("VYRON_BUILT_GIVEN").as_bytes(), b"true"),
 };
 
+/// How long the programs asked to leave have to do so as VYRON closes: a
+/// debugger with the program it runs, the language servers.
+const LEAVING: Duration = Duration::from_secs(1);
+
 struct App {
     workbench: Workbench,
+    /// Dropped after the workbench, which asks them to leave.
+    _programs: Programs,
+}
+
+/// The programs VYRON started, stopped with the window on macOS: Cmd+Q ends
+/// VYRON there, without a return to `main`.
+struct Programs;
+
+impl Drop for Programs {
+    fn drop(&mut self) {
+        if cfg!(target_os = "macos") {
+            vyron_core::process::finish(LEAVING);
+        }
+    }
 }
 
 impl eframe::App for App {
@@ -113,9 +132,15 @@ fn main() -> ExitCode {
                 // trusted.
                 trust_folders: true,
             });
-            Ok(Box::new(App { workbench }))
+            Ok(Box::new(App {
+                workbench,
+                _programs: Programs,
+            }))
         }),
     );
+    // The window is closed: the threads that stop the programs end with
+    // `main`, and nothing must be left running.
+    vyron_core::process::finish(LEAVING);
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

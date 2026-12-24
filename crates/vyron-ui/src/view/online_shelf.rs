@@ -164,8 +164,8 @@ fn total_text(shelf: &Shelf, t: &'static Strings) -> String {
         0 => String::new(),
         // A part of it would pass for the whole.
         _ if measured < count => t.oh_measuring.to_owned(),
-        1 => fill(t.oh_total_one, &[&human_size(bytes)]),
-        _ => fill(t.oh_total, &[&count, &human_size(bytes)]),
+        1 => fill(t.oh_total_one, &[&t.size(bytes)]),
+        _ => fill(t.oh_total, &[&count, &t.size(bytes)]),
     }
 }
 
@@ -375,7 +375,7 @@ fn project(
 ) -> bool {
     let project = name(row);
     let (state, tint) = state(wb, row, t, colors);
-    let size = row.size.map(|s| human_size(s.total()));
+    let size = row.size.map(|s| t.size(s.total()));
     let size = size.unwrap_or_else(|| t.oh_measuring.to_owned());
     let known = row.known.as_ref().ok();
     let branch = known.map_or("", |k| k.branch.as_str());
@@ -495,7 +495,7 @@ fn details(
                 explain(ui, t.oa_state_help, colors);
             }
             if let Some(size) = row.size {
-                let sizes = [human_size(size.files), human_size(size.git)];
+                let sizes = [t.size(size.files), t.size(size.git)];
                 explain(ui, &fill(t.oh_size, &[&sizes[0], &sizes[1]]), colors);
             }
             if past == Some(false) {
@@ -642,8 +642,8 @@ fn holds(ui: &mut Ui, row: &Row, unsaved: Option<&Trouble>, t: &'static Strings,
     if !found.files.is_empty() {
         said.push(count_text(found.files.len(), t));
     }
-    if found.commits > 0 {
-        said.push(fill(t.ol_commits, &[&found.commits]));
+    if found.made_here() > 0 {
+        said.push(fill(t.ol_commits, &[&found.made_here()]));
     }
     if said.is_empty() {
         said.push(t.oh_state_work.to_owned());

@@ -691,7 +691,9 @@ impl Pictures {
             return texture.clone();
         }
         let largest = ctx.input(|i| i.max_texture_side).max(1024);
-        let texture = crate::picture::decode(&path, largest).ok().map(|d| {
+        // Why it cannot be read is not shown here, in any language.
+        let read = crate::picture::decode(&path, largest, &vyron_core::i18n::EN);
+        let texture = read.ok().map(|d| {
             ctx.load_texture(
                 format!("vyron-preview-{}", path.display()),
                 d.texture_image(),

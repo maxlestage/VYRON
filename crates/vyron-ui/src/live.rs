@@ -224,6 +224,7 @@ pub(crate) fn status_item(
     ui: &mut egui::Ui,
     t: &'static vyron_core::i18n::Strings,
     colors: &crate::look::Palette,
+    room: f32,
 ) {
     let Some(live) = &wb.files.live else {
         return;
@@ -239,12 +240,8 @@ pub(crate) fn status_item(
         crate::icons::GLOBE,
         fill(t.live_status, &[&live.server.port()])
     );
-    let r = ui
-        .add(
-            egui::Button::new(egui::RichText::new(text).size(11.5).color(colors.success))
-                .frame(false),
-        )
-        .on_hover_text(help);
+    let icon = crate::icons::GLOBE;
+    let r = crate::view::fitted(ui, room, icon, &text, colors.success).on_hover_text(help);
     if r.clicked() {
         wb.app.open_url = Some(url);
     }

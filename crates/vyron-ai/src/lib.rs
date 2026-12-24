@@ -124,7 +124,9 @@ pub struct Model {
     pub id: String,
     /// It costs nothing.
     pub free: bool,
-    /// More about it: its size, its context, what it is.
+    /// Its size on the disk, in bytes, for one of this machine.
+    pub size: Option<u64>,
+    /// More about it: its context, what it is.
     pub detail: Option<String>,
     /// What it costs, when it is known.
     pub price: Option<Price>,
@@ -138,6 +140,7 @@ pub fn usual_models(entry: &Entry) -> Vec<Model> {
         .map(|id| Model {
             id: (*id).to_owned(),
             free: entry.free,
+            size: None,
             detail: None,
             price: price(entry.id, id),
         })
@@ -558,16 +561,6 @@ pub fn stream(
     on_event(Event::Done);
 }
 
-/// The size of a model on the disk, for a person.
-fn size(bytes: u64) -> String {
-    let gb = bytes as f64 / (1024.0 * 1024.0 * 1024.0);
-    if gb >= 1.0 {
-        format!("{gb:.1} GB")
-    } else {
-        format!("{} MB", bytes / (1024 * 1024))
-    }
-}
-
 /// Whether a provider can have models of embeddings: its protocol has them,
 /// and its address is not that of the conversation alone.
 pub fn embeds(entry: &Entry) -> bool {
@@ -710,8 +703,10 @@ pub fn models(provider: &Provider) -> Result<Vec<Model>, String> {
             } else {
                 id.ends_with(entry.free_suffix) || priced_nothing
             };
+            let size = m.get("size").and_then(Value::as_u64);
+            let size = size.filter(|_| entry.local && entry.listing == Listing::Ollama);
             let detail = match entry.listing {
-                Listing::Ollama if entry.local => m.get("size").and_then(Value::as_u64).map(size),
+                Listing::Ollama if entry.local => None,
                 Listing::Pollinations => text_of(m, "description"),
                 Listing::GitHub => text_of(m, "publisher"),
                 _ => m
@@ -735,6 +730,7 @@ pub fn models(provider: &Provider) -> Result<Vec<Model>, String> {
             Some(Model {
                 id,
                 free,
+                size,
                 detail,
                 price,
             })
@@ -960,6 +956,7 @@ mod tests {
             let of = |id: &&str| Model {
                 id: (*id).to_owned(),
                 free: true,
+                size: None,
                 detail: None,
                 price: None,
             };
@@ -1173,7 +1170,8 @@ mod tests {
         let (endpoint, server) = serve(vec![http("200 OK", "application/json", body)]);
         let got = models(&provider("ollama", endpoint.trim_end_matches("/v1"), "")).unwrap();
         assert_eq!(got[0].id, "qwen3:8b");
-        assert_eq!(got[0].detail.as_deref(), Some("4.8 GB"));
+        // Written in the language of the person when it is shown.
+        assert_eq!(got[0].size, Some(5_200_000_000));
         assert!(got.iter().all(|m| m.free));
         assert!(server.join().unwrap()[0].starts_with("GET /api/tags"));
 

@@ -247,7 +247,7 @@ impl Listing {
         });
         Ok(Listing {
             files: copy.changed()?,
-            commits: copy.unpublished()?.commits,
+            commits: copy.unpublished()?.made_here(),
             unknown: copy.identity().is_none(),
             branch: copy.branch().to_owned(),
             main: copy.default_branch().to_owned(),
