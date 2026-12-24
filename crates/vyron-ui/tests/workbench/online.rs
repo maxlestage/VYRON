@@ -1070,8 +1070,6 @@ fn the_window_closed_at_the_check_opens_again_at_the_choice() {
     close(&mut h);
     publish(&mut h);
     assert!(sees(&h, "Where to publish?"));
-    // They are read once the choice is there.
-    settle(&mut h);
     // The differences are there, over the editor that has the line too.
     assert!(drawn(&h).matches("// Nora").count() > 1);
     click(&mut h, "Check before publishing");

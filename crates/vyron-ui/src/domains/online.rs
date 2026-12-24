@@ -17,7 +17,7 @@ use accounts::Accounts;
 use publish::Publishing;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 use take::{Held, Next, Parting};
 use vault::Queue;
@@ -478,6 +478,9 @@ pub(crate) struct Already {
 /// A copy to be taken again from the online version.
 struct Again {
     dir: PathBuf,
+    /// The copy as this window had it: a task that looks at it, or reads a
+    /// file, still holds it for a moment once the project is closed.
+    ours: Weak<Mutex<Copy>>,
     /// What the person saw, and agreed to let go to the Trash; anything else
     /// is told first.
     agreed: Option<Agreed>,
@@ -597,16 +600,33 @@ fn open_copy(
 
 /// Opens a copy made before, for a task. The window that had it may be
 /// letting it go.
-fn resume(dir: &Path, w: &Worker<()>) -> Result<Copy, Fault> {
+fn resume(dir: &Path, stopped: &dyn Fn() -> bool) -> Result<Copy, Fault> {
     let start = Instant::now();
     loop {
         match Copy::resume(dir) {
-            Err(Fault::InUse) if start.elapsed() < Duration::from_secs(3) && !w.stopped() => {
+            Err(Fault::InUse) if start.elapsed() < Duration::from_secs(3) && !stopped() => {
                 std::thread::sleep(Duration::from_millis(100));
             }
             answer => return answer,
         }
     }
+}
+
+/// The same for a copy this window just let go of. What its own tasks still do
+/// with it ends by itself, however long Git takes in a large project: it is
+/// waited for, and never taken for another window.
+fn resume_ours(
+    dir: &Path,
+    ours: &Weak<Mutex<Copy>>,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Copy, Fault> {
+    while ours.strong_count() > 0 {
+        if stopped() {
+            return Err(Fault::Cancelled);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    resume(dir, stopped)
 }
 
 impl Online {
@@ -852,7 +872,7 @@ impl Workbench {
         if place.is_some_and(|place| place.known.halfway) {
             p.held = Some(Held::of(&p.folder));
         }
-        let work = move |w: &Worker<()>| resume(&dir, w);
+        let work = move |w: &Worker<()>| resume(&dir, &|| w.stopped());
         p.resuming = Some(Task::spawn("vyron-online-resume", &self.repaint, work));
     }
 
@@ -1081,6 +1101,7 @@ impl Workbench {
                     let (access, _) = way.access(&address, &keys)?;
                     if let Some(Again {
                         dir,
+                        ours,
                         agreed,
                         unsaved,
                     }) = again
@@ -1098,7 +1119,7 @@ impl Workbench {
                         if !remote.branches.contains(&branch) {
                             return Err(Fault::NoBranch(branch.clone()).into());
                         }
-                        let copy = Copy::resume(&dir)?;
+                        let copy = resume_ours(&dir, &ours, &|| w.stopped())?;
                         // Looked at here for its reasons to be told one by
                         // one; the removal looks again by itself.
                         if let Some(trouble) = kept_by(&copy.all_unpublished()?) {
@@ -1153,9 +1174,13 @@ impl Workbench {
         let agreed = already.also.clone().filter(|_| sure);
         self.online_places();
         let mut unsaved = None;
+        let mut ours = Weak::new();
         if let Some(folder) = self.online.folder_of(&dir) {
             let open = self.online.project.as_ref().filter(|p| p.dir == dir);
             let is_open = open.is_some();
+            if let Some(copy) = open.and_then(|p| p.copy.as_ref()) {
+                ours = Arc::downgrade(copy);
+            }
             let work = open.and_then(|p| kept_by(p.unpublished.as_ref()?));
             // Its documents can be open without it.
             let trouble = if work.is_some() {
@@ -1193,6 +1218,7 @@ impl Workbench {
         }
         self.online_bring(Some(Again {
             dir,
+            ours,
             agreed,
             unsaved,
         }));
@@ -1450,6 +1476,12 @@ impl Workbench {
     }
 }
 
+/// A host for the tests, in a folder of this computer.
+#[cfg(test)]
+#[path = "../../../vyron-git/tests/online/host.rs"]
+#[allow(dead_code)]
+mod test_host;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1496,5 +1528,65 @@ mod tests {
             ..Unpublished::default()
         };
         assert_eq!(kept_by(&work), None);
+    }
+
+    /// Lets the window take what its tasks give, until this.
+    fn until(wb: &mut Workbench, what: &str, ok: impl Fn(&Workbench) -> bool) {
+        let start = Instant::now();
+        while !ok(wb) {
+            assert!(start.elapsed() < Duration::from_secs(60), "{what}");
+            std::thread::sleep(Duration::from_millis(5));
+            wb.poll();
+        }
+    }
+
+    #[test]
+    fn a_look_still_at_work_is_not_taken_for_another_window() {
+        let host = test_host::Host::new("own-look", &[("a.txt", b"one\n")]);
+        let place = test_host::Folder::new("own-look");
+        let mut wb = Workbench::new(crate::Options {
+            paths: Some(vyron_settings::Paths::under(
+                &place.0.join("config"),
+                &place.0.join("data"),
+            )),
+            ..crate::Options::default()
+        });
+        let address = Address::for_tests(&host.bare());
+        wb.open_online(address.clone(), "main", Access::Own);
+        until(&mut wb, "the project opens", |wb| {
+            wb.is_online() && !wb.online.is_busy()
+        });
+        host.change("New", &[("new.txt", Some(b"new\n"))]);
+        // As when the person asks for it again and it is already here.
+        let project = wb.online.project().unwrap();
+        let (dir, folder) = (project.dir.clone(), project.folder.clone());
+        // What a task that counts the changes holds, Git being slow.
+        let look = project.copy().unwrap();
+        wb.online.opening = Opening {
+            open: true,
+            asked: Some((address, false)),
+            branch: "main".to_owned(),
+            already: Some(Already {
+                dir,
+                branch: "main".to_owned(),
+                also: None,
+            }),
+            ..Opening::default()
+        };
+        wb.online_again(false);
+        assert!(wb.online.opening.working());
+        // Longer than another window is waited for.
+        let start = Instant::now();
+        until(&mut wb, "the look ends", |wb| {
+            !wb.online.opening.working() || start.elapsed() > Duration::from_secs(4)
+        });
+        assert_eq!(wb.online.opening.trouble, None);
+        drop(look);
+        until(&mut wb, "the project is here again", |wb| {
+            !wb.online.opening.working()
+        });
+        assert_eq!(wb.online.opening.trouble, None);
+        assert!(wb.is_online());
+        assert!(folder.join("new.txt").is_file());
     }
 }

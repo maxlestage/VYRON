@@ -467,6 +467,8 @@ fn what_could_not_be_ended_is_told_and_tried_again() {
     assert_eq!(read(&bench, "a.txt"), "theirs\n");
     assert_eq!(read(&bench, "b.txt"), "theirs\n");
     close(&mut h);
+    // What the status bar said when the project opened stays eight seconds.
+    h.run_steps(33);
     assert!(!sees(&h, "stopped halfway"));
 }
 

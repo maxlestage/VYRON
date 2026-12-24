@@ -78,19 +78,52 @@ pub(crate) fn harness_stepped(
     h
 }
 
-/// Lets the files thread (and git) finish, then draws until the window is still.
+/// Lets the files thread (and git) finish, then draws until the window is
+/// still and has nothing more to do. What is drawn can begin something else, as
+/// the reading of the file just listed: it is waited for too, else the buttons
+/// it holds would let a click go by.
+#[track_caller]
 pub(crate) fn settle(h: &mut Harness<'static, Workbench>) {
+    h.state_mut().wait_until_idle();
+    h.run_steps(2);
     let start = std::time::Instant::now();
-    while start.elapsed() < std::time::Duration::from_secs(10) {
-        h.state_mut().wait_until_idle();
-        h.run_steps(2);
+    loop {
         if !h.state().is_busy() {
-            h.run();
-            break;
+            // This frame takes what just ended, and begins what comes next.
+            h.step();
         }
+        if !h.state().is_busy() {
+            let still = h.run_ok().is_some();
+            if !h.state().is_busy() {
+                if !still {
+                    // Nothing is waited for: this says what draws for ever.
+                    h.run();
+                }
+                return;
+            }
+        }
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(60),
+            "the window is still busy"
+        );
         // Git runs in processes of its own: give it a moment.
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        wait(h, 5);
+        h.state_mut().wait_until_idle();
     }
+}
+
+/// Waits a little for something done outside of the window, then draws. The
+/// clock of the window follows that of the computer meanwhile: a frame of a
+/// test is a quarter of a second, and a message of the status bar, which stays
+/// for eight seconds, would be gone after 33 of them, whatever it had to say.
+fn wait(h: &mut Harness<'_, Workbench>, millis: u64) {
+    let start = std::time::Instant::now();
+    std::thread::sleep(std::time::Duration::from_millis(millis));
+    let before = h.ctx.input(|i| i.time);
+    h.input_mut().time = Some(before + start.elapsed().as_secs_f64());
+    h.step();
+    // The frames after go on by themselves.
+    h.input_mut().time = None;
 }
 
 pub(crate) fn project() -> PathBuf {
@@ -202,8 +235,7 @@ pub(crate) fn wait_for_ghost(h: &mut egui_kittest::Harness<'_, Workbench>) -> (u
             start.elapsed() < std::time::Duration::from_secs(10),
             "no suggestion came"
         );
-        h.step();
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        wait(h, 20);
     }
 }
 
@@ -288,8 +320,7 @@ pub(crate) fn wait_for(h: &mut egui_kittest::Harness<'_, Workbench>, label: &str
             "{label} never showed"
         );
         // A spinner repaints without end: one frame at a time.
-        h.step();
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        wait(h, 20);
     }
 }
 
@@ -365,8 +396,7 @@ pub(crate) fn wait_for_extension(
             start.elapsed() < std::time::Duration::from_secs(30),
             "the extension did not answer"
         );
-        h.step();
-        std::thread::sleep(std::time::Duration::from_millis(10));
+        wait(h, 10);
     }
     h.run();
 }
@@ -398,8 +428,7 @@ pub(crate) fn until(
             "{what}: {:?}",
             h.state().neovim_screen()
         );
-        h.step();
-        std::thread::sleep(std::time::Duration::from_millis(20));
+        wait(h, 20);
     }
 }
 
@@ -509,8 +538,7 @@ pub(crate) fn database_answers(h: &mut Harness<'static, Workbench>) {
     while h.state().studios.database.busy > 0
         && start.elapsed() < std::time::Duration::from_secs(20)
     {
-        h.step();
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        wait(h, 5);
     }
     h.run_steps(4);
 }
@@ -522,8 +550,7 @@ pub(crate) fn databases_found(h: &mut Harness<'static, Workbench>) {
     while h.state().studios.database.finding.is_some()
         && start.elapsed() < std::time::Duration::from_secs(20)
     {
-        h.step();
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        wait(h, 5);
     }
     h.run_steps(4);
 }
