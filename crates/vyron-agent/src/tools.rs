@@ -361,7 +361,8 @@ impl Workspace {
         if !permit.may_run() {
             return Err(NO_PERMIT.into());
         }
-        let (run, late) = crate::proof::run(&self.root, command, cancel, crate::proof::LIMIT);
+        let may = || permit.may_run();
+        let (run, late) = crate::proof::run(&self.root, command, &may, cancel, crate::proof::LIMIT);
         let text = crate::proof::report(&run, self.tested.get(command), &self.sources.runs, late);
         if !run.results.is_empty() && !cancel.load(Ordering::Relaxed) {
             // The checks of a script are no tests to follow from day to day.

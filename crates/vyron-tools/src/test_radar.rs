@@ -5,9 +5,6 @@
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use std::time::Duration;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -16,10 +13,11 @@ use vyron_filesystem::projects::Known;
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::{Ended, Task};
 use vyron_panel::took;
 use vyron_panel::tool::Tool;
 use vyron_panel::unread::Unread;
-use vyron_understand::test_radar::{Event, History, Outcome, Run, Stats};
+use vyron_understand::test_radar::{History, Outcome, Progress, Run, Stats};
 
 /// Which tests the list shows.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -41,10 +39,9 @@ struct Going {
     root: PathBuf,
     /// Which project it is: another one may be in this folder then.
     project: Known,
-    events: Receiver<Event>,
-    cancel: Arc<AtomicBool>,
-    /// Passed, failed, skipped so far, and the last line read.
-    progress: (usize, usize, usize, String),
+    task: Task<Run, Progress>,
+    /// How far it is.
+    progress: Progress,
 }
 
 /// The Test Radar window.
@@ -245,22 +242,28 @@ impl TestRadarState {
         if command.is_empty() {
             return;
         }
-        let cancel = Arc::new(AtomicBool::new(false));
         // The tests are those of the folder there now.
         let project = host.project_now(&root);
-        let events = vyron_understand::test_radar::start(root.clone(), command, cancel.clone());
+        let folder = root.clone();
+        let task = Task::spawn("vyron-tests", &host.repaint(), move |w| {
+            let mut said = |progress| w.send(progress);
+            // Started by the person, for them alone to read: nothing is kept
+            // from their tests. They were asked just above, and leaving the
+            // folder stops this.
+            let (may, stop) = (|| true, w.stop_flag());
+            vyron_understand::test_radar::run(&folder, &command, &[], &may, stop, &mut said)
+        });
         self.going = Some(Going {
             root,
             project,
-            events,
-            cancel,
-            progress: (0, 0, 0, String::new()),
+            task,
+            progress: Progress::default(),
         });
     }
 
     fn stop_tests(&mut self) {
         if let Some(g) = &self.going {
-            g.cancel.store(true, Ordering::Relaxed);
+            g.task.stop();
         }
     }
 
@@ -270,34 +273,42 @@ impl TestRadarState {
         let Some(going) = &mut self.going else {
             return;
         };
-        let mut done = None;
-        while let Ok(e) = going.events.try_recv() {
-            match e {
-                Event::Progress(p, f, s, line) => going.progress = (p, f, s, line),
-                Event::Done(run) => done = Some(*run),
-            }
+        let ended = going.task.poll();
+        if let Some(progress) = going.task.items().pop() {
+            going.progress = progress;
         }
         if let Some(ctx) = host.repaint().get() {
             ctx.request_repaint_after(Duration::from_millis(150));
         }
-        let Some(run) = done else {
+        let Some(ended) = ended else {
             return;
         };
         let root = std::mem::take(&mut going.root);
         let project = going.project.clone();
         self.going = None;
         let t = host.strings();
+        // Another project may be shown by then.
+        let elsewhere = self.root.as_ref() != Some(&root);
+        let of_project = |said: String| match elsewhere {
+            true => fill(t.in_project, &[&vyron_core::paths::name_of(&root), &said]),
+            false => said,
+        };
+        let run = match ended {
+            Ended::Done(run) => run,
+            Ended::Lost => {
+                let lost = fill(t.task_lost, &[&t.tr_title]);
+                host.say(Level::Error, of_project(lost));
+                return;
+            }
+        };
         if !run.stopped {
             let counts = [run.count(Outcome::Passed), run.count(Outcome::Failed)];
-            let mut done = fill(t.tr_done, &[&counts[0], &counts[1]]);
-            // They were over before they could be stopped.
-            if self.root.as_ref() != Some(&root) {
-                done = fill(t.in_project, &[&vyron_core::paths::name_of(&root), &done]);
-            }
-            host.say(Level::Info, done);
+            // Elsewhere, they were over before they could be stopped.
+            let done = fill(t.tr_done, &[&counts[0], &counts[1]]);
+            host.say(Level::Info, of_project(done));
         }
         self.keep_run(host, project, run.clone());
-        if self.root.as_ref() != Some(&root) {
+        if elsewhere {
             // Kept for its project; the one shown has its own runs.
             return;
         }
@@ -370,7 +381,7 @@ impl Tool for TestRadarState {
     fn at_work(&self, t: &'static Strings) -> Option<String> {
         // One already asked to stop was not stopped by this.
         let going = self.going.as_ref()?;
-        (!going.cancel.load(Ordering::Relaxed)).then(|| t.tr_title.to_owned())
+        (!going.task.stopping()).then(|| t.tr_title.to_owned())
     }
 
     fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
@@ -467,18 +478,17 @@ fn window(
             if let Some(g) = &state.going {
                 ui.horizontal(|ui| {
                     vyron_panel::spinner::spinner(ui);
-                    let (p, f, s, _) = &g.progress;
-                    ui.label(
-                        RichText::new(fill(t.tr_running, &[p, f, s])).color(if *f > 0 {
-                            colors.error
-                        } else {
-                            colors.text
-                        }),
-                    );
+                    let p = &g.progress;
+                    let running = fill(t.tr_running, &[&p.passed, &p.failed, &p.skipped]);
+                    ui.label(RichText::new(running).color(if p.failed > 0 {
+                        colors.error
+                    } else {
+                        colors.text
+                    }));
                 });
                 ui.add(
                     egui::Label::new(
-                        RichText::new(&g.progress.3)
+                        RichText::new(&g.progress.line)
                             .monospace()
                             .size(11.5)
                             .color(colors.text_muted),
@@ -1284,5 +1294,53 @@ mod tests {
         assert!(stage.view().runs.is_empty() && stage.view().command.is_empty());
         assert_eq!((kept_of(&first).len(), kept_of(&second).len()), (1, 0));
         assert!(kept_of(&first)[0].stopped);
+    }
+
+    /// Its thread is gone without a result: nothing runs, and the person is
+    /// told, instead of a window that says "running" for ever.
+    #[test]
+    fn a_run_that_was_lost_is_over_and_said() {
+        let folder = Folder::with(&[]);
+        let mut stage = Stage::<TestRadarState>::open(Fake::on(&folder.0));
+        stage.view().going = Some(Going {
+            root: folder.0.clone(),
+            project: Known::at_once(None),
+            task: Task::spawn("vyron-test-lost", &Default::default(), |_| {
+                panic!("a bug in the work")
+            }),
+            progress: Progress::default(),
+        });
+        stage.wait(|p| !p.view.running());
+        let lost = "\u{201c}Test Radar\u{201d} stopped unexpectedly.";
+        let said = &stage.host().said;
+        assert!(
+            said[0].0 == Level::Error && said[0].1.starts_with(lost),
+            "{said:?}"
+        );
+        // Another run can start.
+        stage.view().command = "echo tests/test_a.py::test_of_a PASSED".to_owned();
+        stage.draw();
+        stage.click("Run");
+        stage.wait(|p| p.view.runs.len() == 1);
+    }
+
+    /// The person reads them alone: they receive what a terminal would give
+    /// them, keys included.
+    #[test]
+    fn the_tests_of_the_person_receive_all_their_variables() {
+        // One that Cargo gives to every test.
+        const GIVEN: &str = "CARGO_MANIFEST_DIR";
+        let folder = Folder::with(&[]);
+        let mut stage = Stage::<TestRadarState>::open(Fake::on(&folder.0));
+        stage.view().command = if cfg!(windows) {
+            format!("echo [%{GIVEN}%]")
+        } else {
+            format!("echo \"[${GIVEN}]\"")
+        };
+        stage.draw();
+        stage.click("Run");
+        stage.wait(|p| p.view.runs.len() == 1);
+        let said = &stage.view().runs[0].tail;
+        assert!(said.contains(&std::env::var(GIVEN).unwrap()), "{said}");
     }
 }

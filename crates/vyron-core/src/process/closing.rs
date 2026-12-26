@@ -140,7 +140,7 @@ pub fn finish(most: Duration) {
 
 /// Stops these programs, which VYRON started, with all they started, also
 /// what moved to a group of its own, as a debugger does with its program.
-fn stop(pids: &[u32]) {
+pub(super) fn stop(pids: &[u32]) {
     if pids.is_empty() {
         return;
     }

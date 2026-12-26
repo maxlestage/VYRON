@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 /// The links accepted inside a layer, and why.
 const SAME_LAYER: &[(&str, &str, &str)] = &[
     ("vyron-app", "vyron-ui", "the program opens the window"),
+    ("vyron-core", "vyron-platform-core", "the identity of a run"),
     ("vyron-ai", "vyron-net", "the only HTTP client"),
     ("vyron-update", "vyron-net", "the only HTTP client"),
     (

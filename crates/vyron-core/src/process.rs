@@ -1,14 +1,19 @@
 //! The programs of the computer: where one is, how to start one without a
-//! window, how to give a command to the shell, and how to stop a program with
-//! all it started, at the latest when VYRON closes.
+//! window, how to give a command to the shell, how to run one to its end and
+//! know how it ended, and how to stop a program with all it started, at the
+//! latest when VYRON closes.
 
 mod closing;
 mod folder;
 mod go;
+mod output;
+mod run;
 mod shell;
 
 pub use closing::{Tie, descendants, finish, let_go, let_go_then, start};
 pub use folder::{is_reserved, plain, unmarked, unmarked_text};
+pub use output::Output;
+pub use run::{Done, Ended, Order, Outputs, Step, run};
 pub use shell::{shell, shell_starts_in};
 
 use std::path::{Path, PathBuf};
@@ -164,9 +169,10 @@ pub fn no_window(command: &mut Command) -> &mut Command {
     command
 }
 
-/// Stops a program and every program it started.
+/// Stops a program and every program it started, those that moved to a group
+/// of their own too.
 pub fn kill_tree(child: &mut std::process::Child) {
-    kill_group(child.id());
+    closing::stop(&[child.id()]);
     let _ = child.kill();
     let _ = child.wait();
 }
@@ -371,6 +377,31 @@ mod tests {
         assert!(
             start.elapsed() < std::time::Duration::from_secs(10),
             "the second program outlived the first"
+        );
+    }
+
+    /// One that moved to a session of its own is no longer in the group of
+    /// the program that started it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_program_is_stopped_with_what_left_its_group() {
+        use std::io::{BufRead, BufReader, Read};
+        use std::os::unix::process::CommandExt;
+        let mut command = Command::new("sh");
+        command.args(["-c", "setsid sh -c 'echo moved; exec sleep 60' & wait"]);
+        command.stdout(Stdio::piped()).process_group(0);
+        let mut child = command.spawn().unwrap();
+        let mut out = BufReader::new(child.stdout.take().unwrap());
+        let mut line = String::new();
+        out.read_line(&mut line).unwrap();
+        assert_eq!(line, "moved\n");
+        let start = std::time::Instant::now();
+        kill_tree(&mut child);
+        // It holds the pipe for as long as it runs.
+        out.read_to_end(&mut Vec::new()).unwrap();
+        assert!(
+            start.elapsed() < std::time::Duration::from_secs(40),
+            "it still ran"
         );
     }
 }

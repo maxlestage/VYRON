@@ -3,7 +3,6 @@
 //! processor and of the memory they take, moment by moment, what they read
 //! and write on the disk, and which of them cost the most.
 
-use crate::outputs::Output;
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
@@ -14,7 +13,7 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-use vyron_core::process::{self, descendants};
+use vyron_core::process::{self, Output, descendants};
 
 /// How often the processes are measured.
 pub const EVERY: Duration = Duration::from_millis(250);

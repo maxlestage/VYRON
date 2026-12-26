@@ -253,13 +253,16 @@ fn cargo(root: &Path, rel: &Path, command: &str) -> String {
 
 /// Runs the tests, for `limit` at most: the run, and whether the limit
 /// stopped it. They do not receive the keys of the person: what they print
-/// goes to the model.
-pub fn run(root: &Path, command: &str, cancel: &AtomicBool, limit: Duration) -> (Run, bool) {
+/// goes to the model. `may` is asked again just before they start.
+pub fn run(
+    root: &Path,
+    command: &str,
+    may: &dyn Fn() -> bool,
+    cancel: &AtomicBool,
+    limit: Duration,
+) -> (Run, bool) {
     let stop = AtomicBool::new(false);
     let done = AtomicBool::new(false);
-    // What the run says while it works is not read here.
-    let (events, read) = std::sync::mpsc::channel();
-    drop(read);
     let keys: Vec<_> = crate::private_variables().map(|(name, _)| name).collect();
     std::thread::scope(|scope| {
         let watch = scope.spawn(|| {
@@ -277,7 +280,7 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, limit: Duration) -> 
             }
             false
         });
-        let mut run = test_radar::run(root, command, &keys, &stop, &events);
+        let mut run = test_radar::run(root, command, &keys, may, &stop, &mut |_| {});
         shell::read(&mut run);
         done.store(true, Ordering::Relaxed);
         // Tests that ended just as the limit came were not cut by it.
@@ -834,7 +837,7 @@ mod tests {
         let of = |path: &str| {
             let command = command(&top, Some(path)).unwrap();
             assert!(command.starts_with("sh -n "), "{path}: {command}");
-            let (run, _) = run(&top, &command, &AtomicBool::new(false), LIMIT);
+            let (run, _) = run(&top, &command, &|| true, &AtomicBool::new(false), LIMIT);
             assert!(!top.join("RAN").exists(), "{command}");
             run
         };
@@ -957,6 +960,7 @@ mod tests {
         let (run, late) = run(
             &dir,
             "printf 'test a::b ... ok\\ntest a::c ... FAILED\\n'",
+            &|| true,
             &cancel,
             LIMIT,
         );
@@ -967,6 +971,20 @@ mod tests {
         let (run, late) = run_slow(&dir, &cancel);
         assert!(late, "{run:?}");
         assert!(start.elapsed() < Duration::from_secs(5));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The folder is left, or refused, once the agent was told yes: the state
+    /// of the code is read before the tests start, and that takes a moment.
+    #[test]
+    fn tests_do_not_start_once_the_permission_is_taken_back() {
+        let dir = folder("taken-back");
+        let never = AtomicBool::new(false);
+        let (run, late) = run(&dir, "echo ran> left.txt", &|| false, &never, LIMIT);
+        assert!(!dir.join("left.txt").exists());
+        assert!(!late && !passed(&run) && run.exit.is_none(), "{run:?}");
+        let said = report(&run, None, &[], late);
+        assert!(said.contains("Nothing was run"), "{said}");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -983,7 +1001,7 @@ mod tests {
         // Longer for a computer so slow that nothing was written yet.
         let cut = [1, 5, 25].into_iter().map(|limit| {
             let limit = Duration::from_secs(limit);
-            run(&dir, &command, &AtomicBool::new(false), limit)
+            run(&dir, &command, &|| true, &AtomicBool::new(false), limit)
         });
         let (run, late) = cut
             .into_iter()
@@ -1053,6 +1071,12 @@ mod tests {
 
     #[cfg(unix)]
     fn run_slow(dir: &Path, cancel: &AtomicBool) -> (Run, bool) {
-        run(dir, "sleep 20", cancel, Duration::from_millis(300))
+        run(
+            dir,
+            "sleep 20",
+            &|| true,
+            cancel,
+            Duration::from_millis(300),
+        )
     }
 }

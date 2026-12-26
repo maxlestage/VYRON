@@ -458,8 +458,7 @@ mod tests {
         let command = command.replace("bash -n", "sh -n");
         let run = || {
             let cancel = std::sync::atomic::AtomicBool::new(false);
-            let (events, _read) = std::sync::mpsc::channel();
-            let mut run = test_radar::run(&dir, &command, &[], &cancel, &events);
+            let mut run = test_radar::run(&dir, &command, &[], &|| true, &cancel, &mut |_| {});
             run.command = command.replace("./bin/shellcheck ", "shellcheck ");
             read(&mut run);
             let of = |r: &TestResult| {
@@ -503,7 +502,7 @@ mod tests {
         let of = |command: &str| {
             let cancel = std::sync::atomic::AtomicBool::new(false);
             let limit = std::time::Duration::from_secs(60);
-            let (mut run, _) = super::super::run(&dir, command, &cancel, limit);
+            let (mut run, _) = super::super::run(&dir, command, &|| true, &cancel, limit);
             // As VYRON names it.
             run.command = command.replace("sh shellcheck", "shellcheck");
             run

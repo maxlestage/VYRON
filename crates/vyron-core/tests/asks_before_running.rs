@@ -46,10 +46,10 @@ const STARTS: &[&str] = &[
     "adapters::run_build",
     "vyron_lsp::starts",
     "test_radar::run",
-    "test_radar::start",
     "observatory::observe",
     "process::shell",
     "process::start",
+    "process::run(",
     "playground::execute",
     "proof::run",
     "ruff::format(",
@@ -260,6 +260,12 @@ const KNOWN: &[Known] = &[
         functions: &["start"],
         settled: false,
         why: "starts a command it is given, and ties it to VYRON: those that call it ask",
+    },
+    Known {
+        file: "vyron-core/src/process/run.rs",
+        functions: &["begin"],
+        settled: false,
+        why: "starts the command of a run, and follows it to its end: those that call it ask",
     },
     Known {
         file: "vyron-core/src/ruff.rs",
@@ -515,8 +521,9 @@ fn a_tool_that_forgets_is_caught() {
         "fn build() { std::process::Command::new(\"make\"); }",
         "fn build(c: &mut Command) { let child = c.spawn(); }",
         "impl Tool { fn go(&mut self) { let run = observatory::observe(&line, &root); } }",
-        "fn go() { let events = vyron_understand::test_radar::start(root, line, stop); }",
+        "fn go() { let events = vyron_understand::test_radar::run(root, line, stop); }",
         "fn go() { vyron_core::process::shell(line, root)?.output(); }",
+        "fn go() { let done = process::run(order, &stop, &mut say); }",
         "use vyron_core::process::shell;",
         "fn go(tab: &mut Tab) { tab.run_when_ready(line); }",
         "fn go(s: &Session) { s.paste(cmd); s.write(b\"\\r\".to_vec()); }",
@@ -536,7 +543,7 @@ fn a_tool_that_forgets_is_caught() {
         // Hidden under another name.
         "use std::process::Command as Program;",
         "type Program = std::process::Command;",
-        "use vyron_understand::test_radar::start;",
+        "use vyron_understand::test_radar::run;",
         "static MAKE: fn() = || { Command::new(\"make\"); };",
     ] {
         assert_eq!(said(source).len(), 1, "{source}\n{:?}", said(source));

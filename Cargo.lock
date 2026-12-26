@@ -5671,6 +5671,7 @@ dependencies = [
  "serde_json",
  "sys-locale",
  "toml",
+ "vyron-platform-core",
 ]
 
 [[package]]
@@ -6108,6 +6109,7 @@ dependencies = [
  "vyron-filesystem",
  "vyron-git",
  "vyron-net",
+ "vyron-platform-core",
  "vyron-security",
  "yaml-rust2",
 ]

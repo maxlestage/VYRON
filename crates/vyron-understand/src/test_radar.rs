@@ -4,21 +4,20 @@
 
 use crate::bats;
 use crate::lines::{self, Line};
-use crate::outputs::Output;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::OsString;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
-use std::time::{Duration, Instant};
-use vyron_core::{process, python};
+use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant, UNIX_EPOCH};
+use vyron_core::process::{self, Ended, Order, Outputs, Step};
+use vyron_core::python;
 use vyron_filesystem::exclude::Exclude;
 use vyron_filesystem::projects::Project;
+use vyron_platform_core::TaskId;
 
 /// How a test ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -1085,13 +1084,17 @@ pub fn read_js(json: &str, root: &Path) -> Vec<TestResult> {
     out
 }
 
-/// What a run sends while it goes.
-#[derive(Debug)]
-pub enum Event {
-    /// How many passed, failed and were skipped so far, and the last line.
-    Progress(usize, usize, usize, String),
-    /// It is over.
-    Done(Box<Run>),
+/// How far a run is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Progress {
+    /// How many tests passed so far.
+    pub passed: usize,
+    /// How many failed.
+    pub failed: usize,
+    /// How many were skipped.
+    pub skipped: usize,
+    /// The last line read.
+    pub line: String,
 }
 
 /// A small hash, the same from one version of VYRON to the next.
@@ -1104,7 +1107,13 @@ pub fn fnv(bytes: &[u8]) -> u64 {
     h
 }
 
-/// The state of the code: its commit, and a hash of its changes.
+/// The most files Git does not follow whose dates are read: beyond, what the
+/// project makes is not ignored, and it changes all the time.
+const MOST_UNTRACKED: usize = 10_000;
+
+/// The state of the code: its commit, a hash of its changes and, when there
+/// are files that Git neither follows nor ignores, a hash of what tells that
+/// they changed. None when it cannot be told.
 pub fn code_state(root: &Path) -> Option<String> {
     let git = |args: &[&str]| {
         vyron_git::command(root)?
@@ -1117,12 +1126,37 @@ pub fn code_state(root: &Path) -> Option<String> {
     };
     let head = git(&["rev-parse", "HEAD"])?;
     let diff = git(&["diff", "HEAD"]).unwrap_or_default();
+    // Those of the whole repository, as `diff` does.
+    let others = [
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "-z",
+        "--",
+        ":/",
+    ];
+    let others = git(&others)?;
     let head = String::from_utf8_lossy(&head).trim().to_owned();
-    Some(format!(
-        "{}:{:016x}",
-        &head[..head.len().min(12)],
-        fnv(&diff)
-    ))
+    let mut state = format!("{}:{:016x}", &head[..head.len().min(12)], fnv(&diff));
+    // Written as before when there are none: the runs kept still compare.
+    if !others.is_empty() {
+        let names = others.split(|b| *b == 0).filter(|name| !name.is_empty());
+        if names.clone().count() > MOST_UNTRACKED {
+            return None;
+        }
+        let mut said = String::new();
+        for name in names {
+            let name = String::from_utf8_lossy(name);
+            // What it holds is not read: it may be very big.
+            let on_disk = std::fs::symlink_metadata(root.join(&*name)).ok();
+            let date = on_disk.as_ref().and_then(|m| m.modified().ok());
+            let date = date.and_then(|date| date.duration_since(UNIX_EPOCH).ok());
+            let size = on_disk.map(|m| m.len());
+            said.push_str(&format!("{name}\0{size:?} {date:?}\0"));
+        }
+        state.push_str(&format!(":{:016x}", fnv(said.as_bytes())));
+    }
+    Some(state)
 }
 
 /// A command of tests as somebody would type it to read what it prints:
@@ -1138,206 +1172,117 @@ pub fn to_read(command: &str) -> String {
     words.join(" ")
 }
 
-/// How long nothing comes, once the tests ended, before they are not listened
-/// to any more: a program they started may hold their output.
-const QUIET: Duration = Duration::from_millis(300);
+/// The file where a runner writes its results. It goes with the run that
+/// made it, however that one ends.
+struct Results(PathBuf);
 
-/// Runs the tests, sending what it reads. They receive the variables of
+impl Drop for Results {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// Runs the tests, saying how far they are. They receive the variables of
 /// VYRON but those named in `without`. Blocks until they end or `cancel` is
-/// set.
+/// set; `may` is asked again just before they start.
 pub fn run(
     root: &Path,
     command: &str,
     without: &[OsString],
+    may: &dyn Fn() -> bool,
     cancel: &AtomicBool,
-    events: &Sender<Event>,
+    progress: &mut dyn FnMut(Progress),
 ) -> Run {
-    let at = jiff::Timestamp::now().as_second();
-    let json: PathBuf = std::env::temp_dir().join(format!(
-        "vyron-tests-{}-{}.json",
-        std::process::id(),
-        fnv(root.as_os_str().as_encoded_bytes())
-    ));
-    let _ = std::fs::remove_file(&json);
-    let line = command.replace("{json}", &json.to_string_lossy());
-    let mut done = Run {
-        at,
+    let mut run = Run {
+        at: jiff::Timestamp::now().as_second(),
         command: command.to_owned(),
         ..Run::default()
     };
-    // Before Git reads the state of the code: where the shell does not go,
-    // nothing at all starts.
-    let mut shell = match process::shell(&line, root) {
-        Ok(shell) => shell,
+    let id = match TaskId::random() {
+        Ok(id) => id,
         Err(e) => {
-            done.tail = e.to_string();
-            return done;
+            run.tail = e.to_string();
+            return run;
         }
     };
-    done.state = code_state(root);
-    for name in without {
-        shell.env_remove(name);
+    // Named after the run: another one of the same folder has its own.
+    let json = Results(std::env::temp_dir().join(format!("vyron-tests-{id}.json")));
+    let mut env: Vec<_> = without.iter().map(|name| (name.clone(), None)).collect();
+    for (name, value) in [
+        ("CARGO_TERM_COLOR", "never"),
+        ("NO_COLOR", "1"),
+        ("FORCE_COLOR", "0"),
+        ("PY_COLORS", "0"),
+        ("CI", "1"),
+    ] {
+        env.push((name.into(), Some(value.into())));
     }
-    shell
-        .env("CARGO_TERM_COLOR", "never")
-        .env("NO_COLOR", "1")
-        .env("FORCE_COLOR", "0")
-        .env("PY_COLORS", "0")
-        .env("CI", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    // Opened from the desktop, VYRON may not know the folders of Cargo or
-    // of Rythme.
-    if let Some(path) = process::wide_path() {
-        shell.env("PATH", path);
-    }
-    // Rythme writes the marks of the tests on one output and why they
-    // failed on the other, and Go does the like: only one pipe for both
-    // keeps their order.
-    let mut both = None;
-    if Reader::mixes_outputs(command)
-        && let Ok((read, write)) = std::io::pipe()
-        && let Ok(again) = write.try_clone()
-    {
-        shell.stdout(write).stderr(again);
-        both = Some(read);
-    }
-    #[cfg(unix)]
-    std::os::unix::process::CommandExt::process_group(&mut shell, 0);
-    let start = Instant::now();
-    let (mut child, _tie) = match process::start(&mut shell) {
-        Ok(started) => started,
-        Err(e) => {
-            done.tail = e.to_string();
-            return done;
-        }
+    let order = Order {
+        id,
+        command: command.replace("{json}", &json.0.to_string_lossy()),
+        folder: root.to_path_buf(),
+        limit: None,
+        env,
+        // Rythme writes the marks of the tests on one output and why they
+        // failed on the other, and Go does the like: only one pipe for both
+        // keeps their order.
+        outputs: match Reader::mixes_outputs(command) {
+            true => Outputs::Together,
+            false => Outputs::Apart,
+        },
+        may,
     };
-    // Its ends of the pipe are closed with it: the output ends when the
-    // tests do.
-    drop(shell);
-    let (tx, rx) = std::sync::mpsc::channel::<String>();
-    let mut outputs = Vec::new();
-    let mut lines = |name: &str, pipe: Box<dyn Read + Send>, tx: Sender<String>| {
-        let say = move |line: &[u8]| tx.send(String::from_utf8_lossy(line).into_owned()).is_ok();
-        outputs.push(Output::read(name, pipe, say)?);
-        std::io::Result::Ok(())
+    // Where the shell does not go, Git is not asked either: nothing at all
+    // starts.
+    let state = || {
+        process::shell_starts_in(root)
+            .then(|| code_state(root))
+            .flatten()
     };
-    let read = (|| {
-        if let Some(p) = both {
-            return lines("vyron-tests-output", Box::new(p), tx);
-        }
-        if let Some(p) = child.stdout.take() {
-            lines("vyron-tests-stdout", Box::new(p), tx.clone())?;
-        }
-        if let Some(p) = child.stderr.take() {
-            lines("vyron-tests-stderr", Box::new(p), tx)?;
-        }
-        std::io::Result::Ok(())
-    })();
-    if let Err(e) = read {
-        // A computer that cannot start a thread: the tests are stopped,
-        // and the reason is what is left to read.
-        process::kill_tree(&mut child);
-        let _ = child.wait();
-        done.tail = e.to_string();
-        return done;
-    }
+    let before = state();
     let mut reader = Reader::of(command, root);
     let mut last_sent = Instant::now();
-    let mut ended = false;
-    let mut heard = Instant::now();
-    loop {
-        match rx.recv_timeout(Duration::from_millis(50)) {
-            Ok(l) => {
-                heard = Instant::now();
-                reader.line(&l);
-                if last_sent.elapsed() > Duration::from_millis(100) {
-                    last_sent = Instant::now();
-                    let shown = ANSI.replace_all(l.trim_end(), "").into_owned();
-                    let _ = events.send(Event::Progress(
-                        reader.count(Outcome::Passed),
-                        reader.count(Outcome::Failed),
-                        reader.count(Outcome::Skipped),
-                        shown,
-                    ));
-                }
-            }
-            Err(RecvTimeoutError::Disconnected) => break,
-            Err(RecvTimeoutError::Timeout) => {
-                // A program it started may hold the pipes after it ended:
-                // it is not waited for once nothing comes.
-                let quiet = heard.elapsed() > QUIET && start.elapsed() > Duration::from_secs(1);
-                if ended && quiet {
-                    break;
-                }
-            }
+    let done = process::run(order, cancel, &mut |step| {
+        let Step::Line(line) = step else {
+            return;
+        };
+        let line = String::from_utf8_lossy(line);
+        reader.line(&line);
+        if last_sent.elapsed() > Duration::from_millis(100) {
+            last_sent = Instant::now();
+            progress(Progress {
+                passed: reader.count(Outcome::Passed),
+                failed: reader.count(Outcome::Failed),
+                skipped: reader.count(Outcome::Skipped),
+                line: ANSI.replace_all(line.trim_end(), "").into_owned(),
+            });
         }
-        if cancel.load(Ordering::Relaxed) {
-            process::kill_tree(&mut child);
-            done.stopped = true;
-            break;
+    });
+    run.took_ms = done.took().as_millis() as u64;
+    match done.ended() {
+        Ended::Succeeded => run.exit = Some(0),
+        Ended::Failed(code) => run.exit = *code,
+        Ended::Stopped | Ended::TimedOut => run.stopped = true,
+        Ended::NotStarted(why) => {
+            run.tail.clone_from(why);
+            return run;
         }
-        if !ended && let Ok(Some(_)) = child.try_wait() {
-            // What it wrote last may still be on its way.
-            ended = true;
-            heard = Instant::now();
-        }
+        Ended::Lost => {}
     }
-    // What came meanwhile, then the lines left without a line break.
-    let last: Vec<Vec<u8>> = outputs.into_iter().filter_map(Output::leave).collect();
-    for l in rx.try_iter() {
-        reader.line(&l);
-    }
-    for l in last {
-        reader.line(&String::from_utf8_lossy(&l));
-    }
-    // One that closed its outputs may go on: it can still be stopped.
-    done.exit = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status.code(),
-            Ok(None) if cancel.load(Ordering::Relaxed) => {
-                process::kill_tree(&mut child);
-                done.stopped = true;
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
-            Err(_) => break None,
-        }
-    };
-    done.took_ms = start.elapsed().as_millis() as u64;
+    // Code that changed meanwhile: nobody knows which one the tests saw.
+    run.state = before.filter(|before| state().as_ref() == Some(before));
     let (mut results, tail) = reader.finish();
     place_in_go(&mut results, root);
     place_from(&mut results, command, root);
-    done.tail = tail;
-    if let Ok(text) = std::fs::read_to_string(&json) {
+    run.tail = tail;
+    if let Ok(text) = std::fs::read_to_string(&json.0) {
         results.extend(read_js(&text, root));
-        let _ = std::fs::remove_file(&json);
         if !results.is_empty() {
-            done.tail.clear();
+            run.tail.clear();
         }
     }
-    done.results = results;
-    done
-}
-
-/// Starts a run on a thread of its own: what it reads comes on the
-/// receiver, the run last.
-pub fn start(
-    root: PathBuf,
-    command: String,
-    cancel: std::sync::Arc<AtomicBool>,
-) -> Receiver<Event> {
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
-        .name("vyron-tests".into())
-        .spawn(move || {
-            // Started by the person, for them alone to read: nothing is
-            // kept from their tests.
-            let run = run(&root, &command, &[], &cancel, &tx);
-            let _ = tx.send(Event::Done(Box::new(run)));
-        })
-        .ok();
-    rx
+    run.results = results;
+    run
 }
 
 /// The runs kept for a project, one per line of a file.
@@ -2152,13 +2097,13 @@ Ran 7 tests in 0.001s
         std::fs::write(dir.join("calc_test.go"), "").unwrap();
         if cfg!(unix) {
             let cancel = AtomicBool::new(false);
-            let (tx, _rx) = std::sync::mpsc::channel();
             let run = run(
                 &dir,
                 "printf '=== RUN   TestA\\n--- FAIL: TestA (0.50s)\\n    calc_test.go:3: no\\nFAIL\\tcalc\\t0.5s\\n'; exit 1",
                 &[],
+                &|| true,
                 &cancel,
-                &tx,
+                &mut |_| {},
             );
             assert_eq!(run.exit, Some(1));
             assert_eq!(run.results.len(), 1);
@@ -2171,8 +2116,9 @@ Ran 7 tests in 0.001s
                 &dir,
                 "echo 'error: could not compile'; exit 101",
                 &[],
+                &|| true,
                 &cancel,
-                &tx,
+                &mut |_| {},
             );
             assert!(broken.results.is_empty());
             assert!(broken.tail.contains("could not compile"));
@@ -2186,14 +2132,14 @@ Ran 7 tests in 0.001s
     #[test]
     fn the_last_line_is_not_lost_without_a_line_break() {
         let dir = std::env::temp_dir();
-        let (tx, _rx) = std::sync::mpsc::channel();
         let start = Instant::now();
         let run = run(
             &dir,
             "sleep 20 & printf 'error: one\\nerror: the last'; exit 101",
             &[],
+            &|| true,
             &AtomicBool::new(false),
-            &tx,
+            &mut |_| {},
         );
         assert!(start.elapsed() < Duration::from_secs(15), "it was waited");
         assert_eq!(run.exit, Some(101));
@@ -2206,13 +2152,13 @@ Ran 7 tests in 0.001s
     #[test]
     fn no_line_is_lost_as_the_tests_end() {
         let dir = std::env::temp_dir();
-        let (tx, _rx) = std::sync::mpsc::channel();
         let run = run(
             &dir,
             "sleep 1.1; i=0; while [ $i -lt 5000 ]; do i=$((i+1)); echo said $i; done",
             &[],
+            &|| true,
             &AtomicBool::new(false),
-            &tx,
+            &mut |_| {},
         );
         let last = run.tail.lines().count();
         let expected: Vec<String> = (5001 - last..=5000).map(|i| format!("said {i}")).collect();
@@ -2250,19 +2196,20 @@ Ran 7 tests in 0.001s
         } else {
             format!("echo \"[${GIVEN}]\"")
         };
-        let (tx, _rx) = std::sync::mpsc::channel();
         let said = |without: &[OsString]| {
             let cancel = AtomicBool::new(false);
-            run(&std::env::temp_dir(), &command, without, &cancel, &tx).tail
+            run(
+                &std::env::temp_dir(),
+                &command,
+                without,
+                &|| true,
+                &cancel,
+                &mut |_| {},
+            )
+            .tail
         };
         assert!(said(&[]).contains(&given));
         assert!(!said(&[GIVEN.into()]).contains(&given));
-        let events = start(std::env::temp_dir(), command.clone(), Default::default());
-        let done = events.iter().find_map(|event| match event {
-            Event::Done(run) => Some(run.tail),
-            Event::Progress(..) => None,
-        });
-        assert!(done.unwrap().contains(&given));
     }
 
     #[test]
@@ -2271,13 +2218,13 @@ Ran 7 tests in 0.001s
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let dir = dir.canonicalize().unwrap();
-        let (tx, _rx) = std::sync::mpsc::channel();
         let done = run(
             &dir,
             "echo ran> \"its mark.txt\"",
             &[],
+            &|| true,
             &AtomicBool::new(false),
-            &tx,
+            &mut |_| {},
         );
         assert_eq!(done.exit, Some(0), "{}", done.tail);
         let mark = std::fs::read_to_string(dir.join("its mark.txt")).unwrap();
@@ -2492,9 +2439,15 @@ Ran 7 tests in 0.001s
             echo \"  ✓ ok$i\"; done; done\nexit 1\n";
         std::fs::write(&program, script).unwrap();
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let (tx, _rx) = std::sync::mpsc::channel();
         for _ in 0..5 {
-            let run = run(&dir, "./rythme test", &[], &AtomicBool::new(false), &tx);
+            let run = run(
+                &dir,
+                "./rythme test",
+                &[],
+                &|| true,
+                &AtomicBool::new(false),
+                &mut |_| {},
+            );
             assert_eq!(run.exit, Some(1));
             assert_eq!(run.count(Outcome::Passed), 40);
             assert_eq!(run.count(Outcome::Failed), 40);
@@ -2601,5 +2554,169 @@ Ran 7 tests in 0.001s
         assert_eq!(s[1].kind, Kind::Js);
         assert!(s[1].command.contains("{json}"));
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    fn run_until(dir: &Path, command: &str, cancel: &AtomicBool) -> Run {
+        run(dir, command, &[], &|| true, cancel, &mut |_| {})
+    }
+
+    fn run_quietly(dir: &Path, command: &str) -> Run {
+        run_until(dir, command, &AtomicBool::new(false))
+    }
+
+    /// A folder of its own for a test.
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("vyron-radar-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Runs Jest or Vitest twice at once in one folder: each reads its own
+    /// results, not those of the other.
+    #[test]
+    fn two_runs_at_once_keep_their_own_results() {
+        let dir = folder("twice");
+        let run_of = |name: &str, other: &str| {
+            let json = format!(
+                r#"{{"testResults":[{{"name":"{name}.test.js","assertionResults":[{{"fullName":"{name}","status":"passed"}}]}}]}}"#
+            );
+            std::fs::write(dir.join(format!("{name}.json")), json).unwrap();
+            // Neither ends before both have written.
+            let command = if cfg!(windows) {
+                format!(
+                    "copy /y {name}.json \"{{json}}\" >NUL& echo.> {name}.ready& \
+                     for /L %i in (1,1,60) do @if not exist {other}.ready ping -n 2 127.0.0.1 >NUL"
+                )
+            } else {
+                format!(
+                    "cp {name}.json \"{{json}}\"; : > {name}.ready; \
+                     i=0; while [ ! -f {other}.ready ] && [ $i -lt 600 ]; do i=$((i+1)); sleep 0.1; done"
+                )
+            };
+            run_quietly(&dir, &command)
+        };
+        let (cart, till) = std::thread::scope(|scope| {
+            let cart = scope.spawn(|| run_of("cart", "till"));
+            let till = run_of("till", "cart");
+            (cart.join().unwrap(), till)
+        });
+        let names = |run: &Run| {
+            let names = run.results.iter().map(|r| r.name.clone());
+            names.collect::<Vec<_>>()
+        };
+        assert_eq!(names(&cart), ["cart"]);
+        assert_eq!(names(&till), ["till"]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A server that a test puts in a session of its own goes with the tests.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn stopping_the_tests_stops_what_moved_to_a_session_of_its_own() {
+        use std::sync::atomic::Ordering;
+        let dir = folder("session");
+        let cancel = AtomicBool::new(false);
+        let run = std::thread::scope(|scope| {
+            let run = scope.spawn(|| {
+                run_until(
+                    &dir,
+                    "setsid sleep 300 & echo $! > pid.new; mv pid.new pid; wait",
+                    &cancel,
+                )
+            });
+            let until = Instant::now() + Duration::from_secs(60);
+            while !dir.join("pid").exists() && Instant::now() < until {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            // It left the group of the tests.
+            std::thread::sleep(Duration::from_millis(200));
+            cancel.store(true, Ordering::Relaxed);
+            run.join().unwrap()
+        });
+        assert!(run.stopped, "{run:?}");
+        let pid = std::fs::read_to_string(dir.join("pid")).unwrap();
+        let until = Instant::now() + Duration::from_secs(20);
+        let stat = Path::new("/proc").join(pid.trim()).join("stat");
+        // One that ended may wait there, `Z`, to be forgotten.
+        while std::fs::read_to_string(&stat).is_ok_and(|s| !s.contains(") Z ")) {
+            let late = Instant::now() >= until;
+            if late {
+                let _ = process::shell(&format!("kill {}", pid.trim()), &dir)
+                    .unwrap()
+                    .status();
+            }
+            assert!(!late, "it still runs");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn git(dir: &Path, args: &[&str]) {
+        let mut git = vyron_git::command(dir).unwrap();
+        git.args(["-c", "user.name=Nora Petit"]);
+        git.args(["-c", "user.email=nora@example.com"]);
+        let done = git.args(args).output().unwrap();
+        assert!(done.status.success(), "{args:?}: {done:?}");
+    }
+
+    /// A test fixed in a file that Git does not follow yet: the code is not
+    /// the same any more, and nothing passed or failed by chance.
+    #[test]
+    fn a_file_git_does_not_follow_yet_is_part_of_the_state_of_the_code() {
+        let dir = folder("state");
+        git(&dir, &["init", "-q"]);
+        std::fs::write(dir.join(".gitignore"), "*.log\n").unwrap();
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-q", "-m", "Shop"]);
+        let state = || code_state(&dir).unwrap();
+        // As it was written before untracked files were read: the runs kept
+        // are still compared with it.
+        let clean = state();
+        assert!(clean.ends_with(":cbf29ce484222325"), "{clean}");
+        std::fs::write(dir.join("run.log"), "ignored").unwrap();
+        assert_eq!(state(), clean);
+
+        std::fs::write(dir.join("cart.py"), "total = 1").unwrap();
+        let broken = state();
+        assert_ne!(broken, clean);
+        assert_eq!(state(), broken);
+        std::fs::write(dir.join("cart.py"), "total = 1 + 1").unwrap();
+        let mended = state();
+        assert_ne!(mended, broken);
+        let run = |state: &str, outcome| Run {
+            state: Some(state.to_owned()),
+            results: vec![result("total", outcome)],
+            ..Run::default()
+        };
+        let runs = [run(&broken, Outcome::Failed), run(&mended, Outcome::Passed)];
+        assert!(!analyse(&runs)[0].flaky);
+        // Whatever its name; and seen from a folder of the repository too, as
+        // the other changes are.
+        std::fs::create_dir(dir.join("server")).unwrap();
+        let inside = || code_state(&dir.join("server")).unwrap();
+        let before = inside();
+        std::fs::write(dir.join("caf\u{e9} and tea.py"), "").unwrap();
+        assert_ne!(state(), mended);
+        let after = inside();
+        assert_ne!(after, before);
+        std::fs::write(dir.join("caf\u{e9} and tea.py"), "hot").unwrap();
+        assert_ne!(inside(), after);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Code written while the tests ran: they saw one or the other, nobody
+    /// knows which.
+    #[test]
+    fn code_that_changed_during_a_run_says_nothing_of_chance() {
+        let dir = folder("moved");
+        git(&dir, &["init", "-q"]);
+        git(&dir, &["commit", "-q", "--allow-empty", "-m", "Shop"]);
+        let still = run_quietly(&dir, "echo test cart::total ... ok");
+        assert_eq!(still.state, code_state(&dir));
+        assert!(still.state.is_some());
+        let moved = run_quietly(&dir, "echo test cart::total ... ok> cart.txt");
+        assert_eq!(moved.state, None);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

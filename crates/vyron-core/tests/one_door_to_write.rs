@@ -324,7 +324,7 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-understand/src/test_radar.rs",
-        functions: &["run", "clear"],
+        functions: &["drop", "clear"],
         settled: true,
         why: "the results of the tests, in the temporary folder",
     },

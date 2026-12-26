@@ -67,4 +67,4 @@ Trois événements : le projet est fermé, un projet est ouvert, le dossier est 
 Un quatrième événement, `FilesChanged`, porte les `Changes` de `vyron-platform-core` : qui a écrit, quels fichiers, et les dossiers où quelque chose a pu changer. On écrit dans un projet par une seule porte, `vyron_filesystem::Door`, qui vérifie la place, garde les versions et rend ce qu'elle a fait. Un test lit les sources et refuse une écriture hors de la porte ; ceux qui n'y passent pas encore y sont nommés. Le détail : [les événements](event-system.md).
 
 ## 4. Ce que `vyron-platform-core` ne contient pas encore
-Les autres identités de la vision (`TaskId`, `AgentId`…) et les capacités. Chacune y entre avec la première partie du code qui s'en sert, jamais d'avance.
+Les autres identités de la vision (`WorkspaceId`, `AgentId`…) et les capacités. Chacune y entre avec la première partie du code qui s'en sert, jamais d'avance.

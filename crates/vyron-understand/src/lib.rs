@@ -56,7 +56,6 @@ pub mod last_check;
 mod lines;
 pub mod memory;
 pub mod observatory;
-mod outputs;
 pub mod pipeline;
 pub mod radar;
 pub mod release;
