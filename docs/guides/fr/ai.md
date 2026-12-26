@@ -65,7 +65,7 @@ L'agent vous demande votre accord selon ses propres réglages : si VYRON ne sait
 
 Si l'agent écrit malgré tout dans le dossier d'origine, VYRON ne l'en empêche pas, mais vous signale à la fin les fichiers changés sans relecture. Il ne signale pas ceux que Git ignore ou que vos réglages excluent.
 
-Ce que vous acceptez est écrit ou supprimé dans votre projet une fois gardée une copie de ce que cela remplace, et vous pouvez l'annuler. Plus tard, même après avoir fermé VYRON, *Fichiers touchés par l'agent : les retrouver* vous le rend. Si aucune copie ne peut être gardée, rien n'est écrit sans votre accord.
+Ce que vous acceptez est écrit ou supprimé dans votre projet une fois gardée une copie de ce que cela remplace, et vous pouvez l'annuler. Plus tard, même après avoir fermé VYRON, *Fichiers touchés par l'agent : les retrouver* vous le rend. Si aucune copie ne peut être gardée, rien n'est écrit sans votre accord. Un fichier que vous avez mis en lecture seule reste tel quel : ni l'agent, ni ce que vous acceptez de lui ne le remplace.
 
 ## Comparer
 

@@ -4046,6 +4046,7 @@ causes = [
     "la carpeta .git pertenece a Git: no se escribe nada en ella",
     "las copias que guarda VYRON no se modifican",
     "un archivo con este nombre solo está en línea: descárgalo antes",
+    "este archivo es de solo lectura en el disco",
 ]
 hc_not_http = "Este archivo no contiene ninguna petición HTTP. Abre un archivo .http o .rest, o elige el lenguaje HTTP para este (abajo a la derecha)."
 lsp_missing_component = "{} no está instalado para la versión de Rust de este proyecto ({})."

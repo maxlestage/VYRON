@@ -39,7 +39,7 @@ pub mod tree;
 pub mod worker;
 
 pub use away::Away;
-pub use door::Door;
+pub use door::{Door, is_protected};
 pub use encoding_rs;
 pub use exclude::Exclude;
 pub use io::{ReadError, read_bytes, read_text, read_text_as, replace_atomic, write_atomic};

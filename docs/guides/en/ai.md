@@ -65,7 +65,7 @@ The agent asks for your permission as its own settings say: if VYRON does not kn
 
 If the agent writes in the original folder all the same, VYRON does not prevent it, but tells you at the end which files changed without review. It does not tell you about those Git ignores or your settings exclude.
 
-What you accept is written or deleted in your project once a copy of what it replaces is kept, and you can undo it. Later, even after VYRON was closed, *Files the Agent Touched: Find Them Again* gives it back. If no copy can be kept, nothing is written before you say so.
+What you accept is written or deleted in your project once a copy of what it replaces is kept, and you can undo it. Later, even after VYRON was closed, *Files the Agent Touched: Find Them Again* gives it back. If no copy can be kept, nothing is written before you say so. A file you made read-only stays as it is: neither the agent nor what you accept from it replaces it.
 
 ## Compare
 

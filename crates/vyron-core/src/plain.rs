@@ -9,7 +9,7 @@ use crate::Strings;
 
 /// What the libraries write, in the order of `Strings::causes`. One that
 /// ends with `*` takes what follows it on the line too.
-const KNOWN: [&[&str]; 30] = [
+const KNOWN: [&[&str]; 31] = [
     &["invalid uri character"],
     &[
         "invalid authority",
@@ -68,6 +68,7 @@ const KNOWN: [&[&str]; 30] = [
     &["the .git folder is not for the agent"],
     &["the copies of VYRON are not for the agent"],
     &["a file that is only online has this name"],
+    &["the file is read-only"],
 ];
 
 /// What the libraries write before a cause: it says nothing more.

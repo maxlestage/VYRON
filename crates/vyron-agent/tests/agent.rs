@@ -658,6 +658,103 @@ fn no_tool_of_the_agent_shows_a_secret_to_the_model() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// Protects a file, or no longer.
+fn protect(file: &Path, yes: bool) {
+    let mut allowed = std::fs::metadata(file).unwrap().permissions();
+    allowed.set_readonly(yes);
+    std::fs::set_permissions(file, allowed).unwrap();
+}
+
+/// A file that is read-only is not changed, replaced nor deleted, and the
+/// person is not asked for it: the agent is told, and goes on.
+#[test]
+fn a_protected_file_is_left_as_it_is() {
+    for review in [false, true] {
+        let root = project(&format!("protected-{review}"));
+        let file = root.join("src/lib.rs");
+        let before = std::fs::read_to_string(&file).unwrap();
+        protect(&file, true);
+        let (endpoint, server) = model(vec![
+            "```json\n{\"tool\":\"edit_file\",\"path\":\"src/lib.rs\",\"old\":\"a - b\",\"new\":\"a + b\"}\n```",
+            "```json\n{\"tool\":\"write_file\",\"path\":\"src/lib.rs\",\"content\":\"other\"}\n```",
+            "```json\n{\"tool\":\"delete_file\",\"path\":\"src/lib.rs\"}\n```",
+            "```json\n{\"tool\":\"write_file\",\"path\":\"NOTES.md\",\"content\":\"lib.rs is protected.\"}\n```",
+            "```json\n{\"tool\":\"finish\",\"summary\":\"src/lib.rs is read-only.\"}\n```",
+        ]);
+        let task = Task {
+            review,
+            ..task(&endpoint, &root, "Fix add")
+        };
+        let (_answer, answers) = mpsc::channel();
+        let mut updates = Vec::new();
+        run(task, &AtomicBool::new(false), &answers, |u| updates.push(u));
+        let seen = server.join().unwrap();
+        for request in &seen[1..4] {
+            assert!(request.contains("src/lib.rs is read-only"), "{request}");
+        }
+        let Some(Update::End(_, changes)) = updates.last() else {
+            panic!("no end: {updates:?}");
+        };
+        let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
+        assert_eq!(paths, ["NOTES.md"]);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+        protect(&file, false);
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+/// A proposal accepted leaves alone a file protected since. Once it is not,
+/// the person can accept it again.
+#[test]
+fn a_proposal_accepted_does_not_replace_a_protected_file() {
+    let root = project("protected-accepted");
+    let file = root.join("src/lib.rs");
+    let before = std::fs::read(&file).unwrap();
+    let change = Change {
+        path: "src/lib.rs".into(),
+        before: Some(before.clone()),
+        proposed: Some(vyron_agent::Proposed::Bytes(b"other".to_vec())),
+        ..Change::default()
+    };
+    let deletion = Change {
+        proposed: Some(vyron_agent::Proposed::Deleted),
+        ..change.clone()
+    };
+    let keeper = Keeper::new(store(&root), &root, "");
+    protect(&file, true);
+    for change in [&change, &deletion] {
+        let done = write_proposal(&root, change, &[true], &keeper, false);
+        assert_eq!(done, Err(Unwritten::Disk("the file is read-only".into())));
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+    }
+    protect(&file, false);
+    let done = write_proposal(&root, &change, &[true], &keeper, false);
+    assert!(matches!(done, Ok(Written::Done(_))), "{done:?}");
+    assert_eq!(std::fs::read(&file).unwrap(), b"other");
+    let _ = std::fs::remove_dir_all(root);
+}
+
+/// A link to a protected file can go: what it leads to stays.
+#[cfg(unix)]
+#[test]
+fn a_link_to_a_protected_file_can_be_deleted() {
+    let root = project("protected-link");
+    let (file, link) = (root.join("src/lib.rs"), root.join("notes"));
+    std::os::unix::fs::symlink("src/lib.rs", &link).unwrap();
+    protect(&file, true);
+    let mut ws = vyron_agent::Workspace::new(&root, &[]);
+    ws.set_copies(Keeper::new(store(&root), &root, ""));
+    assert!(
+        ws.write("notes", "other")
+            .unwrap_err()
+            .contains("read-only")
+    );
+    ws.delete("notes").unwrap();
+    assert!(!link.is_symlink() && file.is_file());
+    protect(&file, false);
+    let _ = std::fs::remove_dir_all(root);
+}
+
 /// A link gives a private file another name: the person is still asked, and
 /// told which file it is.
 #[cfg(unix)]

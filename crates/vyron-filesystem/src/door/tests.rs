@@ -253,7 +253,18 @@ fn a_file_keeps_its_permissions() {
 /// A tool leaves what somebody protected, and says it could not write.
 #[test]
 fn a_tool_does_not_write_over_a_protected_file() {
-    let place = Place::new("protected");
+    leaves_what_is_protected(By::Tool, "protected");
+}
+
+/// An agent too, and what the person accepted of it. It does not delete the
+/// file either, to make it again.
+#[test]
+fn an_agent_does_not_touch_a_protected_file() {
+    leaves_what_is_protected(By::Agent, "protected-agent");
+}
+
+fn leaves_what_is_protected(by: By, name: &str) {
+    let place = Place::new(name);
     let (a, b) = (place.file("a.txt", "one"), place.file("b.txt", "one"));
     let protect = |yes: bool| {
         let mut allowed = std::fs::metadata(&a).unwrap().permissions();
@@ -261,18 +272,27 @@ fn a_tool_does_not_write_over_a_protected_file() {
         std::fs::set_permissions(&a, allowed).unwrap();
     };
     protect(true);
-    let mut door = place.door(By::Tool);
+    let mut door = place.door(by);
     let refused = door.write(&a, b"two", None).unwrap_err();
     assert_eq!(refused.kind(), ErrorKind::PermissionDenied);
     let saved = door.save(&a, "two", Encoding::Utf8, LineEnding::Lf);
     assert_eq!(saved.unwrap_err().kind(), ErrorKind::PermissionDenied);
+    if by == By::Agent {
+        let refused = door.remove(&a).unwrap_err();
+        assert_eq!(refused.to_string(), "the file is read-only");
+    }
     // The others are done, and nothing is said of this one.
     door.write(&b, b"two", None).unwrap();
-    assert_eq!(door.close(), Changes::one(By::Tool, &b, What::Written));
+    assert_eq!(door.close(), Changes::one(by, &b, What::Written));
     assert_eq!((read(&a), read(&b)), ("one".into(), "two".into()));
     assert_eq!(place.kept(&a), []);
+    // The person does as they like.
+    let mut door = place.of_person();
+    door.write(&a, b"mine", None).unwrap();
+    assert!(!door.close().is_empty());
+    assert_eq!(read(&a), "mine");
     protect(false);
-    let mut door = place.door(By::Tool);
+    let mut door = place.door(by);
     door.write(&a, b"two", None).unwrap();
     assert!(!door.close().is_empty());
 }

@@ -65,7 +65,7 @@ El agente te pide permiso según sus propios ajustes: si VYRON no sabe en qué m
 
 Si aun así el agente escribe en la carpeta original, VYRON no lo impide, pero al final te señala los archivos que cambiaron sin revisión. No te señala los que Git ignora o tus ajustes excluyen.
 
-Lo que aceptas se escribe o se borra en tu proyecto una vez guardada una copia de lo que reemplaza, y puedes deshacerlo. Más tarde, incluso después de cerrar VYRON, *Archivos tocados por el agente: recuperarlos* te lo devuelve. Si no se puede guardar ninguna copia, no se escribe nada sin tu permiso.
+Lo que aceptas se escribe o se borra en tu proyecto una vez guardada una copia de lo que reemplaza, y puedes deshacerlo. Más tarde, incluso después de cerrar VYRON, *Archivos tocados por el agente: recuperarlos* te lo devuelve. Si no se puede guardar ninguna copia, no se escribe nada sin tu permiso. Un archivo que pusiste en solo lectura se queda como está: ni el agente ni lo que aceptas de él lo reemplaza.
 
 ## Comparar
 

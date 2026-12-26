@@ -4046,6 +4046,7 @@ causes = [
     "le dossier .git appartient à Git : rien n'y est écrit",
     "les copies gardées par VYRON ne se modifient pas",
     "un fichier de ce nom est seulement en ligne : téléchargez-le d'abord",
+    "ce fichier est en lecture seule sur le disque",
 ]
 hc_not_http = "Ce fichier ne contient pas de requête HTTP. Ouvrez un fichier .http ou .rest, ou choisissez le langage HTTP pour celui-ci (en bas à droite)."
 lsp_missing_component = "{} n'est pas installé pour la version de Rust de ce projet ({})."

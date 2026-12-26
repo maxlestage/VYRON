@@ -6959,7 +6959,7 @@ pub struct Strings {
     /// What the errors of the system and of the network mean, in the order
     /// of `KNOWN` in `plain.rs`: after a colon, so without a capital nor a
     /// full stop.
-    pub causes: [&'static str; 30],
+    pub causes: [&'static str; 31],
     /// A request asked from a file that holds none.
     pub hc_not_http: &'static str,
     /// The part of Rust a project needs is not installed: its server, its

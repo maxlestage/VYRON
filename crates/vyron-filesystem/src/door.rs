@@ -129,9 +129,13 @@ impl Door {
         Ok(())
     }
 
-    /// Deletes a file, or a link and never what it leads to.
+    /// Deletes a file, or a link and never what it leads to. Not one that is
+    /// protected, for an agent: it could then make it again.
     pub fn remove(&mut self, path: &Path) -> Result<()> {
         let path = self.itself(path)?;
+        if self.changes.by == By::Agent && is_protected(&path) && !path.is_symlink() {
+            return Err(protected());
+        }
         if self.keeps(&path) {
             self.keep_before(&path);
         }
@@ -235,7 +239,7 @@ impl Door {
         // Before: once it is there, a file named by a link has another path.
         let file = self.place(path)?;
         self.free(&file)?;
-        if self.changes.by == By::Tool {
+        if matches!(self.changes.by, By::Tool | By::Agent) {
             may_be_written(&file)?;
         }
         let (what, keeps) = (written(&file), self.keeps(path));
@@ -378,18 +382,28 @@ impl Drop for Door {
     }
 }
 
-/// Refuses a file that is there and that the person, or the system, protects:
-/// one beside it would take its place all the same. A tool then says its name.
+/// Whether a file is there that the person, or the system, protects: it is
+/// read-only on the disk.
+pub fn is_protected(file: &Path) -> bool {
+    (file.metadata()).is_ok_and(|there| there.is_file() && there.permissions().readonly())
+}
+
+/// Said in the language of the person by `Strings::plain`.
+fn protected() -> Error {
+    Error::new(ErrorKind::PermissionDenied, "the file is read-only")
+}
+
+/// Refuses a file that is protected: another one would take its place all the
+/// same. A tool or an agent then says its name.
 fn may_be_written(file: &Path) -> Result<()> {
-    let Some(there) = file.metadata().ok().filter(|m| m.is_file()) else {
-        return Ok(());
-    };
-    // As the system says it; for its administrator, it lets everything be.
-    std::fs::OpenOptions::new().write(true).open(file)?;
-    match there.permissions().readonly() {
-        true => Err(Error::new(ErrorKind::PermissionDenied, "Permission denied")),
-        false => Ok(()),
+    if is_protected(file) {
+        return Err(protected());
     }
+    // Allowed to somebody, and perhaps not to this person.
+    if file.is_file() {
+        std::fs::OpenOptions::new().write(true).open(file)?;
+    }
+    Ok(())
 }
 
 /// Makes the folders on the way of a file.

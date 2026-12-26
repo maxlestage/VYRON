@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use vyron_filesystem::copies::{Copied, Doing, Keeper, LARGEST, NotKept, Stamp};
 use vyron_filesystem::inside::{inside, leads_inside};
 use vyron_filesystem::text::encode;
-use vyron_filesystem::{Door, Encoding, LineEnding};
+use vyron_filesystem::{Door, Encoding, LineEnding, is_protected};
 use vyron_security::secrets::DOTS;
 
 /// A change ready to be made. Nothing is touched yet.
@@ -112,6 +112,14 @@ pub(crate) fn not_written(rel: &str, deletes: bool) -> String {
     )
 }
 
+/// What the model is told of a file that somebody protected.
+fn read_only(rel: &str) -> String {
+    format!(
+        "{} is read-only: the person protected it. It was not touched. Do not try another way: go on without it, and say so when you finish.",
+        show(rel)
+    )
+}
+
 impl Planned {
     /// The file, relative to the root of the project.
     pub fn path(&self) -> &str {
@@ -143,6 +151,11 @@ impl Workspace {
         let (full, rel) = self.resolve(path)?;
         if let Some(why) = self.not_here(&full, &rel) {
             return Err(why);
+        }
+        // Before the person is asked anything. Deleted, it could be made
+        // again; a link that is deleted leaves what it leads to.
+        if is_protected(&full) && !(link && full.is_symlink()) {
+            return Err(read_only(&rel));
         }
         let read = || -> io::Result<_> {
             let stamp = Stamp::of(&full)?;
