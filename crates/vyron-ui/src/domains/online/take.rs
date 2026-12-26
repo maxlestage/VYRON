@@ -17,7 +17,7 @@ use std::sync::Arc;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::paths::real;
-use vyron_filesystem::{By, Changes};
+use vyron_filesystem::{By, Changes, DocumentId};
 use vyron_git::online::{
     Back, ClashKind, Copy, Fault, How, Incoming, Look, Progress, Sent, Side, Sides, Step, Taken,
     Undo, Why,
@@ -84,7 +84,7 @@ pub(super) enum Did {
 pub(super) struct Held {
     folder: PathBuf,
     /// Those that could be typed in before.
-    docs: Vec<u64>,
+    docs: Vec<DocumentId>,
 }
 
 impl Held {
@@ -360,7 +360,7 @@ impl Workbench {
     }
 
     /// Whether this document is held.
-    pub(crate) fn online_holds(&self, id: u64) -> bool {
+    pub(crate) fn online_holds(&self, id: DocumentId) -> bool {
         let open = self.online.project.as_ref().and_then(|p| p.held.as_ref());
         let parting = self.online.parting.iter().map(|p| &p.held);
         open.into_iter()

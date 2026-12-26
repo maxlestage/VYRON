@@ -15,6 +15,8 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::search::{Query, next_match};
+use vyron_editor::TextVersion;
+use vyron_filesystem::DocumentId;
 
 const ARROW_UP: &str = "\u{EAA1}";
 const ARROW_DOWN: &str = "\u{EA9A}";
@@ -30,10 +32,10 @@ const SELECTION: &str = "\u{EB85}";
 pub(crate) const PRESERVE_CASE: &str = "\u{EB2E}";
 
 /// The matches of a query in one version of one document.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 struct Found {
-    doc: u64,
-    version: u64,
+    doc: DocumentId,
+    version: TextVersion,
     scope: Option<Range<usize>>,
     query: Query,
     matches: Arc<Vec<Range<usize>>>,

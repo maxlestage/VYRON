@@ -8,7 +8,7 @@ use crate::document::Document;
 use crate::inlay::{Hint, Hints};
 use crate::semantic::Semantic;
 use egui::{FontId, Ui};
-use vyron_editor::Rope;
+use vyron_editor::{Rope, TextVersion};
 use vyron_highlight::{self as highlight, Span};
 use vyron_panel::look::Palette;
 
@@ -78,7 +78,7 @@ pub(super) struct Layout<'a> {
     semantic: Option<Semantic>,
     semantic_lines: Vec<usize>,
     /// The version of the text and its lines, when the frame started.
-    version: u64,
+    version: TextVersion,
     lines: usize,
     /// The colours written in the code show their square; and it is a sheet
     /// of styles.

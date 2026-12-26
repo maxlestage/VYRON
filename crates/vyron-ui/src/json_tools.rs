@@ -14,6 +14,8 @@ use vyron_core::i18n::fill;
 use vyron_core::json::{self, Fault, Problem};
 use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
+use vyron_editor::TextVersion;
+use vyron_filesystem::DocumentId;
 use vyron_lsp::Value;
 use vyron_lsp::proto::{Diagnostic, Encoding, Range, Severity};
 
@@ -24,15 +26,15 @@ const MAX_CHECKED: usize = 8_000_000;
 #[derive(Default)]
 pub(crate) struct JsonState {
     /// The version of each document checked last.
-    checked: HashMap<u64, u64>,
+    checked: HashMap<DocumentId, TextVersion>,
     /// The files whose problems were found here, not by a server.
     owned: HashSet<PathBuf>,
     /// The path at the caret: (document, version, caret) and it.
-    path: Option<((u64, u64, usize), String)>,
+    path: Option<((DocumentId, TextVersion, usize), String)>,
     /// Whether each document is crammed, at a version.
-    crammed: HashMap<u64, (u64, bool)>,
+    crammed: HashMap<DocumentId, (TextVersion, bool)>,
     /// The documents whose banner was closed.
-    dismissed: HashSet<u64>,
+    dismissed: HashSet<DocumentId>,
 }
 
 /// What a fault means, for people.
@@ -335,7 +337,7 @@ impl Workbench {
             self.editing.json.owned.remove(&path);
             self.language.lsp.set_diagnostics(path, Vec::new());
         }
-        let ids: HashSet<u64> = self.docs.iter().map(|d| d.id).collect();
+        let ids: HashSet<DocumentId> = self.docs.iter().map(|d| d.id).collect();
         self.editing.json.checked.retain(|id, _| ids.contains(id));
         self.editing.json.crammed.retain(|id, _| ids.contains(id));
     }

@@ -6,14 +6,15 @@
 use crate::look::{Palette, mix};
 use crate::workbench::Workbench;
 use egui::{Align2, Event, Frame, Id, Key, Margin, RichText, Sense, Stroke, vec2};
+use vyron_filesystem::DocumentId;
 
 /// The tabs, the last used first, and the list while `Ctrl` is held.
 #[derive(Default)]
 pub(crate) struct TabSwitcher {
     /// The ids of the documents, the last shown first.
-    recent: Vec<u64>,
+    recent: Vec<DocumentId>,
     /// While the keys are held: the documents listed, and the one picked.
-    open: Option<(Vec<u64>, usize)>,
+    open: Option<(Vec<DocumentId>, usize)>,
 }
 
 impl Workbench {
@@ -33,7 +34,7 @@ impl Workbench {
 
     /// The ids of the documents, the last used first, the others after in
     /// the order of their tabs.
-    pub(crate) fn tabs_by_use(&mut self) -> Vec<u64> {
+    pub(crate) fn tabs_by_use(&mut self) -> Vec<DocumentId> {
         self.note_tab_used();
         let mut order = self.tabs.switcher.recent.clone();
         for d in &self.docs {
@@ -69,7 +70,7 @@ impl Workbench {
     }
 
     /// Closes the list, showing the document `id` if there is one.
-    fn finish_tabs(&mut self, id: Option<u64>) {
+    fn finish_tabs(&mut self, id: Option<DocumentId>) {
         self.tabs.switcher.open = None;
         if let Some(i) = id.and_then(|id| self.docs.iter().position(|d| d.id == id)) {
             self.activate(i);

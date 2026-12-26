@@ -6,6 +6,7 @@ use crate::colors::{self, Color, Form};
 use crate::document::Document;
 use crate::inlay::Hint;
 use egui::{Color32, Pos2};
+use vyron_editor::TextVersion;
 use vyron_panel::look::Palette;
 
 /// The size of the square, against the text.
@@ -96,7 +97,7 @@ pub struct Pick {
     /// The colour now.
     pub color: Color32,
     /// The version of the text with it.
-    pub version: u64,
+    pub version: TextVersion,
     /// Where the picker shows.
     pub at: Pos2,
     /// When it opened: the click that opened it does not close it.
@@ -105,7 +106,7 @@ pub struct Pick {
 
 impl Pick {
     /// A colour found in a line that starts at `line_start`.
-    pub fn new(f: &Found, line_start: usize, version: u64, at: Pos2, now: f64) -> Pick {
+    pub fn new(f: &Found, line_start: usize, version: TextVersion, at: Pos2, now: f64) -> Pick {
         Pick {
             start: line_start + f.column,
             len: f.len,
@@ -215,7 +216,10 @@ mod tests {
 
     #[test]
     fn a_colour_picked_is_written_back_the_same_way() {
-        let mut doc = Document::untitled(1, "style".into());
+        let mut doc = Document::untitled(
+            vyron_filesystem::DocumentIds::default().give(),
+            "style".into(),
+        );
         doc.buffer =
             vyron_editor::Buffer::new("a {\n  color: #1E90FF;\n  b: hsl(210, 40%, 12%);\n}\n");
         let rope = doc.buffer.rope().clone();

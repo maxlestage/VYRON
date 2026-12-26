@@ -15,7 +15,7 @@ use std::time::SystemTime;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
-use vyron_filesystem::DocumentAt;
+use vyron_filesystem::{DocumentAt, DocumentId};
 use vyron_panel::task::{self, Task};
 use vyron_panels::http::{self, Context, Ready, Response, System, Unready};
 
@@ -85,7 +85,7 @@ pub struct HttpState {
 /// A request that would put variables of the system in what it sends.
 #[derive(Debug, Clone)]
 pub struct Asking {
-    doc: u64,
+    doc: DocumentId,
     line: usize,
     /// The request, each variable written by its name.
     pub shown: Ready,
@@ -155,13 +155,13 @@ impl Workbench {
 
     /// Sends the request of a document at a line; the one whose response it
     /// uses first, if it was not sent yet.
-    pub(crate) fn send_http(&mut self, doc: u64, line: usize) {
+    pub(crate) fn send_http(&mut self, doc: DocumentId, line: usize) {
         self.http_send(doc, line, None);
     }
 
     /// As [`Self::send_http`]; `agreed` was shown and allowed: only that one
     /// goes, and not what took its place in the file or the environment.
-    fn http_send(&mut self, doc: u64, line: usize, agreed: Option<Asking>) {
+    fn http_send(&mut self, doc: DocumentId, line: usize, agreed: Option<Asking>) {
         let t = self.strings();
         let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         let Some(d) = self.docs.iter().find(|d| d.id == doc) else {

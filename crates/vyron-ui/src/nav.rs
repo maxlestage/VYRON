@@ -10,6 +10,8 @@
 
 use crate::workbench::Workbench;
 use std::path::PathBuf;
+use vyron_editor::TextVersion;
+use vyron_filesystem::DocumentId;
 
 /// How many lines away the caret must land for its old place to be kept.
 const FAR: usize = 10;
@@ -19,7 +21,7 @@ const KEEP: usize = 50;
 /// A place of the caret.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Place {
-    doc: u64,
+    doc: DocumentId,
     path: Option<PathBuf>,
     line: usize,
     column: usize,
@@ -38,7 +40,7 @@ pub(crate) struct NavState {
     forward: Vec<Place>,
     /// Where the caret was at the end of the last frame, with the version
     /// of the text then.
-    last: Option<(Place, u64)>,
+    last: Option<(Place, TextVersion)>,
     /// A step back or forward is under way: what it brings is not a jump.
     stepping: bool,
     /// Where the text changed, the latest last.
@@ -49,7 +51,7 @@ pub(crate) struct NavState {
 }
 
 impl Workbench {
-    fn here(&self) -> Option<(Place, u64)> {
+    fn here(&self) -> Option<(Place, TextVersion)> {
         let d = self.active_document()?;
         let (line, column) = d.buffer.caret_position();
         let place = Place {
@@ -181,7 +183,7 @@ fn keep(side: &mut Vec<Place>, place: Place) {
 mod tests {
     use super::*;
 
-    fn at(doc: u64, line: usize) -> Place {
+    fn at(doc: DocumentId, line: usize) -> Place {
         Place {
             doc,
             path: None,
@@ -193,16 +195,18 @@ mod tests {
     #[test]
     fn keeps_one_place_per_neighbourhood() {
         let mut side = Vec::new();
-        keep(&mut side, at(1, 10));
-        keep(&mut side, at(1, 14));
-        assert_eq!(side, [at(1, 14)], "near the top: replaced");
-        keep(&mut side, at(1, 40));
-        keep(&mut side, at(2, 40));
+        let mut ids = vyron_filesystem::DocumentIds::default();
+        let (one, two, three) = (ids.give(), ids.give(), ids.give());
+        keep(&mut side, at(one, 10));
+        keep(&mut side, at(one, 14));
+        assert_eq!(side, [at(one, 14)], "near the top: replaced");
+        keep(&mut side, at(one, 40));
+        keep(&mut side, at(two, 40));
         assert_eq!(side.len(), 3);
         for l in 0..KEEP * 2 {
-            keep(&mut side, at(3, l * FAR));
+            keep(&mut side, at(three, l * FAR));
         }
         assert_eq!(side.len(), KEEP);
-        assert_eq!(side.last(), Some(&at(3, (KEEP * 2 - 1) * FAR)));
+        assert_eq!(side.last(), Some(&at(three, (KEEP * 2 - 1) * FAR)));
     }
 }

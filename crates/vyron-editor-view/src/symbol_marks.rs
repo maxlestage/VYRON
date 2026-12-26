@@ -5,6 +5,7 @@
 //! editor marks the words spelled the same.
 
 use std::sync::Arc;
+use vyron_editor::TextVersion;
 
 /// How long the caret rests before asking.
 pub const PAUSE: f64 = 0.25;
@@ -26,7 +27,7 @@ pub struct Mark {
 }
 
 /// Where the caret is: the version of the text and the character.
-pub type Key = (u64, usize);
+pub type Key = (TextVersion, usize);
 
 /// The places of the symbol under the caret of a document.
 #[derive(Debug, Clone, Default)]
@@ -52,7 +53,7 @@ impl Marks {
     /// not said, or found nothing there.
     pub fn at(
         &self,
-        version: u64,
+        version: TextVersion,
         caret: usize,
         line: usize,
         column: usize,
@@ -71,7 +72,7 @@ impl Marks {
     }
 
     /// The answer for a place of the caret.
-    pub fn answered(&mut self, version: u64, caret: usize, list: Vec<Mark>) {
+    pub fn answered(&mut self, version: TextVersion, caret: usize, list: Vec<Mark>) {
         self.list = Arc::new(list);
         self.answered_for = Some((version, caret));
         self.waiting = false;
@@ -88,6 +89,10 @@ impl Marks {
 mod tests {
     use super::*;
 
+    fn v(n: u64) -> TextVersion {
+        TextVersion::for_tests(n)
+    }
+
     fn mark(line: usize, start: usize, end: usize) -> Mark {
         Mark {
             line,
@@ -100,19 +105,23 @@ mod tests {
     #[test]
     fn the_places_stay_while_the_caret_is_on_the_symbol() {
         let mut m = Marks::default();
-        assert!(m.at(1, 10, 0, 10).is_none());
-        m.answered(1, 10, vec![mark(0, 8, 13), mark(2, 4, 9), mark(2, 12, 17)]);
-        assert_eq!(m.at(1, 10, 0, 10).map(|l| l.len()), Some(3));
+        assert!(m.at(v(1), 10, 0, 10).is_none());
+        m.answered(
+            v(1),
+            10,
+            vec![mark(0, 8, 13), mark(2, 4, 9), mark(2, 12, 17)],
+        );
+        assert_eq!(m.at(v(1), 10, 0, 10).map(|l| l.len()), Some(3));
         // Further along the same name, or at its end.
-        assert!(m.at(1, 13, 0, 13).is_some());
-        assert!(m.at(1, 44, 2, 15).is_some());
+        assert!(m.at(v(1), 13, 0, 13).is_some());
+        assert!(m.at(v(1), 44, 2, 15).is_some());
         // Elsewhere, or once the text changed.
-        assert!(m.at(1, 20, 0, 20).is_none());
-        assert!(m.at(2, 10, 0, 10).is_none());
+        assert!(m.at(v(1), 20, 0, 20).is_none());
+        assert!(m.at(v(2), 10, 0, 10).is_none());
         assert_eq!(Marks::of_line(&m.list, 2).count(), 2);
         assert_eq!(Marks::of_line(&m.list, 1).count(), 0);
         // Nothing found: the words spelled the same are shown instead.
-        m.answered(1, 10, Vec::new());
-        assert!(m.at(1, 10, 0, 10).is_none());
+        m.answered(v(1), 10, Vec::new());
+        assert!(m.at(v(1), 10, 0, 10).is_none());
     }
 }

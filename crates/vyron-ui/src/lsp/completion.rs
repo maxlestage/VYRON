@@ -2,15 +2,17 @@
 
 use super::*;
 use std::ops::Range;
+use vyron_editor::TextVersion;
+use vyron_filesystem::DocumentId;
 
 /// A word being typed that no open file completes.
 #[derive(Debug, Clone)]
 pub(crate) struct NoWords {
-    pub(super) doc: u64,
+    pub(super) doc: DocumentId,
     pub(super) start: usize,
     pub(super) typed: String,
     pub(super) len: usize,
-    pub(super) version: u64,
+    pub(super) version: TextVersion,
 }
 
 impl NoWords {
@@ -26,8 +28,8 @@ impl NoWords {
             && now.start == self.start
             && added > 0
             && now.len == self.len + added
-            && now.version > self.version
-            && now.version - self.version <= added as u64
+            && now.version != self.version
+            && (now.version.given_since(self.version)).is_some_and(|n| n <= added as u64)
     }
 }
 

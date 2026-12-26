@@ -4,6 +4,8 @@
 //! the breadcrumbs end with the symbols the caret is in.
 
 use std::sync::Arc;
+use vyron_editor::TextVersion;
+use vyron_filesystem::DocumentId;
 use vyron_lsp::proto::{Position, Symbol};
 use vyron_panel::look::{Palette, mix};
 
@@ -23,9 +25,9 @@ pub const PATIENCE: f64 = 10.0;
 /// The outline of the active document.
 pub struct Outline {
     /// The document.
-    pub doc: u64,
+    pub doc: DocumentId,
     /// The version of its text the symbols were asked for.
-    pub version: u64,
+    pub version: TextVersion,
     /// How its server counts columns.
     pub enc: vyron_lsp::proto::Encoding,
     /// The symbols, once known (the old ones while new ones are asked).
@@ -47,7 +49,7 @@ pub struct Outline {
 
 impl Outline {
     /// The outline of a document, not asked yet.
-    pub fn new(doc: u64, version: u64, now: f64) -> Outline {
+    pub fn new(doc: DocumentId, version: TextVersion, now: f64) -> Outline {
         Outline {
             doc,
             version,

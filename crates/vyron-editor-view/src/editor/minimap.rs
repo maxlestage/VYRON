@@ -4,13 +4,14 @@ use super::colorable;
 use crate::document::Document;
 use crate::wrap::Rows;
 use egui::{Color32, FontId, Id, Rect, Sense, Stroke, Ui, pos2, vec2};
+use vyron_editor::TextVersion;
 use vyron_highlight::{self as highlight, Kind};
 use vyron_panel::look::{Palette, mix};
 
 /// What the minimap was drawn for.
 #[derive(Debug, Clone, PartialEq)]
 struct MinimapKey {
-    version: u64,
+    version: TextVersion,
     language: vyron_core::Language,
     first: usize,
     last: usize,

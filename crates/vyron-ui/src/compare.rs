@@ -11,6 +11,7 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::paths::{reached_from, real, shown};
+use vyron_editor::TextVersion;
 use vyron_git::DiffLine;
 use vyron_git::online::Pointer;
 
@@ -19,7 +20,7 @@ const LARGEST: u64 = 8 * 1024 * 1024;
 
 /// The document followed on the right side, at the version compared.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Live(PathBuf, u64);
+struct Live(PathBuf, TextVersion);
 
 /// The Compare window.
 #[derive(Default)]

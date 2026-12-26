@@ -1,6 +1,7 @@
 //! What Git says of a document: its base, its changed blocks, its blame.
 
 use std::sync::Arc;
+use vyron_editor::TextVersion;
 use vyron_git::Hunk;
 
 /// What the text of a file was at the last commit.
@@ -27,7 +28,7 @@ pub struct DocGit {
     /// Who wrote each line of the last commit.
     pub blame: Option<Arc<vyron_git::Blame>>,
     /// The version of the text the blocks were found for.
-    pub version: Option<u64>,
+    pub version: Option<TextVersion>,
     /// The block whose card is open, from a click in the margin.
     pub open: Option<usize>,
     /// Where its card shows, on the screen.

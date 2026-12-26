@@ -5,6 +5,8 @@ use crate::workbench::Workbench;
 use vyron_core::CommandId;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_editor::TextVersion;
+use vyron_filesystem::DocumentId;
 
 /// What editing the text keeps.
 #[derive(Default)]
@@ -14,7 +16,7 @@ pub struct Editing {
     /// The snippets of the user and of the project, read again now and then.
     pub(crate) snippets: crate::snippets::Cache,
     /// The words of the document shown, counted at a version of it.
-    pub(crate) word_stats: Option<((u64, u64), crate::word_count::Stats)>,
+    pub(crate) word_stats: Option<((DocumentId, TextVersion), crate::word_count::Stats)>,
     /// JSON checked and formatted without a server.
     pub(crate) json: crate::json_tools::JsonState,
     /// The links of Markdown checked without a server.

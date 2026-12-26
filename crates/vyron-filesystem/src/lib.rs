@@ -51,5 +51,6 @@ pub use private::is_private;
 pub use stamp::Stamp;
 pub use text::{Decoded, Encoding, LineEnding};
 pub use tree::{Entry, FileTree, Folder};
-pub use vyron_platform_core::{By, Change, Changes, What};
+pub use vyron_editor::TextVersion;
+pub use vyron_platform_core::{By, Change, Changes, DocumentId, DocumentIds, What};
 pub use worker::{Request, Response, Worker};

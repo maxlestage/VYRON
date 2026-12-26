@@ -782,20 +782,20 @@ mod tests {
     fn breakpoints_follow_the_text() {
         let mut b = Breakpoints::at(&[1, 4, 6]);
         let mut rope = Rope::from("a\nb\nc\nd\ne\nf\ng\n");
-        b.follow(&rope, 1);
+        b.follow(&rope, vyron_filesystem::TextVersion::for_tests(1));
         assert!(!b.dirty);
         // Two lines above the second one.
         rope = Rope::from("a\nb\nc\nX\nY\nd\ne\nf\ng\n");
-        b.follow(&rope, 2);
+        b.follow(&rope, vyron_filesystem::TextVersion::for_tests(2));
         assert_eq!(b.lines(), [1, 6, 8]);
         assert!(b.dirty);
         // Typing on a line keeps its breakpoint there.
         rope = Rope::from("a\nb!\nc\nX\nY\nd\ne\nf\ng\n");
-        b.follow(&rope, 3);
+        b.follow(&rope, vyron_filesystem::TextVersion::for_tests(3));
         assert_eq!(b.lines(), [1, 6, 8]);
         // Lines taken away: their breakpoint goes to where they were.
         rope = Rope::from("a\nb!\nc\nX\nY\nd\ng\n");
-        b.follow(&rope, 4);
+        b.follow(&rope, vyron_filesystem::TextVersion::for_tests(4));
         assert_eq!(b.lines(), [1, 6]);
         b.toggle(6);
         b.toggle(0);

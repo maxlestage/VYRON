@@ -25,7 +25,7 @@ use std::time::{Duration, Instant};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::safe_file::{self, Held};
-use vyron_filesystem::{LineEnding, Stamp};
+use vyron_filesystem::{DocumentId, LineEnding, Stamp};
 use vyron_panel::task::{Ended, Task};
 
 /// A document kept aside.
@@ -129,7 +129,7 @@ pub(crate) struct Aside {
     taken: Vec<Taken>,
     /// The documents that came back, by number, until they are saved or
     /// closed.
-    back: HashSet<u64>,
+    back: HashSet<DocumentId>,
     /// How many of them had changes, last time.
     left: usize,
 }
@@ -137,7 +137,7 @@ pub(crate) struct Aside {
 impl Aside {
     /// A document was saved: what is changed in it from now on is not what
     /// came back.
-    pub(crate) fn saved(&mut self, document: u64) {
+    pub(crate) fn saved(&mut self, document: DocumentId) {
         self.back.remove(&document);
     }
 }

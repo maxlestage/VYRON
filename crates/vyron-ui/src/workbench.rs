@@ -17,7 +17,7 @@ use vyron_core::safe_file::Held;
 use vyron_core::{CommandId, Strings};
 use vyron_editor::Indent;
 use vyron_filesystem::{
-    DocumentAt, Exclude, FileTree, Nesting, ReadError, Request, Response, Worker,
+    DocumentAt, DocumentId, Exclude, FileTree, Nesting, ReadError, Request, Response, Worker,
 };
 use vyron_settings::state::Loaded as StateRead;
 use vyron_settings::{Paths, Settings, State, Theme, ThemeKind, ThemeSet};
@@ -142,7 +142,7 @@ pub enum BottomView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Confirm {
     /// Closing a document with changes.
-    Close(u64),
+    Close(DocumentId),
     /// Quitting with documents with changes.
     Quit,
     /// Losing the work of an external agent: it is still at it, or nobody
@@ -1030,10 +1030,8 @@ impl Workbench {
 
     // ── Documents ───────────────────────────────────────────────────────
 
-    pub(crate) fn new_id(&mut self) -> u64 {
-        let id = self.files.next_id;
-        self.files.next_id += 1;
-        id
+    pub(crate) fn new_id(&mut self) -> DocumentId {
+        self.files.ids.give()
     }
 
     pub(crate) fn indent(&self) -> Indent {
@@ -1462,7 +1460,7 @@ impl Workbench {
 
     /// Closes several documents: those without changes at once, then asks
     /// about each of the others in turn.
-    pub fn close_many(&mut self, ids: Vec<u64>) {
+    pub fn close_many(&mut self, ids: Vec<DocumentId>) {
         // The tabs closed here come back together.
         self.tabs.close_group += 1;
         self.tabs.many_group = Some(self.tabs.close_group);
@@ -1583,7 +1581,7 @@ impl Workbench {
             };
             self.remove(i);
         }
-        let open: HashSet<u64> = self.docs.iter().map(|d| d.id).collect();
+        let open: HashSet<DocumentId> = self.docs.iter().map(|d| d.id).collect();
         self.tabs.tab_use.retain(|id, _| open.contains(id));
         self.remember_session();
     }
@@ -1730,7 +1728,7 @@ impl Workbench {
     }
 
     /// The documents a closing of several tabs concerns.
-    pub(crate) fn tabs_to_close(&self, command: CommandId, from: Option<usize>) -> Vec<u64> {
+    pub(crate) fn tabs_to_close(&self, command: CommandId, from: Option<usize>) -> Vec<DocumentId> {
         self.docs
             .iter()
             .enumerate()
@@ -1783,7 +1781,7 @@ impl Workbench {
         self.online_page_left();
     }
 
-    pub(crate) fn index_of(&self, id: u64) -> Option<usize> {
+    pub(crate) fn index_of(&self, id: DocumentId) -> Option<usize> {
         self.docs.iter().position(|d| d.id == id)
     }
 

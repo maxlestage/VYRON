@@ -3,6 +3,7 @@
 //! the incoming one, both, the base, or ask the assistant to merge them.
 
 use std::sync::Arc;
+use vyron_editor::TextVersion;
 use vyron_git::conflict::{self, Conflict};
 use vyron_panel::look::{Palette, mix};
 
@@ -12,7 +13,7 @@ pub const MOST: usize = 24 * 1024 * 1024;
 /// The conflicts of a document, and the version of its text they are of.
 #[derive(Debug, Clone, Default)]
 pub struct Conflicts {
-    version: Option<u64>,
+    version: Option<TextVersion>,
     /// The conflicts, in order.
     pub list: Arc<Vec<Conflict>>,
 }

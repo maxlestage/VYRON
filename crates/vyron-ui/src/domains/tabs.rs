@@ -6,19 +6,20 @@ use crate::workbench::{ClosedTab, Workbench};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use vyron_core::CommandId;
+use vyron_filesystem::DocumentId;
 
 /// What the tabs keep.
 #[derive(Default)]
 pub struct Tabs {
     /// The tabs to close once they are saved.
-    pub(crate) closing_after_save: HashSet<u64>,
+    pub(crate) closing_after_save: HashSet<DocumentId>,
     /// Tabs to close one after the other, asking about their changes.
-    pub(crate) close_queue: VecDeque<u64>,
+    pub(crate) close_queue: VecDeque<DocumentId>,
     /// The tabs closed, the last one last.
     pub(crate) closed: Vec<ClosedTab>,
     /// When each tab was last shown, by its document: the tab used the
     /// longest ago closes first past the limit of tabs.
-    pub(crate) tab_use: HashMap<u64, u64>,
+    pub(crate) tab_use: HashMap<DocumentId, u64>,
     /// The clock of `tab_use`.
     pub(crate) use_clock: u64,
     /// The number of the last closing: the tabs closed together share it.

@@ -14,6 +14,7 @@ use crate::workbench::Workbench;
 use egui::{Frame, Id, Key, Margin, Modifiers, RichText, ScrollArea, Stroke, TextEdit, Ui};
 use vyron_core::Language;
 use vyron_core::i18n::{Strings, fill};
+use vyron_filesystem::DocumentId;
 use vyron_panels::ipynb::{Cell, CellKind, Notebook};
 pub use vyron_panels::notebook::*;
 
@@ -50,8 +51,8 @@ impl Workbench {
         let now = ctx.input(|i| i.time);
         let t = self.strings();
         let mut said = None;
-        let ids: Vec<u64> = self.files.notebooks.keys().copied().collect();
-        let held: Vec<u64> = ids
+        let ids: Vec<DocumentId> = self.files.notebooks.keys().copied().collect();
+        let held: Vec<DocumentId> = ids
             .iter()
             .copied()
             .filter(|id| self.online_holds(*id))

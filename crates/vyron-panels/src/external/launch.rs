@@ -8,6 +8,7 @@ use std::time::Instant;
 use vyron_agent::external as engine;
 use vyron_core::i18n::fill;
 use vyron_core::{CommandId, Strings};
+use vyron_filesystem::DocumentId;
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
 use vyron_settings::ExternalAgent;
@@ -44,7 +45,7 @@ pub enum Stage {
     /// The open files are saved.
     Saving {
         /// The documents being saved.
-        files: Vec<u64>,
+        files: Vec<DocumentId>,
         /// The saves were asked for.
         asked: bool,
         /// Since when.

@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vyron_core::process::unmarked;
+use vyron_editor::TextVersion;
 use vyron_lsp::proto::CodeLens;
 
 /// The least time between two questions, while the text changes.
@@ -30,9 +31,9 @@ pub struct Lenses {
     /// The lenses, in the order of the text.
     pub list: Arc<Vec<CodeLens>>,
     /// The version of the text they were worked out for.
-    pub version: Option<u64>,
+    pub version: Option<TextVersion>,
     /// When they were last asked, and for which version.
-    pub asked: Option<(u64, f64)>,
+    pub asked: Option<(TextVersion, f64)>,
     /// An answer is awaited.
     pub waiting: bool,
     /// The server said it knows more: asked again, the answer shown meanwhile.
@@ -40,7 +41,7 @@ pub struct Lenses {
     /// No server could answer the last time.
     pub failed: bool,
     /// The lenses that could not be resolved, for a version of the text.
-    pub resolve_failures: (Option<u64>, u32),
+    pub resolve_failures: (Option<TextVersion>, u32),
 }
 
 impl Lenses {
@@ -58,7 +59,7 @@ impl Lenses {
     /// The answer for a version of the text. A lens still to be resolved
     /// keeps the title it had at its line meanwhile, so that nothing
     /// blinks while one types. Returns the lenses to resolve.
-    pub fn answered(&mut self, version: u64, mut list: Vec<CodeLens>) -> Vec<usize> {
+    pub fn answered(&mut self, version: TextVersion, mut list: Vec<CodeLens>) -> Vec<usize> {
         list.retain(|l| {
             l.command
                 .as_ref()
@@ -103,7 +104,7 @@ impl Lenses {
     }
 
     /// A lens resolved, for a version of the text.
-    pub fn resolved(&mut self, version: u64, at: usize, lens: CodeLens) {
+    pub fn resolved(&mut self, version: TextVersion, at: usize, lens: CodeLens) {
         if self.version != Some(version) {
             return;
         }
@@ -187,6 +188,10 @@ mod tests {
     use super::*;
     use serde_json::json;
     use vyron_lsp::proto;
+
+    fn v(n: u64) -> TextVersion {
+        TextVersion::for_tests(n)
+    }
 
     #[test]
     fn a_lens_of_rythme_runs_with_the_right_program() {
@@ -285,7 +290,7 @@ mod tests {
     fn lenses_keep_their_title_while_resolved_again() {
         let mut l = Lenses::default();
         let todo = l.answered(
-            1,
+            v(1),
             vec![
                 lens(2, Some("▶︎ Run"), "rust-analyzer.runSingle"),
                 lens(2, Some("Debug"), "rust-analyzer.debugSingle"),
@@ -297,27 +302,27 @@ mod tests {
         assert_eq!(l.of_line(5).count(), 0, "nothing to say yet");
         let mut done = lens(5, Some("3 implementations"), "rust-analyzer.showReferences");
         done.raw = json!({ "data": 1 });
-        l.resolved(1, 1, done);
+        l.resolved(v(1), 1, done);
         assert_eq!(l.of_line(5).count(), 1);
         assert_eq!(l.of_line(2).next().unwrap().0, 0);
         // Typed: asked again, the title stays until resolved.
-        let todo = l.answered(2, vec![lens(6, None, "")]);
+        let todo = l.answered(v(2), vec![lens(6, None, "")]);
         assert_eq!(todo, [0]);
         assert_eq!(l.of_line(6).count(), 0, "another line");
-        let todo = l.answered(3, vec![lens(6, None, "")]);
+        let todo = l.answered(v(3), vec![lens(6, None, "")]);
         assert_eq!(todo, [0]);
         let mut l = Lenses::default();
-        l.answered(1, vec![lens(5, None, "")]);
+        l.answered(v(1), vec![lens(5, None, "")]);
         let mut done = lens(5, Some("3 implementations"), "x");
         done.raw = json!({ "data": 1 });
-        l.resolved(1, 0, done);
-        l.answered(2, vec![lens(5, None, "")]);
+        l.resolved(v(1), 0, done);
+        l.answered(v(2), vec![lens(5, None, "")]);
         let shown: Vec<_> = l.of_line(5).collect();
         assert_eq!(
             shown[0].1.command.as_ref().unwrap().title,
             "3 implementations"
         );
-        l.resolved(1, 0, lens(5, Some("old"), "x"));
+        l.resolved(v(1), 0, lens(5, Some("old"), "x"));
         let shown: Vec<_> = l.of_line(5).collect();
         assert_eq!(
             shown[0].1.command.as_ref().unwrap().title,
@@ -329,7 +334,7 @@ mod tests {
     #[test]
     fn a_lens_not_resolved_is_asked_again_a_few_times() {
         let mut lenses = Lenses::default();
-        lenses.answered(3, vec![lens(1, None, "")]);
+        lenses.answered(v(3), vec![lens(1, None, "")]);
         assert!(!lenses.refresh);
         lenses.resolve_failed();
         assert!(lenses.refresh && lenses.failed);
@@ -340,7 +345,7 @@ mod tests {
         // Not for ever, for the same text.
         assert!(!lenses.refresh);
         // A new text: again.
-        lenses.answered(4, vec![lens(1, None, "")]);
+        lenses.answered(v(4), vec![lens(1, None, "")]);
         lenses.resolve_failed();
         assert!(lenses.refresh);
     }

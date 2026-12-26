@@ -654,7 +654,11 @@ pub(crate) mod tests {
 
         let text = vyron_filesystem::text::decode(&std::fs::read(&path).unwrap()).unwrap();
         let head = repo.head_text(&path).expect("its text at the last commit");
-        let mut doc = Document::from_file(1, path.clone(), text);
+        let mut doc = Document::from_file(
+            vyron_filesystem::DocumentIds::default().give(),
+            path.clone(),
+            text,
+        );
         doc.git.base = Base::Head(Arc::new(
             line_slices(&head).into_iter().map(str::to_owned).collect(),
         ));

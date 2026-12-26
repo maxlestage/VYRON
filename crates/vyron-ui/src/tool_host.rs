@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use vyron_core::log::Level;
 use vyron_core::{CommandId, Language, Strings};
-use vyron_filesystem::{By, Changes, Door, Exclude};
+use vyron_editor::TextVersion;
+use vyron_filesystem::{By, Changes, DocumentId, Door, Exclude};
 use vyron_panel::ai_job::{AboutFile, AiJob};
 use vyron_panel::host::{AnswerView, CodeView, Host, MarkdownView};
 use vyron_panel::tool::Tool;
@@ -106,7 +107,7 @@ impl Host for Workbench {
         self.focus_editor = true;
     }
 
-    fn document_version(&self, path: &Path) -> Option<(u64, u64)> {
+    fn document_version(&self, path: &Path) -> Option<(DocumentId, TextVersion)> {
         let d = self.docs.iter().find(|d| d.path.as_deref() == Some(path))?;
         Some((d.id, d.buffer.version()))
     }

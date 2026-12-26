@@ -3,6 +3,7 @@
 //! The interface sends requests and goes on drawing; the answers come back
 //! when they are ready, and the worker wakes the interface up.
 
+use crate::DocumentId;
 use crate::away::Away;
 use crate::door::Door;
 use crate::exclude::Exclude;
@@ -16,6 +17,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use vyron_editor::TextVersion;
 use vyron_platform_core::Changes;
 
 /// The files that are not to be opened, by what they begin with. It is looked
@@ -61,7 +63,7 @@ pub enum Request {
     /// Writes a document into its file.
     Save {
         /// Which document, for the answer.
-        document: u64,
+        document: DocumentId,
         /// The file.
         path: PathBuf,
         /// The text, with `\n` line endings.
@@ -71,7 +73,7 @@ pub enum Request {
         /// The line endings to write.
         line_ending: LineEnding,
         /// The version of the document that is saved.
-        version: u64,
+        version: TextVersion,
         /// The folder of the local history, to keep this version in it.
         history: Option<PathBuf>,
     },
@@ -106,11 +108,11 @@ pub enum Response {
     /// A document was written, or not.
     Saved {
         /// Which document.
-        document: u64,
+        document: DocumentId,
         /// The file.
         path: PathBuf,
         /// The version that was saved.
-        version: u64,
+        version: TextVersion,
         /// What the disk said of the file once it was written.
         stamp: Option<Stamp>,
         /// What was done, to be told.
@@ -258,6 +260,7 @@ fn beginning(path: &Path, most: u64) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::DocumentIds;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[test]
@@ -273,26 +276,28 @@ mod tests {
             counter.fetch_add(1, Ordering::SeqCst);
         });
         let file = dir.join("src/lib.rs");
+        let (doc, sent) = (DocumentIds::default().give(), TextVersion::for_tests(3));
         worker.send(Request::Save {
-            document: 7,
+            document: doc,
             path: file.clone(),
             text: "pub fn a() {}\n".into(),
             encoding: Encoding::Utf8,
             line_ending: LineEnding::Crlf,
-            version: 3,
+            version: sent,
             history: Some(
                 std::env::temp_dir().join(format!("vyron-worker-history-{}", std::process::id())),
             ),
         });
         let Some(Response::Saved {
-            document: 7,
-            version: 3,
+            document,
+            version,
             result: Ok(()),
             ..
         }) = worker.wait()
         else {
             panic!("saved");
         };
+        assert_eq!((document, version), (doc, sent));
         // The version is kept in the local history, as it was typed.
         let history =
             std::env::temp_dir().join(format!("vyron-worker-history-{}", std::process::id()));
@@ -386,12 +391,12 @@ mod tests {
         }
         let worker = Worker::start(|| {});
         worker.send(Request::Save {
-            document: 1,
+            document: DocumentIds::default().give(),
             path: file.clone(),
             text: "mine".into(),
             encoding: Encoding::Utf8,
             line_ending: LineEnding::Lf,
-            version: 1,
+            version: TextVersion::for_tests(1),
             history: Some(history),
         });
         let start = std::time::Instant::now();

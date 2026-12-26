@@ -2,7 +2,7 @@
 
 use super::*;
 use vyron_core::paths::real;
-use vyron_filesystem::{Changes, What};
+use vyron_filesystem::{Changes, DocumentId, What};
 use vyron_lsp::proto::FileChange;
 
 /// How many files a server is told of in one message.
@@ -373,7 +373,7 @@ impl Workbench {
     }
 
     /// The formatting before a save came (or failed): the save.
-    pub(super) fn lsp_save_formatted(&mut self, doc: u64) {
+    pub(super) fn lsp_save_formatted(&mut self, doc: DocumentId) {
         if self.language.lsp.format_saves.remove(&doc).is_some()
             && let Some(i) = self.index_of(doc)
             && !self.write(i, true)
@@ -391,7 +391,7 @@ impl Workbench {
             return;
         }
         let now = std::time::Instant::now();
-        let late: Vec<u64> = self
+        let late: Vec<DocumentId> = self
             .language
             .lsp
             .format_saves

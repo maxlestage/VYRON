@@ -9,7 +9,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_filesystem::{Decoded, ReadError, Stamp};
+use vyron_filesystem::{Decoded, DocumentId, ReadError, Stamp};
 
 /// How often the files are looked at, in seconds.
 const EVERY: f64 = 2.0;
@@ -18,17 +18,17 @@ const EVERY: f64 = 2.0;
 #[derive(Default)]
 pub(crate) struct DiskState {
     /// The stamp of the file of each document, when it was read or saved.
-    pub stamps: HashMap<u64, Stamp>,
+    pub stamps: HashMap<DocumentId, Stamp>,
     /// The sum of the text each document was read from; none once it is saved.
-    pub read: HashMap<u64, u64>,
+    pub read: HashMap<DocumentId, u64>,
     /// The documents written to their files, since a request for an agent
     /// last asked for it.
-    pub saved: HashSet<u64>,
+    pub saved: HashSet<DocumentId>,
     /// The documents with changes whose file changed too: they were told
     /// about once.
-    pub both: HashSet<u64>,
+    pub both: HashSet<DocumentId>,
     /// The documents whose file was said to be gone.
-    gone: HashSet<u64>,
+    gone: HashSet<DocumentId>,
     /// When the files were last looked at.
     checked: f64,
     /// Whether the window had the focus at the last frame.
@@ -37,13 +37,13 @@ pub(crate) struct DiskState {
 
 impl DiskState {
     /// The person was told that the file of this document is gone, and why.
-    pub(crate) fn known_gone(&mut self, id: u64) {
+    pub(crate) fn known_gone(&mut self, id: DocumentId) {
         self.gone.insert(id);
     }
 
     /// The file of a document, as it was when its text was read or saved;
     /// none if it changed since, or is not known.
-    pub(crate) fn known(&self, id: u64) -> Option<Stamp> {
+    pub(crate) fn known(&self, id: DocumentId) -> Option<Stamp> {
         let stamp = self.stamps.get(&id).copied();
         stamp.filter(|_| !self.both.contains(&id))
     }
@@ -58,7 +58,7 @@ fn sum(text: &str) -> u64 {
 
 impl Workbench {
     /// Notes the text a document was read from.
-    pub(crate) fn read_from(&mut self, id: u64, text: &str) {
+    pub(crate) fn read_from(&mut self, id: DocumentId, text: &str) {
         self.guard.disk.read.insert(id, sum(text));
     }
 
@@ -86,7 +86,7 @@ impl Workbench {
 
     /// Notes how the file of a document was on the disk, just before it was
     /// read or just after it was written.
-    pub(crate) fn stamp(&mut self, id: u64, stamp: Option<Stamp>) {
+    pub(crate) fn stamp(&mut self, id: DocumentId, stamp: Option<Stamp>) {
         self.guard.disk.both.remove(&id);
         match stamp {
             Some(s) => {
@@ -117,7 +117,7 @@ impl Workbench {
             return;
         }
         self.guard.disk.checked = now;
-        let open: HashSet<u64> = self.docs.iter().map(|d| d.id).collect();
+        let open: HashSet<DocumentId> = self.docs.iter().map(|d| d.id).collect();
         self.guard.disk.stamps.retain(|id, _| open.contains(id));
         self.guard.disk.read.retain(|id, _| open.contains(id));
         self.guard.disk.saved.retain(|id| open.contains(id));

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use vyron_core::language::Language;
 use vyron_core::process::plain;
 use vyron_core::snippet::Expanded;
+use vyron_editor::TextVersion;
 use vyron_editor::buffer::Selection;
 
 /// The places of a snippet written in a document, Tab going through them.
@@ -21,7 +22,7 @@ pub struct Session {
 #[derive(Debug, Clone)]
 pub struct Active {
     /// The version of the text and its length when last seen.
-    pub version: u64,
+    pub version: TextVersion,
     /// The length of the text then.
     pub total: usize,
     /// The places, each with its ranges, in the order of Tab; the last is
@@ -680,7 +681,7 @@ pub fn start(doc: &mut crate::document::Document, range: Range<usize>, e: Expand
         .map(|s| s.ranges.iter().map(|r| at + r.start..at + r.end).collect())
         .collect();
     let mut active = Active {
-        version: 0,
+        version: TextVersion::default(),
         total: 0,
         stops,
         current: 0,
@@ -775,7 +776,10 @@ mod tests {
 
     #[test]
     fn the_paths_a_snippet_writes_are_those_of_a_person() {
-        let mut doc = crate::document::Document::untitled(1, "a".into());
+        let mut doc = crate::document::Document::untitled(
+            vyron_filesystem::DocumentIds::default().give(),
+            "a".into(),
+        );
         let mut at = |file: &str, name: &str| {
             doc.set_path(PathBuf::from(file));
             variable(&doc, None, name).unwrap()

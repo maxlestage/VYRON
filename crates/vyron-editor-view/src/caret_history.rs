@@ -2,7 +2,7 @@
 //! again (`Mod+Shift+U`): a caret added by `Mod+D` too many, a click
 //! somewhere else, a jump.
 
-use vyron_editor::{Buffer, Selection};
+use vyron_editor::{Buffer, Selection, TextVersion};
 
 /// The places kept, at most.
 const KEPT: usize = 100;
@@ -14,7 +14,7 @@ type Carets = (Selection, Vec<Selection>);
 #[derive(Debug, Clone, Default)]
 pub struct CaretHistory {
     /// The carets seen last, and the version of the text then.
-    last: Option<(Carets, u64)>,
+    last: Option<(Carets, TextVersion)>,
     /// Where they were, the latest last.
     back: Vec<Carets>,
     /// Where they were before going back.

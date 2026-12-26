@@ -510,7 +510,10 @@ fn the_symbol_of_the_caret_comes_once_the_server_has_read_the_project() {
         h.step();
         std::thread::sleep(Duration::from_millis(20));
     }
-    assert_eq!(h.state().active_document().unwrap().buffer.version(), 0);
+    assert_eq!(
+        h.state().active_document().unwrap().buffer.version(),
+        Default::default()
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 

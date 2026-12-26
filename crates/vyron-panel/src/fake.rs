@@ -10,6 +10,7 @@ use std::sync::{Arc, OnceLock};
 use vyron_core::log::Level;
 use vyron_core::{Language, Locale, Strings};
 use vyron_filesystem::projects::{Asked, Known, Project, Register};
+use vyron_filesystem::{DocumentId, TextVersion};
 
 /// The host of the window: a project at `root`, and what it was asked.
 #[derive(Default)]
@@ -204,7 +205,7 @@ impl Host for Fake {
     }
     fn find_in_file(&mut self, _: String, _: bool, _: bool) {}
     fn focus_editor(&mut self) {}
-    fn document_version(&self, _: &Path) -> Option<(u64, u64)> {
+    fn document_version(&self, _: &Path) -> Option<(DocumentId, TextVersion)> {
         None
     }
     fn document_text_of(&self, _: &Path) -> Option<String> {

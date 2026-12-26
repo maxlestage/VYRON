@@ -22,6 +22,8 @@ use vyron_ai::Event;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_editor::TextVersion;
+use vyron_filesystem::DocumentId;
 pub(crate) use vyron_panel::diff_view::{Row, diff_rows, paint_rows};
 use vyron_panel::task::{Ended, Task};
 use vyron_security::veil::{Hidden, Known};
@@ -49,9 +51,9 @@ enum Phase {
 #[derive(Debug)]
 pub(crate) struct AiEdit {
     /// The document.
-    doc: u64,
+    doc: DocumentId,
     /// Its version when the lines were taken.
-    version: u64,
+    version: TextVersion,
     /// The lines rewritten (whole lines), or the place where code goes.
     range: Range<usize>,
     /// The first of these lines, from 0.

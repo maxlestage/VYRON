@@ -12,6 +12,7 @@
 //! `TODO`s, links in comments, and brackets colored by how deep they are.
 
 use vyron_core::Language;
+use vyron_editor::TextVersion;
 
 mod kind;
 mod shell;
@@ -66,7 +67,7 @@ pub struct Span {
 #[derive(Debug, Clone, Default)]
 pub struct Cache {
     /// The version of the buffer these states are for.
-    pub version: u64,
+    pub version: TextVersion,
     /// The language they are for.
     pub language: Option<Language>,
     /// `starts[i]` is the state at the start of line `i`.
@@ -106,7 +107,7 @@ impl Cache {
 
     /// Follows the text to `version`: the states are forgotten from the
     /// first line that changed since the text they were read in.
-    pub fn follow(&mut self, version: u64, text: &vyron_editor::Rope) {
+    pub fn follow(&mut self, version: TextVersion, text: &vyron_editor::Rope) {
         if self.version == version && self.text.is_some() {
             return;
         }
@@ -2174,14 +2175,14 @@ mod tests {
                 Some(rope.line(i).to_string())
             }
         };
-        cache.follow(1, &rope);
+        cache.follow(TextVersion::for_tests(1), &rope);
         cache.start_of(999, Language::Rust, lines(&rope));
         assert_eq!(read.get(), 999);
         // Line 900 changes, as a completion or a formatting would do it.
         let at = rope.line_to_char(900);
         rope.insert(at, "/* ");
         read.set(0);
-        cache.follow(2, &rope);
+        cache.follow(TextVersion::for_tests(2), &rope);
         cache.start_of(999, Language::Rust, lines(&rope));
         assert_eq!(read.get(), 99);
         // The comment opened there colours the lines below it.
@@ -2191,7 +2192,7 @@ mod tests {
         );
         // The same version again: nothing forgotten.
         read.set(0);
-        cache.follow(2, &rope);
+        cache.follow(TextVersion::for_tests(2), &rope);
         cache.start_of(999, Language::Rust, lines(&rope));
         assert_eq!(read.get(), 0);
     }

@@ -6,6 +6,7 @@ use egui::{Align2, Color32, FontId, Frame, Margin, RichText, ScrollArea, Sense, 
 use std::path::Path;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_filesystem::{DocumentId, TextVersion};
 use vyron_git::{DiffLine, diff_lines, unified};
 
 /// A line of the change, as shown.
@@ -96,7 +97,7 @@ pub fn split_lines(text: &str) -> Vec<String> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Stamp {
     /// The open document: its id and the version of its text.
-    Document(u64, u64),
+    Document(DocumentId, TextVersion),
     /// The file: when it was written, and its size.
     Disk(Option<std::time::SystemTime>, u64),
 }

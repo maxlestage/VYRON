@@ -5793,6 +5793,7 @@ dependencies = [
  "tracing",
  "trash",
  "vyron-core",
+ "vyron-editor",
  "vyron-platform-core",
 ]
 
@@ -5864,6 +5865,7 @@ dependencies = [
  "image",
  "pulldown-cmark",
  "vyron-core",
+ "vyron-filesystem",
  "vyron-highlight",
  "vyron-panel",
 ]

@@ -7,11 +7,12 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use vyron_core::CommandId;
 use vyron_core::log::Level;
+use vyron_filesystem::DocumentId;
 
 /// What the documents as files keep.
 pub struct Files {
-    /// The number of the next document.
-    pub(crate) next_id: u64,
+    /// What gives the documents their numbers.
+    pub(crate) ids: vyron_filesystem::DocumentIds,
     /// How many documents without a file were made.
     pub(crate) untitled: usize,
     /// The files being read.
@@ -28,7 +29,7 @@ pub struct Files {
     /// The files of the session being opened again.
     pub(crate) restoring: Option<crate::session::Restoring>,
     /// The notebooks open, by document.
-    pub(crate) notebooks: HashMap<u64, crate::notebook::NotebookView>,
+    pub(crate) notebooks: HashMap<DocumentId, crate::notebook::NotebookView>,
     /// The Live Preview, while it runs.
     pub(crate) live: Option<crate::live::Live>,
     /// The preview of Markdown, beside the text.
@@ -47,7 +48,7 @@ pub struct Files {
 impl Default for Files {
     fn default() -> Self {
         Files {
-            next_id: 1,
+            ids: Default::default(),
             untitled: 0,
             opening: HashSet::new(),
             open_again: HashSet::new(),

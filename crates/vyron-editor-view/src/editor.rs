@@ -16,6 +16,7 @@ use egui::{
     pos2, vec2,
 };
 use std::sync::Arc;
+use vyron_filesystem::DocumentId;
 use vyron_highlight::{self as highlight, Kind, Span};
 use vyron_panel::look::{MONO_ITALIC_FAMILY, Palette};
 
@@ -112,7 +113,7 @@ pub struct Options {
 }
 
 /// The id of the editor of a document, on a side of the split editor.
-pub fn id(doc: u64, pane: usize) -> Id {
+pub fn id(doc: DocumentId, pane: usize) -> Id {
     Id::unique(("vyron-editor", doc, pane))
 }
 
@@ -1454,7 +1455,10 @@ mod tests {
 
     #[test]
     fn up_and_down_go_through_the_rows_of_a_wrapped_line() {
-        let mut doc = Document::untitled(1, "notes".into());
+        let mut doc = Document::untitled(
+            vyron_filesystem::DocumentIds::default().give(),
+            "notes".into(),
+        );
         let long = "Nora Petit wrote the first lines of the guide.";
         doc.buffer = vyron_editor::Buffer::new(&format!("short\n{long}\nend\n"));
         let rows_of = |doc: &mut Document| rows_for(doc, Some(20), 4);
@@ -1497,7 +1501,10 @@ mod tests {
     fn the_strip_shows_the_whole_file() {
         let themes = vyron_settings::ThemeSet::built_in();
         let colors = Palette::of(&themes.all()[0]);
-        let mut doc = Document::untitled(1, "notes".into());
+        let mut doc = Document::untitled(
+            vyron_filesystem::DocumentIds::default().give(),
+            "notes".into(),
+        );
         let text: String = (0..100).map(|i| format!("line {i}\n")).collect();
         doc.buffer = vyron_editor::Buffer::new(&text);
         let rope = doc.buffer.rope().clone();

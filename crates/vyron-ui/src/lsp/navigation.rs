@@ -2,6 +2,7 @@
 
 use super::*;
 use vyron_core::paths::shown;
+use vyron_filesystem::DocumentId;
 
 impl Workbench {
     pub(super) fn lsp_open_location(&mut self, path: &Path, p: Position, enc: Encoding) {
@@ -343,7 +344,7 @@ impl Workbench {
     /// Shows the definition under the line, without leaving it.
     pub(super) fn lsp_peek_answered(
         &mut self,
-        doc: u64,
+        doc: DocumentId,
         enc: Encoding,
         v: &Value,
         ctx: &egui::Context,

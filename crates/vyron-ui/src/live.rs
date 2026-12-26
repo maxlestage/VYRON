@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_editor::TextVersion;
+use vyron_filesystem::DocumentId;
 use vyron_panels::live::{LiveServer, Online};
 
 /// How long the text rests before the page follows it.
@@ -22,16 +24,16 @@ struct Followed {
     /// Whether the server serves it (in its folder).
     served: bool,
     /// The version of its text, and since when.
-    version: u64,
+    version: TextVersion,
     since: f64,
     /// The version the pages have.
-    sent: Option<u64>,
+    sent: Option<TextVersion>,
 }
 
 /// The Live Preview running.
 pub(crate) struct Live {
     pub(crate) server: LiveServer,
-    followed: HashMap<u64, Followed>,
+    followed: HashMap<DocumentId, Followed>,
 }
 
 /// A file the browser shows as a page.
@@ -190,7 +192,7 @@ impl Workbench {
             }
         }
         // Closed documents: their files again.
-        let open: Vec<u64> = self.docs.iter().map(|d| d.id).collect();
+        let open: Vec<DocumentId> = self.docs.iter().map(|d| d.id).collect();
         live.followed.retain(|id, f| {
             let keep = open.contains(id);
             if !keep && f.sent.is_some() {

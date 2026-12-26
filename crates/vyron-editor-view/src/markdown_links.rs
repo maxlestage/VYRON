@@ -13,8 +13,9 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_editor::TextVersion;
 use vyron_filesystem::io::read_as_is;
-use vyron_filesystem::{Changes, DocumentAt, Door, LineEnding};
+use vyron_filesystem::{Changes, DocumentAt, DocumentId, Door, LineEnding};
 use vyron_lsp::Value;
 use vyron_lsp::proto::{Diagnostic, Encoding, Range, Severity};
 use vyron_markdown::{Block, Placed, parse, slug};
@@ -33,7 +34,7 @@ pub const AGAIN: Duration = Duration::from_secs(4);
 #[derive(Default)]
 pub struct LinkCheck {
     /// The version of each document checked last, and when.
-    pub checked: HashMap<u64, (u64, Instant)>,
+    pub checked: HashMap<DocumentId, (TextVersion, Instant)>,
     /// The files whose problems were found here, not by a server.
     pub owned: HashSet<PathBuf>,
     /// The fixes offered for the link at the caret, in the palette, and the

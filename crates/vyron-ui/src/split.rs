@@ -6,12 +6,13 @@
 use crate::document::View;
 use crate::workbench::Workbench;
 use vyron_editor::{Rope, Selection};
+use vyron_filesystem::DocumentId;
 
 /// The side not chosen.
 #[derive(Debug, Clone)]
 pub(crate) struct Split {
     /// Its document.
-    pub doc: u64,
+    pub doc: DocumentId,
     /// How it shows it: scroll, folds… (the document keeps the view of the
     /// chosen side).
     pub view: View,

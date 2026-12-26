@@ -5,6 +5,7 @@
 use std::path::Path;
 use vyron_core::emmet::{self, Expansion, Flavor};
 use vyron_core::language::Language;
+use vyron_editor::TextVersion;
 
 /// The kind of text Emmet writes in a document, if it writes any there.
 pub fn flavor(language: Language, path: Option<&Path>) -> Option<Flavor> {
@@ -69,7 +70,7 @@ pub const LINKED_MOST: usize = 2 * 1024 * 1024;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pair {
     /// The version of the text they were found in.
-    pub version: u64,
+    pub version: TextVersion,
     /// The length of the text then.
     pub total: usize,
     /// Where the name the caret is in starts.
@@ -85,7 +86,7 @@ pub struct Pair {
 #[derive(Debug, Clone, Default)]
 pub struct Linked {
     /// The version of the text and the caret it was looked for at.
-    pub key: Option<(u64, usize)>,
+    pub key: Option<(TextVersion, usize)>,
     /// The tag the caret is in the name of, and its pair.
     pub pair: Option<Pair>,
 }

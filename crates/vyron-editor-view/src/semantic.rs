@@ -4,6 +4,7 @@
 //! Asked when the typing pauses, for the document shown.
 
 use std::sync::Arc;
+use vyron_editor::TextVersion;
 use vyron_highlight::{Kind, Span};
 
 /// The least time between two questions, while the text changes.
@@ -33,12 +34,12 @@ pub struct Semantic {
     pub list: Arc<Vec<Token>>,
     /// The version of the text they were worked out for, and its number
     /// of lines.
-    pub version: Option<(u64, usize)>,
+    pub version: Option<(TextVersion, usize)>,
     /// The lines they were asked for; None: all of them. On a big file,
     /// only those around the lines shown.
     pub window: Option<std::ops::Range<usize>>,
     /// When they were last asked, and for which version.
-    pub asked: Option<(u64, f64)>,
+    pub asked: Option<(TextVersion, f64)>,
     /// An answer is awaited.
     pub waiting: bool,
     /// The server said it knows more: asked again, the answer shown meanwhile.
@@ -72,7 +73,7 @@ impl Semantic {
     /// The answer for a version of the text.
     pub fn answered(
         &mut self,
-        version: u64,
+        version: TextVersion,
         lines: usize,
         list: Vec<Token>,
         window: Option<std::ops::Range<usize>>,
@@ -215,7 +216,7 @@ mod tests {
         assert_eq!(kind_of("keyword", &[]), None);
         let mut s = Semantic::default();
         s.answered(
-            1,
+            TextVersion::for_tests(1),
             3,
             vec![
                 Token {

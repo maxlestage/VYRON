@@ -15,7 +15,7 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::paths::{readable, real, shown};
 pub use vyron_editor_view::markdown_links::*;
-use vyron_filesystem::{By, Changes, Door};
+use vyron_filesystem::{By, Changes, DocumentId, Door};
 use vyron_lsp::Value;
 use vyron_lsp::proto::{Diagnostic, Encoding as Places, Location, Position, Range};
 use vyron_panel::host::Host;
@@ -48,7 +48,12 @@ impl Workbench {
     /// Renames the Markdown title on the line of a character, and writes
     /// again the links of the project that lead to the titles whose anchors
     /// change; false when there is no such title there.
-    pub(crate) fn markdown_rename_title(&mut self, name: &str, doc_id: u64, at: usize) -> bool {
+    pub(crate) fn markdown_rename_title(
+        &mut self,
+        name: &str,
+        doc_id: DocumentId,
+        at: usize,
+    ) -> bool {
         let Some(index) = self.docs.iter().position(|d| d.id == doc_id) else {
             return false;
         };
@@ -386,7 +391,7 @@ impl Workbench {
             self.editing.md_links.owned.remove(&path);
             self.language.lsp.set_diagnostics(path, Vec::new());
         }
-        let ids: HashSet<u64> = self.docs.iter().map(|d| d.id).collect();
+        let ids: HashSet<DocumentId> = self.docs.iter().map(|d| d.id).collect();
         self.editing
             .md_links
             .checked

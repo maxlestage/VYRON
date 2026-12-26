@@ -7,8 +7,8 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use vyron_core::i18n::fill;
 use vyron_core::{Language, Strings};
-use vyron_editor::Rope;
-use vyron_filesystem::DocumentAt;
+use vyron_editor::{Rope, TextVersion};
+use vyron_filesystem::{DocumentAt, DocumentId};
 use vyron_lsp::Client;
 use vyron_lsp::proto::{
     self, Block, Capabilities, Completion, Diagnostic, Encoding, Position, Severity, TextEdit,
@@ -88,7 +88,7 @@ pub struct Opened {
     /// The version sent.
     pub version: i64,
     /// The version of the buffer it was.
-    pub buffer: u64,
+    pub buffer: TextVersion,
     /// The document had changes not saved.
     pub dirty: bool,
     /// The text sent (shared with the buffer: it costs nothing to keep),
@@ -171,7 +171,7 @@ pub enum Goto {
 /// The definition of a name, shown in a card under its line.
 pub struct Peek {
     /// The document it was asked from: the card goes with it.
-    pub doc: u64,
+    pub doc: DocumentId,
     /// The line of the caret then: moving away closes the card.
     pub from_line: usize,
     /// Where on the screen the card goes.
@@ -198,7 +198,7 @@ pub enum Pending {
     /// The completion of the word being typed.
     Completion {
         /// The document.
-        doc: u64,
+        doc: DocumentId,
         /// Where the word being completed starts.
         start: usize,
         /// The text the server completes.
@@ -207,7 +207,7 @@ pub enum Pending {
     /// The help of a word.
     Hover {
         /// The document.
-        doc: u64,
+        doc: DocumentId,
         /// The word hovered.
         range: Range<usize>,
     },
@@ -216,7 +216,7 @@ pub enum Pending {
     /// The definition, to show in a card rather than go there.
     Peek {
         /// The document.
-        doc: u64,
+        doc: DocumentId,
     },
     /// Where a type is defined, or the implementations of a trait.
     Goto(Goto),
@@ -266,38 +266,38 @@ pub enum Pending {
     /// The formatting of a document, at a version.
     Format {
         /// The document.
-        doc: u64,
+        doc: DocumentId,
         /// The version of its text.
-        version: u64,
+        version: TextVersion,
     },
     /// The signature of the call being typed.
     Signature {
         /// The document.
-        doc: u64,
+        doc: DocumentId,
     },
     /// The symbols of a document, for the palette.
     Symbols {
         /// The document.
-        doc: u64,
+        doc: DocumentId,
     },
     /// The outline of a document, at a version.
     Outline {
         /// The document.
-        doc: u64,
+        doc: DocumentId,
         /// The version of its text.
-        version: u64,
+        version: TextVersion,
     },
     /// Formatting before a save: the save follows the answer.
     FormatThenSave {
         /// The document.
-        doc: u64,
+        doc: DocumentId,
         /// The version of its text.
-        version: u64,
+        version: TextVersion,
     },
     /// The actions at the caret.
     Actions {
         /// The document.
-        doc: u64,
+        doc: DocumentId,
     },
     /// The changes of an action chosen, for the texts of its list.
     Resolve(TextsRead),
@@ -306,9 +306,9 @@ pub enum Pending {
     /// The inlay hints of a document, at a version.
     Inlay {
         /// The document.
-        doc: u64,
+        doc: DocumentId,
         /// The version of its text.
-        version: u64,
+        version: TextVersion,
         /// How its server counts columns.
         enc: Encoding,
         /// The lines asked; None: all of them.
@@ -317,25 +317,25 @@ pub enum Pending {
     /// The code lenses of a document, at a version.
     Lens {
         /// The document.
-        doc: u64,
+        doc: DocumentId,
         /// The version of its text.
-        version: u64,
+        version: TextVersion,
     },
     /// A code lens resolved: its title and command.
     LensResolve {
         /// The document.
-        doc: u64,
+        doc: DocumentId,
         /// The version of its text.
-        version: u64,
+        version: TextVersion,
         /// Where the lens is, in characters.
         at: usize,
     },
     /// The colors of the names of a document, at a version.
     Semantic {
         /// The document.
-        doc: u64,
+        doc: DocumentId,
         /// The version of its text.
-        version: u64,
+        version: TextVersion,
         /// How its server counts columns.
         enc: Encoding,
         /// The lines asked; None: all of them.
@@ -344,9 +344,9 @@ pub enum Pending {
     /// The places of the symbol under the caret, for a place of it.
     Marks {
         /// The document.
-        doc: u64,
+        doc: DocumentId,
         /// The version of its text.
-        version: u64,
+        version: TextVersion,
         /// The caret when they were asked.
         caret: usize,
         /// How its server counts columns.
@@ -375,7 +375,7 @@ impl Pending {
 /// What the server offers to do at the caret, for the palette.
 pub struct Actions {
     /// The document.
-    pub doc: u64,
+    pub doc: DocumentId,
     /// The server asked.
     pub server: usize,
     /// The texts it had when it was asked.
@@ -387,7 +387,7 @@ pub struct Actions {
 /// The symbols of a document, for the palette.
 pub struct Symbols {
     /// The document.
-    pub doc: u64,
+    pub doc: DocumentId,
     /// How its server counts columns.
     pub enc: Encoding,
     /// None while the server reads them.
@@ -422,7 +422,7 @@ pub const SYMBOLS_TRIES: u8 = 10;
 /// The list of completion.
 pub struct Menu {
     /// The document it completes.
-    pub doc: u64,
+    pub doc: DocumentId,
     /// The server that gave it ([`PATHS`] for files, `usize::MAX` for words).
     pub server: usize,
     /// Where the word being completed starts.
@@ -517,7 +517,7 @@ impl Menu {
 /// The card of help under the pointer, or at the caret.
 pub struct Card {
     /// The document it is about.
-    pub doc: u64,
+    pub doc: DocumentId,
     /// The word it is about.
     pub range: Range<usize>,
     /// Where on the screen it goes.
@@ -552,7 +552,7 @@ pub const CARD_IMAGE: usize = 1024;
 /// The signature of the call being typed.
 pub struct Signature {
     /// The document of the call.
-    pub doc: u64,
+    pub doc: DocumentId,
     /// The signature, as the server writes it.
     pub label: String,
     /// The parameter being typed, in `label`.
@@ -674,12 +674,12 @@ pub struct LspState {
     /// Where the card was drawn last, so that the pointer can go into it.
     pub card_rect: Option<Rect>,
     /// The word under the pointer, and since when.
-    pub resting: Option<(u64, Range<usize>, f64)>,
+    pub resting: Option<(DocumentId, Range<usize>, f64)>,
     /// The word whose card the pointer resting on it opened, with the
     /// version of the text: while the pointer stays there and the text does
     /// not change, the server is not asked again, even when it had nothing
     /// to say (the card then closed at once).
-    pub rested: Option<(u64, Range<usize>, u64)>,
+    pub rested: Option<(DocumentId, Range<usize>, TextVersion)>,
     /// The signature of the call being typed, while shown.
     pub signature: Option<Signature>,
     /// The definition shown in a card (Alt+F12).
@@ -698,7 +698,7 @@ pub struct LspState {
     pub actions: Option<Actions>,
     /// The documents waiting for their formatting before being saved, and
     /// until when.
-    pub format_saves: HashMap<u64, std::time::Instant>,
+    pub format_saves: HashMap<DocumentId, std::time::Instant>,
     /// What a lens runs once the files are saved: the title of the
     /// terminal, and its command line.
     pub lens_run: Option<(String, String)>,
@@ -784,7 +784,7 @@ impl TextsRead {
             // Closed since, nobody knows with which text.
             None if self.open.iter().any(known) => false,
             // Opened since: it is the file as long as nothing changed it.
-            Some(doc) if doc.buffer.version() > 0 || doc.is_dirty() => false,
+            Some(doc) if doc.buffer.version() != TextVersion::default() || doc.is_dirty() => false,
             _ => written <= self.over,
         }
     }

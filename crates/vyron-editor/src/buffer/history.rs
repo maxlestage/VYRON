@@ -20,7 +20,7 @@ impl Buffer {
 
     /// Notes that the text of `version` is the one on the disk, even if it
     /// changed since: undo can then lead away from what is saved.
-    pub fn mark_saved_at(&mut self, version: u64) {
+    pub fn mark_saved_at(&mut self, version: TextVersion) {
         if version == self.version {
             self.mark_saved();
         } else {
@@ -28,8 +28,9 @@ impl Buffer {
         }
     }
 
-    /// A number that changes with every change of the text.
-    pub fn version(&self) -> u64 {
+    /// The version of the text: it changes with every change, and undo gives
+    /// it back with the text.
+    pub fn version(&self) -> TextVersion {
         self.version
     }
 
@@ -65,7 +66,7 @@ impl Buffer {
         self.redo.clear();
         self.last = kind;
         self.version = self.next_version;
-        self.next_version += 1;
+        self.next_version = self.next_version.following();
     }
 
     /// Goes back one step. Returns whether there was one.

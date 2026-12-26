@@ -9,7 +9,7 @@
 
 use crate::fold::Folds;
 use std::sync::Arc;
-use vyron_editor::Rope;
+use vyron_editor::{Rope, TextVersion};
 
 /// The fewest columns a row has: narrower, the text is not wrapped.
 pub const MIN_COLUMNS: usize = 16;
@@ -82,7 +82,7 @@ pub fn breaks(text: &[char], tab: usize, cols: usize) -> (Vec<usize>, usize) {
 pub struct Wrap {
     /// What it was worked out for: the version of the text, the columns,
     /// the size of a tab.
-    key: Option<(u64, usize, usize)>,
+    key: Option<(TextVersion, usize, usize)>,
     /// `before[i]`: the rows more than one of the lines before `i`; one more
     /// entry for all of them. Empty when nothing is wrapped.
     before: Arc<Vec<usize>>,
@@ -91,7 +91,7 @@ pub struct Wrap {
 impl Wrap {
     /// Works the rows out again if the text, the width or the tabs changed;
     /// with `cols` None, nothing is wrapped.
-    pub fn update(&mut self, rope: &Rope, version: u64, cols: Option<usize>, tab: usize) {
+    pub fn update(&mut self, rope: &Rope, version: TextVersion, cols: Option<usize>, tab: usize) {
         let Some(cols) = cols.filter(|c| *c >= MIN_COLUMNS) else {
             self.key = None;
             self.before = Arc::default();
@@ -305,7 +305,7 @@ mod tests {
         let rope = Rope::from(text.as_str());
         let lines = rope.len_lines();
         let mut wrap = Wrap::default();
-        wrap.update(&rope, 1, Some(16), 4);
+        wrap.update(&rope, TextVersion::for_tests(1), Some(16), 4);
         assert_eq!(wrap.extra(1), 3);
         assert_eq!(wrap.extra(3), 4);
         let plain = Rows::new(Folds::default(), wrap.clone(), lines);
@@ -316,7 +316,7 @@ mod tests {
         assert_eq!(plain.line_of(9), 3);
         assert_eq!(plain.row_of(4), 11);
         let mut folds = Folds::default();
-        assert!(folds.fold(&rope, 1, 4, 2));
+        assert!(folds.fold(&rope, TextVersion::for_tests(1), 4, 2));
         let rows = Rows::new(folds, wrap, lines);
         // The folded block hides line 3 and its rows: `}` folds with it.
         assert_eq!(rows.rows(lines), lines - 2 + 3);
@@ -327,7 +327,7 @@ mod tests {
         assert_eq!(rows.count(1), 4);
         // Nothing wrapped: the folds alone.
         let mut none = Wrap::default();
-        none.update(&rope, 1, None, 4);
+        none.update(&rope, TextVersion::for_tests(1), None, 4);
         assert!(none.is_empty());
     }
 }

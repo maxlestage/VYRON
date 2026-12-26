@@ -9,7 +9,7 @@
 //! The editor shows rows; a row is a line that is not hidden. `row_of` and
 //! `line_of` go from one to the other in `O(log n)` of the folds.
 
-use vyron_editor::Rope;
+use vyron_editor::{Rope, TextVersion};
 
 /// How far a line looks ahead for the start of its block.
 const LOOK_AHEAD: usize = 64;
@@ -403,7 +403,7 @@ pub struct Folds {
     /// The text the folds were placed in.
     rope: Option<Rope>,
     /// Its version.
-    version: u64,
+    version: TextVersion,
 }
 
 impl Folds {
@@ -477,7 +477,7 @@ impl Folds {
     }
 
     /// Folds the block a line starts. Returns whether it folded.
-    pub fn fold(&mut self, rope: &Rope, version: u64, tab: usize, line: usize) -> bool {
+    pub fn fold(&mut self, rope: &Rope, version: TextVersion, tab: usize, line: usize) -> bool {
         self.follow(rope, version, tab);
         if self.heads.contains(&line) || block(rope, line, tab).is_none() {
             return false;
@@ -490,7 +490,13 @@ impl Folds {
 
     /// Folds the innermost block the line is in (or starts), that is not
     /// folded yet. Returns whether it folded.
-    pub fn fold_around(&mut self, rope: &Rope, version: u64, tab: usize, line: usize) -> bool {
+    pub fn fold_around(
+        &mut self,
+        rope: &Rope,
+        version: TextVersion,
+        tab: usize,
+        line: usize,
+    ) -> bool {
         self.follow(rope, version, tab);
         let mut head = line;
         // A closing bracket belongs to the block above it, as indented.
@@ -526,7 +532,7 @@ impl Folds {
 
     /// Opens the block a line starts, or the folded one it is in. Returns
     /// whether something opened.
-    pub fn unfold(&mut self, rope: &Rope, version: u64, tab: usize, line: usize) -> bool {
+    pub fn unfold(&mut self, rope: &Rope, version: TextVersion, tab: usize, line: usize) -> bool {
         self.follow(rope, version, tab);
         if let Some(i) = self.heads.iter().position(|&h| h == line) {
             self.heads.remove(i);
@@ -537,12 +543,12 @@ impl Folds {
     }
 
     /// Folds or opens the block a line starts.
-    pub fn toggle(&mut self, rope: &Rope, version: u64, tab: usize, line: usize) -> bool {
+    pub fn toggle(&mut self, rope: &Rope, version: TextVersion, tab: usize, line: usize) -> bool {
         self.unfold(rope, version, tab, line) || self.fold(rope, version, tab, line)
     }
 
     /// Opens what hides a line. Returns whether something opened.
-    pub fn reveal(&mut self, rope: &Rope, version: u64, tab: usize, line: usize) -> bool {
+    pub fn reveal(&mut self, rope: &Rope, version: TextVersion, tab: usize, line: usize) -> bool {
         self.follow(rope, version, tab);
         let mut opened = false;
         while let Some((first, _)) = self.range_of(line) {
@@ -556,7 +562,13 @@ impl Folds {
 
     /// Folds every block of the text (`level`: only those indented less
     /// than this many levels, or all of them).
-    pub fn fold_all(&mut self, rope: &Rope, version: u64, tab: usize, level: Option<usize>) {
+    pub fn fold_all(
+        &mut self,
+        rope: &Rope,
+        version: TextVersion,
+        tab: usize,
+        level: Option<usize>,
+    ) {
         self.follow(rope, version, tab);
         self.heads = (0..rope.len_lines())
             .filter(|&l| {
@@ -571,7 +583,14 @@ impl Folds {
     /// Folds the blocks at `depth` (0: those not indented), the others
     /// open: the outline of the text down to that depth. The blocks the
     /// line `keep` is inside stay open, so it stays in sight.
-    pub fn fold_level(&mut self, rope: &Rope, version: u64, tab: usize, depth: usize, keep: usize) {
+    pub fn fold_level(
+        &mut self,
+        rope: &Rope,
+        version: TextVersion,
+        tab: usize,
+        depth: usize,
+        keep: usize,
+    ) {
         self.follow(rope, version, tab);
         self.heads = (0..rope.len_lines())
             .filter(|&l| {
@@ -590,7 +609,7 @@ impl Folds {
     }
 
     /// Moves the folds with the changes of the text since they were placed.
-    pub fn follow(&mut self, rope: &Rope, version: u64, tab: usize) {
+    pub fn follow(&mut self, rope: &Rope, version: TextVersion, tab: usize) {
         if self.rope.is_some() && self.version == version {
             return;
         }
@@ -650,6 +669,10 @@ impl Folds {
 
 #[cfg(test)]
 mod tests {
+
+    fn v(n: u64) -> TextVersion {
+        TextVersion::for_tests(n)
+    }
 
     #[test]
     fn the_guide_of_the_caret_block() {
@@ -914,7 +937,7 @@ fn other() {
     fn rows_and_lines() {
         let r = rope();
         let mut f = Folds::default();
-        assert!(f.fold(&r, 1, 4, 2));
+        assert!(f.fold(&r, v(1), 4, 2));
         // Lines 3 and 4 are hidden.
         assert_eq!(f.rows(r.len_lines()), r.len_lines() - 2);
         assert_eq!(f.row_of(2), 2);
@@ -924,7 +947,7 @@ fn other() {
         assert_eq!(f.line_of(3), 5);
         assert_eq!(f.folded_at(2), Some(4));
         assert!(f.is_hidden(4) && !f.is_hidden(5));
-        assert!(f.fold(&r, 1, 4, 9));
+        assert!(f.fold(&r, v(1), 4, 9));
         assert_eq!(f.line_of(7), 9);
         assert_eq!(f.line_of(8), 12);
         assert_eq!(f.row_of(12), 8);
@@ -932,9 +955,9 @@ fn other() {
             assert_eq!(f.row_of(f.line_of(row)), row);
         }
         // The outer block hides the inner one, which is kept.
-        assert!(f.fold(&r, 1, 4, 0));
+        assert!(f.fold(&r, v(1), 4, 0));
         assert_eq!(f.line_of(1), 8);
-        assert!(f.unfold(&r, 1, 4, 0));
+        assert!(f.unfold(&r, v(1), 4, 0));
         assert_eq!(f.folded_at(2), Some(4), "the inner one is folded again");
     }
 
@@ -942,22 +965,22 @@ fn other() {
     fn folds_follow_the_text() {
         let mut r = rope();
         let mut f = Folds::default();
-        f.fold(&r, 1, 4, 2);
-        f.fold(&r, 1, 4, 9);
+        f.fold(&r, v(1), 4, 2);
+        f.fold(&r, v(1), 4, 9);
         // Two lines above: both move down.
         r.insert(0, "// a\n// b\n");
-        f.follow(&r, 2, 4);
+        f.follow(&r, v(2), 4);
         assert_eq!(f.folded_at(4), Some(6));
         assert_eq!(f.folded_at(11), Some(13));
         // Typing on the first line of a fold keeps it.
         let at = r.line_to_char(4) + 8;
         r.insert(at, "!");
-        f.follow(&r, 3, 4);
+        f.follow(&r, v(3), 4);
         assert_eq!(f.folded_at(4), Some(6));
         // Taking away the line of the second fold opens it.
         let (a, b) = (r.line_to_char(10), r.line_to_char(12));
         r.remove(a, b);
-        f.follow(&r, 4, 4);
+        f.follow(&r, v(4), 4);
         assert_eq!(f.folded_at(4), Some(6));
         assert!(f.heads.len() == 1);
     }
@@ -966,27 +989,27 @@ fn other() {
     fn revealing_a_line_and_folding_around() {
         let r = rope();
         let mut f = Folds::default();
-        f.fold_all(&r, 1, 4, None);
+        f.fold_all(&r, v(1), 4, None);
         assert_eq!(f.heads, [0, 2, 9]);
-        assert!(f.reveal(&r, 1, 4, 3));
+        assert!(f.reveal(&r, v(1), 4, 3));
         assert!(!f.is_hidden(3));
         f.unfold_all();
-        assert!(f.fold_around(&r, 1, 4, 6), "the block of `main`");
+        assert!(f.fold_around(&r, v(1), 4, 6), "the block of `main`");
         assert_eq!(f.folded_at(0), Some(7));
         f.unfold_all();
-        assert!(f.fold_around(&r, 1, 4, 3), "the block of the `if`");
+        assert!(f.fold_around(&r, v(1), 4, 3), "the block of the `if`");
         assert_eq!(f.folded_at(2), Some(4));
-        assert!(f.fold_around(&r, 1, 4, 2), "then the one around it");
+        assert!(f.fold_around(&r, v(1), 4, 2), "then the one around it");
         f.unfold_all();
-        assert!(f.fold_around(&r, 1, 4, 7), "a closing brace: its block");
+        assert!(f.fold_around(&r, v(1), 4, 7), "a closing brace: its block");
         assert_eq!(f.folded_at(0), Some(7));
         f.unfold_all();
-        assert!(f.fold_around(&r, 1, 4, 4), "the brace of the `if`");
+        assert!(f.fold_around(&r, v(1), 4, 4), "the brace of the `if`");
         assert_eq!(f.folded_at(2), Some(4));
-        f.fold_around(&r, 1, 4, 2);
+        f.fold_around(&r, v(1), 4, 2);
         assert_eq!(f.folded_at(0), Some(7));
         f.unfold_all();
-        f.fold_all(&r, 1, 4, Some(1));
+        f.fold_all(&r, v(1), 4, Some(1));
         assert_eq!(f.heads, [0, 9], "only the first level");
     }
 
@@ -994,15 +1017,15 @@ fn other() {
     fn folding_to_a_level() {
         let r = rope();
         let mut f = Folds::default();
-        f.fold_level(&r, 1, 4, 0, 0);
+        f.fold_level(&r, v(1), 4, 0, 0);
         assert_eq!(f.heads, [0, 9], "level 1: the functions");
-        f.fold_level(&r, 1, 4, 1, 0);
+        f.fold_level(&r, v(1), 4, 1, 0);
         assert_eq!(f.heads, [2], "level 2: the `if`, the functions open");
         assert!(!f.is_hidden(1) && f.is_hidden(3));
         // The caret inside `other`: its block stays open.
-        f.fold_level(&r, 1, 4, 0, 10);
+        f.fold_level(&r, v(1), 4, 0, 10);
         assert_eq!(f.heads, [0]);
-        f.fold_level(&r, 1, 4, 3, 0);
+        f.fold_level(&r, v(1), 4, 3, 0);
         assert!(f.heads.is_empty(), "nothing that deep");
     }
 }

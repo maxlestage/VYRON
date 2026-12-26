@@ -5,6 +5,7 @@
 //! struck text, the task lists and the notes of GitHub), turned into
 //! [`Block`]s once per version, then drawn at every frame.
 
+use vyron_filesystem::{DocumentId, TextVersion};
 pub mod picture;
 
 use egui::text::LayoutJob;
@@ -634,9 +635,9 @@ pub struct Preview {
     /// Whether the preview is shown beside the Markdown files.
     pub open: bool,
     /// The blocks, of a document at a version.
-    read: Option<(u64, u64, Arc<Vec<Placed>>)>,
+    read: Option<(DocumentId, TextVersion, Arc<Vec<Placed>>)>,
     /// The line of the caret the preview last followed, in which document.
-    followed: Option<(u64, usize)>,
+    followed: Option<(DocumentId, usize)>,
     /// A block of the top to bring into view.
     reveal: Option<usize>,
     /// The pictures of the document, read from the disk.
@@ -720,8 +721,8 @@ impl Preview {
     /// The blocks of a document, read again only when it has changed.
     pub fn blocks(
         &mut self,
-        doc: u64,
-        version: u64,
+        doc: DocumentId,
+        version: TextVersion,
         text: impl FnOnce() -> String,
     ) -> Arc<Vec<Placed>> {
         match &self.read {
@@ -736,7 +737,7 @@ impl Preview {
 
     /// Brings into view the block of the top where the caret is, when the
     /// caret has moved to another line.
-    pub fn follow(&mut self, doc: u64, line: usize, blocks: &[Placed]) {
+    pub fn follow(&mut self, doc: DocumentId, line: usize, blocks: &[Placed]) {
         if self.followed == Some((doc, line)) {
             return;
         }
@@ -1522,12 +1523,13 @@ mod tests {
         let blocks = parse("# One\n\ntext\n\n## Two, again\n\nmore\n");
         assert_eq!(slug(&vec![run("Two, again")]), "two-again");
         let mut p = Preview::default();
-        p.follow(1, 5, &blocks);
+        let doc = vyron_filesystem::DocumentIds::default().give();
+        p.follow(doc, 5, &blocks);
         assert_eq!(p.reveal, Some(2));
         p.reveal = None;
-        p.follow(1, 5, &blocks);
+        p.follow(doc, 5, &blocks);
         assert_eq!(p.reveal, None, "the same line is not followed twice");
-        p.follow(1, 0, &blocks);
+        p.follow(doc, 0, &blocks);
         assert_eq!(p.reveal, Some(0));
         assert!(p.go_to_anchor("two-again", &blocks));
         assert_eq!(p.reveal, Some(2));

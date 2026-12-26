@@ -833,15 +833,23 @@ mod tests {
             title: String::new(),
             body: String::new(),
         };
-        pins.set(vec![mark(2), mark(0)], &before, 1, 1);
+        pins.set(
+            vec![mark(2), mark(0)],
+            &before,
+            vyron_editor::TextVersion::for_tests(1),
+            1,
+        );
         assert_eq!(pins.marks[0].line, 0, "sorted by line");
-        pins.follow(&Rope::from("new\nnew\na\nb\nc\nd\n"), 2);
+        pins.follow(
+            &Rope::from("new\nnew\na\nb\nc\nd\n"),
+            vyron_editor::TextVersion::for_tests(2),
+        );
         // Lines put before a line move it down, the first one too.
         assert_eq!(
             pins.marks.iter().map(|m| m.line).collect::<Vec<_>>(),
             [2, 4]
         );
-        pins.follow(&Rope::from("x"), 3);
+        pins.follow(&Rope::from("x"), vyron_editor::TextVersion::for_tests(3));
         assert!(pins.marks.iter().all(|m| m.line == 0), "never past the end");
     }
 

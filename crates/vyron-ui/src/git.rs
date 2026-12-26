@@ -1871,7 +1871,7 @@ mod tests {
     }
 
     fn doc(head: &str, now: &str) -> Document {
-        let mut d = Document::untitled(1, "a".into());
+        let mut d = Document::untitled(vyron_filesystem::DocumentIds::default().give(), "a".into());
         d.buffer.set_text(now);
         d.git.base = Base::Head(Arc::new(split_lines(head)));
         update_hunks(&mut d);
@@ -1946,7 +1946,7 @@ mod tests {
 
     #[test]
     fn a_new_file_is_all_added() {
-        let mut d = Document::untitled(1, "a".into());
+        let mut d = Document::untitled(vyron_filesystem::DocumentIds::default().give(), "a".into());
         d.buffer.set_text("x\ny");
         d.git.base = Base::New;
         update_hunks(&mut d);

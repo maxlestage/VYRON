@@ -2,6 +2,8 @@
 
 use super::*;
 use vyron_core::process::unmarked;
+use vyron_editor::TextVersion;
+use vyron_filesystem::DocumentId;
 
 impl Workbench {
     /// Asks the symbols of a document for its outline, quietly; the way its
@@ -78,7 +80,7 @@ impl Workbench {
 
     /// Does what a code lens says: runs the program or the test in a
     /// terminal, shows the places it counts, or asks the server.
-    pub(crate) fn lsp_lens_run(&mut self, doc: u64, at: usize) {
+    pub(crate) fn lsp_lens_run(&mut self, doc: DocumentId, at: usize) {
         let Some(index) = self.docs.iter().position(|d| d.id == doc) else {
             return;
         };
@@ -251,8 +253,8 @@ impl Workbench {
     /// The hints of the server, kept if the text is still the one asked about.
     pub(super) fn lsp_inlay_answered(
         &mut self,
-        doc: u64,
-        version: u64,
+        doc: DocumentId,
+        version: TextVersion,
         enc: Encoding,
         window: Option<std::ops::Range<usize>>,
         v: &Value,
@@ -293,8 +295,8 @@ impl Workbench {
     pub(super) fn lsp_lens_answered(
         &mut self,
         s: usize,
-        doc: u64,
-        version: u64,
+        doc: DocumentId,
+        version: TextVersion,
         v: &Value,
         ctx: &egui::Context,
     ) {
@@ -335,7 +337,7 @@ impl Workbench {
     pub(super) fn lsp_semantic_answered(
         &mut self,
         s: usize,
-        (doc, version): (u64, u64),
+        (doc, version): (DocumentId, TextVersion),
         enc: Encoding,
         window: Option<std::ops::Range<usize>>,
         v: &Value,
@@ -391,8 +393,8 @@ impl Workbench {
     /// Where the symbol at the caret is used in the file.
     pub(super) fn lsp_symbol_marks_answered(
         &mut self,
-        doc: u64,
-        version: u64,
+        doc: DocumentId,
+        version: TextVersion,
         caret: usize,
         enc: Encoding,
         v: &Value,

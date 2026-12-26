@@ -66,5 +66,15 @@ Trois événements : le projet est fermé, un projet est ouvert, le dossier est 
 ## 3. Un fichier a changé (P1-04, 26/12/2026)
 Un quatrième événement, `FilesChanged`, porte les `Changes` de `vyron-platform-core` : qui a écrit, quels fichiers, et les dossiers où quelque chose a pu changer. On écrit dans un projet par une seule porte, `vyron_filesystem::Door`, qui vérifie la place, garde les versions et rend ce qu'elle a fait. Un test lit les sources et refuse une écriture hors de la porte : plus personne n'en est dispensé. Les serveurs de langage, l'explorateur, Git, la recherche et les fenêtres des outils l'apprennent par cet événement. Le détail : [les événements](event-system.md).
 
-## 4. Ce que `vyron-platform-core` ne contient pas encore
+## 4. Quel document, et quel texte (P1-05, 26/12/2026)
+Une réponse vaut pour le document **et** pour le texte sur lesquels elle a été préparée. Ces deux numéros ont chacun leur type : les inverser ne compile pas.
+
+- `DocumentId`, dans `vyron-platform-core` : quel document ouvert, dans cette fenêtre. Seul `Workbench::new_id` en donne ; il n'est jamais écrit sur le disque.
+- `TextVersion`, dans `vyron-editor` : quel texte a ce document. Annuler rend une version d'avant : deux versions sont égales ou non, aucune ne vient « avant » l'autre.
+- `DocumentAt`, dans `vyron-filesystem` : les deux ensemble. `Workbench::still` rend le document s'il en est encore là.
+- `TextsRead`, pour un serveur de langage : tous les textes qu'il avait quand on l'a interrogé.
+
+Ce qui arrive en retard ne s'écrit nulle part, et une phrase le dit. Le test `documents_and_versions.rs` de `vyron-core` lit les sources et refuse un nouveau numéro sans type.
+
+## 5. Ce que `vyron-platform-core` ne contient pas encore
 Les autres identités de la vision (`WorkspaceId`, `AgentId`…) et les capacités. Chacune y entre avec la première partie du code qui s'en sert, jamais d'avance.

@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_filesystem::{DocumentId, TextVersion};
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
@@ -44,9 +45,9 @@ pub struct WorkJournalState {
     /// Whether "Forget everything" was clicked once.
     forget_armed: bool,
     /// The version of each document at the last frame.
-    pub versions: HashMap<u64, u64>,
+    pub versions: HashMap<DocumentId, TextVersion>,
     /// The document and the minute of the last edit written down.
-    pub last_edit: Option<(u64, i64)>,
+    pub last_edit: Option<(DocumentId, i64)>,
     job: Option<Task<Read>>,
 }
 

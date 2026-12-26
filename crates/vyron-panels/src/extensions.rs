@@ -10,6 +10,7 @@ use vyron_extensions::{
     Entry, Index, InstallError, Library, Manifest, Package, Permission, Reply, RunError,
 };
 use vyron_filesystem::project::Job;
+use vyron_filesystem::{DocumentId, TextVersion};
 use vyron_panel::chrome;
 use vyron_panel::icons;
 use vyron_panel::look::Palette;
@@ -60,7 +61,7 @@ pub struct Running {
     pub name: String,
     /// The document it was run on, its version then, and what its answer
     /// replaces.
-    pub target: Option<(u64, u64, Range<usize>)>,
+    pub target: Option<(DocumentId, TextVersion, Range<usize>)>,
     /// When it was asked for.
     pub since: std::time::Instant,
     /// Its answer and what it logged, once it ends.

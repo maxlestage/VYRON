@@ -15,6 +15,8 @@ use vyron_agent::door::{self, Back, Part, Question, Target};
 use vyron_ai::{Event as AiEvent, Level as Thinking};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_editor::TextVersion;
+use vyron_filesystem::DocumentId;
 use vyron_panel::task::{Ended, Task};
 
 /// How long after the last key the model is asked, in seconds.
@@ -57,9 +59,9 @@ enum State {
 #[derive(Debug)]
 pub(crate) struct Inline {
     /// The document.
-    doc: u64,
+    doc: DocumentId,
     /// Its version when the caret was there.
-    version: u64,
+    version: TextVersion,
     /// The caret, in characters.
     at: usize,
     /// The length of the document, in characters.
@@ -75,7 +77,7 @@ pub(crate) struct Inline {
 
 impl Inline {
     /// The suggestion shown in this document, at this caret.
-    pub(crate) fn shown(&self, doc: u64, version: u64, at: usize) -> Option<&str> {
+    pub(crate) fn shown(&self, doc: DocumentId, version: TextVersion, at: usize) -> Option<&str> {
         match &self.state {
             State::Shown(text) if self.doc == doc && self.version == version && self.at == at => {
                 Some(text)

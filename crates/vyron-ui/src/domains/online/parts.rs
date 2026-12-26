@@ -20,7 +20,7 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::paths::real;
-use vyron_filesystem::Away;
+use vyron_filesystem::{Away, DocumentId};
 use vyron_forge::lfs::Now;
 use vyron_git::online::{Brought, OnProgress, Pointer, Wanted};
 use vyron_panel::task::{Ended, Task, Worker};
@@ -47,7 +47,7 @@ pub(crate) struct Parts {
     /// The one shown, unless a document is.
     shown: Option<PathBuf>,
     /// The document shown before a page was.
-    before: Option<u64>,
+    before: Option<DocumentId>,
     /// How many large files are not here, once counted, and whether that can
     /// have changed since.
     pub(super) large: Option<usize>,

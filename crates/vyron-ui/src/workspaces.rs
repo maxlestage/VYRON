@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_filesystem::DocumentId;
 use vyron_filesystem::project::Job;
 use vyron_git::Repo;
 use vyron_git::worktree::{self, Worktree};
@@ -146,7 +147,7 @@ impl Workbench {
         self.project.workspaces.switching = None;
         // Remembered with the folder, then closed: the other one opens its own.
         self.remember_session();
-        let ids: Vec<u64> = self
+        let ids: Vec<DocumentId> = self
             .docs
             .iter()
             .filter(|d| d.path.as_ref().is_some_and(|p| p.starts_with(&root)))

@@ -7,20 +7,22 @@ use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_editor::TextVersion;
+use vyron_filesystem::DocumentId;
 use vyron_settings::AutoSave;
 
 /// What auto save watches.
 #[derive(Default)]
 pub(crate) struct AutoSaveState {
     /// The version of each document, and when it was first seen.
-    seen: HashMap<u64, (u64, f64)>,
+    seen: HashMap<DocumentId, (TextVersion, f64)>,
     /// The documents being saved by auto save: no message when done.
-    pub quiet: HashSet<u64>,
+    pub quiet: HashSet<DocumentId>,
     /// The documents left while the files of an agent were being written:
     /// saved once that is over.
-    left: HashSet<u64>,
+    left: HashSet<DocumentId>,
     /// The document shown at the last frame.
-    last_active: Option<u64>,
+    last_active: Option<DocumentId>,
     /// Whether the window had the focus at the last frame.
     focused: bool,
 }

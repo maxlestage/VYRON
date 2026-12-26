@@ -19,8 +19,8 @@ use vyron_ai::Role;
 use vyron_core::CommandId;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_filesystem::Stamp;
 use vyron_filesystem::copies::Keeper;
+use vyron_filesystem::{DocumentId, Stamp};
 use vyron_panel::task::Task;
 use vyron_panels::changes::{self, Kept, May, PAGE, Rules, Want};
 pub use vyron_panels::external::*;
@@ -389,7 +389,7 @@ impl Workbench {
         }
         let docs = self.docs_under(&root);
         // Its tab may have been closed since, its text saved or given up.
-        let written = |id: u64| {
+        let written = |id: DocumentId| {
             let format = &self.language.lsp.format_saves;
             !format.contains_key(&id) && self.docs.iter().all(|d| d.id != id || d.saving.is_none())
         };
@@ -406,7 +406,7 @@ impl Workbench {
             // Typed in since, a file is saved all the same: it has a text
             // that was on screen when the person sent the request.
             let saved = &self.guard.disk.saved;
-            let failed: Vec<u64> = (files.iter().copied())
+            let failed: Vec<DocumentId> = (files.iter().copied())
                 .filter(|id| !saved.contains(id))
                 .collect();
             let failed: Vec<usize> = failed.iter().filter_map(|id| self.index_of(*id)).collect();

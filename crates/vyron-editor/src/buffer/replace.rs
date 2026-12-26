@@ -234,7 +234,7 @@ impl Buffer {
         self.extra.clear();
         self.redo.clear();
         self.version = self.next_version;
-        self.next_version += 1;
+        self.next_version = self.next_version.following();
     }
 
     /// Moves the text of `range` to `to`, or copies it there, as one step:

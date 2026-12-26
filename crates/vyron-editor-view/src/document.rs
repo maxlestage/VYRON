@@ -2,12 +2,12 @@
 
 use std::path::{Path, PathBuf};
 use vyron_core::Language;
-use vyron_editor::Buffer;
-use vyron_filesystem::{Decoded, DocumentAt, Encoding, LineEnding};
+use vyron_editor::{Buffer, TextVersion};
+use vyron_filesystem::{Decoded, DocumentAt, DocumentId, Encoding, LineEnding};
 
 /// What the indent guide of the caret was found for: the version of the
 /// text, the line of the caret and the tab size.
-pub type GuideKey = (u64, usize, usize);
+pub type GuideKey = (TextVersion, usize, usize);
 
 /// The indent guide of the caret, with what it was found for: its
 /// column, first and last line, if there is one.
@@ -33,7 +33,7 @@ pub struct View {
     /// The version of the text the caret was last drawn at, and when the
     /// text was last seen to change: shortly after a change, the caret
     /// moves because of what was typed, and does not glide.
-    pub caret_version: (u64, f64),
+    pub caret_version: (TextVersion, f64),
     /// The colors of the code, as far as they were read.
     pub highlight: vyron_highlight::Cache,
     /// Scroll to this height at the next frame (the minimap asked).
@@ -50,12 +50,12 @@ pub struct View {
     /// the view, 1 its top, 2 its bottom.
     pub recenter: Option<u8>,
     /// The caret, the version and the place of the last recentering.
-    pub recenter_last: Option<(usize, u64, u8)>,
+    pub recenter_last: Option<(usize, TextVersion, u8)>,
     /// Where to put the caret in the view at the next frame: 0 its middle,
     /// 1 its top, 2 its bottom.
     pub caret_in_view: Option<u8>,
     /// The caret, the version and the place it was last put at.
-    pub caret_in_view_last: Option<(usize, u64, u8)>,
+    pub caret_in_view_last: Option<(usize, TextVersion, u8)>,
     /// The minimap as last drawn.
     pub minimap: Option<crate::editor::Minimap>,
     /// The matches of the search, to light.
@@ -73,7 +73,7 @@ pub struct View {
     /// The problems the language server found, placed in the text.
     pub marks: std::sync::Arc<Vec<crate::lsp::Mark>>,
     /// What the marks were computed from: (problems, text).
-    pub marks_key: (u64, u64),
+    pub marks_key: (u64, TextVersion),
     /// The length of the text, and where the selection started, when the
     /// marks were last placed: to move them with what is typed.
     pub marks_len: usize,
@@ -91,7 +91,7 @@ pub struct View {
     pub wrap_goal: Option<(usize, usize)>,
     /// The lines that stay at the top of the view, and what they were
     /// found for: (version of the text, first row, rows).
-    pub sticky: Option<((u64, usize, usize), Vec<usize>)>,
+    pub sticky: Option<((TextVersion, usize, usize), Vec<usize>)>,
     /// The blocks the sticky lines were found from, kept while the text
     /// changes below them.
     pub enclosing: crate::fold::Enclosing,
@@ -146,7 +146,7 @@ pub enum Drag {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Saving {
     /// The version of the text sent.
-    pub version: u64,
+    pub version: TextVersion,
     /// The encoding it is written in.
     pub encoding: Encoding,
     /// The line endings it is written with.
@@ -159,7 +159,7 @@ pub struct Saving {
 #[derive(Debug)]
 pub struct Document {
     /// Its number, stable while it is open.
-    pub id: u64,
+    pub id: DocumentId,
     /// Its file, if it has one.
     pub path: Option<PathBuf>,
     /// "Untitled-2", for a document without a file.
@@ -205,7 +205,7 @@ pub struct Document {
 
 impl Document {
     /// A new document without a file.
-    pub fn untitled(id: u64, name: String) -> Document {
+    pub fn untitled(id: DocumentId, name: String) -> Document {
         Document {
             id,
             path: None,
@@ -231,7 +231,7 @@ impl Document {
     }
 
     /// A document read from a file.
-    pub fn from_file(id: u64, path: PathBuf, decoded: Decoded) -> Document {
+    pub fn from_file(id: DocumentId, path: PathBuf, decoded: Decoded) -> Document {
         Document {
             id,
             language: Language::of_file(&path, &decoded.text),
@@ -343,7 +343,10 @@ mod tests {
 
     #[test]
     fn titles_and_changes() {
-        let mut d = Document::untitled(1, "Untitled-1".into());
+        let mut d = Document::untitled(
+            vyron_filesystem::DocumentIds::default().give(),
+            "Untitled-1".into(),
+        );
         assert_eq!(d.title(), "Untitled-1");
         assert!(!d.is_dirty(), "an empty new document has nothing to lose");
         d.buffer.insert("x");
@@ -365,7 +368,12 @@ mod tests {
                 line_ending: LineEnding::Lf,
                 lossy: false,
             };
-            Document::from_file(1, PathBuf::from("/p").join(name), decoded).language
+            Document::from_file(
+                vyron_filesystem::DocumentIds::default().give(),
+                PathBuf::from("/p").join(name),
+                decoded,
+            )
+            .language
         };
         for (first, language) in [
             ("#!/bin/sh", Language::Shell),
@@ -379,7 +387,10 @@ mod tests {
             assert_eq!(read("a.rs", &text), Language::Rust, "{first}");
         }
         // One started empty, that gets its name before its text.
-        let mut d = Document::untitled(1, "Untitled-1".into());
+        let mut d = Document::untitled(
+            vyron_filesystem::DocumentIds::default().give(),
+            "Untitled-1".into(),
+        );
         d.buffer.insert("#!/bin/bash\n");
         d.set_path(PathBuf::from("/p/deploy"));
         assert_eq!(d.language, Language::Shell);

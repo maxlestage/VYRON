@@ -15,11 +15,13 @@ mod search;
 #[cfg(test)]
 mod testing;
 mod typing;
+mod version;
 mod words;
 
 pub use case::{Case, without_accents};
 pub use lines::natural_order;
 pub use replace::LineRewrite;
+pub use version::TextVersion;
 
 use std::ops::Range;
 
@@ -150,7 +152,7 @@ struct Step {
     rope: Rope,
     selection: Selection,
     extra: Vec<Selection>,
-    version: u64,
+    version: TextVersion,
 }
 
 /// An edit made at every caret: it is one step of the history.
@@ -176,9 +178,9 @@ pub struct Buffer {
     undo: Vec<Step>,
     redo: Vec<Step>,
     last: Kind,
-    version: u64,
-    next_version: u64,
-    saved_version: u64,
+    version: TextVersion,
+    next_version: TextVersion,
+    saved_version: TextVersion,
     /// How the text is indented.
     pub indent: Indent,
     /// Whether a new line goes on the list of the line before (Markdown):
@@ -208,7 +210,7 @@ struct ColumnBox {
     anchor: (usize, usize),
     head: (usize, usize),
     gave: Vec<Selection>,
-    version: u64,
+    version: TextVersion,
 }
 
 impl Default for Buffer {
@@ -229,9 +231,9 @@ impl Buffer {
             undo: Vec::new(),
             redo: Vec::new(),
             last: Kind::Other,
-            version: 0,
-            next_version: 1,
-            saved_version: 0,
+            version: TextVersion::default(),
+            next_version: TextVersion::default().following(),
+            saved_version: TextVersion::default(),
             indent: Indent::default(),
             lists: false,
             shell: false,

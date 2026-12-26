@@ -3,6 +3,7 @@
 //! call. They are asked when the typing pauses, for the document shown.
 
 use std::sync::Arc;
+use vyron_editor::TextVersion;
 
 /// The least time between two questions, while the text changes.
 pub const PAUSE: f64 = 0.5;
@@ -33,12 +34,12 @@ pub struct Hints {
     /// The hints, in the order of the text.
     pub list: Arc<Vec<Hint>>,
     /// The version of the text they were worked out for.
-    pub version: Option<u64>,
+    pub version: Option<TextVersion>,
     /// The lines they were asked for; None: all of them. On a big file,
     /// only those around the lines shown.
     pub window: Option<std::ops::Range<usize>>,
     /// When they were last asked, and for which version.
-    pub asked: Option<(u64, f64)>,
+    pub asked: Option<(TextVersion, f64)>,
     /// An answer is awaited.
     pub waiting: bool,
     /// The server said it knows more: asked again, the answer shown meanwhile.
@@ -58,7 +59,7 @@ impl Hints {
     /// The answer for a version of the text.
     pub fn answered(
         &mut self,
-        version: u64,
+        version: TextVersion,
         list: Vec<Hint>,
         window: Option<std::ops::Range<usize>>,
     ) {
@@ -96,7 +97,7 @@ mod tests {
         };
         let mut h = Hints::default();
         h.answered(
-            3,
+            TextVersion::for_tests(3),
             vec![hint(0, 5), hint(2, 1), hint(2, 7), hint(9, 0)],
             None,
         );

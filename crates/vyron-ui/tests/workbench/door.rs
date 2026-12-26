@@ -204,7 +204,8 @@ fn a_save_is_told_whatever_the_document_becomes() {
     h.state_mut().run(CommandId::Save);
     settle(&mut h);
     assert_eq!(told.new_ones(h.state(), &bench.shop), ["Person ~a.txt"]);
-    assert_eq!(h.state().files_told()[0].document, Some(1));
+    let doc = h.state().active_document().map(|d| d.id);
+    assert_eq!(h.state().files_told()[0].document, doc);
     // Elsewhere: the explorer shows the new file.
     h.state_mut().run(CommandId::SaveAs);
     settle(&mut h);

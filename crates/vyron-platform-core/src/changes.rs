@@ -1,5 +1,6 @@
 //! What a work did to the files, told once, when it is over.
 
+use crate::DocumentId;
 use std::path::{Path, PathBuf};
 
 /// Who wrote. It is only a fact to show: no right, and nothing of what is
@@ -52,7 +53,7 @@ pub struct Changes {
     /// Folders where anything may have changed, and nobody knows what.
     pub under: Vec<PathBuf>,
     /// The document the text comes from: it has it already.
-    pub document: Option<u64>,
+    pub document: Option<DocumentId>,
 }
 
 impl Changes {
@@ -196,7 +197,7 @@ mod tests {
         let git = Changes::anything_in(By::Git, "shop");
         assert_eq!(changes.join(git.clone()), Err(git));
         let mut saved = Changes::one(By::Agent, "a", What::Written);
-        saved.document = Some(3);
+        saved.document = Some(crate::DocumentIds::default().give());
         assert_eq!(changes.join(saved.clone()), Err(saved));
     }
 

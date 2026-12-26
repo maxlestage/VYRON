@@ -9,6 +9,7 @@ use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
 use vyron_filesystem::projects::Known;
 use vyron_filesystem::{Changes, Door, Exclude};
+use vyron_filesystem::{DocumentId, TextVersion};
 
 /// The window of VYRON, as a tool sees it: its texts, its messages, the
 /// model of the settings, a file to pick, a new document to open.
@@ -81,7 +82,7 @@ pub trait Host {
     fn focus_editor(&mut self);
     /// The id and the version of the text of the document open on
     /// `path`, when one is.
-    fn document_version(&self, path: &Path) -> Option<(u64, u64)>;
+    fn document_version(&self, path: &Path) -> Option<(DocumentId, TextVersion)>;
     /// The text of the document open on `path`, when one is.
     fn document_text_of(&self, path: &Path) -> Option<String>;
     /// Puts `text` into the document open on `path` as one step that undo

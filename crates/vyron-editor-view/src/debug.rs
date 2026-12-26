@@ -1,6 +1,6 @@
 //! Breakpoints and bookmarks of a document, kept on their lines as the text changes.
 
-use vyron_editor::Rope;
+use vyron_editor::{Rope, TextVersion};
 
 /// A breakpoint of a document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,7 +19,7 @@ pub struct Breakpoints {
     /// They changed since they were last sent to the debugger.
     pub dirty: bool,
     rope: Option<Rope>,
-    version: u64,
+    version: TextVersion,
 }
 
 impl Breakpoints {
@@ -63,7 +63,7 @@ impl Breakpoints {
     /// Moves the breakpoints with the changes of the text: those below a
     /// change move with their line; those of lines taken away go to the
     /// first line of the change.
-    pub fn follow(&mut self, rope: &Rope, version: u64) {
+    pub fn follow(&mut self, rope: &Rope, version: TextVersion) {
         if self.rope.is_some() && self.version == version {
             return;
         }

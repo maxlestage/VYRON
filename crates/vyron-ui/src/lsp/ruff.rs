@@ -4,6 +4,8 @@
 
 use super::*;
 use vyron_core::{ruff, shfmt};
+use vyron_editor::TextVersion;
+use vyron_filesystem::DocumentId;
 
 /// What ruff and shfmt are doing.
 #[derive(Default)]
@@ -18,8 +20,8 @@ pub(crate) struct Ruff {
 /// A document given to ruff, or to shfmt.
 struct Run {
     language: Language,
-    doc: u64,
-    version: u64,
+    doc: DocumentId,
+    version: TextVersion,
     text: String,
     /// The save waits for it, instead of a person who asked.
     saving: bool,

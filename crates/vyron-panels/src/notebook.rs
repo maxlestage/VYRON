@@ -11,6 +11,7 @@ use crate::ipynb::{Cell, CellKind, Event, Kernel, Notebook, Shown};
 use egui::{Color32, FontId, Frame, Margin, RichText, Ui, vec2};
 use std::collections::{HashMap, VecDeque};
 use vyron_editor_view::document::Document;
+use vyron_filesystem::TextVersion;
 use vyron_panel::look::{Palette, mix};
 
 /// How long the cells wait, once changed, before their text is written in
@@ -28,7 +29,7 @@ pub struct NotebookView {
     /// Why the document cannot be read as a notebook.
     pub error: Option<String>,
     /// The version of the document the cells are in step with.
-    pub version: Option<u64>,
+    pub version: Option<TextVersion>,
     /// When the cells changed, not yet written in the document.
     pub changed_at: Option<f64>,
     /// The cell chosen, by its index.
@@ -391,7 +392,10 @@ mod tests {
             let cells: Vec<_> = cells.collect();
             json!({"nbformat": 4, "nbformat_minor": 5, "metadata": {}, "cells": cells}).to_string()
         };
-        let mut doc = Document::untitled(1, "sales.ipynb".into());
+        let mut doc = Document::untitled(
+            vyron_filesystem::DocumentIds::default().give(),
+            "sales.ipynb".into(),
+        );
         doc.buffer.load(&book(&["a", "b", "c"]));
         let mut view = NotebookView::default();
         view.read(&doc);
@@ -450,7 +454,11 @@ mod tests {
         })
         .to_string();
         let decoded = vyron_filesystem::text::decode(text.as_bytes()).unwrap();
-        let doc = Document::from_file(1, PathBuf::from("sums.ipynb"), decoded);
+        let doc = Document::from_file(
+            vyron_filesystem::DocumentIds::default().give(),
+            PathBuf::from("sums.ipynb"),
+            decoded,
+        );
         assert!(is_notebook(&doc));
         let view = (NotebookView::default(), doc, 0);
 
