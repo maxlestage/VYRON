@@ -265,6 +265,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("vyron-worker-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("src")).unwrap();
+        // As the window opens it: Windows has a short name for a folder too.
+        let dir = dir.canonicalize().unwrap();
         let woken = Arc::new(AtomicUsize::new(0));
         let counter = woken.clone();
         let worker = Worker::start(move || {

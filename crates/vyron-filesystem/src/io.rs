@@ -124,6 +124,9 @@ pub(crate) fn replace_waiting(
     let result = (|| {
         // Those of a folder are not for a file: a link to one is replaced.
         let before = std::fs::metadata(path).ok().filter(|m| m.is_file());
+        // Windows does not let another file take the place of a protected one.
+        let held = before.as_ref().map(|m| m.permissions());
+        let held = held.filter(|p| cfg!(windows) && p.readonly());
         // Left by a VYRON that had the same number.
         let _ = std::fs::remove_file(&temp);
         // Private until it has the permissions of the file it replaces: what
@@ -146,8 +149,17 @@ pub(crate) fn replace_waiting(
         }
         // Before it takes its place: once there, another program can write it.
         let stamp = Stamp::of(&temp);
-        safe_file::rename(&temp, path)?;
-        Ok(stamp)
+        if let Some(mut open) = held.clone() {
+            #[expect(clippy::permissions_set_readonly_false, reason = "only on Windows")]
+            open.set_readonly(false);
+            std::fs::set_permissions(path, open)?;
+        }
+        let placed = safe_file::rename(&temp, path);
+        if let (Err(_), Some(held)) = (&placed, held) {
+            // The file that stays is protected as it was.
+            let _ = std::fs::set_permissions(path, held);
+        }
+        placed.map(|()| stamp)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&temp);

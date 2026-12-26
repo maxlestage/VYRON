@@ -1,6 +1,6 @@
 # Les chiffres de VYRON
 
-Mesurés le 26/12/2026 sur le commit `34c8e64` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
+Mesurés le 26/12/2026 sur le commit `7c4a6eb` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
 
 Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires compris). Le **code** est tout fichier `.rs` d'une crate hors de son dossier `tests/` et de ses fichiers `tests.rs` ; les tests écrits dans un module (`mod tests`) restent comptés dans le code, comme dans les audits.
 
@@ -10,7 +10,7 @@ Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires
 |---|---|
 | Commits | 669 |
 | Crates | 36 |
-| Lignes de Rust | 400 192, dont 316 711 de code et 83 481 de tests à part |
+| Lignes de Rust | 400 208, dont 316 727 de code et 83 481 de tests à part |
 | `vyron-ui` | 78 499 lignes de code, 24 % du code |
 | Fonctions de test | 3 438, dont 60 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
 | Commandes | 392 |
@@ -39,7 +39,7 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-event-bus` | 253 | 0 | 4 | 1 | 0 | platform-core |
 | `vyron-extension-sdk` | 460 | 0 | 3 | 2 | 0 | — |
 | `vyron-extensions` | 2 562 | 1 747 | 44 | 10 | 1 | net, update |
-| `vyron-filesystem` | 9 837 | 2 746 | 146 | 23 | 2 | core, platform-core |
+| `vyron-filesystem` | 9 853 | 2 746 | 146 | 23 | 2 | core, platform-core |
 | `vyron-forge` | 5 076 | 3 944 | 122 | 14 | 1 | git, net |
 | `vyron-game-studio` | 2 723 | 0 | 19 | 2 | 0 | core, filesystem, panel |
 | `vyron-git` | 23 346 | 11 509 | 359 | 27 | 3 | — |

@@ -636,7 +636,7 @@ fn what_is_written_is_told_and_kept_as_the_agents() {
         one("notes.txt", What::Written),
         one("docs/new.txt", What::Created),
         one("notes.txt", What::Deleted),
-        Changes::anything_in(By::Agent, &root),
+        Changes::anything_in(By::Agent, &place),
     ];
     assert_eq!(told, expected);
     let kept = |name: &str| -> Vec<(Origin, String)> {

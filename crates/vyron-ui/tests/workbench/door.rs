@@ -157,9 +157,9 @@ fn what_a_pull_brings_is_there_at_once() {
     }
     // Another person works on it.
     let other = bench.place.join("other");
-    let (shop, there) = (bench.shop.to_str().unwrap(), other.to_str().unwrap());
-    assert!(git(&bench.place, &["clone", "-q", shop, there]));
-    assert!(git(&bench.shop, &["remote", "add", "origin", there]));
+    // From where it is: Git does not read a whole path as Windows writes it.
+    assert!(git(&bench.place, &["clone", "-q", "shop", "other"]));
+    assert!(git(&bench.shop, &["remote", "add", "origin", "../other"]));
     assert!(git(&bench.shop, &["fetch", "-q", "origin"]));
     let follows = ["branch", "-q", "--set-upstream-to=origin/main"];
     assert!(git(&bench.shop, &follows));
