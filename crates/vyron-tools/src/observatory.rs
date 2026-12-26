@@ -3,6 +3,7 @@
 //! and wrote, the processes that cost the most — and each run compared
 //! with the one before it (`vyron_understand::observatory`).
 
+use crate::measured::{self, Measured};
 use egui::{
     Align, Color32, FontId, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense, Shape,
     Stroke, TextEdit, Ui, Widget, pos2, vec2,
@@ -12,12 +13,14 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_core::log::Level;
 use vyron_filesystem::tasks::{self, Task};
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::Ended;
 use vyron_panel::tool::Tool;
-use vyron_understand::observatory::{self, Event, Run, Sample, Summary, change, duration};
+use vyron_understand::observatory::{self, Event, Sample, Summary, change, duration};
 
 /// The lines of output kept.
 const OUTPUT: usize = 400;
@@ -41,7 +44,7 @@ pub struct Record {
 /// The run going on.
 struct Live {
     command: String,
-    run: Run,
+    run: Measured,
     samples: Vec<Sample>,
     output: VecDeque<String>,
     started: Instant,
@@ -150,29 +153,25 @@ impl ObservatoryState {
             state.error = Some(why);
             return;
         }
-        match observatory::observe(&command, &root) {
-            Ok(run) => {
-                state.error = None;
-                state.live = Some(Live {
-                    command,
-                    run,
-                    samples: Vec::new(),
-                    output: VecDeque::new(),
-                    started: Instant::now(),
-                });
-            }
-            Err(e) => state.error = Some(fill(t.po_error, &[&t.plain(&e.to_string())])),
-        }
+        state.error = None;
+        state.live = Some(Live {
+            run: measured::measure(&command, &root, &host.repaint()),
+            command,
+            samples: Vec::new(),
+            output: VecDeque::new(),
+            started: Instant::now(),
+        });
     }
 
     /// Takes what the run going on sent.
-    fn observatory_poll(&mut self, _host: &mut dyn Host) {
+    fn observatory_poll(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
         let state = &mut *self;
         let Some(live) = &mut state.live else {
             return;
         };
-        let mut done = None;
-        for event in live.run.events() {
+        let ended = live.run.poll();
+        for event in live.run.items().into_iter().flatten() {
             match event {
                 Event::Sample(s) => live.samples.push(s),
                 Event::Output(line) => {
@@ -181,18 +180,16 @@ impl ObservatoryState {
                     }
                     live.output.push_back(line);
                 }
-                Event::Done(summary) => done = Some(Ok(summary)),
-                Event::Failed(e) => done = Some(Err(e)),
             }
         }
-        let Some(done) = done else {
+        let Some(ended) = ended else {
             return;
         };
         let Some(live) = state.live.take() else {
             return;
         };
-        match done {
-            Ok(summary) => {
+        match ended {
+            Ended::Done(Ok(summary)) => {
                 if state.runs.len() == RUNS {
                     state.runs.remove(0);
                 }
@@ -204,7 +201,13 @@ impl ObservatoryState {
                 });
                 state.shown = None;
             }
-            Err(e) => state.error = Some(e),
+            Ended::Done(Err(e)) => state.error = Some(fill(t.po_error, &[&t.plain(&e)])),
+            Ended::Lost => {
+                let lost = fill(t.task_lost, &[&t.po_title]);
+                state.error = Some(lost.clone());
+                // Its window may be closed.
+                host.say(Level::Error, lost);
+            }
         }
     }
 }
@@ -213,7 +216,8 @@ impl ObservatoryState {
     /// Lets go of the project: what runs is stopped, its command and its runs
     /// wait for it to be back.
     fn forget(&mut self) {
-        let live = self.live.take().inspect(|live| live.run.stop());
+        // Let go of, it stops.
+        let live = self.live.take();
         if let Some(before) = self.root.take() {
             let waits = Waits {
                 command: std::mem::take(&mut self.command),
@@ -1008,6 +1012,34 @@ mod tests {
         stage.host().held.clear();
         stage.click("Observe");
         stage.wait(|p| p.view.runs.len() == 1);
+    }
+
+    /// Its thread is gone without a result: nothing runs, and the person is
+    /// told, instead of a window that says "running" for ever.
+    #[test]
+    fn a_run_that_was_lost_is_over_and_said() {
+        let folder = Folder::with(&[]);
+        let mut stage = Stage::<ObservatoryState>::open(Fake::on(&folder.0));
+        stage.view().live = Some(Live {
+            command: "make".to_owned(),
+            run: Measured::spawn("vyron-test-lost", &Default::default(), |_| {
+                panic!("a bug in the work")
+            }),
+            samples: Vec::new(),
+            output: VecDeque::new(),
+            started: Instant::now(),
+        });
+        stage.wait(|p| !p.view.running());
+        let lost = "\u{201c}Performance Observatory\u{201d} stopped unexpectedly.";
+        let shown = stage.view().error.clone().unwrap_or_default();
+        assert!(shown.starts_with(lost), "{shown}");
+        assert_eq!(stage.host().said, [(Level::Error, shown)]);
+        // It can start again.
+        stage.view().command = "echo again".to_owned();
+        stage.draw();
+        stage.click("Observe");
+        stage.wait(|p| p.view.runs.len() == 1);
+        assert_eq!(stage.view().error, None);
     }
 
     #[test]

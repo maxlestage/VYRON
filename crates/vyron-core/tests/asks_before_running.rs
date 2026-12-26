@@ -47,6 +47,7 @@ const STARTS: &[&str] = &[
     "vyron_lsp::starts",
     "test_radar::run",
     "observatory::observe",
+    "measured::measure(",
     "process::shell",
     "process::start",
     "process::run(",
@@ -173,6 +174,12 @@ const KNOWN: &[Known] = &[
         functions: &["run_command", "execute_in"],
         settled: false,
         why: "runs a snippet: `run_playground` asks",
+    },
+    Known {
+        file: "vyron-tools/src/measured.rs",
+        functions: &["measure"],
+        settled: false,
+        why: "measures a command for two windows, in the background: they ask just before",
     },
     Known {
         file: "vyron-understand/src/observatory.rs",
@@ -521,6 +528,7 @@ fn a_tool_that_forgets_is_caught() {
         "fn build() { std::process::Command::new(\"make\"); }",
         "fn build(c: &mut Command) { let child = c.spawn(); }",
         "impl Tool { fn go(&mut self) { let run = observatory::observe(&line, &root); } }",
+        "impl Tool { fn go(&mut self) { let run = measured::measure(&line, &root, &wake); } }",
         "fn go() { let events = vyron_understand::test_radar::run(root, line, stop); }",
         "fn go() { vyron_core::process::shell(line, root)?.output(); }",
         "fn go() { let done = process::run(order, &stop, &mut say); }",

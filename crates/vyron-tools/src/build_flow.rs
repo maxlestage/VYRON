@@ -2,6 +2,7 @@
 //! waited and when it compiled, what it let start — with its critical path
 //! lit up and what could make it shorter (`vyron_understand::build_flow`).
 
+use crate::measured::{self, Measured};
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Rect, RichText,
     ScrollArea, Sense, Shape, Stroke, TextEdit, Ui, Widget, pos2, vec2,
@@ -11,12 +12,14 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_core::log::Level;
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
+use vyron_panel::task::Ended;
 use vyron_panel::tool::Tool;
 use vyron_understand::build_flow::{self, Hint, Kind, Report, Unit};
-use vyron_understand::observatory::{self, Event, Run, duration};
+use vyron_understand::observatory::{Event, duration};
 
 /// The height of a line of the chart.
 const ROW: f32 = 18.0;
@@ -49,7 +52,7 @@ impl Profile {
 
 /// The build going on.
 struct Live {
-    run: Run,
+    run: Measured,
     output: VecDeque<String>,
     started: Instant,
     saved: Option<PathBuf>,
@@ -155,19 +158,14 @@ impl BuildFlowState {
             state.error = Some(why);
             return;
         }
-        match observatory::observe(state.profile.command(), &root) {
-            Ok(run) => {
-                state.error = None;
-                state.live = Some(Live {
-                    run,
-                    output: VecDeque::new(),
-                    started: Instant::now(),
-                    saved: None,
-                    compiled: 0,
-                });
-            }
-            Err(e) => state.error = Some(fill(t.bf_failed_start, &[&t.plain(&e.to_string())])),
-        }
+        state.error = None;
+        state.live = Some(Live {
+            run: measured::measure(state.profile.command(), &root, &host.repaint()),
+            output: VecDeque::new(),
+            started: Instant::now(),
+            saved: None,
+            compiled: 0,
+        });
     }
 
     /// Takes what the build going on said.
@@ -177,8 +175,8 @@ impl BuildFlowState {
         let Some(live) = &mut state.live else {
             return;
         };
-        let mut done = None;
-        for event in live.run.events() {
+        let ended = live.run.poll();
+        for event in live.run.items().into_iter().flatten() {
             match event {
                 Event::Output(line) => {
                     if let Some(path) = build_flow::saved_to(&line) {
@@ -193,21 +191,26 @@ impl BuildFlowState {
                     }
                     live.output.push_back(line);
                 }
-                Event::Done(summary) => done = Some(Ok(summary)),
-                Event::Failed(e) => done = Some(Err(e)),
                 Event::Sample(_) => {}
             }
         }
-        let Some(done) = done else {
+        let Some(ended) = ended else {
             return;
         };
         let Some(live) = state.live.take() else {
             return;
         };
-        let summary = match done {
-            Ok(s) => s,
-            Err(e) => {
-                state.error = Some(e);
+        let summary = match ended {
+            Ended::Done(Ok(summary)) => summary,
+            Ended::Done(Err(e)) => {
+                state.error = Some(fill(t.bf_failed_start, &[&t.plain(&e)]));
+                return;
+            }
+            Ended::Lost => {
+                let lost = fill(t.task_lost, &[&t.bf_title]);
+                state.error = Some(lost.clone());
+                // Its window may be closed.
+                host.say(Level::Error, lost);
                 return;
             }
         };
@@ -215,9 +218,12 @@ impl BuildFlowState {
             state.error = Some(t.bf_stopped.to_owned());
             return;
         }
-        let path = live
-            .saved
-            .or_else(|| state.root.as_deref().and_then(build_flow::latest));
+        // One that failed may have written none: the last on the disk is then
+        // that of an older build.
+        let path = live.saved.or_else(|| {
+            let root = state.root.as_deref().filter(|_| summary.ok())?;
+            build_flow::latest(root)
+        });
         match path.map(|p| build_flow::load(&p)) {
             Some(Ok(report)) => {
                 state.show(report);
@@ -233,6 +239,10 @@ impl BuildFlowState {
                     .find(|l| l.trim_start().starts_with("error"))
                     .cloned()
                     .unwrap_or_default();
+                // The one shown until now is not that of this build either.
+                state.report = None;
+                state.critical.clear();
+                state.selected = None;
                 state.error = Some(fill(t.bf_no_report, &[&last]));
             }
         }
@@ -243,9 +253,8 @@ impl BuildFlowState {
     /// Lets go of the project: its build is stopped, its report is no longer
     /// shown.
     fn forget(&mut self) {
-        if let Some(live) = self.live.take() {
-            live.run.stop();
-        }
+        // Let go of, it stops.
+        self.live = None;
         self.root = None;
         self.report = None;
         self.critical.clear();
@@ -1167,7 +1176,11 @@ const CONCURRENCY_DATA = [
             });
         };
         // Its end is not taken yet when the project changes.
-        stage.view().live = Some(live(observatory::observe(&command, &first.0).unwrap()));
+        stage.view().live = Some(live(measured::measure(
+            &command,
+            &first.0,
+            &Default::default(),
+        )));
         go_to(&mut stage, &second);
         stage.wait(|p| !p.view.building());
         assert!(stage.view().report.is_none());
@@ -1178,9 +1191,72 @@ const CONCURRENCY_DATA = [
         } else {
             "sleep 30"
         };
-        stage.view().live = Some(live(observatory::observe(long, &second.0).unwrap()));
+        stage.view().live = Some(live(measured::measure(
+            long,
+            &second.0,
+            &Default::default(),
+        )));
         go_to(&mut stage, &first);
         assert!(!stage.view().building());
+    }
+
+    /// A build going on, from any command.
+    fn building(run: Measured) -> Option<Live> {
+        Some(Live {
+            run,
+            output: VecDeque::new(),
+            started: Instant::now(),
+            saved: None,
+            compiled: 0,
+        })
+    }
+
+    /// A mistake in `Cargo.toml`: Cargo stops before it writes a report, and
+    /// the last one on the disk is that of an older build.
+    #[test]
+    fn a_build_that_failed_does_not_show_the_report_of_another() {
+        let folder = Folder::with(&[
+            ("Cargo.toml", ""),
+            ("target/cargo-timings/cargo-timing-20261226.html", REPORT),
+        ]);
+        let kept = folder
+            .0
+            .join("target/cargo-timings/cargo-timing-20261226.html");
+        let mut stage = Stage::<BuildFlowState>::open(Fake::on(&folder.0));
+        BuildFlowState::show(stage.view(), build_flow::load(&kept).unwrap());
+        stage.wait(|_| true);
+        stage.assert_shows(&["dev · rustc 1.97.0"]);
+        let command = "echo error: invalid table header&& exit 101";
+        let run = measured::measure(command, &folder.0, &Default::default());
+        stage.view().live = building(run);
+        stage.wait(|p| !p.view.building());
+        let said = "error: invalid table header";
+        assert!(stage.view().report.is_none());
+        let error = stage.view().error.clone().unwrap_or_default();
+        assert!(error.contains(said), "{error}");
+        stage.assert_hides(&["dev · rustc 1.97.0", "geometry"]);
+        // The one a failed build wrote itself is shown, with its failure.
+        let command = format!("echo Timing report saved to {}&& exit 101", kept.display());
+        let run = measured::measure(&command, &folder.0, &Default::default());
+        stage.view().live = building(run);
+        stage.wait(|p| !p.view.building());
+        let t = stage.host().strings();
+        assert!(stage.view().report.is_some());
+        assert_eq!(stage.view().error.as_deref(), Some(t.bf_build_failed));
+    }
+
+    #[test]
+    fn a_build_that_was_lost_is_over_and_said() {
+        let folder = Folder::with(&[("Cargo.toml", "")]);
+        let mut stage = Stage::<BuildFlowState>::open(Fake::on(&folder.0));
+        let work = |_: &vyron_panel::task::Worker<_>| panic!("a bug in the work");
+        let run = Measured::spawn("vyron-test-lost", &Default::default(), work);
+        stage.view().live = building(run);
+        stage.wait(|p| !p.view.building());
+        let shown = stage.view().error.clone().unwrap_or_default();
+        let lost = "\u{201c}Build Flow\u{201d} stopped unexpectedly.";
+        assert!(shown.starts_with(lost), "{shown}");
+        assert_eq!(stage.host().said, [(Level::Error, shown)]);
     }
 
     #[test]
@@ -1280,7 +1356,7 @@ const CONCURRENCY_DATA = [
         BuildFlowState::show(stage.view(), report);
         stage.view().filter = "geom".to_owned();
         stage.view().live = Some(Live {
-            run: observatory::observe(stage::ticking(), &first.0).unwrap(),
+            run: measured::measure(stage::ticking(), &first.0, &Default::default()),
             output: VecDeque::new(),
             started: Instant::now(),
             saved: None,

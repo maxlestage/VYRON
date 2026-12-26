@@ -4,25 +4,17 @@
 //! and write on the disk, and which of them cost the most.
 
 use std::collections::HashMap;
-use std::io::Read;
 use std::path::Path;
-use std::process::{Child, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
+use std::sync::atomic::AtomicBool;
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
-use vyron_core::process::{self, Output, descendants};
+use vyron_core::process::{self, Ended, Order, Outputs, Step, descendants};
+use vyron_platform_core::TaskId;
 
 /// How often the processes are measured.
 pub const EVERY: Duration = Duration::from_millis(250);
-
-/// How long the outputs of a command are still read once it ended.
-const LAST_WORDS: Duration = Duration::from_secs(1);
-
-/// How long a command that was killed has to go.
-const TO_STOP: Duration = Duration::from_secs(5);
 
 /// The processes that cost the most, kept at the end of a run.
 const KEPT: usize = 12;
@@ -101,35 +93,13 @@ impl Summary {
     }
 }
 
-/// What a run sends while it goes.
+/// What a run says while it goes.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     /// What its processes take now.
     Sample(Sample),
     /// A line it wrote.
     Output(String),
-    /// It ended.
-    Done(Summary),
-    /// It could not be watched.
-    Failed(String),
-}
-
-/// A command running under watch.
-pub struct Run {
-    events: Receiver<Event>,
-    stop: Arc<AtomicBool>,
-}
-
-impl Run {
-    /// What happened since the last call.
-    pub fn events(&self) -> Vec<Event> {
-        self.events.try_iter().collect()
-    }
-
-    /// Stops the command and every process it started.
-    pub fn stop(&self) {
-        self.stop.store(true, Ordering::Relaxed);
-    }
 }
 
 /// The cores of the machine.
@@ -138,71 +108,54 @@ pub fn cores() -> usize {
     *CORES.get_or_init(|| thread::available_parallelism().map_or(1, |n| n.get()))
 }
 
-/// Runs `command` in `dir`, through the shell of the system, and watches it.
-pub fn observe(command: &str, dir: &Path) -> std::io::Result<Run> {
-    let mut shell = process::shell(command, dir)?;
-    shell
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let (mut child, tie) = process::start(&mut shell)?;
-    let (tx, events) = channel();
-    let stop = Arc::new(AtomicBool::new(false));
-    let mut readers = Vec::new();
-    // Read, then watched, each on a thread of its own: a computer that
-    // cannot start one gets an error, and the command does not run unread.
-    let started = (|| {
-        if let Some(out) = child.stdout.take() {
-            readers.push(read_lines("vyron-observe-stdout", out, tx.clone())?);
-        }
-        if let Some(err) = child.stderr.take() {
-            readers.push(read_lines("vyron-observe-stderr", err, tx.clone())?);
-        }
-        std::io::Result::Ok(())
-    })();
-    if let Err(e) = started {
-        let _ = child.kill();
-        let _ = child.wait();
-        return Err(e);
-    }
-    let flag = stop.clone();
-    // The command waits in a slot: if the watcher cannot start, it is
-    // taken back and stopped.
-    let slot = Arc::new(std::sync::Mutex::new(Some((child, tie))));
-    let given = slot.clone();
-    let watched = thread::Builder::new()
-        .name("vyron-observe".into())
-        .spawn(move || {
-            let child = given.lock().ok().and_then(|mut c| c.take());
-            if let Some((child, _tie)) = child {
-                watch(child, flag, tx, readers);
-            }
-        });
-    if let Err(e) = watched {
-        if let Some((mut child, _tie)) = slot.lock().ok().and_then(|mut c| c.take()) {
-            let _ = child.kill();
-            let _ = child.wait();
-        }
-        return Err(e);
-    }
-    Ok(Run { events, stop })
-}
-
-/// Sends the lines of an output as they come.
-fn read_lines(
-    name: &str,
-    from: impl Read + Send + 'static,
-    tx: Sender<Event>,
-) -> std::io::Result<Output> {
-    Output::read(name, from, move |line| tx.send(said(line)).is_ok())
+/// Runs `command` in `dir`, through the shell of the system, and watches it
+/// to its end, on the thread that calls it. `may` is asked again just before
+/// it starts. An error when nothing ran, and why.
+pub fn observe(
+    command: &str,
+    dir: &Path,
+    may: &dyn Fn() -> bool,
+    stop: &AtomicBool,
+    say: &mut dyn FnMut(Event),
+) -> Result<Summary, String> {
+    // Before it starts: on a computer that cannot be measured, it does not
+    // run for nothing.
+    let mut watch = Watch::new()?;
+    let order = Order {
+        id: TaskId::random().map_err(|e| e.to_string())?,
+        command: command.to_owned(),
+        folder: dir.to_path_buf(),
+        limit: None,
+        // Nothing is set: `CI`, for one, would change what is measured.
+        env: Vec::new(),
+        outputs: Outputs::Apart,
+        may,
+    };
+    let done = process::run(order, stop, &mut |step| match step {
+        Step::Started(pid) => watch.start(pid, say),
+        Step::Line(line) => say(Event::Output(said(line))),
+        Step::Tick => watch.look(say),
+    });
+    let (code, stopped) = match done.ended() {
+        Ended::NotStarted(why) => return Err(why.clone()),
+        Ended::Succeeded => (Some(0), false),
+        Ended::Failed(code) => (*code, false),
+        Ended::Stopped | Ended::TimedOut => (None, true),
+        Ended::Lost => (None, false),
+    };
+    Ok(Summary {
+        code,
+        stopped,
+        ..watch.sum_up(done.took())
+    })
 }
 
 /// A line of an output, as it is shown.
-fn said(line: &[u8]) -> Event {
+fn said(line: &[u8]) -> String {
     let text = String::from_utf8_lossy(line);
     let text = strip_ansi(text.trim_end_matches(['\n', '\r']));
     // Progress bars redraw themselves with `\r`: the last state.
-    Event::Output(text.rsplit('\r').next().unwrap_or_default().to_owned())
+    text.rsplit('\r').next().unwrap_or_default().to_owned()
 }
 
 /// What is known of a process seen during the run.
@@ -213,46 +166,66 @@ struct Seen {
     written: u64,
 }
 
-/// Measures the processes of the command until it ends.
-fn watch(mut child: Child, stop: Arc<AtomicBool>, tx: Sender<Event>, outputs: Vec<Output>) {
-    let start = Instant::now();
-    let root = Pid::from_u32(child.id());
-    let mut system = match System::new() {
-        Ok(s) => s,
-        Err(e) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = tx.send(Event::Failed(e.to_string()));
+/// Measures the processes of a command while it runs.
+struct Watch {
+    system: System,
+    kind: ProcessRefreshKind,
+    /// The number of the command, and when it started.
+    root: Option<(u32, Instant)>,
+    /// When its processes are measured again.
+    next: Instant,
+    seen: HashMap<Pid, Seen>,
+    samples: Vec<Sample>,
+}
+
+impl Watch {
+    fn new() -> Result<Watch, String> {
+        Ok(Watch {
+            system: System::new().map_err(|e| e.to_string())?,
+            kind: ProcessRefreshKind::nothing()
+                .with_cpu()
+                .with_memory()
+                .with_disk_usage()
+                .with_cmd(UpdateKind::OnlyIfNotSet),
+            root: None,
+            next: Instant::now(),
+            seen: HashMap::new(),
+            samples: Vec::new(),
+        })
+    }
+
+    fn start(&mut self, pid: u32, say: &mut dyn FnMut(Event)) {
+        self.root = Some((pid, Instant::now()));
+        self.look(say);
+    }
+
+    /// Measures them, when it is time to.
+    fn look(&mut self, say: &mut dyn FnMut(Event)) {
+        let Some((root, start)) = self.root else {
+            return;
+        };
+        if Instant::now() < self.next {
             return;
         }
-    };
-    let kind = ProcessRefreshKind::nothing()
-        .with_cpu()
-        .with_memory()
-        .with_disk_usage()
-        .with_cmd(UpdateKind::OnlyIfNotSet);
-    let mut seen: HashMap<Pid, Seen> = HashMap::new();
-    let mut samples: Vec<Sample> = Vec::new();
-    let mut stopped = None;
-    let status = loop {
-        system.refresh_processes_specifics(ProcessesToUpdate::All, true, kind);
+        self.system
+            .refresh_processes_specifics(ProcessesToUpdate::All, true, self.kind);
         let at = start.elapsed().as_secs_f32();
         let tree = descendants(
-            system
+            self.system
                 .processes()
                 .iter()
                 // The threads of a process (listed as processes on Linux)
                 // share its memory: counted once, with it.
                 .filter(|(_, p)| p.thread_kind().is_none())
                 .map(|(pid, p)| (pid.as_u32(), p.parent().map(Pid::as_u32))),
-            root.as_u32(),
+            root,
         );
         let mut sample = Sample {
             at,
             ..Sample::default()
         };
         for pid in &tree {
-            let Some(p) = system.process(Pid::from_u32(*pid)) else {
+            let Some(p) = self.system.process(Pid::from_u32(*pid)) else {
                 continue;
             };
             let disk = p.disk_usage();
@@ -261,20 +234,23 @@ fn watch(mut child: Child, stop: Arc<AtomicBool>, tx: Sender<Event>, outputs: Ve
             sample.processes += 1;
             sample.read += disk.read_bytes;
             sample.written += disk.written_bytes;
-            let s = seen.entry(Pid::from_u32(*pid)).or_insert_with(|| Seen {
-                process: Process {
-                    name: p.name().to_string_lossy().into_owned(),
-                    detail: detail(
-                        &p.cmd()
-                            .iter()
-                            .map(|a| a.to_string_lossy().into_owned())
-                            .collect::<Vec<_>>(),
-                    ),
-                    from: at,
-                    ..Process::default()
-                },
-                ..Seen::default()
-            });
+            let s = self
+                .seen
+                .entry(Pid::from_u32(*pid))
+                .or_insert_with(|| Seen {
+                    process: Process {
+                        name: p.name().to_string_lossy().into_owned(),
+                        detail: detail(
+                            &p.cmd()
+                                .iter()
+                                .map(|a| a.to_string_lossy().into_owned())
+                                .collect::<Vec<_>>(),
+                        ),
+                        from: at,
+                        ..Process::default()
+                    },
+                    ..Seen::default()
+                });
             s.process.cpu_time = s.process.cpu_time.max(p.accumulated_cpu_time());
             s.process.peak_memory = s.process.peak_memory.max(p.memory());
             s.process.to = at;
@@ -282,58 +258,21 @@ fn watch(mut child: Child, stop: Arc<AtomicBool>, tx: Sender<Event>, outputs: Ve
             s.written = s.written.max(disk.total_written_bytes);
         }
         // The first measure of the processor is always zero: not sent.
-        if !samples.is_empty() || sample.cpu > 0.0 || at > EVERY.as_secs_f32() {
-            samples.push(sample);
-            if tx.send(Event::Sample(sample)).is_err() {
-                stop.store(true, Ordering::Relaxed);
-            }
+        if !self.samples.is_empty() || sample.cpu > 0.0 || at > EVERY.as_secs_f32() {
+            self.samples.push(sample);
+            say(Event::Sample(sample));
         }
-        if stop.load(Ordering::Relaxed) && stopped.is_none() {
-            stopped = Some(Instant::now());
-            // The deepest first, so that none starts another.
-            for pid in tree.iter().rev() {
-                if let Some(p) = system.process(Pid::from_u32(*pid)) {
-                    p.kill();
-                }
-            }
-            let _ = child.kill();
-        }
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            // One the system does not let go is not waited for.
-            Ok(None) if stopped.is_some_and(|at: Instant| at.elapsed() > TO_STOP) => break None,
-            Ok(None) => {}
-            Err(_) => break None,
-        }
-        thread::sleep(EVERY);
-    };
-    let wall = start.elapsed();
-    // A program it left behind may hold its outputs open: their end may
-    // never come.
-    let ended = Instant::now();
-    while !outputs.iter().all(Output::is_finished)
-        && ended.elapsed() < LAST_WORDS
-        && !stop.load(Ordering::Relaxed)
-    {
-        thread::sleep(Duration::from_millis(5));
+        self.next = Instant::now() + EVERY;
     }
-    for line in outputs.into_iter().filter_map(Output::leave) {
-        let _ = tx.send(said(&line));
+
+    fn sum_up(self, wall: Duration) -> Summary {
+        let processes = self.seen.into_values();
+        summarize(
+            &self.samples,
+            processes.map(|s| (s.process, s.read, s.written)).collect(),
+            wall,
+        )
     }
-    let mut summary = summarize(
-        &samples,
-        seen.into_values()
-            .map(|s| (s.process, s.read, s.written))
-            .collect(),
-        wall,
-    );
-    summary.code = if stopped.is_some() {
-        None
-    } else {
-        status.and_then(|s| s.code())
-    };
-    summary.stopped = stopped.is_some();
-    let _ = tx.send(Event::Done(summary));
 }
 
 /// What a process worked on, from its arguments: the crate a `rustc`
@@ -556,30 +495,25 @@ mod tests {
         );
     }
 
+    /// Runs a command to its end, and tells what it said.
+    fn watched(command: &str, dir: &Path) -> (Vec<Event>, Summary) {
+        let mut events = Vec::new();
+        let never = AtomicBool::new(false);
+        let summary = observe(command, dir, &|| true, &never, &mut |e| events.push(e));
+        (events, summary.unwrap())
+    }
+
     #[test]
     fn watches_a_command_to_its_end() {
-        let dir = std::env::temp_dir();
-        let run = observe("echo observed && exit 3", &dir).unwrap();
-        let mut output = Vec::new();
-        let summary = loop {
-            let mut done = None;
-            for event in run.events() {
-                match event {
-                    Event::Output(line) => output.push(line),
-                    Event::Done(s) => done = Some(s),
-                    Event::Failed(e) => panic!("{e}"),
-                    Event::Sample(_) => {}
-                }
-            }
-            if let Some(s) = done {
-                break s;
-            }
-            thread::sleep(Duration::from_millis(20));
-        };
-        assert_eq!(
-            output.iter().map(|l| l.trim()).collect::<Vec<_>>(),
-            ["observed"]
-        );
+        let (events, summary) = watched("echo observed && exit 3", &std::env::temp_dir());
+        let output: Vec<&str> = events
+            .iter()
+            .filter_map(|e| match e {
+                Event::Output(line) => Some(line.trim()),
+                Event::Sample(_) => None,
+            })
+            .collect();
+        assert_eq!(output, ["observed"]);
         assert_eq!(summary.code, Some(3));
         assert!(!summary.ok() && !summary.stopped);
         assert!(summary.started >= 1, "{summary:?}");
@@ -591,15 +525,39 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let dir = dir.canonicalize().unwrap();
-        let run = observe("echo ran> \"its mark.txt\"", &dir).unwrap();
-        let start = Instant::now();
-        while !run.events().iter().any(|e| matches!(e, Event::Done(_))) {
-            assert!(start.elapsed() < Duration::from_secs(30), "not over");
-            thread::sleep(Duration::from_millis(20));
-        }
+        let _ = watched("echo ran> \"its mark.txt\"", &dir);
         let mark = std::fs::read_to_string(dir.join("its mark.txt")).unwrap();
         assert_eq!(mark.trim(), "ran");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Many tools of JavaScript turn their warnings into errors when `CI` is
+    /// set: what is measured would not be the build of the person.
+    #[test]
+    fn nothing_is_added_to_what_a_command_receives() {
+        let command = if cfg!(windows) {
+            "echo [%CI%%NO_COLOR%]"
+        } else {
+            "echo \"[$CI$NO_COLOR]\""
+        };
+        // One that is not there stays as it was written, for `cmd`.
+        let told = |name: &str| match std::env::var(name) {
+            Err(_) if cfg!(windows) => format!("%{name}%"),
+            own => own.unwrap_or_default(),
+        };
+        let (events, _) = watched(command, &std::env::temp_dir());
+        let line = format!("[{}{}]", told("CI"), told("NO_COLOR"));
+        assert!(events.contains(&Event::Output(line)), "{events:?}");
+    }
+
+    #[test]
+    fn a_command_that_may_no_longer_start_is_said() {
+        let never = AtomicBool::new(false);
+        let dir = std::env::temp_dir();
+        let mut events = Vec::new();
+        let ran = observe("echo ran", &dir, &|| false, &never, &mut |e| events.push(e));
+        assert!(ran.unwrap_err().contains("Nothing was run"));
+        assert!(events.is_empty(), "{events:?}");
     }
 
     /// A program the command left behind holds its output open: the command
@@ -607,19 +565,11 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn does_not_wait_for_what_a_command_left_behind() {
-        let run = observe("sleep 25 & printf 'one\\nlast'", &std::env::temp_dir()).unwrap();
         let start = Instant::now();
-        let mut events = Vec::new();
-        while !events.iter().any(|e| matches!(e, Event::Done(_))) {
-            assert!(start.elapsed() < Duration::from_secs(15), "still waiting");
-            events.extend(run.events());
-            thread::sleep(Duration::from_millis(20));
-        }
+        let (events, summary) = watched("sleep 25 & printf 'one\\nlast'", &std::env::temp_dir());
+        assert!(start.elapsed() < Duration::from_secs(15), "it waited");
         let said = |line: &str| events.contains(&Event::Output(line.into()));
         assert!(said("one") && said("last"), "{events:?}");
-        let Some(Event::Done(summary)) = events.last() else {
-            panic!("{events:?}");
-        };
         assert_eq!(summary.code, Some(0));
         assert!(!summary.stopped);
     }
@@ -631,21 +581,17 @@ mod tests {
         } else {
             "sleep 30"
         };
-        let run = observe(command, &std::env::temp_dir()).unwrap();
-        thread::sleep(Duration::from_millis(400));
-        run.stop();
+        let stop = AtomicBool::new(false);
         let start = Instant::now();
-        let summary = loop {
-            if let Some(Event::Done(s)) = run
-                .events()
-                .into_iter()
-                .find(|e| matches!(e, Event::Done(_)))
-            {
-                break s;
-            }
-            assert!(start.elapsed() < Duration::from_secs(10), "not stopped");
-            thread::sleep(Duration::from_millis(20));
-        };
+        let summary = thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(400));
+                stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            });
+            observe(command, &std::env::temp_dir(), &|| true, &stop, &mut |_| {})
+        });
+        assert!(start.elapsed() < Duration::from_secs(10), "not stopped");
+        let summary = summary.unwrap();
         assert!(summary.stopped);
         assert_eq!(summary.code, None);
         assert!(summary.wall < Duration::from_secs(10));

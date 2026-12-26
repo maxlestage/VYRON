@@ -29,6 +29,7 @@ pub mod hotspots;
 pub mod knowledge;
 pub mod log_lens;
 pub mod logs;
+mod measured;
 pub mod observatory;
 pub mod pipeline;
 pub mod playground;
