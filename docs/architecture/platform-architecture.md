@@ -82,6 +82,8 @@ Ce qui arrive en retard ne s'écrit nulle part, et une phrase le dit. Le test `d
 
 L'agent demande d'abord votre accord, attend ensuite, et ne copie les fichiers à protéger qu'après l'attente : ils ont pu changer. Il attend cinq minutes au plus, puis part quand même ; le modèle apprend combien de temps il a attendu et pour qui. Une mesure sait ce qui a tourné à côté d'elle (`Place::beside`).
 
+Quand un outil finit, il le dit par `Host::run_over` : tout le dossier est annoncé comme changé (partie 3), et la barre d'état dit la fin, avec le nom du projet si un autre est affiché. Un arrêt demandé ne dit rien : vous le savez. Une commande ne se lance que par `process::run` ; le test `one_way_to_run.rs` de `vyron-core` le vérifie, et nomme les programmes avec lesquels on dialogue (débogueurs, serveurs de langage).
+
 Limites : un terminal, une tâche, un agent externe et une autre fenêtre de VYRON ne sont pas dans la liste. Elle ne range pas les travaux par importance ; c'est le planificateur de P3-02.
 
 ## 6. Ce que `vyron-platform-core` ne contient pas encore

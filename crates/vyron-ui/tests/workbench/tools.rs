@@ -1543,6 +1543,58 @@ fn the_observatory_measures_a_command_and_compares_its_runs() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// What a run of the person wrote is shown at once, and its end is said, even
+/// with its window closed.
+#[test]
+fn what_a_run_wrote_is_shown_and_its_end_is_said() {
+    let dir = temp("run-over");
+    std::fs::write(dir.join("notes.txt"), "a note\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.get_by_label("notes.txt");
+    let said = |h: &Harness<'static, Workbench>| h.state().message().map(|m| m.text.clone());
+    let over = |h: &mut Harness<'static, Workbench>, going: fn(&Workbench) -> bool| {
+        let start = std::time::Instant::now();
+        while going(h.state()) {
+            assert!(start.elapsed().as_secs() < 30, "it never ended");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            h.run();
+        }
+        settle(h);
+    };
+
+    h.state_mut().run(CommandId::ShowObservatory);
+    h.run();
+    h.state_mut().understand.observatory.command = "echo a> measured.txt".into();
+    h.run();
+    h.get_by_label_contains("Observe").click();
+    h.run();
+    h.key_press(Key::Escape);
+    h.run();
+    over(&mut h, |w| w.understand.observatory.running());
+    let text = said(&h).unwrap_or_default();
+    assert!(text.starts_with("Done: echo a> measured.txt ("), "{text}");
+    h.get_by_label("measured.txt");
+
+    h.state_mut().run(CommandId::ShowTestRadar);
+    h.run();
+    h.state_mut().understand.test_radar.command = "echo a> tested.txt&& exit 3".into();
+    h.run();
+    h.get_by_label_contains("Run the tests").click();
+    h.run();
+    h.key_press(Key::Escape);
+    h.run();
+    over(&mut h, |w| w.understand.test_radar.running());
+    let text = said(&h).unwrap_or_default();
+    assert_eq!(
+        text,
+        "The tests ended in error (code 3): 0 passed, 0 failed."
+    );
+    h.get_by_label("tested.txt");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 #[test]
 fn build_flow_draws_the_build_and_its_critical_path() {
     // Not a Rust project: it says so.

@@ -3624,6 +3624,11 @@ pub struct Strings {
     pub po_stopped: &'static str,
     /// The run failed: its exit code.
     pub po_failed: &'static str,
+    /// In the status bar, a command measured succeeded: the command, how long
+    /// it took.
+    pub run_done: &'static str,
+    /// It failed: the command, its exit code, how long it took.
+    pub run_failed: &'static str,
     /// Title of the Build Flow window.
     pub bf_title: &'static str,
     /// When no folder is open.
@@ -4256,6 +4261,9 @@ pub struct Strings {
     pub tr_clear_sure: &'static str,
     /// Test Radar: the run ended; passed, failed.
     pub tr_done: &'static str,
+    /// Test Radar: the command itself ended in error, though no test failed;
+    /// its exit code, passed, failed.
+    pub tr_ended_badly: &'static str,
     /// Color Studio: title.
     pub co_title: &'static str,
     /// Color Studio: colours, uses, files read.

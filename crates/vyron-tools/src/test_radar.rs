@@ -291,28 +291,18 @@ impl TestRadarState {
         let project = going.project.clone();
         self.going = None;
         let t = host.strings();
-        // Another project may be shown by then.
-        let elsewhere = self.root.as_ref() != Some(&root);
-        let of_project = |said: String| match elsewhere {
-            true => fill(t.in_project, &[&vyron_core::paths::name_of(&root), &said]),
-            false => said,
-        };
         let run = match ended {
             Ended::Done(run) => run,
             Ended::Lost => {
                 let lost = fill(t.task_lost, &[&t.tr_title]);
-                host.say(Level::Error, of_project(lost));
+                host.run_over(&root, Some((Level::Error, lost)));
                 return;
             }
         };
-        if !run.stopped {
-            let counts = [run.count(Outcome::Passed), run.count(Outcome::Failed)];
-            // Elsewhere, they were over before they could be stopped.
-            let done = fill(t.tr_done, &[&counts[0], &counts[1]]);
-            host.say(Level::Info, of_project(done));
-        }
+        host.run_over(&root, said(&run, t));
         self.keep_run(host, project, run.clone());
-        if elsewhere {
+        // They were over before they could be stopped with it.
+        if self.root.as_ref() != Some(&root) {
             // Kept for its project; the one shown has its own runs.
             return;
         }
@@ -405,6 +395,23 @@ impl Tool for TestRadarState {
     ) -> bool {
         window(self, host, ctx, t, colors)
     }
+}
+
+/// How the tests ended, for the status bar. None when the person stopped them:
+/// they know.
+fn said(run: &Run, t: &Strings) -> Option<(Level, String)> {
+    let counts = [run.count(Outcome::Passed), run.count(Outcome::Failed)];
+    let [passed, failed] = &counts;
+    if run.stopped {
+        return None;
+    }
+    // They did not build, or something else than a test went wrong.
+    if *failed == 0 && run.exit != Some(0) {
+        let code = run.exit.map_or_else(|| "?".to_owned(), |c| c.to_string());
+        let badly = fill(t.tr_ended_badly, &[&code, passed, failed]);
+        return Some((Level::Warn, badly));
+    }
+    Some((Level::Info, fill(t.tr_done, &[passed, failed])))
 }
 
 /// The colour of an outcome.

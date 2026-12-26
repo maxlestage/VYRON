@@ -5,11 +5,13 @@ use crate::look::Palette;
 use crate::unread::Unread;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
+use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::paths::{name_of, real};
 use vyron_core::process::Runs;
 use vyron_core::{Language, Strings};
 use vyron_filesystem::projects::Known;
-use vyron_filesystem::{Changes, Door, Exclude};
+use vyron_filesystem::{By, Changes, Door, Exclude};
 use vyron_filesystem::{DocumentId, TextVersion};
 
 /// The window of VYRON, as a tool sees it: its texts, its messages, the
@@ -117,6 +119,19 @@ pub trait Host {
         let done = door.write(path, bytes, None);
         self.changed(door.close());
         done
+    }
+    /// A program run for the project at `root` is over: what it wrote is
+    /// followed, and how it ended is said, by the name of its project when
+    /// another one is shown. One that had to stop has nothing to say.
+    fn run_over(&mut self, root: &Path, said: Option<(Level, String)>) {
+        self.changed(Changes::anything_in(By::Tool, real(root)));
+        let Some((level, mut text)) = said else {
+            return;
+        };
+        if self.root().as_deref() != Some(root) {
+            text = fill(self.strings().in_project, &[&name_of(root), &text]);
+        }
+        self.say(level, text);
     }
     /// Whether the code that `place` (a folder, or a file) holds may run:
     /// not while the person has not trusted its folder. When it may not,

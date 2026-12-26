@@ -195,8 +195,10 @@ impl ObservatoryState {
         let Some(live) = state.live.take() else {
             return;
         };
+        let root = state.root.clone().unwrap_or_default();
         match ended {
             Ended::Done(Ok((summary, beside))) => {
+                host.run_over(&root, measured::said(&live.command, &summary, t));
                 if state.runs.len() == RUNS {
                     state.runs.remove(0);
                 }
@@ -214,7 +216,7 @@ impl ObservatoryState {
                 let lost = fill(t.task_lost, &[&t.po_title]);
                 state.error = Some(lost.clone());
                 // Its window may be closed.
-                host.say(Level::Error, lost);
+                host.run_over(&root, Some((Level::Error, lost)));
             }
         }
     }

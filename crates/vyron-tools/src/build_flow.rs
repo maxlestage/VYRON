@@ -53,6 +53,7 @@ impl Profile {
 
 /// The build going on.
 struct Live {
+    command: &'static str,
     run: Measured,
     output: VecDeque<String>,
     started: Instant,
@@ -164,8 +165,10 @@ impl BuildFlowState {
         }
         state.error = None;
         let place = host.runs().enter(Who::BuildFlow, &root);
+        let command = state.profile.command();
         state.live = Some(Live {
-            run: measured::measure(state.profile.command(), &root, &host.repaint(), place),
+            command,
+            run: measured::measure(command, &root, &host.repaint(), place),
             output: VecDeque::new(),
             started: Instant::now(),
             saved: None,
@@ -205,6 +208,7 @@ impl BuildFlowState {
         let Some(live) = state.live.take() else {
             return;
         };
+        let root = state.root.clone().unwrap_or_default();
         let (summary, beside) = match ended {
             Ended::Done(Ok(done)) => done,
             Ended::Done(Err(e)) => {
@@ -215,20 +219,19 @@ impl BuildFlowState {
                 let lost = fill(t.task_lost, &[&t.bf_title]);
                 state.error = Some(lost.clone());
                 // Its window may be closed.
-                host.say(Level::Error, lost);
+                host.run_over(&root, Some((Level::Error, lost)));
                 return;
             }
         };
+        host.run_over(&root, measured::said(live.command, &summary, t));
         if summary.stopped {
             state.error = Some(t.bf_stopped.to_owned());
             return;
         }
         // One that failed may have written none: the last on the disk is then
         // that of an older build.
-        let path = live.saved.or_else(|| {
-            let root = state.root.as_deref().filter(|_| summary.ok())?;
-            build_flow::latest(root)
-        });
+        let latest = || summary.ok().then(|| build_flow::latest(&root)).flatten();
+        let path = live.saved.or_else(latest);
         match path.map(|p| build_flow::load(&p)) {
             Some(Ok(report)) => {
                 state.show(report);
@@ -1087,7 +1090,9 @@ fn legend(ui: &mut Ui, t: &Strings, colors: &Palette) {
 mod tests {
     use super::*;
     use crate::stage::{self, Folder, Stage};
+    use vyron_core::paths::real;
     use vyron_core::process::Runs;
+    use vyron_filesystem::{By, Changes};
     use vyron_panel::fake::Fake;
 
     #[test]
@@ -1174,6 +1179,7 @@ const CONCURRENCY_DATA = [
         let report = first.0.join("cargo-timing.html");
         let command = format!("echo Timing report saved to {}", report.display());
         let live = |run| Live {
+            command: "cargo build --timings",
             run,
             output: VecDeque::new(),
             started: Instant::now(),
@@ -1213,12 +1219,40 @@ const CONCURRENCY_DATA = [
     /// A build going on, from any command.
     fn building(run: Measured) -> Option<Live> {
         Some(Live {
+            command: "cargo build --timings",
             run,
             output: VecDeque::new(),
             started: Instant::now(),
             saved: None,
             compiled: 0,
         })
+    }
+
+    /// The files a build wrote are followed even when it failed, or when the
+    /// person stopped it, which they need not be told.
+    #[test]
+    fn what_a_build_wrote_is_told_and_how_it_ended() {
+        let folder = Folder::with(&[("Cargo.toml", "")]);
+        let mut stage = Stage::<BuildFlowState>::open(Fake::on(&folder.0));
+        let measure = |command: &str| {
+            let place = Runs::default().enter(Who::BuildFlow, &folder.0);
+            measured::measure(command, &folder.0, &Default::default(), place)
+        };
+        let changed = Changes::anything_in(By::Tool, real(&folder.0));
+        stage.view().live = building(measure("exit 3"));
+        stage.wait(|p| !p.view.building());
+        assert_eq!(stage.host().changes, std::slice::from_ref(&changed));
+        let (level, text) = stage.host().said.pop().unwrap();
+        let failed = "Failed: cargo build --timings (code 3, ";
+        assert!(level == Level::Warn && text.starts_with(failed), "{text}");
+
+        stage.view().live = building(measure(stage::ticking()));
+        stage::ticks(&folder.0);
+        stage.draw();
+        stage.click("Stop");
+        stage.wait(|p| !p.view.building());
+        assert_eq!(stage.host().changes, [changed.clone(), changed]);
+        assert_eq!(stage.host().said, []);
     }
 
     /// A mistake in `Cargo.toml`: Cargo stops before it writes a report, and
@@ -1392,6 +1426,7 @@ const CONCURRENCY_DATA = [
         BuildFlowState::show(stage.view(), report);
         stage.view().filter = "geom".to_owned();
         stage.view().live = Some(Live {
+            command: "cargo build --timings",
             run: measure(stage::ticking(), &first),
             output: VecDeque::new(),
             started: Instant::now(),

@@ -3,9 +3,12 @@
 
 use std::path::Path;
 use std::time::{Duration, Instant};
+use vyron_core::Strings;
+use vyron_core::i18n::fill;
+use vyron_core::log::Level;
 use vyron_core::process::{Place, Who};
 use vyron_panel::task::{Repaint, Task};
-use vyron_understand::observatory::{self, Event, Summary};
+use vyron_understand::observatory::{self, Event, Summary, duration};
 
 /// How often what a command says is given to the window: drawing it at each
 /// line would be measured with it.
@@ -34,4 +37,21 @@ pub(crate) fn measure(command: &str, root: &Path, repaint: &Repaint, place: Plac
         w.send(events);
         done.map(|summary| (summary, place.beside()))
     })
+}
+
+/// How a command measured ended, for the status bar. None when the person
+/// stopped it: they know.
+pub(crate) fn said(command: &str, summary: &Summary, t: &Strings) -> Option<(Level, String)> {
+    let took = duration(summary.wall);
+    if summary.stopped {
+        None
+    } else if summary.ok() {
+        Some((Level::Info, fill(t.run_done, &[&command, &took])))
+    } else {
+        let code = summary
+            .code
+            .map_or_else(|| "?".to_owned(), |c| c.to_string());
+        let failed = fill(t.run_failed, &[&command, &code, &took]);
+        Some((Level::Warn, failed))
+    }
 }
