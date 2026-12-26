@@ -1043,7 +1043,7 @@ mod tests {
     fn a_check_is_kept_for_the_project_whose_manifests_were_read() {
         let (folder, private) = (project(), Folder::with(&[]));
         let (before, after) = (Folder::with(&[]), Folder::with(&[]));
-        let (sources, _) = registries();
+        let (sources, asked) = registries();
         let its = |folder: &Folder| project_in(&private.0, &folder.0);
         let is_kept = |folder: &Folder| {
             let dir = private.0.join(LAST_CHECKS);
@@ -1056,11 +1056,14 @@ mod tests {
         host.project = Some(Known::at_once(Some(its(&before))));
         let mut stage = Stage::<GuardianState>::open(host);
         stage.view().sources = Some(sources);
+        // The registries answer once the other project is there.
+        let held = asked.lock().unwrap();
         stage.click("Check online");
         assert!(stage.view().checking());
         stage.host().project = Some(Known::at_once(Some(its(&after))));
         std::fs::write(folder.0.join("requirements.txt"), "flask==1.0.0\n").unwrap();
         stage.view().read_again();
+        drop(held);
         stage.wait(|p| !p.view.checking());
         assert!(is_kept(&before) && !is_kept(&after));
         assert_eq!(stage.view().findings, None, "they are not of this one");

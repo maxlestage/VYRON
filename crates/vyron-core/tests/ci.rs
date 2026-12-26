@@ -598,9 +598,13 @@ fn what_waits_is_told_and_holds_nothing() {
     assert!(macos.ends_with(line), "{macos}");
     assert!(macos.contains("        continue-on-error: true\n"));
     assert!(macos.contains("        timeout-minutes: 20\n"), "{macos}");
-    // Not for a version, which would wait for it.
+    // Even when a test of the step before failed, but not when none ran, and
+    // not for a version, which would wait for it.
+    let ran = "!cancelled() && matrix.name == 'macos' && steps.tests.outcome != 'skipped'";
     let no_tag = "!startsWith(github.ref, 'refs/tags/')";
-    let only = format!("        if: ${{{{ matrix.name == 'macos' && {no_tag} }}}}\n");
+    let only = format!("        if: ${{{{ {ran} && {no_tag} }}}}\n");
+    let before = "      - name: The tests pass on macOS\n        id: tests\n";
+    assert_eq!(jobs["build"].text.matches(before).count(), 1);
     assert!(macos.contains(&only), "{macos}");
     for (name, job) in &jobs {
         assert!(!silent(job), "{name}");
@@ -643,7 +647,7 @@ fn a_check_nobody_waits_for_is_seen() {
 #[test]
 fn the_crates_that_wait_exist() {
     /// Their tests run on Windows and macOS: they never wait again.
-    const THERE: [&str; 33] = [
+    const THERE: [&str; 35] = [
         "vyron-acp",
         "vyron-agent",
         "vyron-ai",
@@ -655,6 +659,7 @@ fn the_crates_that_wait_exist() {
         "vyron-deps",
         "vyron-editor",
         "vyron-editor-view",
+        "vyron-event-bus",
         "vyron-extension-sdk",
         "vyron-extensions",
         "vyron-filesystem",
@@ -670,6 +675,7 @@ fn the_crates_that_wait_exist() {
         "vyron-nvim-view",
         "vyron-panel",
         "vyron-panels",
+        "vyron-platform-core",
         "vyron-security",
         "vyron-security-toolkit",
         "vyron-settings",

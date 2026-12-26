@@ -522,6 +522,7 @@ jobs:
       # here too (Windows has jobs of its own). Last: the packages are
       # already kept. A test that hangs does not hold the machine for hours.
       - name: The tests pass on macOS
+        id: tests
         if: matrix.name == 'macos'
         timeout-minutes: 60
         shell: bash
@@ -532,9 +533,10 @@ jobs:
 
       # What still fails in the crates that wait there: told on the page of the
       # run, and checked by nobody. The last step, on the only machine of macOS,
-      # and not for long: other jobs wait for it.
+      # and not for long: other jobs wait for it. Tried even when a test just
+      # failed: a machine comes too rarely to learn one thing at a time.
       - name: The crates that wait are tried
-        if: ${{ matrix.name == 'macos' && !startsWith(github.ref, 'refs/tags/') }}
+        if: ${{ !cancelled() && matrix.name == 'macos' && steps.tests.outcome != 'skipped' && !startsWith(github.ref, 'refs/tags/') }}
         timeout-minutes: 20
         continue-on-error: true
         shell: bash
