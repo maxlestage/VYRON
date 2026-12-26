@@ -561,7 +561,11 @@ impl Workspace {
             .ok()?
             .to_string_lossy()
             .replace('\\', "/");
-        if rel.is_empty() || rel.split('/').any(|c| self.exclude.matches(c)) {
+        // The links are followed: the path is the one of the file itself.
+        if rel.is_empty()
+            || rel.split('/').any(|c| self.exclude.matches(c))
+            || crate::is_private(&rel)
+        {
             return None;
         }
         let text = Self::text_of(&full)
@@ -656,6 +660,13 @@ impl Workspace {
         let inside = real.strip_prefix(&self.root).ok()?;
         let parts: Vec<_> = inside.iter().map(|p| p.to_string_lossy()).collect();
         Some(parts.join("/"))
+    }
+
+    /// Whether a file, given relative to the root, is
+    /// [private](crate::is_private): by its name, or by the name of what a
+    /// link leads to.
+    fn is_private(&self, rel: &str) -> bool {
+        crate::is_private(rel) || self.behind(rel).is_some_and(|p| crate::is_private(&p))
     }
 
     /// The files and folders under a folder, to a depth.
@@ -910,7 +921,7 @@ impl Workspace {
                 if out.len() < SEARCH_HITS {
                     // A private file is not shown, and secrets are masked:
                     // in the whole line, before it is cut.
-                    let shown = if crate::is_private(&rel) {
+                    let shown = if self.is_private(&rel) {
                         "(a private file: read it to see it, with the person's yes)".to_owned()
                     } else {
                         let whole = decoded.text.lines().nth(m.line).unwrap_or_default();
@@ -947,7 +958,8 @@ impl Workspace {
             let mut all = Vec::new();
             for f in files {
                 let rel = f.to_string_lossy().replace('\\', "/");
-                if !symbols::knows(&rel) {
+                // Links are not listed: the name says what the file is.
+                if !symbols::knows(&rel) || crate::is_private(&rel) {
                     continue;
                 }
                 if let Some(text) = Self::text_of(&self.root.join(&f)) {
@@ -962,13 +974,14 @@ impl Workspace {
     /// Reads the definitions of a file again, once it changed.
     fn reindex(&mut self, rel: &str) {
         let full = self.root.join(rel);
+        let private = self.is_private(rel);
         let text = self
             .current(&full, rel)
             .and_then(|b| decode(&b).ok())
             .map(|d| d.text);
         if let Some(index) = &mut self.symbols {
             index.retain(|s| s.path != rel);
-            if let Some(text) = text {
+            if let Some(text) = text.filter(|_| !private) {
                 index.extend(symbols::definitions(rel, &text));
             }
         }
@@ -996,6 +1009,12 @@ impl Workspace {
             return Err(why);
         }
         let file = full.is_file();
+        if file && self.is_private(&rel) {
+            return Err(format!(
+                "{} is a private file: read it to see it, with the person's yes",
+                show(&rel)
+            ));
+        }
         if query.is_empty() && !file {
             return Err(
                 "give a query (part of a name), or the path of a file to list its symbols".into(),
@@ -2038,6 +2057,58 @@ mod tests {
                 .unwrap()
                 .starts_with("src/more.rs:1")
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A private file that is also code (`.env.ts`) gives neither its names
+    /// nor its lines, whoever finds them.
+    #[test]
+    fn a_private_file_gives_no_symbol() {
+        let dir = std::env::temp_dir().join(format!("vyron-private-names-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join(".env.ts"),
+            "export function ownerNora() { return \"petit\"; }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.join("app.ts"),
+            "export function ownerPage() { return 1; }\n",
+        )
+        .unwrap();
+        let mut ws = Workspace::new(&dir, &[]);
+        let cancel = AtomicBool::new(false);
+        let found = ws.symbols("owner", "", &cancel).unwrap();
+        assert!(found.contains("ownerPage"), "{found}");
+        assert!(!found.contains("ownerNora"), "{found}");
+        let found = ws.definition("ownerNora", &cancel).unwrap();
+        assert!(!found.contains("petit"), "{found}");
+        let why = ws.symbols("", ".env.ts", &cancel).unwrap_err();
+        assert!(why.contains("private"), "{why}");
+        // A server of the editor names it: no more than the index does.
+        let (lookup, asks) = crate::lookup::Lookup::new(std::time::Duration::from_secs(5));
+        ws.set_lookup(lookup);
+        let file = dir.join(".env.ts");
+        let editor = std::thread::spawn(move || {
+            while let Ok((_, reply)) = asks.recv() {
+                let _ = reply.send(Some(vec![crate::lookup::Place {
+                    name: "ownerNora".into(),
+                    kind: 12,
+                    path: file.clone(),
+                    line: 0,
+                    character: 16,
+                }]));
+            }
+        });
+        for found in [
+            ws.symbols("ownerNora", "", &cancel).unwrap(),
+            ws.definition("ownerNora", &cancel).unwrap(),
+        ] {
+            assert!(!found.contains("petit"), "{found}");
+        }
+        drop(ws);
+        editor.join().unwrap();
         let _ = std::fs::remove_dir_all(dir);
     }
 

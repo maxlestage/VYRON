@@ -53,6 +53,26 @@ fn ports_are_tried_on_this_computer_or_with_leave() {
     assert!(!s.may_scan());
 }
 
+/// « This site is mine » is said of one machine: not of the next one typed.
+#[test]
+fn the_leave_is_for_one_machine() {
+    let mut s = ToolkitState {
+        target: "nora.example.com".into(),
+        ..Default::default()
+    };
+    s.allowed = true;
+    s.keep_leave();
+    s.target = "https://nora.example.com/admin".into();
+    s.keep_leave();
+    assert!(s.may_scan(), "the same machine");
+    s.target = "shop.example.com".into();
+    assert!(!s.may_scan(), "another one, at once");
+    s.keep_leave();
+    assert!(!s.allowed, "and the box is no longer ticked");
+    s.target = "nora.example.com".into();
+    assert!(!s.may_scan(), "it is asked again");
+}
+
 #[test]
 fn open_ports_are_worded_and_reported() {
     let open = |port, service, banner: Option<&str>| ports::Open {

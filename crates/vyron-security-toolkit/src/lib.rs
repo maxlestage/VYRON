@@ -68,6 +68,8 @@ pub struct ToolkitState {
     pub target: String,
     /// The user says the machine is theirs, or that they may test it.
     pub allowed: bool,
+    /// The machine they said it of.
+    allowed_for: Option<String>,
     /// The ports to try.
     pub ports: String,
     /// The ports that answered.
@@ -131,6 +133,7 @@ impl Default for ToolkitState {
             tab: Tab::Ports,
             target: String::new(),
             allowed: false,
+            allowed_for: None,
             ports: "top".into(),
             open_ports: Vec::new(),
             tried: (0, 0),
@@ -192,7 +195,20 @@ impl ToolkitState {
         let host = self.host();
         toolkit::valid_host(&host)
             && ports::parse(&self.ports).is_some()
-            && (toolkit::is_loopback(&host) || self.allowed)
+            && (toolkit::is_loopback(&host) || (self.allowed && self.leave_holds(&host)))
+    }
+
+    /// Keeps the leave given with the machine it was given for: another one
+    /// in the field, and it is asked again.
+    fn keep_leave(&mut self) {
+        let host = self.host();
+        self.allowed &= self.leave_holds(&host);
+        self.allowed_for = self.allowed.then_some(host);
+    }
+
+    /// Whether the leave given, if any, was for this machine.
+    fn leave_holds(&self, host: &str) -> bool {
+        self.allowed_for.as_ref().is_none_or(|h| h == host)
     }
 
     /// What was found in the tab shown.
@@ -1257,6 +1273,7 @@ fn ports_tab(
         ui.label(RichText::new(t.tk_bad_ports).color(colors.warning));
     }
     let host = s.host();
+    s.keep_leave();
     if toolkit::valid_host(&host) && !toolkit::is_loopback(&host) {
         let color = if s.allowed {
             colors.text
@@ -1264,6 +1281,7 @@ fn ports_tab(
             colors.warning
         };
         ui.checkbox(&mut s.allowed, RichText::new(t.sl_allowed).color(color));
+        s.keep_leave();
     }
     if s.tried.1 == 0 {
         return;

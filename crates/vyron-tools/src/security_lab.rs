@@ -49,6 +49,8 @@ pub struct SecurityLabState {
     pub url: String,
     /// The user says the site is theirs, or that they may test it.
     pub allowed: bool,
+    /// The site they said it of.
+    allowed_for: Option<String>,
     /// The most pages visited.
     pub pages: usize,
     /// Whether the files that should not be public are asked for.
@@ -88,6 +90,7 @@ impl Default for SecurityLabState {
             tab: Tab::Issues,
             url: String::new(),
             allowed: false,
+            allowed_for: None,
             pages: 100,
             probes: true,
             exchanges: Vec::new(),
@@ -138,7 +141,22 @@ impl SecurityLabState {
         let target = self.target();
         !self.url.trim().is_empty()
             && seclab::origin(&target).is_some()
-            && (seclab::is_local(&target) || self.allowed)
+            && (seclab::is_local(&target) || (self.allowed && self.leave_holds()))
+    }
+
+    /// Keeps the leave given with the site it was given for: another one in
+    /// the field, and it is asked again.
+    fn keep_leave(&mut self) {
+        self.allowed &= self.leave_holds();
+        self.allowed_for = match self.allowed {
+            true => seclab::origin(&self.target()),
+            false => None,
+        };
+    }
+
+    /// Whether the leave given, if any, was for the site of the field.
+    fn leave_holds(&self) -> bool {
+        self.allowed_for.is_none() || self.allowed_for == seclab::origin(&self.target())
     }
 }
 
@@ -550,6 +568,7 @@ fn top(ui: &mut Ui, s: &mut SecurityLabState, t: &Strings, colors: &Palette, ask
             asked.start = true;
         }
     });
+    s.keep_leave();
     let target = s.target();
     if !s.url.trim().is_empty() && seclab::origin(&target).is_some() && !seclab::is_local(&target) {
         ui.horizontal_wrapped(|ui| {
@@ -560,6 +579,7 @@ fn top(ui: &mut Ui, s: &mut SecurityLabState, t: &Strings, colors: &Palette, ask
             };
             ui.checkbox(&mut s.allowed, RichText::new(t.sl_allowed).color(color));
         });
+        s.keep_leave();
     }
     if !s.exchanges.is_empty() {
         let score = seclab::score(&s.issues);
@@ -1360,5 +1380,16 @@ mod tests {
         assert!(!stage.view().running());
         stage.click("I have its owner's written permission");
         assert!(stage.view().may_start());
+        // Said of this site, not of the next one: it is asked again.
+        stage.view().url = "https://shop.example/cart".into();
+        stage.draw();
+        assert!(stage.view().may_start());
+        stage.view().url = "https://other.example".into();
+        assert!(!stage.view().may_start());
+        stage.draw();
+        assert!(!stage.view().allowed);
+        stage.view().url = "https://shop.example".into();
+        stage.draw();
+        assert!(!stage.view().may_start());
     }
 }

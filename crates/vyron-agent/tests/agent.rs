@@ -791,6 +791,38 @@ fn a_link_does_not_hide_a_private_file() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// Searching a link to a private file does not show what it holds either: only
+/// reading it asks the person.
+#[cfg(unix)]
+#[test]
+fn a_search_does_not_see_through_a_link_to_a_private_file() {
+    let root = project("search-link");
+    std::fs::write(root.join(".env"), "OWNER=nora-petit\n").unwrap();
+    std::fs::write(root.join("team.md"), "OWNER is the team\n").unwrap();
+    std::os::unix::fs::symlink(".env", root.join("notes.txt")).unwrap();
+    std::os::unix::fs::symlink("team.md", root.join("about.txt")).unwrap();
+    let (endpoint, server) = model(vec![
+        "```json\n{\"tool\":\"search\",\"query\":\"OWNER\",\"path\":\"notes.txt\"}\n```",
+        "```json\n{\"tool\":\"references\",\"symbol\":\"OWNER\",\"path\":\"notes.txt\"}\n```",
+        "```json\n{\"tool\":\"search\",\"query\":\"OWNER\",\"path\":\"about.txt\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Read.\"}\n```",
+    ]);
+    let (_answer, answers) = mpsc::channel();
+    run(
+        task(&endpoint, &root, "Who is the owner?"),
+        &AtomicBool::new(false),
+        &answers,
+        |_| {},
+    );
+    let seen = server.join().unwrap();
+    assert!(!seen.iter().any(|r| r.contains("nora-petit")));
+    let last = seen.last().unwrap();
+    assert!(last.contains("notes.txt:1: (a private file"), "{last}");
+    // A link to an ordinary file is searched as before.
+    assert!(last.contains("OWNER is the team"), "{last}");
+    let _ = std::fs::remove_dir_all(root);
+}
+
 #[test]
 fn private_files_and_variables_are_known() {
     use vyron_agent::{is_private, private_variable};
