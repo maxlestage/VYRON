@@ -1385,7 +1385,7 @@ impl Workbench {
             doc.buffer.set_text(&tidy);
         }
         let version = doc.buffer.version();
-        doc.saving = Some(version);
+        doc.save_sent();
         // Its file will hold another text than the one it was read from.
         self.guard.disk.read.remove(&doc.id);
         self.worker.send(Request::Save {
@@ -2010,13 +2010,25 @@ impl Workbench {
                     self.files_changed(changes);
                     return;
                 };
-                self.docs[i].saving = None;
+                let last = self.docs[i].save_answered();
+                if !self.language.writings.is_empty() || self.language.lsp.file_rename.is_some() {
+                    // The renaming of its file may wait for this.
+                    self.waker()();
+                }
                 match result {
+                    // Saved under another name since: this file is written, and
+                    // nothing is known of the other one.
+                    Ok(()) if !self.docs[i].is_file(&path) => self.files_changed(changes),
                     Ok(()) => {
-                        self.guard.disk.saved.insert(document, version);
-                        if self.docs[i].buffer.version() == version {
-                            self.docs[i].buffer.mark_saved();
-                            self.docs[i].format_changed = false;
+                        self.guard.disk.saved.insert(document);
+                        let doc = &mut self.docs[i];
+                        doc.buffer.mark_saved_at(version);
+                        if last.is_some_and(|sent| {
+                            (sent.encoding, sent.line_ending) == (doc.encoding, doc.line_ending)
+                        }) {
+                            doc.format_changed = false;
+                        }
+                        if doc.buffer.version() == version {
                             self.guard.aside.saved(document);
                             // Written as typed: the pages read the file again.
                             self.live_saved(i);
@@ -2035,10 +2047,16 @@ impl Workbench {
                             self.say(Level::Info, fill(saved, &[&title]));
                         }
                         self.files_changed(changes);
-                        if self.tabs.closing_after_save.remove(&document)
-                            && !self.docs[i].is_dirty()
-                        {
-                            self.remove(i);
+                        if last.is_some() {
+                            let changed = self.docs[i].is_dirty();
+                            if changed {
+                                // It stays, and a save made later must not
+                                // close the window.
+                                self.app.quit_after_save = false;
+                            }
+                            if self.tabs.closing_after_save.remove(&document) && !changed {
+                                self.remove(i);
+                            }
                         }
                         self.check_quit();
                     }

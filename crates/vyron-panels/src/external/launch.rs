@@ -43,8 +43,8 @@ pub enum Stage {
     },
     /// The open files are saved.
     Saving {
-        /// The documents, with the version of each that is being saved.
-        files: Vec<(u64, u64)>,
+        /// The documents being saved.
+        files: Vec<u64>,
         /// The saves were asked for.
         asked: bool,
         /// Since when.

@@ -142,6 +142,19 @@ pub enum Drag {
     Move(usize, usize),
 }
 
+/// The last save of a document sent to be written, until it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Saving {
+    /// The version of the text sent.
+    pub version: u64,
+    /// The encoding it is written in.
+    pub encoding: Encoding,
+    /// The line endings it is written with.
+    pub line_ending: LineEnding,
+    /// How many saves are not answered yet, this one with them.
+    pub waited: usize,
+}
+
 /// An open document.
 #[derive(Debug)]
 pub struct Document {
@@ -165,8 +178,8 @@ pub struct Document {
     pub format_changed: bool,
     /// Its language.
     pub language: Language,
-    /// The version being saved, while it is.
-    pub saving: Option<u64>,
+    /// What is being saved, while it is.
+    pub saving: Option<Saving>,
     /// The editor's memory.
     pub view: View,
     /// Its changes against the last commit.
@@ -257,11 +270,35 @@ impl Document {
         }
     }
 
-    /// Whether it has changes that are not saved.
+    /// Whether it has changes that are not saved. While a save is written, the
+    /// text to compare with is the one sent: undone, it is no longer it.
     pub fn is_dirty(&self) -> bool {
+        let sent = self.saving.map(|saving| saving.version);
         self.buffer.is_dirty()
+            || sent.is_some_and(|sent| sent != self.buffer.version())
             || self.format_changed
             || (self.path.is_none() && !self.buffer.rope().is_empty())
+    }
+
+    /// Its text is sent to be written, as it is now.
+    pub fn save_sent(&mut self) {
+        self.saving = Some(Saving {
+            version: self.buffer.version(),
+            encoding: self.encoding,
+            line_ending: self.line_ending,
+            waited: self.saving.map_or(0, |saving| saving.waited) + 1,
+        });
+    }
+
+    /// A save is answered, the oldest first: what was sent, if it was the
+    /// last one waited for.
+    pub fn save_answered(&mut self) -> Option<Saving> {
+        let saving = self.saving.as_mut()?;
+        saving.waited -= 1;
+        match saving.waited {
+            0 => self.saving.take(),
+            _ => None,
+        }
     }
 
     /// Whether it is the document of a file.

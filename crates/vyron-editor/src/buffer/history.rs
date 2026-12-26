@@ -18,6 +18,16 @@ impl Buffer {
         self.last = Kind::Other;
     }
 
+    /// Notes that the text of `version` is the one on the disk, even if it
+    /// changed since: undo can then lead away from what is saved.
+    pub fn mark_saved_at(&mut self, version: u64) {
+        if version == self.version {
+            self.mark_saved();
+        } else {
+            self.saved_version = version;
+        }
+    }
+
     /// A number that changes with every change of the text.
     pub fn version(&self) -> u64 {
         self.version
@@ -168,6 +178,36 @@ mod tests {
         b.insert("!");
         assert!(b.is_dirty());
         b.undo();
+        assert!(!b.is_dirty());
+    }
+
+    #[test]
+    fn a_text_saved_and_changed_meanwhile_is_clean_only_where_it_was_saved() {
+        let mut b = Buffer::new("a");
+        b.move_doc_end(false);
+        b.insert("b");
+        let sent = b.version();
+        b.undo();
+        assert!(!b.is_dirty());
+        // The disk has "ab" now.
+        b.mark_saved_at(sent);
+        assert!(b.is_dirty());
+        b.redo();
+        assert!(!b.is_dirty());
+        // The step under way goes on when it is not what was saved.
+        b.insert("c");
+        b.insert("d");
+        b.mark_saved_at(sent);
+        b.insert("e");
+        b.undo();
+        assert_eq!(b.text(), "ab");
+        assert!(!b.is_dirty());
+        // It ends when it is.
+        b.insert("c");
+        b.mark_saved_at(b.version());
+        b.insert("d");
+        b.undo();
+        assert_eq!(b.text(), "abc");
         assert!(!b.is_dirty());
     }
 

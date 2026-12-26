@@ -220,7 +220,16 @@ impl Workbench {
     /// Ends the works that are written, and starts the next one: never two at
     /// once, they can be about the same files.
     pub(crate) fn lsp_written(&mut self) {
-        while let Some(writing) = self.language.writings.front_mut() {
+        while let Some(writing) = self.language.writings.front() {
+            // Saved since the servers answered, its file is renamed after.
+            if let Then::RenameFile(from, _) = &writing.then
+                && self.being_saved(from).is_some()
+            {
+                return;
+            }
+            let Some(writing) = self.language.writings.front_mut() else {
+                return;
+            };
             let ended = match &mut writing.job {
                 Some((job, _)) => job.poll(),
                 None if writing.files.is_empty() => Some(Ended::Done(Done::default())),

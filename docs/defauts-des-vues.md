@@ -2,7 +2,7 @@
 
 Relevés le 22/12/2026 en écrivant un test par outil, par panneau et par écran de studio (B-11 de [la feuille de route 3.0](feuille-de-route-3.0.md)), puis vérifiés un par un dans le code. Aucun n'a été corrigé pendant B-11, qui n'ajoutait que des tests.
 
-**Tous sont corrigés depuis le 23/12/2026** (B-13), chacun avec un test, ainsi que quatre autres trouvés en relisant les corrections (54 à 57), puis ce qu'elles avaient laissé de côté (59 à 67). Le 24/12/2026 (P1-03 de [la feuille de route 4.0](feuille-de-route-4.0.md)), le changement de projet a été repris partout : 68 à 84. Le 26/12/2026 (P1-04), ce qui suit un fichier écrit : 85 à 106, puis ce que la relecture a trouvé : 107 à 111.
+**Tous sont corrigés depuis le 23/12/2026** (B-13), chacun avec un test, ainsi que quatre autres trouvés en relisant les corrections (54 à 57), puis ce qu'elles avaient laissé de côté (59 à 67). Le 24/12/2026 (P1-03 de [la feuille de route 4.0](feuille-de-route-4.0.md)), le changement de projet a été repris partout : 68 à 84. Le 26/12/2026 (P1-04), ce qui suit un fichier écrit : 85 à 106, puis ce que la relecture a trouvé : 107 à 111 ; et (P1-05) une réponse arrivée après un changement : 112 à 118.
 
 *Essayé* : reproduit par un essai. *Lu* : vu dans le code, puis reproduit avant d'être corrigé.
 
@@ -143,6 +143,20 @@ Trouvés en écrivant P1-03 et corrigés avec lui. Le n° 58 (Build Flow, Observ
 | 109 | Recherche du projet affichée | refaite depuis le début à chaque fichier écrit, elle ne finit jamais quand un agent travaille ; la question « Remplacer ? » se ferme seule | essayé |
 | 110 | Projets en ligne | la copie peut être retirée pendant qu'on y écrit encore | essayé |
 | 111 | Notes Markdown | « Créer le fichier » pour un lien qui sort du projet est refusé | essayé |
+
+## Une réponse arrivée après un changement
+
+Trouvés dans P1-05, en cherchant où un document et sa version pouvaient se confondre. Chacun a d'abord été reproduit par son test.
+
+| N° | Où | Défaut | Test |
+| --- | --- | --- | --- |
+| 112 | Documents | **perte possible** : une frappe annulée pendant l'enregistrement, le document est dit enregistré alors que le disque a l'autre texte ; il se ferme sans rien demander | `disk.rs`, `a_text_undone_while_it_is_saved_is_not_saved` |
+| 113 | Documents | les fins de ligne ou l'encodage changés pendant l'enregistrement sont dits enregistrés | `disk.rs`, `line_endings_changed_while_it_is_saved_are_still_to_save` |
+| 114 | Documents | deux enregistrements de suite : dès le premier écrit, VYRON n'attend plus le second | `disk.rs`, `a_second_save_is_waited_for_too` |
+| 115 | Quitter | « Enregistrer », puis une frappe : la fenêtre reste, et se ferme seule à l'enregistrement suivant, même longtemps après | `disk.rs`, `quitting_is_given_up_when_the_text_changes_meanwhile` |
+| 116 | Explorateur | **perte possible** : un fichier renommé, déplacé ou jeté pendant son enregistrement revient sous son ancien nom, et le nouveau garde l'ancien texte | `disk.rs`, `a_file_being_saved_keeps_its_name` et `a_file_whose_imports_follow_waits_for_its_save` |
+| 117 | Enregistrer sous | pendant un enregistrement, la réponse pour l'ancien nom fait passer le nouveau pour enregistré | `disk.rs`, `a_save_under_another_name_waits_for_its_own_answer` |
+| 118 | Agents externes | un enregistrement échoué après une annulation n'est pas vu : l'agent part d'un texte que vous avez annulé | `external.rs`, `a_save_that_fails_after_an_undo_starts_nothing` |
 
 ## Où sont les tests de P1-04
 

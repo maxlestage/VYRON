@@ -172,6 +172,8 @@ pub struct Strings {
     pub ex_duplicate: &'static str,
     /// When what was copied or cut cannot go to that folder; {} is its name.
     pub ex_paste_cannot: &'static str,
+    /// When a file to rename, move or delete is being saved; {} is its name.
+    pub ex_being_saved: &'static str,
     /// Said when there is no earlier place where the text was changed to go to.
     pub no_edit_location: &'static str,
     /// The menu of a tab: close the tabs after it.

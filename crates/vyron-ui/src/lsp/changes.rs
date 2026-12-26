@@ -87,7 +87,12 @@ impl Workbench {
 
     /// The servers answered (or took too long): what refers to the file
     /// changes, then the file is renamed.
-    pub(super) fn lsp_finish_file_rename(&mut self) {
+    pub(crate) fn lsp_finish_file_rename(&mut self) {
+        // It waits for its save: what refers to it would change, and not it.
+        let from = self.language.lsp.file_rename.as_ref().map(|r| &r.from);
+        if from.is_some_and(|from| self.being_saved(from).is_some()) {
+            return;
+        }
         let Some(r) = self.language.lsp.file_rename.take() else {
             return;
         };

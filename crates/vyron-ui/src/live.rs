@@ -153,7 +153,7 @@ impl Workbench {
                 continue;
             };
             let version = d.buffer.version();
-            let dirty = d.buffer.is_dirty();
+            let dirty = d.is_dirty();
             let f = match live.followed.get_mut(&d.id) {
                 Some(f) => f,
                 None if !dirty => continue,

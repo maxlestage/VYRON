@@ -252,7 +252,7 @@ impl Workbench {
         }
         // A server that does not answer does not keep the file from moving.
         if let Some(r) = &self.language.lsp.file_rename {
-            if r.since.elapsed() >= WILL_RENAME_WAIT {
+            if r.waiting == 0 || r.since.elapsed() >= WILL_RENAME_WAIT {
                 self.lsp_finish_file_rename();
             } else {
                 ctx.request_repaint_after(std::time::Duration::from_millis(100));

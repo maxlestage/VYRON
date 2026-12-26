@@ -405,11 +405,10 @@ impl Workbench {
         if asked {
             // Typed in since, a file is saved all the same: it has a text
             // that was on screen when the person sent the request.
-            let failed = |(id, version): &(u64, u64)| {
-                let saved = self.guard.disk.saved.get(id);
-                saved.is_none_or(|saved| saved < version)
-            };
-            let failed: Vec<u64> = files.iter().filter(|f| failed(f)).map(|f| f.0).collect();
+            let saved = &self.guard.disk.saved;
+            let failed: Vec<u64> = (files.iter().copied())
+                .filter(|id| !saved.contains(id))
+                .collect();
             let failed: Vec<usize> = failed.iter().filter_map(|id| self.index_of(*id)).collect();
             if failed.is_empty() {
                 self.external_start();
@@ -433,10 +432,12 @@ impl Workbench {
         }
         let (mut going, mut failed) = (Vec::new(), Vec::new());
         for i in dirty {
-            if self.save_without_formatting(i)
-                && let Some(version) = self.docs[i].saving
-            {
-                going.push((self.docs[i].id, version));
+            // Known again once this save is done: an earlier one says nothing
+            // of it.
+            let id = self.docs[i].id;
+            self.guard.disk.saved.remove(&id);
+            if self.save_without_formatting(i) && self.docs[i].saving.is_some() {
+                going.push(id);
             } else {
                 failed.push(i);
             }
@@ -1256,6 +1257,50 @@ mod tests {
         wb.app.restricted = false;
         wb.external_ask(name, root, "Shout".into(), None, Vec::new());
         assert!(wb.ai.assistant.launch.as_ref().unwrap().saving());
+    }
+
+    /// Saved before, then undone: when that text cannot be saved, the agent
+    /// does not start on the other.
+    #[test]
+    fn a_save_that_fails_after_an_undo_starts_nothing() {
+        let name = format!("vyron-external-undone-{}", std::process::id());
+        let place = Place(std::env::temp_dir().join(name));
+        let shop = place.0.join("shop");
+        std::fs::create_dir_all(&shop).unwrap();
+        std::fs::write(shop.join("a.txt"), "a\n").unwrap();
+        let shop = shop.canonicalize().unwrap();
+        let mut wb = Workbench::new(crate::Options {
+            folder: Some(shop.clone()),
+            files: vec![shop.join("a.txt")],
+            ..Default::default()
+        });
+        wb.change_settings(|s| {
+            s.ai.external = vec![ExternalAgent {
+                name: "Agent of Nora".into(),
+                program: std::env::current_exe().unwrap().display().to_string(),
+                ..ExternalAgent::default()
+            }];
+            s.ai.agent = "Agent of Nora".into();
+        });
+        wb.wait_until_idle();
+        wb.docs[0].buffer.insert("typed ");
+        wb.save(0);
+        wb.wait_until_idle();
+        wb.docs[0].buffer.undo();
+        let root = wb.open_root();
+        wb.external_ask("Agent of Nora", root, "Shout".into(), None, Vec::new());
+        wb.external_agree();
+        assert!(wb.docs[0].saving.is_some());
+        let mut answer = wb.worker.wait().unwrap();
+        let vyron_filesystem::Response::Saved { result, .. } = &mut answer else {
+            panic!("another answer came");
+        };
+        *result = Err("the disk is full".into());
+        wb.on_response(answer);
+        wb.external_poll();
+        let assistant = &wb.ai.assistant;
+        assert!(assistant.launch.is_none() && assistant.turns.is_empty());
+        assert_eq!(assistant.blocked, Some(Blocked::Unsaved("a.txt".into())));
     }
 
     /// A window with a.txt open, where the agent of VYRON proposed a change

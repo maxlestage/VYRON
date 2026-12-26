@@ -21,8 +21,9 @@ pub(crate) struct DiskState {
     pub stamps: HashMap<u64, Stamp>,
     /// The sum of the text each document was read from; none once it is saved.
     pub read: HashMap<u64, u64>,
-    /// The version of each document that was last written to its file.
-    pub saved: HashMap<u64, u64>,
+    /// The documents written to their files, since a request for an agent
+    /// last asked for it.
+    pub saved: HashSet<u64>,
     /// The documents with changes whose file changed too: they were told
     /// about once.
     pub both: HashSet<u64>,
@@ -119,7 +120,7 @@ impl Workbench {
         let open: HashSet<u64> = self.docs.iter().map(|d| d.id).collect();
         self.guard.disk.stamps.retain(|id, _| open.contains(id));
         self.guard.disk.read.retain(|id, _| open.contains(id));
-        self.guard.disk.saved.retain(|id, _| open.contains(id));
+        self.guard.disk.saved.retain(|id| open.contains(id));
         self.guard.disk.both.retain(|id| open.contains(id));
         for i in 0..self.docs.len() {
             self.look_at_file(i);
@@ -277,8 +278,10 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use crate::Options;
-    use crate::workbench::Workbench;
-    use std::path::PathBuf;
+    use crate::workbench::{Dialogs, Workbench};
+    use std::path::{Path, PathBuf};
+    use vyron_filesystem::{LineEnding, Response};
+    use vyron_lsp::proto;
 
     /// A folder with `a.txt`, gone at the end.
     struct Place(PathBuf);
@@ -346,5 +349,208 @@ mod tests {
         let text = std::fs::read_to_string(&file).unwrap();
         assert_eq!(text, "theirs, longer\n", "saved over theirs");
         assert!(first(&wb).1, "the person was not told");
+    }
+
+    /// A window with `a.txt` open, `mine ` typed in it, and the answer to its
+    /// save, not yet heard.
+    fn saving(file: &Path) -> (Workbench, Response) {
+        let mut wb = Workbench::new(Options::default());
+        wb.open_path(file.to_path_buf());
+        wb.wait_until_idle();
+        wb.docs[0].buffer.insert("mine ");
+        assert!(wb.save(0));
+        let written = wb.worker.wait().unwrap();
+        (wb, written)
+    }
+
+    /// Undone while it is saved, the text is not the one on the disk.
+    #[test]
+    fn a_text_undone_while_it_is_saved_is_not_saved() {
+        let (_place, file) = Place::new("undone");
+        let (mut wb, written) = saving(&file);
+        wb.docs[0].buffer.undo();
+        assert!(wb.docs[0].is_dirty(), "before the answer");
+        wb.close(0);
+        assert!(wb.app.confirm.take().is_some(), "closed without a word");
+        wb.on_response(written);
+        assert_eq!(first(&wb).0, "one\n");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "mine one\n");
+        assert!(wb.docs[0].is_dirty(), "after the answer");
+        // Done again, it is the text of the disk.
+        wb.docs[0].buffer.redo();
+        assert!(!wb.docs[0].is_dirty());
+        // Undone and saved, the disk follows.
+        wb.docs[0].buffer.undo();
+        wb.save(0);
+        wb.wait_until_idle();
+        assert!(!wb.docs[0].is_dirty());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\n");
+    }
+
+    /// The line endings chosen while it is saved are not those of the disk.
+    #[test]
+    fn line_endings_changed_while_it_is_saved_are_still_to_save() {
+        let (_place, file) = Place::new("endings");
+        let (mut wb, written) = saving(&file);
+        wb.docs[0].line_ending = LineEnding::Crlf;
+        wb.docs[0].format_changed = true;
+        wb.on_response(written);
+        assert!(wb.docs[0].is_dirty());
+        wb.save(0);
+        wb.wait_until_idle();
+        assert!(!wb.docs[0].is_dirty());
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text, "mine one\r\n");
+    }
+
+    /// Saved twice in a row, it is being saved until the second answer.
+    #[test]
+    fn a_second_save_is_waited_for_too() {
+        let (_place, file) = Place::new("twice");
+        let (mut wb, written) = saving(&file);
+        wb.docs[0].buffer.insert("more ");
+        wb.save(0);
+        wb.on_response(written);
+        assert!(wb.docs[0].saving.is_some() && wb.docs[0].is_dirty());
+        wb.wait_until_idle();
+        assert!(wb.docs[0].saving.is_none() && !wb.docs[0].is_dirty());
+    }
+
+    /// Asked to save and quit, then undone: it stays, and a save made later
+    /// does not make it quit.
+    #[test]
+    fn quitting_is_given_up_when_the_text_changes_meanwhile() {
+        let (_place, file) = Place::new("quits");
+        let (mut wb, written) = saving(&file);
+        wb.app.quit_after_save = true;
+        wb.docs[0].buffer.undo();
+        wb.on_response(written);
+        assert!(!wb.app.closing);
+        wb.save(0);
+        wb.wait_until_idle();
+        assert!(!wb.app.closing, "quit long after");
+    }
+
+    /// Its file does not move under a save on its way: the save would make the
+    /// old one again, and the text read from the new one be of before.
+    #[test]
+    fn a_file_being_saved_keeps_its_name() {
+        let (place, file) = Place::new("moves");
+        let (mut wb, written) = saving(&file);
+        let to = place.0.join("b.txt");
+        let inner = place.0.join("inner");
+        std::fs::create_dir(&inner).unwrap();
+        for moved in [false, true] {
+            let kept = match moved {
+                false => !wb.rename_path(&file, &to),
+                true => !wb.put_file(&file, &inner, true),
+            };
+            assert!(kept && file.is_file() && !to.exists());
+            assert_eq!(wb.docs[0].path.as_ref(), Some(&file));
+            let said = wb.message.take().unwrap().text;
+            assert!(said.contains("a.txt is being saved"), "{said}");
+        }
+        // Nor does its folder, nor does it go to the trash.
+        let away = place.0.with_extension("away");
+        assert!(!wb.rename_path(&place.0, &away) && !away.exists());
+        wb.message = None;
+        wb.trash(file.clone());
+        assert!(wb.explorer.file_jobs.is_empty());
+        assert!(wb.message.is_some());
+        // Written, it does.
+        wb.on_response(written);
+        assert!(wb.rename_path(&file, &to));
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "mine one\n");
+        assert!(!file.exists() && !wb.docs[0].is_dirty());
+    }
+
+    /// The renaming that waited for the servers waits for the save too, before
+    /// what names the file changes and after.
+    #[test]
+    fn a_file_whose_imports_follow_waits_for_its_save() {
+        let (place, file) = Place::new("follows");
+        let (mut wb, written) = saving(&file);
+        let to = place.0.join("b.txt");
+        let asked = |from: &Path, to: &Path| crate::lsp::FileRename {
+            from: from.to_path_buf(),
+            to: to.to_path_buf(),
+            waiting: 0,
+            edits: Vec::new(),
+            since: std::time::Instant::now(),
+        };
+        wb.language.lsp.file_rename = Some(asked(&file, &to));
+        wb.lsp_finish_file_rename();
+        wb.lsp_written();
+        assert!(wb.language.lsp.file_rename.is_some() && wb.language.writings.is_empty());
+        assert!(file.is_file() && !to.exists());
+        wb.on_response(written);
+        wb.lsp_finish_file_rename();
+        wb.lsp_written();
+        assert!(!file.exists() && to.is_file());
+
+        // Saved while the file that names it is written.
+        let other = place.0.join("other.txt");
+        std::fs::write(&other, "b.txt\n").unwrap();
+        let at = |character| proto::Position { line: 0, character };
+        let edit = proto::TextEdit {
+            range: proto::Range {
+                start: at(0),
+                end: at(1),
+            },
+            text: "a".into(),
+        };
+        let mut rename = asked(&to, &file);
+        rename.edits = vec![(proto::Encoding::Utf16, vec![(other.clone(), vec![edit])])];
+        wb.language.lsp.file_rename = Some(rename);
+        wb.lsp_finish_file_rename();
+        assert_eq!(wb.language.writings.len(), 1);
+        wb.docs[0].buffer.insert("more ");
+        wb.save(0);
+        let written = wb.worker.wait().unwrap();
+        let start = std::time::Instant::now();
+        while std::fs::read_to_string(&other).unwrap() != "a.txt\n" {
+            assert!(start.elapsed().as_secs() < 20, "never written");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        wb.lsp_written();
+        assert!(!file.exists() && to.is_file());
+        wb.on_response(written);
+        while !wb.language.writings.is_empty() {
+            assert!(start.elapsed().as_secs() < 20, "never renamed");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            wb.lsp_written();
+        }
+        assert!(file.is_file() && !to.exists() && !wb.docs[0].is_dirty());
+    }
+
+    /// Saved under another name while it is saved under the first: the answer
+    /// of the first says nothing of the second.
+    #[test]
+    fn a_save_under_another_name_waits_for_its_own_answer() {
+        struct Chosen(PathBuf);
+        impl Dialogs for Chosen {
+            fn open_file(&mut self, _: Option<&Path>) -> Option<PathBuf> {
+                None
+            }
+            fn open_folder(&mut self, _: Option<&Path>) -> Option<PathBuf> {
+                None
+            }
+            fn save_file(&mut self, _: Option<&Path>, _: &str) -> Option<PathBuf> {
+                Some(self.0.clone())
+            }
+        }
+        let (place, file) = Place::new("another");
+        let (mut wb, written) = saving(&file);
+        let to = place.0.join("b.txt");
+        wb.dialogs = Box::new(Chosen(to.clone()));
+        assert!(wb.save_as(0));
+        wb.on_response(written);
+        assert!(wb.docs[0].is_dirty(), "saved by the answer of the other");
+        assert!(wb.docs[0].saving.is_some());
+        wb.wait_until_idle();
+        assert!(!wb.docs[0].is_dirty() && wb.docs[0].saving.is_none());
+        for file in [file, to] {
+            assert_eq!(std::fs::read_to_string(file).unwrap(), "mine one\n");
+        }
     }
 }

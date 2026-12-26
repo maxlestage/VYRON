@@ -196,7 +196,7 @@ impl Host for Workbench {
     fn is_unsaved(&self, path: &Path) -> bool {
         self.docs
             .iter()
-            .any(|d| d.path.as_deref() == Some(path) && d.buffer.is_dirty())
+            .any(|d| d.path.as_deref() == Some(path) && d.is_dirty())
     }
 
     fn door(&self, root: &Path) -> Door {

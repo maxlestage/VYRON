@@ -617,7 +617,28 @@ impl Workbench {
     /// could not.
     pub(crate) fn rename_path(&mut self, from: &Path, to: &Path) -> bool {
         let why = self.online_not_renamed(from, to);
-        !self.online_says_no(why) && self.rename_and_tell(from, to, self.root(), Vec::new())
+        !self.online_says_no(why)
+            && !self.is_told_to_wait(from)
+            && self.rename_and_tell(from, to, self.root(), Vec::new())
+    }
+
+    /// The name of a document at `path`, or under it, being saved: moved now,
+    /// its file would be made again by the save, beside the one moved.
+    pub(crate) fn being_saved(&self, path: &Path) -> Option<String> {
+        let mut docs = self.docs.iter().filter(|d| d.saving.is_some());
+        let doc = docs.find(|d| d.path.as_ref().is_some_and(|p| p.starts_with(path)));
+        doc.map(|d| d.title())
+    }
+
+    /// The person is told to wait, when a file at or under `path` is being
+    /// saved.
+    fn is_told_to_wait(&mut self, path: &Path) -> bool {
+        let name = self.being_saved(path);
+        if let Some(name) = &name {
+            let t = self.strings();
+            self.say(Level::Warn, fill(t.ex_being_saved, &[name]));
+        }
+        name.is_some()
     }
 
     /// As [`Self::rename_path`], once it is known that it may: `before` was
@@ -678,7 +699,7 @@ impl Workbench {
     /// changes close, the others stay.
     pub(crate) fn trash(&mut self, path: PathBuf) {
         let why = self.online_in_parts(&path);
-        if self.online_says_no(why) {
+        if self.online_says_no(why) || self.is_told_to_wait(&path) {
             return;
         }
         self.file_job(FileWork::Trash(path));
