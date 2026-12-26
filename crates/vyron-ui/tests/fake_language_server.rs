@@ -23,6 +23,7 @@ use egui::{Event, Key, Modifiers, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use vyron_core::i18n::{EN, fill};
 use vyron_core::{CommandId, Language, Locale};
@@ -526,7 +527,12 @@ fn shop(
     files: &[(&str, &str)],
     held: &[&str],
 ) -> (PathBuf, Harness<'static, Workbench>) {
-    let place = std::env::temp_dir().join(format!("vyron-ui-{name}-{}", std::process::id()));
+    // A place of its own each time: Windows keeps the server of the one before
+    // until it has ended.
+    static MADE: AtomicUsize = AtomicUsize::new(0);
+    let nth = MADE.fetch_add(1, Ordering::Relaxed);
+    let name = format!("vyron-ui-{name}-{}-{nth}", std::process::id());
+    let place = std::env::temp_dir().join(name);
     let _ = std::fs::remove_dir_all(&place);
     let dir = place.join("shop");
     std::fs::create_dir_all(dir.join("src")).unwrap();

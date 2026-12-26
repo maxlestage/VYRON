@@ -32,6 +32,18 @@ fn fill(dir: &Path) {
     std::fs::write(dir.join("notes.txt"), "notes").unwrap();
 }
 
+/// Moves a folder. Windows refuses while a program works in it, as the Git that
+/// the window asks from time to time: a person tries again.
+#[track_caller]
+fn moves(from: &Path, to: &Path) {
+    let start = std::time::Instant::now();
+    while let Err(why) = std::fs::rename(from, to) {
+        let held = cfg!(windows) && start.elapsed() < std::time::Duration::from_secs(20);
+        assert!(held, "{}: {why}", from.display());
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 /// A project named `name`, in a folder of its own.
 fn a_project(name: &str) -> PathBuf {
     let dir = std::fs::canonicalize(temp("projects")).unwrap().join(name);
@@ -227,7 +239,7 @@ fn a_project_moved_or_renamed_finds_everything() {
     std::fs::create_dir_all(moved.parent().unwrap()).unwrap();
     let mut from = shop;
     for to in [renamed, moved] {
-        std::fs::rename(&from, &to).unwrap();
+        moves(&from, &to);
         let mut h = opens(&paths, &server, &to);
         // What is known of it says nothing of the trust.
         assert!(h.state().is_restricted(), "asked again");
@@ -292,9 +304,9 @@ fn two_copies_never_mix() {
 
     // The two change names.
     let aside = shop.with_file_name("aside");
-    std::fs::rename(&shop, &aside).unwrap();
-    std::fs::rename(&twin, &shop).unwrap();
-    std::fs::rename(&aside, &twin).unwrap();
+    moves(&shop, &aside);
+    moves(&twin, &shop);
+    moves(&aside, &twin);
     let mut h = opens(&paths, &server, &twin);
     assert_eq!(looks(&mut h, &server), Known { sent: 0, ..first });
     h.state_mut().open_folder(shop);
@@ -318,8 +330,8 @@ fn a_folder_put_in_the_place_of_a_project_has_nothing_of_it() {
     assert_eq!(looks(&mut h, &server).saves, 1);
     h.state_mut().close_folder();
     let first = shop.with_file_name("first");
-    std::fs::rename(&shop, &first).unwrap();
-    std::fs::rename(&other, &shop).unwrap();
+    moves(&shop, &first);
+    moves(&other, &shop);
     h.state_mut().open_folder(shop.clone());
     settle(&mut h);
     let known = looks(&mut h, &server);
@@ -350,8 +362,8 @@ fn a_folder_that_takes_the_place_of_the_project_open_has_its_own() {
     let known = looks(&mut h, &server);
     assert_eq!((known.runs.len(), known.saves), (1, 1));
     let first = shop.with_file_name("first");
-    std::fs::rename(&shop, &first).unwrap();
-    std::fs::rename(&other, &shop).unwrap();
+    moves(&shop, &first);
+    moves(&other, &shop);
 
     let command = "echo tests/test_a.py::test_of_the_other PASSED";
     h.state_mut().run(CommandId::ShowTestRadar);
@@ -423,7 +435,7 @@ fn a_project_moved_before_it_is_opened_again_is_found_by_two_windows() {
     closes(launched(&paths));
 
     let moved = shop.with_file_name("moved");
-    std::fs::rename(&shop, &moved).unwrap();
+    moves(&shop, &moved);
     let may_write = |yes: bool| {
         for file in ["notes.txt", "requirements.txt", "src/cart.rs", "src", ""] {
             let file = moved.join(file);
@@ -564,7 +576,7 @@ fn a_project_cloned_again_without_its_history_is_asked_about() {
     std::fs::write(shop.join("notes.txt"), "more notes").unwrap();
     assert!(commits(&shop, "Second"));
     let kept = shop.with_file_name("kept");
-    std::fs::rename(&shop, &kept).unwrap();
+    moves(&shop, &kept);
     // From the folder that holds both: Git makes no folder from the path the
     // disk of Windows gives (`\\?\C:\...`).
     let above = shop.parent().unwrap();
