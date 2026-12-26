@@ -92,7 +92,7 @@ Limites : un terminal, une tâche, un agent externe et une autre fenêtre de VYR
 
 Quatre lois sont vérifiées sur toutes les demandes possibles : votre accord ne lève jamais un refus ; un accord ne vaut que pour la question posée ; un fait plus grave ne rend jamais la réponse plus souple ; rien ne se lance dans un dossier auquel vous ne faites pas confiance.
 
-L'agent de VYRON la consulte avant de vous poser une question, et la porte des fichiers la consulte de nouveau juste avant d'écrire. La place d'un fichier (hors du projet, dans Git) reste vérifiée par la porte elle-même : elle refuse même si la règle est mal consultée. Un tableau de cas, `crates/vyron-platform-core/tests/cases`, dit chaque réponse ; les tests de la règle, de la porte et de l'agent le jouent tous les trois.
+L'agent de VYRON la consulte avant de vous poser une question, et la porte des fichiers la consulte de nouveau juste avant d'écrire. La place d'un fichier (hors du projet, dans Git) reste vérifiée par la porte elle-même : elle refuse même si la règle est mal consultée. Un tableau de cas, `crates/vyron-platform-core/tests/cases`, dit chaque réponse ; les tests de la règle, de la porte, de l'agent de VYRON et d'un agent externe le jouent, chacun pour ce qui le concerne. Un agent externe demande parfois plus que la règle ne l'exige, par exemple avant de supprimer un fichier dans sa copie.
 
 Pas encore : les accords de la fenêtre (confiance, envoi à un modèle), les extensions, le réseau et la publication décident encore chacun chez eux.
 

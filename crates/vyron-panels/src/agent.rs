@@ -34,13 +34,14 @@ pub enum Step {
 }
 
 impl Step {
-    /// What came of the last action goes under it.
+    /// What came of the last action goes under it. Not when it has its own
+    /// already: this one was refused before it was shown.
     pub fn result(steps: &mut [Step], ok: bool, text: String) {
         let last = steps.iter_mut().rev().find_map(|s| match s {
             Step::Act(_, result, _) => Some(result),
             _ => None,
         });
-        if let Some(result) = last {
+        if let Some(result @ None) = last {
             *result = Some((ok, text));
         }
     }
@@ -674,6 +675,24 @@ mod tests {
         let store = folder.0.with_extension("data").join(copies::FOLDER);
         let _ = std::fs::remove_dir_all(&store);
         Keeper::new(store, &folder.0, "")
+    }
+
+    /// What is refused before it is shown (a command in a folder that is not
+    /// trusted) says nothing of the action before it.
+    #[test]
+    fn a_result_is_for_an_action_that_waits_for_it() {
+        let act = |path: &str| Step::Act(Act::Write(path.into(), true), None, false);
+        let mut steps = vec![act("build.rs")];
+        Step::result(&mut steps, true, "Created build.rs".into());
+        Step::result(&mut steps, false, "nothing runs here".into());
+        steps.push(act("notes.md"));
+        Step::result(&mut steps, false, "refused".into());
+        let went = |step: &Step| match step {
+            Step::Act(_, Some((ok, text)), _) => Some((*ok, text.clone())),
+            _ => None,
+        };
+        assert_eq!(went(&steps[0]), Some((true, "Created build.rs".into())));
+        assert_eq!(went(&steps[1]), Some((false, "refused".into())));
     }
 
     #[test]

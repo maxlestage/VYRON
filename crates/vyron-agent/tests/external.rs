@@ -11,6 +11,8 @@ macro_rules! tests {
 #[path = "external/check.rs"]
 mod check;
 mod fake;
+#[path = "external/table.rs"]
+mod table;
 
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -1411,6 +1413,11 @@ fn main() {
         a_secret_of_the_environment_is_passed_only_by_its_name,
     ];
     tests.extend(check::tests());
+    let name = "an_external_agent_answers_as_the_table_of_the_rule";
+    tests.push((
+        name,
+        table::an_external_agent_answers_as_the_table_of_the_rule,
+    ));
     // As the test harness: a name runs only the tests that contain it.
     let (mut filter, mut skip) = (Vec::new(), Vec::new());
     let mut args = std::env::args().skip(1);
