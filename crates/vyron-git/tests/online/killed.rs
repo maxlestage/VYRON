@@ -10,6 +10,7 @@ use super::leave::{All, all, beside, in_trash, trash_of};
 use super::take::{State, all_sorts, copy_gone, look, sides, sorts_bench, state, take, write};
 use super::*;
 use std::collections::BTreeSet;
+use std::io::ErrorKind;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 use vyron_git::online::Side;
@@ -113,15 +114,27 @@ fn kill(mut child: Child, all: bool) {
             .stderr(Stdio::null())
             .status();
     }
+    if all && cfg!(windows) {
+        // There is no group there: it goes with what it started, and what
+        // these started, while it is still there to tell which they are.
+        let _ = Command::new("taskkill")
+            .args(["/T", "/F", "/PID", &child.id().to_string()])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
     let _ = child.kill();
     child.wait().unwrap();
 }
 
 /// Has a file look as if it had been there for long.
 pub fn grow_old(file: &Path) {
-    let open = std::fs::File::options().write(true).open(file).unwrap();
-    let old = SystemTime::now() - Duration::from_secs(300);
-    open.set_modified(old).unwrap();
+    made_old(file).unwrap();
+}
+
+fn made_old(file: &Path) -> std::io::Result<()> {
+    let open = std::fs::File::options().write(true).open(file)?;
+    open.set_modified(SystemTime::now() - Duration::from_secs(300))
 }
 
 /// Opens it again. A Git that was being started when VYRON was killed has its
@@ -148,9 +161,9 @@ fn long_after(dir: &Path) {
     let mut folders = vec![top.clone()];
     while let Some(folder) = folders.pop() {
         let entries = match std::fs::read_dir(&folder) {
-            // On Windows the Git it ran goes on after it, and takes away its
-            // own folders of the moment.
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && folder != top => continue,
+            // On Windows a Git that was just being started can go on after it,
+            // and take away its own folders of the moment.
+            Err(e) if e.kind() == ErrorKind::NotFound && folder != top => continue,
             entries => entries.unwrap(),
         };
         for entry in entries {
@@ -158,7 +171,12 @@ fn long_after(dir: &Path) {
             if entry.file_type().unwrap().is_dir() {
                 folders.push(entry.path());
             } else if entry.path().extension().is_some_and(|e| e == "lock") {
-                grow_old(&entry.path());
+                match made_old(&entry.path()) {
+                    // Or its lock, once it ended: then nothing is left that
+                    // could stop the next one.
+                    Err(e) if e.kind() == ErrorKind::NotFound => {}
+                    done => done.unwrap(),
+                }
             }
         }
     }

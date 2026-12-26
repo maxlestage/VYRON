@@ -8,7 +8,7 @@
 use super::{ARRIVING, Clash, ClashKind, Disk, Edits, Listed, Move, Seen, Torn, aside_ref};
 use crate::Change;
 use crate::online::copy::{
-    Changed, Copy, Entry, Mode, delete_folder, mode_of, read_index, spelled, to_git,
+    Changed, Copy, Entry, LISTING, Mode, delete_folder, mode_of, read_marks, spelled, to_git,
 };
 use crate::online::lfs::{Held, is_big};
 use crate::online::publish::Review;
@@ -164,7 +164,10 @@ impl Copy {
     /// The conflicts of the index of the person.
     pub(in crate::online) fn stages(&self) -> Result<Stages, Fault> {
         let mut stages = Stages::new();
-        for (stage, path, entry) in read_index(&self.ask(&["ls-files", "-u", "-z"])?) {
+        for (_, stage, path, entry) in read_marks(&self.ask(&LISTING)?) {
+            if stage == 0 {
+                continue;
+            }
             let one = stages.entry(path.to_vec()).or_default();
             if let Some(place) = usize::from(stage)
                 .checked_sub(1)

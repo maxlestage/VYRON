@@ -27,9 +27,20 @@ Rien n'est écrit dans le projet, et rien de ce qu'on y lit ne lui donne une ide
 
 Sous Windows, le numéro du dossier ne se lit pas sans une dépendance de plus : la date de création sert seule, si elle est précise. Deux projets possibles : aucun n'est choisi. Deux copies faites par un outil qui garde cette date ont donc la même marque : si elles échangent leurs noms, le chemin décide, comme avant.
 
+**Les dossiers créés au même instant** (`projects/twins.rs`). L'horloge du disque de Windows n'avance que toutes les 15 millisecondes environ : un clone, une archive ouverte ou un projet neuf font plusieurs dossiers de même date. Le registre note donc ceux qui sont autour du projet, au-dessus, à côté et dedans. Un dossier trouvé ailleurs n'est le projet que si :
+
+- ce n'est pas l'un d'eux ;
+- chacun de ceux du dehors est retrouvé, à sa place ou déplacé avec le projet, et il en reste un de ceux du dedans ;
+- il n'a pas autour de lui un autre dossier de cette date que VYRON ne connaissait pas ;
+- quelque chose est arrivé dans le dossier où il est depuis que le projet a été vu.
+
+Sinon VYRON ne choisit pas : c'est un nouveau projet, et la question ci-dessous peut être posée même si le nom a changé (sauf pour l'un d'eux, qui n'est pas le projet). Reste une limite : deux dossiers du même instant dont l'un prend le nom de l'autre, disparu. Le chemin décide, comme avant.
+
+Windows rend aussi, pendant quelques secondes, sa date à un *fichier* refait sous le même nom. Il ne le fait pas pour un dossier (MS-FSA, 2.1.5.1.1) : un projet refait à la place d'un autre a bien une autre date.
+
 **Sous une fenêtre ouverte.** Un autre dossier peut prendre la place du projet sans que VYRON l'ouvre de nouveau. Avant de garder ou de relire quelque chose, la fenêtre regarde donc encore quel projet est là, sur un fil de fond (`Workbench::identity_now`, `Host::project_now`). Un projet que le registre n'a pas pu noter à l'ouverture est cherché de nouveau au même moment.
 
-**La question.** Un projet effacé puis cloné de nouveau a une autre marque. VYRON demande alors si c'est le projet d'avant, en montrant l'ancien chemin. Il ne le demande que si le dossier est approuvé, que l'ancien n'est plus là et qu'il avait une courbe ou des tests. Au même endroit, cela suffit : un clone sans son histoire n'a aucun commit connu. Ailleurs, il faut aussi le même nom de dossier et un commit connu de l'ancien ; s'il manque, VYRON regarde encore aux ouvertures suivantes. Oui : ce que l'ancien avait est copié et joint ; si l'ancien attendait lui-même une réponse, la question suivante est la sienne. Non : plus rien n'est demandé.
+**La question.** Un projet effacé puis cloné de nouveau a une autre marque. VYRON demande alors si c'est le projet d'avant, en montrant l'ancien chemin. Il ne le demande que si le dossier est approuvé, que l'ancien n'est plus là et qu'il avait une courbe ou des tests. Au même endroit, cela suffit : un clone sans son histoire n'a aucun commit connu. Ailleurs, il faut aussi le même nom de dossier (ou la même date, voir plus haut) et un commit connu de l'ancien ; s'il manque, VYRON regarde encore aux ouvertures suivantes. Oui : ce que l'ancien avait est copié et joint ; si l'ancien attendait lui-même une réponse, la question suivante est la sienne. Non : plus rien n'est demandé.
 
 ### Le registre
 `projects.json`, à côté de `state.toml`, suit les règles des fichiers que VYRON garde : un numéro, ce qu'il ne connaît pas gardé, une version plus récente jamais touchée, deux exemplaires à jour, un verrou entre les fenêtres. Il dit, pour chaque projet, son identité, son dossier, la marque du disque et les endroits d'avant.

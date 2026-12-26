@@ -8,7 +8,7 @@
 
 use super::{Entry, IndexLock, Listed, Mode, Move, Stamp, Tree, aside_ref, is_absent, told};
 use crate::online::Fault;
-use crate::online::copy::{Copy, delete_folder, read_index, rename};
+use crate::online::copy::{Copy, LISTING, delete_folder, read_index, read_marks, rename};
 use crate::online::lfs::{Held, Mark, Pointer, is_settled};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::Metadata;
@@ -73,8 +73,8 @@ impl Copy {
         for (path, entry) in self.tree("HEAD")? {
             add(&path, entry.id, false);
         }
-        let index = self.ask(&["ls-files", "-s", "-z"])?;
-        for (_, path, entry) in read_index(&index).filter(|(stage, _, _)| *stage != 0) {
+        let index = self.ask(&LISTING)?;
+        for (_, _, path, entry) in read_marks(&index).filter(|(_, stage, ..)| *stage != 0) {
             add(path, entry.id, false);
         }
         if let Some(taking) = &self.meta.taking {
@@ -84,7 +84,7 @@ impl Copy {
                 }
             }
         }
-        for (_, path, entry) in read_index(&index).filter(|(stage, _, _)| *stage == 0) {
+        for (_, _, path, entry) in read_marks(&index).filter(|(_, stage, ..)| *stage == 0) {
             add(path, entry.id, true);
         }
         let any_large = |versions: &Versions| {

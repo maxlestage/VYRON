@@ -63,8 +63,12 @@ impl Bench {
         self.dir.join("data")
     }
 
-    /// A new folder.
+    /// A new folder, made some time after the one before, as a person does:
+    /// on Windows, two folders made within the same tick of the clock have
+    /// the same date, and nothing tells them apart once they change places.
+    /// What VYRON does then is seen on the disk of the tests.
     fn folder(&self, name: &str) -> PathBuf {
+        std::thread::sleep(Duration::from_millis(20));
         let folder = self.dir.join(name);
         fs::create_dir_all(&folder).unwrap();
         folder
@@ -136,6 +140,8 @@ fn dates(bench: &Bench) -> bool {
 struct FakeDisk {
     folders: RefCell<BTreeMap<PathBuf, Look>>,
     links: BTreeMap<PathBuf, PathBuf>,
+    /// When something last arrived in these folders or left them.
+    written: RefCell<BTreeMap<PathBuf, i64>>,
     dates_go_back: bool,
 }
 
@@ -149,15 +155,36 @@ impl FakeDisk {
             changed,
         };
         self.folders.borrow_mut().insert(path.into(), look);
+        self.changes(path);
     }
 
+    /// Renames a folder, with what it holds.
     fn rename(&self, from: &str, to: &str) {
-        let look = self.folders.borrow_mut().remove(Path::new(from)).unwrap();
-        self.folders.borrow_mut().insert(to.into(), look);
+        for (path, look) in self.take(from) {
+            let end = path.strip_prefix(from).unwrap();
+            let path = Path::new(to).join(end).components().collect();
+            self.folders.borrow_mut().insert(path, look);
+        }
+        self.changes(to);
     }
 
     fn delete(&self, path: &str) {
-        self.folders.borrow_mut().remove(Path::new(path)).unwrap();
+        self.take(path);
+    }
+
+    fn take(&self, path: &str) -> Vec<(PathBuf, Look)> {
+        let mut folders = self.folders.borrow_mut();
+        let taken = folders.extract_if(.., |at, _| at.starts_with(path));
+        let taken: Vec<_> = taken.collect();
+        assert!(!taken.is_empty(), "{path}");
+        self.changes(path);
+        taken
+    }
+
+    /// Something arrived there or left.
+    fn changes(&self, path: &str) {
+        let above = Path::new(path).parent().unwrap().to_path_buf();
+        self.written.borrow_mut().insert(above, now());
     }
 }
 
@@ -168,6 +195,18 @@ impl Disk for FakeDisk {
 
     fn real(&self, folder: &Path) -> Option<PathBuf> {
         Some(self.links.get(folder).map_or(folder, |to| to).to_path_buf())
+    }
+
+    fn made_in(&self, folder: &Path, made: u64) -> Vec<PathBuf> {
+        let folders = self.folders.borrow();
+        let same = folders
+            .iter()
+            .filter(|(path, look)| path.parent() == Some(folder) && look.mark.made == Some(made));
+        same.map(|(path, _)| path.clone()).collect()
+    }
+
+    fn written(&self, folder: &Path) -> Option<i64> {
+        Some(self.written.borrow().get(folder).copied().unwrap_or(0))
     }
 
     fn dates_go_back(&self) -> bool {
@@ -962,6 +1001,7 @@ fn the_time_of_a_project_somewhere_ends_when_it_leaves() {
         if !dates(&b) {
             return;
         }
+        // The two are made at once: on Windows, they can have the same date.
         let (shop, old) = (b.folder("work/shop"), b.dir.join("work/old-shop"));
         b.id(&shop);
         b.save(&shop.join("a.rs"), "of the first");
@@ -1151,4 +1191,182 @@ fn the_project_opened_does_not_wait_for_all_the_recent_ones() {
         assert!(noting.join().unwrap().is_none());
     });
     assert_eq!(b.records().len(), 9);
+}
+
+/// The disk of Windows, where the folders of `/m` were made within one tick
+/// of its clock: they have one date.
+fn made_together(paths: &[&str]) -> FakeDisk {
+    let disk = FakeDisk::default();
+    disk.put("/m", None, LATER, None);
+    for path in paths {
+        disk.put(path, None, MADE, None);
+    }
+    // Long before VYRON sees them.
+    disk.written.borrow_mut().clear();
+    disk
+}
+
+/// A project and the folder that holds it, made at the same moment: the first
+/// is renamed, and another one takes its name. Whatever is opened first, each
+/// is itself.
+#[test]
+fn a_project_renamed_is_not_the_folder_made_with_it() {
+    let (work, shop, old) = ("/m/work", "/m/work/shop", "/m/work/old-shop");
+    for order in [
+        [work, shop, old],
+        [work, old, shop],
+        [shop, work, old],
+        [shop, old, work],
+        [old, work, shop],
+        [old, shop, work],
+    ] {
+        for renamed_too in [false, true] {
+            let b = Bench::new("together");
+            let disk = made_together(&[work, shop]);
+            let first = b.id_on(&disk, shop);
+            // What it holds comes later.
+            disk.put("/m/work/shop/src", None, LATER, None);
+            assert_eq!(b.id_on(&disk, shop), first);
+            disk.rename(shop, old);
+            disk.put(shop, None, LATER, None);
+            let ids = order.map(|folder| b.id_on(&disk, folder));
+            for (folder, id) in order.iter().zip(ids) {
+                assert_eq!(id == first, *folder == old, "{folder} {order:?}");
+            }
+            assert!(ids[0] != ids[1] && ids[1] != ids[2] && ids[0] != ids[2]);
+            // Once all are known, the folder above can be renamed.
+            if renamed_too {
+                disk.rename(work, "/m/w");
+            }
+            let again = order.map(|folder| match renamed_too {
+                true => b.id_on(&disk, &folder.replace(work, "/m/w")),
+                false => b.id_on(&disk, folder),
+            });
+            assert_eq!(again, ids, "{order:?}");
+        }
+    }
+}
+
+/// A clone makes many folders at the same moment. One that was open is gone:
+/// none of the others is it, wherever it is and whenever it is opened.
+#[test]
+fn no_folder_is_taken_for_one_made_at_the_same_moment() {
+    let (web, api, tool) = ("/m/apps/web", "/m/apps/api", "/m/libs/ui/tool");
+    let all = [web, api, "/m/libs", "/m/libs/ui", tool];
+    for open in [web, api, tool] {
+        for seen_before in [false, true] {
+            for other in all.into_iter().filter(|other| *other != open) {
+                let b = Bench::new("same-moment");
+                let disk = made_together(&all);
+                disk.put("/m/apps", None, LATER, None);
+                disk.written.borrow_mut().clear();
+                let known = seen_before.then(|| b.id_on(&disk, other));
+                let gone = b.id_on(&disk, open);
+                std::thread::sleep(Duration::from_millis(30));
+                disk.delete(open);
+                let id = b.id_on(&disk, other);
+                assert_ne!(id, gone, "{open} {other}");
+                assert!(known.is_none_or(|known| known == id));
+            }
+        }
+    }
+    // Nor once it is renamed, beside the one that is gone.
+    for (open, other) in [(web, api), (api, web)] {
+        let b = Bench::new("same-moment");
+        let disk = made_together(&all);
+        let gone = b.id_on(&disk, open);
+        disk.delete(open);
+        disk.rename(other, "/m/apps/new");
+        assert_ne!(b.id_on(&disk, "/m/apps/new"), gone, "{open} {other}");
+    }
+}
+
+/// What a clone or a new project makes in its folder has its date too: it is
+/// still found when it is renamed, but not what is taken out of it.
+#[test]
+fn a_project_made_with_what_it_holds_is_found() {
+    let all = ["/m/shop", "/m/shop/.git", "/m/shop/src"];
+    for deleted in [None, Some("/m/shop/src")] {
+        for to in ["/m/market", "/market", "/n/work/shop"] {
+            let b = Bench::new("holds");
+            let disk = made_together(&all);
+            let id = b.id_on(&disk, "/m/shop");
+            deleted.into_iter().for_each(|path| disk.delete(path));
+            disk.rename("/m/shop", to);
+            // A folder of it first, or not.
+            if deleted.is_none() {
+                assert_ne!(b.id_on(&disk, &format!("{to}/src")), id);
+            }
+            assert_eq!(b.id_on(&disk, to), id, "{to} {deleted:?}");
+        }
+    }
+    let b = Bench::new("taken-out");
+    let disk = made_together(&all);
+    let id = b.id_on(&disk, "/m/shop");
+    disk.rename("/m/shop/src", "/m/src");
+    disk.delete("/m/shop");
+    assert_ne!(b.id_on(&disk, "/m/src"), id);
+}
+
+/// The person renames the folder under an open window, that then asks again
+/// which project is there: what moved is still found where it went.
+#[test]
+fn a_project_asked_for_after_it_left_is_found() {
+    let b = Bench::new("asked-after");
+    let disk = made_together(&["/m/shop", "/m/shop/.git"]);
+    let id = b.id_on(&disk, "/m/shop");
+    disk.rename("/m/shop", "/m/market");
+    std::thread::sleep(Duration::from_millis(30));
+    assert_eq!(b.id_on(&disk, "/m/shop"), id);
+    assert_eq!(b.id_on(&disk, "/m/market"), id);
+}
+
+/// VYRON cannot tell which of the folders made together it is: it says so,
+/// and the person does.
+#[test]
+fn a_folder_that_may_be_the_project_is_asked_about() {
+    let b = Bench::new("may-be");
+    let disk = made_together(&["/m/a", "/m/b"]);
+    let trusted = |folder: &str| {
+        let mut asked = Asked::of(Path::new(folder));
+        asked.git = Some(GIT);
+        let answer = b.register.project_on(&asked, &disk);
+        (answer.project.unwrap().id, answer.question)
+    };
+    let (a, _) = trusted("/m/a");
+    let day = "{\"day\":\"2026-12-01\"}\n";
+    b.keep("health", &format!("{a}.jsonl"), day);
+    disk.delete("/m/a");
+    // It is where it was when the other one was: nothing to ask.
+    let (other, question) = trusted("/m/b");
+    assert!(other != a && question.is_none());
+    disk.delete("/m/b");
+    // One of the two, under another name.
+    disk.put("/m/c", None, MADE, None);
+    let (new, question) = trusted("/m/c");
+    let question = question.unwrap();
+    assert_eq!((question.id, question.old), (new, a));
+    assert!(new != a && new != other);
+    b.register.answer(&question, true).unwrap();
+    assert_eq!(b.kept("health", &format!("{new}.jsonl")), day);
+}
+
+/// What the disk of the computer says of the folders made together.
+#[test]
+fn the_folders_made_at_a_moment_are_listed() {
+    let b = Bench::new("listed");
+    let disk = mark::RealDisk;
+    let shop = b.folder("work/shop");
+    fs::write(b.dir.join("work/file"), "").unwrap();
+    let Some(made) = disk.look(&shop).unwrap().mark.made else {
+        return;
+    };
+    let work = shop.parent().unwrap();
+    assert_eq!(disk.made_in(work, made), std::slice::from_ref(&shop));
+    assert!(disk.made_in(&b.dir, made + 1).is_empty());
+    assert!(disk.made_in(&b.dir.join("nowhere"), made).is_empty());
+    let before = disk.written(work).unwrap();
+    later();
+    fs::rename(&shop, work.join("old")).unwrap();
+    assert!(disk.written(work).unwrap() > before);
 }

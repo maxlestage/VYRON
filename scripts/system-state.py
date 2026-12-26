@@ -23,6 +23,7 @@ JOBS = {
     "Windows": ("windows", [
         ["Tests on Windows"],
         ["The interface on Windows"],
+        ["Git on Windows"],
         ["Build windows-x86_64", "Installer for Windows", "The .msi installs on Windows"],
     ]),
 }

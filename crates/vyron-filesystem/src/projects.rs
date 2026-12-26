@@ -15,6 +15,7 @@
 
 mod keep;
 mod mark;
+mod twins;
 
 use mark::{Disk, Look, Mark, Where};
 use serde::{Deserialize, Serialize};
@@ -200,6 +201,10 @@ struct Record {
     place: Option<Place>,
     #[serde(flatten)]
     mark: Mark,
+    /// The folders near it made at the same moment, where nothing else tells
+    /// them from it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    twins: Vec<Written>,
     /// Of an online project: the folder is VYRON's own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     online: bool,
@@ -229,6 +234,7 @@ impl Record {
             id,
             place: None,
             mark: Mark::default(),
+            twins: Vec::new(),
             online: false,
             former: Vec::new(),
             commits: Vec::new(),
@@ -430,11 +436,13 @@ enum Which {
     New,
 }
 
-/// The rule: the mark of the folder first, then its path.
+/// The rule: the mark of the folder first, then its path. `twins` are the
+/// folders with the same mark near it.
 fn which(
     projects: &Projects,
     folder: &Path,
     look: Look,
+    twins: &[PathBuf],
     online: Option<ProjectId>,
     disk: &dyn Disk,
 ) -> Which {
@@ -461,17 +469,23 @@ fn which(
     if let Some(r) = marked().find(|r| r.is_at(folder)) {
         return Which::There(r.id);
     }
-    // Its folder has the mark still: the disk itself was copied.
-    let mut free = marked().filter_map(|r| match place(r) {
-        Where::Gone => Some(Which::Moved(r.id)),
-        Where::Twice => Some(Which::There(r.id)),
-        Where::Another => None,
+    let free = marked().map(|r| (r, place(r)));
+    // Another one has the mark still at its place: the disk was copied.
+    let free = free.filter(|(_, place)| *place != Where::Another);
+    let (sure, others): (Vec<_>, Vec<_>) = free.partition(|(r, place)| {
+        *place == Where::Twice || twins::is_sure(r, folder, &look, twins, disk)
     });
-    match (free.next(), free.next()) {
-        (Some(one), None) => return one,
-        (None, _) => {}
+    match sure.as_slice() {
+        [(one, place)] if others.iter().all(|(other, _)| twins::knows(one, other)) => {
+            return match place {
+                Where::Twice => Which::There(one.id),
+                _ => Which::Moved(one.id),
+            };
+        }
+        // None, or some that the path alone can still tell.
+        [] => {}
         // Two that could be it: none is.
-        (Some(_), Some(_)) => return Which::New,
+        _ => return Which::New,
     }
     for r in projects.records().filter(own) {
         if r.mark.could_be(&look.mark, disk) {
@@ -559,6 +573,7 @@ impl Register {
     fn project_on(&self, asked: &Asked, disk: &dyn Disk) -> Answer {
         let folder = &asked.folder;
         let look = disk.look(folder).unwrap_or_default();
+        let twins = twins::of(folder, &look, disk);
         // Without the lock, what is known is still found.
         let held = Held::lock(&self.file, PATIENCE);
         let (mut projects, mut trouble) = self.read(held.as_ref().ok());
@@ -569,7 +584,7 @@ impl Register {
             };
         }
         let there = projects.clone();
-        let which = which(&projects, folder, look, asked.online, disk);
+        let which = which(&projects, folder, look, &twins, asked.online, disk);
         let known = match which {
             Which::There(id) | Which::Moved(id) => Some(id),
             Which::New => None,
@@ -593,7 +608,11 @@ impl Register {
             tracing::info!("the project {id} is now in {}", folder.display());
         }
         let git = asked.git.filter(|_| asked.online.is_none());
+        let last = projects.of(id).and_then(Record::last);
         arrives(&mut projects, id, which, asked, look, git, disk);
+        if let Some(record) = projects.of_mut(id).filter(|r| r.is_at(folder)) {
+            twins::note(record, last.as_deref(), folder, &look, &twins, disk);
+        }
         if let Some(from) = asked.from.filter(|from| *from != id) {
             // The files are the same: so are the versions saved of them.
             let former = projects.of(from).map(|from| from.former.clone());
@@ -680,13 +699,19 @@ impl Register {
             let there = old.folder().and_then(|there| disk.look(&there));
             !there.is_some_and(|there| old.mark.could_be(&there.mark, disk))
         };
+        // Its date alone says it may be this one, whatever its name.
+        let same_date = |old: &Record| {
+            let twin = old.twins.iter().any(|twin| twin.read() == folder);
+            record.mark.only_date().is_some() && record.mark.proves(&old.mark) && !twin
+        };
         let mut settled = true;
         let old = projects
             .records()
             .filter(|old| old.id != record.id && !old.followed && !old.online)
             .filter(|old| {
                 let last = old.last();
-                last.is_some_and(|l| l == folder || l.file_name() == folder.file_name())
+                let same_name = |l: PathBuf| l.file_name() == folder.file_name();
+                last.is_some_and(same_name) || same_date(old)
             })
             .filter(|old| keep::is_worth_it(self.data(), old.id) && gone(old))
             .filter(|old| {
@@ -850,7 +875,12 @@ fn arrives(
     if look.mark != Mark::default() {
         record.mark = look.mark;
     }
-    record.seen = now;
+    // Known by its date alone, one that left keeps the moment it was last seen
+    // there: this tells whether another folder arrived since.
+    let has_left = record.mark.only_date().is_some() && disk.look(folder).is_none();
+    if !has_left {
+        record.seen = now;
+    }
     if let Some(head) = git.and_then(|git| (git.head)(folder)) {
         record.commits.truncate(2);
         match record.commits.as_mut_slice() {

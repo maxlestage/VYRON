@@ -4,6 +4,8 @@
 use super::back::closed;
 use super::*;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use vyron_git::online::{ClashKind, Halfway, How, Incoming, Look, Side, Sides, Taken};
 
 /// Has the host write down each push that is neither a new branch nor the
@@ -98,17 +100,84 @@ pub fn state(bench: &Bench, copy: &Copy) -> State {
         };
         (path.strip_prefix(&folder).unwrap().to_path_buf(), there)
     };
-    let asks: [&[&str]; 5] = [
-        &["symbolic-ref", "HEAD"],
-        &["rev-parse", "HEAD", "refs/vyron/base"],
-        &["for-each-ref", "refs/heads", "refs/remotes"],
-        &["ls-files", "-s", "-t", "-z"],
-        &["config", "--get-regexp", "^(branch|remote)[.]"],
+    let [names, index, settings] = [
+        &["HEAD", "packed-refs", "refs"][..],
+        &["index"],
+        &["config"],
     ];
+    let asks: [(&[&str], &[&str]); 5] = [
+        (names, &["symbolic-ref", "HEAD"]),
+        (names, &["rev-parse", "HEAD", "refs/vyron/base"]),
+        (names, &["for-each-ref", "refs/heads", "refs/remotes"]),
+        (index, &["ls-files", "-s", "-t", "-z"]),
+        (settings, &["config", "--get-regexp", "^(branch|remote)[.]"]),
+    ];
+    let said = asks
+        .iter()
+        .map(|(from, args)| said(bench, copy, from, args));
     State {
         files: files_of(&folder).into_iter().map(there).collect(),
-        git: asks.iter().map(|args| by_hand(bench, copy, args)).collect(),
+        git: said.collect(),
     }
+}
+
+/// What Git says of a copy. `from`: the files of its folder that it reads for
+/// that. While they are the same, byte for byte, in this copy or in another,
+/// and what they name is there or not as before, so is the answer: it is only
+/// asked once, as starting a program takes a while on Windows and this is
+/// asked at each step that is cut.
+fn said(bench: &Bench, copy: &Copy, from: &[&str], args: &[&str]) -> String {
+    type Read = Vec<(PathBuf, Vec<u8>)>;
+    static KNOWN: Mutex<BTreeMap<(String, Read), String>> = Mutex::new(BTreeMap::new());
+    let git = copy.dir().join("vyron-git");
+    let mut read = Read::new();
+    for name in from {
+        let place = git.join(name);
+        let files = match place.is_dir() {
+            true => files_of(&place),
+            false => vec![place],
+        };
+        for file in files {
+            // One that is not there is as an empty one.
+            let bytes = std::fs::read(&file).unwrap_or_default();
+            read.push((file.strip_prefix(&git).unwrap().to_path_buf(), bytes));
+        }
+    }
+    read.extend(named(&git, &read));
+    read.sort();
+    let question = (args.join(" "), read);
+    if let Some(answer) = KNOWN.lock().unwrap().get(&question) {
+        return answer.clone();
+    }
+    let answer = by_hand(bench, copy, args);
+    let mut known = KNOWN.lock().unwrap();
+    known.insert(question, answer.clone());
+    answer
+}
+
+/// The commits that these files name, for a name that leads to nothing to be
+/// seen: whether each is there alone, and the packs, that can hold it.
+fn named(git: &Path, read: &[(PathBuf, Vec<u8>)]) -> Vec<(PathBuf, Vec<u8>)> {
+    let packs = files_of(&git.join("objects/pack")).into_iter();
+    let packs = packs.filter(|file| file.extension().is_some_and(|e| e == "pack"));
+    let mut found: Vec<PathBuf> = packs.collect();
+    // The index and the settings name no commit.
+    let names = read.iter().filter(|(file, _)| !file.starts_with("index"));
+    for (_, bytes) in names {
+        for id in bytes.split(|b| !b.is_ascii_hexdigit()) {
+            if let Ok(id) = std::str::from_utf8(id)
+                && matches!(id.len(), 40 | 64)
+            {
+                let (folder, file) = id.split_at(2);
+                found.push(git.join("objects").join(folder).join(file));
+            }
+        }
+    }
+    let one = |file: PathBuf| {
+        let there = Vec::from([u8::from(file.exists())]);
+        (file.strip_prefix(git).unwrap().to_path_buf(), there)
+    };
+    found.into_iter().map(one).collect()
 }
 
 pub fn read(copy: &Copy, path: &str) -> String {
@@ -737,28 +806,23 @@ pub fn cut_everywhere(
     from: Option<&str>,
     check: impl Fn(&Copy, &Taken),
 ) {
-    let again = |n: u32| {
-        // Whole copies of the first one: opening it each time is long.
-        let dir = bench.place.0.join(format!("cut-{n}"));
-        copy_folder(first, &dir);
-        let copy = Copy::resume(&dir).unwrap();
-        trust::distrust(&copy.folder());
-        copy
-    };
-    let mut copy = again(0);
+    let mut copy = again(bench, first, 0);
     let start = state(bench, &copy);
     let incoming = look_from(&mut copy, from);
-    let taken = copy.take(incoming, &sides(), &mut on).unwrap();
+    // Whole copies of this one: opening it each time is long, and the host
+    // would say the same.
+    let first = &closed(copy);
+    let mut copy = again(bench, first, 1000);
+    let taken = take_same(&mut copy, &incoming).unwrap();
     check(&copy, &taken);
     let end = state(bench, &copy);
     assert_ne!(start, end);
     drop(copy);
     let (mut before, mut after) = (0, 0);
     for n in 1.. {
-        let mut copy = again(n);
-        let incoming = look_from(&mut copy, from);
+        let mut copy = again(bench, first, n);
         copy.cut_after(n);
-        let answer = copy.take(incoming, &sides(), &mut on);
+        let answer = take_same(&mut copy, &incoming);
         if answer.is_ok() {
             assert_eq!(state(bench, &copy), end);
             break;
@@ -789,6 +853,22 @@ pub fn cut_everywhere(
         copy_gone(copy);
     }
     assert!(before >= 2 && after >= 8, "{before} then {after}");
+}
+
+/// Copies of a folder, opened, each for one try.
+pub fn again(bench: &Bench, first: &Path, n: u32) -> Copy {
+    let dir = bench.place.0.join(format!("cut-{n}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    copy_folder(first, &dir);
+    let copy = Copy::resume(&dir).unwrap();
+    trust::distrust(&copy.folder());
+    copy
+}
+
+/// Brings in what was looked for before the folder of this one was copied.
+pub fn take_same(copy: &mut Copy, incoming: &Incoming) -> Result<Taken, Fault> {
+    let incoming = incoming.copied_to(copy.dir());
+    copy.take(incoming, &sides(), &mut on)
 }
 
 pub fn copy_gone(copy: Copy) {
@@ -1580,30 +1660,41 @@ fn a_project_with_long_hashes_takes_in_too() {
     assert_eq!(told(&home.0, &bare, &["show", "main:b.txt"]), "mine");
 }
 
-#[test]
-fn a_large_project_does_not_take_long() {
-    let paths: Vec<String> = (0..20_000)
-        .map(|n| format!("d{}/f{n}.txt", n % 100))
-        .collect();
+/// Takes in `changed` files of a project of `all`, and gives how many Gits this
+/// started, how long it took, and how long the project took to open.
+fn taken_of(all: usize, changed: usize) -> (u32, Duration, Duration) {
+    let paths: Vec<String> = (0..all).map(|n| format!("d{}/f{n}.txt", n % 100)).collect();
     let mut files: Vec<(&str, &[u8])> = vec![(".gitattributes", b"* text=auto\n")];
     files.extend(paths.iter().map(|p| (p.as_str(), p.as_bytes())));
     let bench = Bench::new("large", &files);
+    let start = Instant::now();
     let mut copy = bench.open("main");
+    let opened = start.elapsed();
     write(&copy, "d0/f0.txt", b"mine\n");
-    let theirs: Vec<(&str, Option<&[u8]>)> = paths[100..600]
+    let theirs: Vec<(&str, Option<&[u8]>)> = paths[1..=changed]
         .iter()
         .map(|p| (p.as_str(), Some(&b"theirs\n"[..])))
         .collect();
     bench.host.change("Theirs", &theirs);
     let incoming = look(&mut copy);
-    let start = std::time::Instant::now();
+    let (before, start) = (copy.gits(), Instant::now());
     let taken = copy.take(incoming, &sides(), &mut on).unwrap();
-    let took = start.elapsed();
-    assert_eq!((taken.files.len(), taken.clashes.len()), (500, 0));
+    let (gits, took) = (copy.gits() - before, start.elapsed());
+    assert_eq!((taken.files.len(), taken.clashes.len()), (changed, 0));
     assert_eq!(names(&copy.changed().unwrap()), [Path::new("d0/f0.txt")]);
-    eprintln!("500 files of 20000 in {took:?}");
-    // The disk of the tests can be slow, and others use it.
-    assert!(took.as_secs() < 30, "{took:?}");
+    println!("{changed} files of {all}: {gits} Gits, {took:?}, opened in {opened:?}");
+    (gits, took, opened)
+}
+
+#[test]
+fn a_large_project_does_not_take_long() {
+    let (few, _, _) = taken_of(200, 5);
+    let (gits, took, opened) = taken_of(20_000, 500);
+    // None for each file, nor for each file that changes.
+    assert!(gits <= few + 5, "{gits} Gits, and {few} in a small project");
+    // The machine can be slow, and others use it: opening the project, that
+    // goes once over all its files, is as slow there.
+    assert!(took < opened * 10, "{took:?}, opened in {opened:?}");
 }
 
 #[test]
@@ -1665,18 +1756,15 @@ fn a_file_whose_lines_end_otherwise_takes_the_change() {
     let copy = bench.open("main");
     assert_eq!(copy.changed().unwrap(), []);
     host.change("Theirs", &[("a.txt", Some(b"one\ntheirs\n"))]);
-    let dir = copy.dir().to_path_buf();
-    drop(copy);
+    let mut copy = Copy::resume(&closed(copy)).unwrap();
+    let incoming = look(&mut copy);
+    let first = closed(copy);
     for cut in 0.. {
-        let to = bench.place.0.join(format!("cut-{cut}"));
-        copy_folder(&dir, &to);
-        let mut copy = Copy::resume(&to).unwrap();
-        let incoming = look(&mut copy);
+        let mut copy = again(&bench, &first, cut);
         copy.cut_after(cut);
-        let answer = copy.take(incoming, &sides(), &mut on);
+        let answer = take_same(&mut copy, &incoming);
         let half = copy.halfway().is_some();
-        drop(copy);
-        let copy = Copy::resume(&to).unwrap();
+        let copy = Copy::resume(&closed(copy)).unwrap();
         if half || answer.is_ok() {
             assert_eq!(read(&copy, "a.txt"), "one\r\ntheirs\r\n", "cut at {cut}");
         } else {

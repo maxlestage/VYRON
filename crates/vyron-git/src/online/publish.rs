@@ -10,6 +10,7 @@ use super::copy::{
     BASE, Changed, Copy, Entry, Mode, PENDING, Pending, ended, from_git, read_index, spelled,
     to_git,
 };
+use super::known::SIZES;
 use super::lfs::Held;
 use super::parts::{NOT_HERE, Theirs, ask_first, give};
 use super::take::Tree;
@@ -374,11 +375,19 @@ impl Copy {
         Ok(())
     }
 
+    /// The branch the copy is on, or an empty name.
+    pub(super) fn on(&self) -> String {
+        match self.ground.on() {
+            Some(name) => name["refs/heads/".len()..].to_owned(),
+            None => self
+                .line(&["symbolic-ref", "-q", "--short", "HEAD"])
+                .unwrap_or_default(),
+        }
+    }
+
     /// The commit the copy is at, on its own branch.
     pub(super) fn head(&self) -> Result<String, Fault> {
-        let on = self
-            .line(&["symbolic-ref", "-q", "--short", "HEAD"])
-            .unwrap_or_default();
+        let on = self.on();
         if on != self.meta.branch {
             return Err(Fault::Switched(on));
         }
@@ -449,7 +458,6 @@ impl Copy {
         changes: &[Changed],
     ) -> Result<(String, HashSet<Vec<u8>>), Fault> {
         let on_index = |args: &[&str], input: &[u8]| self.on_index(index, args, input);
-        self.index_of(index, parent)?;
         let (mut gone, mut there) = (Vec::new(), Vec::<Vec<u8>>::new());
         let mut modes = HashMap::new();
         for changed in changes {
@@ -487,10 +495,7 @@ impl Copy {
             gone.extend(self.unreadable(had)?);
         }
         // Those deleted first: a file can have taken the place of a folder.
-        if !gone.is_empty() {
-            let args = ["update-index", "--force-remove", "-z", "--stdin"];
-            on_index(&args, &ended(&gone))?;
-        }
+        self.ground.index_without(index, parent, &gone)?;
         if !there.is_empty() {
             let args = ["update-index", "--add", "--remove", "--replace"];
             on_index(&[&args[..], &["-z", "--stdin"]].concat(), &ended(&there))?;
@@ -615,18 +620,21 @@ impl Copy {
         &self,
         ids: impl Iterator<Item = &'a str>,
     ) -> Result<HashMap<String, u64>, Fault> {
-        let input: String = ids.map(|i| format!("{i}\n")).collect();
-        if input.is_empty() {
-            return Ok(HashMap::new());
+        let learned = self.ground.here();
+        let mut sizes = HashMap::new();
+        let mut input = String::new();
+        for id in ids {
+            match learned.size(id) {
+                Some(size) => drop(sizes.insert(id.to_owned(), size)),
+                None => input.extend([id, "\n"]),
+            }
         }
-        let mut c = self.git();
-        c.args(["cat-file", "--batch-check=%(objectname) %(objectsize)"]);
-        let out = run_with_input(c, input.as_bytes())?.stdout;
-        Ok(String::from_utf8_lossy(&out)
-            .lines()
-            .filter_map(|l| l.split_once(' '))
-            .filter_map(|(id, size)| Some((id.to_owned(), size.parse().ok()?)))
-            .collect())
+        if !input.is_empty() {
+            let mut c = self.git();
+            c.args(["cat-file", SIZES]);
+            sizes.extend(learned.sizes(&run_with_input(c, input.as_bytes())?.stdout));
+        }
+        Ok(sizes)
     }
 
     /// Sends what the person agreed to, once: again only when Git said that
@@ -922,7 +930,7 @@ impl Copy {
         // what comes before it.
         if !self.has_whole(there) {
             self.fetch(branch, SEEN, access, on)?;
-            let _ = self.ask(&["update-ref", "-d", SEEN]);
+            let _ = self.ground.forget(SEEN);
         }
         let names = |a: &str, b: &str| -> Result<Vec<Vec<u8>>, Fault> {
             let out = self.ask(&["diff-tree", "-r", "-z", "--name-only", "--no-renames", a, b])?;
@@ -958,7 +966,7 @@ impl Copy {
         // Were it not written, the host would be asked again next time, and
         // would say the same.
         let _ = self.save();
-        let _ = self.ask(&["update-ref", "-d", PENDING]);
+        let _ = self.ground.forget(PENDING);
     }
 
     fn finish_or_say(&mut self, online: bool) -> Sent {
@@ -1030,9 +1038,23 @@ impl Copy {
     pub(super) fn set_branch(&self, branch: &str) -> Result<(), Fault> {
         let here = format!("refs/heads/{branch}");
         let fetched = format!("+{here}:refs/remotes/origin/{branch}");
-        self.set(&format!("branch.{branch}.remote"), "origin")?;
-        self.set(&format!("branch.{branch}.merge"), &here)?;
-        self.set("remote.origin.fetch", &fetched)
+        let wanted = [
+            (format!("branch.{branch}.remote"), "origin"),
+            (format!("branch.{branch}.merge"), &here),
+            ("remote.origin.fetch".to_owned(), &fetched),
+        ];
+        // Most often, they do already. When it cannot be told, they are set.
+        let said = ["config", "-z", "--get-regexp", r"^(branch|remote)\."];
+        let said = self.ask(&said).unwrap_or_default();
+        let said = String::from_utf8_lossy(&said);
+        for (key, value) in &wanted {
+            let mut had = said.split('\0').filter_map(|entry| entry.split_once('\n'));
+            // The last one counts.
+            if had.rfind(|(name, _)| name == key) != Some((key, value)) {
+                self.set(key, value)?;
+            }
+        }
+        Ok(())
     }
 
     /// The host has the commit: the copy goes on from it, on its branch. The
@@ -1059,7 +1081,7 @@ impl Copy {
         let kept = self.make_way(&branch, &commit)?;
         if self.meta.branch != branch {
             let old = format!("refs/remotes/origin/{}", self.meta.branch);
-            let _ = self.ask(&["update-ref", "-d", &old]);
+            let _ = self.ground.forget(&old);
         }
         self.ask(&["update-ref", &here, &commit])?;
         self.ask(&["update-ref", &there, &commit])?;
@@ -1100,7 +1122,7 @@ impl Copy {
             self.meta.unticked.remove(&spelled(path));
         }
         self.save()?;
-        let _ = self.ask(&["update-ref", "-d", PENDING]);
+        let _ = self.ground.forget(PENDING);
         let first = self.default_branch();
         Ok(Published {
             propose: (online && branch != first)

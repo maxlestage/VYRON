@@ -2,7 +2,7 @@
 
 use super::back::closed;
 use super::parts::*;
-use super::take::{clashes, copy_folder, copy_gone, read, state, take};
+use super::take::{again, clashes, copy_gone, read, state, take};
 use super::*;
 use vyron_git::Repo;
 use vyron_git::online::parts::NOT_HERE;
@@ -266,13 +266,7 @@ fn a_download_cut_leaves_no_half_file() {
     let wanted = [folder("docs"), file("tools/1.txt"), file("tools/2.txt")];
     let mine = ("app/1.txt".to_owned(), None);
     let other = ("docs/3.txt".to_owned(), Some(Why::Unseen));
-    let again = |n: u32| {
-        let dir = bench.place.0.join(format!("cut-{n}"));
-        copy_folder(&first, &dir);
-        let copy = Copy::resume(&dir).unwrap();
-        trust::distrust(&copy.folder());
-        copy
-    };
+    let again = |n: u32| again(&bench, &first, n);
     let mut copy = again(0);
     bring(&mut copy, &wanted);
     let end = state(&bench, &copy);
@@ -402,9 +396,7 @@ fn the_marks_of_the_person_stay() {
     let first = closed(copy);
     let mut cuts = 0;
     for n in 1.. {
-        let dir = bench.place.0.join(format!("marks-{n}"));
-        copy_folder(&first, &dir);
-        let mut copy = Copy::resume(&dir).unwrap();
+        let mut copy = again(&bench, &first, n);
         copy.cut_after(n);
         let wanted = [folder("docs"), folder("lib")];
         let answer = copy.bring(&wanted, &Access::Own, &mut on);

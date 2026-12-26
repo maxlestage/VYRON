@@ -3,8 +3,8 @@
 
 use super::clash::{left, torn};
 use super::take::{
-    State, all_sorts, aside, copy_folder, copy_gone, look, look_from, read, sides, sorts_bench,
-    state, take, write,
+    State, again, all_sorts, aside, copy_folder, copy_gone, look, look_from, read, sides,
+    sorts_bench, state, take, take_same, write,
 };
 use super::*;
 use vyron_git::online::{ClashKind, Halfway, How, Look, Side, Undo};
@@ -30,16 +30,6 @@ fn shown(copy: &Copy, number: u32) -> Vec<(PathBuf, String)> {
     };
     let files = kept.files.into_iter();
     files.map(|f| (f.path, text(f.after))).collect()
-}
-
-/// Copies of a folder, opened, each for one try.
-fn again(bench: &Bench, first: &Path, n: u32) -> Copy {
-    let dir = bench.place.0.join(format!("cut-{n}"));
-    let _ = std::fs::remove_dir_all(&dir);
-    copy_folder(first, &dir);
-    let copy = Copy::resume(&dir).unwrap();
-    trust::distrust(&copy.folder());
-    copy
 }
 
 pub fn closed(copy: Copy) -> PathBuf {
@@ -372,15 +362,17 @@ pub fn taken_back(bench: &Bench, first: &Path, from: Option<&str>) {
     let start = state(bench, &copy);
     let undo = copy.undo();
     let incoming = look_from(&mut copy, from);
-    copy.take(incoming, &sides(), &mut on).unwrap();
+    // The host would say the same each time.
+    let first = &closed(copy);
+    let mut copy = again(bench, first, 1000);
+    take_same(&mut copy, &incoming).unwrap();
     let end = state(bench, &copy);
     copy_gone(copy);
     let mut cuts = 0;
     for n in 1.. {
         let mut copy = again(bench, first, n);
-        let incoming = look_from(&mut copy, from);
         copy.cut_after(n);
-        let answer = copy.take(incoming, &sides(), &mut on);
+        let answer = take_same(&mut copy, &incoming);
         copy.cut_after(0);
         if answer.is_ok() {
             break;

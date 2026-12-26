@@ -5,7 +5,12 @@
 //! On Unix it is the number of the folder with the date it was made. Neither
 //! is enough: the number of a folder deleted is given to the next one, and a
 //! copy can keep the date. On Windows the number cannot be read yet: the date
-//! serves alone, where it is precise.
+//! serves alone, where it is precise, with care for the folders made at the
+//! same moment (see [`super::twins`]).
+//!
+//! Windows gives a file made in the place of another the date of that one,
+//! for some seconds. It never does it for a folder: its protocol says so
+//! (MS-FSA, 2.1.5.1.1, only for a `DataFile`).
 
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -40,6 +45,13 @@ impl Mark {
             (None, None) => made % ROUND != 0,
             _ => false,
         }
+    }
+
+    /// Its date, when it is precise and there is nothing else to know the
+    /// folder by.
+    pub(super) fn only_date(&self) -> Option<u64> {
+        self.made
+            .filter(|made| self.file.is_none() && made % ROUND != 0)
     }
 
     /// Whether the folder with this mark can be the one `seen` at the same
@@ -78,6 +90,12 @@ pub(super) trait Disk {
     fn look(&self, folder: &Path) -> Option<Look>;
     /// The path as the disk writes it.
     fn real(&self, folder: &Path) -> Option<PathBuf>;
+    /// The folders in this one that were made at this very moment, in
+    /// nanoseconds since 1970.
+    fn made_in(&self, folder: &Path, made: u64) -> Vec<PathBuf>;
+    /// When something last arrived in this folder or left it, in milliseconds
+    /// since 1970.
+    fn written(&self, folder: &Path) -> Option<i64>;
     /// Whether the date a folder was made can become an earlier one: macOS
     /// does it when a copy or an unpacking gives the folder an older date.
     fn dates_go_back(&self) -> bool {
@@ -91,11 +109,7 @@ pub(super) struct RealDisk;
 impl Disk for RealDisk {
     fn look(&self, folder: &Path) -> Option<Look> {
         let meta = std::fs::metadata(folder).ok().filter(|m| m.is_dir())?;
-        let made = meta.created().ok();
-        let made = made.and_then(|at| at.duration_since(UNIX_EPOCH).ok());
-        // A disk that does not know says 1970.
-        let made = made.and_then(|at| u64::try_from(at.as_nanos()).ok());
-        let made = made.filter(|at| *at > 0);
+        let made = made_at(&meta);
         #[cfg(unix)]
         let (file, disk, changed) = {
             use std::os::unix::fs::MetadataExt;
@@ -117,6 +131,29 @@ impl Disk for RealDisk {
     fn real(&self, folder: &Path) -> Option<PathBuf> {
         std::fs::canonicalize(folder).ok()
     }
+
+    fn made_in(&self, folder: &Path, made: u64) -> Vec<PathBuf> {
+        let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        // Windows gives these with the list itself: no folder is opened.
+        let same = entries.filter(|entry| {
+            let meta = entry.metadata().ok().filter(std::fs::Metadata::is_dir);
+            meta.is_some_and(|meta| made_at(&meta) == Some(made))
+        });
+        same.map(|entry| entry.path()).collect()
+    }
+
+    fn written(&self, folder: &Path) -> Option<i64> {
+        let at = std::fs::metadata(folder).ok()?.modified().ok()?;
+        let at = at.duration_since(UNIX_EPOCH).ok()?;
+        i64::try_from(at.as_millis()).ok()
+    }
+}
+
+/// When it was made, in nanoseconds since 1970; none if the disk does not
+/// know, that says 1970.
+fn made_at(meta: &std::fs::Metadata) -> Option<u64> {
+    let made = meta.created().ok()?.duration_since(UNIX_EPOCH).ok()?;
+    u64::try_from(made.as_nanos()).ok().filter(|at| *at > 0)
 }
 
 /// What is now where a project was, whose mark is that of `folder`.

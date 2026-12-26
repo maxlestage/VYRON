@@ -34,9 +34,9 @@
 
 use super::access::{Until, armed, is_commit, long_until};
 use super::copy::{
-    BASE, Changed, Copy, Entry, Loose, Mode, Names, Room, Settling, Taking, delete_folder,
-    from_git, has_drive, is_binary, mode_of, not_written, odd_on_windows, read_index, read_tree,
-    rename, spelled, to_git,
+    BASE, Changed, Copy, Entry, LISTING, Loose, Mode, Names, Room, Settling, Taking, delete_folder,
+    from_git, has_drive, is_binary, is_skipped, mode_of, not_written, odd_on_windows, read_index,
+    read_marks, read_tree, rename, spelled, to_git,
 };
 use super::lfs::Held;
 use super::parts::NO_FILTER;
@@ -153,6 +153,18 @@ pub struct Incoming {
     pub more: usize,
     /// What differs there from what both sides started from.
     pub files: Vec<(PathBuf, Change)>,
+}
+
+impl Incoming {
+    /// For the tests: the same, for a copy of the folder it was looked for in.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn copied_to(&self, dir: &Path) -> Incoming {
+        Incoming {
+            dir: dir.to_path_buf(),
+            ..self.clone()
+        }
+    }
 }
 
 /// What [`Copy::look`] found.
@@ -421,12 +433,12 @@ impl Copy {
         let tip = if self.has_whole(&there) {
             // Not brought again: at this depth, Git would forget what comes
             // before it.
-            self.ask(&["update-ref", ONLINE, &there])?;
+            self.ground.point(ONLINE, &there)?;
             there
         } else {
             // Git tells the host what these names lead to, for it to be left
             // out: this one can lead to what is not whole.
-            self.ask(&["update-ref", "-d", ONLINE])?;
+            self.ground.forget(ONLINE)?;
             match self.fetch(&branch, ONLINE, access, on) {
                 // Deleted since the list.
                 Err(Fault::NoBranch(_)) => return Ok(Look::Gone),
@@ -937,8 +949,9 @@ impl Copy {
         let mut branches = vec![&meta.branch];
         branches.extend(meta.taking.iter().flat_map(|t| [&t.branch, &t.to_branch]));
         let mut parents = vec![head.clone()];
-        for (name, id) in self.locals()? {
-            if branches.contains(&&name) && !parents.contains(&id) {
+        branches.sort_unstable();
+        for name in branches {
+            if let Some(id) = self.local(name)?.filter(|id| !parents.contains(id)) {
                 parents.push(id);
             }
         }
@@ -987,7 +1000,7 @@ impl Copy {
         let changed = self.moves(head, mine)?;
         let mut edits = marked;
         let mut alone = false;
-        for (stage, path, entry) in read_index(&self.ask(&["ls-files", "-s", "-z"])?) {
+        for (_, stage, path, entry) in read_marks(&self.ask(&LISTING)?) {
             let known = tree.get(path) == Some(&entry)
                 || matches!(changed.get(path), Some((Some(was), _)) if *was == entry);
             if stage == 0 && known {
@@ -1023,10 +1036,11 @@ impl Copy {
 
     /// What some work put aside has besides the project and the folder.
     fn beside_project(&self, aside: &str) -> Result<Tree, Fault> {
-        let other = format!("{aside}^2^{{tree}}");
-        match self.line(&["rev-parse", "-q", "--verify", &other]) {
-            Ok(other) => self.tree(&other),
-            Err(_) => Ok(Tree::new()),
+        // Most often, there is none.
+        let parents = self.line(&["rev-parse", &format!("{aside}^@")]);
+        match parents.unwrap_or_default().lines().nth(1) {
+            Some(other) => self.tree(other),
+            None => Ok(Tree::new()),
         }
     }
 
@@ -1034,17 +1048,14 @@ impl Copy {
     /// [`MARKS`]. `absent` has the same mark for another reason.
     fn marks(&self, absent: &HashSet<Vec<u8>>) -> Result<[BTreeSet<Vec<u8>>; 2], Fault> {
         let mut marks = [BTreeSet::new(), BTreeSet::new()];
-        for entry in self.ask(&["ls-files", "-v", "-z"])?.split(|b| *b == 0) {
-            let [tag, b' ', path @ ..] = entry else {
-                continue;
-            };
+        for (tag, _, path, _) in read_marks(&self.ask(&LISTING)?) {
             if absent.contains(path) {
                 continue;
             }
             if tag.is_ascii_lowercase() {
                 marks[0].insert(path.to_vec());
             }
-            if tag.eq_ignore_ascii_case(&b's') {
+            if is_skipped(tag) {
                 marks[1].insert(path.to_vec());
             }
         }
@@ -1190,7 +1201,6 @@ impl Copy {
         c.args(["pack-objects", "-q", "--window=0"])
             .arg(for_git(&self.git_dir().join("objects/pack/pack")));
         run_with_input(c, &list)?;
-        let _ = self.ask(&["prune-packed", "-q"]);
         Ok(())
     }
 
@@ -1214,8 +1224,14 @@ impl Copy {
 
     /// The numbers of the work put aside, the oldest first.
     fn asides(&self) -> Result<Vec<u32>, Fault> {
-        let out = self.line(&["for-each-ref", "--format=%(refname:lstrip=3)", ASIDE])?;
-        let mut numbers: Vec<u32> = out.lines().filter_map(|n| n.parse().ok()).collect();
+        let names = match self.ground.names_in(ASIDE) {
+            Some(names) => names,
+            None => {
+                let args = ["for-each-ref", "--format=%(refname:lstrip=3)", ASIDE];
+                self.line(&args)?.lines().map(str::to_owned).collect()
+            }
+        };
+        let mut numbers: Vec<u32> = names.iter().filter_map(|n| n.parse().ok()).collect();
         numbers.sort_unstable();
         Ok(numbers)
     }
@@ -1245,7 +1261,7 @@ impl Copy {
     }
 
     fn forget_number(&self, number: u32) {
-        let _ = self.ask(&["update-ref", "-d", &aside_ref(number)]);
+        let _ = self.ground.forget(&aside_ref(number));
     }
 
     /// Works everything out: the three trees, and the files to write, ready
@@ -1927,6 +1943,8 @@ impl Copy {
             return Err(fault);
         }
         self.sweep_taking();
+        // What was made sure of on the way is there twice.
+        let _ = self.ask(&["prune-packed", "-q"]);
         let stays: HashSet<&Vec<u8>> = left.iter().collect();
         let done = steps.iter().filter(|s| !stays.contains(&s.path));
         Ok(Ended {
@@ -1944,23 +1962,29 @@ impl Copy {
         let _ = delete_folder(&git.join(ARRIVING));
         let _ = std::fs::remove_file(git.join(ARRIVING_INDEX));
         let _ = std::fs::remove_file(git.join(format!("{ARRIVING_INDEX}.lock")));
-        let _ = self.ask(&["update-ref", "-d", ONLINE]);
+        let _ = self.ground.forget(ONLINE);
         if self.meta.settling.is_none() {
-            let _ = self.ask(&["update-ref", "-d", LEFT]);
+            let _ = self.ground.forget(LEFT);
         }
         self.sweep_store();
     }
 
     /// The commit a branch of the copy is at, if it is there.
     fn local(&self, branch: &str) -> Result<Option<String>, Fault> {
+        let name = format!("refs/heads/{branch}");
+        if let Some(at) = self.ground.at(&name) {
+            return Ok(Some(at));
+        }
+        if self.ground.lacks_name(&name) {
+            return Ok(None);
+        }
         let locals = self.locals()?;
         Ok(locals.into_iter().find(|(n, _)| n == branch).map(|l| l.1))
     }
 
     /// Where the branch is, between before and after.
     fn standing(&self, taking: &Taking) -> Result<Standing, Fault> {
-        let on = self.line(&["symbolic-ref", "-q", "--short", "HEAD"]);
-        let on = on.unwrap_or_default();
+        let on = self.on();
         let at = self.local(&taking.branch)?;
         let was = at.as_ref() == Some(&taking.was);
         if taking.branch == taking.to_branch {
@@ -2008,8 +2032,8 @@ impl Copy {
     fn follow(&self, taking: &Taking) -> Result<(), Fault> {
         // A stop in the middle can have moved one and not the others.
         let there = format!("refs/remotes/origin/{}", taking.to_branch);
-        self.ask(&["update-ref", BASE, &taking.to_base])?;
-        self.ask(&["update-ref", &there, &taking.to_base])?;
+        self.ground.point(BASE, &taking.to_base)?;
+        self.ground.point(&there, &taking.to_base)?;
         let here = format!("refs/heads/{}", taking.to_branch);
         self.secure_names(&[BASE, &here])?;
         if taking.branch == taking.to_branch {
@@ -2030,7 +2054,7 @@ impl Copy {
         }
         self.step()?;
         let old = format!("refs/remotes/origin/{}", taking.branch);
-        let _ = self.ask(&["update-ref", "-d", &old]);
+        let _ = self.ground.forget(&old);
         self.set_branch(&taking.to_branch)?;
         self.step()
     }
@@ -2547,10 +2571,10 @@ impl Copy {
 
     /// What the index of the person has, its conflicts apart.
     pub(super) fn index(&self) -> Result<Tree, Fault> {
-        let out = self.ask(&["ls-files", "-s", "-z"])?;
-        Ok(read_index(&out)
-            .filter(|(stage, _, _)| *stage == 0)
-            .map(|(_, path, entry)| (path.to_vec(), entry))
+        let out = self.ask(&LISTING)?;
+        Ok(read_marks(&out)
+            .filter(|(_, stage, ..)| *stage == 0)
+            .map(|(_, _, path, entry)| (path.to_vec(), entry))
             .collect())
     }
 
@@ -2560,11 +2584,10 @@ impl Copy {
         if self.is_light() {
             return self.not_there();
         }
-        let out = self.ask(&["ls-files", "-t", "-z"])?;
-        let entries = out.split(|b| *b == 0);
+        let out = self.ask(&LISTING)?;
         let mut listed = Listed::new(self.names()?);
         let mut absent = HashSet::new();
-        for path in entries.filter_map(|e| e.strip_prefix(b"S ")) {
+        for (_, _, path, _) in read_marks(&out).filter(|(tag, ..)| is_skipped(*tag)) {
             // A name this system cannot even give is not there.
             if from_git(path).is_none() || self.stand(path, true, &mut listed)?.is_none() {
                 absent.insert(path.to_vec());
@@ -2603,13 +2626,20 @@ impl Copy {
 
     /// The tree `from`, or an empty one, with some of its paths changed.
     /// Those that go leave first. The caller looked that no file has the name
-    /// of a folder: Git would keep one of the two.
+    /// of a folder: Git would keep one of the two. An id is that of a tree, a
+    /// commit being told by a name.
     pub(super) fn tree_with(&self, from: Option<&str>, edits: &Edits) -> Result<String, Fault> {
-        let index = self.review_index();
-        if let Some(from) = from {
-            self.index_of(&index.0, from)?;
+        if let Some(from) = from.filter(|from| edits.is_empty() && is_commit(from)) {
+            return Ok(from.to_owned());
         }
+        let index = self.review_index();
         let mut lines = Vec::new();
+        match from {
+            // All at once: this index is made of names anyway.
+            Some(from) if self.is_light() => lines = self.ask(&["ls-tree", "-r", "-z", from])?,
+            Some(from) => self.index_of(&index.0, from)?,
+            None => {}
+        }
         let mut later = Vec::new();
         let nothing = "0".repeat(self.zeros()?);
         for (path, entry) in edits {
@@ -2707,10 +2737,9 @@ impl Copy {
     }
 
     pub(super) fn disk(&self) -> Result<Disk, Fault> {
-        let links = ["config", "--type=bool", "--default=true", "core.symlinks"];
         Ok(Disk {
             programs: self.tells_programs()?,
-            links: self.line(&links)? == "true",
+            links: self.ground.disk_does("core.symlinks", true)?,
         })
     }
 
@@ -2719,6 +2748,12 @@ impl Copy {
     #[doc(hidden)]
     pub fn cut_after(&mut self, n: u32) {
         self.cut.store(n, Ordering::Relaxed);
+    }
+
+    /// For the tests: how many Gits were started for this copy.
+    #[doc(hidden)]
+    pub fn gits(&self) -> u32 {
+        self.ground.learned.counted()
     }
 
     /// Something was just done that a stop would leave so.

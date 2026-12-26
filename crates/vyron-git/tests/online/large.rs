@@ -6,7 +6,8 @@ use super::back::{closed, put_back_cut, taken_back};
 use super::bring::{bring, file, folder};
 use super::parts::{blocked, light, refused};
 use super::take::{
-    aside, clashes, copy_folder, copy_gone, cut_everywhere, look, sides, state, take,
+    again, aside, clashes, copy_folder, copy_gone, cut_everywhere, look, sides, state, take,
+    take_same,
 };
 use super::take::{read, write};
 use super::*;
@@ -356,12 +357,10 @@ fn a_download_cut_at_any_step_leaves_one_or_the_other() {
     let first = closed(bench.open("main"));
     let (mut before, mut after) = (0, 0);
     for n in 1.. {
-        let dir = bench.place.0.join(format!("cut-{n}"));
-        copy_folder(&first, &dir);
-        let mut copy = Copy::resume(&dir).unwrap();
+        let mut copy = again(&bench, &first, n);
         copy.cut_after(n);
         let answer = copy.put_large(Path::new("film.bin"), &mut &one[..], &mut on);
-        drop(copy);
+        let dir = closed(copy);
         let mut copy = Copy::resume(&dir).unwrap();
         clean(&bench, &copy);
         tidy(&bench, &copy);
@@ -759,14 +758,14 @@ fn a_copy_leaves_with_its_large_files_only_when_they_are_online() {
 #[test]
 fn a_download_waits_for_what_is_half_done() {
     let (bench, first) = moved_bench("large-half");
+    let mut copy = Copy::resume(&first).unwrap();
+    let incoming = look(&mut copy);
+    let first = closed(copy);
     let mut n = 6;
     let mut copy = loop {
-        let dir = bench.place.0.join(format!("half-{n}"));
-        copy_folder(&first, &dir);
-        let mut copy = Copy::resume(&dir).unwrap();
-        let incoming = look(&mut copy);
+        let mut copy = again(&bench, &first, n);
         copy.cut_after(n);
-        let answer = copy.take(incoming, &sides(), &mut on);
+        let answer = take_same(&mut copy, &incoming);
         copy.cut_after(0);
         assert!(answer.is_err());
         if copy.halfway().is_some() {

@@ -24,9 +24,11 @@
 
 use super::access::{Until, armed, fault, long_until};
 use super::copy::{
-    BASE, Changed, Copy, Entry, Ground, Mode, Names, Room, can_name, ended, from_git, mode_of,
-    needs_room, odd_on_windows, read_index, read_tree, spelled, to_git, unspelled,
+    BASE, Changed, Copy, Entry, Ground, LISTING, Mode, Names, Room, can_name, ended, from_git,
+    is_skipped, mode_of, needs_room, odd_on_windows, read_marks, read_tree, spelled, to_git,
+    unspelled,
 };
+use super::known::SIZES;
 use super::lfs::Held;
 use super::take::{Tree, above, folded, is_absent, told};
 use super::{Access, Address, Fault, OnProgress, Progress, Step, Why};
@@ -312,6 +314,16 @@ impl Ground {
     /// Makes `index` the index of a commit or of a tree, whatever it was. In a
     /// light copy, no content is looked for.
     pub(super) fn index_of(&self, index: &Path, tree: &str) -> Result<(), Fault> {
+        self.index_without(index, tree, &[])
+    }
+
+    /// The same, but for the files `gone`.
+    pub(super) fn index_without(
+        &self,
+        index: &Path,
+        tree: &str,
+        gone: &[Vec<u8>],
+    ) -> Result<(), Fault> {
         let on_index = |args: &[&str], input: &[u8]| -> Result<(), Fault> {
             let mut c = self.git();
             c.env("GIT_INDEX_FILE", for_git(index)).args(args);
@@ -319,7 +331,12 @@ impl Ground {
             Ok(())
         };
         if !self.light {
-            return on_index(&["read-tree", tree], b"");
+            on_index(&["read-tree", tree], b"")?;
+            if gone.is_empty() {
+                return Ok(());
+            }
+            let args = ["update-index", "--force-remove", "-z", "--stdin"];
+            return on_index(&args, &ended(gone));
         }
         // Names are added to an index, and the old ones would stay in it.
         if let Err(e) = std::fs::remove_file(index)
@@ -327,7 +344,20 @@ impl Ground {
         {
             return Err(e.into());
         }
-        let list = self.ask(&["ls-tree", "-r", "-z", tree])?;
+        let mut list = self.ask(&["ls-tree", "-r", "-z", tree])?;
+        if !gone.is_empty() {
+            let gone: HashSet<&[u8]> = gone.iter().map(Vec::as_slice).collect();
+            let is_gone = |line: &&[u8]| {
+                let path = line.splitn(2, |b| *b == b'\t').nth(1);
+                path.is_some_and(|path| gone.contains(path.strip_suffix(&[0]).unwrap_or(path)))
+            };
+            let lines = list.split_inclusive(|b| *b == 0);
+            list = lines
+                .filter(|line| !is_gone(line))
+                .flatten()
+                .copied()
+                .collect();
+        }
         if list.is_empty() {
             return Ok(());
         }
@@ -704,9 +734,16 @@ impl Copy {
         if !self.is_light() {
             return Ok(HashSet::new());
         }
-        let ids: HashSet<&str> = ids.collect();
-        if ids.is_empty() || ids.len() > FEW {
+        let learned = self.ground.here();
+        let ids: HashSet<&str> = ids.filter(|id| learned.size(id).is_none()).collect();
+        if ids.len() > FEW {
             return self.ground.missing(ids.into_iter());
+        }
+        let is_known = |id: &&str| self.ground.still_lacks(id);
+        let (known, ids): (HashSet<&str>, HashSet<&str>) = ids.into_iter().partition(is_known);
+        let mut lacks: HashSet<String> = known.into_iter().map(str::to_owned).collect();
+        if ids.is_empty() {
+            return Ok(lacks);
         }
         // Asked in a repository that only has the contents of this one: it
         // knows no remote, and says what is missing without looking for it.
@@ -716,14 +753,16 @@ impl Copy {
             "GIT_OBJECT_DIRECTORY",
             for_git(&self.git_dir().join("objects")),
         )
-        .args(["cat-file", "--batch-check=%(objectname)"]);
+        // Their size too: it is what is asked next of those that are here.
+        .args(["cat-file", SIZES]);
         let input: String = ids.iter().map(|id| format!("{id}\n")).collect();
-        let out = run_with_input(c, input.as_bytes())?.stdout;
-        let out = String::from_utf8_lossy(&out);
-        // `<hash>`, or `<hash> missing`.
-        let here: HashSet<&str> = out.lines().collect();
-        let lacks = ids.into_iter().filter(|id| !here.contains(id));
-        Ok(lacks.map(str::to_owned).collect())
+        // `<hash> <size>`, or `<hash> missing`.
+        let here = learned.sizes(&run_with_input(c, input.as_bytes())?.stdout);
+        let new = ids.into_iter().filter(|id| !here.contains_key(*id));
+        let new: Vec<String> = new.map(str::to_owned).collect();
+        learned.miss(new.iter());
+        lacks.extend(new);
+        Ok(lacks)
     }
 
     /// Those of some files that something is at the place of, and whose
@@ -872,23 +911,16 @@ impl Copy {
     /// The files marked in the index of the person, or in `within`, and the
     /// others.
     pub(super) fn marks_of(&self, within: Option<&Path>) -> Result<Marks, Fault> {
-        let args = ["ls-files", "-s", "-t", "-z"];
         let out = match within {
-            Some(index) => self.on_index(index, &args, b"")?,
-            None => self.ask(&args)?,
+            Some(index) => self.on_index(index, &LISTING, b"")?,
+            None => self.ask(&LISTING)?,
         };
         let (mut marked, mut others) = (Vec::new(), Vec::new());
-        // `S 100644 <hash> 0\t<path>`
-        for line in out.split(|b| *b == 0) {
-            let [tag, b' ', rest @ ..] = line else {
-                continue;
-            };
-            for (_, path, entry) in read_index(rest) {
-                if *tag == b'S' {
-                    marked.push((path.to_vec(), entry));
-                } else {
-                    others.push(path.to_vec());
-                }
+        for (tag, _, path, entry) in read_marks(&out) {
+            if is_skipped(tag) {
+                marked.push((path.to_vec(), entry));
+            } else {
+                others.push(path.to_vec());
             }
         }
         Ok((marked, others))

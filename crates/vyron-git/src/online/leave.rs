@@ -34,8 +34,9 @@
 use super::Fault;
 use super::access::is_commit;
 use super::copy::{
-    ASKED, BASE, BUSY, Copy, Entry, GIT, Held, LOCK, META, Mode, PARTIAL, beside, delete_folder,
-    ends, free_from, from_git, hold, known, lock, mode_of, odd_on_windows, read_index, rename,
+    ASKED, BASE, BUSY, Copy, Entry, GIT, Held, LISTING, LOCK, META, Mode, PARTIAL, beside,
+    delete_folder, ends, free_from, from_git, hold, is_skipped, known, lock, mode_of,
+    odd_on_windows, read_marks, rename,
 };
 use super::lfs::Held as Large;
 use super::take::{Listed, folded, is_absent, told};
@@ -329,22 +330,14 @@ impl Copy {
     /// (`--assume-unchanged`, `--skip-worktree`). When there is no such mark,
     /// as usual, this is one question to Git.
     fn hidden(&self) -> Result<Vec<PathBuf>, Fault> {
-        // `H 100644 <hash> 0\t<path>`: the letter is a small one, or `S`.
-        let out = self.ask(&["ls-files", "-s", "-v", "-z"])?;
-        let entries = || {
-            out.split(|b| *b == 0).filter_map(|entry| match entry {
-                [tag, b' ', rest @ ..] => Some((*tag, rest)),
-                _ => None,
-            })
-        };
-        let is_marked = |tag: u8| tag.is_ascii_lowercase() || tag == b'S';
+        let out = self.ask(&LISTING)?;
+        let is_marked = |tag: u8| tag.is_ascii_lowercase() || is_skipped(tag);
         // Of a light copy, those that are there all the same are told with
         // what is changed.
         let away = self.skipped()?;
-        let marked: Vec<(u8, &[u8], Entry)> = entries()
-            .filter(|(tag, _)| is_marked(*tag))
-            .filter_map(|(tag, rest)| {
-                let (_, path, entry) = read_index(rest).next()?;
+        let marked: Vec<(u8, &[u8], Entry)> = read_marks(&out)
+            .filter(|(tag, ..)| is_marked(*tag))
+            .filter_map(|(tag, _, path, entry)| {
                 // The other repositories are told by what their folder holds.
                 let is_told = entry.mode == Mode::Submodule || away.contains(path);
                 (!is_told).then_some((tag, path, entry))
@@ -358,8 +351,8 @@ impl Copy {
         // not marked tells of both.
         let mut shown: HashSet<String> = HashSet::new();
         if names.one_case {
-            let others = entries().filter(|(tag, _)| !is_marked(*tag));
-            let paths = others.filter_map(|(_, rest)| Some(read_index(rest).next()?.1));
+            let others = read_marks(&out).filter(|(tag, ..)| !is_marked(*tag));
+            let paths = others.map(|(_, _, path, _)| path);
             shown.extend(paths.map(folded));
         }
         let has_no_name = |path: &[u8]| {
@@ -539,12 +532,11 @@ impl Copy {
     /// asked what is in them: their settings are not those of VYRON, and
     /// could have it run something.
     pub(super) fn filled_submodules(&self) -> Result<Vec<PathBuf>, Fault> {
-        let out = self.ask(&["ls-files", "-s", "-z"])?;
+        let out = self.ask(&LISTING)?;
         let root = self.folder();
-        Ok(out
-            .split(|b| *b == 0)
-            .filter(|e| e.starts_with(b"160000 "))
-            .filter_map(|e| from_git(e.splitn(2, |b| *b == b'\t').nth(1)?))
+        Ok(read_marks(&out)
+            .filter(|(.., entry)| entry.mode == Mode::Submodule)
+            .filter_map(|(_, _, path, _)| from_git(path))
             .filter(|path| match std::fs::read_dir(root.join(path)) {
                 Ok(mut entries) => entries.next().is_some(),
                 // A folder that cannot be read may hold something.

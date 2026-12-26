@@ -5,9 +5,9 @@ name: CI
 # the shell of the scripts and of the workflows; checks, lints and tests the VYRON
 # software (Rust) and the extensions that come with it (built again to
 # WebAssembly, the same bytes as those committed), and tests the software on
-# Windows too, the interface in a job of its own; then merges the branch into
-# master by itself: nothing to do from a phone but push. A branch whose name
-# starts with wip/ is tested and never merged.
+# Windows too, the interface and Git in a job each; then merges the branch
+# into master by itself: nothing to do from a phone but push. A branch whose
+# name starts with wip/ is tested and never merged.
 # macOS holds no merge: its machines are rare, and sometimes none comes. Each
 # commit says where it was checked, and where it was not ("VYRON / macOS",
 # "VYRON / Windows": the systems job). A release waits for everything. What
@@ -143,8 +143,8 @@ jobs:
     name: Tests on Windows
     if: github.event_name != 'schedule'
     runs-on: windows-latest
-    # Twice what it takes without a cache: a first run that is cut would
-    # keep nothing, and the next one would be cut too.
+    # Far more than it takes, even without a cache: a first run that is cut
+    # would keep nothing, and the next one would be cut too.
     timeout-minutes: 120
     env:
       # Nobody debugs there: less to build, to link and to keep.
@@ -165,10 +165,10 @@ jobs:
         shell: bash
         run: scripts/tests-of-system.sh windows
 
-  # The tests of the window, which `windows` leaves out: apart because it
-  # already takes 50 minutes, and beside it rather than after it. The merge
-  # waits for both, and for the same reasons. Which crate is here and not
-  # there is said once, in the script.
+  # The tests of the window, which `windows` leaves out: apart because they
+  # are long, and beside it rather than after it. The merge waits for both,
+  # and for the same reasons. Which crate is here and not there is said once,
+  # in the script.
   windows-interface:
     name: The interface on Windows
     if: github.event_name != 'schedule'
@@ -186,14 +186,40 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # The cache of `windows` (its key, then its name), only read. With it
-          # this job builds in 4 minutes, in 9 without, and ends 25 minutes
-          # before `windows`: a cache of its own would hasten no merge, and
-          # its gigabyte could push out one that does.
+          # this job builds in 4 minutes, in 9 without: a cache of its own
+          # would gain less than that, and its gigabyte could push out one
+          # that gains more.
           shared-key: tests-windows-windows
           save-if: false
       - name: The tests of the interface pass on Windows
         shell: bash
         run: scripts/tests-of-system.sh windows interface
+
+  # The tests of Git, in the same way: they stop it at each of its steps and
+  # start it more than a hundred thousand times, which is slow on Windows.
+  # With the others they made every merge wait for more than an hour.
+  windows-git:
+    name: Git on Windows
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    # Twice what these tests took there before half of them went without a Git.
+    timeout-minutes: 120
+    env:
+      # The same as in `windows`, or its cache would not be found.
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust (the version of rust-toolchain.toml)
+        shell: bash
+        run: rustup toolchain install && rustc --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          # That of `windows`, only read, as for the interface.
+          shared-key: tests-windows-windows
+          save-if: false
+      - name: The tests of Git pass on Windows
+        shell: bash
+        run: scripts/tests-of-system.sh windows git
 
   rust:
     name: Software
@@ -630,7 +656,7 @@ jobs:
   # a - (v0.3.0-beta.1) is a preview.
   release:
     name: Release on GitHub
-    needs: [test, deny, rust, old-git, windows, windows-interface, build, msi, msi-test]
+    needs: [test, deny, rust, old-git, windows, windows-interface, windows-git, build, msi, msi-test]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     # The key that signs the updates lives in this environment: its
@@ -685,7 +711,7 @@ jobs:
 
   merge:
     name: Merge into master
-    needs: [test, deny, rust, old-git, windows, windows-interface]
+    needs: [test, deny, rust, old-git, windows, windows-interface, windows-git]
     if: github.event_name == 'push' && github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/heads/wip/') && startsWith(github.ref, 'refs/heads/')
     runs-on: ubuntu-latest
     permissions:
@@ -759,7 +785,7 @@ jobs:
   systems:
     name: Where it was checked
     # `unchecked` only for the order: this job has the last word.
-    needs: [unchecked, windows, windows-interface, build, msi, msi-test, merge]
+    needs: [unchecked, windows, windows-interface, windows-git, build, msi, msi-test, merge]
     if: ${{ !cancelled() && github.event_name != 'pull_request' && github.event_name != 'schedule' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

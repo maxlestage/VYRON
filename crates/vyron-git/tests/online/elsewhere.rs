@@ -5,8 +5,8 @@ use super::back::{closed, put_back_cut, taken_back};
 use super::bring::{bring, file, folder};
 use super::parts::*;
 use super::take::{
-    all_sorts, aside, clashes, copy_folder, cut_everywhere, look, read, sides, sorts_bench, state,
-    take,
+    again, all_sorts, aside, clashes, cut_everywhere, look, read, sides, sorts_bench, state, take,
+    take_same,
 };
 use super::*;
 use vyron_git::online::{ClashKind, How, Taken};
@@ -227,11 +227,19 @@ fn cut_at_any_step_a_light_copy_ends_the_same() {
     cut_everywhere(&bench, &first, None, |copy, taken| {
         scene_is_joined(&bench, copy, taken);
     });
-    taken_back(&bench, &first, None);
+}
 
-    let dir = bench.place.0.join("put-back");
-    copy_folder(&first, &dir);
-    let mut copy = Copy::resume(&dir).unwrap();
+#[test]
+fn cut_at_any_step_a_light_copy_can_be_taken_back() {
+    let (bench, copy) = scene("others-back");
+    let first = closed(copy);
+    taken_back(&bench, &first, None);
+}
+
+#[test]
+fn a_putting_back_in_a_light_copy_cut_at_any_step_ends_the_same() {
+    let (bench, copy) = scene("others-put");
+    let mut copy = Copy::resume(&closed(copy)).unwrap();
     let before = state(&bench, &copy);
     take(&mut copy);
     let after = state(&bench, &copy);
@@ -292,15 +300,13 @@ fn undoing_gives_back_what_was_asked_for() {
     };
     let asked = parts(&copy);
     is_before(&copy, &asked, "before");
+    let incoming = look(&mut copy);
     let first = closed(copy);
     // Cut or not, the taking in and its undoing; and forth, then back again.
     for n in 0..80 {
-        let dir = bench.place.0.join(format!("asked-{n}"));
-        copy_folder(&first, &dir);
-        let mut copy = Copy::resume(&dir).unwrap();
-        let incoming = look(&mut copy);
+        let mut copy = again(&bench, &first, n);
         copy.cut_after(n);
-        let cut = copy.take(incoming, &sides(), &mut on).is_err();
+        let cut = take_same(&mut copy, &incoming).is_err();
         copy.cut_after(0);
         if cut && copy.halfway().is_none() {
             super::take::copy_gone(copy);
@@ -331,11 +337,11 @@ fn undoing_gives_back_what_was_asked_for() {
         }
     }
     // The undoing, cut at each step.
+    let mut copy = Copy::resume(&first).unwrap();
+    take(&mut copy);
+    let first = closed(copy);
     for n in 1..80 {
-        let dir = bench.place.0.join(format!("asked-back-{n}"));
-        copy_folder(&first, &dir);
-        let mut copy = Copy::resume(&dir).unwrap();
-        take(&mut copy);
+        let mut copy = again(&bench, &first, n);
         copy.cut_after(n);
         let cut = copy.put_back().is_err();
         copy.cut_after(0);

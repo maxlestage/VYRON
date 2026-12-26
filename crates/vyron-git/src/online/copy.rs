@@ -18,6 +18,7 @@
 
 use super::access::{Said, armed, clean, fault, is_commit, list, long, ready};
 use super::address::Address;
+use super::known::{DISK, Learned};
 use super::leave::{
     LEAVING, LEFT, VISIT, forget_lock, forget_visit, is_gone, is_marked_cut, restore,
 };
@@ -152,6 +153,29 @@ pub(super) fn read_index(out: &[u8]) -> impl Iterator<Item = (u8, &[u8], Entry)>
             Entry { mode, id },
         ))
     })
+}
+
+/// All that an index says, for [`read_marks`]: those who look at it in turn ask
+/// in this one form, for Git to be started once.
+pub(super) const LISTING: [&str; 4] = ["ls-files", "-s", "-v", "-z"];
+
+/// Reads [`LISTING`]: the letter of the file, then as [`read_index`]. It is a
+/// small one for `--assume-unchanged`.
+pub(super) fn read_marks(out: &[u8]) -> impl Iterator<Item = (u8, u8, &[u8], Entry)> {
+    out.split(|b| *b == 0).filter_map(|line| {
+        // `H 100644 <hash> 0\t<path>`
+        let [tag, b' ', rest @ ..] = line else {
+            return None;
+        };
+        let (stage, path, entry) = read_index(rest).next()?;
+        Some((*tag, stage, path, entry))
+    })
+}
+
+/// Whether Git was told by this letter to not look for the file on the disk
+/// (`--skip-worktree`).
+pub(super) fn is_skipped(tag: u8) -> bool {
+    tag.eq_ignore_ascii_case(&b's')
 }
 
 /// A file that is not as the host has it.
@@ -457,10 +481,13 @@ pub(super) struct Ground {
     given: Vec<(String, String)>,
     /// Some of the files were not downloaded: see [`parts`](super::parts).
     pub(super) light: bool,
+    /// What Git need not be asked again.
+    pub(super) learned: Learned,
 }
 
 impl Ground {
     pub(super) fn git(&self) -> Command {
+        self.learned.count();
         let mut c = crate::git(&self.dir);
         clean(&mut c);
         let mut hooks = OsString::from("core.hooksPath=");
@@ -495,9 +522,14 @@ impl Ground {
 
     /// What Git prints for `args`.
     pub(super) fn ask(&self, args: &[&str]) -> Result<Vec<u8>, Fault> {
-        let mut c = self.git();
-        c.args(args);
-        Ok(run(c)?.stdout)
+        if let Some(answer) = self.known(args) {
+            return Ok(answer);
+        }
+        self.learn(args, |args| {
+            let mut c = self.git();
+            c.args(args);
+            Ok(run(c)?.stdout)
+        })
     }
 
     /// One line of it, or an empty one.
@@ -699,14 +731,24 @@ impl Ground {
     /// What the disk does to names, as Git saw it when it made its folder.
     pub(super) fn names(&self) -> Result<Names, Fault> {
         Ok(Names {
-            one_case: self.line(&[
-                "config",
-                "--type=bool",
-                "--default=false",
-                "core.ignorecase",
-            ])? == "true",
+            one_case: self.disk_does("core.ignorecase", false)?,
             windows: cfg!(windows),
         })
+    }
+
+    /// What a setting says of the disk, all of them being asked at once.
+    pub(super) fn disk_does(&self, key: &str, otherwise: bool) -> Result<bool, Fault> {
+        // It ends with 1 when there is none.
+        let args = ["config", "-z", "--type=bool", "--get-regexp", DISK];
+        let out = match self.ask(&args) {
+            Err(Fault::Git(said)) if said.trim().is_empty() => Vec::new(),
+            other => other?,
+        };
+        let out = String::from_utf8_lossy(&out);
+        let mut said = out.split('\0').filter_map(|entry| entry.split_once('\n'));
+        // The last one counts.
+        let said = said.rfind(|(k, _)| *k == key);
+        Ok(said.map_or(otherwise, |(_, value)| value == "true"))
     }
 }
 
@@ -832,6 +874,7 @@ impl Copy {
             odd_names: false,
             given: Vec::new(),
             light: parts.is_some(),
+            learned: Learned::default(),
         };
         let sha256 = commit.len() == 64;
         let filters = prepare(&ground, &address, branch, sha256)?;
@@ -973,6 +1016,7 @@ impl Copy {
                 odd_names: meta.odd_names,
                 given: Vec::new(),
                 light: meta.parts.is_some(),
+                learned: Learned::default(),
             },
             address,
             meta,
@@ -1183,8 +1227,7 @@ impl Copy {
 
     /// Whether the disk tells which files are programs.
     pub(super) fn tells_programs(&self) -> Result<bool, Fault> {
-        let answer = self.line(&["config", "--type=bool", "--default=true", "core.fileMode"])?;
-        Ok(answer == "true")
+        self.ground.disk_does("core.filemode", true)
     }
 
     /// Those of the entries of `git status` whose file is, byte for byte, the
@@ -1200,8 +1243,15 @@ impl Copy {
             let [b"1", b".M", _, _, was, is, _, id, path] = parts[..] else {
                 continue;
             };
+            // One of another size is not the same: it is not read for nothing.
+            let is_other = || {
+                let size = self.ground.learned.size(&String::from_utf8_lossy(id));
+                let now = std::fs::symlink_metadata(self.folder().join(told(path)));
+                size.zip(now.ok())
+                    .is_some_and(|(size, now)| size != now.len())
+            };
             // Git reads one name in each line.
-            if was == is && was.starts_with(b"100") && !path.contains(&b'\n') {
+            if was == is && was.starts_with(b"100") && !path.contains(&b'\n') && !is_other() {
                 input.extend(self.ground.folder.as_bytes());
                 input.push(b'/');
                 input.extend(path);
@@ -1309,22 +1359,16 @@ impl Copy {
 
     /// What in the project is not an ordinary file, for the person to know.
     pub fn special(&self) -> Result<Special, Fault> {
-        let out = self.ground.ask(&["ls-files", "-s", "-t", "-z"])?;
+        let out = self.ground.ask(&LISTING)?;
         let mut special = Special::default();
         let mut files = Vec::new();
-        for entry in out.split(|b| *b == 0) {
-            // `H 100644 <hash> 0\t<path>`
-            let Some(tab) = entry.iter().position(|b| *b == b'\t') else {
-                continue;
-            };
-            let head = String::from_utf8_lossy(&entry[..tab]);
-            let path = &entry[tab + 1..];
-            if head.starts_with("S ") {
+        for (tag, _, path, entry) in read_marks(&out) {
+            if is_skipped(tag) {
                 // In a light copy, most of these are only away.
                 if !self.is_light() {
                     special.absent.extend(from_git(path));
                 }
-            } else if head[1..].trim_start().starts_with("160000") {
+            } else if entry.mode == Mode::Submodule {
                 special.submodules.extend(from_git(path));
             } else {
                 files.push(path.to_vec());
@@ -1455,17 +1499,28 @@ impl Copy {
     pub(super) fn asking(&self) -> Result<Passing, Fault> {
         let folder = Passing(self.ground.dir.join(format!("{ASKED}{}", next())));
         delete_folder(&folder.0)?;
-        let format = self.line(&["rev-parse", "--show-object-format"])?;
-        let mut c = self.git_asking(&folder);
-        c.args(["init", "-q", "--bare", "--template="])
-            .arg(format!("--object-format={format}"));
-        run(c)?;
+        // By hand: it is asked for often, and `git init` takes a while.
+        let sha256 = self.line(&["rev-parse", "--verify", BASE])?.len() == 64;
+        for part in ["objects", "refs"] {
+            std::fs::create_dir_all(folder.0.join(part))?;
+        }
+        std::fs::write(folder.0.join("HEAD"), "ref: refs/heads/main\n")?;
+        let mut settings = setting("core.bare", "true");
+        settings += &setting(
+            "core.repositoryformatversion",
+            if sha256 { "1" } else { "0" },
+        );
+        if sha256 {
+            settings += &setting("extensions.objectformat", "sha256");
+        }
+        std::fs::write(folder.0.join("config"), settings)?;
         Ok(folder)
     }
 
     /// Git in a repository made by [`Copy::asking`], that runs nothing
     /// either.
     pub(super) fn git_asking(&self, folder: &Passing) -> Command {
+        self.ground.learned.count();
         let mut c = crate::git(&self.ground.dir);
         clean(&mut c);
         let mut hooks = OsString::from("core.hooksPath=");
@@ -2191,6 +2246,18 @@ pub(super) fn writable(path: &Path) {
 pub(super) mod tests {
     use super::*;
     use crate::online::{Sent, Target};
+
+    /// Where Git would work for a copy that is in `dir`.
+    pub(in crate::online) fn ground_in(dir: &Path) -> Ground {
+        Ground {
+            dir: dir.to_owned(),
+            folder: "app".into(),
+            odd_names: false,
+            given: Vec::new(),
+            light: false,
+            learned: Learned::default(),
+        }
+    }
 
     #[test]
     fn a_folder_has_the_name_of_the_project_on_every_system() {

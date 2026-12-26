@@ -19,6 +19,7 @@ pub mod access;
 pub mod address;
 pub mod copy;
 pub mod history;
+mod known;
 pub mod leave;
 pub mod lfs;
 pub mod parts;

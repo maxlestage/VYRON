@@ -16,8 +16,16 @@ use vyron_understand::health_days::{Day, Days, before, today};
 use vyron_understand::last_check::LastCheck;
 use vyron_understand::test_radar::{History, Run};
 
+/// Some time goes by between two folders, as when a person makes them: on
+/// Windows, two made within the same tick of the clock have the same date,
+/// and nothing tells them apart once they change places.
+fn a_little_later() {
+    std::thread::sleep(std::time::Duration::from_millis(20));
+}
+
 /// The code of a small project, and one dependency.
 fn fill(dir: &Path) {
+    a_little_later();
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("src/cart.rs"), "// The price in cents.\n").unwrap();
     std::fs::write(dir.join("requirements.txt"), "flask==1.0.0\n").unwrap();
@@ -262,6 +270,7 @@ fn two_copies_never_mix() {
     let shop = a_project("shop");
     kept_by_path(&paths, &shop);
     let twin = shop.with_file_name("shop (copy)");
+    a_little_later();
     copy(&shop, &twin);
 
     // The copy first: what is kept is that of the other one.

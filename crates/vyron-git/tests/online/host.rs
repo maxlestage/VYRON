@@ -76,6 +76,18 @@ fn ran(mut c: Command, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim_end().to_owned()
 }
 
+/// Makes a repository of the host, with its settings: they are written once,
+/// and no other Git is started for them.
+const BARE: [&str; 7] = [
+    "clone",
+    "-q",
+    "--bare",
+    "-c",
+    "http.receivepack=true",
+    "-c",
+    "uploadpack.allowFilter=true",
+];
+
 /// The repository of the host, `app.git`, and the folder `work` where a
 /// colleague changes it.
 pub struct Host {
@@ -103,14 +115,8 @@ impl Host {
         told(
             &host.home.0,
             &host.home.0,
-            &["clone", "-q", "--bare", "work", "app.git"],
+            &[&BARE[..], &["work", "app.git"]].concat(),
         );
-        for (key, value) in [
-            ("http.receivepack", "true"),
-            ("uploadpack.allowFilter", "true"),
-        ] {
-            told(&host.home.0, &host.bare(), &["config", key, value]);
-        }
         host
     }
 
@@ -176,11 +182,8 @@ impl Host {
         told(
             &self.home.0,
             &self.home.0,
-            &["clone", "-q", "--bare", "app.git", path],
+            &[&BARE[..], &["app.git", path]].concat(),
         );
-        for key in ["http.receivepack", "uploadpack.allowFilter"] {
-            told(&self.home.0, &place, &["config", key, "true"]);
-        }
         place
     }
 

@@ -3,11 +3,13 @@
 #
 #   scripts/tests-of-system.sh windows
 #   scripts/tests-of-system.sh windows interface
+#   scripts/tests-of-system.sh windows git
 #   scripts/tests-of-system.sh macos
 #   scripts/tests-of-system.sh macos waiting      (or windows waiting)
 #
-# On Windows the crate of the interface has a job of its own: `windows` runs
-# the tests of all the others, `windows interface` those it left out.
+# On Windows the crate of the interface and that of Git have a job each:
+# `windows` runs the tests of all the others, `windows interface` and `windows
+# git` those it left out.
 #
 # The crates that still wait there (crates/vyron-core/tests/set_aside.toml)
 # are left out too. On Windows everything must at least build: a change that
@@ -19,16 +21,17 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-usage() { sed -n '2,7p' "$0" >&2; exit 2; }
+usage() { sed -n '2,8p' "$0" >&2; exit 2; }
 system=${1:-}
 only=${2:-}
 case "$system $only" in
-  "windows " | "macos " | "windows waiting" | "macos waiting" | "windows interface") ;;
+  "windows " | "macos " | "windows waiting" | "macos waiting" | "windows interface" | "windows git") ;;
   *) usage ;;
 esac
-# The only place that says it: what one job leaves out, the other runs.
+# The only place that says it: what one job leaves out, another runs, asked by
+# the word before the crate.
 apart=
-if [ "$system" = windows ]; then apart=vyron-ui; fi
+if [ "$system" = windows ]; then apart="interface=vyron-ui git=vyron-git"; fi
 list=crates/vyron-core/tests/set_aside.toml
 line=$(sed -n '/^\[waiting\]/,/^$/p' "$list" | grep -E "^$system = \[.*\]\$") || {
   # Said, rather than taken for "nothing waits".
@@ -90,20 +93,27 @@ if [ "$only" = waiting ]; then
   exit 0
 fi
 
-if [ "$only" = interface ]; then
-  case " $crates " in *" $apart "*)
-    # Red, rather than a job that passes and has run nothing.
-    echo "$apart waits on $system: it has no test to pass" >&2
+if [ -n "$only" ]; then
+  mine=
+  for one in $apart; do
+    if [ "${one%%=*}" = "$only" ]; then mine=${one#*=}; fi
+  done
+  # Red, rather than a job that passes and has run nothing.
+  if [ -z "$mine" ]; then echo "$only is the word of no crate" >&2; exit 1; fi
+  case " $crates " in *" $mine "*)
+    echo "$mine waits on $system: it has no test to pass" >&2
     exit 1 ;;
   esac
-  tests=(-p "$apart" --locked)
-  told="$apart alone"
+  tests=(-p "$mine" --locked)
+  told="$mine alone"
 else
   tests=(--workspace --locked)
   told="$count crates to come"
   if [ -n "$apart" ]; then
-    left+=(--exclude "$apart")
-    told="$told, $apart in its own job"
+    for one in $apart; do
+      left+=(--exclude "${one#*=}")
+      told="$told, ${one#*=} in its own job"
+    done
     cargo build --workspace --locked
   fi
   # The Bash of macOS (3.2) takes an empty list for a variable never set.

@@ -8,6 +8,7 @@
 
 use super::access::fault;
 use super::copy::{BASE, Copy, NO_SUCH_REF, no_branch};
+use super::take::is_absent;
 use super::{Access, Fault, OnProgress};
 use std::collections::HashSet;
 
@@ -42,10 +43,11 @@ impl Copy {
     /// whether something is missing somewhere, for ever once an old commit
     /// put aside has lost its past.
     pub(super) fn is_whole(&self, from: &[&str]) -> Result<bool, Fault> {
-        if self.line(&["rev-parse", "--is-shallow-repository"])? != "true" {
-            return Ok(true);
-        }
-        let cut = std::fs::read_to_string(self.git_dir().join("shallow"))?;
+        // Without this file, the repository is not shallow.
+        let cut = match std::fs::read_to_string(self.git_dir().join("shallow")) {
+            Err(e) if is_absent(&e) => return Ok(true),
+            other => other?,
+        };
         let cut: HashSet<&str> = cut.lines().collect();
         let mut args = vec!["rev-list"];
         args.extend(from);
@@ -65,7 +67,7 @@ impl Copy {
             return Err(Fault::Used("shallow.lock".into()));
         }
         let brought = self.all_before(access, on);
-        let _ = self.ask(&["update-ref", "-d", PAST]);
+        let _ = self.ground.forget(PAST);
         if brought
             .as_ref()
             .is_err_and(|e| !matches!(e, Fault::Used(_)))

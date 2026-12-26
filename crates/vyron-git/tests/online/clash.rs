@@ -2,7 +2,7 @@
 //! before, and each choice is the one that is published.
 
 use super::back::closed;
-use super::take::{aside, clashes, look, read, sides, state, take, write};
+use super::take::{again, aside, clashes, look, read, sides, state, take, write};
 use super::*;
 use vyron_git::online::{Clash, ClashKind, Look, Side};
 
@@ -214,9 +214,12 @@ fn each_kind_of_clash_and_each_choice() {
 
 #[test]
 fn cut_at_any_step_of_a_choice_nothing_is_lost() {
+    let (bench, copy) = torn("cut-choice");
+    let first = closed(copy);
+    let mut choices = 0..;
     for (path, _) in KINDS {
         for side in [Side::Mine, Side::Online] {
-            let (_bench, mut copy) = torn("cut-choice");
+            let mut copy = again(&bench, &first, choices.next().unwrap());
             let mut cuts = 0;
             for n in 1.. {
                 copy.cut_after(n);

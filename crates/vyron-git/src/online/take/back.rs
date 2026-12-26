@@ -477,7 +477,7 @@ impl Copy {
             if let Some(id) = at(other) {
                 change(&format!("delete refs/heads/{other} {id}\n"))?;
             }
-            let _ = self.ask(&["update-ref", "-d", &format!("refs/remotes/origin/{other}")]);
+            let _ = self.ground.forget(&format!("refs/remotes/origin/{other}"));
         }
         self.secure_names(&[&here, "HEAD"])
     }

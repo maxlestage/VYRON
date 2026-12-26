@@ -33,6 +33,10 @@ const TOLD: &str = "      - name: The crates that wait are tried\n";
 /// does not come, or the packages.
 const FOR_A_VERSION: [&str; 3] = ["build", "msi", "msi-test"];
 
+/// The crates that have a job of their own on Windows, and the word that asks
+/// for them there.
+const APART: [(&str, &str); 2] = [("interface", "vyron-ui"), ("git", "vyron-git")];
+
 /// With these in its condition, a job runs even after one it needs failed
 /// or was skipped.
 const ANYWAY: [&str; 3] = ["cancelled()", "always()", "failure()"];
@@ -200,11 +204,11 @@ fn nothing_reaches_master_before_windows() {
     let jobs = jobs(&workflow("ci.yml"));
     let before = waits_for(&jobs, "merge");
     assert_eq!(before, checks(&jobs, &FOR_A_VERSION));
-    for name in ["test", "deny", "rust", "windows", "windows-interface"] {
+    for name in ["test", "deny", "rust", "windows"] {
         assert!(before.contains(name), "{name}: {before:?}");
     }
 
-    // The tests are in two jobs, and each says this and nothing else: another
+    // The tests are in three jobs, and each says this and nothing else: another
     // shell or folder would make them pass without having run, and a first
     // run cut by a shorter limit would keep nothing for the next one.
     let tests = |job: &str, limit: u32, cache: &str, step: &str, asked: &str| {
@@ -244,6 +248,17 @@ fn nothing_reaches_master_before_windows() {
     tests("windows", 120, saves, passes, "windows");
     let passes = "The tests of the interface pass on Windows";
     tests("windows-interface", 90, reads, passes, "windows interface");
+    let passes = "The tests of Git pass on Windows";
+    tests("windows-git", 120, reads, passes, "windows git");
+    // What the first leaves out is in no silence: a job runs it, and is
+    // waited for.
+    for (word, _) in APART {
+        let run = format!("        run: scripts/tests-of-system.sh windows {word}\n");
+        let runs = jobs.iter().filter(|(_, job)| job.text.contains(&run));
+        let runs: Vec<&str> = runs.map(|(name, _)| name.as_str()).collect();
+        assert_eq!(runs, [format!("windows-{word}")]);
+        assert!(before.contains(runs[0]), "{word}: {before:?}");
+    }
     // Nor does the workflow choose a shell, a folder or a variable for them.
     let text = workflow("ci.yml");
     assert!(!text.contains("\ndefaults:"));
@@ -279,7 +294,13 @@ fn a_version_waits_for_every_check() {
     }
     let before = waits_for(&jobs, "release");
     assert_eq!(before, checks(&jobs, &[]));
-    for name in ["deny", "windows", "windows-interface", "build"] {
+    for name in [
+        "deny",
+        "windows",
+        "windows-interface",
+        "windows-git",
+        "build",
+    ] {
         assert!(before.contains(name), "{name}: {before:?}");
     }
     // A condition that is never true would leave them out, and say nothing.
@@ -730,6 +751,7 @@ fn the_names_in_the_script_are_jobs() {
         "Build macos",
         "Tests on Windows",
         "The interface on Windows",
+        "Git on Windows",
         "Build windows-x86_64",
         "Installer for Windows",
         "The .msi installs on Windows",
@@ -763,7 +785,7 @@ fn the_words_fit_in_a_status() {
 /// `tests-of-system.sh`, whose way to answer is the same everywhere.
 #[cfg(target_os = "linux")]
 mod scripts {
-    use super::{LIST, root};
+    use super::{APART, LIST, root};
     use serde_json::{Value, json};
     use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
@@ -839,13 +861,15 @@ mod scripts {
         .unwrap();
 
         const INTERFACE: &str = "The interface on Windows";
+        const GIT: &str = "Git on Windows";
         const MSI: &str = "Installer for Windows";
         const MSI_TEST: &str = "The .msi installs on Windows";
         let old: Value = serde_json::from_str(NO_MACHINE).unwrap();
         // It made no .msi: it would now.
         let old = with(&with(&old, MSI, "success", "l"), MSI_TEST, "success", "w");
         let alone = with(&old, "Tests on Windows", "success", "w");
-        let run = with(&alone, INTERFACE, "success", "w");
+        let two = with(&alone, INTERFACE, "success", "w");
+        let run = with(&two, GIT, "success", "w");
         let missing = "macOS no-machine pending";
         assert_eq!(
             said(&run, &none, false),
@@ -876,16 +900,18 @@ mod scripts {
         // All its jobs speak for Windows, the worst is said.
         let red = with(&run, "Build windows-x86_64", "failure", "w");
         assert_eq!(said(&red, &none, false)[1], "Windows failed failure");
-        for name in ["Tests on Windows", INTERFACE] {
+        for name in ["Tests on Windows", INTERFACE, GIT] {
             let red = with(&run, name, "failure", "w");
             assert_eq!(said(&red, &none, false)[1], "Windows failed failure");
             let red = with(&run, name, "cancelled", "");
             assert_eq!(said(&red, &none, false)[1], "Windows no-machine pending");
         }
-        // No machine for the first of them does not hide what the other found.
-        let red = with(&run, "Tests on Windows", "cancelled", "");
-        let red = with(&red, INTERFACE, "failure", "w");
-        assert_eq!(said(&red, &none, false)[1], "Windows failed failure");
+        // No machine for the first of them does not hide what another found.
+        for name in [INTERFACE, GIT] {
+            let red = with(&run, "Tests on Windows", "cancelled", "");
+            let red = with(&red, name, "failure", "w");
+            assert_eq!(said(&red, &none, false)[1], "Windows failed failure");
+        }
         // An installer that does not install, or that could not be made.
         let red = with(&run, MSI_TEST, "failure", "w");
         assert_eq!(said(&red, &none, false)[1], "Windows failed failure");
@@ -901,11 +927,13 @@ mod scripts {
         assert_eq!(said(&red, &none, false)[1], "Windows no-machine pending");
         let red = with(&red, "Tests on Windows", "failure", "w");
         assert_eq!(said(&red, &none, false)[1], "Windows failed failure");
-        // Without one of the two jobs of its tests, it was not checked.
-        assert_eq!(said(&old, &none, false)[1], "Windows not-reached pending");
-        assert_eq!(said(&alone, &none, false)[1], "Windows not-reached pending");
+        // Without one of the three jobs of its tests, it was not checked.
         let other = with(&old, INTERFACE, "success", "w");
-        assert_eq!(said(&other, &none, false)[1], "Windows not-reached pending");
+        let others = with(&other, GIT, "success", "w");
+        let third = with(&alone, GIT, "success", "w");
+        for run in [&old, &alone, &two, &other, &others, &third] {
+            assert_eq!(said(run, &none, false)[1], "Windows not-reached pending");
+        }
 
         // "Software" failed: GitHub names the jobs of `build` only by their
         // pattern. The answer comes in two pages.
@@ -983,30 +1011,34 @@ mod scripts {
         assert_eq!(calls.len(), 3, "{log}");
         assert_eq!(calls[0], "build --workspace --locked");
         let tests = calls[1].strip_suffix(" --no-run").unwrap();
-        // Nothing but the interface is left out, and the other job runs that.
+        // Nothing but these is left out, and the other jobs run them.
         let waiting = super::waiting();
         let left = |crates: &[String]| {
             let left: Vec<String> = crates.iter().map(|c| format!(" --exclude {c}")).collect();
             format!("test --workspace --locked{}", left.concat())
         };
         let mut out = waiting["windows"].clone();
-        out.push("vyron-ui".to_owned());
+        out.extend(APART.map(|(_, name)| name.to_owned()));
         assert_eq!(tests, left(&out));
         assert_eq!(calls[2], format!("{tests} --no-fail-fast"));
         assert_eq!(take(&dir, "env"), KEPT);
         let count = waiting["windows"].len();
-        let told =
-            format!("windows: 5 tests passed, {count} crates to come, vyron-ui in its own job\n");
+        let told = format!(
+            "windows: 5 tests passed, {count} crates to come, \
+             vyron-ui in its own job, vyron-git in its own job\n"
+        );
         assert_eq!(take(&dir, "summary"), told);
         // The tests see no more than a VYRON opened from the menu.
         assert_eq!(take(&dir, "home"), "\n");
-        let (code, log) = ran(ok, "windows interface");
-        let alone = "test -p vyron-ui --locked";
-        let both = format!("{alone} --no-run\n{alone} --no-fail-fast\n");
-        assert_eq!((code, log), (0, both));
-        let told = "windows: 5 tests passed, vyron-ui alone\n";
-        assert_eq!(take(&dir, "summary"), told);
-        assert_eq!(take(&dir, "home"), "\n");
+        for (word, name) in APART {
+            let (code, log) = ran(ok, &format!("windows {word}"));
+            let alone = format!("test -p {name} --locked");
+            let both = format!("{alone} --no-run\n{alone} --no-fail-fast\n");
+            assert_eq!((code, log), (0, both));
+            let told = format!("windows: 5 tests passed, {name} alone\n");
+            assert_eq!(take(&dir, "summary"), told);
+            assert_eq!(take(&dir, "home"), "\n");
+        }
 
         // The packages of macOS were just built from what waits. It has one
         // machine: only what waits is left out.
@@ -1014,12 +1046,14 @@ mod scripts {
         assert_eq!((code, log.lines().count()), (0, 2), "{log}");
         let tests = left(&waiting["macos"]);
         assert!(log.starts_with(&format!("{tests} --no-run\n")), "{log}");
-        assert_eq!(ran(ok, "macos interface"), (2, String::new()));
+        for (word, _) in APART {
+            assert_eq!(ran(ok, &format!("macos {word}")), (2, String::new()));
+        }
 
         // What a red test built is kept for the next push.
         let red = "test) case $* in *--no-run) exit 0;; esac; \
                    echo 'test result: FAILED. 5 passed; 1 failed'; exit 101;; ";
-        for system in ["windows", "windows interface", "macos"] {
+        for system in ["windows", "windows interface", "windows git", "macos"] {
             take(&dir, "env");
             let (code, log) = ran(red, system);
             assert_eq!(code, 101);
@@ -1029,12 +1063,12 @@ mod scripts {
         // What does not build is red too, and a half of it is not kept.
         let (code, log) = ran(&format!("build) exit 101;; {ok}"), "windows");
         assert_eq!((code, log.lines().count()), (101, 1), "{log}");
-        for (asked, calls) in [("windows", 2), ("windows interface", 1)] {
+        for (asked, calls) in [("windows", 2), ("windows interface", 1), ("windows git", 1)] {
             let (code, log) = ran("test) exit 101;; ", asked);
             assert_eq!((code, log.lines().count()), (101, calls), "{log}");
             assert_eq!(take(&dir, "env"), "");
         }
-        for asked in ["windows", "windows interface"] {
+        for asked in ["windows", "windows interface", "windows git"] {
             assert_eq!(ran("test) ;;", asked).0, 1, "no test ran");
         }
         assert_eq!(ran(ok, "linux"), (2, String::new()));
@@ -1123,9 +1157,11 @@ esac
         assert_eq!(ran("waiting"), (0, nothing, String::new()));
         // Another word is no way to pass without a test.
         assert_eq!(ran("wait"), (2, String::new(), String::new()));
-        // Nor is the job of the interface, if it had to wait again.
-        set(r#""vyron-ui""#);
-        assert_eq!(ran("interface"), (1, String::new(), String::new()));
+        // Nor is the job of a crate apart, if it had to wait again.
+        for (word, name) in APART {
+            set(&format!("\"{name}\""));
+            assert_eq!(ran(word), (1, String::new(), String::new()));
+        }
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
