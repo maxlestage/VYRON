@@ -236,7 +236,7 @@ impl Workbench {
         self.files.restoring = None;
         if let Some(path) = active {
             match self.docs.iter().position(|d| d.is_file(&path)) {
-                Some(i) => self.activate(i),
+                Some(i) => self.come_forward(i),
                 None => self.online_show_page(&path),
             }
         }

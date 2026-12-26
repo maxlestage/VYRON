@@ -1276,6 +1276,7 @@ impl Workbench {
             self.activate(i);
             return;
         }
+        self.files.left_behind.remove(&path);
         if self.files.opening.insert(path.clone()) {
             let limit = self.config.settings.files.large_file_mb * 1024 * 1024;
             let unless = self.online_not_pointer(&path);
@@ -1289,6 +1290,16 @@ impl Workbench {
 
     /// Shows a document.
     pub fn activate(&mut self, index: usize) {
+        if index < self.docs.len() {
+            let opening = self.files.opening.iter().cloned();
+            self.files.left_behind.extend(opening);
+            self.come_forward(index);
+        }
+    }
+
+    /// Shows a document that comes by itself, asked for before: the files
+    /// still being read come after it as they should.
+    pub(crate) fn come_forward(&mut self, index: usize) {
         if index < self.docs.len() {
             self.active = Some(index);
             self.online_hide_page();
@@ -1710,7 +1721,7 @@ impl Workbench {
         }
         if let Some(path) = self.tabs.reopen_show.take() {
             if let Some(i) = self.docs.iter().position(|d| d.is_file(&path)) {
-                self.activate(i);
+                self.come_forward(i);
             }
             self.remember_session();
         }
@@ -1970,8 +1981,11 @@ impl Workbench {
                         if again && let Some(i) = self.index_of(id) {
                             self.reload_document(i);
                         }
-                        if let Some(i) = self.index_of(id) {
-                            self.activate(i);
+                        let left = self.files.left_behind.contains(&path);
+                        if let Some(i) = self.index_of(id)
+                            && !(left && self.active.is_some())
+                        {
+                            self.come_forward(i);
                         }
                         self.keep_tab_limit();
                         self.unsaved_read(&path);
@@ -2003,6 +2017,7 @@ impl Workbench {
                         self.say(Level::Error, fill(t.file_error, &[&name, &e]))
                     }
                 }
+                self.files.left_behind.remove(&path);
                 // Its file could not be read: the text comes back without it.
                 if !self.docs.iter().any(|d| d.is_file(&path))
                     && let Some(kept) = self.guard.unsaved.remove(&path)

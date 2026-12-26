@@ -1685,3 +1685,40 @@ fn unsaved_work_comes_back_after_a_crash() {
     assert!(h.state().is_closing());
     assert!(!kept());
 }
+
+/// A file slow to come does not take the place of the one the person went to
+/// meanwhile: what they type goes where they look.
+#[test]
+fn a_file_that_comes_late_stays_behind() {
+    let dir = project();
+    let root = std::fs::canonicalize(&dir).unwrap();
+    let main = root.join("src/main.rs");
+    let slow = root.join("src/slow.rs");
+    let asked = root.join("src/asked.rs");
+    std::fs::write(&slow, "fn slow() {}\n").unwrap();
+    std::fs::write(&asked, "fn asked() {}\n").unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir)]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().open_path(main.clone());
+    settle(&mut h);
+    let shown = |h: &Harness<'static, Workbench>| h.state().active_document().map(|d| d.title());
+
+    // Asked for, then left for the one already open, before it came.
+    h.state_mut().open_path(slow.clone());
+    h.state_mut().open_path(main.clone());
+    settle(&mut h);
+    assert_eq!(h.state().documents().len(), 2);
+    assert_eq!(shown(&h).as_deref(), Some("main.rs"));
+    // Asked for in earnest, it is shown.
+    h.state_mut().open_path(slow.clone());
+    settle(&mut h);
+    assert_eq!(shown(&h).as_deref(), Some("slow.rs"));
+
+    // Left, then asked for again: the last word counts.
+    h.state_mut().open_path(asked.clone());
+    h.state_mut().open_path(main.clone());
+    h.state_mut().open_path(asked.clone());
+    settle(&mut h);
+    assert_eq!(shown(&h).as_deref(), Some("asked.rs"));
+}

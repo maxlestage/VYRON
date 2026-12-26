@@ -763,7 +763,7 @@ impl Workbench {
         }
         self.docs.push(doc);
         self.put_back(self.docs.len() - 1, &b);
-        self.activate(self.docs.len() - 1);
+        self.come_forward(self.docs.len() - 1);
     }
 
     /// At launch: when the last session stopped on a panic, its report is

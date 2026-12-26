@@ -17,6 +17,9 @@ pub struct Files {
     pub(crate) untitled: usize,
     /// The files being read.
     pub(crate) opening: HashSet<PathBuf>,
+    /// Those the person did not wait for: they went to another document, and
+    /// stay there as these come.
+    pub(crate) left_behind: HashSet<PathBuf>,
     /// Those written meanwhile: read again as they come.
     pub(crate) open_again: HashSet<PathBuf>,
     /// Those of them that are not read as documents, and whose beginning tells
@@ -51,6 +54,7 @@ impl Default for Files {
             ids: Default::default(),
             untitled: 0,
             opening: HashSet::new(),
+            left_behind: HashSet::new(),
             open_again: HashSet::new(),
             peeking: HashSet::new(),
             peeking_again: HashSet::new(),

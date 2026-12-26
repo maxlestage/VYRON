@@ -533,7 +533,9 @@ impl Workbench {
             return;
         };
         self.navigation.goto = None;
-        self.activate(i);
+        if !self.files.left_behind.contains(&path) {
+            self.come_forward(i);
+        }
         let d = &mut self.docs[i];
         let at = d.buffer.position_at(line, column);
         d.buffer.set_caret(at, false);
