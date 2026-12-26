@@ -1193,6 +1193,20 @@ pub fn run(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(Progress),
 ) -> Run {
+    run_within(None, root, command, without, may, cancel, progress).0
+}
+
+/// The same, for `limit` at most, counted from the start of the tests: and
+/// whether it is what stopped them.
+pub fn run_within(
+    limit: Option<Duration>,
+    root: &Path,
+    command: &str,
+    without: &[OsString],
+    may: &dyn Fn() -> bool,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(Progress),
+) -> (Run, bool) {
     let mut run = Run {
         at: jiff::Timestamp::now().as_second(),
         command: command.to_owned(),
@@ -1202,7 +1216,7 @@ pub fn run(
         Ok(id) => id,
         Err(e) => {
             run.tail = e.to_string();
-            return run;
+            return (run, false);
         }
     };
     // Named after the run: another one of the same folder has its own.
@@ -1221,7 +1235,7 @@ pub fn run(
         id,
         command: command.replace("{json}", &json.0.to_string_lossy()),
         folder: root.to_path_buf(),
-        limit: None,
+        limit,
         env,
         // Rythme writes the marks of the tests on one output and why they
         // failed on the other, and Go does the like: only one pipe for both
@@ -1265,7 +1279,7 @@ pub fn run(
         Ended::Stopped | Ended::TimedOut => run.stopped = true,
         Ended::NotStarted(why) => {
             run.tail.clone_from(why);
-            return run;
+            return (run, false);
         }
         Ended::Lost => {}
     }
@@ -1282,7 +1296,7 @@ pub fn run(
         }
     }
     run.results = results;
-    run
+    (run, *done.ended() == Ended::TimedOut)
 }
 
 /// The runs kept for a project, one per line of a file.

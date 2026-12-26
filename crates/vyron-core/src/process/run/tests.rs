@@ -202,6 +202,32 @@ fn a_run_nobody_follows_any_more_is_stopped() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+fn a_run_says_whether_something_still_holds_its_output() {
+    let dir = folder("held");
+    for (command, held) in [
+        ("echo a", false),
+        ("exit 3", false),
+        (
+            on(
+                "sleep 20 & echo a",
+                "start /b ping -n 20 127.0.0.1 & echo a",
+            ),
+            true,
+        ),
+    ] {
+        let done = run(order(command, &dir), &AtomicBool::new(false), &mut |_| {});
+        assert_eq!(done.left_behind(), held, "{command}");
+    }
+    let none = run(
+        order("echo a", &dir.join("missing")),
+        &AtomicBool::new(false),
+        &mut |_| {},
+    );
+    assert!(!none.left_behind());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// It holds the output of the command, or writes in it for ever: it is left
 /// alone, and the run is over.
 #[cfg(unix)]

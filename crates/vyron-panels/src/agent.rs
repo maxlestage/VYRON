@@ -233,6 +233,8 @@ pub fn fold(ui: &mut Ui, open: &mut bool, text: &str, color: egui::Color32, stri
 
 /// The steps of a task, and the command that waits.
 pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Palette) {
+    // Its last action, cut short, has no result: nothing turns any more.
+    let over = run.outcome.is_some();
     for (i, step) in run.steps.iter_mut().enumerate() {
         match step {
             Step::Said(text) => {
@@ -259,7 +261,12 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
                 let text = format!("{icon}  {text}");
                 let Some((ok, out)) = result else {
                     ui.horizontal(|ui| {
-                        vyron_panel::spinner::spinner(ui);
+                        if over {
+                            let mark = RichText::new(icons::STOP).size(12.0);
+                            ui.label(mark.color(colors.text_muted));
+                        } else {
+                            vyron_panel::spinner::spinner(ui);
+                        }
                         ui.add(
                             egui::Label::new(
                                 RichText::new(text).size(12.0).color(colors.text_muted),
@@ -984,6 +991,17 @@ mod tests {
         assert_eq!(text, "one\n");
         stage.assert_hides(&["Undo all"]);
         stage.assert_shows(&["Cannot be undone: no copy"]);
+    }
+
+    #[test]
+    fn an_action_cut_short_does_not_seem_to_go_on() {
+        let (mut run, _answered) = task(&std::env::temp_dir());
+        run.steps = vec![Step::Act(Act::Run("make".into()), None, false)];
+        let mut stage = on_stage(run);
+        stage.assert_hides(&[icons::STOP]);
+        stage.view().outcome = Some(Outcome::Stopped);
+        stage.draw();
+        stage.assert_shows(&[icons::STOP, "make"]);
     }
 
     #[test]

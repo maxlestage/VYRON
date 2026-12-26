@@ -3,20 +3,19 @@
 //! file is kept as it was before its first change, to be undone.
 
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap};
-use std::io::Read;
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
-use vyron_core::process::{self, kill_tree};
+use std::time::Duration;
+use vyron_core::process::{self, Ended, Order, Outputs, Step};
 use vyron_core::search::Query;
 use vyron_filesystem::copies::{self, Keeper};
 use vyron_filesystem::inside::{self, Outside};
 use vyron_filesystem::text::decode;
 use vyron_filesystem::{Away, By, Changes, Door, Encoding, Exclude, LineEnding};
 use vyron_git::online::Pointer;
+use vyron_platform_core::TaskId;
 use vyron_security::secrets::DOTS;
 use vyron_security::veil::Known;
 
@@ -1138,153 +1137,127 @@ impl Workspace {
         out.join("\n\n")
     }
 
-    /// Runs a command at the root, for `limit` at most: what it printed,
-    /// and how it ended. Nothing starts without the `permit`: whoever adds a
-    /// tool cannot forget it. The person is asked before, by the agent.
+    /// Runs a command at the root, for `limit` at most: what it printed and
+    /// how it ended, an error unless it succeeded. Nothing starts without the
+    /// `permit`: whoever adds a tool cannot forget it. The person is asked
+    /// before, by the agent.
     pub(crate) fn run(
         &self,
         command: &str,
         permit: &Permit,
         limit: Duration,
         cancel: &AtomicBool,
-    ) -> String {
+    ) -> Result<String, String> {
         if !permit.may_run() {
-            return NO_PERMIT.into();
+            return Err(NO_PERMIT.into());
         }
-        let mut cmd = match process::shell(command, &self.root) {
-            Ok(cmd) => cmd,
-            Err(e) => return format!("The command could not start: {e}"),
-        };
-        cmd.stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .env("CI", "1")
-            .env("NO_COLOR", "1")
-            .env("TERM", "dumb")
-            .env("PAGER", "cat")
-            .env("GIT_PAGER", "cat")
-            .env("GIT_TERMINAL_PROMPT", "0");
+        let id = TaskId::random().map_err(|e| format!("The command could not start: {e}"))?;
         // The keys of the environment are not for the commands of the
         // agent: what they print goes to the model.
-        for (name, _) in crate::private_variables() {
-            cmd.env_remove(name);
+        let mut env: Vec<_> = crate::private_variables()
+            .map(|(name, _)| (name, None))
+            .collect();
+        for (name, value) in [
+            ("CI", "1"),
+            ("NO_COLOR", "1"),
+            ("TERM", "dumb"),
+            ("PAGER", "cat"),
+            ("GIT_PAGER", "cat"),
+            ("GIT_TERMINAL_PROMPT", "0"),
+        ] {
+            env.push((name.into(), Some(value.into())));
         }
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
-        let (mut child, _tie) = match process::start(&mut cmd) {
-            Ok(started) => started,
-            Err(e) => return format!("The command could not start: {e}"),
+        let order = Order {
+            id,
+            command: command.to_owned(),
+            folder: self.root.clone(),
+            limit: Some(limit),
+            env,
+            outputs: Outputs::Apart,
+            may: &|| permit.may_run(),
         };
-        let output = Arc::new(Mutex::new(Vec::new()));
-        let mut readers = Vec::new();
-        let read = (|| {
-            if let Some(out) = child.stdout.take() {
-                readers.push(pipe("vyron-agent-stdout", out, output.clone())?);
+        let mut printed = Printed::default();
+        let done = process::run(order, cancel, &mut |step| {
+            if let Step::Line(line) = step {
+                printed.add(line);
             }
-            if let Some(err) = child.stderr.take() {
-                readers.push(pipe("vyron-agent-stderr", err, output.clone())?);
+        });
+        let head = match done.ended() {
+            Ended::Succeeded => "Exit code 0 (success).".to_owned(),
+            Ended::Failed(Some(code)) => format!("Exit code {code} (failure)."),
+            Ended::Failed(None) => "Ended by a signal.".to_owned(),
+            Ended::Stopped => "Stopped.".to_owned(),
+            Ended::TimedOut => format!(
+                "Stopped after {} s, the limit: a command must end by itself.",
+                limit.as_secs()
+            ),
+            Ended::NotStarted(_) if !permit.may_run() => return Err(NO_PERMIT.into()),
+            Ended::NotStarted(why) => return Err(format!("The command could not start: {why}")),
+            Ended::Lost => {
+                "The system lost it from sight: nobody knows how it ended. Do not take it for a success."
+                    .to_owned()
             }
-            std::io::Result::Ok(())
-        })();
-        if let Err(e) = read {
-            // A computer that cannot start a thread: the command is not
-            // left running unread.
-            kill_tree(&mut child);
-            return format!("The command could not be read: {e}");
-        }
-        let start = Instant::now();
-        let ended = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break Ok(status),
-                Ok(None) => {}
-                Err(e) => break Err(e.to_string()),
-            }
-            if cancel.load(Ordering::Relaxed) {
-                kill_tree(&mut child);
-                break Err("Stopped.".into());
-            }
-            if start.elapsed() > limit {
-                kill_tree(&mut child);
-                break Err(format!(
-                    "Stopped after {} s, the limit: a command must end by itself.",
-                    limit.as_secs()
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(30));
         };
-        // A program it left behind can hold its output open: the end of it
-        // may never come.
-        let held = !all_read(&readers, LAST_WORDS);
-        let bytes = output.lock().map(|b| b.clone()).unwrap_or_default();
         // The secrets a command prints are not for the model either.
-        let printed = self.hide(&plain(&String::from_utf8_lossy(&bytes)));
-        let printed = shorten(&printed, OUTPUT_CHARS);
-        let head = match ended {
-            Ok(status) => match status.code() {
-                Some(0) => "Exit code 0 (success).".to_owned(),
-                Some(code) => format!("Exit code {code} (failure)."),
-                None => "Ended by a signal.".to_owned(),
-            },
-            Err(e) => e,
-        };
+        let printed = printed.shown(OUTPUT_CHARS, |text| self.hide(&plain(text)));
         let mut said = if printed.trim().is_empty() {
             format!("{head}\nIt printed nothing.")
         } else {
             format!("{head}\n{printed}")
         };
-        if held {
+        if done.left_behind() {
             if !said.ends_with('\n') {
                 said.push('\n');
             }
             said.push_str(LEFT_BEHIND);
         }
-        said
-    }
-}
-
-/// Waits until the readers of a command that ended have read all it
-/// printed, for `most` at most: whether they have.
-fn all_read(readers: &[std::thread::JoinHandle<()>], most: Duration) -> bool {
-    let start = Instant::now();
-    while !readers.iter().all(|r| r.is_finished()) {
-        if start.elapsed() > most {
-            return false;
+        match done.ended() {
+            Ended::Succeeded => Ok(said),
+            _ => Err(said),
         }
-        std::thread::sleep(Duration::from_millis(5));
     }
-    true
 }
 
-/// Reads a pipe into the output, on a thread of its own; an error when the
-/// system cannot start one.
-fn pipe(
-    name: &str,
-    mut from: impl Read + Send + 'static,
-    into: Arc<Mutex<Vec<u8>>>,
-) -> std::io::Result<std::thread::JoinHandle<()>> {
-    std::thread::Builder::new()
-        .name(name.into())
-        .spawn(move || {
-            let mut buf = [0u8; 8192];
-            while let Ok(n) = from.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-                if let Ok(mut all) = into.lock() {
-                    // A command that prints without end is not kept whole.
-                    if all.len() < 4 * 1024 * 1024 {
-                        all.extend_from_slice(&buf[..n]);
-                    }
-                }
-            }
-        })
+/// What a command printed: one that prints without end is not kept whole,
+/// but its start, and its end, where it says why it failed.
+#[derive(Default)]
+struct Printed {
+    start: Vec<u8>,
+    end: VecDeque<u8>,
+    /// How many characters between the two were left out.
+    left: usize,
 }
 
-/// How long the output of a command is still read once it ended.
-const LAST_WORDS: Duration = Duration::from_secs(2);
+impl Printed {
+    const START: usize = 1024 * 1024;
+    const END: usize = 3 * 1024 * 1024;
+
+    /// A line, or a piece of a very long one.
+    fn add(&mut self, line: &[u8]) {
+        if self.end.is_empty() && self.start.len() + line.len() <= Self::START {
+            self.start.extend_from_slice(line);
+            return;
+        }
+        self.end.extend(line);
+        let much = self.end.len().saturating_sub(Self::END);
+        // Not the first byte of a character: one of those that follow it.
+        let whole = |b: &u8| b & 0xC0 != 0x80;
+        self.left += self.end.drain(..much).filter(whole).count();
+    }
+
+    /// What is told of it, in `most` characters, once `clean` went over it.
+    fn shown(mut self, most: usize, clean: impl Fn(&str) -> String) -> String {
+        let end = self.end.make_contiguous();
+        if self.left == 0 {
+            self.start.extend_from_slice(end);
+            return shorten(&clean(&String::from_utf8_lossy(&self.start)), most);
+        }
+        let start = clean(&String::from_utf8_lossy(&self.start));
+        let end = clean(&String::from_utf8_lossy(end));
+        let count = start.chars().count() + self.left + end.chars().count();
+        ends(&start, &end, count, most)
+    }
+}
 
 /// What the model is told of a command whose output is still held.
 const LEFT_BEHIND: &str =
@@ -1323,11 +1296,18 @@ pub fn shorten(text: &str, max: usize) -> String {
     if count <= max {
         return text.to_owned();
     }
+    ends(text, text, count, max)
+}
+
+/// The start of `first` and the end of `last`, in `max` characters, for a
+/// text of `count` that has both.
+fn ends(first: &str, last: &str, count: usize, max: usize) -> String {
     let head = max * 3 / 10;
-    let tail = max - head;
-    let start: String = text.chars().take(head).collect();
-    let end: String = text.chars().skip(count - tail).collect();
-    format!("{start}\n… ({} characters left out) …\n{end}", count - max)
+    let start: String = first.chars().take(head).collect();
+    let skipped = last.chars().count().saturating_sub(max - head);
+    let end: String = last.chars().skip(skipped).collect();
+    let left = count.saturating_sub(start.chars().count() + end.chars().count());
+    format!("{start}\n… ({left} characters left out) …\n{end}")
 }
 
 /// Where the lines of `old` are in `text`, the spaces at the ends of lines
@@ -1417,6 +1397,8 @@ fn size_of(bytes: u64) -> String {
 mod tests {
     use super::*;
     use crate::review::tests::revert;
+    use std::io::Read;
+    use std::time::Instant;
 
     /// Copies beside a project of the tests.
     fn keeper(root: &Path) -> Keeper {
@@ -1774,25 +1756,54 @@ mod tests {
     fn a_command_runs_and_is_stopped_at_its_limit() {
         let (dir, ws) = project();
         let cancel = AtomicBool::new(false);
-        let out = ws.run(
+        let Err(out) = ws.run(
             "echo hello && echo oops 1>&2 && exit 3",
             &Permit::new(true),
             Duration::from_secs(10),
             &cancel,
-        );
+        ) else {
+            panic!("it did not succeed");
+        };
         assert!(out.starts_with("Exit code 3 (failure)."), "{out}");
         assert!(out.contains("hello") && out.contains("oops"), "{out}");
         let start = Instant::now();
-        let out = ws.run(
+        let Err(out) = ws.run(
             LONG,
             &Permit::new(true),
             Duration::from_millis(300),
             &cancel,
-        );
+        ) else {
+            panic!("it did not succeed");
+        };
         assert!(out.starts_with("Stopped after"), "{out}");
         assert!(start.elapsed() < Duration::from_secs(10));
         assert_eq!(shorten("abcdefghij", 20), "abcdefghij");
         assert!(shorten(&"x".repeat(100), 10).contains("90 characters left out"));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Why a build failed is at its end.
+    #[cfg(unix)]
+    #[test]
+    fn the_end_of_a_very_long_output_is_read() {
+        let (dir, ws) = project();
+        let Err(out) = ws.run(
+            "echo FIRST; yes 'a line of the build, said again' | head -c 9000000; echo; echo LAST; exit 3",
+            &Permit::new(true),
+            Duration::from_secs(60),
+            &AtomicBool::new(false),
+        ) else {
+            panic!("it did not succeed");
+        };
+        assert!(out.starts_with("Exit code 3 (failure).\nFIRST\n"), "{out}");
+        assert!(out.ends_with("\nLAST\n"), "{out}");
+        assert!(out.chars().count() < OUTPUT_CHARS + 200);
+        // All that is not shown is counted: 9,000,000 and three short lines.
+        let left = 9_000_012 - OUTPUT_CHARS;
+        assert!(
+            out.contains(&format!("… ({left} characters left out) …")),
+            "{out}"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1802,7 +1813,9 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let permit = Permit::new(true);
         permit.withdraw();
-        let out = ws.run("echo ran > ran", &permit, Duration::from_secs(10), &cancel);
+        let Err(out) = ws.run("echo ran > ran", &permit, Duration::from_secs(10), &cancel) else {
+            panic!("it ran");
+        };
         assert_eq!(out, NO_PERMIT);
         assert!(ws.run_tests("echo ran > ran", &permit, &cancel).is_err());
         assert!(!dir.join("ran").exists());
@@ -1822,13 +1835,15 @@ mod tests {
         let (dir, ws) = project();
         let cancel = AtomicBool::new(false);
         let start = Instant::now();
-        let out = std::thread::scope(|s| {
+        let Err(out) = std::thread::scope(|s| {
             s.spawn(|| {
                 std::thread::sleep(Duration::from_millis(500));
                 cancel.store(true, Ordering::Relaxed);
             });
             ws.run(LONG, &Permit::new(true), Duration::from_secs(60), &cancel)
-        });
+        }) else {
+            panic!("it did not succeed");
+        };
         assert!(out.starts_with("Stopped."), "{out}");
         assert!(!out.contains("over"), "{out}");
         // Nothing it started was left behind to hold its output.
@@ -1847,12 +1862,14 @@ mod tests {
             "sleep 20 & echo started"
         };
         let start = Instant::now();
-        let out = ws.run(
+        let Ok(out) = ws.run(
             command,
             &Permit::new(true),
             Duration::from_secs(60),
             &AtomicBool::new(false),
-        );
+        ) else {
+            panic!("it did not succeed");
+        };
         assert!(
             start.elapsed() < Duration::from_secs(10),
             "{:?}",

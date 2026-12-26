@@ -4,8 +4,8 @@
 
 use std::collections::BTreeMap;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 use vyron_core::python;
 use vyron_core::rust::{self, Target};
 use vyron_core::script::quote;
@@ -261,32 +261,12 @@ pub fn run(
     cancel: &AtomicBool,
     limit: Duration,
 ) -> (Run, bool) {
-    let stop = AtomicBool::new(false);
-    let done = AtomicBool::new(false);
     let keys: Vec<_> = crate::private_variables().map(|(name, _)| name).collect();
-    std::thread::scope(|scope| {
-        let watch = scope.spawn(|| {
-            let start = Instant::now();
-            while !done.load(Ordering::Relaxed) {
-                if cancel.load(Ordering::Relaxed) {
-                    stop.store(true, Ordering::Relaxed);
-                    return false;
-                }
-                if start.elapsed() > limit {
-                    stop.store(true, Ordering::Relaxed);
-                    return true;
-                }
-                std::thread::sleep(Duration::from_millis(30));
-            }
-            false
-        });
-        let mut run = test_radar::run(root, command, &keys, may, &stop, &mut |_| {});
-        shell::read(&mut run);
-        done.store(true, Ordering::Relaxed);
-        // Tests that ended just as the limit came were not cut by it.
-        let timed_out = watch.join().unwrap_or(false) && run.stopped;
-        (run, timed_out)
-    })
+    let quiet = &mut |_| {};
+    let (mut run, late) =
+        test_radar::run_within(Some(limit), root, command, &keys, may, cancel, quiet);
+    shell::read(&mut run);
+    (run, late)
 }
 
 /// Whether a run proves that its tests pass. One that was cut says nothing of
@@ -496,6 +476,7 @@ fn radar(run: &Run, history: &[Run]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
     use vyron_understand::test_radar::TestResult;
 
     fn folder(name: &str) -> std::path::PathBuf {

@@ -15,6 +15,7 @@ vyron-ai.workspace = true
 vyron-core.workspace = true
 vyron-filesystem.workspace = true
 vyron-git.workspace = true
+vyron-platform-core.workspace = true
 vyron-understand.workspace = true
 vyron-security.workspace = true
 regex.workspace = true

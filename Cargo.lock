@@ -5632,6 +5632,7 @@ dependencies = [
  "vyron-core",
  "vyron-filesystem",
  "vyron-git",
+ "vyron-platform-core",
  "vyron-security",
  "vyron-understand",
 ]

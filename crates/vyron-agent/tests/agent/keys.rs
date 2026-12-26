@@ -189,6 +189,45 @@ fn the_words_of_a_project_stay_readable() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+/// Opened from the desktop, VYRON has a `PATH` without the folders of the
+/// person: the agent finds Cargo there all the same.
+#[test]
+fn the_agent_finds_the_programs_of_the_person_without_a_terminal() {
+    let home = std::env::temp_dir().join(format!("vyron-agent-home-{}", std::process::id()));
+    let path = match std::env::var("SystemRoot") {
+        Ok(root) => format!("{root}\\System32"),
+        Err(_) => "/usr/bin:/bin".into(),
+    };
+    let variables = [
+        ("HOME", home.to_str().unwrap()),
+        ("PATH", path.as_str()),
+        ("CARGO_HOME", ""),
+    ];
+    // Before it starts, for the one it is started from.
+    if std::env::var_os("VYRON_TEST_ALONE").is_none() {
+        let bin = home.join(".cargo/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        #[cfg(windows)]
+        std::fs::write(bin.join("nora-build.cmd"), "@echo built\r\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let program = bin.join("nora-build");
+            std::fs::write(&program, "#!/bin/sh\necho built\n").unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    let test = "the_agent_finds_the_programs_of_the_person_without_a_terminal";
+    if alone(test, &variables) {
+        let root = project("path");
+        let (results, _) = work(&root, &both("nora-build")[..1]);
+        assert_eq!(results, [(true, "Exit code 0 (success).\nbuilt\n".into())]);
+        let _ = std::fs::remove_dir_all(root);
+    } else {
+        let _ = std::fs::remove_dir_all(home);
+    }
+}
+
 /// The tests that wrote their result passed; then the runner failed.
 #[test]
 fn tests_that_end_in_error_have_not_passed() {

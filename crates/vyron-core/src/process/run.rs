@@ -101,6 +101,7 @@ pub struct Done {
     at: SystemTime,
     took: Duration,
     ended: Ended,
+    behind: bool,
 }
 
 impl Done {
@@ -122,6 +123,12 @@ impl Done {
     /// How it ended.
     pub fn ended(&self) -> &Ended {
         &self.ended
+    }
+
+    /// Whether something still held its output once it was over: a program it
+    /// left behind, and what that one writes is not read.
+    pub fn left_behind(&self) -> bool {
+        self.behind
     }
 }
 
@@ -145,15 +152,16 @@ pub enum Step<'a> {
 /// example, and is not waited for.
 pub fn run(order: Order, stop: &AtomicBool, say: &mut dyn FnMut(Step)) -> Done {
     let at = SystemTime::now();
-    let (ended, took) = match begin(&order, stop) {
+    let (ended, took, behind) = match begin(&order, stop) {
         Ok(program) => program.follow(order.limit, stop, say),
-        Err(ended) => (ended, Duration::ZERO),
+        Err(ended) => (ended, Duration::ZERO, false),
     };
     Done {
         id: order.id,
         at,
         took,
         ended,
+        behind,
     }
 }
 
@@ -209,13 +217,14 @@ struct Program {
 }
 
 impl Program {
-    /// Follows it to its end, and tells how long it ran.
+    /// Follows it to its end, and tells how long it ran and whether its
+    /// output is still held.
     fn follow(
         mut self,
         limit: Option<Duration>,
         stop: &AtomicBool,
         say: &mut dyn FnMut(Step),
-    ) -> (Ended, Duration) {
+    ) -> (Ended, Duration, bool) {
         say(Step::Started(self.child.id()));
         let mut next = Instant::now();
         let mut open = true;
@@ -245,7 +254,7 @@ impl Program {
             }
         }
         self.lines.leave(say);
-        (ended, took)
+        (ended, took, open)
     }
 
     /// Whether it is over, and how: stopped when it has to be.

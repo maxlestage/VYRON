@@ -723,17 +723,14 @@ fn act(
             // The answer took its time: the folder may have changed.
             always.may_start(send)?;
             let told = tell_named(ws, &command, send);
-            let out = ws.run(&command, &always.permit, COMMAND_LIMIT, cancel);
+            let ran = ws.run(&command, &always.permit, COMMAND_LIMIT, cancel);
             send(Update::Changed(by_command(ws)));
-            tell_shown(ws, &command, &out, &told, send);
+            let (Ok(out) | Err(out)) = &ran;
+            tell_shown(ws, &command, out, &told, send);
             ws.copies().after_command();
             // The command may have changed any file.
             ws.forget_symbols();
-            if out.starts_with("Exit code 0") {
-                Ok(out)
-            } else {
-                Err(out)
-            }
+            ran
         }
         "run_tests" => {
             let (command, untested) = match call.text("command").map(str::trim) {
