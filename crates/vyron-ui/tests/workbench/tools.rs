@@ -1325,6 +1325,57 @@ fn http_project(name: &str, port: u16, text: &str) -> (Harness<'static, Workbenc
     (h, dir)
 }
 
+/// The window at its usual size, both sidebars open: the buttons of a response
+/// leave its tabs in sight, and a long address leaves its status there.
+#[test]
+fn the_buttons_of_a_response_cover_nothing() {
+    let (port, seen) = http_server(1, |_, _| r#"{"ok":true}"#.to_owned());
+    let long = "shelf=".to_owned() + &"abcdefgh".repeat(30);
+    let text = format!("GET http://127.0.0.1:{port}/me?{long}\n");
+    let (mut h, dir) = http_project("http-row", port, &text);
+    let start = std::time::Instant::now();
+    while h.state().running.http.history.is_empty() || h.state().running.http.sending() {
+        assert!(start.elapsed().as_secs() < 10, "no answer");
+        h.run();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    seen.join().unwrap();
+    for locale in [Locale::Fr, Locale::En, Locale::Es] {
+        h.state_mut().change_settings(|s| {
+            s.appearance.locale = Some(locale);
+            s.layout.left_sidebar = true;
+            s.layout.right_sidebar = true;
+        });
+        settle(&mut h);
+        let t = locale.strings();
+        let copy = format!("  {}", t.hc_copy_body);
+        let mut row = vec![("200", h.get_by_value("200 OK").rect())];
+        for label in [
+            t.hc_body,
+            t.hc_request,
+            t.hc_open,
+            &copy,
+            t.hc_copy_curl,
+            t.hc_resend,
+        ] {
+            let of_row = |n: &egui_kittest::Node<'_>| n.rect().top() > row[0].1.top() - 1.0;
+            let found = h.get_all_by_label_contains(label);
+            let found = found.filter(of_row).map(|n| n.rect()).next();
+            row.push((label, found.expect(label)));
+        }
+        // The panel ends where the right sidebar begins.
+        let end = h.get_by_label(t.outline).rect().left();
+        for (i, (a, first)) in row.iter().enumerate() {
+            assert!(first.right() <= end, "{locale:?}: {a} is out of sight");
+            for (b, second) in &row[i + 1..] {
+                let apart = !first.shrink(1.0).intersects(second.shrink(1.0));
+                assert!(apart, "{locale:?}: {a} and {b}");
+            }
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// What was shown is what goes: neither the request that took its place in the
 /// file, nor another address of the environment.
 #[test]

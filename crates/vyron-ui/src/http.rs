@@ -455,10 +455,13 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     };
     ui.horizontal(|ui| {
         chip(ui, &exchange.ready.method, colors.accent, colors);
-        ui.add(
-            egui::Label::new(RichText::new(&exchange.ready.url).font(FontId::monospace(12.5)))
-                .truncate(),
-        );
+        // A long address leaves its place to what comes after it.
+        let most = (ui.available_width() - 220.0).max(80.0);
+        ui.scope(|ui| {
+            ui.set_max_width(most);
+            let url = RichText::new(&exchange.ready.url).font(FontId::monospace(12.5));
+            ui.add(egui::Label::new(url).truncate());
+        });
         match &exchange.result {
             None => {
                 crate::spinner::spinner(ui);
@@ -489,7 +492,8 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     }
     // Without a response, only the request can be read.
     let shown = if failed { Tab::Request } else { state.tab };
-    ui.horizontal(|ui| {
+    // On a second row where there is no room: the panel is often narrow.
+    ui.horizontal_wrapped(|ui| {
         let headers = match &exchange.result {
             Some(Ok(r)) => r.headers.len(),
             _ => 0,
@@ -506,69 +510,68 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 state.tab = tab;
             }
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if state.history.len() > 1 {
-                let label = |i: usize, e: &Exchange| {
-                    let status = match &e.result {
-                        Some(Ok(r)) => r.status.to_string(),
-                        Some(Err(_)) => "×".into(),
-                        None => "…".into(),
-                    };
-                    format!("{} · {} {}", i + 1, e.ready.method, status)
+        ui.add_space(8.0);
+        if let Some(Ok(r)) = &exchange.result
+            && !r.body.is_empty()
+        {
+            if ui
+                .small_button(format!("{}  {}", crate::icons::COPY, t.hc_copy_body))
+                .clicked()
+            {
+                ui.ctx()
+                    .copy_text(String::from_utf8_lossy(&r.body).into_owned());
+            }
+            if ui.small_button(t.hc_open).clicked() {
+                open_body = true;
+            }
+        }
+        if ui
+            .small_button(format!("{}  {}", crate::icons::COPY, t.hc_copy_curl))
+            .clicked()
+        {
+            ui.ctx().copy_text(http::curl(&exchange.ready));
+        }
+        if ui
+            .small_button(format!("{}  {}", crate::icons::REFRESH, t.hc_resend))
+            .clicked()
+        {
+            resend = true;
+        }
+        if !state.envs.is_empty() {
+            let current = state.env.clone().unwrap_or_else(|| t.hc_no_env.to_owned());
+            ComboBox::from_id_salt("vyron-http-env")
+                .width(90.0)
+                .selected_text(current)
+                .show_ui(ui, |ui| {
+                    for env in state.envs.clone() {
+                        ui.selectable_value(&mut state.env, Some(env.clone()), env);
+                    }
+                })
+                .response
+                .on_hover_text(t.hc_env);
+        }
+        if state.history.len() > 1 {
+            let label = |i: usize, e: &Exchange| {
+                let status = match &e.result {
+                    Some(Ok(r)) => r.status.to_string(),
+                    Some(Err(_)) => "×".into(),
+                    None => "…".into(),
                 };
-                let current = label(state.shown, &exchange);
-                ComboBox::from_id_salt("vyron-http-history")
-                    .width(110.0)
-                    .selected_text(current)
-                    .show_ui(ui, |ui| {
-                        for (i, e) in state.history.iter().enumerate().rev() {
-                            let text = format!("{}  {}", label(i, e), e.ready.url);
-                            ui.selectable_value(&mut state.shown, i, text);
-                        }
-                    })
-                    .response
-                    .on_hover_text(t.hc_history);
-            }
-            if !state.envs.is_empty() {
-                let current = state.env.clone().unwrap_or_else(|| t.hc_no_env.to_owned());
-                ComboBox::from_id_salt("vyron-http-env")
-                    .width(90.0)
-                    .selected_text(current)
-                    .show_ui(ui, |ui| {
-                        for env in state.envs.clone() {
-                            ui.selectable_value(&mut state.env, Some(env.clone()), env);
-                        }
-                    })
-                    .response
-                    .on_hover_text(t.hc_env);
-            }
-            if ui
-                .small_button(format!("{}  {}", crate::icons::REFRESH, t.hc_resend))
-                .clicked()
-            {
-                resend = true;
-            }
-            if ui
-                .small_button(format!("{}  {}", crate::icons::COPY, t.hc_copy_curl))
-                .clicked()
-            {
-                ui.ctx().copy_text(http::curl(&exchange.ready));
-            }
-            if let Some(Ok(r)) = &exchange.result
-                && !r.body.is_empty()
-            {
-                if ui.small_button(t.hc_open).clicked() {
-                    open_body = true;
-                }
-                if ui
-                    .small_button(format!("{}  {}", crate::icons::COPY, t.hc_copy_body))
-                    .clicked()
-                {
-                    ui.ctx()
-                        .copy_text(String::from_utf8_lossy(&r.body).into_owned());
-                }
-            }
-        });
+                format!("{} · {} {}", i + 1, e.ready.method, status)
+            };
+            let current = label(state.shown, &exchange);
+            ComboBox::from_id_salt("vyron-http-history")
+                .width(110.0)
+                .selected_text(current)
+                .show_ui(ui, |ui| {
+                    for (i, e) in state.history.iter().enumerate().rev() {
+                        let text = format!("{}  {}", label(i, e), e.ready.url);
+                        ui.selectable_value(&mut state.shown, i, text);
+                    }
+                })
+                .response
+                .on_hover_text(t.hc_history);
+        }
     });
     ui.add_space(2.0);
     Frame::new()
