@@ -629,7 +629,7 @@ fn a_name_changed_everywhere_is_told_with_what_was_left() {
     let text = said(h.state());
     let left = Path::new("src").join("d.rs");
     assert!(text.contains(&format!("{}: ", left.display())), "{text}");
-    assert!(text.contains(&EN.plain("Permission denied")), "{text}");
+    assert!(text.contains(&EN.plain("the file is read-only")), "{text}");
     assert!(text.contains(&fill(EN.lsp_renamed, &[&4, &3])), "{text}");
     let history = dir.with_file_name("data");
     let history = Paths::under(&history, &history).history;

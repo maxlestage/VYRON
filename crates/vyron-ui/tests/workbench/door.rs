@@ -816,7 +816,7 @@ fn what_is_replaced_in_the_project_is_told_and_kept() {
         [was("cart cart\n"), is("basket basket\n")]
     );
     assert_eq!(kept(&bench, &env), []);
-    let why = EN.plain("Permission denied");
+    let why = EN.plain("the file is read-only");
     let left = fill(EN.replace_failed, &[&"c.txt", &why]);
     let others = fill(EN.rw_others, &[&1]);
     let done = fill(EN.replaced_in_files, &[&4, &3]);
@@ -940,7 +940,7 @@ fn what_the_links_of_the_notes_change_is_told_and_kept() {
         kept(&bench, &a),
         [old.clone(), is("[setup](guide.md#install)\n")]
     );
-    let left = |name: &str| fill(EN.save_error, &[&name, &EN.plain("Permission denied")]);
+    let left = |name: &str| fill(EN.save_error, &[&name, &EN.plain("the file is read-only")]);
     let said = h.state().message().unwrap().text.clone();
     let done = fill(EN.md_title_renamed, &[&1, &1]);
     assert_eq!(said, format!("{}. {done}", left("b.md")));

@@ -358,7 +358,7 @@ impl Workbench {
                     if d.buffer.is_read_only() {
                         let there = path.metadata();
                         let why = match there.is_ok_and(|m| m.permissions().readonly()) {
-                            true => "Permission denied",
+                            true => "the file is read-only",
                             false => "it is read-only in VYRON",
                         };
                         open.failed.push((f.path.clone(), why.to_owned()));
