@@ -4,7 +4,7 @@
 //! until nothing else runs in the project.
 
 use crate::tools::{ToLose, Workspace, is_built};
-use crate::{Allowed, Approval, Update, approval};
+use crate::{Allowed, Approval, Update, approval, rule};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
@@ -103,7 +103,7 @@ pub(crate) fn allowed(
     let missed = loop {
         // Told first what is known not to be copied, then what could not be.
         let question = match &known {
-            Some(known) if known.covers(&found) => {
+            Some(known) if rule::may_go_on(known.covers(&found)) => {
                 // Before the copies: what it waits for may write, and the
                 // person too.
                 if turn.is_none() {

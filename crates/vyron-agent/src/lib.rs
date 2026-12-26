@@ -19,6 +19,7 @@ mod private_run;
 pub mod proof;
 pub mod protocol;
 pub mod review;
+mod rule;
 pub mod semantic;
 pub mod symbols;
 pub mod tools;
@@ -30,6 +31,7 @@ pub use tools::{Change, NotReverted, OnDisk, Planned, Proposed, Workspace, count
 pub use vyron_filesystem::is_private;
 
 use before_run::{Accepted, allowed};
+use rule::{Backup, Target, Wish};
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -590,10 +592,25 @@ fn may_touch(
 ) -> Result<Option<Copied>, String> {
     let delete = planned.deletes();
     let mut path = told_apart(ws, planned.path(), is_private)?;
-    let (copied, why) = match ws.keep(planned) {
-        Ok(Some(copied)) if delete && is_private(&path) => (Some(copied), Why::Private),
-        Ok(copied) => return Ok(copied),
-        Err(why) => (None, Why::NotKept(why)),
+    let kept = ws.keep(planned);
+    let target = Target {
+        private: is_private(&path),
+        ..rule::here()
+    };
+    let copy = match &kept {
+        Ok(Some(_)) => Backup::Kept,
+        // The disk does not change now.
+        Ok(None) => Backup::Reviewed,
+        Err(_) => Backup::None,
+    };
+    let asked = rule::asks(&match delete {
+        true => Wish::Delete(target, copy),
+        false => Wish::Write(target, copy),
+    });
+    let (copied, why) = match (kept, asked) {
+        (Ok(copied), false) => return Ok(copied),
+        (Ok(copied), true) => (copied, Why::Private),
+        (Err(why), _) => (None, Why::NotKept(why)),
     };
     if planned.link().is_some() && path != planned.path() {
         // Only the link goes: the person is told both.
@@ -701,7 +718,7 @@ fn act(
             let old = need("old")?;
             let new = call.text("new").unwrap_or("").to_owned();
             send(Update::Act(Act::Edit(p.clone())));
-            allowed_file(ws, &p, answers, cancel, always, send)?;
+            allowed_file(ws, &p, Wish::Write, answers, cancel, always, send)?;
             let planned = ws.plan_edit(&p, &old, &new, call.flag("all"))?;
             touch(ws, planned, answers, cancel, send)
         }
@@ -709,21 +726,21 @@ fn act(
             let p = need("path")?;
             let content = need("content")?;
             send(Update::Act(Act::Write(p.clone(), !ws.has_file(&p))));
-            allowed_file(ws, &p, answers, cancel, always, send)?;
+            allowed_file(ws, &p, Wish::Write, answers, cancel, always, send)?;
             let planned = ws.plan_write(&p, &content)?;
             touch(ws, planned, answers, cancel, send)
         }
         "delete_file" => {
             let p = need("path")?;
             send(Update::Act(Act::Delete(p.clone())));
-            allowed_file(ws, &p, answers, cancel, always, send)?;
+            allowed_file(ws, &p, Wish::Delete, answers, cancel, always, send)?;
             let planned = ws.plan_delete(&p)?;
             touch(ws, planned, answers, cancel, send)
         }
         "run" => {
             let command = need("command")?;
             send(Update::Act(Act::Run(command.clone())));
-            if ws.reviewing() {
+            if rule::must_wait(ws.reviewing()) {
                 return Err("No command runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say what to run once they are written.".into());
             }
             let turn = allowed(ws, &command, answers, cancel, always, send)?;
@@ -747,7 +764,7 @@ fn act(
                 _ => (ws.test_command(&path)?, ws.untested(&path)),
             };
             send(Update::Act(Act::Test(command.clone())));
-            if ws.reviewing() {
+            if rule::must_wait(ws.reviewing()) {
                 return Err("No test runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say which tests to run once they are written.".into());
             }
             let turn = allowed(ws, &command, answers, cancel, always, send)?;
@@ -847,7 +864,7 @@ impl Allowed {
     /// Refuses to start anything while the project may not run. Asked just
     /// before each start, and before the person is asked for nothing.
     fn may_start(&mut self, send: &mut impl FnMut(Update)) -> Result<(), String> {
-        if self.permit.may_run() {
+        if rule::may_start(self.permit.may_run()) {
             return Ok(());
         }
         self.hold(send);
@@ -1011,7 +1028,7 @@ fn allowed_read(
     send: &mut impl FnMut(Update),
 ) -> Result<(), String> {
     let relative = told_apart(ws, path, is_private)?;
-    if !is_private(&relative) || always.reads.contains(&relative) {
+    if rule::may_read(is_private(&relative)) || always.reads.contains(&relative) {
         return Ok(());
     }
     send(Update::ApproveRead(relative.clone()));
@@ -1033,19 +1050,25 @@ fn allowed_read(
 fn allowed_file(
     ws: &Workspace,
     path: &str,
+    wish: fn(Target, Backup) -> Wish,
     answers: &Receiver<Approval>,
     cancel: &AtomicBool,
     always: &mut Allowed,
     send: &mut impl FnMut(Update),
 ) -> Result<(), String> {
-    if ws.reviewing() {
-        return Ok(());
-    }
+    let copy = match ws.reviewing() {
+        true => Backup::Reviewed,
+        false => Backup::Later,
+    };
     // What the workflows say they run in the project is theirs too.
     let leads = vyron_understand::ci::leads(ws.root());
     let runs = |p: &str| runs_code(p) || vyron_understand::ci::is_led_to(p, &leads);
     let relative = told_apart(ws, path, runs)?;
-    if !runs(&relative) || always.files.contains(&relative) {
+    let target = Target {
+        runs_code: runs(&relative),
+        ..rule::here()
+    };
+    if !rule::asks(&wish(target, copy)) || always.files.contains(&relative) {
         return Ok(());
     }
     send(Update::ApproveFile(relative.clone()));

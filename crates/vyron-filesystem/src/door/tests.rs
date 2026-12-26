@@ -2,6 +2,10 @@
 
 use super::*;
 use crate::history::versions;
+use vyron_platform_core::permission::Place as Where;
+
+#[path = "../../../vyron-platform-core/tests/cases/mod.rs"]
+mod cases;
 
 /// A project, `shop`, beside `history` and `theirs.txt`, gone at the end.
 struct Place(PathBuf);
@@ -295,6 +299,78 @@ fn leaves_what_is_protected(by: By, name: &str) {
     let mut door = place.door(by);
     door.write(&a, b"two", None).unwrap();
     assert!(!door.close().is_empty());
+}
+
+/// What the one rule refuses to an agent or to a tool, the door refuses as
+/// well; what it allows, or asks before, the door does.
+#[test]
+fn the_door_answers_as_the_table_of_the_rule() {
+    use cases::{ACTORS, CASES};
+    use vyron_platform_core::permission::Answer;
+    let mut played = 0;
+    for (number, case) in CASES.iter().enumerate() {
+        let (target, deletes) = match case.wish {
+            Wish::Write(target, _) => (target, false),
+            Wish::Delete(target, _) => (target, true),
+            Wish::Read { .. } | Wish::Run { .. } => continue,
+        };
+        for (who, answer) in ACTORS.into_iter().zip(case.answers) {
+            let by = match who {
+                Actor::Agent => By::Agent,
+                Actor::Tool => By::Tool,
+                // Written by the hand of VYRON: see the tests of its agents.
+                Actor::External => continue,
+            };
+            let place = Place::new(&format!("table-{number}-{by:?}"));
+            let shop = place.shop();
+            let copies = Path::new(crate::copies::FOLDER).join("1/2/1");
+            let name = match (target.place, target.private, target.runs_code) {
+                (Where::Outside, ..) => PathBuf::from("../theirs.txt"),
+                (Where::Git, ..) => ".git/config".into(),
+                (Where::Copies, ..) => copies,
+                (Where::Project | Where::Online, true, _) => ".env".into(),
+                (Where::Project | Where::Online, _, true) => "build.rs".into(),
+                (Where::Project | Where::Online, ..) => "a.lock".into(),
+            };
+            let file = shop.join(&name);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            if target.place != Where::Online {
+                std::fs::write(&file, "one").unwrap();
+            }
+            let protect = |yes: bool| {
+                let mut allowed = std::fs::metadata(&file).unwrap().permissions();
+                allowed.set_readonly(yes);
+                std::fs::set_permissions(&file, allowed).unwrap();
+            };
+            let mut door = place.door(by);
+            match target.lock {
+                Lock::Free => {}
+                Lock::Disk => protect(true),
+                Lock::Pattern => {
+                    door = door.with_read_only(Some(PathFilter::new("*.lock", "")));
+                }
+            }
+            if target.place == Where::Online {
+                let away = Away::new(&shop, &[name], false, |s| s.into());
+                door = door.with_away(Some(Arc::new(away)));
+            }
+            let done = match deletes {
+                true => door.remove(&file),
+                false => door.write(&file, b"two", None),
+            };
+            let refused = matches!(answer, Answer::Refused(_));
+            assert_eq!(done.is_err(), refused, "{by:?}, {}: {done:?}", case.name);
+            assert_eq!(door.close().is_empty(), refused, "{by:?}, {}", case.name);
+            if refused && target.place != Where::Online {
+                assert_eq!(read(&file), "one", "{by:?}, {}", case.name);
+            }
+            if target.lock == Lock::Disk {
+                protect(false);
+            }
+            played += 1;
+        }
+    }
+    assert!(played > 20, "{played}");
 }
 
 /// The patterns of the person protect a file from the tools, by its place in

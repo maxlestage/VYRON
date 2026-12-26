@@ -1111,7 +1111,8 @@ impl<'a, S: FnMut(Update)> Talk<'a, S> {
             said.shown = said.shown.or_else(|| known.said.shown.clone());
         }
         let paths = permission.tool.paths();
-        let in_copy = !paths.is_empty() && paths.iter().all(|p| inside(&self.root, p).is_some());
+        let may = |p: &PathBuf| crate::rule::may_propose(inside(&self.root, p).is_some());
+        let in_copy = !paths.is_empty() && paths.iter().all(may);
         // The review comes after: a question now would be one too many.
         if permission.tool.kind == Some(Kind::Edit)
             && whole

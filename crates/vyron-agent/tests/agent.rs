@@ -8,6 +8,8 @@ mod folder;
 mod kept;
 #[path = "agent/keys.rs"]
 mod keys;
+#[path = "agent/table.rs"]
+mod table;
 #[path = "agent/turns.rs"]
 mod turns;
 

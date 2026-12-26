@@ -86,5 +86,15 @@ Quand un outil finit, il le dit par `Host::run_over` : tout le dossier est annon
 
 Limites : un terminal, une tâche, un agent externe et une autre fenêtre de VYRON ne sont pas dans la liste. Elle ne range pas les travaux par importance ; c'est le planificateur de P3-02.
 
-## 6. Ce que `vyron-platform-core` ne contient pas encore
+## 6. Une seule règle pour les permissions
+
+`permission`, dans `vyron-platform-core`, dit ce qu'un agent ou un outil peut faire dans un projet. On lui donne qui agit, ce qu'il veut (lire, écrire, supprimer, lancer) et les faits : où est le fichier, s'il est protégé, privé, s'il lance du code, si une copie en est gardée. Elle répond « permis », « à demander » ou « refusé », avec la raison. Elle ne lit ni le disque ni les réglages.
+
+Quatre lois sont vérifiées sur toutes les demandes possibles : votre accord ne lève jamais un refus ; un accord ne vaut que pour la question posée ; un fait plus grave ne rend jamais la réponse plus souple ; rien ne se lance dans un dossier auquel vous ne faites pas confiance.
+
+L'agent de VYRON la consulte avant de vous poser une question, et la porte des fichiers la consulte de nouveau juste avant d'écrire. La place d'un fichier (hors du projet, dans Git) reste vérifiée par la porte elle-même : elle refuse même si la règle est mal consultée. Un tableau de cas, `crates/vyron-platform-core/tests/cases`, dit chaque réponse ; les tests de la règle, de la porte et de l'agent le jouent tous les trois.
+
+Pas encore : les accords de la fenêtre (confiance, envoi à un modèle), les extensions, le réseau et la publication décident encore chacun chez eux.
+
+## 7. Ce que `vyron-platform-core` ne contient pas encore
 Les autres identités de la vision (`WorkspaceId`, `AgentId`…) et les capacités. Chacune y entre avec la première partie du code qui s'en sert, jamais d'avance.

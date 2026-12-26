@@ -921,7 +921,7 @@ impl Workspace {
                 if out.len() < SEARCH_HITS {
                     // A private file is not shown, and secrets are masked:
                     // in the whole line, before it is cut.
-                    let shown = if self.is_private(&rel) {
+                    let shown = if !crate::rule::may_read(self.is_private(&rel)) {
                         "(a private file: read it to see it, with the person's yes)".to_owned()
                     } else {
                         let whole = decoded.text.lines().nth(m.line).unwrap_or_default();

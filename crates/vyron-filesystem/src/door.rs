@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use vyron_core::paths::real;
+use vyron_platform_core::permission::{Actor, Backup, Lock, Place, Target, Wish, refusal};
 use vyron_platform_core::{By, Changes, What};
 
 /// Where one work writes, a file or many: open it, write, close it, and tell
@@ -147,11 +148,11 @@ impl Door {
     }
 
     /// Deletes a file, or a link and never what it leads to. Not one that is
-    /// protected, for an agent: it could then make it again.
+    /// protected, for an agent or a tool: it could then make it again.
     pub fn remove(&mut self, path: &Path) -> Result<()> {
         let path = self.itself(path)?;
-        if self.changes.by == By::Agent && is_protected(&path) && !path.is_symlink() {
-            return Err(protected());
+        if !path.is_symlink() {
+            self.may(&path, Wish::Delete)?;
         }
         if self.keeps(&path) {
             self.keep_before(&path);
@@ -256,11 +257,9 @@ impl Door {
         // Before: once it is there, a file named by a link has another path.
         let file = self.place(path)?;
         self.free(&file)?;
+        self.may(&file, Wish::Write)?;
         if matches!(self.changes.by, By::Tool | By::Agent) {
             may_be_written(&file)?;
-        }
-        if self.changes.by == By::Tool {
-            self.may_be_changed(&file)?;
         }
         let (what, keeps) = (written(&file), self.keeps(path));
         if keeps {
@@ -337,14 +336,37 @@ impl Door {
         }
     }
 
-    /// Refuses a file that is there and that the person keeps read-only.
-    fn may_be_changed(&self, file: &Path) -> Result<()> {
+    /// Refuses what the [one rule](vyron_platform_core::permission) refuses to
+    /// who works here. What it asks the person was asked before the door.
+    fn may(&self, file: &Path, wish: fn(Target, Backup) -> Wish) -> Result<()> {
+        let who = match self.changes.by {
+            By::Agent => Actor::Agent,
+            By::Tool => Actor::Tool,
+            By::Person | By::Git => return Ok(()),
+        };
+        let lock = self.lock(file);
+        let target = Target {
+            place: Place::Project,
+            lock,
+            private: false,
+            runs_code: false,
+        };
+        match (refusal(who, &wish(target, Backup::Kept)), lock) {
+            (None, _) => Ok(()),
+            (_, Lock::Pattern) => Err(Error::other("it is read-only in VYRON")),
+            _ => Err(protected()),
+        }
+    }
+
+    /// Who keeps a file that is there from being changed.
+    fn lock(&self, file: &Path) -> Lock {
         let root = self.root.as_deref().unwrap_or(Path::new(""));
         let place = file.strip_prefix(root).unwrap_or(file);
-        let kept = (self.read_only.as_ref()).is_some_and(|files| files.allows(place));
-        match kept && is_there(file) {
-            true => Err(Error::other("it is read-only in VYRON")),
-            false => Ok(()),
+        let kept = || (self.read_only.as_ref()).is_some_and(|files| files.allows(place));
+        match is_protected(file) {
+            true => Lock::Disk,
+            false if kept() && is_there(file) => Lock::Pattern,
+            false => Lock::Free,
         }
     }
 
@@ -428,12 +450,9 @@ fn protected() -> Error {
     Error::new(ErrorKind::PermissionDenied, "the file is read-only")
 }
 
-/// Refuses a file that is protected: another one would take its place all the
-/// same. A tool or an agent then says its name.
+/// Refuses a file that the system keeps from this person: another one would
+/// take its place all the same. A tool or an agent then says its name.
 fn may_be_written(file: &Path) -> Result<()> {
-    if is_protected(file) {
-        return Err(protected());
-    }
     // Allowed to somebody, and perhaps not to this person.
     if file.is_file() {
         std::fs::OpenOptions::new().write(true).open(file)?;

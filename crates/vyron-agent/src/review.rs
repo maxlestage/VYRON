@@ -226,7 +226,7 @@ pub fn write(
     let private = kept_as_private(root, &change.path);
     let copied = match keeper.before(&path, &change.path, doing, private) {
         Ok(copied) => Some(copied),
-        Err(_) if sure => None,
+        Err(_) if crate::rule::may_replace(sure) => None,
         Err(why) => return Err(Unwritten::NotKept(why)),
     };
     let mode = change.mode.or_else(|| mode_of(&path));

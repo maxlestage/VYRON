@@ -1,0 +1,219 @@
+//! The one rule of what may be done, by whom, and when the person is asked.
+//!
+//! It knows neither the disk nor the window: who calls it finds the facts,
+//! asks the question, and keeps the answer. What stands in the way of the act
+//! itself (the door of the files, the leave to run) asks the same rule once
+//! more, just before.
+
+/// Who acts for the person. The person is not here: what they do themselves
+/// is theirs, and their windows confirm it where it is needed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Actor {
+    /// The agent of VYRON.
+    Agent,
+    /// An agent of another program, for what it asks and what it proposes.
+    /// It works in a copy of the project, with the rights of the person: what
+    /// it does without asking is not here.
+    External,
+    /// A tool of VYRON.
+    Tool,
+}
+
+impl Actor {
+    /// Each of them.
+    pub const ALL: [Actor; 3] = [Actor::Agent, Actor::External, Actor::Tool];
+}
+
+/// Where a file is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Place {
+    /// In the project.
+    Project,
+    /// Out of it, or where a link of the project leads out.
+    Outside,
+    /// In what Git keeps.
+    Git,
+    /// In the copies VYRON keeps.
+    Copies,
+    /// In the project, and only online: nothing is there.
+    Online,
+}
+
+/// Who keeps a file from being changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Lock {
+    /// Nobody.
+    Free,
+    /// The disk: the file is read-only there.
+    Disk,
+    /// The person, by the patterns of their settings.
+    Pattern,
+}
+
+/// What brings back a file once it is changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Backup {
+    /// A copy is kept, or there is nothing to lose.
+    Kept,
+    /// Nothing: no copy could be made.
+    None,
+    /// It is made after this answer, then the rule is asked again.
+    Later,
+    /// Nothing is written yet: the person reviews the change first.
+    Reviewed,
+}
+
+/// The file somebody wants to change. Each fact is to be given: one that is
+/// forgotten does not compile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Target {
+    /// Where it is.
+    pub place: Place,
+    /// What protects it.
+    pub lock: Lock,
+    /// It holds keys or passwords.
+    pub private: bool,
+    /// It runs code when the project is built, tested or pushed.
+    pub runs_code: bool,
+}
+
+/// What somebody wants to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Wish {
+    /// Read a file.
+    Read {
+        /// Where it is.
+        place: Place,
+        /// It holds keys or passwords.
+        private: bool,
+    },
+    /// Make or change a file.
+    Write(Target, Backup),
+    /// Delete a file.
+    Delete(Target, Backup),
+    /// Start a program in the project.
+    Run {
+        /// The person trusts the folder.
+        trusted: bool,
+        /// Changes wait for the person: the disk does not have them.
+        late: bool,
+        /// Something the program can change has no copy that the person was
+        /// not told of.
+        at_risk: bool,
+    },
+}
+
+/// Why it is asked, or refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Why {
+    /// The folder is not trusted.
+    NotTrusted,
+    /// The changes are not written yet.
+    NotWritten,
+    /// It is out of the project.
+    Outside,
+    /// It is what Git keeps.
+    Git,
+    /// It is a copy VYRON keeps.
+    Copies,
+    /// It is only online.
+    Online,
+    /// The file is protected.
+    ReadOnly,
+    /// It holds keys or passwords.
+    Private,
+    /// It runs code when the project is built, tested or pushed.
+    RunsCode,
+    /// It could not be brought back.
+    NoCopy,
+    /// It starts a program.
+    Command,
+}
+
+/// What the rule says.
+#[must_use]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Answer {
+    /// It may be done.
+    Allowed,
+    /// The person is asked, for this reason first.
+    Ask(Why),
+    /// It is not done, whatever the person says to it.
+    Refused(Why),
+}
+
+/// Whether it may be done, once the person agreed to `agreed`: a yes answers
+/// a question, and never lifts a refusal.
+pub fn decide(who: Actor, wish: &Wish, agreed: &[Why]) -> Answer {
+    if let Some(why) = refusal(who, wish) {
+        return Answer::Refused(why);
+    }
+    let asked = questions(who, wish).into_iter().flatten();
+    let mut left = asked.filter(|why| !agreed.contains(why));
+    left.next().map_or(Answer::Allowed, Answer::Ask)
+}
+
+/// Why it is never done, if so. It is asked again just before the act, by
+/// what does it: the answer of the person can have taken an hour.
+pub fn refusal(who: Actor, wish: &Wish) -> Option<Why> {
+    match *wish {
+        Wish::Read { place, .. } => out_of_reach(who, place),
+        Wish::Write(target, _) | Wish::Delete(target, _) => {
+            out_of_reach(who, target.place).or(match (target.lock, who) {
+                (Lock::Free, _) => None,
+                (Lock::Disk, _) | (Lock::Pattern, Actor::Tool) => Some(Why::ReadOnly),
+                (Lock::Pattern, Actor::Agent | Actor::External) => None,
+            })
+        }
+        Wish::Run { trusted: false, .. } => Some(Why::NotTrusted),
+        Wish::Run { late: true, .. } => Some(Why::NotWritten),
+        Wish::Run { .. } => None,
+    }
+}
+
+fn out_of_reach(who: Actor, place: Place) -> Option<Why> {
+    match place {
+        Place::Project => None,
+        // It could go there by itself: that it asks is the best there is.
+        Place::Outside if who == Actor::External => None,
+        Place::Outside => Some(Why::Outside),
+        Place::Git => Some(Why::Git),
+        Place::Copies => Some(Why::Copies),
+        Place::Online => Some(Why::Online),
+    }
+}
+
+/// What the person is asked, in this order. A tool works for the gesture of
+/// the person, that says yes to all this; what an external agent proposes is
+/// read by the person before.
+fn questions(who: Actor, wish: &Wish) -> [Option<Why>; 2] {
+    let when = |asked: bool, why: Why| asked.then_some(why);
+    match (who, *wish) {
+        (Actor::Tool, _) => [None, None],
+        (_, Wish::Read { place, private }) => [
+            when(place == Place::Outside, Why::Outside),
+            when(private, Why::Private),
+        ],
+        (Actor::External, Wish::Write(target, copy) | Wish::Delete(target, copy)) => [
+            when(target.place == Place::Outside, Why::Outside),
+            when(copy == Backup::None, Why::NoCopy),
+        ],
+        (Actor::Agent, Wish::Write(_, Backup::Reviewed) | Wish::Delete(_, Backup::Reviewed)) => {
+            [None, None]
+        }
+        (Actor::Agent, Wish::Write(target, copy)) => [
+            when(target.runs_code, Why::RunsCode),
+            when(copy == Backup::None, Why::NoCopy),
+        ],
+        (Actor::Agent, Wish::Delete(target, copy)) => [
+            when(target.runs_code, Why::RunsCode),
+            // One question for both: the file is lost, whatever it holds.
+            match copy {
+                Backup::None => Some(Why::NoCopy),
+                Backup::Kept => when(target.private, Why::Private),
+                Backup::Later | Backup::Reviewed => None,
+            },
+        ],
+        (_, Wish::Run { at_risk, .. }) => [Some(Why::Command), when(at_risk, Why::NoCopy)],
+    }
+}

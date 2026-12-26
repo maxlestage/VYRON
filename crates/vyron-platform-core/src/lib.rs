@@ -4,13 +4,16 @@
 //! - [`Changes`]: what a work did to the files, and who did it.
 //! - [`DocumentId`]: which open document it is, in a window.
 //! - [`TaskId`]: which run of a program it is.
+//! - [`permission`]: what an agent or a tool may do, and when the person is
+//!   asked.
 //!
 //! A name is added here with the first part that needs it, never in advance.
-//! None of them is a right: the trust in a folder is asked, and kept, by its
+//! No identity is a right: the trust in a folder is asked, and kept, by its
 //! path alone.
 
 mod changes;
 mod document_id;
+pub mod permission;
 mod project_id;
 mod task_id;
 
