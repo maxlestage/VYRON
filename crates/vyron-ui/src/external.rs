@@ -237,7 +237,7 @@ impl Workbench {
     ) {
         // A private file is not in the copy, and its text goes nowhere.
         for c in context.iter_mut().chain(&mut mentions) {
-            if private(c) {
+            if !crate::rule::may_give(private(c)) {
                 PRIVATE.clone_into(&mut c.text);
                 c.caret = None;
             }
@@ -582,7 +582,7 @@ impl Workbench {
         let named = mentions.iter().map(|c| ("Named in the request", c));
         for (what, c) in active.into_iter().chain(named) {
             let file = told(c, &request.root);
-            if private(c) {
+            if !crate::rule::may_give(private(c)) {
                 text.push_str(&format!("{what}: {file}. {PRIVATE}\n"));
             } else {
                 let c = Context {

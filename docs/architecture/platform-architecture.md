@@ -88,13 +88,17 @@ Limites : un terminal, une tâche, un agent externe et une autre fenêtre de VYR
 
 ## 6. Une seule règle pour les permissions
 
-`permission`, dans `vyron-platform-core`, dit ce qu'un agent ou un outil peut faire dans un projet. On lui donne qui agit, ce qu'il veut (lire, écrire, supprimer, lancer) et les faits : où est le fichier, s'il est protégé, privé, s'il lance du code, si une copie en est gardée. Elle répond « permis », « à demander » ou « refusé », avec la raison. Elle ne lit ni le disque ni les réglages.
+`permission`, dans `vyron-platform-core`, dit ce qu'un agent ou un outil peut faire dans un projet. On lui donne qui agit, ce qu'il veut (lire, écrire, supprimer, lancer, envoyer à un modèle, aller sur le réseau) et les faits : où est le fichier, s'il est protégé, privé, s'il lance du code, si une copie en est gardée. Elle répond « permis », « à demander » ou « refusé », avec la raison. Elle ne lit ni le disque ni les réglages.
 
 Quatre lois sont vérifiées sur toutes les demandes possibles : votre accord ne lève jamais un refus ; un accord ne vaut que pour la question posée ; un fait plus grave ne rend jamais la réponse plus souple ; rien ne se lance dans un dossier auquel vous ne faites pas confiance.
 
-L'agent de VYRON la consulte avant de vous poser une question, et la porte des fichiers la consulte de nouveau juste avant d'écrire. La place d'un fichier (hors du projet, dans Git) reste vérifiée par la porte elle-même : elle refuse même si la règle est mal consultée. Un tableau de cas, `crates/vyron-platform-core/tests/cases`, dit chaque réponse ; les tests de la règle, de la porte, de l'agent de VYRON et d'un agent externe le jouent, chacun pour ce qui le concerne. Un agent externe demande parfois plus que la règle ne l'exige, par exemple avant de supprimer un fichier dans sa copie.
+L'agent de VYRON la consulte avant de vous poser une question, et la porte des fichiers la consulte de nouveau juste avant d'écrire. La place d'un fichier (hors du projet, dans Git) reste vérifiée par la porte elle-même : elle refuse même si la règle est mal consultée. Un tableau de cas, `crates/vyron-platform-core/tests/cases`, dit chaque réponse ; les tests de la règle, de la porte, de l'agent de VYRON, d'un agent externe et de la fenêtre le jouent, chacun pour ce qui le concerne. Un agent externe demande parfois plus que la règle ne l'exige, par exemple avant de supprimer un fichier dans sa copie.
 
-Pas encore : les accords de la fenêtre (confiance, envoi à un modèle), les extensions, le réseau et la publication décident encore chacun chez eux.
+La fenêtre la consulte aussi : avant de lancer un outil dans un dossier, avant d'envoyer un fichier privé à un modèle, avant une requête HTTP qui emporte une variable du système. La question et le souvenir de votre réponse restent là où vous les voyez.
+
+Deux tests empêchent un retour en arrière. `crates/vyron-core/tests/one_rule_for_permissions.rs` lit le code : une fonction qui regarde si un fichier est privé, protégé ou lance du code interroge la règle, ou figure dans une courte liste avec sa raison. Un autre essaie chaque outil donné à l'agent sur un fichier privé : aucun n'en montre une ligne sans votre accord, et un outil nouveau, absent de cet essai, le fait échouer. Ils trouvent un oubli, pas une vérification écrite avec d'autres mots.
+
+À part : une extension garde ses quatre permissions, que vous lui donnez à l'installation, et la publication d'un projet en ligne vous montre chaque fichier à cocher.
 
 ## 7. Ce que `vyron-platform-core` ne contient pas encore
 Les autres identités de la vision (`WorkspaceId`, `AgentId`…) et les capacités. Chacune y entre avec la première partie du code qui s'en sert, jamais d'avance.

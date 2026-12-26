@@ -54,7 +54,7 @@ const MOST_BYTES: u64 = crate::tools::MAX_READ;
 /// Whether a file is worth searching by meaning: code, or text, that is not
 /// private.
 pub fn worth(path: &str) -> bool {
-    if crate::is_private(path) {
+    if !crate::rule::may_read(crate::is_private(path)) {
         return false;
     }
     let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();

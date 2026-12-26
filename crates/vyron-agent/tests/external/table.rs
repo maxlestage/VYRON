@@ -128,6 +128,9 @@ fn is_left_out(wish: &Wish) -> bool {
         }
         // Without trust it does not start, and it has no changes that wait.
         Wish::Run { trusted, late, .. } => !trusted || *late,
+        // The window chooses what it is told of the files.
+        Wish::Send { .. } => true,
+        Wish::Network { .. } => false,
     }
 }
 
@@ -140,6 +143,8 @@ pub fn an_external_agent_answers_as_the_table_of_the_rule() {
         let came = match &case.wish {
             Wish::Read { .. } => asked_for("read", Some(theirs)),
             Wish::Run { .. } => asked_for("execute", None),
+            Wish::Send { .. } => continue,
+            Wish::Network { .. } => asked_for("fetch", None),
             Wish::Write(t, _) if t.place == Place::Outside => asked_for("edit", Some(theirs)),
             Wish::Delete(t, _) if t.place == Place::Outside => asked_for("delete", Some(theirs)),
             Wish::Write(target, copy) => proposed(target, *copy, false),
@@ -147,7 +152,9 @@ pub fn an_external_agent_answers_as_the_table_of_the_rule() {
         };
         let expected = match case.answers[1] {
             Said::Allowed => Came::Done,
-            Said::Ask(Reason::NoCopy | Reason::Outside | Reason::Command) => Came::Asked,
+            Said::Ask(Reason::NoCopy | Reason::Outside | Reason::Command | Reason::Network) => {
+                Came::Asked
+            }
             Said::Ask(why) => panic!("{}: nobody asks {why:?}", case.name),
             Said::Refused(_) => Came::Refused,
         };

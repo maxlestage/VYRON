@@ -225,7 +225,7 @@ impl Workbench {
                     .filter(|n| !state.allowed.contains(&((*n).clone(), host.clone())))
                     .cloned()
                     .collect();
-                if !missing.is_empty() {
+                if crate::rule::asks_on_network(!missing.is_empty()) {
                     state.waiting.clear();
                     state.asking = Some(Asking {
                         doc,

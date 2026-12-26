@@ -101,6 +101,18 @@ pub enum Wish {
         /// not told of.
         at_risk: bool,
     },
+    /// Give the text of a file to a model.
+    Send {
+        /// It holds keys or passwords.
+        private: bool,
+        /// The model is on this computer: nothing leaves.
+        stays_here: bool,
+    },
+    /// Go on the network, for a request the person or the project wrote.
+    Network {
+        /// It takes a variable of the system: keys are often there.
+        system: bool,
+    },
 }
 
 /// Why it is asked, or refused.
@@ -128,6 +140,10 @@ pub enum Why {
     NoCopy,
     /// It starts a program.
     Command,
+    /// It takes a variable of the system with it.
+    System,
+    /// It goes on the network.
+    Network,
 }
 
 /// What the rule says.
@@ -167,7 +183,9 @@ pub fn refusal(who: Actor, wish: &Wish) -> Option<Why> {
         }
         Wish::Run { trusted: false, .. } => Some(Why::NotTrusted),
         Wish::Run { late: true, .. } => Some(Why::NotWritten),
-        Wish::Run { .. } => None,
+        // It keeps what it is given, by its own rules.
+        Wish::Send { private: true, .. } if who == Actor::External => Some(Why::Private),
+        Wish::Run { .. } | Wish::Send { .. } | Wish::Network { .. } => None,
     }
 }
 
@@ -184,12 +202,26 @@ fn out_of_reach(who: Actor, place: Place) -> Option<Why> {
 }
 
 /// What the person is asked, in this order. A tool works for the gesture of
-/// the person, that says yes to all this; what an external agent proposes is
-/// read by the person before.
+/// the person, that says yes to all this but for what leaves this computer;
+/// what an external agent proposes is read by the person before.
 fn questions(who: Actor, wish: &Wish) -> [Option<Why>; 2] {
     let when = |asked: bool, why: Why| asked.then_some(why);
     match (who, *wish) {
-        (Actor::Tool, _) => [None, None],
+        // Asked of the agent when it reads: what it reads goes to its model.
+        (Actor::Agent, Wish::Send { private, .. }) => [when(private, Why::Private), None],
+        (
+            _,
+            Wish::Send {
+                private,
+                stays_here,
+            },
+        ) => [when(private && !stays_here, Why::Private), None],
+        (Actor::Tool, Wish::Network { system }) => [when(system, Why::System), None],
+        (_, Wish::Network { .. }) => [Some(Why::Network), None],
+        (
+            Actor::Tool,
+            Wish::Read { .. } | Wish::Write(..) | Wish::Delete(..) | Wish::Run { .. },
+        ) => [None, None],
         (_, Wish::Read { place, private }) => [
             when(place == Place::Outside, Why::Outside),
             when(private, Why::Private),

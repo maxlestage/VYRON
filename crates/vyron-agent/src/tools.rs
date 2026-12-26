@@ -564,7 +564,7 @@ impl Workspace {
         // The links are followed: the path is the one of the file itself.
         if rel.is_empty()
             || rel.split('/').any(|c| self.exclude.matches(c))
-            || crate::is_private(&rel)
+            || !crate::rule::may_read(crate::is_private(&rel))
         {
             return None;
         }
@@ -959,7 +959,7 @@ impl Workspace {
             for f in files {
                 let rel = f.to_string_lossy().replace('\\', "/");
                 // Links are not listed: the name says what the file is.
-                if !symbols::knows(&rel) || crate::is_private(&rel) {
+                if !symbols::knows(&rel) || !crate::rule::may_read(crate::is_private(&rel)) {
                     continue;
                 }
                 if let Some(text) = Self::text_of(&self.root.join(&f)) {
@@ -974,14 +974,14 @@ impl Workspace {
     /// Reads the definitions of a file again, once it changed.
     fn reindex(&mut self, rel: &str) {
         let full = self.root.join(rel);
-        let private = self.is_private(rel);
+        let may_read = crate::rule::may_read(self.is_private(rel));
         let text = self
             .current(&full, rel)
             .and_then(|b| decode(&b).ok())
             .map(|d| d.text);
         if let Some(index) = &mut self.symbols {
             index.retain(|s| s.path != rel);
-            if let Some(text) = text.filter(|_| !private) {
+            if let Some(text) = text.filter(|_| may_read) {
                 index.extend(symbols::definitions(rel, &text));
             }
         }
@@ -1009,7 +1009,7 @@ impl Workspace {
             return Err(why);
         }
         let file = full.is_file();
-        if file && self.is_private(&rel) {
+        if file && !crate::rule::may_read(self.is_private(&rel)) {
             return Err(format!(
                 "{} is a private file: read it to see it, with the person's yes",
                 show(&rel)

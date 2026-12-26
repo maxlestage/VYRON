@@ -115,6 +115,7 @@ mod remote_link;
 pub use vyron_tools::repo_weight;
 mod rewrap;
 mod rich_copy;
+mod rule;
 pub use vyron_security_toolkit as security_toolkit;
 pub use vyron_tools::secret_history;
 pub use vyron_tools::security_lab;

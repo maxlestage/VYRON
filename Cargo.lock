@@ -6087,6 +6087,7 @@ dependencies = [
  "vyron-nvim-view",
  "vyron-panel",
  "vyron-panels",
+ "vyron-platform-core",
  "vyron-security",
  "vyron-security-toolkit",
  "vyron-settings",

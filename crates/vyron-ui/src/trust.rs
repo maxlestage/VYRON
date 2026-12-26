@@ -453,7 +453,7 @@ impl Workbench {
     /// how to trust its folder. Asked by everything that runs a program
     /// for the project.
     pub(crate) fn may_run_in(&mut self, place: &Path) -> bool {
-        if !self.is_held(place) {
+        if crate::rule::may_run(!self.is_held(place)) {
             return true;
         }
         self.refuse_apart_of(place);

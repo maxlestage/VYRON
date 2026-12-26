@@ -191,7 +191,8 @@ impl Private {
 
     /// Whether this provider may read this file without a question.
     pub(crate) fn may_read(&self, path: &Path, provider: &Provider) -> bool {
-        surely_here(provider) || self.agreed.contains(&trip(path, provider))
+        !crate::rule::asks_to_send(true, surely_here(provider))
+            || self.agreed.contains(&trip(path, provider))
     }
 
     /// Takes the questions of the works under way.
@@ -229,30 +230,30 @@ impl Workbench {
         let mut answers = Vec::new();
         let mut unsure = Vec::new();
         let to = destination(provider, self.strings());
-        if !surely_here(provider) {
-            for file in files {
-                let trip = trip(file, provider);
-                let private = &mut self.ai.private;
-                if private.agreed.contains(&trip) || !is_private(file) {
-                    continue;
-                }
-                if vyron_ai::stays_here(provider) {
-                    unsure.push(trip);
-                    continue;
-                }
-                let (tell, answer) = channel();
-                let waiting = (tell, Arc::downgrade(&alive));
-                answers.push((name(file), answer));
-                if let Some(ask) = private.asks.iter_mut().find(|a| a.trip == trip) {
-                    ask.waiting.push(waiting);
-                    continue;
-                }
-                self.ai.private.asks.push(Ask {
-                    trip,
-                    to: to.clone(),
-                    waiting: vec![waiting],
-                });
+        let here = surely_here(provider);
+        for file in files {
+            let trip = trip(file, provider);
+            let private = &mut self.ai.private;
+            if private.agreed.contains(&trip) || !crate::rule::asks_to_send(is_private(file), here)
+            {
+                continue;
             }
+            if vyron_ai::stays_here(provider) {
+                unsure.push(trip);
+                continue;
+            }
+            let (tell, answer) = channel();
+            let waiting = (tell, Arc::downgrade(&alive));
+            answers.push((name(file), answer));
+            if let Some(ask) = private.asks.iter_mut().find(|a| a.trip == trip) {
+                ask.waiting.push(waiting);
+                continue;
+            }
+            self.ai.private.asks.push(Ask {
+                trip,
+                to: to.clone(),
+                waiting: vec![waiting],
+            });
         }
         if !answers.is_empty()
             && let Some(ctx) = self.repaint.get()

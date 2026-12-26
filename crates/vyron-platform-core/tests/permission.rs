@@ -16,7 +16,7 @@ const PLACES: [Place; 5] = [
 ];
 const LOCKS: [Lock; 3] = [Lock::Free, Lock::Pattern, Lock::Disk];
 const BACKUPS: [Backup; 4] = [Backup::Kept, Backup::None, Backup::Later, Backup::Reviewed];
-const WHYS: [Why; 11] = [
+const WHYS: [Why; 13] = [
     Why::NotTrusted,
     Why::NotWritten,
     Why::Outside,
@@ -28,6 +28,8 @@ const WHYS: [Why; 11] = [
     Why::RunsCode,
     Why::NoCopy,
     Why::Command,
+    Why::System,
+    Why::Network,
 ];
 const BOTH: [bool; 2] = [false, true];
 
@@ -51,6 +53,15 @@ fn wishes() -> Vec<Wish> {
                     }
                 }
             }
+        }
+    }
+    for private in BOTH {
+        all.push(Wish::Network { system: private });
+        for stays_here in BOTH {
+            all.push(Wish::Send {
+                private,
+                stays_here,
+            });
         }
     }
     for trusted in BOTH {
@@ -120,6 +131,20 @@ fn worse(wish: Wish) -> Vec<Wish> {
             all.push(Wish::Delete(target, Backup::None));
             all
         }
+        Wish::Send {
+            private,
+            stays_here,
+        } => vec![
+            Wish::Send {
+                private: true,
+                stays_here,
+            },
+            Wish::Send {
+                private,
+                stays_here: false,
+            },
+        ],
+        Wish::Network { .. } => vec![Wish::Network { system: true }],
         Wish::Run {
             trusted,
             late,

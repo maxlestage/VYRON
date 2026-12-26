@@ -39,6 +39,12 @@ fn action(wish: &Wish) -> &'static str {
             let path = file_of(target.place, target.private, target.runs_code);
             format!(r#"{{"tool":"delete_file","path":"{path}"}}"#)
         }
+        // What it reads goes to its model: there is no other way.
+        Wish::Send { private, .. } => {
+            let path = file_of(Place::Project, private, false);
+            format!(r#"{{"tool":"read_file","path":"{path}"}}"#)
+        }
+        Wish::Network { .. } => unreachable!("it has no tool for it"),
         Wish::Run { .. } => r#"{"tool":"run","command":"echo two > notes.txt"}"#.into(),
     };
     Box::leak(format!("```json\n{reply}\n```").into_boxed_str())
@@ -58,7 +64,8 @@ fn play(number: usize, wish: &Wish, answer: Approval) -> Played {
     let (place, private, runs_code) = match *wish {
         Wish::Read { place, private } => (place, private, false),
         Wish::Write(t, _) | Wish::Delete(t, _) => (t.place, t.private, t.runs_code),
-        Wish::Run { .. } => (Place::Project, false, false),
+        Wish::Send { private, .. } => (Place::Project, private, false),
+        Wish::Run { .. } | Wish::Network { .. } => (Place::Project, false, false),
     };
     let file = root.join(file_of(place, private, runs_code));
     std::fs::create_dir_all(&root).unwrap();
@@ -70,7 +77,7 @@ fn play(number: usize, wish: &Wish, answer: Approval) -> Played {
     let mut task = task(&endpoint, &root, "Tidy up");
     let (mut locked, mut backup) = (false, Backup::Kept);
     match *wish {
-        Wish::Read { .. } => {}
+        Wish::Read { .. } | Wish::Send { .. } | Wish::Network { .. } => {}
         Wish::Write(target, copy) | Wish::Delete(target, copy) => {
             locked = target.lock == Lock::Disk;
             backup = copy;
@@ -123,7 +130,8 @@ fn play(number: usize, wish: &Wish, answer: Approval) -> Played {
     // The disk says the same, for what changes it at once.
     let there = std::fs::read_to_string(&file).ok();
     let as_it_was = there.as_deref() == Some("one") || place == Place::Online && there.is_none();
-    let changes = !matches!(wish, Wish::Read { .. }) && backup != Backup::Reviewed;
+    let reads = matches!(wish, Wish::Read { .. } | Wish::Send { .. });
+    let changes = !reads && backup != Backup::Reviewed;
     assert_eq!(as_it_was, !(done && changes), "{wish:?}: {there:?}");
     let _ = std::fs::remove_dir_all(above);
     Played { asked, done }
@@ -136,16 +144,20 @@ fn protect_if(locked: bool, file: &Path, yes: bool) {
 }
 
 /// The patterns of the settings are not told to the agent: the door alone
-/// knows them, and plays these cases.
-fn is_for_the_door(wish: &Wish) -> bool {
+/// knows them, and plays these cases. On the network, it goes by a command.
+fn is_not_its_own(wish: &Wish) -> bool {
     let by_pattern = |t: &Target| t.lock == Lock::Pattern;
-    matches!(wish, Wish::Write(t, _) | Wish::Delete(t, _) if by_pattern(t))
+    match wish {
+        Wish::Write(t, _) | Wish::Delete(t, _) => by_pattern(t),
+        Wish::Network { .. } => true,
+        Wish::Read { .. } | Wish::Run { .. } | Wish::Send { .. } => false,
+    }
 }
 
 #[test]
 fn the_agent_answers_as_the_table_of_the_rule() {
     assert_eq!(cases::ACTORS[0], Actor::Agent);
-    let cases = cases::CASES.iter().filter(|c| !is_for_the_door(&c.wish));
+    let cases = cases::CASES.iter().filter(|c| !is_not_its_own(&c.wish));
     for (number, case) in cases.enumerate() {
         let name = case.name;
         let (no, yes) = (
@@ -166,4 +178,84 @@ fn the_agent_answers_as_the_table_of_the_rule() {
             }
         }
     }
+}
+
+/// Every tool of the agent, turned on a private file or on all of them. A
+/// tool that is not here fails the test below: add it, and a line to the
+/// table when it does something new.
+const TOOLS: &[&str] = &[
+    r#"{"tool":"list_files","path":"."}"#,
+    r#"{"tool":"read_file","path":".env.ts"}"#,
+    r#"{"tool":"search","query":"SHOP_KEY"}"#,
+    r#"{"tool":"symbols","path":".env.ts"}"#,
+    r#"{"tool":"definition","symbol":"SHOP_KEY"}"#,
+    r#"{"tool":"references","symbol":"SHOP_KEY"}"#,
+    r#"{"tool":"hotspots","path":".env.ts"}"#,
+    r#"{"tool":"experts","path":".env.ts"}"#,
+    r#"{"tool":"graph","path":".env.ts"}"#,
+    r#"{"tool":"tests","path":".env.ts"}"#,
+    r#"{"tool":"history","path":".env.ts"}"#,
+    r#"{"tool":"dependencies"}"#,
+    r#"{"tool":"semantic_search","query":"SHOP_KEY"}"#,
+    r#"{"tool":"edit_file","path":".env.ts","old":"nora","new":"nora"}"#,
+    r#"{"tool":"write_file","path":".env.ts","content":"export const SHOP_KEY = 0;"}"#,
+    r#"{"tool":"delete_file","path":".env.ts"}"#,
+    r#"{"tool":"run_tests","command":"cat .env.ts"}"#,
+    r#"{"tool":"run","command":"cat .env.ts"}"#,
+    END_CALL,
+];
+
+const END_CALL: &str = r#"{"tool":"finish","summary":"Done."}"#;
+
+/// The tools a text names, as a model is shown them.
+fn named(text: &str) -> Vec<String> {
+    let mut found: Vec<String> = text
+        .replace("\\\"", "\"")
+        .split("{\"tool\":\"")
+        .skip(1)
+        .filter_map(|rest| Some(rest.split_once('"')?.0.to_owned()))
+        .collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
+#[test]
+fn no_tool_of_the_agent_shows_a_private_file_by_itself() {
+    let mut told = Vec::new();
+    for (number, call) in TOOLS.iter().enumerate() {
+        let root = project(&format!("tools-{number}"));
+        let file = root.join(".env.ts");
+        std::fs::write(&file, "export const SHOP_KEY = (\"nora\", 4177);\n").unwrap();
+        let reply: &'static str = Box::leak(format!("```json\n{call}\n```").into_boxed_str());
+        // The one that ends the task is the last.
+        let mut replies = vec![reply];
+        replies.extend((*call != END_CALL).then_some(END));
+        let (endpoint, server) = model(replies);
+        let task = task(&endpoint, &root, "Tidy up");
+        let (say, answers) = mpsc::channel();
+        run(task, &AtomicBool::new(false), &answers, |u| {
+            let asks = matches!(
+                u,
+                Update::Approve { .. }
+                    | Update::ApproveFile(_)
+                    | Update::ApproveRead(_)
+                    | Update::ApproveTouch { .. }
+            );
+            if asks {
+                say.send(Approval::Refused).unwrap();
+            }
+        });
+        let sent = server.join().unwrap();
+        assert!(!sent.concat().contains("4177"), "{call}: {sent:?}");
+        told.extend(named(&sent[0]));
+        let _ = std::fs::remove_dir_all(store(&root));
+        let _ = std::fs::remove_dir_all(root);
+    }
+    // What the model is told of, but for the one it has with an index.
+    told.sort();
+    told.dedup();
+    let mut here = named(&TOOLS.join("\n"));
+    here.retain(|tool| tool != "semantic_search");
+    assert_eq!(told, here);
 }

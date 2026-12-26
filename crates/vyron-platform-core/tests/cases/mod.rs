@@ -63,6 +63,13 @@ const fn run(trusted: bool, late: bool, at_risk: bool) -> Wish {
     }
 }
 
+const fn send(private: bool, stays_here: bool) -> Wish {
+    Wish::Send {
+        private,
+        stays_here,
+    }
+}
+
 macro_rules! case {
     ($name:literal, $wish:expr, $agent:expr, $external:expr, $tool:expr) => {
         Case {
@@ -100,4 +107,9 @@ pub const CASES: &[Case] = &[
     case!("run in a trusted folder", run(true, false, false), asks(Why::Command), asks(Why::Command), YES),
     case!("run in a folder not trusted", run(false, false, false), no(Why::NotTrusted), no(Why::NotTrusted), no(Why::NotTrusted)),
     case!("run while changes wait", run(true, true, false), no(Why::NotWritten), no(Why::NotWritten), no(Why::NotWritten)),
+    case!("send a file to a model", send(false, false), YES, YES, YES),
+    case!("send a private file to a model", send(true, false), asks(Why::Private), no(Why::Private), asks(Why::Private)),
+    case!("send a private file to a model of this computer", send(true, true), asks(Why::Private), no(Why::Private), YES),
+    case!("go on the network", Wish::Network { system: false }, asks(Why::Network), asks(Why::Network), YES),
+    case!("go on the network with a variable of the system", Wish::Network { system: true }, asks(Why::Network), asks(Why::Network), asks(Why::System)),
 ];

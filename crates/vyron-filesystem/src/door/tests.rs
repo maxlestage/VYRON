@@ -312,7 +312,9 @@ fn the_door_answers_as_the_table_of_the_rule() {
         let (target, deletes) = match case.wish {
             Wish::Write(target, _) => (target, false),
             Wish::Delete(target, _) => (target, true),
-            Wish::Read { .. } | Wish::Run { .. } => continue,
+            Wish::Read { .. } | Wish::Run { .. } | Wish::Send { .. } | Wish::Network { .. } => {
+                continue;
+            }
         };
         for (who, answer) in ACTORS.into_iter().zip(case.answers) {
             let by = match who {
