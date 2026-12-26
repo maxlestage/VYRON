@@ -55,18 +55,14 @@ impl Workbench {
         }
         let params = proto::rename_files(&[(from.to_path_buf(), to.to_path_buf())]);
         for &s in &asked {
-            self.lsp_request(
-                s,
-                "workspace/willRenameFiles",
-                params.clone(),
-                Pending::WillRename,
-            );
+            let pending = Pending::WillRename(self.lsp_texts_read(s));
+            self.lsp_request(s, "workspace/willRenameFiles", params.clone(), pending);
         }
         self.language.lsp.file_rename = Some(FileRename {
             from: from.to_path_buf(),
             to: to.to_path_buf(),
             waiting: asked.len(),
-            edits: Vec::new(),
+            wanted: Vec::new(),
             since: std::time::Instant::now(),
         });
         let t = self.strings();
@@ -74,15 +70,52 @@ impl Workbench {
         true
     }
 
-    pub(super) fn lsp_will_rename_answered(&mut self, edits: Option<(Encoding, WorkspaceEdits)>) {
+    pub(super) fn lsp_will_rename_answered(&mut self, wanted: Option<Wanted>) {
         let Some(r) = &mut self.language.lsp.file_rename else {
             return;
         };
-        r.edits.extend(edits);
+        r.wanted.extend(wanted);
         r.waiting = r.waiting.saturating_sub(1);
         if r.waiting == 0 {
             self.lsp_finish_file_rename();
         }
+    }
+
+    /// Whether the server found nothing to change while one of the texts it
+    /// has was changing: some answer that way rather than with an error, and
+    /// it does not mean that nothing had to.
+    pub(super) fn lsp_gave_up(&self, s: usize, p: &Pending, v: &Value) -> bool {
+        let Some(read) = p.read() else {
+            return false;
+        };
+        let has = &self.language.lsp.servers[s].open;
+        let moved = self
+            .docs
+            .iter()
+            .any(|d| read.changed(d) && d.path.as_ref().is_some_and(|path| has.contains_key(path)));
+        moved
+            && match p {
+                Pending::Rename(_) | Pending::WillRename(_) => proto::workspace_edit(v).is_empty(),
+                _ => proto::code_actions(v).is_empty(),
+            }
+    }
+
+    /// The text changed while the server worked: nothing is done, the person
+    /// asks again.
+    pub(super) fn lsp_ask_again(&mut self, p: &Pending, ctx: &egui::Context) {
+        if matches!(p, Pending::WillRename(_)) {
+            self.lsp_leave_file_rename();
+        }
+        self.say_changed_meanwhile();
+        ctx.request_repaint();
+    }
+
+    /// The file keeps its name, and what the servers still answer is too late.
+    pub(super) fn lsp_leave_file_rename(&mut self) -> Option<FileRename> {
+        let lsp = &mut self.language.lsp;
+        lsp.pending
+            .retain(|_, p| !matches!(p, Pending::WillRename(_)));
+        lsp.file_rename.take()
     }
 
     /// The servers answered (or took too long): what refers to the file
@@ -93,21 +126,16 @@ impl Workbench {
         if from.is_some_and(|from| self.being_saved(from).is_some()) {
             return;
         }
-        let Some(r) = self.language.lsp.file_rename.take() else {
+        let Some(r) = self.lsp_leave_file_rename() else {
             return;
         };
-        // Answers coming later are too late.
-        self.language
-            .lsp
-            .pending
-            .retain(|_, p| !matches!(p, Pending::WillRename));
         // Before anything: what refers to the file would lead nowhere. A
         // download can have ended since the servers were asked.
         let why = self.online_not_renamed(&r.from, &r.to);
         if self.online_says_no(why) {
             return;
         }
-        self.lsp_change(&r.edits, Then::RenameFile(r.from, r.to));
+        self.lsp_change(r.wanted, Then::RenameFile(r.from, r.to));
     }
 
     /// Files changed on the disk, open or not: the servers ready hear of those
@@ -193,7 +221,8 @@ impl Workbench {
         let enc = self.language.lsp.servers[s].encoding();
         let path = doc.path.clone().unwrap_or_default();
         let params = proto::rename(&path, to_lsp(doc, at, enc), name.trim());
-        self.lsp_request(s, "textDocument/rename", params, Pending::Rename);
+        let pending = Pending::Rename(self.lsp_texts_read(s));
+        self.lsp_request(s, "textDocument/rename", params, pending);
     }
 
     /// Puts the caret on a symbol of the list.
@@ -249,6 +278,7 @@ impl Workbench {
         self.language.lsp.actions = Some(Actions {
             doc: id,
             server: s,
+            read: self.lsp_texts_read(s),
             list: None,
         });
         self.lsp_request(
@@ -273,24 +303,37 @@ impl Workbench {
         let Some(action) = actions.list.as_ref().and_then(|l| l.get(i)).cloned() else {
             return;
         };
+        // Its command too is for the text of the list.
+        let read = actions.read.clone();
+        let doc = self.docs.iter().find(|d| d.id == actions.doc);
+        if !doc.is_some_and(|doc| read.is_still(doc)) {
+            return self.say_changed_meanwhile();
+        }
         if s < self.language.lsp.servers.len() {
-            self.lsp_do_action(s, action, true);
+            self.lsp_do_action(s, action, read, true);
         }
     }
 
     /// Applies the changes of an action and runs its command; asks the
-    /// server for its changes first when they are not there yet.
-    pub(super) fn lsp_do_action(&mut self, s: usize, action: proto::CodeAction, may_resolve: bool) {
+    /// server for its changes first when they are not there yet. `read` is what
+    /// the server had when it offered it.
+    pub(super) fn lsp_do_action(
+        &mut self,
+        s: usize,
+        action: proto::CodeAction,
+        read: TextsRead,
+        may_resolve: bool,
+    ) {
         let enc = self.language.lsp.servers[s].encoding();
         if action.edit.is_none() && may_resolve && self.language.lsp.servers[s].caps.resolve_actions
         {
-            self.lsp_request(s, "codeAction/resolve", action.raw, Pending::Resolve);
+            self.lsp_request(s, "codeAction/resolve", action.raw, Pending::Resolve(read));
             return;
         }
         if let Some(edit) = &action.edit {
-            let edits = [(enc, proto::workspace_edit(edit))];
+            let files = proto::workspace_edit(edit);
             let then = Then::Act(action.title, self.lsp_asker(s), action.command);
-            self.lsp_change(&edits, then);
+            self.lsp_change(vec![Wanted { enc, files, read }], then);
         } else if let Some((command, arguments)) = &action.command {
             self.lsp_run_command(s, command, arguments);
         }
@@ -449,12 +492,8 @@ impl Workbench {
         };
         let path = doc.path.clone().unwrap_or_default();
         let params = proto::code_action_only(&path, range, "source.organizeImports");
-        self.lsp_request(
-            s,
-            "textDocument/codeAction",
-            params,
-            Pending::OrganizeImports,
-        );
+        let pending = Pending::OrganizeImports(self.lsp_texts_read(s));
+        self.lsp_request(s, "textDocument/codeAction", params, pending);
     }
 }
 
@@ -578,7 +617,15 @@ mod tests {
             from: root.join("one.py"),
             to: root.join("docs/two.py"),
             waiting: 0,
-            edits: vec![(Encoding::Utf16, vec![(root.join("main.py"), vec![edit])])],
+            wanted: vec![Wanted {
+                enc: Encoding::Utf16,
+                files: vec![proto::FileEdits {
+                    path: root.join("main.py"),
+                    version: None,
+                    edits: vec![edit],
+                }],
+                read: TextsRead::default(),
+            }],
             since: std::time::Instant::now(),
         });
         wb.lsp_finish_file_rename();

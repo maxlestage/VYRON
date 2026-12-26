@@ -246,7 +246,7 @@ pub enum Pending {
         name: String,
     },
     /// The action that organizes the imports of a document.
-    OrganizeImports,
+    OrganizeImports(TextsRead),
     /// The symbols of the project for what was typed.
     ProjectSymbols {
         /// What was typed.
@@ -260,9 +260,9 @@ pub enum Pending {
         name: String,
     },
     /// The changes that rename a symbol.
-    Rename,
+    Rename(TextsRead),
     /// What refers to a file about to be renamed.
-    WillRename,
+    WillRename(TextsRead),
     /// The formatting of a document, at a version.
     Format {
         /// The document.
@@ -299,8 +299,8 @@ pub enum Pending {
         /// The document.
         doc: u64,
     },
-    /// The changes of an action chosen.
-    Resolve,
+    /// The changes of an action chosen, for the texts of its list.
+    Resolve(TextsRead),
     /// A command run on the server: its answer says nothing to show.
     Command,
     /// The inlay hints of a document, at a version.
@@ -354,12 +354,32 @@ pub enum Pending {
     },
 }
 
+impl Pending {
+    /// The texts the server had, for the changes that can be in several files.
+    pub fn read(&self) -> Option<&TextsRead> {
+        match self {
+            Pending::OrganizeImports(read)
+            | Pending::Rename(read)
+            | Pending::WillRename(read)
+            | Pending::Resolve(read) => Some(read),
+            _ => None,
+        }
+    }
+
+    /// Whether the person waits for it to change files.
+    pub fn changes_files(&self) -> bool {
+        self.read().is_some() || matches!(self, Pending::Format { .. })
+    }
+}
+
 /// What the server offers to do at the caret, for the palette.
 pub struct Actions {
     /// The document.
     pub doc: u64,
     /// The server asked.
     pub server: usize,
+    /// The texts it had when it was asked.
+    pub read: TextsRead,
     /// None while the server looks for them.
     pub list: Option<Vec<proto::CodeAction>>,
 }
@@ -707,8 +727,79 @@ pub struct LspState {
     pub file_rename: Option<FileRename>,
 }
 
-/// The changes of a `WorkspaceEdit`, by file.
-pub type WorkspaceEdits = Vec<(PathBuf, Vec<TextEdit>)>;
+/// A document that was open when a server was asked.
+#[derive(Debug, Clone)]
+struct Known {
+    at: DocumentAt,
+    path: Option<PathBuf>,
+    /// The server had this text, from VYRON or from the disk.
+    read: bool,
+}
+
+/// The texts a server had when it was asked: the places it answers with are
+/// theirs. One that worked on an older text and does not say so is believed,
+/// since nobody can know.
+#[derive(Debug, Clone, Default)]
+pub struct TextsRead {
+    open: Vec<Known>,
+    /// How many of the works that write files were over: what the others
+    /// write came after.
+    over: u64,
+}
+
+impl TextsRead {
+    /// With the works that were over, and no document open.
+    pub fn new(over: u64) -> Self {
+        let open = Vec::new();
+        Self { open, over }
+    }
+
+    /// Adds a document open; `read` when the server had its text.
+    pub fn note(&mut self, doc: &Document, read: bool) {
+        let (at, path) = (doc.at(), doc.path.clone());
+        self.open.push(Known { at, path, read });
+    }
+
+    /// Whether the text of the document changed since.
+    pub fn changed(&self, doc: &Document) -> bool {
+        let at = doc.at();
+        self.open.iter().any(|k| k.at.id == at.id && k.at != at)
+    }
+
+    /// Whether the document still has the text that was read.
+    pub fn is_still(&self, doc: &Document) -> bool {
+        let at = doc.at();
+        self.open.iter().any(|known| known.read && known.at == at)
+    }
+
+    /// Whether the file at `path` still has it, in its document if it is
+    /// open. `written` is the last work that wrote it.
+    pub fn is_still_in(&self, path: &Path, doc: Option<&Document>, written: u64) -> bool {
+        let known = |known: &Known| match doc {
+            Some(doc) => known.at.id == doc.id,
+            None => known.path.as_deref() == Some(path),
+        };
+        match doc {
+            Some(doc) if self.open.iter().any(known) => self.is_still(doc),
+            // Closed since, nobody knows with which text.
+            None if self.open.iter().any(known) => false,
+            // Opened since: it is the file as long as nothing changed it.
+            Some(doc) if doc.buffer.version() > 0 || doc.is_dirty() => false,
+            _ => written <= self.over,
+        }
+    }
+}
+
+/// What a server wants to change.
+#[derive(Debug, Clone)]
+pub struct Wanted {
+    /// How it counts the columns.
+    pub enc: Encoding,
+    /// The changes, by file.
+    pub files: Vec<proto::FileEdits>,
+    /// The texts they are for.
+    pub read: TextsRead,
+}
 
 /// A file or a folder to rename once the servers said what refers to it.
 pub struct FileRename {
@@ -718,8 +809,8 @@ pub struct FileRename {
     pub to: PathBuf,
     /// The servers not answered yet.
     pub waiting: usize,
-    /// What they asked to change, with how each counts columns.
-    pub edits: Vec<(Encoding, WorkspaceEdits)>,
+    /// What they want to change.
+    pub wanted: Vec<Wanted>,
     /// When the servers were asked: past a while, the rename goes on without them.
     pub since: std::time::Instant,
 }
@@ -775,14 +866,14 @@ impl LspState {
 }
 
 /// Applies edits to a text that is not open (a rename in another file).
-pub fn apply_to_text(text: &str, edits: &[TextEdit], enc: Encoding) -> String {
+pub fn apply_to_text(text: &str, edits: &[(Encoding, TextEdit)]) -> String {
     let mut starts = vec![0];
     for (i, b) in text.bytes().enumerate() {
         if b == b'\n' {
             starts.push(i + 1);
         }
     }
-    let offset = |p: Position| -> usize {
+    let offset = |p: Position, enc: Encoding| -> usize {
         let Some(&s) = starts.get(p.line) else {
             return text.len();
         };
@@ -796,11 +887,15 @@ pub fn apply_to_text(text: &str, edits: &[TextEdit], enc: Encoding) -> String {
     };
     let mut spans: Vec<(usize, usize, &str)> = edits
         .iter()
-        .map(|e| (offset(e.range.start), offset(e.range.end), e.text.as_str()))
+        .map(|(enc, e)| {
+            let (start, end) = (offset(e.range.start, *enc), offset(e.range.end, *enc));
+            (start, end, e.text.as_str())
+        })
         .collect();
-    spans.sort_by_key(|s| std::cmp::Reverse((s.0, s.1)));
+    // From the end, and those of one place stay in their order.
+    spans.sort_by_key(|s| (s.0, s.1));
     let mut out = text.to_owned();
-    for (a, b, t) in spans {
+    for (a, b, t) in spans.into_iter().rev() {
         if a <= b && b <= out.len() {
             out.replace_range(a..b, t);
         }
@@ -1190,7 +1285,26 @@ mod tests {
                 text: "total".into(),
             },
         ];
-        let out = apply_to_text("é a\nlet a = 1;\n", &edits, Encoding::Utf16);
+        let edits: Vec<_> = (edits.into_iter())
+            .map(|edit| (Encoding::Utf16, edit))
+            .collect();
+        let out = apply_to_text("é a\nlet a = 1;\n", &edits);
         assert_eq!(out, "é total\nlet total = 1;\n");
+    }
+
+    /// Two lines put at one place stay in the order the server gave them.
+    #[test]
+    fn what_goes_at_one_place_stays_in_order() {
+        let at = Position {
+            line: 1,
+            character: 0,
+        };
+        let line = |text: &str| {
+            let range = proto::Range { start: at, end: at };
+            let text = text.to_owned();
+            (Encoding::Utf16, TextEdit { range, text })
+        };
+        let out = apply_to_text("one\nfour\n", &[line("two\n"), line("three\n")]);
+        assert_eq!(out, "one\ntwo\nthree\nfour\n");
     }
 }

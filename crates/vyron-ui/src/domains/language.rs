@@ -11,7 +11,7 @@ pub struct Languages {
     /// The language servers.
     pub(crate) lsp: crate::lsp::LspState,
     /// The changes of the servers on their way to the disk, the first going on.
-    pub(crate) writings: std::collections::VecDeque<crate::lsp::Writing>,
+    pub(crate) writings: crate::lsp::Writings,
     /// ruff, which formats Python when its server cannot, and shfmt.
     pub(crate) ruff: crate::lsp::Ruff,
     /// The word being typed that no open file completes, as it was at

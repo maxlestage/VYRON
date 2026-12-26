@@ -63,7 +63,7 @@ impl Workbench {
             Pending::Peek { doc } => {
                 return self.lsp_peek_answered(doc, enc, &v, ctx);
             }
-            Pending::OrganizeImports => {
+            Pending::OrganizeImports(read) => {
                 let actions = proto::code_actions(&v);
                 let action = actions
                     .iter()
@@ -71,7 +71,7 @@ impl Workbench {
                     .or(actions.first())
                     .cloned();
                 match action {
-                    Some(a) => self.lsp_do_action(s, a, true),
+                    Some(a) => self.lsp_do_action(s, a, read, true),
                     None => self.say(Level::Info, t.lsp_no_organize.to_owned()),
                 }
             }
@@ -158,26 +158,26 @@ impl Workbench {
                     self.lsp_show_places(title, &found, enc);
                 }
             }
-            Pending::WillRename => {
-                let edits = proto::workspace_edit(&v);
-                self.lsp_will_rename_answered(Some((enc, edits)));
+            Pending::WillRename(read) => {
+                let files = proto::workspace_edit(&v);
+                self.lsp_will_rename_answered(Some(Wanted { enc, files, read }));
             }
             // Answered before: it goes back to the agent.
             Pending::Agent => {}
-            Pending::Rename => {
-                let edits = proto::workspace_edit(&v);
-                if edits.is_empty() {
+            Pending::Rename(read) => {
+                let files = proto::workspace_edit(&v);
+                if files.is_empty() {
                     self.say(Level::Info, t.lsp_rename_nothing.to_owned());
                     return;
                 }
-                self.lsp_change(&[(enc, edits)], Then::Renamed);
+                self.lsp_change(vec![Wanted { enc, files, read }], Then::Renamed);
             }
             Pending::Format { doc, version } => {
                 let edits = proto::text_edits(&v);
-                if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc)
-                    && d.buffer.version() == version
-                {
-                    if edits.is_empty() {
+                if let Some(d) = self.docs.iter_mut().find(|d| d.id == doc) {
+                    if d.buffer.version() != version {
+                        self.say_changed_meanwhile();
+                    } else if edits.is_empty() {
                         self.say(Level::Info, t.lsp_formatted_nothing.to_owned());
                     } else {
                         let changes = doc_edits(d, &edits, enc);
@@ -207,9 +207,9 @@ impl Workbench {
                     ctx.request_repaint();
                 }
             }
-            Pending::Resolve => {
+            Pending::Resolve(read) => {
                 if let Some(action) = proto::code_actions(&v).into_iter().next() {
-                    self.lsp_do_action(s, action, false);
+                    self.lsp_do_action(s, action, read, false);
                 }
             }
             Pending::Command => {}

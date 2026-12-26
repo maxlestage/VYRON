@@ -1753,13 +1753,29 @@ pub fn code_actions(result: &Value) -> Vec<CodeAction> {
     out
 }
 
+/// The changes of a file, in a `WorkspaceEdit`.
+#[derive(Debug, Clone)]
+pub struct FileEdits {
+    /// The file.
+    pub path: PathBuf,
+    /// The version of the text they are for, if the server says it.
+    pub version: Option<i64>,
+    /// The changes.
+    pub edits: Vec<TextEdit>,
+}
+
 /// The changes of a `WorkspaceEdit`, file by file.
-pub fn workspace_edit(v: &Value) -> Vec<(PathBuf, Vec<TextEdit>)> {
-    let mut out: Vec<(PathBuf, Vec<TextEdit>)> = Vec::new();
+pub fn workspace_edit(v: &Value) -> Vec<FileEdits> {
+    let mut out = Vec::new();
     if let Some(changes) = v.get("changes").and_then(Value::as_object) {
         for (uri, edits) in changes {
-            if let Some(p) = path(uri) {
-                out.push((p, text_edits(edits)));
+            if let Some(path) = path(uri) {
+                let edits = text_edits(edits);
+                out.push(FileEdits {
+                    path,
+                    version: None,
+                    edits,
+                });
             }
         }
     }
@@ -1768,8 +1784,13 @@ pub fn workspace_edit(v: &Value) -> Vec<(PathBuf, Vec<TextEdit>)> {
             let Some(uri) = change.pointer("/textDocument/uri").and_then(Value::as_str) else {
                 continue; // Creating, renaming or deleting files: not done.
             };
-            if let (Some(p), Some(edits)) = (path(uri), change.get("edits")) {
-                out.push((p, text_edits(edits)));
+            if let (Some(path), Some(edits)) = (path(uri), change.get("edits")) {
+                let version = change.pointer("/textDocument/version");
+                out.push(FileEdits {
+                    path,
+                    version: version.and_then(Value::as_i64),
+                    edits: text_edits(edits),
+                });
             }
         }
     }
@@ -2408,8 +2429,9 @@ mod tests {
             { "textDocument": { "uri": "file:///c.rs", "version": 1 },
               "edits": [{ "range": { "start": {"line":0,"character":0}, "end": {"line":0,"character":1} }, "newText": "y" }] }
         ]}));
-        assert_eq!(e[0].0, PathBuf::from("/c.rs"));
-        assert_eq!(e[0].1[0].text, "y");
+        assert_eq!(e[0].path, PathBuf::from("/c.rs"));
+        assert_eq!(e[0].version, Some(1));
+        assert_eq!(e[0].edits[0].text, "y");
         let (label, param, _) = signature(&json!({ "signatures": [
             { "label": "fn add(a: i32, b: i32)", "parameters": [{ "label": "a: i32" }, { "label": [15, 21] }] }
         ], "activeParameter": 1 })).unwrap();

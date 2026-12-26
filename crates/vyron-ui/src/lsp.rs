@@ -53,7 +53,7 @@ pub(crate) use self::pointer::{after_editor, before_editor};
 pub(crate) use self::problems::{problems_view, show_problems};
 pub(crate) use self::ruff::Ruff;
 pub(crate) use self::running::status_item;
-pub(crate) use self::writing::Writing;
+pub(crate) use self::writing::Writings;
 use self::writing::*;
 
 impl Workbench {

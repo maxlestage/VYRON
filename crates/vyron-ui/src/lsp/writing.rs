@@ -3,7 +3,8 @@
 //! and what was done is said.
 
 use super::*;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::slice;
 use std::time::{Duration, Instant};
 use vyron_core::paths::{name_of, real};
 use vyron_filesystem::stamp::Stamp;
@@ -15,6 +16,11 @@ use vyron_panel::task::Ended;
 pub(super) struct Asker {
     server: usize,
     root: PathBuf,
+}
+
+/// A path as the documents have it.
+fn canonical(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// What is done once the changes are written.
@@ -32,22 +38,54 @@ pub(super) enum Then {
 /// The changes of a file that is not open.
 struct Edits {
     path: PathBuf,
-    list: Vec<TextEdit>,
-    enc: Encoding,
+    list: Vec<(Encoding, TextEdit)>,
     /// What the disk said of it when they came: their places are those of the
     /// text it had.
     seen: Option<Stamp>,
 }
 
+/// The works that write files, in the order they came.
+#[derive(Default)]
+pub(crate) struct Writings {
+    queue: VecDeque<Writing>,
+    /// How many came.
+    came: u64,
+    /// The last one that writes each file, by its number from 1.
+    last: HashMap<PathBuf, u64>,
+}
+
+impl Writings {
+    /// Whether nothing is left to write.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.queue.len()
+    }
+
+    fn push(&mut self, writing: Writing) {
+        self.came += 1;
+        let files = writing.files.values().flat_map(|(_, files)| files);
+        let files = files.map(|edits| (edits.path.clone(), self.came));
+        self.last.extend(files);
+        self.queue.push_back(writing);
+    }
+
+    /// How many are over: they end in their order.
+    fn over(&self) -> u64 {
+        self.came - self.queue.len() as u64
+    }
+}
+
 /// Changes on their way to the disk.
-pub(crate) struct Writing {
+struct Writing {
     /// The project open when they came.
     project: Option<PathBuf>,
     /// The files to write, by the folder of their project, with the door they
     /// go through.
     files: BTreeMap<PathBuf, (Door, Vec<Edits>)>,
-    /// The files as the works before left them: these come after.
-    ours: HashMap<PathBuf, Stamp>,
     done: Done,
     then: Then,
     /// The thread, and the folders it writes in; none while the works before
@@ -68,9 +106,6 @@ struct Done {
     failed: Vec<(PathBuf, String)>,
     /// What was written on the disk.
     told: Vec<Changes>,
-    /// What the disk said of each file once it was written, by the works
-    /// before too.
-    ours: HashMap<PathBuf, Stamp>,
 }
 
 impl Done {
@@ -94,15 +129,12 @@ impl Done {
     }
 }
 
-/// Writes the files of each folder; `ours` as in [`Writing::ours`].
-fn write_all(files: BTreeMap<PathBuf, (Door, Vec<Edits>)>, ours: HashMap<PathBuf, Stamp>) -> Done {
-    let mut done = Done {
-        ours,
-        ..Done::default()
-    };
+/// Writes the files of each folder.
+fn write_all(files: BTreeMap<PathBuf, (Door, Vec<Edits>)>) -> Done {
+    let mut done = Done::default();
     for (mut door, list) in files.into_values() {
         for edits in list {
-            match write(&mut door, &edits, &mut done.ours) {
+            match write(&mut door, &edits) {
                 Ok(()) => done.note(edits.path, edits.list.len()),
                 Err(why) => done.failed.push((edits.path, why)),
             }
@@ -115,27 +147,28 @@ fn write_all(files: BTreeMap<PathBuf, (Door, Vec<Edits>)>, ours: HashMap<PathBuf
 /// Changes a file: each line keeps its ending, and the file its encoding. One
 /// that somebody else wrote since the changes came is left alone: they would
 /// go in the wrong places.
-fn write(door: &mut Door, edits: &Edits, ours: &mut HashMap<PathBuf, Stamp>) -> Result<(), String> {
+fn write(door: &mut Door, edits: &Edits) -> Result<(), String> {
     let read = vyron_filesystem::io::read_as_is(&edits.path, u64::MAX)?;
     // Looked at after it was read: what is written just now is seen too.
-    let now = Stamp::of(&edits.path);
-    let ours_still = now.is_some() && now.as_ref() == ours.get(&edits.path);
-    if now != edits.seen && !ours_still {
+    if Stamp::of(&edits.path) != edits.seen {
         return Err("it changed in the meantime".to_owned());
     }
     let mut list = edits.list.clone();
     if read.line_ending == LineEnding::Crlf {
-        for edit in &mut list {
+        for (_, edit) in &mut list {
             edit.text = edit.text.replace("\r\n", "\n").replace('\n', "\r\n");
         }
     }
-    let new = apply_to_text(&read.text, &list, edits.enc);
+    let new = apply_to_text(&read.text, &list);
     door.save(&edits.path, &new, read.encoding, LineEnding::Lf)
-        .map_err(|e| e.to_string())?;
-    if let Some(stamp) = door.stamp() {
-        ours.insert(edits.path.clone(), stamp);
-    }
-    Ok(())
+        .map_err(|e| e.to_string())
+}
+
+/// Whether two changes are about the same characters.
+fn cross(a: &TextEdit, b: &TextEdit) -> bool {
+    let place = |at: Position| (at.line, at.character);
+    let before = |a: Position, b: Position| place(a) < place(b);
+    before(a.range.start, b.range.end) && before(b.range.start, a.range.end)
 }
 
 impl Workbench {
@@ -151,28 +184,105 @@ impl Workbench {
         (there.root == asker.root).then_some(asker.server)
     }
 
-    /// Makes the changes the servers asked for, each with how it counts the
-    /// columns, then does `then`. The documents open change at once; the
-    /// files on a thread, since there can be thousands.
-    pub(super) fn lsp_change(&mut self, edits: &[(Encoding, WorkspaceEdits)], then: Then) {
+    /// The texts a server has, once it has the last ones: to be asked before
+    /// what it is asked for, and kept with it.
+    pub(super) fn lsp_texts_read(&mut self, s: usize) -> TextsRead {
+        self.lsp_flush(s);
+        self.lsp_texts_known(s)
+    }
+
+    /// The texts a server has now.
+    fn lsp_texts_known(&self, s: usize) -> TextsRead {
+        let server = &self.language.lsp.servers[s];
+        let mut read = TextsRead::new(self.language.writings.over());
+        for doc in &self.docs {
+            let sent = doc.path.as_ref().and_then(|path| server.open.get(path));
+            let known = match sent {
+                Some(sent) if server.caps.sync != Sync::None => sent.buffer == doc.buffer.version(),
+                // It reads the file.
+                _ => !doc.is_dirty(),
+            };
+            read.note(doc, known);
+        }
+        read
+    }
+
+    /// Makes the changes a server asked for itself, and answers `id`.
+    pub(super) fn lsp_change_for(&mut self, s: usize, files: Vec<proto::FileEdits>, id: Value) {
+        let server = &self.language.lsp.servers[s];
+        // Ours start at 1: less than that says nothing.
+        let old = files.iter().any(|file| {
+            let version = file.version.filter(|version| *version > 0);
+            let sent = server.open.get(&canonical(&file.path));
+            version.zip(sent).is_some_and(|(v, sent)| v != sent.version)
+        });
+        let enc = server.encoding();
+        let then = Then::Answer(self.lsp_asker(s), id);
+        if old {
+            return self.lsp_too_late(then);
+        }
+        let read = self.lsp_texts_known(s);
+        self.lsp_change(vec![Wanted { enc, files, read }], then);
+    }
+
+    /// The changes are for texts that are no longer there: none is made, and
+    /// what was to follow is not done.
+    fn lsp_too_late(&mut self, then: Then) {
+        self.say_changed_meanwhile();
+        if let Then::Answer(asker, id) = then {
+            let why = self.strings().ai_edit_changed.to_owned();
+            self.lsp_answer_applied(&asker, id, &[why]);
+        }
+    }
+
+    /// The changes of each file, by its path on the disk. None when one is for
+    /// a text that is no longer there, or when two servers change the same
+    /// characters.
+    fn lsp_by_file(
+        &self,
+        wanted: Vec<Wanted>,
+    ) -> Option<BTreeMap<PathBuf, Vec<(Encoding, TextEdit)>>> {
+        let mut all: BTreeMap<PathBuf, Vec<(Encoding, TextEdit)>> = BTreeMap::new();
+        for Wanted { enc, files, read } in wanted {
+            for file in files.into_iter().filter(|file| !file.edits.is_empty()) {
+                let path = canonical(&file.path);
+                let doc = self.docs.iter().find(|d| d.is_file(&path));
+                let written = self.language.writings.last.get(&path);
+                if !read.is_still_in(&path, doc, written.copied().unwrap_or_default()) {
+                    return None;
+                }
+                let list = all.entry(path).or_default();
+                let crosses = |edit| list.iter().any(|(_, other)| cross(edit, other));
+                if file.edits.iter().any(crosses) {
+                    return None;
+                }
+                list.extend(file.edits.into_iter().map(|edit| (enc, edit)));
+            }
+        }
+        Some(all)
+    }
+
+    /// Makes the changes that servers want, then does `then`: all of them, or
+    /// none if a text is no longer the one they are for. The documents open
+    /// change at once; the files on a thread, since there can be thousands.
+    pub(super) fn lsp_change(&mut self, wanted: Vec<Wanted>, then: Then) {
+        // Every text is looked at before the first one changes.
+        let Some(files) = self.lsp_by_file(wanted) else {
+            return self.lsp_too_late(then);
+        };
         let mut writing = Writing {
             project: self.open_root(),
             files: BTreeMap::new(),
-            ours: HashMap::new(),
             done: Done::default(),
             then,
             job: None,
         };
-        let all = edits
-            .iter()
-            .flat_map(|(enc, files)| files.iter().map(move |file| (*enc, file)));
-        for (enc, (path, list)) in all.filter(|(_, (_, list))| !list.is_empty()) {
-            let path = std::fs::canonicalize(path).unwrap_or(path.clone());
-            if let Err(why) = self.lsp_change_file(&mut writing, path, list, enc) {
+        for (path, list) in files {
+            if let Err(why) = self.lsp_change_file(&mut writing, path, list) {
                 writing.done.left.push(why);
             }
         }
-        self.language.writings.push_back(writing);
+        self.language.writings.push(writing);
         // Without a file to write, it is over at once.
         self.lsp_written();
     }
@@ -182,16 +292,17 @@ impl Workbench {
         &mut self,
         writing: &mut Writing,
         path: PathBuf,
-        list: &[TextEdit],
-        enc: Encoding,
+        list: Vec<(Encoding, TextEdit)>,
     ) -> Result<(), String> {
         let t = self.strings();
         if let Some(doc) = self.docs.iter_mut().find(|d| d.is_file(&path)) {
             if doc.buffer.is_read_only() {
                 return Err(fill(t.read_only_refused, &[&doc.title()]));
             }
-            let e = doc_edits(doc, list, enc);
-            doc.buffer.apply_edits(&e);
+            let edits = list.iter();
+            let edits = edits.flat_map(|(enc, edit)| doc_edits(doc, slice::from_ref(edit), *enc));
+            let edits: Vec<_> = edits.collect();
+            doc.buffer.apply_edits(&edits);
             writing.done.note(path, list.len());
             return Ok(());
         }
@@ -206,8 +317,7 @@ impl Workbench {
         let edits = Edits {
             seen: Stamp::of(&path),
             path,
-            list: list.to_vec(),
-            enc,
+            list,
         };
         let (_, files) = writing.files.entry(root).or_insert_with_key(|root| {
             let door = self.door(root).in_batch();
@@ -220,14 +330,14 @@ impl Workbench {
     /// Ends the works that are written, and starts the next one: never two at
     /// once, they can be about the same files.
     pub(crate) fn lsp_written(&mut self) {
-        while let Some(writing) = self.language.writings.front() {
+        while let Some(writing) = self.language.writings.queue.front() {
             // Saved since the servers answered, its file is renamed after.
             if let Then::RenameFile(from, _) = &writing.then
                 && self.being_saved(from).is_some()
             {
                 return;
             }
-            let Some(writing) = self.language.writings.front_mut() else {
+            let Some(writing) = self.language.writings.queue.front_mut() else {
                 return;
             };
             let ended = match &mut writing.job {
@@ -236,15 +346,14 @@ impl Workbench {
                 None => {
                     let files = std::mem::take(&mut writing.files);
                     let folders = files.keys().cloned().collect();
-                    let ours = std::mem::take(&mut writing.ours);
-                    let work = move |_: &task::Worker<()>| write_all(files, ours);
+                    let work = move |_: &task::Worker<()>| write_all(files);
                     let job = Task::spawn("vyron-lsp-writes", &self.repaint, work);
                     writing.job = Some((job, folders));
                     None
                 }
             };
             let Some(ended) = ended else { return };
-            if let Some(writing) = self.language.writings.pop_front() {
+            if let Some(writing) = self.language.writings.queue.pop_front() {
                 self.lsp_finish_writing(writing, ended);
             }
         }
@@ -263,9 +372,6 @@ impl Workbench {
                 done.left
                     .extend(failed.map(|(path, why)| self.not_written(path, why)));
                 done.told = on_disk.told;
-                for next in &mut self.language.writings {
-                    next.ours.extend(on_disk.ours.clone());
-                }
             }
             // Nobody knows which it wrote before it stopped.
             Ended::Lost => {
@@ -345,9 +451,13 @@ impl Workbench {
         }
     }
 
-    /// Tells a server whether the changes it asked for were made.
-    fn lsp_answer_applied(&self, asker: &Asker, id: Value, left: &[String]) {
+    /// Tells a server whether the changes it asked for were made. It has the
+    /// texts they made first: what it asks next is about those.
+    fn lsp_answer_applied(&mut self, asker: &Asker, id: Value, left: &[String]) {
         let place = self.lsp_place(asker);
+        if let Some(s) = place {
+            self.lsp_flush(s);
+        }
         let client = place.and_then(|s| self.language.lsp.servers[s].client.as_ref());
         if let Some(client) = client {
             let answer = match left {
@@ -360,7 +470,7 @@ impl Workbench {
 
     /// The folders that the works not over write in, or rename a file of.
     pub(crate) fn lsp_folders_written(&self) -> Vec<PathBuf> {
-        let writings = self.language.writings.iter().flat_map(|writing| {
+        let writings = self.language.writings.queue.iter().flat_map(|writing| {
             let under_way = writing.job.iter().flat_map(|(_, folders)| folders);
             let renamed = match &writing.then {
                 Then::RenameFile(_, to) => to.parent().map(Path::to_path_buf),
@@ -420,6 +530,20 @@ mod tests {
         vec![TextEdit { range, text }]
     }
 
+    /// What a server wants, that it worked out before any work here.
+    fn wanted(files: impl Iterator<Item = (PathBuf, Vec<TextEdit>)>) -> Vec<Wanted> {
+        let files = files.map(|(path, edits)| proto::FileEdits {
+            path,
+            version: None,
+            edits,
+        });
+        vec![Wanted {
+            enc: Encoding::Utf16,
+            files: files.collect(),
+            read: TextsRead::default(),
+        }]
+    }
+
     /// Waits for the works to end, `count` of them told.
     fn end(wb: &mut Workbench, count: usize) -> Vec<Arc<Changes>> {
         let start = Instant::now();
@@ -434,21 +558,29 @@ mod tests {
     }
 
     /// The window goes on while hundreds of files are written, and what comes
-    /// meanwhile about the same ones waits for them.
+    /// meanwhile waits for them. What was worked out on the same ones, as they
+    /// were before, is made nowhere.
     #[test]
     fn the_window_is_free_while_many_files_are_written() {
         let names: Vec<String> = (0..300).map(|i| format!("{i:03}.rs")).collect();
-        let mut files: Vec<(String, &str)> = names.iter().map(|n| (n.clone(), "one\n")).collect();
+        let others: Vec<String> = (0..300).map(|i| format!("z{i:03}.rs")).collect();
+        let all = names.iter().chain(&others);
+        let mut files: Vec<(String, &str)> = all.map(|n| (n.clone(), "one\n")).collect();
         files.push(("menu.rs".into(), "menu\n"));
         let (shop, mut wb) = shop("many", &files);
-        let edits = |old, new: &str| -> [(Encoding, WorkspaceEdits); 1] {
-            let list = names.iter().map(|n| (shop.join(n), put(old, new)));
-            [(Encoding::Utf16, list.collect())]
+        let edits = |names: &[String], new: &str| {
+            let list = names.iter().map(|n| (shop.join(n), put(3, new)));
+            wanted(list)
         };
-        wb.lsp_change(&edits(3, "three"), Then::Renamed);
-        wb.lsp_change(&edits(5, "two"), Then::Renamed);
+        wb.lsp_change(edits(&names, "three"), Then::Renamed);
+        wb.lsp_change(edits(&others, "two"), Then::Renamed);
+        assert!(wb.message().is_none());
+        let late = [others[0].clone(), "menu.rs".to_owned(), names[7].clone()];
+        wb.lsp_change(edits(&late, "four"), Then::Renamed);
+        let said = wb.message().unwrap().text.clone();
+        assert_eq!(said, wb.strings().ai_edit_changed);
         let moved = Then::RenameFile(shop.join("menu.rs"), shop.join("card.rs"));
-        wb.lsp_change(&[], moved);
+        wb.lsp_change(Vec::new(), moved);
         // Each comes back before its end is known, and says nothing yet.
         assert!(wb.is_busy() && wb.files_told().is_empty());
         assert!(shop.join("menu.rs").exists());
@@ -456,10 +588,17 @@ mod tests {
         let counts: Vec<usize> = told.iter().map(|changes| changes.files.len()).collect();
         assert_eq!(counts, [300, 300, 1]);
         assert_eq!((told[0].by, told[2].by), (By::Tool, By::Person));
-        for name in &names {
-            assert_eq!(std::fs::read_to_string(shop.join(name)).unwrap(), "two\n");
-        }
-        assert!(shop.join("card.rs").exists() && !shop.join("menu.rs").exists());
+        let read = |name: &str| std::fs::read_to_string(shop.join(name)).unwrap();
+        assert!(names.iter().all(|name| read(name) == "three\n"));
+        assert!(others.iter().all(|name| read(name) == "two\n"));
+        assert_eq!(read("card.rs"), "menu\n");
+        assert!(!shop.join("menu.rs").exists());
+        // Worked out since: the server knew them as they are.
+        let mut since = edits(&names, "four");
+        since[0].read = TextsRead::new(wb.language.writings.over());
+        wb.lsp_change(since, Then::Renamed);
+        end(&mut wb, 4);
+        assert!(names.iter().all(|name| read(name) == "fouree\n"));
         let _ = std::fs::remove_dir_all(shop.parent().unwrap());
     }
 
@@ -475,8 +614,7 @@ mod tests {
             .iter()
             .map(|(n, _)| (shop.join(n), put(3, "two\nTWN")));
         let gone = (shop.join("gone.rs"), put(1, "x"));
-        let edits: WorkspaceEdits = list.chain([gone]).collect();
-        wb.lsp_change(&[(Encoding::Utf16, edits)], Then::Renamed);
+        wb.lsp_change(wanted(list.chain([gone])), Then::Renamed);
         let other = shop.with_file_name("other");
         std::fs::create_dir(&other).unwrap();
         wb.open_folder(other.canonicalize().unwrap());
@@ -506,7 +644,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(shop.parent().unwrap());
     }
 
+    /// The file of this name beside a document.
+    fn files_at(doc: &crate::document::Document, name: &str) -> PathBuf {
+        doc.path.as_ref().unwrap().with_file_name(name)
+    }
+
     impl Workbench {
+        /// The texts of a server that has them all.
+        fn lsp_all_read(&self) -> TextsRead {
+            let mut read = TextsRead::new(self.language.writings.over());
+            self.docs.iter().for_each(|doc| read.note(doc, true));
+            read
+        }
+
         /// A work in this folder, before the others, that goes on until what
         /// is given is dropped.
         pub(crate) fn lsp_hold(&mut self, folder: &Path) -> std::sync::mpsc::Sender<()> {
@@ -515,16 +665,95 @@ mod tests {
                 let _ = wait.recv();
                 Done::default()
             });
-            self.language.writings.push_back(Writing {
+            self.language.writings.push(Writing {
                 project: self.open_root(),
                 files: BTreeMap::new(),
-                ours: HashMap::new(),
                 done: Done::default(),
                 then: Then::Renamed,
                 job: Some((job, vec![folder.to_path_buf()])),
             });
             go
         }
+    }
+
+    /// Two servers change one file, open or not: each at the places of the text
+    /// they both read, and not at all if it is the same words.
+    #[test]
+    fn two_servers_change_the_same_text() {
+        let text = "é one two\n";
+        let files = [("a.rs".into(), text), ("b.rs".into(), text)];
+        let (shop, mut wb) = shop("two", &files);
+        wb.open_path(shop.join("a.rs"));
+        wb.wait_until_idle();
+        let edit = |start, end, text: &str| {
+            let at = |character| Position { line: 0, character };
+            let (start, end) = (at(start), at(end));
+            let range = proto::Range { start, end };
+            let text = text.to_owned();
+            vec![TextEdit { range, text }]
+        };
+        let everywhere = |edits: Vec<TextEdit>| {
+            let list = ["a.rs", "b.rs"].map(|n| (shop.join(n), edits.clone()));
+            wanted(list.into_iter())
+        };
+        let change = |wb: &mut Workbench, second: Vec<TextEdit>, new: &str| {
+            let mut both = everywhere(edit(2, 5, new));
+            both[0].read = wb.lsp_all_read();
+            let mut other = everywhere(second);
+            other[0].enc = Encoding::Utf8;
+            other[0].read = wb.lsp_all_read();
+            both.extend(other);
+            wb.lsp_change(both, Then::Renamed);
+        };
+        // Its second letter counts twice for this one.
+        change(&mut wb, edit(7, 10, "deux"), "three");
+        end(&mut wb, 1);
+        let read = |wb: &Workbench| {
+            let disk = std::fs::read_to_string(files_at(&wb.docs[0], "b.rs")).unwrap();
+            [wb.docs[0].buffer.text(), disk]
+        };
+        assert_eq!(read(&wb), ["é three deux\n", "é three deux\n"]);
+        change(&mut wb, edit(4, 9, "un"), "x");
+        assert!(wb.language.writings.is_empty());
+        assert_eq!(read(&wb), ["é three deux\n", "é three deux\n"]);
+        let said = wb.message().unwrap().text.clone();
+        assert_eq!(said, wb.strings().ai_edit_changed);
+        let _ = std::fs::remove_dir_all(shop.parent().unwrap());
+    }
+
+    /// What a server says of a text is for that one: open, opened or closed
+    /// since it was asked.
+    #[test]
+    fn a_text_is_the_one_that_was_read_or_it_is_not() {
+        let files = ["a.rs", "b.rs", "c.rs"].map(|n| (n.to_owned(), "one\n"));
+        let (shop, mut wb) = shop("read", &files);
+        let at = ["a.rs", "b.rs", "c.rs"].map(|n| shop.join(n));
+        wb.open_path(at[0].clone());
+        wb.wait_until_idle();
+        let read = wb.lsp_all_read();
+        let still = |wb: &Workbench, path: &Path| {
+            let doc = wb.docs.iter().find(|d| d.is_file(path));
+            read.is_still_in(path, doc, 0)
+        };
+        let all = |wb: &Workbench| [0, 1, 2].map(|i| still(wb, &at[i]));
+        assert_eq!(all(&wb), [true, true, true]);
+        // Opened since: it is the file, until it changes, even saved.
+        wb.open_path(at[1].clone());
+        wb.wait_until_idle();
+        assert_eq!(all(&wb), [true, true, true]);
+        wb.docs.iter_mut().for_each(|doc| doc.buffer.insert("x"));
+        assert_eq!(all(&wb), [false, false, true]);
+        assert!(wb.save(1));
+        wb.wait_until_idle();
+        assert_eq!(all(&wb), [false, false, true]);
+        // As it was read, then closed: with which text, nobody knows.
+        wb.docs[0].buffer.undo();
+        assert_eq!(all(&wb), [true, false, true]);
+        wb.remove(0);
+        assert_eq!(all(&wb), [false, false, true]);
+        // Written by the work that came since.
+        assert!(!read.is_still_in(&at[2], None, 1));
+        let _ = std::fs::remove_dir_all(shop.parent().unwrap());
     }
 
     /// The places are those of the text there was when the answer came: a file
@@ -535,7 +764,7 @@ mod tests {
         let (shop, mut wb) = shop("saved", &files);
         let go = wb.lsp_hold(&shop);
         let list = files.iter().map(|(n, _)| (shop.join(n), put(4, "basket")));
-        wb.lsp_change(&[(Encoding::Utf16, list.collect())], Then::Renamed);
+        wb.lsp_change(wanted(list), Then::Renamed);
         let z = shop.join("z.rs");
         wb.open_path(z.clone());
         wb.wait_until_idle();
@@ -568,7 +797,7 @@ mod tests {
         let (shop, mut wb) = shop("links", &files);
         let go = wb.lsp_hold(&shop);
         let moved = Then::RenameFile(shop.join("menu.md"), shop.join("card.md"));
-        wb.lsp_change(&[], moved);
+        wb.lsp_change(Vec::new(), moved);
         let other = shop.with_file_name("other");
         std::fs::create_dir(&other).unwrap();
         wb.open_folder(other.canonicalize().unwrap());
@@ -600,10 +829,9 @@ mod tests {
         let (shop, mut wb) = shop("lost", &files);
         let bug = |_: &task::Worker<()>| -> Done { panic!("a bug in the work") };
         let job = Task::spawn("vyron-lsp-writes", &wb.repaint, bug);
-        wb.language.writings.push_back(Writing {
+        wb.language.writings.push(Writing {
             project: wb.open_root(),
             files: BTreeMap::new(),
-            ours: HashMap::new(),
             done: Done::default(),
             then: Then::RenameFile(shop.join("menu.rs"), shop.join("card.rs")),
             job: Some((job, vec![shop.clone()])),

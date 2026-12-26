@@ -477,7 +477,7 @@ mod tests {
             from: from.to_path_buf(),
             to: to.to_path_buf(),
             waiting: 0,
-            edits: Vec::new(),
+            wanted: Vec::new(),
             since: std::time::Instant::now(),
         };
         wb.language.lsp.file_rename = Some(asked(&file, &to));
@@ -502,7 +502,15 @@ mod tests {
             text: "a".into(),
         };
         let mut rename = asked(&to, &file);
-        rename.edits = vec![(proto::Encoding::Utf16, vec![(other.clone(), vec![edit])])];
+        rename.wanted = vec![crate::lsp::Wanted {
+            enc: proto::Encoding::Utf16,
+            files: vec![proto::FileEdits {
+                path: other.clone(),
+                version: None,
+                edits: vec![edit],
+            }],
+            read: Default::default(),
+        }];
         wb.language.lsp.file_rename = Some(rename);
         wb.lsp_finish_file_rename();
         assert_eq!(wb.language.writings.len(), 1);

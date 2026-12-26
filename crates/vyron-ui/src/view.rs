@@ -297,6 +297,7 @@ mod tests {
         wb.language.lsp.actions = Some(crate::lsp::Actions {
             doc,
             server: 0,
+            read: Default::default(),
             list: None,
         });
         assert_eq!(

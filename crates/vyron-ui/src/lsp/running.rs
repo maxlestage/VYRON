@@ -301,13 +301,17 @@ impl Workbench {
                         return;
                     }
                     match result {
+                        Ok(v) if self.lsp_gave_up(s, &p, &v) => self.lsp_ask_again(&p, ctx),
                         Ok(v) => self.lsp_answer(s, p, v, ctx),
+                        Err(e) if e == vyron_lsp::TEXT_CHANGED && p.changes_files() => {
+                            self.lsp_ask_again(&p, ctx);
+                        }
                         Err(e) => {
                             tracing::debug!("{}: {e}", self.language.lsp.servers[s].spec.name);
                             // Formatting failed: the save goes on all the same.
                             match p {
                                 Pending::FormatThenSave { doc, .. } => self.lsp_save_formatted(doc),
-                                Pending::WillRename => self.lsp_will_rename_answered(None),
+                                Pending::WillRename(_) => self.lsp_will_rename_answered(None),
                                 Pending::ProjectSymbols { query } => {
                                     if let Some(p) = &mut self.language.lsp.project_symbols {
                                         p.list.clear();
@@ -464,10 +468,8 @@ impl Workbench {
                     }
                     // Answered once they are made.
                     "workspace/applyEdit" => {
-                        let enc = self.language.lsp.servers[s].encoding();
-                        let edits = proto::workspace_edit(&params["edit"]);
-                        let then = Then::Answer(self.lsp_asker(s), id);
-                        self.lsp_change(&[(enc, edits)], then);
+                        let files = proto::workspace_edit(&params["edit"]);
+                        self.lsp_change_for(s, files, id);
                         return;
                     }
                     _ => None,
@@ -506,6 +508,7 @@ impl Workbench {
         server.progress.clear();
         server.open.clear();
         server.caps = Capabilities::default();
+        self.lsp_forget_actions(Some(s));
         // Its problems are not true any more.
         let files: Vec<PathBuf> = self
             .language
@@ -579,6 +582,17 @@ impl Workbench {
         })
     }
 
+    /// The actions that a server offered, or that any did, go with it: another
+    /// one takes its place.
+    fn lsp_forget_actions(&mut self, s: Option<usize>) {
+        if let Some(actions) = &mut self.language.lsp.actions
+            && actions.server != crate::markdown_links::LOCAL
+            && s.is_none_or(|s| actions.server == s)
+        {
+            actions.list = Some(Vec::new());
+        }
+    }
+
     /// Stops the servers; they start again as files need them.
     pub(crate) fn lsp_restart(&mut self) {
         self.lsp_stop();
@@ -588,6 +602,7 @@ impl Workbench {
 
     /// The same, without a word.
     pub(crate) fn lsp_stop(&mut self) {
+        self.lsp_forget_actions(None);
         self.language.lsp.servers.clear();
         self.language.lsp.by_path.clear();
         self.language.lsp.pending.clear();

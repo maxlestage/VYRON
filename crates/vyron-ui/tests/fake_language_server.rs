@@ -9,7 +9,9 @@
 //! - one that still reads the project when it is asked the symbols: asked
 //!   again, they come without a key pressed;
 //! - one that changes the files of the project: what it wrote is told, and
-//!   what it could not write is said.
+//!   what it could not write is said;
+//! - one that answers late, or about an old text: what it wants to change is
+//!   put in the text it is for, or nowhere.
 //!
 //! This test program is also the server (see `fake`): it runs without the
 //! test harness, so that what it writes is only the protocol.
@@ -671,9 +673,226 @@ fn a_server_is_told_whether_its_changes_were_made() {
     }
 }
 
+/// What a server changes, asked by the person.
+const ASKED: [&str; 5] = ["symbol", "imports", "action", "format", "file"];
+
+/// The project of [`ask`]: `a.rs` and `c.rs` are open, `b.rs` and `d.rs` are not.
+const CARTS: [(&str, &str); 4] = [
+    ("a.rs", "fn cart() {}\n"),
+    ("b.rs", "cart();\n"),
+    ("c.rs", "mod cart;\nmod b;\n"),
+    ("d.rs", "mod b;\n"),
+];
+
+/// Opens `CARTS`, with the caret on a name, and asks for a change: the server
+/// waits for `fake-lsp-go.txt` before it answers.
+fn ask(what: &str, name: &str, scenario: &str) -> (PathBuf, Harness<'static, Workbench>) {
+    let (dir, mut h) = shop(name, scenario, &CARTS, &[]);
+    h.state_mut().open_path(dir.join("src/c.rs"));
+    h.run();
+    h.state_mut().open_path(dir.join("src/a.rs"));
+    h.run();
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.set_caret(4, false);
+    // Not ready yet, nothing is asked.
+    let start = Instant::now();
+    while h.query_by_label(EN.lsp_rename_title).is_none() {
+        assert!(start.elapsed() < Duration::from_secs(20), "not ready");
+        std::thread::sleep(Duration::from_millis(20));
+        h.state_mut().run(CommandId::RenameSymbol);
+        h.run();
+    }
+    if what == "symbol" {
+        h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        h.event(Event::Text("basket".into()));
+        h.run();
+        h.key_press(Key::Enter);
+        h.run();
+        return (dir, h);
+    }
+    h.key_press(Key::Escape);
+    h.run();
+    match what {
+        "imports" => h.state_mut().run(CommandId::OrganizeImports),
+        "format" => h.state_mut().run(CommandId::FormatDocument),
+        "action" => {
+            h.state_mut().run(CommandId::CodeAction);
+            let start = Instant::now();
+            while h.query_by_label("Mark as fixed").is_none() {
+                assert!(start.elapsed() < Duration::from_secs(20), "no action");
+                h.run();
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            h.key_press(Key::Enter);
+        }
+        _ => {
+            h.get_by_label("b.rs").click_secondary();
+            h.run();
+            h.get_by_label(EN.ex_rename).click();
+            h.run();
+            h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+            h.event(Event::Text("menu.rs".into()));
+            h.run();
+            h.key_press(Key::Enter);
+        }
+    }
+    h.run();
+    (dir, h)
+}
+
+/// The text of an open document, by the name of its file.
+fn text_of(wb: &Workbench, name: &str) -> String {
+    let doc = wb.documents().iter().find(|d| d.title() == name);
+    doc.unwrap().buffer.text()
+}
+
+/// A line typed while the server works: its places are those of the text
+/// before. Nothing is written anywhere, and the person knows, whether the
+/// server answers, says itself that the text changed, or answers nothing.
+fn an_answer_about_a_text_that_changed_changes_nothing() {
+    let both =
+        ["held", "held-changed", "held-nothing"].map(|scenario| ASKED.map(|what| (what, scenario)));
+    for (what, scenario) in both.into_iter().flatten() {
+        let (dir, mut h) = ask(what, "late", scenario);
+        // For a file renamed, the text that names it.
+        let typed = if what == "file" { "c.rs" } else { "a.rs" };
+        h.state_mut().open_path(dir.join("src").join(typed));
+        h.run();
+        let doc = h.state_mut().active_document_mut().unwrap();
+        doc.buffer.set_caret(0, false);
+        h.event(Event::Text("// mine".into()));
+        h.key_press(Key::Enter);
+        h.run();
+        std::fs::write(dir.join("fake-lsp-go.txt"), "").unwrap();
+        until(&mut h, what, |wb| said(wb) == EN.ai_edit_changed);
+        h.run();
+        for (name, text) in CARTS {
+            let on_disk = std::fs::read_to_string(dir.join("src").join(name)).unwrap();
+            assert_eq!(on_disk, text, "{what}: {name}");
+        }
+        for name in ["a.rs", "c.rs"] {
+            let text = CARTS.iter().find(|(n, _)| *n == name).unwrap().1;
+            let mine = if name == typed { "// mine\n" } else { "" };
+            assert_eq!(text_of(h.state(), name), format!("{mine}{text}"), "{what}");
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!dir.join("fake-lsp-ran.txt").exists(), "{what}");
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+}
+
+/// The same answers, on the text they are for.
+fn a_late_answer_changes_the_text_it_is_for() {
+    for what in ASKED {
+        let (dir, mut h) = ask(what, "in-time", "held");
+        let ran = dir.join("fake-lsp-ran.txt");
+        std::fs::write(dir.join("fake-lsp-go.txt"), "").unwrap();
+        let (name, expected) = match what {
+            "symbol" => ("a.rs", "fn basket() {}\n"),
+            "format" => ("a.rs", "// formatted\nfn cart() {}\n"),
+            "file" => ("c.rs", "mod cart;\nmod menu;\n"),
+            _ => ("a.rs", "// fixed\nfn cart() {}\n"),
+        };
+        until(&mut h, what, |wb| text_of(wb, name) == expected);
+        // The files that are not open, and the command, come after.
+        let read = |name: &str| std::fs::read_to_string(dir.join("src").join(name));
+        until(&mut h, what, |_| match what {
+            "symbol" => read("b.rs").is_ok_and(|text| text == "basket();\n"),
+            "file" => {
+                read("menu.rs").is_ok() && read("d.rs").is_ok_and(|text| text == "mod menu;\n")
+            }
+            "format" => true,
+            _ => ran.exists(),
+        });
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+}
+
+/// The list of actions is for the text it was asked on: chosen after the text
+/// changed, none is done, and the server is asked nothing.
+fn an_action_of_an_old_list_is_not_done() {
+    let (dir, mut h) = shop("list", "held", &CARTS, &[]);
+    let start = Instant::now();
+    while h.query_by_label("Mark as fixed").is_none() {
+        assert!(start.elapsed() < Duration::from_secs(20), "no action");
+        if !h.state().palette_is_open() {
+            h.state_mut().run(CommandId::CodeAction);
+        }
+        h.run();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.set_text("// mine\n");
+    h.key_press(Key::Enter);
+    std::fs::write(dir.join("fake-lsp-go.txt"), "").unwrap();
+    until(&mut h, "the refusal", |wb| said(wb) == EN.ai_edit_changed);
+    assert_eq!(text_of(h.state(), "a.rs"), "// mine\n");
+    assert!(dir.join("fake-lsp-go.txt").exists());
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}
+
+/// The answers of the editor to the changes a server asked for itself.
+fn applied(dir: &Path) -> Vec<bool> {
+    let text = std::fs::read_to_string(dir.join("fake-lsp-applied.txt")).unwrap_or_default();
+    let whole = text.lines().filter(|line| line.ends_with('}'));
+    whole
+        .map(|line| line.contains("\"applied\":true"))
+        .collect()
+}
+
+/// A server asks for changes in a text that is not the last one: it hears
+/// that they were not made.
+fn changes_a_server_wants_in_an_old_text_are_refused() {
+    let (dir, mut h) = shop("old", "apply-old", &[("a.rs", "// a\n")], &[]);
+    // Typed until the server is there, and hears of a change.
+    let start = Instant::now();
+    while applied(&dir).is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(20), "no answer");
+        h.event(Event::Text("x".into()));
+        for _ in 0..5 {
+            h.run();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    assert_eq!(applied(&dir), [false]);
+    let text = text_of(h.state(), "a.rs");
+    assert_eq!(text.trim_start_matches('x'), "// a\n");
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}
+
+/// Two changes, the second one as soon as the first is answered: the server
+/// has the new text before the answer, and both are made.
+fn changes_a_server_wants_one_after_another_are_made() {
+    let (dir, mut h) = shop("twice", "apply-twice", &[("a.rs", "// a\n")], &[]);
+    until(&mut h, "both answers", |_| applied(&dir).len() == 2);
+    assert_eq!(applied(&dir), [true, true]);
+    assert_eq!(text_of(h.state(), "a.rs"), "// two\n// one\n// a\n");
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}
+
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 12] = [
+    let tests: [(&str, fn()); 17] = [
+        (
+            "an_answer_about_a_text_that_changed_changes_nothing",
+            an_answer_about_a_text_that_changed_changes_nothing,
+        ),
+        (
+            "a_late_answer_changes_the_text_it_is_for",
+            a_late_answer_changes_the_text_it_is_for,
+        ),
+        (
+            "an_action_of_an_old_list_is_not_done",
+            an_action_of_an_old_list_is_not_done,
+        ),
+        (
+            "changes_a_server_wants_in_an_old_text_are_refused",
+            changes_a_server_wants_in_an_old_text_are_refused,
+        ),
+        (
+            "changes_a_server_wants_one_after_another_are_made",
+            changes_a_server_wants_one_after_another_are_made,
+        ),
         (
             "a_name_changed_everywhere_is_told_with_what_was_left",
             a_name_changed_everywhere_is_told_with_what_was_left,

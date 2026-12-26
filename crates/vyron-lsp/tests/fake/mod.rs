@@ -128,6 +128,20 @@ fn diagnostic(uri: &Value) -> Value {
 /// - `rename`: renames a name everywhere in the `.rs` files of the folder
 ///   it runs in, those open as the editor has them (whole texts), the
 ///   others as they are on the disk;
+/// - `held`: the same, and it waits for the file `fake-lsp-go.txt`, which it
+///   takes away, before each answer: the new name, the changes for a file
+///   renamed, the formatting (a first line `// formatted`), what sorts the
+///   imports and the changes of the action `Mark as fixed` (a first line
+///   `// fixed`), both with a command that it notes in `fake-lsp-ran.txt`;
+/// - `held-changed`: the same, but in place of each of these answers it says
+///   that the text changed;
+/// - `held-nothing`: the same, and it answers nothing instead, as some
+///   servers do when the text changed;
+/// - `apply-old`: once a file has changed, asks for a first line `// served`
+///   for the text before, and adds the answer to `fake-lsp-applied.txt`;
+/// - `apply-twice`: once a file is open, asks for `// one` above it then, as
+///   soon as it has the answer, for `// two`, each for the last text it was
+///   given; the answers go there too;
 /// - `apply`: once a file is open, asks for `// served` above the first line
 ///   of each other file of its folder, and writes the answer to
 ///   `fake-lsp-applied.txt`.
@@ -179,8 +193,14 @@ pub fn serve(scenario: &str) {
                 capabilities["workspaceSymbolProvider"] = json!(true);
                 capabilities["codeActionProvider"] = json!(true);
             }
-            if scenario == "rename" {
+            if scenario == "rename" || scenario.starts_with("held") {
                 capabilities["renameProvider"] = json!(true);
+            }
+            if scenario.starts_with("held") {
+                capabilities["codeActionProvider"] = json!({ "resolveProvider": true });
+                capabilities["documentFormattingProvider"] = json!(true);
+                capabilities["workspace"] = json!({ "fileOperations": { "willRename": {
+                    "filters": [{ "pattern": { "glob": "**/*.rs" } }] } } });
             }
             if scenario == "lens" {
                 capabilities["codeLensProvider"] = json!({ "resolveProvider": true });
@@ -216,6 +236,44 @@ pub fn serve(scenario: &str) {
                 }
                 _ => answer(&mut out, Value::Null),
             }
+            continue;
+        }
+        if scenario == "apply-old" || scenario == "apply-twice" {
+            let old = scenario == "apply-old";
+            let mut version = message.pointer("/params/textDocument/version").cloned();
+            let line = match method.as_str() {
+                "textDocument/didOpen" if !old => "// one",
+                "textDocument/didChange" if old && symbol_asks == 0 => {
+                    version = version.and_then(|v| v.as_i64()).map(|v| json!(v - 1));
+                    symbol_asks += 1;
+                    "// served"
+                }
+                "" => {
+                    let mut applied = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open("fake-lsp-applied.txt")
+                        .expect("the folder can be written");
+                    let _ = writeln!(applied, "{}", message["result"]);
+                    symbol_asks += 1;
+                    if old || symbol_asks > 1 {
+                        continue;
+                    }
+                    version = held.clone();
+                    "// two"
+                }
+                _ => {
+                    held = version.or(held);
+                    answer(&mut out, Value::Null);
+                    continue;
+                }
+            };
+            held.clone_from(&version);
+            let changes = json!([{ "textDocument": { "uri": opened, "version": version },
+                "edits": first_line(line) }]);
+            let asks = json!({ "jsonrpc": "2.0", "id": line, "method": "workspace/applyEdit",
+                "params": { "edit": { "documentChanges": changes } } });
+            send(&mut out, &asks);
             continue;
         }
         if scenario == "slow" {
@@ -320,10 +378,63 @@ pub fn serve(scenario: &str) {
             }
             continue;
         }
-        if scenario == "rename" {
+        if scenario == "rename" || scenario.starts_with("held") {
             let params = &message["params"];
             let uri = params["textDocument"]["uri"].as_str().unwrap_or_default();
+            let marked = |uri: &Value| {
+                let uri = uri.as_str().unwrap_or_default();
+                json!({ "title": "Mark as fixed", "kind": "quickfix",
+                    "edit": { "changes": { uri: first_line("// fixed") } },
+                    "command": { "title": "Note it", "command": "fake.note" } })
+            };
+            let only = params.pointer("/context/only").is_some();
+            let waits = match method.as_str() {
+                "textDocument/codeAction" => only,
+                "textDocument/rename"
+                | "textDocument/formatting"
+                | "codeAction/resolve"
+                | "workspace/willRenameFiles" => true,
+                _ => false,
+            };
+            if scenario.starts_with("held") && waits {
+                wait_to_go();
+                if scenario == "held-nothing" {
+                    answer(&mut out, Value::Null);
+                    continue;
+                }
+                if scenario == "held-changed" {
+                    let error = json!({ "code": -32801, "message": "content modified" });
+                    send(
+                        &mut out,
+                        &json!({ "jsonrpc": "2.0", "id": id, "error": error }),
+                    );
+                    continue;
+                }
+            }
             match method.as_str() {
+                "textDocument/codeAction" if only => {
+                    answer(&mut out, json!([marked(&params["textDocument"]["uri"])]));
+                }
+                "textDocument/codeAction" => {
+                    let action = json!({ "title": "Mark as fixed", "kind": "quickfix",
+                        "data": uri });
+                    answer(&mut out, json!([action]));
+                }
+                "codeAction/resolve" => answer(&mut out, marked(&params["data"])),
+                "textDocument/formatting" => answer(&mut out, first_line("// formatted")),
+                "workspace/executeCommand" => {
+                    let _ = std::fs::write("fake-lsp-ran.txt", "");
+                    answer(&mut out, Value::Null);
+                }
+                "workspace/willRenameFiles" => {
+                    let stem = |at: &str| {
+                        let uri = params["files"][0][at].as_str().unwrap_or_default();
+                        let name = uri.rsplit('/').next().unwrap_or_default();
+                        name.trim_end_matches(".rs").to_owned()
+                    };
+                    let (old, new) = (stem("oldUri"), stem("newUri"));
+                    answer(&mut out, rename_everywhere(&documents, &old, &new));
+                }
                 "textDocument/didOpen" => {
                     let text = params["textDocument"]["text"].as_str().unwrap_or_default();
                     documents.insert(uri.to_owned(), text.to_owned());
@@ -497,18 +608,33 @@ fn rename_everywhere(
     json!({ "changes": changes })
 }
 
+/// Waits for the test to say that the answer may go, twenty seconds at most.
+fn wait_to_go() {
+    let start = std::time::Instant::now();
+    while std::fs::remove_file("fake-lsp-go.txt").is_err() {
+        if start.elapsed().as_secs() >= 20 {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// The edits that put a line above a text.
+fn first_line(line: &str) -> Value {
+    let start = json!({ "line": 0, "character": 0 });
+    json!([{ "range": { "start": start, "end": start }, "newText": format!("{line}\n") }])
+}
+
 /// The edits that add `// served` above each file that is beside `opened`,
 /// and is not it.
 fn served_everywhere(opened: &str) -> Value {
     let mut changes = serde_json::Map::new();
-    let start = json!({ "line": 0, "character": 0 });
-    let edit = json!({ "range": { "start": start, "end": start }, "newText": "// served\n" });
     for entry in std::fs::read_dir("src").into_iter().flatten().flatten() {
         let path = std::env::current_dir().unwrap().join(entry.path());
         let uri = vyron_lsp::proto::uri(&path);
         let beside = uri.rsplit('/').next() != opened.rsplit('/').next();
         if beside {
-            changes.insert(uri, json!([edit]));
+            changes.insert(uri, first_line("// served"));
         }
     }
     json!({ "changes": changes })

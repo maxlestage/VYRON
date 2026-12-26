@@ -27,6 +27,14 @@ use vyron_core::process::{self, Tie};
 
 /// How the error of a request that ran out of time begins.
 pub const TIMED_OUT: &str = "no answer within";
+
+/// The number of the error of a request whose text changed while the server
+/// worked on it.
+const CONTENT_MODIFIED: i64 = -32801;
+
+/// The error a request gets when the server says that the text changed while
+/// it worked on it, whatever its words.
+pub const TEXT_CHANGED: &str = "the text changed";
 /// How long a server has to answer a request.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a server has to answer `initialize`: it may read the project.
@@ -91,6 +99,7 @@ fn classify(v: Value) -> Option<Incoming> {
         (None, Some(id)) => {
             let id = id.as_i64()?;
             let result = match v.get("error") {
+                Some(e) if e["code"] == CONTENT_MODIFIED => Err(TEXT_CHANGED.to_owned()),
                 Some(e) => Err(e
                     .get("message")
                     .and_then(Value::as_str)
@@ -457,6 +466,14 @@ mod tests {
             })
         );
         assert!(matches!(classify(b), Some(Incoming::Notification { .. })));
+        let e = json!({ "id": 7, "error": { "code": -32801, "message": "any words" } });
+        assert_eq!(
+            classify(e),
+            Some(Incoming::Response {
+                id: 7,
+                result: Err(TEXT_CHANGED.into())
+            })
+        );
         let e = json!({ "id": 7, "error": { "code": -32601, "message": "no" } });
         assert_eq!(
             classify(e),

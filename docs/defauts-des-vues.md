@@ -162,6 +162,20 @@ Trouvés dans P1-05, en cherchant où un document et sa version pouvaient se con
 | 121 | Liens Markdown | une réparation choisie après que le fichier a été relu écrit l'adresse au mauvais endroit | `markdown_links.rs`, `a_fix_offered_on_another_text_changes_nothing` |
 | 122 | Renommer | le nom tapé pour un titre ou un symbole est donné à celui qui a pris sa place | `markdown_links.rs`, `a_name_typed_for_another_text_changes_nothing` |
 | 123 | Complétion | la liste reste ouverte quand le fichier change au-dessus : la proposition et son import s'écrivent à l'ancien endroit | `lsp/completion.rs`, `a_completion_for_another_text_writes_nothing` et `a_list_closes_when_its_file_is_read_again` |
+| 124 | Serveurs de langage | **perte possible** : on tape pendant que le serveur prépare un nouveau nom, une mise en forme, un tri des imports ou une correction ; ses changements s'écrivent aux places du texte d'avant, dans tous les fichiers | `tests/fake_language_server.rs`, `an_answer_about_a_text_that_changed_changes_nothing` |
+| 125 | Serveurs de langage | une correction choisie dans une liste ancienne, ou celle d'un serveur relancé, est faite sur le nouveau texte | `tests/fake_language_server.rs`, `an_action_of_an_old_list_is_not_done` |
+| 126 | Serveurs de langage | un serveur qui demande lui-même un changement pour une ancienne version du texte l'obtient ; un second changement, demandé pendant le premier, tombe à côté | `tests/fake_language_server.rs`, `changes_a_server_wants_in_an_old_text_are_refused` et `changes_a_server_wants_one_after_another_are_made` |
+| 127 | Renommer | un second renommage préparé pendant l'écriture du premier passe pour juste, parce que c'est VYRON qui a écrit les fichiers | `lsp/writing.rs`, `the_window_is_free_while_many_files_are_written` |
+| 128 | Renommer | deux serveurs changent le même fichier : les places du second sont prises dans le texte déjà changé par le premier | `lsp/writing.rs`, `two_servers_change_the_same_text` |
+| 129 | Serveurs de langage | plusieurs ajouts à la même place, dans un fichier qui n'est pas ouvert, sont écrits à l'envers | `vyron-editor-view/src/lsp.rs`, `what_goes_at_one_place_stays_in_order` |
+| 130 | Explorateur | un fichier est renommé sans que ses imports suivent quand on tape pendant la question : le serveur abandonne, par une erreur ou par une réponse vide, et VYRON comprenait « rien à changer ». Trouvé avec rust-analyzer | `tests/fake_language_server.rs`, `an_answer_about_a_text_that_changed_changes_nothing` |
+
+Ce qui reste :
+
+- un fichier fermé, changé par un autre logiciel entre la question et la réponse, reçoit les changements prévus pour l'ancien texte ;
+- un serveur qui travaille sur un ancien texte sans dire laquelle de ses versions est cru ;
+- si le serveur ne répond pas en quatre secondes, le fichier est renommé quand même, sans ses imports ;
+- un serveur qui demande de créer, renommer ou supprimer un fichier n'est pas suivi, et il ne l'apprend pas.
 
 ## Où sont les tests de P1-04
 

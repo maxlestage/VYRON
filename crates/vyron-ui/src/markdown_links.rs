@@ -538,6 +538,7 @@ impl Workbench {
         self.language.lsp.actions = Some(crate::lsp::Actions {
             doc: doc.id,
             server: LOCAL,
+            read: Default::default(),
             list: Some(list),
         });
         self.open_palette(crate::palette::Mode::Actions);
