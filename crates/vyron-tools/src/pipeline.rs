@@ -457,6 +457,10 @@ fn window(
                 ui.label(RichText::new(fill(t.vp_error, &[&t.plain(e)])).color(colors.error));
                 return;
             }
+            if w.jobs.is_empty() {
+                ui.label(RichText::new(t.vp_no_job).color(colors.text_muted));
+                return;
+            }
             let height = ui.available_height();
             ui.horizontal_top(|ui| {
                 if state.selected.is_none() {
@@ -1065,6 +1069,22 @@ deliver:
         let file = folder.0.join(".github").join("workflows").join("ci.yml");
         assert_eq!(stage.host().places, [(file, 3, 0)]);
         assert!(!stage.view().open);
+    }
+
+    /// One being written: its name is there, its jobs are not yet.
+    #[test]
+    fn a_workflow_without_a_job_says_so() {
+        let begun = (
+            ".github/workflows/begun.yml",
+            "name: Begun\non: push\njobs:\n",
+        );
+        let folder = Folder::with(&[begun, (".github/workflows/ci.yml", CI)]);
+        let mut stage = Stage::<PipelineState>::open(Fake::on(&folder.0));
+        let said = "Nothing to draw: this file has no job yet.";
+        stage.assert_shows(&["Begun", said]);
+        stage.click("Shop checks");
+        stage.assert_hides(&[said]);
+        stage.assert_shows(&["Unit tests"]);
     }
 
     #[test]

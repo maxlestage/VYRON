@@ -3297,6 +3297,8 @@ pub struct Strings {
     pub vp_neutral: &'static str,
     /// Visual Pipeline: no CI found.
     pub vp_none: &'static str,
+    /// Visual Pipeline: a file without any job.
+    pub vp_no_job: &'static str,
     /// Visual Pipeline: a file cannot be read; why.
     pub vp_error: &'static str,
     /// Visual Pipeline: what starts a workflow.
