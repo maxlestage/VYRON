@@ -236,6 +236,8 @@ impl Workbench {
             Ok(decoded) => {
                 let changed = decoded.text != d.buffer.text();
                 if changed {
+                    // What was offered for the word is of the text before.
+                    self.language.lsp.menu.take_if(|menu| menu.doc == id);
                     let (line, column) = d.buffer.caret_position();
                     d.buffer.load(&decoded.text);
                     let at = d.buffer.position_at(line, column);

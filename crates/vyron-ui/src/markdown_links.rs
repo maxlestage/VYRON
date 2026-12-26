@@ -534,7 +534,7 @@ impl Workbench {
                 raw: Value::Null,
             })
             .collect();
-        self.editing.md_links.fixes = fixes;
+        self.editing.md_links.fixes = Some((doc.at(), fixes));
         self.language.lsp.actions = Some(crate::lsp::Actions {
             doc: doc.id,
             server: LOCAL,
@@ -547,14 +547,17 @@ impl Workbench {
     /// Does a fix of the palette: the address changed in the text, or the
     /// file made.
     pub(crate) fn markdown_link_fix(&mut self, i: usize) {
-        let Some(fix) = self.editing.md_links.fixes.get(i).cloned() else {
+        let Some((read, fixes)) = &self.editing.md_links.fixes else {
+            return;
+        };
+        let (read, Some(fix)) = (*read, fixes.get(i).cloned()) else {
             return;
         };
         let t = self.strings();
         match fix {
             Fix::Replace(range, url) => {
-                let Some(d) = self.active_document_mut() else {
-                    return;
+                let Some(d) = self.still(read) else {
+                    return self.say_changed_meanwhile();
                 };
                 d.buffer.apply_edits(&[(range, url.clone())]);
                 self.say(
@@ -608,6 +611,68 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A note open, with a link that leads nowhere at the caret.
+    fn with_broken_link(name: &str) -> (Workbench, PathBuf) {
+        let place = std::env::temp_dir().join(format!("vyron-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&place);
+        std::fs::create_dir_all(&place).unwrap();
+        let place = place.canonicalize().unwrap();
+        std::fs::write(place.join("guide.md"), "# Guide\n").unwrap();
+        std::fs::write(place.join("notes.md"), "# Notes\n\n[it](guid.md)\n").unwrap();
+        let mut wb = Workbench::new(crate::Options {
+            folder: Some(place.clone()),
+            trust_folders: true,
+            ..Default::default()
+        });
+        wb.open_path(place.join("notes.md"));
+        wb.wait_until_idle();
+        wb.docs[0].buffer.set_caret("# Notes\n\n[it".len(), false);
+        (wb, place)
+    }
+
+    /// The fix chosen is for the text it was offered on: another one stays.
+    #[test]
+    fn a_fix_offered_on_another_text_changes_nothing() {
+        let (mut wb, place) = with_broken_link("fix-late");
+        assert!(wb.markdown_link_actions());
+        let read = wb.docs[0].buffer.text();
+        std::fs::write(place.join("notes.md"), format!("New\n\n{read}")).unwrap();
+        assert_eq!(wb.reload_document(0), Some(true));
+        wb.message = None;
+        wb.markdown_link_fix(0);
+        assert_eq!(wb.docs[0].buffer.text(), format!("New\n\n{read}"));
+        let said = wb.message.take().unwrap().text;
+        assert_eq!(said, wb.strings().ai_edit_changed);
+        // Offered again on this one, it is done.
+        let at = wb.docs[0].buffer.text().find("[it").unwrap() + 1;
+        wb.docs[0].buffer.set_caret(at, false);
+        assert!(wb.markdown_link_actions());
+        wb.markdown_link_fix(0);
+        assert!(wb.docs[0].buffer.text().ends_with("[it](guide.md)\n"));
+        let _ = std::fs::remove_dir_all(&place);
+    }
+
+    /// The box of a new name was opened on a title: it is not for the title
+    /// that took its place.
+    #[test]
+    fn a_name_typed_for_another_text_changes_nothing() {
+        let (mut wb, place) = with_broken_link("name-late");
+        wb.docs[0].buffer.set_caret(2, false);
+        wb.lsp_start_rename();
+        let asked = wb.language.lsp.rename.take().unwrap();
+        std::fs::write(place.join("notes.md"), "# Other\n\n# Notes\n").unwrap();
+        assert_eq!(wb.reload_document(0), Some(true));
+        wb.message = None;
+        wb.lsp_finish_rename("Ideas".into(), asked.doc, asked.at);
+        assert_eq!(wb.docs[0].buffer.text(), "# Other\n\n# Notes\n");
+        assert!(wb.message.is_some());
+        wb.lsp_start_rename();
+        let asked = wb.language.lsp.rename.take().unwrap();
+        wb.lsp_finish_rename("Ideas".into(), asked.doc, asked.at);
+        assert_eq!(wb.docs[0].buffer.text(), "# Ideas\n\n# Notes\n");
+        let _ = std::fs::remove_dir_all(&place);
+    }
 
     /// A title renamed twice, then its file, before anything is written: each
     /// change starts from what the one before left.

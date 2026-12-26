@@ -4,7 +4,7 @@ use crate::common::*;
 use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use vyron_core::{CommandId, Locale};
 use vyron_settings::Paths;
 use vyron_ui::{Options, Workbench};
@@ -1302,6 +1302,87 @@ fn a_variable_of_the_system_is_shown_before_it_is_sent() {
     );
     // Allowed for that host until VYRON closes: nothing left to ask.
     assert!(h.state().running.http.asking.is_none());
+}
+
+/// A project with `api.http`, open, the caret on its last request, and the
+/// environment `local`.
+fn http_project(name: &str, port: u16, text: &str) -> (Harness<'static, Workbench>, PathBuf) {
+    let dir = temp(name);
+    let env = format!(r#"{{"local": {{"host": "127.0.0.1:{port}"}}}}"#);
+    std::fs::write(dir.join("http-client.env.json"), env).unwrap();
+    std::fs::write(dir.join("api.http"), text).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let file = std::fs::canonicalize(dir.join("api.http")).unwrap();
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let doc = h.state_mut().active_document_mut().unwrap();
+    let at = text.rfind("GET").unwrap();
+    doc.buffer.set_caret(at, false);
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Enter);
+    h.run();
+    (h, dir)
+}
+
+/// What was shown is what goes: neither the request that took its place in the
+/// file, nor another address of the environment.
+#[test]
+fn a_request_that_changed_since_it_was_shown_is_not_sent() {
+    let text = "GET http://{{host}}/me\nX-Path: {{$processEnv PATH}}\n";
+    // Nothing is sent at all: any port would do.
+    let (mut h, dir) = http_project("http-shown", 9, text);
+    let said = h.state().strings().ai_edit_changed;
+    let refused = |h: &mut Harness<'static, Workbench>| {
+        h.get_by_label("Send with these variables").click();
+        h.run();
+        let http = &h.state().running.http;
+        assert!(http.history.is_empty(), "{:?}", http.history);
+        assert_eq!(http.note, Some((said.to_owned(), true)));
+        // Asked for again, it is shown again: nothing was allowed.
+        h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Enter);
+        h.run();
+        assert!(h.state().running.http.asking.is_some());
+    };
+    let doc = h.state_mut().active_document_mut().unwrap();
+    let above = "DELETE http://{{host}}/all\nX-Path: {{$processEnv PATH}}\n\n###\n";
+    doc.buffer.apply_edits(&[(0..0, above.into())]);
+    doc.buffer.set_caret(0, false);
+    refused(&mut h);
+    let env = r#"{"local": {"host": "127.0.0.1:10"}}"#;
+    std::fs::write(dir.join("http-client.env.json"), env).unwrap();
+    refused(&mut h);
+}
+
+/// The request that waited for the login is no longer at its line.
+#[test]
+fn a_request_that_waits_is_given_up_when_its_file_changes() {
+    let (go, held) = std::sync::mpsc::channel::<()>();
+    let held = std::sync::Mutex::new(held);
+    let (port, seen) = http_server(1, move |_, _| {
+        let _ = held.lock().unwrap().recv();
+        r#"{"token":"abc"}"#.into()
+    });
+    let text = "# @name login\nPOST http://{{host}}/login\n\n###\nGET http://{{host}}/me\nX-Token: {{login.response.body.$.token}}\n";
+    let (mut h, _) = http_project("http-waits", port, text);
+    assert!(h.state().running.http.sending());
+    let doc = h.state_mut().active_document_mut().unwrap();
+    let at = text.find("GET").unwrap();
+    let above = "DELETE http://{{host}}/all\n\n###\n";
+    doc.buffer.apply_edits(&[(at..at, above.into())]);
+    go.send(()).unwrap();
+    let start = std::time::Instant::now();
+    while h.state().running.http.sending() {
+        assert!(start.elapsed().as_secs() < 20, "never answered");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        h.run();
+    }
+    h.run();
+    let http = &h.state().running.http;
+    assert_eq!(http.history.len(), 1, "{:?}", http.history);
+    let said = h.state().strings().ai_edit_changed;
+    assert_eq!(http.note, Some((said.to_owned(), true)));
+    assert!(seen.join().unwrap()[0].starts_with("POST /login"));
 }
 
 #[test]

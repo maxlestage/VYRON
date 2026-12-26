@@ -147,7 +147,7 @@ impl Workbench {
         if let Some(text) = self.markdown_title_at_caret() {
             let doc = &self.docs[self.active.unwrap_or_default()];
             self.language.lsp.rename = Some(RenameBox {
-                doc: doc.id,
+                doc: doc.at(),
                 at: doc.buffer.selection().head,
                 text,
                 pos: self.language.caret_anchor,
@@ -166,7 +166,7 @@ impl Workbench {
         }
         let text = doc.buffer.rope().slice(word.start, word.end);
         self.language.lsp.rename = Some(RenameBox {
-            doc: doc.id,
+            doc: doc.at(),
             at,
             text,
             pos: self.language.caret_anchor,
@@ -174,7 +174,12 @@ impl Workbench {
         });
     }
 
-    pub(super) fn lsp_finish_rename(&mut self, name: String, doc_id: u64, at: usize) {
+    pub(crate) fn lsp_finish_rename(&mut self, name: String, doc: DocumentAt, at: usize) {
+        // What was at that place is no longer there.
+        if self.still(doc).is_none() {
+            return self.say_changed_meanwhile();
+        }
+        let doc_id = doc.id;
         if self.markdown_rename_title(&name, doc_id, at) {
             return;
         }

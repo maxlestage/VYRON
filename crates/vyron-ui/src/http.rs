@@ -15,6 +15,7 @@ use std::time::SystemTime;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
+use vyron_filesystem::DocumentAt;
 use vyron_panel::task::{self, Task};
 use vyron_panels::http::{self, Context, Ready, Response, System, Unready};
 
@@ -70,8 +71,9 @@ pub struct HttpState {
     pub named: HashMap<Option<PathBuf>, HashMap<String, Response>>,
     /// Why the last request could not be sent, or what is done first.
     pub note: Option<(String, bool)>,
-    /// Requests that wait for the response of another: document, line.
-    waiting: Vec<(u64, usize)>,
+    /// Requests that wait for the response of another: the document as it was
+    /// when they were asked for, and the line.
+    waiting: Vec<(DocumentAt, usize)>,
     /// A request that reads variables of the system, shown before it goes.
     pub asking: Option<Asking>,
     /// The variables of the system allowed, each with the host it may go
@@ -154,13 +156,19 @@ impl Workbench {
     /// Sends the request of a document at a line; the one whose response it
     /// uses first, if it was not sent yet.
     pub(crate) fn send_http(&mut self, doc: u64, line: usize) {
+        self.http_send(doc, line, None);
+    }
+
+    /// As [`Self::send_http`]; `agreed` was shown and allowed: only that one
+    /// goes, and not what took its place in the file or the environment.
+    fn http_send(&mut self, doc: u64, line: usize, agreed: Option<Asking>) {
         let t = self.strings();
         let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         let Some(d) = self.docs.iter().find(|d| d.id == doc) else {
             return;
         };
         let file = http::parse(&d.buffer.text());
-        let path = d.path.clone();
+        let (path, at) = (d.path.clone(), d.at());
         self.running.http.note = None;
         self.running.http.asking = None;
         self.layout.bottom = BottomView::Http;
@@ -168,6 +176,7 @@ impl Workbench {
             self.change_settings(|s| s.layout.bottom_panel = true);
         }
         let state = &mut self.running.http;
+        let changed = Some((t.ai_edit_changed.to_owned(), true));
         let Some(request) = file.at(line).cloned() else {
             state.note = Some((t.hc_no_request.to_owned(), true));
             return;
@@ -200,6 +209,15 @@ impl Workbench {
         };
         let names = match http::resolve(&request, &hidden) {
             Ok(shown) => {
+                if let Some(agreed) = agreed {
+                    if agreed.shown != shown {
+                        state.note = changed;
+                        return;
+                    }
+                    let host = agreed.host;
+                    let names = agreed.names.into_iter();
+                    state.allowed.extend(names.map(|name| (name, host.clone())));
+                }
                 let names = http::system_variables(&shown);
                 let host = http::host(&shown.url);
                 let missing: Vec<String> = names
@@ -219,6 +237,10 @@ impl Workbench {
                     return;
                 }
                 names
+            }
+            Err(_) if agreed.is_some() => {
+                state.note = changed;
+                return;
             }
             Err(_) => Vec::new(),
         };
@@ -251,7 +273,7 @@ impl Workbench {
                 let first = file.named(&name).map(|r| r.line);
                 match first {
                     Some(first) if state.waiting.len() < 5 && first != request.line => {
-                        state.waiting.push((doc, request.line));
+                        state.waiting.push((at, request.line));
                         self.send_http(doc, first);
                         if self.running.http.note.is_none() {
                             self.running.http.note = Some((fill(t.hc_needs, &[&name]), false));
@@ -276,13 +298,7 @@ impl Workbench {
         let Some(asking) = self.running.http.asking.take() else {
             return;
         };
-        for name in asking.names {
-            self.running
-                .http
-                .allowed
-                .insert((name, asking.host.clone()));
-        }
-        self.send_http(asking.doc, asking.line);
+        self.http_send(asking.doc, asking.line, Some(asking));
     }
 
     /// Takes the response, when it came; sends what waited for it.
@@ -312,7 +328,15 @@ impl Workbench {
         }
         exchange.result = Some(result);
         match state.waiting.pop() {
-            Some((doc, line)) if ok => self.send_http(doc, line),
+            Some((at, line)) if ok => match self.still(at) {
+                Some(_) => self.send_http(at.id, line),
+                // Another request may be at that line now.
+                None => {
+                    let state = &mut self.running.http;
+                    state.waiting.clear();
+                    state.note = Some((t.ai_edit_changed.to_owned(), true));
+                }
+            },
             _ => state.waiting.clear(),
         }
     }

@@ -7,7 +7,7 @@ impl Workbench {
         let t = self.strings();
         let enc = self.language.lsp.servers[s].encoding();
         match pending {
-            Pending::Completion { doc, start } => {
+            Pending::Completion { doc, start, asked } => {
                 let Some(index) = self.active.filter(|&i| self.docs[i].id == doc) else {
                     return;
                 };
@@ -15,7 +15,8 @@ impl Workbench {
                 let items = proto::completions(&v);
                 let d = &self.docs[index];
                 let caret = d.buffer.selection().head;
-                if caret < start {
+                // The caret left the word, or the text is another one.
+                if caret < start || asked.since(d.buffer.rope(), start).is_none() {
                     self.language.lsp.menu = None;
                     return;
                 }
@@ -29,6 +30,7 @@ impl Workbench {
                     selected: 0,
                     anchor: anchor.unwrap_or(self.language.caret_anchor),
                     incomplete,
+                    asked: Some(asked),
                 });
                 self.lsp_filter();
             }

@@ -32,6 +32,7 @@ use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
 pub use vyron_editor_view::lsp::*;
 pub use vyron_editor_view::lsp::{Mark, from_lsp, severity_color, to_lsp};
+use vyron_filesystem::DocumentAt;
 use vyron_lsp::proto::{
     self, Block, Capabilities, Completion, Diagnostic, Encoding, Position, Severity, Sync, TextEdit,
 };

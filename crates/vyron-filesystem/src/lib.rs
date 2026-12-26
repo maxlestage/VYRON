@@ -20,6 +20,7 @@
 
 pub mod away;
 pub mod copies;
+mod document_at;
 pub mod door;
 pub mod editorconfig;
 pub mod exclude;
@@ -39,6 +40,7 @@ pub mod tree;
 pub mod worker;
 
 pub use away::Away;
+pub use document_at::DocumentAt;
 pub use door::{Door, is_protected};
 pub use encoding_rs;
 pub use exclude::Exclude;

@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use vyron_core::Language;
 use vyron_editor::Buffer;
-use vyron_filesystem::{Decoded, Encoding, LineEnding};
+use vyron_filesystem::{Decoded, DocumentAt, Encoding, LineEnding};
 
 /// What the indent guide of the caret was found for: the version of the
 /// text, the line of the caret and the tab size.
@@ -256,6 +256,14 @@ impl Document {
             pins: Default::default(),
             pinned: false,
             http: Default::default(),
+        }
+    }
+
+    /// It, as its text is now.
+    pub fn at(&self) -> DocumentAt {
+        DocumentAt {
+            id: self.id,
+            version: self.buffer.version(),
         }
     }
 

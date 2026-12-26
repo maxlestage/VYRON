@@ -16,7 +16,9 @@ use vyron_core::paths::{readable, real};
 use vyron_core::safe_file::Held;
 use vyron_core::{CommandId, Strings};
 use vyron_editor::Indent;
-use vyron_filesystem::{Exclude, FileTree, Nesting, ReadError, Request, Response, Worker};
+use vyron_filesystem::{
+    DocumentAt, Exclude, FileTree, Nesting, ReadError, Request, Response, Worker,
+};
 use vyron_settings::state::Loaded as StateRead;
 use vyron_settings::{Paths, Settings, State, Theme, ThemeKind, ThemeSet};
 
@@ -1432,6 +1434,18 @@ impl Workbench {
             .filter(|i| self.docs[*i].is_dirty())
             .collect();
         dirty.into_iter().all(|i| self.save(i))
+    }
+
+    /// The document something was worked out on, if its text is still that one.
+    pub(crate) fn still(&mut self, at: DocumentAt) -> Option<&mut Document> {
+        self.docs.iter_mut().find(|d| d.at() == at)
+    }
+
+    /// What was asked for is of a text that is no longer there: nothing is
+    /// done.
+    pub(crate) fn say_changed_meanwhile(&mut self) {
+        let t = self.strings();
+        self.say(Level::Warn, t.ai_edit_changed.to_owned());
     }
 
     /// Closes a document; asks first if it has changes.

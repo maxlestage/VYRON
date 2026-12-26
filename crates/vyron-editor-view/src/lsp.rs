@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use vyron_core::i18n::fill;
 use vyron_core::{Language, Strings};
 use vyron_editor::Rope;
+use vyron_filesystem::DocumentAt;
 use vyron_lsp::Client;
 use vyron_lsp::proto::{
     self, Block, Capabilities, Completion, Diagnostic, Encoding, Position, Severity, TextEdit,
@@ -50,7 +51,11 @@ pub fn to_lsp(doc: &Document, at: usize, enc: Encoding) -> Position {
 
 /// The character of the document at a place the server gives.
 pub fn from_lsp(doc: &Document, p: Position, enc: Encoding) -> usize {
-    let rope = doc.buffer.rope();
+    placed(doc.buffer.rope(), p, enc)
+}
+
+/// The character of a text at a place the server gives.
+fn placed(rope: &Rope, p: Position, enc: Encoding) -> usize {
     if p.line >= rope.len_lines() {
         return rope.len_chars();
     }
@@ -196,6 +201,8 @@ pub enum Pending {
         doc: u64,
         /// Where the word being completed starts.
         start: usize,
+        /// The text the server completes.
+        asked: Completed,
     },
     /// The help of a word.
     Hover {
@@ -410,6 +417,63 @@ pub struct Menu {
     pub anchor: Pos2,
     /// The server said the list is not complete: ask again as one types.
     pub incomplete: bool,
+    /// The text the server completed, for its list.
+    pub asked: Option<Completed>,
+}
+
+/// The text a server was asked to complete: it places what it offers in it,
+/// and the word is typed further meanwhile.
+#[derive(Debug, Clone)]
+pub struct Completed {
+    /// The text.
+    pub text: Rope,
+    /// Where the caret was.
+    pub caret: usize,
+}
+
+impl Completed {
+    /// Where the places of this text are in `now`, when nothing but the word
+    /// that starts at `start` changed since.
+    pub fn since(&self, now: &Rope, start: usize) -> Option<Moved<'_>> {
+        let (before, after) = (self.text.len_chars(), now.len_chars());
+        let rest = before.checked_sub(self.caret)?;
+        let same = after >= start + rest
+            && self.text.common_prefix(now) >= start
+            && self.text.common_suffix(now) >= rest;
+        same.then_some(Moved { asked: self, after })
+    }
+}
+
+/// Where the places of a [`Completed`] text are now.
+pub struct Moved<'a> {
+    asked: &'a Completed,
+    after: usize,
+}
+
+impl Moved<'_> {
+    /// A range the server gives: around the word, it goes on around it.
+    pub fn range(&self, range: proto::Range, enc: Encoding) -> Range<usize> {
+        let place = |p| placed(&self.asked.text, p, enc);
+        let (a, b) = (place(range.start), place(range.end));
+        let (a, b) = (a.min(b), b.max(a));
+        let rest = |at: usize| self.after - (self.asked.text.len_chars() - at);
+        let caret = self.asked.caret;
+        let start = if a > caret { rest(a) } else { a };
+        let end = if b > caret || b == caret && a < b {
+            rest(b)
+        } else {
+            b
+        };
+        start..end.max(start)
+    }
+
+    /// The edits the server gives.
+    pub fn edits(&self, edits: &[TextEdit], enc: Encoding) -> Vec<(Range<usize>, String)> {
+        let edits = edits.iter();
+        edits
+            .map(|e| (self.range(e.range, enc), e.text.clone()))
+            .collect()
+    }
 }
 
 /// The `server` of a list of the files of a folder, while a path is typed.
@@ -483,8 +547,8 @@ pub struct Signature {
 
 /// The field of a new name.
 pub struct RenameBox {
-    /// The document of the symbol.
-    pub doc: u64,
+    /// The document of the symbol, when the box opened.
+    pub doc: DocumentAt,
     /// Where the symbol is, in characters.
     pub at: usize,
     /// The new name typed.

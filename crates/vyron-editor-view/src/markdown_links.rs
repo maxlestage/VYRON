@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_filesystem::io::read_as_is;
-use vyron_filesystem::{Changes, Door, LineEnding};
+use vyron_filesystem::{Changes, DocumentAt, Door, LineEnding};
 use vyron_lsp::Value;
 use vyron_lsp::proto::{Diagnostic, Encoding, Range, Severity};
 use vyron_markdown::{Block, Placed, parse, slug};
@@ -36,8 +36,9 @@ pub struct LinkCheck {
     pub checked: HashMap<u64, (u64, Instant)>,
     /// The files whose problems were found here, not by a server.
     pub owned: HashSet<PathBuf>,
-    /// The fixes offered for the link at the caret, in the palette.
-    pub fixes: Vec<Fix>,
+    /// The fixes offered for the link at the caret, in the palette, and the
+    /// text they are for.
+    pub fixes: Option<(DocumentAt, Vec<Fix>)>,
     /// The Markdown files of the project being brought up to date after
     /// a rename, on threads of their own: each waits for the one before,
     /// which can be about the same files.

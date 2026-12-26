@@ -1,6 +1,7 @@
 //! Completion as you type (servers, words, paths) and the help on parameters.
 
 use super::*;
+use std::ops::Range;
 
 /// A word being typed that no open file completes.
 #[derive(Debug, Clone)]
@@ -53,7 +54,14 @@ impl Workbench {
         let start = word_start(doc, caret);
         let path = doc.path.clone().unwrap_or_default();
         let params = proto::completion(&path, to_lsp(doc, caret, enc), trigger);
-        let pending = Pending::Completion { doc: doc.id, start };
+        let pending = Pending::Completion {
+            doc: doc.id,
+            start,
+            asked: Completed {
+                text: doc.buffer.rope().clone(),
+                caret,
+            },
+        };
         self.lsp_request(s, "textDocument/completion", params, pending);
     }
 
@@ -146,6 +154,7 @@ impl Workbench {
             selected: 0,
             anchor: anchor.unwrap_or(self.language.caret_anchor),
             incomplete: false,
+            asked: None,
         });
         self.lsp_filter();
         self.language.lsp.menu.is_some()
@@ -211,6 +220,7 @@ impl Workbench {
                 selected: 0,
                 anchor: anchor.unwrap_or(self.language.caret_anchor),
                 incomplete: false,
+                asked: None,
             });
             self.lsp_filter();
             return self.language.lsp.menu.is_some();
@@ -287,6 +297,7 @@ impl Workbench {
             selected: 0,
             anchor: anchor.unwrap_or(self.language.caret_anchor),
             incomplete: false,
+            asked: None,
         });
         self.lsp_filter();
         true
@@ -326,6 +337,7 @@ impl Workbench {
             return;
         };
         let item = menu.items[i].clone();
+        let mut more = Vec::new();
         let enc = self
             .language
             .lsp
@@ -337,13 +349,21 @@ impl Workbench {
             return;
         };
         let caret = doc.buffer.selection().head;
-        let (start, end) = match &item.edit {
-            Some(e) => {
-                let a = from_lsp(doc, e.range.start, enc);
-                let b = from_lsp(doc, e.range.end, enc);
-                (a.min(caret), b.max(caret))
+        let word = menu.start.min(caret)..caret;
+        let Range { start, end } = match &menu.asked {
+            // The server gives places in the text it was asked about: more
+            // than the word changed, they are those of something else.
+            Some(asked) => {
+                let Some(moved) = asked.since(doc.buffer.rope(), menu.start) else {
+                    return;
+                };
+                more = moved.edits(&item.more, enc);
+                item.edit.as_ref().map_or(word, |e| {
+                    let range = moved.range(e.range, enc);
+                    range.start.min(caret)..range.end.max(caret)
+                })
             }
-            None => (menu.start.min(caret), caret),
+            None => word,
         };
         let raw = item
             .edit
@@ -362,8 +382,7 @@ impl Workbench {
         };
         // Other edits (an import at the top) go first; they move the word.
         let mut shift = 0isize;
-        if !item.more.is_empty() {
-            let more = doc_edits(doc, &item.more, enc);
+        if !more.is_empty() {
             for (r, t) in &more {
                 if r.end <= start {
                     shift += t.chars().count() as isize - r.len() as isize;
@@ -643,4 +662,112 @@ pub(super) fn signature_card(
             });
         });
     let _ = r;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A document where `Has` is typed, and the list a server gave for it:
+    /// `HashMap`, with its import at the top.
+    fn asked() -> Workbench {
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.new_document();
+        let doc = wb.active_document_mut().unwrap();
+        doc.buffer.set_text("one();\nlet a = Has;\n");
+        doc.buffer.set_caret("one();\nlet a = Has".len(), false);
+        let at = |line, character| proto::Position { line, character };
+        let edit = |start, end, text: &str| TextEdit {
+            range: proto::Range { start, end },
+            text: text.into(),
+        };
+        let item = proto::Completion {
+            label: "HashMap".into(),
+            kind: 7,
+            detail: None,
+            documentation: None,
+            insert: "HashMap".into(),
+            snippet: false,
+            edit: Some(edit(at(1, 8), at(1, 11), "HashMap")),
+            filter: "HashMap".into(),
+            sort: "HashMap".into(),
+            more: vec![edit(at(0, 0), at(0, 0), "use HashMap;\n")],
+            deprecated: false,
+        };
+        let menu = Menu {
+            doc: doc.id,
+            server: 0,
+            start: "one();\nlet a = ".len(),
+            items: vec![item],
+            shown: vec![0],
+            selected: 0,
+            anchor: Default::default(),
+            incomplete: false,
+            asked: Some(Completed {
+                text: doc.buffer.rope().clone(),
+                caret: doc.buffer.selection().head,
+            }),
+        };
+        wb.language.lsp.menu = Some(menu);
+        wb
+    }
+
+    fn text(wb: &Workbench) -> String {
+        wb.active_document().unwrap().buffer.text()
+    }
+
+    #[test]
+    fn a_completion_goes_with_its_import() {
+        let done = "use HashMap;\none();\nlet a = HashMap;\n";
+        let mut wb = asked();
+        wb.lsp_accept();
+        assert_eq!(text(&wb), done);
+        // Letters typed and erased since the server was asked.
+        for (typed, erased) in [("hMx", 1), ("", 1), ("hM", 0)] {
+            let mut wb = asked();
+            let doc = wb.active_document_mut().unwrap();
+            for c in typed.chars() {
+                doc.buffer.insert(&c.to_string());
+            }
+            for _ in 0..erased {
+                doc.buffer.backspace();
+            }
+            wb.lsp_accept();
+            assert_eq!(text(&wb), done, "{typed} -{erased}");
+        }
+    }
+
+    #[test]
+    fn a_completion_for_another_text_writes_nothing() {
+        // A line came above, as when the file is read again.
+        let mut wb = asked();
+        let doc = wb.active_document_mut().unwrap();
+        doc.buffer.apply_edits(&[(0..0, "zero();\n".into())]);
+        let now = text(&wb);
+        wb.lsp_accept();
+        assert_eq!(text(&wb), now);
+        assert!(wb.language.lsp.menu.is_none());
+        // One letter of the same length changed, further down.
+        let mut wb = asked();
+        let doc = wb.active_document_mut().unwrap();
+        let end = doc.buffer.rope().len_chars();
+        doc.buffer.apply_edits(&[(end - 2..end - 1, ",".into())]);
+        let now = text(&wb);
+        wb.lsp_accept();
+        assert_eq!(text(&wb), now);
+    }
+
+    /// The file is read again under the list: it closes, and Enter is a new
+    /// line again.
+    #[test]
+    fn a_list_closes_when_its_file_is_read_again() {
+        let mut wb = asked();
+        let name = format!("vyron-list-{}.rs", std::process::id());
+        let file = std::env::temp_dir().join(name);
+        std::fs::write(&file, "two();\n").unwrap();
+        wb.docs[0].path = Some(file.clone());
+        assert_eq!(wb.reload_document(0), Some(true));
+        assert!(wb.language.lsp.menu.is_none());
+        let _ = std::fs::remove_file(&file);
+    }
 }
