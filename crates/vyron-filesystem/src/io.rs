@@ -50,6 +50,15 @@ pub fn read_text_as(
     Ok(text::decode_as(&read_bytes(path, limit)?, encoding))
 }
 
+/// The text of a file of `max` bytes at most, each line with its own ending
+/// ([`crate::text::decode_as_is`]), to be changed and written again: one that
+/// would lose something is refused.
+pub fn read_as_is(path: &Path, max: u64) -> Result<Decoded, String> {
+    let bytes = read_bytes(path, max).map_err(|e| e.to_string())?;
+    let read = text::decode_as_is(&bytes).ok().filter(|read| !read.lossy);
+    read.ok_or_else(|| "the file is not text".to_owned())
+}
+
 /// The bytes of a file of at most `limit` bytes.
 pub fn read_bytes(path: &Path, limit: u64) -> Result<Vec<u8>, ReadError> {
     let size = std::fs::metadata(path)
@@ -66,16 +75,11 @@ pub fn read_bytes(path: &Path, limit: u64) -> Result<Vec<u8>, ReadError> {
 /// permissions of the file it replaces are kept, and a link stays a link:
 /// the file it leads to is the one written. A link to nothing is replaced.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    write_atomic_as(path, bytes, None)
+    write_waiting(path, bytes, None, true).map(|_| ())
 }
 
 /// As [`write_atomic`], with these permissions on Unix, those the file had
-/// before it was deleted.
-pub fn write_atomic_as(path: &Path, bytes: &[u8], mode: Option<u32>) -> std::io::Result<()> {
-    write_waiting(path, bytes, mode, true).map(|_| ())
-}
-
-/// As [`write_atomic_as`]. When it does not `wait` for the disk, the file is
+/// before it was deleted. When it does not `wait` for the disk, the file is
 /// whole after a crash of VYRON all the same, and the many files of a tool do
 /// not hold the window. Gives what the disk says of the file written.
 pub(crate) fn write_waiting(
@@ -93,18 +97,8 @@ pub(crate) fn write_waiting(
     }
 }
 
-/// As [`write_atomic`], but a link is replaced, and the file it leads to is
+/// As [`write_waiting`], but a link is replaced, and the file it leads to is
 /// left alone.
-pub fn replace_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    replace_atomic_as(path, bytes, None)
-}
-
-/// As [`replace_atomic`], with these permissions on Unix.
-pub fn replace_atomic_as(path: &Path, bytes: &[u8], mode: Option<u32>) -> std::io::Result<()> {
-    replace_waiting(path, bytes, mode, true).map(|_| ())
-}
-
-/// As [`replace_atomic_as`], and as [`write_waiting`] for the disk.
 #[cfg_attr(not(unix), allow(unused_variables))]
 pub(crate) fn replace_waiting(
     path: &Path,
@@ -245,7 +239,7 @@ mod tests {
         std::fs::write(&real, "one").unwrap();
         std::fs::remove_file(&link).unwrap();
         std::os::unix::fs::symlink("real.txt", &link).unwrap();
-        replace_atomic(&link, b"four").unwrap();
+        replace_waiting(&link, b"four", None, true).unwrap();
         assert_eq!(std::fs::read(&real).unwrap(), b"one");
         assert_eq!(std::fs::read(&link).unwrap(), b"four");
     }

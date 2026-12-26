@@ -19,7 +19,7 @@ use vyron_core::paths::real;
 use vyron_core::{CommandId, Strings};
 pub use vyron_editor_view::git::{Base, DocGit};
 use vyron_filesystem::project::Job;
-use vyron_filesystem::{By, Changes, What};
+use vyron_filesystem::{By, Changes, Door, What};
 use vyron_git::sequence::Operation;
 use vyron_git::{Change, GitError, HunkKind, Repo, Status};
 pub use vyron_panel::ago;
@@ -405,7 +405,8 @@ impl Workbench {
         self.git_action(Touch::Nothing, |r| r.stage_all().map(|_| String::new()));
     }
 
-    /// Gives a file back its content of the last commit (or removes a new file).
+    /// Gives a file back its content of the last commit, or removes a new
+    /// file: Git never had what it holds, so it is kept in Code Timeline.
     pub(crate) fn git_discard(&mut self, rel: PathBuf) {
         let Some(repo) = self.git.state.repo.clone() else {
             return;
@@ -417,15 +418,27 @@ impl Workbench {
             .get(&repo.root().join(&rel))
             .is_some_and(|c| *c == Change::Untracked);
         let abs = repo.root().join(&rel);
-        self.git_action(Touch::File(rel.clone()), move |r| {
-            if new {
-                std::fs::remove_file(&abs)
-                    .map_err(|e| GitError::Failed(e.to_string()))
-                    .map(|_| String::new())
-            } else {
+        if !new {
+            self.git_action(Touch::File(rel.clone()), move |r| {
                 r.discard(&[rel]).map(|_| String::new())
-            }
-        });
+            });
+            return;
+        }
+        // Not while an action of Git may be reading it.
+        if self.git.state.action.is_some() {
+            return;
+        }
+        let mut door = Door::of_project(repo.root(), By::Git, self.history_place());
+        let removed = door.remove(&abs);
+        self.git_refresh();
+        self.files_changed(door.close());
+        self.git.state.error = None;
+        if let Err(e) = removed {
+            let t = self.strings();
+            let why = t.plain(&e.to_string());
+            self.say(Level::Error, fill(t.git_failed, &[&why]));
+            self.git.state.error = Some(why);
+        }
     }
 
     /// Commits what is staged; with nothing staged, every change.

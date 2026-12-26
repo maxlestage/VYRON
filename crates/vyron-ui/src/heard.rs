@@ -61,6 +61,18 @@ pub(crate) const LISTENERS: &[Listener<Workbench>] = &[
         hear: timeline,
     },
     Listener {
+        name: "languages",
+        hear: languages,
+    },
+    Listener {
+        name: "links",
+        hear: links,
+    },
+    Listener {
+        name: "neovim",
+        hear: neovim,
+    },
+    Listener {
         name: "workspaces",
         hear: workspaces,
     },
@@ -394,9 +406,14 @@ fn tools(wb: &mut Workbench, event: &PlatformEvent) {
             wb.each_tool(&mut LeavesHistory(&place.folder));
             wb.each_tool(&mut WantsAgain { history: true });
         }
-        // Too dear for those that read the whole project; each reads again
-        // after its own writing.
-        PlatformEvent::FilesChanged(_) => {}
+        // Only those that show one file. For those that read the whole
+        // project it is too dear; each reads again after its own writing.
+        PlatformEvent::FilesChanged(changes) => {
+            let shown = &wb.everyday;
+            if shown.hex.path.is_some() || shown.data_viewer.path.is_some() {
+                wb.heard.told.viewers.push(changes.clone());
+            }
+        }
     }
 }
 
@@ -524,9 +541,8 @@ fn project(wb: &mut Workbench, event: &PlatformEvent) {
         PlatformEvent::ProjectOpened(place) if wb.tours_wait(&place.folder) => {
             wb.heard.read_again(CommandId::ShowTours);
         }
-        PlatformEvent::ProjectOpened(_)
-        | PlatformEvent::FolderTrusted(_)
-        | PlatformEvent::FilesChanged(_) => {}
+        PlatformEvent::FilesChanged(changes) => wb.project_follow(changes),
+        PlatformEvent::ProjectOpened(_) | PlatformEvent::FolderTrusted(_) => {}
     }
 }
 
@@ -574,9 +590,7 @@ fn documents(wb: &mut Workbench, event: &PlatformEvent) {
             if !changes.under.is_empty() {
                 wb.check_disk_soon();
             }
-            if !changes.files.is_empty() || wb.files.image.is_open() {
-                wb.heard.told.documents.push(changes.clone());
-            }
+            wb.heard.told.documents.push(changes.clone());
         }
         PlatformEvent::ProjectOpened(_)
         | PlatformEvent::ProjectClosed(_)
@@ -626,6 +640,36 @@ fn timeline(wb: &mut Workbench, event: &PlatformEvent) {
                 shown.follow();
             }
         }
+        PlatformEvent::ProjectOpened(_)
+        | PlatformEvent::ProjectClosed(_)
+        | PlatformEvent::FolderTrusted(_) => {}
+    }
+}
+
+/// The language servers, which know the files of their folder.
+fn languages(wb: &mut Workbench, event: &PlatformEvent) {
+    match event {
+        PlatformEvent::FilesChanged(changes) => wb.lsp_files_changed(changes),
+        PlatformEvent::ProjectOpened(_)
+        | PlatformEvent::ProjectClosed(_)
+        | PlatformEvent::FolderTrusted(_) => {}
+    }
+}
+
+/// The links of the notes: their files may have come, or gone.
+fn links(wb: &mut Workbench, event: &PlatformEvent) {
+    match event {
+        PlatformEvent::FilesChanged(_) => wb.editing.md_links.checked.clear(),
+        PlatformEvent::ProjectOpened(_)
+        | PlatformEvent::ProjectClosed(_)
+        | PlatformEvent::FolderTrusted(_) => {}
+    }
+}
+
+/// The files that Neovim holds.
+fn neovim(wb: &mut Workbench, event: &PlatformEvent) {
+    match event {
+        PlatformEvent::FilesChanged(_) => wb.nvim_look_again(),
         PlatformEvent::ProjectOpened(_)
         | PlatformEvent::ProjectClosed(_)
         | PlatformEvent::FolderTrusted(_) => {}

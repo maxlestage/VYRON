@@ -7,7 +7,9 @@
 //! - one that colors the names and gives hints: on a big file, it is asked
 //!   about the lines shown only, its answer read whole otherwise;
 //! - one that still reads the project when it is asked the symbols: asked
-//!   again, they come without a key pressed.
+//!   again, they come without a key pressed;
+//! - one that changes the files of the project: what it wrote is told, and
+//!   what it could not write is said.
 //!
 //! This test program is also the server (see `fake`): it runs without the
 //! test harness, so that what it writes is only the protocol.
@@ -18,9 +20,12 @@ mod fake;
 use egui::{Event, Key, Modifiers, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use vyron_core::i18n::{EN, fill};
 use vyron_core::{CommandId, Language, Locale};
+use vyron_filesystem::By;
+use vyron_settings::Paths;
 use vyron_ui::{Options, Workbench};
 
 /// Draws until `done`, for at most twenty seconds.
@@ -507,9 +512,176 @@ fn the_symbol_of_the_caret_comes_once_the_server_has_read_the_project() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A project of Rust with these files in `src`, the first one open, and a
+/// server; `shop`, in a folder where VYRON keeps its own files too. The
+/// person protected the files `held`.
+fn shop(
+    name: &str,
+    scenario: &str,
+    files: &[(&str, &str)],
+    held: &[&str],
+) -> (PathBuf, Harness<'static, Workbench>) {
+    let place = std::env::temp_dir().join(format!("vyron-ui-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&place);
+    let dir = place.join("shop");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let dir = dir.canonicalize().unwrap();
+    std::fs::write(dir.join("Cargo.toml"), "[package]\nname = \"nora\"\n").unwrap();
+    for (name, text) in files {
+        let path = dir.join("src").join(name);
+        std::fs::write(&path, text).unwrap();
+        protect(&path, held.contains(name));
+    }
+    std::fs::write(dir.join("fake-lsp.txt"), scenario).unwrap();
+    let server = dir.join(format!("fake-lsp{}", std::env::consts::EXE_SUFFIX));
+    std::fs::copy(std::env::current_exe().unwrap(), &server).unwrap();
+    let data = place.join("data");
+    let mut wb = Workbench::new(Options {
+        paths: Some(Paths::under(&data, &data)),
+        folder: Some(dir.clone()),
+        files: vec![dir.join("src").join(files[0].0)],
+        ..Options::default()
+    });
+    wb.change_settings(|s| s.appearance.locale = Some(Locale::En));
+    wb.use_language_server(Language::Rust, server);
+    let h = Harness::builder()
+        .with_size(vec2(1280.0, 800.0))
+        .with_max_steps(32)
+        .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+    (dir, h)
+}
+
+/// Protects a file, as the person does, or lets it be written again.
+fn protect(path: &Path, readonly: bool) {
+    let mut held = path.metadata().unwrap().permissions();
+    held.set_readonly(readonly);
+    std::fs::set_permissions(path, held).unwrap();
+}
+
+/// What was told of the files of `src`, by their names.
+fn told(wb: &Workbench, dir: &Path) -> Vec<(By, Vec<String>)> {
+    let name = |c: &vyron_filesystem::Change| {
+        let path = c.path.strip_prefix(dir.join("src")).unwrap_or(&c.path);
+        path.display().to_string()
+    };
+    let all = wb.files_told();
+    let told = all.iter().map(|changes| {
+        let mut names: Vec<String> = changes.files.iter().map(name).collect();
+        names.sort();
+        (changes.by, names)
+    });
+    told.collect()
+}
+
+/// Waits for a server to hear of files written on the disk, once each.
+fn hears_of(h: &mut Harness<'static, Workbench>, dir: &Path, names: &[&str]) {
+    let heard = dir.join("fake-lsp-watched.txt");
+    let read = || std::fs::read_to_string(&heard).unwrap_or_default();
+    until(h, "the files written", |_| {
+        names.iter().all(|name| read().contains(name))
+    });
+    let mut lines: Vec<String> = read().lines().map(str::to_owned).collect();
+    assert_eq!(lines.remove(0), "told");
+    lines.sort();
+    let expected: Vec<String> = names.iter().map(|name| format!("2 {name}")).collect();
+    assert_eq!(lines, expected);
+}
+
+/// A name changed in the whole project: only what was written is counted and
+/// told, in one announcement, and the file left alone is named.
+fn a_name_changed_everywhere_is_told_with_what_was_left() {
+    let files = [
+        ("a.rs", "fn cart() {}\n"),
+        ("b.rs", "// one\r\ncart();\r\n// two\n"),
+        ("c.rs", "cart();\ncart();\n"),
+        ("d.rs", "cart();\n"),
+    ];
+    let (dir, mut h) = shop("renames", "rename", &files, &["d.rs"]);
+    let at = |name: &str| dir.join("src").join(name);
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.set_caret(4, false);
+    let start = Instant::now();
+    while h.query_by_label(EN.lsp_rename_title).is_none() {
+        assert!(start.elapsed() < Duration::from_secs(20), "not ready");
+        std::thread::sleep(Duration::from_millis(20));
+        h.state_mut().run(CommandId::RenameSymbol);
+        h.run();
+    }
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.event(Event::Text("basket".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    until(&mut h, "the new name", |wb| {
+        let changed = wb.active_document().unwrap().buffer.text();
+        // The files that are not open are written on a thread.
+        changed.contains("basket") && !wb.files_told().is_empty()
+    });
+    h.run();
+    protect(&at("d.rs"), false);
+    let read = |name: &str| std::fs::read_to_string(at(name)).unwrap();
+    // Each line ends as it did.
+    assert_eq!(read("b.rs"), "// one\r\nbasket();\r\n// two\n");
+    assert_eq!(read("c.rs"), "basket();\nbasket();\n");
+    assert_eq!(read("d.rs"), "cart();\n");
+    let written = vec!["b.rs".to_owned(), "c.rs".to_owned()];
+    assert_eq!(told(h.state(), &dir), [(By::Tool, written)]);
+    hears_of(&mut h, &dir, &["b.rs", "c.rs"]);
+    let text = said(h.state());
+    let left = Path::new("src").join("d.rs");
+    assert!(text.contains(&format!("{}: ", left.display())), "{text}");
+    assert!(text.contains(&EN.plain("Permission denied")), "{text}");
+    assert!(text.contains(&fill(EN.lsp_renamed, &[&4, &3])), "{text}");
+    let history = dir.with_file_name("data");
+    let history = Paths::under(&history, &history).history;
+    let kept = vyron_filesystem::history::versions(&history, &at("c.rs"));
+    let kept: Vec<String> = kept.iter().map(|v| v.text().unwrap()).collect();
+    assert_eq!(kept, ["cart();\ncart();\n", "basket();\nbasket();\n"]);
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}
+
+/// A server that asks to change files is told the truth.
+fn a_server_is_told_whether_its_changes_were_made() {
+    for protected in [false, true] {
+        let files = [("a.rs", "// a\n"), ("b.rs", "// b\n"), ("c.rs", "// c\n")];
+        let held: &[&str] = if protected { &["b.rs"] } else { &[] };
+        let (dir, mut h) = shop("applies", "apply", &files, held);
+        let at = |name: &str| dir.join("src").join(name);
+        let answer = dir.join("fake-lsp-applied.txt");
+        until(&mut h, "the answer", |_| {
+            std::fs::read_to_string(&answer).is_ok_and(|text| text.ends_with('}'))
+        });
+        h.run();
+        protect(&at("b.rs"), false);
+        let answer = std::fs::read_to_string(&answer).unwrap();
+        let applied = format!("\"applied\":{}", !protected);
+        assert!(answer.contains(&applied), "{answer}");
+        assert_eq!(answer.contains("b.rs"), protected, "{answer}");
+        let read = |name: &str| std::fs::read_to_string(at(name)).unwrap();
+        assert_eq!(read("c.rs"), "// served\n// c\n");
+        assert_eq!(read("b.rs") == "// b\n", protected);
+        let written: &[&str] = match protected {
+            true => &["c.rs"],
+            false => &["b.rs", "c.rs"],
+        };
+        let names = written.iter().map(|name| name.to_string()).collect();
+        assert_eq!(told(h.state(), &dir), [(By::Tool, names)]);
+        hears_of(&mut h, &dir, written);
+        assert_eq!(said(h.state()).contains("b.rs"), protected);
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+}
+
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 10] = [
+    let tests: [(&str, fn()); 12] = [
+        (
+            "a_name_changed_everywhere_is_told_with_what_was_left",
+            a_name_changed_everywhere_is_told_with_what_was_left,
+        ),
+        (
+            "a_server_is_told_whether_its_changes_were_made",
+            a_server_is_told_whether_its_changes_were_made,
+        ),
         (
             "a_version_of_rust_without_its_server_is_told_and_offered",
             a_version_of_rust_without_its_server_is_told_and_offered,

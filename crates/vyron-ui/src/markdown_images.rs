@@ -8,6 +8,7 @@ use vyron_core::Language;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::paths::{reached_from, relative};
+use vyron_filesystem::Door;
 
 /// The folder, beside the document, where pasted pictures go.
 pub const FOLDER: &str = "images";
@@ -45,8 +46,8 @@ pub fn free_name(folder: &Path, document: &Path, taken: &dyn Fn(&Path) -> bool) 
         .unwrap_or_else(|| folder.join(format!("{stem}.png")))
 }
 
-/// Writes a picture as PNG.
-pub fn save_png(image: &egui::ColorImage, path: &Path) -> Result<(), String> {
+/// Writes a picture as PNG, in a file of its own.
+fn save_png(door: &mut Door, image: &egui::ColorImage, path: &Path) -> Result<(), String> {
     let [w, h] = image.resolution();
     let bytes: Vec<u8> = image
         .pixels()
@@ -55,12 +56,11 @@ pub fn save_png(image: &egui::ColorImage, path: &Path) -> Result<(), String> {
         .collect();
     let picture = image::RgbaImage::from_raw(w as u32, h as u32, bytes)
         .ok_or_else(|| "bad size".to_owned())?;
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
+    let mut png = std::io::Cursor::new(Vec::new());
     picture
-        .save_with_format(path, image::ImageFormat::Png)
-        .map_err(|e| e.to_string())
+        .write_to(&mut png, image::ImageFormat::Png)
+        .map_err(|e| e.to_string())?;
+    door.create(path, png.get_ref()).map_err(|e| e.to_string())
 }
 
 impl Workbench {
@@ -129,8 +129,13 @@ impl Workbench {
         for image in images {
             let online = |path: &Path| self.online_has(path);
             let path = free_name(&folder.join(FOLDER), &document, &online);
-            if let Err(e) = save_png(&image, &path) {
-                self.say(Level::Error, fill(t.md_image_error, &[&e]));
+            let saved = self.tool_door(&path).and_then(|mut door| {
+                let saved = save_png(&mut door, &image, &path);
+                self.files_changed(door.close());
+                saved
+            });
+            if let Err(e) = saved {
+                self.say(Level::Error, fill(t.md_image_error, &[&t.plain(&e)]));
                 return;
             }
             let rel = relative(&folder, &path);
@@ -150,6 +155,7 @@ impl Workbench {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vyron_filesystem::By;
 
     #[test]
     fn paths_from_the_document() {
@@ -177,7 +183,12 @@ mod tests {
         let first = free_name(&dir.join(FOLDER), &doc, &|_| false);
         assert_eq!(first, dir.join("images/My-notes-1.png"));
         let image = egui::ColorImage::new([3, 2], vec![egui::Color32::RED; 6]);
-        save_png(&image, &first).unwrap();
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut door = Door::of_project(&dir, By::Tool, None);
+        save_png(&mut door, &image, &first).unwrap();
+        // One there already is not written over.
+        assert!(save_png(&mut door, &image, &first).is_err());
+        assert_eq!(door.close().files.len(), 1);
         let back = image::open(&first).unwrap().into_rgba8();
         assert_eq!(back.dimensions(), (3, 2));
         assert_eq!(back.get_pixel(0, 0).0, [255, 0, 0, 255]);

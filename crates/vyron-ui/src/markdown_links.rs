@@ -7,16 +7,19 @@ use std::collections::HashSet;
 use std::ops::Range as Span;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::mpsc::channel;
 use std::time::Instant;
 use vyron_core::Language;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_core::paths::{readable, shown};
+use vyron_core::paths::{readable, real, shown};
 pub use vyron_editor_view::markdown_links::*;
-use vyron_filesystem::project::Job;
+use vyron_filesystem::{By, Changes, Door};
 use vyron_lsp::Value;
-use vyron_lsp::proto::{Diagnostic, Encoding, Location, Position, Range};
+use vyron_lsp::proto::{Diagnostic, Encoding as Places, Location, Position, Range};
+use vyron_panel::host::Host;
+use vyron_panel::task::{Ended, Task, Writes};
 use vyron_panel::unread::Unread;
 
 impl Workbench {
@@ -58,6 +61,11 @@ impl Workbench {
         {
             return false;
         }
+        if doc.buffer.is_read_only() {
+            let text = fill(self.strings().read_only_refused, &[&doc.title()]);
+            self.say(Level::Warn, text);
+            return true;
+        }
         let rope = doc.buffer.rope();
         let line = rope.char_to_line(at.min(rope.len_chars()));
         let before = doc.buffer.text();
@@ -83,71 +91,92 @@ impl Workbench {
             .path
             .clone()
             .unwrap_or_else(|| PathBuf::from("untitled.md"));
-        let mut files = vec![this.clone()];
         let scope = self.docs[index]
             .path
             .as_ref()
             .and_then(|_| self.root().or_else(|| this.parent().map(Path::to_path_buf)));
-        if let Some(scope) = &scope {
-            files.extend(markdown_files(scope).into_iter().filter(|f| *f != this));
-            for d in &self.docs {
-                if let Some(p) = &d.path
-                    && d.language == Language::Markdown
-                    && !files.contains(p)
-                {
-                    files.push(p.clone());
-                }
-            }
-        }
-        let mut changes = 0;
-        let mut changed = 0;
-        for file in files {
-            if renamed.is_empty() {
-                break;
-            }
-            let open = if file == this {
-                Some(index)
-            } else {
-                self.docs.iter().position(|d| d.is_file(&file))
+        let t = self.strings();
+        let (mut links, mut files, mut left) = (0, 0, Vec::new());
+        let mut open = HashSet::new();
+        for (i, doc) in self.docs.iter_mut().enumerate() {
+            // Without a file, only this document knows its titles.
+            let file = match &doc.path {
+                Some(file) => file.clone(),
+                None if i == index => this.clone(),
+                None => continue,
             };
-            let text = match open {
-                Some(i) => self.docs[i].buffer.text(),
-                None => {
-                    let small = std::fs::metadata(&file).is_ok_and(|m| m.len() <= MAX_READ);
-                    match small.then(|| std::fs::read_to_string(&file).ok()).flatten() {
-                        Some(text) => text,
-                        None => continue,
-                    }
-                }
-            };
-            let edits = rename_anchors(&text, &file, &this, &renamed);
+            let markdown = doc.language == Language::Markdown || is_markdown(&file);
+            if !markdown || (scope.is_none() && i != index) {
+                continue;
+            }
+            let edits = rename_anchors(&doc.buffer.text(), &file, &this, &renamed);
+            open.insert(file);
             if edits.is_empty() {
                 continue;
             }
-            changes += edits.len();
-            changed += 1;
-            match open {
-                Some(i) => self.docs[i].buffer.apply_edits(&edits),
-                None => {
-                    let mut chars: Vec<char> = text.chars().collect();
-                    for (range, new) in edits.iter().rev() {
-                        chars.splice(range.clone(), new.chars());
-                    }
-                    let new: String = chars.into_iter().collect();
-                    if let Err(e) = std::fs::write(&file, new) {
-                        self.say(Level::Error, format!("{}: {e}", readable(&file)));
-                    }
-                }
+            if doc.buffer.is_read_only() {
+                left.push(fill(t.read_only_refused, &[&doc.title()]));
+                continue;
             }
+            links += edits.len();
+            files += 1;
+            doc.buffer.apply_edits(&edits);
         }
         self.editing.md_links.checked.clear();
-        let t = self.strings();
-        let text = fill(t.md_title_renamed, &[&changes, &changed]);
-        match scope.filter(|_| !renamed.is_empty()) {
-            Some(scope) => self.markdown_say(text, &scope),
-            None => self.say(Level::Info, text),
-        }
+        let Some(scope) = scope.filter(|_| !renamed.is_empty()) else {
+            let text = fill(t.md_title_renamed, &[&links, &files]);
+            vyron_tools::say_written(self, Some(text), &left);
+            return true;
+        };
+        // The files that are not open: one gesture, told once.
+        let door = self.links_door(&scope);
+        let under = scope.clone();
+        let work = move |door: &mut Door, looked: &AtomicUsize, _: &AtomicBool| {
+            let mut closed = markdown_files(&scope);
+            closed.retain(|file| !open.contains(file));
+            rename_on_disk(door, &closed, &this, &renamed, looked)
+        };
+        let project = self.root();
+        let follows = (Follows::Titles, under, project);
+        self.markdown_follow_on_disk(door, work, (links, files), left, follows);
         true
+    }
+
+    /// Writes the links of the files on the disk on a thread of its own, with
+    /// what the open documents had already: links, documents, those left; and
+    /// what the links follow, in which folder of which project. It starts from
+    /// what the one before left.
+    fn markdown_follow_on_disk(
+        &mut self,
+        mut door: Door,
+        work: impl FnOnce(&mut Door, &AtomicUsize, &AtomicBool) -> OnDisk + Send + 'static,
+        open: (usize, usize),
+        left: Vec<String>,
+        (what, scope, project): (Follows, PathBuf, Option<PathBuf>),
+    ) {
+        let looked = Arc::new(AtomicUsize::new(0));
+        let count = looked.clone();
+        let writes = Writes::begin_in(&scope);
+        // Nothing is sent: it is over when the sender goes, lost or not.
+        let (over, last) = channel::<()>();
+        let before = self.editing.md_links.last.replace(last);
+        let job = Task::spawn("vyron-links", &self.repaint, move |worker| {
+            let (_writes, _over) = (writes, over);
+            if let Some(before) = before {
+                let _ = before.recv();
+            }
+            let done = work(&mut door, &count, worker.stop_flag());
+            (done, door.close())
+        });
+        self.editing.md_links.following.push_back(Following {
+            what,
+            job,
+            looked,
+            open,
+            left,
+            scope,
+            project,
+        });
     }
 
     /// Lists the links of the project's Markdown files that lead to the
@@ -214,13 +243,18 @@ impl Workbench {
             self.markdown_say(t.lsp_no_references.to_owned(), &base);
         } else {
             let title = fill(t.lsp_references_of, &[&name, &found.len()]);
-            self.lsp_show_places(title, &found, Encoding::Utf32);
+            self.lsp_show_places(title, &found, Places::Utf32);
             let unread = self.markdown_unread(&base).text(t);
             if let Some(places) = &mut self.language.lsp.places {
                 places.unread = unread;
             }
         }
         true
+    }
+
+    /// The door for the links of the Markdown files of a folder.
+    fn links_door(&self, scope: &Path) -> Door {
+        self.door(scope).in_batch()
     }
 
     /// The Markdown files under a folder that are only online: their links
@@ -241,6 +275,29 @@ impl Workbench {
         match self.markdown_unread(base).text(self.strings()) {
             Some(unread) => self.say(Level::Warn, format!("{text} {unread}")),
             None => self.say(Level::Info, text),
+        }
+    }
+
+    /// The same for a work that is over, with the files whose links could not
+    /// be written, and the name of its project if it was left.
+    fn markdown_say_left(&mut self, text: Option<String>, left: &[String], of: &Following) {
+        let named = |wb: &Workbench, text| match &of.project {
+            Some(project) => wb.of_project(project, text),
+            None => text,
+        };
+        if left.is_empty() {
+            if let Some(text) = text {
+                let text = named(self, text);
+                self.markdown_say(text, &of.scope);
+            }
+            return;
+        }
+        let unread = self.markdown_unread(&of.scope).text(self.strings());
+        let text: Vec<String> = text.into_iter().chain(unread).collect();
+        let written = (!text.is_empty()).then(|| text.join(" "));
+        if let Some((level, text)) = vyron_tools::written_and_left(self.strings(), written, left) {
+            let text = named(self, text);
+            self.say(level, text);
         }
     }
 
@@ -340,13 +397,20 @@ impl Workbench {
     /// of the project that led to it lead there again, and those of a
     /// Markdown file that moved still lead where they did. The open
     /// documents at once; the files on the disk on a thread of their own,
-    /// the whole project being looked at.
-    pub(crate) fn markdown_links_follow(&mut self, from: &Path, to: &Path) {
-        let Some(scope) = self.root().or_else(|| to.parent().map(Path::to_path_buf)) else {
+    /// the whole project being looked at: that of the file, open or not now.
+    pub(crate) fn markdown_links_follow(
+        &mut self,
+        from: &Path,
+        to: &Path,
+        project: Option<PathBuf>,
+    ) {
+        let folder = || to.parent().map(Path::to_path_buf);
+        let Some(scope) = project.clone().or_else(folder) else {
             return;
         };
         let mut open = HashSet::new();
-        let (mut links, mut files) = (0, 0);
+        let (mut links, mut files, mut left) = (0, 0, Vec::new());
+        let t = self.strings();
         for doc in &mut self.docs {
             let Some(file) = doc.path.clone() else {
                 continue;
@@ -363,47 +427,62 @@ impl Workbench {
             if edits.is_empty() {
                 continue;
             }
+            if doc.buffer.is_read_only() {
+                left.push(fill(t.read_only_refused, &[&doc.title()]));
+                continue;
+            }
             links += edits.len();
             files += 1;
             doc.buffer.apply_edits(&edits);
         }
-        let looked = Arc::new(AtomicUsize::new(0));
-        let count = looked.clone();
+        let door = self.links_door(&scope);
         let under = scope.clone();
         let (from, to) = (from.to_path_buf(), to.to_path_buf());
-        let job = Job::start(
-            move |cancel| follow_on_disk(&scope, &open, (&from, &to), &count, cancel),
-            self.waker(),
-        );
-        self.editing.md_links.following.push(Following {
-            job,
-            looked,
-            open: (links, files),
-            scope: under,
-        });
+        let work = move |door: &mut Door, looked: &AtomicUsize, stop: &AtomicBool| {
+            follow_on_disk(door, &scope, &open, (&from, &to), looked, stop)
+        };
+        let follows = (Follows::File, under, project);
+        self.markdown_follow_on_disk(door, work, (links, files), left, follows);
     }
 
-    /// Says what the updates of the links that are over changed.
+    /// Tells and says what the updates of the links that are over changed.
     pub(crate) fn markdown_links_followed(&mut self) {
-        let mut i = 0;
-        while i < self.editing.md_links.following.len() {
-            let Some(done) = self.editing.md_links.following[i].job.answer() else {
-                i += 1;
-                continue;
+        // One after another, as they are written.
+        while let Some(first) = self.editing.md_links.following.front_mut() {
+            let Some(ended) = first.job.poll() else {
+                return;
             };
-            let f = self.editing.md_links.following.remove(i);
+            let Some(mut f) = self.editing.md_links.following.pop_front() else {
+                return;
+            };
+            let t = self.strings();
+            let (done, told) = match ended {
+                Ended::Done(done) => done,
+                // Nobody knows which it wrote before it stopped.
+                Ended::Lost => {
+                    let folder = f.scope.file_name().unwrap_or(f.scope.as_os_str());
+                    let folder = folder.to_string_lossy();
+                    self.files_changed(Changes::anything_in(By::Tool, real(&f.scope)));
+                    self.say(Level::Error, fill(t.task_lost, &[&folder]));
+                    continue;
+                }
+            };
+            self.files_changed(told);
             let (links, files) = (f.open.0 + done.links, f.open.1 + done.files);
-            for e in done.failed {
-                self.say(Level::Error, e);
-            }
-            if links > 0 {
+            let mut left = std::mem::take(&mut f.left);
+            let failed = done.failed.iter();
+            left.extend(failed.map(|(file, why)| self.not_written(file, why)));
+            // A title has its new name, even without a link.
+            let text = match f.what {
+                Follows::Titles => Some(t.md_title_renamed),
+                Follows::File => (links > 0).then_some(t.md_links_moved),
+            };
+            if text.is_some() || !left.is_empty() {
                 self.editing.md_links.checked.clear();
-                let t = self.strings();
-                let text = fill(t.md_links_moved, &[&links, &files]);
-                self.markdown_say(text, &f.scope);
+                let text = text.map(|text| fill(text, &[&links, &files]));
+                self.markdown_say_left(text, &left, &f);
             } else if !self.markdown_unread(&f.scope).is_whole() {
                 // Those that led to it can all be there.
-                let t = self.strings();
                 self.markdown_say(t.md_links_none_moved.to_owned(), &f.scope);
             }
         }
@@ -488,37 +567,89 @@ impl Workbench {
                 if self.online_says_no(why) {
                     return;
                 }
-                let made = file
-                    .parent()
-                    .map_or(Ok(()), std::fs::create_dir_all)
-                    .and_then(|()| {
-                        if file.exists() {
-                            return Ok(());
-                        }
-                        let stem = file
-                            .file_stem()
-                            .map(|s| s.to_string_lossy().into_owned())
-                            .unwrap_or_default();
-                        let markdown = !file
-                            .extension()
-                            .is_some_and(|e| e.eq_ignore_ascii_case("txt"));
-                        let first = if markdown {
-                            format!("# {stem}\n")
-                        } else {
-                            String::new()
-                        };
-                        std::fs::write(&file, first)
-                    });
+                let stem = file
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default();
+                let markdown = !file
+                    .extension()
+                    .is_some_and(|e| e.eq_ignore_ascii_case("txt"));
+                let first = if markdown {
+                    format!("# {stem}\n")
+                } else {
+                    String::new()
+                };
+                let made = self.tool_door(&file).and_then(|mut door| {
+                    // Another program may have just made it: the link is good.
+                    let made = match file.exists() {
+                        true => Ok(()),
+                        false => door.create(&file, first.as_bytes()),
+                    };
+                    self.files_changed(door.close());
+                    made.map_err(|e| e.to_string())
+                });
                 match made {
                     Ok(()) => {
                         // Checked again at once: the link is good now.
                         self.editing.md_links.checked.clear();
                         self.say(Level::Info, fill(t.md_link_created, &[&readable(&file)]));
                     }
-                    Err(e) => self.say(Level::Error, format!("{}: {e}", readable(&file))),
+                    Err(e) => {
+                        let text = self.not_written(&file, &e);
+                        self.say(Level::Error, text);
+                    }
                 }
             }
         }
         self.focus_editor = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A title renamed twice, then its file, before anything is written: each
+    /// change starts from what the one before left.
+    #[test]
+    fn changes_close_together_do_not_overwrite_each_other() {
+        let place = std::env::temp_dir().join(format!("vyron-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&place);
+        std::fs::create_dir_all(&place).unwrap();
+        let place = place.canonicalize().unwrap();
+        let guide = place.join("guide.md");
+        std::fs::write(&guide, "# Guide\n\n## Setup\n").unwrap();
+        let notes: Vec<PathBuf> = (0..200).map(|i| place.join(format!("{i:03}.md"))).collect();
+        for note in &notes {
+            std::fs::write(note, "[setup](guide.md#setup)\n").unwrap();
+        }
+        let mut wb = Workbench::new(crate::Options {
+            folder: Some(place.clone()),
+            trust_folders: true,
+            ..Default::default()
+        });
+        wb.open_path(guide.clone());
+        wb.wait_until_idle();
+        let doc = wb.docs[0].id;
+        let title = "# Guide\n\n## ".len();
+        assert!(wb.markdown_rename_title("Instal", doc, title));
+        assert!(wb.markdown_rename_title("Install", doc, title));
+        assert!(wb.rename_path(&guide, &place.join("manual.md")));
+        let start = Instant::now();
+        while wb.editing.md_links.following() {
+            assert!(start.elapsed().as_secs() < 60, "for ever");
+            wb.markdown_links_followed();
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let wrong = notes.iter().filter(|note| {
+            let text = std::fs::read_to_string(note).unwrap();
+            text != "[setup](manual.md#install)\n"
+        });
+        assert_eq!(wrong.count(), 0, "links that lead nowhere");
+        // Told one after the other: the titles twice, the file, its links.
+        let told = wb.files_told();
+        let counts: Vec<usize> = told.iter().map(|changes| changes.files.len()).collect();
+        assert_eq!(counts, [1, 200, 200, 200]);
+        let _ = std::fs::remove_dir_all(&place);
     }
 }

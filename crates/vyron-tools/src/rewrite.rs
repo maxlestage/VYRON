@@ -1,13 +1,18 @@
-//! A text file of the project that a tool adds something to: what it held is
-//! never lost, whatever its encoding and its line endings.
+//! The text files of the project that a tool changes: one that it adds
+//! something to, never losing what it held, whatever its encoding and its line
+//! endings; or many at once, on a thread.
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::paths::{name_of, real};
 use vyron_filesystem::io::{ReadError, read_bytes};
 use vyron_filesystem::text::{Decoded, characters, decode, encode, unwritable};
-use vyron_filesystem::{Encoding, LineEnding};
+use vyron_filesystem::{By, Changes, Encoding, LineEnding};
 use vyron_panel::host::Host;
+use vyron_panel::task::{Ended, Task, Writes};
 
 /// Writes the file `rel` of the project again, as `change` makes it from what
 /// it holds; one that is not there is made. When it cannot be, it is left as
@@ -60,26 +65,142 @@ pub(crate) fn rewrite_file(
     }
 }
 
+/// Many files of the project that a tool changes, on a thread: the window stays
+/// free. A project that is left meanwhile has them all: half would be worse.
+pub(crate) struct Rewriting {
+    root: PathBuf,
+    /// The files left alone before it started, and why.
+    left: Vec<String>,
+    job: Task<(Rewritten, Changes)>,
+}
+
+/// What a thread changed.
+#[derive(Default)]
+struct Rewritten {
+    /// The places changed, and the files they are in.
+    places: usize,
+    files: usize,
+    /// The files that could not be written, and why.
+    failed: Vec<(PathBuf, String)>,
+}
+
+impl Rewriting {
+    /// Changes the places given of each file, by its path in the project, as
+    /// `change` does: it gives the new text, and how many it changed. The
+    /// files open with changes not saved are left alone.
+    pub(crate) fn start<P: Send + 'static>(
+        host: &mut dyn Host,
+        root: &Path,
+        mut files: BTreeMap<PathBuf, Vec<P>>,
+        change: impl Fn(&str, &[P]) -> (String, usize) + Send + 'static,
+    ) -> Rewriting {
+        let t = host.strings();
+        let mut left = Vec::new();
+        files.retain(|rel, _| {
+            let unsaved = host.is_unsaved(&real(&root.join(rel)));
+            if unsaved {
+                left.push(fill(t.ug_unsaved, &[&rel.display()]));
+            }
+            !unsaved
+        });
+        let mut door = host.door(root).in_batch();
+        let base = root.to_path_buf();
+        let writes = Writes::begin_in(root);
+        let job = Task::spawn("vyron-rewrite", &host.repaint(), move |_| {
+            let _writes = writes;
+            let mut done = Rewritten::default();
+            for (rel, places) in files {
+                let path = base.join(&rel);
+                let Ok(text) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let (new, count) = change(&text, &places);
+                if count == 0 {
+                    continue;
+                }
+                match door.write(&path, new.as_bytes(), None) {
+                    Ok(()) => {
+                        done.places += count;
+                        done.files += 1;
+                    }
+                    Err(e) => done.failed.push((rel, e.to_string())),
+                }
+            }
+            (done, door.close())
+        });
+        Rewriting {
+            root: root.to_path_buf(),
+            left,
+            job,
+        }
+    }
+
+    /// Once it is over, tells what was written and says it, in the words of
+    /// `said` for the places and the files; `title` is the name of the tool.
+    /// Gives whether it is over.
+    pub(crate) fn is_over(
+        &mut self,
+        host: &mut dyn Host,
+        title: &str,
+        said: impl Fn(usize, usize) -> String,
+    ) -> bool {
+        let t = host.strings();
+        let (done, told) = match self.job.poll() {
+            None => return false,
+            Some(Ended::Done(done)) => done,
+            // Nobody knows which it wrote before it stopped.
+            Some(Ended::Lost) => {
+                host.changed(Changes::anything_in(By::Tool, real(&self.root)));
+                host.say(Level::Error, fill(t.task_lost, &[&title]));
+                return true;
+            }
+        };
+        host.changed(told);
+        let failed = done.failed.iter().map(|(rel, why)| {
+            let why = t.plain(why);
+            fill(t.save_error, &[&rel.display(), &why])
+        });
+        self.left.extend(failed);
+        let written = (done.files > 0).then(|| said(done.places, done.files));
+        if let Some((level, mut text)) = written_and_left(t, written, &self.left) {
+            // The person went elsewhere: of which project it is.
+            if host.root().as_ref() != Some(&self.root) {
+                text = fill(t.in_project, &[&name_of(&self.root), &text]);
+            }
+            host.say(level, text);
+        }
+        true
+    }
+}
+
 /// Says what became of several files in one sentence, since the window only
 /// shows the last, and cuts it when it is long: the first file left as it was,
 /// with the reason, how many others, then what was written.
-pub(crate) fn say_written(host: &mut dyn Host, written: Option<String>, left: &[String]) {
+pub fn say_written(host: &mut dyn Host, written: Option<String>, left: &[String]) {
+    if let Some((level, text)) = written_and_left(host.strings(), written, left) {
+        host.say(level, text);
+    }
+}
+
+/// The sentence of [`say_written`], and how it is said; none for nothing.
+pub fn written_and_left(
+    t: &Strings,
+    written: Option<String>,
+    left: &[String],
+) -> Option<(Level, String)> {
     let level = match left {
         [] => Level::Info,
         _ => Level::Warn,
     };
     let others = left.len().saturating_sub(1);
-    let others = (others > 0).then(|| fill(host.strings().rw_others, &[&others]));
+    let others = (others > 0).then(|| fill(t.rw_others, &[&others]));
     // A reason of the system has no full stop of its own.
     let text: Vec<String> = [left.first(), others.as_ref(), written.as_ref()]
         .into_iter()
         .flatten()
         .map(|part| format!("{}.", part.trim_end_matches('.')))
         .collect();
-    if text.is_empty() {
-        return;
-    }
-    host.say(level, text.join(" "));
+    (!text.is_empty()).then(|| (level, text.join(" ")))
 }
 
 /// The text `new`, that has `\n` line endings, with those of the text `raw` it
@@ -166,6 +287,70 @@ mod tests {
             said(Some("Done."), &["a: no.", "b: no", "c: no"]),
             warn("a: no. Other files left as they were: 2. Done.")
         );
+    }
+
+    /// Waits for the end of a work on many files.
+    fn ends(work: &mut Rewriting, host: &mut Fake) {
+        let start = std::time::Instant::now();
+        let said = |places, files| format!("{places} places in {files} files");
+        while !work.is_over(host, "Color Studio", said) {
+            assert!(start.elapsed().as_secs() < 30, "for ever");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    /// One announcement and one sentence, the files left alone named, wherever
+    /// the person went meanwhile.
+    #[test]
+    fn many_files_are_told_and_said_once() {
+        let names: Vec<String> = (0..40).map(|i| format!("{i:02}.txt")).collect();
+        let texts: Vec<(&str, &str)> = names.iter().map(|n| (&**n, "old\n")).collect();
+        let folder = Folder::with(&texts);
+        let root = folder.0.canonicalize().unwrap();
+        let open = root.join("07.txt");
+        let held = root.join("09.txt");
+        let protect = |readonly| {
+            let mut now = held.metadata().unwrap().permissions();
+            now.set_readonly(readonly);
+            std::fs::set_permissions(&held, now).unwrap();
+        };
+        protect(true);
+        let host = &mut Fake {
+            unsaved: vec![open.clone()],
+            ..Fake::on(&root)
+        };
+        let files = names.iter().map(|n| (PathBuf::from(n), vec!["new"]));
+        let change = |text: &str, new: &[&str]| (text.replace("old", new[0]), 1);
+        let mut work = Rewriting::start(host, &root, files.collect(), change);
+        // Another project is open when it ends.
+        host.root = None;
+        ends(&mut work, host);
+        protect(false);
+        let read = |path: &Path| std::fs::read_to_string(path).unwrap();
+        assert_eq!(read(&root.join("39.txt")), "new\n");
+        assert_eq!((read(&open), read(&held)), ("old\n".into(), "old\n".into()));
+        assert_eq!(host.changes.len(), 1);
+        assert_eq!(host.changes[0].files.len(), 38);
+        let [(Level::Warn, said)] = &host.said[..] else {
+            panic!("{:?}", host.said);
+        };
+        assert!(said.starts_with(&name_of(&root)), "{said}");
+        assert!(said.contains("07.txt has unsaved changes"), "{said}");
+        assert!(said.ends_with("38 places in 38 files."), "{said}");
+    }
+
+    /// Nobody knows what a work that is lost left: its project is read again.
+    #[test]
+    fn a_work_that_is_lost_is_told() {
+        let folder = Folder::with(&[("a.txt", "old\n")]);
+        let host = &mut Fake::on(&folder.0);
+        let files = BTreeMap::from([(PathBuf::from("a.txt"), vec![()])]);
+        let bug = |_: &str, _: &[()]| -> (String, usize) { panic!("a bug in the work") };
+        let mut work = Rewriting::start(host, &folder.0, files, bug);
+        ends(&mut work, host);
+        let whole = Changes::anything_in(By::Tool, real(&folder.0));
+        assert_eq!(host.changes, [whole]);
+        assert!(host.said[0].1.contains("Color Studio"), "{:?}", host.said);
     }
 
     #[test]

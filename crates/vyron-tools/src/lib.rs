@@ -51,6 +51,7 @@ pub mod work_journal;
 #[cfg(test)]
 mod in_part;
 mod rewrite;
+pub use rewrite::{say_written, written_and_left};
 #[cfg(test)]
 #[path = "../../vyron-panel/tests/stage/mod.rs"]
 mod stage;

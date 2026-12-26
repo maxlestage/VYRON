@@ -13,13 +13,16 @@ use egui::{
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
-use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::paths::real;
 use vyron_core::search::Query;
-use vyron_filesystem::PathFilter;
+use vyron_core::{CommandId, Strings};
 use vyron_filesystem::project::{Found, Job, Replaced, list_files, replace, search};
+use vyron_filesystem::{By, Changes, PathFilter, What};
 use vyron_git::online::Pointer;
+use vyron_panel::host::Host;
+use vyron_panel::task::{Ended, Task, Writes};
 use vyron_panel::unread::{self, Unread};
 
 const CASE: &str = "\u{EAB1}";
@@ -35,12 +38,20 @@ pub struct ProjectFiles {
     away: Arc<Vec<String>>,
     /// What was not there when they were listed.
     unread: Unread,
+    /// Some came or went since: they are listed again once they are needed.
+    stale: bool,
     /// Which listing this is: what was found in another is found again.
     turn: usize,
     job: Option<Job<(Vec<String>, Vec<String>)>>,
 }
 
 impl ProjectFiles {
+    /// Whether they are being listed.
+    #[cfg(test)]
+    pub(crate) fn is_busy(&self) -> bool {
+        self.job.is_some()
+    }
+
     /// The project is left: its names are not those of the next one.
     pub(crate) fn leave(&mut self) {
         *self = ProjectFiles {
@@ -72,6 +83,8 @@ pub struct ProjectSearch {
     pub exclude: String,
     /// The query of the results shown, or being searched.
     searched: Option<(PathBuf, Query, PathFilter)>,
+    /// Files were written since it started: it is to be done again.
+    stale: bool,
     /// What was not there when it was searched.
     unread: Unread,
     results: Option<Arc<Found>>,
@@ -92,12 +105,13 @@ pub struct ProjectSearch {
     pub preserve_case: bool,
     /// The question before replacing in every file is asked.
     confirm: bool,
-    /// The files that are not open, being written.
-    replace_job: Option<Job<Replaced>>,
+    /// The files that are not open, being written: what was replaced, and
+    /// what to tell.
+    replace_job: Option<Task<(Replaced, Changes)>>,
     /// The project it writes in: it may be left meanwhile.
     replacing_in: PathBuf,
     /// What was replaced in the open files, while the others are written.
-    replaced_open: (usize, usize),
+    replaced_open: Replaced,
 }
 
 impl ProjectSearch {
@@ -110,6 +124,7 @@ impl ProjectSearch {
     /// stays. A replacement going on ends: half done would be worse.
     pub(crate) fn leave(&mut self) {
         self.searched = None;
+        self.stale = false;
         self.results = None;
         self.job = None;
         self.unread = Unread::default();
@@ -182,6 +197,7 @@ impl Workbench {
         let exclude = self.explorer.exclude.clone();
         let wake = self.waker();
         self.project.files.unread = self.unread();
+        self.project.files.stale = false;
         let away = self.away().cloned();
         self.project.files.job = Some(Job::start(
             move |stop| {
@@ -193,12 +209,22 @@ impl Workbench {
         ));
     }
 
-    /// Lists the files again when some were downloaded, or went away.
+    /// Lists the files again when some came, or went away.
     fn list_files_that_came(&mut self) {
         let files = &self.project.files;
-        if files.names.is_some() && files.job.is_none() && !files.unread.is(&self.unread()) {
+        let moved = files.stale || !files.unread.is(&self.unread());
+        if files.names.is_some() && files.job.is_none() && moved {
             self.list_project_files();
         }
+    }
+
+    /// Files changed: the list of them is to be read again if some came or
+    /// went, and what is looked for is looked for again if it is shown. Not
+    /// for what the person saves: the results they go through would move.
+    pub(crate) fn project_follow(&mut self, changes: &Changes) {
+        let moved = changes.files.iter().any(|c| c.what != What::Written);
+        self.project.files.stale |= moved || !changes.under.is_empty();
+        self.project.search.stale |= changes.document.is_none();
     }
 
     /// The files Go to File looks among: those here, then those that are only
@@ -285,18 +311,15 @@ impl Workbench {
             if let Unread::Files(_, count) = &mut self.project.search.unread {
                 *count = left;
             }
+            // The question asked shows how many there are now.
+            self.project.search.confirm &= found.lines > 0;
             self.project.search.results = Some(Arc::new(found));
             self.project.search.job = None;
         }
-        if let Some(done) = self
-            .project
-            .search
-            .replace_job
-            .as_ref()
-            .and_then(Job::answer)
-        {
+        let replaced = self.project.search.replace_job.as_mut();
+        if let Some(ended) = replaced.and_then(Task::poll) {
             self.project.search.replace_job = None;
-            self.finish_replace(done);
+            self.replaced_on_disk(ended);
         }
     }
 
@@ -317,7 +340,7 @@ impl Workbench {
         self.project.search.confirm = false;
         let with = self.project.search.replace.clone();
         let mut closed = Vec::new();
-        let (mut files, mut matches) = (0, 0);
+        let mut open = Replaced::default();
         for f in &found.files {
             if only.as_ref().is_some_and(|o| *o != f.path) {
                 continue;
@@ -327,26 +350,42 @@ impl Workbench {
                 Some(i) => {
                     let d = &mut self.docs[i];
                     let edits = query.replacements_by_line(&d.buffer.text(), &with);
-                    if !edits.is_empty() {
-                        d.buffer.apply_edits(&edits);
-                        files += 1;
-                        matches += edits.len();
+                    if edits.is_empty() {
+                        continue;
                     }
+                    // The person protects it, as those that are not open: on
+                    // the disk, or here.
+                    if d.buffer.is_read_only() {
+                        let there = path.metadata();
+                        let why = match there.is_ok_and(|m| m.permissions().readonly()) {
+                            true => "Permission denied",
+                            false => "it is read-only in VYRON",
+                        };
+                        open.failed.push((f.path.clone(), why.to_owned()));
+                        continue;
+                    }
+                    d.buffer.apply_edits(&edits);
+                    open.files += 1;
+                    open.matches += edits.len();
                 }
                 None => closed.push(f.path.clone()),
             }
         }
-        self.project.search.replaced_open = (files, matches);
+        self.project.search.replaced_open = open;
         self.project.search.replacing_in.clone_from(&root);
         if closed.is_empty() {
             self.finish_replace(Replaced::default());
             return;
         }
-        let wake = self.waker();
         let t = self.strings();
         let online = self.online_holds_file(&root);
-        self.project.search.replace_job = Some(Job::start(
-            move |stop| {
+        // A tool: a file that the person protects is left alone. It waits for
+        // the disk after each: the window is free, and a power cut empties none.
+        let mut door = self.door(&root);
+        let writes = Writes::begin_in(&root);
+        self.project.search.replace_job =
+            Some(Task::spawn("vyron-replace", &self.repaint, move |worker| {
+                let _writes = writes;
                 // What stands for a large file is not its text: written over,
                 // nothing would tell any more that it can be downloaded.
                 let mut left = Vec::new();
@@ -360,33 +399,55 @@ impl Workbench {
                         None => true,
                     });
                 }
-                let mut done = replace(&root, &closed, &query, &with, stop);
+                let stop = worker.stop_flag();
+                let mut done = replace(&mut door, &root, &closed, &query, &with, stop);
                 done.failed.extend(left);
-                done
-            },
-            wake,
-        ));
+                (done, door.close())
+            }));
+    }
+
+    /// The files that are not open were written, or the work was lost on the
+    /// way: then any of them may have been.
+    fn replaced_on_disk(&mut self, ended: Ended<(Replaced, Changes)>) {
+        match ended {
+            Ended::Done((done, changes)) => {
+                self.files_changed(changes);
+                self.finish_replace(done);
+            }
+            Ended::Lost => {
+                let root = std::mem::take(&mut self.project.search.replacing_in);
+                self.project.search.replaced_open = Replaced::default();
+                let t = self.strings();
+                let title = t.command(CommandId::ReplaceInProject);
+                let text = fill(t.task_lost, &[&title]);
+                let text = self.of_project(&root, text);
+                self.files_changed(Changes::anything_in(By::Tool, real(&root)));
+                self.say(Level::Error, text);
+                self.project.search.searched = None;
+            }
+        }
     }
 
     /// Says what the replacement did, and searches again.
     fn finish_replace(&mut self, done: Replaced) {
-        let (files, matches) = std::mem::take(&mut self.project.search.replaced_open);
+        let open = std::mem::take(&mut self.project.search.replaced_open);
         let t = self.strings();
-        let mut text = fill(
-            t.replaced_in_files,
-            &[&(matches + done.matches), &(files + done.files)],
-        );
-        let level = match done.failed.first() {
-            Some((path, why)) => {
-                text.push_str(" · ");
-                text.push_str(&fill(t.replace_failed, &[&self.shown_path(path), why]));
-                Level::Warn
-            }
-            None => Level::Info,
-        };
+        let (matches, files) = (open.matches + done.matches, open.files + done.files);
+        let failed = open.failed.iter().chain(&done.failed);
+        let left: Vec<String> = failed
+            .map(|(path, why)| {
+                let why = t.plain(why);
+                let why = why.trim_end_matches('.');
+                fill(t.replace_failed, &[&self.shown_path(path), &why])
+            })
+            .collect();
         let root = std::mem::take(&mut self.project.search.replacing_in);
-        let text = self.of_project(&root, text);
-        self.say(level, text);
+        let nothing = files == 0 && !left.is_empty();
+        let written = (!nothing).then(|| fill(t.replaced_in_files, &[&matches, &files]));
+        if let Some((level, text)) = vyron_tools::written_and_left(t, written, &left) {
+            let text = self.of_project(&root, text);
+            self.say(level, text);
+        }
         self.project.search.searched = None;
     }
 
@@ -404,14 +465,22 @@ impl Workbench {
         };
         let filter = PathFilter::new(&self.project.search.include, &self.project.search.exclude);
         let wanted = Some((root.clone(), query.clone(), filter.clone()));
-        // Files that came since are searched too.
+        // Files that came since are searched too, or written: once this search
+        // is over, or it never would be when they are all the time.
         let unread = self.unread();
-        if self.project.search.searched == wanted && self.project.search.unread.is(&unread) {
-            return;
+        let shown = &mut self.project.search;
+        if shown.searched == wanted {
+            let same = !shown.stale && shown.unread.is(&unread);
+            if same || shown.job.is_some() {
+                return;
+            }
+        } else {
+            // It was about something else.
+            shown.confirm = false;
         }
-        self.project.search.unread = unread;
-        self.project.search.searched = wanted;
-        self.project.search.confirm = false;
+        shown.unread = unread;
+        shown.searched = wanted;
+        shown.stale = false;
         if query.text.chars().count() < 2 || query.error().is_some() {
             self.project.search.job = None;
             self.project.search.results = None;
@@ -1067,5 +1136,98 @@ mod tests {
         wb.project.search.exclude.clear();
         assert_eq!(found(&mut wb, "./docs", ""), ["docs/guide.md"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A project of two files, one with the word looked for, and its window.
+    fn needles(name: &str) -> (PathBuf, Workbench) {
+        let dir = std::env::temp_dir().join(format!("vyron-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        std::fs::write(dir.join("a.rs"), "needle\n").unwrap();
+        std::fs::write(dir.join("b.rs"), "hay\n").unwrap();
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.open_folder(dir.clone());
+        wb.wait_until_idle();
+        (dir, wb)
+    }
+
+    /// Files written all the time do not keep a search from ending: it is done
+    /// again after.
+    #[test]
+    fn a_search_ends_before_it_is_done_again() {
+        let (dir, mut wb) = needles("search-ends");
+        assert_eq!(found(&mut wb, "", ""), ["a.rs"]);
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let long = move |_: &std::sync::atomic::AtomicBool| {
+            let _ = wait.recv();
+            (Found::default(), 0)
+        };
+        wb.project.search.job = Some(Job::start(long, || {}));
+        std::fs::write(dir.join("b.rs"), "a needle\n").unwrap();
+        for _ in 0..3 {
+            let change = Changes::one(By::Agent, dir.join("b.rs"), What::Written);
+            wb.files_changed(change);
+            wb.search_if_changed();
+        }
+        drop(go);
+        let answer = wb.project.search.job.as_ref().unwrap().wait().unwrap();
+        assert_eq!(answer.0, Found::default(), "the search was started again");
+        wb.project.search.job = None;
+        // What was written since is found.
+        assert_eq!(found(&mut wb, "", ""), ["a.rs", "b.rs"]);
+        // Nothing more was written: it is not done again.
+        wb.search_if_changed();
+        assert!(!wb.project.search.is_busy());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The question the person reads stays when a file is written: it goes
+    /// when they look for something else, or when nothing is left to replace.
+    #[test]
+    fn the_question_stays_when_a_file_is_written() {
+        let (dir, mut wb) = needles("question-stays");
+        found(&mut wb, "", "");
+        wb.project.search.confirm = true;
+        let write = |wb: &mut Workbench, name: &str, text: &str| {
+            std::fs::write(dir.join(name), text).unwrap();
+            wb.files_changed(Changes::one(By::Agent, dir.join(name), What::Written));
+            found(wb, "", "");
+            wb.project.search.confirm
+        };
+        assert!(write(&mut wb, "b.rs", "straw\n"));
+        assert!(!write(&mut wb, "a.rs", "straw\n"));
+        assert!(!write(&mut wb, "a.rs", "needle\n"));
+        wb.project.search.confirm = true;
+        found(&mut wb, "*.rs", "");
+        assert!(!wb.project.search.confirm);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A replacement lost on the way may have written any file: all is read
+    /// again, and the window does not say for ever that it replaces.
+    #[test]
+    fn a_replacement_that_is_lost_is_told() {
+        let mut wb = Workbench::new(crate::Options::default());
+        let shop = std::env::temp_dir().join("vyron-replace-lost");
+        wb.project.search.replacing_in.clone_from(&shop);
+        wb.project.search.replaced_open.files = 3;
+        let work = |_: &vyron_panel::task::Worker<()>| panic!("a bug in the work");
+        wb.project.search.replace_job = Some(Task::spawn("vyron-replace", &wb.repaint, work));
+        let start = std::time::Instant::now();
+        while wb.project.search.is_busy() {
+            assert!(start.elapsed().as_secs() < 30, "for ever");
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            wb.poll_project();
+        }
+        let told = wb.files_told();
+        let whole = Changes::anything_in(By::Tool, real(&shop));
+        assert_eq!(told.iter().map(|c| &**c).collect::<Vec<_>>(), [&whole]);
+        let t = wb.strings();
+        let title = t.command(CommandId::ReplaceInProject);
+        let said = wb.message().unwrap().text.clone();
+        assert!(said.ends_with(&fill(t.task_lost, &[&title])), "{said}");
+        // Said once: the next one does not count these.
+        assert_eq!(wb.project.search.replaced_open, Replaced::default());
     }
 }

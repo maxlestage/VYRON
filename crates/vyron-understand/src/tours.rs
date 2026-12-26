@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
+use vyron_filesystem::Door;
 
 /// Where the tours of a project are, the first one first.
 pub const FOLDERS: [&str; 3] = [".tours", ".vscode/tours", ".github/tours"];
@@ -115,16 +116,12 @@ pub fn load(root: &Path) -> Vec<Found> {
 }
 
 /// Writes a tour, readable, with its schema.
-pub fn save(root: &Path, path: &Path, tour: &Tour) -> std::io::Result<()> {
+pub fn save(door: &mut Door, root: &Path, path: &Path, tour: &Tour) -> std::io::Result<()> {
     let mut tour = tour.clone();
     tour.schema.get_or_insert_with(|| SCHEMA.to_owned());
-    let full = root.join(path);
-    if let Some(parent) = full.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
     let mut text = serde_json::to_string_pretty(&tour).map_err(std::io::Error::other)?;
     text.push('\n');
-    vyron_filesystem::write_atomic(&full, text.as_bytes())
+    door.write(&root.join(path), text.as_bytes(), None)
 }
 
 /// Where a new tour with this title is written: `.tours/its-title.tour`,
@@ -192,6 +189,13 @@ pub fn relative(root: &Path, file: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vyron_filesystem::By;
+
+    fn put(root: &Path, path: &Path, tour: &Tour) {
+        let mut door = Door::of_project(root, By::Person, None);
+        save(&mut door, root, path, tour).unwrap();
+        assert!(!door.close().is_empty());
+    }
 
     fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("vyron-tours-{name}-{}", std::process::id()));
@@ -228,7 +232,7 @@ mod tests {
         assert_eq!(build.steps[0].line, Some(3));
         assert_eq!(build.steps[1].directory.as_deref(), Some("src"));
         // Written back: what VYRON does not know is still there.
-        save(&root, &found[2].path, &build).unwrap();
+        put(&root, &found[2].path, &build);
         let text = std::fs::read_to_string(root.join(".tours/b.tour")).unwrap();
         assert!(text.contains("\"ref\": \"main\""), "{text}");
         assert!(text.contains("\"selection\""), "{text}");
@@ -259,7 +263,7 @@ mod tests {
             title: "Getting started".into(),
             ..Tour::default()
         };
-        save(&root, Path::new(".tours/getting-started.tour"), &tour).unwrap();
+        put(&root, Path::new(".tours/getting-started.tour"), &tour);
         assert_eq!(
             new_path(&root, "Getting started"),
             Path::new(".tours/getting-started-2.tour")

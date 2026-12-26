@@ -32,6 +32,12 @@ impl Props {
         self.indent_with_tabs.is_some() || self.indent_size.is_some() || self.tab_width.is_some()
     }
 
+    /// Whether `other` says the same of the indentation.
+    pub fn same_indent(&self, other: &Props) -> bool {
+        let indent = |p: &Props| (p.indent_with_tabs, p.indent_size, p.tab_width);
+        indent(self) == indent(other)
+    }
+
     /// Whether all of the indentation is said: another program that reads
     /// these files fills what is not in its own way.
     pub fn sets_whole_indent(&self) -> bool {

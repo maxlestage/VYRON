@@ -259,17 +259,30 @@ impl Workbench {
         if self.online_keeps_from_writing(&file) {
             return;
         }
-        let state = &mut self.project.tours;
-        let (Some(root), Some(found)) = (&state.root, state.tours.get_mut(i)) else {
+        let state = &self.project.tours;
+        let (Some(root), Some(found)) = (state.root.clone(), state.tours.get(i)) else {
             return;
         };
-        match tours::save(root, &found.path, &tour) {
-            Ok(()) => {
-                found.tour = Ok(tour);
-                state.error = None;
-            }
-            Err(e) => state.error = Some(e.to_string()),
+        let path = found.path.clone();
+        if self.tour_put(&root, &path, &tour)
+            && let Some(found) = self.project.tours.tours.get_mut(i)
+        {
+            found.tour = Ok(tour);
+            self.project.tours.error = None;
         }
+    }
+
+    /// Writes a tour, and tells it; the window says why when it cannot.
+    fn tour_put(&mut self, root: &Path, path: &Path, tour: &Tour) -> bool {
+        let mut door = self.notes_door(root);
+        let saved = tours::save(&mut door, root, path, tour);
+        self.files_changed(door.close());
+        let error = saved.err().map(|e| self.strings().plain(&e.to_string()));
+        let written = error.is_none();
+        if !written {
+            self.project.tours.error = error;
+        }
+        written
     }
 
     fn tour_create(&mut self) {
@@ -288,8 +301,7 @@ impl Workbench {
             title,
             ..Tour::default()
         };
-        if let Err(e) = tours::save(&root, &path, &tour) {
-            self.project.tours.error = Some(e.to_string());
+        if !self.tour_put(&root, &path, &tour) {
             return;
         }
         self.project.tours.new_title.clear();

@@ -160,6 +160,15 @@ pub fn decode(bytes: &[u8]) -> Result<Decoded, Binary> {
     }
 }
 
+/// As [`decode`], each line with the ending it has: who changes some lines
+/// writes the others as they were (with `LineEnding::Lf`, that adds nothing).
+/// The ending given is the one of most lines, for those that are added.
+pub fn decode_as_is(bytes: &[u8]) -> Result<Decoded, Binary> {
+    let mut read = decode(bytes)?;
+    read.text = characters(bytes, read.encoding).0;
+    Ok(read)
+}
+
 /// The encoding a byte order mark at the start of the bytes names.
 fn bom(bytes: &[u8]) -> Option<Encoding> {
     if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {

@@ -105,12 +105,8 @@ pub fn leads_inside(root: &Path, path: &Path) -> bool {
 /// Writes a file of the project at `root`, looked at a while ago. A link put
 /// in its place since, that leads out of the project or in its `.git`, is
 /// replaced: what it leads to is not written. `mode` gives it these
-/// permissions, on Unix, from its first moment.
-pub fn write_inside(root: &Path, path: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<()> {
-    write_waiting(root, path, bytes, mode, true).map(|_| ())
-}
-
-/// As [`write_inside`], and as [`crate::io::write_waiting`] for the disk.
+/// permissions, on Unix, from its first moment. It waits for the disk or not
+/// as [`crate::io::write_waiting`].
 pub(crate) fn write_waiting(
     root: &Path,
     path: &Path,
@@ -128,8 +124,13 @@ pub(crate) fn write_waiting(
 /// Puts a file in the place of a link that leads to `target`, which is left
 /// alone. The file is whole beside it first: when it cannot be written, the
 /// link is still there.
-pub fn replace_link(link: &Path, target: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<()> {
-    let put = || crate::io::replace_atomic_as(link, bytes, mode);
+pub(crate) fn replace_link(
+    link: &Path,
+    target: &Path,
+    bytes: &[u8],
+    mode: Option<u32>,
+) -> io::Result<()> {
+    let put = || crate::io::replace_waiting(link, bytes, mode, true).map(|_| ());
     let done = put();
     // Windows does not put a file in the place of a link to a folder.
     if !cfg!(windows) || done.is_ok() || !link.is_dir() {
@@ -143,7 +144,7 @@ pub fn replace_link(link: &Path, target: &Path, bytes: &[u8], mode: Option<u32>)
 
 /// Deletes a file, or a link and never what it leads to. A link to a folder
 /// is deleted as a folder on Windows.
-pub fn remove(path: &Path) -> io::Result<()> {
+pub(crate) fn remove(path: &Path) -> io::Result<()> {
     let link = std::fs::symlink_metadata(path)?.is_symlink();
     match std::fs::remove_file(path) {
         Err(_) if cfg!(windows) && link => std::fs::remove_dir(path),
@@ -153,7 +154,7 @@ pub fn remove(path: &Path) -> io::Result<()> {
 
 /// Puts a link back, in the place of what is there. On Windows, only some
 /// persons may make one.
-pub fn make_link(target: &Path, link: &Path) -> io::Result<()> {
+pub(crate) fn make_link(target: &Path, link: &Path) -> io::Result<()> {
     let name = link
         .file_name()
         .ok_or_else(|| io::Error::other("the path names no file"))?;

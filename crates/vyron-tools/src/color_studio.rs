@@ -2,7 +2,7 @@
 //! palette, their contrast, those that should be one, and those a CSS
 //! variable names (`vyron-editor-view`'s `colors`).
 
-use crate::rewrite::say_written;
+use crate::rewrite::Rewriting;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -45,14 +45,16 @@ pub struct ColorStudioState {
     /// The colour it is compared with.
     pub with: Option<String>,
     job: Option<Task<Studio>>,
+    /// What it is writing.
+    writing: Option<Rewriting>,
     /// What the last reading of the project left out.
     unread: Unread,
 }
 
 impl ColorStudioState {
-    /// Whether the project is being read.
+    /// Whether the project is being read, or written.
     pub fn reading(&self) -> bool {
-        self.job.is_some()
+        self.job.is_some() || self.writing.is_some()
     }
 }
 
@@ -95,20 +97,26 @@ impl ColorStudioState {
         }));
     }
 
-    /// Takes what the reading found.
+    /// Takes what the reading found, and what the writing did.
     fn color_studio_poll(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let said = |uses, files| fill(t.co_written, &[&uses, &files]);
+        let work = self.writing.as_mut();
+        if work.is_some_and(|work| work.is_over(host, t.co_title, said)) {
+            self.writing = None;
+            self.read_colors(host);
+        }
         if let Some(data) = task::take(&mut self.job, host, |t| t.co_title) {
             self.data = Some(data);
         }
     }
 
     /// Writes uses of colours anew, file by file, leaving alone the files
-    /// open with unsaved changes; then reads the project again.
+    /// open with unsaved changes; then the project is read again.
     fn rewrite_colors(&mut self, host: &mut dyn Host, edits: Vec<(usize, String)>) {
-        let (Some(root), Some(data)) = (&self.root, &self.data) else {
+        let (Some(root), Some(data), None) = (&self.root, &self.data, &self.writing) else {
             return;
         };
-        let root = root.clone();
         let mut by_file: BTreeMap<PathBuf, Vec<(usize, usize, String, String)>> = BTreeMap::new();
         for (i, new) in edits {
             if let Some(u) = data.uses.get(i) {
@@ -120,39 +128,8 @@ impl ColorStudioState {
                 ));
             }
         }
-        let t = host.strings();
-        let (mut count, mut files) = (0, 0);
-        let mut left = Vec::new();
-        let mut door = host.door(&root).in_batch();
-        for (rel, edits) in by_file {
-            let path = root.join(&rel);
-            let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-            if host.is_unsaved(&real) {
-                left.push(fill(t.ug_unsaved, &[&rel.display()]));
-                continue;
-            }
-            let Ok(text) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            let (new, done) = vyron_editor_view::colors::replaced(&text, &edits);
-            if done == 0 {
-                continue;
-            }
-            match door.write(&path, new.as_bytes(), None) {
-                Ok(()) => {
-                    count += done;
-                    files += 1;
-                }
-                Err(e) => left.push(fill(
-                    t.save_error,
-                    &[&rel.display(), &t.plain(&e.to_string())],
-                )),
-            }
-        }
-        host.changed(door.close());
-        let written = (files > 0).then(|| fill(t.co_written, &[&count, &files]));
-        say_written(host, written, &left);
-        self.read_colors(host);
+        let replaced = vyron_editor_view::colors::replaced;
+        self.writing = Some(Rewriting::start(host, root, by_file, replaced));
     }
 
     fn act_on_colors(&mut self, host: &mut dyn Host, asked: Asked) {
@@ -178,6 +155,7 @@ impl ColorStudioState {
 
 impl ColorStudioState {
     /// Lets go of the project read: what is asked for it, what was found.
+    /// What is being written goes on.
     fn forget(&mut self) {
         self.job = None;
         self.root = None;
@@ -203,6 +181,13 @@ impl Tool for ColorStudioState {
 
     fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
         self.forget();
+    }
+
+    fn close(&mut self) {
+        *self = Self {
+            writing: self.writing.take(),
+            ..Self::default()
+        };
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -372,7 +357,15 @@ fn window(
                         .selected
                         .as_ref()
                         .and_then(|k| data.swatches.iter().position(|s| &s.color.key() == k));
-                    detail(ui, data, chosen, &mut state.with, t, colors, &mut asked);
+                    detail(
+                        ui,
+                        data,
+                        (chosen, !reading),
+                        &mut state.with,
+                        t,
+                        colors,
+                        &mut asked,
+                    );
                 });
             });
             if let Some(k) = pick {
@@ -571,11 +564,12 @@ fn grid(
 }
 
 /// The colour chosen: its values, its contrast, its near duplicates and
-/// where it is written.
+/// where it is written. Its uses are not written again while others are, nor
+/// before the project is read again: they are `free` then.
 fn detail(
     ui: &mut Ui,
     data: &Studio,
-    chosen: Option<usize>,
+    (chosen, free): (Option<usize>, bool),
     with: &mut Option<String>,
     t: &Strings,
     colors: &Palette,
@@ -706,7 +700,7 @@ fn detail(
                                         .color(colors.text_muted),
                                 );
                                 if ui
-                                    .small_button(t.co_merge)
+                                    .add_enabled(free, egui::Button::new(t.co_merge).small())
                                     .on_hover_text(fill(
                                         t.co_merge_tip,
                                         &[&o.uses.len(), &o.color.hex()],
@@ -734,7 +728,8 @@ fn detail(
                             )
                             .wrap(),
                         );
-                        if ui.small_button(fill(t.co_use_var, &[name])).clicked() {
+                        let through = egui::Button::new(fill(t.co_use_var, &[name])).small();
+                        if ui.add_enabled(free, through).clicked() {
                             asked.rewrite = literal
                                 .iter()
                                 .map(|&u| (u, format!("var({name})")))
@@ -960,6 +955,33 @@ mod tests {
             ".link { border-color: var(--brand); }\n"
         );
         stage.assert_shows(&["Written 1 times in 1 files"]);
+    }
+
+    /// What another button asks while files are written would be dropped
+    /// without a word: it cannot be clicked before.
+    #[test]
+    fn nothing_else_is_asked_while_files_are_written() {
+        const BUTTONS: [&str; 2] = ["Merge here", "Write var(--brand)"];
+        let folder = styles();
+        let mut stage = Stage::<ColorStudioState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.data.is_some());
+        stage.click("#1e90ff");
+        assert!(BUTTONS.iter().all(|button| stage.is_enabled(button)));
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let files = BTreeMap::from([(PathBuf::from("app.css"), vec![()])]);
+        let long = move |text: &str, _: &[()]| {
+            let _ = wait.recv();
+            (text.to_owned(), 0)
+        };
+        let work = Rewriting::start(stage.host(), &folder.0, files, long);
+        stage.view().writing = Some(work);
+        stage.draw();
+        for button in BUTTONS {
+            assert!(!stage.is_enabled(button), "{button}");
+        }
+        drop(go);
+        stage.wait(|p| !p.view.reading());
+        assert!(BUTTONS.iter().all(|button| stage.is_enabled(button)));
     }
 
     #[test]

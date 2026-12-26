@@ -14,6 +14,7 @@ mod pointer;
 mod problems;
 mod ruff;
 mod running;
+mod writing;
 
 use crate::chrome::icon_button;
 use crate::icons;
@@ -38,6 +39,8 @@ use vyron_lsp::servers::{self, Server as Spec};
 use vyron_lsp::{Client, Incoming, Value, json};
 use vyron_panel::task::{self, Task};
 
+#[cfg(test)]
+pub(crate) use self::changes::watched;
 use self::changes::*;
 pub(crate) use self::completion::NoWords;
 use self::completion::*;
@@ -49,6 +52,8 @@ pub(crate) use self::pointer::{after_editor, before_editor};
 pub(crate) use self::problems::{problems_view, show_problems};
 pub(crate) use self::ruff::Ruff;
 pub(crate) use self::running::status_item;
+pub(crate) use self::writing::Writing;
+use self::writing::*;
 
 impl Workbench {
     fn lsp_active(&mut self, tell: bool) -> Option<(usize, usize)> {

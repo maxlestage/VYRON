@@ -9,7 +9,7 @@ use crate::history::{self, Origin};
 use crate::inside::{self, Outside, inside};
 use crate::stamp::Stamp;
 use crate::text::{self, Encoding, LineEnding};
-use crate::{io, ops, private};
+use crate::{PathFilter, io, ops, private};
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -30,6 +30,9 @@ pub struct Door {
     history: Option<PathBuf>,
     /// The files of the project that are only online.
     away: Option<Arc<Away>>,
+    /// The files the person keeps from being changed, by their place in the
+    /// project.
+    read_only: Option<PathFilter>,
     /// Whether each file waits for the disk.
     wait: bool,
     /// What the disk said of the last file written.
@@ -46,6 +49,7 @@ impl Door {
             root: Some(real(&root.into())),
             history,
             away: None,
+            read_only: None,
             wait: true,
             stamp: None,
             changes: Changes::new(by),
@@ -60,14 +64,15 @@ impl Door {
             root: None,
             history,
             away: None,
+            read_only: None,
             wait: true,
             stamp: None,
             changes: Changes::new(By::Person),
         }
     }
 
-    /// For many files, written by the thread of the window: each is whole,
-    /// and none waits for the disk.
+    /// For the many files of a gesture in the code, that the person waits for:
+    /// each is whole, and none waits for the disk.
     pub fn in_batch(mut self) -> Door {
         self.wait = false;
         self
@@ -79,7 +84,15 @@ impl Door {
         self
     }
 
-    /// Writes a text, with the encoding and the line endings of its file.
+    /// The person asks that these files are not changed: a tool leaves them,
+    /// as those the disk protects.
+    pub fn with_read_only(mut self, files: Option<PathFilter>) -> Door {
+        self.read_only = files;
+        self
+    }
+
+    /// Writes a text, with the encoding and the line endings of its file. One
+    /// whose lines have their own ending already goes with [`LineEnding::Lf`].
     pub fn save(
         &mut self,
         path: &Path,
@@ -87,6 +100,10 @@ impl Door {
         encoding: Encoding,
         ending: LineEnding,
     ) -> Result<()> {
+        // Another letter would take its place; the person is asked before.
+        if self.changes.by == By::Tool && text::unwritable(text, encoding).is_some() {
+            return Err(Error::other("its encoding cannot write this text"));
+        }
         let bytes = text::encode(text, encoding, ending);
         self.put(path, &bytes, None, Some(text))
     }
@@ -165,7 +182,7 @@ impl Door {
         let to = self.itself(to)?;
         self.free(&to)?;
         let was_there = is_there(&to);
-        let copied = ops::copy_all_with(from, &to, done, stop);
+        let copied = ops::copy_all(from, &to, done, stop);
         // What was copied before a stop is removed, when the disk lets it.
         if !was_there && is_there(&to) {
             self.changes.note(to, What::Created);
@@ -242,12 +259,19 @@ impl Door {
         if matches!(self.changes.by, By::Tool | By::Agent) {
             may_be_written(&file)?;
         }
+        if self.changes.by == By::Tool {
+            self.may_be_changed(&file)?;
+        }
         let (what, keeps) = (written(&file), self.keeps(path));
         if keeps {
             self.keep_before(&file);
         }
         self.put_bytes(&file, bytes, mode)?;
         match text {
+            // As the other versions, whatever the lines end with.
+            Some(text) if keeps && text.contains("\r\n") => {
+                self.keep(&file, &text.replace("\r\n", "\n"), self.origin());
+            }
             Some(text) if keeps => self.keep(&file, text, self.origin()),
             None if keeps => self.keep_written(&file, bytes),
             _ => {}
@@ -309,6 +333,17 @@ impl Door {
         let away = self.away.as_ref();
         match away.is_some_and(|a| !is_there(path) && a.in_the_way(&listed(a, path))) {
             true => Err(only_online()),
+            false => Ok(()),
+        }
+    }
+
+    /// Refuses a file that is there and that the person keeps read-only.
+    fn may_be_changed(&self, file: &Path) -> Result<()> {
+        let root = self.root.as_deref().unwrap_or(Path::new(""));
+        let place = file.strip_prefix(root).unwrap_or(file);
+        let kept = (self.read_only.as_ref()).is_some_and(|files| files.allows(place));
+        match kept && is_there(file) {
+            true => Err(Error::other("it is read-only in VYRON")),
             false => Ok(()),
         }
     }

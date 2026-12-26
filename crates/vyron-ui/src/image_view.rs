@@ -14,7 +14,6 @@ use std::sync::Arc;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_core::paths::real;
 use vyron_filesystem::Changes;
 use vyron_panel::task::{Ended, Task};
 
@@ -180,8 +179,7 @@ impl Workbench {
         let Some(path) = &self.files.image.path else {
             return;
         };
-        let reached = |path: &Path| changes.names(path) || changes.may_reach(path);
-        if path.is_file() && (reached(path) || reached(&real(path))) {
+        if path.is_file() && crate::told::reaches(changes, path) {
             self.files.image.loading = Some(self.image_read(path));
         }
     }

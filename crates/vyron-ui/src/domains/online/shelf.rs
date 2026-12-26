@@ -850,6 +850,10 @@ impl Workbench {
             self.online_shelf_refuse(dir, Trouble::Decide);
             return;
         }
+        if self.online_writes_in(dir) {
+            self.online_shelf_refuse(dir, Trouble::Busy);
+            return;
+        }
         // Its last document can have been closed a moment ago.
         self.online.visits.let_go(dir);
         let at = self.online_at_rest(dir);
@@ -1291,6 +1295,7 @@ impl Workbench {
         self.agent_places().next().is_none()
             && self.running.debug.run.is_none()
             && self.explorer.file_jobs.is_empty()
+            && !(self.root()).is_some_and(|root| self.online_writes_in(&root))
             && !self.online.opening.open
             && project.is_none_or(|p| !p.is_at_work())
     }

@@ -759,3 +759,286 @@ fn a_file_written_in_a_folder_not_trusted_starts_nothing() {
     assert_eq!(std::fs::read_to_string(&a).unwrap(), "mine one two\n");
     assert!(!ran.exists(), "a program of the project was started");
 }
+
+/// Protects a file, as the person does, or lets it be written again.
+fn protect(path: &Path, readonly: bool) {
+    let mut held = path.metadata().unwrap().permissions();
+    held.set_readonly(readonly);
+    std::fs::set_permissions(path, held).unwrap();
+}
+
+/// Replaces a word in every file, from the search of the project.
+fn replace_all(h: &mut Harness<'static, Workbench>, old: &str, new: &str) {
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::H);
+    h.run();
+    h.event(Event::Text(old.into()));
+    h.run();
+    settle(h);
+    h.get_all_by_role(Role::TextInput).nth(1).unwrap().click();
+    h.run();
+    h.event(Event::Text(new.into()));
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Replace all").click();
+    h.run();
+    h.get_by_role_and_label(Role::Button, "Replace").click();
+    settle(h);
+}
+
+/// Replace in every file: one announcement for those written, their versions
+/// kept but for the private ones, and one sentence for those left alone.
+#[test]
+fn what_is_replaced_in_the_project_is_told_and_kept() {
+    let bench = Bench::new("replace");
+    let a = bench.file("a.txt", "cart\r\n");
+    let b = bench.file("b.txt", "cart cart\n");
+    let env = bench.file("prod.env", "PLACE=cart\n");
+    let c = bench.file("c.txt", "cart\n");
+    let d = bench.file("d.txt", "cart\n");
+    protect(&c, true);
+    protect(&d, true);
+    let mut h = bench.window();
+    // Open in a tab or not, a protected file is left.
+    h.state_mut().open_path(c.clone());
+    settle(&mut h);
+    let mut told = Told::default();
+    replace_all(&mut h, "cart", "basket");
+    protect(&c, false);
+    protect(&d, false);
+    let lines = told.new_ones(h.state(), &bench.shop);
+    assert_eq!(lines, ["Tool ~a.txt ~b.txt ~prod.env"]);
+    assert_eq!(std::fs::read(&a).unwrap(), b"basket\r\n");
+    assert_eq!(std::fs::read(&c).unwrap(), b"cart\n");
+    let was = |text: &str| (Origin::Before, text.to_owned());
+    let is = |text: &str| (Origin::Tool, text.to_owned());
+    assert_eq!(kept(&bench, &a), [was("cart\n"), is("basket\n")]);
+    assert_eq!(
+        kept(&bench, &b),
+        [was("cart cart\n"), is("basket basket\n")]
+    );
+    assert_eq!(kept(&bench, &env), []);
+    let why = EN.plain("Permission denied");
+    let left = fill(EN.replace_failed, &[&"c.txt", &why]);
+    let others = fill(EN.rw_others, &[&1]);
+    let done = fill(EN.replaced_in_files, &[&4, &3]);
+    let said = h.state().message().unwrap().text.clone();
+    assert_eq!(said, format!("{left}. {others} {done}."));
+}
+
+/// A pattern of the settings protects a file as the disk does, open or not,
+/// from all that changes several files.
+#[test]
+fn a_file_read_only_in_the_settings_is_left_open_or_not() {
+    let bench = Bench::new("patterns");
+    let guide = bench.file("guide.md", "# Setup\n");
+    let a = bench.file("a.lock", "cart\n");
+    let b = bench.file("b.lock", "cart\n");
+    let c = bench.file("c.txt", "cart\n");
+    let old = bench.file("old/d.md", "[setup](../guide.md#setup)\n");
+    let mut h = bench.window();
+    let patterns = ["*.lock".to_owned(), "old/**".to_owned()];
+    h.state_mut()
+        .change_settings(|s| s.files.read_only = patterns.to_vec());
+    h.state_mut().open_path(a.clone());
+    settle(&mut h);
+    replace_all(&mut h, "cart", "basket");
+    let read = |path: &Path| std::fs::read_to_string(path).unwrap();
+    assert_eq!((read(&a), read(&b)), ("cart\n".into(), "cart\n".into()));
+    assert_eq!(read(&c), "basket\n");
+    let why = EN.plain("it is read-only in VYRON");
+    assert_eq!(why, "it is read-only in VYRON");
+    let left = fill(EN.replace_failed, &[&"a.lock", &why]);
+    let others = fill(EN.rw_others, &[&1]);
+    let done = fill(EN.replaced_in_files, &[&1, &1]);
+    let said = |h: &Harness<'static, Workbench>| h.state().message().unwrap().text.clone();
+    assert_eq!(said(&h), format!("{left}. {others} {done}."));
+
+    // The links of the notes too.
+    open_at(&mut h, &guide, "Setup");
+    h.state_mut().run(CommandId::RenameSymbol);
+    h.run();
+    named(&mut h, "Install");
+    assert_eq!(read(&old), "[setup](../guide.md#setup)\n");
+    let left = fill(EN.save_error, &[&native("old/d.md"), &why]);
+    let done = fill(EN.md_title_renamed, &[&0, &0]);
+    assert_eq!(said(&h), format!("{left}. {done}"));
+}
+
+/// A note can lead beside the project: the file its link lacks is made there.
+#[test]
+fn the_file_of_a_link_out_of_the_project_is_made() {
+    let bench = Bench::new("beside");
+    std::fs::create_dir(bench.place.join("notes")).unwrap();
+    let a = bench.file(
+        "docs/a.md",
+        "[x](../../notes/new.md)\n\n[y](../../fresh.md)\n\n[z](../in.md)\n",
+    );
+    let mut h = bench.window();
+    let mut told = Told::default();
+    for (word, made) in [
+        ("notes", bench.place.join("notes/new.md")),
+        ("fresh", bench.place.join("fresh.md")),
+        ("in.md", bench.shop.join("in.md")),
+    ] {
+        open_at(&mut h, &a, word);
+        h.state_mut().run(CommandId::CodeAction);
+        h.run();
+        h.get_by_label_contains("Create the file").click();
+        h.run();
+        settle(&mut h);
+        assert!(made.is_file(), "{:?}", h.state().message());
+        let name = made.strip_prefix(&bench.place).unwrap().display();
+        let name = name.to_string().replace('\\', "/");
+        assert_eq!(
+            told.new_ones(h.state(), &bench.place),
+            [format!("Tool +{name}")]
+        );
+    }
+    // What is Git's is nobody else's, wherever it is.
+    let git = bench.file("docs/b.md", "[x](../../.git/hooks/new.md)\n");
+    open_at(&mut h, &git, "hooks");
+    h.state_mut().run(CommandId::CodeAction);
+    h.run();
+    h.get_by_label_contains("Create the file").click();
+    h.run();
+    settle(&mut h);
+    assert!(!bench.place.join(".git").exists());
+}
+
+/// Opens a file, and puts the caret in it at a word.
+fn open_at(h: &mut Harness<'static, Workbench>, path: &Path, word: &str) {
+    h.state_mut().open_path(path.to_path_buf());
+    settle(h);
+    let doc = h.state_mut().active_document_mut().unwrap();
+    let text = doc.buffer.text();
+    let at = text[..text.find(word).unwrap()].chars().count();
+    doc.buffer.set_caret(at, false);
+}
+
+/// The notes: the links that follow a title, then a file, and the file that a
+/// link lacks.
+#[test]
+fn what_the_links_of_the_notes_change_is_told_and_kept() {
+    let bench = Bench::new("notes");
+    let guide = bench.file("guide.md", "# Guide\n\n## Setup\n\nSee [next](next.md).\n");
+    let a = bench.file("a.md", "[setup](guide.md#setup)\r\n");
+    let b = bench.file("b.md", "[setup](guide.md#setup)\n");
+    let mut h = bench.window();
+    let mut told = Told::default();
+    let mut new = |h: &Harness<'static, Workbench>| told.new_ones(h.state(), &bench.shop);
+    open_at(&mut h, &guide, "Setup");
+    protect(&b, true);
+    h.state_mut().run(CommandId::RenameSymbol);
+    h.run();
+    named(&mut h, "Install");
+    protect(&b, false);
+    assert_eq!(new(&h), ["Tool ~a.md"]);
+    assert_eq!(std::fs::read(&a).unwrap(), b"[setup](guide.md#install)\r\n");
+    let was = |text: &str| (Origin::Before, text.to_owned());
+    let is = |text: &str| (Origin::Tool, text.to_owned());
+    let old = was("[setup](guide.md#setup)\n");
+    assert_eq!(
+        kept(&bench, &a),
+        [old.clone(), is("[setup](guide.md#install)\n")]
+    );
+    let left = |name: &str| fill(EN.save_error, &[&name, &EN.plain("Permission denied")]);
+    let said = h.state().message().unwrap().text.clone();
+    let done = fill(EN.md_title_renamed, &[&1, &1]);
+    assert_eq!(said, format!("{}. {done}", left("b.md")));
+
+    // The file its link lacks.
+    open_at(&mut h, &guide, "next.md");
+    h.state_mut().run(CommandId::CodeAction);
+    h.run();
+    press(&mut h, "Create the file next.md");
+    settle(&mut h);
+    assert_eq!(new(&h), ["Tool +next.md"]);
+    h.get_by_role_and_label(Role::Button, "next.md");
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    assert_eq!(new(&h), ["Person ~guide.md"]);
+
+    // The file is renamed: its links are changed later, and told then.
+    protect(&b, true);
+    from_menu(&mut h, "guide.md", EN.ex_rename);
+    named(&mut h, "manual.md");
+    let start = std::time::Instant::now();
+    while h.state().message().is_none_or(|m| !m.text.contains("b.md")) {
+        assert!(start.elapsed().as_secs() < 60);
+        wait(&mut h, 5);
+    }
+    protect(&b, false);
+    assert_eq!(new(&h), ["Person manual.md<guide.md", "Tool ~a.md"]);
+    let said = h.state().message().unwrap().text.clone();
+    let done = fill(EN.md_links_moved, &[&1, &1]);
+    assert_eq!(said, format!("{}. {done}", left("b.md")));
+    assert_eq!(
+        kept(&bench, &a).last(),
+        Some(&is("[setup](manual.md#install)\n"))
+    );
+}
+
+/// Pictures pasted in a note are shown in a folder that is unfolded.
+#[test]
+fn a_picture_pasted_is_told_and_shown() {
+    let bench = Bench::new("pictures");
+    let note = bench.file("note.md", "A picture: \n");
+    bench.file("images/old.svg", "<svg/>\n");
+    let mut h = bench.window();
+    let mut told = Told::default();
+    press(&mut h, "▸ images");
+    // The keyboard leaves the explorer.
+    h.key_press(Key::Escape);
+    settle(&mut h);
+    open_at(&mut h, &note, "\n");
+    for name in ["note-1.png", "note-2.png"] {
+        let image = egui::ColorImage::filled([3, 2], egui::Color32::RED);
+        h.event(Event::PasteImage(Arc::new(image)));
+        settle(&mut h);
+        let lines = told.new_ones(h.state(), &bench.shop);
+        let said = h.state().message().map(|m| m.text.clone());
+        assert_eq!(lines, [format!("Tool +images/{name}")], "{said:?}");
+        h.get_by_role_and_label(Role::Button, name);
+    }
+}
+
+/// Project Memory and the tours: told, and never kept in Code Timeline. The
+/// notes that follow their line are written with the document saved.
+#[test]
+fn what_the_memory_and_the_tours_write_is_told() {
+    let bench = Bench::new("memory");
+    let a = bench.file("a.txt", "one\n");
+    let mut h = bench.window();
+    let mut told = Told::default();
+    let mut new = |h: &Harness<'static, Workbench>| told.new_ones(h.state(), &bench.shop);
+    open_at(&mut h, &a, "one");
+    h.state_mut().run(CommandId::PinNote);
+    h.run_steps(2);
+    h.event(Event::Text("Keep it small".into()));
+    h.run();
+    press(&mut h, "Save");
+    assert_eq!(new(&h), ["Person +.vyron/memory.json"]);
+    h.key_press(Key::Escape);
+    h.run();
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.set_caret(0, false);
+    doc.buffer.insert("zero\n");
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    assert_eq!(new(&h), ["Person ~a.txt ~.vyron/memory.json"]);
+    assert_eq!(kept(&bench, &bench.shop.join(".vyron/memory.json")), []);
+
+    h.state_mut().run(CommandId::ShowTours);
+    h.run();
+    h.state_mut().project.tours.new_title = "First steps".into();
+    h.run();
+    press(&mut h, "\u{EA60}  Create and Record");
+    assert_eq!(new(&h), ["Person +.tours/first-steps.tour"]);
+    h.state_mut().run(CommandId::AddTourStep);
+    h.run_steps(2);
+    h.event(Event::Text("Here".into()));
+    h.run();
+    press(&mut h, "Save Step");
+    assert_eq!(new(&h), ["Person ~.tours/first-steps.tour"]);
+    let tour = bench.shop.join(".tours/first-steps.tour");
+    assert_eq!(kept(&bench, &tour), []);
+}

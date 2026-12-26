@@ -8,9 +8,9 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use vyron_core::safe_file;
+use vyron_filesystem::Door;
 
 /// Where the memory of a project is, from its root.
 pub const FILE: &str = ".vyron/memory.json";
@@ -236,29 +236,15 @@ impl Memory {
     /// Writes it, indented, so that it reads well in a diff. A file that
     /// cannot be read, which Git may have just brought, is not written over:
     /// the error is `Unsupported` for one of a newer VYRON.
-    pub fn save(&self, root: &Path) -> std::io::Result<()> {
+    pub fn save(&self, door: &mut Door, root: &Path) -> std::io::Result<()> {
         use std::io::{Error, ErrorKind};
         Memory::load(root).map_err(|e| match e == NEWER {
             true => Error::new(ErrorKind::Unsupported, e),
             false => Error::new(ErrorKind::InvalidData, e),
         })?;
-        let file = safe_file::real(&path(root));
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
         let mut text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         text.push('\n');
-        // Written aside, then put in place: never half a file.
-        let aside = file.with_extension("json.part");
-        let written = std::fs::File::create(&aside).and_then(|mut out| {
-            out.write_all(text.as_bytes())?;
-            out.sync_all()
-        });
-        written
-            .and_then(|()| safe_file::rename(&aside, &file))
-            .inspect_err(|_| {
-                let _ = std::fs::remove_file(&aside);
-            })
+        door.write(&path(root), text.as_bytes(), None)
     }
 
     /// A number no entry has, from the time in milliseconds.
@@ -429,6 +415,14 @@ impl Memory {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vyron_filesystem::By;
+
+    fn save(memory: &Memory, root: &Path) -> std::io::Result<()> {
+        let mut door = Door::of_project(root, By::Person, None);
+        let saved = memory.save(&mut door, root);
+        assert_eq!(door.close().is_empty(), saved.is_err());
+        saved
+    }
 
     fn pin(line: usize, code: &str) -> Pin {
         Pin {
@@ -507,7 +501,7 @@ mod tests {
             .push(entry(id2, Kind::Note, "Lost", Some(pin(2, "gone();"))));
         m.entries
             .push(entry(m.new_id(9), Kind::Warning, "Global", None));
-        m.save(&root).unwrap();
+        save(&m, &root).unwrap();
         let text = std::fs::read_to_string(path(&root)).unwrap();
         assert!(text.contains("\"kind\": \"decision\""), "{text}");
         assert!(!text.contains("\"body\""), "no empty field: {text}");
@@ -578,13 +572,13 @@ mod tests {
         // One is added, one is changed, one is taken away.
         let mut m = Memory::load(&root).unwrap();
         m.entries.push(entry(3, Kind::Note, "New", None));
-        m.save(&root).unwrap();
+        save(&m, &root).unwrap();
         let mut m = Memory::load(&root).unwrap();
         m.get_mut(1).unwrap().title = "Prices are in euros".into();
-        m.save(&root).unwrap();
+        save(&m, &root).unwrap();
         let mut m = Memory::load(&root).unwrap();
         assert!(m.remove(3));
-        m.save(&root).unwrap();
+        save(&m, &root).unwrap();
         assert_eq!(written(), SHARED.replace("in cents", "in euros"));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -734,7 +728,7 @@ mod tests {
             ("<<<<<<< HEAD\n{", std::io::ErrorKind::InvalidData),
         ] {
             std::fs::write(path(&root), there).unwrap();
-            assert_eq!(Memory::default().save(&root).unwrap_err().kind(), kind);
+            assert_eq!(save(&Memory::default(), &root).unwrap_err().kind(), kind);
             assert_eq!(std::fs::read_to_string(path(&root)).unwrap(), there);
         }
         std::fs::write(path(&root), r#"{"version": 1, "entries": []}"#).unwrap();

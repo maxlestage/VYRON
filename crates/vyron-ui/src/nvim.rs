@@ -179,9 +179,9 @@ impl Workbench {
         }
         if let Some(view) = &mut self.app.nvim.view {
             view.focused_once = false;
-            // Files it holds were perhaps written here meanwhile.
-            view.nvim.command("checktime");
         }
+        // Files it holds were perhaps written here meanwhile.
+        self.nvim_look_again();
         if let Some(root) = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) {
             self.nvim_cd(&root);
         }
@@ -190,6 +190,16 @@ impl Workbench {
             && !self.is_held(&path)
         {
             self.nvim_open(&path);
+        }
+    }
+
+    /// Files were written: Neovim reads again those it holds, and asks itself
+    /// for those the person changed there. Set aside, its question would be
+    /// out of sight: it looks once it is back.
+    pub(crate) fn nvim_look_again(&self) {
+        let nvim = &self.app.nvim;
+        if let Some(view) = nvim.view.as_ref().filter(|_| !nvim.aside) {
+            view.nvim.command("checktime");
         }
     }
 

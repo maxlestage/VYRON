@@ -3,15 +3,13 @@
 //! copied and flushed more than once; the window does not wait for it.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
 
 use crate::changes::{Fate, FileChange, Note, Rules, Want, act, file_change, keep_before};
 use vyron_agent::review::{Unwritten, Written};
 use vyron_agent::{Change, NotReverted, OnDisk};
 use vyron_filesystem::copies::{Keeper, NotKept};
 use vyron_filesystem::{By, Changes, Door};
-use vyron_panel::task::{Ended, Repaint, Task};
+use vyron_panel::task::{Ended, Repaint, Task, Writes};
 
 /// What is done of a change.
 pub enum Work {
@@ -68,34 +66,6 @@ pub struct Writing {
     root: PathBuf,
     /// All the files it is about.
     on: Vec<PathBuf>,
-}
-
-/// How many of these works are under way, in all the windows of the program:
-/// one goes on when its conversation is closed.
-static AT_WORK: AtomicUsize = AtomicUsize::new(0);
-
-/// Counts a work until it ends, however it ends.
-struct Counted;
-
-impl Counted {
-    fn new() -> Counted {
-        AT_WORK.fetch_add(1, Ordering::SeqCst);
-        Counted
-    }
-}
-
-impl Drop for Counted {
-    fn drop(&mut self) {
-        AT_WORK.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
-/// Waits for the files being written: before the program closes.
-pub fn wait(within: Duration) {
-    let start = Instant::now();
-    while AT_WORK.load(Ordering::SeqCst) > 0 && start.elapsed() < within {
-        std::thread::sleep(Duration::from_millis(5));
-    }
 }
 
 /// Does an item, on the disk.
@@ -218,7 +188,7 @@ impl Writing {
         let _ = repaint.set(ctx.clone());
         let (project, copies) = (root.to_path_buf(), copies.clone());
         let on = items.iter().map(|i| root.join(&i.change.path)).collect();
-        let counted = Counted::new();
+        let counted = Writes::begin();
         // It does not look at whether it is told to stop: what the person
         // accepted is written, all of it.
         let task = Task::spawn("vyron-agent-writes", &repaint, move |w| {
@@ -278,7 +248,7 @@ impl Writing {
 /// Waits until these files are written, or put back: for the tests.
 #[cfg(test)]
 pub(crate) fn wait_for(under_way: &mut Option<Writing>, files: &mut [FileChange]) -> Vec<Changes> {
-    let start = Instant::now();
+    let start = std::time::Instant::now();
     loop {
         let Some(writing) = under_way else {
             return Vec::new();
@@ -288,6 +258,6 @@ pub(crate) fn wait_for(under_way: &mut Option<Writing>, files: &mut [FileChange]
             return changes;
         }
         assert!(start.elapsed().as_secs() < 60, "still at work");
-        std::thread::sleep(Duration::from_millis(2));
+        std::thread::sleep(std::time::Duration::from_millis(2));
     }
 }

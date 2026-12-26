@@ -297,6 +297,30 @@ fn leaves_what_is_protected(by: By, name: &str) {
     assert!(!door.close().is_empty());
 }
 
+/// The patterns of the person protect a file from the tools, by its place in
+/// the project; not a new one, nor from an agent, that asks in its own way.
+#[test]
+fn a_tool_leaves_the_files_of_the_patterns() {
+    let place = Place::new("patterns");
+    std::fs::create_dir(place.shop().join("old")).unwrap();
+    let (a, b) = (place.file("a.lock", "one"), place.file("old/b.txt", "one"));
+    let c = place.file("c.txt", "one");
+    let kept = || Some(PathFilter::new("*.lock,./old", ""));
+    let mut door = place.door(By::Tool).with_read_only(kept());
+    for path in [&a, &b] {
+        let refused = door.write(path, b"two", None).unwrap_err();
+        assert_eq!(refused.to_string(), "it is read-only in VYRON");
+    }
+    door.write(&c, b"two", None).unwrap();
+    let new = place.shop().join("new.lock");
+    door.write(&new, b"new", None).unwrap();
+    assert_eq!(door.close().files.len(), 2);
+    assert_eq!((read(&a), read(&b)), ("one".into(), "one".into()));
+    let mut door = place.door(By::Agent).with_read_only(kept());
+    door.write(&a, b"two", None).unwrap();
+    assert!(!door.close().is_empty());
+}
+
 #[test]
 fn what_the_person_saves_is_kept_alone() {
     let place = Place::new("saved");

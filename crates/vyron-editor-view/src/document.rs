@@ -175,6 +175,8 @@ pub struct Document {
     pub breakpoints: crate::debug::Breakpoints,
     /// Its indentation comes from a `.editorconfig` file.
     pub indent_from_editorconfig: bool,
+    /// What these files said when the indentation was last taken from them.
+    pub editorconfig: vyron_filesystem::editorconfig::Props,
     /// A preview tab: opened by one click, taken over by the next file
     /// opened so until it is edited, double-clicked or pinned.
     pub preview: bool,
@@ -206,6 +208,7 @@ impl Document {
             git: Default::default(),
             breakpoints: Default::default(),
             indent_from_editorconfig: false,
+            editorconfig: Default::default(),
             preview: false,
             bookmarks: Default::default(),
             pins: Default::default(),
@@ -234,6 +237,7 @@ impl Document {
             git: Default::default(),
             breakpoints: Default::default(),
             indent_from_editorconfig: false,
+            editorconfig: Default::default(),
             preview: false,
             bookmarks: Default::default(),
             pins: Default::default(),

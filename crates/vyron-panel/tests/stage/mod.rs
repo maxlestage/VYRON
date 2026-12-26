@@ -18,6 +18,7 @@ use egui::{
     Rect, Shape, vec2,
 };
 use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -284,6 +285,14 @@ impl<T: 'static> Stage<T> {
     pub fn click(&mut self, label: &str) {
         let at = self.place(label);
         self.click_at(at);
+    }
+
+    /// Whether the buttons named `label` can be clicked, all of them.
+    #[track_caller]
+    pub fn is_enabled(&self, label: &str) -> bool {
+        let mut all = self.h.query_all_by_label(label).peekable();
+        assert!(all.peek().is_some(), "{label:?}: {:#?}", self.texts());
+        all.all(|button| !button.accesskit_node().is_disabled())
     }
 
     /// Clicks at a place.

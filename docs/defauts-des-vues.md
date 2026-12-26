@@ -2,7 +2,7 @@
 
 Relevés le 22/12/2026 en écrivant un test par outil, par panneau et par écran de studio (B-11 de [la feuille de route 3.0](feuille-de-route-3.0.md)), puis vérifiés un par un dans le code. Aucun n'a été corrigé pendant B-11, qui n'ajoutait que des tests.
 
-**Tous sont corrigés depuis le 23/12/2026** (B-13), chacun avec un test, ainsi que quatre autres trouvés en relisant les corrections (54 à 57), puis ce qu'elles avaient laissé de côté (59 à 67). Le 24/12/2026 (P1-03 de [la feuille de route 4.0](feuille-de-route-4.0.md)), le changement de projet a été repris partout : 68 à 84. Le 26/12/2026 (P1-04, première séance), ce qui suit un fichier écrit : 85 à 96.
+**Tous sont corrigés depuis le 23/12/2026** (B-13), chacun avec un test, ainsi que quatre autres trouvés en relisant les corrections (54 à 57), puis ce qu'elles avaient laissé de côté (59 à 67). Le 24/12/2026 (P1-03 de [la feuille de route 4.0](feuille-de-route-4.0.md)), le changement de projet a été repris partout : 68 à 84. Le 26/12/2026 (P1-04), ce qui suit un fichier écrit : 85 à 106, puis ce que la relecture a trouvé : 107 à 111.
 
 *Essayé* : reproduit par un essai. *Lu* : vu dans le code, puis reproduit avant d'être corrigé.
 
@@ -128,18 +128,51 @@ Trouvés en écrivant P1-03 et corrigés avec lui. Le n° 58 (Build Flow, Observ
 | 95 | Image affichée | redessinée par un autre, l'ancienne reste montrée | essayé |
 | 96 | Indentation d'un document | un `.editorconfig` écrit ne compte qu'à la réouverture du document | essayé |
 
+| 97 | Remplacer dans le projet | dans les fichiers fermés, aucune version n'est gardée et Git n'est pas prévenu ; un fichier protégé contre l'écriture est récrit | essayé |
+| 98 | Renommer un symbole, action d'un serveur de langage | un fichier fermé et illisible est passé en silence, compté comme changé, et le serveur entend toujours que tout est fait ; rien n'est gardé ni annoncé | essayé |
+| 99 | Les mêmes, le titre d'une note, Unicode Guard, Color Studio | des centaines de fichiers sont écrits sans que la fenêtre réponde | essayé |
+| 100 | Notes Markdown | le fichier créé pour un lien, puis la seconde image collée, ne sont pas dans l'explorateur | essayé |
+| 101 | Notes Markdown | renommer un fichier récrit les liens qui y mènent après que Git a été relu, sans le redire | essayé |
+| 102 | Serveurs de langage | ils n'apprennent pas qu'un fichier non ouvert est né, a changé ou a disparu | essayé |
+| 103 | « Aller au fichier », recherche affichée, liens vérifiés, Neovim | ils gardent l'ancien état après une écriture de VYRON ou de Git | essayé |
+| 104 | Data Viewer, Hex View | ouverts, ils montrent encore ce qu'ils avaient lu | essayé |
+| 105 | Indentation d'un document | un `.editorconfig` ramené par Git ne compte qu'à la réouverture du document | essayé |
+| 106 | Mémoire du projet, visites guidées, Database Studio (SQLite), abandon d'un fichier nouveau dans Git | ce qu'ils écrivent n'est annoncé à personne | essayé |
+| 107 | Remplacer dans le projet, liens des notes, outils | un fichier nommé par `files.read_only` n'est respecté que s'il est ouvert ; ouvert, la raison dite est fausse (« accès refusé ») | essayé |
+| 108 | Notes Markdown | deux titres ou fichiers renommés de près : les deux travaux écrivent les mêmes notes, et des liens ne mènent plus nulle part | essayé |
+| 109 | Recherche du projet affichée | refaite depuis le début à chaque fichier écrit, elle ne finit jamais quand un agent travaille ; la question « Remplacer ? » se ferme seule | essayé |
+| 110 | Projets en ligne | la copie peut être retirée pendant qu'on y écrit encore | essayé |
+| 111 | Notes Markdown | « Créer le fichier » pour un lien qui sort du projet est refusé | essayé |
+
+## Où sont les tests de P1-04
+
+Les défauts D1 à D15 du plan de P1-04, et le test qui échouait avant chaque correction. « porte » est `crates/vyron-ui/tests/workbench/door.rs`, « annonce » est `crates/vyron-ui/src/told/tests.rs`, « serveur » est `crates/vyron-ui/tests/fake_language_server.rs`.
+
+| Défaut | N° ici | Test |
+| --- | --- | --- |
+| D1 | 85 | porte : `what_the_agent_does_is_told_and_kept` |
+| D2 | 86 | porte : `what_is_accepted_is_told_and_kept` |
+| D3 | 87 | porte : `what_unicode_guard_and_color_studio_write_is_told_and_kept`, `what_the_other_tools_write_is_told_and_shown` |
+| D4 | 88 | annonce : `the_settings_are_read_again` |
+| D5 | 97 | porte : `what_is_replaced_in_the_project_is_told_and_kept` |
+| D6 | 98 | serveur : `a_name_changed_everywhere_is_told_with_what_was_left`, `a_server_is_told_whether_its_changes_were_made` |
+| D7 | 89, 100 | porte : `what_the_studios_make_is_told_and_shown`, `what_a_pull_brings_is_there_at_once`, `what_the_links_of_the_notes_change_is_told_and_kept` |
+| D8 | 100 | porte : `a_picture_pasted_is_told_and_shown` |
+| D9 | 101 | porte : `what_the_links_of_the_notes_change_is_told_and_kept` |
+| D10 | 90 | porte : `what_the_agent_does_is_told_and_kept` |
+| D11 | 91 | annonce : `the_versions_of_the_file_shown_are_read_again` |
+| D12 | 92 | `vyron-tools`, `rewrite.rs` : `a_file_that_cannot_be_read_is_not_taken_for_an_empty_one` |
+| D13 | 102 | annonce : `the_language_servers_hear_of_their_files` ; les deux tests de « serveur » |
+| D14 | 93 | `vyron-tools` : les tests de `security_scanner.rs` et `the_other_lines_end_as_they_did` |
+| D15 | 94 | annonce : `a_file_told_while_it_opens_is_read_again`, `what_a_document_has_read_already_is_not_told_of_again` |
+
+Le n° 99 : `crates/vyron-ui/src/lsp/writing.rs`, `the_window_is_free_while_many_files_are_written`, et `vyron-tools`, `many_files_are_told_and_said_once`.
+
+Ceux de la relecture : 107, porte, `a_file_read_only_in_the_settings_is_left_open_or_not` ; 108, `markdown_links.rs`, `changes_close_together_do_not_overwrite_each_other` ; 109, `project.rs`, `a_search_ends_before_it_is_done_again` et `the_question_stays_when_a_file_is_written` ; 110, `online/shelf/tests.rs`, `what_is_being_written_keeps_it` ; 111, porte, `the_file_of_a_link_out_of_the_project_is_made`.
+
 ## Ce qui reste
 
-De P1-04, pour sa deuxième séance, **lus dans le code, pas encore corrigés** :
-
-- « Remplacer dans le projet » sur des fichiers fermés ne garde aucune version et ne prévient pas Git ;
-- renommer un symbole par un serveur de langage : un fichier fermé et illisible est passé en silence et compté comme changé ;
-- la seconde image collée dans une note n'apparaît pas dans l'explorateur ;
-- renommer un fichier Markdown récrit ses liens après que Git a été relu ;
-- les serveurs de langage n'apprennent pas qu'un fichier non ouvert a changé ;
-- Data Viewer et Hex View gardent ce qu'ils ont lu.
-
-Le reste est corrigé, chacun avec un test. Deux choses voulues : les problèmes d'un fichier restent tant qu'il est ouvert, même quand son projet est quitté ; et Changelog Writer ne s'arrête pas au milieu d'une lecture de Git, mais ce qu'il a lu est jeté.
+Tout est corrigé, chacun avec un test. Deux choses voulues : les problèmes d'un fichier restent tant qu'il est ouvert, même quand son projet est quitté ; et Changelog Writer ne s'arrête pas au milieu d'une lecture de Git, mais ce qu'il a lu est jeté.
 
 ## À décider
 

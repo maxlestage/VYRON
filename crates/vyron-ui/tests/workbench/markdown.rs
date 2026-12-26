@@ -1012,7 +1012,7 @@ fn renaming_a_markdown_title_writes_its_links_again() {
     settle(&mut h);
     h.state_mut().open_path(guide.clone());
     settle(&mut h);
-    let rename = |h: &mut egui_kittest::Harness<'_, Workbench>, line: usize, name: &str| {
+    let rename = |h: &mut egui_kittest::Harness<'static, Workbench>, line: usize, name: &str| {
         let d = h.state_mut().active_document_mut().unwrap();
         let at = d.buffer.position_at(line, 4);
         d.buffer.set_caret(at, false);
@@ -1023,6 +1023,8 @@ fn renaming_a_markdown_title_writes_its_links_again() {
         h.run();
         h.key_press(Key::Enter);
         h.run();
+        // The files that are not open are written on a thread.
+        settle(h);
     };
     // The first "Plan" becomes "Introduction": its anchor changes, and the
     // second one, numbered after it before, loses its number.

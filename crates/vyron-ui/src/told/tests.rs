@@ -75,9 +75,14 @@ const TRIED: &[(&str, fn())] = &[
     ("documents", a_document_follows_its_file),
     ("explorer", the_explorer_reads_the_folder),
     ("git", git_is_read_again),
+    ("languages", the_language_servers_hear_of_their_files),
+    ("links", the_links_of_the_notes_are_checked_again),
+    ("neovim", the_file_that_neovim_shows_is_read_again),
     ("preview", the_pages_reload_once),
+    ("project", the_files_of_the_project_are_found_again),
     ("settings", the_settings_are_read_again),
     ("timeline", the_versions_of_the_file_shown_are_read_again),
+    ("tools", the_viewers_read_their_file_again),
 ];
 
 /// Those who do nothing of them, and say so: `nothing_else_moves`.
@@ -85,10 +90,8 @@ const STILL: &[&str] = &[
     "assistant",
     "health",
     "meaning",
-    "project",
     "running",
     "studios",
-    "tools",
     "workspaces",
 ];
 
@@ -306,6 +309,17 @@ fn rows(wb: &Workbench, folder: &Path) -> Vec<String> {
     }
 }
 
+/// A link that leads to `target`: Windows does not let every person make one.
+fn make_link(target: &Path, link: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return std::os::unix::fs::symlink(target, link);
+    #[cfg(windows)]
+    return match target.is_dir() {
+        true => std::os::windows::fs::symlink_dir(target, link),
+        false => std::os::windows::fs::symlink_file(target, link),
+    };
+}
+
 /// A folder unfolded by the way of a link follows, whoever writes in it: what
 /// is told is where its files are.
 #[test]
@@ -316,7 +330,7 @@ fn the_explorer_reads_a_folder_that_is_a_link() {
     std::fs::write(notes.join("w.txt"), "w").unwrap();
     std::fs::write(notes.join("x.txt"), "x").unwrap();
     let linked = place.0.join("linked");
-    if vyron_filesystem::inside::make_link(&notes, &linked).is_err() {
+    if make_link(&notes, &linked).is_err() {
         return; // This person may not make one.
     }
     let mut wb = place.window();
@@ -353,7 +367,7 @@ fn a_link_of_the_explorer_is_told_as_itself() {
     let deep = place.write("src/deep.txt", "deep\n");
     std::fs::create_dir(place.0.join("docs")).unwrap();
     let (from, to) = (place.0.join("latest.txt"), place.0.join("docs/latest.txt"));
-    if vyron_filesystem::inside::make_link(&deep, &from).is_err() {
+    if make_link(&deep, &from).is_err() {
         return; // This person may not make one.
     }
     let mut wb = place.window();
@@ -447,6 +461,217 @@ fn the_indentation_of_the_project_is_followed() {
     std::fs::remove_file(&file).unwrap();
     wb.files_changed(Changes::one(By::Agent, file, What::Deleted));
     assert_eq!(size(&wb), usual);
+    // Brought by Git, which does not say what: only once it says another
+    // thing, or each pull would undo what the person chose.
+    let pull = || Changes::anything_in(By::Git, &place.0);
+    write(".editorconfig", 6);
+    wb.files_changed(pull());
+    assert_eq!(size(&wb), 6);
+    wb.docs[0].buffer.indent.tab_size = 3;
+    wb.files_changed(pull());
+    assert_eq!(size(&wb), 3);
+}
+
+/// Waits for a work of the window, polled with `poll`.
+#[track_caller]
+fn ends(wb: &mut Workbench, what: &str, mut done: impl FnMut(&mut Workbench) -> bool) {
+    let start = Instant::now();
+    while !done(wb) {
+        assert!(start.elapsed() < Duration::from_secs(30), "{what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Each server hears of what is in its folder; that it does: the tests with a
+/// server, in `tests/fake_language_server.rs`.
+#[test]
+fn the_language_servers_hear_of_their_files() {
+    use vyron_lsp::proto::FileChange::{Changed, Created, Deleted};
+    let place = Place::new("languages");
+    let at = |name: &str| place.0.join(name);
+    let mut changes = Changes::one(By::Agent, at("src/new.rs"), What::Created);
+    changes.note(at("b.txt"), What::Written);
+    changes.note(place.0.with_file_name("other.rs"), What::Deleted);
+    // Moved, it is gone from one place and has come to the other.
+    let from = at("src/old.rs");
+    changes.note(at("kept.rs"), What::Moved { from: from.clone() });
+    let all = vec![
+        (at("src/new.rs"), Created),
+        (at("b.txt"), Changed),
+        (from.clone(), Deleted),
+        (at("kept.rs"), Created),
+    ];
+    assert_eq!(crate::lsp::watched(&changes, &place.0), all);
+    let some = vec![(at("src/new.rs"), Created), (from, Deleted)];
+    assert_eq!(crate::lsp::watched(&changes, &at("src")), some);
+    // Its folder may be the way of a link: it is told of what it knows.
+    let way = place.0.with_file_name("way");
+    if make_link(&place.0, &way).is_ok() {
+        let heard = crate::lsp::watched(&changes, &way);
+        assert_eq!(heard[0], (way.join("src/new.rs"), Created));
+    }
+    // Nobody knows which files: nothing is said.
+    let pull = Changes::anything_in(By::Git, &place.0);
+    assert_eq!(crate::lsp::watched(&pull, &place.0), []);
+}
+
+#[test]
+fn the_links_of_the_notes_are_checked_again() {
+    let place = Place::new("links");
+    let notes = place.write("notes.md", "[guide](guide.md)\n");
+    let mut wb = place.window();
+    wb.open_path(notes.clone());
+    wb.wait_until_idle();
+    let broken = |wb: &mut Workbench| {
+        wb.markdown_links_poll();
+        wb.language.lsp.diagnostics.get(&notes).map_or(0, Vec::len)
+    };
+    assert_eq!(broken(&mut wb), 1);
+    let guide = place.write("guide.md", "");
+    wb.files_changed(Changes::one(By::Agent, guide, What::Created));
+    assert_eq!(broken(&mut wb), 0);
+}
+
+/// What Neovim shows is read again when its file changes, as its own reading
+/// waits for its window to be left and come back to.
+#[test]
+fn the_file_that_neovim_shows_is_read_again() {
+    if vyron_nvim::find_program("", &vyron_nvim::NeovideConfig::default()).is_none() {
+        eprintln!("no nvim: skipped");
+        return;
+    }
+    let place = Place::new("neovim");
+    let a = place.0.join("a.txt");
+    let mut wb = place.window();
+    let _ = wb.repaint.set(egui::Context::default());
+    wb.trust_folder();
+    wb.change_settings(|s| s.neovim.args = vec!["--clean".into(), "-n".into()]);
+    wb.toggle_neovim();
+    let shows = |text: &'static str| {
+        move |wb: &mut Workbench| {
+            wb.nvim_poll();
+            wb.neovim_screen().is_some_and(|s| s.contains(text))
+        }
+    };
+    ends(&mut wb, "Neovim starts", shows("one"));
+    place.write("a.txt", "written by the agent\n");
+    wb.files_changed(Changes::one(By::Agent, &a, What::Written));
+    ends(&mut wb, "Neovim reads", shows("written by the agent"));
+    // What the person typed there stays, and Neovim asks.
+    let typed = |wb: &Workbench, keys| wb.app.nvim.view.as_ref().unwrap().nvim.input(keys);
+    typed(&wb, "imine <Esc>");
+    ends(&mut wb, "typed", shows("mine written"));
+    place.write("a.txt", "another text of the agent\n");
+    wb.files_changed(Changes::one(By::Agent, &a, What::Written));
+    ends(&mut wb, "Neovim asks", shows("W12"));
+    typed(&wb, "O");
+    ends(&mut wb, "answered", |wb| {
+        wb.nvim_poll();
+        wb.neovim_screen()
+            .is_some_and(|s| !s.contains("W12") && s.contains("mine written"))
+    });
+}
+
+#[test]
+fn the_files_of_the_project_are_found_again() {
+    let place = Place::new("project");
+    let mut wb = place.window();
+    let listed = |wb: &mut Workbench| {
+        wb.want_project_files();
+        ends(wb, "not listed", |wb| {
+            wb.poll_project();
+            !wb.project.files.is_busy()
+        });
+        wb.want_project_files().unwrap().to_vec()
+    };
+    let before = listed(&mut wb);
+    assert_eq!(before, ["a.txt", "b.txt"]);
+    // Its text only: the files are the same ones.
+    place.write("hidden.txt", "one\n");
+    let b = place.0.join("b.txt");
+    wb.files_changed(Changes::one(By::Agent, &b, What::Written));
+    assert_eq!(listed(&mut wb), before);
+    // Whether what is looked for is looked for again.
+    wb.project.search.query = "one".to_owned();
+    let again = |wb: &mut Workbench| {
+        wb.search_if_changed();
+        let again = wb.project.search.is_busy();
+        ends(wb, "not searched", |wb| {
+            wb.poll_project();
+            !wb.project.search.is_busy()
+        });
+        again
+    };
+    assert!(again(&mut wb) && !again(&mut wb));
+    let new = place.write("new.txt", "one\n");
+    wb.files_changed(Changes::one(By::Tool, &new, What::Created));
+    assert_eq!(listed(&mut wb), ["a.txt", "b.txt", "hidden.txt", "new.txt"]);
+    assert!(again(&mut wb));
+    // What the person saves does not move what they go through.
+    let mut own = Changes::one(By::Person, &b, What::Written);
+    own.document = Some(wb.docs[0].id);
+    wb.files_changed(own);
+    assert!(!again(&mut wb));
+    std::fs::remove_file(&new).unwrap();
+    wb.files_changed(Changes::anything_in(By::Git, &place.0));
+    assert_eq!(listed(&mut wb), ["a.txt", "b.txt", "hidden.txt"]);
+    assert!(again(&mut wb));
+}
+
+/// The Data Viewer and the hex viewer show the file of the disk, and stay
+/// where the person was in it.
+#[test]
+fn the_viewers_read_their_file_again() {
+    use vyron_tools::data::Data;
+    let place = Place::new("viewers");
+    let data = place.write("prices.csv", "name,price\nplum,4\npear,3\nfig,9\n");
+    let mut wb = place.window();
+    wb.open_path(data.clone());
+    wb.wait_until_idle();
+    wb.run(vyron_core::CommandId::ShowDataViewer);
+    let read = |wb: &mut Workbench| -> Vec<Vec<String>> {
+        ends(wb, "not read", |wb| {
+            wb.everyday_poll();
+            !wb.everyday.data_viewer.reading()
+        });
+        let viewer = &mut wb.everyday.data_viewer;
+        let rows = viewer.rows().to_vec();
+        match &viewer.data {
+            Some(Data::Table(table)) => rows.iter().map(|&r| table.rows[r].clone()).collect(),
+            other => panic!("{other:?}"),
+        }
+    };
+    read(&mut wb);
+    let viewer = &mut wb.everyday.data_viewer;
+    viewer.filter = "p".into();
+    viewer.click_column(1);
+    viewer.cell = Some((2, 1));
+    place.write("prices.csv", "name,price\nplum,2\napple,1\n");
+    wb.files_changed(Changes::one(By::Agent, &data, What::Written));
+    assert!(wb.everyday.data_viewer.data.is_some(), "in view meanwhile");
+    assert_eq!(read(&mut wb), [["apple", "1"], ["plum", "2"]]);
+    let viewer = &wb.everyday.data_viewer;
+    assert_eq!((viewer.column, viewer.cell), (Some(1), None));
+
+    // The bytes of the same file.
+    wb.run(vyron_core::CommandId::OpenInHexViewer);
+    let hex = &mut wb.everyday.hex;
+    assert_eq!(hex.bytes(0, 4), b"name");
+    hex.select(20);
+    place.write("prices.csv", "fruit;price\n");
+    wb.files_changed(Changes::one(By::Agent, &data, What::Written));
+    let hex = &mut wb.everyday.hex;
+    assert_eq!((hex.size, hex.selected), (12, Some(11)));
+    assert_eq!(hex.bytes(0, 6), b"fruit;");
+    read(&mut wb);
+    // Another file is not theirs; gone, they show what it was.
+    let other = place.0.join("a.txt");
+    wb.files_changed(Changes::one(By::Agent, other, What::Written));
+    assert!(!wb.everyday.data_viewer.reading());
+    std::fs::remove_file(&data).unwrap();
+    wb.files_changed(Changes::one(By::Agent, &data, What::Deleted));
+    assert!(!wb.everyday.data_viewer.reading());
+    assert_eq!(wb.everyday.hex.bytes(0, 6), b"fruit;");
 }
 
 /// The picture shown is the one of the disk, at the zoom the person chose.
@@ -676,6 +901,12 @@ fn what_git_does_is_told_when_it_changes_files() {
     }
     assert!(!new.exists());
     assert_eq!(wb.docs[0].buffer.text(), "one\n");
+    // Git never had what it held: Code Timeline has it.
+    let history = wb.history_place().unwrap();
+    let kept = vyron_filesystem::history::versions(&history, &new);
+    let kept: Vec<_> = kept.iter().map(|v| (v.origin, v.text())).collect();
+    let before = vyron_filesystem::history::Origin::Before;
+    assert_eq!(kept, [(before, Some("mine\n".to_owned()))]);
     // One that fails may have stopped half way.
     wb.git_run(|_| Err(vyron_git::GitError::Failed("a conflict".into())));
     // Its project is left meanwhile: its documents are still open.

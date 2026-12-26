@@ -38,6 +38,7 @@ pub(crate) struct Told {
     pub(crate) documents: Vec<Arc<Changes>>,
     pub(crate) settings: Vec<Arc<Changes>>,
     pub(crate) preview: Vec<Arc<Changes>>,
+    pub(crate) viewers: Vec<Arc<Changes>>,
 }
 
 impl Told {
@@ -47,7 +48,13 @@ impl Told {
     }
 
     fn is_noted(&self) -> bool {
-        !(self.documents.is_empty() && self.settings.is_empty() && self.preview.is_empty())
+        let noted = [
+            &self.documents,
+            &self.settings,
+            &self.preview,
+            &self.viewers,
+        ];
+        noted.iter().any(|list| !list.is_empty())
     }
 }
 
@@ -131,6 +138,9 @@ impl Workbench {
                 live.server.changed(&changes);
             }
         }
+        for changes in std::mem::take(&mut self.heard.told.viewers) {
+            self.viewers_follow(&changes);
+        }
     }
 
     /// The documents of files changed on the disk follow them; those with
@@ -181,20 +191,44 @@ impl Workbench {
     }
 
     /// The documents under a `.editorconfig` that changed indent as it says
-    /// now. The others keep what the person may have chosen for them.
+    /// now; where anything may have changed, only when it says another thing.
+    /// The others keep what the person may have chosen for them.
     fn indentation_follows(&mut self, changes: &Changes) {
         let named = changes
             .paths()
             .filter(|path| path.ends_with(".editorconfig"));
         let folders: Vec<&Path> = named.filter_map(Path::parent).collect();
-        if folders.is_empty() {
+        if folders.is_empty() && changes.under.is_empty() {
             return;
         }
         for i in 0..self.docs.len() {
-            let path = self.docs[i].path.as_deref().map(real);
-            if path.is_some_and(|path| folders.iter().any(|f| path.starts_with(f))) {
+            let doc = &self.docs[i];
+            let Some(path) = doc.path.as_deref().map(real) else {
+                continue;
+            };
+            let named = folders.iter().any(|f| path.starts_with(f));
+            let says = || !self.editorconfig_of(doc).same_indent(&doc.editorconfig);
+            if named || (changes.may_reach(&path) && says()) {
                 self.set_indent(i);
             }
+        }
+    }
+
+    /// The Data Viewer and the hex viewer read their file again. Gone, it
+    /// stays in view as it was.
+    fn viewers_follow(&mut self, changes: &Changes) {
+        let its = |path: &Option<PathBuf>| {
+            let path = path.as_deref();
+            path.is_some_and(|path| path.is_file() && reaches(changes, path))
+        };
+        if its(&self.everyday.data_viewer.path) {
+            self.with_tool(
+                |w| &mut w.everyday.data_viewer,
+                |t, host| t.read_again(host),
+            );
+        }
+        if its(&self.everyday.hex.path) {
+            self.everyday.hex.read_again();
         }
     }
 
@@ -280,6 +314,13 @@ fn join(list: &mut Vec<Changes>, changes: Changes) {
         None => Some(changes),
     };
     list.extend(left);
+}
+
+/// Whether something happened to `path`, or may have, by this way or by the
+/// name the disk gives it.
+pub(crate) fn reaches(changes: &Changes, path: &Path) -> bool {
+    let its = |path: &Path| changes.names(path) || changes.may_reach(path);
+    its(path) || its(&real(path))
 }
 
 /// Whether `path` was written, or went away. Not where something was moved:

@@ -36,7 +36,7 @@ Chaque outil qui a sa fenêtre écrit `Tool::leave` : il arrête ce qu'il faisai
 
 Les domaines (`crates/vyron-ui/src/domains`) ont chacun **une** liste de leurs outils, qui sert à les faire avancer, à les dessiner et à les prévenir : un outil ajouté là n'est oublié nulle part.
 
-## Un fichier a changé (P1-04, première séance, 26/12/2026)
+## Un fichier a changé (P1-04, 26/12/2026)
 Un quatrième événement, `FilesChanged`, dit ce qui a été écrit. Avant, chaque écrivain tenait sa propre liste de ce qu'il fallait relire, et en oubliait : un fichier créé n'était pas dans l'explorateur, Git attendait quelques secondes, Code Timeline ne connaissait pas les textes de l'agent.
 
 ### Une seule porte pour écrire
@@ -46,15 +46,31 @@ Un quatrième événement, `FilesChanged`, dit ce qui a été écrit. Avant, cha
 |---|---|
 | un outil, pour un fichier | `host.write(racine, chemin, octets)` : une ligne |
 | un outil, pour plusieurs | `host.door(racine)`, écrire, puis `host.changed(porte.close())` |
+| un outil, pour des dizaines ou des milliers | `Rewriting` (`vyron-tools`), sur un fil : les fichiers ouverts avec des changements sont laissés, le reste est annoncé et dit une fois à la fin |
+| un serveur de langage | `lsp_change` (`crates/vyron-ui/src/lsp/writing.rs`) : les documents ouverts tout de suite, les autres fichiers sur un fil |
 | un outil qui ajoute à un fichier | `rewrite_file` (`vyron-tools`) : encodage gardé, et chaque ligne qui n'a pas changé finit comme avant, même si le fichier mélange les deux fins de ligne ; un fichier illisible, ou ouvert avec des changements, est refusé et laissé tel quel |
 | la fenêtre, un moteur | `Door::of_project`, et ses `Changes` vont à `files_changed` |
-| la personne, là où elle l'a choisi | `Door::of_person`, jamais pour un texte venu d'un modèle ; la liste de ceux qui l'ouvrent est courte et donne leur raison |
+| la personne, là où elle l'a choisi (explorateur, Enregistrer sous) | `Door::of_person`, jamais pour un texte venu d'un modèle ; la liste de ceux qui l'ouvrent est courte et donne leur raison |
 
 Une porte qui s'arrête sur une erreur rend quand même ce qu'elle avait fait. Si le code oublie de la fermer, un test s'arrête dessus et le journal le note. Un travail perdu en route est dit par `under` : on relit, plutôt que de montrer un ancien texte.
 
-**Un fichier protégé contre l'écriture n'est jamais remplacé par un outil** : la porte le refuse, l'outil dit son nom, et les autres fichiers sont faits. L'agent, lui, le remplace encore, comme avant P1-04 : c'est aussi une question posée au propriétaire. La porte rend aussi la date du fichier telle qu'elle l'a mise en place (`stamp`), prise avant : ce qu'un autre programme écrit juste après n'est pas pris pour le texte de VYRON.
+**Un fichier protégé contre l'écriture n'est jamais remplacé par un outil** : la porte le refuse, l'outil dit son nom, et les autres fichiers sont faits. Protégé sur le disque, ou nommé par un motif du réglage `files.read_only` (`with_read_only`) : c'est pareil, que le fichier soit ouvert ou non. L'agent, lui, le remplace encore, comme avant P1-04 : c'est aussi une question posée au propriétaire. La porte rend aussi la date du fichier telle qu'elle l'a mise en place (`stamp`), prise avant : ce qu'un autre programme écrit juste après n'est pas pris pour le texte de VYRON.
 
 Ce qui est dit, c'est la place d'un fichier sur le disque. Seule exception, un lien que l'on déplace, copie ou supprime : c'est lui qui est dit, pas ce qu'il montre (`paths::itself`).
+
+### Quand il y a beaucoup de fichiers
+Renommer un symbole peut toucher des milliers de fichiers. Avec l'attente du disque après chacun, ce serait des minutes : une porte `in_batch` n'attend pas, et chaque fichier reste entier ou inchangé. Mesuré le 26/12/2026 (Linux, sans optimisation, fichiers de 4,5 Ko, versions gardées) : 100 fichiers en 36 ms, 1 000 en 0,4 s, 3 000 en 1,6 s. C'est trop pour la fenêtre dès 300 fichiers : ces écritures sont donc sur un fil, et elle n'est tenue que 13 ms au plus pour 3 000 fichiers.
+
+N'attendent pas le disque : les serveurs de langage, les liens des notes, Unicode Guard et Color Studio (la liste `IN_BATCH` de `one_door_to_write.rs`). « Remplacer dans le projet » l'attend après chaque fichier, comme avant : il était déjà sur un fil, et une coupure de courant ne vide aucun fichier.
+
+- **Un travail à la fois** pour les serveurs de langage, et un à la fois pour les liens des notes : deux peuvent toucher les mêmes fichiers, et chacun part de ce que le précédent a laissé. Un fichier que l'on renomme attend que ce qui le nomme soit écrit. Unicode Guard et Color Studio grisent leurs boutons pendant qu'ils écrivent.
+- **Un fichier enregistré entre-temps est laissé, et nommé** : ce que donne un serveur de langage est une place dans le texte d'avant. L'état du fichier est noté quand la réponse arrive (`Stamp`), et comparé juste avant d'écrire.
+- **Un projet en ligne n'est ni retiré ni mis à jour** tant qu'on y écrit (`Writes::begin_in`), même quitté, même depuis une autre fenêtre.
+- **Un projet quitté reçoit tout** : la moitié d'un nouveau nom serait pire. La phrase finale nomme alors le projet.
+- **Un travail perdu en route** est dit par `under` ; le serveur entend que ce n'est pas fait, et le fichier garde son nom.
+- **VYRON attend, au plus 10 secondes, avant de se fermer** (`Writes`, `wait_for_writes`).
+
+Une seule phrase dit ce qui est fait et le premier fichier laissé, avec sa raison et le nombre des autres (`say_written`).
 
 ### Ce que garde Code Timeline
 Un enregistrement de la personne garde le nouveau texte. Pour l'agent et les outils, le texte d'avant est gardé aussi, et chaque version dit de qui elle vient. **Un fichier privé** (`.env`, `prod.env`, `.envrc`, une clé, ou un lien vers l'un d'eux) n'y entre pas par la porte, sauf quand la personne l'enregistre elle-même. Accepter une proposition sur un `.env` garde encore l'ancien contenu, comme avant : c'est une question posée au propriétaire.
@@ -62,22 +78,27 @@ Un enregistrement de la personne garde le nouveau texte. Pour l'agent et les out
 ### Ce que chacun en fait
 | Qui écoute | Ce qu'il fait |
 |---|---|
-| documents | relit le document ouvert sans changement ; pour un document modifié, prévient et ne touche à rien, sauf si le fichier contient toujours le texte sur lequel la personne écrit : il n'y a alors rien à dire. Relit aussi l'image affichée, et l'indentation des fichiers situés sous un `.editorconfig` écrit |
+| documents | relit le document ouvert sans changement ; pour un document modifié, prévient et ne touche à rien, sauf si le fichier contient toujours le texte sur lequel la personne écrit : il n'y a alors rien à dire. Relit aussi l'image affichée, et l'indentation des fichiers situés sous un `.editorconfig` écrit ou ramené par Git, si ce qu'il dit pour eux a changé |
 | explorateur | relit les dossiers où quelque chose est apparu ou parti, aussi quand ils sont ouverts par un lien ; tout, si l'on ne sait pas quoi |
 | Git | relit son état |
 | réglages | les relit si l'un de leurs fichiers est nommé, ou a vraiment changé |
 | aperçu | recharge une fois ce qui est servi |
 | Code Timeline | relit les versions du fichier montré |
+| outils (Data Viewer, Hex View) | relisent le fichier montré, et gardent la place |
+| projet | la liste de « Aller au fichier » est refaite si un fichier est né ou parti ; une recherche affichée est refaite, sauf après un simple enregistrement : celle qui est en cours finit d'abord, et la question « Remplacer ? » reste affichée |
+| serveurs de langage | reçoivent `workspace/didChangeWatchedFiles` pour les fichiers de leur dossier, par messages de 500 au plus. Après un pull, on ne sait pas quels fichiers : ils n'entendent rien |
+| liens | les liens des notes ouvertes sont vérifiés de nouveau |
+| Neovim | regarde si son fichier a changé ; c'est lui qui demande, si la personne y a écrit |
 
 Un auditeur ne fait que noter ; la lecture vient juste après, quand tous ont entendu. Un outil dépose ce qu'il a écrit et la fenêtre le dit à la fin de l'image : sa propre phrase n'est pas effacée. Une action Git qui ne touche aucun fichier (indexer, récupérer) n'annonce rien.
 
 ### Le test qui empêche de revenir en arrière
-`crates/vyron-core/tests/one_door_to_write.rs` lit les sources : une écriture hors de la porte fait échouer la CI, avec la marche à suivre. Ses listes : `KNOWN` (ce qui n'écrit que dans les dossiers de VYRON, avec sa raison), `OF_PERSON`, `WAYS` (chaque façon d'écrire et le test qui y passe), et `NOT_YET` (ceux qui n'y passent pas encore). Une ligne devenue inutile fait échouer aussi. Il refuse aussi de donner un autre nom à `Door` ou à `Changes`, de jeter ce qu'une porte a rendu, et de demander à Git un changement de fichiers ailleurs que par `git_run`, qui le dit.
+`crates/vyron-core/tests/one_door_to_write.rs` lit les sources : une écriture hors de la porte fait échouer la CI, avec la marche à suivre. Ses listes : `KNOWN` (ce qui n'écrit que dans les dossiers de VYRON, avec sa raison), `OF_PERSON`, et `WAYS` (chaque façon d'écrire et le test qui y passe). `NOT_YET`, qui nommait ceux qui n'y passaient pas encore, est vide et retirée. Une ligne devenue inutile fait échouer aussi. Il refuse aussi de donner un autre nom à `Door` ou à `Changes`, de jeter ce qu'une porte a rendu, et de demander à Git un changement de fichiers ailleurs que par `git_run`, qui le dit.
 
-### Ce qui reste (deuxième séance)
-- `NOT_YET` : l'explorateur, le remplacement dans le projet, ce que change un serveur de langage, les liens et les images Markdown, la mémoire du projet, les visites, l'abandon d'un fichier nouveau dans Git.
-- Les serveurs de langage n'apprennent pas encore qu'un fichier non ouvert a changé. La liste de « Aller au fichier », une recherche affichée et Neovim non plus.
-- Data Viewer et Hex View ouverts gardent ce qu'ils ont lu jusqu'à ce qu'on les relise. Un `.editorconfig` ramené par Git ne change l'indentation d'un document ouvert qu'à sa prochaine ouverture.
+### Ses limites
+- Un second renommage demandé pendant que le premier s'écrit encore : le serveur n'a pas encore entendu parler des fichiers écrits, et ses places peuvent être celles de l'ancien texte.
+- Un dossier de notes déplacé pendant que des liens s'y écrivent : une note qui n'est plus à sa place est passée.
+- Une base SQLite dont la réponse arrive après qu'on l'a quittée n'est pas annoncée.
 - VYRON ne surveille pas le disque : ce qu'un terminal ou une tâche crée n'apparaît dans l'explorateur qu'après « Actualiser ».
 
 ## Écouter une chose de plus

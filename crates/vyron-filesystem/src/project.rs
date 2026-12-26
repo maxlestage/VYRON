@@ -3,6 +3,7 @@
 //! big project never makes the interface wait, and a newer search stops an
 //! older one.
 
+use crate::door::Door;
 use crate::exclude::Exclude;
 use std::collections::HashMap;
 use std::ops::Range;
@@ -208,9 +209,10 @@ pub struct Replaced {
 }
 
 /// Replaces every match of `query` in the files, line by line as the search
-/// finds them, and writes them back atomically in their own encoding and
+/// finds them, and writes them back by the door in their own encoding and
 /// line endings. A file that could not be read without loss is left alone.
 pub fn replace(
+    door: &mut Door,
     root: &Path,
     files: &[PathBuf],
     query: &Query,
@@ -228,7 +230,8 @@ pub fn replace(
         let path = root.join(rel);
         let decoded = match crate::io::read_text(&path, MAX_FILE_SIZE) {
             Ok(d) if d.lossy => {
-                done.failed.push((rel.clone(), "not valid text".into()));
+                let why = "stream did not contain valid UTF-8";
+                done.failed.push((rel.clone(), why.into()));
                 continue;
             }
             Ok(d) => d,
@@ -242,8 +245,7 @@ pub fn replace(
             continue;
         }
         let text = vyron_core::search::apply(&decoded.text, &edits);
-        let bytes = crate::text::encode(&text, decoded.encoding, decoded.line_ending);
-        match crate::io::write_atomic(&path, &bytes) {
+        match door.save(&path, &text, decoded.encoding, decoded.line_ending) {
             Ok(()) => {
                 done.files += 1;
                 done.matches += edits.len();
@@ -304,6 +306,7 @@ impl<T> Drop for Job<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vyron_platform_core::{By, Changes, What};
 
     fn project() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("vyron-project-{}", std::process::id()));
@@ -378,7 +381,11 @@ mod tests {
             ..Query::default()
         };
         let stop = AtomicBool::new(false);
-        let done = replace(&dir, &files, &query, "new", &stop);
+        let mut door = Door::of_project(&dir, By::Tool, None);
+        let done = replace(&mut door, &dir, &files, &query, "new", &stop);
+        let told = door.close();
+        let written = dir.canonicalize().unwrap().join("a.rs");
+        assert_eq!(told, Changes::one(By::Tool, written, What::Written));
         assert_eq!((done.files, done.matches), (1, 2));
         assert_eq!(done.failed.len(), 1, "the missing file");
         assert_eq!(

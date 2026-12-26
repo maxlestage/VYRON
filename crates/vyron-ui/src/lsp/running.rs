@@ -462,11 +462,13 @@ impl Workbench {
                             json!([{ "uri": proto::uri(root), "name": root.file_name().map(|n| n.to_string_lossy().into_owned()) }]),
                         )
                     }
+                    // Answered once they are made.
                     "workspace/applyEdit" => {
                         let enc = self.language.lsp.servers[s].encoding();
                         let edits = proto::workspace_edit(&params["edit"]);
-                        self.lsp_apply_workspace(&edits, enc);
-                        Some(json!({ "applied": true }))
+                        let then = Then::Answer(self.lsp_asker(s), id);
+                        self.lsp_change(&[(enc, edits)], then);
+                        return;
                     }
                     _ => None,
                 };

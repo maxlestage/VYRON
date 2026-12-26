@@ -10,6 +10,7 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 
 use crate::workbench::Workbench;
+use vyron_filesystem::PathFilter;
 
 impl Workbench {
     /// Whether a file opens read only: a pattern of the settings names its
@@ -19,11 +20,9 @@ impl Workbench {
         if std::fs::metadata(path).is_ok_and(|m| m.permissions().readonly()) {
             return true;
         }
-        let patterns = &self.config.settings.files.read_only;
-        if patterns.is_empty() {
+        let Some(filter) = self.read_only_files() else {
             return false;
-        }
-        let filter = vyron_filesystem::PathFilter::new(&patterns.join(","), "");
+        };
         let inside = self
             .explorer
             .tree
@@ -35,6 +34,13 @@ impl Workbench {
             (None, None) => return false,
         };
         filter.allows(relative)
+    }
+
+    /// The files that a pattern of the settings names, if there is one.
+    pub(crate) fn read_only_files(&self) -> Option<PathFilter> {
+        let patterns = self.config.settings.files.read_only.join(",");
+        let files = PathFilter::new(&patterns, "");
+        (!files.is_empty()).then_some(files)
     }
 
     /// The file shown becomes read only, or editable again.

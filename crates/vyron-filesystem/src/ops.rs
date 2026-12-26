@@ -78,7 +78,7 @@ pub fn renamed_path(path: &Path, name: &str) -> Result<PathBuf, NameProblem> {
 }
 
 /// Creates an empty file, and the folders on its way.
-pub fn create_file(path: &Path) -> std::io::Result<()> {
+pub(crate) fn create_file(path: &Path) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -90,12 +90,12 @@ pub fn create_file(path: &Path) -> std::io::Result<()> {
 }
 
 /// Creates a folder, and those on its way.
-pub fn create_folder(path: &Path) -> std::io::Result<()> {
+pub(crate) fn create_folder(path: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(path)
 }
 
 /// Renames a file or a folder.
-pub fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::rename(from, to)
 }
 
@@ -268,15 +268,11 @@ pub fn paste_path(from: &Path, dir: &Path, cut: bool) -> Option<PathBuf> {
 }
 
 /// Copies a file, or a folder and all it holds, to `to`, which must not
-/// exist. Links are copied as links, not followed.
-pub fn copy_all(from: &Path, to: &Path) -> std::io::Result<()> {
-    copy_all_with(from, to, &AtomicUsize::new(0), &AtomicBool::new(false))
-}
-
-/// [`copy_all`], counting in `done` the files and links copied, and
-/// stopping when `cancel` becomes true: what was copied is then removed,
-/// and the error is [`std::io::ErrorKind::Interrupted`].
-pub fn copy_all_with(
+/// exist. Links are copied as links, not followed. It counts in `done` the
+/// files and links copied, and stops when `cancel` becomes true: what was
+/// copied is then removed, and the error is
+/// [`std::io::ErrorKind::Interrupted`].
+pub(crate) fn copy_all(
     from: &Path,
     to: &Path,
     done: &AtomicUsize,
@@ -498,15 +494,19 @@ mod tests {
         std::fs::create_dir_all(dir.join("src/deep")).unwrap();
         std::fs::write(dir.join("src/a.rs"), "fn a() {}").unwrap();
         std::fs::write(dir.join("src/deep/b.rs"), "fn b() {}").unwrap();
-        copy_all(&dir.join("src"), &dir.join("src copy")).unwrap();
+        let copy = |from: &str, to: &str| {
+            let (done, stop) = (AtomicUsize::new(0), AtomicBool::new(false));
+            copy_all(&dir.join(from), &dir.join(to), &done, &stop)
+        };
+        copy("src", "src copy").unwrap();
         assert_eq!(
             std::fs::read_to_string(dir.join("src copy/deep/b.rs")).unwrap(),
             "fn b() {}"
         );
         assert!(dir.join("src/a.rs").exists(), "the original stays");
         // Never over something, never into itself.
-        assert!(copy_all(&dir.join("src"), &dir.join("src copy")).is_err());
-        assert!(copy_all(&dir.join("src"), &dir.join("src/deep/src")).is_err());
+        assert!(copy("src", "src copy").is_err());
+        assert!(copy("src", "src/deep/src").is_err());
     }
 
     #[test]
@@ -518,7 +518,7 @@ mod tests {
             std::fs::write(dir.join(format!("out/deep/{k}.txt")), "y").unwrap();
         }
         let done = AtomicUsize::new(0);
-        copy_all_with(
+        copy_all(
             &dir.join("out"),
             &dir.join("a"),
             &done,
@@ -530,7 +530,7 @@ mod tests {
 
         // Stopped: the error says so, and the half copy is gone.
         let done = AtomicUsize::new(0);
-        let stopped = copy_all_with(
+        let stopped = copy_all(
             &dir.join("out"),
             &dir.join("b"),
             &done,

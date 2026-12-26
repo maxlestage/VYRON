@@ -1,6 +1,37 @@
 //! What the servers change: renaming, code actions, formatting, imports.
 
 use super::*;
+use vyron_core::paths::real;
+use vyron_filesystem::{Changes, What};
+use vyron_lsp::proto::FileChange;
+
+/// How many files a server is told of in one message.
+const WATCHED: usize = 500;
+
+/// What a server of the folder `root` is told of files that changed, by the
+/// paths it knows. Where nobody knows which files changed, nothing.
+pub(crate) fn watched(changes: &Changes, root: &Path) -> Vec<(PathBuf, FileChange)> {
+    // They are told as the disk names them, and a server may not.
+    let there = real(root);
+    let mut files = Vec::new();
+    let mut add = |path: &Path, what| {
+        if let Ok(inside) = path.strip_prefix(&there) {
+            files.push((root.join(inside), what));
+        }
+    };
+    for change in &changes.files {
+        match &change.what {
+            What::Created => add(&change.path, FileChange::Created),
+            What::Written => add(&change.path, FileChange::Changed),
+            What::Deleted => add(&change.path, FileChange::Deleted),
+            What::Moved { from } => {
+                add(from, FileChange::Deleted);
+                add(&change.path, FileChange::Created);
+            }
+        }
+    }
+    files
+}
 
 impl Workbench {
     /// Before `from` is renamed `to`: asks the servers that care what
@@ -71,24 +102,23 @@ impl Workbench {
         if self.online_says_no(why) {
             return;
         }
-        let mut changes = 0;
-        let mut files = 0;
-        for (enc, edits) in &r.edits {
-            let (c, f) = self.lsp_apply_workspace(edits, *enc);
-            changes += c;
-            files += f;
-        }
-        if self.rename_path(&r.from, &r.to) && changes > 0 {
-            let t = self.strings();
-            let name =
-                r.to.file_name()
-                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-            let text = if files == 1 {
-                fill(t.lsp_file_renamed_one, &[&name, &changes])
-            } else {
-                fill(t.lsp_file_renamed, &[&name, &changes, &files])
+        self.lsp_change(&r.edits, Then::RenameFile(r.from, r.to));
+    }
+
+    /// Files changed on the disk, open or not: the servers ready hear of those
+    /// of their folder.
+    pub(crate) fn lsp_files_changed(&self, changes: &Changes) {
+        for server in &self.language.lsp.servers {
+            let Some(client) = server.client.as_ref() else {
+                continue;
             };
-            self.say(Level::Info, text);
+            if !matches!(server.state, ServerState::Ready) {
+                continue;
+            }
+            for part in watched(changes, &server.root).chunks(WATCHED) {
+                let params = proto::did_change_watched_files(part);
+                client.notify("workspace/didChangeWatchedFiles", params);
+            }
         }
     }
 
@@ -104,35 +134,6 @@ impl Workbench {
                 c.notify("workspace/didRenameFiles", params.clone());
             }
         }
-    }
-
-    /// Applies a `WorkspaceEdit`: in the open documents, or in the files.
-    /// Returns how many changes, in how many files.
-    pub(super) fn lsp_apply_workspace(
-        &mut self,
-        edits: &[(PathBuf, Vec<TextEdit>)],
-        enc: Encoding,
-    ) -> (usize, usize) {
-        let mut changes = 0;
-        let mut files = 0;
-        for (path, list) in edits {
-            if list.is_empty() {
-                continue;
-            }
-            let path = std::fs::canonicalize(path).unwrap_or(path.clone());
-            files += 1;
-            changes += list.len();
-            if let Some(doc) = self.docs.iter_mut().find(|d| d.is_file(&path)) {
-                let e = doc_edits(doc, list, enc);
-                doc.buffer.apply_edits(&e);
-            } else if let Ok(text) = std::fs::read_to_string(&path) {
-                let new = apply_to_text(&text, list, enc);
-                if let Err(e) = std::fs::write(&path, new) {
-                    self.say(Level::Error, format!("{}: {e}", self.shown_path(&path)));
-                }
-            }
-        }
-        (changes, files)
     }
 
     /// Opens the field of the new name of the symbol at the caret.
@@ -277,15 +278,17 @@ impl Workbench {
             return;
         }
         if let Some(edit) = &action.edit {
-            let edits = proto::workspace_edit(edit);
-            self.lsp_apply_workspace(&edits, enc);
-            let t = self.strings();
-            self.say(Level::Info, fill(t.action_done, &[&action.title]));
+            let edits = [(enc, proto::workspace_edit(edit))];
+            let then = Then::Act(action.title, self.lsp_asker(s), action.command);
+            self.lsp_change(&edits, then);
+        } else if let Some((command, arguments)) = &action.command {
+            self.lsp_run_command(s, command, arguments);
         }
-        if let Some((command, arguments)) = &action.command {
-            let params = proto::execute_command(command, arguments);
-            self.lsp_request(s, "workspace/executeCommand", params, Pending::Command);
-        }
+    }
+
+    pub(super) fn lsp_run_command(&mut self, s: usize, command: &str, arguments: &Value) {
+        let params = proto::execute_command(command, arguments);
+        self.lsp_request(s, "workspace/executeCommand", params, Pending::Command);
     }
 
     /// Asks the server of a document to format it before it is saved;

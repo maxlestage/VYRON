@@ -185,6 +185,23 @@ impl HexState {
         };
     }
 
+    /// The file was written: its bytes are read again, where the person is
+    /// in them.
+    pub fn read_again(&mut self) {
+        let Some(Ok(about)) = self.path.as_deref().map(std::fs::metadata) else {
+            return;
+        };
+        self.size = about.len();
+        self.page = Default::default();
+        self.error = None;
+        // What was found may be elsewhere.
+        if !self.searching() {
+            self.note = None;
+        }
+        let last = self.size.checked_sub(1);
+        self.selected = self.selected.and_then(|at| Some(at.min(last?)));
+    }
+
     /// Whether a search runs.
     pub fn searching(&self) -> bool {
         self.searching.is_some()

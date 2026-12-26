@@ -16,7 +16,7 @@ use vyron_core::paths::{readable, real};
 use vyron_core::safe_file::Held;
 use vyron_core::{CommandId, Strings};
 use vyron_editor::Indent;
-use vyron_filesystem::{Exclude, FileTree, Nesting, ReadError, Request, Response, What, Worker};
+use vyron_filesystem::{Exclude, FileTree, Nesting, ReadError, Request, Response, Worker};
 use vyron_settings::state::Loaded as StateRead;
 use vyron_settings::{Paths, Settings, State, Theme, ThemeKind, ThemeSet};
 
@@ -579,6 +579,7 @@ impl Workbench {
             || self.security.secret_history.reading()
             || self.security.threat_model.reading()
             || self.language.lsp.renaming_file()
+            || !self.language.writings.is_empty()
             || (self.app.palette.as_ref()).is_some_and(|p| p.scoring.is_some())
             || !self.explorer.file_jobs.is_empty()
             || self.project.workspaces.working()
@@ -1081,11 +1082,12 @@ impl Workbench {
         let Some(doc) = self.docs.get(index) else {
             return;
         };
-        let from_config = self.editorconfig_of(doc).sets_indent();
+        let config = self.editorconfig_of(doc);
         let indent = self.indent_of(doc);
         let doc = &mut self.docs[index];
         doc.buffer.indent = indent;
-        doc.indent_from_editorconfig = from_config;
+        doc.indent_from_editorconfig = config.sets_indent();
+        doc.editorconfig = config;
     }
 
     /// What the `.editorconfig` files of the project say of a document:
@@ -1874,6 +1876,7 @@ impl Workbench {
         self.ai_poll();
         self.debug_poll();
         self.lens_poll();
+        self.lsp_written();
         self.extensions_poll();
         self.http_poll();
         self.journal_tick();
@@ -2019,8 +2022,8 @@ impl Workbench {
                             self.live_saved(i);
                         }
                         self.stamp(document, stamp);
-                        if let Some(memory) = self.memory_saved(i) {
-                            changes.note(memory, What::Written);
+                        for memory in self.memory_saved(i).files {
+                            changes.note(memory.path, memory.what);
                         }
                         if !self.guard.auto_save.quiet.remove(&document) {
                             let title = self.docs[i].title();
@@ -2299,6 +2302,9 @@ impl Workbench {
         }
         if self.app.closing && !self.app.close_sent {
             self.app.close_sent = true;
+            // First: a file renamed is one of the session.
+            let most = std::time::Duration::from_secs(10);
+            self.lsp_finish_writings(most);
             // What is being typed for the program to debug.
             self.keep_debug_arguments();
             self.external_close();
@@ -2307,9 +2313,9 @@ impl Workbench {
             }
             // Before the new program, which looks for them.
             self.release_unsaved();
-            // What the person accepted of the agent, or undid.
-            let most = std::time::Duration::from_secs(10);
-            vyron_panels::writing::wait(most);
+            // What the person accepted of the agent, or undid, and what a tool
+            // changes in many files.
+            vyron_panel::task::wait_for_writes(most);
             self.understand.agent_files.finish(most);
             // After an update: the new program, which reopens the session.
             if let Some(program) = self.app.updates.restart.take()

@@ -184,13 +184,25 @@ impl DataViewerState {
         state.sort = None;
         state.column = None;
         state.cell = None;
-        state.rows = None;
-        state.stats = None;
+        self.read(host, path);
+    }
+
+    /// The file was written: it is read again, and shown as the person chose.
+    pub fn read_again(&mut self, host: &mut dyn Host) {
+        if let Some(path) = self.path.clone().filter(|_| self.open) {
+            self.read(host, path);
+        } else {
+            // It is once its window opens.
+            self.data = None;
+        }
+    }
+
+    fn read(&mut self, host: &mut dyn Host, path: PathBuf) {
         let job = Task::spawn("vyron-data-viewer", &host.repaint(), move |_| {
             let data = crate::data::read(&path);
             (path, data)
         });
-        state.job = Some(job);
+        self.job = Some(job);
     }
 
     /// Takes what was read.
@@ -210,12 +222,20 @@ impl DataViewerState {
         if let Some((path, read)) = task::take(&mut state.job, host, |t| t.dv_title)
             && state.path.as_ref() == Some(&path)
         {
+            state.rows = None;
+            state.stats = None;
             match read {
                 Ok(data) => {
-                    state.widths = match &data {
-                        Data::Table(t) => widths(t),
-                        Data::Tree(_) => Vec::new(),
+                    let (rows, columns);
+                    (rows, columns, state.widths) = match &data {
+                        Data::Table(t) => (t.rows.len(), t.columns.len(), widths(t)),
+                        Data::Tree(_) => (0, 0, Vec::new()),
                     };
+                    // Read again, it may not have what was chosen any more.
+                    state.sort = state.sort.filter(|&(c, _)| c < columns);
+                    state.column = state.column.filter(|&c| c < columns);
+                    state.cell = state.cell.filter(|&(r, c)| r < rows && c < columns);
+                    state.error = None;
                     state.data = Some(data);
                 }
                 Err(e) => {

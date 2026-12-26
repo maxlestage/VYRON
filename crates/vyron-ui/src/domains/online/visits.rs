@@ -229,6 +229,21 @@ impl Workbench {
             .chain(self.agent_places())
     }
 
+    /// The folders where changes to several files are being written: a name,
+    /// a replacement, the links of the notes, what a tool puts right.
+    fn folders_written(&self) -> Vec<PathBuf> {
+        let mut folders = vyron_panel::task::folders_written();
+        folders.extend(self.lsp_folders_written());
+        folders
+    }
+
+    /// Whether some are in this folder.
+    pub(super) fn online_writes_in(&self, folder: &Path) -> bool {
+        let folder = real(folder);
+        let written = self.folders_written();
+        written.iter().any(|place| place.starts_with(&folder))
+    }
+
     /// The folders of the terminals still at work.
     fn terminal_places(&self) -> impl Iterator<Item = &Path> {
         let tabs = self.running.terminal.tabs.iter();
@@ -283,8 +298,14 @@ impl Workbench {
         let Some(root) = self.paths.as_ref().map(|p| &p.online) else {
             return;
         };
+        // What is written goes on when its project is left.
+        let written = self.folders_written();
+        let written = || written.iter().map(PathBuf::as_path);
         let mut mark = DefaultHasher::new();
-        for path in self.online_open_paths().chain(self.online_leaving()) {
+        for path in (self.online_open_paths())
+            .chain(self.online_leaving())
+            .chain(written())
+        {
             path.hash(&mut mark);
         }
         self.online.base.hash(&mut mark);
@@ -298,7 +319,7 @@ impl Workbench {
             // Made since, maybe by another window.
             self.online.base = std::fs::canonicalize(root).ok();
         }
-        let places = self.online_open_paths();
+        let places = self.online_open_paths().chain(written());
         let mut inside: HashSet<PathBuf> = places
             .filter_map(|path| self.online_copy_of(path))
             .collect();
@@ -348,6 +369,7 @@ impl Workbench {
         // Files are copied and moved in the folder open.
         let moving = !self.explorer.file_jobs.is_empty();
         if open.is_some_and(|p| p.is_at_work() || moving)
+            || self.online_writes_in(&folder)
             || online.parting.iter().any(|p| p.is_under(&folder))
             || online.shelf.is_at(dir)
             || self.online_leaving().any(|leaving| leaving == dir)

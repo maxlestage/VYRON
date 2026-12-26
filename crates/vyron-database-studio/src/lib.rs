@@ -20,9 +20,11 @@ use std::sync::mpsc::Sender;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::paths::real;
 use vyron_core::process::plain;
 use vyron_db::{Conn, Engine, Risk, Rows, Source, Step, Table, Value};
 use vyron_filesystem::project::Job as Thread;
+use vyron_filesystem::{By, Changes, What};
 use vyron_panel::ai_job::{AiJob, hides_secret};
 use vyron_panel::host::{Host, MarkdownView};
 use vyron_panel::look::{Palette, mix};
@@ -146,6 +148,8 @@ pub struct DatabaseStudioState {
     pub read_only: bool,
     /// The database open.
     pub source: Option<Source>,
+    /// Whether its file is not there yet: SQLite makes it.
+    is_new: bool,
     /// How safe the connection to its server is (nothing for a file).
     pub security: Option<vyron_db::tls::Security>,
     /// Its tables and views.
@@ -220,6 +224,7 @@ impl Default for DatabaseStudioState {
             address: String::new(),
             read_only: true,
             source: None,
+            is_new: false,
             tables: Vec::new(),
             selected: None,
             tab: Tab::Data,
@@ -571,6 +576,8 @@ impl DatabaseStudioState {
             s => s,
         };
         let source = typed(source);
+        // Looked at before the thread, which makes it.
+        let is_new = matches!(&source, Source::Sqlite(path) if !path.exists());
         let mut read_only = self.read_only;
         let (jobs, inbox) = std::sync::mpsc::channel::<Job>();
         let opened = source.clone();
@@ -634,6 +641,7 @@ impl DatabaseStudioState {
             }
         });
         let state = self;
+        state.is_new = is_new;
         state.worker = Some(Worker { jobs, replies });
         state.busy = 1;
         state.source = Some(source);
@@ -698,7 +706,10 @@ impl DatabaseStudioState {
                         Err(e) => state.error = Some(e),
                     }
                 }
-                Reply::Tables(Ok(tables)) => state.tables_read(tables, t),
+                Reply::Tables(Ok(tables)) => {
+                    state.tables_read(tables, t);
+                    state.tell_file(app, false);
+                }
                 // The error of a script that stopped matters more.
                 Reply::Tables(Err(e)) => {
                     state.error.get_or_insert(e);
@@ -746,6 +757,7 @@ impl DatabaseStudioState {
                     state.error = error;
                     if changed {
                         state.send(Job::Tables);
+                        state.tell_file(app, true);
                     }
                 }
                 Reply::Plan(Ok(steps)) => {
@@ -757,6 +769,7 @@ impl DatabaseStudioState {
                     state.error = None;
                     state.forget_changes();
                     state.send(Job::Tables);
+                    state.tell_file(app, true);
                 }
                 Reply::Applied(Err(e)) => {
                     state.error = Some(e);
@@ -788,6 +801,23 @@ impl DatabaseStudioState {
                 self.sql = sql;
                 self.tab = Tab::Sql;
             }
+        }
+    }
+
+    /// Tells the window of the file of the database, once it was `written`, or
+    /// made. SQLite writes it in its own way: no door is gone through.
+    fn tell_file(&mut self, app: &mut dyn Host, written: bool) {
+        let Some(Source::Sqlite(path)) = &self.source else {
+            return;
+        };
+        let made = self.is_new && path.exists();
+        let what = match made {
+            true => What::Created,
+            false => What::Written,
+        };
+        if made || written {
+            app.changed(Changes::one(By::Tool, real(path), what));
+            self.is_new = false;
         }
     }
 
@@ -2315,6 +2345,39 @@ mod tests {
         assert_eq!(stage.host().said[1].1, "1 rows changed.");
         stage.assert_shows(&["Brest"]);
         stage.assert_hides(&["changes waiting", "Nantes"]);
+    }
+
+    /// The window is told when a file of the project is made or written, and
+    /// only then.
+    #[test]
+    fn a_database_that_is_written_is_told() {
+        let folder = Folder::with(&[]);
+        database(&folder, "shop.db", SHOP);
+        let mut stage = opened(&folder, false);
+        assert_eq!(stage.host().changes, []);
+        let run = |stage: &mut Stage<Bench>, sql: &str| {
+            stage.view().studio.sql = sql.into();
+            stage.view().studio.run_sql(true, &vyron_core::i18n::EN);
+            settled(stage);
+            std::mem::take(&mut stage.host().changes)
+        };
+        let written = |name: &str, what| {
+            let path = real(&folder.0).join(name);
+            [Changes::one(By::Tool, path, what)]
+        };
+        assert_eq!(run(&mut stage, "SELECT city FROM customers"), []);
+        let sql = "UPDATE customers SET city = 'Brest' WHERE id = 2";
+        assert_eq!(run(&mut stage, sql), written("shop.db", What::Written));
+
+        // One that was not there.
+        let new = folder.0.join("new.db").display().to_string();
+        stage.view().studio.address = new;
+        stage.click("Open");
+        settled(&mut stage);
+        let mut told = std::mem::take(&mut stage.host().changes);
+        told.extend(run(&mut stage, "CREATE TABLE notes (id INTEGER)"));
+        assert_eq!(told[0], written("new.db", What::Created)[0], "{told:?}");
+        assert!(told[1..].iter().all(|c| c.files[0].what == What::Written));
     }
 
     #[test]

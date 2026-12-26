@@ -8,6 +8,7 @@ use std::sync::mpsc;
 use std::time::Instant;
 use vyron_ai::Role;
 use vyron_git::online::{Apart, Visit};
+use vyron_panel::task::Writes;
 use vyron_panel::tool::Tool;
 use vyron_panels::ai::Turn;
 use vyron_panels::changes;
@@ -486,6 +487,12 @@ fn a_simple_update_is_done_from_there_and_the_others_are_opened() {
     assert_eq!(message(&wb), "You already have the latest version.");
     let four = b"pub fn four() {}\n";
     bench.host.change("four", &[(LIB, Some(four))]);
+    // Not while a change is still written in it.
+    let writes = Writes::begin_in(&dir);
+    wb.online_update(&dir);
+    settle(&mut wb);
+    assert_eq!(trouble(&wb, &dir), Some(Trouble::Busy));
+    drop(writes);
     wb.online_update(&dir);
     settle(&mut wb);
     assert_eq!(message(&wb), "app now has the latest version.");
@@ -1229,4 +1236,36 @@ fn a_tool_left_open_waits_for_what_an_online_project_has() {
     // No window comes that the person did not ask for.
     assert!(!wb.online.shelf.open);
     assert!(!wb.online.project().unwrap().choosing().open);
+}
+
+/// Nothing takes a copy away while a change is still written in it, the
+/// project open or not.
+#[test]
+fn what_is_being_written_keeps_it() {
+    let bench = Bench::new("shelf-writes");
+    let mut wb = bench.opened();
+    let dir = bench.dir();
+    let lib = bench.file(LIB);
+    let folder = std::fs::canonicalize(bench.copy().folder).unwrap();
+    assert!(wb.online_keeps(&dir).is_none() && wb.online_can_go());
+    // The files of a language server, on their way.
+    let go = wb.lsp_hold(&folder);
+    assert_eq!(wb.online_keeps(&dir), Some(Trouble::Busy));
+    assert!(!wb.online_can_go());
+    drop(go);
+    settle(&mut wb);
+    assert!(wb.online_keeps(&dir).is_none());
+    // What any other tool writes, on a thread.
+    let writes = Writes::begin_in(&folder);
+    assert_eq!(wb.online_keeps(&dir), Some(Trouble::Busy));
+    assert!(!wb.online_can_go());
+    wb.close_folder();
+    wb.online_visits();
+    assert_eq!(wb.online_keeps(&dir), Some(Trouble::Busy));
+    // Another window cannot take it either.
+    assert_eq!(Visit::alone(&dir).err(), Some(Fault::InUse));
+    drop(writes);
+    wb.online_visits();
+    assert!(wb.online_keeps(&dir).is_none());
+    assert!(lib.is_file());
 }

@@ -9,7 +9,7 @@ use crate::Strings;
 
 /// What the libraries write, in the order of `Strings::causes`. One that
 /// ends with `*` takes what follows it on the line too.
-const KNOWN: [&[&str]; 31] = [
+const KNOWN: [&[&str]; 34] = [
     &["invalid uri character"],
     &[
         "invalid authority",
@@ -61,7 +61,7 @@ const KNOWN: [&[&str]; 31] = [
     &["Read-only file system"],
     &["the server stopped"],
     &["the answer of the server is not valid JSON"],
-    &["stream did not contain valid UTF-8"],
+    &["stream did not contain valid UTF-8", "the file is not text"],
     // Those of the door that writes the files of a project.
     &["it is outside the project"],
     &["it leads outside the project"],
@@ -69,6 +69,9 @@ const KNOWN: [&[&str]; 31] = [
     &["the copies of VYRON are not for the agent"],
     &["a file that is only online has this name"],
     &["the file is read-only"],
+    &["its encoding cannot write this text"],
+    &["it is read-only in VYRON"],
+    &["it changed in the meantime"],
 ];
 
 /// What the libraries write before a cause: it says nothing more.

@@ -200,7 +200,9 @@ impl Host for Workbench {
     }
 
     fn door(&self, root: &Path) -> Door {
-        Door::of_project(root, By::Tool, self.history_place()).with_away(self.away().cloned())
+        Door::of_project(root, By::Tool, self.history_place())
+            .with_away(self.away().cloned())
+            .with_read_only(self.read_only_files())
     }
 
     fn changed(&mut self, changes: Changes) {

@@ -4,19 +4,21 @@
 
 use crate::document::Document;
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::Range as Span;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_core::paths::readable;
-use vyron_filesystem::project::Job;
+use vyron_filesystem::io::read_as_is;
+use vyron_filesystem::{Changes, Door, LineEnding};
 use vyron_lsp::Value;
 use vyron_lsp::proto::{Diagnostic, Encoding, Range, Severity};
 use vyron_markdown::{Block, Placed, parse, slug};
+use vyron_panel::task::Task;
 
 /// Past this, a file is not checked.
 pub const MAX_CHECKED: usize = 2_000_000;
@@ -37,20 +39,38 @@ pub struct LinkCheck {
     /// The fixes offered for the link at the caret, in the palette.
     pub fixes: Vec<Fix>,
     /// The Markdown files of the project being brought up to date after
-    /// a rename, on threads of their own.
-    pub following: Vec<Following>,
+    /// a rename, on threads of their own: each waits for the one before,
+    /// which can be about the same files.
+    pub following: VecDeque<Following>,
+    /// Hears that the last of them is over.
+    pub last: Option<Receiver<()>>,
 }
 
-/// The links of the files on the disk following a file renamed or moved.
+/// What the links follow.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Follows {
+    /// A file renamed or moved.
+    File,
+    /// The titles of a file, whose anchors changed.
+    Titles,
+}
+
+/// The links of the files on the disk following a file, or titles.
 pub struct Following {
+    /// What they follow.
+    pub what: Follows,
     /// The work going on.
-    pub job: Job<OnDisk>,
+    pub job: Task<(OnDisk, Changes)>,
     /// The files looked at so far.
     pub looked: Arc<AtomicUsize>,
     /// What the open documents had changed already: links, documents.
     pub open: (usize, usize),
+    /// The open documents left as they were, and why.
+    pub left: Vec<String>,
     /// The folder looked in.
     pub scope: PathBuf,
+    /// The project it is for: it may be left meanwhile.
+    pub project: Option<PathBuf>,
 }
 
 /// What the files on the disk changed.
@@ -61,7 +81,7 @@ pub struct OnDisk {
     /// The files written.
     pub files: usize,
     /// The files that could not be written, and why.
-    pub failed: Vec<String>,
+    pub failed: Vec<(PathBuf, String)>,
 }
 
 /// Past this, the project is not looked at further for Markdown files.
@@ -92,7 +112,7 @@ pub fn all_markdown_files(
     cancel: &AtomicBool,
 ) -> Vec<PathBuf> {
     let mut out = Vec::new();
-    let mut queue = std::collections::VecDeque::from([base.to_path_buf()]);
+    let mut queue = VecDeque::from([base.to_path_buf()]);
     while let Some(dir) = queue.pop_front() {
         if cancel.load(Ordering::Relaxed) || looked.load(Ordering::Relaxed) >= MOST_LOOKED {
             break;
@@ -127,8 +147,9 @@ pub fn all_markdown_files(
 
 /// Brings the links of the Markdown files of `scope` on the disk up to
 /// date after `from` became `to`, but those of `open` (their documents
-/// are, in the editor).
+/// are, in the editor). They are written through `door`, that says which.
 pub fn follow_on_disk(
+    door: &mut Door,
     scope: &Path,
     open: &HashSet<PathBuf>,
     (from, to): (&Path, &Path),
@@ -151,28 +172,64 @@ pub fn follow_on_disk(
         let (Some(old_dir), Some(new_dir)) = (before.parent(), file.parent()) else {
             continue;
         };
-        let small = std::fs::metadata(&file).is_ok_and(|m| m.len() <= MOST);
-        let Some(text) = small.then(|| std::fs::read_to_string(&file).ok()).flatten() else {
+        let Ok(read) = read_as_is(&file, MOST) else {
             continue;
         };
-        let edits = follow_move(&text, old_dir, new_dir, from, to);
+        let edits = follow_move(&read.text, old_dir, new_dir, from, to);
         if edits.is_empty() {
             continue;
         }
-        let mut chars: Vec<char> = text.chars().collect();
-        for (range, new) in edits.iter().rev() {
-            chars.splice(range.clone(), new.chars());
-        }
-        let new: String = chars.into_iter().collect();
-        match std::fs::write(&file, new) {
+        let new = edited(&read.text, &edits);
+        match door.save(&file, &new, read.encoding, LineEnding::Lf) {
             Ok(()) => {
                 done.links += edits.len();
                 done.files += 1;
             }
-            Err(e) => done.failed.push(format!("{}: {e}", readable(&file))),
+            Err(e) => done.failed.push((file, e.to_string())),
         }
     }
     done
+}
+
+/// Brings the links of `files` on the disk up to date after the anchors of
+/// `target` changed, from the first of each pair to the second. They are
+/// written through `door`, that says which.
+pub fn rename_on_disk(
+    door: &mut Door,
+    files: &[PathBuf],
+    target: &Path,
+    renamed: &HashMap<String, String>,
+    looked: &AtomicUsize,
+) -> OnDisk {
+    let mut done = OnDisk::default();
+    for file in files {
+        looked.fetch_add(1, Ordering::Relaxed);
+        let Ok(read) = read_as_is(file, MAX_READ) else {
+            continue;
+        };
+        let edits = rename_anchors(&read.text, file, target, renamed);
+        if edits.is_empty() {
+            continue;
+        }
+        let new = edited(&read.text, &edits);
+        match door.save(file, &new, read.encoding, LineEnding::Lf) {
+            Ok(()) => {
+                done.links += edits.len();
+                done.files += 1;
+            }
+            Err(e) => done.failed.push((file.clone(), e.to_string())),
+        }
+    }
+    done
+}
+
+/// A text with its edits, in the order of their places, in characters.
+pub fn edited(text: &str, edits: &[(Span<usize>, String)]) -> String {
+    let mut chars: Vec<char> = text.chars().collect();
+    for (range, new) in edits.iter().rev() {
+        chars.splice(range.clone(), new.chars());
+    }
+    chars.into_iter().collect()
 }
 
 /// The actions of the palette are those of this, not of a server.
@@ -1100,6 +1157,7 @@ pub fn diagnostic(doc: &Document, t: &Strings, link: &BrokenLink) -> Diagnostic 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vyron_filesystem::By;
 
     #[test]
     fn a_link_to_what_is_only_online_is_not_broken() {
@@ -1228,7 +1286,10 @@ mod tests {
         let to = dir.join("docs/manuel.md");
         std::fs::rename(&from, &to).unwrap();
         let looked = AtomicUsize::new(0);
-        let done = follow_on_disk(&dir, &open, (&from, &to), &looked, &AtomicBool::new(false));
+        let mut door = Door::of_project(&dir, By::Tool, None).in_batch();
+        let go = AtomicBool::new(false);
+        let done = follow_on_disk(&mut door, &dir, &open, (&from, &to), &looked, &go);
+        assert_eq!(door.close().files.len(), 20, "each one written is told");
         assert_eq!((done.links, done.files), (20, 20));
         assert!(done.failed.is_empty());
         assert!(looked.load(Ordering::Relaxed) > 6_000);
@@ -1253,14 +1314,6 @@ mod tests {
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    fn apply(text: &str, edits: &[(Span<usize>, String)]) -> String {
-        let mut chars: Vec<char> = text.chars().collect();
-        for (r, new) in edits.iter().rev() {
-            chars.splice(r.clone(), new.chars());
-        }
-        chars.into_iter().collect()
-    }
-
     #[test]
     fn links_follow_a_file_that_moved() {
         let root = Path::new("/projet");
@@ -1276,7 +1329,7 @@ mod tests {
             &root.join("docs/mode d'emploi.md"),
         );
         assert_eq!(
-            apply(text, &edits),
+            edited(text, &edits),
             text.replace("docs/guide.md#", "docs/mode%20d'emploi.md#")
                 .replace("./docs/guide.md)", "./docs/mode%20d'emploi.md)")
                 .replace("[ref]: docs/guide.md", "[ref]: docs/mode%20d'emploi.md")
@@ -1289,7 +1342,7 @@ mod tests {
             &root.join("docs"),
             &root.join("aide/docs"),
         );
-        let out = apply(text, &edits);
+        let out = edited(text, &edits);
         assert!(
             out.contains("[guide](aide/docs/guide.md#installer)"),
             "{out}"
@@ -1310,7 +1363,7 @@ mod tests {
             &root.join("notes/README.md"),
         );
         assert_eq!(
-            apply(text, &edits),
+            edited(text, &edits),
             "[guide](../docs/guide.md) [haut](#haut) [lettre](../lettre.md)"
         );
         assert_eq!(
@@ -1337,7 +1390,7 @@ mod tests {
             Path::new(r"D:\nora\README.md"),
         );
         assert_eq!(
-            apply(text, &edits),
+            edited(text, &edits),
             "[guide](C:/nora/docs/guide.md) [new](C:/nora/new.md) [self](README.md)"
         );
     }

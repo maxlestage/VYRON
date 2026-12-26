@@ -168,13 +168,7 @@ impl Workbench {
                     self.say(Level::Info, t.lsp_rename_nothing.to_owned());
                     return;
                 }
-                let (changes, files) = self.lsp_apply_workspace(&edits, enc);
-                let text = if files == 1 {
-                    fill(t.lsp_renamed_one, &[&changes])
-                } else {
-                    fill(t.lsp_renamed, &[&changes, &files])
-                };
-                self.say(Level::Info, text);
+                self.lsp_change(&[(enc, edits)], Then::Renamed);
             }
             Pending::Format { doc, version } => {
                 let edits = proto::text_edits(&v);

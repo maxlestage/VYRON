@@ -1,7 +1,7 @@
 //! Unicode Guard: the characters of the code that are not what they look
 //! like, found across the project and put right (`vyron-security`).
 
-use crate::rewrite::say_written;
+use crate::rewrite::Rewriting;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -27,14 +27,16 @@ pub struct UnicodeGuardState {
     /// Only the findings of this severity, or all.
     pub only: Option<Severity>,
     job: Option<Task<Guard>>,
+    /// What it is writing.
+    writing: Option<Rewriting>,
     /// What the last reading of the project left out.
     unread: Unread,
 }
 
 impl UnicodeGuardState {
-    /// Whether the project is being read.
+    /// Whether the project is being read, or written.
     pub fn reading(&self) -> bool {
-        self.job.is_some()
+        self.job.is_some() || self.writing.is_some()
     }
 
     /// The findings shown, by their index.
@@ -84,20 +86,26 @@ impl UnicodeGuardState {
         }));
     }
 
-    /// Takes what the reading found.
+    /// Takes what the reading found, and what the writing did.
     fn unicode_guard_poll(&mut self, host: &mut dyn Host) {
+        let t = host.strings();
+        let said = |chars, files| fill(t.ug_fixed, &[&chars, &files]);
+        let work = self.writing.as_mut();
+        if work.is_some_and(|work| work.is_over(host, t.ug_title, said)) {
+            self.writing = None;
+            self.read_unicode(host);
+        }
         if let Some(data) = task::take(&mut self.job, host, |t| t.ug_title) {
             self.data = Some(data);
         }
     }
 
     /// Puts findings right on disk, file by file, leaving alone the files
-    /// open with unsaved changes; then reads the project again.
+    /// open with unsaved changes; then the project is read again.
     fn fix_unicode(&mut self, host: &mut dyn Host, which: &[usize]) {
-        let (Some(root), Some(data)) = (&self.root, &self.data) else {
+        let (Some(root), Some(data), None) = (&self.root, &self.data, &self.writing) else {
             return;
         };
-        let root = root.clone();
         let mut by_file: BTreeMap<PathBuf, Vec<(usize, usize)>> = BTreeMap::new();
         for &i in which {
             if let Some(f) = data.findings.get(i) {
@@ -107,41 +115,16 @@ impl UnicodeGuardState {
                     .push((f.line, f.column));
             }
         }
-        let t = host.strings();
-        let (mut chars, mut files) = (0, 0);
-        let mut left = Vec::new();
-        let mut door = host.door(&root).in_batch();
-        for (rel, places) in by_file {
-            let path = root.join(&rel);
-            let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-            if host.is_unsaved(&real) {
-                left.push(fill(t.ug_unsaved, &[&rel.display()]));
-                continue;
-            }
-            let Ok(text) = std::fs::read_to_string(&path) else {
-                continue;
-            };
-            let new = vyron_security::unicode::fixed(&text, &places);
-            match door.write(&path, new.as_bytes(), None) {
-                Ok(()) => {
-                    chars += places.len();
-                    files += 1;
-                }
-                Err(e) => left.push(fill(
-                    t.save_error,
-                    &[&rel.display(), &t.plain(&e.to_string())],
-                )),
-            }
-        }
-        host.changed(door.close());
-        let written = (files > 0).then(|| fill(t.ug_fixed, &[&chars, &files]));
-        say_written(host, written, &left);
-        self.read_unicode(host);
+        let fixed = |text: &str, places: &[(usize, usize)]| {
+            (vyron_security::unicode::fixed(text, places), places.len())
+        };
+        self.writing = Some(Rewriting::start(host, root, by_file, fixed));
     }
 }
 
 impl UnicodeGuardState {
     /// Lets go of the project read: what is asked for it, what was found.
+    /// What is being written goes on.
     fn forget(&mut self) {
         self.job = None;
         self.root = None;
@@ -165,6 +148,13 @@ impl Tool for UnicodeGuardState {
 
     fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
         self.forget();
+    }
+
+    fn close(&mut self) {
+        *self = Self {
+            writing: self.writing.take(),
+            ..Self::default()
+        };
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -287,8 +277,9 @@ fn window(
                     vyron_panel::spinner::spinner(ui);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let some = !shown.is_empty() && !reading;
                     if ui
-                        .add_enabled(!shown.is_empty(), egui::Button::new(t.ug_fix_all))
+                        .add_enabled(some, egui::Button::new(t.ug_fix_all))
                         .clicked()
                     {
                         asked.fix = shown.clone();
@@ -299,7 +290,7 @@ fn window(
                 ui.label(RichText::new(t.ug_cut).size(11.5).color(colors.warning));
             }
             ui.add_space(4.0);
-            list(ui, data, &shown, t, colors, &mut asked);
+            list(ui, data, (&shown, !reading), t, colors, &mut asked);
         },
     );
     if header.refresh {
@@ -370,11 +361,12 @@ fn tiles(ui: &mut Ui, data: &Guard, t: &Strings, colors: &Palette) {
     });
 }
 
-/// The findings shown, file by file.
+/// The findings shown, file by file, and whether they can be put right: not
+/// while others are, nor before the project is read again.
 fn list(
     ui: &mut Ui,
     data: &Guard,
-    shown: &[usize],
+    (shown, free): (&[usize], bool),
     t: &Strings,
     colors: &Palette,
     asked: &mut Asked,
@@ -408,7 +400,8 @@ fn list(
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if ui.small_button(t.ug_fix_file).clicked() {
+                                    let fix = egui::Button::new(t.ug_fix_file).small();
+                                    if ui.add_enabled(free, fix).clicked() {
                                         asked.fix = items.clone();
                                     }
                                 },
@@ -417,7 +410,7 @@ fn list(
                         let mut last = None;
                         for &i in &items {
                             let f = &data.findings[i];
-                            row(ui, f, i, last != Some(f.line), t, colors, asked);
+                            row(ui, f, (i, free), last != Some(f.line), t, colors, asked);
                             last = Some(f.line);
                         }
                     });
@@ -431,7 +424,7 @@ fn list(
 fn row(
     ui: &mut Ui,
     f: &Finding,
-    i: usize,
+    (i, free): (usize, bool),
     with_line: bool,
     t: &Strings,
     colors: &Palette,
@@ -472,7 +465,7 @@ fn row(
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui
-                .small_button(t.ug_fix)
+                .add_enabled(free, egui::Button::new(t.ug_fix).small())
                 .on_hover_text(remedy(f.kind, t))
                 .clicked()
             {
@@ -576,6 +569,32 @@ mod tests {
             "{text}"
         );
         std::fs::set_permissions(&a, before).unwrap();
+    }
+
+    /// What another button asks while files are written would be dropped
+    /// without a word: it cannot be clicked before.
+    #[test]
+    fn nothing_else_is_asked_while_files_are_written() {
+        const BUTTONS: [&str; 3] = ["Fix all", "Fix this file", "Fix"];
+        let folder = Folder::with(&[("a.js", "let p\u{430}y = 1;\n")]);
+        let mut stage = Stage::<UnicodeGuardState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.data.is_some());
+        assert!(BUTTONS.iter().all(|button| stage.is_enabled(button)));
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let files = BTreeMap::from([(PathBuf::from("a.js"), vec![()])]);
+        let long = move |text: &str, _: &[()]| {
+            let _ = wait.recv();
+            (text.to_owned(), 0)
+        };
+        let work = Rewriting::start(stage.host(), &folder.0, files, long);
+        stage.view().writing = Some(work);
+        stage.draw();
+        for button in BUTTONS {
+            assert!(!stage.is_enabled(button), "{button}");
+        }
+        drop(go);
+        stage.wait(|p| !p.view.reading());
+        assert!(BUTTONS.iter().all(|button| stage.is_enabled(button)));
     }
 
     #[test]

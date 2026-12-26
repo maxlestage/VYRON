@@ -173,6 +173,7 @@ pub fn initialize(root: &Path, locale: &str) -> Value {
                 "configuration": true,
                 "workspaceFolders": true,
                 "workspaceEdit": { "documentChanges": true },
+                "didChangeWatchedFiles": { "dynamicRegistration": false },
                 "fileOperations": { "willRename": true, "didRename": true },
                 "semanticTokens": { "refreshSupport": true },
                 "inlayHint": { "refreshSupport": true },
@@ -368,6 +369,26 @@ pub fn did_open(path: &Path, language_id: &str, version: i64, text: String) -> V
             "text": text,
         }
     })
+}
+
+/// What happened to a file on the disk, as the protocol counts it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileChange {
+    /// It was not there.
+    Created = 1,
+    /// Its content is another one.
+    Changed = 2,
+    /// It is not there any more.
+    Deleted = 3,
+}
+
+/// Files that changed on the disk, open or not.
+pub fn did_change_watched_files(files: &[(PathBuf, FileChange)]) -> Value {
+    let changes: Vec<Value> = files
+        .iter()
+        .map(|(path, what)| json!({ "uri": uri(path), "type": *what as u8 }))
+        .collect();
+    json!({ "changes": changes })
 }
 
 /// A document changed: its whole text, taken, not copied.

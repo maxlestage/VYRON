@@ -127,7 +127,14 @@ fn diagnostic(uri: &Value) -> Value {
 ///   rustup does, until `fake-lsp-added.txt` is there;
 /// - `rename`: renames a name everywhere in the `.rs` files of the folder
 ///   it runs in, those open as the editor has them (whole texts), the
-///   others as they are on the disk.
+///   others as they are on the disk;
+/// - `apply`: once a file is open, asks for `// served` above the first line
+///   of each other file of its folder, and writes the answer to
+///   `fake-lsp-applied.txt`.
+///
+/// Whatever the scenario, the files said to have changed on the disk are
+/// added to `fake-lsp-watched.txt` (`type name`, a line for each notification
+/// before them: `told`).
 pub fn serve(scenario: &str) {
     let mut input = BufReader::new(std::io::stdin());
     let mut out = std::io::stdout();
@@ -188,6 +195,28 @@ pub fn serve(scenario: &str) {
         }
         if method == "textDocument/didOpen" {
             opened = message["params"]["textDocument"]["uri"].clone();
+        }
+        if method == "workspace/didChangeWatchedFiles" {
+            note_watched(&message["params"]);
+            continue;
+        }
+        if scenario == "apply" {
+            match method.as_str() {
+                "textDocument/didOpen" => {
+                    let edit = served_everywhere(opened.as_str().unwrap_or_default());
+                    let params = json!({ "edit": edit });
+                    let asks = json!({ "jsonrpc": "2.0", "id": "apply",
+                        "method": "workspace/applyEdit", "params": params });
+                    send(&mut out, &asks);
+                }
+                // The answer of the editor has no method.
+                "" => {
+                    let answer = message["result"].to_string();
+                    let _ = std::fs::write("fake-lsp-applied.txt", answer);
+                }
+                _ => answer(&mut out, Value::Null),
+            }
+            continue;
         }
         if scenario == "slow" {
             let start = json!({ "line": 0, "character": 0 });
@@ -466,6 +495,38 @@ fn rename_everywhere(
         }
     }
     json!({ "changes": changes })
+}
+
+/// The edits that add `// served` above each file that is beside `opened`,
+/// and is not it.
+fn served_everywhere(opened: &str) -> Value {
+    let mut changes = serde_json::Map::new();
+    let start = json!({ "line": 0, "character": 0 });
+    let edit = json!({ "range": { "start": start, "end": start }, "newText": "// served\n" });
+    for entry in std::fs::read_dir("src").into_iter().flatten().flatten() {
+        let path = std::env::current_dir().unwrap().join(entry.path());
+        let uri = vyron_lsp::proto::uri(&path);
+        let beside = uri.rsplit('/').next() != opened.rsplit('/').next();
+        if beside {
+            changes.insert(uri, json!([edit]));
+        }
+    }
+    json!({ "changes": changes })
+}
+
+/// Adds the files of a notification to `fake-lsp-watched.txt`.
+fn note_watched(params: &Value) {
+    let mut lines = "told\n".to_owned();
+    for change in params["changes"].as_array().into_iter().flatten() {
+        let uri = change["uri"].as_str().unwrap_or_default();
+        let name = uri.rsplit('/').next().unwrap_or_default();
+        lines += &format!("{} {name}\n", change["type"]);
+    }
+    let watched = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("fake-lsp-watched.txt");
+    let _ = watched.and_then(|mut file| file.write_all(lines.as_bytes()));
 }
 
 /// The byte of a line and a column of UTF-16 units in a text.

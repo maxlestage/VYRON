@@ -388,10 +388,6 @@ impl Workbench {
             let locked = path.is_some_and(|p| self.opens_read_only(&p));
             self.docs[i].buffer.set_read_only(locked);
         }
-        // Neovim has its own.
-        if let Some(view) = &mut self.app.nvim.view {
-            view.nvim.command("checktime");
-        }
         self.files_changed(Changes::anything_in(By::Git, real(&held.folder)));
     }
 

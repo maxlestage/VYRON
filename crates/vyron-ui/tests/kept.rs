@@ -29,6 +29,7 @@ use vyron_deps::{Advisory, Dependency, Ecosystem, Findings};
 use vyron_extensions::{Library, Manifest, Package};
 use vyron_filesystem::copies::{Copies, Did, Doing, Keeper};
 use vyron_filesystem::history::{Origin, record, record_at, versions};
+use vyron_filesystem::{By, Door};
 use vyron_git::online::{Access, Address, Copy, Look, Sides};
 use vyron_panels::debug_launch::{Launch, Launches};
 use vyron_settings::{
@@ -620,9 +621,11 @@ fn write_the_examples() {
         "extensions/state.toml",
     );
 
-    project_memory().save(&dir).unwrap();
+    let mut door = Door::of_project(&dir, By::Person, None);
+    project_memory().save(&mut door, &dir).unwrap();
     give(&memory::path(&dir), "memory.json");
-    tours::save(&dir, Path::new("welcome.tour"), &tour()).unwrap();
+    tours::save(&mut door, &dir, Path::new("welcome.tour"), &tour()).unwrap();
+    assert_eq!(door.close().files.len(), 2);
     give(&dir.join("welcome.tour"), "welcome.tour");
 
     let file = shop.join("src/café.rs");
@@ -1032,7 +1035,10 @@ fn the_memory_of_the_project() {
     put("memory.json", &memory::path(&dir));
     assert_eq!(Memory::load(&dir), Ok(project_memory()));
     // It is in the Git of the project: written again, not a byte changes.
-    Memory::load(&dir).unwrap().save(&dir).unwrap();
+    let mut door = Door::of_project(&dir, By::Person, None);
+    let memory = Memory::load(&dir).unwrap();
+    memory.save(&mut door, &dir).unwrap();
+    assert_eq!(door.close().files.len(), 1);
     let written = std::fs::read(memory::path(&dir)).unwrap();
     assert!(written == std::fs::read(kept("memory.json")).unwrap());
     let _ = std::fs::remove_dir_all(dir);

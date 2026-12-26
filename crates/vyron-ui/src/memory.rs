@@ -17,6 +17,7 @@ use std::time::{Duration, Instant, SystemTime};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_filesystem::{By, Changes, Door};
 use vyron_understand::memory::{self, Entry, FILE, Kind, Memory, Pin};
 
 fn kind_name(kind: Kind, t: &Strings) -> &'static str {
@@ -167,28 +168,34 @@ impl Workbench {
     /// Git brought a file that is not to be written over: what is in memory is
     /// gone then, and the window says why.
     fn memory_write(&mut self) -> bool {
-        self.memory_put().is_ok()
+        let written = self.memory_put();
+        written.map(|told| self.files_changed(told)).is_ok()
     }
 
-    /// The same: whether the file was written, or an error when it was
+    /// The same: what was written, to be told, or an error when it was
     /// changed elsewhere, and read again.
-    fn memory_put(&mut self) -> Result<bool, ()> {
+    fn memory_put(&mut self) -> Result<Changes, ()> {
+        let nothing = Changes::new(By::Person);
         let state = &mut self.understand.memory;
         state.generation += 1;
         let (Some(root), None) = (state.root.clone(), &state.error) else {
-            return Ok(false);
+            return Ok(nothing);
         };
         if self.online_keeps_from_writing(&memory::path(&root)) {
-            return Ok(false);
+            return Ok(nothing);
         }
+        let mut door = self.notes_door(&root);
         let state = &mut self.understand.memory;
-        let Err(e) = state.memory.save(&root) else {
+        let saved = state.memory.save(&mut door, &root);
+        let told = door.close();
+        let Err(e) = saved else {
             state.stamp = stamp(&root);
-            return Ok(true);
+            return Ok(told);
         };
         // The band says it for one of a newer VYRON.
         if e.kind() != ErrorKind::Unsupported {
-            let text = fill(self.strings().pm_saved_error, &[&e]);
+            let t = self.strings();
+            let text = fill(t.pm_saved_error, &[&t.plain(&e.to_string())]);
             self.say(Level::Error, text);
         }
         let changed = matches!(e.kind(), ErrorKind::Unsupported | ErrorKind::InvalidData);
@@ -196,7 +203,13 @@ impl Workbench {
             self.memory_load();
             return Err(());
         }
-        Ok(false)
+        Ok(told)
+    }
+
+    /// The door for what the person writes about a project, the memory and the
+    /// tours: it goes with the code in Git, and has no versions of its own.
+    pub(crate) fn notes_door(&self, root: &Path) -> Door {
+        Door::of_project(root, By::Person, None).with_away(self.away().cloned())
     }
 
     /// Each frame: the memory of the project open, read again when its file
@@ -244,11 +257,12 @@ impl Workbench {
     }
 
     /// A document was saved: its pins are written where their lines are now.
-    /// The file they are written in, if one of them moved.
-    pub(crate) fn memory_saved(&mut self, index: usize) -> Option<PathBuf> {
-        let doc = self.docs.get(index)?;
+    /// What was written, if one of them moved: it is told with the document.
+    pub(crate) fn memory_saved(&mut self, index: usize) -> Changes {
+        let nothing = Changes::new(By::Person);
+        let doc = &self.docs[index];
         if doc.pins.marks.is_empty() || self.understand.memory.error.is_some() {
-            return None;
+            return nothing;
         }
         let rope = doc.buffer.rope();
         let mut changed = false;
@@ -269,9 +283,8 @@ impl Workbench {
                 changed = true;
             }
         }
-        let written = changed && self.memory_put() == Ok(true);
-        let root = self.understand.memory.root.as_ref();
-        root.filter(|_| written).map(|root| memory::path(root))
+        let written = changed.then(|| self.memory_put());
+        written.and_then(Result::ok).unwrap_or(nothing)
     }
 
     /// Opens Project Memory, on an entry if one is given.

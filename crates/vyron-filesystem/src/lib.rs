@@ -42,7 +42,7 @@ pub use away::Away;
 pub use door::{Door, is_protected};
 pub use encoding_rs;
 pub use exclude::Exclude;
-pub use io::{ReadError, read_bytes, read_text, read_text_as, replace_atomic, write_atomic};
+pub use io::{ReadError, read_bytes, read_text, read_text_as, write_atomic};
 pub use nesting::Nesting;
 pub use path_filter::PathFilter;
 pub use private::is_private;

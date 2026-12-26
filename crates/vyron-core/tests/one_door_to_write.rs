@@ -57,17 +57,12 @@ const WRITES: &[&str] = &[
     "safe_file::lock",
     // What the door is made of.
     "write_atomic",
-    "write_atomic_as",
-    "replace_atomic",
-    "replace_atomic_as",
     "write_waiting",
     "replace_waiting",
-    "write_inside",
     "replace_link",
     "make_link",
     "inside::remove",
     "copy_all",
-    "copy_all_with",
     "ops::to_trash",
     "ops::create_file",
     "ops::create_folder",
@@ -121,6 +116,11 @@ const DOORS: &[&str] = &[
     "Door::of_project(",
     "Door::of_person(",
     ".door(",
+    // Those of the window, ready with what it knows of the project.
+    ".explorer_door(",
+    ".links_door(",
+    ".notes_door(",
+    ".tool_door(",
     // The window, as a tool names it and as a studio does.
     "host.write(",
     "host.changed(",
@@ -180,26 +180,13 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-filesystem/src/io.rs",
-        functions: &[
-            "write_atomic",
-            "write_atomic_as",
-            "write_waiting",
-            "replace_atomic",
-            "replace_atomic_as",
-            "replace_waiting",
-        ],
+        functions: &["write_atomic", "write_waiting", "replace_waiting"],
         settled: false,
         why: "how the door writes a file whole",
     },
     Known {
         file: "vyron-filesystem/src/inside.rs",
-        functions: &[
-            "write_inside",
-            "write_waiting",
-            "replace_link",
-            "remove",
-            "make_link",
-        ],
+        functions: &["write_waiting", "replace_link", "remove", "make_link"],
         settled: false,
         why: "how the door stays in the project",
     },
@@ -211,7 +198,6 @@ const KNOWN: &[Known] = &[
             "rename",
             "to_trash",
             "copy_all",
-            "copy_all_with",
             "copy_one",
         ],
         settled: false,
@@ -360,65 +346,6 @@ const KNOWN: &[Known] = &[
     },
 ];
 
-/// Those that still write around the door. Nobody enters this list: it only
-/// gets shorter, and goes once it is empty.
-const NOT_YET: &[Known] = &[
-    Known {
-        file: "vyron-editor-view/src/markdown_links.rs",
-        functions: &["follow_on_disk"],
-        settled: true,
-        why: "the links that follow a file renamed",
-    },
-    Known {
-        file: "vyron-filesystem/src/project.rs",
-        functions: &["replace"],
-        settled: true,
-        why: "Replace in the project",
-    },
-    Known {
-        file: "vyron-ui/src/files.rs",
-        functions: &["file_job", "finish_naming", "rename_path"],
-        settled: true,
-        why: "the explorer",
-    },
-    Known {
-        file: "vyron-ui/src/git.rs",
-        functions: &["git_discard"],
-        settled: true,
-        why: "a new file that is given up",
-    },
-    Known {
-        file: "vyron-ui/src/lsp/changes.rs",
-        functions: &["lsp_apply_workspace"],
-        settled: true,
-        why: "what a language server changes",
-    },
-    Known {
-        file: "vyron-ui/src/markdown_images.rs",
-        functions: &["save_png"],
-        settled: true,
-        why: "a picture pasted in a note",
-    },
-    Known {
-        file: "vyron-ui/src/markdown_links.rs",
-        functions: &["markdown_link_fix", "markdown_rename_title"],
-        settled: true,
-        why: "the titles of the notes, and the files their links lack",
-    },
-    Known {
-        file: "vyron-understand/src/memory.rs",
-        functions: &["save"],
-        settled: true,
-        why: "Project Memory",
-    },
-    Known {
-        file: "vyron-understand/src/tours.rs",
-        functions: &["save"],
-        settled: true,
-        why: "the code tours",
-    },
-];
-
 /// Who may write where the person chose, out of a project too. It is never
 /// for a text that comes from a model.
 const OF_PERSON: &[(&str, &str, &str)] = &[
@@ -442,6 +369,11 @@ const OF_PERSON: &[(&str, &str, &str)] = &[
         "save_as",
         "a copy found again, saved elsewhere",
     ),
+    (
+        "vyron-ui/src/files.rs",
+        "explorer_door",
+        "what the person does in the explorer, a file of another folder too",
+    ),
 ];
 
 /// A function that opens a door or tells what was written, and the test that
@@ -461,6 +393,14 @@ const WAYS: &[Way] = &[
         test: (
             "vyron-ui/tests/workbench/door.rs",
             "what_the_agent_does_is_told_and_kept",
+        ),
+    },
+    Way {
+        file: "vyron-database-studio/src/lib.rs",
+        function: "tell_file",
+        test: (
+            "vyron-database-studio/src/lib.rs",
+            "a_database_that_is_written_is_told",
         ),
     },
     Way {
@@ -560,14 +500,6 @@ const WAYS: &[Way] = &[
         ),
     },
     Way {
-        file: "vyron-tools/src/color_studio.rs",
-        function: "rewrite_colors",
-        test: (
-            "vyron-ui/tests/workbench/door.rs",
-            "what_unicode_guard_and_color_studio_write_is_told_and_kept",
-        ),
-    },
-    Way {
         file: "vyron-tools/src/env_inspector.rs",
         function: "write_env_file",
         test: (
@@ -585,10 +517,26 @@ const WAYS: &[Way] = &[
     },
     Way {
         file: "vyron-tools/src/rewrite.rs",
+        function: "is_over",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "what_unicode_guard_and_color_studio_write_is_told_and_kept",
+        ),
+    },
+    Way {
+        file: "vyron-tools/src/rewrite.rs",
         function: "rewrite_file",
         test: (
             "vyron-ui/tests/workbench/door.rs",
             "what_env_inspector_writes_is_told_and_its_secrets_not_kept",
+        ),
+    },
+    Way {
+        file: "vyron-tools/src/rewrite.rs",
+        function: "start",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "what_unicode_guard_and_color_studio_write_is_told_and_kept",
         ),
     },
     Way {
@@ -613,14 +561,6 @@ const WAYS: &[Way] = &[
         test: (
             "vyron-ui/tests/workbench/door.rs",
             "what_the_other_tools_write_is_told_and_shown",
-        ),
-    },
-    Way {
-        file: "vyron-tools/src/unicode_guard.rs",
-        function: "fix_unicode",
-        test: (
-            "vyron-ui/tests/workbench/door.rs",
-            "what_unicode_guard_and_color_studio_write_is_told_and_kept",
         ),
     },
     Way {
@@ -657,6 +597,35 @@ const WAYS: &[Way] = &[
     },
     Way {
         file: "vyron-ui/src/files.rs",
+        function: "explorer_door",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "what_is_done_in_the_explorer_is_told",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/files.rs",
+        function: "file_job",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "what_is_done_in_the_explorer_is_told",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/files.rs",
+        function: "file_job_lost",
+        test: ("vyron-ui/src/files.rs", "a_copy_that_is_lost_is_told"),
+    },
+    Way {
+        file: "vyron-ui/src/files.rs",
+        function: "file_job_over",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "what_is_done_in_the_explorer_is_told",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/files.rs",
         function: "finish_naming",
         test: (
             "vyron-ui/tests/workbench/door.rs",
@@ -665,10 +634,18 @@ const WAYS: &[Way] = &[
     },
     Way {
         file: "vyron-ui/src/files.rs",
-        function: "rename_path",
+        function: "rename_and_tell",
         test: (
             "vyron-ui/tests/workbench/door.rs",
             "what_is_done_in_the_explorer_is_told",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/files.rs",
+        function: "tool_door",
+        test: (
+            "vyron-ui/tests/fake_language_server.rs",
+            "a_name_changed_everywhere_is_told_with_what_was_left",
         ),
     },
     Way {
@@ -677,6 +654,14 @@ const WAYS: &[Way] = &[
         test: (
             "vyron-ui/tests/workbench/door.rs",
             "what_is_done_in_the_explorer_is_told",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/git.rs",
+        function: "git_discard",
+        test: (
+            "vyron-ui/src/told/tests.rs",
+            "what_git_does_is_told_when_it_changes_files",
         ),
     },
     Way {
@@ -693,6 +678,110 @@ const WAYS: &[Way] = &[
         test: (
             "vyron-ui/tests/workbench/door.rs",
             "what_a_pull_brings_is_there_at_once",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/lsp/writing.rs",
+        function: "lsp_change_file",
+        test: (
+            "vyron-ui/tests/fake_language_server.rs",
+            "a_name_changed_everywhere_is_told_with_what_was_left",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/lsp/writing.rs",
+        function: "lsp_finish_writing",
+        test: (
+            "vyron-ui/tests/fake_language_server.rs",
+            "a_name_changed_everywhere_is_told_with_what_was_left",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/markdown_images.rs",
+        function: "markdown_pasted_images",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "a_picture_pasted_is_told_and_shown",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/markdown_links.rs",
+        function: "links_door",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "what_the_links_of_the_notes_change_is_told_and_kept",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/markdown_links.rs",
+        function: "markdown_link_fix",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "what_the_links_of_the_notes_change_is_told_and_kept",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/markdown_links.rs",
+        function: "markdown_links_follow",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "what_the_links_of_the_notes_change_is_told_and_kept",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/markdown_links.rs",
+        function: "markdown_links_followed",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "what_the_links_of_the_notes_change_is_told_and_kept",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/markdown_links.rs",
+        function: "markdown_rename_title",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "what_the_links_of_the_notes_change_is_told_and_kept",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/memory.rs",
+        function: "memory_put",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "what_the_memory_and_the_tours_write_is_told",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/memory.rs",
+        function: "memory_write",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "what_the_memory_and_the_tours_write_is_told",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/memory.rs",
+        function: "notes_door",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "what_the_memory_and_the_tours_write_is_told",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/project.rs",
+        function: "replace_in_project",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "what_is_replaced_in_the_project_is_told_and_kept",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/project.rs",
+        function: "replaced_on_disk",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "what_is_replaced_in_the_project_is_told_and_kept",
         ),
     },
     Way {
@@ -719,6 +808,14 @@ const WAYS: &[Way] = &[
         test: (
             "vyron-ui/tests/workbench/door.rs",
             "what_the_other_tools_write_is_told_and_shown",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/tours.rs",
+        function: "tour_put",
+        test: (
+            "vyron-ui/tests/workbench/door.rs",
+            "what_the_memory_and_the_tours_write_is_told",
         ),
     },
     Way {
@@ -1045,14 +1142,13 @@ fn whatever_writes_goes_through_the_door() {
     let files = sources();
     assert!(files.len() > 300, "the sources are read: {}", files.len());
     let mut wrong = Vec::new();
-    let lists = || KNOWN.iter().chain(NOT_YET);
     for (file, source) in &files {
         if CRATES.iter().any(|(name, _)| *name == crate_of(file)) {
             continue;
         }
         let person = OF_PERSON.iter().filter(|(f, _, _)| f == file);
         let rules = Rules {
-            known: lists().filter(|k| k.file == file).collect(),
+            known: KNOWN.iter().filter(|k| k.file == file).collect(),
             of_person: person.map(|(_, function, _)| *function).collect(),
             ways: (WAYS.iter().filter(|w| w.file == file))
                 .map(|w| w.function)
@@ -1073,7 +1169,7 @@ fn whatever_writes_goes_through_the_door() {
             }
         }
     }
-    let listed = lists().map(|k| (k.file, k.why));
+    let listed = KNOWN.iter().map(|k| (k.file, k.why));
     let listed = listed.chain(OF_PERSON.iter().map(|(file, _, why)| (*file, *why)));
     for (file, why) in listed.chain(WAYS.iter().map(|w| (w.file, w.function))) {
         if !files.iter().any(|(known, _)| known == file) {
@@ -1087,6 +1183,26 @@ fn whatever_writes_goes_through_the_door() {
         }
     }
     assert!(wrong.is_empty(), "\n{}\n", wrong.join("\n"));
+}
+
+/// Who writes without waiting for the disk after each file: works on many
+/// files that the person does by a gesture in the code. After a power cut, a
+/// file of theirs can be cut short: what is not in this list waits.
+const IN_BATCH: &[&str] = &[
+    "vyron-tools/src/rewrite.rs",
+    "vyron-ui/src/lsp/writing.rs",
+    "vyron-ui/src/markdown_links.rs",
+];
+
+#[test]
+fn only_some_do_not_wait_for_the_disk() {
+    let files = sources();
+    let batches = files.iter().filter(|(_, source)| {
+        let text: Vec<char> = bare(source).chars().collect();
+        !places(&text, ".in_batch(").is_empty()
+    });
+    let names: Vec<&str> = batches.map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, IN_BATCH);
 }
 
 /// A crate that writes nothing any more has no exception to keep.

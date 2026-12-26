@@ -4,6 +4,7 @@
 
 pub use vyron_editor_view::files::Dragged;
 
+use crate::markdown_links::plain_path;
 use crate::workbench::Workbench;
 use egui::{Id, Key, RichText, TextEdit};
 use std::path::{Path, PathBuf};
@@ -12,11 +13,13 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_core::paths::{itself, shown};
+use vyron_core::paths::{real, shown};
 use vyron_core::process::plain;
+use vyron_filesystem::inside::{Outside, is_git_folder};
 use vyron_filesystem::ops::{self, NameProblem};
-use vyron_filesystem::project::Job;
-use vyron_filesystem::{By, Changes, What};
+use vyron_filesystem::{By, Changes, Door};
+use vyron_panel::host::Host;
+use vyron_panel::task::{self, Ended, Task};
 
 /// What the explorer does on a thread of its own, so that a big folder
 /// never makes the interface wait.
@@ -31,13 +34,16 @@ pub(crate) enum FileWork {
     Trash(PathBuf),
 }
 
+/// How a copy or a trashing went, and what it did, to be told.
+type FileDone = (Result<(), String>, Changes);
+
 /// The work of a copy or a trashing, as its thread runs it.
-type FileThread = Box<dyn FnOnce(&AtomicBool) -> Result<(), String> + Send>;
+type FileThread = Box<dyn FnOnce(&task::Worker<()>) -> FileDone + Send>;
 
 /// A copy or a trashing running.
 pub(crate) struct FileJob {
     pub(crate) work: FileWork,
-    thread: Job<Result<(), String>>,
+    thread: Task<FileDone>,
     /// The files copied so far.
     done: Arc<AtomicUsize>,
     /// Set to stop a copy.
@@ -366,26 +372,67 @@ impl Workbench {
         let done = Arc::new(AtomicUsize::new(0));
         let cancel = Arc::new(AtomicBool::new(false));
         let (count, stop) = (done.clone(), cancel.clone());
+        let mut door = self.explorer_door();
         let job: FileThread = match &work {
             FileWork::Copy { from, to, .. } => {
                 let (from, to) = (from.clone(), to.clone());
                 Box::new(move |_| {
-                    ops::copy_all_with(&from, &to, &count, &stop).map_err(|e| {
+                    let copied = door.copy(&from, &to, &count, &stop).map_err(|e| {
                         // Stopped: said apart, not as a failure.
                         if e.kind() == std::io::ErrorKind::Interrupted {
                             String::new()
                         } else {
                             e.to_string()
                         }
-                    })
+                    });
+                    (copied, door.close())
                 })
             }
             FileWork::Trash(path) => {
                 let path = path.clone();
-                Box::new(move |_| ops::to_trash(&path))
+                Box::new(move |_| (door.trash(&path), door.close()))
             }
         };
         self.start_file_job(work, job, done, cancel);
+    }
+
+    /// The door of the explorer: where the person chose, out of the project
+    /// too. It keeps no version: a file only moves, or goes to the trash.
+    fn explorer_door(&self) -> Door {
+        Door::of_person(None).with_away(self.away().cloned())
+    }
+
+    /// The door for a file that VYRON writes for the person.
+    pub(crate) fn tool_door(&self, path: &Path) -> Result<Door, String> {
+        Ok(self.door(&self.tool_root(path)?))
+    }
+
+    /// The folder that a file VYRON writes for the person is kept in: that of
+    /// the project open, or for a file out of it, the closest there is, where
+    /// it is kept from the same things.
+    pub(crate) fn tool_root(&self, path: &Path) -> Result<PathBuf, String> {
+        // A folder of `.git` is no project: from inside, it would not be seen.
+        let folders = path.parent().into_iter().flat_map(Path::components);
+        let mut names = folders.map(|folder| folder.as_os_str().to_string_lossy());
+        if names.any(|name| is_git_folder(&name)) {
+            return Err(Outside::Git.to_string());
+        }
+        // A link of a note can go up, and out of the project.
+        let path = &plain_path(path);
+        let open = self.open_root().filter(|root| {
+            // Both are to be real: Windows writes them with `\\?\` before.
+            path.starts_with(root) || path.starts_with(real(root))
+        });
+        let closest = || path.ancestors().skip(1).find(|folder| folder.is_dir());
+        let root = open.or_else(|| closest().map(Path::to_path_buf));
+        root.ok_or_else(|| "the path names no file".to_owned())
+    }
+
+    /// Why a file of a gesture that touches several was left as it was.
+    pub(crate) fn not_written(&self, path: &Path, why: &str) -> String {
+        let t = self.strings();
+        let name = shown(path, self.open_root().map(|root| real(&root)).as_deref());
+        fill(t.save_error, &[&name, &t.plain(why)])
     }
 
     fn start_file_job(
@@ -395,7 +442,7 @@ impl Workbench {
         done: Arc<AtomicUsize>,
         cancel: Arc<AtomicBool>,
     ) {
-        let thread = Job::start(job, self.waker());
+        let thread = Task::spawn("vyron-files", &self.repaint, job);
         self.explorer.file_jobs.push(FileJob {
             work,
             thread,
@@ -411,12 +458,15 @@ impl Workbench {
         }
         let mut i = 0;
         while i < self.explorer.file_jobs.len() {
-            let Some(result) = self.explorer.file_jobs[i].thread.answer() else {
+            let Some(ended) = self.explorer.file_jobs[i].thread.poll() else {
                 i += 1;
                 continue;
             };
             let job = self.explorer.file_jobs.remove(i);
-            self.file_job_over(job.work, result);
+            match ended {
+                Ended::Done((result, told)) => self.file_job_over(job.work, result, told),
+                Ended::Lost => self.file_job_lost(&job.work),
+            }
         }
         if !self.explorer.file_jobs.is_empty() {
             // The number of files copied moves.
@@ -424,30 +474,44 @@ impl Workbench {
         }
     }
 
-    fn file_job_over(&mut self, work: FileWork, result: Result<(), String>) {
+    /// The work stopped without a word: what is in the folder now, nobody
+    /// knows.
+    fn file_job_lost(&mut self, work: &FileWork) {
+        let (FileWork::Copy { to: path, .. } | FileWork::Trash(path)) = work;
+        let name = shown(path, self.root().as_deref());
+        if let Some(folder) = path.parent() {
+            self.files_changed(Changes::anything_in(By::Person, real(folder)));
+        }
+        let t = self.strings();
+        self.say(Level::Error, fill(t.task_lost, &[&name]));
+    }
+
+    fn file_job_over(&mut self, work: FileWork, result: Result<(), String>, told: Changes) {
         let t = self.strings();
         let root = self.root();
         match (work, result) {
             (FileWork::Copy { to, ask_name, .. }, Ok(())) => {
-                self.copied(&to);
+                self.copied(&to, told);
                 if ask_name {
                     self.ask_name(Naming::Rename(to));
                 }
             }
             (FileWork::Copy { to, .. }, Err(e)) if e.is_empty() => {
-                self.copied(&to);
+                self.copied(&to, told);
                 let name = shown(&to, root.as_deref());
                 self.say(Level::Info, fill(t.ex_copy_stopped, &[&name]));
             }
             (FileWork::Copy { to, .. }, Err(e)) => {
-                self.copied(&to);
-                let text = fill(t.ex_failed, &[&shown(&to, root.as_deref()), &e]);
-                self.say(Level::Error, text);
+                self.copied(&to, told);
+                let name = shown(&to, root.as_deref());
+                self.say(Level::Error, fill(t.ex_failed, &[&name, &t.plain(&e)]));
             }
-            (FileWork::Trash(path), Ok(())) => self.trashed(&path),
+            (FileWork::Trash(path), Ok(())) => self.trashed(&path, told),
             (FileWork::Trash(path), Err(e)) => {
+                // Some of it may be gone all the same.
+                self.files_changed(told);
                 let name = shown(&path, root.as_deref());
-                self.say(Level::Error, fill(t.ex_failed, &[&name, &e]));
+                self.say(Level::Error, fill(t.ex_failed, &[&name, &t.plain(&e)]));
             }
         }
     }
@@ -512,9 +576,10 @@ impl Workbench {
         if self.online_says_no(why) {
             return;
         }
+        let mut door = self.explorer_door();
         let result = match &b.what {
-            Naming::File(_) => ops::create_file(&to),
-            Naming::Folder(_) => ops::create_folder(&to),
+            Naming::File(_) => door.create(&to, b""),
+            Naming::Folder(_) => door.folder(&to),
             Naming::Rename(from) => {
                 // The servers first change what refers to it, then it moves.
                 if !self.lsp_will_rename(from, &to) {
@@ -523,19 +588,19 @@ impl Workbench {
                 return;
             }
         };
+        self.files_changed(door.close());
         if let Err(e) = result {
-            let text = fill(t.ex_failed, &[&shown(&to, root.as_deref()), &e]);
+            let why = t.plain(&e.to_string());
+            let text = fill(t.ex_failed, &[&shown(&to, root.as_deref()), &why]);
             self.say(Level::Error, text);
             return;
         }
         match &b.what {
             Naming::File(_) => {
-                self.files_changed(Changes::one(By::Person, itself(&to), What::Created));
                 self.explorer_show(&to);
                 self.open_path(to);
             }
             Naming::Folder(_) => {
-                self.files_changed(Changes::one(By::Person, itself(&to), What::Created));
                 self.explorer_show(&to);
                 if let Some(tree) = &mut self.explorer.tree
                     && !tree.is_open(&to)
@@ -552,16 +617,28 @@ impl Workbench {
     /// could not.
     pub(crate) fn rename_path(&mut self, from: &Path, to: &Path) -> bool {
         let why = self.online_not_renamed(from, to);
-        if self.online_says_no(why) {
-            return false;
-        }
-        // Before: where the case of a name does not count, the old one leads
-        // to the new one afterwards.
-        let left = itself(from);
-        if let Err(e) = ops::rename(from, to) {
+        !self.online_says_no(why) && self.rename_and_tell(from, to, self.root(), Vec::new())
+    }
+
+    /// As [`Self::rename_path`], once it is known that it may: `before` was
+    /// done for it (what names the file, in the others), and is told with it.
+    /// The project is the one of the file: it may not be open any more.
+    pub(crate) fn rename_and_tell(
+        &mut self,
+        from: &Path,
+        to: &Path,
+        project: Option<PathBuf>,
+        before: Vec<Changes>,
+    ) -> bool {
+        let mut door = self.explorer_door();
+        let done = door.rename(from, to);
+        let told = before.into_iter().chain([door.close()]);
+        if let Err(e) = done {
+            self.all_changed(told);
             let t = self.strings();
             let root = self.root();
-            let text = fill(t.ex_failed, &[&shown(to, root.as_deref()), &e]);
+            let why = t.plain(&e.to_string());
+            let text = fill(t.ex_failed, &[&shown(to, root.as_deref()), &why]);
             self.say(Level::Error, text);
             return false;
         }
@@ -573,19 +650,18 @@ impl Workbench {
             }
         }
         self.online_pages_follow(from, to);
-        let moved = What::Moved { from: left };
-        self.files_changed(Changes::one(By::Person, itself(to), moved));
+        self.all_changed(told);
         self.explorer_show(to);
         self.lsp_did_rename(from, to);
-        self.markdown_links_follow(from, to);
+        self.markdown_links_follow(from, to, project);
         true
     }
 
     /// A copy is over; stopped or failed, what is already there is told too.
-    fn copied(&mut self, to: &Path) {
-        // A link that leads to nothing is one too.
-        if to.symlink_metadata().is_ok() {
-            self.files_changed(Changes::one(By::Person, itself(to), What::Created));
+    fn copied(&mut self, to: &Path, told: Changes) {
+        let there = !told.is_empty();
+        self.files_changed(told);
+        if there {
             self.explorer_show(to);
         }
     }
@@ -609,7 +685,7 @@ impl Workbench {
     }
 
     /// What follows once a file or a folder is in the trash.
-    fn trashed(&mut self, path: &Path) {
+    fn trashed(&mut self, path: &Path, told: Changes) {
         let t = self.strings();
         let name = shown(path, self.root().as_deref());
         let mut i = 0;
@@ -623,7 +699,7 @@ impl Workbench {
             }
         }
         self.online_pages_trashed(path);
-        self.files_changed(Changes::one(By::Person, itself(path), What::Deleted));
+        self.files_changed(told);
         self.say(Level::Info, fill(t.ex_trashed, &[&name]));
     }
 }
@@ -845,6 +921,31 @@ mod tests {
         assert!(wb.explorer.file_jobs.is_empty(), "the work is over");
     }
 
+    /// Nobody knows what a copy that was lost left: its folder is read again.
+    #[test]
+    fn a_copy_that_is_lost_is_told() {
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.change_settings(|s| s.appearance.locale = Some(vyron_core::Locale::En));
+        let folder = std::env::temp_dir();
+        let work = FileWork::Copy {
+            from: folder.join("vyron-lost"),
+            to: folder.join("vyron-lost copy"),
+            ask_name: true,
+        };
+        let job: FileThread = Box::new(|_| panic!("a bug in the work"));
+        wb.start_file_job(work, job, Arc::default(), Arc::default());
+        wait_over(&mut wb, &egui::Context::default());
+        let told = wb.files_told();
+        let whole = Changes::anything_in(By::Person, real(&folder));
+        assert_eq!(told.iter().map(|c| &**c).collect::<Vec<_>>(), [&whole]);
+        let said = wb.message().map(|m| m.text.clone()).unwrap_or_default();
+        assert!(
+            said.contains("vyron-lost copy” stopped unexpectedly"),
+            "{said}"
+        );
+        assert!(wb.explorer.naming.is_none());
+    }
+
     #[test]
     fn a_copy_runs_beside_the_interface_and_can_be_stopped() {
         let mut wb = Workbench::new(crate::Options::default());
@@ -868,7 +969,7 @@ mod tests {
             while !stop.load(Ordering::Relaxed) {
                 std::thread::sleep(std::time::Duration::from_millis(2));
             }
-            Err(String::new())
+            (Err(String::new()), Changes::new(By::Person))
         });
         wb.start_file_job(work, job, done, cancel);
         // Its thread may take a while to start on a busy computer.

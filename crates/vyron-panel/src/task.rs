@@ -4,12 +4,15 @@
 //! of seeming to run for ever with the window waiting on it.
 
 use crate::host::Host;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::paths::real;
 
 /// What wakes the window: its context, once it is known.
 pub type Repaint = Arc<OnceLock<egui::Context>>;
@@ -156,6 +159,60 @@ impl<T, P> Drop for Task<T, P> {
     /// A task the window forgets is told to stop.
     fn drop(&mut self) {
         self.stop();
+    }
+}
+
+/// The works that write files under way, in all the windows of the program,
+/// each with its folder when it says it: one goes on when what asked for it is
+/// closed.
+static WRITES: Mutex<Vec<Option<PathBuf>>> = Mutex::new(Vec::new());
+
+fn writes<T>(does: impl FnOnce(&mut Vec<Option<PathBuf>>) -> T) -> T {
+    does(&mut WRITES.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
+/// A work that writes files of the person, counted from before its thread
+/// until it ends, however it ends: the program waits for it before it closes.
+pub struct Writes(Option<PathBuf>);
+
+impl Writes {
+    /// One more.
+    pub fn begin() -> Writes {
+        Writes::add(None)
+    }
+
+    /// One more, in the files of this folder: it is not to be taken away
+    /// before the end.
+    pub fn begin_in(folder: &Path) -> Writes {
+        Writes::add(Some(real(folder)))
+    }
+
+    fn add(folder: Option<PathBuf>) -> Writes {
+        writes(|all| all.push(folder.clone()));
+        Writes(folder)
+    }
+}
+
+impl Drop for Writes {
+    fn drop(&mut self) {
+        writes(|all| {
+            if let Some(i) = all.iter().position(|folder| *folder == self.0) {
+                all.swap_remove(i);
+            }
+        });
+    }
+}
+
+/// The folders where files are being written, as the disk names them.
+pub fn folders_written() -> Vec<PathBuf> {
+    writes(|all| all.iter().flatten().cloned().collect())
+}
+
+/// Waits for the files being written: before the program closes.
+pub fn wait_for_writes(within: Duration) {
+    let start = Instant::now();
+    while writes(|all| !all.is_empty()) && start.elapsed() < within {
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
