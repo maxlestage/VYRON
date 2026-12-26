@@ -168,6 +168,7 @@ impl Workbench {
         let kept = copies.clone();
         let history = self.history_place();
         let versions = history.clone();
+        let runs = self.runs.clone();
         let updates = Work::spawn("vyron-agent", &self.repaint, move |w| {
             let send = |u: Update| w.send(u);
             if !vyron_ai::choose_model(&mut provider) {
@@ -191,6 +192,7 @@ impl Workbench {
                 memory,
                 copies: kept,
                 history: versions,
+                runs,
             };
             vyron_agent::run(task, w.stop_flag(), &answers, send);
         });
@@ -215,6 +217,7 @@ impl Workbench {
             waits: false,
             copies,
             history,
+            turn_after: None,
             writing: None,
         }));
         self.add_turn(turn);
@@ -366,8 +369,10 @@ impl Workbench {
                     read_private(&mut turn.private, run.root.join(path));
                 }
                 Update::Result(ok, text) => {
+                    run.turn_after = None;
                     Step::result(&mut run.steps, ok, text);
                 }
+                Update::Waits(who) => run.turn_after = who,
                 Update::Held(why) => run.steps.push(Step::Held(why)),
                 Update::Approve { command, copies } if run.permit.may_run() => {
                     run.pending = Some(Ask::Command(command, copies));
@@ -466,6 +471,7 @@ mod tests {
             waits: false,
             copies: Keeper::nowhere(),
             history: None,
+            turn_after: None,
             writing: None,
         }));
         wb.ai.assistant.turns.push(turn);

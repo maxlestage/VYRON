@@ -236,6 +236,8 @@ pub struct Workbench {
     pub app: crate::domains::app::App,
     pub(crate) worker: Worker,
     pub(crate) repaint: Arc<OnceLock<egui::Context>>,
+    /// What it runs at this moment, for the person and for the agent.
+    pub(crate) runs: vyron_core::process::Runs,
     /// The explorer: the tree of the folder, what it hides and nests, the
     /// files being named, copied or trashed, the keyboard in it.
     pub(crate) explorer: crate::domains::explorer::Explorer,
@@ -351,6 +353,7 @@ impl Workbench {
             state,
             worker,
             repaint,
+            runs: Default::default(),
             explorer: Default::default(),
             docs: Vec::new(),
             active: None,

@@ -3,6 +3,7 @@
 
 use std::path::Path;
 use std::time::{Duration, Instant};
+use vyron_core::process::{Place, Who};
 use vyron_panel::task::{Repaint, Task};
 use vyron_understand::observatory::{self, Event, Summary};
 
@@ -10,13 +11,14 @@ use vyron_understand::observatory::{self, Event, Summary};
 /// line would be measured with it.
 const EVERY: Duration = Duration::from_millis(100);
 
-/// A command going on: what it says, by handfuls, then how it went or why it
-/// did not run. Let go of, it is stopped.
-pub(crate) type Measured = Task<Result<Summary, String>, Vec<Event>>;
+/// A command going on: what it says, by handfuls, then how it went and who
+/// ran something meanwhile, or why it did not run. Let go of, it is stopped.
+pub(crate) type Measured = Task<Result<(Summary, Vec<Who>), String>, Vec<Event>>;
 
 /// Runs a command under watch. Those that call it have asked the person just
-/// before, and let go of it when the folder is left.
-pub(crate) fn measure(command: &str, root: &Path, repaint: &Repaint) -> Measured {
+/// before, and let go of it when the folder is left. `place` is its own among
+/// what runs.
+pub(crate) fn measure(command: &str, root: &Path, repaint: &Repaint, place: Place) -> Measured {
     let (command, root) = (command.to_owned(), root.to_path_buf());
     Task::spawn("vyron-observe", repaint, move |w| {
         let mut events = Vec::new();
@@ -30,6 +32,6 @@ pub(crate) fn measure(command: &str, root: &Path, repaint: &Repaint) -> Measured
         };
         let done = observatory::observe(&command, &root, &|| true, w.stop_flag(), &mut say);
         w.send(events);
-        done
+        done.map(|summary| (summary, place.beside()))
     })
 }

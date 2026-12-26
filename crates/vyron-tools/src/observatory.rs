@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::process::Who;
 use vyron_filesystem::tasks::{self, Task};
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
@@ -39,6 +40,8 @@ pub struct Record {
     pub output: VecDeque<String>,
     /// How it went.
     pub summary: Summary,
+    /// Who ran something else meanwhile: its figures are then not compared.
+    pub beside: Vec<Who>,
 }
 
 /// The run going on.
@@ -89,14 +92,17 @@ impl ObservatoryState {
         self.live.is_some()
     }
 
-    /// The run shown, and the run of the same command before it.
+    /// The run shown, and the run of the same command before it, when the two
+    /// can be compared.
     fn shown(&self) -> Option<(usize, Option<&Record>)> {
         let i = self
             .shown
             .filter(|i| *i < self.runs.len())
             .or_else(|| self.runs.len().checked_sub(1))?;
-        let command = &self.runs[i].command;
-        let before = self.runs[..i].iter().rev().find(|r| &r.command == command);
+        let run = &self.runs[i];
+        let alone = |r: &&Record| r.command == run.command && r.beside.is_empty();
+        let before = self.runs[..i].iter().rev().find(alone);
+        let before = before.filter(|_| run.beside.is_empty());
         Some((i, before))
     }
 }
@@ -154,8 +160,9 @@ impl ObservatoryState {
             return;
         }
         state.error = None;
+        let place = host.runs().enter(Who::Observatory, &root);
         state.live = Some(Live {
-            run: measured::measure(&command, &root, &host.repaint()),
+            run: measured::measure(&command, &root, &host.repaint(), place),
             command,
             samples: Vec::new(),
             output: VecDeque::new(),
@@ -189,7 +196,7 @@ impl ObservatoryState {
             return;
         };
         match ended {
-            Ended::Done(Ok(summary)) => {
+            Ended::Done(Ok((summary, beside))) => {
                 if state.runs.len() == RUNS {
                     state.runs.remove(0);
                 }
@@ -198,6 +205,7 @@ impl ObservatoryState {
                     samples: live.samples,
                     output: live.output,
                     summary,
+                    beside,
                 });
                 state.shown = None;
             }
@@ -448,6 +456,12 @@ fn contents(
             return action;
         }
     };
+    let beside = shown.filter(|_| state.live.is_none());
+    let beside = beside.map_or(&[][..], |(i, _)| &state.runs[i].beside);
+    if let Some(said) = t.ran_beside(beside) {
+        ui.label(RichText::new(said).size(12.0).color(colors.warning));
+        ui.add_space(4.0);
+    }
     tiles(ui, samples, summary, before, live_wall, t, colors);
     ui.add_space(8.0);
     let end = live_wall
@@ -1043,6 +1057,24 @@ mod tests {
     }
 
     #[test]
+    fn a_measure_knows_what_ran_beside_it() {
+        let folder = Folder::with(&[]);
+        let mut stage = Stage::<ObservatoryState>::open(Fake::on(&folder.0));
+        let observe = |stage: &mut Stage<ObservatoryState>, runs: usize| {
+            stage.view().command = "echo welcome".to_owned();
+            stage.draw();
+            stage.click("Observe");
+            stage.wait(|p| p.view.runs.len() == runs);
+            stage.view().runs[runs - 1].beside.clone()
+        };
+        let other = stage.host().runs.enter(Who::TestRadar, &folder.0);
+        assert_eq!(observe(&mut stage, 1), [Who::TestRadar]);
+        assert_eq!(other.beside(), [Who::Observatory]);
+        drop(other);
+        assert_eq!(observe(&mut stage, 2), []);
+    }
+
+    #[test]
     fn a_run_belongs_to_the_project_where_it_started() {
         let (first, second) = (Folder::with(&[]), Folder::with(&[]));
         let mut stage = Stage::<ObservatoryState>::open(Fake::on(&first.0));
@@ -1099,6 +1131,7 @@ mod tests {
                 samples,
                 output: VecDeque::new(),
                 summary,
+                beside: Vec::new(),
             }
         };
         let measured = Sample {
@@ -1157,6 +1190,7 @@ mod tests {
                 samples,
                 output: VecDeque::from(["Finished".to_owned()]),
                 summary,
+                beside: Vec::new(),
             }
         };
         let view = ObservatoryState {
@@ -1190,6 +1224,20 @@ mod tests {
             ["shop", "3.0 s"]
         );
 
+        // Measured beside something else, it is compared with nothing.
+        stage.assert_hides(&["at the same time"]);
+        stage.view().runs[1].beside = vec![Who::TestRadar, Who::Agent];
+        stage.draw();
+        let said = "Something else ran at the same time (Test Radar, Agent)";
+        stage.assert_shows(&[said, "5.0 s"]);
+        stage.assert_hides(&["+25 %", "−50 %"]);
+        stage.view().runs.swap(0, 1);
+        stage.draw();
+        stage.assert_hides(&[said]);
+        assert!(!stage.texts().iter().any(|t| t.starts_with(['+', '−'])));
+        stage.view().runs.swap(0, 1);
+        stage.view().runs[1].beside.clear();
+
         // The first run has none before it to compare with.
         stage.click("#1 cargo build");
         stage.assert_shows(&["100 MB", "8.0 s", "200 %"]);
@@ -1209,6 +1257,7 @@ mod tests {
         let run = |samples: Vec<Sample>| Record {
             command: "echo hi".into(),
             summary: observatory::summarize(&samples, Vec::new(), Duration::from_millis(5)),
+            beside: Vec::new(),
             samples,
             output: VecDeque::new(),
         };

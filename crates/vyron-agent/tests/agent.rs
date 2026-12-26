@@ -8,6 +8,8 @@ mod folder;
 mod kept;
 #[path = "agent/keys.rs"]
 mod keys;
+#[path = "agent/turns.rs"]
+mod turns;
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -139,6 +141,7 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         memory: None,
         copies: Keeper::new(store(root), root, request),
         history: None,
+        runs: Default::default(),
     }
 }
 

@@ -777,6 +777,45 @@ fn the_agent_changes_the_project_runs_what_is_allowed_and_undoes_it() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The agent and the tools of the window share the same list of what runs.
+#[test]
+fn the_agent_waits_for_what_the_person_runs_in_the_project() {
+    use vyron_core::process::Who;
+    use vyron_panel::host::Host;
+    let dir = temp("agent-turn");
+    let endpoint = script_server(vec![
+        "I check.\n```json\n{\"tool\":\"run\",\"command\":\"echo checked> ran.txt\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Checked **all**.\"}\n```",
+    ]);
+    let mut h = harness(with_a_place(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    let tests = h.state().runs().enter(Who::TestRadar, &dir);
+    h.state_mut().run(CommandId::AskAgent);
+    h.run();
+    h.run();
+    h.event(Event::Text("Check".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    wait_for(&mut h, "The agent wants to run this command");
+    let allow = || egui_kittest::kittest::by().label_contains("Allow");
+    h.get(allow()).scroll_to_me();
+    h.run();
+    h.get(allow()).click();
+    wait_for(&mut h, "Waits for Test Radar");
+    assert!(!dir.join("ran.txt").exists());
+    drop(tests);
+    wait_for(&mut h, "Checked");
+    assert!(dir.join("ran.txt").exists());
+    let waits = egui_kittest::kittest::by().label_contains("Waits for");
+    assert!(h.query(waits).is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[cfg(unix)]
 #[test]
 fn the_agent_shows_the_proof_of_its_fix_before_and_after() {

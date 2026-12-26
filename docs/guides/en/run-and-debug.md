@@ -76,4 +76,4 @@ Shell scripts are tested with bats, when the project has `.bats` files. To check
 - *Tools › Code Playground* (`Ctrl+Alt+X`) runs a piece of code in some fifteen languages, without a project.
 - *View › Live Preview* serves an HTML page that follows what you type. Hidden files (`.env`, `.git`) are never served.
 - A notebook (`.ipynb`) runs its cells with the Python of the project: `Shift+Enter`.
-- *Tools › Performance Observatory* (`Ctrl+Alt+E`) measures a command; *Tools › Build Flow* (`Ctrl+Alt+U`) draws a Rust build.
+- *Tools › Performance Observatory* (`Ctrl+Alt+E`) measures a command; *Tools › Build Flow* (`Ctrl+Alt+U`) draws a Rust build. If something else ran in the project meanwhile, they say so: those figures do not compare with others.

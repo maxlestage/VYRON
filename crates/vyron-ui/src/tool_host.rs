@@ -6,6 +6,7 @@ use crate::workbench::Workbench;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use vyron_core::log::Level;
+use vyron_core::process::Runs;
 use vyron_core::{CommandId, Language, Strings};
 use vyron_editor::TextVersion;
 use vyron_filesystem::{By, Changes, DocumentId, Door, Exclude};
@@ -42,6 +43,10 @@ impl Host for Workbench {
 
     fn repaint(&self) -> Arc<OnceLock<egui::Context>> {
         self.repaint.clone()
+    }
+
+    fn runs(&self) -> Runs {
+        self.runs.clone()
     }
 
     fn answer_view(&self) -> AnswerView {

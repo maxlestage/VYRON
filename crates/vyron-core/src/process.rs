@@ -1,6 +1,6 @@
 //! The programs of the computer: where one is, how to start one without a
 //! window, how to give a command to the shell, how to run one to its end and
-//! know how it ended, and how to stop a program with all it started, at the
+//! know how it ended, what runs at this moment, and how to stop a program with all it started, at the
 //! latest when VYRON closes.
 
 mod closing;
@@ -8,12 +8,14 @@ mod folder;
 mod go;
 mod output;
 mod run;
+mod runs;
 mod shell;
 
 pub use closing::{Tie, descendants, finish, let_go, let_go_then, start};
 pub use folder::{is_reserved, plain, unmarked, unmarked_text};
 pub use output::Output;
 pub use run::{Done, Ended, Order, Outputs, Step, run};
+pub use runs::{Place, Runs, Turn, Who};
 pub use shell::{shell, shell_starts_in};
 
 use std::path::{Path, PathBuf};

@@ -438,6 +438,7 @@ fn an_agent_keeps_it() {
         tests: Vec::new(),
         waits: false,
         history: None,
+        turn_after: None,
         writing: None,
     };
     let mut turn = Turn::new(Role::Assistant, String::new(), None);

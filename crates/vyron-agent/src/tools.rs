@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use vyron_core::process::{self, Ended, Order, Outputs, Step};
+use vyron_core::process::{self, Ended, Order, Outputs, Runs, Step};
 use vyron_core::search::Query;
 use vyron_filesystem::copies::{self, Keeper};
 use vyron_filesystem::inside::{self, Outside};
@@ -192,6 +192,8 @@ pub struct Workspace {
     copies: Keeper,
     /// The local history, when it is on: what is written goes there too.
     history: Option<PathBuf>,
+    /// What VYRON runs: a command waits there for its turn.
+    runs: Runs,
     /// What was written and not told yet.
     written: Changes,
     /// The definitions of the project, read at the first question about
@@ -237,6 +239,7 @@ impl Workspace {
             // file is lost.
             copies: Keeper::nowhere(),
             history: None,
+            runs: Runs::default(),
             written: Changes::new(By::Agent),
             symbols: None,
             lookup: None,
@@ -257,6 +260,16 @@ impl Workspace {
     /// Where the files are copied before they are changed or deleted.
     pub fn set_copies(&mut self, copies: Keeper) {
         self.copies = copies;
+    }
+
+    /// What the window runs, for a command to wait for its turn.
+    pub fn set_runs(&mut self, runs: Runs) {
+        self.runs = runs;
+    }
+
+    /// What the window runs.
+    pub(crate) fn runs(&self) -> &Runs {
+        &self.runs
     }
 
     /// Where the versions of the files are kept, when the person wants it.

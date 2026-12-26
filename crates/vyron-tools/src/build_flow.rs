@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::process::Who;
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
@@ -78,6 +79,8 @@ pub struct BuildFlowState {
     pub filter: String,
     /// Why there is no report.
     pub error: Option<String>,
+    /// Who ran something else during the build shown, if VYRON did it.
+    beside: Vec<Who>,
     root: Option<PathBuf>,
     live: Option<Live>,
     critical: HashSet<usize>,
@@ -95,6 +98,7 @@ impl BuildFlowState {
             self.selected = None;
         }
         self.report = Some(report);
+        self.beside.clear();
         self.error = None;
     }
 }
@@ -159,8 +163,9 @@ impl BuildFlowState {
             return;
         }
         state.error = None;
+        let place = host.runs().enter(Who::BuildFlow, &root);
         state.live = Some(Live {
-            run: measured::measure(state.profile.command(), &root, &host.repaint()),
+            run: measured::measure(state.profile.command(), &root, &host.repaint(), place),
             output: VecDeque::new(),
             started: Instant::now(),
             saved: None,
@@ -200,8 +205,8 @@ impl BuildFlowState {
         let Some(live) = state.live.take() else {
             return;
         };
-        let summary = match ended {
-            Ended::Done(Ok(summary)) => summary,
+        let (summary, beside) = match ended {
+            Ended::Done(Ok(done)) => done,
             Ended::Done(Err(e)) => {
                 state.error = Some(fill(t.bf_failed_start, &[&t.plain(&e)]));
                 return;
@@ -227,6 +232,7 @@ impl BuildFlowState {
         match path.map(|p| build_flow::load(&p)) {
             Some(Ok(report)) => {
                 state.show(report);
+                state.beside = beside;
                 if !summary.ok() {
                     state.error = Some(t.bf_build_failed.to_owned());
                 }
@@ -257,6 +263,7 @@ impl BuildFlowState {
         self.live = None;
         self.root = None;
         self.report = None;
+        self.beside.clear();
         self.critical.clear();
         self.selected = None;
         self.filter.clear();
@@ -447,6 +454,10 @@ fn contents(
         intro(ui, t, colors);
         return action;
     };
+    if let Some(said) = t.ran_beside(&state.beside) {
+        ui.label(RichText::new(said).size(12.0).color(colors.warning));
+        ui.add_space(4.0);
+    }
     tiles(ui, &report, &state.critical, t, colors);
     ui.add_space(8.0);
     let height = ui.available_height();
@@ -1076,6 +1087,7 @@ fn legend(ui: &mut Ui, t: &Strings, colors: &Palette) {
 mod tests {
     use super::*;
     use crate::stage::{self, Folder, Stage};
+    use vyron_core::process::Runs;
     use vyron_panel::fake::Fake;
 
     #[test]
@@ -1176,11 +1188,7 @@ const CONCURRENCY_DATA = [
             });
         };
         // Its end is not taken yet when the project changes.
-        stage.view().live = Some(live(measured::measure(
-            &command,
-            &first.0,
-            &Default::default(),
-        )));
+        stage.view().live = Some(live(measure(&command, &first)));
         go_to(&mut stage, &second);
         stage.wait(|p| !p.view.building());
         assert!(stage.view().report.is_none());
@@ -1191,13 +1199,15 @@ const CONCURRENCY_DATA = [
         } else {
             "sleep 30"
         };
-        stage.view().live = Some(live(measured::measure(
-            long,
-            &second.0,
-            &Default::default(),
-        )));
+        stage.view().live = Some(live(measure(long, &second)));
         go_to(&mut stage, &first);
         assert!(!stage.view().building());
+    }
+
+    /// Any command, measured alone as Build Flow does.
+    fn measure(command: &str, folder: &Folder) -> Measured {
+        let place = Runs::default().enter(Who::BuildFlow, &folder.0);
+        measured::measure(command, &folder.0, &Default::default(), place)
     }
 
     /// A build going on, from any command.
@@ -1227,7 +1237,7 @@ const CONCURRENCY_DATA = [
         stage.wait(|_| true);
         stage.assert_shows(&["dev · rustc 1.97.0"]);
         let command = "echo error: invalid table header&& exit 101";
-        let run = measured::measure(command, &folder.0, &Default::default());
+        let run = measure(command, &folder);
         stage.view().live = building(run);
         stage.wait(|p| !p.view.building());
         let said = "error: invalid table header";
@@ -1237,12 +1247,38 @@ const CONCURRENCY_DATA = [
         stage.assert_hides(&["dev · rustc 1.97.0", "geometry"]);
         // The one a failed build wrote itself is shown, with its failure.
         let command = format!("echo Timing report saved to {}&& exit 101", kept.display());
-        let run = measured::measure(&command, &folder.0, &Default::default());
+        let run = measure(&command, &folder);
         stage.view().live = building(run);
         stage.wait(|p| !p.view.building());
         let t = stage.host().strings();
         assert!(stage.view().report.is_some());
         assert_eq!(stage.view().error.as_deref(), Some(t.bf_build_failed));
+    }
+
+    #[test]
+    fn a_build_measured_beside_something_else_says_so() {
+        let folder = Folder::with(&[("Cargo.toml", ""), ("cargo-timing.html", REPORT)]);
+        let mut stage = Stage::<BuildFlowState>::open(Fake::on(&folder.0));
+        let other = stage.host().runs.enter(Who::Agent, &folder.0);
+        stage.click("Build and measure");
+        stage.wait(|p| !p.view.building());
+        assert_eq!(other.beside(), [Who::BuildFlow]);
+
+        let report = folder.0.join("cargo-timing.html");
+        let command = format!("echo Timing report saved to {}", report.display());
+        let measured = |stage: &mut Stage<BuildFlowState>, runs: &Runs| {
+            let place = runs.enter(Who::BuildFlow, &folder.0);
+            let run = measured::measure(&command, &folder.0, &Default::default(), place);
+            stage.view().live = building(run);
+            stage.wait(|p| !p.view.building());
+        };
+        let said = "Something else ran at the same time (Agent)";
+        let runs = stage.host().runs.clone();
+        measured(&mut stage, &runs);
+        stage.assert_shows(&["dev · rustc 1.97.0", said]);
+        measured(&mut stage, &Runs::default());
+        stage.assert_shows(&["dev · rustc 1.97.0"]);
+        stage.assert_hides(&[said]);
     }
 
     #[test]
@@ -1356,7 +1392,7 @@ const CONCURRENCY_DATA = [
         BuildFlowState::show(stage.view(), report);
         stage.view().filter = "geom".to_owned();
         stage.view().live = Some(Live {
-            run: measured::measure(stage::ticking(), &first.0, &Default::default()),
+            run: measure(stage::ticking(), &first),
             output: VecDeque::new(),
             started: Instant::now(),
             saved: None,

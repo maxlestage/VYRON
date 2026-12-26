@@ -8,6 +8,7 @@ use crate::unread::Unread;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use vyron_core::log::Level;
+use vyron_core::process::Runs;
 use vyron_core::{Language, Locale, Strings};
 use vyron_filesystem::projects::{Asked, Known, Project, Register};
 use vyron_filesystem::{DocumentId, TextVersion};
@@ -60,6 +61,8 @@ pub struct Fake {
     pub held: Vec<PathBuf>,
     /// The files of the project that are only online.
     pub away: Option<Arc<vyron_filesystem::Away>>,
+    /// What the window runs.
+    pub runs: Runs,
 }
 
 /// The project of a folder, for the VYRON that keeps its files in `kept`.
@@ -121,6 +124,9 @@ impl Host for Fake {
     }
     fn open_scratch(&mut self, text: &str, _: Language) {
         self.scratch.push(text.to_owned());
+    }
+    fn runs(&self) -> Runs {
+        self.runs.clone()
     }
     fn repaint(&self) -> Arc<OnceLock<egui::Context>> {
         Arc::new(OnceLock::new())

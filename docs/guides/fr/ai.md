@@ -49,6 +49,8 @@ Lisez donc chaque commande avant de l'autoriser.
 
 Les commandes et les tests que l'agent lance ne reçoivent pas les mots de passe, clés et jetons que contiennent vos variables d'environnement (`PASSWORD`, `API_KEY`, `GITHUB_TOKEN`…), et leurs valeurs, à partir de 8 caractères, sont masquées dans ce que lit le modèle. Un test qui a besoin d'une clé échoue donc chez l'agent : lancez-le vous-même dans *Test Radar*.
 
+Une commande de l'agent attend son tour, cinq minutes au plus : si *Test Radar*, *Performance Observatory* ou *Build Flow* travaille déjà dans le projet, le panneau dit ce qu'elle attend, puis elle part. Ce que vous lancez vous-même part toujours tout de suite. VYRON ne voit pas ce qui tourne dans un terminal, dans un agent externe ou dans une autre fenêtre de VYRON.
+
 VYRON reconnaît ces variables à leur nom : un mot de passe rangé sous un autre nom, ou dans une adresse comme `DATABASE_URL`, est transmis à la commande. Cela évite une fuite par accident, pas un programme malveillant : ce qui s'exécute a les mêmes droits que vous.
 
 ## Travailler avec un agent externe

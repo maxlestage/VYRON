@@ -49,6 +49,8 @@ So read each command before you allow it.
 
 The commands and the tests the agent runs do not receive the passwords, keys and tokens held in your environment variables (`PASSWORD`, `API_KEY`, `GITHUB_TOKEN`…), and their values, from 8 characters on, are hidden in what the model reads. A test that needs a key therefore fails for the agent: run it yourself in *Test Radar*.
 
+A command of the agent waits for its turn, five minutes at most: when *Test Radar*, *Performance Observatory* or *Build Flow* is already working in the project, the panel says what it waits for, then it starts. What you run yourself always starts at once. VYRON does not see what runs in a terminal, in an external agent or in another VYRON.
+
 VYRON knows these variables by their names: a password under another name, or in an address such as `DATABASE_URL`, is passed to the command. This prevents a leak by accident, not a hostile program: what runs has the same rights as you.
 
 ## Work with an external agent

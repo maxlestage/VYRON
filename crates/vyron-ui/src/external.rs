@@ -1348,6 +1348,7 @@ mod tests {
             tests: Vec::new(),
             waits: false,
             history: None,
+            turn_after: None,
             writing: None,
         };
         run.write_accepted(&Default::default());

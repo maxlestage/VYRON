@@ -9,6 +9,7 @@ use std::time::Duration;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::process::Who;
 use vyron_filesystem::projects::Known;
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
@@ -245,7 +246,10 @@ impl TestRadarState {
         // The tests are those of the folder there now.
         let project = host.project_now(&root);
         let folder = root.clone();
+        let place = host.runs().enter(Who::TestRadar, &root);
         let task = Task::spawn("vyron-tests", &host.repaint(), move |w| {
+            // Kept until they are over, even when they are stopped.
+            let _place = place;
             let mut said = |progress| w.send(progress);
             // Started by the person, for them alone to read: nothing is kept
             // from their tests. They were asked just above, and leaving the
@@ -1294,6 +1298,33 @@ mod tests {
         assert!(stage.view().runs.is_empty() && stage.view().command.is_empty());
         assert_eq!((kept_of(&first).len(), kept_of(&second).len()), (1, 0));
         assert!(kept_of(&first)[0].stopped);
+    }
+
+    /// The agent waits for the tests of the person, until they are really
+    /// over.
+    #[test]
+    fn the_tests_have_their_place_among_what_runs() {
+        let folder = Folder::with(&[]);
+        let mut stage = Stage::<TestRadarState>::open(Fake::on(&folder.0));
+        let runs = stage.host().runs.clone();
+        let other = runs.enter(Who::Observatory, &folder.0);
+        stage.view().command = stage::ticking().to_owned();
+        stage.draw();
+        stage.click("Run");
+        stage::ticks(&folder.0);
+        assert_eq!(other.beside(), [Who::TestRadar]);
+        drop(other);
+        let mut told = Vec::new();
+        let now = Duration::ZERO;
+        let turn = runs.in_turn(Who::Agent, &folder.0, now, &|| true, &mut |_| {});
+        assert_eq!(turn.unwrap().place.beside(), [Who::TestRadar]);
+        stage.click("Stop");
+        let long = Duration::from_secs(60);
+        let mut waits = |who| told.push(who);
+        let turn = runs.in_turn(Who::Agent, &folder.0, long, &|| true, &mut waits);
+        assert_eq!(turn.unwrap().place.beside(), []);
+        stage::ticks_no_more(&folder.0);
+        stage.wait(|p| !p.view.running());
     }
 
     /// Its thread is gone without a result: nothing runs, and the person is

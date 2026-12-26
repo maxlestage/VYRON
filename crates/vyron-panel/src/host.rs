@@ -6,6 +6,7 @@ use crate::unread::Unread;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use vyron_core::log::Level;
+use vyron_core::process::Runs;
 use vyron_core::{Language, Strings};
 use vyron_filesystem::projects::Known;
 use vyron_filesystem::{Changes, Door, Exclude};
@@ -122,6 +123,9 @@ pub trait Host {
     /// the window says so, and how to trust it. A tool asks before it runs
     /// a program for the project.
     fn may_run(&mut self, place: &Path) -> bool;
+    /// What the window runs at this moment. A tool that runs a program for the
+    /// project takes its place in it, and keeps it until the end.
+    fn runs(&self) -> Runs;
     /// Runs a command in a new tab of the terminal, unless the folder open
     /// is not trusted: the window then says so.
     fn run_in_terminal(&mut self, title: String, command: String);

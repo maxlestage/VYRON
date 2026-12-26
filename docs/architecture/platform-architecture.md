@@ -76,5 +76,13 @@ Une réponse vaut pour le document **et** pour le texte sur lesquels elle a ét�
 
 Ce qui arrive en retard ne s'écrit nulle part, et une phrase le dit. Le test `documents_and_versions.rs` de `vyron-core` lit les sources et refuse un nouveau numéro sans type.
 
-## 5. Ce que `vyron-platform-core` ne contient pas encore
+## 5. Ce qui tourne en même temps (P1-06, 26/12/2026)
+
+`Runs`, dans `vyron-core` (`process/runs.rs`), tient la liste de ce qui tourne dans les projets. La fenêtre en a une seule, et la prête aux outils (`Host::runs`) et à l'agent. Ce que vous lancez y entre tout de suite (`enter`) ; une commande de l'agent attend son tour (`in_turn`) tant que quelque chose tourne dans le même dossier, dans un dossier au-dessus ou au-dessous. La place se rend toute seule quand le travail finit, même par une erreur.
+
+L'agent demande d'abord votre accord, attend ensuite, et ne copie les fichiers à protéger qu'après l'attente : ils ont pu changer. Il attend cinq minutes au plus, puis part quand même ; le modèle apprend combien de temps il a attendu et pour qui. Une mesure sait ce qui a tourné à côté d'elle (`Place::beside`).
+
+Limites : un terminal, une tâche, un agent externe et une autre fenêtre de VYRON ne sont pas dans la liste. Elle ne range pas les travaux par importance ; c'est le planificateur de P3-02.
+
+## 6. Ce que `vyron-platform-core` ne contient pas encore
 Les autres identités de la vision (`WorkspaceId`, `AgentId`…) et les capacités. Chacune y entre avec la première partie du code qui s'en sert, jamais d'avance.

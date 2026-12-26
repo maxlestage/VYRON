@@ -37,6 +37,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 use vyron_ai::{Event, Level, Message, Provider, Role};
+use vyron_core::process::{Runs, Turn, Who};
 use vyron_filesystem::copies::{Copied, Keeper, NotKept};
 use vyron_filesystem::{By, Changes};
 use vyron_security::veil::Known;
@@ -100,6 +101,8 @@ pub struct Task {
     pub copies: Keeper,
     /// Where the versions of the files are kept, when the person wants it.
     pub history: Option<PathBuf>,
+    /// What the window runs: its commands wait there for their turn.
+    pub runs: Runs,
 }
 
 /// An action, for the person.
@@ -210,6 +213,9 @@ pub enum Update {
         /// What is said of the copies of the files it may change.
         copies: Copying,
     },
+    /// A command, or the tests, wait for this one to end; none once their turn
+    /// came.
+    Waits(Option<Who>),
     /// A command always allowed runs, and this has no copy, as the person
     /// was told when they allowed it.
     NotCopied(Copying),
@@ -422,6 +428,7 @@ pub fn run(
     let mut ws = Workspace::new(&task.root, &task.exclude);
     ws.set_copies(task.copies.clone());
     ws.set_history(task.history.clone());
+    ws.set_runs(task.runs.clone());
     if task.review {
         ws.set_review();
     }
@@ -719,18 +726,20 @@ fn act(
             if ws.reviewing() {
                 return Err("No command runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say what to run once they are written.".into());
             }
-            allowed(ws, &command, answers, cancel, always, send)?;
+            let turn = allowed(ws, &command, answers, cancel, always, send)?;
             // The answer took its time: the folder may have changed.
             always.may_start(send)?;
             let told = tell_named(ws, &command, send);
             let ran = ws.run(&command, &always.permit, COMMAND_LIMIT, cancel);
+            let around = around(turn, ran.is_ok());
             send(Update::Changed(by_command(ws)));
             let (Ok(out) | Err(out)) = &ran;
             tell_shown(ws, &command, out, &told, send);
             ws.copies().after_command();
             // The command may have changed any file.
             ws.forget_symbols();
-            ran
+            ran.map(|said| said + &around)
+                .map_err(|said| said + &around)
         }
         "run_tests" => {
             let (command, untested) = match call.text("command").map(str::trim) {
@@ -741,24 +750,48 @@ fn act(
             if ws.reviewing() {
                 return Err("No test runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say which tests to run once they are written.".into());
             }
-            allowed(ws, &command, answers, cancel, always, send)?;
+            let turn = allowed(ws, &command, answers, cancel, always, send)?;
             always.may_start(send)?;
             let told = tell_named(ws, &command, send);
             let ran = ws.run_tests(&command, &always.permit, cancel);
+            let passed = ran.as_ref().is_ok_and(|(run, _)| proof::passed(run));
+            let around = around(turn, passed);
             send(Update::Changed(by_command(ws)));
             ws.copies().after_command();
             let (run, mut text) = ran?;
             if let Some(why) = untested {
                 text = format!("{text}\n{why}");
             }
+            text.push_str(&around);
             tell_shown(ws, &command, &text, &told, send);
             ws.forget_symbols();
-            let passed = proof::passed(&run);
             send(Update::Tested(Box::new(run)));
             if passed { Ok(text) } else { Err(text) }
         }
         other => Err(format!("{other} is not a tool")),
     }
+}
+
+/// What the model is told of what VYRON ran before and during a command: why
+/// it took so long, or what may have made it fail. Its turn is over.
+fn around(turn: Turn, went_well: bool) -> String {
+    let beside = turn.place.beside();
+    let mut out = String::new();
+    if let Some((who, waited)) = turn.waited {
+        out.push_str(&format!(
+            "\nIt waited {} s before it started: {} was running in this project.",
+            waited.as_secs(),
+            who.name()
+        ));
+    }
+    if !went_well && !beside.is_empty() {
+        let names: Vec<_> = beside.iter().map(|who| who.name()).collect();
+        out.push_str(&format!(
+            "\n{} was running at the same time: it may have slowed this down, or be why it failed.",
+            names.join(", ")
+        ));
+    }
+    out
 }
 
 /// What a command did, whether it failed or not: nobody knows, and it may be

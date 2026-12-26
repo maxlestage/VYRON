@@ -8,6 +8,7 @@ use std::sync::mpsc;
 use vyron_agent::{Act, Approval, Copying, Held, Outcome, Permit, Update, Why};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_core::process::Who;
 use vyron_filesystem::Changes;
 use vyron_filesystem::copies::Keeper;
 use vyron_panel::icons;
@@ -105,6 +106,8 @@ pub struct Run {
     pub copies: Keeper,
     /// Where the versions of the files are kept, when the person wants it.
     pub history: Option<PathBuf>,
+    /// Whom the command under way waits for.
+    pub turn_after: Option<Who>,
     /// The files being written or put back, in the background.
     pub writing: Option<Writing>,
 }
@@ -258,8 +261,13 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
             }
             Step::Act(act, result, open) => {
                 let (icon, text) = act_text(act, t);
-                let text = format!("{icon}  {text}");
+                let mut text = format!("{icon}  {text}");
                 let Some((ok, out)) = result else {
+                    // First: the command may not fit in the line.
+                    if let Some(who) = run.turn_after.filter(|_| !over) {
+                        let waits = fill(t.agent_waits, &[&who.title(t)]);
+                        text = format!("{waits} · {text}");
+                    }
                     ui.horizontal(|ui| {
                         if over {
                             let mark = RichText::new(icons::STOP).size(12.0);
@@ -628,6 +636,7 @@ mod tests {
             waits: false,
             copies: Keeper::nowhere(),
             history: None,
+            turn_after: None,
             writing: None,
         };
         (run, answered)
@@ -712,6 +721,24 @@ mod tests {
         stage.assert_hides(&["Always", "VYRON first keeps", "The agent wants to run"]);
         stage.click("Refuse");
         assert_eq!(answered.try_recv(), Ok(Approval::Refused));
+    }
+
+    #[test]
+    fn a_command_that_waits_for_its_turn_says_for_whom() {
+        let (mut run, _answered) = task(&std::env::temp_dir());
+        run.steps = vec![Step::Act(Act::Test("cargo test".into()), None, false)];
+        run.turn_after = Some(Who::TestRadar);
+        let mut stage = on_stage(run);
+        let waits = "Waits for Test Radar · ";
+        stage.assert_shows(&[waits, "Runs the tests: cargo test"]);
+        stage.view().turn_after = None;
+        stage.draw();
+        stage.assert_hides(&[waits]);
+        // Stopped while it waited.
+        stage.view().turn_after = Some(Who::TestRadar);
+        stage.view().outcome = Some(Outcome::Stopped);
+        stage.draw();
+        stage.assert_hides(&[waits]);
     }
 
     #[test]

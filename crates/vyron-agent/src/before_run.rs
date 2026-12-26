@@ -1,13 +1,20 @@
 //! Before a command of the agent runs: the files Git cannot give back are
 //! copied, and the person says yes knowing what is not. No command runs
-//! while something has no copy that the person was not told.
+//! while something has no copy that the person was not told. It then waits
+//! until nothing else runs in the project.
 
 use crate::tools::{ToLose, Workspace, is_built};
 use crate::{Allowed, Approval, Update, approval};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
+use std::time::Duration;
+use vyron_core::process::{Turn, Who};
 use vyron_filesystem::copies::{Missed, NotKept};
+
+/// The longest a command waits for its turn: a server that is measured never
+/// ends, and it then starts beside it.
+const TURN: Duration = Duration::from_secs(300);
 
 /// What is said of the copies when a command is asked about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,7 +82,8 @@ impl Accepted {
 }
 
 /// Copies what a command could lose, and asks the person whether it runs,
-/// unless they always allowed it and nothing new is without a copy.
+/// unless they always allowed it and nothing new is without a copy. Then
+/// waits for its turn, to be kept until the command ends.
 pub(crate) fn allowed(
     ws: &Workspace,
     command: &str,
@@ -83,7 +91,7 @@ pub(crate) fn allowed(
     cancel: &AtomicBool,
     always: &mut Allowed,
     send: &mut impl FnMut(Update),
-) -> Result<(), String> {
+) -> Result<Turn, String> {
     let key = command.trim();
     let mut known = always.commands.get(key).cloned();
     let asked = known.is_none();
@@ -91,10 +99,22 @@ pub(crate) fn allowed(
     let mut lost: BTreeSet<String> = BTreeSet::new();
     let mut failing = Vec::new();
     let mut found = ws.to_lose(cancel);
+    let mut turn = None;
     let missed = loop {
         // Told first what is known not to be copied, then what could not be.
         let question = match &known {
             Some(known) if known.covers(&found) => {
+                // Before the copies: what it waits for may write, and the
+                // person too.
+                if turn.is_none() {
+                    let its = in_turn(ws, cancel, always, send)?;
+                    let waited = its.waited.is_some();
+                    turn = Some(its);
+                    if waited {
+                        found = ws.to_lose(cancel);
+                        continue;
+                    }
+                }
                 let missed = if found.unknown {
                     Missed::default()
                 } else {
@@ -116,6 +136,8 @@ pub(crate) fn allowed(
         if cancel.load(Ordering::Relaxed) {
             return Err("Stopped.".into());
         }
+        // Nothing runs while the person thinks.
+        turn = None;
         send(Update::Approve {
             command: command.to_owned(),
             copies: question.clone(),
@@ -163,7 +185,33 @@ pub(crate) fn allowed(
     if !asked && !copies.is_whole() {
         send(Update::NotCopied(copies));
     }
-    Ok(())
+    turn.ok_or_else(|| "Stopped.".into())
+}
+
+/// Waits until nothing VYRON started runs in the project any more, and says
+/// for whom. Stopping the agent, or leaving the folder, ends the wait.
+fn in_turn(
+    ws: &Workspace,
+    cancel: &AtomicBool,
+    always: &mut Allowed,
+    send: &mut impl FnMut(Update),
+) -> Result<Turn, String> {
+    let permit = always.permit.clone();
+    let goes_on = || !cancel.load(Ordering::Relaxed) && permit.may_run();
+    let mut waits = |who| send(Update::Waits(Some(who)));
+    let turn = (ws.runs()).in_turn(Who::Agent, ws.root(), TURN, &goes_on, &mut waits);
+    match turn {
+        Some(turn) => {
+            if turn.waited.is_some() {
+                send(Update::Waits(None));
+            }
+            Ok(turn)
+        }
+        None => {
+            always.may_start(send)?;
+            Err("Stopped.".into())
+        }
+    }
 }
 
 #[cfg(test)]

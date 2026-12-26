@@ -3636,6 +3636,8 @@ pub struct Strings {
     pub bf_failed_start: &'static str,
     /// The build was stopped.
     pub bf_stopped: &'static str,
+    /// Under a measure: what else ran at the same time.
+    pub run_beside: &'static str,
     /// The build failed but wrote its report.
     pub bf_build_failed: &'static str,
     /// No report after the build: the last error.
@@ -5992,6 +5994,8 @@ pub struct Strings {
     pub agent_run: &'static str,
     /// The step under way: its number, the most steps.
     pub agent_step: &'static str,
+    /// A command of the agent waits for its turn: for whom.
+    pub agent_waits: &'static str,
     /// A command waits for the person.
     pub agent_approve: &'static str,
     /// Agent: it wants to change a file that runs code.
