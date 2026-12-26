@@ -47,6 +47,10 @@ Antes de un comando, VYRON copia del mismo modo los archivos del proyecto que Gi
 
 Lee entonces cada comando antes de permitirlo.
 
+Los comandos y los tests que ejecuta el agente no reciben las contraseñas, claves y tokens que guardan tus variables de entorno (`PASSWORD`, `API_KEY`, `GITHUB_TOKEN`…), y sus valores, a partir de 8 caracteres, van ocultos en lo que lee el modelo. Un test que necesita una clave falla entonces con el agente: ejecútalo tú en *Test Radar*.
+
+VYRON reconoce estas variables por su nombre: una contraseña con otro nombre, o en una dirección como `DATABASE_URL`, se pasa al comando. Esto evita una fuga por accidente, no un programa malicioso: lo que se ejecuta tiene los mismos permisos que tú.
+
 ## Trabajar con un agente externo
 
 Un agente externo es un programa ya instalado en tu ordenador que sabe trabajar con un editor (protocolo ACP). VYRON no instala ninguno ni elige ninguno por ti.

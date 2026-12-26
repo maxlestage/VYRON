@@ -6346,6 +6346,10 @@ pub struct Strings {
     pub agent_proof_still: &'static str,
     /// A test that fails since the changes.
     pub agent_proof_broke: &'static str,
+    /// The tests were stopped: those it did not reach are not known.
+    pub agent_proof_cut: &'static str,
+    /// No test failed, and the command ended in error all the same.
+    pub agent_proof_error: &'static str,
     /// Undoes the change of a file.
     pub agent_revert: &'static str,
     /// A change undone.

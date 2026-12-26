@@ -39,8 +39,13 @@ pub(crate) fn holds_mark(value: &str) -> bool {
 const LEAST_KNOWN: usize = 8;
 /// The most of them.
 const MOST_KNOWN: usize = 200;
-/// The least characters of a run read as an encoded text.
-const LEAST_ENCODED: usize = 12;
+/// The words everybody has for a password: they protect nothing, and a text
+/// where they are all hidden cannot be read any more. The last ones say how a
+/// program signs in, under a name like `NORA_AUTH`.
+const NO_SECRET: [&str; 5] = ["password", "postgres", "changeme", "disabled", "required"];
+/// The least characters of a run read as an encoded text: those of the
+/// shortest value known, in base64.
+const LEAST_ENCODED: usize = 11;
 /// How many times a text may have been encoded.
 const LAYERS: usize = 3;
 /// The least characters of a line of an encoded text cut in lines.
@@ -53,7 +58,16 @@ const LEAST_EDGE: usize = 6;
 /// a password read in a file may come again in the message of an error,
 /// where nothing says that it is one.
 #[derive(Clone, Default, PartialEq, Eq)]
-pub struct Known(Vec<String>);
+pub struct Known(Vec<Value>);
+
+/// One of them.
+#[derive(Clone, PartialEq, Eq)]
+struct Value {
+    text: String,
+    /// Whether what holds it says that it is a secret, not its look: its
+    /// words may be anywhere in the code.
+    words: bool,
+}
 
 impl std::fmt::Debug for Known {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -77,18 +91,39 @@ impl Known {
     /// Adds those known from elsewhere.
     pub fn merge(&mut self, other: &Known) {
         for value in &other.0 {
-            self.take(value);
+            self.push(&value.text, value.words);
+        }
+    }
+
+    /// Adds a value that is surely a secret, by what holds it: a password
+    /// made of plain words is known too.
+    pub fn add_value(&mut self, value: &str) {
+        let value = value.trim();
+        if !NO_SECRET.contains(&value.to_ascii_lowercase().as_str()) {
+            self.push(value, true);
+        }
+        // A program may print one of several lines with something before each.
+        // Those made of plain words are left.
+        if value.contains('\n') {
+            for line in value.lines() {
+                self.take(line.trim());
+            }
         }
     }
 
     fn take(&mut self, value: &str) {
         // A plain word would hide every sentence that uses it.
-        if self.0.len() < MOST_KNOWN
-            && value.len() >= LEAST_KNOWN
-            && random(value)
-            && !self.0.iter().any(|v| v == value)
-        {
-            self.0.push(value.to_owned());
+        if random(value) {
+            self.push(value, false);
+        }
+    }
+
+    fn push(&mut self, value: &str, words: bool) {
+        if let Some(known) = self.0.iter_mut().find(|v| v.text == value) {
+            known.words &= words;
+        } else if self.0.len() < MOST_KNOWN && value.len() >= LEAST_KNOWN {
+            let text = value.to_owned();
+            self.0.push(Value { text, words });
         }
     }
 
@@ -105,19 +140,21 @@ impl Known {
     /// or their end at its start, when the text was cut before it came.
     fn places(&self, text: &str) -> Vec<Range<usize>> {
         let mut out = Vec::new();
-        for value in &self.0 {
-            out.extend(
-                text.match_indices(value.as_str())
-                    .map(|(at, v)| at..at + v.len()),
-            );
+        for Value { text: value, words } in &self.0 {
+            out.extend(whole(text, value));
+            // A word of the code is not what is left of a password, unless
+            // the text says that it was cut there.
+            let cut = |line: &str, rest: &str| {
+                !words || line.contains('…') || rest.contains(|c: char| c.is_ascii_digit())
+            };
             if value.len() < 2 * LEAST_EDGE {
                 continue;
             }
             if let Some(head) = value.get(..LEAST_EDGE) {
                 for (at, _) in text.match_indices(head) {
-                    let rest = text[at..].split(['\n', '\r']).next().unwrap_or_default();
-                    let rest = rest.trim_end_matches(['…', ' ']);
-                    if rest.len() < value.len() && value.starts_with(rest) {
+                    let line = text[at..].split(['\n', '\r']).next().unwrap_or_default();
+                    let rest = line.trim_end_matches(['…', ' ']);
+                    if rest.len() < value.len() && value.starts_with(rest) && cut(line, rest) {
                         out.push(at..at + rest.len());
                     }
                 }
@@ -126,8 +163,9 @@ impl Known {
                 for (at, _) in text.match_indices(tail) {
                     let end = at + LEAST_EDGE;
                     let start = text[..end].rfind('\n').map_or(0, |i| i + 1);
-                    let rest = text[start..end].trim_start_matches(['…', ' ']);
-                    if rest.len() < value.len() && value.ends_with(rest) {
+                    let line = &text[start..end];
+                    let rest = line.trim_start_matches(['…', ' ']);
+                    if rest.len() < value.len() && value.ends_with(rest) && cut(line, rest) {
                         out.push(end - rest.len()..end);
                     }
                 }
@@ -138,8 +176,81 @@ impl Known {
 
     /// Whether a text holds one of them.
     fn is_in(&self, text: &str) -> bool {
-        self.0.iter().any(|v| text.contains(v.as_str()))
+        (self.0.iter()).any(|v| whole(text, &v.text).next().is_some())
     }
+}
+
+/// Where a text holds a whole value: as it is, or as a language writes it in
+/// a string.
+fn whole<'a>(text: &'a str, value: &'a str) -> impl Iterator<Item = Range<usize>> + 'a {
+    let as_it_is = text.match_indices(value).map(|(at, v)| at..at + v.len());
+    let plain = value.bytes().all(|b| b.is_ascii_alphanumeric());
+    // From each place that holds its first letter, or from everywhere when it
+    // starts with what is escaped.
+    let first = usize::from(value.starts_with(|c: char| c.is_ascii_alphanumeric()));
+    let escaped = (!plain && text.contains('\\')).then(|| {
+        let places = text.match_indices(&value[..first]);
+        places.filter_map(|(at, _)| Some(at..at + escaped(&text[at..], value)?))
+    });
+    as_it_is.chain(escaped.into_iter().flatten())
+}
+
+/// The length of a value at the start of a text, written with escapes as in
+/// JSON, in Python or in Rust, once or several times over: `a\"b`, `a\\\"b`,
+/// `a\u0022b`.
+fn escaped(text: &str, value: &str) -> Option<usize> {
+    let mut rest = text;
+    // The backslashes of the value itself, before its next character.
+    let mut own = 0;
+    for c in value.chars() {
+        if c == '\\' {
+            own += 1;
+            continue;
+        }
+        let after = rest.trim_start_matches('\\');
+        let slashes = rest.len() - after.len();
+        // `\n` is not an `n`.
+        let itself = slashes == own || own > 0 || !c.is_ascii_alphanumeric();
+        rest = match after.strip_prefix(c) {
+            Some(next) if slashes >= own && itself => next,
+            _ if slashes > own => codes(c).iter().find_map(|code| {
+                let there = after.get(..code.len())?;
+                (there.eq_ignore_ascii_case(code)).then(|| &after[code.len()..])
+            })?,
+            _ => return None,
+        };
+        own = 0;
+    }
+    let after = rest.trim_start_matches('\\');
+    if rest.len() - after.len() < own {
+        return None;
+    }
+    let end = if own > 0 { after } else { rest };
+    Some(text.len() - end.len())
+}
+
+/// What may follow the backslash that stands for a character.
+fn codes(c: char) -> Vec<String> {
+    if c.is_ascii_alphanumeric() {
+        return Vec::new();
+    }
+    let letter = match c {
+        '\n' => Some("n"),
+        '\r' => Some("r"),
+        '\t' => Some("t"),
+        _ => None,
+    };
+    let units: Vec<String> = (c.encode_utf16(&mut [0; 2]).iter())
+        .map(|unit| format!("u{unit:04x}"))
+        .collect();
+    let bytes: Vec<String> = (c.encode_utf8(&mut [0; 4]).bytes())
+        .map(|byte| format!("x{byte:02x}"))
+        .collect();
+    let number = u32::from(c);
+    let mut out: Vec<String> = letter.map(str::to_owned).into_iter().collect();
+    out.extend([units.join("\\"), bytes.join("\\")]);
+    out.extend([format!("x{number:02x}"), format!("u{{{number:x}}}")]);
+    out
 }
 
 /// Where the secrets of a text are; and the values of those in what it holds
@@ -1062,6 +1173,112 @@ fn stands_in(value: &str) -> bool {
 mod tests {
     use super::*;
     use crate::secrets::mask_text;
+
+    /// A password somebody has in a variable: hidden though nothing in it
+    /// says so, everywhere, and still so once given to another question.
+    #[test]
+    fn a_value_surely_secret_is_hidden_whatever_its_words() {
+        let word = ["correct", "horse"].concat();
+        let mut known = Known::default();
+        known.add_value(&format!("{word}\n"));
+        let mut other = Known::default();
+        other.merge(&known);
+        let hide = |known: &mut Known, text: &str| known.hide(text, 0..text.len());
+        for known in [&mut known, &mut other] {
+            assert_eq!(hide(known, &format!("is {word}.")), "is ••••.");
+            let encoded = base64::engine::general_purpose::STANDARD.encode(&word);
+            assert_eq!(hide(known, &format!("is {encoded}")), "is ••••");
+            assert_eq!(format!("{known:?}"), "Known(1)");
+        }
+        // Too short, or what everybody has: the text could not be read.
+        let mut known = Known::default();
+        for value in ["", "horse", "postgres", "Password", "changeme"] {
+            known.add_value(value);
+        }
+        let text = "a horse, a password, a base of postgres";
+        assert_eq!(hide(&mut known, text), text);
+    }
+
+    /// The words of a password are also words of the code: alone at the edge
+    /// of a line, they are not taken for a password cut there.
+    #[test]
+    fn the_words_of_a_value_stay_in_the_lines_of_a_text() {
+        let mut known = Known::default();
+        for words in [
+            ["shop", "password"],
+            ["development", "secret"],
+            ["postgres", "dev1"],
+        ] {
+            known.add_value(&words.join("-"));
+        }
+        let text = "password: String,\n  password: x\nmode: development\nimage: postgres\n";
+        assert_eq!(known.hide(text, 0..text.len()), text);
+        // Where the text says that it was cut, they are what is left of it.
+        let cut = "refused: development-se…\n… hop-password is wrong";
+        assert_eq!(
+            known.hide(cut, 0..cut.len()),
+            "refused: ••••…\n… •••• is wrong"
+        );
+        // What is random is no word.
+        let value = ["Zq8vRt", "2pLx91"].concat();
+        known.add_value(&value);
+        let cut = format!("refused: {}", &value[..9]);
+        assert_eq!(known.hide(&cut, 0..cut.len()), "refused: ••••");
+    }
+
+    /// Runners show the values that differ as their language writes them.
+    #[test]
+    fn a_value_written_with_escapes_is_hidden() {
+        let value = ["horse\"bat", "tery\\staple é'"].concat();
+        let mut known = Known::default();
+        known.add_value(&value);
+        for shown in [
+            value.clone(),
+            // JSON, once and twice, and what Rust and Go print.
+            "horse\\\"battery\\\\staple é'".to_owned(),
+            "horse\\\\\\\"battery\\\\\\\\staple é'".to_owned(),
+            // The same in ASCII only, and safe in a page.
+            "horse\\\"battery\\\\staple \\u00e9'".to_owned(),
+            "horse\\u0022battery\\\\staple \\u00E9\\u0027".to_owned(),
+            // Python, a text and bytes.
+            "horse\"battery\\\\staple é\\'".to_owned(),
+            "horse\"battery\\\\staple \\xc3\\xa9\\'".to_owned(),
+        ] {
+            let text = format!("left: \"{shown}\", right: 1");
+            let said = known.hide(&text, 0..text.len());
+            assert_eq!(said, "left: \"••••\", right: 1", "{shown}");
+        }
+        // Several lines, on one.
+        let mut known = Known::default();
+        known.add_value("horse battery\nstaple");
+        let text = r#"got "horse battery\nstaple""#;
+        assert_eq!(known.hide(text, 0..text.len()), "got \"••••\"");
+        for other in [r"horse battery\tstaple", r"horse\battery", "horse"] {
+            assert_eq!(known.hide(other, 0..other.len()), other);
+        }
+    }
+
+    /// The least that is known has 8 characters: 11 in base64, and an `=`.
+    #[test]
+    fn the_shortest_value_is_hidden_in_base64_too() {
+        let value = ["blue", "tree"].concat();
+        let mut known = Known::default();
+        known.add_value(&value);
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&value);
+        let text = format!("is {encoded}");
+        assert_eq!(known.hide(&text, 0..text.len()), "is ••••");
+    }
+
+    /// The runner of the tests writes a name before each line.
+    #[test]
+    fn the_lines_of_a_value_are_hidden_one_by_one() {
+        let (one, two) = ("Zq8vRt2p", "Lx91Kd7w");
+        let mut known = Known::default();
+        known.add_value(&format!("{one}\nfor the shop\n{two}"));
+        let text = format!("1: {one}\n2: for the shop\n3: {two}");
+        let said = known.hide(&text, 0..text.len());
+        assert_eq!(said, "1: ••••\n2: for the shop\n3: ••••");
+    }
 
     /// A token as GitHub writes them, made up.
     fn token() -> String {

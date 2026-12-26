@@ -1645,7 +1645,8 @@ fn names_a_secret(option: &str) -> bool {
         before = c;
     }
     let upper = name.to_ascii_uppercase();
-    let elsewhere = ["_ENV", "_VAR", "_FILE", "_PATH"];
+    // `--auth` says how to sign in, not with what.
+    let elsewhere = ["_ENV", "_VAR", "_FILE", "_PATH", "_AUTH"];
     crate::private_variable(&name) && !elsewhere.iter().any(|end| upper.ends_with(end))
 }
 
@@ -1985,6 +1986,7 @@ mod tests {
             &["--api-key-env", "NORA_KEY"],
             &["--api-key-env=NORA_KEY"],
             &["--token-file", "/home/nora/agent.txt"],
+            &["--auth", "browser"],
             &["--token", "--stdio"],
             &["--token"],
             &["--token="],

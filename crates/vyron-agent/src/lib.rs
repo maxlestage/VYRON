@@ -31,13 +31,15 @@ pub use vyron_filesystem::is_private;
 
 use before_run::{Accepted, allowed};
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 use vyron_ai::{Event, Level, Message, Provider, Role};
 use vyron_filesystem::copies::{Copied, Keeper, NotKept};
 use vyron_filesystem::{By, Changes};
+use vyron_security::veil::Known;
 
 /// The longest a command runs.
 pub const COMMAND_LIMIT: Duration = Duration::from_secs(120);
@@ -356,7 +358,7 @@ fn fit(history: &[Message], budget: usize) -> Vec<Message> {
 fn ask(
     provider: &Provider,
     messages: &[Message],
-    known: vyron_security::veil::Known,
+    known: Known,
     cancel: &AtomicBool,
     send: &mut impl FnMut(Update),
 ) -> Result<String, String> {
@@ -754,8 +756,7 @@ fn act(
             }
             tell_shown(ws, &command, &text, &told, send);
             ws.forget_symbols();
-            let passed = !run.results.is_empty()
-                && run.count(vyron_understand::test_radar::Outcome::Failed) == 0;
+            let passed = proof::passed(&run);
             send(Update::Tested(Box::new(run)));
             if passed { Ok(text) } else { Err(text) }
         }
@@ -880,23 +881,84 @@ pub fn runs_code(path: &str) -> bool {
 }
 
 /// Whether a variable of the environment holds a secret, and is kept from
-/// the commands of the agent (their output goes to the model).
+/// the commands and the tests of the agent (their output goes to the model).
 pub fn private_variable(name: &str) -> bool {
-    let upper = name.to_ascii_uppercase();
-    [
+    // Some are the end of another word: `PGPASSWORD`. Not `PWD`, the folder
+    // a shell is in.
+    const ENDS: [&str; 8] = [
         "_KEY",
-        "_TOKEN",
-        "_SECRET",
-        "_PASSWORD",
-        "_PASSWD",
+        "APIKEY",
+        "TOKEN",
+        "SECRET",
+        "PASSWORD",
+        "PASSWD",
+        "PASSPHRASE",
         "_PWD",
-        "_CREDENTIALS",
-    ]
-    .iter()
-    .any(|end| upper.ends_with(end))
+    ];
+    // Others only whole: `SSH_ASKPASS` is a program.
+    const WORDS: [&str; 9] = [
+        "PASS",
+        "CREDENTIAL",
+        "CREDENTIALS",
+        "CREDS",
+        "SECRETS",
+        "JWT",
+        "PAT",
+        "AUTH",
+        "COOKIE",
+    ];
+    // What may still come after, to say which one it is: `DB_PASSWORD_PROD`.
+    const WHICH: [&str; 14] = [
+        "PROD",
+        "PRODUCTION",
+        "LIVE",
+        "STAGING",
+        "PREPROD",
+        "DEV",
+        "DEVELOPMENT",
+        "LOCAL",
+        "TEST",
+        "SANDBOX",
+        "CI",
+        "OLD",
+        "NEW",
+        "BACKUP",
+    ];
+    let upper = name.to_ascii_uppercase();
+    let mut said = upper.as_str();
+    // A number does not say so: Git reads `GIT_CONFIG_KEY_0`, a name.
+    while let Some((before, last)) = said.rsplit_once('_')
+        && WHICH.contains(&last)
+    {
+        said = before;
+    }
+    ENDS.iter().any(|end| said.ends_with(end))
+        || WORDS.contains(&said.rsplit('_').next().unwrap_or_default())
         || upper.contains("API_KEY")
         || upper.contains("SECRET_")
         || upper.contains("ACCESS_KEY")
+}
+
+/// The variables of VYRON that hold a secret, by their name, and their values.
+pub(crate) fn private_variables() -> impl Iterator<Item = (OsString, OsString)> {
+    std::env::vars_os().filter(|(name, _)| private_variable(&name.to_string_lossy()))
+}
+
+/// Their values, that no model may read, for the project at `root`.
+pub fn private_values(root: &Path) -> Known {
+    // `.` has no name.
+    let root = root.canonicalize().unwrap_or_else(|_| root.to_owned());
+    let mut known = Known::default();
+    for (_, value) in private_variables() {
+        // Some only say where a key is, or in which folder a shell was, from
+        // the root or not, and a base for trials has the name of the project
+        // for a password: hidden, no path could be read.
+        let name = root.file_name().is_some_and(|name| *name == *value);
+        if !name && !root.join(&value).exists() {
+            known.add_value(&value.to_string_lossy());
+        }
+    }
+    known
 }
 
 /// The path of a file relative to the root; the one a link leads to, when

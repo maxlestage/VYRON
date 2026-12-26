@@ -239,8 +239,10 @@ impl Meaning {
             let semantic = semantic.filter(|s| s.file() == file.as_deref());
             let mut semantic = semantic.unwrap_or_else(|| Semantic::new(ask.provider, file));
             let stop = w.stop_flag();
+            // The model is the one the agent asks: it reads no more here.
+            let known = vyron_agent::private_values(&ask.root);
             let Gathered { pieces, left_out } =
-                gather(&ask.root, &ask.exclude, &under, &ask.open, stop);
+                gather(&ask.root, &ask.exclude, &under, &ask.open, &known, stop);
             let mut answer = Answer {
                 question,
                 searched: pieces.len(),

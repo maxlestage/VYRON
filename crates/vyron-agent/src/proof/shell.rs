@@ -13,6 +13,9 @@ use vyron_understand::test_radar::{self, Kind, Outcome, Run, TestResult};
 /// Only what may be a mistake, one on each line: `deploy.sh:3:6: warning: …`.
 const SHELLCHECK: &str = "shellcheck -S warning -f gcc";
 
+/// The name of what is said of bats itself, among the results of its tests.
+const BATS: &str = "bats";
+
 /// Between two commands when the second one runs whatever the first one did.
 const THEN: &str = if cfg!(windows) { " & " } else { "; " };
 
@@ -183,6 +186,8 @@ pub(super) fn read(run: &mut Run) {
     if bats && (exit == 0 || lint) && run.results.is_empty() && !plan() {
         return;
     }
+    let unfinished = run.tail.lines().find(|l| l.ends_with(bats::UNFINISHED));
+    let unfinished = unfinished.map(str::to_owned);
     let said = |file: &str| run.tail.contains(file.trim_matches(['"', '\'']));
     let mut found = Vec::new();
     for part in parts(&run.command).filter(|part| is_check(part)) {
@@ -224,6 +229,23 @@ pub(super) fn read(run: &mut Run) {
             break;
         }
     }
+    // Whatever the exit code, which may be that of what came after. Without
+    // any result, the end of the output is told as it is.
+    if let Some(unfinished) = unfinished
+        && !(found.is_empty() && run.results.is_empty())
+    {
+        let message = match run.results.is_empty() {
+            true => format!("{unfinished}\n{}", run.tail),
+            false => unfinished,
+        };
+        found.push(TestResult {
+            suite: String::new(),
+            name: BATS.to_owned(),
+            outcome: Outcome::Failed,
+            ms: None,
+            message,
+        });
+    }
     if !found.is_empty() {
         run.tail.clear();
         run.results.extend(found);
@@ -235,10 +257,20 @@ pub(super) fn is_checked(run: &Run) -> bool {
     run.results.iter().any(|r| is_check(&r.name))
 }
 
+/// Whether ShellCheck could not work, once all the rest did. It runs last:
+/// the exit code is its own, 1 for what it found and more for what stopped it.
+pub(super) fn is_lint_broken(run: &Run) -> bool {
+    let last = parts(&run.command).last().unwrap_or_default();
+    last.starts_with("shellcheck ")
+        && !run.results.is_empty()
+        && run.exit.is_some_and(|exit| exit > 1)
+}
+
 /// The run without its checks, for Test Radar; none when nothing is left.
 pub(crate) fn tests_of(run: &Run) -> Option<Run> {
     let mut run = run.clone();
-    run.results.retain(|r| !is_check(&r.name));
+    run.results
+        .retain(|r| !is_check(&r.name) && !(r.suite.is_empty() && r.name == BATS));
     (!run.results.is_empty()).then_some(run)
 }
 
@@ -427,7 +459,7 @@ mod tests {
         let run = || {
             let cancel = std::sync::atomic::AtomicBool::new(false);
             let (events, _read) = std::sync::mpsc::channel();
-            let mut run = test_radar::run(&dir, &command, &cancel, &events);
+            let mut run = test_radar::run(&dir, &command, &[], &cancel, &events);
             run.command = command.replace("./bin/shellcheck ", "shellcheck ");
             read(&mut run);
             let of = |r: &TestResult| {
@@ -454,6 +486,48 @@ mod tests {
         // A file without a test.
         std::fs::write(dir.join("said"), "1..0\n").unwrap();
         assert_eq!(run().0, [shell, clean]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// bats died after its first test: those it announced did not run,
+    /// whatever ShellCheck, which comes after, says of the script.
+    #[cfg(unix)]
+    #[test]
+    fn tests_of_bats_that_did_not_run_have_not_passed() {
+        use std::os::unix::fs::PermissionsExt;
+        let bats = "#!/bin/sh\necho 1..3; echo ok 1 total in 2ms; exit 1\n";
+        let files = [("cart.sh", "x=1\n"), ("bats", bats), ("shellcheck", "")];
+        let dir = folder("died", &files);
+        let mode = std::fs::Permissions::from_mode(0o755);
+        std::fs::set_permissions(dir.join("bats"), mode).unwrap();
+        let of = |command: &str| {
+            let cancel = std::sync::atomic::AtomicBool::new(false);
+            let limit = std::time::Duration::from_secs(60);
+            let (mut run, _) = super::super::run(&dir, command, &cancel, limit);
+            // As VYRON names it.
+            run.command = command.replace("sh shellcheck", "shellcheck");
+            run
+        };
+        for command in [
+            "./bats --timing tests",
+            "sh -n cart.sh && ./bats --timing tests",
+            "sh -n cart.sh && (./bats --timing tests; sh shellcheck cart.sh)",
+        ] {
+            let run = of(command);
+            assert!(!super::super::passed(&run), "{command}: {run:?}");
+            let said = super::super::report(&run, None, &[], false);
+            assert!(said.contains("2 of the tests"), "{command}: {said}");
+            // Test Radar follows the test that ran, and it alone.
+            let kept = tests_of(&run).unwrap();
+            assert_eq!(kept.results.len(), 1, "{kept:?}");
+        }
+        // Another runner, after the same check.
+        std::fs::write(dir.join("t.sh"), "echo test total ... ok; exit 101\n").unwrap();
+        let run = of("sh -n cart.sh && sh t.sh");
+        assert_eq!(run.count(Outcome::Failed), 0, "{run:?}");
+        assert!(!super::super::passed(&run), "{run:?}");
+        let said = super::super::report(&run, None, &[], false);
+        assert!(said.contains("ended in error (exit code 101)"), "{said}");
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -6,6 +6,8 @@ mod commands;
 mod folder;
 #[path = "agent/kept.rs"]
 mod kept;
+#[path = "agent/keys.rs"]
+mod keys;
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -821,6 +823,24 @@ fn private_files_and_variables_are_known() {
         "AWS_SECRET_ACCESS_KEY",
         "DB_PASSWORD",
         "STRIPE_SECRET",
+        "PASSWORD",
+        "TOKEN",
+        "SECRET",
+        "PGPASSWORD",
+        "MYSQL_PWD",
+        "SMTP_PASS",
+        "NORA_PASSPHRASE",
+        "nora_apikey",
+        "PASS",
+        "CREDENTIALS",
+        "SECRETS",
+        "JWT",
+        "NORA_JWT",
+        "GITHUB_PAT",
+        "NPM_AUTH",
+        "SESSION_COOKIE",
+        "DB_PASSWORD_PROD",
+        "STRIPE_KEY_LIVE",
     ] {
         assert!(private_variable(v), "{v}");
     }
@@ -830,6 +850,20 @@ fn private_files_and_variables_are_known() {
         "CARGO_HOME",
         "KEYBOARD_LAYOUT",
         "TOKENIZERS_PARALLELISM",
+        "PWD",
+        "OLDPWD",
+        "SSH_ASKPASS",
+        "MAX_TOKENS",
+        "PGPASSFILE",
+        "SSH_AUTH_SOCK",
+        "GIT_ASKPASS",
+        "XAUTHORITY",
+        "PATH",
+        "NODE_PATH",
+        "KEY_REPEAT_LIVE",
+        "PASSWORD_MIN_LENGTH",
+        "RUSTC_BOOTSTRAP_TEST",
+        "GIT_CONFIG_KEY_0",
     ] {
         assert!(!private_variable(v), "{v}");
     }

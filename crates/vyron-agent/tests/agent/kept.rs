@@ -569,6 +569,7 @@ fn the_copies_are_not_for_the_model() {
         &vyron_filesystem::Exclude::new::<&str>(&[]),
         "",
         &Default::default(),
+        &Default::default(),
         &stop,
     );
     let texts = format!(

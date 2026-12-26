@@ -18,6 +18,7 @@ use vyron_filesystem::Exclude;
 use vyron_filesystem::projects::Project;
 use vyron_filesystem::text::decode;
 use vyron_git::online::Pointer;
+use vyron_security::veil::Known;
 
 /// The lines of a piece.
 pub const PIECE_LINES: usize = 40;
@@ -98,12 +99,14 @@ pub struct Gathered {
 
 /// The pieces of the files of `root` that are in `under` (a file or a
 /// folder, relative to the root with `/`; empty: everywhere). `open` holds
-/// the texts not saved yet, by path: they are taken as they are.
+/// the texts not saved yet, by path: they are taken as they are. The secrets
+/// `known` from elsewhere are masked too.
 pub fn gather(
     root: &Path,
     exclude: &Exclude,
     under: &str,
     open: &HashMap<String, String>,
+    known: &Known,
     cancel: &AtomicBool,
 ) -> Gathered {
     let mut out = Gathered::default();
@@ -122,10 +125,10 @@ pub fn gather(
             break;
         }
         match open.get(&rel) {
-            Some(text) => out.pieces.extend(pieces(&rel, text)),
+            Some(text) => out.pieces.extend(pieces_knowing(&rel, text, known)),
             None => {
                 if let Some(text) = text_of(&root.join(&f)) {
-                    out.pieces.extend(pieces(&rel, &text));
+                    out.pieces.extend(pieces_knowing(&rel, &text, known));
                 }
             }
         }
@@ -153,7 +156,15 @@ pub(crate) fn text_of(full: &Path) -> Option<String> {
 /// The pieces of a file, in order: blank pieces are left out, and the
 /// secrets masked, since the pieces go to the model.
 pub fn pieces(path: &str, text: &str) -> Vec<Piece> {
-    let masked = vyron_security::veil::dotted(text, 0..text.len());
+    pieces_knowing(path, text, &Known::default())
+}
+
+/// The same, the secrets `known` from elsewhere masked too.
+fn pieces_knowing(path: &str, text: &str, known: &Known) -> Vec<Piece> {
+    let mut known = known.clone();
+    let masked = known.hide(text, 0..text.len());
+    // Its name goes with each piece.
+    let shown = known.hide(path, 0..path.len());
     let lines: Vec<&str> = masked.lines().collect();
     let mut out = Vec::new();
     let mut start = 0;
@@ -161,7 +172,7 @@ pub fn pieces(path: &str, text: &str) -> Vec<Piece> {
         let end = (start + PIECE_LINES).min(lines.len());
         let body = lines[start..end].join("\n");
         if !body.trim().is_empty() {
-            let mut text = format!("{path}\n{body}");
+            let mut text = format!("{shown}\n{body}");
             if text.len() > PIECE_CHARS {
                 let mut cut = PIECE_CHARS;
                 while !text.is_char_boundary(cut) {

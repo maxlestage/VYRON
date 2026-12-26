@@ -446,10 +446,20 @@ pub fn proof(ui: &mut Ui, tests: &[TestRun], t: &Strings, colors: &Palette) {
                     .truncate(),
                 );
                 let failed = |r: &TestRun| r.count(TestOutcome::Failed);
-                let color = if failed(last) == 0 {
-                    colors.success
+                // What the tests read do not say by themselves.
+                let why = if last.stopped {
+                    Some(t.agent_proof_cut)
+                } else if failed(last) == 0 && vyron_agent::proof::broke(last) {
+                    Some(t.agent_proof_error)
                 } else {
+                    None
+                };
+                let color = if failed(last) > 0 {
                     colors.error
+                } else if why.is_some() {
+                    colors.warning
+                } else {
+                    colors.success
                 };
                 let text = if runs.len() > 1 {
                     fill(
@@ -468,6 +478,9 @@ pub fn proof(ui: &mut Ui, tests: &[TestRun], t: &Strings, colors: &Palette) {
                     )
                 };
                 ui.label(RichText::new(text).color(color).size(12.5));
+                if let Some(why) = why {
+                    ui.label(RichText::new(why).color(color).size(12.5));
+                }
                 let mut lines: Vec<(&str, String, egui::Color32)> = Vec::new();
                 if runs.len() > 1 {
                     let c = vyron_agent::proof::compare(first, last);
@@ -1048,5 +1061,36 @@ mod tests {
             "prints · failing since the changes",
         ]);
         stage.assert_hides(&["rounds", "1 passed"]);
+    }
+
+    /// The tests that were read all passed: it is not enough to say so.
+    #[test]
+    fn a_run_that_was_cut_or_ended_in_error_is_not_a_proof() {
+        let (mut run, _answered) = task(&std::env::temp_dir());
+        run.outcome = Some(Outcome::OutOfSteps);
+        let mut stage = on_stage(run);
+        let mut show = |exit, stopped, shown: &[&str], hidden: &[&str]| {
+            stage.view().tests = vec![TestRun {
+                command: "cargo test".into(),
+                results: vec![TestResult {
+                    suite: "app".into(),
+                    name: "adds".into(),
+                    outcome: TestOutcome::Passed,
+                    ms: None,
+                    message: String::new(),
+                }],
+                exit,
+                stopped,
+                ..TestRun::default()
+            }];
+            stage.draw();
+            stage.assert_shows(&["1 passed, 0 failing"]);
+            stage.assert_shows(shown);
+            stage.assert_hides(hidden);
+        };
+        let (cut, error) = ("Stopped before the end", "ended with an error");
+        show(Some(0), false, &[], &[cut, error]);
+        show(Some(101), false, &[error], &[cut]);
+        show(None, true, &[cut], &[error]);
     }
 }

@@ -65,7 +65,7 @@ Los otros programas de Python que inicia el tuyo se ejecutan normalmente, sin de
 
 ## Los tests
 
-*Entender › Test Radar* (`Ctrl+Alt+Q`) ejecuta los tests y guarda su historia: el test que acaba de romperse, los inestables, los más lentos. Usa `cargo test` en Rust, `rythme test` (o `facile test`) en Rythme, `go test` en Go; en Python, pytest o `unittest` con el entorno del proyecto.
+*Entender › Test Radar* (`Ctrl+Alt+Q`) ejecuta los tests y guarda su historia: el test que acaba de romperse, los inestables, los más lentos. Usa `cargo test` en Rust, `rythme test` (o `facile test`) en Rythme, `go test` en Go; en Python, pytest o `unittest` con el entorno del proyecto. Los tests que ejecutas ahí reciben tus variables, claves incluidas; los que ejecuta el agente no reciben tus claves.
 
 Para un solo test de Rust, de Rythme, de Go o de Python, haz clic en *Ejecutar la prueba* al final de su línea: se ejecuta en el terminal.
 

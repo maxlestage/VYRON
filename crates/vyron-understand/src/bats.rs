@@ -169,6 +169,9 @@ static PLACE: LazyLock<Regex> =
 static LINT: LazyLock<Regex> =
     LazyLock::new(|| crate::pattern::fixed(r":\d+: (?:error|warning|note): .*\[SC\d+\]$"));
 
+/// How the line ends that says how many tests bats did not run.
+pub const UNFINISHED: &str = " of the tests announced by bats did not run";
+
 /// Whether bats starts with this line, which it writes before any test.
 pub fn is_plan(line: &str) -> bool {
     PLAN.is_match(line)
@@ -183,6 +186,9 @@ pub(crate) struct Reader {
     failed: Option<usize>,
     /// What ShellCheck said when it ran after the tests.
     pub said: Vec<String>,
+    /// How many tests bats announced, and how many it told of.
+    planned: usize,
+    told: usize,
 }
 
 impl Reader {
@@ -216,13 +222,23 @@ impl Reader {
             tests,
             failed: None,
             said: Vec::new(),
+            planned: 0,
+            told: 0,
         })
+    }
+
+    /// Says how many tests did not run, when bats died before them: another
+    /// program may end the command after it, and hide its exit code.
+    pub fn unfinished(&self) -> Option<String> {
+        let missing = self.planned.saturating_sub(self.told);
+        (missing > 0).then(|| format!("{missing}{UNFINISHED}"))
     }
 
     /// Reads one line; false when bats does not write such a line: another
     /// runner of the same command may.
     pub fn line(&mut self, line: &str, results: &mut Vec<TestResult>) -> bool {
         if let Some(c) = RESULT.captures(line) {
+            self.told += 1;
             let outcome = match (c.get(1), c.get(3)) {
                 (Some(_), _) => Outcome::Failed,
                 (None, Some(_)) => Outcome::Skipped,
@@ -256,7 +272,11 @@ impl Reader {
             self.said.push(line.to_owned());
         } else {
             self.failed = None;
-            return is_plan(line);
+            if !is_plan(line) {
+                return false;
+            }
+            let planned = line.trim_start_matches("1..").parse::<usize>();
+            self.planned = self.planned.saturating_add(planned.unwrap_or_default());
         }
         true
     }
@@ -298,6 +318,25 @@ mod tests {
             std::fs::write(file, "@test \"total\" { true; }\n").unwrap();
         }
         dir
+    }
+
+    /// It announces its tests first: those missing at the end did not run.
+    #[test]
+    fn the_tests_announced_that_did_not_run_are_counted() {
+        let dir = folder("missing", &["tests/a.bats"]);
+        let said = |lines: &[&str]| {
+            let mut reader = test_radar::Reader::of("bats --timing -r tests", &dir);
+            lines.iter().for_each(|line| reader.line(line));
+            reader.finish().1
+        };
+        let missing = "2 of the tests announced by bats did not run";
+        assert_eq!(said(&["1..3", "ok 1 total in 2ms"]), missing);
+        assert_eq!(
+            said(&["1..2", "bats: died"]),
+            format!("1..2\nbats: died\n{missing}")
+        );
+        assert_eq!(said(&["1..2", "ok 1 a", "not ok 2 b"]), "");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// Looked for as Test Radar opens, before the folder is trusted: links

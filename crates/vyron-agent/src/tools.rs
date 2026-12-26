@@ -247,7 +247,10 @@ impl Workspace {
             staged: None,
             memory: None,
             told: Default::default(),
-            known: Default::default(),
+            // A command does not receive the keys of the person, but it can
+            // read them in the variables of VYRON itself: they are known from
+            // the start.
+            known: crate::private_values(root).into(),
             tested: BTreeMap::new(),
         }
     }
@@ -493,8 +496,9 @@ impl Workspace {
         let (_, rel) = self.resolve(if path.trim().is_empty() { "." } else { path })?;
         let under = if rel == "." { "" } else { rel.as_str() };
         // The agent reads what is on the disk, as its other tools do.
+        let (open, known) = (HashMap::new(), self.known());
         let semantic::Gathered { pieces, left_out } =
-            semantic::gather(&self.root, &self.exclude, under, &HashMap::new(), cancel);
+            semantic::gather(&self.root, &self.exclude, under, &open, &known, cancel);
         if pieces.is_empty() {
             let none = "No file of code or text to search there.".to_owned();
             return Ok(self.with_left_out(none, path, "searched"));
@@ -1161,10 +1165,8 @@ impl Workspace {
             .env("GIT_TERMINAL_PROMPT", "0");
         // The keys of the environment are not for the commands of the
         // agent: what they print goes to the model.
-        for (name, _) in std::env::vars_os() {
-            if crate::private_variable(&name.to_string_lossy()) {
-                cmd.env_remove(&name);
-            }
+        for (name, _) in crate::private_variables() {
+            cmd.env_remove(name);
         }
         #[cfg(unix)]
         {
@@ -1644,8 +1646,8 @@ mod tests {
             assert_eq!(there, film.text());
             let open = HashMap::new();
             let root = dir.canonicalize().unwrap();
-            let gathered =
-                crate::semantic::gather(&root, &Exclude::default(), "", &open, &go).pieces;
+            let (all, known) = (Exclude::default(), Known::default());
+            let gathered = crate::semantic::gather(&root, &all, "", &open, &known, &go).pieces;
             assert!(!gathered.is_empty());
             assert!(!gathered.iter().any(|p| p.path == "film.svg"));
             let _ = std::fs::remove_dir_all(dir);
@@ -2080,14 +2082,20 @@ mod tests {
     }
 
     /// A model of embeddings that knows two meanings: money, and people.
-    fn embeddings() -> (String, Arc<AtomicBool>, std::thread::JoinHandle<()>) {
+    fn embeddings() -> (
+        String,
+        Arc<AtomicBool>,
+        std::thread::JoinHandle<Vec<String>>,
+    ) {
         use std::io::Write;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let address = format!("http://{}/v1", listener.local_addr().unwrap());
         let done = Arc::new(AtomicBool::new(false));
         let stop = done.clone();
+        // What it was sent, for those who ask.
         let server = std::thread::spawn(move || {
+            let mut seen = Vec::new();
             while !stop.load(Ordering::Relaxed) {
                 let Ok((mut stream, _)) = listener.accept() else {
                     std::thread::sleep(Duration::from_millis(5));
@@ -2140,9 +2148,34 @@ mod tests {
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
                     reply.len()
                 );
+                seen.push(body);
             }
+            seen
         });
         (address, done, server)
+    }
+
+    /// What the task knows to be a secret is hidden there as in its other
+    /// tools, even made of plain words.
+    #[test]
+    fn the_search_by_meaning_sends_no_value_the_task_knows() {
+        let (dir, mut ws) = project();
+        let word = ["correct", "horse", "staple"].concat();
+        ws.known.borrow_mut().add_value(&word);
+        let text = format!("// {word} opens the base\npub fn open() {{}}\n");
+        std::fs::write(dir.join("src/made.rs"), text).unwrap();
+        let (address, done, server) = embeddings();
+        let mut provider = vyron_ai::Provider::new(vyron_ai::find("custom"));
+        provider.endpoint = address;
+        provider.model = "embed-small".into();
+        ws.set_semantic(Semantic::new(provider, None));
+        ws.semantic_search("price", "", &AtomicBool::new(false))
+            .unwrap();
+        done.store(true, Ordering::Relaxed);
+        let sent = server.join().unwrap().join("\n");
+        assert!(sent.contains("•••• opens the base"), "{sent}");
+        assert!(!sent.contains(&word), "{sent}");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// As when the agent reads a file: a secret written in the code is

@@ -65,7 +65,7 @@ The other Python programs that yours starts run normally, without stopping at th
 
 ## Tests
 
-*Understand › Test Radar* (`Ctrl+Alt+Q`) runs the tests and keeps their history: the test that just broke, the flaky ones, the slowest. It uses `cargo test` in Rust, `rythme test` (or `facile test`) in Rythme, `go test` in Go; in Python, pytest or `unittest` with the environment of the project.
+*Understand › Test Radar* (`Ctrl+Alt+Q`) runs the tests and keeps their history: the test that just broke, the flaky ones, the slowest. It uses `cargo test` in Rust, `rythme test` (or `facile test`) in Rythme, `go test` in Go; in Python, pytest or `unittest` with the environment of the project. The tests you run there receive your variables, keys included; those the agent runs do not receive your keys.
 
 For a single test of Rust, Rythme, Go or Python, click *Run the test* at the end of its line: it runs in the terminal.
 

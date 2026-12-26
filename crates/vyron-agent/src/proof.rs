@@ -252,13 +252,15 @@ fn cargo(root: &Path, rel: &Path, command: &str) -> String {
 }
 
 /// Runs the tests, for `limit` at most: the run, and whether the limit
-/// stopped it.
+/// stopped it. They do not receive the keys of the person: what they print
+/// goes to the model.
 pub fn run(root: &Path, command: &str, cancel: &AtomicBool, limit: Duration) -> (Run, bool) {
     let stop = AtomicBool::new(false);
     let done = AtomicBool::new(false);
     // What the run says while it works is not read here.
     let (events, read) = std::sync::mpsc::channel();
     drop(read);
+    let keys: Vec<_> = crate::private_variables().map(|(name, _)| name).collect();
     std::thread::scope(|scope| {
         let watch = scope.spawn(|| {
             let start = Instant::now();
@@ -275,12 +277,26 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, limit: Duration) -> 
             }
             false
         });
-        let mut run = test_radar::run(root, command, &stop, &events);
+        let mut run = test_radar::run(root, command, &keys, &stop, &events);
         shell::read(&mut run);
         done.store(true, Ordering::Relaxed);
-        let timed_out = watch.join().unwrap_or(false);
+        // Tests that ended just as the limit came were not cut by it.
+        let timed_out = watch.join().unwrap_or(false) && run.stopped;
         (run, timed_out)
     })
+}
+
+/// Whether a run proves that its tests pass. One that was cut says nothing of
+/// the tests it did not reach; one that ended in error has something that
+/// does not build, or a runner that broke.
+pub fn passed(run: &Run) -> bool {
+    !run.stopped && !run.results.is_empty() && run.count(Outcome::Failed) == 0 && !broke(run)
+}
+
+/// Whether a run ended in error by itself. Not when ShellCheck alone could
+/// not work: the script and its tests have nothing to do with it.
+pub fn broke(run: &Run) -> bool {
+    !run.stopped && run.exit != Some(0) && !shell::is_lint_broken(run)
 }
 
 /// The tests that changed between two runs of the same command.
@@ -339,10 +355,10 @@ pub fn report(run: &Run, first: Option<&Run>, history: &[Run], timed_out: bool) 
             LIMIT.as_secs()
         ));
     }
+    let exit = run
+        .exit
+        .map_or_else(|| "none".to_owned(), |c| c.to_string());
     if run.results.is_empty() {
-        let exit = run
-            .exit
-            .map_or_else(|| "none".to_owned(), |c| c.to_string());
         out.push_str(&format!(
             "`{}` ran no test (exit code {exit}): it may not build, or no test matches. The end of its output:\n{}",
             run.command,
@@ -363,6 +379,20 @@ pub fn report(run: &Run, first: Option<&Run>, history: &[Run], timed_out: bool) 
         run.count(Outcome::Skipped),
         run.took_ms as f64 / 1000.0
     ));
+    if timed_out {
+        out.push_str("The tests it did not reach are not counted: these results do not say that they pass.\n");
+    }
+    if failed.is_empty() && broke(run) {
+        out.push_str(&format!(
+            "No test failed, but the command ended in error (exit code {exit}): something does not build, or the runner broke. It is not a success: use run with `{}` to read why.\n",
+            test_radar::to_read(&run.command)
+        ));
+    }
+    if shell::is_lint_broken(run) {
+        out.push_str(&format!(
+            "ShellCheck itself ended in error (exit code {exit}): it says nothing of the script.\n"
+        ));
+    }
     if !failed.is_empty() {
         out.push_str("Failing:\n");
         for r in failed.iter().take(MOST) {
@@ -938,6 +968,87 @@ mod tests {
         assert!(late, "{run:?}");
         assert!(start.elapsed() < Duration::from_secs(5));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The first tests passed; the limit came before the others.
+    #[test]
+    fn tests_cut_by_the_limit_have_not_passed() {
+        let dir = folder("cut");
+        let then = if cfg!(windows) {
+            "& ping -n 60 127.0.0.1"
+        } else {
+            "; sleep 60"
+        };
+        let command = format!("echo test cart::total ... ok{then}");
+        // Longer for a computer so slow that nothing was written yet.
+        let cut = [1, 5, 25].into_iter().map(|limit| {
+            let limit = Duration::from_secs(limit);
+            run(&dir, &command, &AtomicBool::new(false), limit)
+        });
+        let (run, late) = cut
+            .into_iter()
+            .find(|(run, _)| !run.results.is_empty())
+            .unwrap();
+        assert!(late, "{run:?}");
+        assert_eq!(run.count(Outcome::Passed), 1);
+        assert!(!passed(&run), "{run:?}");
+        let said = report(&run, None, &[], late);
+        assert!(said.starts_with("Stopped after 300 s, the limit"), "{said}");
+        assert!(said.contains("do not say that they pass"), "{said}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// Only ShellCheck, which runs last, may end in an error that is none of
+    /// the script nor of its tests.
+    #[test]
+    fn the_end_of_a_run_counts_as_its_results_do() {
+        let of = |exit, stopped, name: &str| {
+            passed(&Run {
+                command: name.to_owned(),
+                exit,
+                stopped,
+                results: vec![result(name, Outcome::Passed, None)],
+                ..Run::default()
+            })
+        };
+        assert!(of(Some(0), false, "cart::total"));
+        assert!(!of(Some(101), false, "cart::total"));
+        // Ended by a signal.
+        assert!(!of(None, false, "cart::total"));
+        assert!(!of(None, true, "cart::total"));
+        assert!(!of(Some(101), false, "bash -n cart.sh && cargo test"));
+        let lint = "bash -n cart.sh && (bats --timing -r tests; shellcheck -S warning cart.sh)";
+        let lint = lint.replace("; ", if cfg!(windows) { " & " } else { "; " });
+        assert!(of(Some(2), false, &lint));
+        // What it found was not read, or it was killed.
+        assert!(!of(Some(1), false, &lint));
+        assert!(!of(None, false, &lint));
+        assert!(!of(None, true, "bash -n cart.sh"));
+        assert!(!passed(&Run {
+            exit: Some(0),
+            ..Run::default()
+        }));
+    }
+
+    /// The command of the tests writes in a file that only they know: what
+    /// the model is told to run instead can be run.
+    #[test]
+    fn a_run_that_ended_in_error_tells_a_command_that_can_be_run() {
+        for (command, told) in [
+            (
+                "npx jest --json --outputFile={json} \"src/a b.test.js\"",
+                "use run with `npx jest \"src/a b.test.js\"` to read why",
+            ),
+            (
+                "npx vitest run --reporter=json --outputFile={json}",
+                "use run with `npx vitest run` to read why",
+            ),
+            ("cargo test", "use run with `cargo test` to read why"),
+        ] {
+            let run = of(command, "a", vec![result("total", Outcome::Passed, None)]);
+            let said = report(&run, None, &[], false);
+            assert!(said.contains(told), "{said}");
+        }
     }
 
     #[cfg(unix)]

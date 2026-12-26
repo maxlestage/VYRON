@@ -8,6 +8,7 @@ use crate::outputs::Output;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -74,7 +75,8 @@ pub struct Run {
     /// The tests.
     pub results: Vec<TestResult>,
     /// The end of the output, when no test was found in it (it did not
-    /// build, the command is wrong); or what ShellCheck said after them.
+    /// build, the command is wrong); or what ShellCheck said after them, and
+    /// how many of those of bats did not run.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tail: String,
 }
@@ -903,7 +905,8 @@ impl Reader {
     }
 
     /// The tests found, and the end of the output if there were none; with
-    /// those of bats, what ShellCheck said after them.
+    /// those of bats, what ShellCheck said after them, and how many did not
+    /// run.
     pub fn finish(mut self) -> (Vec<TestResult>, String) {
         name_examples(&mut self.results);
         for r in &mut self.results {
@@ -915,12 +918,14 @@ impl Reader {
             let trimmed = r.message.trim_end().len();
             r.message.truncate(trimmed);
         }
-        let tail = if self.results.is_empty() {
-            self.tail.join("\n")
-        } else {
-            self.bats.map(|b| b.said.join("\n")).unwrap_or_default()
+        let bats = self.bats.map(|bats| (bats.unfinished(), bats.said));
+        let (unfinished, said) = bats.unwrap_or_default();
+        let mut tail = match self.results.is_empty() {
+            true => self.tail,
+            false => said,
         };
-        (self.results, tail)
+        tail.extend(unfinished);
+        (self.results, tail.join("\n"))
     }
 
     /// How many tests ended this way so far.
@@ -1120,13 +1125,33 @@ pub fn code_state(root: &Path) -> Option<String> {
     ))
 }
 
+/// A command of tests as somebody would type it to read what it prints:
+/// without the options that write the results in the file of [`run`].
+pub fn to_read(command: &str) -> String {
+    if !command.contains("{json}") {
+        return command.to_owned();
+    }
+    let ours = |word: &str| {
+        word.contains("{json}") || matches!(word, "--json" | "--reporter=json" | "--outputFile")
+    };
+    let words: Vec<&str> = command.split(' ').filter(|word| !ours(word)).collect();
+    words.join(" ")
+}
+
 /// How long nothing comes, once the tests ended, before they are not listened
 /// to any more: a program they started may hold their output.
 const QUIET: Duration = Duration::from_millis(300);
 
-/// Runs the tests, sending what it reads. Blocks until they end or
-/// `cancel` is set.
-pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Event>) -> Run {
+/// Runs the tests, sending what it reads. They receive the variables of
+/// VYRON but those named in `without`. Blocks until they end or `cancel` is
+/// set.
+pub fn run(
+    root: &Path,
+    command: &str,
+    without: &[OsString],
+    cancel: &AtomicBool,
+    events: &Sender<Event>,
+) -> Run {
     let at = jiff::Timestamp::now().as_second();
     let json: PathBuf = std::env::temp_dir().join(format!(
         "vyron-tests-{}-{}.json",
@@ -1150,6 +1175,9 @@ pub fn run(root: &Path, command: &str, cancel: &AtomicBool, events: &Sender<Even
         }
     };
     done.state = code_state(root);
+    for name in without {
+        shell.env_remove(name);
+    }
     shell
         .env("CARGO_TERM_COLOR", "never")
         .env("NO_COLOR", "1")
@@ -1303,7 +1331,9 @@ pub fn start(
     std::thread::Builder::new()
         .name("vyron-tests".into())
         .spawn(move || {
-            let run = run(&root, &command, &cancel, &tx);
+            // Started by the person, for them alone to read: nothing is
+            // kept from their tests.
+            let run = run(&root, &command, &[], &cancel, &tx);
             let _ = tx.send(Event::Done(Box::new(run)));
         })
         .ok();
@@ -2126,6 +2156,7 @@ Ran 7 tests in 0.001s
             let run = run(
                 &dir,
                 "printf '=== RUN   TestA\\n--- FAIL: TestA (0.50s)\\n    calc_test.go:3: no\\nFAIL\\tcalc\\t0.5s\\n'; exit 1",
+                &[],
                 &cancel,
                 &tx,
             );
@@ -2139,6 +2170,7 @@ Ran 7 tests in 0.001s
             let broken = super::run(
                 &dir,
                 "echo 'error: could not compile'; exit 101",
+                &[],
                 &cancel,
                 &tx,
             );
@@ -2159,6 +2191,7 @@ Ran 7 tests in 0.001s
         let run = run(
             &dir,
             "sleep 20 & printf 'error: one\\nerror: the last'; exit 101",
+            &[],
             &AtomicBool::new(false),
             &tx,
         );
@@ -2177,6 +2210,7 @@ Ran 7 tests in 0.001s
         let run = run(
             &dir,
             "sleep 1.1; i=0; while [ $i -lt 5000 ]; do i=$((i+1)); echo said $i; done",
+            &[],
             &AtomicBool::new(false),
             &tx,
         );
@@ -2204,6 +2238,33 @@ Ran 7 tests in 0.001s
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// The tests started by the person receive what a terminal would give
+    /// them; those of the agent, all but what it names.
+    #[test]
+    fn the_tests_receive_the_variables_not_left_out() {
+        // One that Cargo gives to every test.
+        const GIVEN: &str = "CARGO_MANIFEST_DIR";
+        let given = std::env::var(GIVEN).unwrap();
+        let command = if cfg!(windows) {
+            format!("echo [%{GIVEN}%]")
+        } else {
+            format!("echo \"[${GIVEN}]\"")
+        };
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let said = |without: &[OsString]| {
+            let cancel = AtomicBool::new(false);
+            run(&std::env::temp_dir(), &command, without, &cancel, &tx).tail
+        };
+        assert!(said(&[]).contains(&given));
+        assert!(!said(&[GIVEN.into()]).contains(&given));
+        let events = start(std::env::temp_dir(), command.clone(), Default::default());
+        let done = events.iter().find_map(|event| match event {
+            Event::Done(run) => Some(run.tail),
+            Event::Progress(..) => None,
+        });
+        assert!(done.unwrap().contains(&given));
+    }
+
     #[test]
     fn the_tests_run_in_the_folder_as_the_disk_names_it() {
         let dir = std::env::temp_dir().join(format!("vyron-radar-in-{}", std::process::id()));
@@ -2214,6 +2275,7 @@ Ran 7 tests in 0.001s
         let done = run(
             &dir,
             "echo ran> \"its mark.txt\"",
+            &[],
             &AtomicBool::new(false),
             &tx,
         );
@@ -2432,7 +2494,7 @@ Ran 7 tests in 0.001s
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
         let (tx, _rx) = std::sync::mpsc::channel();
         for _ in 0..5 {
-            let run = run(&dir, "./rythme test", &AtomicBool::new(false), &tx);
+            let run = run(&dir, "./rythme test", &[], &AtomicBool::new(false), &tx);
             assert_eq!(run.exit, Some(1));
             assert_eq!(run.count(Outcome::Passed), 40);
             assert_eq!(run.count(Outcome::Failed), 40);
