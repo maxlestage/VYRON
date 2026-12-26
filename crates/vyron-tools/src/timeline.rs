@@ -10,7 +10,7 @@ use std::sync::Arc;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_filesystem::history::{versions, versions_since};
+use vyron_filesystem::history::{Origin, versions, versions_since};
 use vyron_filesystem::projects::Project;
 use vyron_git::{DiffLine, Hunk, Repo};
 use vyron_panel::chrome::icon_button;
@@ -39,12 +39,26 @@ pub enum Source {
         /// When, where the author was: `2026-12-05 19:15 +0100`.
         local_time: String,
     },
-    /// A save kept in the local history.
-    Saved,
+    /// The local history kept it: a save, or what another than the person
+    /// wrote.
+    Kept(Origin),
+}
+
+impl Source {
+    /// What it is, for the person.
+    fn said(&self, t: &Strings) -> &'static str {
+        match self {
+            Source::Commit { .. } => t.tl_commit,
+            Source::Kept(Origin::Saved) => t.tl_saved,
+            Source::Kept(Origin::Agent) => t.tl_agent,
+            Source::Kept(Origin::Tool) => t.tl_tool,
+            Source::Kept(Origin::Before) => t.tl_before,
+        }
+    }
 }
 
 /// A version of the file.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Version {
     /// Where it comes from.
     pub source: Source,
@@ -91,19 +105,20 @@ pub fn read_versions(
         for v in saves {
             if let Some(text) = v.text() {
                 list.push(Version {
-                    source: Source::Saved,
+                    source: Source::Kept(v.origin),
                     time: v.time / 1000,
                     text: Arc::new(text),
                 });
             }
         }
     }
+    let is_kept = |v: &Version| matches!(v.source, Source::Kept(_));
     // Commits before saves made at the same second.
-    list.sort_by_key(|v| (v.time, matches!(v.source, Source::Saved)));
+    list.sort_by_key(|v| (v.time, is_kept(v)));
     let mut kept: Vec<Version> = Vec::with_capacity(list.len());
     for v in list {
         let same = kept.last().is_some_and(|last| last.text == v.text);
-        if !(same && v.source == Source::Saved) {
+        if !(same && is_kept(&v)) {
             kept.push(v);
         }
     }
@@ -125,6 +140,8 @@ pub struct TimelineState {
     /// The file shown; none when the window is closed.
     pub path: Option<PathBuf>,
     loading: Option<Task<Vec<Version>>>,
+    /// The file was written since they were read.
+    stale: bool,
     /// Its versions, the oldest first; the text now comes after them.
     pub versions: Vec<Version>,
     /// The version chosen: an index of `versions`, or its length for now.
@@ -143,7 +160,13 @@ pub struct TimelineState {
 impl TimelineState {
     /// Whether the versions are still being read.
     pub fn loading(&self) -> bool {
-        self.loading.is_some()
+        self.loading.is_some() || self.stale
+    }
+
+    /// The file shown was written, or may have been: its versions are read
+    /// again, and the one chosen stays.
+    pub fn follow(&mut self) {
+        self.stale = self.path.is_some();
     }
 }
 
@@ -159,19 +182,9 @@ impl TimelineState {
 
     /// Opens the Code Timeline of a file: reads its versions on a thread.
     pub fn show_timeline_of(&mut self, host: &mut dyn Host, path: PathBuf) {
-        let repo = host.git_repo();
-        let history = host.history_dir();
-        let file = path.clone();
-        let project = host.root().map(|root| (host.project_now(&root), root));
-        let job = Task::spawn("vyron-timeline", &host.repaint(), move |_| {
-            let project = project.and_then(|(known, root)| Some((known.wait()?, root)));
-            let project = project.as_ref();
-            let place = project.map(|(project, root)| (root.as_path(), &**project));
-            read_versions(&file, repo.as_ref(), history.as_deref(), place)
-        });
         *self = TimelineState {
+            loading: Some(reading(host, &path)),
             path: Some(path),
-            loading: Some(job),
             ..Default::default()
         };
     }
@@ -179,20 +192,22 @@ impl TimelineState {
     /// Takes the versions read; puts back a version once its file is open.
     fn timeline_poll(&mut self, host: &mut dyn Host) {
         if let Some(versions) = task::take(&mut self.loading, host, |t| t.tl_title) {
-            // The last version that differs from the text now.
-            let now = self
-                .path
-                .as_deref()
-                .map(|p| text_now(host, p))
-                .unwrap_or_default();
-            self.selected = versions
-                .iter()
-                .rposition(|v| *v.text != now)
-                .unwrap_or(versions.len().saturating_sub(1));
+            self.loading = None;
+            self.selected = self.still_chosen(&versions).unwrap_or_else(|| {
+                // The last version that differs from the text now.
+                let now = self.path.as_deref().map(|p| text_now(host, p));
+                let now = now.unwrap_or_default();
+                let other = versions.iter().rposition(|v| *v.text != now);
+                other.unwrap_or(versions.len().saturating_sub(1))
+            });
             self.version_lines = versions.iter().map(|v| line_count(&v.text)).collect();
             self.versions = versions;
-            self.loading = None;
             self.shown = None;
+        }
+        // One reading at a time: the one under way may have begun before.
+        if self.stale && self.loading.is_none() {
+            self.stale = false;
+            self.loading = self.path.as_deref().map(|path| reading(host, path));
         }
         if let Some((path, _, _)) = &self.restore
             && host.document_version(path).is_some()
@@ -200,6 +215,17 @@ impl TimelineState {
         {
             self.put_back(host, &path, &text, &when);
         }
+    }
+
+    /// Where the version chosen is among those read again.
+    fn still_chosen(&self, versions: &[Version]) -> Option<usize> {
+        if self.versions.is_empty() {
+            return None;
+        }
+        let Some(chosen) = self.versions.get(self.selected) else {
+            return Some(versions.len());
+        };
+        versions.iter().rposition(|v| v == chosen)
     }
 
     /// Puts a version into the document of its file, as one step of undo.
@@ -229,6 +255,20 @@ impl TimelineState {
             self.restore = Some((path, text, when));
         }
     }
+}
+
+/// Reads the versions of a file on a thread.
+fn reading(host: &mut dyn Host, path: &Path) -> Task<Vec<Version>> {
+    let repo = host.git_repo();
+    let history = host.history_dir();
+    let file = path.to_path_buf();
+    let project = host.root().map(|root| (host.project_now(&root), root));
+    Task::spawn("vyron-timeline", &host.repaint(), move |_| {
+        let project = project.and_then(|(known, root)| Some((known.wait()?, root)));
+        let project = project.as_ref();
+        let place = project.map(|(project, root)| (root.as_path(), &**project));
+        read_versions(&file, repo.as_ref(), history.as_deref(), place)
+    })
 }
 
 impl Tool for TimelineState {
@@ -270,7 +310,7 @@ fn describe_time(v: &Version, t: &'static Strings) -> String {
     let ago = vyron_panel::ago(t, (now_secs() - v.time).max(0));
     match &v.source {
         Source::Commit { local_time, .. } => format!("{local_time} · {ago}"),
-        Source::Saved => ago,
+        Source::Kept(_) => ago,
     }
 }
 
@@ -433,7 +473,8 @@ fn window(
                         });
                     });
                     ui.add_space(6.0);
-                    if me.loading() {
+                    // Read again, those it had stay in the meantime.
+                    if me.loading() && count == 0 {
                         ui.horizontal(|ui| {
                             vyron_panel::spinner::spinner(ui);
                             ui.label(RichText::new(t.tl_loading).color(colors.text_muted));
@@ -466,7 +507,7 @@ fn window(
                                 summary,
                                 ..
                             } => (
-                                t.tl_commit,
+                                v.source.said(t),
                                 summary.clone(),
                                 format!(
                                     "{} · {author} · {}",
@@ -474,7 +515,9 @@ fn window(
                                     describe_time(v, t)
                                 ),
                             ),
-                            Source::Saved => (t.tl_saved, String::new(), describe_time(v, t)),
+                            Source::Kept(_) => {
+                                (v.source.said(t), String::new(), describe_time(v, t))
+                            }
                         },
                         None => (t.tl_now, String::new(), String::new()),
                     };
@@ -645,7 +688,9 @@ fn strip(
                         Source::Commit { summary, .. } => {
                             format!("{} · {}\n{}", t.tl_commit, describe_time(v, t), summary)
                         }
-                        Source::Saved => format!("{} · {}", t.tl_saved, describe_time(v, t)),
+                        Source::Kept(_) => {
+                            format!("{} · {}", v.source.said(t), describe_time(v, t))
+                        }
                     },
                     None => t.tl_now.to_owned(),
                 };
@@ -672,7 +717,7 @@ fn strip(
             Some(Source::Commit { .. }) => {
                 painter.circle_filled(center, radius, colors.accent);
             }
-            Some(Source::Saved) => {
+            Some(Source::Kept(_)) => {
                 painter.circle_filled(center, radius - 1.0, colors.surface);
                 painter.circle_stroke(center, radius - 1.0, Stroke::new(2.0, colors.text_muted));
             }
@@ -737,7 +782,7 @@ mod tests {
         let texts: Vec<&str> = list.iter().map(|v| v.text.as_str()).collect();
         assert_eq!(texts, ["a", "b", "a"]);
         assert_eq!(list[1].time, 2000);
-        assert!(list.iter().all(|v| v.source == Source::Saved));
+        assert!(list.iter().all(|v| v.source == Source::Kept(Origin::Saved)));
         assert!(read_versions(Path::new("/elsewhere"), None, Some(&root), None).is_empty());
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(line_count(""), 0);
@@ -813,5 +858,46 @@ mod tests {
             waiting.map(|(_, text, _)| text.as_str()),
             Some("apple 2\npear 3\n")
         );
+    }
+
+    #[test]
+    fn a_file_written_while_it_is_shown_has_its_new_versions() {
+        let folder = Folder::with(&[("cart.txt", "plum\n")]);
+        let file = folder.0.join("cart.txt");
+        let history = folder.0.join("history");
+        let keep = |text: &str, origin| {
+            vyron_filesystem::history::record(&history, &file, text, origin).unwrap();
+        };
+        keep("apple\n", Origin::Saved);
+        keep("pear\n", Origin::Saved);
+        let mut host = Fake::on(&folder.0);
+        host.active = Some(file.clone());
+        host.history = Some(history.clone());
+        let mut stage = Stage::<TimelineState>::open(host);
+        stage.wait(|p| !p.view.loading());
+        stage.key(egui::Key::ArrowLeft, egui::Modifiers::NONE);
+        assert_eq!(stage.view().selected, 0);
+
+        keep("plum\n", Origin::Before);
+        keep("fig\n", Origin::Agent);
+        keep("fig 2\n", Origin::Tool);
+        std::fs::write(&file, "fig 2\n").unwrap();
+        stage.view().follow();
+        stage.wait(|p| !p.view.loading());
+        assert_eq!(stage.view().versions.len(), 5);
+        // The one chosen is still the one compared.
+        assert_eq!(stage.view().selected, 0);
+        stage.assert_shows(&["Saved", "apple"]);
+        for said in ["Saved", "Before this change", "Agent", "Tool"] {
+            stage.key(egui::Key::ArrowRight, egui::Modifiers::NONE);
+            stage.assert_shows(&[said]);
+        }
+        // And the text now stays the text now.
+        stage.key(egui::Key::ArrowRight, egui::Modifiers::NONE);
+        assert_eq!(stage.view().selected, 5);
+        keep("lime\n", Origin::Saved);
+        stage.view().follow();
+        stage.wait(|p| !p.view.loading());
+        assert_eq!(stage.view().selected, 6);
     }
 }

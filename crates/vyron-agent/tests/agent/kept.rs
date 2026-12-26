@@ -3,8 +3,10 @@
 
 use super::*;
 use std::sync::atomic::Ordering;
-use vyron_agent::{Change, NotReverted, Why, Workspace};
+use vyron_agent::{Why, Workspace};
 use vyron_filesystem::copies::{Copies, FileKept, LARGEST, NotKept};
+use vyron_filesystem::history::{self, Origin};
+use vyron_filesystem::{Changes, What};
 
 const END: &str = "```json\n{\"tool\":\"finish\",\"summary\":\"Done.\"}\n```";
 const DELETE_NOTES: &str = "```json\n{\"tool\":\"delete_file\",\"path\":\"notes.txt\"}\n```";
@@ -52,6 +54,9 @@ fn work(task: Task, replies: Vec<&'static str>, answer: impl Fn(&About) -> Appro
     run(task, &about.stop.clone(), &answers, |u| {
         if matches!(u, Update::ApproveTouch { .. }) {
             yes.send(answer(&about)).unwrap();
+        }
+        if matches!(u, Update::Approve { .. }) {
+            yes.send(Approval::Once).unwrap();
         }
         updates.push(u);
     });
@@ -389,7 +394,7 @@ fn a_file_made_in_the_place_of_a_link_leaves_what_it_leads_to() {
         let seen = work(task, vec![DELETE_NOTES, write, END], |_| panic!("asked"));
         let mut change = seen.changes()[0].clone();
         if review {
-            let done = vyron_agent::review::write(&root, &change, &[true], &copies, false);
+            let done = write_proposal(&root, &change, &[true], &copies, false);
             let Ok(vyron_agent::review::Written::Done(written)) = done else {
                 panic!("{done:?}");
             };
@@ -424,7 +429,7 @@ fn a_link_whose_file_cannot_be_written_stays() {
     let copies = at(&root).copies;
     let mut said = Vec::new();
     for _ in 0..2 {
-        let done = vyron_agent::review::write(&root, &change, &[true], &copies, false);
+        let done = write_proposal(&root, &change, &[true], &copies, false);
         said.push(done.unwrap_err());
         let to = std::fs::read_link(root.join(&name)).unwrap();
         assert_eq!(to, Path::new("target.txt"));
@@ -514,7 +519,7 @@ fn in_review_nothing_is_kept_before_the_person_accepts() {
     assert!(!holds(&root, "CITY=Lyon\n") && !holds(&root, "mine\n"));
     assert!(root.join("notes.txt").exists());
     for c in seen.changes() {
-        vyron_agent::review::write(&root, c, &[true], &copies, false).unwrap();
+        write_proposal(&root, c, &[true], &copies, false).unwrap();
     }
     let mut names = names(&root);
     names.sort();
@@ -599,5 +604,101 @@ fn a_path_is_read_as_the_project_was_opened() {
     }
     let _ = std::fs::remove_file(&link);
     let _ = std::fs::remove_file(&beside);
+    clean(&root);
+}
+
+/// Its versions are kept as those of the agent, with what was there before;
+/// and the window knows of each file, whatever the command it ran gave.
+#[test]
+fn what_is_written_is_told_and_kept_as_the_agents() {
+    let root = project("told");
+    let versions = root.with_extension("data").join("history");
+    std::fs::write(root.join("notes.txt"), "mine\n").unwrap();
+    let mut task = at(&root);
+    task.history = Some(versions.clone());
+    let replies = vec![
+        "```json\n{\"tool\":\"edit_file\",\"path\":\"notes.txt\",\"old\":\"mine\",\"new\":\"ours\"}\n```",
+        "```json\n{\"tool\":\"write_file\",\"path\":\"docs/new.txt\",\"content\":\"new\\n\"}\n```",
+        DELETE_NOTES,
+        "```json\n{\"tool\":\"run\",\"command\":\"exit 3\"}\n```",
+        END,
+    ];
+    let seen = work(task, replies, |_| Approval::Once);
+    let told = |u: &Update| match u {
+        Update::Changed(changes) => Some(changes.clone()),
+        _ => None,
+    };
+    let told: Vec<Changes> = seen.updates.iter().filter_map(told).collect();
+    let place = root.canonicalize().unwrap();
+    let one = |name: &str, what| Changes::one(By::Agent, place.join(name), what);
+    let expected = [
+        one("notes.txt", What::Written),
+        one("docs/new.txt", What::Created),
+        one("notes.txt", What::Deleted),
+        Changes::anything_in(By::Agent, &root),
+    ];
+    assert_eq!(told, expected);
+    let kept = |name: &str| -> Vec<(Origin, String)> {
+        let versions = history::versions(&versions, &place.join(name));
+        let held = |v: &history::Version| (v.origin, v.text().unwrap());
+        versions.iter().map(held).collect()
+    };
+    let version = |origin, text: &str| (origin, text.to_owned());
+    assert_eq!(
+        kept("notes.txt"),
+        [
+            version(Origin::Before, "mine\n"),
+            version(Origin::Agent, "ours\n")
+        ]
+    );
+    assert_eq!(kept("docs/new.txt"), [version(Origin::Agent, "new\n")]);
+    clean(&root);
+}
+
+/// The history keeps no byte of a private file, whatever its name, nor by the
+/// way of a link.
+#[test]
+fn what_is_private_is_not_kept_for_the_agent() {
+    let root = project("private-history");
+    let versions = root.with_extension("data").join("history");
+    let secret = "CITY=Lyon\n";
+    for name in ["old.env", "id_rsa"] {
+        std::fs::write(root.join(name), secret).unwrap();
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("old.env", root.join("list.txt")).unwrap();
+    let keeper = Keeper::new(store(&root), &root, "");
+    let mut files = vec!["old.env", "id_rsa", ".env", ".envrc", "prod.env"];
+    if cfg!(unix) {
+        files.push("list.txt");
+    }
+    for name in &files {
+        let path = root.join(name);
+        let text = format!("CITY=Paris\nFROM={name}\n");
+        let change = Change {
+            path: (*name).into(),
+            before: std::fs::read(&path).ok(),
+            proposed: Some(vyron_agent::Proposed::Bytes(text.clone().into())),
+            ..Change::default()
+        };
+        let mut door = Door::of_project(&root, By::Agent, Some(versions.clone()));
+        let all = vec![true; vyron_agent::review::pieces(&change).len()];
+        vyron_agent::review::write(&mut door, &root, &change, &all, &keeper, true).unwrap();
+        assert_eq!(door.close().files.len(), 1, "{name}");
+        assert_eq!(read(&root, name).as_deref(), Some(&*text));
+    }
+    // Then by its tools.
+    let mut task = at(&root);
+    task.history = Some(versions.clone());
+    let replies = vec![
+        "```json\n{\"tool\":\"write_file\",\"path\":\"new/.env\",\"content\":\"CITY=Nice\\n\"}\n```",
+        DELETE_ENV,
+        END,
+    ];
+    let seen = work(task, replies, |_| Approval::Once);
+    assert!(read(&root, ".env").is_none(), "{:?}", seen.updates);
+    assert_eq!(read(&root, "new/.env").as_deref(), Some("CITY=Nice\n"));
+    let bytes = files_under(&versions);
+    assert_eq!(bytes, Vec::<PathBuf>::new());
     clean(&root);
 }

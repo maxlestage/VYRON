@@ -9,7 +9,6 @@ mod agents;
 
 use crate::agent::{private, same_file};
 use crate::ai::{Context, Turn};
-use crate::disk::Stamp;
 use crate::workbench::{Confirm, Leaving, RightView, Workbench};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -20,6 +19,7 @@ use vyron_ai::Role;
 use vyron_core::CommandId;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_filesystem::Stamp;
 use vyron_filesystem::copies::Keeper;
 use vyron_panel::task::Task;
 use vyron_panels::changes::{self, Kept, May, PAGE, Rules, Want};
@@ -629,7 +629,7 @@ impl Workbench {
     fn external_settle(&mut self) {
         let t = self.strings();
         let runs = self.ai.assistant.turns.iter_mut();
-        let written: Vec<PathBuf> = runs
+        let written: Vec<_> = runs
             .filter_map(|turn| {
                 let run = turn.external.as_deref_mut()?;
                 let lost = fill(t.task_lost, &[&run.name]);
@@ -637,9 +637,7 @@ impl Workbench {
             })
             .flatten()
             .collect();
-        if !written.is_empty() {
-            self.follow_disk(&written);
-        }
+        self.all_changed(written);
     }
 
     /// Takes what the thread of the agent sent.
@@ -1070,7 +1068,7 @@ impl Workbench {
     }
 
     /// Where the local history is, when it is on.
-    fn history_place(&self) -> Option<PathBuf> {
+    pub(crate) fn history_place(&self) -> Option<PathBuf> {
         let on = self.config.settings.files.local_history;
         let paths = self.paths.as_ref().filter(|_| on)?;
         Some(paths.history.clone())
@@ -1304,6 +1302,7 @@ mod tests {
             permit: Permit::new(true),
             tests: Vec::new(),
             waits: false,
+            history: None,
             writing: None,
         };
         run.write_accepted(&Default::default());

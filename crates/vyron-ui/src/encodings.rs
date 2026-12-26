@@ -101,6 +101,8 @@ impl Workbench {
                 d.line_ending = decoded.line_ending;
                 d.encoding_chosen = true;
                 d.format_changed = false;
+                let id = d.id;
+                self.read_from(id, &decoded.text);
                 self.say(Level::Info, fill(t.enc_reopened, &[&name, &encoding]));
                 if decoded.lossy {
                     self.say(Level::Warn, fill(t.file_lossy, &[&name]));

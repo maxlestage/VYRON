@@ -218,7 +218,7 @@ impl Workbench {
             }
             Some(Wants::Save) => {
                 let form = agents.form.as_mut();
-                if let Some((old, agent)) = form.and_then(|f| f.save(all, root.as_deref())) {
+                if let Some((old, agent)) = form.and_then(|form| form.save(all, root.as_deref())) {
                     agents.form = None;
                     match &old {
                         Some(old) => self.state.rename_agent(old, &agent.name),

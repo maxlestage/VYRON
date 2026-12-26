@@ -1,8 +1,9 @@
 //! Changelog Writer: the notes of the next release written from the
 //! commits since the last tag (`vyron-understand`).
 
+use crate::rewrite::rewrite_file;
 use egui::{Frame, Margin, RichText, ScrollArea, Ui};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -178,24 +179,10 @@ impl ChangelogState {
             return;
         };
         let t = host.strings();
-        let path = root.join("CHANGELOG.md");
-        let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
-        if host.is_unsaved(&real) {
-            host.say(Level::Warn, fill(t.ug_unsaved, &[&"CHANGELOG.md"]));
-            return;
-        }
-        if host.keeps_from_writing(&path) {
-            return;
-        }
-        let old = std::fs::read_to_string(&path).unwrap_or_default();
-        let new = vyron_understand::changelog::insert(&old, &self.markdown(t));
-        match std::fs::write(&path, new) {
-            Ok(()) => {
-                host.reload_from_disk(&real);
-                let version = self.version.clone();
-                host.say(Level::Info, fill(t.cw_written, &[&version]));
-            }
-            Err(e) => host.say(Level::Error, e.to_string()),
+        let release = self.markdown(t);
+        let insert = |old: &str| vyron_understand::changelog::insert(old, &release);
+        if rewrite_file(host, &root, Path::new("CHANGELOG.md"), insert) {
+            host.say(Level::Info, fill(t.cw_written, &[&self.version]));
         }
     }
 

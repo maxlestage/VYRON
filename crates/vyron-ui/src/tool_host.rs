@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use vyron_core::log::Level;
 use vyron_core::{CommandId, Language, Strings};
-use vyron_filesystem::Exclude;
+use vyron_filesystem::{By, Changes, Door, Exclude};
 use vyron_panel::ai_job::{AboutFile, AiJob};
 use vyron_panel::host::{AnswerView, CodeView, Host, MarkdownView};
 use vyron_panel::tool::Tool;
@@ -138,10 +138,7 @@ impl Host for Workbench {
     }
 
     fn history_dir(&self) -> Option<PathBuf> {
-        self.paths
-            .as_ref()
-            .filter(|_| self.config.settings.files.local_history)
-            .map(|p| p.history.clone())
+        self.history_place()
     }
 
     fn copies_dir(&self) -> Option<PathBuf> {
@@ -202,12 +199,12 @@ impl Host for Workbench {
             .any(|d| d.path.as_deref() == Some(path) && d.buffer.is_dirty())
     }
 
-    fn reload_from_disk(&mut self, path: &Path) {
-        Workbench::reload_from_disk(self, path);
+    fn door(&self, root: &Path) -> Door {
+        Door::of_project(root, By::Tool, self.history_place()).with_away(self.away().cloned())
     }
 
-    fn refresh_explorer(&mut self) {
-        Workbench::refresh_explorer(self);
+    fn changed(&mut self, changes: Changes) {
+        self.bring(changes);
     }
 
     fn may_run(&mut self, place: &Path) -> bool {

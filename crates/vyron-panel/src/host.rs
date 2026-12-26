@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 use vyron_core::log::Level;
 use vyron_core::{Language, Strings};
-use vyron_filesystem::Exclude;
 use vyron_filesystem::projects::Known;
+use vyron_filesystem::{Changes, Door, Exclude};
 
 /// The window of VYRON, as a tool sees it: its texts, its messages, the
 /// model of the settings, a file to pick, a new document to open.
@@ -104,11 +104,18 @@ pub trait Host {
     fn save_place(&mut self, name: &str) -> Option<PathBuf>;
     /// Whether a file is open with changes not saved yet.
     fn is_unsaved(&self, path: &Path) -> bool;
-    /// Reads again a file a tool changed on disk, if it is open and
-    /// holds no change of its own.
-    fn reload_from_disk(&mut self, path: &Path);
-    /// Reads the folders of the explorer again.
-    fn refresh_explorer(&mut self);
+    /// The door of the project at `root`, for a tool that writes files in it.
+    fn door(&self, root: &Path) -> Door;
+    /// Tells the window what was written: all those who show it follow, once
+    /// the tool is done.
+    fn changed(&mut self, changes: Changes);
+    /// Writes one file of the project, and tells it.
+    fn write(&mut self, root: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+        let mut door = self.door(root);
+        let done = door.write(path, bytes, None);
+        self.changed(door.close());
+        done
+    }
     /// Whether the code that `place` (a folder, or a file) holds may run:
     /// not while the person has not trusted its folder. When it may not,
     /// the window says so, and how to trust it. A tool asks before it runs

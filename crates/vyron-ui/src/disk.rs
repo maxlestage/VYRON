@@ -2,57 +2,25 @@
 //! another editor) may change or delete them. A document without unsaved
 //! changes follows its file; one with changes is warned about.
 
+use crate::document::Document;
 use crate::workbench::Workbench;
-use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_filesystem::{Decoded, ReadError, Stamp};
 
 /// How often the files are looked at, in seconds.
 const EVERY: f64 = 2.0;
-
-/// What the disk said of a file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Stamp {
-    modified: Option<SystemTime>,
-    len: u64,
-}
-
-impl Stamp {
-    /// The stamp of a file; none if it is not there.
-    pub(crate) fn of(path: &Path) -> Option<Stamp> {
-        let m = std::fs::metadata(path).ok()?;
-        m.is_file().then(|| Stamp {
-            modified: m.modified().ok(),
-            len: m.len(),
-        })
-    }
-
-    /// To be read by the next launch; none if the disk has no time for it.
-    pub(crate) fn to_json(self) -> Option<Value> {
-        let since = self.modified?.duration_since(UNIX_EPOCH).ok()?;
-        Some(json!([since.as_secs(), since.subsec_nanos(), self.len]))
-    }
-
-    /// As [`Stamp::to_json`] wrote it.
-    pub(crate) fn from_json(v: &Value) -> Option<Stamp> {
-        let number = |i: usize| v.get(i)?.as_u64();
-        let nanos = u32::try_from(number(1)?).ok()?;
-        let since = Duration::from_secs(number(0)?).checked_add(Duration::from_nanos(nanos.into()));
-        Some(Stamp {
-            modified: Some(UNIX_EPOCH.checked_add(since?)?),
-            len: number(2)?,
-        })
-    }
-}
 
 /// The files as last seen.
 #[derive(Default)]
 pub(crate) struct DiskState {
     /// The stamp of the file of each document, when it was read or saved.
     pub stamps: HashMap<u64, Stamp>,
+    /// The sum of the text each document was read from; none once it is saved.
+    pub read: HashMap<u64, u64>,
     /// The version of each document that was last written to its file.
     pub saved: HashMap<u64, u64>,
     /// The documents with changes whose file changed too: they were told
@@ -80,11 +48,46 @@ impl DiskState {
     }
 }
 
+/// The sum of a text, to know it again without keeping it.
+fn sum(text: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
 impl Workbench {
-    /// Notes how the file of a document is on the disk now.
-    pub(crate) fn stamp(&mut self, id: u64, path: &Path) {
+    /// Notes the text a document was read from.
+    pub(crate) fn read_from(&mut self, id: u64, text: &str) {
+        self.guard.disk.read.insert(id, sum(text));
+    }
+
+    /// Whether the file of a document still holds the text it was read from:
+    /// what the person typed since then is over it, and nothing of another is
+    /// lost by saving.
+    pub(crate) fn holds_what_was_read(&self, index: usize) -> bool {
+        let d = &self.docs[index];
+        let (Some(read), Some(path)) = (self.guard.disk.read.get(&d.id), &d.path) else {
+            return false;
+        };
+        let now = self.read_file_of(d, path);
+        now.is_ok_and(|now| sum(&now.text) == *read)
+    }
+
+    /// The text of the file of a document, in the encoding chosen for it.
+    fn read_file_of(&self, d: &Document, path: &Path) -> Result<Decoded, ReadError> {
+        let limit = self.config.settings.files.large_file_mb * 1024 * 1024;
+        if d.encoding_chosen {
+            vyron_filesystem::read_text_as(path, limit, d.encoding)
+        } else {
+            vyron_filesystem::read_text(path, limit)
+        }
+    }
+
+    /// Notes how the file of a document was on the disk, just before it was
+    /// read or just after it was written.
+    pub(crate) fn stamp(&mut self, id: u64, stamp: Option<Stamp>) {
         self.guard.disk.both.remove(&id);
-        match Stamp::of(path) {
+        match stamp {
             Some(s) => {
                 self.guard.disk.stamps.insert(id, s);
                 self.guard.disk.gone.remove(&id);
@@ -115,6 +118,7 @@ impl Workbench {
         self.guard.disk.checked = now;
         let open: HashSet<u64> = self.docs.iter().map(|d| d.id).collect();
         self.guard.disk.stamps.retain(|id, _| open.contains(id));
+        self.guard.disk.read.retain(|id, _| open.contains(id));
         self.guard.disk.saved.retain(|id, _| open.contains(id));
         self.guard.disk.both.retain(|id| open.contains(id));
         for i in 0..self.docs.len() {
@@ -206,14 +210,13 @@ impl Workbench {
     /// even with unsaved changes (Undo brings them back). Whether its text
     /// changed; none if the file could not be read (and that is said).
     pub(crate) fn reload_document(&mut self, index: usize) -> Option<bool> {
-        let limit = self.config.settings.files.large_file_mb * 1024 * 1024;
         let t = self.strings();
         let d = self.docs.get(index)?;
         let (id, dirty, path) = (d.id, d.is_dirty(), d.path.clone()?);
         if let Some(pointer) = self.online_finds_pointer(&path) {
             // Its content went away. The page takes the place of the document,
             // and never the small text that stands for it.
-            self.stamp(id, &path);
+            self.stamp(id, Stamp::of(&path));
             if dirty {
                 // Their text stays, and only the person saves it.
                 self.guard.disk.both.insert(id);
@@ -224,13 +227,10 @@ impl Workbench {
             }
             return Some(false);
         }
+        // Before it is read: what is written meanwhile will be seen.
+        let stamp = Stamp::of(&path);
+        let read = self.read_file_of(self.docs.get(index)?, &path);
         let d = self.docs.get_mut(index)?;
-        let path = d.path.clone()?;
-        let read = if d.encoding_chosen {
-            vyron_filesystem::read_text_as(&path, limit, d.encoding)
-        } else {
-            vyron_filesystem::read_text(&path, limit)
-        };
         match read {
             Ok(decoded) => {
                 let changed = decoded.text != d.buffer.text();
@@ -245,7 +245,9 @@ impl Workbench {
                 d.line_ending = decoded.line_ending;
                 d.format_changed = false;
                 let id = d.id;
-                self.stamp(id, &path);
+                self.read_from(id, &decoded.text);
+                self.stamp(id, stamp);
+                self.notebook_read_again(index);
                 if changed {
                     self.git_refresh();
                 }
@@ -269,5 +271,80 @@ impl Workbench {
             let name = self.docs[i].title();
             self.say(Level::Info, fill(t.disk_reverted, &[&name]));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Options;
+    use crate::workbench::Workbench;
+    use std::path::PathBuf;
+
+    /// A folder with `a.txt`, gone at the end.
+    struct Place(PathBuf);
+
+    impl Place {
+        fn new(name: &str) -> (Place, PathBuf) {
+            let name = format!("vyron-disk-{name}-{}", std::process::id());
+            let place = std::env::temp_dir().join(name);
+            let _ = std::fs::remove_dir_all(&place);
+            std::fs::create_dir_all(&place).unwrap();
+            let place = place.canonicalize().unwrap();
+            let file = place.join("a.txt");
+            std::fs::write(&file, "one\n").unwrap();
+            (Place(place), file)
+        }
+    }
+
+    impl Drop for Place {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// The first tab, its text and whether the person was told of its file.
+    fn first(wb: &Workbench) -> (String, bool) {
+        let doc = &wb.docs[0];
+        let told = wb.guard.disk.both.contains(&doc.id);
+        (doc.buffer.text(), told)
+    }
+
+    /// Between the reading of a file and the moment it is shown, somebody
+    /// writes it: what was read is of before, and saving it would lose theirs.
+    #[test]
+    fn a_file_written_while_it_opens_is_not_saved_over() {
+        let (_place, file) = Place::new("opens");
+        let mut wb = Workbench::new(Options::default());
+        wb.open_path(file.clone());
+        let read = wb.worker.wait().unwrap();
+        std::fs::write(&file, "one, and theirs\n").unwrap();
+        wb.on_response(read);
+        assert_eq!(first(&wb).0, "one\n");
+        wb.docs[0].buffer.insert("mine ");
+        wb.save(0);
+        wb.wait_until_idle();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text, "one, and theirs\n", "saved over theirs");
+        assert!(first(&wb).1, "the person was not told");
+    }
+
+    /// The same, just after VYRON wrote it.
+    #[test]
+    fn a_file_written_just_after_a_save_is_not_saved_over() {
+        let (_place, file) = Place::new("saved");
+        let mut wb = Workbench::new(Options::default());
+        wb.open_path(file.clone());
+        wb.wait_until_idle();
+        wb.docs[0].buffer.insert("mine ");
+        wb.save(0);
+        let written = wb.worker.wait().unwrap();
+        std::fs::write(&file, "theirs, longer\n").unwrap();
+        wb.on_response(written);
+        wb.docs[0].buffer.insert("again ");
+        wb.save(0);
+        wb.wait_until_idle();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text, "theirs, longer\n", "saved over theirs");
+        assert!(first(&wb).1, "the person was not told");
     }
 }

@@ -7,6 +7,7 @@ use crate::common::*;
 use egui_kittest::kittest::{NodeT, Queryable, by};
 use std::path::Path;
 use vyron_core::CommandId;
+use vyron_filesystem::{By, Changes};
 use vyron_git::online::{Access, Copy, Look, Sides};
 
 const LIB: &str = "src/lib.rs";
@@ -284,6 +285,12 @@ fn an_open_document_is_read_again_and_cannot_be_typed_in_meanwhile() {
     settle(&mut h);
     assert_eq!(shown(&h), text);
     assert!(!held(&h));
+    // Told once, as Git writes: anything in the project.
+    let folder = bench.folder().canonicalize().unwrap();
+    let whole = Changes::anything_in(By::Git, folder);
+    let told = h.state().files_told();
+    assert_eq!(told.iter().filter(|c| c.by == By::Git).count(), 1);
+    assert_eq!(**told.last().unwrap(), whole);
     close(&mut h);
     // What is saved after does not take the work of the colleague away.
     bench.change(&mut h, "// Nora\n");

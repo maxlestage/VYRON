@@ -81,7 +81,8 @@ pub(crate) fn harness(
 }
 
 /// A harness whose frames are `step` seconds apart: short enough to see
-/// an animation of a few frames.
+/// an animation of a few frames, or for the window not to look at the disk
+/// again, which it does every two seconds.
 pub(crate) fn harness_stepped(
     mut options: Options,
     answers: Vec<Option<PathBuf>>,
@@ -97,10 +98,12 @@ pub(crate) fn harness_stepped(
     for language in vyron_core::Language::ALL {
         wb.use_no_language_server(language);
     }
+    // An animation takes many frames of a thousandth of a second.
+    let most = if step < 0.01 { 512 } else { 32 };
     let mut h = Harness::builder()
         .with_size(vec2(1280.0, 800.0))
         .with_step_dt(step)
-        .with_max_steps(32)
+        .with_max_steps(most)
         .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
     h.run();
     h

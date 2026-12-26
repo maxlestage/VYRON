@@ -3031,6 +3031,12 @@ pub struct Strings {
     pub tl_now: &'static str,
     /// A local save.
     pub tl_saved: &'static str,
+    /// A version written by a model.
+    pub tl_agent: &'static str,
+    /// A version written by a tool of VYRON.
+    pub tl_tool: &'static str,
+    /// What a file held before one of them wrote it.
+    pub tl_before: &'static str,
     /// A commit.
     pub tl_commit: &'static str,
     /// Compare with the text now.
@@ -4314,6 +4320,8 @@ pub struct Strings {
     pub co_no_pairs: &'static str,
     /// Color Studio: {} uses rewritten in {} files.
     pub co_written: &'static str,
+    /// How many other files could not be written, after the first.
+    pub rw_others: &'static str,
     /// Changelog Writer: title.
     pub cw_title: &'static str,
     /// Changelog Writer: commits since a tag, next version.
@@ -6951,7 +6959,7 @@ pub struct Strings {
     /// What the errors of the system and of the network mean, in the order
     /// of `KNOWN` in `plain.rs`: after a colon, so without a capital nor a
     /// full stop.
-    pub causes: [&'static str; 25],
+    pub causes: [&'static str; 30],
     /// A request asked from a file that holds none.
     pub hc_not_http: &'static str,
     /// The part of Rust a project needs is not installed: its server, its

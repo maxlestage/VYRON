@@ -16,6 +16,7 @@
 use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
+use vyron_filesystem::Door;
 
 /// The format of a file of weights.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1257,8 +1258,13 @@ pub fn model_name(text: &str) -> String {
     vyron_core::paths::usable(s.trim_matches('-').to_owned(), "model")
 }
 
-/// Writes a kit into a new or empty folder; the files written.
-pub fn create(kit: Kit, dir: &Path, name: &str) -> std::io::Result<Vec<std::path::PathBuf>> {
+/// Writes a kit into a new or empty folder, by this door; the files written.
+pub fn create(
+    door: &mut Door,
+    kit: Kit,
+    dir: &Path,
+    name: &str,
+) -> std::io::Result<Vec<std::path::PathBuf>> {
     if dir.exists() && std::fs::read_dir(dir)?.next().is_some() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
@@ -1268,10 +1274,7 @@ pub fn create(kit: Kit, dir: &Path, name: &str) -> std::io::Result<Vec<std::path
     let mut written = Vec::new();
     for (path, text) in kit.files() {
         let full = dir.join(path);
-        if let Some(parent) = full.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&full, text.replace("{name}", name))?;
+        door.create(&full, text.replace("{name}", name).as_bytes())?;
         written.push(full);
     }
     Ok(written)
@@ -1668,6 +1671,14 @@ mod tests {
         assert_eq!(m.globals, ["os.system"]);
         assert!(matches!(m.safety, Safety::Dangerous(_)));
         assert_eq!(m.metadata["storages"], "1");
+    }
+
+    fn create(kit: Kit, dir: &Path, name: &str) -> std::io::Result<Vec<std::path::PathBuf>> {
+        let mut door = Door::of_person(None);
+        let created = super::create(&mut door, kit, dir, name);
+        let told = door.close();
+        assert_eq!(told.files.len(), created.as_ref().map_or(0, Vec::len));
+        created
     }
 
     #[test]

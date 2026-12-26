@@ -20,6 +20,7 @@
 //! They are the files of the person: nobody else can read them, and no
 //! search, tool or model is shown them. The folder is skipped by its name.
 
+use crate::door::Door;
 use crate::{history, inside};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -1615,10 +1616,16 @@ impl Copies {
         content(&file)
     }
 
-    /// Puts a file back in the project at `root`. What is there now is
-    /// copied first with `keep`. Nothing is run: it works in a folder that is
-    /// not trusted. Gives the file, to be read again.
-    pub fn put_back(&self, id: &CopyId, root: &Path, keep: &Keeper) -> Result<PathBuf, PutBack> {
+    /// Puts a file back in the project at `root`, by its `door`. What is
+    /// there now is copied first with `keep`. Nothing is run: it works in a
+    /// folder that is not trusted. Gives the file.
+    pub fn put_back(
+        &self,
+        id: &CopyId,
+        root: &Path,
+        keep: &Keeper,
+        door: &mut Door,
+    ) -> Result<PathBuf, PutBack> {
         let (file, newer) = self.find(id).ok_or(PutBack::Damaged)?;
         if newer {
             return Err(PutBack::Newer);
@@ -1638,14 +1645,9 @@ impl Copies {
             keep.before(&full, &file.path, Doing::PutBack, file.private)
         }
         .map_err(PutBack::NotKept)?;
-        let write = || -> io::Result<()> {
-            if let Some(folder) = full.parent() {
-                std::fs::create_dir_all(folder)?;
-            }
-            match &file.link {
-                Some(to) => inside::make_link(to, &full),
-                None => inside::write_inside(root, &full, &bytes, file.mode),
-            }
+        let mut write = || match &file.link {
+            Some(to) => door.link(to, &full),
+            None => door.write(&full, &bytes, file.mode),
         };
         if Stamp::of(&full).ok() != Some(copied.stamp.clone()) {
             keep.give_up(copied);

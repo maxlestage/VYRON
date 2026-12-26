@@ -175,6 +175,27 @@ pub fn fitted(excerpt: &[String], code: &str) -> Vec<String> {
     out
 }
 
+/// A text with the code proposed in the place of its `lines` from the line
+/// `start`, and all the others left as they are, their endings too; none when
+/// they are not there any more.
+fn replaced(text: &str, start: usize, lines: &[String], code: &str) -> Option<String> {
+    let all: Vec<&str> = text.split_inclusive('\n').collect();
+    let end = start + lines.len();
+    let old = all.get(start..end)?;
+    if !old.iter().copied().flat_map(str::lines).eq(lines) {
+        return None;
+    }
+    let ending = match old.first().or(all.first()) {
+        Some(line) if line.ends_with("\r\n") => "\r\n",
+        _ => "\n",
+    };
+    let mut new = fitted(lines, code).join(ending);
+    if !new.is_empty() && old.last().is_some_and(|line| line.ends_with('\n')) {
+        new.push_str(ending);
+    }
+    Some(all[..start].concat() + &new + &all[end..].concat())
+}
+
 /// The colour of a severity.
 fn colour(severity: Severity, colors: &Palette) -> Color32 {
     match severity {
@@ -415,20 +436,12 @@ impl SecurityScannerState {
         let Ok(text) = std::fs::read_to_string(&path) else {
             return;
         };
-        let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
-        let end = excerpt.start + excerpt.lines.len();
-        if lines.get(excerpt.start..end) != Some(excerpt.lines.as_slice()) {
+        let Some(new) = replaced(&text, excerpt.start, &excerpt.lines, &code) else {
             host.say(Level::Warn, t.sc_changed.to_owned());
             return;
-        }
-        lines.splice(excerpt.start..end, fitted(&excerpt.lines, &code));
-        let mut new = lines.join("\n");
-        if text.ends_with('\n') {
-            new.push('\n');
-        }
-        match std::fs::write(&path, new) {
+        };
+        match host.write(&root, &path, new.as_bytes()) {
             Ok(()) => {
-                host.reload_from_disk(&real);
                 host.say(
                     Level::Info,
                     fill(
@@ -439,14 +452,20 @@ impl SecurityScannerState {
                 self.ai = None;
                 self.read_security(host);
             }
-            Err(e) => host.say(Level::Error, format!("{}: {e}", excerpt.file.display())),
+            Err(e) => host.say(
+                Level::Error,
+                fill(
+                    t.save_error,
+                    &[&excerpt.file.display(), &t.plain(&e.to_string())],
+                ),
+            ),
         }
     }
 
     /// Writes the report as SARIF at the root of the project.
     fn save_sarif(&mut self, host: &mut dyn Host) {
         let t = host.strings();
-        let (Some(root), Some(data)) = (&self.root, &self.data) else {
+        let (Some(root), Some(data)) = (self.root.clone(), &self.data) else {
             return;
         };
         let path = root.join("security.sarif");
@@ -457,9 +476,12 @@ impl SecurityScannerState {
         if let Some(left_out) = self.unread.text(t) {
             sarif = with_notice(sarif, &left_out);
         }
-        match std::fs::write(&path, sarif) {
+        match host.write(&root, &path, sarif.as_bytes()) {
             Ok(()) => host.say(Level::Info, fill(t.sc_saved, &[&readable(&path)])),
-            Err(e) => host.say(Level::Error, format!("{}: {e}", readable(&path))),
+            Err(e) => host.say(
+                Level::Error,
+                fill(t.save_error, &[&readable(&path), &t.plain(&e.to_string())]),
+            ),
         }
     }
 }
@@ -1140,6 +1162,26 @@ mod tests {
         stage.click(&format!("{eval}:12"));
         assert_eq!(stage.host().places, [(folder.0.join(&server), 3, 11)]);
         assert!(!stage.view().open, "the file is in front");
+    }
+
+    #[test]
+    fn a_fix_leaves_the_other_lines_as_they_end() {
+        let lines = |all: &[&str]| all.iter().map(|l| (*l).to_owned()).collect::<Vec<_>>();
+        let fix = |text, at, old: &[&str], code| replaced(text, at, &lines(old), code);
+        let windows = "a\r\nb\r\nc\r\n";
+        assert_eq!(
+            fix(windows, 1, &["b"], "x\ny\n").as_deref(),
+            Some("a\r\nx\r\ny\r\nc\r\n")
+        );
+        // Both kinds in one file, and no ending after the last line.
+        assert_eq!(
+            fix("a\r\nb\nc", 1, &["b", "c"], "x").as_deref(),
+            Some("a\r\nx")
+        );
+        assert_eq!(fix("a\nb", 1, &["b"], "x").as_deref(), Some("a\nx"));
+        // The code is not there any more.
+        assert_eq!(fix("a\nother\n", 1, &["b"], "x"), None);
+        assert_eq!(fix("a\n", 1, &["b"], "x"), None);
     }
 
     #[test]

@@ -2,6 +2,7 @@ use super::*;
 use std::cell::Cell;
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use vyron_platform_core::By;
 
 /// The name of a place, and what is done there.
 type Meanwhile = (&'static str, fn());
@@ -126,7 +127,10 @@ impl Bench {
 
     fn put_back(&self, id: &CopyId) -> Result<PathBuf, PutBack> {
         let keep = self.keeper();
-        let done = self.copies.put_back(id, &self.root, &keep);
+        let mut door = Door::of_project(&self.root, By::Person, None);
+        let done = self.copies.put_back(id, &self.root, &keep, &mut door);
+        let told = door.close();
+        assert!(told.files.len() <= usize::from(done.is_ok()), "{told:?}");
         keep.rest();
         done
     }
@@ -622,7 +626,9 @@ fn what_is_there_is_kept_before_it_is_replaced() {
     bench.put("a.txt", "of the person");
     // No room to keep it: nothing is touched.
     let keep = bench.small(4, 100);
-    let refused = bench.copies.put_back(&file.id, &bench.root, &keep);
+    let mut door = Door::of_project(&bench.root, By::Person, None);
+    let refused = (bench.copies).put_back(&file.id, &bench.root, &keep, &mut door);
+    assert!(door.close().is_empty());
     assert_eq!(refused, Err(PutBack::NotKept(NotKept::TooLarge)));
     assert_eq!(bench.at("a.txt").unwrap(), b"of the person");
     bench.put_back(&file.id).unwrap();

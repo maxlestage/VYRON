@@ -8,6 +8,7 @@ use std::sync::mpsc;
 use vyron_agent::{Act, Approval, Copying, Held, Outcome, Permit, Update, Why};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_filesystem::Changes;
 use vyron_filesystem::copies::Keeper;
 use vyron_panel::icons;
 use vyron_panel::kept::why_text;
@@ -102,6 +103,8 @@ pub struct Run {
     pub waits: bool,
     /// Where a file is copied before it is changed, deleted or put back.
     pub copies: Keeper,
+    /// Where the versions of the files are kept, when the person wants it.
+    pub history: Option<PathBuf>,
     /// The files being written or put back, in the background.
     pub writing: Option<Writing>,
 }
@@ -121,21 +124,21 @@ impl Run {
         let rules = Rules {
             shown: usize::MAX,
             typing: &|_| false,
-            history: None,
+            history: self.history.as_deref(),
             over: true,
         };
         let changes = (self.root.as_path(), self.files.as_mut_slice());
         writing::ask(&mut self.writing, changes, want, &rules, &self.copies, ctx);
     }
 
-    /// Takes what came of the files being written. Once it is over, those to
-    /// read again. `lost` is said of the ones nothing came of.
-    pub fn settle(&mut self, lost: &str) -> Option<Vec<PathBuf>> {
+    /// Takes what came of the files being written. Once it is over, what was
+    /// written. `lost` is said of the ones nothing came of.
+    pub fn settle(&mut self, lost: &str) -> Option<Vec<Changes>> {
         let writing = self.writing.as_mut()?;
-        let paths = writing.poll(&self.root, &mut self.files, lost)?;
+        let written = writing.poll(&mut self.files, lost)?;
         self.writing = None;
         self.copies.rest();
-        Some(paths)
+        Some(written)
     }
 
     /// How many files were not written, or not put back, as the person asked
@@ -580,6 +583,7 @@ mod tests {
     use vyron_agent::{Change, Proposed};
     use vyron_ai::Role;
     use vyron_filesystem::copies::{self, NotKept};
+    use vyron_filesystem::{By, Door};
     use vyron_panel::fake::Fake;
     use vyron_understand::test_radar::TestResult;
 
@@ -603,6 +607,7 @@ mod tests {
             tests: Vec::new(),
             waits: false,
             copies: Keeper::nowhere(),
+            history: None,
             writing: None,
         };
         (run, answered)
@@ -616,8 +621,9 @@ mod tests {
             if let Some(Asked::Open(path)) = review(ui, run, 0, t, colors) {
                 host.opened.push(path);
             }
-            for path in run.settle("lost").into_iter().flatten() {
-                host.asked.push(path.display().to_string());
+            for changes in run.settle("lost").into_iter().flatten() {
+                let paths = changes.paths().map(|path| path.display().to_string());
+                host.asked.extend(paths);
             }
             false
         })
@@ -909,8 +915,17 @@ mod tests {
             }
             // The agent writes, as it does at work; then the person saves.
             let of_the_agent = change(Some(Proposed::Bytes("two\n".into())));
-            vyron_agent::review::write(&folder.0, &of_the_agent, &[true], &run.copies, true)
-                .unwrap();
+            let mut door = Door::of_project(&folder.0, By::Agent, None);
+            vyron_agent::review::write(
+                &mut door,
+                &folder.0,
+                &of_the_agent,
+                &[true],
+                &run.copies,
+                true,
+            )
+            .unwrap();
+            let _told = door.close();
             std::fs::write(folder.0.join("a.txt"), "two\nmine\n").unwrap();
             run.outcome = Some(Outcome::Done(String::new()));
             run.files = vec![file_change(&folder.0, change(None))];

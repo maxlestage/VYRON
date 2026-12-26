@@ -14,6 +14,9 @@
 //! `kept/3/` has the first register of the projects. What `1/` has of a
 //! project is named after its path; the names of today are in the test that
 //! reads the register.
+//!
+//! `kept/4/` has the first versions of a file that say who wrote them: `1/`
+//! has only those the person saved.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -25,6 +28,7 @@ use vyron_core::Locale;
 use vyron_deps::{Advisory, Dependency, Ecosystem, Findings};
 use vyron_extensions::{Library, Manifest, Package};
 use vyron_filesystem::copies::{Copies, Did, Doing, Keeper};
+use vyron_filesystem::history::{Origin, record, record_at, versions};
 use vyron_git::online::{Access, Address, Copy, Look, Sides};
 use vyron_panels::debug_launch::{Launch, Launches};
 use vyron_settings::{
@@ -64,6 +68,11 @@ fn kept_since(name: &str) -> PathBuf {
 /// Those of the third folder.
 fn kept_last(name: &str) -> PathBuf {
     kept("../3").join(name)
+}
+
+/// Those of the fourth folder.
+fn kept_who(name: &str) -> PathBuf {
+    kept("../4").join(name)
 }
 
 fn temp(name: &str) -> PathBuf {
@@ -524,6 +533,12 @@ fn embeddings() -> Provider {
 }
 
 /// A version of a file, and when it was saved, in milliseconds.
+/// What each of those who write kept.
+const WRITTEN: [(&str, Origin); 3] = [
+    (VERSION, Origin::Before),
+    (TEXT, Origin::Agent),
+    ("fn price() -> u64 {\n    1300\n}\n", Origin::Tool),
+];
 const VERSION: &str = "// été\nfn a() {}\n";
 const SAVED: i64 = 1_766_500_000_000;
 
@@ -764,6 +779,25 @@ fn write_the_second_examples() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Wrote `kept/4/`. Never run it again either.
+#[test]
+#[ignore = "the examples are written once"]
+fn write_the_fourth_examples() {
+    let dir = temp("write-who");
+    let file = Path::new(SHOP).join("src/café.rs");
+    record_at(&dir, &file, "saved", SAVED).unwrap();
+    std::fs::create_dir_all(kept_who("history")).unwrap();
+    for (text, origin) in WRITTEN {
+        record(&dir, &file, text, origin).unwrap();
+        let last = versions(&dir, &file).pop().unwrap().file;
+        let name = last.file_name().unwrap().to_str().unwrap();
+        let (_, mark) = name.split_once('.').unwrap();
+        let to = kept_who(&format!("history/{}.{mark}", SAVED + 1));
+        std::fs::copy(&last, to).unwrap();
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// None is there without a test that reads it, here or in the module that
 /// writes it, and none is gone.
 #[test]
@@ -824,6 +858,17 @@ fn every_example_is_there() {
     names.clear();
     walk(&kept_last(""), "", &mut names);
     assert_eq!(names, ["projects.json"]);
+    names.clear();
+    walk(&kept_who(""), "", &mut names);
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "history/1766500000001.agent.txt",
+            "history/1766500000001.before.txt",
+            "history/1766500000001.tool.txt",
+        ]
+    );
 }
 
 /// A file that went through a tool of Windows, or a synchronised folder: the
@@ -1018,10 +1063,28 @@ fn the_versions_of_a_file() {
     let versions = vyron_filesystem::history::versions(&dir, &file);
     assert_eq!(versions.len(), 1);
     assert_eq!(versions[0].time, SAVED);
+    assert_eq!(versions[0].origin, Origin::Saved);
     assert_eq!(versions[0].text().as_deref(), Some(VERSION));
     // The path kept is that of the file, and not only one that is ignored.
     let other = std::fs::read_to_string(folder.join("path")).unwrap();
     assert_eq!(other, "/home/nora/shop/src/café.rs");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn the_versions_that_say_who_wrote_them() {
+    let dir = temp("who");
+    let file = Path::new(SHOP).join("src/café.rs");
+    let folder = vyron_filesystem::history::folder(&dir, &file);
+    for (text, origin) in WRITTEN {
+        let mark = format!("{origin:?}").to_lowercase();
+        let name = format!("{}.{mark}.txt", SAVED + 1);
+        put_from(&kept_who("history").join(&name), &folder.join(&name));
+        let version = versions(&dir, &file).pop().unwrap();
+        assert_eq!((version.time, version.origin), (SAVED + 1, origin));
+        assert_eq!(version.text().as_deref(), Some(text));
+        std::fs::remove_file(version.file).unwrap();
+    }
     let _ = std::fs::remove_dir_all(dir);
 }
 

@@ -4,16 +4,19 @@
 //! when they are ready, and the worker wakes the interface up.
 
 use crate::away::Away;
+use crate::door::Door;
 use crate::exclude::Exclude;
-use crate::io::{ReadError, read_text, write_atomic};
+use crate::io::{ReadError, read_text};
 use crate::nesting::Nesting;
-use crate::text::{self, Decoded, Encoding, LineEnding};
+use crate::stamp::Stamp;
+use crate::text::{Decoded, Encoding, LineEnding};
 use crate::tree::{Entry, read_dir_sorted, read_dir_with};
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
+use vyron_platform_core::Changes;
 
 /// The files that are not to be opened, by what they begin with. It is looked
 /// at in the same trip, so that the files come in the order they were asked.
@@ -88,6 +91,8 @@ pub enum Response {
     Opened {
         /// The file.
         path: PathBuf,
+        /// What the disk said of it before it was read.
+        stamp: Option<Stamp>,
         /// Its text, or why it could not be read.
         result: Result<Decoded, ReadError>,
     },
@@ -106,6 +111,10 @@ pub enum Response {
         path: PathBuf,
         /// The version that was saved.
         version: u64,
+        /// What the disk said of the file once it was written.
+        stamp: Option<Stamp>,
+        /// What was done, to be told.
+        changes: Changes,
         /// Whether it worked.
         result: Result<(), String>,
     },
@@ -193,11 +202,16 @@ fn handle(request: Request) -> Response {
                 let start = Some(start);
                 return Response::Peeked { path, start };
             }
+            let stamp = Stamp::of(&path);
             let result = read_text(&path, limit);
             if let Err(e) = &result {
                 tracing::warn!("{}: {e}", path.display());
             }
-            Response::Opened { path, result }
+            Response::Opened {
+                path,
+                stamp,
+                result,
+            }
         }
         Request::Peek { path, most } => {
             let start = beginning(&path, most);
@@ -212,22 +226,22 @@ fn handle(request: Request) -> Response {
             version,
             history,
         } => {
-            let bytes = text::encode(&text, encoding, line_ending);
-            let result = write_atomic(&path, &bytes).map_err(|e| e.to_string());
-            if result.is_ok()
-                && let Some(root) = history
-                && let Err(e) = crate::history::record(&root, &path, &text)
-            {
-                tracing::warn!("local history of {}: {e}", path.display());
-            }
+            let mut door = Door::of_person(history);
+            let saved = door.save(&path, &text, encoding, line_ending);
+            let result = saved.map_err(|e| e.to_string());
+            let stamp = door.stamp();
+            let mut changes = door.close();
+            changes.document = Some(document);
             match &result {
-                Ok(()) => tracing::info!("saved {} ({} bytes)", path.display(), bytes.len()),
+                Ok(()) => tracing::info!("saved {} ({} bytes)", path.display(), text.len()),
                 Err(e) => tracing::error!("could not save {}: {e}", path.display()),
             }
             Response::Saved {
                 document,
                 path,
                 version,
+                stamp,
+                changes,
                 result,
             }
         }
@@ -347,5 +361,51 @@ mod tests {
             };
             assert_eq!(start, first);
         }
+    }
+
+    /// Between the file and its version in the history, another program writes:
+    /// the stamp is not the one of its text, or it would be saved over.
+    #[cfg(unix)]
+    #[test]
+    fn a_save_does_not_take_what_another_writes_for_its_own() {
+        use crate::history::{record, versions};
+        let dir = std::env::temp_dir().join(format!("vyron-worker-stamp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (file, history) = (dir.join("a.txt"), dir.join("history"));
+        std::fs::write(&file, "old").unwrap();
+        // The last version is a pipe: the history waits until it is written.
+        record(&history, &file, "old", crate::history::Origin::Saved).unwrap();
+        let last = versions(&history, &file).remove(0).file;
+        std::fs::remove_file(&last).unwrap();
+        let made = std::process::Command::new("mkfifo").arg(&last).status();
+        if !made.is_ok_and(|status| status.success()) {
+            return; // No pipe here.
+        }
+        let worker = Worker::start(|| {});
+        worker.send(Request::Save {
+            document: 1,
+            path: file.clone(),
+            text: "mine".into(),
+            encoding: Encoding::Utf8,
+            line_ending: LineEnding::Lf,
+            version: 1,
+            history: Some(history),
+        });
+        let start = std::time::Instant::now();
+        while std::fs::read(&file).unwrap() != b"mine" {
+            assert!(start.elapsed().as_secs() < 30, "not saved");
+            std::thread::yield_now();
+        }
+        let ours = Stamp::of(&file);
+        std::fs::write(&file, "theirs, formatted").unwrap();
+        std::fs::write(&last, "old").unwrap();
+        let Some(Response::Saved { stamp, result, .. }) = worker.wait() else {
+            panic!("saved");
+        };
+        assert_eq!(result, Ok(()));
+        assert_ne!(stamp, Stamp::of(&file), "their text would be saved over");
+        assert_eq!(stamp, ours);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

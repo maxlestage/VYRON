@@ -2,6 +2,7 @@
 //! palette, their contrast, those that should be one, and those a CSS
 //! variable names (`vyron-editor-view`'s `colors`).
 
+use crate::rewrite::say_written;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -121,11 +122,13 @@ impl ColorStudioState {
         }
         let t = host.strings();
         let (mut count, mut files) = (0, 0);
+        let mut left = Vec::new();
+        let mut door = host.door(&root).in_batch();
         for (rel, edits) in by_file {
             let path = root.join(&rel);
             let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
             if host.is_unsaved(&real) {
-                host.say(Level::Warn, fill(t.ug_unsaved, &[&rel.display()]));
+                left.push(fill(t.ug_unsaved, &[&rel.display()]));
                 continue;
             }
             let Ok(text) = std::fs::read_to_string(&path) else {
@@ -135,18 +138,20 @@ impl ColorStudioState {
             if done == 0 {
                 continue;
             }
-            match std::fs::write(&path, new) {
+            match door.write(&path, new.as_bytes(), None) {
                 Ok(()) => {
                     count += done;
                     files += 1;
-                    host.reload_from_disk(&real);
                 }
-                Err(e) => host.say(Level::Error, format!("{}: {e}", rel.display())),
+                Err(e) => left.push(fill(
+                    t.save_error,
+                    &[&rel.display(), &t.plain(&e.to_string())],
+                )),
             }
         }
-        if files > 0 {
-            host.say(Level::Info, fill(t.co_written, &[&count, &files]));
-        }
+        host.changed(door.close());
+        let written = (files > 0).then(|| fill(t.co_written, &[&count, &files]));
+        say_written(host, written, &left);
         self.read_colors(host);
     }
 

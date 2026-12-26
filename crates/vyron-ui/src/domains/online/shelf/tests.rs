@@ -436,6 +436,7 @@ fn an_agent_keeps_it() {
         permit: vyron_agent::Permit::new(true),
         tests: Vec::new(),
         waits: false,
+        history: None,
         writing: None,
     };
     let mut turn = Turn::new(Role::Assistant, String::new(), None);

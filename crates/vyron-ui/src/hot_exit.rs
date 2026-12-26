@@ -11,7 +11,6 @@
 //! open. A file goes once its texts are in the one of the window that took
 //! them, not before.
 
-use crate::disk::Stamp;
 use crate::document::Document;
 use crate::view::Notice;
 use crate::workbench::Workbench;
@@ -26,7 +25,7 @@ use std::time::{Duration, Instant};
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::safe_file::{self, Held};
-use vyron_filesystem::LineEnding;
+use vyron_filesystem::{LineEnding, Stamp};
 use vyron_panel::task::{Ended, Task};
 
 /// A document kept aside.
@@ -820,6 +819,8 @@ impl Workbench {
         }
         let (id, name) = (doc.id, doc.title());
         self.guard.disk.both.insert(id);
+        // Nor was it typed on the text just read.
+        self.guard.disk.read.remove(&id);
         if b.disk.is_some() && now.is_some() {
             let t = self.strings();
             self.say(Level::Warn, fill(t.disk_changed_dirty, &[&name]));
@@ -970,6 +971,28 @@ mod tests {
         std::fs::write(dir.join("unsaved.json"), old).unwrap();
         assert_eq!(take(&dir.join("state.toml")), kept());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// The text of the disk was read just before, and is not the one it was
+    /// typed on: told of again, the file is still one that both changed.
+    #[test]
+    fn a_text_typed_on_another_version_is_only_saved_by_the_person() {
+        use vyron_filesystem::{By, Changes, What};
+        let dir = std::env::temp_dir().join(format!("vyron-typed-on-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.canonicalize().unwrap().join("a.txt");
+        std::fs::write(&file, "theirs\n").unwrap();
+        let mut wb = Workbench::new(crate::Options::default());
+        wb.open_path(file.clone());
+        wb.wait_until_idle();
+        let mut kept = kept().remove(0);
+        kept.path = Some(file.clone());
+        wb.put_back(0, &kept);
+        let id = wb.docs[0].id;
+        assert!(wb.guard.disk.both.contains(&id));
+        wb.files_changed(Changes::one(By::Agent, file, What::Written));
+        assert!(wb.guard.disk.both.contains(&id));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The file is gone, so nothing else says how its lines ended: they took

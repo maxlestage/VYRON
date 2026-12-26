@@ -4,11 +4,11 @@
 
 use std::ops::Range;
 use std::path::Path;
+use vyron_filesystem::Door;
 use vyron_filesystem::copies::{Copied, Doing, Keeper, NotKept, Stamp};
-use vyron_filesystem::inside;
 use vyron_filesystem::text::{decode, encode};
 
-use crate::tools::{Change, Proposed, clear, is_there, kept_as_private, mode_of, write_inside};
+use crate::tools::{Change, Proposed, clear, is_there, kept_as_private, mode_of};
 
 /// A piece of a change: lines of the file as it is, replaced by lines
 /// proposed. A file made or deleted is one piece.
@@ -163,13 +163,15 @@ fn unreadable(path: &Path) -> Option<std::io::Error> {
     }
 }
 
-/// Writes the pieces of a proposed change that were accepted. The file
+/// Writes the pieces of a proposed change that were accepted, by the `door` of
+/// the project. The file
 /// must still be as the agent read it: if it changed since, nothing is
 /// written.
 ///
 /// What it replaces is copied first with `keeper`, on the disk. When it
 /// cannot be, nothing is written, unless the person is `sure`.
 pub fn write(
+    door: &mut Door,
     root: &Path,
     change: &Change,
     accepted: &[bool],
@@ -234,13 +236,10 @@ pub fn write(
     let done = if still {
         match &bytes {
             Some(b) => match &link {
-                Some(to) => inside::replace_link(&path, to, b),
-                None => path
-                    .parent()
-                    .map_or(Ok(()), std::fs::create_dir_all)
-                    .and_then(|()| write_inside(root, &path, b, None)),
+                Some(to) => door.replace_link(&path, to, b, None),
+                None => door.write(&path, b, None),
             },
-            None => inside::remove(&path),
+            None => door.remove(&path),
         }
         .map_err(Unwritten::from)
     } else {
@@ -267,8 +266,39 @@ pub fn write(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::NotReverted;
+    use vyron_filesystem::By;
+
+    /// Writes a proposal as the window does, by the door of its project.
+    pub(crate) fn write(
+        root: &Path,
+        change: &Change,
+        accepted: &[bool],
+        keeper: &Keeper,
+        sure: bool,
+    ) -> Result<Written, Unwritten> {
+        let mut door = Door::of_project(root, By::Agent, None);
+        let done = super::write(&mut door, root, change, accepted, keeper, sure);
+        let told = door.close();
+        assert_eq!(told.is_empty(), !matches!(done, Ok(Written::Done(_))));
+        done
+    }
+
+    /// Undoes a change as the window does, by the door of its project.
+    pub(crate) fn revert(
+        root: &Path,
+        change: &Change,
+        keeper: &Keeper,
+        sure: bool,
+    ) -> Result<(), NotReverted> {
+        let mut door = Door::of_project(root, By::Person, None);
+        let done = crate::revert(&mut door, root, change, keeper, sure);
+        let told = door.close();
+        assert!(told.files.len() <= usize::from(done.is_ok()), "{told:?}");
+        done
+    }
 
     /// A folder of its own for a test, empty.
     fn folder(name: &str) -> std::path::PathBuf {
@@ -353,7 +383,7 @@ mod tests {
             panic!("nothing written");
         };
         assert_eq!(written.proposed, None);
-        crate::revert(dir.as_path(), &written, &keeper(&dir), false).unwrap();
+        revert(dir.as_path(), &written, &keeper(&dir), false).unwrap();
         assert_eq!(
             std::fs::read_to_string(dir.as_path().join("a.txt")).unwrap(),
             before

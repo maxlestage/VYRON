@@ -1403,6 +1403,7 @@ fn walk(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::review::tests::{revert, write};
     use crate::review::{self, Written};
     use std::sync::atomic::AtomicBool;
     use vyron_filesystem::copies::{self, Keeper};
@@ -1534,7 +1535,7 @@ mod tests {
         assert!(b.project.join("old.txt").exists());
         assert!(!b.project.join("src/new").exists());
         // One piece of two, then the others whole.
-        let written = review::write(
+        let written = write(
             &b.project,
             &done.changes[1],
             &[true, false],
@@ -1544,7 +1545,7 @@ mod tests {
         .unwrap();
         assert!(matches!(written, Written::Done(_)));
         for i in [0, 2] {
-            review::write(&b.project, &done.changes[i], &[true], &b.keeper(), false).unwrap();
+            write(&b.project, &done.changes[i], &[true], &b.keeper(), false).unwrap();
         }
         let now = |p: &str| std::fs::read_to_string(at(&b.project, p)).ok();
         assert_eq!(now("src/cart.rs").unwrap(), "ONE\ntwo\nthree\n");
@@ -1563,7 +1564,7 @@ mod tests {
         let done = copy.compare(&GO).unwrap();
         assert_eq!(paths(&done), ["util", "util/a.rs"]);
         for c in &done.changes {
-            review::write(&b.project, c, &[true], &b.keeper(), false).unwrap();
+            write(&b.project, c, &[true], &b.keeper(), false).unwrap();
         }
         assert!(b.project.join("util/a.rs").is_file());
     }
@@ -1658,7 +1659,7 @@ mod tests {
         let keeper = b.keeper();
         let write = |c| {
             let all = vec![true; review::pieces(c).len()];
-            match review::write(&b.project, c, &all, &keeper, false) {
+            match write(&b.project, c, &all, &keeper, false) {
                 Ok(Written::Done(change)) => change,
                 other => panic!("{}: {other:?}", c.path),
             }
@@ -1685,7 +1686,7 @@ mod tests {
             ("one file".into(), "in util".into())
         );
         for change in written.iter().rev() {
-            crate::revert(&b.project, change, &b.keeper(), false).unwrap();
+            revert(&b.project, change, &b.keeper(), false).unwrap();
         }
         assert_eq!(
             (now("util"), now("lib/deep/a.rs")),

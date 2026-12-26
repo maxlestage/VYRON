@@ -5,9 +5,10 @@ use crate::ai::{Context, Turn};
 use crate::workbench::Workbench;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use vyron_agent::{Outcome, Permit, Task, Update};
+use vyron_agent::{Outcome, Permit, Task, Update, lookup};
 use vyron_ai::Role;
 use vyron_core::i18n::fill;
+use vyron_filesystem::Changes;
 use vyron_filesystem::copies::Keeper;
 use vyron_panel::task::{Ended, Task as Work};
 pub use vyron_panels::agent::*;
@@ -165,6 +166,8 @@ impl Workbench {
             Keeper::new(p.copies.clone(), &root, &shown)
         });
         let kept = copies.clone();
+        let history = self.history_place();
+        let versions = history.clone();
         let updates = Work::spawn("vyron-agent", &self.repaint, move |w| {
             let send = |u: Update| w.send(u);
             if !vyron_ai::choose_model(&mut provider) {
@@ -187,6 +190,7 @@ impl Workbench {
                 commands,
                 memory,
                 copies: kept,
+                history: versions,
             };
             vyron_agent::run(task, w.stop_flag(), &answers, send);
         });
@@ -210,6 +214,7 @@ impl Workbench {
             tests: Vec::new(),
             waits: false,
             copies,
+            history,
             writing: None,
         }));
         self.add_turn(turn);
@@ -297,29 +302,36 @@ impl Workbench {
         let lost = fill(t.task_lost, &[&t.agent]);
         // What was accepted or undone, in any task of the conversation.
         let runs = self.ai.assistant.turns.iter_mut();
-        let written: Vec<PathBuf> = runs
+        let mut changed: Vec<_> = runs
             .filter_map(|t| t.run.as_deref_mut()?.settle(&lost))
             .flatten()
             .collect();
-        if !written.is_empty() {
-            self.follow_disk(&written);
-        }
-        let mut left = Vec::new();
         self.ai.left_writing.retain_mut(|writing| {
             let over = writing.over();
-            left.extend(over.iter().flatten().cloned());
-            over.is_none()
+            let left = over.is_none();
+            changed.extend(over.into_iter().flatten());
+            left
         });
-        if !left.is_empty() {
-            self.follow_disk(&left);
+        let asks = self.agent_updates(lost, &mut changed);
+        self.all_changed(changed);
+        for (ask, reply) in asks {
+            self.lsp_agent_ask(ask, reply);
         }
+    }
+
+    /// Takes what the task at work sent: its questions to the language
+    /// servers are given back, and what it wrote goes in `changed`.
+    fn agent_updates(
+        &mut self,
+        lost: String,
+        changed: &mut Vec<Changes>,
+    ) -> Vec<(lookup::Ask, lookup::Reply)> {
         let Some(turn) = self.ai.assistant.turns.last_mut() else {
-            return;
+            return Vec::new();
         };
         let Some(run) = turn.run.as_deref_mut() else {
-            return;
+            return Vec::new();
         };
-        let mut changed = Vec::new();
         let asks: Vec<_> = run
             .lookups
             .as_ref()
@@ -372,11 +384,13 @@ impl Workbench {
                 Update::ApproveTouch { path, delete, why } => {
                     run.pending = Some(vyron_panels::agent::Ask::Touch { path, delete, why });
                 }
-                Update::Changed(path) => {
-                    if !run.touched.contains(&path) {
-                        run.touched.push(path.clone());
+                Update::Changed(written) => {
+                    for path in written.paths() {
+                        if !run.touched.iter().any(|p| p == path) {
+                            run.touched.push(path.to_path_buf());
+                        }
                     }
-                    changed.push(path);
+                    changed.push(written);
                 }
                 Update::Tested(tests) => run.tests.push(*tests),
                 Update::Usage(i, o) => {
@@ -400,40 +414,7 @@ impl Workbench {
                 }
             }
         }
-        if !changed.is_empty() {
-            self.follow_disk(&changed);
-        }
-        for (ask, reply) in asks {
-            self.lsp_agent_ask(ask, reply);
-        }
-    }
-
-    /// The documents of files changed on the disk follow them; those with
-    /// changes of the person keep them, and only the person saves them.
-    pub(crate) fn follow_disk(&mut self, paths: &[PathBuf]) {
-        for path in paths {
-            let found = self
-                .docs
-                .iter()
-                .position(|d| d.path.as_deref().is_some_and(|p| same_file(p, path)));
-            let Some(i) = found else {
-                continue;
-            };
-            if !self.docs[i].is_dirty() {
-                if path.exists() {
-                    self.reload_document(i);
-                }
-                continue;
-            }
-            if !path.exists() {
-                // Deleted as they accepted: it does not come back by itself.
-                let id = self.docs[i].id;
-                self.guard.disk.both.insert(id);
-            }
-            self.look_at_file(i);
-        }
-        self.git_refresh();
-        self.refresh_explorer();
+        asks
     }
 
     /// Does what a click in a task asked.
@@ -484,6 +465,7 @@ mod tests {
             tests: Vec::new(),
             waits: false,
             copies: Keeper::nowhere(),
+            history: None,
             writing: None,
         }));
         wb.ai.assistant.turns.push(turn);

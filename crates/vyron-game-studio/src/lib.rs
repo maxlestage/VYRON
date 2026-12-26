@@ -19,6 +19,7 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_core::paths::readable;
 use vyron_core::process::plain;
+use vyron_filesystem::Door;
 use vyron_filesystem::exclude::Exclude;
 use vyron_panel::ai_job::{AiJob, first_code, hides_secret};
 use vyron_panel::host::{Host, MarkdownView};
@@ -300,7 +301,12 @@ impl GameStudioState {
         if app.keeps_from_writing(&dir) {
             return;
         }
-        match game::create(template, &dir, &name) {
+        // Where the person chose, in a project or not. Nothing was there: no
+        // version to keep.
+        let mut door = Door::of_person(None);
+        let created = game::create(&mut door, template, &dir, &name);
+        app.changed(door.close());
+        match created {
             Ok(files) => {
                 app.say(
                     Level::Info,
@@ -378,17 +384,12 @@ impl GameStudioState {
         if app.keeps_from_writing(&path) {
             return;
         }
-        let written = path
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| std::fs::write(&path, code + "\n"));
-        match written {
+        match app.write(&root, &path, (code + "\n").as_bytes()) {
             Ok(()) => {
                 app.say(Level::Info, fill(t.gm_saved, &[&readable(&path)]));
                 if hidden {
                     app.say(Level::Warn, t.ai_answer_hidden.to_owned());
                 }
-                app.refresh_explorer();
                 self.open = false;
                 app.open_file(path, 0, 0);
             }

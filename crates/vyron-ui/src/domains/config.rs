@@ -18,6 +18,8 @@ pub struct Config {
     pub(crate) user_ok: bool,
     /// The settings in effect: the user's, then the project's.
     pub(crate) settings: Settings,
+    /// What the disk said of their files before they were read.
+    pub(crate) stamps: Vec<Option<vyron_filesystem::Stamp>>,
     /// What was wrong in the settings files, as said to the user.
     pub(crate) problems: Vec<String>,
     /// The themes known.
@@ -66,6 +68,7 @@ impl Config {
             state_unsaved: false,
             settings_unsaved: false,
             settings_emptied: false,
+            stamps: Vec::new(),
             newer: Vec::new(),
         }
     }

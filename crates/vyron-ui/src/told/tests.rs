@@ -1,0 +1,694 @@
+//! What each of those who listen does of files told by hand, whoever wrote.
+
+use crate::Options;
+use crate::heard::LISTENERS;
+use crate::workbench::Workbench;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+use vyron_event_bus::{Listener, PlatformEvent};
+use vyron_filesystem::{By, Change, Changes, What};
+use vyron_settings::Paths;
+
+/// A project with `a.txt`, `b.txt` and `src`, in a folder gone at the end.
+struct Place(PathBuf);
+
+impl Place {
+    fn new(name: &str) -> Place {
+        let name = format!("vyron-told-{name}-{}", std::process::id());
+        let place = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&place);
+        let place = place.join("shop");
+        std::fs::create_dir_all(place.join("src")).unwrap();
+        let place = Place(place.canonicalize().unwrap());
+        place.write("a.txt", "one\n");
+        place.write("b.txt", "two\n");
+        place
+    }
+
+    fn write(&self, name: &str, text: &str) -> PathBuf {
+        let path = self.0.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+
+    /// The project open, with `a.txt` in a tab.
+    fn window(&self) -> Workbench {
+        let data = self.0.with_file_name("data");
+        let mut wb = Workbench::new(Options {
+            paths: Some(Paths::under(&data, &data)),
+            folder: Some(self.0.clone()),
+            ..Options::default()
+        });
+        wb.wait_until_idle();
+        wb.open_path(self.0.join("a.txt"));
+        wb.wait_until_idle();
+        wb
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(self.0.parent().unwrap());
+    }
+}
+
+fn said(wb: &Workbench) -> String {
+    wb.message().map(|m| m.text.clone()).unwrap_or_default()
+}
+
+/// Whether the explorer shows a file of the project.
+fn shows(wb: &Workbench, path: &Path) -> bool {
+    let mut rows = Vec::new();
+    let tree = wb.tree().unwrap();
+    for folder in [tree.root().to_path_buf(), path.parent().unwrap().into()] {
+        if let Some(vyron_filesystem::Folder::Loaded(entries)) = tree.folder(&folder) {
+            rows.extend(entries.iter().map(|e| e.path.clone()));
+        }
+    }
+    rows.iter().any(|row| row == path)
+}
+
+/// Each of those who do something of files, and the test that says what.
+const TRIED: &[(&str, fn())] = &[
+    ("documents", a_document_follows_its_file),
+    ("explorer", the_explorer_reads_the_folder),
+    ("git", git_is_read_again),
+    ("preview", the_pages_reload_once),
+    ("settings", the_settings_are_read_again),
+    ("timeline", the_versions_of_the_file_shown_are_read_again),
+];
+
+/// Those who do nothing of them, and say so: `nothing_else_moves`.
+const STILL: &[&str] = &[
+    "assistant",
+    "health",
+    "meaning",
+    "project",
+    "running",
+    "studios",
+    "tools",
+    "workspaces",
+];
+
+/// One added without its test is refused.
+#[test]
+fn each_of_those_who_listen_is_tried() {
+    let mut names: Vec<&str> = LISTENERS.iter().map(|l| l.name).collect();
+    names.sort_unstable();
+    let tried = TRIED.iter().map(|(name, _)| *name);
+    let mut tried: Vec<&str> = tried.chain(STILL.iter().copied()).collect();
+    tried.sort_unstable();
+    assert_eq!(names, tried);
+}
+
+#[test]
+fn a_document_follows_its_file() {
+    let place = Place::new("document");
+    let a = place.0.join("a.txt");
+    let mut wb = place.window();
+    let id = wb.docs[0].id;
+    // The one it comes from has it already.
+    place.write("a.txt", "six\n");
+    let mut own = Changes::one(By::Person, &a, What::Written);
+    own.document = Some(id);
+    wb.files_changed(own);
+    assert_eq!(wb.docs[0].buffer.text(), "one\n");
+    // Another writing at the same date, of the same length: read all the same.
+    wb.stamp(id, vyron_filesystem::Stamp::of(&a));
+    wb.files_changed(Changes::one(By::Agent, &a, What::Written));
+    assert_eq!(wb.docs[0].buffer.text(), "six\n");
+    // What the person typed stays, and they are told once.
+    wb.docs[0].buffer.insert("mine ");
+    for text in ["seven\n", "eight\n"] {
+        place.write("a.txt", text);
+        wb.message = None;
+        wb.files_changed(Changes::one(By::Agent, &a, What::Written));
+        assert_eq!(wb.docs[0].buffer.text(), "mine six\n");
+        let told = said(&wb).contains("your changes are not saved");
+        assert_eq!(told, text == "seven\n", "{}", said(&wb));
+    }
+    // Deleted: it does not come back by itself.
+    std::fs::remove_file(&a).unwrap();
+    wb.files_changed(Changes::one(By::Agent, &a, What::Deleted));
+    assert!(said(&wb).contains("was deleted on the disk"));
+    assert!(wb.guard.disk.both.contains(&id));
+}
+
+/// The text of the person is told of even when the disk says nothing new: the
+/// next save would be over what was written.
+#[test]
+fn a_document_with_changes_is_told_of_at_the_same_date_too() {
+    let place = Place::new("same-date");
+    let a = place.0.join("a.txt");
+    let mut wb = place.window();
+    wb.docs[0].buffer.insert("mine ");
+    // Another text, of the same length and at the same date.
+    let before = std::fs::metadata(&a).unwrap().modified().unwrap();
+    let known = vyron_filesystem::Stamp::of(&a);
+    place.write("a.txt", "six\n");
+    let file = std::fs::File::options().write(true).open(&a).unwrap();
+    file.set_modified(before).unwrap();
+    drop(file);
+    assert_eq!(vyron_filesystem::Stamp::of(&a), known);
+    wb.files_changed(Changes::one(By::Agent, &a, What::Written));
+    assert!(said(&wb).contains("your changes are not saved"));
+    assert!(wb.guard.disk.both.contains(&wb.docs[0].id));
+}
+
+/// A text that the document has already is not told of as a new one, and is
+/// saved by itself as before.
+#[test]
+fn what_a_document_has_read_already_is_not_told_of_again() {
+    let place = Place::new("already");
+    let a = place.0.join("a.txt");
+    let mut wb = place.window();
+    let both = |wb: &Workbench| wb.guard.disk.both.contains(&wb.docs[0].id);
+    // Of many files, this one is written; the look at the disk sees it before
+    // the end of the work, and the person types.
+    place.write("a.txt", "of the agent\n");
+    wb.look_at_file(0);
+    wb.docs[0].buffer.insert("mine ");
+    wb.message = None;
+    let written = Changes::one(By::Agent, &a, What::Written);
+    wb.files_changed(written.clone());
+    assert_eq!((both(&wb), said(&wb)), (false, String::new()));
+    assert_eq!(wb.docs[0].buffer.text(), "mine of the agent\n");
+    // Another text, then the one it was typed over again.
+    place.write("a.txt", "another\n");
+    wb.files_changed(written.clone());
+    assert!(both(&wb) && said(&wb).contains("your changes are not saved"));
+    place.write("a.txt", "of the agent\n");
+    wb.files_changed(written.clone());
+    assert!(!both(&wb));
+    // Saved, what it was read from is of the past: put back, it is another.
+    wb.save(0);
+    wb.wait_until_idle();
+    wb.docs[0].buffer.insert("more ");
+    place.write("a.txt", "of the agent\n");
+    wb.files_changed(written);
+    assert!(both(&wb));
+}
+
+/// Only the case of its name changes: it is the same file, for a disk that
+/// takes both names for one.
+#[test]
+fn a_document_renamed_in_another_case_is_not_told_of() {
+    let place = Place::new("case");
+    let mut wb = place.window();
+    wb.docs[0].buffer.insert("mine ");
+    let (from, to) = (place.0.join("a.txt"), place.0.join("A.txt"));
+    assert!(wb.rename_path(&from, &to));
+    wb.wait_until_idle();
+    assert!(
+        !wb.guard.disk.both.contains(&wb.docs[0].id),
+        "{}",
+        said(&wb)
+    );
+    let told = wb.files_told();
+    let moved = Changes::one(By::Person, to, What::Moved { from });
+    assert_eq!(told.last().map(|c| &**c), Some(&moved));
+}
+
+/// A folder renamed or deleted takes its documents with it.
+#[test]
+fn a_document_follows_its_folder() {
+    let place = Place::new("folder");
+    let cart = place.write("src/cart.rs", "one\n");
+    let mut wb = place.window();
+    wb.open_path(cart.clone());
+    wb.wait_until_idle();
+    wb.docs[1].buffer.insert("mine ");
+    std::fs::remove_dir_all(place.0.join("src")).unwrap();
+    wb.files_changed(Changes::one(By::Agent, place.0.join("src"), What::Deleted));
+    assert!(wb.guard.disk.both.contains(&wb.docs[1].id));
+    // What was moved here is the document itself, its changes too.
+    let kept = place.0.join("kept.rs");
+    std::fs::write(&kept, "one\n").unwrap();
+    wb.docs[1].set_path(kept.clone());
+    wb.guard.disk.both.clear();
+    wb.files_changed(Changes::one(By::Person, kept, What::Moved { from: cart }));
+    assert!(wb.guard.disk.both.is_empty());
+}
+
+/// Told between its reading and its coming, a file is read again: its date
+/// may be the same.
+#[test]
+fn a_file_told_while_it_opens_is_read_again() {
+    let place = Place::new("opening");
+    let b = place.0.join("b.txt");
+    let mut wb = place.window();
+    wb.open_path(b.clone());
+    let read = wb.worker.wait().unwrap();
+    place.write("b.txt", "six\n");
+    wb.files_changed(Changes::one(By::Agent, &b, What::Written));
+    wb.on_response(read);
+    let shown = wb.docs.iter().find(|d| d.is_file(&b)).unwrap();
+    assert_eq!(shown.buffer.text(), "six\n");
+}
+
+#[test]
+fn git_is_read_again() {
+    let place = Place::new("git");
+    let mut wb = place.window();
+    wb.git.state.stale = false;
+    wb.files_changed(Changes::one(By::Tool, place.0.join("b.txt"), What::Written));
+    assert!(wb.git.state.stale);
+}
+
+#[test]
+fn the_explorer_reads_the_folder() {
+    let place = Place::new("explorer");
+    let mut wb = place.window();
+    let told = |wb: &mut Workbench, changes: Changes| {
+        wb.files_changed(changes);
+        wb.wait_until_idle();
+    };
+    // Its folder is not known yet: the nearest one is read.
+    let made = place.write("docs/notes.md", "");
+    assert!(!shows(&wb, &place.0.join("docs")));
+    told(&mut wb, Changes::one(By::Tool, &made, What::Created));
+    assert!(shows(&wb, &place.0.join("docs")));
+    // Written, a file is at its place already: nothing is read.
+    let before = place.write("unknown.txt", "");
+    told(&mut wb, Changes::one(By::Tool, &made, What::Written));
+    assert!(!shows(&wb, &before));
+    // Moved: gone from one place, come to the other.
+    let from = place.0.join("b.txt");
+    let to = place.0.join("c.txt");
+    std::fs::rename(&from, &to).unwrap();
+    let moved = What::Moved { from: from.clone() };
+    told(&mut wb, Changes::one(By::Person, &to, moved));
+    assert!(shows(&wb, &to) && !shows(&wb, &from));
+    std::fs::remove_file(&to).unwrap();
+    told(&mut wb, Changes::one(By::Agent, &to, What::Deleted));
+    assert!(!shows(&wb, &to));
+    // Anything may have changed, here or above; another project is not it.
+    let new = place.write("new.txt", "");
+    told(
+        &mut wb,
+        Changes::anything_in(By::Git, place.0.with_file_name("site")),
+    );
+    assert!(!shows(&wb, &new));
+    told(&mut wb, Changes::anything_in(By::Git, &place.0));
+    assert!(shows(&wb, &new));
+    // Without a project, nothing is read.
+    wb.close_folder();
+    wb.files_changed(Changes::anything_in(By::Git, &place.0));
+}
+
+/// The names that the explorer shows in a folder.
+fn rows(wb: &Workbench, folder: &Path) -> Vec<String> {
+    match wb.tree().unwrap().folder(folder) {
+        Some(vyron_filesystem::Folder::Loaded(all)) => all.iter().map(|e| e.name.clone()).collect(),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A folder unfolded by the way of a link follows, whoever writes in it: what
+/// is told is where its files are.
+#[test]
+fn the_explorer_reads_a_folder_that_is_a_link() {
+    let place = Place::new("linked");
+    let notes = place.0.with_file_name("notes");
+    std::fs::create_dir_all(&notes).unwrap();
+    std::fs::write(notes.join("w.txt"), "w").unwrap();
+    std::fs::write(notes.join("x.txt"), "x").unwrap();
+    let linked = place.0.join("linked");
+    if vyron_filesystem::inside::make_link(&notes, &linked).is_err() {
+        return; // This person may not make one.
+    }
+    let mut wb = place.window();
+    let read = wb.explorer.tree.as_mut().unwrap();
+    let read = read.reveal(&linked.join("x.txt"));
+    wb.read_dirs(read);
+    wb.wait_until_idle();
+    assert_eq!(rows(&wb, &linked), ["w.txt", "x.txt"]);
+    assert!(wb.rename_path(&linked.join("x.txt"), &linked.join("y.txt")));
+    wb.wait_until_idle();
+    assert_eq!(rows(&wb, &linked), ["w.txt", "y.txt"]);
+    // The agent, by the path of the disk; then a folder nobody read yet.
+    std::fs::write(notes.join("z.txt"), "z").unwrap();
+    wb.files_changed(Changes::one(By::Agent, notes.join("z.txt"), What::Created));
+    wb.wait_until_idle();
+    assert_eq!(rows(&wb, &linked), ["w.txt", "y.txt", "z.txt"]);
+    std::fs::create_dir(notes.join("deep")).unwrap();
+    std::fs::write(notes.join("deep/new.txt"), "").unwrap();
+    let new = Changes::one(By::Agent, notes.join("deep/new.txt"), What::Created);
+    wb.files_changed(new);
+    wb.wait_until_idle();
+    assert_eq!(rows(&wb, &linked), ["deep", "w.txt", "y.txt", "z.txt"]);
+    std::fs::remove_file(notes.join("z.txt")).unwrap();
+    wb.files_changed(Changes::anything_in(By::Git, &notes));
+    wb.wait_until_idle();
+    assert_eq!(rows(&wb, &linked), ["deep", "w.txt", "y.txt"]);
+}
+
+/// A link that is moved or copied is what is told, and not what it leads to:
+/// that has not moved.
+#[test]
+fn a_link_of_the_explorer_is_told_as_itself() {
+    let place = Place::new("link");
+    let deep = place.write("src/deep.txt", "deep\n");
+    std::fs::create_dir(place.0.join("docs")).unwrap();
+    let (from, to) = (place.0.join("latest.txt"), place.0.join("docs/latest.txt"));
+    if vyron_filesystem::inside::make_link(&deep, &from).is_err() {
+        return; // This person may not make one.
+    }
+    let mut wb = place.window();
+    assert!(wb.rename_path(&from, &to));
+    wb.wait_until_idle();
+    let last = |wb: &Workbench| wb.files_told().last().unwrap().as_ref().clone();
+    let moved = What::Moved { from: from.clone() };
+    assert_eq!(last(&wb), Changes::one(By::Person, &to, moved));
+    assert_eq!(rows(&wb, &place.0.join("docs")), ["latest.txt"]);
+    assert!(!shows(&wb, &from));
+    // Copied back, to where it was.
+    assert!(wb.put_file(&to, &place.0, false));
+    let start = Instant::now();
+    while !wb.explorer.file_jobs.is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(30), "not copied");
+        std::thread::sleep(Duration::from_millis(5));
+        wb.file_jobs_poll(&egui::Context::default());
+    }
+    assert_eq!(last(&wb), Changes::one(By::Person, &from, What::Created));
+}
+
+#[test]
+fn the_versions_of_the_file_shown_are_read_again() {
+    let place = Place::new("timeline");
+    let mut wb = place.window();
+    let (a, b) = (place.0.join("a.txt"), place.0.join("b.txt"));
+    // Closed, it reads nothing.
+    wb.files_changed(Changes::one(By::Agent, &a, What::Written));
+    assert!(!wb.understand.timeline.loading());
+    for (changes, reads) in [
+        (Changes::one(By::Agent, &b, What::Written), false),
+        (Changes::one(By::Agent, &a, What::Written), true),
+        (Changes::anything_in(By::Git, &place.0), true),
+    ] {
+        wb.understand.timeline = Default::default();
+        wb.understand.timeline.path = Some(a.clone());
+        wb.files_changed(changes);
+        assert_eq!(wb.understand.timeline.loading(), reads);
+    }
+}
+
+#[test]
+fn the_settings_are_read_again() {
+    let place = Place::new("settings");
+    let mut wb = place.window();
+    let tab = |wb: &Workbench| wb.settings().editor.tab_size;
+    let write = |size: u32| {
+        let text = format!("[editor]\ntab_size = {size}\n");
+        place.write(".vyron/settings.toml", &text)
+    };
+    let file = write(7);
+    wb.files_changed(Changes::one(By::Tool, place.0.join("a.txt"), What::Written));
+    assert_ne!(tab(&wb), 7);
+    wb.files_changed(Changes::one(By::Agent, &file, What::Created));
+    assert_eq!(tab(&wb), 7);
+    // Where anything may have changed: only when they did, or the person is
+    // told so at each pull.
+    wb.message = None;
+    wb.files_changed(Changes::anything_in(By::Git, &place.0));
+    assert_eq!(said(&wb), "");
+    write(12);
+    wb.files_changed(Changes::anything_in(By::Git, &place.0));
+    assert_eq!(tab(&wb), 12);
+    // Deleted with its folder.
+    std::fs::remove_dir_all(place.0.join(".vyron")).unwrap();
+    let folder = place.0.join(".vyron");
+    wb.files_changed(Changes::one(By::Agent, folder, What::Deleted));
+    assert_ne!(tab(&wb), 12);
+}
+
+/// A document indents as the `.editorconfig` above it says now.
+#[test]
+fn the_indentation_of_the_project_is_followed() {
+    let place = Place::new("indentation");
+    let mut wb = place.window();
+    let size = |wb: &Workbench| wb.docs[0].buffer.indent.tab_size;
+    let write = |name: &str, size: u32| {
+        let text = format!("[*]\nindent_style = space\nindent_size = {size}\n");
+        place.write(name, &text)
+    };
+    let usual = size(&wb);
+    let file = write(".editorconfig", 7);
+    wb.files_changed(Changes::one(By::Tool, &file, What::Created));
+    assert_eq!(size(&wb), 7);
+    // One of another folder says nothing of this file: what the person chose
+    // for it stays.
+    wb.docs[0].buffer.indent.tab_size = 3;
+    let other = write("src/.editorconfig", 5);
+    wb.files_changed(Changes::one(By::Tool, other, What::Created));
+    assert_eq!(size(&wb), 3);
+    std::fs::remove_file(&file).unwrap();
+    wb.files_changed(Changes::one(By::Agent, file, What::Deleted));
+    assert_eq!(size(&wb), usual);
+}
+
+/// The picture shown is the one of the disk, at the zoom the person chose.
+#[test]
+fn the_picture_shown_is_read_again() {
+    let place = Place::new("picture");
+    let mut wb = place.window();
+    let (a, b) = (place.0.join("a.png"), place.0.join("b.png"));
+    let show = |wb: &mut Workbench| {
+        wb.files.image.path = Some(a.clone());
+        wb.files.image.zoom = Some(2.0);
+    };
+    image::RgbaImage::new(4, 3).save(&a).unwrap();
+    // Closed, it reads nothing.
+    wb.files_changed(Changes::one(By::Agent, &a, What::Written));
+    assert!(!wb.files.image.loading());
+    wb.files.image_largest = 1024;
+    let ctx = egui::Context::default();
+    let read = |wb: &mut Workbench| {
+        let start = Instant::now();
+        while wb.files.image.loading() {
+            assert!(start.elapsed() < Duration::from_secs(30), "not read");
+            std::thread::sleep(Duration::from_millis(5));
+            wb.image_poll(&ctx);
+        }
+        wb.files.image.image.as_ref().map(|d| (d.width, d.height))
+    };
+    wb.image_open(a.clone());
+    assert_eq!(read(&mut wb), Some((4, 3)));
+    image::RgbaImage::new(6, 2).save(&a).unwrap();
+    wb.files_changed(Changes::one(By::Agent, &a, What::Written));
+    assert_eq!(wb.files.image.image.as_ref().unwrap().width, 4, "in view");
+    assert_eq!(read(&mut wb), Some((6, 2)));
+    for (changes, reads) in [
+        (Changes::one(By::Agent, &b, What::Written), false),
+        (Changes::one(By::Agent, &a, What::Written), true),
+        (Changes::anything_in(By::Git, &place.0), true),
+        // Gone: it stays as it was.
+        (Changes::one(By::Agent, &a, What::Deleted), false),
+    ] {
+        wb.files.image.close();
+        show(&mut wb);
+        if matches!(changes.files.first(), Some(c) if c.what == What::Deleted) {
+            std::fs::remove_file(&a).unwrap();
+        }
+        wb.files_changed(changes);
+        assert_eq!(wb.files.image.loading(), reads);
+        assert_eq!(wb.files.image.zoom, Some(2.0));
+    }
+}
+
+/// The page of the Live Preview at `path`.
+fn page(port: u16, path: &str) -> String {
+    let mut visit = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let asks = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n");
+    visit.write_all(asks.as_bytes()).unwrap();
+    let mut text = String::new();
+    visit.read_to_string(&mut text).unwrap();
+    text
+}
+
+#[test]
+fn the_pages_reload_once() {
+    let place = Place::new("preview");
+    let index = place.write("index.html", "<html><body>one</body></html>");
+    let mut wb = place.window();
+    wb.open_path(index.clone());
+    wb.wait_until_idle();
+    wb.live_preview();
+    let live = |wb: &Workbench| {
+        let server = &wb.files.live.as_ref().unwrap().server;
+        (server.port(), server.version())
+    };
+    let (port, before) = live(&wb);
+    assert!(page(port, "/index.html").contains("one"));
+    place.write("index.html", "<html><body>two, longer</body></html>");
+    for _ in 0..2 {
+        wb.files_changed(Changes::one(By::Agent, &index, What::Written));
+        assert_eq!(live(&wb).1, before + 1, "once, whoever sees it first");
+    }
+    assert!(page(port, "/index.html").contains("two, longer"));
+    // A file no page asked for.
+    wb.files_changed(Changes::one(
+        By::Agent,
+        place.0.join("a.txt"),
+        What::Written,
+    ));
+    assert_eq!(live(&wb).1, before + 1);
+}
+
+/// The others read the project when they are asked to: what they show does not
+/// move by itself.
+#[test]
+fn nothing_else_moves() {
+    let place = Place::new("others");
+    let mut wb = place.window();
+    let others = LISTENERS.iter().filter(|l| STILL.contains(&l.name));
+    wb.heard.listeners = Vec::leak(others.copied().collect());
+    wb.wait_until_idle();
+    wb.files_changed(Changes::anything_in(By::Git, &place.0));
+    assert!(!wb.heard.is_busy() && said(&wb).is_empty());
+}
+
+/// A thousand files are told once.
+#[test]
+fn many_files_are_told_as_one() {
+    let place = Place::new("many");
+    let mut wb = place.window();
+    let one = |i: usize| {
+        let path = place.0.join(format!("made/{i}.txt"));
+        Changes::one(By::Agent, path, What::Created)
+    };
+    wb.all_changed((0..1000).map(one));
+    let git = Changes::anything_in(By::Git, &place.0);
+    wb.all_changed([one(1), git.clone(), one(2)]);
+    let told = wb.files_told();
+    assert_eq!(told[0].files.len(), 1000);
+    assert_eq!(told.len(), 4, "another origin is told apart, in its turn");
+    assert_eq!(*told[2], git);
+    // Only the last ones are kept.
+    for i in 0..40 {
+        wb.files_changed(one(i));
+    }
+    assert_eq!(wb.files_told().len(), 32);
+    // Nothing done is not told.
+    wb.files_changed(Changes::new(By::Agent));
+    assert_eq!(wb.files_told().last().unwrap().files.len(), 1);
+}
+
+/// What a tool leaves is told at the end of the image, or of its command.
+#[test]
+fn what_is_left_is_told_later() {
+    let place = Place::new("left");
+    let mut wb = place.window();
+    let b = place.0.join("b.txt");
+    wb.bring(Changes::one(By::Tool, &b, What::Created));
+    wb.bring(Changes::one(By::Tool, &b, What::Written));
+    assert!(wb.files_told().is_empty() && wb.is_busy());
+    wb.run(vyron_core::CommandId::RefreshExplorer);
+    let told = wb.files_told();
+    let expected = Change {
+        path: b,
+        what: What::Created,
+    };
+    assert_eq!((told.len(), &told[0].files), (1, &vec![expected]));
+    assert!(!wb.heard.is_busy());
+}
+
+/// Told while another event is: after it, and counted, for no way to write
+/// does so.
+#[test]
+fn files_told_amid_an_event_wait_for_its_end() {
+    let place = Place::new("amid");
+    let mut wb = place.window();
+    let writes = Listener {
+        name: "writes",
+        hear: |wb: &mut Workbench, event: &PlatformEvent| {
+            if let PlatformEvent::ProjectClosed(place) = event {
+                let file = place.folder.join("a.txt");
+                wb.files_changed(Changes::one(By::Agent, file, What::Written));
+                assert!(wb.heard.told.documents.is_empty(), "heard at once");
+            }
+        },
+    };
+    let all = LISTENERS.iter().copied().chain([writes]).collect();
+    wb.heard.listeners = Vec::leak(all);
+    place.write("a.txt", "six\n");
+    wb.close_folder();
+    assert_eq!(wb.files_told_amid(), 1);
+    wb.tell_brought();
+    assert_eq!(wb.docs[0].buffer.text(), "six\n");
+}
+
+/// Polls until Git has done what it was asked.
+#[track_caller]
+fn git_ends(wb: &mut Workbench) {
+    let start = Instant::now();
+    while wb.git.state.is_busy() {
+        assert!(start.elapsed() < Duration::from_secs(30), "Git still works");
+        std::thread::sleep(Duration::from_millis(5));
+        wb.poll();
+    }
+}
+
+/// Only what Git may change is told: at each `+` of its view, the whole
+/// explorer would be read again.
+#[test]
+fn what_git_does_is_told_when_it_changes_files() {
+    let place = Place::new("commands");
+    let git = |args: &[&str]| {
+        let mut git = std::process::Command::new("git");
+        vyron_core::process::no_window(&mut git);
+        git.args(["-c", "user.name=Nora Petit"]);
+        git.args(["-c", "user.email=nora@example.com"]);
+        git.args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"]);
+        let done = git.args(args).current_dir(&place.0).output();
+        done.is_ok_and(|out| out.status.success())
+    };
+    if !git(&["init", "-q", "-b", "main"]) {
+        return; // No git here.
+    }
+    assert!(git(&["config", "core.autocrlf", "false"]));
+    assert!(git(&["add", "."]) && git(&["commit", "-qm", "First"]));
+    place.write("a.txt", "two\n");
+    let new = place.write("new.txt", "mine\n");
+    let mut wb = place.window();
+    wb.git_tick(true);
+    git_ends(&mut wb);
+    assert!(wb.git.state.repo.is_some());
+
+    wb.git_stage_all();
+    git_ends(&mut wb);
+    wb.git_unstage(vec!["a.txt".into(), "new.txt".into()]);
+    git_ends(&mut wb);
+    assert_eq!(wb.files_told(), []);
+    wb.git_tick(true);
+    git_ends(&mut wb);
+    let a = place.0.join("a.txt");
+    for (file, path, what) in [
+        ("a.txt", a, What::Written),
+        ("new.txt", new.clone(), What::Deleted),
+    ] {
+        wb.git_discard(file.into());
+        git_ends(&mut wb);
+        let told = wb.files_told().last().cloned();
+        assert_eq!(told.as_deref(), Some(&Changes::one(By::Git, path, what)));
+    }
+    assert!(!new.exists());
+    assert_eq!(wb.docs[0].buffer.text(), "one\n");
+    // One that fails may have stopped half way.
+    wb.git_run(|_| Err(vyron_git::GitError::Failed("a conflict".into())));
+    // Its project is left meanwhile: its documents are still open.
+    let other = place.0.with_file_name("site");
+    std::fs::create_dir_all(&other).unwrap();
+    wb.open_folder(other);
+    let start = Instant::now();
+    while wb.files_told().len() < 3 {
+        assert!(start.elapsed() < Duration::from_secs(30), "not told");
+        std::thread::sleep(Duration::from_millis(5));
+        wb.poll();
+    }
+    let told = wb.files_told().last().cloned();
+    let whole = Changes::anything_in(By::Git, &place.0);
+    assert_eq!(told.as_deref(), Some(&whole));
+}

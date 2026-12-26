@@ -1,0 +1,761 @@
+//! A file changed: each way to write tells it once, with what it wrote, and
+//! all that shows the project follows, without waiting for the window to look
+//! at the disk again.
+
+use crate::common::*;
+use egui::{Event, Key, Modifiers, Role};
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use vyron_core::CommandId;
+use vyron_core::i18n::{EN, fill};
+use vyron_filesystem::history::{self, Origin};
+use vyron_filesystem::{Changes, What};
+use vyron_settings::Paths;
+use vyron_ui::{Options, Workbench};
+
+/// A project of a person, `shop`, and where their VYRON keeps its files.
+struct Bench {
+    place: PathBuf,
+    shop: PathBuf,
+    paths: Paths,
+}
+
+impl Bench {
+    fn new(name: &str) -> Bench {
+        let place = temp(&format!("door-{name}")).canonicalize().unwrap();
+        let shop = place.join("shop");
+        std::fs::create_dir_all(&shop).unwrap();
+        let data = place.join("data");
+        Bench {
+            paths: Paths::under(&data, &data),
+            shop,
+            place,
+        }
+    }
+
+    fn file(&self, name: &str, text: &str) -> PathBuf {
+        let path = self.shop.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+
+    /// The project open in a window whose frames are a thousandth of a second
+    /// apart: what it looks at every few seconds, it has no time to look at.
+    fn window(&self) -> Harness<'static, Workbench> {
+        self.window_that_answers(Vec::new())
+    }
+
+    /// The same, with what the person answers to the questions of the system.
+    fn window_that_answers(&self, answers: Vec<Option<PathBuf>>) -> Harness<'static, Workbench> {
+        let options = Options {
+            paths: Some(self.paths.clone()),
+            folder: Some(self.shop.clone()),
+            ..Options::default()
+        };
+        let mut h = harness_stepped(options, answers, 0.001);
+        settle(&mut h);
+        h
+    }
+}
+
+/// What was told of the files, and up to where it was read.
+#[derive(Default)]
+struct Told(Option<Arc<Changes>>);
+
+impl Told {
+    /// Each announcement since the last time: who wrote, then `+` a file that
+    /// came, `~` one written, `-` one gone, `<` where one came from, `*` a
+    /// folder where anything may have changed; from the folder `from`.
+    #[track_caller]
+    fn new_ones(&mut self, wb: &Workbench, from: &Path) -> Vec<String> {
+        assert_eq!(wb.files_told_amid(), 0, "told while another event was");
+        let all = wb.files_told();
+        let before = self.0.replace(all.last().cloned().unwrap_or_else(|| {
+            let nothing = Changes::new(vyron_filesystem::By::Person);
+            Arc::new(nothing)
+        }));
+        let read = before.and_then(|last| all.iter().position(|c| Arc::ptr_eq(c, &last)));
+        let new = all.iter().skip(read.map_or(0, |i| i + 1));
+        new.map(|changes| line(changes, from)).collect()
+    }
+}
+
+fn line(changes: &Changes, from: &Path) -> String {
+    let name = |path: &Path| {
+        let path = path.strip_prefix(from).unwrap_or(path);
+        path.display().to_string().replace('\\', "/")
+    };
+    let mut line = format!("{:?}", changes.by);
+    for change in &changes.files {
+        let path = name(&change.path);
+        line += &match &change.what {
+            What::Created => format!(" +{path}"),
+            What::Written => format!(" ~{path}"),
+            What::Deleted => format!(" -{path}"),
+            What::Moved { from } => format!(" {path}<{}", name(from)),
+        };
+    }
+    for folder in &changes.under {
+        line += &format!(" *{}", name(folder));
+    }
+    line
+}
+
+/// Presses a button, or a row, of this name; the last one, as a menu comes
+/// after what is under it.
+#[track_caller]
+fn press(h: &mut Harness<'static, Workbench>, label: &str) {
+    let all = h.get_all_by_label(label);
+    all.last().unwrap().click();
+    h.run();
+}
+
+/// Opens the menu of a row of the explorer, and chooses `item`.
+#[track_caller]
+fn from_menu(h: &mut Harness<'static, Workbench>, row: &str, item: &str) {
+    h.get_by_role_and_label(Role::Button, row).click_secondary();
+    h.run();
+    press(h, item);
+}
+
+/// Types a name in the window that asks for it.
+fn named(h: &mut Harness<'static, Workbench>, name: &str) {
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    h.event(Event::Text(name.into()));
+    h.run();
+    h.key_press(Key::Enter);
+    settle(h);
+}
+
+/// The project becomes a repository, with one commit; false without Git here.
+fn repository(dir: &Path) -> bool {
+    git(dir, &["init", "-q", "-b", "main"])
+        && git(dir, &["add", "."])
+        && git(dir, &["commit", "-qm", "First"])
+}
+
+fn git(dir: &Path, args: &[&str]) -> bool {
+    let mut git = std::process::Command::new("git");
+    vyron_core::process::no_window(&mut git);
+    git.args(["-c", "user.name=Nora Petit"]);
+    git.args(["-c", "user.email=nora@example.com"]);
+    git.args(["-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"]);
+    let done = git.args(args).current_dir(dir).output();
+    done.is_ok_and(|out| out.status.success())
+}
+
+/// Git changes the project: the explorer and the settings follow it.
+#[test]
+fn what_a_pull_brings_is_there_at_once() {
+    let bench = Bench::new("pull");
+    bench.file("a.txt", "one\n");
+    if !repository(&bench.shop) {
+        return;
+    }
+    // Another person works on it.
+    let other = bench.place.join("other");
+    let (shop, there) = (bench.shop.to_str().unwrap(), other.to_str().unwrap());
+    assert!(git(&bench.place, &["clone", "-q", shop, there]));
+    assert!(git(&bench.shop, &["remote", "add", "origin", there]));
+    assert!(git(&bench.shop, &["fetch", "-q", "origin"]));
+    let follows = ["branch", "-q", "--set-upstream-to=origin/main"];
+    assert!(git(&bench.shop, &follows));
+    std::fs::write(other.join("brought.txt"), "two\n").unwrap();
+    std::fs::create_dir(other.join(".vyron")).unwrap();
+    std::fs::write(
+        other.join(".vyron/settings.toml"),
+        "[editor]\ntab_size = 7\n",
+    )
+    .unwrap();
+    assert!(git(&other, &["add", "."]));
+    assert!(git(&other, &["commit", "-qm", "Second"]));
+
+    let mut h = bench.window();
+    h.state_mut().run(CommandId::GitRefresh);
+    settle(&mut h);
+    let mut told = Told::default();
+    assert!(h.query_by_label("brought.txt").is_none());
+    assert_ne!(h.state().settings().editor.tab_size, 7);
+    h.state_mut().run(CommandId::GitPull);
+    settle(&mut h);
+    assert!(bench.shop.join("brought.txt").is_file());
+    h.get_by_label("brought.txt");
+    assert_eq!(h.state().settings().editor.tab_size, 7);
+    assert_eq!(told.new_ones(h.state(), &bench.place), ["Git *shop"]);
+}
+
+#[test]
+fn a_save_is_told_whatever_the_document_becomes() {
+    let bench = Bench::new("save");
+    let a = bench.file("a.txt", "one\n");
+    let to = bench.shop.join("copy.txt");
+    let mut h = bench.window_that_answers(vec![Some(to.clone())]);
+    let mut told = Told::default();
+    let types = |h: &mut Harness<'static, Workbench>, text: &str| {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        doc.buffer.insert(text);
+    };
+    h.state_mut().open_path(a.clone());
+    settle(&mut h);
+    types(&mut h, "mine ");
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    assert_eq!(told.new_ones(h.state(), &bench.shop), ["Person ~a.txt"]);
+    assert_eq!(h.state().files_told()[0].document, Some(1));
+    // Elsewhere: the explorer shows the new file.
+    h.state_mut().run(CommandId::SaveAs);
+    settle(&mut h);
+    assert_eq!(told.new_ones(h.state(), &bench.shop), ["Person +copy.txt"]);
+    h.get_by_role_and_label(Role::Button, "copy.txt");
+    // Closed while it was written: written all the same, and told.
+    types(&mut h, "more ");
+    h.state_mut().save(0);
+    let id = h.state().documents()[0].id;
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.mark_saved();
+    h.state_mut().close_many(vec![id]);
+    assert!(h.state().documents().is_empty());
+    settle(&mut h);
+    let start = std::time::Instant::now();
+    while h.state().files_told().len() < 3 {
+        assert!(start.elapsed().as_secs() < 30, "nothing was told");
+        wait(&mut h, 5);
+    }
+    assert_eq!(told.new_ones(h.state(), &bench.shop), ["Person ~copy.txt"]);
+    let text = std::fs::read_to_string(&to).unwrap();
+    assert_eq!(text, "mine more one\n");
+}
+
+#[test]
+fn what_is_done_in_the_explorer_is_told() {
+    let bench = Bench::new("explorer");
+    bench.file("a.txt", "one\n");
+    bench.file("docs/b.txt", "two\n");
+    let mut h = bench.window();
+    let mut told = Told::default();
+    let mut new = |h: &Harness<'static, Workbench>| told.new_ones(h.state(), &bench.shop);
+
+    h.get_by_label("▸ docs").click_secondary();
+    h.run();
+    press(&mut h, EN.ex_new_file);
+    named(&mut h, "deep/notes.txt");
+    assert_eq!(new(&h), ["Person +docs/deep/notes.txt"]);
+    assert!(
+        h.query_by_role_and_label(Role::Button, "notes.txt")
+            .is_some()
+    );
+    h.get_by_label("▾ docs").click_secondary();
+    h.run();
+    press(&mut h, EN.ex_new_folder);
+    named(&mut h, "old");
+    assert_eq!(new(&h), ["Person +docs/old"]);
+    h.get_by_label("▾ old");
+
+    from_menu(&mut h, "a.txt", EN.ex_rename);
+    named(&mut h, "c.txt");
+    assert_eq!(new(&h), ["Person c.txt<a.txt"]);
+    h.get_by_role_and_label(Role::Button, "c.txt");
+    assert!(h.query_by_role_and_label(Role::Button, "a.txt").is_none());
+
+    // A folder is one line, whatever is in it.
+    h.get_by_label("▾ docs").click_secondary();
+    h.run();
+    press(&mut h, EN.ex_duplicate);
+    settle(&mut h);
+    let said = new(&h);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].starts_with("Person +docs"), "{said:?}");
+    h.key_press(Key::Escape);
+    settle(&mut h);
+    assert_eq!(new(&h), [""; 0]);
+
+    from_menu(&mut h, "c.txt", EN.ex_trash);
+    press(&mut h, EN.ex_trash);
+    settle(&mut h);
+    if bench.shop.join("c.txt").exists() {
+        return; // No trash here: nothing is gone, and nothing is told.
+    }
+    assert_eq!(new(&h), ["Person -c.txt"]);
+    assert!(h.query_by_role_and_label(Role::Button, "c.txt").is_none());
+}
+
+/// What Code Timeline keeps of a file, the newest last.
+fn kept(bench: &Bench, path: &Path) -> Vec<(Origin, String)> {
+    let versions = history::versions(&bench.paths.history, path);
+    let held = |v: &history::Version| (v.origin, v.text().unwrap());
+    versions.iter().map(held).collect()
+}
+
+/// Waits until this many more files, or folders, were told, whatever the
+/// images they are told in, and gives them all, sorted: who wrote, then each.
+#[track_caller]
+fn told_in_all(h: &mut Harness<'static, Workbench>, bench: &Bench, count: usize) -> Vec<String> {
+    let start = std::time::Instant::now();
+    loop {
+        let mut all: Vec<String> = Vec::new();
+        for changes in h.state().files_told() {
+            let line = line(&changes, &bench.shop);
+            let mut words = line.split(' ');
+            let by = words.next().unwrap();
+            all.extend(words.map(|word| format!("{by} {word}")));
+        }
+        if all.len() >= count {
+            assert_eq!(h.state().files_told_amid(), 0, "told while another was");
+            all.sort();
+            settle(h);
+            return all;
+        }
+        assert!(start.elapsed().as_secs() < 60, "only {all:?}");
+        wait(h, 5);
+    }
+}
+
+const FINISH: &str = "```json\n{\"tool\":\"finish\",\"summary\":\"All done.\"}\n```";
+
+/// Asks the agent for something, the model following a script; `review`: it
+/// proposes, and the person accepts.
+fn ask_agent(h: &mut Harness<'static, Workbench>, review: bool, replies: Vec<&'static str>) {
+    let endpoint = script_server(replies);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+        s.ai.agent_review = review;
+    });
+    h.state_mut().run(CommandId::AskAgent);
+    h.run();
+    h.run();
+    h.event(Event::Text("Tidy up".into()));
+    h.run();
+    h.key_press(Key::Enter);
+}
+
+/// The agent writes, makes, deletes and runs a command; all is undone.
+#[test]
+fn what_the_agent_does_is_told_and_kept() {
+    let bench = Bench::new("agent");
+    let a = bench.file("a.txt", "one\n");
+    let gone = bench.file("gone.txt", "old\n");
+    let mut h = bench.window();
+    h.state_mut().open_path(a.clone());
+    settle(&mut h);
+    ask_agent(
+        &mut h,
+        false,
+        vec![
+            "```json\n{\"tool\":\"edit_file\",\"path\":\"a.txt\",\"old\":\"one\",\"new\":\"two\"}\n```",
+            "```json\n{\"tool\":\"write_file\",\"path\":\"deep/made.txt\",\"content\":\"new\\n\"}\n```",
+            "```json\n{\"tool\":\"delete_file\",\"path\":\"gone.txt\"}\n```",
+            "```json\n{\"tool\":\"run\",\"command\":\"echo ran > by-command.txt\"}\n```",
+            FINISH,
+        ],
+    );
+    wait_for(&mut h, "The agent wants to run this command");
+    let told = told_in_all(&mut h, &bench, 3);
+    assert_eq!(
+        told,
+        ["Agent +deep/made.txt", "Agent -gone.txt", "Agent ~a.txt"]
+    );
+    let doc = h.state().active_document().unwrap();
+    assert_eq!(doc.buffer.text(), "two\n");
+    assert_eq!(
+        kept(&bench, &a),
+        [
+            (Origin::Before, "one\n".to_owned()),
+            (Origin::Agent, "two\n".to_owned())
+        ]
+    );
+    assert_eq!(kept(&bench, &gone), [(Origin::Before, "old\n".to_owned())]);
+    assert!(
+        h.query_by_role_and_label(Role::Button, "gone.txt")
+            .is_none()
+    );
+
+    // Nobody knows what a command writes: all is read again.
+    h.get_by_label_contains("Allow").scroll_to_me();
+    h.run();
+    h.get_by_label_contains("Allow").click();
+    wait_for(&mut h, "All done.");
+    let told = told_in_all(&mut h, &bench, 4);
+    assert!(told.contains(&"Agent *".to_owned()), "{told:?}");
+    h.get_by_role_and_label(Role::Button, "by-command.txt");
+
+    // What goes back is what the person wanted.
+    h.run();
+    h.get_by_label_contains("Undo all").click();
+    h.step();
+    let told = told_in_all(&mut h, &bench, 7);
+    let person: Vec<_> = told.iter().filter(|t| t.starts_with("Person")).collect();
+    assert_eq!(
+        person,
+        ["Person +gone.txt", "Person -deep/made.txt", "Person ~a.txt"]
+    );
+    let last = (Origin::Saved, "one\n".to_owned());
+    assert_eq!(kept(&bench, &a).last(), Some(&last));
+    h.get_by_role_and_label(Role::Button, "gone.txt");
+}
+
+/// What the agent proposed is written once accepted, even when its
+/// conversation is left meanwhile.
+#[test]
+fn what_is_accepted_is_told_and_kept() {
+    let bench = Bench::new("accepted");
+    let a = bench.file("a.txt", "one\n");
+    let mut h = bench.window();
+    ask_agent(
+        &mut h,
+        true,
+        vec![
+            "```json\n{\"tool\":\"edit_file\",\"path\":\"a.txt\",\"old\":\"one\",\"new\":\"two\"}\n```",
+            "```json\n{\"tool\":\"write_file\",\"path\":\"made.txt\",\"content\":\"new\\n\"}\n```",
+            FINISH,
+        ],
+    );
+    wait_for(&mut h, "Nothing is written before you accept");
+    assert!(h.state().files_told().is_empty());
+    let write = format!("{}  Write what is accepted", vyron_ui::icons::CHECK);
+    h.get_by_label(&write).click_accesskit();
+    h.step();
+    h.get_by_label("New conversation").click();
+    h.step();
+    let told = told_in_all(&mut h, &bench, 2);
+    assert_eq!(told, ["Agent +made.txt", "Agent ~a.txt"]);
+    assert_eq!(h.state().files_told().len(), 1);
+    h.get_by_role_and_label(Role::Button, "made.txt");
+    assert_eq!(
+        kept(&bench, &a),
+        [
+            (Origin::Before, "one\n".to_owned()),
+            (Origin::Agent, "two\n".to_owned())
+        ]
+    );
+}
+
+/// A file the agent deleted is put back, or saved elsewhere.
+#[test]
+fn what_is_found_again_is_told() {
+    let bench = Bench::new("found-again");
+    let gone = bench.file("gone.txt", "old\n");
+    let to = bench.shop.join("docs");
+    std::fs::create_dir(&to).unwrap();
+    let to = to.join("copy.txt");
+    let mut h = bench.window_that_answers(vec![Some(to.clone())]);
+    ask_agent(
+        &mut h,
+        false,
+        vec![
+            "```json\n{\"tool\":\"delete_file\",\"path\":\"gone.txt\"}\n```",
+            FINISH,
+        ],
+    );
+    wait_for(&mut h, "All done.");
+    let told = told_in_all(&mut h, &bench, 1);
+    assert_eq!(told, ["Agent -gone.txt"]);
+    let mut told = Told::default();
+    told.new_ones(h.state(), &bench.shop);
+    for (button, line) in [
+        (EN.fk_save_as, "Person +docs/copy.txt"),
+        (EN.fk_put_back, "Person +gone.txt"),
+    ] {
+        h.state_mut().run(CommandId::ShowAgentFiles);
+        settle(&mut h);
+        h.get_by_label(button).click();
+        h.step();
+        settle(&mut h);
+        assert_eq!(told.new_ones(h.state(), &bench.shop), [line]);
+        h.key_press(Key::Escape);
+        settle(&mut h);
+    }
+    assert_eq!(std::fs::read_to_string(&gone).unwrap(), "old\n");
+    assert_eq!(std::fs::read_to_string(&to).unwrap(), "old\n");
+    h.get_by_role_and_label(Role::Button, "gone.txt");
+    // Its text was the last one kept: not twice.
+    assert_eq!(kept(&bench, &gone), [(Origin::Before, "old\n".to_owned())]);
+}
+
+/// Draws until `reading` says that a tool has read the project, once it was
+/// asked to.
+#[track_caller]
+fn read_by(h: &mut Harness<'static, Workbench>, reading: impl Fn(&Workbench) -> bool) {
+    h.run_steps(2);
+    let start = std::time::Instant::now();
+    while reading(h.state()) {
+        assert!(start.elapsed().as_secs() < 60, "still reading");
+        wait(h, 5);
+    }
+    h.run_steps(2);
+}
+
+/// What the tools of the day put right is told once for all the files, and
+/// what was there before is kept.
+#[test]
+fn what_unicode_guard_and_color_studio_write_is_told_and_kept() {
+    let bench = Bench::new("batches");
+    let a = bench.file("a.txt", "a\u{A0}b\r\n");
+    bench.file("b.txt", "c\u{A0}d\n");
+    // Its secrets are not kept, whoever writes it.
+    let secret = "PASSWORD=plain\u{A0}words\n";
+    let env = bench.file("prod.env", secret);
+    let css = bench.file("app.css", "a { color: #1e90ff; }\nb { color: #1f8fff; }\n");
+    let mut h = bench.window();
+    let mut told = Told::default();
+    h.state_mut().open_path(a.clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::ShowUnicodeGuard);
+    read_by(&mut h, |wb| wb.everyday.unicode_guard.reading());
+    h.get_by_label(EN.ug_fix_all).click();
+    read_by(&mut h, |wb| wb.everyday.unicode_guard.reading());
+    let lines = told.new_ones(h.state(), &bench.shop);
+    assert_eq!(lines, ["Tool ~a.txt ~b.txt ~prod.env"]);
+    assert_eq!(h.state().active_document().unwrap().buffer.text(), "a b\n");
+    assert_eq!(std::fs::read(&a).unwrap(), b"a b\r\n");
+    assert_eq!(
+        kept(&bench, &a),
+        [
+            (Origin::Before, "a\u{A0}b\n".to_owned()),
+            (Origin::Tool, "a b\n".to_owned())
+        ]
+    );
+    assert_ne!(std::fs::read_to_string(&env).unwrap(), secret);
+    assert_eq!(kept(&bench, &env), []);
+
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().run(CommandId::ShowColorStudio);
+    read_by(&mut h, |wb| wb.everyday.color_studio.reading());
+    h.get_by_label("#1e90ff").click();
+    h.run();
+    h.get_by_label(EN.co_merge).click();
+    read_by(&mut h, |wb| wb.everyday.color_studio.reading());
+    assert_eq!(told.new_ones(h.state(), &bench.shop), ["Tool ~app.css"]);
+    let origins: Vec<Origin> = kept(&bench, &css).iter().map(|v| v.0).collect();
+    assert_eq!(origins, [Origin::Before, Origin::Tool]);
+}
+
+/// Each button of Env Inspector: the explorer shows the files it makes.
+#[test]
+fn what_env_inspector_writes_is_told_and_its_secrets_not_kept() {
+    let bench = Bench::new("env");
+    let env = bench.file(".env", "PASSWORD=plain words\n");
+    bench.file(
+        "src/main.rs",
+        "fn main() { std::env::var(\"PASSWORD\"); }\n",
+    );
+    if !repository(&bench.place.join("shop")) {
+        return;
+    }
+    let mut h = bench.window();
+    let mut told = Told::default();
+    h.state_mut().run(CommandId::ShowEnvInspector);
+    read_by(&mut h, |wb| wb.everyday.env_inspector.reading());
+    for (button, line) in [
+        (EN.ei_create_example, "Tool +.env.example"),
+        (EN.ei_ignore, "Tool +.gitignore"),
+    ] {
+        h.get_by_label(button).click();
+        read_by(&mut h, |wb| wb.everyday.env_inspector.reading());
+        assert_eq!(told.new_ones(h.state(), &bench.shop), [line]);
+    }
+    // One of the example that the person's lacks.
+    bench.file(".env.example", "PASSWORD=\nCITY=Lyon\n");
+    h.state_mut().run(CommandId::ShowEnvInspector);
+    h.state_mut().run(CommandId::ShowEnvInspector);
+    read_by(&mut h, |wb| wb.everyday.env_inspector.reading());
+    h.get_by_label(EN.ei_add_missing).click();
+    read_by(&mut h, |wb| wb.everyday.env_inspector.reading());
+    assert_eq!(told.new_ones(h.state(), &bench.shop), ["Tool ~.env"]);
+    let text = std::fs::read_to_string(&env).unwrap();
+    assert_eq!(text, "PASSWORD=plain words\nCITY=Lyon\n");
+    assert_eq!(kept(&bench, &env), []);
+    h.key_press(Key::Escape);
+    settle(&mut h);
+    // The other one is under `.env`, folded.
+    h.get_by_role_and_label(Role::Button, ".gitignore");
+}
+
+/// The files the other tools make, each in one announcement; the explorer
+/// shows them.
+#[test]
+fn what_the_other_tools_write_is_told_and_shown() {
+    let bench = Bench::new("tools");
+    let app = bench.file("app.py", "import os\r\n\r\nos.system(\"ping \" + host)\r\n");
+    bench.file("requirements.txt", "requests==2.31.0\n");
+    if !repository(&bench.shop) {
+        return;
+    }
+    let mut h = bench.window();
+    let mut told = Told::default();
+    let mut new = |h: &Harness<'static, Workbench>| told.new_ones(h.state(), &bench.shop);
+
+    h.state_mut().run(CommandId::ShowSecurityScanner);
+    read_by(&mut h, |wb| wb.security.scanner.reading());
+    h.get_by_label(EN.sc_sarif).click();
+    h.run_steps(2);
+    assert_eq!(new(&h), ["Tool +security.sarif"]);
+    h.state_mut().security.scanner.selected = Some(0);
+    h.state_mut().security.scanner.ai = Some(vyron_ui::security_scanner::AiTask {
+        finding: 0,
+        fix: true,
+        excerpt: vyron_ui::security_scanner::Excerpt {
+            file: "app.py".into(),
+            start: 2,
+            lines: vec!["os.system(\"ping \" + host)".into()],
+        },
+        job: vyron_ui::ai_job::AiJob::answered("```python\nping(host)\n```"),
+    });
+    h.run();
+    h.get_by_label_contains(EN.sc_apply).click();
+    read_by(&mut h, |wb| wb.security.scanner.reading());
+    assert_eq!(new(&h), ["Tool ~app.py"]);
+    // Only this line is another one: the others end as they did.
+    let text = std::fs::read(&app).unwrap();
+    assert_eq!(text, b"import os\r\n\r\nping(host)\r\n");
+    let origins: Vec<Origin> = kept(&bench, &app).iter().map(|v| v.0).collect();
+    assert_eq!(origins, [Origin::Before, Origin::Tool]);
+    h.key_press(Key::Escape);
+    h.run();
+
+    h.state_mut().run(CommandId::ShowThreatModel);
+    h.run_steps(2);
+    h.state_mut().security.threat_model.ai = Some(vyron_ui::ai_job::AiJob::answered(
+        "- [S] [high] Login — no limit — count the attempts\n",
+    ));
+    h.run_steps(3);
+    h.get_by_label_contains(EN.tm_save).click();
+    settle(&mut h);
+    assert_eq!(new(&h), ["Tool +THREAT_MODEL.md"]);
+
+    h.state_mut().run(CommandId::ShowChangelogWriter);
+    read_by(&mut h, |wb| wb.understand.changelog.reading());
+    h.get_by_label_contains(EN.cw_write).click();
+    h.run_steps(2);
+    assert_eq!(new(&h), ["Tool +CHANGELOG.md"]);
+    h.key_press(Key::Escape);
+    h.run();
+
+    h.state_mut().run(CommandId::ShowDependencies);
+    settle(&mut h);
+    h.get_by_label_contains(EN.dg_sbom).click();
+    settle(&mut h);
+    assert_eq!(new(&h), ["Tool +sbom.cdx.json"]);
+    h.key_press(Key::Escape);
+    settle(&mut h);
+    for made in [
+        "security.sarif",
+        "THREAT_MODEL.md",
+        "CHANGELOG.md",
+        "sbom.cdx.json",
+    ] {
+        h.get_by_role_and_label(Role::Button, made);
+    }
+}
+
+/// A new game is where the person chose, outside the project; a mechanic and
+/// a kit are files of the project.
+#[test]
+fn what_the_studios_make_is_told_and_shown() {
+    let bench = Bench::new("studios");
+    bench.file("a.txt", "one\n");
+    let mut h = bench.window();
+    let mut told = Told::default();
+
+    h.state_mut().run(CommandId::ShowModelStudio);
+    read_by(&mut h, |wb| wb.studios.model.reading());
+    h.get_by_label(EN.ms_tab_new).click();
+    h.run_steps(2);
+    h.state_mut().studios.model.name = "Helper".into();
+    h.run_steps(2);
+    h.get_by_label_contains(EN.ms_create).click();
+    settle(&mut h);
+    let lines = told.new_ones(h.state(), &bench.shop);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("Tool +helper/"), "{lines:?}");
+    h.key_press(Key::Escape);
+    settle(&mut h);
+    h.get_by_label("▾ helper");
+
+    h.state_mut().run(CommandId::ShowGameStudio);
+    read_by(&mut h, |wb| wb.studios.game.reading());
+    h.get_by_label(EN.gm_new).click();
+    h.run_steps(2);
+    h.get_by_label("Pygame").click();
+    h.run_steps(2);
+    h.state_mut().studios.game.name = "Sky Fox".into();
+    h.state_mut().studios.game.folder = bench.place.display().to_string();
+    h.run_steps(2);
+    h.get_by_label_contains(EN.gm_create).click();
+    h.run_steps(2);
+    read_by(&mut h, |wb| wb.studios.game.reading());
+    settle(&mut h);
+    let lines = told.new_ones(h.state(), &bench.place);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].starts_with("Person +sky-fox/"), "{lines:?}");
+    // A new game has no older version to find again.
+    let game = bench.place.join("sky-fox");
+    assert_eq!(kept(&bench, &game.join("main.py")), []);
+
+    h.state_mut().run(CommandId::ShowGameStudio);
+    read_by(&mut h, |wb| wb.studios.game.reading());
+    h.get_by_label(EN.gm_designer).click();
+    h.run_steps(2);
+    h.state_mut().studios.game.ai = Some((
+        vyron_ui::game_studio::Ask::Mechanic,
+        vyron_ui::ai_job::AiJob::answered("File: moves/dash.py\n```python\nx = 1\n```"),
+    ));
+    h.run_steps(2);
+    let save = fill(EN.gm_save_as, &[&"moves/dash.py"]);
+    h.get_by_label_contains(&save).click();
+    settle(&mut h);
+    assert_eq!(told.new_ones(h.state(), &game), ["Tool +moves/dash.py"]);
+    let dash = kept(&bench, &game.join("moves/dash.py"));
+    assert_eq!(dash, [(Origin::Tool, "x = 1\n".to_owned())]);
+}
+
+/// In a folder that the person does not trust, writing is allowed, and starts
+/// nothing: not even Git, whose settings may name programs.
+#[cfg(unix)]
+#[test]
+fn a_file_written_in_a_folder_not_trusted_starts_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    let bench = Bench::new("held");
+    let a = bench.file("a.txt", "one\u{A0}two\n");
+    if !repository(&bench.shop) {
+        return;
+    }
+    let ran = bench.place.join("ran");
+    let trap = bench.place.join("trap.sh");
+    let text = format!("#!/bin/sh\necho ran >> '{}'\nexit 1\n", ran.display());
+    std::fs::write(&trap, text).unwrap();
+    std::fs::set_permissions(&trap, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let program = trap.to_str().unwrap();
+    assert!(git(&bench.shop, &["config", "filter.trap.clean", program]));
+    bench.file(".gitattributes", "*.txt filter=trap\n");
+    let options = Options {
+        paths: Some(bench.paths.clone()),
+        folder: Some(bench.shop.clone()),
+        trust_folders: true,
+        ..Options::default()
+    };
+    let mut h = harness_stepped(options, Vec::new(), 0.001);
+    settle(&mut h);
+    assert!(h.state().is_restricted());
+    let mut told = Told::default();
+    h.state_mut().run(CommandId::ShowUnicodeGuard);
+    read_by(&mut h, |wb| wb.everyday.unicode_guard.reading());
+    h.get_by_label(EN.ug_fix_all).click();
+    read_by(&mut h, |wb| wb.everyday.unicode_guard.reading());
+    assert_eq!(told.new_ones(h.state(), &bench.shop), ["Tool ~a.txt"]);
+    h.key_press(Key::Escape);
+    h.run();
+    h.state_mut().open_path(a.clone());
+    settle(&mut h);
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.insert("mine ");
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    assert_eq!(told.new_ones(h.state(), &bench.shop), ["Person ~a.txt"]);
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), "mine one two\n");
+    assert!(!ran.exists(), "a program of the project was started");
+}

@@ -248,6 +248,15 @@ pub fn real(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
+/// As [`real`], for what is itself moved, copied or deleted: a link keeps its
+/// own name, and what it leads to stays where it is.
+pub fn itself(path: &Path) -> PathBuf {
+    match (path.parent(), path.file_name()) {
+        (Some(folder), Some(name)) => real(folder).join(name),
+        _ => real(path),
+    }
+}
+
 /// The path of a file as `folder`, a real one, reaches it: by the way it was
 /// named, but for what leads to `folder` itself, or to the last folder above
 /// it that they share. A link inside a project is not followed: its own files

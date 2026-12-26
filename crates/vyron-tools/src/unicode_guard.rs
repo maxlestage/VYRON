@@ -1,12 +1,12 @@
 //! Unicode Guard: the characters of the code that are not what they look
 //! like, found across the project and put right (`vyron-security`).
 
+use crate::rewrite::say_written;
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_core::log::Level;
 use vyron_panel::host::Host;
 use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
@@ -109,29 +109,33 @@ impl UnicodeGuardState {
         }
         let t = host.strings();
         let (mut chars, mut files) = (0, 0);
+        let mut left = Vec::new();
+        let mut door = host.door(&root).in_batch();
         for (rel, places) in by_file {
             let path = root.join(&rel);
             let real = std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone());
             if host.is_unsaved(&real) {
-                host.say(Level::Warn, fill(t.ug_unsaved, &[&rel.display()]));
+                left.push(fill(t.ug_unsaved, &[&rel.display()]));
                 continue;
             }
             let Ok(text) = std::fs::read_to_string(&path) else {
                 continue;
             };
             let new = vyron_security::unicode::fixed(&text, &places);
-            match std::fs::write(&path, new) {
+            match door.write(&path, new.as_bytes(), None) {
                 Ok(()) => {
                     chars += places.len();
                     files += 1;
-                    host.reload_from_disk(&real);
                 }
-                Err(e) => host.say(Level::Error, format!("{}: {e}", rel.display())),
+                Err(e) => left.push(fill(
+                    t.save_error,
+                    &[&rel.display(), &t.plain(&e.to_string())],
+                )),
             }
         }
-        if files > 0 {
-            host.say(Level::Info, fill(t.ug_fixed, &[&chars, &files]));
-        }
+        host.changed(door.close());
+        let written = (files > 0).then(|| fill(t.ug_fixed, &[&chars, &files]));
+        say_written(host, written, &left);
         self.read_unicode(host);
     }
 }
@@ -515,6 +519,7 @@ fn context(text: &str, colors: &Palette) -> egui::text::LayoutJob {
 mod tests {
     use super::*;
     use crate::stage::{Folder, Stage};
+    use vyron_core::log::Level;
     use vyron_panel::fake::Fake;
 
     #[test]
@@ -545,6 +550,32 @@ mod tests {
         stage.assert_hides(&[shown, "U+0430"]);
         let text = std::fs::read_to_string(folder.0.join("src/main.rs")).unwrap();
         assert_eq!(text, "fn main() {\n    let pay = 1;\n}\n");
+    }
+
+    #[test]
+    fn a_protected_file_is_named_and_the_others_are_put_right() {
+        let wrong = "let p\u{430}y = 1;\n";
+        let folder = Folder::with(&[("a.js", wrong), ("b.js", wrong)]);
+        let a = folder.0.join("a.js");
+        let mut allowed = std::fs::metadata(&a).unwrap().permissions();
+        let before = allowed.clone();
+        allowed.set_readonly(true);
+        std::fs::set_permissions(&a, allowed).unwrap();
+        let mut stage = Stage::<UnicodeGuardState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.data.is_some());
+        stage.click("Fix all");
+        stage.wait(|p| p.view.data.as_ref().is_some_and(|d| d.findings.len() == 1));
+        let texts = ["a.js", "b.js"].map(|f| std::fs::read_to_string(folder.0.join(f)).unwrap());
+        assert_eq!(texts, [wrong, "let pay = 1;\n"]);
+        // In one sentence: the window only shows the last.
+        let (level, text) = stage.host().said.last().unwrap().clone();
+        assert_eq!(level, Level::Warn);
+        assert!(text.starts_with("Could not save a.js: "), "{text}");
+        assert!(
+            text.ends_with(". 1 characters put right in 1 files."),
+            "{text}"
+        );
+        std::fs::set_permissions(&a, before).unwrap();
     }
 
     #[test]

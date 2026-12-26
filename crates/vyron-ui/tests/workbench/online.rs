@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 use vyron_core::CommandId;
+use vyron_filesystem::history::Origin;
 use vyron_git::online::{Access, Address, Copy, Look, Secret, Sides};
 use vyron_settings::{MemoryVault, Paths, Vault};
 use vyron_ui::{Options, Workbench};
@@ -394,7 +395,7 @@ fn saves(h: &mut Window) -> Vec<String> {
     settle(h);
     let timeline = &mut h.state_mut().understand.timeline;
     let saved = std::mem::take(&mut timeline.versions).into_iter();
-    let saved = saved.filter(|v| v.source == vyron_ui::timeline::Source::Saved);
+    let saved = saved.filter(|v| v.source == vyron_ui::timeline::Source::Kept(Origin::Saved));
     let saved = saved.map(|v| v.text.to_string()).collect();
     timeline.path = None;
     h.run();

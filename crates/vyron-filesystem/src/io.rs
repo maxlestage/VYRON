@@ -1,6 +1,7 @@
 //! Reading text files within a limit, and saving them without ever leaving a
 //! half-written file behind.
 
+use crate::stamp::Stamp;
 use crate::text::{self, Decoded};
 use std::fmt;
 use std::io::Write;
@@ -71,12 +72,24 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 /// As [`write_atomic`], with these permissions on Unix, those the file had
 /// before it was deleted.
 pub fn write_atomic_as(path: &Path, bytes: &[u8], mode: Option<u32>) -> std::io::Result<()> {
+    write_waiting(path, bytes, mode, true).map(|_| ())
+}
+
+/// As [`write_atomic_as`]. When it does not `wait` for the disk, the file is
+/// whole after a crash of VYRON all the same, and the many files of a tool do
+/// not hold the window. Gives what the disk says of the file written.
+pub(crate) fn write_waiting(
+    path: &Path,
+    bytes: &[u8],
+    mode: Option<u32>,
+    wait: bool,
+) -> std::io::Result<Option<Stamp>> {
     // Nothing can say where a link to nothing would make a file: the checks
     // of a path (a link out of the project) look at what is there.
     if path.exists() {
-        replace_atomic_as(&safe_file::real(path), bytes, mode)
+        replace_waiting(&safe_file::real(path), bytes, mode, wait)
     } else {
-        replace_atomic_as(path, bytes, mode)
+        replace_waiting(path, bytes, mode, wait)
     }
 }
 
@@ -87,8 +100,18 @@ pub fn replace_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// As [`replace_atomic`], with these permissions on Unix.
-#[cfg_attr(not(unix), allow(unused_variables))]
 pub fn replace_atomic_as(path: &Path, bytes: &[u8], mode: Option<u32>) -> std::io::Result<()> {
+    replace_waiting(path, bytes, mode, true).map(|_| ())
+}
+
+/// As [`replace_atomic_as`], and as [`write_waiting`] for the disk.
+#[cfg_attr(not(unix), allow(unused_variables))]
+pub(crate) fn replace_waiting(
+    path: &Path,
+    bytes: &[u8],
+    mode: Option<u32>,
+    wait: bool,
+) -> std::io::Result<Option<Stamp>> {
     // Two threads can write the same file: each has its own beside it.
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = path
@@ -113,7 +136,9 @@ pub fn replace_atomic_as(path: &Path, bytes: &[u8], mode: Option<u32>) -> std::i
         // is not for everybody is not shown, even for a moment.
         let mut file = safe_file::create(&temp, before.is_some() || mode.is_some())?;
         file.write_all(bytes)?;
-        file.sync_all()?;
+        if wait {
+            file.sync_all()?;
+        }
         drop(file);
         if let Some(meta) = before {
             std::fs::set_permissions(&temp, meta.permissions())?;
@@ -125,7 +150,10 @@ pub fn replace_atomic_as(path: &Path, bytes: &[u8], mode: Option<u32>) -> std::i
             let mode = std::fs::Permissions::from_mode(mode & 0o777);
             std::fs::set_permissions(&temp, mode)?;
         }
-        safe_file::rename(&temp, path)
+        // Before it takes its place: once there, another program can write it.
+        let stamp = Stamp::of(&temp);
+        safe_file::rename(&temp, path)?;
+        Ok(stamp)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&temp);

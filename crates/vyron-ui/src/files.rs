@@ -12,10 +12,11 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
-use vyron_core::paths::shown;
+use vyron_core::paths::{itself, shown};
 use vyron_core::process::plain;
 use vyron_filesystem::ops::{self, NameProblem};
 use vyron_filesystem::project::Job;
+use vyron_filesystem::{By, Changes, What};
 
 /// What the explorer does on a thread of its own, so that a big folder
 /// never makes the interface wait.
@@ -428,19 +429,18 @@ impl Workbench {
         let root = self.root();
         match (work, result) {
             (FileWork::Copy { to, ask_name, .. }, Ok(())) => {
-                self.explorer_changed(&to);
-                self.git_refresh();
+                self.copied(&to);
                 if ask_name {
                     self.ask_name(Naming::Rename(to));
                 }
             }
             (FileWork::Copy { to, .. }, Err(e)) if e.is_empty() => {
-                self.explorer_changed(&to);
+                self.copied(&to);
                 let name = shown(&to, root.as_deref());
                 self.say(Level::Info, fill(t.ex_copy_stopped, &[&name]));
             }
             (FileWork::Copy { to, .. }, Err(e)) => {
-                self.explorer_changed(&to);
+                self.copied(&to);
                 let text = fill(t.ex_failed, &[&shown(&to, root.as_deref()), &e]);
                 self.say(Level::Error, text);
             }
@@ -530,11 +530,13 @@ impl Workbench {
         }
         match &b.what {
             Naming::File(_) => {
-                self.explorer_changed(&to);
+                self.files_changed(Changes::one(By::Person, itself(&to), What::Created));
+                self.explorer_show(&to);
                 self.open_path(to);
             }
             Naming::Folder(_) => {
-                self.explorer_changed(&to);
+                self.files_changed(Changes::one(By::Person, itself(&to), What::Created));
+                self.explorer_show(&to);
                 if let Some(tree) = &mut self.explorer.tree
                     && !tree.is_open(&to)
                 {
@@ -553,6 +555,9 @@ impl Workbench {
         if self.online_says_no(why) {
             return false;
         }
+        // Before: where the case of a name does not count, the old one leads
+        // to the new one afterwards.
+        let left = itself(from);
         if let Err(e) = ops::rename(from, to) {
             let t = self.strings();
             let root = self.root();
@@ -568,30 +573,29 @@ impl Workbench {
             }
         }
         self.online_pages_follow(from, to);
-        self.explorer_changed(from);
-        self.explorer_changed(to);
-        self.git_refresh();
+        let moved = What::Moved { from: left };
+        self.files_changed(Changes::one(By::Person, itself(to), moved));
+        self.explorer_show(to);
         self.lsp_did_rename(from, to);
         self.markdown_links_follow(from, to);
         true
     }
 
-    /// Reads again the folder where something appeared or went away, and
-    /// shows it.
-    fn explorer_changed(&mut self, path: &Path) {
-        let Some(tree) = &mut self.explorer.tree else {
-            return;
-        };
-        let mut read: Vec<PathBuf> = path
-            // The nearest folder read before: one just made with what is in
-            // it (`docs/notes.md`) is not there yet.
-            .ancestors()
-            .skip(1)
-            .find_map(|dir| tree.reload(dir))
-            .into_iter()
-            .collect();
-        read.extend(tree.reveal(path));
-        self.read_dirs(read);
+    /// A copy is over; stopped or failed, what is already there is told too.
+    fn copied(&mut self, to: &Path) {
+        // A link that leads to nothing is one too.
+        if to.symlink_metadata().is_ok() {
+            self.files_changed(Changes::one(By::Person, itself(to), What::Created));
+            self.explorer_show(to);
+        }
+    }
+
+    /// Opens the folders of a file in the explorer, for its row to be seen.
+    fn explorer_show(&mut self, path: &Path) {
+        if let Some(tree) = &mut self.explorer.tree {
+            let read = tree.reveal(path);
+            self.read_dirs(read);
+        }
     }
 
     /// Puts a file or a folder in the trash; the documents of it without
@@ -619,8 +623,7 @@ impl Workbench {
             }
         }
         self.online_pages_trashed(path);
-        self.explorer_changed(path);
-        self.git_refresh();
+        self.files_changed(Changes::one(By::Person, itself(path), What::Deleted));
         self.say(Level::Info, fill(t.ex_trashed, &[&name]));
     }
 }

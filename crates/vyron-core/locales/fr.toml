@@ -1985,6 +1985,9 @@ tl_empty = "Aucune version encore : ni commit Git, ni enregistrement gardé. Cha
 tl_no_file = "Ouvrez un fichier enregistré pour voir son historique."
 tl_now = "Maintenant"
 tl_saved = "Enregistré"
+tl_agent = "Agent"
+tl_tool = "Outil"
+tl_before = "Avant ce changement"
 tl_commit = "Commit"
 tl_compare_now = "Comparer avec maintenant"
 tl_compare_previous = "Comparer avec la précédente"
@@ -2627,6 +2630,7 @@ co_export = "Copier la palette en variables CSS"
 co_pairs_intro = "Les règles CSS qui écrivent du texte sur un fond, le contraste le plus faible d'abord. Il faut 4,5 pour du texte normal (AA) et 3 pour du gros texte ; 7 pour AAA."
 co_no_pairs = "Aucune règle CSS ne donne à la fois une couleur de texte et un fond."
 co_written = "{} emplois réécrits dans {} fichiers."
+rw_others = "Autres fichiers laissés tels quels : {}."
 cw_title = "Changelog Writer"
 cw_summary = "{} commits depuis {} · prochaine version {}"
 cw_intro = "Les commits depuis la dernière étiquette rangés dans les parties d'un journal des modifications (ajouts, corrections, changements…), la prochaine version déduite d'eux (SemVer), et le Markdown de la version prêt à copier ou à ajouter au CHANGELOG.md."
@@ -3281,7 +3285,7 @@ gi_changelog_writer = "Changelog Writer lit les commits depuis la dernière éti
 gi_radar = "Code Radar lit tout le projet et rassemble les notes laissées dans les commentaires (TODO, FIXME, HACK, XXX, BUG), avec qui les a écrites et quand, d'après Git : les plus anciennes sont souvent les plus oubliées. Il cherche aussi les secrets oubliés dans le code (clés de services, jetons, clés privées, mots de passe en clair) et dit s'ils sont déjà dans Git. Un clic ouvre la ligne."
 tl_same = "Les deux textes sont identiques."
 l_local_history = "Historique local"
-d_local_history = "Garde sur cet ordinateur une copie de chaque version enregistrée (les 60 dernières par fichier), pour Code Timeline."
+d_local_history = "Garde sur cet ordinateur une copie de chaque version enregistrée, et de chaque version écrite par l'agent ou un outil, avec le texte d'avant (les 60 dernières par fichier), pour Code Timeline. Les fichiers qui contiennent des secrets ne sont gardés que si vous les enregistrez vous-même."
 no_recent = "Aucun dossier ni fichier récent."
 recent_folder = "Dossier"
 recent_file = "Fichier"
@@ -4037,6 +4041,11 @@ causes = [
     "le serveur s'est arrêté",
     "la réponse du serveur est illisible",
     "ce n'est pas du texte en UTF-8",
+    "ce fichier est en dehors du projet",
+    "un lien mène en dehors du projet",
+    "le dossier .git appartient à Git : rien n'y est écrit",
+    "les copies gardées par VYRON ne se modifient pas",
+    "un fichier de ce nom est seulement en ligne : téléchargez-le d'abord",
 ]
 hc_not_http = "Ce fichier ne contient pas de requête HTTP. Ouvrez un fichier .http ou .rest, ou choisissez le langage HTTP pour celui-ci (en bas à droite)."
 lsp_missing_component = "{} n'est pas installé pour la version de Rust de ce projet ({})."

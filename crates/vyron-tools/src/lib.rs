@@ -49,6 +49,7 @@ pub mod work_journal;
 
 #[cfg(test)]
 mod in_part;
+mod rewrite;
 #[cfg(test)]
 #[path = "../../vyron-panel/tests/stage/mod.rs"]
 mod stage;

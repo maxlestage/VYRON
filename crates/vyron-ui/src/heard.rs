@@ -1,10 +1,12 @@
-//! The project of the window changes: who is told of it, and what they do.
+//! The project of the window changes, or its files: who is told of it, and
+//! what they do.
 //!
 //! [`LISTENERS`] is the whole list. What protects the person (the trust, the
 //! online copies held, the agents) is not in it: `open_folder` and
 //! `close_folder` call it by its name, whoever listens.
 
 use crate::palette::Mode;
+use crate::told::Told;
 use crate::tool_host::{Each, Reads};
 use crate::workbench::Workbench;
 use std::collections::VecDeque;
@@ -17,7 +19,7 @@ use vyron_panel::tool::Tool;
 
 /// Who is told. None counts on another one having heard before it: in any
 /// order, the window ends the same.
-const LISTENERS: &[Listener<Workbench>] = &[
+pub(crate) const LISTENERS: &[Listener<Workbench>] = &[
     Listener {
         name: "tools",
         hear: tools,
@@ -37,6 +39,26 @@ const LISTENERS: &[Listener<Workbench>] = &[
     Listener {
         name: "git",
         hear: git,
+    },
+    Listener {
+        name: "documents",
+        hear: documents,
+    },
+    Listener {
+        name: "explorer",
+        hear: explorer,
+    },
+    Listener {
+        name: "settings",
+        hear: settings,
+    },
+    Listener {
+        name: "preview",
+        hear: preview,
+    },
+    Listener {
+        name: "timeline",
+        hear: timeline,
     },
     Listener {
         name: "workspaces",
@@ -59,7 +81,7 @@ const LISTENERS: &[Listener<Workbench>] = &[
 /// What the window said of its project.
 pub(crate) struct Heard {
     announced: Announced,
-    listeners: &'static [Listener<Workbench>],
+    pub(crate) listeners: &'static [Listener<Workbench>],
     /// Said while another event was being told: told after it, so that all
     /// hear them in the same order.
     waiting: VecDeque<PlatformEvent>,
@@ -71,12 +93,19 @@ pub(crate) struct Heard {
     by_itself: bool,
     /// What was stopped with the project left, to be said.
     stopped: Option<String>,
+    /// The files changed, and what follows.
+    pub(crate) told: Told,
 }
 
 impl Heard {
-    /// Whether something open is still to be read.
+    /// Whether something open is still to be read, or files to be told.
     pub(crate) fn is_busy(&self) -> bool {
-        !self.again.is_empty()
+        !self.again.is_empty() || self.told.is_busy()
+    }
+
+    /// Whether an event is being told.
+    pub(crate) fn is_telling(&self) -> bool {
+        self.telling
     }
 
     /// Whether a tool is read again by itself, and not for the person.
@@ -102,6 +131,7 @@ impl Default for Heard {
             again: VecDeque::new(),
             by_itself: false,
             stopped: None,
+            told: Told::default(),
         }
     }
 }
@@ -139,7 +169,7 @@ impl Workbench {
         }
     }
 
-    fn announce(&mut self, event: PlatformEvent) {
+    pub(crate) fn announce(&mut self, event: PlatformEvent) {
         self.heard.waiting.push_back(event);
         if self.heard.telling {
             return;
@@ -147,7 +177,8 @@ impl Workbench {
         self.heard.telling = true;
         while let Some(event) = self.heard.waiting.pop_front() {
             for trouble in publish(self, self.heard.listeners, &event) {
-                tracing::warn!("{} heard {event:?}: {:?}", trouble.listener, trouble.why);
+                let event = in_short(&event);
+                tracing::warn!("{} heard {event}: {:?}", trouble.listener, trouble.why);
             }
         }
         self.heard.telling = false;
@@ -234,6 +265,20 @@ impl Workbench {
             }
             _ => self.each_tool(&mut ReadsAgain(Some(command))),
         }
+    }
+}
+
+/// An event for the log: never the names of ten thousand files.
+fn in_short(event: &PlatformEvent) -> String {
+    match event {
+        PlatformEvent::FilesChanged(changes) => {
+            let (files, under) = (changes.files.len(), changes.under.len());
+            format!(
+                "FilesChanged({:?}, {files} files, {under} folders)",
+                changes.by
+            )
+        }
+        event => format!("{event:?}"),
     }
 }
 
@@ -349,6 +394,9 @@ fn tools(wb: &mut Workbench, event: &PlatformEvent) {
             wb.each_tool(&mut LeavesHistory(&place.folder));
             wb.each_tool(&mut WantsAgain { history: true });
         }
+        // Too dear for those that read the whole project; each reads again
+        // after its own writing.
+        PlatformEvent::FilesChanged(_) => {}
     }
 }
 
@@ -373,7 +421,7 @@ fn studios(wb: &mut Workbench, event: &PlatformEvent) {
                 }
             }
         }
-        PlatformEvent::FolderTrusted(_) => {}
+        PlatformEvent::FolderTrusted(_) | PlatformEvent::FilesChanged(_) => {}
     }
 }
 
@@ -392,6 +440,8 @@ fn health(wb: &mut Workbench, event: &PlatformEvent) {
                 wb.read_health();
             }
         }
+        // It is read when it is asked for: it looks at the whole project.
+        PlatformEvent::FilesChanged(_) => {}
     }
 }
 
@@ -403,7 +453,9 @@ fn meaning(wb: &mut Workbench, event: &PlatformEvent) {
             wb.understand.meaning.open = open;
         }
         PlatformEvent::ProjectOpened(_) if open => wb.show_meaning(),
-        PlatformEvent::ProjectOpened(_) | PlatformEvent::FolderTrusted(_) => {}
+        PlatformEvent::ProjectOpened(_)
+        | PlatformEvent::FolderTrusted(_)
+        | PlatformEvent::FilesChanged(_) => {}
     }
 }
 
@@ -418,6 +470,7 @@ fn git(wb: &mut Workbench, event: &PlatformEvent) {
             git_history(wb);
         }
         PlatformEvent::FolderTrusted(_) => git_history(wb),
+        PlatformEvent::FilesChanged(_) => wb.git_refresh(),
     }
 }
 
@@ -442,6 +495,7 @@ fn workspaces(wb: &mut Workbench, event: &PlatformEvent) {
             }
             wb.heard.read_again(CommandId::ShowWorkspaces);
         }
+        PlatformEvent::FilesChanged(_) => {}
     }
 }
 
@@ -470,15 +524,22 @@ fn project(wb: &mut Workbench, event: &PlatformEvent) {
         PlatformEvent::ProjectOpened(place) if wb.tours_wait(&place.folder) => {
             wb.heard.read_again(CommandId::ShowTours);
         }
-        PlatformEvent::ProjectOpened(_) | PlatformEvent::FolderTrusted(_) => {}
+        PlatformEvent::ProjectOpened(_)
+        | PlatformEvent::FolderTrusted(_)
+        | PlatformEvent::FilesChanged(_) => {}
     }
 }
 
 /// The tasks and the requests; the terminals stay, each in its folder.
 fn running(wb: &mut Workbench, event: &PlatformEvent) {
-    if let PlatformEvent::ProjectClosed(_) = event {
-        wb.running.tasks = Default::default();
-        wb.running.http.leave();
+    match event {
+        PlatformEvent::ProjectClosed(_) => {
+            wb.running.tasks = Default::default();
+            wb.running.http.leave();
+        }
+        PlatformEvent::ProjectOpened(_)
+        | PlatformEvent::FolderTrusted(_)
+        | PlatformEvent::FilesChanged(_) => {}
     }
 }
 
@@ -494,7 +555,80 @@ fn assistant(wb: &mut Workbench, event: &PlatformEvent) {
             wb.gathering_leave();
         }
         PlatformEvent::ProjectOpened(_) if wb.ai.tools.review.open => wb.show_ai_review(),
-        PlatformEvent::ProjectOpened(_) | PlatformEvent::FolderTrusted(_) => {}
+        PlatformEvent::ProjectOpened(_)
+        | PlatformEvent::FolderTrusted(_)
+        | PlatformEvent::FilesChanged(_) => {}
+    }
+}
+
+// ── What shows the files ────────────────────────────────────────────────
+//
+// The project itself changes nothing to them: `open_folder` reads its
+// explorer and its settings, and the documents stay.
+
+/// The files open in a tab; those of folders where anything may have changed
+/// are looked at with the others, at this image.
+fn documents(wb: &mut Workbench, event: &PlatformEvent) {
+    match event {
+        PlatformEvent::FilesChanged(changes) => {
+            if !changes.under.is_empty() {
+                wb.check_disk_soon();
+            }
+            if !changes.files.is_empty() || wb.files.image.is_open() {
+                wb.heard.told.documents.push(changes.clone());
+            }
+        }
+        PlatformEvent::ProjectOpened(_)
+        | PlatformEvent::ProjectClosed(_)
+        | PlatformEvent::FolderTrusted(_) => {}
+    }
+}
+
+fn explorer(wb: &mut Workbench, event: &PlatformEvent) {
+    match event {
+        PlatformEvent::FilesChanged(changes) => wb.explorer_follow(changes),
+        PlatformEvent::ProjectOpened(_)
+        | PlatformEvent::ProjectClosed(_)
+        | PlatformEvent::FolderTrusted(_) => {}
+    }
+}
+
+fn settings(wb: &mut Workbench, event: &PlatformEvent) {
+    match event {
+        PlatformEvent::FilesChanged(changes) => wb.heard.told.settings.push(changes.clone()),
+        PlatformEvent::ProjectOpened(_)
+        | PlatformEvent::ProjectClosed(_)
+        | PlatformEvent::FolderTrusted(_) => {}
+    }
+}
+
+/// The pages of the Live Preview; it looks itself at a folder where anything
+/// may have changed.
+fn preview(wb: &mut Workbench, event: &PlatformEvent) {
+    match event {
+        PlatformEvent::FilesChanged(changes) if wb.files.live.is_some() => {
+            wb.heard.told.preview.push(changes.clone());
+        }
+        PlatformEvent::FilesChanged(_)
+        | PlatformEvent::ProjectOpened(_)
+        | PlatformEvent::ProjectClosed(_)
+        | PlatformEvent::FolderTrusted(_) => {}
+    }
+}
+
+/// The versions of the file shown, whatever its project.
+fn timeline(wb: &mut Workbench, event: &PlatformEvent) {
+    match event {
+        PlatformEvent::FilesChanged(changes) => {
+            let shown = &mut wb.understand.timeline;
+            let its = |path: &Path| changes.names(path) || changes.may_reach(path);
+            if shown.path.as_deref().is_some_and(its) {
+                shown.follow();
+            }
+        }
+        PlatformEvent::ProjectOpened(_)
+        | PlatformEvent::ProjectClosed(_)
+        | PlatformEvent::FolderTrusted(_) => {}
     }
 }
 

@@ -5876,6 +5876,7 @@ dependencies = [
  "serde_json",
  "sysinfo",
  "vyron-core",
+ "vyron-filesystem",
  "vyron-panel",
  "vyron-security",
 ]

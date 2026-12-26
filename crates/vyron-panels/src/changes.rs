@@ -220,13 +220,14 @@ impl FileChange {
     }
 
     /// Hands it over to be written, or put back.
-    fn hand(&mut self, index: usize, work: Work, sure: bool) -> Item {
+    fn hand(&mut self, index: usize, work: Work, rules: &Rules, sure: bool) -> Item {
         self.notes.retain(Note::lasts);
         self.fate = Fate::Writing;
         Item {
             index,
             change: self.change.clone(),
             work,
+            history: rules.history.map(Path::to_path_buf),
             sure,
         }
     }
@@ -241,10 +242,9 @@ impl FileChange {
         }
         let work = Work::Write {
             accepted: self.pieces.iter().map(|p| p.1).collect(),
-            history: rules.history.map(Path::to_path_buf),
             told: (self.notes.iter()).any(|n| matches!(n, Note::ShortUndo { .. })),
         };
-        Some(self.hand(index, work, sure))
+        Some(self.hand(index, work, rules, sure))
     }
 
     /// Hands it over to go back as it was; not one with text that is not
@@ -256,7 +256,7 @@ impl FileChange {
             return None;
         }
         let (left, over) = (self.written, rules.over);
-        Some(self.hand(index, Work::Undo { left, over }, sure))
+        Some(self.hand(index, Work::Undo { left, over }, rules, sure))
     }
 
     fn refuse(&mut self) {
@@ -368,13 +368,6 @@ pub fn file_change(root: &Path, change: Change) -> FileChange {
     }
 }
 
-/// The text of these bytes, if the local history can give it back: text, and
-/// not too long.
-fn text_to_keep(bytes: &[u8]) -> Option<String> {
-    let text = decode(bytes).ok().filter(|d| !d.lossy)?.text;
-    (text.len() <= history::LARGEST).then_some(text)
-}
-
 /// Where what a file held goes before it is written over, or deleted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kept {
@@ -407,7 +400,7 @@ pub fn proposals(root: &Path, changes: Vec<Change>, kept: Kept) -> Vec<FileChang
         let whole = !change.before.iter().chain(after).all(is_text);
         let to_keep = (change.before.as_ref()).is_none_or(|b| match kept {
             Kept::Copied => b.len() as u64 <= copies::LARGEST,
-            Kept::Text | Kept::Nothing => text_to_keep(b).is_some(),
+            Kept::Text | Kept::Nothing => history::text_to_keep(b).is_some(),
         });
         let mut f = file_change(root, change);
         if whole {
@@ -446,10 +439,10 @@ pub struct Rules<'a> {
 /// Puts what a file held in the local history, before it goes: whether it is
 /// there to be found again.
 pub(crate) fn keep_before(history: Option<&Path>, path: &Path, before: &[u8]) -> bool {
-    let (Some(place), Some(text)) = (history, text_to_keep(before)) else {
+    let (Some(place), Some(text)) = (history, history::text_to_keep(before)) else {
         return false;
     };
-    history::record(place, path, &text).is_ok()
+    history::record(place, path, &text, history::Origin::Before).is_ok()
         && (history::versions(place, path).last())
             .and_then(history::Version::text)
             .is_some_and(|last| last == text)
@@ -937,6 +930,8 @@ mod tests {
     use crate::writing::{Writing, ask, wait_for};
     use vyron_core::Locale;
     use vyron_filesystem::copies::Keeper;
+    use vyron_filesystem::history::Origin;
+    use vyron_filesystem::{By, Changes};
     use vyron_panel::fake::Fake;
 
     /// The changes on stage, with the window that does what is clicked.
@@ -948,6 +943,8 @@ mod tests {
         history: Option<PathBuf>,
         over: bool,
         copies: Keeper,
+        /// What was written, and by whom.
+        written: Vec<Changes>,
         /// Where the copies are: gone with the show.
         _store: Folder,
         wanted: Vec<Want>,
@@ -972,6 +969,7 @@ mod tests {
                 history: None,
                 over: false,
                 copies,
+                written: Vec::new(),
                 _store: store,
                 wanted: Vec::new(),
                 t: Locale::En.strings(),
@@ -994,7 +992,8 @@ mod tests {
             let mut writing: Option<Writing> = None;
             let changes = (self.root.as_path(), self.files.as_mut_slice());
             ask(&mut writing, changes, &want, &rules, &self.copies, &ctx);
-            wait_for(&mut writing, &self.root, &mut self.files);
+            let changes = wait_for(&mut writing, &mut self.files);
+            self.written.extend(changes);
             self.wanted.push(want);
         }
 
@@ -1311,8 +1310,19 @@ mod tests {
         // A replacement is accepted from the start.
         show.act(Want::Write);
         assert_eq!(show.fates(), [&Fate::Open; 2]);
+        // What was there, then what the agent wrote: neither is said to be a
+        // save of the person.
         let versions = history::versions(&kept.0, &folder.0.join("a.txt"));
-        assert_eq!(versions.last().unwrap().text().as_deref(), Some("one\n"));
+        let held = |v: &history::Version| (v.origin, v.text().unwrap());
+        assert_eq!(
+            versions.iter().map(held).collect::<Vec<_>>(),
+            [
+                (Origin::Before, "one\n".to_owned()),
+                (Origin::Agent, "two\n".to_owned())
+            ]
+        );
+        let by: Vec<By> = show.written.iter().map(|c| c.by).collect();
+        assert_eq!(by, [By::Agent; 2]);
         assert_eq!(show.files[0].notes(), []);
         assert_eq!(show.files[1].notes(), &notes[1..]);
         // A file that moved is not put there: its text is not the last.
@@ -1324,6 +1334,31 @@ mod tests {
         assert_eq!(read(&folder, "a.txt").as_deref(), Some("of the person\n"));
         let again = history::versions(&kept.0, &folder.0.join("a.txt"));
         assert_eq!(again.len(), versions.len());
+    }
+
+    /// What a private file held is kept as it always was when the person
+    /// accepts to replace it; what is written in it is not.
+    #[test]
+    fn a_private_file_accepted_leaves_what_it_held_and_nothing_more() {
+        let folder = Folder::with(&[(".env", "CITY=Lyon\n")]);
+        let kept = Folder::with(&[]);
+        let env = change(&folder, ".env", Some(b"CITY=Paris\n"));
+        let mut show = Show::of(&folder.0, proposals(&folder.0, vec![env], Kept::Text));
+        show.history = Some(kept.0.clone());
+        show.act(Want::Write);
+        assert_eq!(read(&folder, ".env").as_deref(), Some("CITY=Paris\n"));
+        let versions = history::versions(&kept.0, &folder.0.join(".env"));
+        let held = |v: &history::Version| (v.origin, v.text().unwrap());
+        assert_eq!(
+            versions.iter().map(held).collect::<Vec<_>>(),
+            [(Origin::Before, "CITY=Lyon\n".to_owned())]
+        );
+        // Undone: nothing more is kept either.
+        show.act(Want::Undo(vec![0]));
+        assert_eq!(read(&folder, ".env").as_deref(), Some("CITY=Lyon\n"));
+        assert_eq!(show.written.last().unwrap().by, By::Person);
+        let after = history::versions(&kept.0, &folder.0.join(".env"));
+        assert_eq!(after.len(), 1);
     }
 
     #[test]

@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 use vyron_core::CommandId;
 use vyron_core::i18n::EN;
 use vyron_deps::{Dependency, Ecosystem, Findings};
+use vyron_filesystem::history::Origin;
 use vyron_settings::Paths;
 use vyron_understand::health_days::{Day, Days, before, today};
 use vyron_understand::last_check::LastCheck;
@@ -142,7 +143,9 @@ fn looks(h: &mut Window, server: &Server) -> Known {
     h.state_mut().open_path_kept(root.join("notes.txt"));
     settle(h);
     shows(h, CommandId::ShowTimeline);
-    let saved = |v: &&vyron_ui::timeline::Version| v.source == vyron_ui::timeline::Source::Saved;
+    let saved = |v: &&vyron_ui::timeline::Version| {
+        v.source == vyron_ui::timeline::Source::Kept(Origin::Saved)
+    };
     let saves = &h.state().understand.timeline.versions;
     let saves = saves.iter().filter(saved).count();
     h.state_mut().understand.timeline.path = None;

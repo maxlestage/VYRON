@@ -13,8 +13,9 @@
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-use vyron_platform_core::ProjectId;
+use vyron_platform_core::{Changes, ProjectId};
 
 /// A folder open in a window.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,6 +35,9 @@ pub enum PlatformEvent {
     ProjectClosed(Place),
     /// The person said to trust the folder open.
     FolderTrusted(Place),
+    /// Files were written, in the project or not: the work is over. Shared:
+    /// there may be thousands of them.
+    FilesChanged(Arc<Changes>),
 }
 
 /// One that is told what happens to `C`, the window.

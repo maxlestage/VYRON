@@ -6,6 +6,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use vyron_filesystem::Door;
 use vyron_filesystem::exclude::Exclude;
 
 /// What a game is made with.
@@ -690,8 +691,13 @@ pub fn slug(name: &str) -> String {
 }
 
 /// Writes a new game from a template in `dir` (which must not exist or
-/// be empty); the files written.
-pub fn create(template: &Template, dir: &Path, name: &str) -> std::io::Result<Vec<PathBuf>> {
+/// be empty), by this door; the files written.
+pub fn create(
+    door: &mut Door,
+    template: &Template,
+    dir: &Path,
+    name: &str,
+) -> std::io::Result<Vec<PathBuf>> {
     if dir.exists() && std::fs::read_dir(dir)?.next().is_some() {
         return Err(std::io::Error::new(
             std::io::ErrorKind::AlreadyExists,
@@ -701,11 +707,8 @@ pub fn create(template: &Template, dir: &Path, name: &str) -> std::io::Result<Ve
     let mut written = Vec::new();
     for (path, text) in template.files {
         let full = dir.join(path);
-        if let Some(parent) = full.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
         let text = text.replace("{name}", name).replace("{slug}", &slug(name));
-        std::fs::write(&full, text)?;
+        door.create(&full, text.as_bytes())?;
         written.push(full);
     }
     Ok(written)
@@ -772,6 +775,14 @@ mod tests {
         assert_eq!(name, "Star Hunt");
         assert_eq!(main.as_deref(), Some("main.tscn"));
         assert_eq!(actions, ["jump", "shoot"]);
+    }
+
+    fn create(t: &Template, dir: &Path, name: &str) -> std::io::Result<Vec<PathBuf>> {
+        let mut door = Door::of_person(None);
+        let created = super::create(&mut door, t, dir, name);
+        let told = door.close();
+        assert_eq!(told.files.len(), created.as_ref().map_or(0, Vec::len));
+        created
     }
 
     #[test]

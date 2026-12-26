@@ -1,6 +1,6 @@
 [package]
 name = "vyron-event-bus"
-description = "What happened to the project of a window, told to all those who asked: it was opened, closed, trusted. An event tells a fact, it never gives a right."
+description = "What happened to the project of a window, told to all those who asked: it was opened, closed, trusted, its files changed. An event tells a fact, it never gives a right."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -305,6 +305,11 @@ impl FileTree {
         open
     }
 
+    /// The folders read, or being read.
+    pub fn read_folders(&self) -> impl Iterator<Item = &Path> {
+        self.folders.keys().map(PathBuf::as_path)
+    }
+
     /// Whether a folder is being read.
     pub fn is_loading(&self) -> bool {
         self.folders.values().any(|f| *f == Folder::Loading)

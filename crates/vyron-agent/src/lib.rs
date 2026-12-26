@@ -27,6 +27,7 @@ pub use before_run::Copying;
 pub use permit::Permit;
 pub use protocol::{Call, parse, words};
 pub use tools::{Change, NotReverted, OnDisk, Planned, Proposed, Workspace, counts, revert};
+pub use vyron_filesystem::is_private;
 
 use before_run::{Accepted, allowed};
 use std::collections::BTreeSet;
@@ -36,6 +37,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::Duration;
 use vyron_ai::{Event, Level, Message, Provider, Role};
 use vyron_filesystem::copies::{Copied, Keeper, NotKept};
+use vyron_filesystem::{By, Changes};
 
 /// The longest a command runs.
 pub const COMMAND_LIMIT: Duration = Duration::from_secs(120);
@@ -94,6 +96,8 @@ pub struct Task {
     pub memory: Option<vyron_understand::memory::Memory>,
     /// Where the files are copied before they are changed or deleted.
     pub copies: Keeper,
+    /// Where the versions of the files are kept, when the person wants it.
+    pub history: Option<PathBuf>,
 }
 
 /// An action, for the person.
@@ -227,8 +231,8 @@ pub enum Update {
         /// Why it is asked.
         why: Why,
     },
-    /// A file changed on the disk.
-    Changed(PathBuf),
+    /// Files changed on the disk; after a command, anything may have.
+    Changed(Changes),
     /// No command and no test runs, for the reason given: said once, and the
     /// model is told too.
     Held(Held),
@@ -415,6 +419,7 @@ pub fn run(
 ) {
     let mut ws = Workspace::new(&task.root, &task.exclude);
     ws.set_copies(task.copies.clone());
+    ws.set_history(task.history.clone());
     if task.review {
         ws.set_review();
     }
@@ -555,15 +560,13 @@ fn touch(
     send: &mut impl FnMut(Update),
 ) -> Result<String, String> {
     let copied = may_touch(ws, &planned, answers, cancel, send)?;
-    let path = planned.path().to_owned();
-    let done = ws.apply(planned, copied)?;
-    // Not on the disk when it is only proposed.
-    if !ws.reviewing()
-        && let Ok((full, _)) = ws.resolve(&path)
-    {
-        send(Update::Changed(full));
+    let done = ws.apply(planned, copied);
+    // Nothing when it is only proposed.
+    let written = ws.written();
+    if !written.is_empty() {
+        send(Update::Changed(written));
     }
-    Ok(done)
+    done
 }
 
 /// Copies the file about to be changed or deleted, and asks the person when
@@ -719,6 +722,7 @@ fn act(
             always.may_start(send)?;
             let told = tell_named(ws, &command, send);
             let out = ws.run(&command, &always.permit, COMMAND_LIMIT, cancel);
+            send(Update::Changed(by_command(ws)));
             tell_shown(ws, &command, &out, &told, send);
             ws.copies().after_command();
             // The command may have changed any file.
@@ -742,6 +746,7 @@ fn act(
             always.may_start(send)?;
             let told = tell_named(ws, &command, send);
             let ran = ws.run_tests(&command, &always.permit, cancel);
+            send(Update::Changed(by_command(ws)));
             ws.copies().after_command();
             let (run, mut text) = ran?;
             if let Some(why) = untested {
@@ -756,6 +761,12 @@ fn act(
         }
         other => Err(format!("{other} is not a tool")),
     }
+}
+
+/// What a command did, whether it failed or not: nobody knows, and it may be
+/// anything.
+fn by_command(ws: &Workspace) -> Changes {
+    Changes::anything_in(By::Agent, ws.root())
 }
 
 /// Tells the private files a command names, before it runs: it may take
@@ -866,63 +877,6 @@ pub fn runs_code(path: &str) -> bool {
         || FOLDERS
             .iter()
             .any(|f| lower.starts_with(f) || lower.contains(&format!("/{f}")))
-}
-
-/// Whether a file of the project is private: what it holds is not for the
-/// model unless the person says so (`.env`, keys, certificates, the files
-/// of credentials of npm, pip, the HTTP client, `secrets.yml`,
-/// `credentials.json`…). The examples of a `.env`
-/// (`.env.example`, `.env.sample`, `.env.template`) are not.
-pub fn is_private(path: &str) -> bool {
-    let lower = path.replace('\\', "/").to_ascii_lowercase();
-    let name = lower.rsplit('/').next().unwrap_or(&lower);
-    if name == ".env" || name.starts_with(".env.") {
-        return ![".env.example", ".env.sample", ".env.template", ".env.dist"].contains(&name);
-    }
-    const NAMES: [&str; 6] = [
-        ".npmrc",
-        ".pypirc",
-        ".netrc",
-        "credentials",
-        ".htpasswd",
-        ".git-credentials",
-    ];
-    const ENDS: [&str; 8] = [
-        ".pem",
-        ".key",
-        ".p12",
-        ".pfx",
-        ".jks",
-        ".keystore",
-        ".private.env.json",
-        ".tfvars",
-    ];
-    // A file of data named after its secrets; code (`secrets.rs`) is not.
-    const DATA: [&str; 10] = [
-        "yml",
-        "yaml",
-        "toml",
-        "json",
-        "ini",
-        "cfg",
-        "conf",
-        "txt",
-        "properties",
-        "xml",
-    ];
-    let bare = name.trim_start_matches('.');
-    let stem = bare.split('.').next().unwrap_or(bare);
-    let data = bare
-        .rsplit_once('.')
-        .is_none_or(|(_, end)| DATA.contains(&end));
-    if data && ["secret", "secrets", "credential", "credentials"].contains(&stem) {
-        return true;
-    }
-    NAMES.contains(&name)
-        || ENDS.iter().any(|e| name.ends_with(e))
-        || name.starts_with("id_rsa")
-        || name.starts_with("id_ed25519")
-        || name.starts_with("id_ecdsa")
 }
 
 /// Whether a variable of the environment holds a secret, and is kept from

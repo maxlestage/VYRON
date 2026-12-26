@@ -15,7 +15,7 @@ use vyron_core::search::Query;
 use vyron_filesystem::copies::{self, Keeper};
 use vyron_filesystem::inside::{self, Outside};
 use vyron_filesystem::text::decode;
-use vyron_filesystem::{Away, Encoding, Exclude, LineEnding};
+use vyron_filesystem::{Away, By, Changes, Door, Encoding, Exclude, LineEnding};
 use vyron_git::online::Pointer;
 use vyron_security::secrets::DOTS;
 use vyron_security::veil::Known;
@@ -29,7 +29,7 @@ mod absent;
 mod planned;
 mod to_lose;
 
-pub(crate) use inside::{is_git_folder, write_inside};
+pub(crate) use inside::is_git_folder;
 pub use planned::{NotReverted, Planned, revert};
 pub(crate) use planned::{is_there, kept_as_private, mode_of, not_written};
 pub(crate) use to_lose::{ToLose, is_built};
@@ -191,6 +191,10 @@ pub struct Workspace {
     originals: BTreeMap<String, (usize, Change)>,
     /// The copies on the disk, made before a file is touched.
     copies: Keeper,
+    /// The local history, when it is on: what is written goes there too.
+    history: Option<PathBuf>,
+    /// What was written and not told yet.
+    written: Changes,
     /// The definitions of the project, read at the first question about
     /// them, then kept up to date with the changes of the agent.
     symbols: Option<Vec<Symbol>>,
@@ -233,6 +237,8 @@ impl Workspace {
             // Forgotten by whoever starts the task, the person is asked: no
             // file is lost.
             copies: Keeper::nowhere(),
+            history: None,
+            written: Changes::new(By::Agent),
             symbols: None,
             lookup: None,
             semantic: None,
@@ -249,6 +255,16 @@ impl Workspace {
     /// Where the files are copied before they are changed or deleted.
     pub fn set_copies(&mut self, copies: Keeper) {
         self.copies = copies;
+    }
+
+    /// Where the versions of the files are kept, when the person wants it.
+    pub fn set_history(&mut self, history: Option<PathBuf>) {
+        self.history = history;
+    }
+
+    /// What was written since the last time, to be told.
+    pub(crate) fn written(&mut self) -> Changes {
+        std::mem::replace(&mut self.written, Changes::new(By::Agent))
     }
 
     /// The copies of the task.
@@ -399,13 +415,14 @@ impl Workspace {
             staged.insert(rel.to_owned(), bytes);
             return Ok(());
         }
+        let away = self.away.as_ref().map(|(away, _)| away.clone());
+        let history = self.history.clone();
+        let mut door = Door::of_project(&self.root, By::Agent, history).with_away(away);
         let done = match bytes {
-            Some(b) => full
-                .parent()
-                .map_or(Ok(()), std::fs::create_dir_all)
-                .and_then(|()| write_inside(&self.root, full, &b, None)),
-            None => inside::remove(full),
+            Some(b) => door.write(full, &b, None),
+            None => door.remove(full),
         };
+        self.written = door.close();
         done.map_err(|e| e.to_string())
     }
 
@@ -1396,6 +1413,7 @@ fn size_of(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::review::tests::revert;
 
     /// Copies beside a project of the tests.
     fn keeper(root: &Path) -> Keeper {

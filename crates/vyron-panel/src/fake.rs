@@ -45,12 +45,16 @@ pub struct Fake {
     pub git: bool,
     /// The folder of the copies of what the agent changes.
     pub copies: Option<PathBuf>,
+    /// The folder of the local history, when files are kept in it.
+    pub history: Option<PathBuf>,
     /// Where the person saves a file.
     pub save: Option<PathBuf>,
     /// The files open with changes not saved.
     pub unsaved: Vec<PathBuf>,
     /// The files it had read again.
     pub reloaded: Vec<PathBuf>,
+    /// What it was told of the files.
+    pub changes: Vec<vyron_filesystem::Changes>,
     /// The folders the person has not trusted: nothing runs in them.
     pub held: Vec<PathBuf>,
     /// The files of the project that are only online.
@@ -217,7 +221,7 @@ impl Host for Fake {
         |root| vec![root.join("ignored")]
     }
     fn history_dir(&self) -> Option<PathBuf> {
-        None
+        self.history.clone()
     }
     fn copies_dir(&self) -> Option<PathBuf> {
         self.copies.clone()
@@ -228,10 +232,14 @@ impl Host for Fake {
     fn is_unsaved(&self, path: &Path) -> bool {
         self.unsaved.iter().any(|p| p == path)
     }
-    fn reload_from_disk(&mut self, path: &Path) {
-        self.reloaded.push(path.to_path_buf());
+    fn door(&self, root: &Path) -> vyron_filesystem::Door {
+        vyron_filesystem::Door::of_project(root, vyron_filesystem::By::Tool, self.history.clone())
+            .with_away(self.away.clone())
     }
-    fn refresh_explorer(&mut self) {}
+    fn changed(&mut self, changes: vyron_filesystem::Changes) {
+        self.reloaded.extend(changes.paths().map(Path::to_path_buf));
+        self.changes.push(changes);
+    }
     fn may_run(&mut self, place: &Path) -> bool {
         let held = self.held.iter().any(|f| place.starts_with(f));
         if held {

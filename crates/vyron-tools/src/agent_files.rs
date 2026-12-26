@@ -17,7 +17,7 @@ use vyron_core::{Language, Strings};
 use vyron_filesystem::copies::{
     Copies, Did, FileKept, Forget, Keeper, NotKept, Now, PutBack, TaskId, TaskKept,
 };
-use vyron_filesystem::{inside, text};
+use vyron_filesystem::{By, Changes, Door, inside, text};
 use vyron_panel::chrome::icon_button;
 use vyron_panel::host::Host;
 use vyron_panel::kept::why_text;
@@ -65,11 +65,11 @@ enum Done {
     /// What is in the place of a copy.
     Looked(Picked, Now),
     /// A copy was put back, or not.
-    Back(Picked, Result<PathBuf, PutBack>),
+    Back(Picked, Result<PathBuf, PutBack>, Changes),
     /// The text of a copy, to be shown; none when it is not text.
     Text(PathBuf, Result<Option<String>, String>),
     /// A copy was written elsewhere, or not.
-    Saved(PathBuf, Result<(), String>),
+    Saved(PathBuf, Result<(), String>, Changes),
     /// Copies were deleted: how many tasks still work.
     Deleted(Result<usize, String>),
 }
@@ -105,6 +105,8 @@ pub struct AgentFilesState {
     unread: bool,
     reading: Option<Task<Option<Vec<Block>>>>,
     working: Option<Task<Done>>,
+    /// The project where a file is being put back.
+    putting: Option<PathBuf>,
     /// What is too old is removed, at the launch.
     pruning: Option<Task<()>>,
     question: Option<Question>,
@@ -334,12 +336,16 @@ impl AgentFilesState {
 
     fn write_back(&mut self, host: &mut dyn Host, picked: Picked) {
         if self.may_go(host, &picked) {
+            // The person wants it back: the text is theirs from now on.
+            let history = host.history_dir();
+            self.putting = Some(picked.root.clone());
             self.work(host, move |copies, store| {
                 // What is replaced is kept too, as a task of its own.
                 let keep = Keeper::new(store, &picked.root, "");
-                let back = copies.put_back(&picked.file.id, &picked.root, &keep);
+                let mut door = Door::of_project(&picked.root, By::Person, history);
+                let back = copies.put_back(&picked.file.id, &picked.root, &keep, &mut door);
                 keep.rest();
-                Done::Back(picked, back)
+                Done::Back(picked, back, door.close())
             });
         }
     }
@@ -356,10 +362,12 @@ impl AgentFilesState {
         }
         self.work(host, move |copies, _| {
             let mode = file.mode.map(|m| m & 0o777);
+            // It is a copy already: Code Timeline does not keep it.
+            let mut door = Door::of_person(None);
             let saved = copies
                 .content(&file.id)
-                .and_then(|bytes| vyron_filesystem::io::write_atomic_as(&to, &bytes, mode));
-            Done::Saved(to, saved.map_err(|e| e.to_string()))
+                .and_then(|bytes| door.write(&to, &bytes, mode));
+            Done::Saved(to, saved.map_err(|e| e.to_string()), door.close())
         });
     }
 
@@ -403,15 +411,14 @@ impl AgentFilesState {
             Done::Looked(picked, _) if host.root().as_ref() != Some(&picked.root) => {}
             Done::Looked(picked, Now::Other) => self.question = Some(Question::Replace(picked)),
             Done::Looked(picked, _) => self.write_back(host, picked),
-            Done::Back(picked, Ok(path)) => {
-                self.tell(host, fill(t.fk_done, &[&picked.file.path]));
-                // After it: what it says of unsaved changes is to be read.
-                host.reload_from_disk(&path);
-                host.refresh_explorer();
-                self.read(host);
-            }
-            Done::Back(picked, Err(why)) => {
-                host.say(Level::Warn, refused(&picked.file.path, &why, t));
+            Done::Back(picked, back, changes) => {
+                match back {
+                    Ok(_) => self.tell(host, fill(t.fk_done, &[&picked.file.path])),
+                    Err(why) => {
+                        host.say(Level::Warn, refused(&picked.file.path, &why, t));
+                    }
+                }
+                host.changed(changes);
                 self.read(host);
             }
             Done::Text(place, Ok(Some(text))) => {
@@ -423,15 +430,18 @@ impl AgentFilesState {
                 host.say(Level::Warn, fill(t.file_binary, &[&name]));
             }
             Done::Text(_, Err(_)) => host.say(Level::Warn, t.fk_damaged.into()),
-            Done::Saved(to, Ok(())) => {
-                self.tell(host, fill(t.saved, &[&readable(&to)]));
-                host.reload_from_disk(&to);
-                host.refresh_explorer();
-                self.read(host);
-            }
-            Done::Saved(to, Err(why)) => {
-                let text = fill(t.save_error, &[&readable(&to), &t.plain(&why)]);
-                host.say(Level::Error, text);
+            Done::Saved(to, saved, changes) => {
+                match saved {
+                    Ok(()) => {
+                        self.tell(host, fill(t.saved, &[&readable(&to)]));
+                        self.read(host);
+                    }
+                    Err(why) => {
+                        let text = fill(t.save_error, &[&readable(&to), &t.plain(&why)]);
+                        host.say(Level::Error, text);
+                    }
+                }
+                host.changed(changes);
             }
             Done::Deleted(Ok(later)) => {
                 if later > 0 {
@@ -761,8 +771,13 @@ impl Tool for AgentFilesState {
             }
         }
         let _ = task::take(&mut self.pruning, host, |t| t.fk_title);
-        if let Some(done) = task::take(&mut self.working, host, |t| t.fk_title) {
-            self.done(host, done);
+        let done = task::take(&mut self.working, host, |t| t.fk_title);
+        let putting = self.putting.take_if(|_| self.working.is_none());
+        match (done, putting) {
+            (Some(done), _) => self.done(host, done),
+            // Lost: nobody knows whether the file is there.
+            (None, Some(root)) => host.changed(Changes::anything_in(By::Person, root)),
+            (None, None) => {}
         }
     }
 

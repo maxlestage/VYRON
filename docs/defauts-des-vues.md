@@ -2,7 +2,7 @@
 
 Relevés le 22/12/2026 en écrivant un test par outil, par panneau et par écran de studio (B-11 de [la feuille de route 3.0](feuille-de-route-3.0.md)), puis vérifiés un par un dans le code. Aucun n'a été corrigé pendant B-11, qui n'ajoutait que des tests.
 
-**Tous sont corrigés depuis le 23/12/2026** (B-13), chacun avec un test, ainsi que quatre autres trouvés en relisant les corrections (54 à 57), puis ce qu'elles avaient laissé de côté (59 à 67). Le 24/12/2026 (P1-03 de [la feuille de route 4.0](feuille-de-route-4.0.md)), le changement de projet a été repris partout : 68 à 84.
+**Tous sont corrigés depuis le 23/12/2026** (B-13), chacun avec un test, ainsi que quatre autres trouvés en relisant les corrections (54 à 57), puis ce qu'elles avaient laissé de côté (59 à 67). Le 24/12/2026 (P1-03 de [la feuille de route 4.0](feuille-de-route-4.0.md)), le changement de projet a été repris partout : 68 à 84. Le 26/12/2026 (P1-04, première séance), ce qui suit un fichier écrit : 85 à 96.
 
 *Essayé* : reproduit par un essai. *Lu* : vu dans le code, puis reproduit avant d'être corrigé.
 
@@ -115,10 +115,31 @@ Trouvés en écrivant P1-03 et corrigés avec lui. Le n° 58 (Build Flow, Observ
 | 82 | Santé du projet | sa fenêtre ouverte garde la note du projet après la fermeture du dossier | essayé |
 | 83 | Mémoire du projet, Test Radar | l'entrée ou la commande en cours d'écriture est perdue quand on regarde un autre projet | essayé |
 | 84 | Log Lens, Data Viewer, Model Studio | relus dans le projet suivant, ils reprennent le fichier d'un onglet de l'ancien | essayé |
+| 85 | Agent, Code Timeline | un fichier récrit ou supprimé par l'agent n'y laisse ni le texte d'avant, ni le sien | essayé |
+| 86 | Changements proposés, Code Timeline | un changement accepté ne garde que le texte d'avant, dit « Enregistré » alors qu'il ne l'a pas été | essayé |
+| 87 | Unicode Guard, Color Studio, Changelog Writer, Security Scanner | un fichier qu'ils corrigent n'est ni dans Code Timeline, ni aussitôt dans Git | essayé |
+| 88 | Réglages du projet | changés par l'agent, un outil ou Git, ils restent sans effet jusqu'au prochain enregistrement | essayé |
+| 89 | Security Scanner, Threat Model, Env Inspector, Guardian, studios, Git | le fichier créé, ou ramené par un pull, n'est pas dans l'explorateur | essayé |
+| 90 | Agent | les fichiers que crée une commande qu'il lance ne sont pas dans l'explorateur | essayé |
+| 91 | Code Timeline | ouverte pendant que le fichier est récrit, sa liste ne bouge pas | essayé |
+| 92 | Changelog Writer, Env Inspector | **perte** : un fichier illisible, ou qui n'est pas en UTF-8, est pris pour vide et récrit ; Env Inspector ne regarde pas s'il est ouvert avec des changements | essayé |
+| 93 | Security Scanner | corriger une ligne change toutes les fins de ligne d'un fichier Windows | essayé |
+| 94 | Documents | **perte possible** : récrit pendant que VYRON l'ouvre ou le relit, ou juste après qu'il l'a enregistré, un fichier paraît à jour, et l'enregistrement suivant l'écrase sans rien demander | essayé |
+| 95 | Image affichée | redessinée par un autre, l'ancienne reste montrée | essayé |
+| 96 | Indentation d'un document | un `.editorconfig` écrit ne compte qu'à la réouverture du document | essayé |
 
 ## Ce qui reste
 
-Rien de connu : ce qui était noté ici est corrigé, chacun avec un test. Deux choses voulues : les problèmes d'un fichier restent tant qu'il est ouvert, même quand son projet est quitté ; et Changelog Writer ne s'arrête pas au milieu d'une lecture de Git, mais ce qu'il a lu est jeté.
+De P1-04, pour sa deuxième séance, **lus dans le code, pas encore corrigés** :
+
+- « Remplacer dans le projet » sur des fichiers fermés ne garde aucune version et ne prévient pas Git ;
+- renommer un symbole par un serveur de langage : un fichier fermé et illisible est passé en silence et compté comme changé ;
+- la seconde image collée dans une note n'apparaît pas dans l'explorateur ;
+- renommer un fichier Markdown récrit ses liens après que Git a été relu ;
+- les serveurs de langage n'apprennent pas qu'un fichier non ouvert a changé ;
+- Data Viewer et Hex View gardent ce qu'ils ont lu.
+
+Le reste est corrigé, chacun avec un test. Deux choses voulues : les problèmes d'un fichier restent tant qu'il est ouvert, même quand son projet est quitté ; et Changelog Writer ne s'arrête pas au milieu d'une lecture de Git, mais ce qu'il a lu est jeté.
 
 ## À décider
 

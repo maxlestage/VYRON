@@ -1985,6 +1985,9 @@ tl_empty = "No version yet: no Git commit, no save kept. Each save will add one.
 tl_no_file = "Open a saved file to see its history."
 tl_now = "Now"
 tl_saved = "Saved"
+tl_agent = "Agent"
+tl_tool = "Tool"
+tl_before = "Before this change"
 tl_commit = "Commit"
 tl_compare_now = "Compare with now"
 tl_compare_previous = "Compare with the previous one"
@@ -2627,6 +2630,7 @@ co_export = "Copy the palette as CSS variables"
 co_pairs_intro = "The CSS rules that write text on a background, the lowest contrast first. Normal text needs 4.5 (AA) and large text 3; AAA needs 7."
 co_no_pairs = "No CSS rule gives both a text colour and a background."
 co_written = "{} uses rewritten in {} files."
+rw_others = "Other files left as they were: {}."
 cw_title = "Changelog Writer"
 cw_summary = "{} commits since {} · next version {}"
 cw_intro = "The commits since the last tag sorted into the parts of a changelog (added, fixed, changed…), the next version worked out from them (SemVer), and the Markdown of the release ready to copy or to add to CHANGELOG.md."
@@ -3281,7 +3285,7 @@ gi_changelog_writer = "Changelog Writer reads the commits since the last Git tag
 gi_radar = "Code Radar reads the whole project and gathers the notes left in comments (TODO, FIXME, HACK, XXX, BUG), with who wrote them and when, from Git: the oldest are often the most forgotten. It also looks for the secrets forgotten in the code (service keys, tokens, private keys, passwords in clear) and says whether they are already in Git. A click opens the line."
 tl_same = "Both texts are the same."
 l_local_history = "Local history"
-d_local_history = "Keeps on this computer a copy of each version saved (the last 60 of each file), for the Code Timeline."
+d_local_history = "Keeps on this computer a copy of each version saved, and of each one written by the agent or a tool, with the text there was before (the last 60 of each file), for the Code Timeline. The files that hold secrets are kept only when you save them yourself."
 no_recent = "No recent folder or file."
 recent_folder = "Folder"
 recent_file = "File"
@@ -4037,6 +4041,11 @@ causes = [
     "the server has stopped",
     "the answer of the server cannot be read",
     "this is not text in UTF-8",
+    "it is outside the project",
+    "a link leads outside the project",
+    "the .git folder belongs to Git: nothing is written in it",
+    "the copies kept by VYRON are not to be changed",
+    "a file of this name is only online: download it first",
 ]
 hc_not_http = "This file holds no HTTP request. Open a .http or .rest file, or choose the language HTTP for this one (at the bottom right)."
 lsp_missing_component = "{} is not installed for the version of Rust of this project ({})."

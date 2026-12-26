@@ -167,18 +167,24 @@ impl Workbench {
     /// Git brought a file that is not to be written over: what is in memory is
     /// gone then, and the window says why.
     fn memory_write(&mut self) -> bool {
+        self.memory_put().is_ok()
+    }
+
+    /// The same: whether the file was written, or an error when it was
+    /// changed elsewhere, and read again.
+    fn memory_put(&mut self) -> Result<bool, ()> {
         let state = &mut self.understand.memory;
         state.generation += 1;
         let (Some(root), None) = (state.root.clone(), &state.error) else {
-            return true;
+            return Ok(false);
         };
         if self.online_keeps_from_writing(&memory::path(&root)) {
-            return true;
+            return Ok(false);
         }
         let state = &mut self.understand.memory;
         let Err(e) = state.memory.save(&root) else {
             state.stamp = stamp(&root);
-            return true;
+            return Ok(true);
         };
         // The band says it for one of a newer VYRON.
         if e.kind() != ErrorKind::Unsupported {
@@ -188,8 +194,9 @@ impl Workbench {
         let changed = matches!(e.kind(), ErrorKind::Unsupported | ErrorKind::InvalidData);
         if changed {
             self.memory_load();
+            return Err(());
         }
-        !changed
+        Ok(false)
     }
 
     /// Each frame: the memory of the project open, read again when its file
@@ -237,12 +244,11 @@ impl Workbench {
     }
 
     /// A document was saved: its pins are written where their lines are now.
-    pub(crate) fn memory_saved(&mut self, index: usize) {
-        let Some(doc) = self.docs.get(index) else {
-            return;
-        };
+    /// The file they are written in, if one of them moved.
+    pub(crate) fn memory_saved(&mut self, index: usize) -> Option<PathBuf> {
+        let doc = self.docs.get(index)?;
         if doc.pins.marks.is_empty() || self.understand.memory.error.is_some() {
-            return;
+            return None;
         }
         let rope = doc.buffer.rope();
         let mut changed = false;
@@ -263,9 +269,9 @@ impl Workbench {
                 changed = true;
             }
         }
-        if changed {
-            self.memory_write();
-        }
+        let written = changed && self.memory_put() == Ok(true);
+        let root = self.understand.memory.root.as_ref();
+        root.filter(|_| written).map(|root| memory::path(root))
     }
 
     /// Opens Project Memory, on an entry if one is given.

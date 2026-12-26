@@ -16,7 +16,7 @@ use vyron_core::paths::{readable, real};
 use vyron_core::safe_file::Held;
 use vyron_core::{CommandId, Strings};
 use vyron_editor::Indent;
-use vyron_filesystem::{Exclude, FileTree, Nesting, ReadError, Request, Response, Worker};
+use vyron_filesystem::{Exclude, FileTree, Nesting, ReadError, Request, Response, What, Worker};
 use vyron_settings::state::Loaded as StateRead;
 use vyron_settings::{Paths, Settings, State, Theme, ThemeKind, ThemeSet};
 
@@ -617,6 +617,7 @@ impl Workbench {
 
     fn load_settings(&mut self, mut problems: Vec<String>) {
         let project = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
+        self.config.stamps = self.settings_stamps();
         match &self.paths {
             Some(paths) => {
                 let user = Settings::load(paths, None);
@@ -1365,11 +1366,7 @@ impl Workbench {
                 .insert_final_newline
                 .unwrap_or(files.insert_final_newline),
         );
-        let history = self
-            .paths
-            .as_ref()
-            .filter(|_| self.config.settings.files.local_history)
-            .map(|p| p.history.clone());
+        let history = self.history_place();
         // An older encoding that cannot write a character: nothing is lost
         // in silence.
         if self.cannot_write(index, self.docs[index].encoding) {
@@ -1387,6 +1384,8 @@ impl Workbench {
         }
         let version = doc.buffer.version();
         doc.saving = Some(version);
+        // Its file will hold another text than the one it was read from.
+        self.guard.disk.read.remove(&doc.id);
         self.worker.send(Request::Save {
             document: doc.id,
             path: doc.path.clone().unwrap_or_default(),
@@ -1905,7 +1904,7 @@ impl Workbench {
         }
     }
 
-    fn on_response(&mut self, response: Response) {
+    pub(crate) fn on_response(&mut self, response: Response) {
         let t = self.strings();
         match response {
             Response::Dir { dir, result } => {
@@ -1920,8 +1919,13 @@ impl Workbench {
                     self.read_dirs(read);
                 }
             }
-            Response::Opened { path, result } => {
+            Response::Opened {
+                path,
+                stamp,
+                result,
+            } => {
                 self.files.opening.remove(&path);
+                let again = self.files.open_again.remove(&path);
                 if result.is_err() {
                     self.restored(None);
                     self.place_reopened();
@@ -1933,6 +1937,7 @@ impl Workbench {
                             self.say(Level::Warn, fill(t.file_lossy, &[&name]));
                         }
                         let id = self.new_id();
+                        self.read_from(id, &decoded.text);
                         self.state.remember_file(&path);
                         let mut doc = Document::from_file(id, path.clone(), decoded);
                         doc.breakpoints = self.running.debug.restore(&path);
@@ -1942,7 +1947,11 @@ impl Workbench {
                             self.files.preview_wanted = None;
                             self.became_preview(self.docs.len() - 1);
                         }
-                        self.stamp(id, &path);
+                        self.stamp(id, stamp);
+                        // Written since it was read, and that was told already.
+                        if again && let Some(i) = self.index_of(id) {
+                            self.reload_document(i);
+                        }
                         if let Some(i) = self.index_of(id) {
                             self.activate(i);
                         }
@@ -1989,9 +1998,13 @@ impl Workbench {
                 document,
                 path,
                 version,
+                stamp,
+                mut changes,
                 result,
             } => {
                 let Some(i) = self.index_of(document) else {
+                    // Closed meanwhile: the file is written all the same.
+                    self.files_changed(changes);
                     return;
                 };
                 self.docs[i].saving = None;
@@ -2005,8 +2018,10 @@ impl Workbench {
                             // Written as typed: the pages read the file again.
                             self.live_saved(i);
                         }
-                        self.stamp(document, &path);
-                        self.memory_saved(i);
+                        self.stamp(document, stamp);
+                        if let Some(memory) = self.memory_saved(i) {
+                            changes.note(memory, What::Written);
+                        }
                         if !self.guard.auto_save.quiet.remove(&document) {
                             let title = self.docs[i].title();
                             // Of an online project: here, and nowhere else.
@@ -2016,21 +2031,7 @@ impl Workbench {
                             };
                             self.say(Level::Info, fill(saved, &[&title]));
                         }
-                        // Opened in a tab, a file has the path of the disk.
-                        let of_vyron = |p: &Paths| {
-                            path == real(&p.settings) || path.starts_with(real(&p.themes))
-                        };
-                        if self.paths.as_ref().is_some_and(of_vyron)
-                            || path.ends_with(".vyron/settings.toml")
-                        {
-                            self.reload_settings();
-                        }
-                        let changed = match (&mut self.explorer.tree, path.parent()) {
-                            (Some(tree), Some(parent)) => tree.reload(parent),
-                            _ => None,
-                        };
-                        self.read_dirs(changed.into_iter().collect());
-                        self.git_refresh();
+                        self.files_changed(changes);
                         if self.tabs.closing_after_save.remove(&document)
                             && !self.docs[i].is_dirty()
                         {
@@ -2049,17 +2050,6 @@ impl Workbench {
                     }
                 }
             }
-        }
-    }
-
-    /// Reads a file again into its open document (after Git put back its
-    /// content). One with unsaved changes keeps them, and the person is told.
-    pub(crate) fn reload_from_disk(&mut self, path: &Path) {
-        let found = (self.docs.iter()).position(|d| d.path.as_deref() == Some(path));
-        match found {
-            Some(i) if self.docs[i].buffer.is_dirty() => self.look_at_file(i),
-            Some(i) => drop(self.reload_document(i)),
-            None => {}
         }
     }
 
@@ -2096,6 +2086,7 @@ impl Workbench {
             Domain::Understand => self.run_understand(command),
         };
         debug_assert!(done, "{command:?} is not run by its domain");
+        self.tell_brought();
     }
 
     // ── Comfort ─────────────────────────────────────────────────────────
@@ -2282,13 +2273,16 @@ impl Workbench {
                 ctx.request_repaint_after(std::time::Duration::from_secs(1));
             }
         }
+        // What VYRON wrote is told before the disk is looked at: it would say
+        // that another program did it.
+        self.markdown_links_poll();
+        self.tell_brought();
         self.auto_save(&ctx);
         self.keep_unsaved_tick(&ctx);
         self.check_disk(&ctx);
         self.ruff_poll();
         self.lsp_format_timeouts(&ctx);
         self.json_poll();
-        self.markdown_links_poll();
         self.outline_tick(&ctx);
         self.inlay_tick(&ctx);
         self.lens_tick(&ctx);

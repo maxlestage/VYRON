@@ -5,6 +5,7 @@ mod agent_files;
 mod ai;
 mod ai_secrets;
 mod common;
+mod door;
 mod editing;
 mod files;
 mod git;

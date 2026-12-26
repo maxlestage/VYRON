@@ -2,6 +2,7 @@
 //! against the variables its code reads ([`crate::env`]).
 
 use crate::env::{Inspection, Problem, is_secret};
+use crate::rewrite::rewrite_file;
 use egui::{Align, Color32, Frame, Layout, Margin, RichText, ScrollArea, Sense, Ui};
 use std::path::{Path, PathBuf};
 use vyron_core::Strings;
@@ -81,18 +82,18 @@ impl EnvInspectorState {
     }
 
     /// Writes a file of the project, says so, and reads the project again.
-    fn write_env_file(&mut self, host: &mut dyn Host, rel: &Path, text: &str) {
+    fn write_env_file(
+        &mut self,
+        host: &mut dyn Host,
+        rel: &Path,
+        change: impl FnOnce(&str) -> String,
+    ) {
         let Some(root) = self.root.clone() else {
             return;
         };
         let t = host.strings();
-        let file = root.join(rel);
-        if host.keeps_from_writing(&file) {
-            return;
-        }
-        match std::fs::write(file, text) {
-            Ok(()) => host.say(Level::Info, fill(t.ei_written, &[&rel.display()])),
-            Err(e) => host.say(Level::Error, e.to_string()),
+        if rewrite_file(host, &root, rel, change) {
+            host.say(Level::Info, fill(t.ei_written, &[&rel.display()]));
         }
         self.read_env(host);
     }
@@ -102,22 +103,22 @@ impl EnvInspectorState {
             return;
         };
         if let Some(rel) = asked.ignore {
-            let gitignore = root.join(".gitignore");
-            let mut text = std::fs::read_to_string(&gitignore).unwrap_or_default();
-            if !text.is_empty() && !text.ends_with('\n') {
-                text.push('\n');
-            }
-            text.push('/');
-            text.push_str(&rel.to_string_lossy().replace('\\', "/"));
-            text.push('\n');
-            self.write_env_file(host, Path::new(".gitignore"), &text);
+            let name = rel.to_string_lossy().replace('\\', "/");
+            self.write_env_file(host, Path::new(".gitignore"), |old| {
+                let end = match old {
+                    "" => "",
+                    _ if old.ends_with('\n') => "",
+                    _ => "\n",
+                };
+                format!("{old}{end}/{name}\n")
+            });
         }
         if let Some(i) = asked.add_missing
             && let Some(data) = &self.data
             && let Some(file) = data.files.get(i)
         {
             let missing = data.missing(i);
-            let values: Vec<(&str, &str)> = missing
+            let values: Vec<(String, String)> = missing
                 .iter()
                 .map(|k| {
                     let example = data
@@ -126,19 +127,21 @@ impl EnvInspectorState {
                         .filter(|f| f.example)
                         .find_map(|f| f.get(k))
                         .map_or("", |v| v.value.as_str());
-                    (*k, example)
+                    ((*k).to_owned(), example.to_owned())
                 })
                 .collect();
             let rel = file.path.clone();
-            let text = std::fs::read_to_string(root.join(&rel)).unwrap_or_default();
-            let text = crate::env::with_keys(&text, &values);
-            self.write_env_file(host, &rel, &text);
+            self.write_env_file(host, &rel, |old| {
+                let values: Vec<(&str, &str)> =
+                    (values.iter()).map(|(k, v)| (&**k, &**v)).collect();
+                crate::env::with_keys(old, &values)
+            });
         }
         if asked.create_example
             && let Some(data) = &self.data
         {
             let text = data.example_text();
-            self.write_env_file(host, Path::new(".env.example"), &text);
+            self.write_env_file(host, Path::new(".env.example"), |_| text);
         }
         if let Some((rel, line)) = asked.goto {
             self.open = false;

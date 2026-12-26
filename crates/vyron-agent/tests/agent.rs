@@ -12,9 +12,12 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
-use vyron_agent::{Act, Approval, Copying, Held, Outcome, Permit, Task, Update, revert, run};
+use vyron_agent::review::{Unwritten, Written};
+use vyron_agent::{Act, Approval, Copying, Held, Outcome, Permit, Task, Update, run};
+use vyron_agent::{Change, NotReverted};
 use vyron_ai::{Level, Provider};
 use vyron_filesystem::copies::{self, Keeper};
+use vyron_filesystem::{By, Door};
 
 /// A model that gives each reply in turn, streamed, and keeps what it was
 /// sent.
@@ -87,6 +90,30 @@ fn store(root: &Path) -> PathBuf {
     root.with_extension("data").join(copies::FOLDER)
 }
 
+/// Writes a proposal as the window does, by the door of its project.
+fn write_proposal(
+    root: &Path,
+    change: &Change,
+    accepted: &[bool],
+    keeper: &Keeper,
+    sure: bool,
+) -> Result<Written, Unwritten> {
+    let mut door = Door::of_project(root, By::Agent, None);
+    let done = vyron_agent::review::write(&mut door, root, change, accepted, keeper, sure);
+    let told = door.close();
+    assert_eq!(told.is_empty(), !matches!(done, Ok(Written::Done(_))));
+    done
+}
+
+/// Undoes a change as the window does, by the door of its project.
+fn revert(root: &Path, change: &Change, keeper: &Keeper, sure: bool) -> Result<(), NotReverted> {
+    let mut door = Door::of_project(root, By::Person, None);
+    let done = vyron_agent::revert(&mut door, root, change, keeper, sure);
+    let told = door.close();
+    assert!(told.files.len() <= usize::from(done.is_ok()), "{told:?}");
+    done
+}
+
 fn task(endpoint: &str, root: &Path, request: &str) -> Task {
     let mut provider = Provider::new(vyron_ai::find("custom"));
     provider.endpoint = endpoint.to_owned();
@@ -109,6 +136,7 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         commands: Permit::new(true),
         memory: None,
         copies: Keeper::new(store(root), root, request),
+        history: None,
     }
 }
 
@@ -294,10 +322,10 @@ fn in_review_the_agent_proposes_and_the_disk_waits_for_the_person() {
     let keeper = Keeper::new(store(&root), &root, "");
     for c in &changes[..2] {
         let n = vyron_agent::review::pieces(c).len();
-        vyron_agent::review::write(&root, c, &vec![true; n], &keeper, false).unwrap();
+        write_proposal(&root, c, &vec![true; n], &keeper, false).unwrap();
     }
     assert_eq!(
-        vyron_agent::review::write(&root, &changes[2], &[false], &keeper, false),
+        write_proposal(&root, &changes[2], &[false], &keeper, false),
         Ok(vyron_agent::review::Written::Nothing)
     );
     assert!(

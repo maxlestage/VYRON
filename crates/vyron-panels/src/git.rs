@@ -52,6 +52,19 @@ pub enum OpStep {
     Abort,
 }
 
+/// What a command of Git may change in the files of a project: all that shows
+/// them follows it, and only then.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Touches {
+    /// Nothing: it stages, or asks the server.
+    #[default]
+    Nothing,
+    /// This file.
+    File(PathBuf),
+    /// Anything in this folder; a hook that runs with the command too.
+    Anything(PathBuf),
+}
+
 /// A command of Git still running in a project that was left: it ends, and
 /// says of which project it is.
 pub struct Elsewhere {
@@ -59,8 +72,8 @@ pub struct Elsewhere {
     pub folder: PathBuf,
     /// The command.
     pub action: Job<Result<String, GitError>>,
-    /// A file to read again once it is done.
-    pub reload: Option<PathBuf>,
+    /// What it may change in the project.
+    pub touches: Touches,
 }
 
 /// The Git side of the workbench.
@@ -107,8 +120,8 @@ pub struct GitState {
     pub confirm_discard: Option<PathBuf>,
     /// Whether the short help of the view is unfolded.
     pub help: bool,
-    /// A file to read again once the running action is done.
-    pub reload: Option<PathBuf>,
+    /// What the running action may change in the project.
+    pub touches: Touches,
     /// The branches, read when the palette lists them.
     pub branches: Vec<vyron_git::Branch>,
     /// The changes put aside, the last one first.

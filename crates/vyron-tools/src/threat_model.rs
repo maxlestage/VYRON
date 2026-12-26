@@ -162,7 +162,7 @@ impl ThreatModelState {
         if host.keeps_from_writing(&path) {
             return;
         }
-        match std::fs::write(&path, text) {
+        match host.write(&root, &path, text.as_bytes()) {
             Ok(()) => {
                 host.say(
                     Level::Info,

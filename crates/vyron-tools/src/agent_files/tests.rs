@@ -417,3 +417,18 @@ fn a_question_ends_with_its_project_even_when_it_comes_late() {
     assert!(stage.view().question.is_none());
     assert_eq!(bench.read("src/shop.rs").unwrap(), "fn other() {}\n");
 }
+
+/// A work that stops in the middle leaves a file that nobody can tell of: the
+/// window looks at all of the project.
+#[test]
+fn a_file_put_back_by_a_work_that_was_lost_is_looked_for() {
+    let bench = Bench::new(&[("a.txt", "mine")]);
+    let mut stage = bench.open();
+    let root = bench.project.0.clone();
+    let ended = |_: &task::Worker<()>| -> Done { panic!("a bug in the work") };
+    stage.view().putting = Some(root.clone());
+    stage.view().working = Some(Task::spawn("vyron-test-lost", &Default::default(), ended));
+    stage.wait(|p| p.view.working.is_none());
+    let told = Changes::anything_in(By::Person, root);
+    assert_eq!(stage.host().changes, [told]);
+}

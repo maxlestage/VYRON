@@ -200,23 +200,7 @@ pub fn guess(bytes: &[u8]) -> Encoding {
 /// Reads bytes as text in the encoding asked, whatever they are; a byte
 /// order mark of that encoding is left out.
 pub fn decode_as(bytes: &[u8], encoding: Encoding) -> Decoded {
-    let (text, lossy) = match encoding {
-        Encoding::Utf8 | Encoding::Utf8Bom => {
-            utf8(bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes))
-        }
-        Encoding::Utf16Le => utf16(
-            bytes.strip_prefix(&[0xFF, 0xFE]).unwrap_or(bytes),
-            u16::from_le_bytes,
-        ),
-        Encoding::Utf16Be => utf16(
-            bytes.strip_prefix(&[0xFE, 0xFF]).unwrap_or(bytes),
-            u16::from_be_bytes,
-        ),
-        Encoding::Legacy(e) => {
-            let (text, errors) = e.decode_without_bom_handling(bytes);
-            (text.into_owned(), errors)
-        }
-    };
+    let (text, lossy) = characters(bytes, encoding);
     let crlf = text.matches("\r\n").count();
     let lf = text.matches('\n').count() - crlf;
     let line_ending = if crlf > lf {
@@ -236,6 +220,28 @@ pub fn decode_as(bytes: &[u8], encoding: Encoding) -> Decoded {
         encoding,
         line_ending,
         lossy,
+    }
+}
+
+/// The characters of a file, with its own line endings and without its byte
+/// order mark; whether some bytes were not valid.
+pub fn characters(bytes: &[u8], encoding: Encoding) -> (String, bool) {
+    match encoding {
+        Encoding::Utf8 | Encoding::Utf8Bom => {
+            utf8(bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes))
+        }
+        Encoding::Utf16Le => utf16(
+            bytes.strip_prefix(&[0xFF, 0xFE]).unwrap_or(bytes),
+            u16::from_le_bytes,
+        ),
+        Encoding::Utf16Be => utf16(
+            bytes.strip_prefix(&[0xFE, 0xFF]).unwrap_or(bytes),
+            u16::from_be_bytes,
+        ),
+        Encoding::Legacy(e) => {
+            let (text, errors) = e.decode_without_bom_handling(bytes);
+            (text.into_owned(), errors)
+        }
     }
 }
 

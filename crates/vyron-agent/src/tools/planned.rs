@@ -7,9 +7,9 @@ use super::{Change, HIDDEN, Workspace, absent, clear, counts, loose_find, show};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use vyron_filesystem::copies::{Copied, Doing, Keeper, LARGEST, NotKept, Stamp};
-use vyron_filesystem::inside::{self, inside, write_inside};
+use vyron_filesystem::inside::{inside, leads_inside};
 use vyron_filesystem::text::encode;
-use vyron_filesystem::{Encoding, LineEnding};
+use vyron_filesystem::{Door, Encoding, LineEnding};
 use vyron_security::secrets::DOTS;
 
 /// A change ready to be made. Nothing is touched yet.
@@ -406,12 +406,14 @@ impl From<io::Error> for NotReverted {
 }
 
 /// Puts a file back as it was before the agent, from memory: its bytes, its
-/// link, or no file if the agent made it.
+/// link, or no file if the agent made it. It is written by the `door` of the
+/// project.
 ///
 /// What the agent left there goes; anything else (the work of the person, of
 /// a command) is copied first. When it cannot be, nothing is touched, unless
 /// the person is `sure`.
 pub fn revert(
+    door: &mut Door,
     root: &Path,
     change: &Change,
     keeper: &Keeper,
@@ -459,18 +461,20 @@ pub fn revert(
         }
         return Err(NotReverted::NotKept(NotKept::Changing));
     }
-    let put = || -> io::Result<()> {
-        if let Some(folder) = path.parent().filter(|_| !change.made()) {
-            std::fs::create_dir_all(folder)?;
-        }
-        match (&change.before, &change.link) {
-            (Some(bytes), _) => write_inside(root, &path, bytes, change.mode),
-            (None, Some(to)) => inside::make_link(to, &path),
-            (None, None) => match inside::remove(&path) {
-                Err(e) if !gone(&e) => Err(e),
-                _ => Ok(()),
-            },
-        }
+    let mut put = || match (&change.before, &change.link) {
+        (Some(bytes), _) => match std::fs::read_link(&path) {
+            // It became a link that leads out of the project: what it leads
+            // to is not written.
+            Ok(to) if !leads_inside(root, &path) => {
+                door.replace_link(&path, &to, bytes, change.mode)
+            }
+            _ => door.write(&path, bytes, change.mode),
+        },
+        (None, Some(to)) => door.link(to, &path),
+        (None, None) => match door.remove(&path) {
+            Err(e) if !gone(&e) => Err(e),
+            _ => Ok(()),
+        },
     };
     if let Err(e) = put() {
         if let Some(copied) = copied {

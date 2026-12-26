@@ -18,7 +18,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, SystemTime};
 use vyron_core::i18n::fill;
-use vyron_filesystem::{Away, Entry};
+use vyron_filesystem::{Away, Changes, Entry};
 
 /// Where the injected script listens.
 const EVENTS: &str = "/__vyron/live";
@@ -91,6 +91,27 @@ impl Shared {
             state.full = state.version;
         }
         self.changed.notify_all();
+    }
+
+    /// The pages reload if one of these files served has another date on the
+    /// disk, looked at now: another thread may have seen it already.
+    fn look_again(&self, state: &mut State, files: Vec<PathBuf>) {
+        let mut changed = Vec::new();
+        for path in files {
+            let now = modified(&path);
+            match state.served.get_mut(&path) {
+                Some(known) if *known != now => *known = now,
+                _ => continue,
+            }
+            // A file with a text not saved yet shows that text, not the disk.
+            if !state.texts.contains_key(&path) {
+                changed.push(path);
+            }
+        }
+        if !changed.is_empty() {
+            let changed: Vec<&Path> = changed.iter().map(PathBuf::as_path).collect();
+            self.bump(state, &changed);
+        }
     }
 }
 
@@ -210,6 +231,15 @@ impl LiveServer {
         }
     }
 
+    /// Files were written by VYRON: the pages show those they were given, at
+    /// once and only once. The thread that follows the disk finds them known.
+    pub fn changed(&self, changes: &Changes) {
+        let mut state = self.shared.lock();
+        let served = state.served.keys().filter(|p| changes.names(p));
+        let named: Vec<PathBuf> = served.cloned().collect();
+        self.shared.look_again(&mut state, named);
+    }
+
     /// The text of `path` goes back to its file (closed without saving).
     pub fn forget(&self, path: &Path) {
         let Some(rel) = self.relative(path) else {
@@ -296,30 +326,11 @@ fn watch(shared: &Shared, stop: &AtomicBool) {
             .iter()
             .map(|(p, t)| (p.clone(), *t))
             .collect();
-        let changed: Vec<(PathBuf, Option<SystemTime>)> = files
-            .into_iter()
-            .filter_map(|(p, was)| {
-                let now = modified(&p);
-                (now != was).then_some((p, now))
-            })
-            .collect();
-        if changed.is_empty() {
-            continue;
-        }
-        let mut state = shared.lock();
-        for (p, now) in &changed {
-            state.served.insert(p.clone(), *now);
-        }
-        // A file with a text not saved yet shows that text, not the disk.
-        let paths: Vec<&Path> = changed
-            .iter()
-            .map(|(p, _)| p.as_path())
-            .filter(|p| !state.texts.contains_key(*p))
-            .collect();
-        if !paths.is_empty() {
-            let paths: Vec<PathBuf> = paths.iter().map(|p| p.to_path_buf()).collect();
-            let refs: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
-            shared.bump(&mut state, &refs);
+        // Out of the lock: a disk may be slow, and the pages wait for it.
+        let changed = files.into_iter().filter(|(p, was)| modified(p) != *was);
+        let changed: Vec<PathBuf> = changed.map(|(p, _)| p).collect();
+        if !changed.is_empty() {
+            shared.look_again(&mut shared.lock(), changed);
         }
     }
 }
@@ -789,6 +800,33 @@ mod tests {
         assert!(page.contains("</p><script>"), "{page}");
         assert!(page.ends_with("</script></BODY></html>"));
         assert!(inject("<p>bare</p>").ends_with("</script>"));
+    }
+
+    /// The window tells what VYRON wrote, and a thread looks at the disk: the
+    /// second to see it finds it known.
+    #[test]
+    fn what_vyron_wrote_reloads_the_pages_once() {
+        use vyron_filesystem::{By, Changes, What};
+        let dir = folder("told").canonicalize().unwrap();
+        let live = LiveServer::start(&dir).unwrap();
+        let host = format!("127.0.0.1:{}", live.port());
+        let index = dir.join("index.html");
+        assert_eq!(get(live.port(), "/index.html", &host).0, 200);
+        let before = live.version();
+        // The two of them saw another date.
+        live.shared.lock().served.insert(index.clone(), None);
+        live.changed(&Changes::one(By::Agent, &index, What::Written));
+        live.shared
+            .look_again(&mut live.shared.lock(), vec![index.clone()]);
+        assert_eq!(live.version(), before + 1);
+        // The text being typed stays on the page.
+        live.set_text(&index, "<html><body>typed</body></html>".into());
+        let before = live.version();
+        live.shared.lock().served.insert(index.clone(), None);
+        live.changed(&Changes::one(By::Agent, &index, What::Written));
+        assert_eq!(live.version(), before);
+        assert!(get(live.port(), "/index.html", &host).1.contains("typed"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

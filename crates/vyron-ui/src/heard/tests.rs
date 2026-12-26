@@ -516,6 +516,7 @@ fn told() -> Vec<String> {
             PlatformEvent::ProjectClosed(place) => ('-', place),
             PlatformEvent::ProjectOpened(place) => ('+', place),
             PlatformEvent::FolderTrusted(place) => ('!', place),
+            PlatformEvent::FilesChanged(changes) => panic!("nobody wrote: {changes:?}"),
         };
         assert_eq!(shown.as_ref(), Some(&place.folder), "{sign}");
         let name = vyron_core::paths::name_of(&place.folder);
@@ -1007,7 +1008,7 @@ fn one_of_those_told_does_not_change_the_project() {
                 let place = match event {
                     PlatformEvent::ProjectClosed(place) => place,
                     PlatformEvent::ProjectOpened(_) => return wb.close_folder(),
-                    PlatformEvent::FolderTrusted(_) => return,
+                    PlatformEvent::FolderTrusted(_) | PlatformEvent::FilesChanged(_) => return,
                 };
                 wb.open_folder(place.folder.with_file_name("third"));
             },

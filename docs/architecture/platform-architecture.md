@@ -52,5 +52,8 @@ La nommer avec `Project::file`, dès le premier jour. Elle n'a rien à reprendre
 ## 2. Ce qui arrive au projet (P1-03, 24/12/2026)
 Trois événements : le projet est fermé, un projet est ouvert, le dossier est approuvé. `vyron-event-bus` les dit à tous ceux de la liste `LISTENERS` (`crates/vyron-ui/src/heard.rs`), sur le fil de la fenêtre, dans l'ordre. Chacun porte le dossier et l'identité du projet, si elle est déjà connue. Ils disent un fait et ne donnent aucun droit. Chaque outil y répond par `Tool::leave` : ce qu'il faisait pour un projet ne finit pas dans un autre. Les règles : [les événements](event-system.md).
 
-## 3. Ce que `vyron-platform-core` ne contient pas encore
+## 3. Un fichier a changé (P1-04, première séance, 26/12/2026)
+Un quatrième événement, `FilesChanged`, porte les `Changes` de `vyron-platform-core` : qui a écrit, quels fichiers, et les dossiers où quelque chose a pu changer. On écrit dans un projet par une seule porte, `vyron_filesystem::Door`, qui vérifie la place, garde les versions et rend ce qu'elle a fait. Un test lit les sources et refuse une écriture hors de la porte ; ceux qui n'y passent pas encore y sont nommés. Le détail : [les événements](event-system.md).
+
+## 4. Ce que `vyron-platform-core` ne contient pas encore
 Les autres identités de la vision (`TaskId`, `AgentId`…) et les capacités. Chacune y entre avec la première partie du code qui s'en sert, jamais d'avance.

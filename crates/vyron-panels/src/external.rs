@@ -32,6 +32,7 @@ use vyron_agent::{Approval, Permit};
 use vyron_ai::Role;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_filesystem::Changes;
 use vyron_filesystem::copies::Keeper;
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
@@ -472,14 +473,14 @@ impl Run {
         }
     }
 
-    /// Takes what came of the files being written. Once it is over, those to
-    /// read again. `lost` is said of the ones nothing came of.
-    pub fn settle(&mut self, lost: &str) -> Option<Vec<PathBuf>> {
+    /// Takes what came of the files being written. Once it is over, what was
+    /// written. `lost` is said of the ones nothing came of.
+    pub fn settle(&mut self, lost: &str) -> Option<Vec<Changes>> {
         let files = (self.end.as_mut()).map_or(&mut [][..], |end| end.files.as_mut_slice());
-        let paths = (self.writing.as_mut()?).poll(&self.request.root, files, lost)?;
+        let written = (self.writing.as_mut()?).poll(files, lost)?;
         self.writing = None;
         self.copies.rest();
-        Some(paths)
+        Some(written)
     }
 
     /// It is over, and left nothing to look at but how it ended.
@@ -2411,7 +2412,7 @@ mod tests {
         let store = crate::stage::Folder::with(&[]);
         let copies = Keeper::new(store.0.join(vyron_filesystem::copies::FOLDER), root, "");
         let mut writing = Some(Writing::start(root, items, &copies, &Default::default()));
-        writing::wait_for(&mut writing, root, files);
+        let _written = writing::wait_for(&mut writing, files);
 
         let mut read = turn(Role::Assistant, "the lines of a key", root);
         read.private.push(root.join(".env"));

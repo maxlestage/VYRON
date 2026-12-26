@@ -15,14 +15,39 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::paths::real;
 use vyron_core::{CommandId, Strings};
 pub use vyron_editor_view::git::{Base, DocGit};
 use vyron_filesystem::project::Job;
+use vyron_filesystem::{By, Changes, What};
 use vyron_git::sequence::Operation;
 use vyron_git::{Change, GitError, HunkKind, Repo, Status};
 pub use vyron_panel::ago;
 pub(crate) use vyron_panel::diff_view::{Stamp, numbered as diff_rows, split_lines};
 pub use vyron_panels::git::*;
+
+/// What a command may change in the project of the window; the file is named
+/// from the repository.
+enum Touch {
+    Nothing,
+    File(PathBuf),
+    Anything,
+}
+
+/// What a command of Git that ended is to be told of.
+fn changed_by_git(touches: Touches) -> Changes {
+    match touches {
+        Touches::Nothing => Changes::new(By::Git),
+        Touches::File(path) => {
+            let what = match path.exists() {
+                true => What::Written,
+                false => What::Deleted,
+            };
+            Changes::one(By::Git, real(&path), what)
+        }
+        Touches::Anything(folder) => Changes::anything_in(By::Git, real(&folder)),
+    }
+}
 
 impl Workbench {
     /// Reads the repository again soon.
@@ -151,7 +176,7 @@ impl Workbench {
             before.elsewhere.push(Elsewhere {
                 folder: left.to_path_buf(),
                 action,
-                reload: before.reload,
+                touches: before.touches,
             });
         }
         self.git.state = GitState {
@@ -171,7 +196,7 @@ impl Workbench {
         if let Some(i) = state.elsewhere.iter().position(|e| e.folder == folder) {
             let back = state.elsewhere.remove(i);
             state.action = Some(back.action);
-            state.reload = back.reload;
+            state.touches = back.touches;
         }
     }
 
@@ -182,11 +207,15 @@ impl Workbench {
             let Some(result) = e.action.answer() else {
                 return true;
             };
-            over.push((std::mem::take(&mut e.folder), result, e.reload.take()));
+            over.push((
+                std::mem::take(&mut e.folder),
+                result,
+                std::mem::take(&mut e.touches),
+            ));
             false
         });
         let t = self.strings();
-        for (folder, result, reload) in over {
+        for (folder, result, touches) in over {
             let (level, text) = match result {
                 Ok(summary) if summary.is_empty() => (Level::Info, None),
                 Ok(summary) => (Level::Info, Some(fill(t.git_done, &[&summary]))),
@@ -196,11 +225,9 @@ impl Workbench {
                 let text = self.of_project(&folder, text);
                 self.say(level, text);
             }
-            // Its files may still be open here.
-            self.check_disk_soon();
-            if let Some(path) = reload {
-                self.reload_from_disk(&path);
-            }
+            // Its files may still be open here; and it may have stopped half
+            // way.
+            self.files_changed(changed_by_git(touches));
         }
     }
 
@@ -224,11 +251,10 @@ impl Workbench {
                 }
             }
             self.git_refresh();
-            // A pull, a stash, a switch of branch changed files.
-            self.check_disk_soon();
-            if let Some(path) = self.git.state.reload.take() {
-                self.reload_from_disk(&path);
-            }
+            // A pull, a stash, a switch of branch changed files; one that
+            // failed may have stopped half way.
+            let touches = std::mem::take(&mut self.git.state.touches);
+            self.files_changed(changed_by_git(touches));
         }
         let Some(job) = &self.git.state.job else {
             return;
@@ -311,12 +337,14 @@ impl Workbench {
         &mut self,
         work: impl FnOnce(&Repo) -> Result<String, GitError> + Send + 'static,
     ) {
-        self.git_action(work);
+        self.git_action(Touch::Anything, work);
     }
 
-    /// Runs a git action on a thread; the state is read again after it.
+    /// Runs a git action on a thread; the state is read again after it, and
+    /// what it `touches` is told.
     fn git_action(
         &mut self,
+        touches: Touch,
         work: impl FnOnce(&Repo) -> Result<String, GitError> + Send + 'static,
     ) {
         let Some(repo) = self.git.state.repo.clone() else {
@@ -326,6 +354,11 @@ impl Workbench {
             return;
         }
         self.git.state.error = None;
+        self.git.state.touches = match touches {
+            Touch::Nothing => Touches::Nothing,
+            Touch::File(rel) => Touches::File(repo.root().join(rel)),
+            Touch::Anything => Touches::Anything(repo.root().to_path_buf()),
+        };
         let wake = self.waker();
         self.git.state.action = Some(Job::start(move |_| work(&repo), wake));
     }
@@ -341,7 +374,7 @@ impl Workbench {
         };
         let text = d.buffer.text();
         let done = t.hunk_staged;
-        self.git_action(move |r| {
+        self.git_action(Touch::Nothing, move |r| {
             r.stage_lines(&path, &text, h.new.clone()).map(|staged| {
                 if staged {
                     done.to_owned()
@@ -354,18 +387,22 @@ impl Workbench {
 
     /// Stages files.
     pub(crate) fn git_stage(&mut self, paths: Vec<PathBuf>) {
-        self.git_action(move |r| r.stage(&paths).map(|_| String::new()));
+        self.git_action(Touch::Nothing, move |r| {
+            r.stage(&paths).map(|_| String::new())
+        });
     }
 
     /// Takes files out of the next commit.
     pub(crate) fn git_unstage(&mut self, paths: Vec<PathBuf>) {
         let unborn = self.git.state.status.as_ref().is_some_and(|s| s.unborn);
-        self.git_action(move |r| r.unstage(&paths, unborn).map(|_| String::new()));
+        self.git_action(Touch::Nothing, move |r| {
+            r.unstage(&paths, unborn).map(|_| String::new())
+        });
     }
 
     /// Stages every change.
     pub(crate) fn git_stage_all(&mut self) {
-        self.git_action(|r| r.stage_all().map(|_| String::new()));
+        self.git_action(Touch::Nothing, |r| r.stage_all().map(|_| String::new()));
     }
 
     /// Gives a file back its content of the last commit (or removes a new file).
@@ -380,7 +417,7 @@ impl Workbench {
             .get(&repo.root().join(&rel))
             .is_some_and(|c| *c == Change::Untracked);
         let abs = repo.root().join(&rel);
-        self.git_action(move |r| {
+        self.git_action(Touch::File(rel.clone()), move |r| {
             if new {
                 std::fs::remove_file(&abs)
                     .map_err(|e| GitError::Failed(e.to_string()))
@@ -412,7 +449,7 @@ impl Workbench {
             return;
         }
         let amend = self.git.state.amend;
-        self.git_action(move |r| {
+        self.git_action(Touch::Anything, move |r| {
             if nothing_staged {
                 r.stage_all()?;
             }
@@ -518,7 +555,9 @@ impl Workbench {
         } else {
             branch.name.clone()
         };
-        self.git_action(move |r| r.switch(&branch).map(|_| fill(t.branch_switched, &[&name])));
+        self.git_action(Touch::Anything, move |r| {
+            r.switch(&branch).map(|_| fill(t.branch_switched, &[&name]))
+        });
     }
 
     /// Makes a branch and checks it out.
@@ -531,7 +570,7 @@ impl Workbench {
             self.say(Level::Warn, t.branch_bad_name.to_owned());
             return;
         }
-        self.git_action(move |r| {
+        self.git_action(Touch::Anything, move |r| {
             r.create_branch(&name)
                 .map(|_| fill(t.branch_created, &[&name]))
         });
@@ -549,7 +588,11 @@ impl Workbench {
             _ => t.git_pushing,
         };
         self.say(Level::Info, doing.to_owned());
-        self.git_action(move |r| {
+        let touches = match command {
+            CommandId::GitFetch => Touch::Nothing,
+            _ => Touch::Anything,
+        };
+        self.git_action(touches, move |r| {
             let done = match command {
                 CommandId::GitFetch => r.fetch(),
                 CommandId::GitPull => r.pull(),
@@ -591,7 +634,7 @@ impl Workbench {
             );
             return;
         }
-        self.git_action(move |r| {
+        self.git_action(Touch::Anything, move |r| {
             Ok(if r.stash_push(&message, untracked)? {
                 let name = if message.trim().is_empty() {
                     "stash@{0}"
@@ -630,7 +673,7 @@ impl Workbench {
             self.say(Level::Warn, fill(t.op_unsaved, &[&unsaved.join(", ")]));
             return;
         }
-        self.git_action(move |r| {
+        self.git_action(Touch::Anything, move |r| {
             let done = match step {
                 OpStep::Continue => r.operation_continue(op),
                 OpStep::Skip => r.operation_skip(op),
@@ -711,7 +754,7 @@ impl Workbench {
         } else {
             t.git_stash_applied
         };
-        self.git_action(move |r| {
+        self.git_action(Touch::Anything, move |r| {
             r.stash_apply(&stash, drop)
                 .map(|_| fill(done, &[&stash.message]))
         });
@@ -728,7 +771,7 @@ impl Workbench {
         }
         self.git.state.confirm_drop = None;
         let t = self.strings();
-        self.git_action(move |r| {
+        self.git_action(Touch::Nothing, move |r| {
             r.stash_drop(&stash)
                 .map(|_| fill(t.git_stash_dropped, &[&stash.message]))
         });
@@ -1263,11 +1306,7 @@ pub fn confirm_discard(
     match answer {
         Some(true) => {
             wb.git.state.confirm_discard = None;
-            wb.git_discard(rel.clone());
-            // The open document of the file is read again once it is put back.
-            if let Some(root) = wb.git.state.repo.as_ref().map(|r| r.root().to_path_buf()) {
-                wb.git.state.reload = Some(root.join(rel));
-            }
+            wb.git_discard(rel);
         }
         Some(false) => wb.git.state.confirm_discard = None,
         None => {}

@@ -16,6 +16,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::paths::real;
+use vyron_filesystem::{By, Changes};
 use vyron_git::online::{
     Back, ClashKind, Copy, Fault, How, Incoming, Look, Progress, Sent, Side, Sides, Step, Taken,
     Undo, Why,
@@ -376,7 +378,6 @@ impl Workbench {
             // is told that its file changed.
             if !d.is_dirty() && d.path.as_ref().is_some_and(inside) {
                 self.reload_document(i);
-                self.notebook_read_again(i);
             }
         }
         for id in held.docs {
@@ -387,13 +388,11 @@ impl Workbench {
             let locked = path.is_some_and(|p| self.opens_read_only(&p));
             self.docs[i].buffer.set_read_only(locked);
         }
-        // Neovim has its own; and what is gone from the disk is told.
+        // Neovim has its own.
         if let Some(view) = &mut self.app.nvim.view {
             view.nvim.command("checktime");
         }
-        self.check_disk_soon();
-        self.refresh_explorer();
-        self.git_refresh();
+        self.files_changed(Changes::anything_in(By::Git, real(&held.folder)));
     }
 
     /// Lets go of the project open. What writes in it goes on, its documents

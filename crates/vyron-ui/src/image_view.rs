@@ -14,6 +14,8 @@ use std::sync::Arc;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::paths::real;
+use vyron_filesystem::Changes;
 use vyron_panel::task::{Ended, Task};
 
 /// The extensions of the pictures VYRON shows.
@@ -151,12 +153,7 @@ pub fn zoom_around(center: egui::Pos2, pointer: egui::Pos2, from: f32, to: f32) 
 impl Workbench {
     /// Shows a picture.
     pub fn image_open(&mut self, path: PathBuf) {
-        let largest = self.files.image_largest;
-        let read = path.clone();
-        let t = self.strings();
-        let loading = Task::spawn("vyron-image", &self.repaint, move |_| {
-            decode(&read, largest, t)
-        });
+        let loading = self.image_read(&path);
         let backdrop = self.files.image.backdrop;
         let neighbors = self.files.image.neighbors.take();
         self.files.image = ImageState {
@@ -168,8 +165,29 @@ impl Workbench {
         };
     }
 
+    fn image_read(&self, path: &Path) -> Task<Result<Decoded, String>> {
+        let largest = self.files.image_largest;
+        let read = path.to_path_buf();
+        let t = self.strings();
+        Task::spawn("vyron-image", &self.repaint, move |_| {
+            decode(&read, largest, t)
+        })
+    }
+
+    /// The picture shown is read again if it may have changed, where it is
+    /// and at its zoom. Gone, it stays in view.
+    pub(crate) fn image_follows(&mut self, changes: &Changes) {
+        let Some(path) = &self.files.image.path else {
+            return;
+        };
+        let reached = |path: &Path| changes.names(path) || changes.may_reach(path);
+        if path.is_file() && (reached(path) || reached(&real(path))) {
+            self.files.image.loading = Some(self.image_read(path));
+        }
+    }
+
     /// Takes the picture once it is read.
-    fn image_poll(&mut self, ctx: &egui::Context) {
+    pub(crate) fn image_poll(&mut self, ctx: &egui::Context) {
         let Some(loading) = &mut self.files.image.loading else {
             return;
         };
@@ -193,6 +211,7 @@ impl Workbench {
                 };
                 self.files.image.texture = Some(ctx.load_texture("vyron-image", picture, options));
                 self.files.image.image = Some(decoded);
+                self.files.image.error = None;
             }
             Err(e) => {
                 let t = self.strings();

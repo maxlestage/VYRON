@@ -248,7 +248,7 @@ impl GuardianState {
         if host.keeps_from_writing(&root.join(file)) {
             return;
         }
-        match std::fs::write(root.join(file), text) {
+        match host.write(&root, &root.join(file), text.as_bytes()) {
             Ok(()) => {
                 let (level, message) = if findings.is_some() {
                     (
@@ -271,7 +271,6 @@ impl GuardianState {
                     None => (level, message),
                 };
                 host.say(level, message);
-                host.refresh_explorer();
             }
             Err(e) => host.say(vyron_core::log::Level::Error, format!("{file}: {e}")),
         }

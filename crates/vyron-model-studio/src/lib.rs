@@ -29,6 +29,7 @@ use vyron_core::log::Level;
 use vyron_core::paths::readable;
 use vyron_core::process::plain;
 use vyron_core::{Language, Strings};
+use vyron_filesystem::Door;
 use vyron_panel::ai_job::AiJob;
 use vyron_panel::host::{AnswerView, Host};
 use vyron_panel::look::{Palette, mix};
@@ -431,7 +432,14 @@ impl ModelStudioState {
         if app.keeps_from_writing(&dir) {
             return;
         }
-        match models::create(kit, &dir, &name) {
+        let mut door = match app.root() {
+            Some(root) => app.door(&root),
+            // Where VYRON was started from: no project holds it.
+            None => Door::of_person(None),
+        };
+        let created = models::create(&mut door, kit, &dir, &name);
+        app.changed(door.close());
+        match created {
             Ok(files) => {
                 app.say(
                     Level::Info,

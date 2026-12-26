@@ -839,7 +839,8 @@ impl Bench {
     /// Saves a version of a file, as the window does.
     fn save(&self, file: &Path, text: &str) {
         fs::write(file, text).unwrap();
-        crate::history::record(&self.data().join("history"), file, text).unwrap();
+        let history = self.data().join("history");
+        crate::history::record(&history, file, text, crate::history::Origin::Saved).unwrap();
     }
 
     /// The versions of a file of the project in `folder`, as Code Timeline

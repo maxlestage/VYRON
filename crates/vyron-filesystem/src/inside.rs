@@ -4,6 +4,7 @@
 //! to write.
 
 use crate::copies;
+use crate::stamp::Stamp;
 use std::ffi::OsString;
 use std::fmt;
 use std::io;
@@ -106,24 +107,36 @@ pub fn leads_inside(root: &Path, path: &Path) -> bool {
 /// replaced: what it leads to is not written. `mode` gives it these
 /// permissions, on Unix, from its first moment.
 pub fn write_inside(root: &Path, path: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<()> {
+    write_waiting(root, path, bytes, mode, true).map(|_| ())
+}
+
+/// As [`write_inside`], and as [`crate::io::write_waiting`] for the disk.
+pub(crate) fn write_waiting(
+    root: &Path,
+    path: &Path,
+    bytes: &[u8],
+    mode: Option<u32>,
+    wait: bool,
+) -> io::Result<Option<Stamp>> {
     if leads_inside(root, path) {
-        crate::io::write_atomic_as(path, bytes, mode)
+        crate::io::write_waiting(path, bytes, mode, wait)
     } else {
-        crate::io::replace_atomic_as(path, bytes, mode)
+        crate::io::replace_waiting(path, bytes, mode, wait)
     }
 }
 
 /// Puts a file in the place of a link that leads to `target`, which is left
 /// alone. The file is whole beside it first: when it cannot be written, the
 /// link is still there.
-pub fn replace_link(link: &Path, target: &Path, bytes: &[u8]) -> io::Result<()> {
-    let done = crate::io::replace_atomic(link, bytes);
+pub fn replace_link(link: &Path, target: &Path, bytes: &[u8], mode: Option<u32>) -> io::Result<()> {
+    let put = || crate::io::replace_atomic_as(link, bytes, mode);
+    let done = put();
     // Windows does not put a file in the place of a link to a folder.
     if !cfg!(windows) || done.is_ok() || !link.is_dir() {
         return done;
     }
     remove(link)?;
-    crate::io::replace_atomic(link, bytes).inspect_err(|_| {
+    put().inspect_err(|_| {
         let _ = make_link(target, link);
     })
 }
