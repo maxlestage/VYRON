@@ -11,8 +11,15 @@
 //! [`door`](crate::door) hides.
 
 use crate::door::{Part, without_private};
+use crate::semantic::text_of;
+use crate::symbols;
+use regex::Regex;
+use std::collections::HashMap;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use vyron_filesystem::Exclude;
 use vyron_understand::radar::is_lock_file;
 use vyron_understand::repo_weight::is_generated;
 
@@ -33,16 +40,33 @@ pub enum Why {
     Generated,
     /// It changed, and is private: only its name goes.
     Private,
+    /// What is around the lines asked about.
+    Around,
+    /// The lines asked about use what it defines.
+    Used,
+    /// Something is wrong in the lines asked about.
+    Reported,
+    /// The team wrote it down about this file.
+    Remembered,
+    /// The rules of the project for the AI.
+    Rules,
 }
 
 /// A piece that could go with a question.
 #[derive(Clone)]
 pub struct Piece {
-    /// The file it is from, as Git names it.
+    /// Where it is from: a file as Git names it, sometimes with its line.
     pub path: String,
     /// Why it is there.
     pub why: Why,
     part: Part,
+}
+
+impl Piece {
+    /// This part, from there.
+    pub fn new(path: String, why: Why, part: Part) -> Piece {
+        Piece { path, why, part }
+    }
 }
 
 /// What the person is told of a piece.
@@ -271,6 +295,208 @@ fn build(pieces: &[Piece], shares: &[usize], names: usize) -> Chosen {
     chosen
 }
 
+/// The most definitions that go with a question.
+const DEFINED: usize = 8;
+/// The most lines of one.
+const DEFINED_LINES: usize = 40;
+/// A name defined in more places says nothing of the one meant.
+const PLACES: usize = 2;
+/// The most text read to find them, in bytes: past it, those found so far do.
+const READ: usize = 64 * 1024 * 1024;
+
+/// Where definitions are looked for.
+pub struct Project<'a> {
+    /// Its folder.
+    pub root: &'a Path,
+    /// The files left out.
+    pub exclude: &'a Exclude,
+    /// The texts not saved yet, by path from the root, with `/`.
+    pub open: &'a HashMap<String, String>,
+}
+
+/// The definitions of what `code` uses, in the order it names them, from the
+/// files of its language. `file` is the one it is from, `around` its text and
+/// the piece of it the model has already. A private file gives nothing.
+pub fn used(
+    project: &Project,
+    code: &str,
+    (file, text, around): (&str, &Arc<str>, Range<usize>),
+    cancel: &AtomicBool,
+) -> Vec<Piece> {
+    let names = names(code, calls_bare(file));
+    if names.is_empty() || !symbols::knows(file) {
+        return Vec::new();
+    }
+    // Letters, digits and `_` alone: nothing to escape.
+    let Ok(any) = Regex::new(&names.join("|")) else {
+        return Vec::new();
+    };
+    // By name: each place it is defined, seen by the model or not.
+    let mut found: HashMap<&str, Vec<Option<Piece>>> = HashMap::new();
+    let mut look = |rel: &str, text: &Arc<str>, seen: Range<usize>| {
+        if !any.is_match(text) {
+            return;
+        }
+        for s in symbols::definitions_in(rel, text, |line| any.is_match(line)) {
+            let Some(name) = names.iter().find(|n| **n == s.name) else {
+                continue;
+            };
+            let place = body(text, s.line);
+            let piece = (!seen.contains(&place.start)).then(|| Piece {
+                path: format!("{rel}:{}", s.line),
+                why: Why::Used,
+                part: Part::cut(text.clone(), place),
+            });
+            found.entry(name).or_default().push(piece);
+        }
+    };
+    look(file, text, around);
+    let mut files = vyron_filesystem::project::list_files(project.root, project.exclude, cancel).0;
+    files.sort();
+    let mut read = 0;
+    for f in files {
+        if cancel.load(Ordering::Relaxed) || read > READ {
+            break;
+        }
+        let rel = f.to_string_lossy().replace('\\', "/");
+        let withheld = !crate::rule::may_read(crate::is_private(&rel));
+        if rel == file || !symbols::alike(file, &rel) || withheld {
+            continue;
+        }
+        let text = match project.open.get(&rel) {
+            Some(text) => Some(text.clone()),
+            None => text_of(&project.root.join(&f)),
+        };
+        if let Some(text) = text {
+            read += text.len();
+            look(&rel, &text.into(), 0..0);
+        }
+    }
+    let mut out = Vec::new();
+    for name in &names {
+        let places = found.remove(name).unwrap_or_default();
+        if places.len() <= PLACES {
+            out.extend(places.into_iter().flatten());
+        }
+    }
+    out.truncate(DEFINED);
+    out
+}
+
+/// Whether the language of this file calls a function by its name alone.
+fn calls_bare(file: &str) -> bool {
+    let ext = file.rsplit_once('.').map_or("", |(_, ext)| ext);
+    ["sh", "bash", "zsh", "ksh", "bats", "rb"].contains(&ext)
+}
+
+/// The names in a piece of code that may be defined elsewhere, each once: a
+/// call, a type, a name of several words. A plain word (`text`, `lines`) is
+/// most often a variable, unless the language calls by the name alone.
+fn names(code: &str, bare: bool) -> Vec<&str> {
+    let mut out: Vec<&str> = Vec::new();
+    let mut rest = code;
+    let part = |c: char| c.is_alphanumeric() || c == '_';
+    while let Some(start) = rest.find(part) {
+        let from = &rest[start..];
+        let (word, after) = from.split_at(from.find(|c| !part(c)).unwrap_or(from.len()));
+        rest = after;
+        let named = word.chars().next().is_some_and(|c| !c.is_numeric());
+        let told = word.contains('_') || word.chars().any(char::is_uppercase);
+        let called = ["(", "::", "!("].iter().any(|c| after.starts_with(c));
+        // The method of an unknown thing is most often one of the language.
+        let before = &code[..code.len() - from.len()];
+        let own = !before.ends_with('.') || ["self.", "this."].iter().any(|s| before.ends_with(s));
+        let long = word.chars().count() > 2;
+        if named && long && (told || called && own || bare) && !out.contains(&word) {
+            out.push(word);
+        }
+    }
+    out
+}
+
+/// The lines of the definition that starts at `line` (from 1): those further
+/// in than it, and the one that closes it.
+fn body(text: &str, line: usize) -> Range<usize> {
+    let mut start = 0;
+    let mut end = 0;
+    let mut first = None;
+    for (n, l) in text.split_inclusive('\n').enumerate() {
+        if n + 1 < line {
+            start += l.len();
+            end = start;
+            continue;
+        }
+        let inside = l.len() - l.trim_start().len();
+        let said = l.trim();
+        let Some(from) = first else {
+            first = Some(inside);
+            end += l.len();
+            continue;
+        };
+        if n + 1 >= line + DEFINED_LINES {
+            break;
+        }
+        if said.is_empty() || inside > from {
+            end += l.len();
+            continue;
+        }
+        // At the level of its first line: what opens or closes its body.
+        let level = inside == from;
+        let opens = level && said.starts_with(['{', ')', ']']) || said.starts_with("where");
+        let closes = level && (said.starts_with('}') || said == "end");
+        if opens || closes {
+            end += l.len();
+        }
+        if !opens {
+            break;
+        }
+    }
+    start..start + text[start..end].trim_end().len()
+}
+
+/// What goes beside the lines a question is about, the first pieces first,
+/// each once; of one with no room, only its name is told to the person.
+pub fn beside(pieces: Vec<Piece>, room: usize) -> Chosen {
+    let mut chosen = Chosen::default();
+    let mut left = room;
+    let mut went: Vec<String> = Vec::new();
+    for p in pieces {
+        let text = p.part.text().trim().to_owned();
+        if text.is_empty() || went.iter().any(|w| w.contains(&text)) {
+            continue;
+        }
+        let before = match p.why {
+            Why::Used => format!("Defined in {}, used by these lines:\n```\n", p.path),
+            Why::Reported => "Problems reported in these lines:\n```\n".to_owned(),
+            Why::Remembered => "What the team wrote down about this file:\n```\n".to_owned(),
+            _ => format!("{}:\n```\n", p.path),
+        };
+        let after = "\n```\n\n";
+        let of = p.part.lines();
+        let mut lines = 0;
+        let around = before.len() + after.len() + NOTE;
+        if left >= around + text.len().min(LEAST) {
+            let (part, cut) = p.part.at_most(left - around);
+            lines = part.lines();
+            left -= around + part.text().len();
+            chosen.parts.extend([before.into(), part]);
+            if cut {
+                let note = format!("\n[… {} more lines]", of.saturating_sub(lines));
+                chosen.parts.push(note.into());
+            }
+            chosen.parts.push(after.into());
+            went.push(text);
+        }
+        chosen.sent.push(Sent {
+            path: p.path,
+            why: p.why,
+            lines,
+            of,
+        });
+    }
+    chosen
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -390,5 +616,138 @@ mod tests {
         assert_eq!(room(16_000, 1_200, 40_000), 14_000);
         assert_eq!(room(100_000, 1_200, 40_000), 40_000);
         assert_eq!(room(1_000, 1_200, 40_000), 0);
+    }
+
+    /// A project of these files, by name.
+    fn project(name: &str, files: &[(&str, &str)]) -> std::path::PathBuf {
+        let root =
+            std::env::temp_dir().join(format!("vyron-context-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for (path, text) in files {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        root
+    }
+
+    /// The definitions `code` uses, in the first of these files, whose
+    /// `around` the model has.
+    fn found(
+        name: &str,
+        files: &[(&str, &str)],
+        open: &[(&str, &str)],
+        code: &str,
+        around: Range<usize>,
+    ) -> Vec<(String, String)> {
+        let root = project(name, files);
+        let open = open.iter().map(|(p, t)| ((*p).to_owned(), (*t).to_owned()));
+        let project = Project {
+            root: &root,
+            exclude: &Exclude::new(&["target"]),
+            open: &open.collect(),
+        };
+        let text: Arc<str> = files[0].1.into();
+        let all = used(
+            &project,
+            code,
+            (files[0].0, &text, around),
+            &AtomicBool::new(false),
+        );
+        std::fs::remove_dir_all(&root).unwrap();
+        let shown = |p: Piece| (p.path.clone(), p.part.text().to_owned());
+        all.into_iter().map(shown).collect()
+    }
+
+    #[test]
+    fn the_definitions_the_code_uses_are_found() {
+        let main =
+            "fn far() -> u8 {\n    3\n}\n\nfn main() {\n    pay(Cart::new(), far(), run());\n}\n";
+        let files = [
+            ("src/main.rs", main),
+            (
+                "src/cart.rs",
+                "pub struct Cart {\n    /// Of Nora.\n    items: Vec<u8>,\n}\n\npub fn pay<T>(cart: Cart)\nwhere\n    T: Copy,\n{\n    todo!()\n}\nfn new() {}\n",
+            ),
+            // The same name in three places: which one is meant is not known.
+            ("src/a.rs", "fn run() {}\n"),
+            ("src/b.rs", "fn run() {}\n"),
+            ("src/c.rs", "fn run() {}\n"),
+            ("src/pay.py", "def pay():\n    pass\n"),
+            ("target/pay.rs", "fn pay() {}\n"),
+        ];
+        let code = "    pay(Cart::new(), far(), run());\n";
+        let at = main.find("fn main").unwrap();
+        let got = found("used", &files, &[], code, at..main.len());
+        let pay = "pub fn pay<T>(cart: Cart)\nwhere\n    T: Copy,\n{\n    todo!()\n}";
+        let cart = "pub struct Cart {\n    /// Of Nora.\n    items: Vec<u8>,\n}";
+        let want = [
+            ("src/cart.rs:6", pay),
+            ("src/cart.rs:1", cart),
+            ("src/cart.rs:12", "fn new() {}"),
+            ("src/main.rs:1", "fn far() -> u8 {\n    3\n}"),
+        ];
+        let want = want.map(|(p, t)| (p.to_owned(), t.to_owned()));
+        assert_eq!(got, want);
+        // What the model has already does not go again.
+        let got = found("seen", &files, &[], code, 0..main.len());
+        assert!(got.iter().all(|(p, _)| p != "src/main.rs:1"), "{got:?}");
+        // The text in the editor counts, not the one on the disk.
+        let open = [("src/cart.rs", "\npub fn pay() -> u8 {\n    9\n}\n")];
+        let got = found("open", &files, &open, "pay()", 0..main.len());
+        assert_eq!(got[0].1, "pub fn pay() -> u8 {\n    9\n}");
+        assert_eq!(got.len(), 1);
+    }
+
+    #[test]
+    fn a_plain_word_is_not_looked_for() {
+        let code =
+            "let text = lines.count() + self.pay(3) + total_of(Cart::new(x1), run!(MAX), été());";
+        let said = ["pay", "total_of", "Cart", "new", "run", "MAX", "été"];
+        assert_eq!(names(code, false), said);
+        assert_eq!(names("build now", true), ["build", "now"]);
+    }
+
+    #[test]
+    fn a_private_file_gives_no_definition() {
+        let files = [
+            ("run.sh", "sign_in\n"),
+            (".env.sh", "sign_in() {\n  echo hello-nora\n}\n"),
+        ];
+        assert!(crate::is_private(".env.sh"));
+        assert_eq!(found("private", &files, &[], "sign_in", 0..8), []);
+        let files = [files[0], ("env.sh", files[1].1)];
+        assert_eq!(found("shared", &files, &[], "sign_in", 0..8).len(), 1);
+    }
+
+    #[test]
+    fn what_goes_beside_holds_in_its_room_and_goes_once() {
+        let piece = |path: &str, why, text: &str| Piece::new(path.into(), why, text.into());
+        let long = "let price = 3;\n".repeat(200);
+        let pieces = || {
+            vec![
+                piece("shop.rs", Why::Reported, "shop.rs:3: error: no such name"),
+                piece("a.rs:1", Why::Used, "fn a() {}"),
+                piece("b.rs:1", Why::Used, "fn a() {}"),
+                piece("notes", Why::Remembered, "  \n"),
+                piece("c.rs:1", Why::Used, &long),
+                piece("d.rs:1", Why::Used, &long.replace('3', "4")),
+            ]
+        };
+        let c = beside(pieces(), 2_000);
+        assert!(text(&c).len() <= 2_000, "{}", text(&c).len());
+        assert_eq!(text(&c).matches("fn a() {}").count(), 1);
+        let said: Vec<_> = c.sent.iter().map(|s| s.path.as_str()).collect();
+        assert_eq!(said, ["shop.rs", "a.rs:1", "c.rs:1", "d.rs:1"]);
+        assert!(c.sent[1].is_whole());
+        assert!(
+            c.sent[2].lines > 50 && c.sent[2].lines < 200,
+            "{:?}",
+            c.sent
+        );
+        assert_eq!(c.sent[3].lines, 0);
+        assert!(text(&c).contains("more lines]"));
+        assert!(beside(pieces(), 0).parts.is_empty());
+        assert_eq!(beside(pieces(), 20_000).parts.len(), 4 * 3);
     }
 }

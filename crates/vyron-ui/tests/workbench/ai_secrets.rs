@@ -241,6 +241,127 @@ fn a_question_sends_no_secret_typed_or_known_from_a_file() {
     assert!(all.contains("And then?"), "{all}");
 }
 
+/// The lines changed use a function of another file: it goes with them, once,
+/// without its secrets, and the person sees it. What only has the same name
+/// in another language does not go.
+#[test]
+fn a_change_takes_with_it_what_its_lines_use() {
+    let dir = temp("edit-beside");
+    let secret = password();
+    let shop = "from cart import price_of\n\ndef total(items):\n    return sum(price_of(i) for i in items)\n";
+    std::fs::write(dir.join("shop.py"), shop).unwrap();
+    let cart = format!(
+        "import os\n\ndef price_of(item):\n    password = \"{secret}\"\n    return item.price\n\ndef not_used():\n    return 'nothing'\n"
+    );
+    std::fs::write(dir.join("cart.py"), cart).unwrap();
+    std::fs::write(
+        dir.join("cart.lua"),
+        "function price_of(item)\n  return 'lua'\nend\n",
+    )
+    .unwrap();
+    let (mut h, seen) = window(
+        "```python\ndef total(items):\n    return 0\n```",
+        Some(&dir),
+    );
+    let file = std::fs::canonicalize(dir.join("shop.py")).unwrap();
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.state_mut().run(CommandId::SelectAll);
+    edit(&mut h, "Return zero");
+    let all = asked(&mut h, &seen, 1, &secret);
+    let body = all.replace("\\n", "\n");
+    assert!(body.contains("Defined in cart.py:3"), "{body}");
+    assert_eq!(body.matches("return item.price").count(), 1, "{body}");
+    assert!(!body.contains("return 'nothing'") && !body.contains("return 'lua'"));
+    wait(&mut h, "no change", offered);
+    let told = fill(t().sent_parts, &[&2]);
+    h.get(by().label_contains(&told)).click();
+    h.run_steps(6);
+    assert!(shows(
+        &h,
+        &fill(t().sent_row, &[&"cart.py:3", &t().sent_used])
+    ));
+    assert!(shows(
+        &h,
+        &fill(t().sent_row, &[&"shop.py", &t().sent_around])
+    ));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The problem reported in the lines changed, what the team wrote down about
+/// their file and its rules go too; a problem elsewhere in the file does not.
+#[test]
+fn a_change_knows_the_problems_and_the_memory_of_its_lines() {
+    let dir = temp("edit-known");
+    std::fs::create_dir_all(dir.join(".vyron")).unwrap();
+    let secret = password();
+    let memory = format!(
+        r#"{{"version":1,"entries":[
+            {{"id":1,"kind":"warning","title":"Never rename the shop","body":"password = '{secret}'","pin":{{"file":"shop.json","line":1,"code":"{{"}}}},
+            {{"id":2,"kind":"decision","title":"About the cart","pin":{{"file":"cart.json","line":1,"code":"{{"}}}}
+        ]}}"#
+    );
+    std::fs::write(dir.join(".vyron/memory.json"), memory).unwrap();
+    std::fs::write(dir.join("AGENTS.md"), "Two spaces.\n").unwrap();
+    std::fs::write(
+        dir.join("shop.json"),
+        "{\n  \"open\": tru,\n  \"name\": 3\n}\n",
+    )
+    .unwrap();
+    let (mut h, seen) = window("```json\n  \"open\": true,\n```", Some(&dir));
+    let file = std::fs::canonicalize(dir.join("shop.json")).unwrap();
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.run_steps(4);
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.select(2, 2 + "  \"open\": tru,\n".len());
+    edit(&mut h, "Repair this line");
+    let all = asked(&mut h, &seen, 1, &secret);
+    assert!(all.contains("Problems reported in these lines"), "{all}");
+    assert!(all.contains("shop.json:2:"), "{all}");
+    assert!(all.contains("Never rename the shop") && !all.contains("About the cart"));
+    assert!(all.contains("Two spaces."));
+    wait(&mut h, "no change", offered);
+    h.get(by().label_contains(&fill(t().sent_parts, &[&4])))
+        .click();
+    h.run_steps(6);
+    for why in [t().sent_reported, t().sent_remembered, t().sent_around] {
+        assert!(
+            shows(&h, &fill(t().sent_row, &[&"shop.json", &why])),
+            "{why}"
+        );
+    }
+    assert!(shows(
+        &h,
+        &fill(t().sent_row, &[&"AGENTS.md", &t().sent_rules])
+    ));
+    // The change left, what went is not shown any more.
+    h.key_press(Key::Escape);
+    h.run_steps(3);
+    assert!(!shows(&h, t().sent_reported));
+    // Another line of the file: its problem is not told.
+    let doc = h.state_mut().active_document_mut().unwrap();
+    let last = doc.buffer.rope().line_to_char(2);
+    doc.buffer.select(last, last + 5);
+    edit(&mut h, "Say four");
+    asked(&mut h, &seen, 2, &secret);
+    let said = sent(&seen).pop().unwrap();
+    assert!(!said.contains("Problems reported in these lines"), "{said}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// More lines than the model takes: said at once, nothing is sent.
+#[test]
+fn lines_too_long_for_the_model_are_not_sent() {
+    let (mut h, _) = window("```\nx\n```", None);
+    h.state_mut()
+        .change_settings(|s| s.ai.provider = "pollinations".into());
+    write(&mut h, &"let price = 3;\n".repeat(2_000));
+    h.state_mut().run(CommandId::SelectAll);
+    edit(&mut h, "Make it shorter");
+    assert!(shows(&h, &fill(t().sent_too_long, &[&30_000, &16_000])));
+}
+
 /// A repository with changes not committed: a secret in the code, and a
 /// private file. None without Git here.
 fn changed(name: &str) -> Option<std::path::PathBuf> {

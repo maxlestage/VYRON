@@ -26,7 +26,7 @@ The passwords, keys and tokens VYRON recognises are hidden in everything VYRON s
 
 ## Change the code
 
-- `Ctrl+Shift+I` (*Edit with the Assistant*): say what to change; the change shows line by line, `Ctrl+Enter` accepts, `Esc` rejects.
+- `Ctrl+Shift+I` (*Edit with the Assistant*): say what to change; the change shows line by line, `Ctrl+Enter` accepts, `Esc` rejects. The AI also receives the functions and types your lines use elsewhere in the project, the problems reported in them and the team's notes about the file. *Excerpts sent to the AI* lists it all.
 - The ✦ before a problem in *Problems* fixes it with AI.
 - A right click: explain, document, write tests, make faster or simpler, translate to another language.
 - *AI Review* reads your changes over, and the ✦ of the Git panel writes the commit message. When there are too many for one request, the files you write go before those of a tool (`Cargo.lock`). *Files sent whole to the AI* says, file by file, what went and what the AI did not read. Of a private file, only the name goes.

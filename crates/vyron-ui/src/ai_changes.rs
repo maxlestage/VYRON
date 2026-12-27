@@ -194,10 +194,25 @@ fn read(reading: &mut Option<Reading>, what: &str, t: &Strings) -> Option<Read> 
     })
 }
 
-/// What went to the AI, folded: each file, why, and how much of it.
+/// The files whose changes went to the AI, folded: each one, why, and how
+/// much of it.
 pub(crate) fn sent_list(
     ui: &mut Ui,
     id: &str,
+    sent: &[Sent],
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    let whole = sent.iter().filter(|s| s.is_whole()).count();
+    let title = fill(t.sent_files, &[&whole, &sent.len()]);
+    sent_under(ui, id, title, sent, t, colors);
+}
+
+/// What went to the AI, folded under this title.
+pub(crate) fn sent_under(
+    ui: &mut Ui,
+    id: &str,
+    title: String,
     sent: &[Sent],
     t: &'static Strings,
     colors: &Palette,
@@ -211,8 +226,7 @@ pub(crate) fn sent_list(
     if sent.iter().any(|s| missing(&s)) {
         ui.add(egui::Label::new(small(t.sent_short.to_owned()).color(colors.warning)).wrap());
     }
-    let whole = sent.iter().filter(|s| s.is_whole()).count();
-    let title = small(fill(t.sent_files, &[&whole, &sent.len()])).color(colors.text_muted);
+    let title = small(title).color(colors.text_muted);
     egui::CollapsingHeader::new(title)
         .id_salt(id)
         .show(ui, |ui| {
@@ -241,11 +255,18 @@ fn sent_row(s: &Sent, t: &Strings) -> String {
         Why::Changed => t.sent_changed,
         Why::Generated => t.sent_generated,
         Why::Private => t.sent_private,
+        Why::Around => t.sent_around,
+        Why::Used => t.sent_used,
+        Why::Reported => t.sent_reported,
+        Why::Remembered => t.sent_remembered,
+        Why::Rules => t.sent_rules,
     };
     let lines = fill(t.sent_lines, &[&s.lines, &s.of]);
     let how = match (s.why, s.lines) {
-        (Why::Private, _) => None,
+        (Why::Private | Why::Rules, _) => None,
         (_, 0) => Some(t.sent_name),
+        // All of a single line: nothing to count.
+        (_, 1) if s.of == 1 => None,
         _ => Some(lines.as_str()),
     };
     let said = [Some(why), how].into_iter().flatten().collect::<Vec<_>>();

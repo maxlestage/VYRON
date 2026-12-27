@@ -5575,6 +5575,21 @@ pub struct Strings {
     pub sent_short: &'static str,
     /// The start of a long text was sent alone.
     pub sent_cut: &'static str,
+    /// How many pieces went with a question.
+    pub sent_parts: &'static str,
+    /// Why a piece was sent: it is around the lines.
+    pub sent_around: &'static str,
+    /// Why a piece was sent: the lines use it.
+    pub sent_used: &'static str,
+    /// Why a piece was sent: problems reported in the lines.
+    pub sent_reported: &'static str,
+    /// Why a piece was sent: the memory of the project about this file.
+    pub sent_remembered: &'static str,
+    /// Why a file was sent: the rules of the project for the AI.
+    pub sent_rules: &'static str,
+    /// The lines chosen are longer than what the model takes: how long, how
+    /// much it takes.
+    pub sent_too_long: &'static str,
     /// Findings and how many are serious.
     pub ax_review_found: &'static str,
     /// Severity.

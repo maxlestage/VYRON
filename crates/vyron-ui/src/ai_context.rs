@@ -27,6 +27,30 @@ pub(crate) struct Asked {
     pub left: usize,
 }
 
+/// A problem of a file, as the AI is told: the place, how serious, what, and
+/// who says so.
+pub(crate) fn problem_line(file: &str, d: &vyron_lsp::proto::Diagnostic) -> String {
+    use vyron_lsp::proto::Severity;
+    let kind = match d.severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        Severity::Info => "info",
+        Severity::Hint => "hint",
+    };
+    let by = match (&d.source, &d.code) {
+        (Some(s), Some(c)) => format!(" ({s} {c})"),
+        (Some(s), None) => format!(" ({s})"),
+        (None, Some(c)) => format!(" ({c})"),
+        (None, None) => String::new(),
+    };
+    format!(
+        "{file}:{}:{}: {kind}: {}{by}",
+        d.range.start.line + 1,
+        d.range.start.character + 1,
+        d.message.replace('\n', " ")
+    )
+}
+
 impl Workbench {
     /// The rules of the project open, if it has some.
     pub(crate) fn project_rules(&mut self) -> Option<Rules> {
@@ -288,7 +312,6 @@ impl Workbench {
     /// The problems found, one by line: the file, the line, how serious,
     /// what.
     fn problems_text(&self) -> String {
-        use vyron_lsp::proto::Severity;
         let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         let mut files: Vec<_> = self.language.lsp.diagnostics.iter().collect();
         files.sort_by(|a, b| a.0.cmp(b.0));
@@ -298,25 +321,7 @@ impl Workbench {
             let mut sorted: Vec<_> = list.iter().collect();
             sorted.sort_by_key(|d| (d.severity, d.range.start));
             for d in sorted {
-                let kind = match d.severity {
-                    Severity::Error => "error",
-                    Severity::Warning => "warning",
-                    Severity::Info => "info",
-                    Severity::Hint => "hint",
-                };
-                let by = match (&d.source, &d.code) {
-                    (Some(s), Some(c)) => format!(" ({s} {c})"),
-                    (Some(s), None) => format!(" ({s})"),
-                    (None, Some(c)) => format!(" ({c})"),
-                    (None, None) => String::new(),
-                };
-                lines.push(format!(
-                    "{}:{}:{}: {kind}: {}{by}",
-                    shown,
-                    d.range.start.line + 1,
-                    d.range.start.character + 1,
-                    d.message.replace('\n', " ")
-                ));
+                lines.push(problem_line(&shown.to_string(), d));
             }
         }
         for p in self.problems() {

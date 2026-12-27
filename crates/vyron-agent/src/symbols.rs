@@ -237,8 +237,22 @@ pub fn knows(path: &str) -> bool {
     patterns(path).is_some()
 }
 
+/// Whether two files are in languages that use the definitions of one
+/// another.
+pub(crate) fn alike(one: &str, other: &str) -> bool {
+    match (patterns(one), patterns(other)) {
+        (Some(one), Some(other)) => std::ptr::eq(one, other),
+        _ => false,
+    }
+}
+
 /// The definitions of a file, in their order.
 pub fn definitions(path: &str, text: &str) -> Vec<Symbol> {
+    definitions_in(path, text, |_| true)
+}
+
+/// Those of the lines `worth` looking at: much faster when few are.
+pub(crate) fn definitions_in(path: &str, text: &str, worth: impl Fn(&str) -> bool) -> Vec<Symbol> {
     let Some(patterns) = patterns(path) else {
         return Vec::new();
     };
@@ -256,6 +270,9 @@ pub fn definitions(path: &str, text: &str) -> Vec<Symbol> {
         }
         if line.starts_with(')') {
             group = None;
+        }
+        if !worth(line) {
+            continue;
         }
         let patterns = match group {
             Some(_) => std::slice::from_ref(&*GO_GROUPED),

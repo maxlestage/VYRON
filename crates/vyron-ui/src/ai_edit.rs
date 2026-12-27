@@ -15,8 +15,10 @@ use egui::{
     Align, FontId, Frame, Id, Key, Layout, Margin, Modifiers, Rect, RichText, ScrollArea, Stroke,
     TextEdit, Ui, vec2,
 };
+use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
+use vyron_agent::context::{self, Chosen, Piece, Project, Sent, Why};
 use vyron_agent::door::{self, Back, Part, Question, Target};
 use vyron_ai::Event;
 use vyron_core::Strings;
@@ -28,6 +30,19 @@ pub(crate) use vyron_panel::diff_view::{Row, diff_rows, paint_rows};
 use vyron_panel::task::{Ended, Task};
 use vyron_security::veil::{Hidden, Known};
 
+/// The most that goes beside the lines and their file: the problems, the
+/// memory, what the lines use.
+const BESIDE_LIMIT: usize = 12_000;
+
+/// What the work writing the change tells.
+#[derive(Debug)]
+enum Step {
+    /// What goes with the lines, and from there the model writes.
+    Sent(Vec<Sent>),
+    /// What the model says.
+    Said(Event),
+}
+
 /// Where the change is.
 #[derive(Debug)]
 enum Phase {
@@ -36,7 +51,7 @@ enum Phase {
     /// The model writes.
     Writing {
         /// The work writing the change; forgetting it stops it.
-        work: Task<(), Event>,
+        work: Task<(), Step>,
         /// What to say if the work stops before the end of the change.
         lost: String,
         thinking: bool,
@@ -69,8 +84,22 @@ pub(crate) struct AiEdit {
     phase: Phase,
     /// A secret of the lines is not in the change any more.
     gone: bool,
+    /// What went to the model beside the lines.
+    sent: Vec<Sent>,
     /// The diff, for the length of the answer it was made of.
     diff: Option<(usize, Vec<Row>)>,
+}
+
+/// The words of an instruction that name code: `price_of`, `CartItem`.
+fn named(instruction: &str) -> String {
+    let word = |w: &&str| {
+        let inner = w.trim_matches('_');
+        inner.contains('_')
+            || inner.chars().any(char::is_lowercase)
+                && inner.chars().skip(1).any(char::is_uppercase)
+    };
+    let words = instruction.split(|c: char| !(c.is_alphanumeric() || c == '_'));
+    words.filter(word).collect::<Vec<_>>().join(" ")
 }
 
 /// The code of an answer: that of its first fenced block, even unfinished,
@@ -171,6 +200,7 @@ impl Workbench {
             answer: String::new(),
             phase: Phase::Asking,
             gone: false,
+            sent: Vec::new(),
             diff: None,
         });
     }
@@ -247,8 +277,15 @@ impl Workbench {
         // What the team asks of AI tools in this project.
         let mut system = t.ai_edit_system.to_owned();
         let mut known = Known::default();
+        let mut sent = Vec::new();
         if let Some(rules) = self.project_rules() {
             known = rules.known;
+            sent.extend(rules.files.into_iter().map(|path| Sent {
+                path,
+                why: Why::Rules,
+                lines: 0,
+                of: 0,
+            }));
             system.push_str("\n\n");
             system.push_str(&rules.text);
         }
@@ -270,8 +307,18 @@ impl Workbench {
         let language = doc.language.name().to_lowercase();
         let name = doc.title();
         let text = doc.buffer.rope().text();
-        let room = limit.saturating_sub(edit.original.chars().count());
         let text: Arc<str> = text.into();
+        // More than the model takes: it would answer about half of them.
+        let most = provider.entry.prompt_limit;
+        let asks = system.chars().count() + edit.instruction.chars().count();
+        let long = edit.original.chars().count();
+        if most > 0 && context::room(most, asks, most) < long {
+            edit.answer.clear();
+            edit.sent.clear();
+            edit.phase = Phase::Failed(fill(t.sent_too_long, &[&long, &most]), false);
+            return;
+        }
+        let room = context::room(most, asks + long, limit.saturating_sub(long));
         let (from, piece) = crate::ai::around_range(&text, edit.range.start, room);
         let around = text[piece.clone()].lines().count();
         // The lines are read in the file: a secret they cut in two is known.
@@ -295,21 +342,71 @@ impl Workbench {
             t.ai_edit_instruction,
             edit.instruction.trim()
         );
-        let parts = vec![
-            format!("{shown}:\n```{language}\n").into(),
-            Part::cut(text, piece),
-            format!("\n```\n\n{what}:\n```{language}\n").into(),
-            original.replaced(),
-            instruction.into(),
+        let before = format!("{shown}:\n```{language}\n");
+        let between = format!("\n```\n\n{what}:\n```{language}\n");
+        let others = [&system, &before, &between, &instruction, &edit.original]
+            .iter()
+            .map(|s| s.chars().count())
+            .sum::<usize>()
+            + text[piece.clone()].chars().count();
+        let room = context::room(most, others, BESIDE_LIMIT);
+        let code = format!("{}\n{}", edit.original, named(&edit.instruction));
+        let asked = edit.first_line..edit.first_line + lines;
+        let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
+        let rel = |path: &std::path::Path| vyron_understand::memory::key(root.as_deref()?, path);
+        let place = doc.path.as_deref().and_then(rel);
+        let shown = place.clone().unwrap_or_else(|| name.clone());
+        sent.insert(
+            0,
+            Sent {
+                path: shown.clone(),
+                why: Why::Around,
+                lines: around,
+                of: text.lines().count(),
+            },
+        );
+        // What the language servers say of these lines, and the team of
+        // this file.
+        let mut problems: Vec<_> = self
+            .language
+            .lsp
+            .diagnostics
+            .iter()
+            .filter(|(path, _)| doc.is_file(path))
+            .flat_map(|(_, list)| list)
+            .filter(|d| d.range.start.line < asked.end && asked.start <= d.range.end.line)
+            .collect();
+        problems.sort_by_key(|d| (d.severity, d.range.start));
+        let problems: Vec<String> = problems
+            .into_iter()
+            .map(|d| crate::ai_context::problem_line(&shown, d))
+            .collect();
+        let remembered = place
+            .as_deref()
+            .map(|p| self.understand.memory.memory.about_file(p))
+            .map(|said| said.trim_end().to_owned());
+        let mut pieces = vec![
+            Piece::new(shown.clone(), Why::Reported, problems.join("\n").into()),
+            Piece::new(
+                shown,
+                Why::Remembered,
+                remembered.unwrap_or_default().into(),
+            ),
         ];
-        let question = Question::new(&system, parts)
-            .limit(provider.entry.prompt_limit)
-            .knowing(known);
+        // The files open with changes are read as they are in the editor.
+        let open: HashMap<String, String> = self
+            .docs
+            .iter()
+            .filter(|d| d.is_dirty())
+            .filter_map(|d| Some((rel(d.path.as_ref()?)?, d.buffer.text())))
+            .collect();
+        let exclude = self.explorer.exclude.clone();
         let back = Back::Code {
             damaged: t.ai_secret_lost.to_owned(),
             into: Target::Same,
         };
         edit.answer.clear();
+        edit.sent.clear();
         edit.gone = false;
         edit.diff = None;
         let file = doc.path.clone();
@@ -318,11 +415,32 @@ impl Workbench {
         let lost = fill(t.task_lost, &[&provider_name]);
         let mut provider = provider;
         let work = Task::spawn("vyron-assistant-edit", &self.repaint, move |w| {
-            let send = |event: Event| w.send(event);
+            let send = |event: Event| w.send(Step::Said(event));
             if let Err(why) = leave.ready(&mut provider, w.stop_flag(), t) {
                 send(Event::Error(why));
                 return;
             }
+            // What these lines use, looked for in the project.
+            if let (Some(root), Some(file)) = (&root, &place) {
+                let project = Project {
+                    root,
+                    exclude: &exclude,
+                    open: &open,
+                };
+                let here = (file.as_str(), &text, piece.clone());
+                pieces.extend(context::used(&project, &code, here, w.stop_flag()));
+            }
+            let Chosen { mut parts, sent: b } = context::beside(pieces, room);
+            sent.extend(b);
+            w.send(Step::Sent(sent));
+            parts.extend([
+                before.into(),
+                Part::cut(text, piece),
+                between.into(),
+                original.replaced(),
+                instruction.into(),
+            ]);
+            let question = Question::new(&system, parts).limit(most).knowing(known);
             door::ask(&provider, &question, &back, w.stop_flag(), send);
         });
         if let Some(edit) = self.ai.edit.as_mut() {
@@ -355,6 +473,13 @@ impl Workbench {
         }
         let mut end = None;
         for event in events {
+            let event = match event {
+                Step::Sent(sent) => {
+                    edit.sent = sent;
+                    continue;
+                }
+                Step::Said(event) => event,
+            };
             match event {
                 Event::Text(piece) => edit.answer.push_str(&piece),
                 Event::Thinking(_) => *thinking = true,
@@ -550,6 +675,8 @@ pub(crate) fn bar(
                     ui.label(RichText::new(what).color(colors.text_muted));
                 });
             }
+            let title = fill(t.sent_parts, &[&edit.sent.len()]);
+            crate::ai_changes::sent_under(ui, "vyron-ai-edit-sent", title, &edit.sent, t, colors);
             if edit.answer.is_empty() {
                 return;
             }
@@ -633,6 +760,12 @@ pub(crate) fn bar(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_instruction_names_code_by_its_words() {
+        let said = named("Use price_of and CartItem here, not Total nor _x; HTTP stays.");
+        assert_eq!(said, "price_of CartItem");
+    }
 
     #[test]
     fn the_code_of_an_answer() {
@@ -719,7 +852,9 @@ mod tests {
         let edit = wb.ai.edit.as_mut().unwrap();
         edit.phase = Phase::Writing {
             work: Task::spawn("vyron-test-lost-edit", &Default::default(), |w| {
-                w.send(Event::Text("```rust\nfn main() {\n    let".into()));
+                w.send(Step::Said(Event::Text(
+                    "```rust\nfn main() {\n    let".into(),
+                )));
                 panic!("a bug while writing")
             }),
             lost: "« Nora » stopped".into(),

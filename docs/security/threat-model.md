@@ -71,6 +71,12 @@ Une menace garde son numéro pour toujours. Une nouvelle prend le suivant, dans 
 | M-29 | Vous publiez un secret sans le voir | Il est montré avant l'envoi, même si un commit suivant l'enlève | `vyron-ui::a_secret_and_a_private_file_are_told_before_they_leave` `vyron-ui::a_secret_a_later_commit_removes_is_told_too` |
 | M-30 | Votre code dépend d'un serveur de VYRON pour s'ouvrir | L'application de bureau n'en contient aucun | `vyron-core::the_desktop_never_holds_a_server` |
 
+## Ce que VYRON ajoute à une demande à l'IA
+
+| N° | La menace | Ce qui l'empêche | Les tests |
+|---|---|---|---|
+| M-31 | Un extrait que VYRON ajoute à votre demande vient d'un fichier privé, ou part sans que vous le sachiez | Un fichier privé n'en donne aucun ; chaque extrait est dans une liste, avec sa raison ; ses secrets sont masqués | `vyron-agent::a_private_file_gives_no_definition` `vyron-ui::a_change_takes_with_it_what_its_lines_use` `vyron-ui::a_change_knows_the_problems_and_the_memory_of_its_lines` |
+
 ## Ce que VYRON n'empêche pas
 
 - **Ce que vous approuvez.** Un dossier approuvé lance ses programmes, une commande acceptée fait ce qu'elle dit. VYRON montre et demande ; il ne juge pas à votre place.

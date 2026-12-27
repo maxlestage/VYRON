@@ -26,7 +26,7 @@ Les mots de passe, clés et jetons que VYRON reconnaît sont masqués dans tout 
 
 ## Modifier le code
 
-- `Ctrl+Maj+I` (*Modifier avec l'assistant*) : dites quoi changer ; la modification s'affiche ligne par ligne, `Ctrl+Entrée` l'accepte, `Échap` la refuse.
+- `Ctrl+Maj+I` (*Modifier avec l'assistant*) : dites quoi changer ; la modification s'affiche ligne par ligne, `Ctrl+Entrée` l'accepte, `Échap` la refuse. L'IA reçoit aussi les fonctions et les types que vos lignes utilisent ailleurs dans le projet, les problèmes signalés dedans et les notes de l'équipe sur le fichier. *Extraits envoyés à l'IA* en donne la liste.
 - Le ✦ devant un problème de *Problèmes* le corrige avec l'IA.
 - Un clic droit : expliquer, documenter, écrire des tests, rendre plus rapide ou plus simple, traduire dans un autre langage.
 - *AI Review* relit vos changements, et le ✦ du panneau Git écrit le message du commit. S'il y en a trop pour un seul envoi, les fichiers que vous écrivez passent avant ceux d'un outil (`Cargo.lock`). *Fichiers envoyés en entier à l'IA* dit, fichier par fichier, ce qui est parti et ce que l'IA n'a pas lu. D'un fichier privé, seul le nom part.
