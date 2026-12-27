@@ -224,6 +224,10 @@ impl Host for Fake {
         let root = self.root.as_ref().filter(|_| self.git)?;
         vyron_git::Repo::discover(root)
     }
+    fn git_waits(&self) -> Option<String> {
+        let held = self.root.as_ref().is_some_and(|r| self.held.contains(r));
+        held.then(|| self.strings().git_waits_help.to_owned())
+    }
     fn ignored_folders(&self) -> fn(&Path) -> Vec<PathBuf> {
         |root| vec![root.join("ignored")]
     }

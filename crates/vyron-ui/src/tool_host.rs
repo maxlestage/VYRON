@@ -139,6 +139,10 @@ impl Host for Workbench {
         self.git.state.repo.clone()
     }
 
+    fn git_waits(&self) -> Option<String> {
+        self.git_held_why()
+    }
+
     fn ignored_folders(&self) -> fn(&Path) -> Vec<PathBuf> {
         vyron_git::ignored_folders
     }

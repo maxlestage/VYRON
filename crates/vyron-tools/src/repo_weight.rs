@@ -317,7 +317,8 @@ fn window(
             );
             ui.add_space(6.0);
             if state.no_repo {
-                ui.label(RichText::new(t.rw_no_repo).color(colors.text_muted));
+                let why = host.git_waits().unwrap_or_else(|| t.rw_no_repo.to_owned());
+                ui.label(RichText::new(why).color(colors.text_muted));
                 return;
             }
             let Some(data) = &state.data else {

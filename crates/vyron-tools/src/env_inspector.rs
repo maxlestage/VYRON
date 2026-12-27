@@ -264,7 +264,7 @@ fn window(
                 ui.label(RichText::new(t.ei_none).color(colors.text_muted));
                 return;
             }
-            findings(ui, data, t, colors, &mut asked);
+            findings(ui, data, host.git_waits().as_deref(), t, colors, &mut asked);
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.checkbox(&mut state.reveal, t.ei_show_values);
@@ -349,7 +349,14 @@ fn finding(
 }
 
 /// What is wrong, the worst first, each with what to do.
-fn findings(ui: &mut Ui, data: &Inspection, t: &Strings, colors: &Palette, asked: &mut Asked) {
+fn findings(
+    ui: &mut Ui,
+    data: &Inspection,
+    git_waits: Option<&str>,
+    t: &Strings,
+    colors: &Palette,
+    asked: &mut Asked,
+) {
     Frame::new()
         .fill(colors.background)
         .corner_radius(8)
@@ -357,6 +364,11 @@ fn findings(ui: &mut Ui, data: &Inspection, t: &Strings, colors: &Palette, asked
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             let mut any = false;
+            // Nobody can say then whether a commit would take a file.
+            if let Some(why) = git_waits.filter(|_| !data.files.is_empty()) {
+                any = true;
+                finding(ui, colors.warning, why, None, colors);
+            }
             for f in data.files.iter().filter(|f| f.exposed) {
                 any = true;
                 let text = fill(t.ei_exposed, &[&f.path.display()]);

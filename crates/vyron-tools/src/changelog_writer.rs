@@ -304,7 +304,8 @@ fn window(
                 return;
             };
             if !data.git {
-                ui.label(RichText::new(t.cw_no_git).color(colors.text_muted));
+                let why = host.git_waits().unwrap_or_else(|| t.cw_no_git.to_owned());
+                ui.label(RichText::new(why).color(colors.text_muted));
                 return;
             }
             settings(

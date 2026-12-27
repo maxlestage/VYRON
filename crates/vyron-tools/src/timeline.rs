@@ -308,7 +308,6 @@ fn now_secs() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-/// When a version was made, in words.
 /// A version in one line: what it is, when, and what its commit says.
 fn named(v: &Version, t: &'static Strings) -> String {
     let what = format!("{} · {}", v.source.said(t), describe_time(v, t));
@@ -318,6 +317,7 @@ fn named(v: &Version, t: &'static Strings) -> String {
     }
 }
 
+/// When a version was made, in words.
 fn describe_time(v: &Version, t: &'static Strings) -> String {
     let ago = vyron_panel::ago(t, (now_secs() - v.time).max(0));
     match &v.source {
@@ -498,7 +498,8 @@ fn window(
                     if count == 0 {
                         ui.add_space(24.0);
                         ui.vertical_centered(|ui| {
-                            ui.label(RichText::new(t.tl_empty).color(colors.text_muted));
+                            let why = host.git_waits().unwrap_or_else(|| t.tl_empty.to_owned());
+                            ui.label(RichText::new(why).color(colors.text_muted));
                         });
                         return;
                     }

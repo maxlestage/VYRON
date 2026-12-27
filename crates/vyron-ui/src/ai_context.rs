@@ -258,7 +258,7 @@ impl Workbench {
                         file: None,
                     },
                     Some(_) => nothing(label, t.git_clean),
-                    None => nothing(label, t.ax_no_repo),
+                    None => nothing(label, &self.git_no_repo(t.ax_no_repo)),
                 }
             }
             // Filled aside by the tool (`gather_facts`).

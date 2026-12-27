@@ -83,7 +83,8 @@ impl SecretHistoryState {
         let t = host.strings();
         let Some(root) = root else {
             self.open = false;
-            host.say(Level::Info, t.ax_no_repo.to_owned());
+            let why = host.git_waits().unwrap_or_else(|| t.ax_no_repo.to_owned());
+            host.say(Level::Info, why);
             return;
         };
         if Some(&root) != self.root.as_ref() {

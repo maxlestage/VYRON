@@ -93,6 +93,10 @@ pub trait Host {
     fn replace_document_text(&mut self, path: &Path, text: &str) -> bool;
     /// The Git repository of the project, when it has one.
     fn git_repo(&self) -> Option<vyron_git::Repo>;
+    /// Why Git is not read in the project, though it has some: nobody
+    /// trusted its folder yet. A tool that finds no Git says it instead of
+    /// saying that there is none.
+    fn git_waits(&self) -> Option<String>;
     /// What gives the folders Git ignores under a folder. It runs Git: call
     /// it on a thread.
     fn ignored_folders(&self) -> fn(&Path) -> Vec<PathBuf>;

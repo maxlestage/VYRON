@@ -214,7 +214,8 @@ fn window(
                 return;
             };
             if !data.in_git {
-                ui.label(RichText::new(t.km_no_git).size(12.5).color(colors.warning));
+                let why = host.git_waits().unwrap_or_else(|| t.km_no_git.to_owned());
+                ui.label(RichText::new(why).size(12.5).color(colors.warning));
                 return;
             }
             tiles(ui, data, state.reading(), t, colors);

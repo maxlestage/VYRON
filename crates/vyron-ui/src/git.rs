@@ -524,16 +524,20 @@ impl Workbench {
     /// Why there is no Git in the folder open: `usual` when it is in no
     /// repository, or that its repository is not trusted.
     pub(crate) fn git_no_repo(&self, usual: &str) -> String {
-        match &self.git.state.held {
-            // Trusting the folder open comes first, wherever its repository
-            // begins: the banner is there for that.
-            Some(_) if self.app.restricted => self.strings().git_waits_help.to_owned(),
-            Some(root) => {
-                let root = crate::trust::readable(root);
-                fill(self.strings().git_repo_held, &[&root])
-            }
-            None => usual.to_owned(),
+        self.git_held_why().unwrap_or_else(|| usual.to_owned())
+    }
+
+    /// Why Git does not run in the folder open, though it has a repository:
+    /// nobody trusted it.
+    pub(crate) fn git_held_why(&self) -> Option<String> {
+        let root = self.git.state.held.as_ref()?;
+        // Trusting the folder open comes first, wherever its repository
+        // begins: the banner is there for that.
+        if self.app.restricted {
+            return Some(self.strings().git_waits_help.to_owned());
         }
+        let root = crate::trust::readable(root);
+        Some(fill(self.strings().git_repo_held, &[&root]))
     }
 
     /// Why Git is not asked for the last commit of the folder open, when it

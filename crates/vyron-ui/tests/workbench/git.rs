@@ -825,6 +825,35 @@ fn a_folder_not_trusted_runs_nothing_until_it_is() {
     assert_eq!(in_git(&h), Some(false));
     h.get_by_label("Read without Git while the folder is not trusted: a partial grade.");
 
+    // The tools that read Git say that it waits, not that there is none.
+    std::fs::write(dir.join(".env"), "PORT=80\n").unwrap();
+    h.state_mut().open_path(dir.join("a.txt"));
+    settle(&mut h);
+    for tool in [
+        CommandId::ShowTimeline,
+        CommandId::ShowHotspots,
+        CommandId::ShowRepoWeight,
+        CommandId::ShowKnowledgeMap,
+        CommandId::ShowChangelogWriter,
+        CommandId::ShowEnvInspector,
+    ] {
+        let waits = "This folder has a Git repository, but it is not trusted yet";
+        assert_eq!(h.query_all_by_label_contains(waits).count(), 0, "{tool:?}");
+        h.state_mut().run(tool);
+        let start = std::time::Instant::now();
+        while h.query_all_by_label_contains(waits).count() == 0 {
+            assert!(start.elapsed().as_secs() < 20, "{tool:?}");
+            settle(&mut h);
+        }
+        h.key_press(Key::Escape);
+        h.run();
+    }
+    h.state_mut().run(CommandId::ShowSecretHistory);
+    h.run();
+    let said = h.state().message().map(|m| m.text.clone());
+    assert!(said.is_some_and(|m| m.contains("not trusted yet")));
+    assert!(!trap.exists(), "the program of the repository ran");
+
     // Trusted: git runs, the monitor of the repository still not.
     h.get_by_label("Trust This Folder").click();
     h.run();
