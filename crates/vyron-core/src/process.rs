@@ -287,8 +287,9 @@ mod tests {
     /// window on Windows, or is here with the reason.
     #[test]
     fn no_program_of_the_background_opens_a_window() {
-        const SHOWN: [(&str, &str); 3] = [
+        const SHOWN: [(&str, &str); 4] = [
             ("vyron-sandbox/src/linux.rs", "on Linux only"),
+            ("vyron-sandbox/src/macos.rs", "on macOS only"),
             ("vyron-update/src/lib.rs", "the installer has its window"),
             ("vyron-ui/src/workbench.rs", "the new VYRON has its window"),
         ];

@@ -12,11 +12,14 @@
 //! that was asked for ([`instead`]). Where a part that matters cannot be put
 //! up, nothing runs.
 //!
-//! Only Linux has one today, from its version 6.2 ([`possible`] tells).
+//! Linux has one from its version 6.2, and macOS has one ([`possible`] tells).
+//! Windows waits for its own.
 //! docs/security/sandboxing.md says what it stops, and what it does not.
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 mod tools;
 
 use std::ffi::{OsStr, OsString};
@@ -53,19 +56,19 @@ const LEADS_OUT: &[&str] = &[
 pub enum Lack {
     /// VYRON does not know how to put one up on this system yet.
     System,
-    /// This Linux is too old, or its wall is turned off.
+    /// This version of it has none, or it is turned off.
     Kernel,
 }
 
 /// Whether a wall can be put up here.
 pub fn possible() -> Result<(), Lack> {
     #[cfg(target_os = "linux")]
-    return if linux::possible() {
-        Ok(())
-    } else {
-        Err(Lack::Kernel)
-    };
-    #[cfg(not(target_os = "linux"))]
+    let there = linux::possible();
+    #[cfg(target_os = "macos")]
+    let there = macos::possible();
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    return if there { Ok(()) } else { Err(Lack::Kernel) };
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     Err(Lack::System)
 }
 
@@ -211,7 +214,12 @@ fn become_it(asked: Asked) -> String {
     linux::become_it(&asked)
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+fn become_it(asked: Asked) -> String {
+    macos::become_it(&asked)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn become_it(_: Asked) -> String {
     "this system has none yet".to_owned()
 }

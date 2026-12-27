@@ -44,7 +44,7 @@ Le niveau dit ce que l'agent peut faire, et VYRON l'arrête s'il essaie davantag
 
 *Dans le projet* ou *Dans une copie*, au niveau 3 : dans une copie, l'agent modifie les fichiers et lance les tests à côté, et votre projet ne change qu'avec ce que vous acceptez à la fin. La copie n'a ni fichiers privés, ni ce que Git ignore : si les tests ont besoin de paquets, l'agent vous demande de les y installer. Ce qui n'est pas repris est nommé. VYRON garde ce choix.
 
-Sous Linux, un mur du système garde les commandes dans la copie : elles ne lisent ni vos autres fichiers, ni vos clés, et n'ont Internet que si la question le dit et que vous l'acceptez. Ailleurs, une commande que vous autorisez peut agir hors de la copie ; la fiche de la mission dit ce qu'il en est.
+Sous Linux et macOS, un mur du système garde les commandes dans la copie : elles ne lisent ni vos autres fichiers, ni vos clés, et n'ont Internet que si la question le dit et que vous l'acceptez. Ailleurs, une commande que vous autorisez peut agir hors de la copie ; la fiche de la mission dit ce qu'il en est.
 
 *Où elle peut changer des fichiers* limite la mission à certains dossiers du projet : ailleurs, l'agent lit sans rien changer. VYRON garde ce choix pour chaque projet. Une commande que vous autorisez peut tout de même changer d'autres fichiers.
 

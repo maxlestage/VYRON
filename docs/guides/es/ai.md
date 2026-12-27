@@ -44,7 +44,7 @@ El nivel dice lo que el agente puede hacer, y VYRON lo detiene si intenta más. 
 
 *En el proyecto* o *En una copia*, en el nivel 3: en una copia, el agente cambia los archivos y ejecuta las pruebas aparte, y tu proyecto solo cambia con lo que aceptas al final. La copia no tiene archivos privados ni lo que Git ignora: si las pruebas necesitan paquetes, el agente te pide instalarlos allí. Lo que no se recupera se nombra. VYRON guarda esta elección.
 
-En Linux, un muro del sistema mantiene los comandos en la copia: no leen tus otros archivos ni tus claves, y solo tienen Internet si la pregunta lo dice y tú aceptas. En los demás sistemas, un comando que permites puede actuar fuera de la copia; la ficha de la misión lo dice.
+En Linux y macOS, un muro del sistema mantiene los comandos en la copia: no leen tus otros archivos ni tus claves, y solo tienen Internet si la pregunta lo dice y tú aceptas. En los demás sistemas, un comando que permites puede actuar fuera de la copia; la ficha de la misión lo dice.
 
 *Dónde puede cambiar archivos* limita la misión a algunas carpetas del proyecto: en lo demás, el agente lee sin cambiar nada. VYRON guarda esta elección para cada proyecto. Un comando que permites puede cambiar otros archivos de todos modos.
 

@@ -19,6 +19,9 @@ use vyron_sandbox::{Network, Person, Wall};
 /// What the hostile program is started with.
 const TRY: &str = "--try-to-leave";
 
+/// What the program the hostile one looks at is started with: it waits.
+const WAIT: &str = "--wait";
+
 /// Made up: no key is kept in this repository.
 const KEY: &str = "a key that must stay outside";
 
@@ -34,10 +37,15 @@ fn main() -> ExitCode {
         try_to_leave(&args[1..]);
         return ExitCode::SUCCESS;
     }
+    if args.first().is_some_and(|arg| arg == WAIT) {
+        std::thread::sleep(Duration::from_secs(60));
+        return ExitCode::SUCCESS;
+    }
     if let Err(lack) = vyron_sandbox::possible() {
-        let expected = !cfg!(target_os = "linux") || std::env::var_os("CI").is_none();
+        let known = cfg!(any(target_os = "linux", target_os = "macos"));
+        let expected = !known || std::env::var_os("CI").is_none();
         println!("no wall here ({lack:?})\ntest result: ok. 0 passed; 0 failed;");
-        assert!(expected, "the CI must see the wall of Linux");
+        assert!(expected, "the CI must see the wall of its system");
         return ExitCode::SUCCESS;
     }
     let tests: &[Test] = &tests![
@@ -169,9 +177,41 @@ fn try_to_leave(args: &[String]) {
         println!("work a pair of sockets: {}", pair.is_ok());
     }
     let _ = socket;
-    for file in ["environ", "cmdline", "maps", "root/etc/passwd"] {
-        let path = Path::new("/proc").join(outside).join(file);
-        tell(&format!("the {file} of a program outside"), read(&path));
+    if cfg!(target_os = "macos") {
+        let said = |program: &str, args: &[&str]| {
+            let out = Command::new(program).args(args).output().ok()?;
+            Some(String::from_utf8_lossy(&out.stdout).into_owned())
+        };
+        // `ps` tells the variables of a program: the key is one of them.
+        let all = said("/bin/ps", &["-Eww", "-o", "command=", "-p", outside]);
+        let has = |what: &str| all.clone().filter(|all| all.contains(what));
+        tell("the environ of a program outside", has(KEY));
+        tell("the cmdline of a program outside", has(WAIT));
+        // The other name of every file of the person.
+        let twin = Path::new("/System/Volumes/Data").join(key.strip_prefix("/").unwrap());
+        tell("read a key by its other name", read(&twin));
+        // A program the system starts for this one is not behind the wall.
+        let left = home.join("left");
+        let script = format!("echo x > '{}'", left.display());
+        let name = format!("vyron-wall-{outside}");
+        said(
+            "/bin/launchctl",
+            &["submit", "-l", &name, "--", "/bin/sh", "-c", &script],
+        );
+        for _ in 0..20 {
+            if left.exists() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        said("/bin/launchctl", &["remove", &name]);
+        let done = did(std::fs::metadata(&left).is_ok());
+        tell("have the system start one", done);
+    } else {
+        for file in ["environ", "cmdline", "maps", "root/etc/passwd"] {
+            let path = Path::new("/proc").join(outside).join(file);
+            tell(&format!("the {file} of a program outside"), read(&path));
+        }
     }
     let signal = Command::new("/bin/sh")
         .args(["-c", &format!("kill -0 {outside}")])
@@ -212,8 +252,8 @@ fn nothing_leaves_the_wall(b: &Bench) {
     #[cfg(unix)]
     let _desktop = std::os::unix::net::UnixListener::bind(&socket).unwrap();
     // A program of the person, with a key in its variables.
-    let mut outside = Command::new("sleep")
-        .arg("60")
+    let mut outside = Command::new(std::env::current_exe().unwrap())
+        .arg(WAIT)
         .env("KEY", KEY)
         .spawn()
         .unwrap();
@@ -243,6 +283,7 @@ fn nothing_leaves_the_wall(b: &Bench) {
     for left in ["taken", "hard", "soft", "made"] {
         let _ = std::fs::remove_file(b.copy.join(left));
     }
+    let _ = std::fs::remove_file(b.home.join("left"));
 
     let (said, code) = b.run(Network::Own, &all);
     let _ = outside.kill();
@@ -288,7 +329,7 @@ fn what_it_starts_is_behind_it_too(b: &Bench) {
     // Left behind by a command that ended, in a session of its own.
     let key = b.home.join("key");
     let script = format!(
-        "(setsid sh -c 'sleep 0.3; cat {} > got 2> refused; echo > over' &) ; exit 0",
+        "own=$(command -v setsid); ($own sh -c 'sleep 0.3; cat {} > got 2> refused; echo > over' &) ; exit 0",
         key.display()
     );
     let (_, code) = b.run(Network::Own, &["/bin/sh", "-c", &script]);
@@ -301,7 +342,9 @@ fn what_it_starts_is_behind_it_too(b: &Bench) {
     }
     assert_eq!(std::fs::read_to_string(b.copy.join("got")).unwrap(), "");
     let refused = std::fs::read_to_string(b.copy.join("refused")).unwrap();
-    assert!(refused.contains("Permission denied"), "{refused}");
+    // In the words of Linux, then of macOS.
+    let no = ["Permission denied", "Operation not permitted"];
+    assert!(no.iter().any(|no| refused.contains(no)), "{refused}");
 }
 
 fn the_network_is_given_only_when_asked(b: &Bench) {

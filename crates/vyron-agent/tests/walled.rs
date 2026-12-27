@@ -30,9 +30,10 @@ fn main() -> ExitCode {
         return code;
     }
     if let Err(lack) = vyron_sandbox::possible() {
-        let expected = !cfg!(target_os = "linux") || std::env::var_os("CI").is_none();
+        let known = cfg!(any(target_os = "linux", target_os = "macos"));
+        let expected = !known || std::env::var_os("CI").is_none();
         println!("no wall here ({lack:?})\ntest result: ok. 0 passed; 0 failed;");
-        assert!(expected, "the CI must see the wall of Linux");
+        assert!(expected, "the CI must see the wall of its system");
         return ExitCode::SUCCESS;
     }
     let tests: &[Test] = &tests![
@@ -216,7 +217,12 @@ fn its_commands_stay_in_the_copy() {
     let [read, write, work, tests] = &seen.results[..4] else {
         panic!("{:?}", seen.results);
     };
-    assert!(!read.0 && read.1.contains("Permission denied"), "{read:?}");
+    // In the words of Linux, then of macOS.
+    let no = ["Permission denied", "Operation not permitted"];
+    assert!(
+        !read.0 && no.iter().any(|no| read.1.contains(no)),
+        "{read:?}"
+    );
     assert!(!read.1.contains(PRIVATE));
     assert!(!write.0 && !b.root.join("new").exists(), "{write:?}");
     assert!(work.0 && work.1.contains("kept"), "{work:?}");

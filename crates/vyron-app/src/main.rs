@@ -64,10 +64,12 @@ impl eframe::App for App {
 }
 
 /// This program, which puts up a wall around a command when the system has
-/// one: the one that runs, even once an update replaced its file.
+/// one. On Linux, the one that runs, even once an update replaced its file.
 fn wall() -> Option<std::path::PathBuf> {
     match vyron_sandbox::possible() {
-        Ok(()) => Some("/proc/self/exe".into()),
+        Ok(()) if cfg!(target_os = "linux") => Some("/proc/self/exe".into()),
+        // The one an update puts there knows how to do it as well.
+        Ok(()) => std::env::current_exe().ok(),
         Err(lack) => {
             tracing::info!("no wall around the commands of the agent here: {lack:?}");
             None

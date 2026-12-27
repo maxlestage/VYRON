@@ -300,6 +300,12 @@ const KNOWN: &[Known] = &[
         why: "becomes the command already allowed, once the wall is around it",
     },
     Known {
+        file: "vyron-sandbox/src/macos.rs",
+        functions: &["become_it"],
+        settled: true,
+        why: "the same, by the program of the system that puts up the wall",
+    },
+    Known {
         file: "vyron-tools/src/ports.rs",
         functions: &["sockets", "stop"],
         settled: true,

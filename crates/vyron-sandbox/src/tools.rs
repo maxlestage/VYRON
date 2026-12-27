@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 /// The programs of the system, and what all of them read. Not `/proc`: it
 /// holds the variables and the arguments of the other programs of the person,
 /// a key among them, and nothing stops them from being read there.
+#[cfg(not(target_os = "macos"))]
 const SYSTEM: &[&str] = &[
     "/bin",
     "/etc",
@@ -33,6 +34,66 @@ const SYSTEM: &[&str] = &[
     "/sys",
     "/usr",
 ];
+
+/// The same on macOS, told part by part. `/System` whole would give all the
+/// files of the person, which are also in `/System/Volumes/Data`; `/Library`
+/// holds keys, and the `var` of Homebrew the files of its databases.
+#[cfg(target_os = "macos")]
+const SYSTEM: &[&str] = &[
+    "/bin",
+    "/sbin",
+    "/usr/bin",
+    "/usr/lib",
+    "/usr/libexec",
+    "/usr/sbin",
+    "/usr/share",
+    "/System/Cryptexes",
+    "/System/DriverKit",
+    "/System/Library",
+    "/System/Volumes/Preboot/Cryptexes",
+    "/System/iOSSupport",
+    "/Applications/Xcode.app",
+    "/Library/Apple",
+    "/Library/Developer",
+    "/Library/Fonts",
+    "/Library/Frameworks",
+    "/Library/Java",
+    "/Library/Perl",
+    // Without it, the tools of Xcode ask for its license again.
+    "/Library/Preferences/com.apple.dt.Xcode.plist",
+    "/Library/Ruby",
+    "/nix/store",
+    "/private/etc",
+    "/private/var/db/dyld",
+    "/private/var/db/oah",
+    "/private/var/db/timezone",
+    // Which shell `/bin/sh` is, and which Xcode is used.
+    "/private/var/select",
+    "/private/var/db/xcode_select_link",
+];
+
+/// Where Homebrew and MacPorts keep the programs they install, and what of it
+/// is read.
+#[cfg(target_os = "macos")]
+const ADDED: (&[&str], &[&str]) = (
+    &["/opt/homebrew", "/opt/local", "/usr/local"],
+    &[
+        "Caskroom",
+        "Cellar",
+        "Frameworks",
+        "Homebrew/Library",
+        "Library",
+        "bin",
+        "etc",
+        "go",
+        "include",
+        "lib",
+        "libexec",
+        "opt",
+        "sbin",
+        "share",
+    ],
+);
 
 /// A tool kept in the folder of the person.
 struct Tool {
@@ -67,6 +128,10 @@ const TOOLS: &[Tool] = &[
     // Not `credentials`.
     tool(".local/share/uv", None, &["python", "tools"]),
     tool(".local/share/pipx", None, &["venvs"]),
+    // Where macOS has them.
+    tool("Library/Java/JavaVirtualMachines", None, &[]),
+    tool("Library/Python", None, &[]),
+    tool("Library/pnpm", Some("PNPM_HOME"), &[]),
     tool(
         ".dotnet",
         Some("DOTNET_ROOT"),
@@ -118,6 +183,12 @@ pub(crate) fn of(person: &Person, network: Network) -> Found {
     };
     for path in SYSTEM {
         read(path.into());
+    }
+    #[cfg(target_os = "macos")]
+    for place in ADDED.0 {
+        for part in ADDED.1 {
+            read(Path::new(place).join(part));
+        }
     }
     for tool in TOOLS {
         let said = tool.var.and_then(person.var).map(PathBuf::from);

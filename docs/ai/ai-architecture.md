@@ -54,6 +54,6 @@ Le fichier porte le nom de l'identité du projet, dans les données de VYRON. La
 - `the_changes_are_read_as_git_writes_them` : un programme réglé dans Git ne change pas ce qui part.
 
 ## Ce qui n'y est pas encore
-- **Un agent qui travaille seul**, derrière un mur : [celui de Linux](../security/sandboxing.md) est là, P2-11 et P2-12 apportent les autres. La copie est faite : [dans le projet, ou dans une copie](autonomy-levels.md#dans-le-projet-ou-dans-une-copie).
+- **Un agent qui travaille seul**, derrière un mur : [ceux de Linux et de macOS](../security/sandboxing.md) sont là, P2-12 apporte celui de Windows. La copie est faite : [dans le projet, ou dans une copie](autonomy-levels.md#dans-le-projet-ou-dans-une-copie).
 - **Plusieurs agents ensemble** : P2-18.
 - **Un journal de ce qui est parti**, gardé d'un jour à l'autre : P1-08. Aujourd'hui, la liste vit avec la réponse.
