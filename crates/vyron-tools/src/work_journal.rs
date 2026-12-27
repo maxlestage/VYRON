@@ -7,6 +7,7 @@ use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -16,7 +17,8 @@ use vyron_panel::look::Palette;
 use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
-use vyron_understand::journal::{self, Commit, Day, Event, Journal, Kind};
+use vyron_understand::journal::{self, Commit, Day, Event, How, Journal, Kind, Known};
+use vyron_understand::observatory::duration as run_duration;
 
 /// How many days the window shows.
 const SHOWN_DAYS: i64 = 28;
@@ -735,6 +737,48 @@ fn heading(ui: &mut Ui, text: &str, colors: &Palette) {
     );
 }
 
+/// How a task ended: the whole for one run, else how many times each way.
+fn ends(t: &Strings, ends: &[&Known], colors: &Palette) -> Vec<(String, egui::Color32)> {
+    let word = |known: &Known| match known {
+        Known::Untold => None,
+        Known::NoEnd => Some((t.jn_no_end, colors.text_muted)),
+        Known::End(end) => Some(match end.how {
+            How::Succeeded => (t.tend_ok, colors.success),
+            How::Failed => (t.tend_failed, colors.error),
+            How::Stopped => (t.tend_stopped, colors.warning),
+        }),
+    };
+    if let [Known::End(end)] = ends {
+        let took = run_duration(t, Duration::from_millis(end.took));
+        let said = match (end.how, end.code) {
+            (How::Succeeded, _) => fill(t.tend_ok_in, &[&took]),
+            (How::Failed, Some(code)) => fill(t.tend_failed_code, &[&code, &took]),
+            (How::Failed, None) => fill(t.tend_failed_after, &[&took]),
+            (How::Stopped, _) => fill(t.tend_stopped_after, &[&took]),
+        };
+        let color = word(ends[0]).map_or(colors.text, |(_, color)| color);
+        return vec![(said, color)];
+    }
+    let mut out: Vec<(&str, egui::Color32, usize)> = Vec::new();
+    for (word, color) in ends.iter().filter_map(|known| word(known)) {
+        match out.iter_mut().find(|(known, ..)| *known == word) {
+            Some((.., n)) => *n += 1,
+            None => out.push((word, color, 1)),
+        }
+    }
+    let alone = ends.len() == 1;
+    let said = |word: &str, n| {
+        if alone {
+            word.to_owned()
+        } else {
+            format!("{word} ×{n}")
+        }
+    };
+    out.into_iter()
+        .map(|(word, color, n)| (said(word, n), color))
+        .collect()
+}
+
 /// What the day held: its projects, files, commits, tasks and notes.
 fn detail(
     ui: &mut Ui,
@@ -849,13 +893,16 @@ fn detail(
         heading(ui, t.jn_tasks, colors);
         for (task, n) in tasks {
             ui.horizontal(|ui| {
-                ui.label(RichText::new(task).monospace().size(12.0));
+                ui.label(RichText::new(&task).monospace().size(12.0));
                 if n > 1 {
                     ui.label(
                         RichText::new(format!("×{n}"))
                             .size(12.0)
                             .color(colors.text_muted),
                     );
+                }
+                for (said, color) in ends(t, &day.ends_of(&task), colors) {
+                    ui.label(RichText::new(said).size(12.0).color(color));
                 }
             });
         }
@@ -909,6 +956,8 @@ mod tests {
             project: String::new(),
             file: String::new(),
             text: text.into(),
+            run: String::new(),
+            end: None,
         };
         let edit = |d: i8, m: i64| Event {
             at: journal::start_of(date(2026, 12, d), &TimeZone::UTC) + 30_000 + m * 60,
@@ -916,6 +965,8 @@ mod tests {
             project: "/work/shop".into(),
             file: "src/login.rs".into(),
             text: String::new(),
+            run: String::new(),
+            end: None,
         };
         let mut events: Vec<Event> = (0..65).map(|m| edit(3, m)).collect();
         events.push(note(7, "Review the cart"));
@@ -969,6 +1020,8 @@ mod tests {
                 project: folder.0.to_string_lossy().into_owned(),
                 file: file.into(),
                 text: text.into(),
+                run: String::new(),
+                end: None,
             };
             journal.append(&event).unwrap();
         };
@@ -978,6 +1031,26 @@ mod tests {
         write(at(10, 4), Kind::Save, &login, "");
         write(at(10, 10), Kind::Task, "", "cargo test");
         write(at(10, 20), Kind::Task, "", "cargo test");
+        // Two whose ends are known, and one that no line says the end of.
+        let run = |minute: i8, text: &str, run: &str, end: Option<(How, Option<i32>)>| {
+            let line = |kind, end| Event {
+                run: run.into(),
+                end,
+                at: at(10, minute),
+                ..Event::now(kind, "", "", text)
+            };
+            journal.append(&line(Kind::Task, None)).unwrap();
+            if let Some((how, code)) = end {
+                let took = 2_000;
+                let end = Some(journal::End { how, code, took });
+                journal.append(&line(Kind::Ended, end)).unwrap();
+            }
+        };
+        run(30, "cargo build", "a", Some((How::Failed, Some(101))));
+        run(31, "cargo fmt", "b", Some((How::Succeeded, None)));
+        run(32, "cargo fmt", "c", Some((How::Failed, Some(1))));
+        run(33, "cargo fmt", "d", Some((How::Succeeded, None)));
+        run(34, "cargo run", "e", None);
         git(&folder, at(11, 30), &["init", "-q"]);
         // The tool looks for the commits of the person the repository knows.
         git(
@@ -996,7 +1069,7 @@ mod tests {
         stage.assert_shows(&[
             "Nothing written down that day.",
             &format!(
-                "**Last time ({})**\n- Fix the login\n- Worked on: login.rs (1 h 05)\n- Ran: cargo test ×2\n\n**Today**\n",
+                "**Last time ({})**\n- Fix the login\n- Worked on: login.rs (1 h 05)\n- Ran: cargo fmt ×3, cargo test ×2, cargo build\n\n**Today**\n",
                 day_name(t(), yesterday)
             ),
         ]);
@@ -1021,6 +1094,14 @@ mod tests {
             texts.contains(&format!("{login}\n1 h 05\n")) && texts.contains("cargo test\n×2\n"),
             "{texts}"
         );
+        for shown in [
+            "cargo build\nFailed (code 101) after 2.0 s.\n",
+            "cargo fmt\n×3\nSucceeded ×2\nFailed ×1\n",
+            "cargo run\nRunning or cut short\n",
+            "cargo test\n×2\n",
+        ] {
+            assert!(texts.contains(shown), "{shown}: {texts}");
+        }
         stage.click(&login);
         assert_eq!(stage.host().opened, [folder.0.join("src").join("login.rs")]);
         assert!(!stage.view().open);

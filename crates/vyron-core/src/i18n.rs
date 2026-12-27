@@ -717,6 +717,28 @@ pub struct Strings {
     pub term_exited_plain: &'static str,
     /// What to do after the shell ended.
     pub term_restart_hint: &'static str,
+    /// A task succeeded, in one word, in its tab.
+    pub tend_ok: &'static str,
+    /// A task failed, in one word.
+    pub tend_failed: &'static str,
+    /// The person stopped a task, in one word.
+    pub tend_stopped: &'static str,
+    /// A task is over, nobody knows how, in one word.
+    pub tend_over: &'static str,
+    /// A task succeeded; {} is how long it ran.
+    pub tend_ok_in: &'static str,
+    /// A task failed: {} its code, then how long it ran.
+    pub tend_failed_code: &'static str,
+    /// A task failed without a code; {} is how long it ran.
+    pub tend_failed_after: &'static str,
+    /// The person stopped a task; {} is how long it ran.
+    pub tend_stopped_after: &'static str,
+    /// A task is over, and VYRON did not see how.
+    pub tend_unknown_end: &'static str,
+    /// The status bar: the task {} is over, nobody knows how.
+    pub tend_lost: &'static str,
+    /// What to do once a task is over.
+    pub tend_hint: &'static str,
     /// Button: start a new shell in the same tab.
     pub term_restart: &'static str,
     /// Menu: copy the selection of the terminal.
@@ -4142,6 +4164,8 @@ pub struct Strings {
     pub jn_saves: &'static str,
     /// The list of the tasks run.
     pub jn_tasks: &'static str,
+    /// A task no line says the end of.
+    pub jn_no_end: &'static str,
     /// The tile of the days in a row.
     pub jn_streak: &'static str,
     /// The list of the projects of the day.

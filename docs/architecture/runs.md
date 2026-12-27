@@ -57,7 +57,23 @@ Quand un outil finit, il le dit par `Host::run_over` : tout le dossier est annon
 - `asks_before_running.rs` vérifie que chaque départ passe par la question de confiance.
 - La règle, en relisant : `Ended` se lit sans cas « autre ». Une fin nouvelle demande alors sa réponse partout où on en lit une.
 
+## Les tâches
+Une tâche garde son terminal : vous voyez sa sortie, et vous pouvez lui répondre. Le shell est lancé avec la commande et finit avec elle ; son code dit la fin (`shells::to_run`, `Ended::with`).
+
+| Shell | Lancé avec | Ce qu'il faut savoir |
+|---|---|---|
+| bash, zsh, fish | `-i -c` | vos alias et vos réglages sont là, comme avant |
+| sh, dash, ksh | `-c` | |
+| PowerShell | `-Command` | une commande intégrée qui échoue n'a pas de code : la fin est « Échec », sans numéro |
+| cmd | `/S /C` | une seule ligne |
+| les autres (Nushell, WSL, tcsh…) | la commande tapée dedans, comme avant | la fin n'est pas connue, et rien n'est affiché |
+
+- **L'onglet** dit « Réussi », « Échec » ou « Arrêté » ; une bande donne le code et la durée. `Entrée` y ouvre un shell. La commande n'est plus dans l'historique du shell.
+- **Un `Ctrl+C` donne « Arrêté »**, même avec le code 0 : beaucoup de serveurs finissent ainsi.
+- **Ce que la commande laisse derrière elle** (`&`) s'arrête avec son shell, sous Linux et macOS. `Ctrl+Z` n'y met rien en pause : personne ne pourrait la reprendre.
+- **Le journal de travail** garde le départ, puis la fin (`ended`), liés par un `TaskId`. Sans ligne de fin, il dit « En cours ou interrompue » : il ne sait pas lequel. Un VYRON plus ancien ignore cette ligne.
+
 ## Ce qui n'y est pas encore
-- **Les tâches** ont leur terminal, où vous tapez : VYRON sait qu'elles sont parties, pas comment elles ont fini. C'est la séance 6 de P1-06.
+- Une tâche n'est pas dans la liste de ce qui tourne : un serveur y ferait attendre l'agent sans fin.
 - Un terminal, un agent externe et une autre fenêtre de VYRON ne sont pas dans la liste.
 - La liste ne range pas les travaux par importance, et n'est pas un bac à sable : un programme peut lire vos fichiers, comme vous. Ranger viendra avec P3-02 ; [un mur](../security/sandboxing.md) entoure déjà les commandes de l'agent dans une copie, sous Linux et macOS.

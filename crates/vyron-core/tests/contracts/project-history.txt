@@ -1,4 +1,4 @@
-version 1.1
+version 1.2
 Advisory.aliases: Vec<String>
 Advisory.fixed: Vec<String>
 Advisory.id: String
@@ -14,13 +14,22 @@ Ecosystem::Go
 Ecosystem::Npm 
 Ecosystem::PyPI 
 Ecosystem::Rythme 
+End.code: Option<i32> #[serde(default,skip_serializing_if="Option::is_none")]
+End.how: How
+End.took: u64
 Event.at: i64
+Event.end: Option<End> #[serde(default,skip_serializing_if="Option::is_none")]
 Event.file: String #[serde(default,skip_serializing_if="String::is_empty")]
 Event.kind: Kind
 Event.project: String #[serde(default,skip_serializing_if="String::is_empty")]
+Event.run: String #[serde(default,skip_serializing_if="String::is_empty")]
 Event.text: String #[serde(default,skip_serializing_if="String::is_empty")]
+How::Failed 
+How::Stopped 
+How::Succeeded 
 Kind::Behind 
 Kind::Edit 
+Kind::Ended 
 Kind::Failing 
 Kind::Flaky 
 Kind::Hot 
@@ -60,11 +69,13 @@ Written.asked: Vec<Used>
 Written.at: i64
 Written.latest: Vec<Used>
 enum Ecosystem
+enum How #[serde(rename_all="lowercase")]
 enum Kind
 enum Kind #[serde(rename_all="lowercase")]
 enum Outcome
 struct Advisory
 struct Day
+struct End
 struct Event
 struct Run
 struct Spot

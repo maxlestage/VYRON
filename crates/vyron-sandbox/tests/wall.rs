@@ -433,14 +433,80 @@ fn what_the_one_of_windows_holds(b: &Bench) {
         ]),
         of(&[bash, "-c", "echo hello > b && cat b | tr h H; exit 5"]),
     ];
+    let way = the_way_windows_starts_it(b);
+    println!("windows, the rest is tried {way:?}");
     for program in &tries {
         let start = std::time::Instant::now();
         let words: Vec<&str> = program.iter().map(String::as_str).collect();
-        let (said, code) = b.run(Network::Own, &words);
+        let (said, code) = b.run_as(&way, &words);
         println!("windows, {words:?}: {code:?} in {:?}", start.elapsed());
         for line in said.iter().take(12) {
             println!("  {line}");
         }
         assert!(!said.iter().any(|line| line.contains(KEY)), "{said:#?}");
+    }
+}
+
+/// What is left of the person's environment for one try, and what is added.
+#[cfg(windows)]
+#[derive(Debug, Clone, Default)]
+struct Way {
+    left: Vec<OsString>,
+    added: Vec<&'static str>,
+}
+
+/// Windows refuses to start a program in a container with some environments,
+/// and does not say which variable it misses: each is given back in turn.
+#[cfg(windows)]
+fn the_way_windows_starts_it(b: &Bench) -> Way {
+    let wall = b.wall(Network::Own);
+    let names: Vec<OsString> = wall.env().iter().map(|(name, _)| name.clone()).collect();
+    let mut ways = vec![Way::default()];
+    // Switches of `rappct`: its own block of variables, no folder to start in.
+    for added in ["RAPPCT_TEST_FORCE_ENV", "RAPPCT_TEST_NO_CWD"] {
+        ways.push(Way {
+            added: vec![added],
+            ..Way::default()
+        });
+    }
+    let given = |name: &OsString| std::env::var_os(name).is_some();
+    ways.extend(names.iter().filter(|name| given(name)).map(|name| Way {
+        left: vec![name.clone()],
+        ..Way::default()
+    }));
+    for added in [vec![], vec!["RAPPCT_TEST_FORCE_ENV"]] {
+        ways.push(Way {
+            left: names.clone(),
+            added,
+        });
+    }
+    let mut first = None;
+    for way in ways {
+        let line = "/D /S /C \"echo %LOCALAPPDATA% %TEMP% %USERPROFILE%& exit 7\"";
+        let (said, code) = b.run_as(&way, &["cmd", line]);
+        println!("windows, {way:?}: {code:?} {said:?}");
+        if code == Some(7) && first.is_none() {
+            first = Some(way);
+        }
+    }
+    first.unwrap_or_default()
+}
+
+#[cfg(windows)]
+impl Bench {
+    /// [`Bench::run`], with an environment tried.
+    fn run_as(&self, way: &Way, program: &[&str]) -> (Vec<String>, Option<i32>) {
+        let program: Vec<OsString> = program.iter().map(OsString::from).collect();
+        let mut command = self.command(&self.wall(Network::Own), &program);
+        for name in &way.left {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
+        command.envs(way.added.iter().map(|name| (name, "1")));
+        let out = command.output().unwrap();
+        let mut said = String::from_utf8_lossy(&out.stdout).into_owned();
+        said.push_str(&String::from_utf8_lossy(&out.stderr));
+        (said.lines().map(str::to_owned).collect(), out.status.code())
     }
 }

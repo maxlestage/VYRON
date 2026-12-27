@@ -7,14 +7,17 @@ use crate::icons;
 use crate::look::{MONO_ITALIC_FAMILY, Palette, mix};
 use crate::workbench::{BottomView, Workbench};
 use egui::{
-    Align2, CursorIcon, Event, EventFilter, FontFamily, FontId, Frame, Id, Key, Margin, Modifiers,
+    CursorIcon, Event, EventFilter, FontFamily, FontId, Frame, Id, Key, Margin, Modifiers,
     PointerButton, Pos2, Rect, RichText, Sense, Stroke, Ui, pos2, vec2,
 };
 use std::path::PathBuf;
+use std::time::Duration;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
+use vyron_core::process::Ended;
 pub use vyron_panels::terminal::*;
+use vyron_platform_core::TaskId;
 use vyron_settings::ThemeKind;
 use vyron_terminal::engine::selection::{Selection, SelectionType};
 use vyron_terminal::engine::term::TermMode;
@@ -22,6 +25,8 @@ use vyron_terminal::keys::{self, Mods};
 use vyron_terminal::links::{self, Link};
 use vyron_terminal::shells::{self, Shell};
 use vyron_terminal::{Notice, Search, Session, Size};
+use vyron_understand::journal::{End, How};
+use vyron_understand::observatory::duration;
 
 impl Workbench {
     fn terminal_folder(&self) -> Option<PathBuf> {
@@ -186,8 +191,12 @@ impl Workbench {
             self.say(Level::Warn, why);
             return false;
         }
-        tab.task = Some(title);
-        tab.run_when_ready(command);
+        if tab.run_task(title, command) {
+            // Now, in sight or not: the leave was given for now.
+            let size = self.running.terminal.size.unwrap_or(FIRST);
+            start_tab(&mut tab, size, self.waker());
+            tab.run = TaskId::random().ok().map(|id| id.to_string());
+        }
         let t = &mut self.running.terminal;
         // The `build` of another project is another task.
         let same = |x: &Tab| x.task == tab.task && x.directory == tab.directory;
@@ -486,9 +495,11 @@ impl Workbench {
         let dark = self.theme().kind == ThemeKind::Dark;
         let palette = ansi_colors(&Palette::of(self.theme()), dark);
         let now = ctx.input(|i| i.time);
+        let t = self.strings();
         let mut said = Vec::new();
         let mut copies = Vec::new();
         let mut given_up = false;
+        let mut over = Vec::new();
         for tab in &mut self.running.terminal.tabs {
             let name = tab.name();
             let Some(session) = &mut tab.session else {
@@ -506,6 +517,14 @@ impl Workbench {
                     Notice::Exited(code) => said.push(code),
                 }
             }
+            if tab.over().is_none()
+                && let Some((ended, took)) = tab.ends()
+            {
+                let said = task_said(&name, ended, *took, t);
+                let end = journal_end(ended, *took);
+                let line = tab.task.clone().zip(tab.run.clone().zip(end));
+                over.extend(tab.directory.clone().map(|folder| (folder, said, line)));
+            }
             match tab.send_waiting() {
                 Sent::All => {}
                 Sent::Waits => {
@@ -513,6 +532,12 @@ impl Workbench {
                 }
                 Sent::GivenUp => given_up = true,
             }
+        }
+        for (folder, said, line) in over {
+            if let Some((title, (run, end))) = line {
+                self.journal_ended(&folder, &title, run, end);
+            }
+            vyron_panel::host::Host::run_over(self, &folder, said);
         }
         if given_up {
             let t = self.strings();
@@ -523,6 +548,80 @@ impl Workbench {
         }
         for (terminal, text) in copies {
             self.terminal_copy_asked(ctx, terminal, text);
+        }
+    }
+}
+
+/// The size of a terminal none was drawn before.
+const FIRST: Size = Size {
+    columns: 80,
+    lines: 24,
+    cell_width: 8,
+    cell_height: 16,
+};
+
+/// Starts the shell of a tab.
+fn start_tab(tab: &mut Tab, size: Size, waker: impl Fn() + Send + Sync + 'static) {
+    let session = Session::start(&tab.start(), size, waker);
+    tab.started(session);
+}
+
+/// How a task ended, for the status bar. None when the person stopped it: they
+/// know.
+fn task_said(task: &str, ended: &Ended, took: Duration, t: &Strings) -> Option<(Level, String)> {
+    let took = duration(t, took);
+    match ended {
+        Ended::Succeeded => Some((Level::Info, fill(t.run_done, &[&task, &took]))),
+        Ended::Stopped => None,
+        Ended::Failed(code) => {
+            let code = code.map_or_else(|| "?".to_owned(), |c| c.to_string());
+            let said = fill(t.run_failed, &[&task, &code, &took]);
+            Some((Level::Warn, said))
+        }
+        Ended::TimedOut | Ended::NotStarted(_) | Ended::Lost => {
+            Some((Level::Warn, fill(t.tend_lost, &[&task])))
+        }
+    }
+}
+
+/// The same, for the journal; none when it is not known.
+fn journal_end(ended: &Ended, took: Duration) -> Option<End> {
+    let (how, code) = match ended {
+        Ended::Succeeded => (How::Succeeded, None),
+        Ended::Failed(code) => (How::Failed, *code),
+        Ended::Stopped => (How::Stopped, None),
+        Ended::TimedOut | Ended::NotStarted(_) | Ended::Lost => return None,
+    };
+    let took = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
+    Some(End { how, code, took })
+}
+
+/// How a task ended, in its tab: an icon, one word, and the whole.
+fn task_end(
+    (ended, took): &(Ended, Duration),
+    t: &Strings,
+    colors: &Palette,
+) -> (&'static str, egui::Color32, &'static str, String) {
+    let took = duration(t, *took);
+    match ended {
+        Ended::Succeeded => {
+            let said = fill(t.tend_ok_in, &[&took]);
+            (icons::CHECK, colors.success, t.tend_ok, said)
+        }
+        Ended::Failed(code) => {
+            let said = match code {
+                Some(code) => fill(t.tend_failed_code, &[code, &took]),
+                None => fill(t.tend_failed_after, &[&took]),
+            };
+            (icons::ERROR, colors.error, t.tend_failed, said)
+        }
+        Ended::Stopped => {
+            let said = fill(t.tend_stopped_after, &[&took]);
+            (icons::STOP, colors.warning, t.tend_stopped, said)
+        }
+        Ended::TimedOut | Ended::NotStarted(_) | Ended::Lost => {
+            let said = t.tend_unknown_end.to_owned();
+            (icons::WARNING, colors.warning, t.tend_over, said)
         }
     }
 }
@@ -603,7 +702,9 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
     let mut moved = None;
     // Names cut to share the room left between the views and the buttons.
     let count = wb.running.terminal.tabs.len().max(1) as f32;
-    let room = (ui.available_width() - 12.0).max(0.0);
+    let over = wb.running.terminal.tabs.iter();
+    let words = over.filter(|tab| tab.over().is_some()).count() as f32 * 64.0;
+    let room = (ui.available_width() - 12.0 - words).max(0.0);
     let longest = ((room / count - 44.0) / 7.0).clamp(6.0, 18.0) as usize;
     for i in (0..wb.running.terminal.tabs.len()).rev() {
         if wb
@@ -623,7 +724,8 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
         if name.chars().count() > longest {
             name = name.chars().take(longest - 1).collect::<String>() + "…";
         }
-        let ended = tab.exited().is_some();
+        let end = tab.over().map(|over| task_end(over, t, colors));
+        let ended = tab.exited().is_some() && end.is_none();
         let beside = wb.running.terminal.split == Some(i);
         let fill = if active {
             mix(colors.surface_alt, colors.accent, 0.14)
@@ -654,6 +756,10 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
                 if x.on_hover_text(t.term_kill).clicked() {
                     close = Some(i);
                 }
+                if let Some((icon, color, word, _)) = &end {
+                    let word = RichText::new(format!("{icon} {word}")).size(12.0);
+                    ui.add(egui::Label::new(word.color(*color)).extend());
+                }
                 let label = RichText::new(format!("{}  {name}", icons::TERMINAL))
                     .size(12.0)
                     .color(text_color);
@@ -681,7 +787,10 @@ pub(crate) fn header(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Pale
         if let Some(dropped) = frame.response.dnd_release_payload::<TabDrag>() {
             moved = Some((dropped.0, i));
         }
-        let r = r.on_hover_text(t.term_tab_hint);
+        let r = match &end {
+            Some((.., said)) => r.on_hover_text(format!("{said}\n{}", t.term_tab_hint)),
+            None => r.on_hover_text(t.term_tab_hint),
+        };
         if r.clicked() {
             wb.running.terminal.active = i;
             wb.running.terminal.focus = true;
@@ -887,13 +996,10 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
 
     // Starts the shell of the tab once its size is known.
     let waker = wb.waker();
+    wb.running.terminal.size = Some(grid);
     let tab = &mut wb.running.terminal.tabs[wb.running.terminal.active];
     if tab.session.is_none() && tab.error.is_none() {
-        let start = tab.start();
-        match Session::start(&start, grid, waker) {
-            Ok(s) => tab.session = Some(s),
-            Err(e) => tab.error = Some(e.to_string()),
-        }
+        start_tab(tab, grid, waker);
     }
     if let Some(error) = tab.error.clone() {
         failed(wb, ui, rect, &error, t, colors);
@@ -1021,19 +1127,30 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
 
     // The shell ended: what now.
     if let Some(code) = tab.exited() {
-        let text = match code {
-            Some(c) => fill(t.term_exited, &[&c]),
-            None => t.term_exited_plain.to_owned(),
+        let end = tab.over().map(|over| task_end(over, t, colors));
+        let (icon, color, text, hint) = match (end, code) {
+            (Some((icon, color, _, said)), _) => (icon, color, said, t.tend_hint),
+            (None, Some(c)) => {
+                let text = fill(t.term_exited, &[&c]);
+                (icons::INFO, colors.warning, text, t.term_restart_hint)
+            }
+            (None, None) => {
+                let text = t.term_exited_plain.to_owned();
+                (icons::INFO, colors.warning, text, t.term_restart_hint)
+            }
         };
         let band = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 30.0), rect.max);
-        painter.rect_filled(band, 0.0, mix(colors.surface_alt, colors.warning, 0.12));
-        painter.text(
-            pos2(band.left() + 10.0, band.center().y),
-            Align2::LEFT_CENTER,
-            format!("{}  {text}  {}", icons::INFO, t.term_restart_hint),
-            FontId::proportional(12.5),
-            colors.text,
+        painter.rect_filled(band, 0.0, mix(colors.surface_alt, color, 0.12));
+        let text = format!("{icon}  {text}  {hint}");
+        // Read by a screen reader too.
+        let place = pos2(band.left() + 10.0, band.center().y);
+        let said = egui::Label::new(RichText::new(text).size(12.5).color(colors.text));
+        let band = Rect::from_center_size(
+            pos2(band.center().x, place.y),
+            vec2(band.width() - 20.0, 18.0),
         );
+        let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(band));
+        inside.add(said.truncate());
     }
 }
 
@@ -1064,11 +1181,7 @@ fn other_side(
         return;
     };
     if tab.session.is_none() && tab.error.is_none() {
-        let start = tab.start();
-        match Session::start(&start, grid, waker) {
-            Ok(s) => tab.session = Some(s),
-            Err(e) => tab.error = Some(e.to_string()),
-        }
+        start_tab(tab, grid, waker);
     }
     if let Some(session) = tab.session.as_mut() {
         session.resize(grid);
@@ -1146,7 +1259,15 @@ fn failed(wb: &mut Workbench, ui: &mut Ui, rect: Rect, error: &str, t: &Strings,
     });
     if retry {
         let t = &mut wb.running.terminal;
-        if let Some(tab) = t.tabs.get_mut(t.active) {
+        let tab = t.tabs.get_mut(t.active);
+        let task = tab.as_ref().and_then(|tab| {
+            let command = tab.command.clone()?;
+            Some((tab.task.clone()?, command))
+        });
+        if let Some((title, command)) = task {
+            // Its folder is asked about anew.
+            wb.terminal_task(title, command);
+        } else if let Some(tab) = tab {
             tab.error = None;
         }
     }
@@ -1758,6 +1879,7 @@ mod tests {
             directory: None,
             shell: Some(("/bin/sh".into(), vec!["-c".into(), script.into()])),
             history: 100,
+            ..Start::default()
         };
         let size = Size {
             columns: 40,

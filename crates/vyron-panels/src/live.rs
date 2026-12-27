@@ -11,12 +11,12 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 use vyron_core::i18n::fill;
 use vyron_filesystem::{Away, Changes, Entry};
 
@@ -305,7 +305,11 @@ fn accept(listener: TcpListener, root: &Path, port: u16, shared: &Arc<Shared>, s
                 let _ = thread::Builder::new()
                     .name("vyron-live-page".into())
                     .spawn(move || {
+                        let line = stream.try_clone();
                         let _ = answer(stream, &root, port, &shared);
+                        if let Ok(line) = line {
+                            hang_up(line);
+                        }
                     });
             }
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
@@ -314,6 +318,20 @@ fn accept(listener: TcpListener, root: &Path, port: u16, shared: &Arc<Shared>, s
             Err(_) => thread::sleep(Duration::from_millis(100)),
         }
     }
+}
+
+/// Ends a visit once the page has read its answer. Closed at once, with
+/// something of the request not read yet, the line would be cut and the answer
+/// lost: Windows does it.
+fn hang_up(mut line: TcpStream) {
+    if line.shutdown(Shutdown::Write).is_err()
+        || line.set_read_timeout(Some(Duration::from_secs(2))).is_err()
+    {
+        return;
+    }
+    let until = Instant::now() + Duration::from_secs(5);
+    let mut rest = [0; 4096];
+    while Instant::now() < until && line.read(&mut rest).is_ok_and(|n| n > 0) {}
 }
 
 /// Follows the files served that other programs change.
@@ -776,6 +794,25 @@ mod tests {
         .unwrap();
         std::fs::write(dir.join("css/site.css"), "h1{color:red}").unwrap();
         dir
+    }
+
+    /// What is sent with a request is not read: the answer comes all the same.
+    #[test]
+    fn a_page_that_sends_more_than_is_read_has_its_answer() {
+        let dir = folder("more");
+        let server = LiveServer::start(&dir).unwrap();
+        let more = "x".repeat(60_000);
+        for _ in 0..20 {
+            let mut s = TcpStream::connect(("127.0.0.1", server.port())).unwrap();
+            let host = format!("127.0.0.1:{}", server.port());
+            let asked = format!("POST / HTTP/1.1\r\nHost: {host}\r\n\r\n{more}");
+            s.write_all(asked.as_bytes()).unwrap();
+            let mut text = String::new();
+            s.read_to_string(&mut text).unwrap();
+            assert!(text.starts_with("HTTP/1.1 405"), "{text}");
+        }
+        drop(server);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

@@ -106,7 +106,9 @@ impl Workbench {
         if !self.terminal_task(task.title(), task.command.clone()) {
             return;
         }
-        self.journal_record(vyron_understand::journal::Kind::Task, None, &task.title());
+        let tab = self.running.terminal.tabs.get(self.running.terminal.active);
+        let run = tab.and_then(|tab| tab.run.clone());
+        self.journal_task(&task.title(), run);
         self.running.tasks.last = Some(task);
     }
 }

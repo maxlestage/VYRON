@@ -5,15 +5,15 @@
 use egui::{Align2, Color32, FontId, Id, Key, Modifiers, Pos2, Rect, Stroke, pos2, vec2};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
-use vyron_core::process::{plain, shell_starts_in};
+use vyron_core::process::{Ended, plain, shell_starts_in};
 use vyron_panel::look::{Palette, mix};
 use vyron_terminal::engine::index::{Column, Line, Point, Side};
 use vyron_terminal::engine::term::TermMode;
 use vyron_terminal::engine::term::cell::Flags;
 use vyron_terminal::engine::vte::ansi::{Color, CursorShape, Rgb};
 use vyron_terminal::keys::{self, Mods};
-use vyron_terminal::shells::{self, Shell};
-use vyron_terminal::{Colors, Found, Search, Session, Start};
+use vyron_terminal::shells::{self, Asked, Shell};
+use vyron_terminal::{Colors, Found, Search, Session, Size, Start};
 
 /// Lines kept above the screen.
 pub const HISTORY: usize = 10_000;
@@ -63,6 +63,17 @@ pub struct Tab {
     typed: Option<Typed>,
     /// The task it runs, as shown: `cargo: build`.
     pub task: Option<String>,
+    /// The command of its task.
+    pub command: Option<String>,
+    /// How its shell runs that command and ends with it, when it can.
+    asked: Option<Asked>,
+    /// When it started.
+    since: Instant,
+    /// Which run of its task it is, for the journal: none when its end will
+    /// not be known.
+    pub run: Option<String>,
+    /// How the task ended, and how long it ran.
+    over: Option<(Ended, Duration)>,
     /// The name it was given.
     pub label: Option<String>,
     /// The shell it runs; the system's when none.
@@ -81,9 +92,58 @@ impl Tab {
             waiting: Vec::new(),
             typed: None,
             task: None,
+            command: None,
+            asked: None,
+            since: Instant::now(),
+            run: None,
+            over: None,
             label: None,
             shell: None,
         }
+    }
+
+    /// Runs the command of a task in the shell chosen before. True when the
+    /// shell starts with it and ends with it: it must start now. Else the
+    /// command is typed in the shell once it is there, and nobody knows how it
+    /// ends. The caller asked before whether the folder is trusted.
+    pub fn run_task(&mut self, title: String, command: String) -> bool {
+        self.task = Some(title);
+        self.asked = shells::to_run(self.shell.as_ref(), &command);
+        self.command = Some(command.clone());
+        if self.asked.is_none() {
+            self.run_when_ready(command);
+        }
+        self.asked.is_some()
+    }
+
+    /// Holds its shell, just started, or why it did not.
+    pub fn started(&mut self, session: std::io::Result<Session>) {
+        self.since = Instant::now();
+        match session {
+            Ok(session) => self.session = Some(session),
+            Err(e) => self.error = Some(e.to_string()),
+        }
+    }
+
+    /// Its shell ended: how the task did, when it was started with it.
+    pub fn ends(&mut self) -> Option<&(Ended, Duration)> {
+        let session = self.session.as_ref().filter(|_| self.asked.is_some())?;
+        let code = session.exited()?;
+        let ended = if session.lost() {
+            Ended::Lost
+        } else if session.interrupted() {
+            // Even with the code 0: a server stopped this way says so.
+            Ended::Stopped
+        } else {
+            Ended::with(code)
+        };
+        self.over = Some((ended, self.since.elapsed()));
+        self.over.as_ref()
+    }
+
+    /// How its task ended, once it has.
+    pub fn over(&self) -> Option<&(Ended, Duration)> {
+        self.over.as_ref()
     }
 
     /// Runs a line in the shell, once it is there. The caller asked before
@@ -153,8 +213,12 @@ impl Tab {
     }
 
     /// Forgets the shell that ended, for another one to start. What was sent
-    /// to it is not run by the new one.
+    /// to it is not run by the new one, nor the command of its task.
     pub fn restart(&mut self) {
+        self.command = None;
+        self.asked = None;
+        self.run = None;
+        self.over = None;
         self.session = None;
         self.title = None;
         self.waiting.clear();
@@ -181,12 +245,15 @@ impl Tab {
 
     /// How to start its shell.
     pub fn start(&self) -> Start {
+        let shell = match (&self.asked, &self.shell) {
+            (Some(asked), _) => Some((asked.program.clone(), asked.args.clone())),
+            (None, Some(shell)) => Some((shell.program.clone(), shell.args.clone())),
+            (None, None) => None,
+        };
         Start {
             directory: self.directory.as_deref().map(plain),
-            shell: self
-                .shell
-                .as_ref()
-                .map(|s| (s.program.clone(), s.args.clone())),
+            shell,
+            verbatim: self.asked.as_ref().is_some_and(|a| a.verbatim),
             history: HISTORY,
         }
     }
@@ -247,12 +314,20 @@ pub struct TerminalState {
     pub split: Option<usize>,
     /// The tab that had the keyboard at the last frame.
     pub shown: usize,
+    /// The size the last one was drawn at, for one that starts out of sight.
+    pub size: Option<Size>,
     /// What a program asked to copy, waiting for an answer: the name of
     /// its terminal, and the text.
     pub clipboard_ask: Option<(String, String)>,
 }
 
 impl TerminalState {
+    /// Whether the program of the tab shown is over.
+    pub fn shows_the_end(&self) -> bool {
+        let shown = self.tabs.get(self.active);
+        shown.is_some_and(|tab| tab.exited().is_some())
+    }
+
     /// Keeps the two sides of a split apart: a click on the tab of the
     /// other side swaps them, a side closed ends the split.
     pub fn fix_split(&mut self) {

@@ -4,7 +4,7 @@ use crate::common::*;
 use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::kittest::Queryable;
 use vyron_core::{CommandId, Language};
-#[cfg(unix)]
+use vyron_panel::tool::Tool;
 use vyron_settings::Paths;
 use vyron_ui::Options;
 
@@ -182,6 +182,79 @@ fn tasks_run_in_a_terminal_of_their_own() {
     h.state_mut().run(CommandId::RerunLastTask);
     h.run();
     assert_eq!(h.state().terminals().1, 0, "the last one was hello");
+}
+
+/// Two tasks started in the same image both run, the one out of sight too; each
+/// tab says how its own ended, and the explorer shows what they wrote.
+#[test]
+fn a_task_says_how_it_ended() {
+    let dir = project();
+    std::fs::create_dir_all(dir.join(".vyron")).unwrap();
+    std::fs::write(
+        dir.join(".vyron/tasks.toml"),
+        "[[task]]\nname = \"pack\"\ncommand = \"echo done > packed.txt\"\ngroup = \"build\"\n\n\
+         [[task]]\nname = \"check\"\ncommand = \"exit 4\"\ngroup = \"test\"\n",
+    )
+    .unwrap();
+    let data = temp("task-ends");
+    let paths = {
+        // One that can tell on every system; that of the person may not.
+        let shell = if cfg!(windows) {
+            "powershell"
+        } else {
+            "/bin/sh"
+        };
+        std::fs::write(
+            data.join("settings.toml"),
+            format!("[terminal]\nshell = \"{shell}\"\n"),
+        )
+        .unwrap();
+        Paths::under(&data, &data)
+    };
+    let options = Options {
+        paths: Some(paths),
+        ..Options::default()
+    };
+    let mut h = harness(options, vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    h.state_mut().run(CommandId::RunBuildTask);
+    h.state_mut().run(CommandId::RunTestTask);
+    let names = vec!["pack".to_owned(), "check".to_owned()];
+    assert_eq!(h.state().terminals(), (names.clone(), 1));
+    wait_for(&mut h, "Failed (code 4) after");
+    wait_for(&mut h, "Succeeded");
+    assert!(dir.join("packed.txt").is_file());
+    wait_for(&mut h, "packed.txt");
+    // The journal has the end of each, with its start.
+    let mut lines = String::new();
+    for file in std::fs::read_dir(data.join("journal")).unwrap() {
+        lines += &std::fs::read_to_string(file.unwrap().path()).unwrap();
+    }
+    assert_eq!(lines.matches(r#""kind":"task""#).count(), 2, "{lines}");
+    for end in [r#""how":"succeeded""#, r#""how":"failed","code":4"#] {
+        let line = lines.lines().find(|line| line.contains(end));
+        let line = line.unwrap_or_else(|| panic!("{end}: {lines}"));
+        let run = &line[line.find(r#""run":""#).unwrap()..][..39];
+        assert_eq!(lines.matches(run).count(), 2, "{lines}");
+    }
+    // Nothing hears the keys there any more: they are the window's again.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::E);
+    h.run_steps(3);
+    assert!(Tool::is_open(&h.state().understand.observatory));
+    Tool::close(&mut h.state_mut().understand.observatory);
+    h.run_steps(3);
+    // `Enter` opens a shell there; the command does not run again.
+    std::fs::remove_file(dir.join("packed.txt")).unwrap();
+    h.state_mut().run(CommandId::RunBuildTask);
+    wait_for(&mut h, "Succeeded in");
+    std::fs::remove_file(dir.join("packed.txt")).unwrap();
+    h.key_press(Key::Enter);
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("Succeeded").is_none());
+    assert_eq!(h.state().terminals(), (names, 0));
+    wait(&mut h, 300);
+    assert!(!dir.join("packed.txt").exists());
 }
 
 #[cfg(unix)]

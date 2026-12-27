@@ -571,33 +571,55 @@ impl Workbench {
 
     /// Whether files are still being read or written.
     pub fn is_busy(&self) -> bool {
-        self.files_busy()
-            || self.heard.is_busy()
-            || self.online.is_busy()
-            || self.git.state.is_busy()
-            || self.git.history.reading()
-            || self.git.change.reading()
-            || self.files.image.loading()
-            || self.everyday.hex.searching()
-            || self.project.search.is_busy()
-            || self.project.identity.is_busy()
-            || self.understand.timeline.loading()
-            || self.understand.agent_files.is_busy()
-            || self.understand.guardian.checking()
-            || self.understand.radar.scanning()
-            || self.understand.hotspots.reading()
-            || self.understand.health.is_busy()
-            || self.understand.project_graph.is_busy()
-            || self.security.secret_history.reading()
-            || self.security.threat_model.reading()
-            || self.language.lsp.renaming_file()
-            || !self.language.writings.is_empty()
-            || (self.app.palette.as_ref()).is_some_and(|p| p.scoring.is_some())
-            || !self.explorer.file_jobs.is_empty()
-            || self.project.workspaces.working()
-            || self.editing.md_links.following()
-            || self.app.extensions.compiling()
-            || self.agent_writes()
+        self.busy_with().next().is_some()
+    }
+
+    /// What is still being read or written, by name: a test that waits for
+    /// ever says for what.
+    pub fn busy_with(&self) -> impl Iterator<Item = &'static str> {
+        let parts = [
+            ("files", self.files_busy()),
+            ("what follows a change", self.heard.is_busy()),
+            ("online projects", self.online.is_busy()),
+            ("Git", self.git.state.is_busy()),
+            ("the history of Git", self.git.history.reading()),
+            ("a change of Git", self.git.change.reading()),
+            ("an image", self.files.image.loading()),
+            ("a search in bytes", self.everyday.hex.searching()),
+            ("a search in the project", self.project.search.is_busy()),
+            ("which project it is", self.project.identity.is_busy()),
+            ("the timeline", self.understand.timeline.loading()),
+            (
+                "the files of the agent",
+                self.understand.agent_files.is_busy(),
+            ),
+            ("the dependencies", self.understand.guardian.checking()),
+            ("Code Radar", self.understand.radar.scanning()),
+            ("Hotspots", self.understand.hotspots.reading()),
+            (
+                "the health of the project",
+                self.understand.health.is_busy(),
+            ),
+            ("Project Graph", self.understand.project_graph.is_busy()),
+            (
+                "the secrets of the history",
+                self.security.secret_history.reading(),
+            ),
+            ("the model of threats", self.security.threat_model.reading()),
+            ("a file renamed", self.language.lsp.renaming_file()),
+            ("what a server writes", !self.language.writings.is_empty()),
+            (
+                "the palette",
+                (self.app.palette.as_ref()).is_some_and(|p| p.scoring.is_some()),
+            ),
+            ("the explorer", !self.explorer.file_jobs.is_empty()),
+            ("the workspaces", self.project.workspaces.working()),
+            ("the links of Markdown", self.editing.md_links.following()),
+            ("the extensions", self.app.extensions.compiling()),
+            ("the agent", self.agent_writes()),
+        ];
+        let busy = parts.into_iter().filter(|(_, busy)| *busy);
+        busy.map(|(name, _)| name)
     }
 
     /// Files being read or written by the files thread.
@@ -2548,6 +2570,8 @@ impl Workbench {
         let focused = ctx.memory(|m| m.focused());
         let text_field_focused = focused.is_some() && focused != editor;
         let in_terminal = focused == Some(crate::terminal::focus_id());
+        // Nothing hears the keys any more in one that ended.
+        let ended = in_terminal && self.running.terminal.shows_the_end();
         let in_nvim = self.neovim_running() && focused == Some(crate::nvim_view::screen_id());
         let mac = ctx.os() == egui::os::OperatingSystem::Mac;
         let bindings = self.config.keymap.bindings().to_vec();
@@ -2563,7 +2587,11 @@ impl Workbench {
             }
             // In the terminal, the keys go to the shell, except those of
             // the window (and, on a Mac, every Command shortcut).
-            if in_terminal && !(mac && shortcut.modifiers.mac_cmd) && !window_command(command) {
+            if in_terminal
+                && !(mac && shortcut.modifiers.mac_cmd)
+                && !window_command(command)
+                && !(ended && !of_the_text(command))
+            {
                 continue;
             }
             // Neovim gets every key, as in Neovide, but these.
@@ -2757,6 +2785,15 @@ fn window_command(command: CommandId) -> bool {
             | CommandId::PreviousArea
             | CommandId::SaveAll
             | CommandId::Quit
+    )
+}
+
+/// Whether a command moves in the document in front, or changes its text.
+fn of_the_text(command: CommandId) -> bool {
+    use crate::domains::Domain;
+    matches!(
+        Domain::of(command),
+        Domain::Editing | Domain::Navigation | Domain::Language
     )
 }
 

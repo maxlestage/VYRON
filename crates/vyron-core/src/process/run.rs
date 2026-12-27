@@ -89,7 +89,13 @@ pub enum Ended {
 impl Ended {
     /// The only place a success comes from: the code 0.
     fn of(status: ExitStatus) -> Ended {
-        match status.code() {
+        Ended::with(status.code())
+    }
+
+    /// How a program that ended by itself with this code did, for a terminal,
+    /// which starts its own.
+    pub fn with(code: Option<i32>) -> Ended {
+        match code {
             Some(0) => Ended::Succeeded,
             code => Ended::Failed(code),
         }

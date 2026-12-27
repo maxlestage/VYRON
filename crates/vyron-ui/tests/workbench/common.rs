@@ -155,7 +155,8 @@ pub(crate) fn settle(h: &mut Harness<'static, Workbench>) {
         }
         assert!(
             start.elapsed() < std::time::Duration::from_secs(60),
-            "the window is still busy"
+            "the window is still busy with: {}",
+            h.state().busy_with().collect::<Vec<_>>().join(", ")
         );
         // Git runs in processes of its own: give it a moment.
         wait(h, 5);

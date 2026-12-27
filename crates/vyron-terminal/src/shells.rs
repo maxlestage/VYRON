@@ -24,6 +24,113 @@ pub fn program_name(program: &str) -> String {
     name.to_owned()
 }
 
+/// A shell started with one command, that ends with it: its code is that of the
+/// command.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Asked {
+    /// The program.
+    pub program: String,
+    /// Its arguments, the command in the last one.
+    pub args: Vec<String>,
+    /// Whether they are written as they are on the command line of Windows:
+    /// `cmd` has quotes of its own.
+    pub verbatim: bool,
+}
+
+/// How this shell, or the usual one, runs `command` and ends with it. None for
+/// one that cannot say how it ended, or whose arguments are not known to leave
+/// room for a command: it is then typed, and nobody knows its end.
+pub fn to_run(shell: Option<&Shell>, command: &str) -> Option<Asked> {
+    match shell {
+        Some(shell) => asked(&shell.program, &shell.args, command),
+        None if cfg!(windows) => asked("powershell", &[], command),
+        None => {
+            // A terminal of macOS opens a shell of a new session.
+            let login = cfg!(target_os = "macos").then(|| "-l".to_owned());
+            let args: Vec<String> = login.into_iter().collect();
+            asked(&std::env::var("SHELL").ok()?, &args, command)
+        }
+    }
+}
+
+/// What a shell of Unix does before the command: Ctrl+Z would leave the tab
+/// asleep, with no prompt to wake the program from; what the command left behind
+/// it ends with the shell.
+const BEFORE: &str = "stty susp '^-' 2>/dev/null\n\
+     trap 'kill -HUP $(jobs -p) 2>/dev/null' EXIT\n";
+
+fn asked(program: &str, args: &[String], command: &str) -> Option<Asked> {
+    let name = program_name(program).to_ascii_lowercase();
+    let known = |known: &[&str]| {
+        args.iter()
+            .all(|a| known.iter().any(|k| a.eq_ignore_ascii_case(k)))
+    };
+    let made = |mut args: Vec<String>, more: &[&str], script: String, verbatim| {
+        args.extend(more.iter().map(|a| (*a).to_owned()));
+        args.push(script);
+        Some(Asked {
+            program: program.to_owned(),
+            args,
+            verbatim,
+        })
+    };
+    // Two ends of line: the command may end with `\`, or a comment.
+    let mut kept = args.to_vec();
+    match name.as_str() {
+        "bash" | "zsh" | "fish" | "sh" | "dash" | "ksh" => {
+            // The `bash.exe` of Windows itself is WSL.
+            let place = program.to_ascii_lowercase();
+            let wsl = place.contains("system32") || place.contains("windowsapps");
+            if wsl || !known(&["-l", "--login", "-i", "--interactive"]) {
+                return None;
+            }
+            kept.retain(|a| !matches!(a.as_str(), "-i" | "--interactive"));
+        }
+        "powershell" | "pwsh" => {
+            if !known(&["-nologo", "-noprofile", "-login", "-l"]) {
+                return None;
+            }
+            // `$?` first: a cmdlet that fails sets no code.
+            let script = format!(
+                "{command}\n$vyron = $?; if ($vyron) {{ exit 0 }}; \
+                 if ($LASTEXITCODE) {{ exit $LASTEXITCODE }}; exit 1"
+            );
+            kept.retain(|a| !a.eq_ignore_ascii_case("-nologo"));
+            return made(kept, &["-NoLogo", "-Command"], script, false);
+        }
+        // It reads one line only.
+        "cmd" if args.is_empty() && !command.contains(['\n', '\r']) => {
+            return made(kept, &["/S", "/C"], format!("\"{command}\""), true);
+        }
+        _ => return None,
+    }
+    match name.as_str() {
+        "fish" => {
+            let script = format!(
+                "stty susp '^-' 2>/dev/null\n{command}\n\n\
+                 set -l vyron $status\nwait\nexit $vyron"
+            );
+            made(kept, &["-i", "-c"], script, false)
+        }
+        // `-i` gives the aliases and what the person's shell starts with; `sh`
+        // would go back to a prompt after Ctrl+C. An interactive bash says that
+        // it leaves; zsh refuses to with something behind it, and does not hear
+        // Ctrl+C while it waits.
+        "bash" | "zsh" => {
+            let (mine, leave) = match name.as_str() {
+                "bash" => ("", " 2>/dev/null"),
+                _ => ("setopt no_check_jobs\ntrap 'exit 130' INT\n", ""),
+            };
+            let script = format!("{BEFORE}{mine}{command}\n\n_vyron=$?\nwait\nexit $_vyron{leave}");
+            made(kept, &["-i", "-c"], script, false)
+        }
+        _ => {
+            let script = format!("{BEFORE}{command}\n\n_vyron=$?\nwait\nexit $_vyron");
+            made(kept, &["-c"], script, false)
+        }
+    }
+}
+
 /// Finds a program in the folders of the `PATH`.
 fn in_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
@@ -117,6 +224,57 @@ mod tests {
         assert_eq!(program_name("/usr/bin/zsh"), "zsh");
         assert_eq!(program_name(r"C:\Windows\System32\cmd.exe"), "cmd");
         assert_eq!(program_name("fish"), "fish");
+    }
+
+    /// A shell of this program, with these arguments.
+    fn with(program: &str, args: &[&str]) -> Shell {
+        Shell {
+            name: String::new(),
+            program: program.to_owned(),
+            args: args.iter().map(|a| (*a).to_owned()).collect(),
+        }
+    }
+
+    #[test]
+    fn a_shell_whose_arguments_leave_no_room_for_a_command_is_not_given_one() {
+        for (program, args) in [
+            ("/usr/bin/nu", &[][..]),
+            ("/bin/tcsh", &[]),
+            (r"C:\Windows\System32\wsl.exe", &[]),
+            (r"C:\Windows\System32\bash.exe", &[]),
+            ("/bin/bash", &["-c", "tmux"]),
+            ("/bin/zsh", &["-f", "-o", "vi"]),
+            ("powershell.exe", &["-NoExit"]),
+            ("cmd.exe", &["/K", "vcvars64.bat"]),
+        ] {
+            assert_eq!(
+                to_run(Some(&with(program, args)), "true"),
+                None,
+                "{program}"
+            );
+        }
+        assert_eq!(to_run(Some(&with("cmd.exe", &[])), "a\nb"), None);
+    }
+
+    #[test]
+    fn a_shell_keeps_its_arguments_and_receives_the_command_last() {
+        let given = |program: &str, args: &[&str]| {
+            let asked = to_run(Some(&with(program, args)), "make all").expect(program);
+            assert_eq!(asked.program, program);
+            assert!(asked.args.last().is_some_and(|a| a.contains("make all")));
+            let before = asked.args.len() - 1;
+            (asked.args[..before].join(" "), asked.verbatim)
+        };
+        assert_eq!(given("/bin/bash", &[]), ("-i -c".into(), false));
+        let git = r"C:\Program Files\Git\bin\bash.exe";
+        let args = ["--login", "-i"];
+        assert_eq!(given(git, &args), ("--login -i -c".into(), false));
+        assert_eq!(given("/bin/zsh", &["-l"]), ("-l -i -c".into(), false));
+        assert_eq!(given("/bin/sh", &["-i"]), ("-c".into(), false));
+        let shell = given("pwsh.exe", &["-NoLogo"]);
+        assert_eq!(shell, ("-NoLogo -Command".into(), false));
+        let cmd = r"C:\Windows\System32\cmd.exe";
+        assert_eq!(given(cmd, &[]), ("/S /C".into(), true));
     }
 
     #[test]

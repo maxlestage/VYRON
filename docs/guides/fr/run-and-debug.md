@@ -13,6 +13,7 @@ Un programme qui veut écrire dans votre presse-papiers demande d'abord.
 VYRON trouve ce que le projet sait faire : `Cargo.toml`, les scripts de `package.json`, un `Makefile`, un `justfile`, `go.mod`, un projet Python (`pyproject.toml`, `requirements.txt`, `manage.py`…), `rythme.toml`, une application Facile (`app.ry`), et en dernier les scripts Shell à la racine et dans `scripts` dont la première ligne dit ce qui les lance (`#!/bin/sh`).
 
 - `Ctrl+Maj+B` compile ; *Lancer les tests* lance les tests ; *Lancer une tâche…* liste tout ; *Relancer la dernière tâche* relance la dernière.
+- L'onglet d'une tâche dit comment elle a fini : *Réussi*, *Échec* ou *Arrêté*, avec sa durée. `Entrée` y ouvre un shell ; *Work Journal* le garde aussi. Avec Nushell, WSL ou un autre shell que bash, zsh, fish, sh, ksh, PowerShell et cmd, VYRON ne sait pas le dire et n'affiche rien.
 - Vos propres tâches vont dans `.vyron/tasks.toml` :
 
 ```toml

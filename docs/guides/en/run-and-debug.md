@@ -13,6 +13,7 @@ A program that wants to write to your clipboard asks first.
 VYRON finds what the project knows how to do: `Cargo.toml`, the scripts of `package.json`, a `Makefile`, a `justfile`, `go.mod`, a Python project (`pyproject.toml`, `requirements.txt`, `manage.py`…), `rythme.toml`, a Facile application (`app.ry`), and last the shell scripts at the root and in `scripts` whose first line says what runs them (`#!/bin/sh`).
 
 - `Ctrl+Shift+B` builds; *Run Test Task* runs the tests; *Run Task…* lists everything; *Rerun Last Task* runs the last one again.
+- The tab of a task says how it ended: *Succeeded*, *Failed* or *Stopped*, with how long it ran. `Enter` opens a shell there; *Work Journal* keeps it too. With Nushell, WSL or a shell other than bash, zsh, fish, sh, ksh, PowerShell and cmd, VYRON cannot tell and shows nothing.
 - Your own tasks go in `.vyron/tasks.toml`:
 
 ```toml

@@ -14,6 +14,7 @@ pub mod shells;
 use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 pub use alacritty_terminal as engine;
@@ -124,6 +125,9 @@ pub struct Start {
     pub directory: Option<PathBuf>,
     /// The program and its arguments; the user's shell when empty.
     pub shell: Option<(String, Vec<String>)>,
+    /// Whether the arguments are written as they are on the command line of
+    /// Windows, see [`shells::Asked`].
+    pub verbatim: bool,
     /// Lines kept above the screen.
     pub history: usize,
 }
@@ -246,6 +250,11 @@ pub struct Session {
     events: Receiver<Event>,
     size: Size,
     exited: Option<Option<i32>>,
+    /// The person sent Ctrl+C.
+    interrupted: AtomicBool,
+    /// Whether the thread that listens to the shell still runs.
+    listens: Box<dyn Fn() -> bool + Send + Sync>,
+    lost: bool,
     directory: Option<PathBuf>,
     /// The side of the programs, see [`open`].
     _held: Held,
@@ -272,7 +281,7 @@ impl Session {
             drain_on_exit: true,
             env,
             #[cfg(windows)]
-            escape_args: true,
+            escape_args: !start.verbatim,
         };
         let (pty, held) = open(&options, size)?;
         let (events_tx, events) = channel();
@@ -307,13 +316,16 @@ impl Session {
         };
         let event_loop = EventLoop::new(term.clone(), loop_listener, pty, true, false)?;
         let sender = event_loop.channel();
-        event_loop.spawn();
+        let thread = event_loop.spawn();
         Ok(Session {
             term,
             sender,
             events,
             size,
             exited: None,
+            interrupted: AtomicBool::new(false),
+            listens: Box::new(move || !thread.is_finished()),
+            lost: false,
             directory: start.directory.clone(),
             _held: held,
         })
@@ -339,10 +351,24 @@ impl Session {
         self.exited
     }
 
+    /// Whether Ctrl+C was sent to it: it did not end by itself.
+    pub fn interrupted(&self) -> bool {
+        self.interrupted.load(Ordering::Relaxed)
+    }
+
+    /// Whether it is over without its end having been seen.
+    pub fn lost(&self) -> bool {
+        self.lost
+    }
+
     /// Sends bytes to the shell, as if typed.
     pub fn write(&self, bytes: impl Into<Cow<'static, [u8]>>) {
         if self.exited.is_none() {
-            let _ = self.sender.send(Msg::Input(bytes.into()));
+            let bytes = bytes.into();
+            if *bytes == [3] {
+                self.interrupted.store(true, Ordering::Relaxed);
+            }
+            let _ = self.sender.send(Msg::Input(bytes));
         }
     }
 
@@ -424,6 +450,8 @@ impl Session {
     /// ask which colors are used.
     pub fn update(&mut self, colors: &Colors) -> Vec<Notice> {
         let mut notices = Vec::new();
+        // Asked before the last events are read: one may be its end.
+        let gone = !(self.listens)();
         while let Ok(event) = self.events.try_recv() {
             match event {
                 Event::PtyWrite(text) => self.write(text.into_bytes()),
@@ -445,19 +473,26 @@ impl Session {
                         notices.push(Notice::Exited(code));
                     }
                 }
-                Event::Exit => {
-                    if self.exited.is_none() {
-                        self.exited = Some(None);
-                        notices.push(Notice::Exited(None));
-                    }
-                }
+                Event::Exit => self.loses(&mut notices),
                 Event::ClipboardLoad(..)
                 | Event::Wakeup
                 | Event::MouseCursorDirty
                 | Event::CursorBlinkingChange => {}
             }
         }
+        if gone {
+            self.loses(&mut notices);
+        }
         notices
+    }
+
+    /// It is over: without a word about its end when none came before.
+    fn loses(&mut self, notices: &mut Vec<Notice>) {
+        if self.exited.is_none() {
+            self.exited = Some(None);
+            self.lost = true;
+            notices.push(Notice::Exited(None));
+        }
     }
 
     /// The text of a line of the screen (0 is the top of what is shown).
@@ -555,6 +590,7 @@ mod tests {
             directory: None,
             shell: Some(("/bin/sh".into(), vec!["-c".into(), script])),
             history: 100,
+            ..Start::default()
         };
         let size = Size {
             columns: 20,
@@ -600,7 +636,144 @@ mod tests {
             directory: None,
             shell: Some((program.into(), args)),
             history: 100,
+            ..Start::default()
         }
+    }
+
+    /// Runs `command` in this shell as a task is, types `keys` once it says
+    /// `ready`, and gives how it ended, what it showed and how long it took.
+    fn asked(
+        shell: &shells::Shell,
+        command: &str,
+        keys: Option<(&str, &'static [u8])>,
+    ) -> Option<(Session, String)> {
+        let asked = shells::to_run(Some(shell), command)?;
+        let start = Start {
+            directory: Some(std::env::temp_dir()),
+            shell: Some((asked.program, asked.args)),
+            verbatim: asked.verbatim,
+            history: 100,
+        };
+        let size = Size {
+            columns: 60,
+            lines: 10,
+            cell_width: 8,
+            cell_height: 16,
+        };
+        let mut session = Session::start(&start, size, || {}).unwrap();
+        let mut keys = keys;
+        let from = std::time::Instant::now();
+        while session.exited().is_none() {
+            session.update(&colors());
+            let text = session.all_text();
+            if let Some((_, typed)) = keys.take_if(|(ready, _)| text.contains(*ready)) {
+                session.write(typed);
+            }
+            let late = from.elapsed() > std::time::Duration::from_secs(40);
+            assert!(!late, "{} on {command}: {text}", shell.name);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let text = session.all_text();
+        Some((session, text))
+    }
+
+    /// The shells of this computer that can say how a command ended.
+    fn telling() -> Vec<shells::Shell> {
+        let (tell, not): (Vec<_>, Vec<_>) = shells::installed()
+            .into_iter()
+            .partition(|s| shells::to_run(Some(s), "true").is_some());
+        let names = |all: &[shells::Shell]| {
+            let names: Vec<_> = all.iter().map(|s| s.name.clone()).collect();
+            names.join(", ")
+        };
+        eprintln!("tried: {}; cannot say: {}", names(&tell), names(&not));
+        assert!(!tell.is_empty());
+        tell
+    }
+
+    #[test]
+    fn a_shell_ends_with_its_command_and_gives_its_code() {
+        std::thread::scope(|all| {
+            for shell in telling() {
+                all.spawn(move || {
+                    let name = shell.name.clone();
+                    let code = |command: &str| {
+                        let (session, text) = asked(&shell, command, None).unwrap();
+                        assert!(!session.lost() && !session.interrupted());
+                        (session.exited().flatten(), text)
+                    };
+                    let (ok, text) = code("echo hel\"lo\"");
+                    assert_eq!(ok, Some(0), "{name}: {text}");
+                    assert!(text.contains("hello") || cfg!(windows), "{name}: {text}");
+                    assert_eq!(code("exit 4").0, Some(4), "{name}");
+                    // A program that fails, not the shell itself.
+                    let program = match (cfg!(windows), name.as_str()) {
+                        (true, "Git Bash") => "cmd //c exit 3",
+                        (true, _) => "cmd /c exit 3",
+                        _ => "sh -c 'exit 3'",
+                    };
+                    assert_eq!(code(program).0, Some(3), "{name}");
+                    let (missing, text) = code("vyron-no-such-program");
+                    assert_ne!(missing, Some(0), "{name}: {text}");
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn ctrl_c_stops_the_command_and_the_shell_with_it() {
+        std::thread::scope(|all| {
+            for shell in telling() {
+                all.spawn(move || {
+                    let wait = match (cfg!(windows), shell.name.as_str()) {
+                        (true, "Git Bash") => "echo go; sleep 100",
+                        (true, "Command Prompt") => "echo go& ping -n 100 127.0.0.1",
+                        (true, _) => "echo go; ping -n 100 127.0.0.1",
+                        _ => "echo go; sleep 100",
+                    };
+                    let (session, text) = asked(&shell, wait, Some(("go", b"\x03"))).unwrap();
+                    assert!(session.interrupted(), "{}: {text}", shell.name);
+                });
+            }
+        });
+    }
+
+    /// Ctrl+Z would leave the tab asleep for ever; what a command leaves behind
+    /// it is waited for, and ends with its shell.
+    #[cfg(unix)]
+    #[test]
+    fn what_a_command_leaves_behind_it_ends_with_its_shell() {
+        std::thread::scope(|all| {
+            for (i, shell) in telling().into_iter().enumerate() {
+                all.spawn(move || {
+                    let name = shell.name.clone();
+                    let typed = Some(("go", &b"\x1a"[..]));
+                    let (session, text) = asked(&shell, "echo go; sleep 1", typed).unwrap();
+                    let code = session.exited().flatten();
+                    assert_eq!(code, Some(0), "{name}: {text}");
+                    // A number of its own, to be found again.
+                    let long = format!("sleep {}.{i}", 1_000 + std::process::id());
+                    let command = format!("{long} & echo go");
+                    let typed = Some(("go", &b"\x03"[..]));
+                    let (session, text) = asked(&shell, &command, typed).unwrap();
+                    assert_ne!(session.exited().flatten(), Some(0), "{name}: {text}");
+                    let from = std::time::Instant::now();
+                    let runs = || {
+                        let list = std::process::Command::new("ps")
+                            .args(["-A", "-o", "args"])
+                            .output();
+                        let list = list.expect("the list of what runs").stdout;
+                        let list = String::from_utf8_lossy(&list).into_owned();
+                        list.lines().any(|line| line.trim() == long)
+                    };
+                    while runs() {
+                        let late = from.elapsed() > std::time::Duration::from_secs(5);
+                        assert!(!late, "{name} left it behind");
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                });
+            }
+        });
     }
 
     /// Reads what the shell prints until it ends.

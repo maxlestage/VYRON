@@ -3,7 +3,7 @@
 
 use crate::workbench::Workbench;
 use std::path::Path;
-use vyron_understand::journal::{Event, Journal, Kind};
+use vyron_understand::journal::{End, Event, Journal, Kind};
 
 impl Workbench {
     /// The journal, when VYRON keeps files.
@@ -35,6 +35,37 @@ impl Workbench {
         };
         let event = Event::now(kind, &project, &file, text);
         if let Err(e) = journal.append(&event) {
+            tracing::warn!("could not write the journal: {e}");
+        }
+    }
+
+    /// A task starts, in the project open. `run` tells it from its other
+    /// runs, when its end will be known.
+    pub(crate) fn journal_task(&mut self, title: &str, run: Option<String>) {
+        let project = self.open_root().unwrap_or_default();
+        self.journal_append(Event {
+            run: run.unwrap_or_default(),
+            ..Event::now(Kind::Task, &project.to_string_lossy(), "", title)
+        });
+    }
+
+    /// A task of `project`, which may not be the one open any more, ended.
+    pub(crate) fn journal_ended(&mut self, project: &Path, title: &str, run: String, end: End) {
+        self.journal_append(Event {
+            run,
+            end: Some(end),
+            ..Event::now(Kind::Ended, &project.to_string_lossy(), "", title)
+        });
+    }
+
+    /// Nothing is written while the journal is paused.
+    fn journal_append(&mut self, event: Event) {
+        if self.state.journal_paused {
+            return;
+        }
+        if let Some(journal) = self.journal()
+            && let Err(e) = journal.append(&event)
+        {
             tracing::warn!("could not write the journal: {e}");
         }
     }

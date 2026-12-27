@@ -17,6 +17,9 @@
 //!
 //! `kept/4/` has the first versions of a file that say who wrote them: `1/`
 //! has only those the person saved.
+//!
+//! `kept/5/` has a task of the journal with its end, which `1/` says nothing
+//! of.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,7 +40,7 @@ use vyron_settings::{
     Settings, State,
 };
 use vyron_understand::health_days::{self, Days};
-use vyron_understand::journal::{self, Event, Journal};
+use vyron_understand::journal::{self, End, Event, How, Journal};
 use vyron_understand::last_check::LastCheck;
 use vyron_understand::memory::{self, Entry, Memory, Pin};
 use vyron_understand::test_radar::{History, Outcome, Run, TestResult, fnv};
@@ -74,6 +77,11 @@ fn kept_last(name: &str) -> PathBuf {
 /// Those of the fourth folder.
 fn kept_who(name: &str) -> PathBuf {
     kept("../4").join(name)
+}
+
+/// Those of the fifth folder.
+fn kept_ends(name: &str) -> PathBuf {
+    kept("../5").join(name)
 }
 
 fn temp(name: &str) -> PathBuf {
@@ -288,6 +296,8 @@ fn events() -> Vec<Event> {
         project: SHOP.into(),
         file: file.into(),
         text: text.into(),
+        run: String::new(),
+        end: None,
     };
     vec![
         event(0, journal::Kind::Edit, "src/café.rs", ""),
@@ -874,6 +884,9 @@ fn every_example_is_there() {
             "history/1766500000001.tool.txt",
         ]
     );
+    let mut names = Vec::new();
+    walk(&kept_ends(""), "", &mut names);
+    assert_eq!(names, ["journal/2026-12.jsonl"]);
 }
 
 /// A file that went through a tool of Windows, or a synchronised folder: the
@@ -969,6 +982,52 @@ fn the_journal() {
     let dir = temp("journal");
     put("journal/2026-12.jsonl", &dir.join("2026-12.jsonl"));
     assert_eq!(Journal::new(&dir).read(AT - 60, AT + 600), events());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The tasks run by a VYRON that writes how they ended.
+fn tasks_ended() -> Vec<Event> {
+    let line = |after, kind, run: &str, end| Event {
+        at: AT + after,
+        run: run.into(),
+        end,
+        ..Event::now(kind, SHOP, "", "cargo test")
+    };
+    let failed = End {
+        how: How::Failed,
+        code: Some(101),
+        took: 2400,
+    };
+    let (one, two) = (
+        "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+        "f0e1d2c3b4a5968778695a4b3c2d1e0f",
+    );
+    vec![
+        line(0, journal::Kind::Task, one, None),
+        line(2, journal::Kind::Ended, one, Some(failed)),
+        line(60, journal::Kind::Task, two, None),
+    ]
+}
+
+/// Wrote `kept/5/`. Never run it again either.
+#[test]
+#[ignore = "the examples are written once"]
+fn write_the_journal_with_its_ends() {
+    let journal = Journal::new(kept_ends("journal"));
+    tasks_ended()
+        .iter()
+        .for_each(|e| journal.append(e).unwrap());
+}
+
+#[test]
+fn the_journal_with_its_ends() {
+    let dir = temp("journal-ends");
+    put_from(
+        &kept_ends("journal/2026-12.jsonl"),
+        &dir.join("2026-12.jsonl"),
+    );
+    let read = Journal::new(&dir).read(AT - 60, AT + 600);
+    assert_eq!(read, tasks_ended());
     let _ = std::fs::remove_dir_all(dir);
 }
 

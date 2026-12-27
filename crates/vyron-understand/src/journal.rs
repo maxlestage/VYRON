@@ -21,8 +21,34 @@ pub enum Kind {
     Save,
     /// A task was run.
     Task,
+    /// A task ended: an older VYRON skips that line.
+    Ended,
     /// A note was written.
     Note,
+}
+
+/// How a task ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum How {
+    /// It did what was asked.
+    Succeeded,
+    /// Its command says it failed.
+    Failed,
+    /// The person stopped it.
+    Stopped,
+}
+
+/// The end of a task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct End {
+    /// How.
+    pub how: How,
+    /// The code of a command that failed, when it gave one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<i32>,
+    /// How long it ran, in milliseconds.
+    pub took: u64,
 }
 
 /// One line of the journal.
@@ -41,6 +67,13 @@ pub struct Event {
     /// The task run or the note.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub text: String,
+    /// Which run of the task it is, when its end will be known: the line of
+    /// its end says the same.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub run: String,
+    /// How the task ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end: Option<End>,
 }
 
 impl Event {
@@ -52,6 +85,8 @@ impl Event {
             project: project.to_owned(),
             file: file.to_owned(),
             text: text.to_owned(),
+            run: String::new(),
+            end: None,
         }
     }
 }
@@ -169,6 +204,28 @@ pub struct FileTime {
     pub saves: usize,
 }
 
+/// A task run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ran {
+    /// When: seconds since 1970.
+    pub at: i64,
+    /// Which.
+    pub task: String,
+    /// How it ended.
+    pub end: Known,
+}
+
+/// What is known of the end of a task.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Known {
+    /// Nothing: its shell could not tell, or an older VYRON wrote the line.
+    Untold,
+    /// No line says it: it runs still, or was cut with VYRON or its tab.
+    NoEnd,
+    /// How it ended.
+    End(End),
+}
+
 /// What a day held.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Day {
@@ -184,8 +241,8 @@ pub struct Day {
     pub projects: Vec<(String, usize)>,
     /// The saves.
     pub saves: usize,
-    /// The tasks run: when, and which.
-    pub tasks: Vec<(i64, String)>,
+    /// The tasks run.
+    pub tasks: Vec<Ran>,
     /// The notes: when, and what.
     pub notes: Vec<(i64, String)>,
     /// The commits, the oldest first.
@@ -217,11 +274,17 @@ impl Day {
             && self.commits.is_empty()
     }
 
+    /// The ends of a task that day, in their order.
+    pub fn ends_of(&self, task: &str) -> Vec<&Known> {
+        let runs = self.tasks.iter().filter(|r| r.task == task);
+        runs.map(|r| &r.end).collect()
+    }
+
     /// The tasks, each with how many times it was run, the most first.
     pub fn task_counts(&self) -> Vec<(String, usize)> {
         let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-        for (_, t) in &self.tasks {
-            *counts.entry(t.as_str()).or_default() += 1;
+        for ran in &self.tasks {
+            *counts.entry(ran.task.as_str()).or_default() += 1;
         }
         let mut out: Vec<(String, usize)> =
             counts.into_iter().map(|(t, n)| (t.to_owned(), n)).collect();
@@ -239,7 +302,13 @@ pub fn days(events: &[Event], commits: &[Commit], tz: &TimeZone) -> BTreeMap<Dat
     }
     let mut out: BTreeMap<Date, Day> = BTreeMap::new();
     let mut building: HashMap<Date, Building> = HashMap::new();
-    for e in events {
+    // A task may end on another day than its own: it is told with its start.
+    let ends: HashMap<&str, &End> = events
+        .iter()
+        .filter(|e| e.kind == Kind::Ended && !e.run.is_empty())
+        .filter_map(|e| Some((e.run.as_str(), e.end.as_ref()?)))
+        .collect();
+    for e in events.iter().filter(|e| e.kind != Kind::Ended) {
         let date = date_of(e.at, tz);
         let day = out.entry(date).or_insert_with(|| Day::empty(date));
         day.span = Some(match day.span {
@@ -269,8 +338,17 @@ pub fn days(events: &[Event], commits: &[Commit], tz: &TimeZone) -> BTreeMap<Dat
                     day.saves += 1;
                 }
             }
-            Kind::Task => day.tasks.push((e.at, e.text.clone())),
+            Kind::Task => day.tasks.push(Ran {
+                at: e.at,
+                task: e.text.clone(),
+                end: match ends.get(e.run.as_str()) {
+                    Some(end) => Known::End((*end).clone()),
+                    None if e.run.is_empty() => Known::Untold,
+                    None => Known::NoEnd,
+                },
+            }),
             Kind::Note => day.notes.push((e.at, e.text.clone())),
+            Kind::Ended => {}
         }
     }
     for (date, b) in building {
@@ -384,7 +462,56 @@ mod tests {
             project: "/work/shop".into(),
             file: file.into(),
             text: text.into(),
+            run: String::new(),
+            end: None,
         }
+    }
+
+    #[test]
+    fn a_task_is_told_with_its_end_whatever_the_day() {
+        let run = |at, run: &str| Event {
+            run: run.into(),
+            ..event(at, Kind::Task, "", "serve")
+        };
+        let ended = |at, run: &str, how, code| Event {
+            run: run.into(),
+            end: Some(End {
+                how,
+                code,
+                took: 1500,
+            }),
+            ..event(at, Kind::Ended, "", "serve")
+        };
+        let events = [
+            event(utc(2026, 12, 3, 8, 0), Kind::Task, "", "serve"),
+            run(utc(2026, 12, 3, 9, 0), "a"),
+            ended(utc(2026, 12, 3, 9, 1), "a", How::Failed, Some(4)),
+            run(utc(2026, 12, 3, 10, 0), "b"),
+            run(utc(2026, 12, 3, 23, 50), "c"),
+            ended(utc(2026, 12, 4, 0, 10), "c", How::Stopped, None),
+        ];
+        let days = days(&events, &[], &TimeZone::UTC);
+        // The end alone makes no day of work.
+        assert_eq!(days.len(), 1);
+        let day = &days[&date(2026, 12, 3)];
+        assert_eq!(day.span, Some((events[0].at, events[4].at)));
+        let end = |how, code| {
+            let took = 1500;
+            Known::End(End { how, code, took })
+        };
+        assert_eq!(
+            day.ends_of("serve"),
+            [
+                &Known::Untold,
+                &end(How::Failed, Some(4)),
+                &Known::NoEnd,
+                &end(How::Stopped, None)
+            ]
+        );
+        // The line, and what an older VYRON finds in it: a kind it skips.
+        let line = serde_json::to_string(&events[2]).unwrap();
+        assert!(line.contains(r#""kind":"ended""#) && line.contains(r#""code":4"#));
+        assert_eq!(serde_json::from_str::<Event>(&line).unwrap(), events[2]);
     }
 
     #[test]

@@ -28,6 +28,7 @@ const STARTS: &[&str] = &[
     // the lines for itself, there is no other way in.
     ".run_when_ready(",
     ".run_line(",
+    "tab.run_task(",
     // A line typed in it by hand: `.write(b"…\r")`.
     ".write(b",
     // What the window starts at a later image, from a field it fills.
@@ -166,9 +167,9 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-panels/src/terminal.rs",
-        functions: &["send_waiting"],
+        functions: &["send_waiting", "run_task"],
         settled: true,
-        why: "the lines a shell waited for: `run_when_ready` is in STARTS",
+        why: "the lines a shell waited for, or that it starts with: both are in STARTS",
     },
     Known {
         file: "vyron-tools/src/playground.rs",
@@ -332,9 +333,9 @@ const KNOWN: &[Known] = &[
     // The window, after the question or without need of it.
     Known {
         file: "vyron-ui/src/terminal.rs",
-        functions: &["show", "other_side"],
+        functions: &["start_tab"],
         settled: true,
-        why: "the shell of the person; the lines it waits to run asked before",
+        why: "the shell of the person; the lines it waits to run, and the command of a task it starts with, asked before",
     },
     Known {
         file: "vyron-ui/src/debug.rs",
