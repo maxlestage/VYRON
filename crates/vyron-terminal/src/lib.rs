@@ -720,8 +720,42 @@ mod tests {
         });
     }
 
+    /// Windows lets a program start others that hear no Ctrl+C, nor what
+    /// they start: the machines of the CI do. The test is run again from a
+    /// program that hears it, as a window opened by the person does. Says
+    /// whether this is that second run.
+    #[cfg(windows)]
+    fn hears_ctrl_c(test: &str) -> bool {
+        const AGAIN: &str = "VYRON_TEST_HEARS_CTRL_C";
+        if std::env::var_os(AGAIN).is_some() {
+            return true;
+        }
+        let script = "Add-Type -Namespace Vyron -Name Keys -MemberDefinition \
+             '[DllImport(\"kernel32.dll\")] public static extern bool \
+             SetConsoleCtrlHandler(IntPtr handler, bool add);'; \
+             $null = [Vyron.Keys]::SetConsoleCtrlHandler([IntPtr]::Zero, $false); \
+             & $env:VYRON_TEST_SELF --exact $env:VYRON_TEST_NAME --nocapture; \
+             exit $LASTEXITCODE";
+        let out = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .env("VYRON_TEST_SELF", std::env::current_exe().unwrap())
+            .env("VYRON_TEST_NAME", test)
+            .env(AGAIN, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        let wrong = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{said}\n{wrong}");
+        assert!(said.contains("1 passed"), "{said}\n{wrong}");
+        false
+    }
+
     #[test]
     fn ctrl_c_stops_the_command_and_the_shell_with_it() {
+        #[cfg(windows)]
+        if !hears_ctrl_c("tests::ctrl_c_stops_the_command_and_the_shell_with_it") {
+            return;
+        }
         std::thread::scope(|all| {
             for shell in telling() {
                 all.spawn(move || {

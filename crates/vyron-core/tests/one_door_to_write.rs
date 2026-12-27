@@ -308,9 +308,15 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-ssh/src/mirror.rs",
-        functions: &["open", "private_folder", "list", "write"],
+        functions: &["open", "private_folder", "keep_list", "write"],
         settled: true,
         why: "the folder of a copy of another computer, and what is known of it",
+    },
+    Known {
+        file: "vyron-ssh/src/mirror/forget.rs",
+        functions: &["lock_of", "forget", "forget_old"],
+        settled: true,
+        why: "a copy that goes away, and its lock; nothing of the project there",
     },
     Known {
         file: "vyron-understand/src/journal.rs",
@@ -621,6 +627,78 @@ const WAYS: &[Way] = &[
         test: (
             "vyron-ui/tests/fake_external_agent.rs",
             "from_the_request_to_the_changes_accepted",
+        ),
+    },
+    Way {
+        file: "vyron-ssh/src/mirror/news.rs",
+        function: "follow_gone",
+        test: (
+            "vyron-ssh/tests/server.rs",
+            "what_changes_there_is_seen_here",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/domains/ssh.rs",
+        function: "ssh_enter",
+        test: (
+            "vyron-ui/tests/other_computer.rs",
+            "what_went_there_meanwhile_goes_from_here",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/domains/ssh.rs",
+        function: "ssh_connecting_poll",
+        test: (
+            "vyron-ui/tests/other_computer.rs",
+            "what_went_there_meanwhile_goes_from_here",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/domains/ssh/daily.rs",
+        function: "ssh_deleted",
+        test: (
+            "vyron-ui/tests/other_computer.rs",
+            "what_is_deleted_there_is_asked_and_goes_from_here",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/domains/ssh/daily.rs",
+        function: "ssh_looked",
+        test: (
+            "vyron-ui/tests/other_computer.rs",
+            "what_changes_there_is_seen_here",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/domains/ssh/daily.rs",
+        function: "ssh_renewed",
+        test: (
+            "vyron-ui/tests/other_computer.rs",
+            "what_changes_there_is_seen_here",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/domains/ssh/line.rs",
+        function: "begin",
+        test: (
+            "vyron-ui/tests/other_computer.rs",
+            "a_name_changes_there_and_the_tabs_follow",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/domains/ssh/line.rs",
+        function: "goes_here",
+        test: (
+            "vyron-ui/tests/other_computer.rs",
+            "what_is_deleted_there_is_asked_and_goes_from_here",
+        ),
+    },
+    Way {
+        file: "vyron-ui/src/files.rs",
+        function: "renamed",
+        test: (
+            "vyron-ui/tests/other_computer.rs",
+            "a_name_changes_there_and_the_tabs_follow",
         ),
     },
     Way {

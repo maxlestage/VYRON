@@ -1,6 +1,6 @@
 # Un projet sur une autre machine
 
-*Étude et choix de P1-11 de la [feuille de route 4.0](../feuille-de-route-4.0.md), commencés le 27/12/2026. Ce qui est écrit : la connexion, l'échange des fichiers, la copie d'ici, l'enregistrement et la fenêtre. Ce qui vient : l'usage de tous les jours.*
+*Étude et choix de P1-11 de la [feuille de route 4.0](../feuille-de-route-4.0.md), commencés le 27/12/2026. Les cinq séances sont écrites. Pour s'en servir : [le guide](../guides/fr/another-computer.md). Ce qui vient avec P1-12 : les commandes, la recherche, le terminal et Git de là-bas.*
 
 Vous ouvrez un dossier d'un serveur ; l'interface, elle, reste sur votre ordinateur. Rien n'est installé là-bas.
 
@@ -105,8 +105,29 @@ Si la connexion tombe à l'une de ces étapes, il y a là-bas l'ancien texte ou 
 
 **Rien ne se lance ici dans cette copie**, même si vous faites confiance au dossier : ni Git, ni tâche, ni terminal, ni serveur de langage. Ce qui s'y lancerait tournerait sur votre ordinateur avec les fichiers d'un autre. L'explorateur le dit, et les commandes et Git de là-bas viennent avec P1-12.
 
-**Pas encore possible** : créer, renommer ou supprimer là-bas ; voir seul ce qui y change ; oublier une copie. C'est la cinquième séance. Et `ssh` sous Windows et macOS reste à essayer avec de vraies machines.
+## Tous les jours
+
+| Ce que vous faites | Ce qui se passe |
+|---|---|
+| Créer un fichier | Il est écrit ici, puis envoyé. S'il y en a déjà un de ce nom là-bas, il ne le remplace pas |
+| Renommer ou déplacer | C'est fait là-bas, puis ici, d'un seul mouvement ; les onglets suivent. Sans connexion, rien ne bouge et VYRON le dit |
+| Supprimer | VYRON demande, avec le nombre de fichiers : il n'y a pas de corbeille là-bas. Ce qui en était venu ici va dans la corbeille de cet ordinateur |
+| Rien | Toutes les 5 secondes, 30 si la fenêtre est derrière, les dossiers visibles et les fichiers ouverts sont regardés. Un texte que vous n'avez pas enregistré n'est jamais remplacé |
+| Oublier une copie | Ses fichiers s'effacent d'ici, ses onglets se ferment. Refusé tant qu'une fenêtre l'a ouverte ; demandé une seconde fois si quelque chose n'est pas parti |
+
+Un fichier changé là-bas depuis qu'il est ici n'est ni renommé ni supprimé : vous n'avez pas vu ce qu'il contient. Tant que la question est affichée, aucune nouvelle version n'arrive ; si l'une arrivait quand même, la suppression serait annulée. Un dossier n'est supprimé que de ce que VYRON y montre ; s'il cache autre chose, `.git` par exemple, il reste, et la fenêtre le dit.
+
+Une copie qui n'est pas ouverte pendant 30 jours s'efface d'elle-même, sauf si quelque chose y attend d'être envoyé ou si un texte non enregistré en dépend.
+
+**L'agent de VYRON n'y supprime rien** : ce qu'il efface ailleurs peut être repris, pas ici.
+
+**Les limites.**
+
+- Un changement qui garde la même taille, dans la même seconde, ne se voit pas : SFTP ne donne pas mieux.
+- Un dossier vide de là-bas n'est pas montré ; un dossier vide créé ici y apparaît avec son premier fichier.
+- Ne changer que les majuscules d'un nom, sur une machine qui les confond, est refusé comme un nom déjà pris.
+- `ssh` sous Windows et macOS reste à essayer avec de vraies machines.
 
 ## Les essais
 
-`scripts/ssh-server.sh` lance le vrai `sshd` de l'ordinateur, pour lui seul, avec des clés faites sur place. Les réglages d'essai demandent exprès ce que VYRON doit refuser. Un envoi de 40 Mo y est coupé en route, puis repris. Dix parcours suivent la fenêtre entière, avec une connexion que l'essai coupe et rétablit. La CI les joue sous Linux ; le faux serveur qui ment est essayé sur les trois systèmes.
+`scripts/ssh-server.sh` lance le vrai `sshd` de l'ordinateur, pour lui seul, avec des clés faites sur place. Les réglages d'essai demandent exprès ce que VYRON doit refuser. Un envoi de 40 Mo y est coupé en route, puis repris. Seize parcours suivent la fenêtre entière, avec une connexion que l'essai coupe et rétablit. La CI les joue sous Linux ; le faux serveur qui ment est essayé sur les trois systèmes.

@@ -128,14 +128,27 @@ pub(crate) struct FileClip {
     pub cut: bool,
 }
 
+/// The row of the explorer a menu is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MenuOf {
+    /// The project.
+    Root,
+    /// A file or a folder of this computer.
+    Here,
+    /// One of another computer.
+    There,
+}
+
 /// The menu of a row that is only online: `path` is the file, or the folder.
-/// Nothing else can be done with it before it is here.
+/// Nothing else can be done with it before it is here, unless it `moves` as it
+/// is: that of another computer.
 pub(crate) fn away_menu(
     ui: &mut egui::Ui,
     t: &Strings,
     path: &Path,
     is_dir: bool,
     root: &Path,
+    moves: bool,
 ) -> Option<FileAction> {
     let mut chosen = None;
     let mut item = |ui: &mut egui::Ui, label: &str, action: FileAction| {
@@ -156,6 +169,12 @@ pub(crate) fn away_menu(
         }
     }
     ui.separator();
+    if moves {
+        item(ui, t.ex_cut, FileAction::Cut(path.clone()));
+        item(ui, t.ex_rename, FileAction::Rename(path.clone()));
+        item(ui, t.ss_delete_menu, FileAction::Trash(path.clone()));
+        ui.separator();
+    }
     item(ui, t.ex_copy_path, FileAction::CopyPath(path.clone()));
     item(ui, t.ex_copy_relative, FileAction::CopyRelativePath(path));
     chosen
@@ -168,10 +187,11 @@ pub(crate) fn menu(
     t: &Strings,
     path: &Path,
     dir: &Path,
-    is_root: bool,
+    row: MenuOf,
     picked: Option<&Path>,
     clip: Option<&FileClip>,
 ) -> Option<FileAction> {
+    let is_root = row == MenuOf::Root;
     let mut chosen = None;
     let mut pasted = None;
     let mut item = |ui: &mut egui::Ui, label: &str, action: FileAction| {
@@ -254,7 +274,11 @@ pub(crate) fn menu(
     if !is_root {
         ui.separator();
         item(ui, t.ex_rename, FileAction::Rename(path.to_path_buf()));
-        item(ui, t.ex_trash, FileAction::Trash(path.to_path_buf()));
+        let delete = match row {
+            MenuOf::There => t.ss_delete_menu,
+            _ => t.ex_trash,
+        };
+        item(ui, delete, FileAction::Trash(path.to_path_buf()));
     }
     chosen.or(pasted)
 }
@@ -280,11 +304,10 @@ impl Workbench {
         let root = self.root();
         // Said before anything is asked of the person.
         let why = match &action {
-            FileAction::Rename(path)
-            | FileAction::Trash(path)
-            | FileAction::Copy(path)
-            | FileAction::Cut(path)
-            | FileAction::Duplicate(path) => self.online_in_parts(path),
+            FileAction::Copy(path) | FileAction::Duplicate(path) => self.online_in_parts(path),
+            FileAction::Rename(path) | FileAction::Trash(path) | FileAction::Cut(path) => {
+                self.online_not_moved(path)
+            }
             _ => None,
         };
         if self.online_says_no(why) {
@@ -569,7 +592,7 @@ impl Workbench {
         let t = self.strings();
         let root = self.root();
         let why = match &b.what {
-            Naming::Rename(from) => self.online_in_parts(from),
+            Naming::Rename(from) => self.online_not_renamed(from, &to),
             Naming::File(_) | Naming::Folder(_) => None,
         };
         let why = why.or_else(|| self.online_taken(&to));
@@ -608,6 +631,7 @@ impl Workbench {
                     let read = tree.toggle(&to);
                     self.read_dirs(read.into_iter().collect());
                 }
+                self.ssh_new_folder(&to);
             }
             Naming::Rename(_) => {}
         }
@@ -617,9 +641,11 @@ impl Workbench {
     /// could not.
     pub(crate) fn rename_path(&mut self, from: &Path, to: &Path) -> bool {
         let why = self.online_not_renamed(from, to);
-        !self.online_says_no(why)
-            && !self.is_told_to_wait(from)
-            && self.rename_and_tell(from, to, self.root(), Vec::new())
+        if self.online_says_no(why) || self.is_told_to_wait(from) {
+            return false;
+        }
+        // Of another computer: there first.
+        self.ssh_rename(from, to) || self.rename_and_tell(from, to, self.root(), Vec::new())
     }
 
     /// The name of a document at `path`, or under it, being saved: moved now,
@@ -634,7 +660,7 @@ impl Workbench {
     pub(crate) fn is_being_trashed(&self, path: &Path) -> bool {
         let going =
             |job: &FileJob| matches!(&job.work, FileWork::Trash(gone) if path.starts_with(gone));
-        self.explorer.file_jobs.iter().any(going)
+        self.explorer.file_jobs.iter().any(going) || self.ssh_is_moving(path)
     }
 
     /// The person is told to wait, when a file at or under `path` is being
@@ -670,6 +696,19 @@ impl Workbench {
             self.say(Level::Error, text);
             return false;
         }
+        self.renamed(from, to, project, told);
+        true
+    }
+
+    /// What follows once a file or a folder has another name; `told` is what
+    /// was done.
+    pub(crate) fn renamed(
+        &mut self,
+        from: &Path,
+        to: &Path,
+        project: Option<PathBuf>,
+        told: impl IntoIterator<Item = Changes>,
+    ) {
         // The documents of the file, or of the files in the folder, follow
         // it.
         for d in &mut self.docs {
@@ -682,7 +721,6 @@ impl Workbench {
         self.explorer_show(to);
         self.lsp_did_rename(from, to);
         self.markdown_links_follow(from, to, project);
-        true
     }
 
     /// A copy is over; stopped or failed, what is already there is told too.
@@ -705,17 +743,30 @@ impl Workbench {
     /// Puts a file or a folder in the trash; the documents of it without
     /// changes close, the others stay.
     pub(crate) fn trash(&mut self, path: PathBuf) {
-        let why = self.online_in_parts(&path);
-        if self.online_says_no(why) || self.is_told_to_wait(&path) {
+        let why = self.online_not_moved(&path);
+        if self.online_says_no(why) || self.is_told_to_wait(&path) || self.ssh_delete(&path) {
             return;
         }
+        self.trash_here(path);
+    }
+
+    /// Puts it in the trash of this computer, and nothing more.
+    pub(crate) fn trash_here(&mut self, path: PathBuf) {
         self.file_job(FileWork::Trash(path));
     }
 
     /// What follows once a file or a folder is in the trash.
     fn trashed(&mut self, path: &Path, told: Changes) {
+        self.close_gone(path);
+        self.files_changed(told);
         let t = self.strings();
         let name = shown(path, self.root().as_deref());
+        self.say(Level::Info, fill(t.ex_trashed, &[&name]));
+    }
+
+    /// The documents and the pages of what is not there any more close; those
+    /// with changes stay.
+    pub(crate) fn close_gone(&mut self, path: &Path) {
         let mut i = 0;
         while i < self.docs.len() {
             let d = &self.docs[i];
@@ -727,8 +778,6 @@ impl Workbench {
             }
         }
         self.online_pages_trashed(path);
-        self.files_changed(told);
-        self.say(Level::Info, fill(t.ex_trashed, &[&name]));
     }
 }
 
@@ -860,26 +909,39 @@ fn trash_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
         return;
     };
     let name = shown(&path, wb.root().as_deref());
+    // There, nothing brings it back.
+    let there = wb.ssh_deleting(&path, &name);
     let mut answer = None;
     let modal = crate::modal::ask(ctx, Id::unique("vyron-trash"), |ui| {
         ui.set_max_width(400.0);
-        crate::modal::is_title(&ui.heading(fill(t.ex_trash_question, &[&name])));
+        let (title, text, button) = match &there {
+            Some(there) => (there.title.clone(), there.text.as_str(), t.ss_delete),
+            None => (
+                fill(t.ex_trash_question, &[&name]),
+                match path.is_dir() {
+                    true => t.ex_trash_folder,
+                    false => t.ex_trash_file,
+                },
+                t.ex_trash,
+            ),
+        };
+        crate::modal::is_title(&ui.heading(title));
         ui.add_space(6.0);
-        ui.label(if path.is_dir() {
-            t.ex_trash_folder
-        } else {
-            t.ex_trash_file
-        });
+        ui.label(text);
         ui.add_space(12.0);
         ui.horizontal(|ui| {
-            if ui.button(RichText::new(t.ex_trash).strong()).clicked() {
+            if ui.button(RichText::new(button).strong()).clicked() {
                 answer = Some(true);
             }
-            if ui.button(t.cancel).clicked() {
+            let no = ui.button(t.cancel);
+            if there.is_some() && ui.memory(|m| m.focused().is_none()) {
+                no.request_focus();
+            }
+            if no.clicked() {
                 answer = Some(false);
             }
         });
-        if ui.input(|i| i.key_pressed(Key::Enter)) {
+        if there.is_none() && ui.input(|i| i.key_pressed(Key::Enter)) {
             answer = Some(true);
         }
     });

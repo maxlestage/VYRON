@@ -90,7 +90,7 @@ pub struct Sent {
 }
 
 /// Where a file goes there.
-struct Target {
+pub(super) struct Target {
     /// Its path, no link in it.
     path: Vec<u8>,
     /// What is there; none for a new file.
@@ -111,7 +111,7 @@ fn one(fault: Fault) -> Result<Went, Trouble> {
 }
 
 /// The folder of a path there.
-fn folder_of(path: &[u8]) -> &[u8] {
+pub(super) fn folder_of(path: &[u8]) -> &[u8] {
     match path.iter().rposition(|b| *b == b'/') {
         None | Some(0) => b"/",
         Some(at) => &path[..at],
@@ -225,6 +225,14 @@ impl Mirror {
         self.is_plain(&name).then_some(name)
     }
 
+    /// One window at a time changes what is there.
+    pub(super) fn sending(&self) -> Result<Held, Trouble> {
+        Held::lock(&self.dir.join(SENDING), WAIT).map_err(|e| match e.kind() {
+            io::ErrorKind::WouldBlock => Trouble::Busy,
+            _ => Trouble::Here(e),
+        })
+    }
+
     fn send_all(
         &self,
         wire: &mut Wire,
@@ -232,10 +240,7 @@ impl Mirror {
         files: &mut Vec<(String, Went)>,
         stop: &AtomicBool,
     ) -> Result<(), Trouble> {
-        let _sending = Held::lock(&self.dir.join(SENDING), WAIT).map_err(|e| match e.kind() {
-            io::ErrorKind::WouldBlock => Trouble::Busy,
-            _ => Trouble::Here(e),
-        })?;
+        let _sending = self.sending()?;
         let kept = self.kept()?;
         for (file, wait) in &kept.waits {
             if let Some(piece) = &wait.piece {
@@ -352,7 +357,7 @@ impl Mirror {
     }
 
     /// Where a new file goes: the folders on its way are made.
-    fn new_target(
+    pub(super) fn new_target(
         &self,
         wire: &mut Wire,
         path: &[u8],

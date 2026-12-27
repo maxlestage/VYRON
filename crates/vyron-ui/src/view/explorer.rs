@@ -1,6 +1,7 @@
 //! The explorer: the files of the project, the open editors, the recent folders.
 
 use super::*;
+use crate::files::MenuOf;
 
 pub(super) fn recent_list(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
     let recent = wb.recent_folders().to_vec();
@@ -215,7 +216,9 @@ pub(super) fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, col
             .sense(Sense::click()),
         );
         let root = tree.root();
-        r.context_menu(|ui| root_action = crate::files::menu(ui, t, root, root, true, None, clip));
+        r.context_menu(|ui| {
+            root_action = crate::files::menu(ui, t, root, root, MenuOf::Root, None, clip)
+        });
         drop_target(ui, &r, root, colors, &mut root_drop);
     });
     dragged_label(ui.ctx(), t, colors);
@@ -243,6 +246,7 @@ pub(super) fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, col
                     true => (t.ss_only_there, t.ss_only_there_folder),
                     false => (t.oa_only_online, t.oa_only_online_folder),
                 },
+                moves_away: wb.is_ssh(),
                 rows: Default::default(),
                 cursor: cursor.as_deref(),
                 scroll,
@@ -257,7 +261,11 @@ pub(super) fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, col
                 t,
                 colors,
             };
-            folder_rows(ui, &cx, &root, 0, &mut actions);
+            // What is said above comes and goes: a menu that is open stays.
+            let rows = egui::UiBuilder::new().scope_id(Id::unique("vyron-explorer-rows"));
+            ui.scope_builder(rows, |ui| {
+                folder_rows(ui, &cx, &root, 0, &mut actions);
+            });
             visible = cx.rows.into_inner();
         });
     wb.explorer.keys.rows = visible;

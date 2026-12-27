@@ -13,7 +13,7 @@ VYRON s'utilise déjà, mais aucune version officielle n'est encore publiée : c
 ## Ce qu'il fait
 
 - **Des outils qui lisent votre projet** : sa santé dès l'accueil et jour après jour, ses points chauds, qui sait quoi, les dépendances, les bases de données, la sécurité. [Comprendre un projet](docs/guides/fr/understand-a-project.md)
-- **Un éditeur bien à lui**, rapide sur les gros fichiers : plusieurs curseurs, repliage, vue divisée, 76 langages colorés, 35 thèmes. [Éditer le code](docs/guides/fr/edit.md)
+- **Un éditeur bien à lui**, rapide sur les gros fichiers : plusieurs curseurs, repliage, vue divisée, 77 langages colorés, 35 thèmes. [Éditer le code](docs/guides/fr/edit.md)
 - **Des serveurs de langage** pour une soixantaine de langages, installés quand vous le demandez, **et un débogueur** pour Rust, C, C++, Python, Go et Rythme. [Langages](docs/guides/fr/languages.md), [lancer et déboguer](docs/guides/fr/run-and-debug.md)
 - **Git dans l'éditeur** : les modifications dans la marge, une seule modification indexée, l'historique, le rebase, les conflits. [Git](docs/guides/fr/git.md)
 - **Projets en ligne** : un projet se choisit dans la liste des vôtres (GitHub, GitLab, Gitea, Forgejo, Bitbucket, Azure DevOps) ou s'ouvre par son adresse, et se publie sans le cloner, même quand d'autres l'ont changé entre-temps. Les projets gardés sur votre ordinateur sont dans une liste : vous les mettez à jour ou les retirez sans perdre votre travail. Se connecter et publier n'ont pas encore été essayés avec un vrai compte, ni ouvrir un projet sur les vrais sites de Forgejo, Bitbucket et Azure DevOps. [Git](docs/guides/fr/git.md)
@@ -42,6 +42,7 @@ Un guide court par tâche.
 - [Langages et serveurs de langage](docs/guides/fr/languages.md)
 - [Lancer, tester et déboguer](docs/guides/fr/run-and-debug.md)
 - [Travailler avec Git](docs/guides/fr/git.md)
+- [Travailler sur une autre machine](docs/guides/fr/another-computer.md) (essai)
 - [Travailler avec l'IA](docs/guides/fr/ai.md)
 
 **Aller plus loin**

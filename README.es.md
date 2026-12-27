@@ -13,7 +13,7 @@ VYRON ya se usa, pero todavía no hay ninguna versión oficial publicada: cada c
 ## Lo que hace
 
 - **Herramientas que leen tu proyecto**: su salud desde la pantalla de inicio y día a día, sus puntos calientes, quién sabe qué, las dependencias, las bases de datos, la seguridad. [Entender un proyecto](docs/guides/es/understand-a-project.md)
-- **Un editor propio**, rápido con archivos grandes: varios cursores, plegado, vista dividida, 76 lenguajes coloreados, 35 temas. [Editar el código](docs/guides/es/edit.md)
+- **Un editor propio**, rápido con archivos grandes: varios cursores, plegado, vista dividida, 77 lenguajes coloreados, 35 temas. [Editar el código](docs/guides/es/edit.md)
 - **Servidores de lenguaje** para unos sesenta lenguajes, instalados cuando lo pides, **y un depurador** para Rust, C, C++, Python, Go y Rythme. [Lenguajes](docs/guides/es/languages.md), [ejecutar y depurar](docs/guides/es/run-and-debug.md)
 - **Git en el editor**: los cambios en el margen, un solo cambio preparado, el historial, el rebase, los conflictos. [Git](docs/guides/es/git.md)
 - **Proyectos en línea**: un proyecto se elige en la lista de los tuyos (GitHub, GitLab, Gitea, Forgejo, Bitbucket, Azure DevOps) o se abre con su dirección, y se publica sin clonarlo, aunque otros lo hayan cambiado mientras tanto. Los proyectos guardados en tu ordenador están en una lista: los actualizas o los quitas sin perder tu trabajo. Conectarse y publicar aún no se han probado con una cuenta real, ni abrir un proyecto en los sitios reales de Forgejo, Bitbucket y Azure DevOps. [Git](docs/guides/es/git.md)
@@ -42,6 +42,7 @@ Una guía corta por tarea.
 - [Lenguajes y servidores de lenguaje](docs/guides/es/languages.md)
 - [Ejecutar, probar y depurar](docs/guides/es/run-and-debug.md)
 - [Trabajar con Git](docs/guides/es/git.md)
+- [Trabajar en otro ordenador](docs/guides/es/another-computer.md) (prueba)
 - [Trabajar con la IA](docs/guides/es/ai.md)
 
 **Ir más allá**

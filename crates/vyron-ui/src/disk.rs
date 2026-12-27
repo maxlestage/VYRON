@@ -32,7 +32,7 @@ pub(crate) struct DiskState {
     /// When the files were last looked at.
     checked: f64,
     /// Whether the window had the focus at the last frame.
-    focused: bool,
+    pub(crate) focused: bool,
 }
 
 impl DiskState {

@@ -4,10 +4,10 @@
 
 use super::online::{explain, notice, working};
 use super::*;
-use crate::domains::ssh::{Asked, Cannot, Connecting, Project, State, words};
+use crate::domains::ssh::{Asked, Cannot, Connecting, Forget, Project, State, UNUSED_DAYS, words};
 use vyron_ssh::Address;
 use vyron_ssh::ask::Asks;
-use vyron_ssh::mirror::{Seen, Went};
+use vyron_ssh::mirror::{Copy, Seen, Went};
 
 /// The most files named in the window: beyond, only their number.
 const MOST_NAMED: usize = 200;
@@ -142,6 +142,10 @@ fn give(c: &mut Connecting, answer: Option<Answer>) {
 enum Ask {
     Open(Address),
     Copy(PathBuf),
+    /// To forget this copy: asked first.
+    Forget(Copy),
+    /// The person said so.
+    Forgotten,
 }
 
 /// The window that opens a folder of another computer.
@@ -180,6 +184,14 @@ pub(super) fn window(
                         give(c, answer);
                         return;
                     }
+                    if let Some(forget) = &o.forget {
+                        match forgetting(ui, forget, t, colors) {
+                            Some(Answer::Yes) => ask = Some(Ask::Forgotten),
+                            Some(Answer::No) => o.forget = None,
+                            None => {}
+                        }
+                        return;
+                    }
                     ask = address(ui, &mut o, t, colors);
                     if let Some((address, cannot)) = &o.trouble {
                         ui.add_space(10.0);
@@ -195,12 +207,15 @@ pub(super) fn window(
         }
         o.open = false;
         o.trouble = None;
+        o.forget = o.forget.filter(Forget::is_going);
         forget_typed(ctx);
     }
     wb.ssh.opening = o;
     match ask {
         Some(Ask::Open(address)) => wb.ssh_open(address),
         Some(Ask::Copy(folder)) => wb.ssh_open_copy(folder),
+        Some(Ask::Forget(copy)) => wb.ssh_ask_forget(copy),
+        Some(Ask::Forgotten) => wb.ssh_forget(),
         None => {}
     }
 }
@@ -312,10 +327,69 @@ fn copies(
             if place.waiting > 0 {
                 after = format!("{after} · {}", left(place.waiting, t));
             }
-            let after = RichText::new(after).size(12.0).color(colors.text_muted);
-            ui.add(egui::Label::new(after).truncate());
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let forget = ui.button(t.ss_forget);
+                let named = fill(t.ss_forget_ask, &[&place.address]);
+                forget.widget_info(|| WidgetInfo::labeled(Role::Button, true, &named));
+                if forget.clicked() {
+                    *ask = Some(Ask::Forget(place.clone()));
+                }
+                let after = RichText::new(after).size(12.0).color(colors.text_muted);
+                let after = egui::Label::new(after).truncate();
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| ui.add(after));
+            });
         });
     }
+    ui.add_space(6.0);
+    explain(ui, &fill(t.ss_kept_days, &[&UNUSED_DAYS]), colors);
+}
+
+/// The question before a copy is forgotten.
+fn forgetting(
+    ui: &mut Ui,
+    forget: &Forget,
+    t: &'static Strings,
+    colors: &Palette,
+) -> Option<Answer> {
+    let computer = forget.copy.address.host();
+    let title = fill(t.ss_forget_ask, &[&forget.copy.address]);
+    if forget.is_going() {
+        ui.horizontal(|ui| {
+            crate::spinner::spinner(ui);
+            ui.add(egui::Label::new(&title).wrap());
+        });
+        return None;
+    }
+    let mut answer = None;
+    let (color, sure) = match forget.waits {
+        0 => (colors.info, t.ss_forget_yes),
+        _ => (colors.warning, t.ss_forget_anyway),
+    };
+    notice(ui, icons::WARNING, color, &title, colors, |ui| {
+        ui.add_space(6.0);
+        if let Some(trouble) = &forget.trouble {
+            explain(ui, trouble, colors);
+        } else {
+            if forget.waits > 0 {
+                explain(ui, &words::waits(forget.waits, computer, t), colors);
+            }
+            explain(ui, &fill(t.ss_forget_text, &[&computer]), colors);
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let no = ui.button(t.cancel);
+            if ui.memory(|m| m.focused().is_none()) {
+                no.request_focus();
+            }
+            if no.clicked() {
+                answer = Some(Answer::No);
+            }
+            if ui.button(sure).clicked() {
+                answer = Some(Answer::Yes);
+            }
+        });
+    });
+    answer
 }
 
 /// How many files are not there yet.

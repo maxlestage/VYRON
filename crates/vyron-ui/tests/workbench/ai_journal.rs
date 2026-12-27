@@ -131,7 +131,8 @@ fn a_mission_is_written_from_its_request_to_what_is_undone() {
     // One task, of this project; nothing of what the file holds.
     assert!(!asked.task.is_empty());
     assert!(entries.iter().all(|e| e.task == asked.task));
-    assert_eq!(Path::new(&asked.project), dir);
+    // As the disk gives it: on Windows, not as `temp` writes it.
+    assert_eq!(Path::new(&asked.project), dir.canonicalize().unwrap());
     let all = told(&entries).join("\n");
     assert!(!all.contains(&key) && !all.contains("a - b"), "{all}");
     let _ = std::fs::remove_dir_all(dir);

@@ -533,6 +533,15 @@ impl Workspace {
         crate::rule::kept_from(&self.reach, self.is_given(&rel), &wish)
     }
 
+    /// Whether a file can be deleted at all. That of a project of another
+    /// computer would only go from its copy here, and come back.
+    pub(crate) fn may_delete(&self) -> Result<(), String> {
+        match self.sources.elsewhere {
+            true => Err("This project is on another computer, where nothing can be taken back: only the person deletes its files. Say which one should go, and go on.".to_owned()),
+            false => Ok(()),
+        }
+    }
+
     /// Whether the mission lets a program start. Else, what the model is told.
     pub(crate) fn may_run(&self) -> Result<(), String> {
         crate::rule::kept_from(&self.reach, true, &crate::rule::a_run())
@@ -2791,7 +2800,10 @@ mod tests {
             runs: vec![run],
             findings: None,
             history: None,
+            elsewhere: true,
         });
+        // Of another computer: it would come back.
+        assert!(ws.may_delete().unwrap_err().contains("another computer"));
         let found = ws
             .project_fact(Fact::Tests, "src/main.rs", &cancel)
             .unwrap();

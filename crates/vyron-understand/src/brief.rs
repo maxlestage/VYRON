@@ -496,6 +496,8 @@ pub struct Sources {
     pub history: Option<crate::test_radar::History>,
     /// The files of the project that are only online.
     pub away: Option<Arc<Away>>,
+    /// The project is on another computer: this folder is a copy of it.
+    pub elsewhere: bool,
 }
 
 /// Runs the tool of a fact on the project at `root` and sums it up, about

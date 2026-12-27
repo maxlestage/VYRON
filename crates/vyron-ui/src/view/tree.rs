@@ -1,6 +1,7 @@
 //! The tree of the explorer, row by row.
 
 use super::*;
+use crate::files::MenuOf;
 
 /// What the explorer needs to draw its rows.
 pub(super) struct TreeCtx<'a> {
@@ -15,6 +16,8 @@ pub(super) struct TreeCtx<'a> {
     pub(super) away: Option<&'a vyron_filesystem::Away>,
     /// What is said of such a file, and of such a folder.
     pub(super) elsewhere: (&'static str, &'static str),
+    /// Such a file gets another name, or goes, without being here.
+    pub(super) moves_away: bool,
     /// The rows drawn, for the keyboard.
     pub(super) rows: std::cell::RefCell<Vec<crate::explorer_keys::Visible>>,
     /// The row of the keyboard, when the explorer has it.
@@ -179,7 +182,7 @@ pub(super) fn entry_rows(
         let root = cx.tree.root();
         let some_away = cx.away.is_some_and(|list| list.count_under(path) > 0);
         let chosen = if away {
-            crate::files::away_menu(ui, cx.t, path, entry.is_dir, root)
+            crate::files::away_menu(ui, cx.t, path, entry.is_dir, root, cx.moves_away)
         } else {
             // A folder that is here in part: the rest of it.
             let rest = some_away && ui.button(cx.t.oa_download).clicked();
@@ -190,7 +193,11 @@ pub(super) fn entry_rows(
                 ui.close();
                 Some(crate::files::FileAction::DownloadFolder(path.to_path_buf()))
             } else {
-                crate::files::menu(ui, cx.t, path, dir, false, cx.picked, cx.clip)
+                let row = match cx.moves_away {
+                    true => MenuOf::There,
+                    false => MenuOf::Here,
+                };
+                crate::files::menu(ui, cx.t, path, dir, row, cx.picked, cx.clip)
             }
         };
         if let Some(a) = chosen {

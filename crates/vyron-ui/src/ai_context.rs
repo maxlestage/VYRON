@@ -204,7 +204,7 @@ impl Workbench {
         let dir = self.paths.as_ref();
         let dir = dir.map(|p| p.state.with_file_name("test-radar"));
         let findings = self.understand.guardian.findings.clone();
-        let away = self.away().cloned();
+        let (away, elsewhere) = (self.away().cloned(), self.is_ssh());
         move || {
             let kept = dir.zip(project.wait());
             let history = kept.map(|(dir, project)| History::of_project(&dir, &project));
@@ -214,6 +214,7 @@ impl Workbench {
                 findings,
                 history,
                 away,
+                elsewhere,
             }
         }
     }

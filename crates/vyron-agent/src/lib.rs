@@ -873,6 +873,7 @@ fn act(
         "delete_file" => {
             let p = need("path")?;
             send(Update::Act(Act::Delete(p.clone())));
+            ws.may_delete()?;
             let file = allowed_file(ws, &p, Wish::Delete, person, cancel, always, send)?;
             let planned = ws.plan_delete(&p)?;
             let done = touch(ws, planned, person, cancel, send)?;

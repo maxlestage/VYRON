@@ -423,7 +423,7 @@ impl Workbench {
         wb.nvim_init();
         // Before any folder or file is opened: none of them is trusted yet.
         wb.online_start();
-        wb.ssh_start();
+        wb.ssh_start(options.folder.clone());
         wb.external_sweep();
         wb.note_recent_projects();
         if options.folder.is_none() && options.files.is_empty() && wb.paths.is_some() {
@@ -1413,6 +1413,12 @@ impl Workbench {
             return false;
         };
         if self.online_keeps_from_writing(&path) || !self.may_overwrite(index) {
+            return false;
+        }
+        // It is getting another name there, or going away.
+        if self.ssh_is_moving(&path) {
+            let text = fill(self.strings().ss_is_moving, &[&self.docs[index].title()]);
+            self.say(Level::Warn, text);
             return false;
         }
         // Written before it is gone, it would come back.

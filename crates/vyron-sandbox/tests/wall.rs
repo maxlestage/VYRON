@@ -467,8 +467,10 @@ struct Way {
     added: Vec<&'static str>,
 }
 
-/// Windows refuses to start a program in a container with some environments,
-/// and does not say which variable it misses: each is given back in turn.
+/// Windows refuses to start a program in a container, and `rappct` 0.13.3
+/// hides why: it looks for a variable of its own before it reads the error,
+/// which is then always 203, « no such variable ». With that variable it
+/// writes the true one first.
 #[cfg(windows)]
 fn the_way_windows_starts_it(b: &Bench) -> Way {
     let wall = b.wall(Network::Own);
@@ -515,6 +517,7 @@ impl Bench {
                 command.env(name, value);
             }
         }
+        command.env("RAPPCT_DEBUG_LAUNCH", "1");
         command.envs(way.added.iter().map(|name| (name, "1")));
         let out = command.output().unwrap();
         let mut said = String::from_utf8_lossy(&out.stdout).into_owned();

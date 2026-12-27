@@ -22,7 +22,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use vyron_core::i18n::EN;
 use vyron_core::{CommandId, Locale};
-use vyron_settings::Paths;
+use vyron_settings::{AutoSave, Paths};
 use vyron_ssh::Ssh;
 use vyron_ui::{Options, Workbench};
 
@@ -55,6 +55,12 @@ fn main() -> ExitCode {
         a_strange_prompt_gets_no_kept_password,
         the_window_tells_what_stays_here_before_it_closes,
         a_copy_opens_without_a_connection,
+        a_name_changes_there_and_the_tabs_follow,
+        what_is_deleted_there_is_asked_and_goes_from_here,
+        what_changes_there_is_seen_here,
+        what_is_saved_by_itself_goes_there_too,
+        what_went_there_meanwhile_goes_from_here,
+        a_copy_is_forgotten_and_nothing_else,
     ];
     let only = std::env::args().nth(1).filter(|a| !a.starts_with('-'));
     for (name, test) in tests {
@@ -543,6 +549,22 @@ fn a_phrase_is_asked_once_and_never_written(server: &Path) {
     let back = told(EN.ss_back, &["locked"]);
     until(&mut h, "that it is back", |h| shows(h, &back));
     drop(h);
+
+    // Asked again for the copy that is open: the window about it opens for
+    // the question alone, and closes once it is answered.
+    let mut h = bench.window();
+    bench.ask(&mut h, "locked");
+    until(&mut h, "the folder", |h| shows(h, "notes.md"));
+    until(&mut h, "the question", |h| shows(h, EN.ss_kept_until));
+    settle(&mut h, 50);
+    typed(&mut h, PHRASE);
+    h.key_press(Key::Enter);
+    until(&mut h, "the connection", |h| {
+        shows(h, &told(EN.ss_connected, &["locked"]))
+    });
+    settle(&mut h, 50);
+    assert!(!shows(&h, &told(EN.ss_all_there, &["locked"])));
+    drop(h);
     // Nowhere in the files of VYRON.
     let mut folders = vec![bench.dir.join("data"), bench.dir.join("config")];
     let mut read = 0;
@@ -660,4 +682,239 @@ fn a_copy_opens_without_a_connection(server: &Path) {
     h.state_mut().open_path(cart.clone());
     settle(&mut h, 50);
     assert!(!cart.exists());
+}
+
+/// Chooses `item` in the menu of the row of the explorer that has this name.
+#[track_caller]
+fn menu(h: &mut Window, row: &str, item: &str) {
+    settle(h, 100);
+    // One that is only there says so after its name.
+    let is_row = |n: &egui_kittest::kittest::AccessKitNode<'_>| {
+        let label = n.label().unwrap_or_default();
+        label == row || label.starts_with(&format!("{row} · "))
+    };
+    let of_explorer = |n: &egui_kittest::Node<'_>| n.rect().center().x < 330.0;
+    let found = h.query_all(by().predicate(is_row)).find(of_explorer);
+    let found = found.unwrap_or_else(|| panic!("no row {row:?}\n{}", texts(h).join("\n")));
+    found.click_secondary();
+    settle(h, 100);
+    click(h, item);
+}
+
+/// The person writes this name, in place of the one that is there.
+fn names(h: &mut Window, name: &str) {
+    settle(h, 100);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    typed(h, name);
+    h.key_press(Key::Enter);
+    h.step();
+}
+
+fn a_name_changes_there_and_the_tabs_follow(server: &Path) {
+    let bench = Bench::new(server);
+    let mut h = bench.opened();
+    let copy = bench.copy();
+    bench.open_file(&mut h, "src/cart.py");
+    typed(&mut h, "# Mine: ");
+    menu(&mut h, "cart.py", EN.ex_rename);
+    names(&mut h, "basket.py");
+    let done = told(EN.ss_renamed, &["src/cart.py", "src/basket.py", "workshop"]);
+    until(&mut h, "the new name", |h| shows(h, &done));
+    assert_eq!(bench.text("src/basket.py"), "TOTAL = 0\n");
+    assert!(!bench.there.join("src/cart.py").exists() && !copy.join("src/cart.py").exists());
+    // What is typed is still there, and is saved under that name.
+    assert!(h.state().documents()[0].is_file(&copy.join("src/basket.py")));
+    save(&mut h);
+    until(&mut h, "the file there", |_| {
+        bench.text("src/basket.py") == "# Mine: TOTAL = 0\n"
+    });
+    assert!(!bench.there.join("src/cart.py").exists());
+
+    // One that is not here, moved without coming.
+    menu(&mut h, "notes.md", EN.ex_rename);
+    names(&mut h, "read me.md");
+    until(&mut h, "it there", |_| {
+        bench.text("read me.md") == "# Notes\n"
+    });
+    assert!(!copy.join("read me.md").exists());
+
+    // A new file goes there too, and is one of the list.
+    menu(&mut h, "▾ src", EN.ex_new_file);
+    names(&mut h, "tax.py");
+    until(&mut h, "the new file", |_| {
+        bench.there.join("src/tax.py").exists()
+    });
+    settle(&mut h, 200);
+
+    // Without a connection, nothing is renamed only here.
+    bench.relay.cut();
+    until(&mut h, "that it fell", |h| shows(h, EN.ss_s_lost));
+    menu(&mut h, "tax.py", EN.ex_rename);
+    let why = told(EN.ss_needs_line, &["workshop"]);
+    assert!(shows(&h, &why), "{:?}", texts(&h));
+    assert!(copy.join("src/tax.py").exists());
+}
+
+fn what_is_deleted_there_is_asked_and_goes_from_here(server: &Path) {
+    let bench = Bench::new(server);
+    bench.put("src/tax.py", "RATE = 20\n");
+    let mut h = bench.opened();
+    let copy = bench.copy();
+    bench.open_file(&mut h, "src/cart.py");
+    bench.open_file(&mut h, "notes.md");
+    menu(&mut h, "▾ src", EN.ss_delete_menu);
+    let asked = told(EN.ss_delete_ask, &["src", "workshop"]);
+    assert!(shows(&h, &asked), "{:?}", texts(&h));
+    assert!(shows(&h, &told(EN.ss_delete_folder, &["2"])));
+    // It cannot be taken back: Enter does not do it.
+    h.key_press(Key::Enter);
+    settle(&mut h, 300);
+    assert!(!shows(&h, &asked));
+    assert!(bench.there.join("src/cart.py").exists());
+
+    menu(&mut h, "▾ src", EN.ss_delete_menu);
+    click(&mut h, EN.ss_delete);
+    let gone = told(EN.ss_deleted, &["src", "workshop"]);
+    until(&mut h, "that it went", |h| shows(h, &gone));
+    assert!(!bench.there.join("src").exists() && !copy.join("src").exists());
+    let open: Vec<_> = h.state().documents().iter().map(|d| d.title()).collect();
+    assert_eq!(open, ["notes.md"]);
+    until(&mut h, "its row to go", |h| !shows(h, "tax.py"));
+
+    // Somebody works on this one there: it stays.
+    menu(&mut h, "notes.md", EN.ss_delete_menu);
+    bench.put("notes.md", "# Somebody was here\n");
+    click(&mut h, EN.ss_delete);
+    let why = told(EN.ss_n_changed, &["notes.md", "workshop"]);
+    until(&mut h, "why it stays", |h| shows(h, &why));
+    assert!(bench.there.join("notes.md").exists());
+}
+
+fn what_is_saved_by_itself_goes_there_too(server: &Path) {
+    let bench = Bench::new(server);
+    let mut h = bench.opened();
+    h.state_mut().change_settings(|s| {
+        s.files.auto_save = AutoSave::AfterDelay;
+        s.files.auto_save_delay_ms = 100;
+    });
+    // One that was only there.
+    bench.open_file(&mut h, "src/cart.py");
+    typed(&mut h, "# Mine: ");
+    until(&mut h, "it there", |_| {
+        bench.text("src/cart.py").starts_with("# Mine: ")
+    });
+}
+
+fn what_changes_there_is_seen_here(server: &Path) {
+    let bench = Bench::new(server);
+    let mut h = bench.opened();
+    let copy = bench.copy();
+    bench.open_file(&mut h, "src/cart.py");
+    bench.open_file(&mut h, "notes.md");
+    bench.put("notes.md", "# Somebody was here\n");
+    bench.put("src/tax.py", "RATE = 20\n");
+    std::fs::remove_file(bench.there.join("src/cart.py")).unwrap();
+    until(&mut h, "the new file", |h| shows(h, "tax.py"));
+    until(&mut h, "the new text", |h| {
+        let notes = h
+            .state()
+            .documents()
+            .iter()
+            .find(|d| d.title() == "notes.md");
+        notes.is_some_and(|d| d.buffer.text() == "# Somebody was here\n")
+    });
+    until(&mut h, "the file that went", |_| {
+        !copy.join("src/cart.py").exists()
+    });
+
+    // What the person typed is not lost for it.
+    typed(&mut h, "Mine. ");
+    bench.put("notes.md", "# And again, there\n");
+    let on_disk = || std::fs::read_to_string(copy.join("notes.md")).unwrap();
+    until(&mut h, "it on the disk", |_| {
+        on_disk() == "# And again, there\n"
+    });
+    settle(&mut h, 300);
+    let notes = |h: &Window| {
+        let notes = h
+            .state()
+            .documents()
+            .iter()
+            .find(|d| d.title() == "notes.md");
+        notes.unwrap().buffer.text()
+    };
+    assert_eq!(notes(&h), "Mine. # Somebody was here\n");
+}
+
+/// While nobody looked: after a cut, then in another project.
+fn what_went_there_meanwhile_goes_from_here(server: &Path) {
+    let bench = Bench::new(server);
+    let mut h = bench.opened();
+    let copy = bench.copy();
+    let (notes, cart) = (copy.join("notes.md"), copy.join("src/cart.py"));
+    bench.open_file(&mut h, "notes.md");
+    bench.open_file(&mut h, "src/cart.py");
+    bench.relay.cut();
+    until(&mut h, "that it fell", |h| shows(h, EN.ss_s_lost));
+    std::fs::remove_file(bench.there.join("notes.md")).unwrap();
+    bench.relay.back();
+    until(&mut h, "that it went", |_| !notes.exists());
+    assert!(cart.exists());
+
+    let elsewhere = bench.dir.join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    h.state_mut().open_folder(elsewhere);
+    until(&mut h, "the other project", |h| !shows(h, "SSH: workshop"));
+    std::fs::remove_file(bench.there.join("src/cart.py")).unwrap();
+    bench.put("src/tax.py", "RATE = 20\n");
+    bench.ask(&mut h, "workshop");
+    until(&mut h, "that it went", |_| !cart.exists());
+}
+
+fn a_copy_is_forgotten_and_nothing_else(server: &Path) {
+    let bench = Bench::new(server);
+    let mut h = bench.opened();
+    let copy = bench.copy();
+    bench.open_file(&mut h, "notes.md");
+    let address = bench.address("workshop");
+    let ask = told(EN.ss_forget_ask, &[&address]);
+    h.state_mut().run(CommandId::OpenSshFolder);
+    settle(&mut h, 50);
+    click(&mut h, &ask);
+    click(&mut h, EN.ss_forget_yes);
+    until(&mut h, "that it is open", |h| shows(h, EN.ss_forget_open));
+    click(&mut h, EN.cancel);
+    h.key_press(Key::Escape);
+    settle(&mut h, 50);
+
+    // With something that is not there.
+    bench.relay.cut();
+    until(&mut h, "that it fell", |h| shows(h, EN.ss_s_lost));
+    typed(&mut h, "Mine. ");
+    save(&mut h);
+    until(&mut h, "the bar", |h| shows(h, EN.ss_left_one));
+    let other = bench.dir.join("other");
+    std::fs::create_dir(&other).unwrap();
+    h.state_mut().open_folder(other);
+    settle(&mut h, 100);
+    h.state_mut().run(CommandId::OpenSshFolder);
+    settle(&mut h, 50);
+    click(&mut h, &ask);
+    let lost = told(EN.ss_forget_waits_one, &["workshop"]);
+    assert!(shows(&h, &lost), "{:?}", texts(&h));
+    h.key_press(Key::Enter);
+    settle(&mut h, 300);
+    assert!(copy.join("notes.md").exists());
+    click(&mut h, &ask);
+    click(&mut h, EN.ss_forget_anyway);
+    let gone = told(EN.ss_forgotten, &[&address]);
+    until(&mut h, "that it went", |h| shows(h, &gone));
+    // Nor are its tabs left, that would make a file nowhere.
+    assert!(h.state().documents().iter().all(|d| d.path.is_none()));
+    assert!(!copy.exists());
+    assert!(!shows(&h, &ask));
+    assert_eq!(bench.text("notes.md"), "# Notes\n");
+    drop(h);
+    let state = std::fs::read_to_string(&bench.paths().state).unwrap();
+    assert!(!state.contains(&*copy.to_string_lossy()), "{state}");
 }

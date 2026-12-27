@@ -9,13 +9,15 @@
 //! Nothing of such a folder runs on this computer: its files are not all
 //! here, and it is not where the project works.
 
+mod daily;
 mod line;
 pub(crate) mod words;
 
 use crate::workbench::Workbench;
+pub(crate) use daily::{Forget, UNUSED_DAYS};
 use line::{Arrived, Back, Did, Doing, Job, Line, Way};
 pub(crate) use line::{Asked, Cannot, Connecting};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -26,7 +28,7 @@ use vyron_filesystem::Away;
 use vyron_filesystem::projects::ProjectId;
 use vyron_panel::task::{Ended, Task, Writes};
 use vyron_platform_core::{By, Changes};
-use vyron_ssh::mirror::{Agreed, Came, Copy, List, Seen, Trouble, Went};
+use vyron_ssh::mirror::{Agreed, Came, Copy, Inside, List, Seen, Trouble, Went};
 use vyron_ssh::{Address, Mirror, Ssh, Why};
 
 /// How long after a connection fell it is tried again, each time.
@@ -35,6 +37,8 @@ const AGAIN: [f64; 5] = [1.0, 2.0, 5.0, 15.0, 30.0];
 const LOOK: f64 = 2.0;
 /// How long the window waits for the last files to leave, once it closes.
 const LAST: Duration = Duration::from_secs(10);
+/// How often a copy that is open says so.
+const DAY: f64 = 24.0 * 3600.0;
 /// The files brought at once: one that is opened does not wait for more.
 const TOGETHER: usize = 32;
 
@@ -59,6 +63,8 @@ pub struct Remotes {
     /// The copies here.
     places: Vec<Copy>,
     kept: Vec<Kept>,
+    /// The copies too old to stay, on their way out.
+    old: Option<Task<Vec<Copy>>>,
     /// A folder that was just read, about to be opened.
     arrived: Option<Arrived>,
     /// What was saved in projects closed since, on its way.
@@ -79,6 +85,8 @@ pub(crate) struct Opening {
     pub(crate) hosts: Vec<String>,
     pub(crate) connecting: Option<Connecting>,
     pub(crate) trouble: Option<(Address, Cannot)>,
+    /// A copy the person wants to forget.
+    pub(crate) forget: Option<Forget>,
 }
 
 /// A file the person opened, that is on its way.
@@ -121,10 +129,26 @@ pub(crate) struct Project {
     /// Those the person saved: told once they are there.
     loud: BTreeSet<String>,
     compare: Option<String>,
+    /// The names to change there, in their order.
+    names: VecDeque<Doing>,
+    /// When to look again at what changes there, and the open files that come
+    /// next.
+    news_at: f64,
+    turn: usize,
+    /// The files that changed there, to bring again; and how those that were
+    /// asked for were then: their size and their time.
+    renew: Vec<String>,
+    seen: BTreeMap<String, (u64, u32)>,
+    /// When it was last noted that it is open.
+    touched: Option<f64>,
+    /// The other windows leave the copy where it is.
+    _inside: Option<Inside>,
     /// Another window sends its files: until then.
     busy_until: f64,
     /// The window about it.
     pub(crate) window: bool,
+    /// It opened alone, for a question of `ssh`: it closes alone too.
+    window_asks: bool,
 }
 
 /// How a project of another computer is, in a word.
@@ -164,8 +188,16 @@ impl Project {
             agreed: BTreeMap::new(),
             loud: BTreeSet::new(),
             compare: None,
+            names: VecDeque::new(),
+            news_at: 0.0,
+            turn: 0,
+            renew: Vec::new(),
+            seen: BTreeMap::new(),
+            touched: None,
+            _inside: mirror.enter().ok(),
             busy_until: 0.0,
             window: false,
+            window_asks: false,
             mirror,
         }
     }
@@ -247,22 +279,53 @@ impl Project {
     /// Whether something that was saved is still on its way.
     fn is_leaving(&self) -> bool {
         let noted = self.to_note.is_empty() && self.noting.is_none();
-        !noted || self.is_connected() && self.sendable() > 0
+        !noted || self.is_connected() && (self.sendable() > 0 || self.is_changing_names())
     }
 
-    /// The next work of the connection, if it is free.
-    fn next(&mut self, now: f64) -> Option<Doing> {
+    /// Whether a name there is about to change, or changing.
+    fn is_changing_names(&self) -> bool {
+        let job = self.job.as_ref();
+        !self.names.is_empty() || job.is_some_and(|job| job.doing.changes_names())
+    }
+
+    /// Whether nothing else is asked of the connection.
+    fn is_at_rest(&self) -> bool {
+        let asked = !self.bring.is_empty() || !self.renew.is_empty() || !self.names.is_empty();
+        self.line.is_some() && self.list.is_some() && self.compare.is_none() && !asked
+    }
+
+    /// The next work of the connection, if it is free. Nothing comes again
+    /// while the person is asked about a file.
+    fn next(&mut self, now: f64, is_asked: bool) -> Option<Doing> {
         self.line.as_ref()?;
         if let Some(file) = self.compare.take() {
             return Some(Doing::Reading(file));
         }
         if !self.bring.is_empty() && self.list.is_some() {
             let some = self.bring.len().min(TOGETHER);
-            return Some(Doing::Bringing(self.bring.drain(..some).collect()));
+            let files = self.bring.drain(..some).collect();
+            return Some(Doing::Bringing(files, self.bring.is_empty()));
         }
         // What waits is known once everything is noted.
-        let noted = self.noting.is_none() && !self.recount;
-        (noted && now >= self.busy_until && self.sendable() > 0).then_some(Doing::Sending)
+        let noted = self.noting.is_none() && self.to_note.is_empty() && !self.recount;
+        if !noted {
+            return None;
+        }
+        if self.sendable() > 0 {
+            return (now >= self.busy_until).then_some(Doing::Sending);
+        }
+        // What was saved is there: its name may change.
+        if self.list.is_some()
+            && let Some(doing) = self.names.pop_front()
+        {
+            return Some(doing);
+        }
+        if is_asked {
+            return None;
+        }
+        let some = self.renew.len().min(TOGETHER);
+        let files: Vec<String> = self.renew.drain(..some).collect();
+        (!files.is_empty()).then_some(Doing::Renewing(files))
     }
 
     /// Asks for files, the first ones being those of the person.
@@ -279,6 +342,9 @@ impl Project {
     /// There is no connection any more.
     fn fall(&mut self, why: Cannot, now: f64) {
         self.line = None;
+        self.renew.clear();
+        self.seen.clear();
+        self.news_at = 0.0;
         (self.asked, self.came) = (self.bring.len(), 0);
         self.again_at = why.is_tried_again().then(|| {
             let after = AGAIN[self.tries.min(AGAIN.len() - 1)];
@@ -332,7 +398,7 @@ impl Workbench {
                 (opening.open, opening.focus) = (true, true);
             }
             CommandId::ShowSshFolder => match self.ssh.project_mut() {
-                Some(p) => p.window = true,
+                Some(p) => (p.window, p.window_asks) = (true, false),
                 None => self.say(Level::Info, self.strings().ss_none_open.to_owned()),
             },
             _ => return false,
@@ -344,8 +410,10 @@ impl Workbench {
 
     /// At launch: nothing runs in the copies, whatever file of theirs is
     /// opened first.
-    pub(crate) fn ssh_start(&mut self) {
+    /// `folder` is about to be opened.
+    pub(crate) fn ssh_start(&mut self, folder: Option<PathBuf>) {
         self.ssh_places();
+        self.ssh_forget_old(folder);
     }
 
     /// Reads again which copies are here.
@@ -449,6 +517,7 @@ impl Workbench {
             project.waiting = arrived.waiting.into_iter().collect();
             project.line = Some(arrived.line);
             self.ssh.project = Some(project);
+            self.files_changed(arrived.changes);
             return true;
         }
         if let Some(mirror) = Mirror::again(&place, vyron_git::as_git_writes) {
@@ -464,7 +533,10 @@ impl Workbench {
         let Some(mut p) = self.ssh.project.take() else {
             return;
         };
-        if let Some(job) = p.job.take_if(|job| matches!(job.doing, Doing::Sending)) {
+        if let Some(job) = p
+            .job
+            .take_if(|job| matches!(job.doing, Doing::Sending) || job.doing.changes_names())
+        {
             self.ssh.parting.push(job);
         } else if let Some(line) = p.line.take()
             && p.sendable() > 0
@@ -659,15 +731,6 @@ impl Workbench {
         }
     }
 
-    /// Why this file or folder is not renamed, moved nor deleted yet: only
-    /// what is written goes back there.
-    pub(crate) fn ssh_stays(&self, path: &Path) -> Option<String> {
-        let p = self.ssh.project()?;
-        let place = crate::domains::online::parts::placed(path);
-        let inside = place.starts_with(p.folder());
-        inside.then(|| fill(self.strings().ss_stays, &[&p.computer()]))
-    }
-
     // ── What is saved ───────────────────────────────────────────────────
 
     /// Files were written here: those of the project open go there.
@@ -714,8 +777,13 @@ impl Workbench {
             return;
         };
         let sending = matches!(p.job.as_ref().map(|j| &j.doing), Some(Doing::Sending));
-        if p.noting.is_some() || p.to_note.is_empty() && (!p.recount || sending) {
+        // Once a day at least: a copy that is used is not forgotten.
+        let touch = p.touched.is_none_or(|at| self.now - at > DAY);
+        if p.noting.is_some() || !touch && p.to_note.is_empty() && (!p.recount || sending) {
             return;
+        }
+        if touch {
+            p.touched = Some(self.now);
         }
         let files = std::mem::take(&mut p.to_note);
         let whole = std::mem::take(&mut p.recount) && files.is_empty();
@@ -728,6 +796,9 @@ impl Workbench {
         let writes = Writes::begin_in(p.folder());
         let work = move |_: &vyron_panel::task::Worker<()>| {
             let _writes = writes;
+            if touch && let Err(trouble) = mirror.touch() {
+                tracing::warn!("that a copy is used could not be noted: {trouble:?}");
+            }
             let noted = match whole {
                 true => mirror.gather(),
                 false => mirror.changed(&files),
@@ -791,6 +862,7 @@ impl Workbench {
 
     /// Takes what the tasks found, and starts the next one.
     pub(crate) fn ssh_poll(&mut self) {
+        self.ssh_forget_poll();
         self.ssh_opening_poll();
         self.ssh.parting.retain_mut(|job| job.task.poll().is_none());
         self.ssh_connecting_poll();
@@ -851,6 +923,7 @@ impl Workbench {
         }
         if connecting.asked.is_some() && connecting.way == Way::Asked {
             // The person started it: they are to answer.
+            p.window_asks |= !p.window;
             p.window = true;
         }
         let Some(ended) = ended else {
@@ -867,7 +940,15 @@ impl Workbench {
                 (p.trouble, p.tries, p.again_at) = (None, 0, None);
                 p.looked = now;
                 p.list = Some(arrived.list);
+                p.news_at = now;
+                if std::mem::take(&mut p.window_asks) && p.window {
+                    p.window = false;
+                    let text = fill(self.strings().ss_connected, &[&computer]);
+                    self.say(Level::Info, text);
+                }
                 self.ssh_listed(arrived.away);
+                self.files_changed(arrived.changes);
+                self.check_disk_soon();
                 if back {
                     let t = self.strings();
                     let text = match n {
@@ -948,7 +1029,7 @@ impl Workbench {
             return;
         };
         let job = p.job.take();
-        let Ended::Done(Back { line, did }) = ended else {
+        let Ended::Done(Back { line, did, lists }) = ended else {
             p.fall(Cannot::Lost, now);
             return;
         };
@@ -961,10 +1042,38 @@ impl Workbench {
             }
             Err(cannot) => Some(cannot),
         };
+        let name = doing.as_ref().is_some_and(Doing::changes_names);
+        if let (Some(cannot), false) = (&fell, p.names.is_empty() && !name) {
+            // What was asked is not done later: the person may be elsewhere.
+            tracing::warn!("names are left as they are: {cannot:?}");
+            p.names.clear();
+        }
+        // What was asked about them is asked to the list of before.
+        let after = match lists {
+            Some((list, away)) if name => Some((list, away)),
+            Some((list, away)) => {
+                p.list = Some(list);
+                self.ssh_listed(away);
+                None
+            }
+            None => None,
+        };
         match did {
+            Did::Brought(brought) if matches!(doing, Some(Doing::Renewing(_))) => {
+                self.ssh_renewed(brought);
+            }
+            Did::Looked(look, news) => self.ssh_looked(&look, news),
+            Did::Renamed(rename, done, changes) => self.ssh_renamed(&rename, done, changes),
+            Did::Deleted(path, done, changes) => self.ssh_deleted(&path, done, changes),
             Did::Brought(brought) => self.ssh_brought(brought, doing, fell.is_some()),
             Did::Sent(sent, waiting) => self.ssh_sent(sent, waiting),
             Did::Read(file, read) => self.ssh_read(&file, read),
+        }
+        if let Some((list, away)) = after {
+            if let Some(p) = &mut self.ssh.project {
+                p.list = Some(list);
+            }
+            self.ssh_listed(away);
         }
         if let Some(cannot) = fell {
             if let Some(p) = &mut self.ssh.project {
@@ -986,7 +1095,7 @@ impl Workbench {
         };
         let computer = p.computer().to_owned();
         p.came += brought.files.len();
-        if fell && let Some(Doing::Bringing(files)) = doing {
+        if fell && let Some(Doing::Bringing(files, _)) = doing {
             // The others are asked again once it is back.
             let came = |file: &String| brought.files.iter().any(|(f, _)| f == file);
             let rest: Vec<String> = files.into_iter().filter(|f| !came(f)).collect();
@@ -1130,11 +1239,20 @@ impl Workbench {
     fn ssh_next(&mut self) {
         self.ssh_note();
         let now = self.now;
+        // Another file may have been opened since: it is looked at soon.
+        let next = self.ssh.project.as_mut().filter(|p| p.job.is_none());
+        // Who is asked whether to delete a file has seen it as it is here.
+        let is_asked = self.explorer.trashing.is_some();
+        let next = next.and_then(|p| p.next(now, is_asked));
+        let next = next.or_else(|| match is_asked {
+            true => None,
+            false => self.ssh_to_look_at(),
+        });
         let Some(p) = &mut self.ssh.project else {
             return;
         };
         if p.job.is_none()
-            && let Some(doing) = p.next(now)
+            && let Some(doing) = next
             && let Some(line) = p.line.take()
             && let Some(p) = &self.ssh.project
         {

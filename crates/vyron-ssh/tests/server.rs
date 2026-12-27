@@ -12,7 +12,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use vyron_filesystem::Exclude;
-use vyron_ssh::mirror::{Agreed, Came, Went};
+use vyron_ssh::mirror::{
+    Agreed, Came, Empty, List, Look, News, Removed, Stays, Trouble, Went, copies, forget,
+    forget_old,
+};
 use vyron_ssh::{Address, Fault, Kind, Link, Mirror, Ssh, Why, Wire};
 
 fn server() -> Option<PathBuf> {
@@ -412,4 +415,286 @@ fn what_is_saved_here_goes_there_even_after_a_cut() {
     }
     fs::set_permissions(dir.join("src"), fs::Permissions::from_mode(0o755)).unwrap();
     fs::remove_dir_all(&shelf).unwrap();
+}
+
+/// A folder there, its copy here, and the connection between both.
+struct Both {
+    there: PathBuf,
+    shelf: PathBuf,
+    mirror: Mirror,
+    wire: Wire,
+    _link: Link,
+    list: List,
+}
+
+impl Both {
+    fn new(server: &Path, name: &str, files: &[(&str, &str)]) -> Both {
+        let base = folder(server, name).canonicalize().unwrap();
+        let (there, shelf) = (base.join("shop"), base.join("here"));
+        for (file, text) in files {
+            let file = there.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, text).unwrap();
+        }
+        let (mut wire, link) = open(server, "lab").unwrap();
+        let address = Address::read("lab").unwrap().at(there.to_str().unwrap());
+        let mirror = Mirror::open(&shelf, &address, |name| name.into()).unwrap();
+        let list = mirror.list(&mut wire, &Exclude::default(), &go()).unwrap();
+        Both {
+            there,
+            shelf: shelf.canonicalize().unwrap(),
+            mirror,
+            wire,
+            _link: link,
+            list,
+        }
+    }
+
+    fn bring(&mut self, files: &[&str]) {
+        let files: Vec<String> = files.iter().map(|f| (*f).to_owned()).collect();
+        let done = AtomicUsize::new(0);
+        let brought = (self.mirror).bring(&mut self.wire, &self.list, &files, &done, &go());
+        assert!(brought.stopped.is_none());
+        assert!(brought.files.iter().all(|(_, c)| matches!(c, Came::Here)));
+    }
+
+    fn rename(&mut self, from: &str, to: &str) -> Result<(), Stays> {
+        let (old, new) = (self.mirror.path(from), self.mirror.path(to));
+        let here = || {
+            fs::create_dir_all(new.parent().unwrap())?;
+            fs::rename(old, new)
+        };
+        self.mirror
+            .rename(&mut self.wire, from, to, here, &go())
+            .unwrap()
+    }
+
+    fn remove(&mut self, path: &str) -> Result<Removed, Stays> {
+        let done = AtomicUsize::new(0);
+        self.mirror
+            .remove(&mut self.wire, &self.list, path, &done, &go())
+            .unwrap()
+    }
+
+    fn news(&mut self, folders: &[&str], files: &[&str], empty: &mut Empty) -> News {
+        let owned = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect();
+        let look = Look {
+            folders: owned(folders),
+            files: owned(files),
+        };
+        let exclude = Exclude::default();
+        let news = (self.mirror)
+            .news(&mut self.wire, &self.list, &exclude, &look, empty, &go())
+            .unwrap();
+        if let Some(list) = &news.list {
+            self.list = list.clone();
+        }
+        news
+    }
+}
+
+const SHOP: &[(&str, &str)] = &[
+    ("notes.md", "# Notes\n"),
+    ("src/cart.py", "cart\n"),
+    ("src/deep/tax.py", "tax\n"),
+];
+
+#[test]
+fn a_name_changes_there_and_nothing_is_written_over() {
+    let Some(server) = server() else { return };
+    let mut b = Both::new(&server, "rename", SHOP);
+    b.bring(&["src/cart.py", "notes.md"]);
+    // A folder, in one that is not there yet: what is known follows.
+    b.rename("src", "app/code").unwrap();
+    assert_eq!(
+        fs::read_to_string(b.there.join("app/code/deep/tax.py")).unwrap(),
+        "tax\n"
+    );
+    assert!(!b.there.join("src").exists());
+    assert!(b.mirror.path("app/code/cart.py").exists());
+    assert_eq!(b.mirror.gather().unwrap(), 0);
+    let known: Vec<String> = b.mirror.known().unwrap().into_keys().collect();
+    assert_eq!(known, ["app/code/cart.py", "notes.md"]);
+    let list = b.list.renamed("src", "app/code");
+    let real = b
+        .mirror
+        .list(&mut b.wire, &Exclude::default(), &go())
+        .unwrap();
+    assert_eq!(list, real);
+
+    fs::write(b.there.join("taken.md"), "somebody's\n").unwrap();
+    let taken = b.rename("notes.md", "taken.md");
+    assert!(matches!(taken, Err(Stays::Taken)), "{taken:?}");
+    assert_eq!(
+        fs::read_to_string(b.there.join("taken.md")).unwrap(),
+        "somebody's\n"
+    );
+    let gone = b.rename("nothing.md", "x.md");
+    assert!(matches!(gone, Err(Stays::Gone)), "{gone:?}");
+    // What waits goes first.
+    let notes = b.mirror.path("notes.md");
+    fs::write(&notes, "mine\n").unwrap();
+    b.mirror.changed(&[notes]).unwrap();
+    let waits = b.rename("notes.md", "x.md");
+    assert!(
+        matches!(&waits, Err(Stays::Waits(f)) if f == "notes.md"),
+        "{waits:?}"
+    );
+    // A link leads out of the folder: nothing moves there.
+    let out = folder(&server, "rename-out");
+    fs::write(out.join("theirs.md"), "").unwrap();
+    symlink(&out, b.there.join("away")).unwrap();
+    for (from, to) in [
+        ("away/theirs.md", "mine.md"),
+        ("app/code/cart.py", "away/c.py"),
+    ] {
+        let leads = b.rename(from, to);
+        assert!(matches!(leads, Err(Stays::Leads)), "{leads:?}");
+    }
+    assert!(out.join("theirs.md").exists() && b.there.join("app/code/cart.py").exists());
+}
+
+#[test]
+fn only_what_is_shown_is_deleted_there() {
+    let Some(server) = server() else { return };
+    let mut b = Both::new(&server, "remove", SHOP);
+    b.bring(&["src/cart.py"]);
+    // Somebody works on one of them: nothing goes.
+    fs::write(b.there.join("src/cart.py"), "longer than before\n").unwrap();
+    let changed = b.remove("src");
+    assert!(
+        matches!(&changed, Err(Stays::Changed(f)) if f == "src/cart.py"),
+        "{changed:?}"
+    );
+    assert!(b.there.join("src/deep/tax.py").exists());
+
+    b.bring(&["src/cart.py"]);
+    fs::write(b.there.join("src/new.py"), "came since\n").unwrap();
+    let removed = b.remove("src").unwrap();
+    assert_eq!(removed.files, ["src/cart.py", "src/deep/tax.py"]);
+    assert!(removed.folder_stays && removed.failed.is_none());
+    // The folder that is empty went, not the one with a file nobody saw.
+    assert!(!b.there.join("src/deep").exists());
+    assert!(b.there.join("src/new.py").exists());
+    b.mirror.gone(&removed.files).unwrap();
+    assert!(b.mirror.known().unwrap().is_empty());
+    b.list = b.list.without(&removed.files);
+    assert_eq!(b.list.files, ["notes.md"]);
+
+    // Of a link only the link goes, and nothing beyond one.
+    let out = folder(&server, "remove-out");
+    fs::write(out.join("theirs.md"), "").unwrap();
+    symlink(out.join("theirs.md"), b.there.join("link.md")).unwrap();
+    symlink(&out, b.there.join("away")).unwrap();
+    b.list = b.list.with(&["away/theirs.md".into(), "link.md".into()]);
+    b.list.links = vec!["link.md".into()];
+    let leads = b.remove("away");
+    assert!(matches!(leads, Err(Stays::Leads)), "{leads:?}");
+    let removed = b.remove("link.md").unwrap();
+    assert!(!removed.folder_stays);
+    assert!(b.there.join("link.md").symlink_metadata().is_err());
+    assert!(out.join("theirs.md").exists());
+}
+
+#[test]
+fn what_changes_there_is_seen_here() {
+    let Some(server) = server() else { return };
+    let mut b = Both::new(&server, "news", SHOP);
+    b.bring(&["notes.md", "src/cart.py", "src/deep/tax.py"]);
+    let mut empty = Empty::new();
+    let news = b.news(&["", "src"], &["notes.md"], &mut empty);
+    assert!(news.list.is_none() && news.changed.is_empty() && news.changes.is_empty());
+
+    fs::write(b.there.join("notes.md"), "# Somebody was here\n").unwrap();
+    fs::write(b.there.join("src/new.py"), "").unwrap();
+    fs::create_dir_all(b.there.join("art/icons")).unwrap();
+    fs::write(b.there.join("art/icons/cart.svg"), "<svg/>").unwrap();
+    fs::create_dir_all(b.there.join("void/deeper")).unwrap();
+    fs::remove_dir_all(b.there.join("src/deep")).unwrap();
+    let news = b.news(&["", "src"], &["notes.md"], &mut empty);
+    let changed: Vec<&String> = news.changed.iter().map(|(file, _)| file).collect();
+    assert_eq!(changed, ["notes.md"]);
+    let files = [
+        "art/icons/cart.svg",
+        "notes.md",
+        "src/cart.py",
+        "src/new.py",
+    ];
+    assert_eq!(b.list.files, files);
+    // What went there went here: nothing of it was changed.
+    assert!(!b.mirror.path("src/deep/tax.py").exists());
+    assert_eq!(news.changes.files.len(), 1);
+    let whole = b.mirror.list(&mut b.wire, &Exclude::default(), &go());
+    assert_eq!(whole.unwrap(), b.list);
+    assert!(empty.contains("void/deeper"), "{empty:?}");
+    // A folder without files is not read again each time.
+    let news = b.news(&["", "src"], &[], &mut empty);
+    assert!(news.list.is_none());
+
+    // One that was changed here stays, even deleted there.
+    let cart = b.mirror.path("src/cart.py");
+    fs::write(&cart, "mine\n").unwrap();
+    fs::remove_file(b.there.join("src/cart.py")).unwrap();
+    b.news(&["src"], &["src/cart.py"], &mut empty);
+    assert_eq!(fs::read_to_string(&cart).unwrap(), "mine\n");
+    assert!(b.mirror.gather().unwrap() == 1);
+
+    // The same at a new connection, for what the list does not have.
+    fs::remove_file(b.there.join("notes.md")).unwrap();
+    let list = b.mirror.list(&mut b.wire, &Exclude::default(), &go());
+    let changes = b.mirror.follow_list(&mut b.wire, &list.unwrap(), &go());
+    assert_eq!(changes.unwrap().files.len(), 1);
+    assert!(!b.mirror.path("notes.md").exists() && cart.exists());
+    // What the settings hide is still there: it does not go.
+    b.bring(&["src/new.py"]);
+    let hides = Exclude::new(&["*.py".to_owned()]);
+    let list = b.mirror.list(&mut b.wire, &hides, &go()).unwrap();
+    let changes = b.mirror.follow_list(&mut b.wire, &list, &go()).unwrap();
+    assert!(changes.is_empty() && b.mirror.path("src/new.py").exists());
+}
+
+#[test]
+fn a_copy_is_forgotten_only_when_nothing_is_lost() {
+    let Some(server) = server() else { return };
+    let mut b = Both::new(&server, "forget", SHOP);
+    b.bring(&["notes.md"]);
+    let shelf = b.shelf.clone();
+    let copy = || copies(&shelf).into_iter().next().unwrap();
+    // Saved, and not noted yet.
+    fs::write(b.mirror.path("notes.md"), "mine\n").unwrap();
+    let waits = forget(&shelf, &copy(), false);
+    assert!(matches!(waits, Err(Trouble::Waits(1))), "{waits:?}");
+    assert!(forget_old(&shelf, Duration::ZERO, |_| false).is_empty());
+    let sent = b
+        .mirror
+        .send(&mut b.wire, |_| Some(Agreed::default()), &go());
+    assert!(sent.stopped.is_none());
+    // A window has it.
+    let inside = b.mirror.enter().unwrap();
+    let busy = forget(&shelf, &copy(), true);
+    assert!(matches!(busy, Err(Trouble::Busy)), "{busy:?}");
+    drop(inside);
+    // Opened today: it stays. One that is kept too.
+    let month = Duration::from_secs(30 * 24 * 3600);
+    assert!(forget_old(&shelf, month, |_| false).is_empty());
+    let record = shelf.join(b.mirror.id().to_string()).join("copy.json");
+    let text = fs::read_to_string(&record).unwrap();
+    let mut kept: serde_json::Value = serde_json::from_str(&text).unwrap();
+    kept["opened"] = 1_700_000_000.into();
+    fs::write(&record, kept.to_string()).unwrap();
+    assert!(forget_old(&shelf, month, |_| true).is_empty());
+    // What a stop left goes too.
+    fs::create_dir(shelf.join(".going-cut")).unwrap();
+    assert_eq!(forget_old(&shelf, month, |_| false).len(), 1);
+    assert_eq!(fs::read_dir(&shelf).unwrap().count(), 0);
+    assert_eq!(
+        fs::read_to_string(b.there.join("notes.md")).unwrap(),
+        "mine\n"
+    );
+    // Nothing else than a copy is ever deleted.
+    let mut other = Both::new(&server, "forget-other", SHOP);
+    other.bring(&["notes.md"]);
+    let copy = copies(&other.shelf).remove(0);
+    assert!(matches!(forget(&shelf, &copy, true), Err(Trouble::Other)));
+    assert!(copy.folder.join("notes.md").exists());
 }

@@ -2,13 +2,16 @@
 //! questions of `ssh`, and using it for one thing at a time.
 
 use super::Kept;
+use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
-use vyron_filesystem::{Away, Exclude};
+use vyron_filesystem::{Away, By, Changes, Exclude};
 use vyron_panel::task::{Ended, Repaint, Task, Worker};
 use vyron_ssh::ask::{Asks, Door, Question, Secret};
-use vyron_ssh::mirror::{Agreed, Brought, LARGEST, List, Sent, Trouble};
+use vyron_ssh::mirror::{
+    Agreed, Brought, Empty, LARGEST, List, Look, News, Removed, Sent, Stays, Trouble, Went,
+};
 use vyron_ssh::{Address, Fault, Kind, Link, Mirror, Ssh, Why, Wire};
 
 /// Why there is no connection, or no folder at its end.
@@ -41,7 +44,7 @@ impl Cannot {
             Cannot::Trouble(trouble) => match trouble {
                 Trouble::There(fault) => fault.is_over(),
                 Trouble::Here(_) | Trouble::Busy => true,
-                Trouble::TooMany | Trouble::Newer | Trouble::Other => false,
+                Trouble::TooMany | Trouble::Newer | Trouble::Other | Trouble::Waits(_) => false,
             },
             _ => false,
         }
@@ -72,6 +75,8 @@ impl From<Fault> for Cannot {
 pub(super) struct Line {
     wire: Wire,
     link: Link,
+    /// The folders there where nothing is shown.
+    empty: Empty,
 }
 
 impl Line {
@@ -100,6 +105,8 @@ pub(super) struct Arrived {
     pub(super) list: Arc<List>,
     pub(super) away: Arc<Away>,
     pub(super) waiting: Vec<String>,
+    /// What is not there any more went from here.
+    pub(super) changes: Changes,
 }
 
 /// Where a connection being made is.
@@ -314,17 +321,22 @@ fn arrive(ssh: &Ssh, work: &Work, address: &Address, w: &Worker<Step>) -> Result
     }
     let (wire, link) = ssh.files(address, w.stop_flag()).map_err(Cannot::Why)?;
     w.send(Step::Names);
-    let mut line = Line { wire, link };
+    let mut line = Line {
+        wire,
+        link,
+        empty: Empty::new(),
+    };
     let read = read(&mut line.wire, work, address, w.stop_flag());
     // What `ssh` says is better than « it is over ».
     let line = line.after()?;
-    let (mirror, list, away) = read?;
+    let (mirror, list, away, changes) = read?;
     Ok(Arrived {
         waiting: mirror.waiting()?,
         mirror,
         line,
         list: Arc::new(list),
         away: Arc::new(away),
+        changes,
     })
 }
 
@@ -333,7 +345,7 @@ fn read(
     work: &Work,
     address: &Address,
     stop: &AtomicBool,
-) -> Result<(Arc<Mirror>, List, Away), Cannot> {
+) -> Result<(Arc<Mirror>, List, Away, Changes), Cannot> {
     let real = wire.real(address.path().as_bytes(), stop)?;
     if wire.look(&real, true, stop)?.kind != Kind::Folder {
         return Err(Cannot::NotFolder);
@@ -350,16 +362,42 @@ fn read(
         }
     };
     let list = mirror.list(wire, &work.exclude, stop)?;
+    let changes = mirror.follow_list(wire, &list, stop)?;
     let away = mirror.away(&list)?;
-    Ok((mirror, list, away))
+    Ok((mirror, list, away, changes))
 }
 
 /// What a connection does.
 pub(super) enum Doing {
-    Bringing(Vec<String>),
+    /// These files; the last ones asked for, or not.
+    Bringing(Vec<String>, bool),
+    /// Files that are here, and changed there.
+    Renewing(Vec<String>),
     Sending,
     Reading(String),
+    /// What changes there, with what the settings hide.
+    Looking(Look, Arc<Exclude>),
+    Renaming(Rename),
+    /// This file or folder.
+    Deleting(String),
 }
+
+impl Doing {
+    /// Whether the person asked for something that a cut leaves unsure.
+    pub(super) fn changes_names(&self) -> bool {
+        matches!(self, Doing::Renaming(_) | Doing::Deleting(_))
+    }
+}
+
+/// A file or a folder gets another name.
+#[derive(Debug, Clone)]
+pub(super) struct Rename {
+    pub(super) from: String,
+    pub(super) to: String,
+}
+
+/// The list once it is another one, and what is only there.
+pub(super) type Lists = Option<(Arc<List>, Arc<Away>)>;
 
 /// What it did.
 pub(super) enum Did {
@@ -367,12 +405,18 @@ pub(super) enum Did {
     /// With what still waits, when it could be read.
     Sent(Sent, Option<Vec<String>>),
     Read(String, Result<Option<Vec<u8>>, Fault>),
+    Looked(Look, Result<News, Trouble>),
+    /// With what moved here too.
+    Renamed(Rename, Result<Result<(), Stays>, Trouble>, Changes),
+    /// With what went from here too.
+    Deleted(String, Result<Result<Removed, Stays>, Trouble>, Changes),
 }
 
 /// A connection given back after a work, or why it fell.
 pub(super) struct Back {
     pub(super) line: Result<Line, Cannot>,
     pub(super) did: Did,
+    pub(super) lists: Lists,
 }
 
 /// A connection at work.
@@ -391,21 +435,44 @@ impl Job {
         repaint: &Repaint,
     ) -> Job {
         let what = match &doing {
-            Doing::Bringing(files) => Doing::Bringing(files.clone()),
+            Doing::Bringing(files, last) => Doing::Bringing(files.clone(), *last),
+            Doing::Renewing(files) => Doing::Renewing(files.clone()),
             Doing::Sending => Doing::Sending,
             Doing::Reading(file) => Doing::Reading(file.clone()),
+            Doing::Looking(look, exclude) => Doing::Looking(look.clone(), exclude.clone()),
+            Doing::Renaming(rename) => Doing::Renaming(rename.clone()),
+            Doing::Deleting(path) => Doing::Deleting(path.clone()),
         };
         let work = move |w: &Worker<()>| {
             let (wire, stop) = (&mut line.wire, w.stop_flag());
             let empty = List::default();
             let list = list.as_deref().unwrap_or(&empty);
+            let mut new = None;
             let did = match what {
-                Doing::Bringing(files) => {
+                Doing::Bringing(files, last) => {
+                    let done = AtomicUsize::new(0);
+                    let brought = mirror.bring(wire, list, &files, &done, stop);
+                    // Not each time: a large folder comes in many parts.
+                    if last || brought.stopped.is_some() {
+                        new = Some(list.clone());
+                    }
+                    Did::Brought(brought)
+                }
+                Doing::Renewing(files) => {
                     let done = AtomicUsize::new(0);
                     Did::Brought(mirror.bring(wire, list, &files, &done, stop))
                 }
                 Doing::Sending => {
                     let sent = mirror.send(wire, agrees, stop);
+                    // What was made here is in the list too.
+                    let there = sent.files.iter().filter(|(file, went)| {
+                        let is_new = || list.files.binary_search(file).is_err();
+                        matches!(went, Went::There) && is_new() && mirror.path(file).exists()
+                    });
+                    let there: Vec<String> = there.map(|(file, _)| file.clone()).collect();
+                    if !there.is_empty() {
+                        new = Some(list.with(&there));
+                    }
                     Did::Sent(sent, mirror.waiting().ok())
                 }
                 Doing::Reading(file) => {
@@ -413,10 +480,38 @@ impl Job {
                     let bytes = read.map(|text| text.map(|text| text.bytes));
                     Did::Read(file, bytes)
                 }
+                Doing::Looking(look, exclude) => {
+                    let mut news = mirror.news(wire, list, &exclude, &look, &mut line.empty, stop);
+                    if let Ok(news) = &mut news {
+                        new = news.list.take();
+                    }
+                    Did::Looked(look, news)
+                }
+                Doing::Renaming(rename) => {
+                    let mut door =
+                        vyron_filesystem::Door::of_project(mirror.folder(), By::Person, None);
+                    let (from, to) = (mirror.path(&rename.from), mirror.path(&rename.to));
+                    let here = || goes_to(&mut door, &from, &to);
+                    let done = mirror.rename(wire, &rename.from, &rename.to, here, stop);
+                    if matches!(done, Ok(Ok(()))) {
+                        new = Some(list.renamed(&rename.from, &rename.to));
+                    }
+                    Did::Renamed(rename, done, door.close())
+                }
+                Doing::Deleting(path) => {
+                    let done = mirror.remove(wire, list, &path, &AtomicUsize::new(0), stop);
+                    let mut changes = Changes::new(By::Person);
+                    if let Ok(Ok(removed)) = &done {
+                        changes = goes_here(&mirror, &path, removed);
+                        new = Some(list.without(&removed.files));
+                    }
+                    Did::Deleted(path, done, changes)
+                }
             };
             Back {
                 line: line.after(),
                 did,
+                lists: new.and_then(|list| lists(&mirror, list)),
             }
         };
         Job {
@@ -424,6 +519,52 @@ impl Job {
             task: Task::spawn("vyron-ssh-work", repaint, work),
         }
     }
+}
+
+/// Keeps a new list, and finds what is only there.
+fn lists(mirror: &Mirror, list: List) -> Lists {
+    let kept = mirror.keep_list(&list).and_then(|()| mirror.away(&list));
+    match kept {
+        Ok(away) => Some((Arc::new(list), Arc::new(away))),
+        Err(trouble) => {
+            tracing::warn!("the list could not be kept: {trouble:?}");
+            None
+        }
+    }
+}
+
+/// What has another name there takes it here, when it is here.
+fn goes_to(door: &mut vyron_filesystem::Door, from: &Path, to: &Path) -> std::io::Result<()> {
+    if from.symlink_metadata().is_err() {
+        return Ok(());
+    }
+    if let Some(folder) = to.parent().filter(|folder| !folder.is_dir()) {
+        door.folder(folder)?;
+    }
+    door.rename(from, to)
+}
+
+/// What was deleted there goes from here, to the trash of this computer; for
+/// good when it has none.
+fn goes_here(mirror: &Mirror, path: &str, removed: &Removed) -> Changes {
+    let mut door = vyron_filesystem::Door::of_project(mirror.folder(), By::Person, None);
+    let whole = mirror.path(path);
+    let all = !removed.folder_stays && removed.failed.is_none();
+    if all && whole.symlink_metadata().is_ok() && door.trash(&whole).is_ok() {
+        let _ = mirror.gone(&removed.files);
+        return door.close();
+    }
+    for file in &removed.files {
+        let here = mirror.path(file);
+        if here.symlink_metadata().is_err() || door.trash(&here).is_ok() {
+            continue;
+        }
+        if let Err(error) = door.remove(&here) {
+            tracing::warn!("{file} could not go from here: {error}");
+        }
+    }
+    let _ = mirror.gone(&removed.files);
+    door.close()
 }
 
 /// The largest file that comes, in megabytes: for its message.

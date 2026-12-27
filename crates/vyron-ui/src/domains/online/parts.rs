@@ -555,11 +555,10 @@ impl Workbench {
         self.online_unsure()
     }
 
-    /// Why this file or folder is neither moved, copied nor deleted: it is not
-    /// all on this computer.
+    /// Why this file or folder is not copied: it is not all on this computer.
     pub(crate) fn online_in_parts(&self, path: &Path) -> Option<String> {
         if self.is_ssh() {
-            return self.ssh_stays(path);
+            return self.ssh_not_whole(path);
         }
         let place = self.online_in_light(path)?;
         let p = self.online_light()?;
@@ -570,9 +569,19 @@ impl Workbench {
         self.online_unsure()
     }
 
+    /// Why this file or folder is neither moved nor deleted.
+    pub(crate) fn online_not_moved(&self, path: &Path) -> Option<String> {
+        match self.is_ssh_folder(path) {
+            true => self.ssh_not_moved(path),
+            false => self.online_in_parts(path),
+        }
+    }
+
     /// Why this file or folder does not become that one.
     pub(crate) fn online_not_renamed(&self, from: &Path, to: &Path) -> Option<String> {
-        (self.online_in_parts(from)).or_else(|| self.online_taken(to))
+        (self.online_not_moved(from))
+            .or_else(|| self.ssh_crosses(from, to))
+            .or_else(|| self.online_taken(to))
     }
 
     /// Says why, when there is something to say.

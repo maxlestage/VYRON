@@ -1,0 +1,35 @@
+# Work on another computer
+
+**English** · [Français](../fr/another-computer.md) · [Español](../es/another-computer.md) · [All guides](../../../README.md#guides)
+
+*File › Open a Folder on Another Computer (SSH)…* opens a folder of a server. The interface stays on your computer, and nothing is installed there.
+
+**This is a trial.** You can read, edit, save, rename and delete. Git, terminals, tasks and language servers are not possible there yet. It was tried with a real server on Linux; not from Windows or macOS yet.
+
+## Open
+
+1. Type the address, such as `nora@example.com:/srv/shop`, or choose a computer of your SSH settings.
+2. The first time, VYRON shows the fingerprint of the computer. Compare it with the one given by the person who runs it.
+3. If a password is asked for, it stays in memory until VYRON closes. It is never written.
+
+VYRON uses the `ssh` program of your system, with your keys and your settings.
+
+## Edit
+
+- A file comes when you open it. The greyed names are on the other computer only.
+- What you save is written here first, then sent. The status bar says when it is there.
+- If the connection drops, go on: everything leaves once it is back, even if you closed VYRON in the meantime.
+- If somebody changed the file there, nothing is written over: compare, keep yours or take the other one.
+
+## Rename and delete
+
+- Renaming, moving and deleting are done there first: you have to be connected.
+- The other computer has no trash, so *Delete…* asks you first. What had already come here goes to the trash of this computer.
+- A file that changed there since it came here is neither renamed nor deleted: open it first.
+- What is added, changed or deleted there shows by itself after a few seconds.
+
+## The copy here
+
+The files you opened are kept on this computer, in a folder that only your account can read. To erase them, open the same window and choose *Forget…* beside the folder: nothing changes there.
+
+A copy that is not opened for 30 days goes by itself, unless something in it waits to be sent.

@@ -22,8 +22,14 @@ use vyron_core::safe_file::{self, Found, Held, How, Parsed};
 use vyron_filesystem::{Away, By, Changes, Door, Exclude, copies, inside};
 use vyron_platform_core::ProjectId;
 
+mod forget;
+mod names;
+mod news;
 mod send;
 
+pub use forget::{Inside, forget, forget_old};
+pub use names::{Kept as Stays, Removed};
+pub use news::{Empty, Look, News};
 use send::Wait;
 pub use send::{Agreed, Seen, Sent, Went};
 
@@ -66,8 +72,10 @@ pub enum Trouble {
     Newer,
     /// What says where the copy comes from is that of another folder.
     Other,
-    /// Another window is sending its files.
+    /// Another window is sending its files, or has the copy open.
     Busy,
+    /// So many files of the copy are only here.
+    Waits(usize),
 }
 
 impl From<Fault> for Trouble {
@@ -230,6 +238,10 @@ pub struct Copy {
 pub fn copies(shelf: &Path) -> Vec<Copy> {
     let dirs = std::fs::read_dir(shelf).into_iter().flatten().flatten();
     let mut all: Vec<Copy> = dirs
+        .filter(|dir| {
+            let name = dir.file_name();
+            !name.to_string_lossy().starts_with(forget::GOING)
+        })
         .filter_map(|dir| {
             let read = safe_file::peek(&dir.path().join(COPY), parse::<Kept>);
             let Parsed::Good(kept) = read.ok()?? else {
@@ -347,7 +359,13 @@ impl Mirror {
         stop: &AtomicBool,
     ) -> Result<List, Trouble> {
         let list = look(wire, self.address.folder(), exclude, self.disk, MOST, stop)?;
-        let bytes = serde_json::to_vec(&list).map_err(io::Error::other)?;
+        self.keep_list(&list)?;
+        Ok(list)
+    }
+
+    /// Keeps the list for the next time.
+    pub fn keep_list(&self, list: &List) -> Result<(), Trouble> {
+        let bytes = serde_json::to_vec(list).map_err(io::Error::other)?;
         let path = self.dir.join(LIST);
         let _held = Held::lock(&path, WAIT)?;
         // It can be read again there: no copy of the one before.
@@ -356,7 +374,7 @@ impl Mirror {
             ..HOW
         };
         safe_file::write(&path, &bytes, how, |_| true)?;
-        Ok(list)
+        Ok(())
     }
 
     /// The list of the last time; none when it cannot be read.
@@ -718,6 +736,13 @@ fn sort_out(
             }
         }
     }
+}
+
+/// What follows `folder` in a path at or under it: nothing, or what begins
+/// with `/`.
+fn under<'a>(path: &'a str, folder: &str) -> Option<&'a str> {
+    let rest = path.strip_prefix(folder)?;
+    (rest.is_empty() || rest.starts_with('/')).then_some(rest)
 }
 
 /// A path of the folder `root`, as the other computer is asked for it.

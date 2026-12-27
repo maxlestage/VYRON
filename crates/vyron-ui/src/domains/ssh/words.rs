@@ -4,7 +4,7 @@ use super::Cannot;
 use super::line::LARGEST_MB;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
-use vyron_ssh::mirror::{Came, MOST, Seen, Trouble, Went};
+use vyron_ssh::mirror::{Came, MOST, Seen, Stays, Trouble, Went};
 use vyron_ssh::{Fault, Why, Wrong};
 
 impl Cannot {
@@ -22,6 +22,7 @@ impl Cannot {
                 Trouble::Newer => t.ss_newer.to_owned(),
                 Trouble::Other => t.ss_other_copy.to_owned(),
                 Trouble::Busy => t.ss_busy.to_owned(),
+                Trouble::Waits(n) => waits(*n, computer, t),
             },
             Cannot::NoFolder => fill(t.ss_no_folder, &[&computer]),
             Cannot::NotFolder => fill(t.ss_not_folder, &[&computer]),
@@ -70,6 +71,26 @@ pub(super) fn not_come(came: &Came, t: &Strings) -> Option<String> {
         Came::Failed(fault) => self::fault(fault, t),
         Came::Refused(error) => fill(t.ss_disk, &[error]),
     })
+}
+
+/// That files of a copy about to be forgotten are not there yet.
+pub(crate) fn waits(files: usize, computer: &str, t: &Strings) -> String {
+    match files {
+        1 => fill(t.ss_forget_waits_one, &[&computer]),
+        n => fill(t.ss_forget_waits, &[&t.count(n), &computer]),
+    }
+}
+
+/// Why a file or a folder there was not renamed, nor deleted.
+pub(super) fn stays(name: &str, why: &Stays, computer: &str, t: &Strings) -> String {
+    match why {
+        Stays::Changed(file) => fill(t.ss_n_changed, &[file, &computer]),
+        Stays::Waits(file) => fill(t.ss_n_waits, &[file, &computer]),
+        Stays::Taken => fill(t.ss_n_taken, &[&name, &computer]),
+        Stays::Leads => fill(t.ss_n_leads, &[&name, &computer]),
+        Stays::Gone => fill(t.ss_n_gone, &[&name, &computer]),
+        Stays::Failed(fault) => fill(t.ss_n_failed, &[&name, &computer, &self::fault(fault, t)]),
+    }
 }
 
 /// Why a file that waits needs the person.
