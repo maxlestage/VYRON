@@ -4439,6 +4439,7 @@ oh_asked_again = "{} no se ha quitado: tiene más archivos sin publicar. Abre «
 oh_to_settle = "Esta actualización dejó archivos por resolver. Abre el proyecto para terminarla."
 oh_about = "{}: {}"
 oh_closing = "VYRON todavía está quitando un proyecto de este ordenador. Se cerrará justo después."
+closing_writes = "VYRON termina de escribir tus archivos y se cierra. Ciérralo otra vez para no esperar."
 ac_not_written = "VYRON no pudo escribir en su carpeta: este token servirá hasta que se cierre VYRON, sin guardarse."
 ac_forgotten = "{} está olvidado. Si hay otra ventana de VYRON abierta, ciérrala: puede tener todavía el token."
 ac_forgotten_sending = "{} está olvidado. La publicación en curso termina con este token, y después VYRON ya no lo tendrá."

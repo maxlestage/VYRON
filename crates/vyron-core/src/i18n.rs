@@ -7744,6 +7744,8 @@ pub struct Strings {
     pub oh_about: &'static str,
     /// Online projects: The window is asked to close while a project is being removed.
     pub oh_closing: &'static str,
+    /// The window is asked to close while a tool changes many files of the project.
+    pub closing_writes: &'static str,
     /// Accounts of online projects: The state could not be written: the token is not kept.
     pub ac_not_written: &'static str,
     /// Accounts of online projects: The token of a site was forgotten: the site.

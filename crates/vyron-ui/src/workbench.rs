@@ -10,6 +10,7 @@ use crate::view::Notice;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 use vyron_core::i18n::fill;
 use vyron_core::log::{Level, LogBuffer};
 use vyron_core::paths::{readable, real};
@@ -1812,13 +1813,51 @@ impl Workbench {
     /// Asks to quit; asks first if an external agent would lose its work, or
     /// if documents have changes.
     pub fn quit(&mut self) {
-        if self.online_holds_closing() {
+        if self.holds_closing() {
             return;
         }
         // What was accepted for an earlier wish to quit no longer counts.
         self.app.agent_left = None;
         if !self.external_asks_first(Leaving::Quit) {
             self.quit_now();
+        }
+    }
+
+    /// Whether the window has to wait before it closes, and says so.
+    fn holds_closing(&mut self) -> bool {
+        self.online_holds_closing() || self.writes_hold_closing()
+    }
+
+    /// The same for a tool that changes many files of the project: cut
+    /// halfway, it would leave some changed and the others not. The window
+    /// stays free, and closes by itself after; asked a second time, it goes.
+    fn writes_hold_closing(&mut self) -> bool {
+        // Nearly all are over before anybody sees that they were waited for.
+        const BRIEF: Duration = Duration::from_millis(500);
+        if std::mem::take(&mut self.app.closes_after_writes) {
+            return false;
+        }
+        let start = Instant::now();
+        while self.project_is_written() {
+            if start.elapsed() > BRIEF {
+                self.app.closes_after_writes = true;
+                self.say(Level::Warn, self.strings().closing_writes.to_owned());
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        false
+    }
+
+    /// Whether files of the project open are being written.
+    fn project_is_written(&self) -> bool {
+        let Some(root) = self.root() else {
+            return false;
+        };
+        let written = self.folders_written();
+        !written.is_empty() && {
+            let root = real(&root);
+            written.iter().any(|folder| folder.starts_with(&root))
         }
     }
 
@@ -2344,6 +2383,15 @@ impl Workbench {
         }
         self.track_navigation();
         self.update_title(&ctx);
+        if self.app.closes_after_writes {
+            if self.project_is_written() {
+                ctx.request_repaint_after(Duration::from_millis(100));
+            } else {
+                self.app.closes_after_writes = false;
+                // What was typed since is looked after as usual.
+                self.quit();
+            }
+        }
         // The only place all the ways to close go through.
         if self.app.closing && !self.app.close_sent && self.online_holds_closing() {
             self.app.closing = false;
@@ -2406,7 +2454,7 @@ impl Workbench {
     fn handle_window(&mut self, ctx: &egui::Context) {
         if ctx.input(|i| i.viewport().close_requested()) && !self.app.closing {
             self.app.agent_left = None;
-            if self.online_holds_closing() || self.external_asks_first(Leaving::Quit) {
+            if self.holds_closing() || self.external_asks_first(Leaving::Quit) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             } else if self.nvim_quit_first() {
                 // As in Neovide: Neovim asks about its unsaved buffers first.

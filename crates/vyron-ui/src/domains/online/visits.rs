@@ -231,7 +231,7 @@ impl Workbench {
 
     /// The folders where changes to several files are being written: a name,
     /// a replacement, the links of the notes, what a tool puts right.
-    fn folders_written(&self) -> Vec<PathBuf> {
+    pub(crate) fn folders_written(&self) -> Vec<PathBuf> {
         let mut folders = vyron_panel::task::folders_written();
         folders.extend(self.lsp_folders_written());
         folders

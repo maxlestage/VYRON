@@ -37,6 +37,8 @@ pub struct App {
     pub(crate) quit_after_save: bool,
     /// VYRON closes: no more questions.
     pub(crate) closing: bool,
+    /// The window was asked to close, and waits for the files being written.
+    pub(crate) closes_after_writes: bool,
     /// The window was asked to close.
     pub(crate) close_sent: bool,
     /// Whether a folder must be trusted before git and its language
@@ -78,6 +80,7 @@ impl App {
             title: String::new(),
             quit_after_save: false,
             closing: false,
+            closes_after_writes: false,
             close_sent: false,
             trust_folders,
             restricted: false,

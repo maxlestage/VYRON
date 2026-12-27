@@ -12,6 +12,7 @@ use vyron_core::CommandId;
 use vyron_core::i18n::{EN, fill};
 use vyron_filesystem::history::{self, Origin};
 use vyron_filesystem::{Changes, What};
+use vyron_panel::task::Writes;
 use vyron_settings::Paths;
 use vyron_ui::{Options, Workbench};
 
@@ -791,6 +792,46 @@ fn ask_to_replace(h: &mut Harness<'static, Workbench>, old: &str, new: &str) {
     h.step();
 }
 
+/// Draws one image: whether it is the one that closes the window.
+fn closes(h: &mut Harness<'static, Workbench>) -> bool {
+    h.step();
+    let window = &h.output().viewport_output[&egui::ViewportId::ROOT];
+    window.commands.contains(&egui::ViewportCommand::Close)
+}
+
+/// A long work holds the window, that says so and closes by itself after;
+/// asked once more, it does not wait for one that is stuck.
+#[test]
+fn a_long_work_holds_the_window_until_its_end() {
+    let bench = Bench::new("held");
+    bench.file("a.txt", "cart\n");
+    let mut h = bench.window();
+    let writes = Writes::begin_in(&bench.shop);
+    h.state_mut().quit();
+    assert!(!closes(&mut h) && !h.state().is_closing());
+    assert_eq!(h.state().message().unwrap().text, EN.closing_writes);
+    drop(writes);
+    assert!(closes(&mut h));
+    drop(h);
+
+    // What another project is doing does not hold this one.
+    let other = Bench::new("held-elsewhere");
+    let writes = Writes::begin_in(&other.shop);
+    let mut h = bench.window();
+    h.state_mut().quit();
+    assert!(h.state().is_closing());
+    drop((h, writes));
+
+    let mut h = bench.window();
+    let writes = Writes::begin_in(&bench.shop);
+    h.state_mut().quit();
+    assert!(!h.state().is_closing());
+    h.state_mut().quit();
+    assert!(h.state().is_closing());
+    drop(writes);
+    assert!(closes(&mut h));
+}
+
 /// VYRON closed while a tool changes many files: it waits for the last one,
 /// and the versions of before are all there.
 #[test]
@@ -803,11 +844,11 @@ fn closing_leaves_no_file_half_way() {
     ask_to_replace(&mut h, "cart", "basket");
     let new = |file: &&PathBuf| std::fs::read(file).unwrap() == b"basket\n";
     h.state_mut().quit();
-    h.step();
+    let start = std::time::Instant::now();
     // The very image that closes the window: nothing runs after it.
-    let closes = |command: &egui::ViewportCommand| *command == egui::ViewportCommand::Close;
-    let window = &h.output().viewport_output[&egui::ViewportId::ROOT];
-    assert!(window.commands.iter().any(closes));
+    while !closes(&mut h) {
+        assert!(start.elapsed().as_secs() < 30, "it never closes");
+    }
     assert_eq!(files.iter().filter(new).count(), files.len());
     let is = [
         (Origin::Before, "cart\n".to_owned()),

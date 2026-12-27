@@ -4439,6 +4439,7 @@ oh_asked_again = "{} n'a pas été retiré : il a d'autres fichiers non publiés
 oh_to_settle = "Cette mise à jour laisse des fichiers à régler. Ouvrez le projet pour la terminer."
 oh_about = "{} : {}"
 oh_closing = "VYRON retire encore un projet de cet ordinateur. Il se fermera juste après."
+closing_writes = "VYRON finit d'écrire vos fichiers, puis se ferme. Fermez encore pour ne pas attendre."
 ac_not_written = "VYRON n'a pas pu écrire dans son dossier : ce jeton servira jusqu'à la fermeture de VYRON, sans être gardé."
 ac_forgotten = "{} est oublié. Si une autre fenêtre de VYRON est ouverte, fermez-la : elle peut encore avoir le jeton."
 ac_forgotten_sending = "{} est oublié. La publication en cours se termine avec ce jeton, puis VYRON ne l'aura plus."
