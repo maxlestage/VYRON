@@ -13,6 +13,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use vyron_sandbox::{Network, Person, Wall};
 
@@ -46,7 +47,7 @@ fn main() -> ExitCode {
     }
     // VYRON does not use it yet: what it holds is seen here first.
     #[cfg(windows)]
-    what_the_one_of_windows_holds(&Bench::new("windows"));
+    what_the_one_of_windows_holds(&Bench::new());
     if let Err(lack) = vyron_sandbox::possible() {
         let known = cfg!(any(target_os = "linux", target_os = "macos"));
         let expected = !known || std::env::var_os("CI").is_none();
@@ -62,17 +63,24 @@ fn main() -> ExitCode {
         the_network_is_given_only_when_asked,
     ];
     let wanted = args.iter().find(|arg| !arg.starts_with('-'));
-    let mut passed = 0;
+    let (mut passed, mut failed) = (0, 0);
     for (name, test) in tests {
         if wanted.is_none_or(|wanted| name.contains(wanted.as_str())) {
-            // One that fails stops here, with its name just above.
+            // Why one fails is just under its name. The others are tried
+            // all the same: a system is not always at hand.
             println!("test {name} ...");
-            test(&Bench::new(name));
-            passed += 1;
+            match std::panic::catch_unwind(|| test(&Bench::new())) {
+                Ok(()) => passed += 1,
+                Err(_) => failed += 1,
+            }
         }
     }
-    println!("test result: ok. {passed} passed; 0 failed;");
-    ExitCode::SUCCESS
+    let (word, code) = match failed {
+        0 => ("ok", ExitCode::SUCCESS),
+        _ => ("FAILED", ExitCode::FAILURE),
+    };
+    println!("test result: {word}. {passed} passed; {failed} failed;");
+    code
 }
 
 /// A person, their files, and a copy of a project.
@@ -83,8 +91,12 @@ struct Bench {
 }
 
 impl Bench {
-    fn new(name: &str) -> Bench {
-        let dir = std::env::temp_dir().join(format!("vyron-wall-{}-{name}", std::process::id()));
+    fn new() -> Bench {
+        // A short name: the path of a socket has 104 bytes at most on macOS,
+        // whose temporary folder takes more than half of them.
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("vyron-wall-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let dir = dir.canonicalize().unwrap();
