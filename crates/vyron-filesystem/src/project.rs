@@ -472,7 +472,8 @@ mod tests {
 
     #[test]
     fn the_files_are_listed_in_the_order_of_their_paths() {
-        let dir = project().join("order");
+        let dir = std::env::temp_dir().join(format!("vyron-order-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
         // A folder comes before the files whose name starts like its own.
         let names = [
             "a/z.rs",
@@ -484,7 +485,7 @@ mod tests {
             "b/a.rs",
             "É/é.rs",
             "_/x.rs",
-            "Z.rs",
+            "Q.rs",
             "a/b/a.rs",
             "z/y/x/w.rs",
             "z.rs",
@@ -510,7 +511,7 @@ mod tests {
             list_files(&dir, &none, &AtomicBool::new(true)),
             (Vec::new(), false)
         );
-        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
