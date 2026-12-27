@@ -3,11 +3,11 @@
 //! while something has no copy that the person was not told. It then waits
 //! until nothing else runs in the project.
 
+use crate::mission::{self, Limit, Person};
 use crate::tools::{ToLose, Workspace, is_built};
-use crate::{Allowed, Approval, Update, approval, rule};
+use crate::{Allowed, Approval, Update, rule};
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use std::time::Duration;
 use vyron_core::process::{Turn, Who};
 use vyron_filesystem::copies::{Missed, NotKept};
@@ -83,15 +83,19 @@ impl Accepted {
 
 /// Copies what a command could lose, and asks the person whether it runs,
 /// unless they always allowed it and nothing new is without a copy. Then
-/// waits for its turn, to be kept until the command ends.
+/// waits for its turn, to be kept until the command ends. When one more
+/// command is too many, they are asked that first.
 pub(crate) fn allowed(
     ws: &Workspace,
     command: &str,
-    answers: &Receiver<Approval>,
+    person: &Person,
     cancel: &AtomicBool,
     always: &mut Allowed,
     send: &mut impl FnMut(Update),
 ) -> Result<Turn, String> {
+    if !always.meter.has_room(Limit::Commands, person, cancel, send) {
+        return Err(mission::ENDED.into());
+    }
     let key = command.trim();
     let mut known = always.commands.get(key).cloned();
     let asked = known.is_none();
@@ -142,7 +146,7 @@ pub(crate) fn allowed(
             command: command.to_owned(),
             copies: question.clone(),
         });
-        let answer = match approval(answers, cancel, Some(&always.permit)) {
+        let answer = match person.answer(cancel, Some(&always.permit)) {
             Some(Approval::Refused) => {
                 return Err("The person refused to run this command. Do not ask for it again: go on without it, or finish.".into());
             }

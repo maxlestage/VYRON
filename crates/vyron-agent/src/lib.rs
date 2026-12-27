@@ -17,6 +17,7 @@ pub mod external;
 pub mod index;
 pub mod known;
 pub mod lookup;
+pub mod mission;
 pub mod permit;
 mod private_run;
 pub mod proof;
@@ -27,6 +28,7 @@ pub mod semantic;
 pub mod tools;
 
 pub use before_run::Copying;
+pub use mission::{Budget, Limit, Spent};
 pub use permit::Permit;
 pub use protocol::{Call, parse, words};
 pub use tools::{Change, NotReverted, OnDisk, Planned, Proposed, Workspace, counts, revert};
@@ -34,12 +36,13 @@ pub use vyron_filesystem::is_private;
 pub use vyron_understand::symbols;
 
 use before_run::{Accepted, allowed};
+use mission::{Meter, Person};
 use rule::{Backup, Target, Wish};
 use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::Receiver;
 use std::time::Duration;
 use vyron_ai::{Event, Level, Message, Provider, Role};
 use vyron_core::process::{Runs, Turn, Who};
@@ -82,10 +85,12 @@ pub struct Task {
     pub beside: Vec<context::Piece>,
     /// The language of the person, in English: "French".
     pub language: String,
-    /// The most steps.
-    pub steps: usize,
+    /// What it may spend before the person is asked.
+    pub budget: Budget,
+    /// What it spent already, when it is taken up again.
+    pub spent: Spent,
     /// The most characters sent at once.
-    pub budget: usize,
+    pub room: usize,
     /// The names never looked into.
     pub exclude: Vec<String>,
     /// The language servers of the editor, asked before the index.
@@ -174,8 +179,8 @@ pub enum Outcome {
     Failed(String),
     /// The person stopped it.
     Stopped,
-    /// No step left.
-    OutOfSteps,
+    /// A limit was reached, and the person ended it there.
+    Reached(Limit),
 }
 
 /// Why the agent runs nothing.
@@ -209,6 +214,10 @@ pub enum Update {
     Sent(Vec<context::Sent>),
     /// A new step starts.
     Step(usize),
+    /// What it spent so far, and what it may.
+    Spent(Spent, Budget),
+    /// A limit is reached: as much again, or the end? Once, or not at all.
+    Reached(Limit),
     /// A piece of what the model thinks.
     Thinking(String),
     /// What the model says it does.
@@ -373,16 +382,18 @@ fn fit(history: &[Message], budget: usize) -> Vec<Message> {
     out
 }
 
-/// Asks the model for its next reply, passing on what it thinks.
+/// Asks the model for its next reply, passing on what it thinks: the reply,
+/// and the tokens it took.
 fn ask(
     provider: &Provider,
     messages: &[Message],
     known: Known,
     cancel: &AtomicBool,
     send: &mut impl FnMut(Update),
-) -> Result<String, String> {
+) -> Result<(String, u64), String> {
     let mut text = String::new();
     let mut error = None;
+    let mut tokens = 0;
     let question = door::Question::from(messages.to_vec()).knowing(known);
     door::ask(
         provider,
@@ -392,46 +403,28 @@ fn ask(
         |e| match e {
             Event::Text(piece) => text.push_str(&piece),
             Event::Thinking(piece) => send(Update::Thinking(piece)),
-            Event::Usage(i, o) => send(Update::Usage(i, o)),
+            Event::Usage(i, o) => {
+                tokens += i + o;
+                send(Update::Usage(i, o));
+            }
             Event::Error(e) => error = Some(e),
             Event::Done => {}
         },
     );
     match error {
         Some(e) => Err(e),
-        None => Ok(text),
-    }
-}
-
-/// Waits for the person to answer about a command, or a file. A `permit`
-/// withdrawn ends the wait: the question has no meaning any more, and the
-/// window took it off the screen.
-fn approval(
-    answers: &Receiver<Approval>,
-    cancel: &AtomicBool,
-    permit: Option<&Permit>,
-) -> Option<Approval> {
-    loop {
-        if cancel.load(Ordering::Relaxed) {
-            return None;
-        }
-        match answers.recv_timeout(Duration::from_millis(100)) {
-            Ok(a) => return Some(a),
-            Err(RecvTimeoutError::Timeout) => {
-                if permit.is_some_and(|p| !p.may_run()) {
-                    // An answer given just before is not one for the next
-                    // question.
-                    while answers.try_recv().is_ok() {}
-                    return None;
-                }
-            }
-            Err(RecvTimeoutError::Disconnected) => return None,
+        None if tokens > 0 => Ok((text, tokens)),
+        // The provider says nothing of them: about four characters each.
+        None => {
+            let sent: usize = messages.iter().map(|m| m.content.chars().count()).sum();
+            let all = sent + text.chars().count();
+            Ok((text, all.div_ceil(4) as u64))
         }
     }
 }
 
 /// Does the task: asks the model, does its actions, until it is done, it
-/// fails, the steps run out, or the person stops it.
+/// fails, or the person stops it. At a limit of its budget, it asks them.
 pub fn run(
     task: Task,
     cancel: &AtomicBool,
@@ -460,8 +453,8 @@ pub fn run(
     }
     let system = system(&task, searches);
     // At most half of what the model takes: the rest is for its work.
-    let others = (system.len() + brief(&task, &ws, "").len()).min(task.budget / 2);
-    let room = context::room(task.budget / 2, others, context::BESIDE);
+    let others = (system.len() + brief(&task, &ws, "").len()).min(task.room / 2);
+    let room = context::room(task.room / 2, others, context::BESIDE);
     let beside = context::beside(std::mem::take(&mut task.beside), room);
     let brief = brief(&task, &ws, &ws.hide_parts(&beside.parts));
     if !beside.sent.is_empty() {
@@ -486,7 +479,9 @@ pub fn run(
         commands: Default::default(),
         files: Default::default(),
         reads: Default::default(),
+        meter: Meter::start(task.budget, task.spent),
     };
+    let person = Person::new(answers);
     // Said at once: the model is not offered the commands, and may never try
     // one. In review none runs anyway, and the person asked for that.
     if !trusted && !task.review {
@@ -495,19 +490,30 @@ pub fn run(
     let mut idle = 0;
     let mut last: Option<Call> = None;
     let outcome = 'work: {
-        for step in 0..task.steps {
+        loop {
             if cancel.load(Ordering::Relaxed) {
                 break 'work Outcome::Stopped;
             }
-            send(Update::Step(step + 1));
-            let reply = match ask(
-                &task.provider,
-                &fit(&history, task.budget),
-                ws.known(),
-                cancel,
-                &mut send,
-            ) {
-                Ok(r) => r,
+            let meter = &mut always.meter;
+            meter.tell(&person, &mut send);
+            for limit in [Limit::Steps, Limit::Tokens, Limit::Time] {
+                if !meter.has_room(limit, &person, cancel, &mut send) {
+                    break;
+                }
+            }
+            if cancel.load(Ordering::Relaxed) {
+                break 'work Outcome::Stopped;
+            }
+            if let Some(limit) = meter.ended() {
+                break 'work Outcome::Reached(limit);
+            }
+            send(Update::Step(meter.step()));
+            let question = fit(&history, task.room);
+            let reply = match ask(&task.provider, &question, ws.known(), cancel, &mut send) {
+                Ok((reply, tokens)) => {
+                    meter.tokens(tokens);
+                    reply
+                }
                 Err(_) if cancel.load(Ordering::Relaxed) => break 'work Outcome::Stopped,
                 Err(e) => break 'work Outcome::Failed(e),
             };
@@ -546,12 +552,16 @@ pub fn run(
                 break 'work Outcome::Done(summary);
             }
             let again = last.as_ref() == Some(&call);
-            let (ok, result) = match act(&call, &mut ws, cancel, answers, &mut always, &mut send) {
+            let (ok, result) = match act(&call, &mut ws, cancel, &person, &mut always, &mut send) {
                 Ok(r) => (true, r),
                 Err(e) => (false, e),
             };
             if cancel.load(Ordering::Relaxed) {
                 break 'work Outcome::Stopped;
+            }
+            if let Some(limit) = always.meter.ended() {
+                send(Update::Result(ok, result));
+                break 'work Outcome::Reached(limit);
             }
             // Whatever the tool, the secrets it shows are not for the model.
             let result = ws.hide(&result);
@@ -566,17 +576,17 @@ pub fn run(
                     "\n\nYou did exactly this just before: do something else, or finish.",
                 );
             }
-            if step + 3 >= task.steps {
+            let left = always.meter.steps_left();
+            if left < 3 {
                 told.push_str(&format!(
-                    "\n\n{} steps left: finish soon, saying what is left to do.",
-                    task.steps - step - 1
+                    "\n\n{left} steps left: finish soon, saying what is left to do."
                 ));
             }
             history.push(Message::new(Role::User, told));
             last = Some(call);
         }
-        Outcome::OutOfSteps
     };
+    always.meter.tell(&person, &mut send);
     ws.copies().rest();
     send(Update::End(outcome, ws.changes()));
 }
@@ -586,11 +596,11 @@ pub fn run(
 fn touch(
     ws: &mut Workspace,
     planned: Planned,
-    answers: &Receiver<Approval>,
+    person: &Person,
     cancel: &AtomicBool,
     send: &mut impl FnMut(Update),
 ) -> Result<String, String> {
-    let copied = may_touch(ws, &planned, answers, cancel, send)?;
+    let copied = may_touch(ws, &planned, person, cancel, send)?;
     let done = ws.apply(planned, copied);
     // Nothing when it is only proposed.
     let written = ws.written();
@@ -606,7 +616,7 @@ fn touch(
 fn may_touch(
     ws: &Workspace,
     planned: &Planned,
-    answers: &Receiver<Approval>,
+    person: &Person,
     cancel: &AtomicBool,
     send: &mut impl FnMut(Update),
 ) -> Result<Option<Copied>, String> {
@@ -638,7 +648,7 @@ fn may_touch(
     }
     send(Update::ApproveTouch { path, delete, why });
     // There is no « always » here: each file is another loss.
-    let answer = approval(answers, cancel, None);
+    let answer = person.answer(cancel, None);
     if matches!(answer, Some(Approval::Once | Approval::Always)) {
         return Ok(copied);
     }
@@ -657,7 +667,7 @@ fn act(
     call: &Call,
     ws: &mut Workspace,
     cancel: &AtomicBool,
-    answers: &Receiver<Approval>,
+    person: &Person,
     always: &mut Allowed,
     send: &mut impl FnMut(Update),
 ) -> Result<String, String> {
@@ -682,7 +692,7 @@ fn act(
         }
         "read_file" => {
             let p = need("path")?;
-            allowed_read(ws, &p, answers, cancel, always, send)?;
+            allowed_read(ws, &p, person, cancel, always, send)?;
             let (start, end) = (call.number("start"), call.number("end"));
             let range = start
                 .or(end)
@@ -743,24 +753,30 @@ fn act(
             let old = need("old")?;
             let new = call.text("new").unwrap_or("").to_owned();
             send(Update::Act(Act::Edit(p.clone())));
-            allowed_file(ws, &p, Wish::Write, answers, cancel, always, send)?;
+            let file = allowed_file(ws, &p, Wish::Write, person, cancel, always, send)?;
             let planned = ws.plan_edit(&p, &old, &new, call.flag("all"))?;
-            touch(ws, planned, answers, cancel, send)
+            let done = touch(ws, planned, person, cancel, send)?;
+            always.meter.changed(file);
+            Ok(done)
         }
         "write_file" => {
             let p = need("path")?;
             let content = need("content")?;
             send(Update::Act(Act::Write(p.clone(), !ws.has_file(&p))));
-            allowed_file(ws, &p, Wish::Write, answers, cancel, always, send)?;
+            let file = allowed_file(ws, &p, Wish::Write, person, cancel, always, send)?;
             let planned = ws.plan_write(&p, &content)?;
-            touch(ws, planned, answers, cancel, send)
+            let done = touch(ws, planned, person, cancel, send)?;
+            always.meter.changed(file);
+            Ok(done)
         }
         "delete_file" => {
             let p = need("path")?;
             send(Update::Act(Act::Delete(p.clone())));
-            allowed_file(ws, &p, Wish::Delete, answers, cancel, always, send)?;
+            let file = allowed_file(ws, &p, Wish::Delete, person, cancel, always, send)?;
             let planned = ws.plan_delete(&p)?;
-            touch(ws, planned, answers, cancel, send)
+            let done = touch(ws, planned, person, cancel, send)?;
+            always.meter.changed(file);
+            Ok(done)
         }
         "run" => {
             let command = need("command")?;
@@ -768,9 +784,10 @@ fn act(
             if rule::must_wait(ws.reviewing()) {
                 return Err("No command runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say what to run once they are written.".into());
             }
-            let turn = allowed(ws, &command, answers, cancel, always, send)?;
+            let turn = allowed(ws, &command, person, cancel, always, send)?;
             // The answer took its time: the folder may have changed.
             always.may_start(send)?;
+            always.meter.command();
             let told = tell_named(ws, &command, send);
             let ran = ws.run(&command, &always.permit, COMMAND_LIMIT, cancel);
             let around = around(turn, ran.is_ok());
@@ -792,8 +809,9 @@ fn act(
             if rule::must_wait(ws.reviewing()) {
                 return Err("No test runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say which tests to run once they are written.".into());
             }
-            let turn = allowed(ws, &command, answers, cancel, always, send)?;
+            let turn = allowed(ws, &command, person, cancel, always, send)?;
             always.may_start(send)?;
+            always.meter.command();
             let told = tell_named(ws, &command, send);
             let ran = ws.run_tests(&command, &always.permit, cancel);
             let passed = ran.as_ref().is_ok_and(|(run, _)| proof::passed(run));
@@ -883,6 +901,8 @@ struct Allowed {
     held: Held,
     /// The person was told so.
     said: bool,
+    /// What the mission spends.
+    meter: Meter,
 }
 
 impl Allowed {
@@ -1059,7 +1079,7 @@ fn told_apart(ws: &Workspace, path: &str, asked: impl Fn(&str) -> bool) -> Resul
 fn allowed_read(
     ws: &Workspace,
     path: &str,
-    answers: &Receiver<Approval>,
+    person: &Person,
     cancel: &AtomicBool,
     always: &mut Allowed,
     send: &mut impl FnMut(Update),
@@ -1069,7 +1089,7 @@ fn allowed_read(
         return Ok(());
     }
     send(Update::ApproveRead(relative.clone()));
-    match approval(answers, cancel, None) {
+    match person.answer(cancel, None) {
         Some(Approval::Once) => Ok(()),
         Some(Approval::Always) => {
             always.reads.insert(relative);
@@ -1083,16 +1103,17 @@ fn allowed_read(
 }
 
 /// Asks the person before a file that runs code is changed, out of review
-/// (in review, every change waits for them anyway).
+/// (in review, every change waits for them anyway), or when one more file is
+/// too many. The path of the file in the project.
 fn allowed_file(
     ws: &Workspace,
     path: &str,
     wish: fn(Target, Backup) -> Wish,
-    answers: &Receiver<Approval>,
+    person: &Person,
     cancel: &AtomicBool,
     always: &mut Allowed,
     send: &mut impl FnMut(Update),
-) -> Result<(), String> {
+) -> Result<String, String> {
     let copy = match ws.reviewing() {
         true => Backup::Reviewed,
         false => Backup::Later,
@@ -1105,15 +1126,20 @@ fn allowed_file(
         runs_code: runs(&relative),
         ..rule::here()
     };
+    if !always.meter.has_changed(&relative)
+        && !always.meter.has_room(Limit::Files, person, cancel, send)
+    {
+        return Err(mission::ENDED.into());
+    }
     if !rule::asks(&wish(target, copy)) || always.files.contains(&relative) {
-        return Ok(());
+        return Ok(relative);
     }
     send(Update::ApproveFile(relative.clone()));
-    match approval(answers, cancel, None) {
-        Some(Approval::Once) => Ok(()),
+    match person.answer(cancel, None) {
+        Some(Approval::Once) => Ok(relative),
         Some(Approval::Always) => {
-            always.files.insert(relative);
-            Ok(())
+            always.files.insert(relative.clone());
+            Ok(relative)
         }
         Some(Approval::Refused) => Err(format!(
             "The person refused that you change {relative}: it runs code when the project is built or tested. Do not ask for it again: go on without it, or finish."

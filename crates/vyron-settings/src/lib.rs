@@ -22,7 +22,8 @@ pub use keys::{Keys, MemoryVault, NotKept, Place, Safe, SystemVault, Vault, git_
 pub use settings::{
     AI_LEVELS, AiSettings, Appearance, AutoSave, ClipboardWrite, ComfortSettings, CursorStyle,
     EditorSettings, ExplorerSettings, ExternalAgent, FileNesting, FileSettings, LayoutSettings,
-    Loaded, NeovimSettings, Paths, Settings, TerminalSettings, UpdateChannel, UpdateSettings,
+    Loaded, MissionSettings, NeovimSettings, Paths, Settings, TerminalSettings, UpdateChannel,
+    UpdateSettings,
 };
 pub use state::{
     Agreed, ClosedFile, GitAccount, OpenFile, OpenSplit, OpenTerminal, Session, State, TrustBefore,

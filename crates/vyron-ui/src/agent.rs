@@ -135,15 +135,15 @@ impl Workbench {
         let request = known.hide(&request, 0..request.len());
         turn.mentions = mentions;
         self.add_turn(turn);
-        let level = provider.level;
-        let most = vyron_agent::steps_for(level);
+        let budget =
+            vyron_panels::mission::budget(&self.config.settings.ai.mission, provider.level);
         let (answer, answers) = mpsc::channel();
         // The language servers answer the agent through the editor.
         let (lookup, asks) = vyron_agent::lookup::Lookup::new(LOOKUP_WITHIN);
         self.ai.agent_asks.clear();
         let task_root = root.clone();
         let language = t.agent_language.to_owned();
-        let budget = self.context_limit();
+        let room = self.context_limit();
         let exclude = self.config.settings.files.exclude.clone();
         // Search by meaning, with the model of embeddings chosen.
         let semantic = self.embeddings_provider().map(|model| {
@@ -188,8 +188,9 @@ impl Workbench {
                 request,
                 context: (!extra.is_empty()).then_some(extra),
                 language,
-                steps: most,
                 budget,
+                spent: Default::default(),
+                room,
                 exclude,
                 lookup: Some(lookup),
                 semantic: semantic.map(|made| made()),
@@ -211,7 +212,8 @@ impl Workbench {
             steps: Vec::new(),
             thinking: String::new(),
             step: 0,
-            most,
+            budget,
+            spent: Default::default(),
             pending: None,
             touched: Vec::new(),
             answers: answer,
@@ -368,6 +370,10 @@ impl Workbench {
                     run.step = n;
                     run.thinking.clear();
                 }
+                Update::Spent(spent, budget) => (run.spent, run.budget) = (spent, budget),
+                Update::Reached(limit) => {
+                    run.pending = Some(vyron_panels::agent::Ask::More(limit));
+                }
                 Update::Thinking(piece) => run.thinking.push_str(&piece),
                 Update::Said(text) => run.steps.push(Step::Said(text)),
                 Update::Act(act) => {
@@ -466,7 +472,8 @@ mod tests {
             steps: Vec::new(),
             thinking: String::new(),
             step: 0,
-            most: 10,
+            budget: vyron_agent::Budget::steps(10),
+            spent: Default::default(),
             pending: None,
             touched: Vec::new(),
             answers,

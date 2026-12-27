@@ -38,6 +38,10 @@ The passwords, keys and tokens VYRON recognises are hidden in everything VYRON s
 
 The *Agent* toggle by the question gives it a task. It reads, searches and edits the project, runs a command only once you allow it, proves a fix with the tests before and after, and lists every file it changed: keep them or undo them. With *Review first*, it writes nothing until you accept each piece.
 
+Before it starts, *Mission* under the question tells how far it goes: the objective, the level (2, it proposes; 3, it acts), what it may use and its limits. You set these limits right there: steps, time, tokens, files changed, commands and tests. At one of them, it stops and asks you: *Go on* gives it as much again, *End here* keeps what is done. The time you take to answer does not count.
+
+Time and tokens are checked between two steps, so a long command can go a little over. When the provider does not say how many tokens it counted, VYRON estimates them. A file changed by a command is not in the count of files. Stopping the mission also stops the command running and what it started. An external agent has its own limits.
+
 The agent is given the same way, with its task, what the selection uses, and the same list is under its work. For an external agent, it tells what VYRON gave it; what it reads in the copy afterwards is not there.
 
 It also asks before it touches a file whose content will run: a script, a build file, and those of continuous integration (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins and the others). In a folder you did not trust, it reads and changes files but runs nothing; if you open another folder while it works, it runs nothing more either.

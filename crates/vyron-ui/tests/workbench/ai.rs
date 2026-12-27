@@ -811,6 +811,63 @@ fn the_agent_changes_the_project_runs_what_is_allowed_and_undoes_it() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// What the mission may spend is said before it starts; at a limit it waits,
+/// and goes on, or ends, as the person says.
+#[test]
+fn a_mission_tells_its_limits_and_stops_at_them() {
+    let dir = temp("mission");
+    std::fs::write(dir.join("one.txt"), "one\n").unwrap();
+    let read = "```json\n{\"tool\":\"read_file\",\"path\":\"one.txt\"}\n```";
+    let endpoint = script_server(vec![read, read, read, read, read]);
+    let mut h = harness(with_a_place(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+        s.ai.mission.steps = 2;
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::AskAgent);
+    h.run();
+    h.run();
+    // Before it starts: its level and its limits, then all of it.
+    h.get_by_label_contains("Mission: level 3, it acts").click();
+    h.run();
+    let said = |h: &egui_kittest::Harness<'static, vyron_ui::Workbench>, part: &str| {
+        h.query(egui_kittest::kittest::by().predicate(|n| {
+            let part = part.to_owned();
+            n.value().is_some_and(|v| v.contains(&part))
+        }))
+        .is_some()
+    };
+    assert!(said(&h, "Steps: 2\u{a0}· Time: 30 min"));
+    assert!(said(&h, "Write it above"));
+    h.get_by_label_contains("Mission: level 3, it acts").click();
+    h.run();
+
+    h.state_mut().run(CommandId::AskAgent);
+    h.run();
+    h.event(Event::Text("Read it".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    wait_for(&mut h, "Steps: 2");
+    wait_for(&mut h, "Go on");
+    let one = h.get_by_label_contains("Go on");
+    one.scroll_to_me();
+    h.run();
+    h.get_by_label_contains("Go on").click();
+    h.step();
+    // As many steps again, then it asks once more.
+    wait_for(&mut h, "Steps: 4");
+    h.get_by_label_contains("End here").scroll_to_me();
+    h.run();
+    h.get_by_label_contains("End here").click();
+    h.step();
+    wait_for(&mut h, "the limit of the mission was reached");
+    assert!(h.query_by_label_contains("Go on").is_none());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The agent and the tools of the window share the same list of what runs.
 #[test]
 fn the_agent_waits_for_what_the_person_runs_in_the_project() {
@@ -887,6 +944,8 @@ fn the_agent_shows_the_proof_of_its_fix_before_and_after() {
     h.key_press(Key::Enter);
     wait_for(&mut h, "The agent wants to run this command");
     h.get_by_label("sh check.sh");
+    // The conversation follows its last message by itself.
+    settle(&mut h);
     // Always for this command: its second run is not asked again.
     h.get(egui_kittest::kittest::by().label_contains("Always for this command"))
         .click();
@@ -934,6 +993,8 @@ fn a_file_that_runs_code_is_not_written_without_the_person() {
     // The note, which runs nothing, was written without asking.
     assert!(dir.join("NOTES.md").exists());
     assert!(!dir.join("build.rs").exists());
+    // The conversation follows its last message by itself.
+    settle(&mut h);
     h.get_by_label_contains("Refuse").click();
     wait_for(&mut h, "Left the build alone.");
     assert!(!dir.join("build.rs").exists());

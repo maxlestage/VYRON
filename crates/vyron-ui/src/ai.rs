@@ -28,6 +28,7 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::task::{self, Ended, Task};
 pub use vyron_panels::ai::*;
+use vyron_panels::mission::{self, Mission};
 use vyron_security::secrets::DOTS;
 use vyron_security::veil::{Hidden, Known};
 
@@ -1321,6 +1322,8 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
     let mut agent = false;
     let mut review = false;
     let mut fetch_rules = false;
+    let mut changed = None;
+    let held = wb.open_root().is_some_and(|root| wb.is_held(&root));
     let current_level = Level::parse(&wb.config.settings.ai.level).unwrap_or_default();
     let mut level = None;
     {
@@ -1470,7 +1473,30 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                         }
                     });
                 });
+                // It stays while the agent works, folded: what is above it does
+                // not move under the mouse once the work ends.
+                if external.is_none() && wb.ai.assistant.agent {
+                    let ai = &wb.config.settings.ai;
+                    let about = Mission {
+                        objective: &wb.ai.assistant.input,
+                        review: ai.agent_review,
+                        held,
+                        level: current_level,
+                        chosen: &ai.mission,
+                    };
+                    let open = &mut wb.ai.mission_open;
+                    *open &= !answering;
+                    let card = |ui: &mut Ui| mission::card(ui, open, &about, t, colors);
+                    changed = ui.add_enabled_ui(!answering, card).inner;
+                }
             });
+    }
+    match changed {
+        Some(mission::Change::Review(_)) => review = true,
+        Some(mission::Change::Limits(limits)) => {
+            wb.change_settings(|s| s.ai.mission = limits);
+        }
+        None => {}
     }
     if let Some(i) = chosen
         && let Some(p) = proposals.get(i)

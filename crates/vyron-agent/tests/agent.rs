@@ -8,6 +8,8 @@ mod folder;
 mod kept;
 #[path = "agent/keys.rs"]
 mod keys;
+#[path = "agent/mission.rs"]
+mod mission;
 #[path = "agent/table.rs"]
 mod table;
 #[path = "agent/turns.rs"]
@@ -22,6 +24,7 @@ use vyron_agent::context::{self, Piece};
 use vyron_agent::door::Part;
 use vyron_agent::review::{Unwritten, Written};
 use vyron_agent::{Act, Approval, Copying, Held, Outcome, Permit, Task, Update, run};
+use vyron_agent::{Budget, Limit, Spent};
 use vyron_agent::{Change, NotReverted};
 use vyron_ai::{Level, Provider};
 use vyron_filesystem::copies::{self, Keeper};
@@ -135,8 +138,9 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         context: None,
         beside: Vec::new(),
         language: "English".into(),
-        steps: 10,
-        budget: 40_000,
+        budget: Budget::steps(10),
+        spent: Spent::default(),
+        room: 40_000,
         exclude: Vec::new(),
         lookup: None,
         semantic: None,
@@ -187,14 +191,14 @@ fn what_the_selection_uses_goes_with_the_request() {
     )
     .into();
     let of = file[..file.len() / 2].lines().count();
-    for (budget, lines) in [(40_000, of), (200, 0)] {
-        let root = project(&format!("beside-{budget}"));
+    for (room, lines) in [(40_000, of), (200, 0)] {
+        let root = project(&format!("beside-{room}"));
         let done = "```json\n{\"tool\":\"finish\",\"summary\":\"Seen.\"}\n```";
         let (endpoint, server) = model(vec![done]);
         let part = Part::cut(file.clone(), 0..file.len() / 2);
         let task = Task {
             beside: vec![Piece::new("keys.py:1".into(), context::Why::Used, part)],
-            budget,
+            room,
             ..task(&endpoint, &root, "What is it?")
         };
         let (_answer, answers) = mpsc::channel();
@@ -1140,7 +1144,7 @@ fn the_agent_asks_for_every_file_visual_pipeline_reads() {
     let (answer, answers) = mpsc::channel();
     let mut asked = Vec::new();
     let mut work = task(&endpoint, &root, "Change the CI");
-    work.steps = steps + 1;
+    work.budget = Budget::steps(steps + 1);
     run(work, &AtomicBool::new(false), &answers, |u| {
         if let Update::ApproveFile(path) = u {
             asked.push(path);

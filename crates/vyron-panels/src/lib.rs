@@ -26,6 +26,7 @@ pub mod http;
 pub mod ipynb;
 pub mod live;
 pub mod meaning;
+pub mod mission;
 pub mod models_compare;
 pub mod notebook;
 pub mod ollama;

@@ -38,6 +38,10 @@ Las contraseñas, claves y tokens que VYRON reconoce van ocultos en todo lo que 
 
 El interruptor *Agente* junto a la pregunta le da una tarea. Lee, busca y edita el proyecto, solo ejecuta un comando si lo permites, prueba una corrección con los tests antes y después, y lista cada archivo cambiado: consérvalos o deshazlos. Con *Revisar antes*, no escribe nada hasta que aceptas cada parte.
 
+Antes de empezar, *Misión* debajo de la pregunta dice hasta dónde llega: el objetivo, el nivel (2, propone; 3, actúa), lo que puede usar y sus límites. Ajustas esos límites ahí mismo: pasos, tiempo, tokens, archivos modificados, comandos y tests. Al llegar a uno, se detiene y te pregunta: *Continuar* le da otro tanto, *Terminar aquí* conserva lo hecho. El tiempo que tardas en responder no cuenta.
+
+El tiempo y los tokens se comprueban entre dos pasos: un comando largo puede pasarse un poco. Cuando el proveedor no dice cuántos tokens ha contado, VYRON los estima. Un archivo cambiado por un comando no entra en la cuenta de archivos. Detener la misión también detiene el comando en curso y lo que ha lanzado. Un agente externo tiene sus propios límites.
+
 El agente recibe igual, con su tarea, lo que usa la selección, y la misma lista está debajo de su trabajo. Con un agente externo, dice lo que VYRON le dio; lo que lee después en la copia no aparece.
 
 También pregunta antes de tocar un archivo cuyo contenido se ejecutará: un script, un archivo de compilación y los de la integración continua (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins y los demás). En una carpeta que no has aprobado, lee y cambia archivos pero no ejecuta nada; si abres otra carpeta mientras trabaja, tampoco ejecuta nada más.

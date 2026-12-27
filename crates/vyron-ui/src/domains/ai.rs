@@ -38,6 +38,8 @@ pub struct Ai {
     pub(crate) sweeping: Option<vyron_panel::task::Task<usize>>,
     /// The files still being written of conversations the person left.
     pub(crate) left_writing: Vec<vyron_panels::writing::Writing>,
+    /// The mission about to start is shown whole.
+    pub(crate) mission_open: bool,
 }
 
 impl Workbench {

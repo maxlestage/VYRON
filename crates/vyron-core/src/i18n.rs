@@ -6515,8 +6515,44 @@ pub struct Strings {
     pub agent_open: &'static str,
     /// The agent stopped by the person.
     pub agent_stopped: &'static str,
-    /// No step left.
-    pub agent_out_of_steps: &'static str,
+    /// The mission of the agent, shown before it starts.
+    pub mission_title: &'static str,
+    /// A name and what it is worth: « Steps: 40 ».
+    pub mission_line: &'static str,
+    /// Second level of autonomy: the changes wait for the person.
+    pub mission_level_2: &'static str,
+    /// Third level: it works in the project, what is risky is asked.
+    pub mission_level_3: &'static str,
+    pub mission_level_3_hint: &'static str,
+    pub mission_objective: &'static str,
+    pub mission_no_objective: &'static str,
+    pub mission_level: &'static str,
+    pub mission_tools: &'static str,
+    pub mission_reads: &'static str,
+    pub mission_writes: &'static str,
+    pub mission_proposes: &'static str,
+    pub mission_runs: &'static str,
+    pub mission_runs_not: &'static str,
+    pub mission_runs_held: &'static str,
+    pub mission_limits: &'static str,
+    pub mission_limits_hint: &'static str,
+    /// The name of each limit.
+    pub mission_steps: &'static str,
+    pub mission_time: &'static str,
+    pub mission_tokens: &'static str,
+    pub mission_files: &'static str,
+    pub mission_commands: &'static str,
+    pub mission_minutes: &'static str,
+    pub mission_seconds: &'static str,
+    pub mission_no_limit: &'static str,
+    /// The steps when no number was chosen: how many.
+    pub mission_by_level: &'static str,
+    /// A limit is reached: which one.
+    pub mission_reached: &'static str,
+    pub mission_go_on: &'static str,
+    pub mission_end_here: &'static str,
+    /// The person ended the mission at a limit: which one.
+    pub mission_ended: &'static str,
     /// The agent failed: why.
     pub agent_failed: &'static str,
     /// The language of the person, in English, for the model.

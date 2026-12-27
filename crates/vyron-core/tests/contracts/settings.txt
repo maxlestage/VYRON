@@ -1,4 +1,4 @@
-version 1.0
+version 1.1
 AiSettings.addresses: BTreeMap<String,String>
 AiSettings.agent: String
 AiSettings.agent_review: bool
@@ -7,6 +7,7 @@ AiSettings.embeddings_provider: String
 AiSettings.external: Vec<ExternalAgent>
 AiSettings.inline: bool
 AiSettings.level: String
+AiSettings.mission: MissionSettings
 AiSettings.models: BTreeMap<String,String>
 AiSettings.provider: String
 Appearance.dark_theme: String
@@ -94,6 +95,11 @@ LayoutSettings.frame_times: bool
 LayoutSettings.left_sidebar: bool
 LayoutSettings.right_sidebar: bool
 LayoutSettings.security_tools: bool
+MissionSettings.commands: u32
+MissionSettings.files: u32
+MissionSettings.minutes: u32
+MissionSettings.steps: u32
+MissionSettings.thousand_tokens: u32
 NeovimSettings.appname: String
 NeovimSettings.args: Vec<String>
 NeovimSettings.enabled: bool
@@ -132,6 +138,7 @@ struct ExternalAgent #[serde(default)]
 struct FileNesting #[serde(default)]
 struct FileSettings #[serde(default)]
 struct LayoutSettings #[serde(default)]
+struct MissionSettings #[serde(default)]
 struct NeovimSettings #[serde(default)]
 struct Settings #[serde(default)]
 struct TerminalSettings #[serde(default)]

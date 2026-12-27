@@ -38,6 +38,10 @@ Les mots de passe, clés et jetons que VYRON reconnaît sont masqués dans tout 
 
 L'interrupteur *Agent* près de la question lui confie une tâche. Il lit, cherche et modifie le projet, ne lance une commande qu'avec votre accord, prouve une correction par les tests avant et après, et liste chaque fichier modifié : gardez-les ou annulez-les. Avec *Relire d'abord*, il n'écrit rien tant que vous n'avez pas accepté chaque morceau.
 
+Avant de commencer, *Mission* sous la question dit jusqu'où il va : l'objectif, le niveau (2, il propose ; 3, il agit), ce qu'il peut utiliser et ses limites. Vous réglez ces limites sur place : étapes, temps, jetons, fichiers modifiés, commandes et tests. À l'une d'elles, il s'arrête et vous demande : *Continuer* lui en donne autant encore, *Terminer ici* garde ce qui est fait. Le temps que vous mettez à répondre ne compte pas.
+
+Le temps et les jetons sont vérifiés entre deux étapes : une longue commande peut donc dépasser un peu. Quand le fournisseur ne dit pas combien de jetons il a comptés, VYRON les estime. Un fichier changé par une commande n'entre pas dans le compte des fichiers. Arrêter la mission arrête aussi la commande en cours et ce qu'elle a lancé. Un agent externe a ses propres limites.
+
 L'agent reçoit de même, avec sa tâche, ce que la sélection utilise, et la même liste est sous son travail. Pour un agent externe, elle dit ce que VYRON lui a donné ; ce qu'il lit ensuite dans la copie n'y est pas.
 
 Il demande aussi avant de toucher à un fichier dont le contenu s'exécutera : un script, un fichier de build et ceux de l'intégration continue (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins et les autres). Dans un dossier que vous n'avez pas approuvé, il lit et modifie les fichiers mais ne lance rien ; si vous ouvrez un autre dossier pendant qu'il travaille, il ne lance plus rien non plus.

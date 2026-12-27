@@ -471,9 +471,47 @@ pub struct AiSettings {
     /// The agent of the panel: empty, that of VYRON; otherwise the name of
     /// one of `external`.
     pub agent: String,
+    /// What a mission of the agent may spend before it asks to go on.
+    pub mission: MissionSettings,
     /// The agents that are programs of their own, added by the person. Never
     /// by a project: it would choose which programs run.
     pub external: Vec<ExternalAgent>,
+}
+
+/// What a mission of the agent may spend before VYRON stops it and asks. In
+/// each, 0 is no limit, but for the steps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MissionSettings {
+    /// The replies of the model; 0: as many as its level of thinking gives.
+    pub steps: u32,
+    /// The minutes at work: the time you take to answer is not counted.
+    pub minutes: u32,
+    /// The tokens sent and received, in thousands.
+    pub thousand_tokens: u32,
+    /// The files changed, made or deleted by its tools.
+    pub files: u32,
+    /// The commands and the tests run.
+    pub commands: u32,
+}
+
+impl MissionSettings {
+    /// The most steps: a mission without an end is never wanted.
+    pub const MOST_STEPS: u32 = 1000;
+    /// The most minutes: a day.
+    pub const MOST_MINUTES: u32 = 24 * 60;
+}
+
+impl Default for MissionSettings {
+    fn default() -> Self {
+        MissionSettings {
+            steps: 0,
+            minutes: 30,
+            thousand_tokens: 1000,
+            files: 25,
+            commands: 50,
+        }
+    }
 }
 
 /// An agent that is a program of its own, as the person described it. One
@@ -545,6 +583,7 @@ impl Default for AiSettings {
             embeddings_provider: String::new(),
             agent_review: false,
             agent: String::new(),
+            mission: MissionSettings::default(),
             external: Vec::new(),
         }
     }
@@ -1248,6 +1287,20 @@ impl Settings {
         if !AI_LEVELS.contains(&self.ai.level.as_str()) {
             problems.push(format!("ai.level must be one of {}", AI_LEVELS.join(", ")));
             self.ai.level = AiSettings::default().level;
+        }
+        let mission = &mut self.ai.mission;
+        for (name, value, most) in [
+            ("steps", &mut mission.steps, MissionSettings::MOST_STEPS),
+            (
+                "minutes",
+                &mut mission.minutes,
+                MissionSettings::MOST_MINUTES,
+            ),
+        ] {
+            if *value > most {
+                problems.push(format!("ai.mission.{name} must be between 0 and {most}"));
+                *value = most;
+            }
         }
         for (command, shortcut) in &self.keybindings {
             // One for a command of a newer VYRON may be written as only it

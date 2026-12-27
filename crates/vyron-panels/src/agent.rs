@@ -5,7 +5,8 @@ use crate::changes::{self, How, May, Rules, Want};
 use egui::{Frame, Margin, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use vyron_agent::{Act, Approval, Copying, Held, Outcome, Permit, Update, Why};
+use vyron_agent::{Act, Approval, Budget, Copying, Held, Limit, Outcome};
+use vyron_agent::{Permit, Spent, Update, Why};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::process::Who;
@@ -19,6 +20,7 @@ use vyron_understand::test_radar::{Outcome as TestOutcome, Run as TestRun};
 
 pub use crate::changes::{Asked, Fate, FileChange, file_change};
 use crate::copying;
+use crate::mission;
 use crate::writing::{self, Writing};
 
 /// A step, as shown.
@@ -65,6 +67,8 @@ pub enum Ask {
         /// Why it is asked.
         why: Why,
     },
+    /// To spend as much again: a limit is reached.
+    More(Limit),
 }
 
 /// A task of the agent: under way, or done.
@@ -73,10 +77,12 @@ pub struct Run {
     pub steps: Vec<Step>,
     /// What the model thinks at the step under way.
     pub thinking: String,
-    /// The step under way, and the most.
+    /// The step under way.
     pub step: usize,
-    /// The most steps it may take.
-    pub most: usize,
+    /// What it may spend.
+    pub budget: Budget,
+    /// What it spent so far.
+    pub spent: Spent,
     /// What waits for the person: a command, or a file that runs code.
     pub pending: Option<Ask>,
     /// The files the agent changed so far, in the order of their first
@@ -315,7 +321,12 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
             }
         }
     }
-    if let Some(ask) = run.pending.clone() {
+    if let Some(Ask::More(limit)) = run.pending {
+        if let Some(answer) = go_on(ui, run, limit, t, colors) {
+            let _ = run.answers.send(answer);
+            run.pending = None;
+        }
+    } else if let Some(ask) = run.pending.clone() {
         let mut answer = None;
         let (intro, shown, always) = match &ask {
             // What failed once is not allowed for good.
@@ -324,6 +335,8 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
             Ask::File(path) => (t.agent_approve_file, path, Some(t.agent_allow_file_all)),
             Ask::Read(path) => (t.agent_approve_read, path, Some(t.agent_allow_file_all)),
             Ask::Touch { path, .. } => ("", path, None),
+            // Asked above, in its own words.
+            Ask::More(_) => return,
         };
         let intro = match &ask {
             Ask::Touch { delete, why, .. } => touch_text(*delete, why, t),
@@ -401,13 +414,38 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
     } else if run.running() {
         ui.horizontal(|ui| {
             vyron_panel::spinner::spinner(ui);
-            let mut text = fill(t.agent_step, &[&run.step.max(1), &run.most]);
+            let mut text = fill(t.agent_step, &[&run.step.max(1), &run.budget.steps]);
+            text = format!("{text} · {}", mission::so_far(&run.spent, t));
             if !run.thinking.is_empty() {
                 text = format!("{text} · {}", t.ai_thinking);
             }
             ui.label(RichText::new(text).size(12.0).color(colors.text_muted));
         });
     }
+}
+
+/// A limit of the mission is reached: as much again, or the end?
+fn go_on(ui: &mut Ui, run: &Run, limit: Limit, t: &Strings, colors: &Palette) -> Option<Approval> {
+    let mut answer = None;
+    Frame::new()
+        .fill(mix(colors.surface, colors.warning, 0.12))
+        .corner_radius(8.0)
+        .inner_margin(Margin::same(10))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            let limit = mission::told(limit, &run.budget, t).unwrap_or_default();
+            let text = fill(t.mission_reached, &[&limit]);
+            ui.add(egui::Label::new(RichText::new(text).color(colors.text)).wrap());
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(RichText::new(t.mission_go_on).strong()).clicked() {
+                    answer = Some(Approval::Once);
+                }
+                if ui.button(t.mission_end_here).clicked() {
+                    answer = Some(Approval::Refused);
+                }
+            });
+        });
+    answer
 }
 
 /// What is asked before a file is changed or deleted.
@@ -570,8 +608,10 @@ pub fn review(
         Outcome::Stopped => {
             ui.label(RichText::new(t.agent_stopped).color(colors.text_muted));
         }
-        Outcome::OutOfSteps => {
-            ui.label(RichText::new(t.agent_out_of_steps).color(colors.text_muted));
+        Outcome::Reached(limit) => {
+            let limit = mission::told(*limit, &run.budget, t).unwrap_or_default();
+            let text = RichText::new(fill(t.mission_ended, &[&limit])).color(colors.text_muted);
+            ui.add(egui::Label::new(text).wrap());
         }
         Outcome::Failed(e) => {
             ui.label(
@@ -610,6 +650,7 @@ mod tests {
     use super::*;
     use crate::ai::{Turn, assistant_turn};
     use crate::stage::{Folder, Stage};
+    use std::time::Duration;
     use vyron_agent::{Change, Proposed};
     use vyron_ai::Role;
     use vyron_filesystem::copies::{self, NotKept};
@@ -624,7 +665,8 @@ mod tests {
             steps: Vec::new(),
             thinking: String::new(),
             step: 2,
-            most: 20,
+            budget: Budget::steps(20),
+            spent: Spent::default(),
             pending: None,
             touched: Vec::new(),
             answers,
@@ -1071,6 +1113,27 @@ mod tests {
     }
 
     #[test]
+    fn a_limit_reached_waits_for_the_person() {
+        for (button, answer) in [("Go on", Approval::Once), ("End here", Approval::Refused)] {
+            let (mut run, answered) = task(&std::env::temp_dir());
+            run.budget.files = 25;
+            run.spent = Spent {
+                tokens: 12_345,
+                time: Duration::from_secs(130),
+                ..run.spent
+            };
+            let mut stage = on_stage(run);
+            stage.assert_shows(&["Step 2 of 20 · 2 min · Tokens: 12,345"]);
+            stage.view().pending = Some(Ask::More(Limit::Files));
+            stage.draw();
+            stage.assert_shows(&["The mission reached its limit (Files changed: 25)."]);
+            stage.click(button);
+            assert_eq!(answered.try_recv(), Ok(answer));
+            stage.assert_hides(&["Go on", "End here"]);
+        }
+    }
+
+    #[test]
     fn the_tests_prove_what_was_fixed_and_what_was_broken() {
         let tests = |results: &[(&str, TestOutcome)]| TestRun {
             command: "cargo test".into(),
@@ -1094,7 +1157,7 @@ mod tests {
         };
         use TestOutcome::{Failed, Passed};
         let (mut run, _answered) = task(&std::env::temp_dir());
-        run.outcome = Some(Outcome::OutOfSteps);
+        run.outcome = Some(Outcome::Reached(Limit::Steps));
         run.tests = vec![tests(&[
             ("adds", Failed),
             ("divides", Failed),
@@ -1103,7 +1166,7 @@ mod tests {
         ])];
         let mut stage = on_stage(run);
         stage.assert_shows(&[
-            "no step left",
+            "the limit of the mission was reached (Steps: 20)",
             "cargo test",
             "1 passed, 3 failing",
             "divides",
@@ -1133,7 +1196,7 @@ mod tests {
     #[test]
     fn a_run_that_was_cut_or_ended_in_error_is_not_a_proof() {
         let (mut run, _answered) = task(&std::env::temp_dir());
-        run.outcome = Some(Outcome::OutOfSteps);
+        run.outcome = Some(Outcome::Reached(Limit::Steps));
         let mut stage = on_stage(run);
         let mut show = |exit, stopped, shown: &[&str], hidden: &[&str]| {
             stage.view().tests = vec![TestRun {
