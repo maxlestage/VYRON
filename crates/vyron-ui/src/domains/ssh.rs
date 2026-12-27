@@ -308,6 +308,14 @@ impl Project {
         !noted || self.is_connected() && (self.sendable() > 0 || self.is_changing_names())
     }
 
+    /// Whether nothing is being counted, and nothing is asked of the
+    /// connection.
+    #[cfg(test)]
+    pub(crate) fn is_quiet(&self) -> bool {
+        let noted = self.noting.is_none() && self.to_note.is_empty() && !self.recount;
+        noted && self.touched.is_some() && self.connecting.is_none() && self.job.is_none()
+    }
+
     /// Whether a name there is about to change, or changing.
     fn is_changing_names(&self) -> bool {
         let job = self.job.as_ref();

@@ -1,6 +1,6 @@
 # Les chiffres de VYRON
 
-Mesurés le 27/12/2026 sur le commit `a01d3af` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
+Mesurés le 27/12/2026 sur le commit `2869822` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
 
 Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires compris). Le **code** est tout fichier `.rs` d'une crate hors de son dossier `tests/` et de ses fichiers `tests.rs` ; les tests écrits dans un module (`mod tests`) restent comptés dans le code, comme dans les audits.
 
@@ -8,10 +8,10 @@ Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires
 
 | Mesure | Valeur |
 |---|---|
-| Commits | 751 |
+| Commits | 752 |
 | Crates | 39 |
-| Lignes de Rust | 450 444, dont 351 857 de code et 98 587 de tests à part |
-| `vyron-ui` | 87 487 lignes de code, 24 % du code |
+| Lignes de Rust | 450 459, dont 351 865 de code et 98 594 de tests à part |
+| `vyron-ui` | 87 495 lignes de code, 24 % du code |
 | Fonctions de test | 3 859, dont 64 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
 | Commandes | 398 |
 | `Workbench` | 37 champs ; `Workbench::run` fait 33 lignes |
@@ -61,7 +61,7 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-ssh` | 4 941 | 2 615 | 68 | 13 | 5 | core, filesystem, platform-core |
 | `vyron-terminal` | 1 624 | 0 | 16 | 4 | 1 | — |
 | `vyron-tools` | 33 927 | 604 | 238 | 41 | 2 | core, deps, editor-view, filesystem, git, journal, panel, security, understand |
-| `vyron-ui` | 87 487 | 48 204 | 1074 | 179 | 0 | agent, ai, core, dap, database-studio, db, deps, editor, editor-view, event-bus, extensions, filesystem, forge, game-studio, git, highlight, journal, lsp, markdown, model-studio, nvim, nvim-view, panel, panels, platform-core, security, security-toolkit, settings, ssh, terminal, tools, understand, update |
+| `vyron-ui` | 87 495 | 48 211 | 1074 | 179 | 0 | agent, ai, core, dap, database-studio, db, deps, editor, editor-view, event-bus, extensions, filesystem, forge, game-studio, git, highlight, journal, lsp, markdown, model-studio, nvim, nvim-view, panel, panels, platform-core, security, security-toolkit, settings, ssh, terminal, tools, understand, update |
 | `vyron-understand` | 19 710 | 754 | 174 | 33 | 0 | core, deps, filesystem, git, highlight, net, platform-core, security |
 | `vyron-update` | 2 147 | 1 406 | 31 | 6 | 2 (2 par `thread::spawn`) | net |
 

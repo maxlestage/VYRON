@@ -282,8 +282,15 @@ fn what_is_saved_in_a_copy_waits_to_leave() {
         }
         wb.ssh.project().unwrap().waiting()
     };
-    assert_eq!(write(&mut wb, "came.txt", By::Git), 0);
+    // The folder is counted whole when it opens: what is written while it is
+    // would be seen then, whoever wrote.
     let start = Instant::now();
+    while !wb.ssh.project().unwrap().is_quiet() {
+        assert!(start.elapsed() < Duration::from_secs(20), "it is counted");
+        wb.ssh_poll();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(write(&mut wb, "came.txt", By::Git), 0);
     while write(&mut wb, "mine.txt", By::Person) != 1 {
         assert!(start.elapsed() < Duration::from_secs(20), "it is not noted");
     }
