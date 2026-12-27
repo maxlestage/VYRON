@@ -37,6 +37,8 @@ Las contraseñas, claves y tokens que VYRON reconoce van ocultos en todo lo que 
 
 El interruptor *Agente* junto a la pregunta le da una tarea. Lee, busca y edita el proyecto, solo ejecuta un comando si lo permites, prueba una corrección con los tests antes y después, y lista cada archivo cambiado: consérvalos o deshazlos. Con *Revisar antes*, no escribe nada hasta que aceptas cada parte.
 
+El agente recibe igual, con su tarea, lo que usa la selección, y la misma lista está debajo de su trabajo. Con un agente externo, dice lo que VYRON le dio; lo que lee después en la copia no aparece.
+
 También pregunta antes de tocar un archivo cuyo contenido se ejecutará: un script, un archivo de compilación y los de la integración continua (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins y los demás). En una carpeta que no has aprobado, lee y cambia archivos pero no ejecuta nada; si abres otra carpeta mientras trabaja, tampoco ejecuta nada más.
 
 Antes de cambiar o eliminar un archivo, VYRON guarda una copia en tu ordenador, 30 días como máximo y hasta 1 GB en total. *Archivos tocados por el agente: recuperarlos* (menú *Archivo* o paleta) los muestra, incluso después de cerrar VYRON: restaura un archivo, míralo o guárdalo en otro lugar, y elimina las copias cuando quieras. No salen de tu ordenador, pero no están cifradas, tampoco las de los archivos privados.

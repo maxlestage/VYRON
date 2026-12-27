@@ -5,6 +5,7 @@ use crate::ai::{Context, Turn};
 use crate::workbench::Workbench;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
+use vyron_agent::context::Sent;
 use vyron_agent::{Outcome, Permit, Task, Update, lookup};
 use vyron_ai::Role;
 use vyron_core::i18n::fill;
@@ -101,7 +102,11 @@ impl Workbench {
             before.push_str(&format!("{who}: {text}\n\n"));
         }
         let focus = self.memory_focus(&request, context.as_ref(), &mentions);
-        let mut extra = self.team_context(&focus, &mut known);
+        let (mut extra, mut sent) = self.team_context(&focus, &mut known);
+        let joined = context.iter().chain(&mentions);
+        sent.extend(joined.map(|c| crate::ai::joined_row(c, private(c))));
+        // A private file gives nothing: its text is not here any more.
+        let beside = context.as_ref().and_then(|c| self.joined_from(c));
         if !before.is_empty() {
             extra.push_str("Earlier in this conversation:\n");
             extra.push_str(&before);
@@ -175,8 +180,10 @@ impl Workbench {
                 send(Update::End(Outcome::Failed(no_model), Vec::new()));
                 return;
             }
+            let beside = beside.map_or_else(Vec::new, |b| b.pieces(w.stop_flag()));
             let task = Task {
                 provider,
+                beside,
                 root: task_root,
                 request,
                 context: (!extra.is_empty()).then_some(extra),
@@ -198,6 +205,7 @@ impl Workbench {
         });
         let mut turn = Turn::new(Role::Assistant, String::new(), None);
         turn.model = model;
+        turn.sent = sent;
         turn.private = private_read;
         turn.run = Some(Box::new(Run {
             steps: Vec::new(),
@@ -232,23 +240,26 @@ impl Workbench {
     /// What the team wrote down for whoever works in this project, an agent
     /// too: what to keep in mind (Project Memory), about the files worked on
     /// and what is asked first, and the rules for the AI tools. The secrets
-    /// of these are `known` from then on.
+    /// of these are `known` from then on. With it, what the person is told of
+    /// it.
     pub(crate) fn team_context(
         &mut self,
         focus: &vyron_understand::memory::Focus,
         known: &mut vyron_security::veil::Known,
-    ) -> String {
+    ) -> (String, Vec<Sent>) {
         let memory = &self.understand.memory.memory;
         let mut text = memory.brief_for(MEMORY_BUDGET, focus);
+        let mut sent = crate::ai::memory_row(&text);
         if !text.is_empty() {
             text.push('\n');
         }
         if let Some(rules) = self.project_rules() {
             known.merge(&rules.known);
+            sent.extend(crate::ai::rules_rows(rules.files));
             text.push_str(&rules.text);
             text.push_str("\n\n");
         }
-        text
+        (text, sent)
     }
 
     /// Another folder was opened, or this one is not trusted any more: the
@@ -398,6 +409,7 @@ impl Workbench {
                     changed.push(written);
                 }
                 Update::Tested(tests) => run.tests.push(*tests),
+                Update::Sent(more) => turn.sent.extend(more),
                 Update::Usage(i, o) => {
                     let (a, b, _) = turn.usage.unwrap_or_default();
                     turn.usage = Some((a + i, b + o, false));

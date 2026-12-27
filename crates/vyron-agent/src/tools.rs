@@ -20,6 +20,7 @@ use vyron_security::secrets::DOTS;
 use vyron_security::veil::Known;
 
 use crate::Permit;
+use crate::door::Part;
 use crate::lookup::{self, Ask, Lookup, Place};
 use crate::semantic::{self, Semantic};
 use crate::symbols::{self, Symbol};
@@ -291,6 +292,17 @@ impl Workspace {
     /// then on in all the task.
     pub(crate) fn hide(&self, text: &str) -> String {
         self.known.borrow_mut().hide(text, 0..text.len())
+    }
+
+    /// The pieces of texts as the model may read them, one after the other:
+    /// the secrets are looked for in the whole texts.
+    pub(crate) fn hide_parts(&self, parts: &[Part]) -> String {
+        for part in parts {
+            self.hide(part.whole());
+        }
+        let mut known = self.known.borrow_mut();
+        let shown = parts.iter().map(|p| known.hide(p.whole(), p.piece()));
+        shown.collect()
     }
 
     /// The secrets met so far.

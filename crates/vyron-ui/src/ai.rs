@@ -417,28 +417,16 @@ impl Workbench {
             .memory
             .memory
             .brief_for(crate::agent::MEMORY_BUDGET, &focus);
-        let mut sent = Vec::new();
+        let mut sent = memory_row(&memory);
         if !memory.is_empty() {
             system.push_str("\n\n");
             system.push_str(&memory);
-            let lines = memory.lines().count();
-            sent.push(Sent {
-                path: vyron_understand::memory::FILE.to_owned(),
-                why: Why::Remembered,
-                lines,
-                of: lines,
-            });
         }
         // What the team asks of AI tools in this project.
         let mut known = self.ai.assistant.known.clone();
         if let Some(rules) = self.project_rules() {
             known.merge(&rules.known);
-            sent.extend(rules.files.into_iter().map(|path| Sent {
-                path,
-                why: Why::Rules,
-                lines: 0,
-                of: 0,
-            }));
+            sent.extend(rules_rows(rules.files));
             system.push_str("\n\n");
             system.push_str(&rules.text);
         }
@@ -480,9 +468,16 @@ impl Workbench {
         let asked = asked.take(1).find(|t| t.role == Role::User);
         let joined = asked.map(|t| (t.blocks_joined(), t.text.clone()));
         if let Some(turn) = asked {
-            sent.extend(turn.context.iter().chain(&turn.mentions).map(joined_row));
+            sent.extend(turn.context.iter().chain(&turn.mentions).map(|c| {
+                let kept = crate::ai_private::left_out(c);
+                joined_row(c, kept)
+            }));
         }
-        let beside = asked.and_then(|turn| self.joined_from(turn));
+        // Another project may be open since it was asked.
+        let here = self.open_root();
+        let beside = asked
+            .filter(|turn| turn.project == here)
+            .and_then(|turn| self.joined_from(turn.context.as_ref()?));
         let count = system.chars().count()
             + messages
                 .iter()
@@ -525,7 +520,7 @@ impl Workbench {
                     let mut parts = vec![blocks.into()];
                     if let Some(beside) = beside {
                         let pieces = beside.pieces(w.stop_flag());
-                        let room = context::room(most, count, BESIDE_LIMIT);
+                        let room = context::room(most, count, context::BESIDE);
                         let chosen = context::beside(pieces, room);
                         sent.extend(chosen.sent);
                         parts.extend(chosen.parts);
@@ -550,12 +545,9 @@ impl Workbench {
 
     /// Where to look for what the lines joined to this question use: none
     /// when nothing of a file of the project was, or its text stays here.
-    fn joined_from(&self, turn: &Turn) -> Option<Beside> {
-        let joined = turn.context.as_ref()?;
+    pub(crate) fn joined_from(&self, joined: &Context) -> Option<Beside> {
         let path = joined.file.as_ref()?;
-        let root = self
-            .open_root()
-            .filter(|r| turn.project.as_ref() == Some(r))?;
+        let root = self.open_root()?;
         if crate::ai_private::left_out(joined) {
             return None;
         }
@@ -795,12 +787,8 @@ impl Workbench {
     }
 }
 
-/// The most that goes beside the lines a question is about, and their file:
-/// what they use, the problems, the memory.
-pub(crate) const BESIDE_LIMIT: usize = 12_000;
-
 /// The lines joined to a question, and where what they use is looked for.
-struct Beside {
+pub(crate) struct Beside {
     root: std::path::PathBuf,
     exclude: Arc<vyron_filesystem::Exclude>,
     open: HashMap<String, String>,
@@ -813,7 +801,7 @@ struct Beside {
 
 impl Beside {
     /// What they use. It reads the project.
-    fn pieces(&self, stop: &AtomicBool) -> Vec<Piece> {
+    pub(crate) fn pieces(&self, stop: &AtomicBool) -> Vec<Piece> {
         let project = context::Project {
             root: &self.root,
             exclude: &self.exclude,
@@ -824,16 +812,38 @@ impl Beside {
     }
 }
 
-/// What the person is told of what they joined to a question.
-fn joined_row(c: &Context) -> Sent {
+/// What the person is told of what they joined to a question; `kept`: only
+/// its name went.
+pub(crate) fn joined_row(c: &Context, kept: bool) -> Sent {
     let of = c.text.lines().count();
-    let kept = crate::ai_private::left_out(c);
     Sent {
         path: c.label.clone(),
         why: if kept { Why::Private } else { Why::Joined },
         lines: if kept { 0 } else { of },
         of,
     }
+}
+
+/// What they are told of the memory of the project, when some of it went.
+pub(crate) fn memory_row(memory: &str) -> Vec<Sent> {
+    let lines = memory.lines().count();
+    let row = Sent {
+        path: vyron_understand::memory::FILE.to_owned(),
+        why: Why::Remembered,
+        lines,
+        of: lines,
+    };
+    (lines > 0).then_some(row).into_iter().collect()
+}
+
+/// What they are told of the rules of the project.
+pub(crate) fn rules_rows(files: Vec<String>) -> impl Iterator<Item = Sent> {
+    files.into_iter().map(|path| Sent {
+        path,
+        why: Why::Rules,
+        lines: 0,
+        of: 0,
+    })
 }
 
 /// The panel of the assistant.

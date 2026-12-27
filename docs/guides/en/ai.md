@@ -37,6 +37,8 @@ The passwords, keys and tokens VYRON recognises are hidden in everything VYRON s
 
 The *Agent* toggle by the question gives it a task. It reads, searches and edits the project, runs a command only once you allow it, proves a fix with the tests before and after, and lists every file it changed: keep them or undo them. With *Review first*, it writes nothing until you accept each piece.
 
+The agent is given the same way, with its task, what the selection uses, and the same list is under its work. For an external agent, it tells what VYRON gave it; what it reads in the copy afterwards is not there.
+
 It also asks before it touches a file whose content will run: a script, a build file, and those of continuous integration (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins and the others). In a folder you did not trust, it reads and changes files but runs nothing; if you open another folder while it works, it runs nothing more either.
 
 Before changing or deleting a file, VYRON keeps a copy of it on your computer, for 30 days at most and within 1 GB. *Files the Agent Touched: Find Them Again* (*File* menu or palette) shows them, even after VYRON was closed: put a file back, look at it or save it elsewhere, and delete the copies whenever you want. They do not leave your computer, but they are not encrypted, not even those of private files.

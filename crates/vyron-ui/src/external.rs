@@ -13,6 +13,7 @@ use crate::workbench::{Confirm, Leaving, RightView, Workbench};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
+use vyron_agent::context::Sent;
 use vyron_agent::external::{self as engine, About, ExternalTask, Leash, Outcome, TrustedFolder};
 use vyron_agent::{Approval, Permit};
 use vyron_ai::Role;
@@ -492,7 +493,7 @@ impl Workbench {
         }
         let t = self.strings();
         let mut known = std::mem::take(&mut self.ai.assistant.known);
-        let context = self.external_context(&request, &mut known);
+        let (context, sent) = self.external_context(&request, &mut known);
         let mut before = said_before(&self.ai.assistant.turns, &request.root);
         for turn in &mut before {
             let (engine::Turn::Person(text) | engine::Turn::Agent(text)) = turn;
@@ -565,6 +566,7 @@ impl Workbench {
         run.copies = copies;
         let mut turn = Turn::new(Role::Assistant, String::new(), None);
         turn.external = Some(Box::new(run));
+        turn.sent = sent;
         self.add_turn(turn);
     }
 
@@ -574,15 +576,17 @@ impl Workbench {
         &mut self,
         request: &Request,
         known: &mut vyron_security::veil::Known,
-    ) -> Option<String> {
+    ) -> (Option<String>, Vec<Sent>) {
         let (context, mentions) = (request.context.as_ref(), &request.mentions);
         let focus = self.memory_focus(&request.question, context, mentions);
-        let mut text = self.team_context(&focus, known);
+        let (mut text, mut sent) = self.team_context(&focus, known);
         let active = context.map(|c| ("Open in the editor", c));
         let named = mentions.iter().map(|c| ("Named in the request", c));
         for (what, c) in active.into_iter().chain(named) {
             let file = told(c, &request.root);
-            if !crate::rule::may_give(private(c)) {
+            let kept = !crate::rule::may_give(private(c));
+            sent.push(crate::ai::joined_row(c, kept));
+            if kept {
                 text.push_str(&format!("{what}: {file}. {PRIVATE}\n"));
             } else {
                 let c = Context {
@@ -592,7 +596,7 @@ impl Workbench {
                 text.push_str(&format!("{what}, {}", c.block()));
             }
         }
-        (!text.is_empty()).then_some(text)
+        ((!text.is_empty()).then_some(text), sent)
     }
 
     /// Takes away a turn that left nothing, asked again: it and its request.

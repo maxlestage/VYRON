@@ -7,7 +7,7 @@
 //! The model reads a mark in place of each secret; the change shown has the
 //! real ones back. An answer that lost one is not offered.
 
-use crate::ai::{BESIDE_LIMIT, Step};
+use crate::ai::Step;
 use crate::chrome::icon_button;
 use crate::icons;
 use crate::look::{Palette, mix};
@@ -267,12 +267,7 @@ impl Workbench {
         let mut sent = Vec::new();
         if let Some(rules) = self.project_rules() {
             known = rules.known;
-            sent.extend(rules.files.into_iter().map(|path| Sent {
-                path,
-                why: Why::Rules,
-                lines: 0,
-                of: 0,
-            }));
+            sent.extend(crate::ai::rules_rows(rules.files));
             system.push_str("\n\n");
             system.push_str(&rules.text);
         }
@@ -339,7 +334,7 @@ impl Workbench {
             .map(|s| s.chars().count())
             .sum::<usize>()
             + text[piece.clone()].chars().count();
-        let room = context::room(most, others, BESIDE_LIMIT);
+        let room = context::room(most, others, context::BESIDE);
         let code = format!("{}\n{}", edit.original, named(&edit.instruction));
         let asked = edit.first_line..edit.first_line + lines;
         let rel = |path: &std::path::Path| vyron_understand::memory::key(root.as_deref()?, path);

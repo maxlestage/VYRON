@@ -411,6 +411,25 @@ fn from_the_request_to_the_changes_accepted() {
     assert_eq!(bench.copies(), 0, "the copy does not outlive its turn");
 }
 
+fn what_the_agent_is_given_is_told() {
+    let bench = Bench::new(json!([say("Done.")]));
+    std::fs::write(bench.shop.join("AGENTS.md"), "Two spaces.\n").unwrap();
+    std::fs::write(bench.shop.join(".env"), "SHOP=paper\n").unwrap();
+    let mut h = bench.open();
+    // The file open is private: its name goes, and nothing of it.
+    open_file(&mut h, bench.shop.join(".env"));
+    ask_and_agree(&mut h, "Say hello");
+    until(&mut h, "the answer", |h| shows(h, "Done."));
+    until(&mut h, "what was sent", |h| {
+        shows(h, "Sent to the AI with your question: 2")
+    });
+    assert!(bench.prompt().contains("Two spaces.") && !bench.prompt().contains("paper"));
+    click(&mut h, "Sent to the AI with your question: 2");
+    settle(&mut h, 200);
+    let t = vyron_core::i18n::Locale::En.strings();
+    assert!(shows(&h, t.sent_rules) && shows(&h, t.sent_private));
+}
+
 fn the_sentence_comes_once_for_each_agent() {
     let bench = Bench::new(json!([say("Done.")]));
     let mut h = bench.open();
@@ -2714,6 +2733,10 @@ fn main() {
         (
             "from_the_request_to_the_changes_accepted",
             from_the_request_to_the_changes_accepted,
+        ),
+        (
+            "what_the_agent_is_given_is_told",
+            what_the_agent_is_given_is_told,
         ),
         (
             "the_sentence_comes_once_for_each_agent",

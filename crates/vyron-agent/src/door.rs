@@ -92,6 +92,16 @@ impl Part {
         }
     }
 
+    /// The whole text it is from, and where it is in it: for this crate
+    /// alone.
+    pub(crate) fn whole(&self) -> &str {
+        &self.whole
+    }
+
+    pub(crate) fn piece(&self) -> Range<usize> {
+        self.piece.clone()
+    }
+
     /// Its text, its secrets in it: for this crate alone.
     pub(crate) fn text(&self) -> &str {
         &self.whole[self.piece.clone()]

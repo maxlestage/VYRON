@@ -31,6 +31,10 @@ const NOTE: usize = 60;
 /// The most room for the names of the files left out.
 const NAMES: usize = 2_000;
 
+/// The most that goes beside the lines a question is about, and their file:
+/// what they use, the problems, the memory.
+pub const BESIDE: usize = 12_000;
+
 /// Why a piece is there, or is not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Why {

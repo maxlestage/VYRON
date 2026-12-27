@@ -17,7 +17,9 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
+use vyron_agent::context::{self, Piece};
+use vyron_agent::door::Part;
 use vyron_agent::review::{Unwritten, Written};
 use vyron_agent::{Act, Approval, Copying, Held, Outcome, Permit, Task, Update, run};
 use vyron_agent::{Change, NotReverted};
@@ -131,6 +133,7 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         root: root.to_path_buf(),
         request: request.into(),
         context: None,
+        beside: Vec::new(),
         language: "English".into(),
         steps: 10,
         budget: 40_000,
@@ -171,6 +174,46 @@ const CHECK: (&str, &str) = if cfg!(windows) {
         "I check it.\n```json\n{\"tool\":\"run\",\"command\":\"grep -c 'a + b' src/lib.rs\"}\n```",
     )
 };
+
+/// What the selection uses goes with the request, a key cut by the piece
+/// hidden. A model that takes little has only its name: the rest is for the
+/// work.
+#[test]
+fn what_the_selection_uses_goes_with_the_request() {
+    let kind = "RSA PRIVATE KEY";
+    let body = format!("{}\n", "MIIEq7Zx+/9A".repeat(5)).repeat(8);
+    let file: Arc<str> = format!(
+        "def key():\n    return '-----BEGIN {kind}-----\n{body}Qh4=\n-----END {kind}-----'\n"
+    )
+    .into();
+    let of = file[..file.len() / 2].lines().count();
+    for (budget, lines) in [(40_000, of), (200, 0)] {
+        let root = project(&format!("beside-{budget}"));
+        let done = "```json\n{\"tool\":\"finish\",\"summary\":\"Seen.\"}\n```";
+        let (endpoint, server) = model(vec![done]);
+        let part = Part::cut(file.clone(), 0..file.len() / 2);
+        let task = Task {
+            beside: vec![Piece::new("keys.py:1".into(), context::Why::Used, part)],
+            budget,
+            ..task(&endpoint, &root, "What is it?")
+        };
+        let (_answer, answers) = mpsc::channel();
+        let mut told = Vec::new();
+        run(task, &AtomicBool::new(false), &answers, |u| {
+            if let Update::Sent(sent) = u {
+                told.extend(sent);
+            }
+        });
+        let request = &server.join().unwrap()[0];
+        assert_eq!(told.len(), 1);
+        assert_eq!((told[0].path.as_str(), told[0].of), ("keys.py:1", of));
+        assert_eq!(told[0].lines, lines);
+        assert_eq!(request.contains("Defined in keys.py:1"), lines > 0);
+        assert!(!request.contains("Zx+/9A"), "{request}");
+        assert!(request.contains("What is it?"));
+        let _ = std::fs::remove_dir_all(root);
+    }
+}
 
 #[test]
 fn the_agent_reads_fixes_checks_and_says_what_it_did() {

@@ -291,12 +291,11 @@ fn a_change_takes_with_it_what_its_lines_use() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// A question about some lines has with it what it always had (the lines, the
-/// rules, the question) and what the lines use elsewhere; the person sees all
-/// that went. Asked again, it is the same.
-#[test]
-fn a_question_takes_with_it_what_the_lines_joined_use() {
-    let dir = temp("ask-beside");
+/// Asks this about two lines that use a function of another file, and looks at
+/// what goes: all it always had (the lines, the rules, the question), and that
+/// function, each once. The person sees all of it.
+fn goes_with_what_it_uses(name: &str, command: CommandId, answer: &'static str) {
+    let dir = temp(name);
     let secret = password();
     let shop = "from cart import price_of\n\ndef total(items):\n    return sum(price_of(i) for i in items)\n";
     std::fs::write(dir.join("shop.py"), shop).unwrap();
@@ -305,12 +304,12 @@ fn a_question_takes_with_it_what_the_lines_joined_use() {
     );
     std::fs::write(dir.join("cart.py"), cart).unwrap();
     std::fs::write(dir.join("AGENTS.md"), "Two spaces.\n").unwrap();
-    let (mut h, seen) = window("It adds the prices.", Some(&dir));
+    let (mut h, seen) = window(answer, Some(&dir));
     let file = std::fs::canonicalize(dir.join("shop.py")).unwrap();
     h.state_mut().open_path(file);
     settle(&mut h);
     h.state_mut().run(CommandId::SelectAll);
-    h.state_mut().run(CommandId::AskAssistant);
+    h.state_mut().run(command);
     h.run_steps(3);
     h.event(Event::Text("What does it do?".into()));
     h.run_steps(2);
@@ -335,6 +334,18 @@ fn a_question_takes_with_it_what_the_lines_joined_use() {
         assert!(shows(&h, &fill(t().sent_row, &[&path, &why])), "{path}");
     }
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_question_takes_with_it_what_the_lines_joined_use() {
+    let answer = "It adds the prices.";
+    goes_with_what_it_uses("ask-beside", CommandId::AskAssistant, answer);
+}
+
+#[test]
+fn a_task_of_the_agent_takes_with_it_what_the_lines_use() {
+    let answer = "```json\n{\"tool\":\"finish\",\"summary\":\"It adds the prices.\"}\n```";
+    goes_with_what_it_uses("agent-beside", CommandId::AskAgent, answer);
 }
 
 /// The problem reported in the lines changed, what the team wrote down about

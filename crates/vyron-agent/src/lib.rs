@@ -77,6 +77,8 @@ pub struct Task {
     pub request: String,
     /// What goes with it: the selection, the active file.
     pub context: Option<String>,
+    /// What the lines of the selection use, found in the project.
+    pub beside: Vec<context::Piece>,
     /// The language of the person, in English: "French".
     pub language: String,
     /// The most steps.
@@ -200,6 +202,8 @@ impl Held {
 /// What the agent says while it works.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Update {
+    /// What went with the request, of [`Task::beside`].
+    Sent(Vec<context::Sent>),
     /// A new step starts.
     Step(usize),
     /// A piece of what the model thinks.
@@ -314,7 +318,7 @@ Rules:
 }
 
 /// What the model is told to do: the project, the request.
-fn brief(task: &Task, ws: &Workspace) -> String {
+fn brief(task: &Task, ws: &Workspace, beside: &str) -> String {
     let name = task
         .root
         .file_name()
@@ -330,6 +334,7 @@ fn brief(task: &Task, ws: &Workspace) -> String {
         text.push_str(context);
         text.push_str("\n\n");
     }
+    text.push_str(beside);
     text.push_str("Request:\n");
     text.push_str(&task.request);
     text
@@ -449,9 +454,18 @@ pub fn run(
     if let Some(s) = semantic {
         ws.set_semantic(s);
     }
+    let system = system(&task, searches);
+    // At most half of what the model takes: the rest is for its work.
+    let others = (system.len() + brief(&task, &ws, "").len()).min(task.budget / 2);
+    let room = context::room(task.budget / 2, others, context::BESIDE);
+    let beside = context::beside(std::mem::take(&mut task.beside), room);
+    let brief = brief(&task, &ws, &ws.hide_parts(&beside.parts));
+    if !beside.sent.is_empty() {
+        send(Update::Sent(beside.sent));
+    }
     let mut history = vec![
-        Message::new(Role::System, system(&task, searches)),
-        Message::new(Role::User, brief(&task, &ws)),
+        Message::new(Role::System, system),
+        Message::new(Role::User, brief),
     ];
     // The door hides the secrets of the request everywhere: the tools must
     // know them too, not to write dots over one.
