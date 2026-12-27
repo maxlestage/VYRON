@@ -4,7 +4,9 @@
 //! with the text now or with the one before it, and can be put back into
 //! the editor as one step that undo takes back.
 
-use egui::{Align2, FontId, Frame, Id, Margin, RichText, Sense, Stroke, Ui, pos2, vec2};
+use egui::{
+    Align2, FontId, Frame, Id, Margin, RichText, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2,
+};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vyron_core::Strings;
@@ -307,6 +309,15 @@ fn now_secs() -> i64 {
 }
 
 /// When a version was made, in words.
+/// A version in one line: what it is, when, and what its commit says.
+fn named(v: &Version, t: &'static Strings) -> String {
+    let what = format!("{} · {}", v.source.said(t), describe_time(v, t));
+    match &v.source {
+        Source::Commit { summary, .. } => format!("{what}\n{summary}"),
+        Source::Kept(_) => what,
+    }
+}
+
 fn describe_time(v: &Version, t: &'static Strings) -> String {
     let ago = vyron_panel::ago(t, (now_secs() - v.time).max(0));
     match &v.source {
@@ -438,23 +449,27 @@ fn window(
                     ui.set_height(size.y);
                     // The keyboard stays here: the arrows choose a version,
                     // and the editor behind does not move. A window opened
-                    // over this one has the keyboard instead.
+                    // over this one has the keyboard instead. Tab goes to
+                    // the buttons, where the arrows still choose.
                     let keys = ui.scope_id().with("vyron-timeline-keys");
                     let r = ui.interact(ui.max_rect(), keys, Sense::focusable_noninteractive());
-                    if modal::may_take_keyboard(ctx, window) {
+                    let chosen = me.versions.get(selected);
+                    let chosen = chosen.map_or_else(|| t.tl_now.to_owned(), |v| named(v, t));
+                    r.widget_info(|| WidgetInfo::labeled(Role::Slider, true, &chosen));
+                    if modal::may_take_keyboard(ctx, window) && !modal::has_keyboard(ctx, window) {
                         r.request_focus();
                     }
-                    ui.memory_mut(|m| {
-                        m.set_focus_lock_filter(
-                            keys,
-                            egui::EventFilter {
-                                tab: false,
-                                horizontal_arrows: true,
-                                vertical_arrows: true,
-                                escape: true,
-                            },
-                        )
-                    });
+                    if let Some(on) = ui.memory(|m| m.focused())
+                        && modal::has_keyboard(ctx, window)
+                    {
+                        let filter = egui::EventFilter {
+                            tab: false,
+                            horizontal_arrows: true,
+                            vertical_arrows: true,
+                            escape: true,
+                        };
+                        ui.memory_mut(|m| m.set_focus_lock_filter(on, filter));
+                    }
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(icons::HISTORY)
@@ -675,31 +690,24 @@ fn strip(
             bar_color,
         );
         let hit = egui::Rect::from_center_size(pos2(x, base - 26.0), vec2(bar_w.max(14.0), 64.0));
-        let response = ui
-            .interact(
-                hit,
-                ui.scope_id().with(("vyron-timeline-point", i)),
-                Sense::click(),
-            )
-            .on_hover_ui(|ui| {
-                let label = match versions.get(i) {
-                    Some(v) => match &v.source {
-                        Source::Commit { summary, .. } => {
-                            format!("{} · {}\n{}", t.tl_commit, describe_time(v, t), summary)
-                        }
-                        Source::Kept(_) => {
-                            format!("{} · {}", v.source.said(t), describe_time(v, t))
-                        }
-                    },
-                    None => t.tl_now.to_owned(),
-                };
-                ui.label(label);
-                ui.label(
-                    RichText::new(fill(t.tl_lines, &[count]))
-                        .size(11.5)
-                        .color(colors.text_muted),
-                );
-            });
+        let label = versions
+            .get(i)
+            .map_or_else(|| t.tl_now.to_owned(), |v| named(v, t));
+        // Not one more stop for Tab: the arrows go from one to the next.
+        let response = ui.interact(
+            hit,
+            ui.scope_id().with(("vyron-timeline-point", i)),
+            Sense::CLICK,
+        );
+        response.widget_info(|| WidgetInfo::selected(Role::Button, true, chosen, &label));
+        let response = response.on_hover_ui(|ui| {
+            ui.label(label);
+            ui.label(
+                RichText::new(fill(t.tl_lines, &[count]))
+                    .size(11.5)
+                    .color(colors.text_muted),
+            );
+        });
         if response.clicked() {
             clicked = Some(i);
         }

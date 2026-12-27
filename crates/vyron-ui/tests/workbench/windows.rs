@@ -556,6 +556,31 @@ fn search_of_the_settings(h: &Window) -> egui_kittest::Node<'_> {
 }
 
 #[test]
+fn the_buttons_of_the_timeline_are_reached_with_the_keyboard() {
+    let mut h = with_a_file();
+    open(&mut h, CommandId::ShowTimeline);
+    let mut reached = std::collections::HashSet::new();
+    for _ in 0..4 {
+        h.key_press(Key::Tab);
+        h.run_steps(3);
+        let node = h.get_by(|n| n.is_focused());
+        let node = egui_kittest::kittest::NodeT::accesskit_node(&node);
+        reached.extend(node.label());
+    }
+    // This file has one version, the text now, and no other button.
+    assert!(reached.contains("Close"), "{reached:?}");
+    assert!(reached.contains("Now"), "{reached:?}");
+    // The button is pressed, and not only reached.
+    while !h.get_by_label("Close").is_focused() {
+        h.key_press(Key::Tab);
+        h.run_steps(3);
+    }
+    h.key_press(Key::Enter);
+    h.run_steps(4);
+    assert!(!is_open(&h, "vyron-timeline"));
+}
+
+#[test]
 fn what_is_behind_does_not_take_the_keyboard_from_the_window_in_front() {
     // Those two ask for the keyboard in each frame.
     for (behind, id) in [

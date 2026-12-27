@@ -175,14 +175,25 @@ pub fn is_front(ctx: &Context, window: Id) -> bool {
 /// Whether this window, which asks for the keyboard in each frame, may have
 /// it: not when a window in front of it, or just opened over it, has it.
 pub fn may_take_keyboard(ctx: &Context, window: Id) -> bool {
-    let focused = ctx.memory(|m| m.focused());
-    let layer = focused.and_then(|id| {
-        ctx.viewport(|v| {
-            let drawn = v.this_pass.widgets.get(id);
-            drawn.or(v.prev_pass.widgets.get(id)).map(|w| w.layer_id)
-        })
-    });
+    let layer = keyboard_layer(ctx);
     is_front(ctx, window) && layer.is_none_or(|l| l.id == window || l.order == Order::Background)
+}
+
+/// Whether the keyboard is on something of this window: a button that Tab
+/// reached, for instance.
+pub fn has_keyboard(ctx: &Context, window: Id) -> bool {
+    keyboard_layer(ctx).is_some_and(|l| l.id == window)
+}
+
+/// Where what has the keyboard is drawn.
+fn keyboard_layer(ctx: &Context) -> Option<LayerId> {
+    let focused = ctx.memory(|m| m.focused())?;
+    ctx.viewport(|v| {
+        let drawn = v.this_pass.widgets.get(focused);
+        drawn
+            .or(v.prev_pass.widgets.get(focused))
+            .map(|w| w.layer_id)
+    })
 }
 
 /// Whether Escape closes this window: not when it closes a list opened in it,
