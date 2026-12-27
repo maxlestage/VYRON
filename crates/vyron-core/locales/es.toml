@@ -260,6 +260,7 @@ commands = [
     "Dependency Guardian: exportar el SBOM (CycloneDX)",
     "Code Radar: los TODO y los secretos del proyecto",
     "Project Graph: el grafo del proyecto",
+    "¿Qué puede romperse?",
     "Project Memory: la memoria del proyecto",
     "Project Memory: anclar una nota a esta línea",
     "Visual Pipeline: la CI del proyecto como grafo",
@@ -2091,6 +2092,17 @@ pg_reading = "Leyendo las funciones…"
 pg_more = "… y {} más"
 pg_outside = "{} (fuera de una función)"
 pg_back = "Volver al archivo"
+pg_if_changed = "Si la cambias"
+pg_watched = "Pruebas que pasan por ella: {}."
+pg_perhaps_watched = "Quizá pasen por ella algunas pruebas: comprueba las marcadas con «?»."
+pg_not_watched = "Ninguna prueba pasa por ella: un error pasaría desapercibido."
+pg_alone = "Nada la usa en el proyecto. Puede servir en otra parte: un comando, una biblioteca, otro programa."
+pg_depend = "Código que depende de ella, de cerca o de lejos: {} (archivos: {})."
+pg_may_depend = "Quizá también: {}, por comprobar."
+pg_failing = "Fallaron la última vez, y por ahora no demuestran nada: {}."
+pg_unstable = "Pasan o fallan al azar: {}."
+pg_not_saved = "«{}» no está en el proyecto guardado: guarda el archivo y vuelve a preguntar."
+pg_no_function = "Pon el cursor en una función y pregunta qué puede romperse."
 gi_graph = "Project Graph lee el código del proyecto — mod y use en Rust (de un crate a otro también), import y require en JavaScript y TypeScript, import en Python, use en Rythme, los paquetes del módulo en Go, #include en C y C++ — y lo dibuja como un grafo: cada archivo es un punto, tan grande como sus líneas, unido a los que usa. Elige uno para ver lo que usa y quién lo usa; «Carpetas» agrupa los archivos por carpeta. Una función, elegida en su archivo o buscada por su nombre, dice qué la usa, qué pruebas la prueban y lo que ella usa; un «?» marca lo que queda por comprobar. Los ciclos, archivos que se usan en círculo, aparecen en rojo."
 pm_title = "Project Memory"
 pm_summary = "{} entradas · en .vyron/memory.json"

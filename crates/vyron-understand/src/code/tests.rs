@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_radar::{Outcome, Stats};
 use std::sync::atomic::AtomicUsize;
 
 /// The code of a project made of these files.
@@ -507,4 +508,99 @@ func TestInsert(t *testing.T) {
         ),
     ]);
     assert_eq!(used(&code, "TestInsert"), ["node", "node.insert"]);
+}
+
+#[test]
+fn what_a_change_may_break_is_known_before_it() {
+    let code = read(&[
+        ("src/lib.rs", "mod cart;\nmod shop;\n"),
+        (
+            "src/cart.rs",
+            "pub fn taxed(price: u32) -> u32 {
+    price * 2
+}
+
+pub fn total(prices: &[u32]) -> u32 {
+    prices.iter().map(|p| taxed(*p)).sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn taxes() {
+        assert_eq!(taxed(2), 4);
+    }
+
+    #[test]
+    fn adds() {
+        assert_eq!(total(&[1, 2]), 6);
+    }
+}
+",
+        ),
+        (
+            "src/shop.rs",
+            "use crate::cart::total;
+
+pub fn pay(prices: &[u32]) -> u32 {
+    total(prices)
+}
+
+pub fn lonely() {}
+",
+        ),
+    ]);
+    let known = |name: &str, last: Outcome, flaky: bool| Stats {
+        suite: "shop".into(),
+        name: name.into(),
+        outcomes: vec![Some(last)],
+        last,
+        flips: 0,
+        flaky,
+        broke: false,
+        failures: 0,
+        runs: 1,
+        median_ms: None,
+        message: String::new(),
+    };
+    let seen = [
+        known("cart::tests::adds", Outcome::Failed, false),
+        known("cart::tests::taxes", Outcome::Passed, true),
+    ];
+    let names = |all: &[usize]| -> Vec<String> {
+        all.iter().map(|n| code.items[*n].name.clone()).collect()
+    };
+    let breaks = code.breaks(place(&code, "taxed"), &seen);
+    // `total`, then `pay` through it.
+    assert_eq!((breaks.depend, breaks.files, breaks.may_depend), (2, 2, 0));
+    assert_eq!(breaks.watch(), Watch::Tested);
+    assert_eq!(names(&breaks.failing), ["adds"]);
+    assert_eq!(names(&breaks.unstable), ["taxes"]);
+    // Used, or not, and nothing would say it.
+    let total = code.breaks(place(&code, "total"), &[]);
+    assert_eq!((total.depend, total.tests.len()), (1, 1));
+    assert_eq!(
+        code.breaks(place(&code, "lonely"), &[]).watch(),
+        Watch::Alone
+    );
+}
+
+/// The caret is in a text that may not be saved: the function is found again
+/// by its name.
+#[test]
+fn the_function_being_written_is_found_in_the_project() {
+    let saved = "struct Cart;\n\nimpl Cart {\n    fn total(&self) -> u32 {\n        2\n    }\n}\n";
+    let code = read(&[("src/lib.rs", saved)]);
+    let written = format!("// One\n// Two\n\n{saved}\nfn new() {{}}\n");
+    let lib = Path::new("src/lib.rs");
+    let at = |line| written_at(lib, &written, line);
+    assert_eq!(at(1), None);
+    assert_eq!(at(8), Some(("Cart.total".into(), 7)));
+    let found = code.named_in(lib, "Cart.total", 7).unwrap();
+    assert_eq!(code.items[found].line, 4);
+    // Not saved yet: the project does not have it.
+    assert_eq!(at(12), Some(("new".into(), 12)));
+    assert_eq!(code.named_in(lib, "new", 12), None);
 }

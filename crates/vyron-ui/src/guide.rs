@@ -59,6 +59,7 @@ const TOPICS: &[Topic] = &[
             C::PinNote,
             C::AskAgent,
             C::ShowGraph,
+            C::WhatMayBreak,
             C::ShowRadar,
             C::ShowTestRadar,
             C::ShowDependencies,
@@ -335,7 +336,7 @@ const TOPICS: &[Topic] = &[
         icon: icons::GRAPH,
         title: |t| t.pg_title,
         intro: |t| t.gi_graph,
-        commands: &[C::ShowGraph],
+        commands: &[C::ShowGraph, C::WhatMayBreak],
     },
     Topic {
         icon: icons::PINNED,

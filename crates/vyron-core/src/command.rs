@@ -542,6 +542,8 @@ pub enum CommandId {
     /// Project Graph: which file of the project uses which, drawn as a graph,
     /// with the circles of files that use each other.
     ShowGraph,
+    /// What changing the function at the caret may break.
+    WhatMayBreak,
     /// Project Memory: the notes, decisions and warnings of the team, kept in\n`.vyron/memory.json` and pinned to lines of the code.
     ShowMemory,
     /// Writes an entry of Project Memory pinned to the line of the caret.
@@ -869,7 +871,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 394] = [
+    pub const ALL: [CommandId; 395] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1119,6 +1121,7 @@ impl CommandId {
         CommandId::ExportSbom,
         CommandId::ShowRadar,
         CommandId::ShowGraph,
+        CommandId::WhatMayBreak,
         CommandId::ShowMemory,
         CommandId::PinNote,
         CommandId::ShowPipeline,
@@ -1533,6 +1536,7 @@ impl CommandId {
             CommandId::ExportSbom => "project.export_sbom",
             CommandId::ShowRadar => "project.radar",
             CommandId::ShowGraph => "project.graph",
+            CommandId::WhatMayBreak => "project.what_may_break",
             CommandId::ShowMemory => "project.memory",
             CommandId::PinNote => "memory.pin",
             CommandId::ShowPipeline => "project.pipeline",
@@ -1787,6 +1791,7 @@ impl CommandId {
             CommandId::ShowColorStudio => "Mod+Alt+C",
             CommandId::ShowChangelogWriter => "Mod+Alt+Y",
             CommandId::ShowGraph => "Mod+Alt+P",
+            CommandId::WhatMayBreak => "Alt+Shift+F12",
             CommandId::ShowMemory => "Mod+Alt+M",
             CommandId::PinNote => "Mod+Alt+K",
             CommandId::MarkdownPreview => "Mod+Shift+V",

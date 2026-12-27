@@ -129,7 +129,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 394],
+    pub commands: [&'static str; 395],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -3260,6 +3260,28 @@ pub struct Strings {
     pub pg_outside: &'static str,
     /// Project Graph: from a function back to its file.
     pub pg_back: &'static str,
+    /// Project Graph: the title of what changing a function may break.
+    pub pg_if_changed: &'static str,
+    /// Project Graph: how many tests go through it.
+    pub pg_watched: &'static str,
+    /// Project Graph: only tests that may be about another one.
+    pub pg_perhaps_watched: &'static str,
+    /// Project Graph: no test goes through it.
+    pub pg_not_watched: &'static str,
+    /// Project Graph: nothing uses the function.
+    pub pg_alone: &'static str,
+    /// Project Graph: how much depends on it, in how many files.
+    pub pg_depend: &'static str,
+    /// Project Graph: how much may depend on it.
+    pub pg_may_depend: &'static str,
+    /// Project Graph: the tests that fail already.
+    pub pg_failing: &'static str,
+    /// Project Graph: the tests that pass or fail by chance.
+    pub pg_unstable: &'static str,
+    /// Project Graph: a function not written on the disk yet.
+    pub pg_not_saved: &'static str,
+    /// Project Graph: the caret is in no function.
+    pub pg_no_function: &'static str,
     /// The guide: Project Graph.
     pub gi_graph: &'static str,
     /// Project Memory: its title.

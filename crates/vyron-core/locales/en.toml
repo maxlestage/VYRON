@@ -260,6 +260,7 @@ commands = [
     "Dependency Guardian: Export the SBOM (CycloneDX)",
     "Code Radar: TODOs and Secrets of the Project",
     "Project Graph: Graph of the Project",
+    "What May Break?",
     "Project Memory: Memory of the Project",
     "Project Memory: Pin a Note to This Line",
     "Visual Pipeline: CI of the Project as a Graph",
@@ -2091,6 +2092,17 @@ pg_reading = "Reading the functions…"
 pg_more = "… and {} more"
 pg_outside = "{} (outside any function)"
 pg_back = "Back to the file"
+pg_if_changed = "If you change it"
+pg_watched = "Tests that go through it: {}."
+pg_perhaps_watched = "Tests may go through it: check those marked “?”."
+pg_not_watched = "No test goes through it: a mistake would go unnoticed."
+pg_alone = "Nothing uses it in the project. It may be used elsewhere: a command, a library, another program."
+pg_depend = "Code that depends on it, near or far: {} (files: {})."
+pg_may_depend = "Perhaps also: {}, to check."
+pg_failing = "Failed in their last run, and prove nothing for now: {}."
+pg_unstable = "Pass or fail by chance: {}."
+pg_not_saved = "“{}” is not in the project as saved: save the file, then ask again."
+pg_no_function = "Put the caret in a function, then ask what may break."
 gi_graph = "Project Graph reads the code of the project — mod and use in Rust (from one crate to another too), import and require in JavaScript and TypeScript, import in Python, use in Rythme, the packages of the module in Go, #include in C and C++ — and draws it as a graph: each file is a dot, as big as its lines, linked to those it uses. Pick one to see what it uses and what uses it; “Folders” groups files by folder. A function, picked in its file or found by its name, says what uses it, which tests try it and what it uses; a “?” marks what is still to check. Cycles, files that use each other in a circle, are in red."
 pm_title = "Project Memory"
 pm_summary = "{} entries · in .vyron/memory.json"

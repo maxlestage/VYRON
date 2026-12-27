@@ -153,6 +153,11 @@ pub fn file(root: &Path, rel: &Path) -> Text {
     let small = std::fs::metadata(&full).is_ok_and(|m| m.len() <= super::LARGEST);
     let bytes = small.then(|| std::fs::read(&full).unwrap_or_default());
     let text = String::from_utf8_lossy(&bytes.unwrap_or_default()).into_owned();
+    of_text(rel, text)
+}
+
+/// The same, of a text that may not be on the disk yet.
+fn of_text(rel: &Path, text: String) -> Text {
     let path = rel.to_string_lossy().replace('\\', "/");
     let lines: Vec<&str> = text.lines().collect();
     let mut defined: Vec<Defined> = symbols::definitions_in(&path, &text, |_| true)
@@ -544,7 +549,23 @@ const HOLD: [&str; 11] = [
 /// that are `known`.
 pub fn words(rel: &Path, text: &Text, known: &HashSet<&str>) -> Words {
     let mut out = Words::default();
-    let code = without_imports(&text.path, &text.text, &mut out);
+    let lines = lines_and_items(rel, text, &mut out);
+    let ext = extension(&text.path);
+    for n in 0..lines.len() {
+        uses(&lines, n, ext, known, &mut out);
+    }
+    out
+}
+
+/// The definitions of a text, with their lines.
+pub fn written(rel: &Path, text: &str) -> Vec<Item> {
+    let mut out = Words::default();
+    lines_and_items(rel, &of_text(rel, text.to_owned()), &mut out);
+    out.items
+}
+
+fn lines_and_items(rel: &Path, text: &Text, out: &mut Words) -> Vec<Line> {
+    let code = without_imports(&text.path, &text.text, out);
     let language = Language::of_file(rel, &text.text);
     let mut state = State::default();
     let mut lines = Vec::new();
@@ -555,11 +576,8 @@ pub fn words(rel: &Path, text: &Text, known: &HashSet<&str>) -> Words {
     }
     let ext = extension(&text.path);
     let by_brackets = !matches!(ext, "py" | "pyi" | "ry" | "rb" | "lua");
-    items(text, &lines, by_brackets, &mut out);
-    for n in 0..lines.len() {
-        uses(&lines, n, ext, known, &mut out);
-    }
-    out
+    items(text, &lines, by_brackets, out);
+    lines
 }
 
 fn items(text: &Text, lines: &[Line], by_brackets: bool, out: &mut Words) {

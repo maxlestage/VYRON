@@ -4637,3 +4637,53 @@ fn a_tool_that_refuses_says_why_over_its_window() {
     h.step();
     assert_eq!(said(&h).len(), before + 1);
 }
+
+#[test]
+fn what_may_break_is_asked_from_the_function_being_written() {
+    let dir = temp("what-may-break");
+    let cart = "def taxed(price):\n    return price * 2\n\n\ndef total(prices):\n    return sum(taxed(p) for p in prices)\n";
+    std::fs::write(dir.join("cart.py"), cart).unwrap();
+    let test = "from cart import total\n\n\ndef test_total():\n    assert total([1]) == 2\n";
+    std::fs::write(dir.join("test_cart.py"), test).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let run = |h: &mut Harness<'static, Workbench>, line: usize| {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        let at = doc.buffer.position_at(line, 0);
+        doc.buffer.set_caret(at, false);
+        h.state_mut().run(CommandId::WhatMayBreak);
+        h.run_steps(2);
+        settle(h);
+        h.run_steps(2);
+    };
+    h.state_mut().open_path_kept(dir.join("cart.py"));
+    settle(&mut h);
+    let shows = |h: &Harness<'static, Workbench>, said: &str| {
+        let said = said.to_owned();
+        let by = egui_kittest::kittest::by()
+            .predicate(move |n| n.value().is_some_and(|v| v.contains(&said)));
+        h.query(by).is_some()
+    };
+    // Two lines above it that are not on the disk.
+    h.state_mut()
+        .active_document_mut()
+        .unwrap()
+        .buffer
+        .insert("# One\n# Two\n");
+    run(&mut h, 3);
+    for said in [
+        "If you change it",
+        "Tests that go through it: 1.",
+        "Code that depends on it, near or far: 1 (files: 1).",
+    ] {
+        assert!(shows(&h, said), "{said}");
+    }
+    h.get_by_label_contains("test_total · test_cart.py, in 2 steps");
+    // Outside any function, nothing is read: it is said.
+    h.state_mut().understand.project_graph.open = false;
+    run(&mut h, 0);
+    assert!(!h.state().understand.project_graph.open);
+    assert!(shows(&h, "Put the caret in a function"));
+    let _ = std::fs::remove_dir_all(dir);
+}

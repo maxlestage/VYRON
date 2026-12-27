@@ -5,6 +5,11 @@
 ## Ce que VYRON sait dire
 Pour une fonction, un type ou une constante : ce qui l'utilise, les tests qui l'essaient, même à travers d'autres fonctions, et ce qu'elle utilise. Tout est lu dans le projet, sans serveur de langage, sans rien lancer et sans IA. VYRON lui-même, 790 fichiers et 19 500 définitions, est lu en 0,9 s.
 
+## « Qu'est-ce qui peut casser ? »
+Le curseur dans une fonction, `Alt+Maj+F12` ouvre sa fiche avant toute modification (P2-05, `code/breaks.rs`) : les tests qui passent par elle, le code qui dépend d'elle de près ou de loin, ce qui reste à vérifier, et les tests qui échouaient déjà ou passent au hasard selon Test Radar. Si aucun test ne passe par elle, c'est dit en rouge.
+
+La réponse est vérifiée en cassant pour de bon : un petit projet est compilé, chacune de ses fonctions est cassée à son tour, et les tests qui échouent sont exactement ceux annoncés (`crates/vyron-understand/tests/what_breaks.rs`). C'est la règle quand tous les liens sont sûrs. Une fonction peut aussi être appelée sans qu'un test vérifie ce qu'elle rend : VYRON voit l'appel, pas la qualité du test.
+
 ## Comment un lien est décidé
 Chaque nom écrit dans une fonction est rapproché d'une définition, comme son langage le ferait :
 

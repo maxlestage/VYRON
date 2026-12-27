@@ -454,6 +454,7 @@ impl Domain {
             | CommandId::ShowDependencies
             | CommandId::ShowRadar
             | CommandId::ShowGraph
+            | CommandId::WhatMayBreak
             | CommandId::ShowMemory
             | CommandId::PinNote
             | CommandId::ShowPipeline

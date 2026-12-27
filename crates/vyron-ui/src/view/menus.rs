@@ -202,6 +202,7 @@ fn edit_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
         CommandId::GoToTypeDefinition,
         CommandId::GoToImplementation,
         CommandId::FindReferences,
+        CommandId::WhatMayBreak,
         CommandId::ShowIncomingCalls,
         CommandId::ShowOutgoingCalls,
         CommandId::ShowSupertypes,
@@ -402,6 +403,7 @@ fn view_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
 /// it, what the team knows of it, and the agent.
 fn understand_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
     item(ui, wb, t, CommandId::ShowProjectHealth);
+    item(ui, wb, t, CommandId::WhatMayBreak);
     item(ui, wb, t, CommandId::UnderstandChange);
     item(ui, wb, t, CommandId::SearchByMeaning);
     ui.separator();

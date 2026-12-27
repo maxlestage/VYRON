@@ -7,8 +7,10 @@
 
 use crate::tool_host::{Each, Polls, Reads, Windows};
 use crate::workbench::Workbench;
+use vyron_core::log::Level;
 use vyron_core::{CommandId, Strings};
 use vyron_panel::look::Palette;
+use vyron_tools::project_graph::Wanted;
 
 /// What the tools that help understand the project keep.
 #[derive(Default)]
@@ -61,6 +63,7 @@ impl Workbench {
             CommandId::ShowRadar => self.show_tool(|w| &mut w.understand.radar),
             CommandId::ShowHotspots => self.show_tool(|w| &mut w.understand.hotspots),
             CommandId::ShowGraph => self.show_tool(|w| &mut w.understand.project_graph),
+            CommandId::WhatMayBreak => self.what_may_break(),
             CommandId::ShowPipeline => self.show_tool(|w| &mut w.understand.pipeline),
             CommandId::ShowObservatory => self.show_tool(|w| &mut w.understand.observatory),
             CommandId::ShowBuildFlow => self.show_tool(|w| &mut w.understand.build_flow),
@@ -72,6 +75,28 @@ impl Workbench {
             _ => return false,
         }
         true
+    }
+
+    /// Shows what changing the function at the caret may break, before it is
+    /// changed.
+    fn what_may_break(&mut self) {
+        let t = self.strings();
+        let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
+        let wanted = self.active_document().zip(root).and_then(|(doc, root)| {
+            let file = doc.path.as_deref()?.strip_prefix(&root).ok()?.to_path_buf();
+            let rope = doc.buffer.rope();
+            let line = rope.char_to_line(doc.buffer.selection().head) + 1;
+            let (name, line) = vyron_understand::code::written_at(&file, &rope.to_string(), line)?;
+            Some(Wanted { file, name, line })
+        });
+        let Some(wanted) = wanted else {
+            self.say(Level::Info, t.pg_no_function.to_owned());
+            return;
+        };
+        self.with_tool(
+            |w| &mut w.understand.project_graph,
+            |graph, host| graph.ask(wanted, host),
+        );
     }
 
     /// Whether the project open is an online one, which does not have what

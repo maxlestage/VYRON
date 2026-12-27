@@ -4,7 +4,7 @@
 
 use egui::{Color32, Frame, Margin, RichText, ScrollArea, Sense, Ui};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -141,6 +141,15 @@ fn history_of(host: &dyn Host, project: &Known) -> Option<Option<History>> {
     };
     let project = project.now()?;
     Some(project.map(|project| History::of_project(&dir, &project)))
+}
+
+/// The tests of the project in `root` across the runs kept: none when the
+/// project is not known yet, or when nothing is kept of it.
+pub(crate) fn known_tests(host: &mut dyn Host, root: &Path) -> Vec<Stats> {
+    host.project_now(root);
+    let history = history_of(host, &host.project(root)).flatten();
+    let runs = history.and_then(|history| history.read().ok());
+    vyron_understand::test_radar::analyse(&runs.unwrap_or_default())
 }
 
 impl TestRadarState {

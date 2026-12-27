@@ -8,13 +8,15 @@ use std::path::PathBuf;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::look::Palette;
-use vyron_understand::code::{Code, Reached};
+use vyron_understand::code::{Breaks, Code, Watch};
 use vyron_understand::symbols;
 
 /// How many functions found are listed: a search goes on to say more.
 const FOUND: usize = 8;
 /// How many rows a list has at most.
 const ROWS: usize = 200;
+/// How many tests are named in a sentence.
+const NAMED: usize = 4;
 
 /// What the side shows of the functions.
 #[derive(Default)]
@@ -31,8 +33,8 @@ pub struct Functions {
 pub struct Chosen {
     /// Which, in [`Code::items`].
     pub item: usize,
-    /// The tests that try it, found once.
-    tests: Vec<Reached>,
+    /// What changing it may break, found once.
+    pub breaks: Breaks,
 }
 
 /// What a click asks for.
@@ -84,8 +86,9 @@ impl GraphState {
             }
         }
         // Outside of any function, there is nothing but its file.
-        let tests = code.tests_of(item);
-        self.functions.chosen = (code.items[item].kind != "file").then_some(Chosen { item, tests });
+        let breaks = code.breaks(item, &self.known);
+        self.functions.chosen =
+            (code.items[item].kind != "file").then_some(Chosen { item, breaks });
     }
 }
 
@@ -162,6 +165,9 @@ pub fn card(ui: &mut Ui, f: &Functions, t: &Strings, colors: &Palette) -> Option
             asked = Some(Asked::Back);
         }
     });
+    if !item.test {
+        if_changed(ui, code, &chosen.breaks, t, colors);
+    }
     // Each: which, the line that says so, whether it is sure, how far.
     type Rows = Vec<(usize, usize, bool, Option<usize>)>;
     let mut users: Rows = code
@@ -169,6 +175,7 @@ pub fn card(ui: &mut Ui, f: &Functions, t: &Strings, colors: &Palette) -> Option
         .map(|l| (l.from, l.line, l.sure, None))
         .collect();
     let tests: Rows = chosen
+        .breaks
         .tests
         .iter()
         .map(|r| (r.item, code.items[r.item].line, r.sure, Some(r.steps)))
@@ -214,6 +221,48 @@ pub fn card(ui: &mut Ui, f: &Functions, t: &Strings, colors: &Palette) -> Option
         more(ui, list.len(), ROWS, t, colors);
     }
     asked
+}
+
+/// What changing it may break, before it is changed.
+fn if_changed(ui: &mut Ui, code: &Code, breaks: &Breaks, t: &Strings, colors: &Palette) {
+    ui.add_space(6.0);
+    ui.label(RichText::new(t.pg_if_changed).strong());
+    let (said, color) = match breaks.watch() {
+        Watch::Tested => {
+            let sure = breaks.tests.iter().filter(|r| r.sure).count();
+            (fill(t.pg_watched, &[&sure]), colors.success)
+        }
+        Watch::Perhaps => (t.pg_perhaps_watched.to_owned(), colors.warning),
+        Watch::Blind => (t.pg_not_watched.to_owned(), colors.error),
+        Watch::Alone => (t.pg_alone.to_owned(), colors.text_muted),
+    };
+    let say =
+        |ui: &mut Ui, said: String, color| ui.label(RichText::new(said).size(12.0).color(color));
+    say(ui, said, color);
+    if breaks.depend > 0 {
+        let said = fill(t.pg_depend, &[&breaks.depend, &breaks.files]);
+        say(ui, said, colors.text);
+    }
+    if breaks.may_depend > 0 {
+        say(
+            ui,
+            fill(t.pg_may_depend, &[&breaks.may_depend]),
+            colors.text,
+        );
+    }
+    for (tests, said) in [
+        (&breaks.failing, t.pg_failing),
+        (&breaks.unstable, t.pg_unstable),
+    ] {
+        let names: Vec<&str> = tests.iter().map(|n| code.items[*n].name.as_str()).collect();
+        if let Some((last, _)) = names.split_last() {
+            let shown = match names.len() {
+                ..=NAMED => names.join(", "),
+                n => format!("{}, … {last} ({n})", names[..NAMED - 1].join(", ")),
+            };
+            say(ui, fill(said, &[&shown]), colors.warning);
+        }
+    }
 }
 
 /// A definition in a list; whether it was clicked.

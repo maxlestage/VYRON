@@ -260,6 +260,7 @@ commands = [
     "Dependency Guardian : exporter le SBOM (CycloneDX)",
     "Code Radar : les TODO et les secrets du projet",
     "Project Graph : le graphe du projet",
+    "Qu'est-ce qui peut casser ?",
     "Project Memory : la mémoire du projet",
     "Project Memory : épingler une note à cette ligne",
     "Visual Pipeline : la CI du projet en graphe",
@@ -2091,6 +2092,17 @@ pg_reading = "Lecture des fonctions…"
 pg_more = "… et {} de plus"
 pg_outside = "{} (hors d'une fonction)"
 pg_back = "Retour au fichier"
+pg_if_changed = "Si vous la modifiez"
+pg_watched = "Tests qui passent par elle : {}."
+pg_perhaps_watched = "Des tests passent peut-être par elle : vérifiez ceux marqués « ? »."
+pg_not_watched = "Aucun test ne passe par elle : une erreur passerait inaperçue."
+pg_alone = "Rien ne l'utilise dans le projet. Elle peut servir ailleurs : une commande, une bibliothèque, un autre programme."
+pg_depend = "Code qui en dépend, de près ou de loin : {} (fichiers : {})."
+pg_may_depend = "Peut-être aussi : {}, à vérifier."
+pg_failing = "En échec à leur dernier passage, ne prouvent rien pour le moment : {}."
+pg_unstable = "Passent ou échouent au hasard : {}."
+pg_not_saved = "« {} » n'est pas dans le projet enregistré : enregistrez le fichier, puis demandez de nouveau."
+pg_no_function = "Placez le curseur dans une fonction, puis demandez ce qui peut casser."
 gi_graph = "Project Graph lit le code du projet — mod et use en Rust (d'une crate à l'autre aussi), import et require en JavaScript et TypeScript, import en Python, use en Rythme, les paquets du module en Go, #include en C et C++ — et le dessine en graphe : chaque fichier est un point, aussi gros que ses lignes, relié à ceux qu'il utilise. Choisissez-en un pour voir ce qu'il utilise et qui l'utilise ; « Dossiers » regroupe les fichiers par dossier. Une fonction, choisie dans son fichier ou cherchée par son nom, dit ce qui l'utilise, les tests qui l'essaient et ce qu'elle utilise ; un « ? » marque ce qui reste à vérifier. Les cycles, des fichiers qui s'utilisent en cercle, sont en rouge."
 pm_title = "Project Memory"
 pm_summary = "{} entrées · dans .vyron/memory.json"

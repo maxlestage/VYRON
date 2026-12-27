@@ -4,11 +4,13 @@
 
 mod functions;
 
+use crate::test_radar::known_tests;
 use egui::{Color32, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, Ui, Vec2, vec2};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_core::log::Level;
 use vyron_panel::host::Host;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::modal::{self, chip};
@@ -17,6 +19,7 @@ use vyron_panel::tool::Tool;
 use vyron_panel::unread::Unread;
 use vyron_understand::code::Code;
 use vyron_understand::graph::Graph;
+use vyron_understand::test_radar::Stats;
 
 use functions::Asked;
 pub use functions::Functions;
@@ -156,6 +159,16 @@ impl Layout {
     }
 }
 
+/// A function asked for from the editor.
+pub struct Wanted {
+    /// Its file, from the root of the project.
+    pub file: PathBuf,
+    /// Its full name: `Cart.total`.
+    pub name: String,
+    /// Its line, from 1, in the text of the editor.
+    pub line: usize,
+}
+
 /// The Project Graph window.
 pub struct GraphState {
     /// Whether it is open.
@@ -182,6 +195,10 @@ pub struct GraphState {
     /// The functions of the project, and which uses which.
     pub functions: Functions,
     code_job: Option<Task<Code>>,
+    /// The tests across their runs, as Test Radar kept them.
+    known: Vec<Stats>,
+    /// The function asked for, shown once the project is read.
+    wanted: Option<Wanted>,
     /// What the last reading of the project left out.
     unread: Unread,
 }
@@ -203,6 +220,8 @@ impl Default for GraphState {
             job: None,
             functions: Functions::default(),
             code_job: None,
+            known: Vec::new(),
+            wanted: None,
             unread: Unread::default(),
         }
     }
@@ -261,6 +280,7 @@ impl GraphState {
         let Some(root) = root else {
             return;
         };
+        self.known = known_tests(host, &root);
         let exclude = host.exclude();
         self.unread = host.unread();
         self.job = Some(Task::spawn("vyron-graph", &host.repaint(), move |w| {
@@ -287,7 +307,27 @@ impl GraphState {
             self.functions.code = Some(code);
             // What was written while it was read.
             self.functions.find(&self.search);
+            if let Some(wanted) = self.wanted.take() {
+                let code = self.functions.code.as_ref();
+                let found = code.and_then(|c| c.named_in(&wanted.file, &wanted.name, wanted.line));
+                match found {
+                    Some(item) => self.choose(item),
+                    None => {
+                        let said = fill(host.strings().pg_not_saved, &[&wanted.name]);
+                        host.say(Level::Warn, said);
+                    }
+                }
+            }
         }
+    }
+
+    /// Shows what changing a function may break: the project is read again,
+    /// then its card is opened.
+    pub fn ask(&mut self, wanted: Wanted, host: &mut dyn Host) {
+        self.search.clear();
+        self.functions = Functions::default();
+        self.show_project_graph(host);
+        self.wanted = Some(wanted);
     }
 }
 
@@ -297,6 +337,8 @@ impl GraphState {
         self.job = None;
         self.code_job = None;
         self.functions = Functions::default();
+        self.known.clear();
+        self.wanted = None;
         self.root = None;
         self.files = None;
         self.layout = None;
@@ -454,6 +496,7 @@ fn window(
         // The work before is told to stop.
         me.job = None;
         me.code_job = None;
+        me.wanted = None;
         closed = true;
     }
     if me.open && me.layout.as_ref().is_some_and(Layout::moving) {
@@ -967,6 +1010,77 @@ mod tests {
         let bill = folder.0.join("shop").join("bill.py");
         assert_eq!(stage.host().places, [(bill, 1, 0)]);
         assert!(!stage.view().open);
+    }
+
+    #[test]
+    fn what_a_change_may_break_is_said_before_it() {
+        let folder = Folder::with(&[
+            (
+                "cart.py",
+                "def taxed(price):\n    return price * 2\n\n\ndef total(prices):\n    return sum(taxed(p) for p in prices)\n\n\ndef lost():\n    return 1\n",
+            ),
+            (
+                "shop.py",
+                "import cart\n\n\ndef pay(prices):\n    return cart.total(prices)\n\n\ndef open_shop():\n    return pay([])\n",
+            ),
+            (
+                "test_cart.py",
+                "from cart import taxed\n\n\ndef test_taxed():\n    assert taxed(1) == 2\n",
+            ),
+        ]);
+        let run = |outcome| vyron_understand::test_radar::Run {
+            results: vec![vyron_understand::test_radar::TestResult {
+                suite: "test_cart.py".into(),
+                name: "test_taxed".into(),
+                outcome,
+                ms: None,
+                message: String::new(),
+            }],
+            ..Default::default()
+        };
+        let failed = vyron_understand::test_radar::Outcome::Failed;
+        let away = Folder::with(&[]);
+        let mut host = Fake::on(&folder.0);
+        host.kept = Some(away.0.clone());
+        // As Test Radar keeps it.
+        let project = host.project(&folder.0).now().unwrap().unwrap();
+        let kept = host.kept_file("test-radar").unwrap();
+        let history = vyron_understand::test_radar::History::of_project(&kept, &project);
+        history.add(&run(failed)).unwrap();
+        let mut stage = Stage::<GraphState>::open(host);
+        let ask = |stage: &mut Stage<GraphState>, name: &str| {
+            let (file, name) = (PathBuf::from("cart.py"), name.to_owned());
+            let mut wanted = Some(Wanted {
+                file,
+                name,
+                line: 1,
+            });
+            stage.wait(|p| {
+                if let Some(wanted) = wanted.take() {
+                    p.view.ask(wanted, &mut p.host);
+                }
+                p.view.functions.code.is_some()
+            });
+            stage.texts().join("\n")
+        };
+        let taxed = ask(&mut stage, "taxed");
+        for said in [
+            "If you change it",
+            "Tests that go through it: 1.",
+            "Code that depends on it, near or far: 3 (files: 2).",
+            "Failed in their last run, and prove nothing for now: test_taxed.",
+        ] {
+            assert!(taxed.contains(said), "{said}: {taxed}");
+        }
+        let total = ask(&mut stage, "total");
+        assert!(total.contains("No test goes through it"), "{total}");
+        assert!(!total.contains("Failed in their"), "{total}");
+        assert!(ask(&mut stage, "lost").contains("Nothing uses it in the project."));
+        // Written, and not saved yet.
+        let new = ask(&mut stage, "brand_new");
+        assert!(!new.contains("If you change it"), "{new}");
+        let (_, said) = stage.host().said.last().unwrap();
+        assert!(said.starts_with("“brand_new” is not in the project as saved"));
     }
 
     #[test]

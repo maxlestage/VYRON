@@ -9,6 +9,7 @@
 //! another is given as doubtful, never as true. What comes from a library is
 //! not guessed to be of the project.
 
+mod breaks;
 mod meaning;
 mod read;
 mod told;
@@ -20,6 +21,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use vyron_filesystem::Exclude;
 use vyron_filesystem::project::several;
 
+pub use breaks::{Breaks, Watch};
 pub use told::told;
 
 /// The largest file read, in bytes: a longer one is made by a tool.
@@ -136,6 +138,19 @@ impl Code {
         inner.last().map(|(n, _)| start + n)
     }
 
+    /// The definition of this full name in a file, the nearest to a line when
+    /// it has several.
+    pub fn named_in(&self, file: &Path, name: &str, line: usize) -> Option<usize> {
+        let file = self.files.iter().position(|f| f == file)?;
+        let is = |i: &&(usize, &Item)| i.1.file == file && i.1.full_name() == name;
+        let all: Vec<(usize, &Item)> = self.items.iter().enumerate().collect();
+        let nearest = all
+            .iter()
+            .filter(is)
+            .min_by_key(|(_, i)| i.line.abs_diff(line));
+        nearest.map(|(n, _)| *n)
+    }
+
     /// All that uses a definition, by one link or by several, the nearest
     /// first: through sure links alone when there is such a way.
     pub fn reach(&self, item: usize) -> Vec<Reached> {
@@ -171,6 +186,15 @@ impl Code {
         found.retain(|r| self.items[r.item].test);
         found
     }
+}
+
+/// The definition a line is in, from 1, in the text of a file as it is being
+/// written: its full name, and its first line. None outside of them.
+pub fn written_at(rel: &Path, text: &str, line: usize) -> Option<(String, usize)> {
+    let items = read::written(rel, text);
+    let inside = |i: &&Item| i.kind != "file" && (i.line..=i.end).contains(&line);
+    let found = items.iter().rfind(inside)?;
+    Some((found.full_name(), found.line))
 }
 
 /// Reads the project in `root`. Blocks: run it on a thread.
