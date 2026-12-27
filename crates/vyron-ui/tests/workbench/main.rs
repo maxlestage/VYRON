@@ -24,6 +24,7 @@ mod projects;
 mod search;
 mod status_bar;
 mod tabs;
+mod talk;
 mod terminal;
 mod tools;
 mod trust;

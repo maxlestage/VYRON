@@ -1,0 +1,30 @@
+version 1.0
+Did.text: String
+Did.well: bool
+End::Done 
+End::Interrupted 
+End::Stopped 
+Kept.commands: usize
+Kept.files: usize
+Kept.seconds: u64
+Kept.steps: usize
+Kept.tokens: u64
+Mission.did: Vec<Did>
+Mission.end: End
+Mission.files: Vec<String>
+Mission.spent: Kept
+Said.agent: String
+Said.mission: Option<Mission>
+Said.model: String
+Said.person: bool
+Said.text: String
+Said.with: Vec<String>
+Said.withheld: bool
+Talk.said: Vec<Said>
+Talk.version: u32
+enum End #[serde(rename_all="snake_case")]
+struct Did #[serde(default)]
+struct Kept #[serde(default)]
+struct Mission #[serde(default)]
+struct Said #[serde(default)]
+struct Talk #[serde(default)]

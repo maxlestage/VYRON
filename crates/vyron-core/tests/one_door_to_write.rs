@@ -345,6 +345,12 @@ const KNOWN: &[Known] = &[
         why: "the words of the person",
     },
     Known {
+        file: "vyron-ui/src/talk.rs",
+        functions: &["drop", "erase", "forget_old", "read", "write"],
+        settled: true,
+        why: "the conversations with the assistant, in the folder of VYRON",
+    },
+    Known {
         file: "vyron-ui/src/trust.rs",
         functions: &["write"],
         settled: true,

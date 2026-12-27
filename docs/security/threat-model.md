@@ -76,11 +76,12 @@ Une menace garde son numéro pour toujours. Une nouvelle prend le suivant, dans 
 | N° | La menace | Ce qui l'empêche | Les tests |
 |---|---|---|---|
 | M-31 | Un extrait que VYRON ajoute à votre demande vient d'un fichier privé, ou part sans que vous le sachiez | Un fichier privé n'en donne aucun ; chaque extrait est dans une liste, avec sa raison ; ses secrets sont masqués | `vyron-agent::a_private_file_gives_no_definition` `vyron-ui::a_change_takes_with_it_what_its_lines_use` `vyron-ui::a_change_knows_the_problems_and_the_memory_of_its_lines` `vyron-ui::a_question_takes_with_it_what_the_lines_joined_use` `vyron-agent::what_the_selection_uses_goes_with_the_request` `vyron-ui::a_suggestion_takes_with_it_what_the_lines_before_it_use` |
+| M-32 | Une conversation gardée sur le disque contient une clé, ou ce que l'IA a lu dans un fichier privé | Les secrets reconnus sont masqués avant d'écrire ; une réponse qui suit un fichier privé n'est pas gardée, ni le texte d'aucun fichier ; vous seul pouvez lire le dossier ; une nouvelle conversation efface la précédente | `vyron-panels::neither_a_secret_nor_what_a_private_file_gave_is_kept` `vyron-panels::a_conversation_comes_back_as_it_was_said` `vyron-ui::each_project_has_its_conversation_until_a_new_one` `vyron-ui::turned_off_no_conversation_is_kept` |
 
 ## Ce que VYRON n'empêche pas
 
 - **Ce que vous approuvez.** Un dossier approuvé lance ses programmes, une commande acceptée fait ce qu'elle dit. VYRON montre et demande ; il ne juge pas à votre place.
-- **Un programme déjà sur votre ordinateur**, avec vos droits. Il peut lire ce que vous lisez, l'historique et les copies de VYRON compris. Le trousseau du système est la seule barrière.
+- **Un programme déjà sur votre ordinateur**, avec vos droits. Il peut lire ce que vous lisez, l'historique, les copies et les conversations de VYRON compris. Le trousseau du système est la seule barrière.
 - **Un agent externe hors de sa copie.** C'est un programme ordinaire, avec vos droits : il peut lire ailleurs et se servir du réseau. Une phrase le dit avant le premier lancement. Le bac à sable vient avec P2-10.
 - **Un secret que rien ne fait reconnaître.** VYRON connaît des formes de clés, des noms de variables et des fichiers. Un mot de passe seul au milieu d'une phrase peut passer.
 - **Le modèle lui-même.** Ce qui lui est envoyé suit les règles de son fournisseur. Avec un modèle sur votre ordinateur, rien ne part.

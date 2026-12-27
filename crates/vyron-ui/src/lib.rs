@@ -126,6 +126,7 @@ pub mod semantic;
 pub(crate) mod session;
 mod snippets;
 pub mod spell;
+mod talk;
 mod tool_host;
 use vyron_panel::spinner;
 pub(crate) mod split;

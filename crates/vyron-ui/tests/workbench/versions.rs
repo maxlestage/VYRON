@@ -239,7 +239,10 @@ const NEWER: [Newer; 11] = [
 ];
 
 /// What else is kept there, and why no version is refused.
-const OTHERS: [&str; 12] = [
+const OTHERS: [&str; 13] = [
+    // Its version is refused in the tests of `talk`: its name is the
+    // identity of the project.
+    "conversations",
     // Read setting by setting: what is not known is told and kept.
     "config.toml",
     // One word, one theme, one try: a text of the person.
@@ -313,6 +316,7 @@ fn every_file_kept_has_a_case() {
         online: _,
         agent_copies: _,
         copies: _,
+        conversations: _,
     } = &place.paths;
     let mut h = launched(&place.paths);
     a_day(&mut h, &place);

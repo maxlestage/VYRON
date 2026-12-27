@@ -38,14 +38,20 @@ Une mission a un objectif, un niveau et des limites (`vyron-agent/src/mission.rs
 
 À une limite, l'agent attend votre réponse : autant encore, ou la fin. Le temps d'attente n'est pas compté. Étapes, temps et jetons sont vérifiés avant de demander une nouvelle étape au modèle ; un fichier l'est avant d'être changé, une commande avant de partir.
 
+## Ce qui reste d'un lancement à l'autre
+La conversation de chaque projet est écrite un instant après chaque message et chaque action de l'agent (`vyron-panels/src/talk.rs` pour ce qui est gardé, `vyron-ui/src/talk.rs` pour quand). Une mission sans fin écrite est une mission interrompue : VYRON la propose, et ne la relance jamais seul. Le modèle reçoit alors la liste de ce qui a été fait, pas ce qui avait été lu ; ce qui était dépensé compte toujours dans ses limites.
+
+Le fichier porte le nom de l'identité du projet, dans les données de VYRON. La fenêtre qui le montre en tient le verrou.
+
 ## Ce qui empêche un retour en arrière
 - `the_door_is_the_only_way_to_a_model` lit le code, et refuse une demande qui contourne la porte.
 - `a_tool_that_asks_shows_what_it_sent` lit le code, et refuse un outil qui demande sans montrer.
 - `a_tool_sends_no_secret_even_encoded` compare ce qui est montré à ce qu'un faux modèle a reçu.
 - `a_mission_tells_its_limits_and_stops_at_them` : une mission dit ses limites avant de partir, et s'y arrête.
+- `a_mission_cut_by_the_end_of_vyron_is_resumed` : une mission coupée se retrouve, avec ce qui était fait.
 - `the_changes_are_read_as_git_writes_them` : un programme réglé dans Git ne change pas ce qui part.
 
 ## Ce qui n'y est pas encore
-- **Retrouver une mission interrompue** : P2-07, deuxième séance. **Des niveaux que les outils font respecter** : P2-08.
+- **Des niveaux que les outils font respecter** : P2-08.
 - **Plusieurs agents ensemble** : P2-18.
 - **Un journal de ce qui est parti**, gardé d'un jour à l'autre : P1-08. Aujourd'hui, la liste vit avec la réponse.

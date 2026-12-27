@@ -42,6 +42,10 @@ Avant de commencer, *Mission* sous la question dit jusqu'où il va : l'objectif,
 
 Le temps et les jetons sont vérifiés entre deux étapes : une longue commande peut donc dépasser un peu. Quand le fournisseur ne dit pas combien de jetons il a comptés, VYRON les estime. Un fichier changé par une commande n'entre pas dans le compte des fichiers. Arrêter la mission arrête aussi la commande en cours et ce qu'elle a lancé. Un agent externe a ses propres limites.
 
+La conversation de chaque projet revient au lancement suivant. Si VYRON s'est fermé, même brusquement, pendant une mission, il vous la montre avec ce qui était fait : *Reprendre* repart de là, *Abandonner* la termine. L'agent relit alors les fichiers ; un changement seulement proposé, pas encore accepté, est perdu.
+
+Une conversation reste sur votre ordinateur, 90 jours au plus sans être rouverte. VYRON y masque les secrets qu'il reconnaît, n'y met pas le texte des fichiers, ni une réponse qui suit la lecture d'un fichier privé. *Nouvelle conversation* efface la précédente du disque. Pour ne rien garder : *Réglages › Garder les conversations*. Avec deux fenêtres sur le même projet, seule la première garde la sienne.
+
 L'agent reçoit de même, avec sa tâche, ce que la sélection utilise, et la même liste est sous son travail. Pour un agent externe, elle dit ce que VYRON lui a donné ; ce qu'il lit ensuite dans la copie n'y est pas.
 
 Il demande aussi avant de toucher à un fichier dont le contenu s'exécutera : un script, un fichier de build et ceux de l'intégration continue (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins et les autres). Dans un dossier que vous n'avez pas approuvé, il lit et modifie les fichiers mais ne lance rien ; si vous ouvrez un autre dossier pendant qu'il travaille, il ne lance plus rien non plus.

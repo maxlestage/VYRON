@@ -6553,6 +6553,28 @@ pub struct Strings {
     pub mission_end_here: &'static str,
     /// The person ended the mission at a limit: which one.
     pub mission_ended: &'static str,
+    /// Conversations kept: `talk_withheld`.
+    // The conversation kept from one launch to the next.
+    pub talk_withheld: &'static str,
+    /// Conversations kept: `talk_did`.
+    pub talk_did: &'static str,
+    /// Conversations kept: `talk_files`.
+    pub talk_files: &'static str,
+    /// Conversations kept: `talk_interrupted`.
+    pub talk_interrupted: &'static str,
+    /// Conversations kept: `talk_resume`.
+    pub talk_resume: &'static str,
+    /// Conversations kept: `talk_give_up`.
+    pub talk_give_up: &'static str,
+    /// Conversations kept: `talk_waits`.
+    pub talk_waits: &'static str,
+    /// Conversations kept: `talk_unsaved`.
+    pub talk_unsaved: &'static str,
+    pub talk_lost: &'static str,
+    /// Conversations kept: `l_keep_talk`.
+    pub l_keep_talk: &'static str,
+    /// Conversations kept: `d_keep_talk`.
+    pub d_keep_talk: &'static str,
     /// The agent failed: why.
     pub agent_failed: &'static str,
     /// The language of the person, in English, for the model.

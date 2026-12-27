@@ -40,6 +40,8 @@ pub struct Ai {
     pub(crate) left_writing: Vec<vyron_panels::writing::Writing>,
     /// The mission about to start is shown whole.
     pub(crate) mission_open: bool,
+    /// The conversations kept from one launch to the next.
+    pub(crate) talks: crate::talk::Talks,
 }
 
 impl Workbench {
@@ -75,6 +77,7 @@ impl Workbench {
     /// received.
     pub(crate) fn ai_poll(&mut self) {
         self.assistant_poll();
+        self.talk_poll();
         self.ai_edit_poll();
         self.ai_tools_poll();
     }

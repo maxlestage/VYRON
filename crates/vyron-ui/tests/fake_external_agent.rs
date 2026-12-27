@@ -2518,6 +2518,10 @@ fn the_smallest_window_holds_all_of_it() {
             shows(h, &start) || shows(h, t.xa_once)
         });
         if shows(&h, &start) {
+            // Under the conversation of before, and in sight all the same.
+            settle(&mut h, 100);
+            let floor = span(&h, &agent).0;
+            assert!(span(&h, &start).1 <= floor, "{:?}", span(&h, &start));
             click(&mut h, &start);
         }
         until(&mut h, "the question", |h| shows(h, t.xa_once));
@@ -2662,7 +2666,15 @@ fn holding(dir: &Path, texts: &[&str]) -> Vec<String> {
     found
 }
 
+/// The conversation is kept for the next launch, without its secrets, and
+/// nothing of it goes anywhere else; turned off, nothing is written at all.
 fn no_secret_and_no_question_is_written_anywhere() {
+    for kept in [true, false] {
+        what_an_agent_said_is_written_only_there(kept);
+    }
+}
+
+fn what_an_agent_said_is_written_only_there(kept: bool) {
     // A key as VYRON knows them, and words nothing would hide.
     let key = format!("ghp_{}", "Q7w8E9r0T1".repeat(4));
     let words = |what: &str| ["nora", what, "7431"].join("-");
@@ -2678,6 +2690,8 @@ fn no_secret_and_no_question_is_written_anywhere() {
         { "exit": 3, "words": format!("{last} {key}") },
     ]));
     let mut h = bench.open();
+    h.state_mut()
+        .change_settings(|s| s.ai.keep_conversations = kept);
     ask_and_agree(&mut h, &format!("{request} with {key}"));
     until(&mut h, "the question", |h| shows(h, &command));
     // The question shows all of it, and says nothing to the log.
@@ -2700,7 +2714,14 @@ fn no_secret_and_no_question_is_written_anywhere() {
     let all = [&key, &request, &command, &last, &said].map(String::as_str);
     assert!(bench.dir.join("config").is_dir() && bench.dir.join("data").is_dir());
     assert_eq!(holding(&bench.dir.join("config"), &all), [""; 0]);
-    assert_eq!(holding(&bench.dir.join("data"), &all), [""; 0]);
+    let conversations = bench.paths().conversations;
+    let (there, elsewhere): (Vec<_>, Vec<_>) = holding(&bench.dir.join("data"), &all)
+        .into_iter()
+        .partition(|found| found.contains(&*conversations.to_string_lossy()));
+    assert_eq!(elsewhere, [""; 0]);
+    // What the person asked, and never the key that was in it.
+    assert_eq!(there.len(), usize::from(kept), "{there:?}");
+    assert!(there.iter().all(|found| found.starts_with(&request)));
     let log = LOG.lock().unwrap().clone();
     assert!(log.contains("external agent ended: crashed"), "{log}");
     for part in all {

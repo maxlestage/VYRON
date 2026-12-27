@@ -1,4 +1,4 @@
-version 1.1
+version 1.2
 AiSettings.addresses: BTreeMap<String,String>
 AiSettings.agent: String
 AiSettings.agent_review: bool
@@ -6,6 +6,7 @@ AiSettings.embeddings: String
 AiSettings.embeddings_provider: String
 AiSettings.external: Vec<ExternalAgent>
 AiSettings.inline: bool
+AiSettings.keep_conversations: bool
 AiSettings.level: String
 AiSettings.mission: MissionSettings
 AiSettings.models: BTreeMap<String,String>

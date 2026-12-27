@@ -298,6 +298,10 @@ pub enum Asked {
     Open(PathBuf),
     /// Show the files the agent touched, and their copies.
     FindAgain,
+    /// Resume the mission that the end of VYRON interrupted.
+    Resume,
+    /// Give it up.
+    GiveUp,
 }
 
 /// A change, with its lines.

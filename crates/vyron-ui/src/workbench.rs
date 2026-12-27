@@ -2410,6 +2410,8 @@ impl Workbench {
             self.lsp_finish_writings(most);
             // What is being typed for the program to debug.
             self.keep_debug_arguments();
+            // The mission at work is one to resume.
+            self.talk_close();
             self.external_close();
             if self.paths.is_some() {
                 self.remember_session();

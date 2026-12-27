@@ -88,6 +88,8 @@ pub struct Turn {
     pub cited: Checked,
     /// What went to the model with the question this answers.
     pub sent: Vec<Sent>,
+    /// What more is known of a message of another launch of VYRON.
+    pub past: Option<crate::talk::Past>,
 }
 
 /// What the work writing an answer tells.
@@ -129,6 +131,7 @@ impl Turn {
             project: None,
             cited: Checked::default(),
             sent: Vec::new(),
+            past: None,
         }
     }
 
@@ -559,7 +562,12 @@ pub fn assistant_turn(
     t: &'static Strings,
     colors: &Palette,
 ) -> Option<Action> {
-    let agent = turn.run.is_some() || turn.external.is_some();
+    let past = turn.past.as_ref();
+    let mission = past.is_some_and(|p| p.mission.is_some());
+    let agent = turn.run.is_some()
+        || turn.external.is_some()
+        || mission
+        || past.is_some_and(|p| p.withheld || !p.agent.is_empty());
     if turn.text.is_empty() && turn.thinking.is_empty() && !agent {
         return None;
     }
@@ -571,10 +579,11 @@ pub fn assistant_turn(
                 .color(colors.accent),
         );
         ui.label(
-            RichText::new(match &turn.external {
-                Some(run) => run.name.as_str(),
-                None if turn.run.is_some() => t.agent,
-                None => t.ai_assistant,
+            RichText::new(match (&turn.external, past) {
+                (Some(run), _) => run.name.as_str(),
+                (None, Some(past)) if !past.agent.is_empty() => past.agent.as_str(),
+                _ if turn.run.is_some() || mission => t.agent,
+                _ => t.ai_assistant,
             })
             .font(strong(12.0))
             .color(colors.text_muted),
@@ -583,6 +592,9 @@ pub fn assistant_turn(
     if let Some(run) = turn.run.as_deref_mut() {
         crate::agent::steps(ui, run, index, t, colors);
     }
+    let resumed = (turn.past.as_mut())
+        .and_then(|past| crate::talk::past(ui, past, t, colors))
+        .map(Action::Agent);
     let mut asked = (turn.external.as_deref_mut())
         .and_then(|run| crate::external::steps(ui, run, index, t, colors));
     if !turn.thinking.is_empty() {
@@ -620,7 +632,8 @@ pub fn assistant_turn(
             .run
             .as_deref_mut()
             .and_then(|run| crate::agent::review(ui, run, index, t, colors))
-            .map(Action::Agent);
+            .map(Action::Agent)
+            .or(resumed);
         // A run stopped or failed has no summary; it has a cost.
         if !writing {
             usage(ui, turn, price, t, colors);
@@ -632,7 +645,7 @@ pub fn assistant_turn(
         turn.blocks = Some((len, markdown::parse(&turn.text)));
     }
     let blocks = turn.blocks.as_ref().map_or(&[][..], |(_, b)| b.as_slice());
-    let mut action = None;
+    let mut action = resumed;
     let mut n = 0;
     let clicked = ui
         .push_id(("vyron-ai-turn", index), |ui| {

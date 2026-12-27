@@ -42,6 +42,10 @@ Antes de empezar, *Misión* debajo de la pregunta dice hasta dónde llega: el ob
 
 El tiempo y los tokens se comprueban entre dos pasos: un comando largo puede pasarse un poco. Cuando el proveedor no dice cuántos tokens ha contado, VYRON los estima. Un archivo cambiado por un comando no entra en la cuenta de archivos. Detener la misión también detiene el comando en curso y lo que ha lanzado. Un agente externo tiene sus propios límites.
 
+La conversación de cada proyecto vuelve en el próximo inicio. Si VYRON se cerró, aunque fuera de golpe, durante una misión, te la muestra con lo que estaba hecho: *Reanudar* sigue desde ahí, *Abandonar* la termina. El agente vuelve entonces a leer los archivos; un cambio solo propuesto, aún no aceptado, se pierde.
+
+Una conversación se queda en tu ordenador, 90 días como máximo sin volver a abrirse. VYRON oculta en ella los secretos que reconoce, y no pone el texto de los archivos ni una respuesta que sigue a la lectura de un archivo privado. *Nueva conversación* borra la anterior del disco. Para no guardar nada: *Ajustes › Guardar las conversaciones*. Con dos ventanas en el mismo proyecto, solo la primera guarda la suya.
+
 El agente recibe igual, con su tarea, lo que usa la selección, y la misma lista está debajo de su trabajo. Con un agente externo, dice lo que VYRON le dio; lo que lee después en la copia no aparece.
 
 También pregunta antes de tocar un archivo cuyo contenido se ejecutará: un script, un archivo de compilación y los de la integración continua (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins y los demás). En una carpeta que no has aprobado, lee y cambia archivos pero no ejecuta nada; si abres otra carpeta mientras trabaja, tampoco ejecuta nada más.

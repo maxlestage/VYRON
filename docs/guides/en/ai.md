@@ -42,6 +42,10 @@ Before it starts, *Mission* under the question tells how far it goes: the object
 
 Time and tokens are checked between two steps, so a long command can go a little over. When the provider does not say how many tokens it counted, VYRON estimates them. A file changed by a command is not in the count of files. Stopping the mission also stops the command running and what it started. An external agent has its own limits.
 
+The conversation of each project comes back at the next launch. If VYRON closed, even abruptly, during a mission, it shows it to you with what was done: *Resume* goes on from there, *Give up* ends it. The agent then reads the files again; a change it had only proposed, not accepted yet, is lost.
+
+A conversation stays on your computer, 90 days at most without being opened again. VYRON hides the secrets it recognizes in it, and does not put there the text of the files, nor an answer that follows the reading of a private file. *New conversation* erases the previous one from the disk. To keep nothing: *Settings › Keep conversations*. With two windows on the same project, only the first one keeps its own.
+
 The agent is given the same way, with its task, what the selection uses, and the same list is under its work. For an external agent, it tells what VYRON gave it; what it reads in the copy afterwards is not there.
 
 It also asks before it touches a file whose content will run: a script, a build file, and those of continuous integration (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins and the others). In a folder you did not trust, it reads and changes files but runs nothing; if you open another folder while it works, it runs nothing more either.

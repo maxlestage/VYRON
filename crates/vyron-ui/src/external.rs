@@ -216,6 +216,7 @@ impl Workbench {
     /// told why.
     fn external_held(&mut self, question: String, why: Held) {
         self.ai.assistant.launch = None;
+        self.ai.assistant.to_end = true;
         self.ai.assistant.give_back(question);
         match why {
             Held::Because(why) => self.ai.assistant.blocked = Some(why),
@@ -296,6 +297,8 @@ impl Workbench {
             replaces,
             stage,
         });
+        // It is under the conversation, that may be a long one.
+        self.ai.assistant.to_end = true;
         self.external_save();
     }
 
@@ -924,6 +927,7 @@ impl Workbench {
             self.ai.left_writing.extend(own.into_iter().chain(other));
         }
         self.ai.assistant.clear();
+        self.talk_erase();
     }
 
     /// The person accepts to lose it.

@@ -960,6 +960,14 @@ fn assistant_rows(
         "ai.inline",
         |ui| toggle(ui, &mut d.ai.inline, colors, t.l_ai_inline),
     );
+    rows.row(
+        ui,
+        C::Assistant,
+        t.l_keep_talk,
+        t.d_keep_talk,
+        "ai.keep_conversations",
+        |ui| toggle(ui, &mut d.ai.keep_conversations, colors, t.l_keep_talk),
+    );
     let agents = &mut assistant.agents;
     let about = (t.xa_title, t.xa_about, "ai.external");
     rows.part(ui, C::Assistant, about, |ui| {

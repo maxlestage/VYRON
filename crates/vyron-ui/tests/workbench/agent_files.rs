@@ -90,7 +90,8 @@ fn put_back(h: &mut Harness<'static, Workbench>, what: &str) {
     settle(h);
     h.get_by_label_contains("logo.bin");
     h.get_by_label(what);
-    h.get_by_label("Tidy up");
+    // In the conversation, found again too, and in the list.
+    assert_eq!(h.query_all_by_label("Tidy up").count(), 2);
     h.get_by_label("Put back").click();
     h.step();
     settle(h);

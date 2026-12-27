@@ -1138,6 +1138,9 @@ fn conversation(
                 .map(|turn| price_of(entry_id, &a.models, &turn.model))
                 .collect();
             for (i, turn) in a.turns.iter_mut().enumerate() {
+                if let Some(past) = &mut turn.past {
+                    past.last = i == last && !answering;
+                }
                 match turn.role {
                     Role::User => user_turn(ui, turn, t, colors),
                     _ => {
@@ -1249,7 +1252,9 @@ fn conversation(
             }
             ui.add_space(4.0);
             if std::mem::take(&mut a.to_end) {
-                ui.scroll_to_cursor(Some(Align::BOTTOM));
+                // At once: what comes next while it slides would stay under.
+                let at_once = egui::style::ScrollAnimation::none();
+                ui.scroll_to_cursor_animation(Some(Align::BOTTOM), at_once);
             }
         });
     if retry {

@@ -139,6 +139,11 @@ const CONTRACTS: &[Contract] = &[
         places: &[("vyron-ui/src/hot_exit.rs", Look::ByHand)],
     },
     Contract {
+        name: "conversations",
+        number: Number::Constant("vyron-panels/src/talk.rs", "VERSION"),
+        places: &[("vyron-panels/src/talk.rs", Look::Kept)],
+    },
+    Contract {
         name: "debug-arguments",
         number: Number::Page,
         places: &[("vyron-panels/src/debug_launch.rs", Look::Kept)],
@@ -210,6 +215,10 @@ const OTHERS: &[(&str, &str)] = &[
     (
         "vyron-understand/src/tours.rs",
         "a format written by others",
+    ),
+    (
+        "vyron-ui/src/talk.rs",
+        "writes the contract `conversations`, whose shape is in vyron-panels",
     ),
 ];
 

@@ -42,6 +42,14 @@ pub(crate) fn writing_of(turn: &Turn) -> Option<&Writing> {
     own.or_else(|| turn.external.as_deref()?.writing.as_ref())
 }
 
+/// What was done of a mission interrupted by the end of VYRON.
+pub(crate) struct Before {
+    /// As the model is told.
+    pub(crate) brief: String,
+    /// What it spent: its limits are those of the whole mission.
+    pub(crate) spent: vyron_agent::Spent,
+}
+
 impl Workbench {
     /// Gives the agent a task: the question being written.
     pub(crate) fn start_agent(
@@ -49,6 +57,17 @@ impl Workbench {
         request: String,
         context: Option<Context>,
         mentions: Vec<Context>,
+    ) {
+        self.start_mission(request, context, mentions, None);
+    }
+
+    /// The same; `done` is what was done of it already.
+    pub(crate) fn start_mission(
+        &mut self,
+        request: String,
+        context: Option<Context>,
+        mentions: Vec<Context>,
+        done: Option<Before>,
     ) {
         let t = self.strings();
         let Some(root) = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) else {
@@ -110,6 +129,10 @@ impl Workbench {
         if !before.is_empty() {
             extra.push_str("Earlier in this conversation:\n");
             extra.push_str(&before);
+        }
+        let spent = done.as_ref().map(|done| done.spent).unwrap_or_default();
+        if let Some(done) = &done {
+            extra.push_str(&known.hide(&done.brief, 0..done.brief.len()));
         }
         if let Some(c) = context.as_ref().filter(|c| private(c)) {
             extra.push_str(&format!("Open in the editor: {}. {PRIVATE}\n", c.label));
@@ -189,7 +212,7 @@ impl Workbench {
                 context: (!extra.is_empty()).then_some(extra),
                 language,
                 budget,
-                spent: Default::default(),
+                spent,
                 room,
                 exclude,
                 lookup: Some(lookup),
@@ -213,7 +236,7 @@ impl Workbench {
             thinking: String::new(),
             step: 0,
             budget,
-            spent: Default::default(),
+            spent,
             pending: None,
             touched: Vec::new(),
             answers: answer,
@@ -235,6 +258,9 @@ impl Workbench {
 
     /// Adds a turn to the conversation, said in the project open now.
     pub(crate) fn add_turn(&mut self, mut turn: Turn) {
+        if turn.role == vyron_ai::Role::User {
+            self.talk_here();
+        }
         turn.project = self.open_root();
         self.ai.assistant.turns.push(turn);
     }
@@ -445,6 +471,8 @@ impl Workbench {
         match asked {
             Asked::Open(path) => self.open_path(path),
             Asked::FindAgain => self.run(vyron_core::CommandId::ShowAgentFiles),
+            Asked::Resume => self.talk_resume(),
+            Asked::GiveUp => self.talk_give_up(),
         }
     }
 }

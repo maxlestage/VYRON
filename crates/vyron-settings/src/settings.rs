@@ -38,6 +38,9 @@ pub struct Paths {
     /// The copies of the files the agent changes or deletes, to find them
     /// again. They stay on this computer too.
     pub copies: PathBuf,
+    /// The conversations with the assistant, one for each project. They stay
+    /// on this computer too.
+    pub conversations: PathBuf,
 }
 
 impl Paths {
@@ -50,6 +53,7 @@ impl Paths {
             online: dirs.data_local_dir().join("online"),
             agent_copies: dirs.data_local_dir().join("agent-copies"),
             copies: dirs.data_local_dir().join(COPIES),
+            conversations: dirs.data_local_dir().join("conversations"),
             ..Paths::under(dirs.config_dir(), dirs.data_dir())
         })
     }
@@ -67,6 +71,7 @@ impl Paths {
             online: data.join("online"),
             agent_copies: data.join("agent-copies"),
             copies: data.join(COPIES),
+            conversations: data.join("conversations"),
         }
     }
 }
@@ -473,6 +478,9 @@ pub struct AiSettings {
     pub agent: String,
     /// What a mission of the agent may spend before it asks to go on.
     pub mission: MissionSettings,
+    /// The conversation of each project is found again at the next launch;
+    /// off, it is not kept, and what was is erased when the project opens.
+    pub keep_conversations: bool,
     /// The agents that are programs of their own, added by the person. Never
     /// by a project: it would choose which programs run.
     pub external: Vec<ExternalAgent>,
@@ -581,6 +589,7 @@ impl Default for AiSettings {
             inline: false,
             embeddings: String::new(),
             embeddings_provider: String::new(),
+            keep_conversations: true,
             agent_review: false,
             agent: String::new(),
             mission: MissionSettings::default(),
