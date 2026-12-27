@@ -1,5 +1,6 @@
 //! How long a search in a project takes: `search_times <folder> [rounds]`.
-//! For each text, the lines found and the times, the slowest last.
+//! For each text, the lines found and the times, the list of the files
+//! made again each time, as in the program.
 
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -28,9 +29,10 @@ fn main() {
     let rounds: usize = args.next().map_or(3, |n| n.parse().expect("a number"));
     let root = Path::new(&root);
     let no = AtomicBool::new(false);
+    let list = || project::list_files(root, &Exclude::default(), &no).0;
     let start = Instant::now();
-    let (files, _) = project::list_files(root, &Exclude::default(), &no);
-    println!("{} files listed in {:?}", files.len(), start.elapsed());
+    let count = list().len();
+    println!("{count} files listed in {:?}", start.elapsed());
     let mut all: Vec<std::time::Duration> = Vec::new();
     for text in TEXTS {
         let mut query = Query::new(text.trim_start_matches('/'));
@@ -38,7 +40,9 @@ fn main() {
         let mut times = Vec::new();
         let mut lines = 0;
         for _ in 0..rounds {
+            // The program lists the files before each search.
             let start = Instant::now();
+            let files = list();
             lines = project::search(root, &files, &query, &Default::default(), &no).lines;
             times.push(start.elapsed());
         }

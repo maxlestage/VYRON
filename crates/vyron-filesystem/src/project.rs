@@ -5,7 +5,10 @@
 
 use crate::door::Door;
 use crate::exclude::Exclude;
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::fs::File;
+use std::io::Read;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -25,47 +28,85 @@ const MAX_LINE: usize = 220;
 const SHOWN_BEFORE: usize = 16;
 
 /// The files under `root`, as paths relative to it, without the excluded
-/// names, nor what links point to. The bool says whether the list was cut.
+/// names, nor what links point to. The bool says whether the list was cut:
+/// the files the nearest to the root are kept.
 ///
 /// The copies of what the agent changed are never listed: a private file has
 /// no name there that says it is one.
 pub fn list_files(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> (Vec<PathBuf>, bool) {
-    let mut files = Vec::new();
     if crate::copies::holds(root) {
-        return (files, false);
+        return (Vec::new(), false);
     }
-    let mut dirs = vec![root.to_path_buf()];
-    while let Some(dir) = dirs.pop() {
-        if cancel.load(Ordering::Relaxed) {
-            break;
+    list_up_to(MAX_FILES, root, exclude, cancel)
+}
+
+/// [`list_files`], with the most files listed.
+fn list_up_to(
+    most: usize,
+    root: &Path,
+    exclude: &Exclude,
+    cancel: &AtomicBool,
+) -> (Vec<PathBuf>, bool) {
+    // The folders, those of one depth after the others, and for those read,
+    // in the same order: their files, and which folders are in them.
+    let mut dirs = vec![PathBuf::new()];
+    let mut read = Vec::new();
+    let mut count = 0;
+    // Those at work share the folders.
+    while read.len() < dirs.len() && count < most && !cancel.load(Ordering::Relaxed) {
+        let end = dirs.len().min(read.len() + FOLDERS_AT_ONCE);
+        let some = &dirs[read.len()..end];
+        for (mut files, under) in several(some, cancel, |dir| Some(folder(root, dir, exclude))) {
+            files.truncate(most - count);
+            count += files.len();
+            let first = dirs.len();
+            dirs.extend(under);
+            read.push((files, first..dirs.len()));
         }
-        let Ok(entries) = std::fs::read_dir(&dir) else {
+    }
+    // Each folder is in order: they are put one in another, which is much
+    // quicker than to sort all the files.
+    let mut out = Vec::with_capacity(count);
+    let mut open = |n: usize| {
+        let (files, under) = read.get_mut(n).map(std::mem::take).unwrap_or_default();
+        (files.into_iter().peekable(), under)
+    };
+    let mut within = vec![open(0)];
+    while let Some((files, under)) = within.last_mut() {
+        let dir = under.clone().next();
+        match files.next_if(|file| dir.is_none_or(|n| *file < dirs[n])) {
+            Some(file) => out.push(file),
+            None => match under.next() {
+                Some(n) => within.push(open(n)),
+                None => drop(within.pop()),
+            },
+        }
+    }
+    (out, count >= most)
+}
+
+/// The files of a folder and the folders in it, all relative to `root`, in
+/// the order of their names.
+fn folder(root: &Path, dir: &Path, exclude: &Exclude) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let (mut files, mut dirs) = (Vec::new(), Vec::new());
+    let Ok(entries) = std::fs::read_dir(root.join(dir)) else {
+        return (files, dirs);
+    };
+    for e in entries.filter_map(Result::ok) {
+        let name = e.file_name();
+        let shown = name.to_string_lossy();
+        if exclude.matches(&shown) || crate::copies::is_folder(&shown) {
             continue;
-        };
-        let mut here: Vec<_> = entries.filter_map(Result::ok).collect();
-        here.sort_by_key(|e| e.file_name());
-        for e in here.into_iter().rev() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            if exclude.matches(&name) || crate::copies::is_folder(&name) {
-                continue;
-            }
-            let Ok(kind) = e.file_type() else {
-                continue;
-            };
-            if kind.is_dir() {
-                dirs.push(e.path());
-            } else if kind.is_file() {
-                if let Ok(rel) = e.path().strip_prefix(root) {
-                    files.push(rel.to_path_buf());
-                }
-                if files.len() >= MAX_FILES {
-                    return (files, true);
-                }
-            }
+        }
+        match e.file_type() {
+            Ok(kind) if kind.is_dir() => dirs.push(dir.join(&name)),
+            Ok(kind) if kind.is_file() => files.push(dir.join(&name)),
+            _ => {}
         }
     }
-    files.sort();
-    (files, false)
+    files.sort_unstable();
+    dirs.sort_unstable();
+    (files, dirs)
 }
 
 /// A line where the query was found.
@@ -143,8 +184,12 @@ fn shown(line: usize, chars: &[char], ranges: Vec<Range<usize>>) -> LineMatch {
     }
 }
 
-/// How many files are searched before what was found is counted.
+/// How many files are searched before what was found is counted: few at
+/// first, since a common word is soon found often enough, then more and more,
+/// since those at work wait for the last one each time.
 const AT_ONCE: usize = 512;
+/// How many folders are read before the files are counted.
+const FOLDERS_AT_ONCE: usize = 4096;
 /// The most files read at the same time.
 const MOST_AT_WORK: usize = 8;
 
@@ -201,7 +246,10 @@ pub fn search(
         return found;
     }
     // Those at work share the files, in their order.
-    for some in files.chunks(AT_ONCE) {
+    let (mut left, mut many) = (files, AT_ONCE);
+    while !left.is_empty() {
+        let (some, rest) = left.split_at(many.min(left.len()));
+        (left, many) = (rest, many * 2);
         let budget = MAX_RESULTS - found.lines;
         let all = several(some, cancel, |rel| {
             let lines = match open.get(rel) {
@@ -234,17 +282,26 @@ pub fn search(
 
 /// The matching lines of a file; none in one too large, or that is not text.
 fn search_file(path: &Path, query: &Ready, budget: usize) -> Vec<LineMatch> {
-    if !std::fs::metadata(path).is_ok_and(|m| m.len() <= MAX_FILE_SIZE) {
-        return Vec::new();
+    thread_local! {
+        /// Where the files are read, one after the other.
+        static READ: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     }
-    let Ok(bytes) = std::fs::read(path) else {
-        return Vec::new();
-    };
-    // A file with a zero byte near its start is not text.
-    if bytes.iter().take(8192).any(|b| *b == 0) {
-        return Vec::new();
-    }
-    search_text(&String::from_utf8_lossy(&bytes), query, budget)
+    READ.with_borrow_mut(|bytes| {
+        bytes.clear();
+        // One that grows while it is read is too large as well.
+        let read = File::open(path).and_then(|file| {
+            if file.metadata()?.len() > MAX_FILE_SIZE {
+                return Ok(0);
+            }
+            file.take(MAX_FILE_SIZE + 1).read_to_end(bytes)
+        });
+        // A file with a zero byte near its start is not text.
+        let start = &bytes[..bytes.len().min(8192)];
+        if read.is_err() || bytes.len() as u64 > MAX_FILE_SIZE || start.contains(&0) {
+            return Vec::new();
+        }
+        search_text(&String::from_utf8_lossy(bytes), query, budget)
+    })
 }
 
 /// What a replacement in the files did.
@@ -411,6 +468,49 @@ mod tests {
         let found = search(&dir, &files, &query, &open, &AtomicBool::new(true));
         assert_eq!(found, Found::default());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_files_are_listed_in_the_order_of_their_paths() {
+        let dir = project().join("order");
+        // A folder comes before the files whose name starts like its own.
+        let names = [
+            "a/z.rs",
+            "a/b/c/d.rs",
+            "a/b.rs",
+            "a/b-c/e.rs",
+            "a.rs",
+            "a-b.rs",
+            "b/a.rs",
+            "É/é.rs",
+            "_/x.rs",
+            "Z.rs",
+            "a/b/a.rs",
+            "z/y/x/w.rs",
+            "z.rs",
+        ];
+        for name in names {
+            std::fs::create_dir_all(dir.join(name).parent().unwrap()).unwrap();
+            std::fs::write(dir.join(name), "x").unwrap();
+        }
+        std::fs::create_dir_all(dir.join("a/nothing/here")).unwrap();
+        let mut sorted: Vec<PathBuf> = names.iter().map(PathBuf::from).collect();
+        sorted.sort();
+        let (none, no) = (Exclude::default(), AtomicBool::new(false));
+        assert_eq!(list_files(&dir, &none, &no), (sorted.clone(), false));
+        // Too many: the nearest are kept, still in order.
+        for most in 1..names.len() {
+            let (some, cut) = list_up_to(most, &dir, &none, &no);
+            assert!(cut && some.len() == most && some.is_sorted(), "{some:?}");
+            let depth = |f: &PathBuf| f.components().count();
+            let left = sorted.iter().filter(|f| !some.contains(f)).map(depth);
+            assert!(some.iter().map(depth).max() <= left.min());
+        }
+        assert_eq!(
+            list_files(&dir, &none, &AtomicBool::new(true)),
+            (Vec::new(), false)
+        );
+        std::fs::remove_dir_all(dir.parent().unwrap()).unwrap();
     }
 
     #[test]

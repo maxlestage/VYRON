@@ -3,6 +3,7 @@
 //! Positions are counted in characters, as everywhere in the editor.
 
 use regex::{Regex, RegexBuilder};
+use regex_syntax::hir::{Capture, Hir, HirKind, Look, Repetition};
 use std::ops::Range;
 
 /// What to look for, and how.
@@ -48,14 +49,32 @@ impl Query {
         self.text.is_empty()
     }
 
-    /// The regular expression of the query, or why it cannot be one.
-    fn compiled(&self) -> Result<Regex, String> {
-        let pattern = if self.whole_word {
+    /// The regular expression of the query, as it is written.
+    fn pattern(&self) -> String {
+        if self.whole_word {
             format!(r"\b(?:{})\b", self.text)
         } else {
             self.text.clone()
-        };
-        RegexBuilder::new(&pattern)
+        }
+    }
+
+    /// The regular expression of the query, to find in a whole text at least
+    /// what it finds in each of its lines.
+    fn skimming(&self) -> Option<Regex> {
+        let hir = regex_syntax::ParserBuilder::new()
+            .case_insensitive(!self.case_sensitive)
+            .multi_line(true)
+            .build()
+            .parse(&self.pattern());
+        let made = RegexBuilder::new(&in_a_text(&hir.ok()?).to_string())
+            .size_limit(1 << 22)
+            .build();
+        made.ok()
+    }
+
+    /// The regular expression of the query, or why it cannot be one.
+    fn compiled(&self) -> Result<Regex, String> {
+        RegexBuilder::new(&self.pattern())
             .case_insensitive(!self.case_sensitive)
             .multi_line(true)
             .size_limit(1 << 22)
@@ -211,6 +230,27 @@ impl Query {
 /// a line ended by `\r\n`, the ends of the text.
 const ENDS: [&str; 5] = ["$", r"\A", r"\z", r"\Z", "(?"];
 
+/// A pattern whose lines are lines of a whole text: one ends before its
+/// `\r\n` or its `\n`, and starts after the one before.
+fn in_a_text(hir: &Hir) -> Hir {
+    let all = |some: &[Hir]| some.iter().map(in_a_text).collect();
+    match hir.kind() {
+        HirKind::Look(Look::Start) => Hir::look(Look::StartLF),
+        HirKind::Look(Look::End | Look::EndLF) => Hir::look(Look::EndCRLF),
+        HirKind::Repetition(r) => Hir::repetition(Repetition {
+            sub: Box::new(in_a_text(&r.sub)),
+            ..r.clone()
+        }),
+        HirKind::Capture(c) => Hir::capture(Capture {
+            sub: Box::new(in_a_text(&c.sub)),
+            ..c.clone()
+        }),
+        HirKind::Concat(some) => Hir::concat(all(some)),
+        HirKind::Alternation(some) => Hir::alternation(all(some)),
+        HirKind::Empty | HirKind::Literal(_) | HirKind::Class(_) | HirKind::Look(_) => hir.clone(),
+    }
+}
+
 /// A query made ready once, to look through many texts.
 #[derive(Debug, Clone)]
 pub struct Ready {
@@ -248,7 +288,10 @@ impl Query {
         let regex = self.regex.then(|| self.compiled().ok()).flatten();
         let skim = if self.regex {
             let ends = ENDS.iter().any(|e| self.text.contains(e));
-            regex.clone().filter(|_| !ends)
+            match ends {
+                true => regex.as_ref().and_then(|_| self.skimming()),
+                false => regex.clone(),
+            }
         } else {
             RegexBuilder::new(&self.letters())
                 .case_insensitive(!self.case_sensitive)
@@ -679,7 +722,17 @@ mod tests {
     #[test]
     fn a_ready_query_finds_the_same_lines() {
         let text = "Fold a file\r\nno\n\nfile file\rx\n  ÉTÉ été\nend file\r\nwidth id\nfile";
-        let texts = [text, "", "\n", "file", "file\n", "\r\nfile\r", "a\nb\n"];
+        let ends = "file\r\r\nfile\n\rx \r\n\u{e9}\r\nfile\r";
+        let texts = [
+            text,
+            ends,
+            "",
+            "\n",
+            "file",
+            "file\n",
+            "\r\nfile\r",
+            "a\nb\n",
+        ];
         let words = [
             ("file", false),
             ("FILE", false),
@@ -697,6 +750,14 @@ mod tests {
             (r"[^a]\B", true),
             (r"(?-m)file$", true),
             (r"x*", true),
+            (r"$", true),
+            (r"\r$", true),
+            (r"(?:(\w+) )?file$|x\z", true),
+            (r"(?R)^\w+$", true),
+            (r"(?-m)^(file|x)+", true),
+            (r"(?s)fi.*$", true),
+            (r"[^e]$", true),
+            (r"\s$", true),
             (r"(", true),
             (r"e\nf", true),
         ];
