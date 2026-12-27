@@ -387,7 +387,9 @@ fn a_file_made_in_the_place_of_a_link_leaves_what_it_leads_to() {
         std::fs::write(root.join("target.txt"), "mine\n").unwrap();
         std::os::unix::fs::symlink("target.txt", root.join("notes.txt")).unwrap();
         let mut task = at(&root);
-        task.review = review;
+        if review {
+            task.reach = Reach::at(Autonomy::Propose);
+        }
         let copies = task.copies.clone();
         let write =
             "```json\n{\"tool\":\"write_file\",\"path\":\"notes.txt\",\"content\":\"new\\n\"}\n```";
@@ -510,7 +512,7 @@ fn in_review_nothing_is_kept_before_the_person_accepts() {
     std::fs::write(root.join(".env"), "CITY=Lyon\n").unwrap();
     std::fs::write(root.join("notes.txt"), "mine\n").unwrap();
     let mut task = at(&root);
-    task.review = true;
+    task.reach = Reach::at(Autonomy::Propose);
     let copies = task.copies.clone();
     let seen = work(task, vec![DELETE_NOTES, DELETE_ENV, END], |_| {
         panic!("asked")

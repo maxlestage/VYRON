@@ -115,6 +115,24 @@ pub enum Wish {
     },
 }
 
+/// How far an agent goes by itself, as the person chose for its mission. A
+/// level takes from what the rule allows, and never adds to it: see
+/// [`held_back`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Autonomy {
+    /// It reads, explains and advises: it changes nothing, and runs nothing.
+    Advise,
+    /// It proposes its changes, and runs nothing: the person writes them.
+    Propose,
+    /// It changes the files and runs what the person agrees to.
+    Act,
+}
+
+impl Autonomy {
+    /// Each of them, from the one that may the least.
+    pub const ALL: [Autonomy; 3] = [Autonomy::Advise, Autonomy::Propose, Autonomy::Act];
+}
+
 /// Why it is asked, or refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Why {
@@ -144,6 +162,10 @@ pub enum Why {
     System,
     /// It goes on the network.
     Network,
+    /// The mission only advises.
+    Advice,
+    /// The person gave the mission some folders, and it is in none of them.
+    NotGiven,
 }
 
 /// What the rule says.
@@ -186,6 +208,35 @@ pub fn refusal(who: Actor, wish: &Wish) -> Option<Why> {
         // It keeps what it is given, by its own rules.
         Wish::Send { private: true, .. } if who == Actor::External => Some(Why::Private),
         Wish::Run { .. } | Wish::Send { .. } | Wish::Network { .. } => None,
+    }
+}
+
+/// Why the level of its mission keeps an agent from it, whatever the rule
+/// says: `given` when the file is in the folders the person gave the mission,
+/// or when they gave it the whole project.
+pub fn held_back(level: Autonomy, given: bool, wish: &Wish) -> Option<Why> {
+    match (*wish, level) {
+        (Wish::Read { .. } | Wish::Send { .. } | Wish::Network { .. }, _) => None,
+        (Wish::Write(..) | Wish::Delete(..) | Wish::Run { .. }, Autonomy::Advise) => {
+            Some(Why::Advice)
+        }
+        (Wish::Run { .. }, Autonomy::Propose) => Some(Why::NotWritten),
+        (Wish::Write(_, copy) | Wish::Delete(_, copy), Autonomy::Propose)
+            if copy != Backup::Reviewed =>
+        {
+            Some(Why::NotWritten)
+        }
+        (Wish::Write(..) | Wish::Delete(..), _) if !given => Some(Why::NotGiven),
+        _ => None,
+    }
+}
+
+/// What the rule says to an agent whose mission has this level: what
+/// [`decide`] says, or a refusal.
+pub fn decide_at(level: Autonomy, given: bool, who: Actor, wish: &Wish, agreed: &[Why]) -> Answer {
+    match refusal(who, wish).or_else(|| held_back(level, given, wish)) {
+        Some(why) => Answer::Refused(why),
+        None => decide(who, wish, agreed),
     }
 }
 

@@ -6203,6 +6203,7 @@ pub struct Strings {
     pub agent_piece: &'static str,
     /// A change refused: nothing written.
     pub agent_refused: &'static str,
+    pub agent_not_done: &'static str,
     /// Compare models: its title.
     pub mc_title: &'static str,
     /// Compare models: the place of a model.
@@ -6519,7 +6520,10 @@ pub struct Strings {
     pub mission_title: &'static str,
     /// A name and what it is worth: « Steps: 40 ».
     pub mission_line: &'static str,
-    /// Second level of autonomy: the changes wait for the person.
+    /// First level of autonomy: it changes nothing.
+    pub mission_level_1: &'static str,
+    pub mission_level_1_hint: &'static str,
+    /// Second level: the changes wait for the person.
     pub mission_level_2: &'static str,
     /// Third level: it works in the project, what is risky is asked.
     pub mission_level_3: &'static str,
@@ -6527,9 +6531,17 @@ pub struct Strings {
     pub mission_objective: &'static str,
     pub mission_no_objective: &'static str,
     pub mission_level: &'static str,
+    /// The folders whose files it may change.
+    pub mission_where: &'static str,
+    pub mission_folders: &'static str,
+    pub mission_everywhere: &'static str,
+    pub mission_folders_hint: &'static str,
+    /// Why the last folder chosen cannot be taken away.
+    pub mission_folders_last: &'static str,
     pub mission_tools: &'static str,
     pub mission_reads: &'static str,
     pub mission_writes: &'static str,
+    pub mission_writes_not: &'static str,
     pub mission_proposes: &'static str,
     pub mission_runs: &'static str,
     pub mission_runs_not: &'static str,

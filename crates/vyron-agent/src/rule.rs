@@ -1,8 +1,47 @@
 //! What the agents ask the [one rule](vyron_platform_core::permission), in
 //! its own words.
 
-use vyron_platform_core::permission::{Actor, Answer, Lock, Place, Why, decide, refusal};
+pub use vyron_platform_core::permission::Autonomy;
+use vyron_platform_core::permission::{
+    Actor, Answer, Lock, Place, Why, decide, held_back, refusal,
+};
 pub(crate) use vyron_platform_core::permission::{Backup, Target, Wish};
+
+/// How far a mission goes, as the person chose before it started.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reach {
+    /// What it does by itself.
+    pub level: Autonomy,
+    /// The folders whose files it may change, relative to the root of the
+    /// project with `/`. Empty: all of the project.
+    pub folders: Vec<String>,
+}
+
+impl Reach {
+    /// This level, in the whole project.
+    pub fn at(level: Autonomy) -> Reach {
+        Reach {
+            level,
+            folders: Vec::new(),
+        }
+    }
+}
+
+/// Why the mission keeps an agent from this, for the model. `given`: the
+/// file is in the folders of the mission.
+pub(crate) fn kept_from(reach: &Reach, given: bool, wish: &Wish) -> Result<(), String> {
+    let Some(why) = held_back(reach.level, given, wish) else {
+        return Ok(());
+    };
+    let folders = reach.folders.join(", ");
+    Err(match why {
+        Why::Advice => "This mission only reads and advises: no file changes and nothing runs, whatever you try. Finish, and say what you would change or run.".into(),
+        Why::NotGiven => format!(
+            "This file is not in the folders the person gave this mission ({folders}): it stays as it is. Do not try another way: go on without it, or finish and say why it should change."
+        ),
+        _ => "Nothing runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say what to run or test once they are written.".into(),
+    })
+}
 
 /// A file of the project, with nothing against it: the paths that lead out,
 /// and the files that are only online, were refused before.
@@ -44,10 +83,9 @@ pub(crate) fn may_start(trusted: bool) -> bool {
     refusal(Actor::Agent, &run(trusted, false, false)).is_none()
 }
 
-/// Whether a command waits for the changes to be written: `late` while the
-/// person has them to review.
-pub(crate) fn must_wait(late: bool) -> bool {
-    refusal(Actor::Agent, &run(true, late, false)) == Some(Why::NotWritten)
+/// A program the agent would start, with nothing else against it.
+pub(crate) fn a_run() -> Wish {
+    run(true, false, false)
 }
 
 /// Whether an accepted change is written though what it replaces could not be

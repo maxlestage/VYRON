@@ -19,6 +19,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
+use vyron_agent::Autonomy;
 use vyron_agent::cited;
 use vyron_agent::context::{self, Piece, Sent, Why};
 use vyron_agent::door::{self, Back, Part, Question};
@@ -1456,7 +1457,8 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                             agent = true;
                         }
                         if on && external.is_none() {
-                            let first = wb.config.settings.ai.agent_review;
+                            let now = mission::autonomy(&wb.config.settings.ai);
+                            let first = now != Autonomy::Act;
                             // An icon: the row keeps room for the button that sends.
                             let text = RichText::new(icons::EYE).size(12.0).color(if first {
                                 colors.text
@@ -1468,10 +1470,13 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                                     !answering,
                                     egui::Button::selectable(first, text).corner_radius(10.0),
                                 )
-                                .on_hover_text(format!(
-                                    "{}\n{}",
-                                    t.agent_review, t.agent_review_hint
-                                ));
+                                .on_hover_text(match now {
+                                    Autonomy::Advise => fill(
+                                        t.mission_line,
+                                        &[&t.mission_level_1, &t.mission_level_1_hint],
+                                    ),
+                                    _ => format!("{}\n{}", t.agent_review, t.agent_review_hint),
+                                });
                             if r.clicked() {
                                 review = true;
                             }
@@ -1482,9 +1487,16 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 // not move under the mouse once the work ends.
                 if external.is_none() && wb.ai.assistant.agent {
                     let ai = &wb.config.settings.ai;
+                    let root = wb.open_root().unwrap_or_default();
+                    let offered = match wb.ai.mission_open {
+                        true => wb.agent_offered(),
+                        false => Vec::new(),
+                    };
                     let about = Mission {
                         objective: &wb.ai.assistant.input,
-                        review: ai.agent_review,
+                        autonomy: mission::autonomy(ai),
+                        folders: wb.state.agent_folders(&root),
+                        offered: &offered,
                         held,
                         level: current_level,
                         chosen: &ai.mission,
@@ -1497,7 +1509,10 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
             });
     }
     match changed {
-        Some(mission::Change::Review(_)) => review = true,
+        Some(mission::Change::Level(level)) => {
+            wb.change_settings(|s| mission::choose(&mut s.ai, level));
+        }
+        Some(mission::Change::Folders(folders)) => wb.agent_give(&folders),
         Some(mission::Change::Limits(limits)) => {
             wb.change_settings(|s| s.ai.mission = limits);
         }
@@ -1531,7 +1546,10 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         wb.online_download_files(&rules_away);
     }
     if review {
-        wb.change_settings(|s| s.ai.agent_review = !s.ai.agent_review);
+        wb.change_settings(|s| {
+            let next = mission::next(mission::autonomy(&s.ai));
+            mission::choose(&mut s.ai, next);
+        });
         wb.ai.assistant.focus = true;
     }
     if stop {

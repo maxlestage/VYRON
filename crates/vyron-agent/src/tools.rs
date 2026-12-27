@@ -19,10 +19,11 @@ use vyron_platform_core::TaskId;
 use vyron_security::secrets::DOTS;
 use vyron_security::veil::Known;
 
-use crate::Permit;
 use crate::door::Part;
 use crate::lookup::{self, Ask, Lookup, Place};
+use crate::rule::{Backup, Reach, Wish};
 use crate::semantic::{self, Semantic};
+use crate::{Autonomy, Permit};
 use vyron_core::short::ends;
 use vyron_understand::symbols::{self, Symbol};
 
@@ -223,6 +224,10 @@ pub struct Workspace {
     /// The changes wait for the person before they are written: they are
     /// kept here, the bytes of each file, or none for a file deleted.
     staged: Option<BTreeMap<String, Option<Vec<u8>>>>,
+    /// How far the mission goes.
+    reach: Reach,
+    /// Its folders, as the disk calls them; none for the whole project.
+    given: Option<Vec<String>>,
     /// What the team wrote down about the project (Project Memory).
     memory: Option<vyron_understand::memory::Memory>,
     /// The files whose entries of the memory were told, with their first
@@ -260,6 +265,8 @@ impl Workspace {
             sources: Default::default(),
             away: None,
             staged: None,
+            reach: Reach::at(Autonomy::Act),
+            given: None,
             memory: None,
             told: Default::default(),
             // A command does not receive the keys of the person, but it can
@@ -397,6 +404,7 @@ impl Workspace {
         if !permit.may_run() {
             return Err(NO_PERMIT.into());
         }
+        self.may_run()?;
         let may = || permit.may_run();
         let (run, late) = crate::proof::run(&self.root, command, &may, cancel, crate::proof::LIMIT);
         let text = crate::proof::report(&run, self.tested.get(command), &self.sources.runs, late);
@@ -416,10 +424,63 @@ impl Workspace {
         Ok((run, text))
     }
 
-    /// The changes wait for the person: nothing is written before they
-    /// are reviewed, and no command runs.
-    pub fn set_review(&mut self) {
-        self.staged.get_or_insert_with(BTreeMap::new);
+    /// How far the mission goes. What is out of its reach is refused here,
+    /// where the act is done, whatever was asked before.
+    pub fn set_reach(&mut self, reach: Reach) {
+        self.staged = (reach.level == Autonomy::Propose).then(BTreeMap::new);
+        // As the disk calls them: a link or another case is no way out, nor
+        // in. One that leads out of the project gives nothing.
+        self.given = (!reach.folders.is_empty()).then(|| {
+            reach
+                .folders
+                .iter()
+                .filter_map(|f| self.behind(f))
+                .collect()
+        });
+        self.reach = reach;
+    }
+
+    /// Whether the person gave the mission the folder of a file: where it is,
+    /// and where what a link leads to is.
+    fn is_given(&self, rel: &str) -> bool {
+        let Some(given) = &self.given else {
+            return true;
+        };
+        let within = |path: &str| {
+            given.iter().any(|folder| {
+                let rest = path.strip_prefix(folder.as_str());
+                folder.is_empty() || rest.is_some_and(|r| r.is_empty() || r.starts_with('/'))
+            })
+        };
+        let (folder, name) = rel.rsplit_once('/').unwrap_or((".", rel));
+        let Some(folder) = self.behind(folder) else {
+            return false;
+        };
+        let place = match folder.is_empty() {
+            true => name.to_owned(),
+            false => format!("{folder}/{name}"),
+        };
+        within(&place) && self.behind(rel).is_some_and(|real| within(&real))
+    }
+
+    /// Whether the mission lets a file be changed, or deleted. Else, what the
+    /// model is told.
+    pub(crate) fn may_change(&self, path: &str, delete: bool) -> Result<(), String> {
+        let (_, rel) = self.resolve(path)?;
+        let copy = match self.reviewing() {
+            true => Backup::Reviewed,
+            false => Backup::Later,
+        };
+        let wish = match delete {
+            true => Wish::Delete(crate::rule::here(), copy),
+            false => Wish::Write(crate::rule::here(), copy),
+        };
+        crate::rule::kept_from(&self.reach, self.is_given(&rel), &wish)
+    }
+
+    /// Whether the mission lets a program start. Else, what the model is told.
+    pub(crate) fn may_run(&self) -> Result<(), String> {
+        crate::rule::kept_from(&self.reach, true, &crate::rule::a_run())
     }
 
     /// Whether the changes wait for the person.
@@ -451,6 +512,7 @@ impl Workspace {
 
     /// Puts bytes in a file, or proposes them.
     fn put(&mut self, full: &Path, rel: &str, bytes: Option<Vec<u8>>) -> Result<(), String> {
+        self.may_change(rel, bytes.is_none())?;
         if let Some(staged) = &mut self.staged {
             staged.insert(rel.to_owned(), bytes);
             return Ok(());
@@ -1218,6 +1280,7 @@ impl Workspace {
         if !permit.may_run() {
             return Err(NO_PERMIT.into());
         }
+        self.may_run()?;
         let id = TaskId::random().map_err(|e| format!("The command could not start: {e}"))?;
         // The keys of the environment are not for the commands of the
         // agent: what they print goes to the model.
@@ -1655,7 +1718,7 @@ mod tests {
         for review in [false, true] {
             let (dir, mut ws) = project();
             if review {
-                ws.set_review();
+                ws.set_reach(Reach::at(Autonomy::Propose));
             }
             let film = Pointer::new(&"4d7a".repeat(16), 3 << 20).unwrap();
             std::fs::write(dir.join("film.svg"), film.text()).unwrap();
@@ -1689,7 +1752,7 @@ mod tests {
         for review in [false, true] {
             let (dir, mut ws) = in_part(&ONLINE);
             if review {
-                ws.set_review();
+                ws.set_reach(Reach::at(Autonomy::Propose));
             }
             let online = "exists in the online project but is not on this computer";
             for path in ["docs/guide.md", "docs", "docs/guide.md/more.md"] {

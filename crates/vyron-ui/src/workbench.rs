@@ -1456,6 +1456,16 @@ impl Workbench {
         dirty.into_iter().all(|i| self.save(i))
     }
 
+    /// Saves the documents that are files, for what reads them on the disk: a
+    /// text that is no file yet is nothing to it, and nothing is asked.
+    pub(crate) fn save_files(&mut self) {
+        for i in 0..self.docs.len() {
+            if self.docs[i].is_dirty() && self.docs[i].path.is_some() {
+                self.save(i);
+            }
+        }
+    }
+
     /// The document something was worked out on, if its text is still that one.
     pub(crate) fn still(&mut self, at: DocumentAt) -> Option<&mut Document> {
         self.docs.iter_mut().find(|d| d.at() == at)

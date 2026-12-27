@@ -502,7 +502,7 @@ impl Workbench {
 
     /// The same, for what is true whether it is written or not. What the file
     /// still says wrongly is found out when it is used.
-    pub(super) fn online_change_git_anyway(&mut self, change: impl Fn(&mut State)) {
+    pub(crate) fn online_change_git_anyway(&mut self, change: impl Fn(&mut State)) {
         if !self.online_change_git(&change) {
             change(&mut self.state);
             self.online.ahead = true;

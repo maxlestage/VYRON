@@ -473,6 +473,10 @@ pub struct AiSettings {
     /// each piece before anything is written; no command runs then. Off by
     /// default: the agent writes, and every change can be undone.
     pub agent_review: bool,
+    /// The agent only reads and advises: it changes nothing, and runs
+    /// nothing. It comes before `agent_review`, that is then true as well: a
+    /// VYRON that does not know this one still writes nothing.
+    pub agent_advice: bool,
     /// The agent of the panel: empty, that of VYRON; otherwise the name of
     /// one of `external`.
     pub agent: String,
@@ -591,6 +595,7 @@ impl Default for AiSettings {
             embeddings_provider: String::new(),
             keep_conversations: true,
             agent_review: false,
+            agent_advice: false,
             agent: String::new(),
             mission: MissionSettings::default(),
             external: Vec::new(),

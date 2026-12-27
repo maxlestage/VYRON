@@ -38,7 +38,11 @@ Les mots de passe, clés et jetons que VYRON reconnaît sont masqués dans tout 
 
 L'interrupteur *Agent* près de la question lui confie une tâche. Il lit, cherche et modifie le projet, ne lance une commande qu'avec votre accord, prouve une correction par les tests avant et après, et liste chaque fichier modifié : gardez-les ou annulez-les. Avec *Relire d'abord*, il n'écrit rien tant que vous n'avez pas accepté chaque morceau.
 
-Avant de commencer, *Mission* sous la question dit jusqu'où il va : l'objectif, le niveau (2, il propose ; 3, il agit), ce qu'il peut utiliser et ses limites. Vous réglez ces limites sur place : étapes, temps, jetons, fichiers modifiés, commandes et tests. À l'une d'elles, il s'arrête et vous demande : *Continuer* lui en donne autant encore, *Terminer ici* garde ce qui est fait. Le temps que vous mettez à répondre ne compte pas.
+Avant de commencer, *Mission* sous la question dit jusqu'où il va : l'objectif, le niveau, les dossiers, ce qu'il peut utiliser et ses limites. Vous réglez ces limites sur place : étapes, temps, jetons, fichiers modifiés, commandes et tests. À l'une d'elles, il s'arrête et vous demande : *Continuer* lui en donne autant encore, *Terminer ici* garde ce qui est fait. Le temps que vous mettez à répondre ne compte pas.
+
+Le niveau dit ce que l'agent peut faire, et VYRON l'arrête s'il essaie davantage. Au niveau 1, il conseille : il ne change aucun fichier et ne lance rien. Au niveau 2, il propose, et vous acceptez chaque changement. Au niveau 3, il agit, et demande encore votre accord pour une commande, un fichier privé ou un fichier qui exécute du code.
+
+*Où elle peut changer des fichiers* limite la mission à certains dossiers du projet : ailleurs, l'agent lit sans rien changer. VYRON garde ce choix pour chaque projet. Une commande que vous autorisez peut tout de même changer d'autres fichiers.
 
 Le temps et les jetons sont vérifiés entre deux étapes : une longue commande peut donc dépasser un peu. Quand le fournisseur ne dit pas combien de jetons il a comptés, VYRON les estime. Un fichier changé par une commande n'entre pas dans le compte des fichiers. Arrêter la mission arrête aussi la commande en cours et ce qu'elle a lancé. Un agent externe a ses propres limites.
 

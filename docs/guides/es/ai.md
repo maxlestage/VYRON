@@ -38,7 +38,11 @@ Las contraseñas, claves y tokens que VYRON reconoce van ocultos en todo lo que 
 
 El interruptor *Agente* junto a la pregunta le da una tarea. Lee, busca y edita el proyecto, solo ejecuta un comando si lo permites, prueba una corrección con los tests antes y después, y lista cada archivo cambiado: consérvalos o deshazlos. Con *Revisar antes*, no escribe nada hasta que aceptas cada parte.
 
-Antes de empezar, *Misión* debajo de la pregunta dice hasta dónde llega: el objetivo, el nivel (2, propone; 3, actúa), lo que puede usar y sus límites. Ajustas esos límites ahí mismo: pasos, tiempo, tokens, archivos modificados, comandos y tests. Al llegar a uno, se detiene y te pregunta: *Continuar* le da otro tanto, *Terminar aquí* conserva lo hecho. El tiempo que tardas en responder no cuenta.
+Antes de empezar, *Misión* debajo de la pregunta dice hasta dónde llega: el objetivo, el nivel, las carpetas, lo que puede usar y sus límites. Ajustas esos límites ahí mismo: pasos, tiempo, tokens, archivos modificados, comandos y tests. Al llegar a uno, se detiene y te pregunta: *Continuar* le da otro tanto, *Terminar aquí* conserva lo hecho. El tiempo que tardas en responder no cuenta.
+
+El nivel dice lo que el agente puede hacer, y VYRON lo detiene si intenta más. En el nivel 1, aconseja: no cambia ningún archivo y no ejecuta nada. En el nivel 2, propone, y aceptas cada cambio. En el nivel 3, actúa, y aún te pregunta antes de un comando, un archivo privado o un archivo que ejecuta código.
+
+*Dónde puede cambiar archivos* limita la misión a algunas carpetas del proyecto: en lo demás, el agente lee sin cambiar nada. VYRON guarda esta elección para cada proyecto. Un comando que permites puede cambiar otros archivos de todos modos.
 
 El tiempo y los tokens se comprueban entre dos pasos: un comando largo puede pasarse un poco. Cuando el proveedor no dice cuántos tokens ha contado, VYRON los estima. Un archivo cambiado por un comando no entra en la cuenta de archivos. Detener la misión también detiene el comando en curso y lo que ha lanzado. Un agente externo tiene sus propios límites.
 

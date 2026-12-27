@@ -8,6 +8,8 @@ mod folder;
 mod kept;
 #[path = "agent/keys.rs"]
 mod keys;
+#[path = "agent/levels.rs"]
+mod levels;
 #[path = "agent/mission.rs"]
 mod mission;
 #[path = "agent/table.rs"]
@@ -24,7 +26,7 @@ use vyron_agent::context::{self, Piece};
 use vyron_agent::door::Part;
 use vyron_agent::review::{Unwritten, Written};
 use vyron_agent::{Act, Approval, Copying, Held, Outcome, Permit, Task, Update, run};
-use vyron_agent::{Budget, Limit, Spent};
+use vyron_agent::{Autonomy, Budget, Limit, Reach, Spent};
 use vyron_agent::{Change, NotReverted};
 use vyron_ai::{Level, Provider};
 use vyron_filesystem::copies::{self, Keeper};
@@ -145,7 +147,7 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         lookup: None,
         semantic: None,
         sources: Default::default(),
-        review: false,
+        reach: Reach::at(Autonomy::Act),
         commands: Permit::new(true),
         memory: None,
         copies: Keeper::new(store(root), root, request),
@@ -345,7 +347,7 @@ fn in_review_the_agent_proposes_and_the_disk_waits_for_the_person() {
     let (_answer, answers) = mpsc::channel();
     let mut updates = Vec::new();
     let mut asked = task(&endpoint, &root, "Fix add");
-    asked.review = true;
+    asked.reach = Reach::at(Autonomy::Propose);
     run(asked, &AtomicBool::new(false), &answers, |u| {
         updates.push(u)
     });
@@ -745,7 +747,11 @@ fn a_protected_file_is_left_as_it_is() {
             "```json\n{\"tool\":\"finish\",\"summary\":\"src/lib.rs is read-only.\"}\n```",
         ]);
         let task = Task {
-            review,
+            reach: Reach::at(if review {
+                Autonomy::Propose
+            } else {
+                Autonomy::Act
+            }),
             ..task(&endpoint, &root, "Fix add")
         };
         let (_answer, answers) = mpsc::channel();

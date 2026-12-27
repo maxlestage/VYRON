@@ -6,7 +6,7 @@ use crate::workbench::Workbench;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use vyron_agent::context::Sent;
-use vyron_agent::{Outcome, Permit, Task, Update, lookup};
+use vyron_agent::{Outcome, Permit, Reach, Task, Update, lookup};
 use vyron_ai::Role;
 use vyron_core::i18n::fill;
 use vyron_filesystem::Changes;
@@ -84,7 +84,7 @@ impl Workbench {
             return;
         };
         // The agent reads the files: they are as the editor shows them.
-        self.save_all();
+        self.save_files();
         // A private file is not sent with the task, nor with the questions
         // after it: the agent asks to read it. The secrets of the others
         // are hidden already.
@@ -174,7 +174,10 @@ impl Workbench {
             move || vyron_agent::semantic::Semantic::new(model, file())
         });
         let sources = self.fact_sources(&task_root);
-        let review = self.config.settings.ai.agent_review;
+        let reach = Reach {
+            level: vyron_panels::mission::autonomy(&self.config.settings.ai),
+            folders: self.state.agent_folders(&root).to_vec(),
+        };
         // Nothing the folder holds runs until it is trusted. The leave is
         // taken back when the folder is left: see `agent_follow_trust`.
         let held = self.is_held(&root);
@@ -218,7 +221,7 @@ impl Workbench {
                 lookup: Some(lookup),
                 semantic: semantic.map(|made| made()),
                 sources: sources(),
-                review,
+                reach,
                 commands,
                 memory,
                 copies: kept,
@@ -254,6 +257,38 @@ impl Workbench {
             writing: None,
         }));
         self.add_turn(turn);
+    }
+
+    /// The folders of the project the person can give a mission: those at its
+    /// root, and those down to the file they work on.
+    pub(crate) fn agent_offered(&self) -> Vec<String> {
+        let Some(tree) = &self.explorer.tree else {
+            return Vec::new();
+        };
+        let root = tree.root();
+        let told = |path: &Path| {
+            let parts = path.strip_prefix(root).ok()?.iter();
+            let parts: Vec<_> = parts.map(|p| p.to_string_lossy()).collect();
+            Some(parts.join("/")).filter(|p| !p.is_empty())
+        };
+        let mut offered = Vec::new();
+        if let Some(vyron_filesystem::Folder::Loaded(entries)) = tree.folder(root) {
+            let folders = entries.iter().filter(|e| e.is_dir);
+            offered.extend(folders.filter_map(|e| told(&e.path)));
+        }
+        let open = self.active_document().and_then(|d| d.path.as_deref());
+        let above = open.iter().flat_map(|file| file.ancestors().skip(1));
+        offered.extend(above.filter_map(told));
+        offered.sort();
+        offered.dedup();
+        offered
+    }
+
+    /// Gives the missions these folders of the project, or all of it.
+    pub(crate) fn agent_give(&mut self, folders: &[String]) {
+        if let Some(root) = self.open_root() {
+            self.online_change_git_anyway(|s| s.give_agent(&root, folders));
+        }
     }
 
     /// Adds a turn to the conversation, said in the project open now.

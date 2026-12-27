@@ -31,6 +31,7 @@ pub use before_run::Copying;
 pub use mission::{Budget, Limit, Spent};
 pub use permit::Permit;
 pub use protocol::{Call, parse, words};
+pub use rule::{Autonomy, Reach};
 pub use tools::{Change, NotReverted, OnDisk, Planned, Proposed, Workspace, counts, revert};
 pub use vyron_filesystem::is_private;
 pub use vyron_understand::symbols;
@@ -100,9 +101,8 @@ pub struct Task {
     /// The runs of the tests and the findings on the dependencies, for the
     /// tools of the project.
     pub sources: vyron_understand::brief::Sources,
-    /// The changes wait for the person: the agent writes nothing, it
-    /// proposes, and runs no command.
-    pub review: bool,
+    /// How far it goes by itself, and in which folders.
+    pub reach: Reach,
     /// Whether commands may run, once the person allows each. Not in a folder
     /// they do not trust yet: even its tests are its code.
     pub commands: Permit,
@@ -274,7 +274,8 @@ pub enum Update {
 
 /// What the model is told of its work.
 fn system(task: &Task, semantic: bool) -> String {
-    let review = task.review;
+    let level = task.reach.level;
+    let acts = level == Autonomy::Act;
     let os = std::env::consts::OS;
     let shell = if cfg!(windows) { "cmd" } else { "sh" };
     format!(
@@ -293,16 +294,13 @@ Tools:
 - {{"tool":"references","symbol":"Parser","path":"src"}}: the lines where a name is used, as a whole word and with its case.
 - {{"tool":"uses","symbol":"Cart.total","path":"src/cart.rs"}}: the functions that use a function, a type or a constant, the tests that try it, even through others, and what it uses itself; path is optional. Ask it before changing one: what uses it may break, and its tests are the ones to run.
 - {{"tool":"hotspots","path":"src/cart.rs"}}, {{"tool":"experts","path":"src/cart.rs"}}, {{"tool":"graph","path":"src/cart.rs"}}, {{"tool":"tests","path":"src/cart.rs"}}, {{"tool":"history","path":"src/cart.rs"}}, {{"tool":"dependencies"}}: what the tools of the project know of a file, or of the project without path: how often it changes, who knows it, what uses it and what it uses, its failing or unstable tests, its last commits, the dependencies and their known flaws. Ask them before changing a file others rely on, and be careful where they warn.
-{semantic}- {{"tool":"edit_file","path":"src/main.rs","old":"the exact text","new":"its replacement"}}: replaces a text found once in the file. Copy old exactly as read_file showed it, without the line numbers, with enough lines to be unique.
-- {{"tool":"write_file","path":"src/new.rs","content":"..."}}: writes a whole file, new or not. For long content, leave content out and put the whole file in a fenced block right after the JSON block.
-- {{"tool":"delete_file","path":"old.txt"}}: deletes a file. VYRON keeps a copy first. Delete a file only when the task needs it.
-{run}- {{"tool":"finish","summary":"What was done, in a few lines."}}: when the work is done, or cannot be done.
+{semantic}{change}{run}- {{"tool":"finish","summary":"What was done, in a few lines."}}: when the work is done, or cannot be done.
 
 Rules:
 - Look before you change: read a file before editing it.
 - To find a function or a type, ask definition or symbols before search.
 - Paths are relative to the root of the project.
-- •••• stands for a secret hidden from you: never write it back. Leave those lines out of old, and change a file that has some with edit_file, not write_file.
+- •••• stands for a secret hidden from you: never write it back.
 - Small changes, in the style of the code around them. Do only what was asked.
 {after}- When the request is a question, look in the project, then answer with finish.
 - Write your sentences and the summary in {language}."#,
@@ -312,7 +310,12 @@ Rules:
             ""
         },
         language = task.language,
-        run = if review || !task.commands.may_run() {
+        change = if level == Autonomy::Advise {
+            ""
+        } else {
+            CHANGE
+        },
+        run = if !acts || !task.commands.may_run() {
             String::new()
         } else {
             format!(
@@ -320,7 +323,9 @@ Rules:
                 limit = COMMAND_LIMIT.as_secs()
             )
         },
-        after = if review {
+        after = if level == Autonomy::Advise {
+            "- This mission only reads and advises: nothing here changes a file or runs a command. When you know enough, answer with finish: what you found, and what you would change, file by file. Never say that you changed something.\n"
+        } else if level == Autonomy::Propose {
             "- The person reviews your changes before they are written: they are proposed, not on the disk yet. read_file shows them; search, symbols and the tools of the project see the files as they are on the disk. No command runs: finish once the changes are proposed.\n"
         } else if !task.commands.may_run() {
             "- No command and no test runs here: the person does not trust this project yet. Finish, and say what to run once they do.\n"
@@ -329,6 +334,12 @@ Rules:
         },
     )
 }
+
+/// What the model is told of the tools that change the project.
+const CHANGE: &str = r#"- {"tool":"edit_file","path":"src/main.rs","old":"the exact text","new":"its replacement"}: replaces a text found once in the file. Copy old exactly as read_file showed it, without the line numbers, with enough lines to be unique. Leave out of old the lines that hold ••••, and change a file that has some with edit_file, not write_file.
+- {"tool":"write_file","path":"src/new.rs","content":"..."}: writes a whole file, new or not. For long content, leave content out and put the whole file in a fenced block right after the JSON block.
+- {"tool":"delete_file","path":"old.txt"}: deletes a file. VYRON keeps a copy first. Delete a file only when the task needs it.
+"#;
 
 /// What the model is told to do: the project, the request.
 fn brief(task: &Task, ws: &Workspace, beside: &str) -> String {
@@ -346,6 +357,12 @@ fn brief(task: &Task, ws: &Workspace, beside: &str) -> String {
         // Its secrets are hidden by the door, as those of the request.
         text.push_str(context);
         text.push_str("\n\n");
+    }
+    if task.reach.level != Autonomy::Advise && !task.reach.folders.is_empty() {
+        text.push_str(&format!(
+            "You may change files only in these folders: {}. The others can be read, and stay as they are.\n\n",
+            task.reach.folders.join(", ")
+        ));
     }
     text.push_str(beside);
     text.push_str("Request:\n");
@@ -435,9 +452,7 @@ pub fn run(
     ws.set_copies(task.copies.clone());
     ws.set_history(task.history.clone());
     ws.set_runs(task.runs.clone());
-    if task.review {
-        ws.set_review();
-    }
+    ws.set_reach(task.reach.clone());
     if let Some(m) = task.memory.clone() {
         ws.set_memory(m);
     }
@@ -483,8 +498,8 @@ pub fn run(
     };
     let person = Person::new(answers);
     // Said at once: the model is not offered the commands, and may never try
-    // one. In review none runs anyway, and the person asked for that.
-    if !trusted && !task.review {
+    // one. Below this level none runs anyway, and the person asked for that.
+    if !trusted && task.reach.level == Autonomy::Act {
         always.hold(&mut send);
     }
     let mut idle = 0;
@@ -781,9 +796,7 @@ fn act(
         "run" => {
             let command = need("command")?;
             send(Update::Act(Act::Run(command.clone())));
-            if rule::must_wait(ws.reviewing()) {
-                return Err("No command runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say what to run once they are written.".into());
-            }
+            ws.may_run()?;
             let turn = allowed(ws, &command, person, cancel, always, send)?;
             // The answer took its time: the folder may have changed.
             always.may_start(send)?;
@@ -806,9 +819,7 @@ fn act(
                 _ => (ws.test_command(&path)?, ws.untested(&path)),
             };
             send(Update::Act(Act::Test(command.clone())));
-            if rule::must_wait(ws.reviewing()) {
-                return Err("No test runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say which tests to run once they are written.".into());
-            }
+            ws.may_run()?;
             let turn = allowed(ws, &command, person, cancel, always, send)?;
             always.may_start(send)?;
             always.meter.command();
@@ -1114,6 +1125,11 @@ fn allowed_file(
     always: &mut Allowed,
     send: &mut impl FnMut(Update),
 ) -> Result<String, String> {
+    // First what no answer changes: nobody is asked for nothing.
+    ws.may_change(
+        path,
+        matches!(wish(rule::here(), Backup::Later), Wish::Delete(..)),
+    )?;
     let copy = match ws.reviewing() {
         true => Backup::Reviewed,
         false => Backup::Later,

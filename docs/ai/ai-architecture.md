@@ -38,6 +38,8 @@ Une mission a un objectif, un niveau et des limites (`vyron-agent/src/mission.rs
 
 À une limite, l'agent attend votre réponse : autant encore, ou la fin. Le temps d'attente n'est pas compté. Étapes, temps et jetons sont vérifiés avant de demander une nouvelle étape au modèle ; un fichier l'est avant d'être changé, une commande avant de partir.
 
+Son niveau dit ce qu'elle peut faire seule, et ce sont les outils qui l'arrêtent : [les niveaux d'autonomie](autonomy-levels.md).
+
 ## Ce qui reste d'un lancement à l'autre
 La conversation de chaque projet est écrite un instant après chaque message et chaque action de l'agent (`vyron-panels/src/talk.rs` pour ce qui est gardé, `vyron-ui/src/talk.rs` pour quand). Une mission sans fin écrite est une mission interrompue : VYRON la propose, et ne la relance jamais seul. Le modèle reçoit alors la liste de ce qui a été fait, pas ce qui avait été lu ; ce qui était dépensé compte toujours dans ses limites.
 
@@ -52,6 +54,6 @@ Le fichier porte le nom de l'identité du projet, dans les données de VYRON. La
 - `the_changes_are_read_as_git_writes_them` : un programme réglé dans Git ne change pas ce qui part.
 
 ## Ce qui n'y est pas encore
-- **Des niveaux que les outils font respecter** : P2-08.
+- **Un agent qui travaille seul**, dans une copie et derrière un mur : P2-09 à P2-12.
 - **Plusieurs agents ensemble** : P2-18.
 - **Un journal de ce qui est parti**, gardé d'un jour à l'autre : P1-08. Aujourd'hui, la liste vit avec la réponse.

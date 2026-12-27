@@ -112,6 +112,13 @@ pub struct State {
     /// keychain has not given up yet.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub git_to_forget: BTreeSet<String>,
+    /// The folders of each project whose files a mission of the agent may
+    /// change, by the root of the project: relative to it, with `/`. A
+    /// project that is not here is given whole. Read from the file and
+    /// written in it as the Git fields are: a window that was open before
+    /// must not give back the whole project.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub agent_folders: BTreeMap<String, Vec<String>>,
     /// The external agents the person agreed to start, by name, with the
     /// [mark](crate::ExternalAgent::mark) of what they agreed to.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -402,7 +409,8 @@ impl State {
     /// either: the error is of the kind `Unsupported` when a newer VYRON
     /// wrote it.
     ///
-    /// `change` is for the fields whose name starts with `git_`.
+    /// `change` is for the fields whose name starts with `git_`, and for
+    /// `agent_folders`.
     pub fn change_git(&mut self, path: &Path, change: impl FnOnce(&mut State)) -> io::Result<()> {
         if self.held {
             return Err(io::ErrorKind::Unsupported.into());
@@ -473,6 +481,9 @@ impl State {
                 read.state.recover_git(self);
             }
             read.state.take_rest(self, false);
+            if read.state.agent_folders.is_empty() {
+                read.state.agent_folders.clone_from(&self.agent_folders);
+            }
         }
         there
     }
@@ -567,6 +578,26 @@ impl State {
         self.git_accounts = from.git_accounts;
         self.git_last = from.git_last;
         self.git_to_forget = from.git_to_forget;
+        self.agent_folders = from.agent_folders;
+    }
+
+    /// The folders of a project whose files a mission may change; none when
+    /// it was given whole.
+    pub fn agent_folders(&self, project: &Path) -> &[String] {
+        let folders = self.agent_folders.get(&*project.to_string_lossy());
+        folders.map_or(&[], Vec::as_slice)
+    }
+
+    /// Gives a mission these folders of a project, or all of it when there
+    /// are none. For [`State::change_git`].
+    pub fn give_agent(&mut self, project: &Path, folders: &[String]) {
+        let project = project.to_string_lossy();
+        if folders.is_empty() {
+            self.agent_folders.remove(&*project);
+        } else {
+            self.agent_folders
+                .insert(project.into_owned(), folders.to_vec());
+        }
     }
 
     /// Writes the state; in the copy before the file too, with `both`.
@@ -714,6 +745,7 @@ impl State {
         if let Some(trusted) = &mut self.trusted_folders {
             trusted.retain(|f| is_out(f));
         }
+        self.agent_folders.retain(|f, _| is_out(Path::new(f)));
     }
 
     /// Keeps the tabs of a folder, in place of those kept before.
@@ -870,6 +902,45 @@ mod tests {
             .git_accounts
             .insert(SITE.into(), GitAccount::default());
         state.git_last = Some(SITE.into());
+    }
+
+    /// The folders given to the agent stay as chosen, whatever a window
+    /// opened before, or an older VYRON, writes.
+    #[test]
+    fn the_folders_given_to_the_agent_are_not_widened() {
+        let (dir, path) = place("agent-folders");
+        let (shop, other) = (Path::new("/p/shop"), Path::new("/p/other"));
+        let (mut a, mut b) = (State::default(), State::default());
+        let only = |s: &mut State| s.give_agent(shop, &["src".into()]);
+        a.change_git(&path, only).unwrap();
+        assert_eq!(a.agent_folders(shop), ["src"]);
+        // The other window did not know: it saves, and knows.
+        b.remember_folder(other);
+        b.save_but_git(&path).unwrap();
+        assert_eq!(b.agent_folders(shop), ["src"]);
+        assert_eq!(State::load(&path).agent_folders(shop), ["src"]);
+        assert_eq!(State::load(&path).agent_folders(other), [""; 0]);
+        // Cut in the middle, the copy before says the same.
+        std::fs::write(&path, "recent").unwrap();
+        assert_eq!(State::load(&path).agent_folders(shop), ["src"]);
+        // An older VYRON that does not know the field drops it: what is in
+        // memory puts it back.
+        a.save_but_git(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut older = text.parse::<toml::Table>().unwrap();
+        older.remove("version");
+        older.remove("agent_folders");
+        let older = toml::to_string_pretty(&older).unwrap();
+        std::fs::write(&path, format!("{HEAD}\n{older}{END}\n")).unwrap();
+        a.save_but_git(&path).unwrap();
+        assert_eq!(State::load(&path).agent_folders(shop), ["src"]);
+        // The whole project, given again; and a project that goes away.
+        a.change_git(&path, |s| s.give_agent(shop, &[])).unwrap();
+        assert!(State::load(&path).agent_folders.is_empty());
+        a.change_git(&path, only).unwrap();
+        a.forget_folder(Path::new("/p"));
+        assert!(a.agent_folders.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

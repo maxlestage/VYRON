@@ -292,6 +292,10 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
                     });
                     continue;
                 };
+                // « Rewrites shop.py » alone would say that it is.
+                if !*ok && matches!(act, Act::Edit(_) | Act::Write(..) | Act::Delete(_)) {
+                    text = format!("{text} · {}", t.agent_not_done);
+                }
                 let (mark, color) = if *ok {
                     (icons::CHECK, colors.success)
                 } else {
@@ -1080,6 +1084,20 @@ mod tests {
         assert_eq!(text, "one\n");
         stage.assert_hides(&["Undo all"]);
         stage.assert_shows(&["Cannot be undone: no copy"]);
+    }
+
+    /// A change refused, or that failed, is not told as one that is done.
+    #[test]
+    fn a_change_not_made_says_so() {
+        let (mut run, _answered) = task(&std::env::temp_dir());
+        let said = |ok| Some((ok, String::new()));
+        run.steps = vec![
+            Step::Act(Act::Write("cart.rs".into(), false), said(false), false),
+            Step::Act(Act::Edit("shop.rs".into()), said(true), false),
+        ];
+        let stage = on_stage(run);
+        stage.assert_shows(&["Rewrites cart.rs · not done", "Edits shop.rs"]);
+        stage.assert_hides(&["Edits shop.rs · not done"]);
     }
 
     #[test]

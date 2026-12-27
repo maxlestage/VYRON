@@ -868,6 +868,136 @@ fn a_mission_tells_its_limits_and_stops_at_them() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// The level and the folders are chosen before the mission starts, hold
+/// whatever the model tries, and are found again by another window.
+#[test]
+fn a_mission_keeps_to_its_level_and_its_folders() {
+    let dir = temp("mission-reach").canonicalize().unwrap();
+    for folder in ["docs", "shop"] {
+        std::fs::create_dir(dir.join(folder)).unwrap();
+        std::fs::write(dir.join(folder).join("a.txt"), "one").unwrap();
+    }
+    let write = |folder: &str| {
+        let reply = format!(
+            "```json\n{{\"tool\":\"write_file\",\"path\":\"{folder}/a.txt\",\"content\":\"two\"}}\n```"
+        );
+        &*Box::leak(reply.into_boxed_str())
+    };
+    let end = |said: &str| {
+        let reply = format!("```json\n{{\"tool\":\"finish\",\"summary\":\"{said}\"}}\n```");
+        &*Box::leak(reply.into_boxed_str())
+    };
+    let endpoint = script_server(vec![
+        write("docs"),
+        end("Advised."),
+        write("shop"),
+        write("docs"),
+        end("Changed."),
+    ]);
+    let options = with_a_place();
+    let paths = options.paths.clone();
+    let mut h = harness(options, vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    let read = |folder: &str| std::fs::read_to_string(dir.join(folder).join("a.txt")).unwrap();
+    let click = |h: &mut egui_kittest::Harness<'static, vyron_ui::Workbench>, name: &str| {
+        // The explorer, on the left, has the same folders.
+        let places = h.get_all_by_label_contains(name);
+        let place = places.max_by(|a, b| a.rect().min.x.total_cmp(&b.rect().min.x));
+        let place = place.expect("it is there");
+        place.scroll_to_me();
+        place.click_accesskit();
+        h.run();
+        settle(h);
+    };
+    let ask = |h: &mut egui_kittest::Harness<'static, vyron_ui::Workbench>, said: &str| {
+        h.state_mut().run(CommandId::AskAssistant);
+        h.run();
+        h.event(Event::Text("Change them".into()));
+        h.run();
+        h.key_press(Key::Enter);
+        wait_for(h, said);
+        settle(h);
+    };
+
+    h.state_mut().run(CommandId::AskAgent);
+    h.run();
+    h.run();
+    click(&mut h, "Mission: level 3, it acts");
+    click(&mut h, "level 1, it advises");
+    ask(&mut h, "Advised.");
+    assert_eq!(read("docs"), "one");
+
+    click(&mut h, "Mission: level 1, it advises");
+    click(&mut h, "level 3, it acts");
+    click(&mut h, "docs");
+    ask(&mut h, "Changed.");
+    assert_eq!(read("docs"), "two");
+    assert_eq!(read("shop"), "one");
+    drop(h);
+
+    // Another window, on the same folder.
+    let options = vyron_ui::Options {
+        paths,
+        ..Default::default()
+    };
+    let mut h = harness(options, vec![]);
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::AskAgent);
+    h.run();
+    h.run();
+    let folders = egui_kittest::kittest::by()
+        .predicate(|n| n.value().is_some_and(|v| v.contains("Folders: docs")));
+    assert!(h.query(folders).is_some());
+    drop(h);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// The agent reads the files: those with changes are saved first. A text that
+/// is no file yet is not one of them, and nobody is asked where to put it.
+#[test]
+fn a_text_that_is_no_file_does_not_hold_the_agent() {
+    let dir = temp("agent-untitled").canonicalize().unwrap();
+    std::fs::write(dir.join("one.txt"), "one").unwrap();
+    let endpoint = script_server(vec![
+        "```json\n{\"tool\":\"finish\",\"summary\":\"Read it.\"}\n```",
+    ]);
+    // Where it would be put, if it were asked.
+    let asked = dir.join("asked.txt");
+    let mut h = harness(with_a_place(), vec![Some(asked.clone())]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::NewFile);
+    h.run();
+    h.event(Event::Text("a note".into()));
+    h.run();
+    h.state_mut().open_path(dir.join("one.txt"));
+    settle(&mut h);
+    h.event(Event::Text("more ".into()));
+    h.run();
+    h.state_mut().run(CommandId::AskAgent);
+    h.run();
+    h.run();
+    h.event(Event::Text("Read it".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    wait_for(&mut h, "Read it.");
+    settle(&mut h);
+    let one = std::fs::read_to_string(dir.join("one.txt")).unwrap();
+    assert_eq!(one, "more one");
+    assert!(!asked.exists());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The agent and the tools of the window share the same list of what runs.
 #[test]
 fn the_agent_waits_for_what_the_person_runs_in_the_project() {

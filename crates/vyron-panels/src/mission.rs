@@ -5,12 +5,12 @@
 use crate::agent::fold;
 use egui::{DragValue, Label, RichText, ScrollArea, Ui};
 use std::time::Duration;
-use vyron_agent::{Budget, Limit, Spent, steps_for};
+use vyron_agent::{Autonomy, Budget, Limit, Spent, steps_for};
 use vyron_ai::Level;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::look::Palette;
-use vyron_settings::MissionSettings;
+use vyron_settings::{AiSettings, MissionSettings};
 
 /// The limits, in the order they are shown.
 const LIMITS: [Limit; 5] = [
@@ -33,6 +33,39 @@ pub fn budget(chosen: &MissionSettings, level: Level) -> Budget {
         time: Duration::from_secs(u64::from(chosen.minutes) * 60),
         files: chosen.files as usize,
         commands: chosen.commands as usize,
+    }
+}
+
+/// How far a mission goes, as chosen in the settings.
+pub fn autonomy(ai: &AiSettings) -> Autonomy {
+    match (ai.agent_advice, ai.agent_review) {
+        (true, _) => Autonomy::Advise,
+        (false, true) => Autonomy::Propose,
+        (false, false) => Autonomy::Act,
+    }
+}
+
+/// Keeps how far a mission goes in the settings.
+pub fn choose(ai: &mut AiSettings, level: Autonomy) {
+    ai.agent_advice = level == Autonomy::Advise;
+    ai.agent_review = level != Autonomy::Act;
+}
+
+/// The level the button beside the agent gives: review first, or not any
+/// more. From the lowest it goes up one at a time.
+pub fn next(level: Autonomy) -> Autonomy {
+    match level {
+        Autonomy::Advise | Autonomy::Act => Autonomy::Propose,
+        Autonomy::Propose => Autonomy::Act,
+    }
+}
+
+/// The name of a level, and what it means.
+pub fn level(level: Autonomy, t: &Strings) -> (&'static str, &'static str) {
+    match level {
+        Autonomy::Advise => (t.mission_level_1, t.mission_level_1_hint),
+        Autonomy::Propose => (t.mission_level_2, t.agent_review_hint),
+        Autonomy::Act => (t.mission_level_3, t.mission_level_3_hint),
     }
 }
 
@@ -75,9 +108,26 @@ pub fn told(limit: Limit, budget: &Budget, t: &Strings) -> Option<String> {
     ))
 }
 
-/// All a mission may spend, in one line.
-fn all(budget: &Budget, t: &Strings) -> String {
-    let each = LIMITS.iter().filter_map(|l| told(*l, budget, t));
+/// Where a mission may change files, when it is not everywhere, and all it
+/// may spend, in one line.
+fn all(mission: &Mission, t: &Strings) -> String {
+    let budget = budget(mission.chosen, mission.level);
+    let folders =
+        (mission.autonomy != Autonomy::Advise && !mission.folders.is_empty()).then(|| {
+            fill(
+                t.mission_line,
+                &[&t.mission_folders, &mission.folders.join(", ")],
+            )
+        });
+    // What its level never does has no limit to tell.
+    let limits = LIMITS.iter().filter(|limit| match limit {
+        Limit::Files => mission.autonomy != Autonomy::Advise,
+        Limit::Commands => mission.autonomy == Autonomy::Act,
+        _ => true,
+    });
+    let each = folders
+        .into_iter()
+        .chain(limits.filter_map(|l| told(*l, &budget, t)));
     // A line never starts with the dot between two of them.
     each.collect::<Vec<_>>().join("\u{a0}· ")
 }
@@ -99,8 +149,12 @@ pub fn so_far(spent: &Spent, t: &Strings) -> String {
 pub struct Mission<'a> {
     /// What it has to do, as it is written now.
     pub objective: &'a str,
-    /// It proposes its changes, and runs nothing.
-    pub review: bool,
+    /// How far it goes by itself.
+    pub autonomy: Autonomy,
+    /// The folders it was given, relative to the root; none: the project.
+    pub folders: &'a [String],
+    /// Those the person can give it.
+    pub offered: &'a [String],
     /// The folder is not trusted: nothing runs there.
     pub held: bool,
     /// How much the model thinks.
@@ -112,8 +166,10 @@ pub struct Mission<'a> {
 /// What the person changes of the mission.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
-    /// Whether it proposes its changes, or makes them.
-    Review(bool),
+    /// How far it goes by itself.
+    Level(Autonomy),
+    /// The folders it is given; none: the project.
+    Folders(Vec<String>),
     /// Its limits.
     Limits(MissionSettings),
 }
@@ -128,11 +184,7 @@ pub fn card(
     colors: &Palette,
 ) -> Option<Change> {
     let small = |text: String| RichText::new(text).size(11.0).color(colors.text_muted);
-    let level = if mission.review {
-        t.mission_level_2
-    } else {
-        t.mission_level_3
-    };
+    let (level, _) = level(mission.autonomy, t);
     fold(
         ui,
         open,
@@ -140,8 +192,7 @@ pub fn card(
         colors.text_muted,
         false,
     );
-    let budget = budget(mission.chosen, mission.level);
-    ui.add(Label::new(small(all(&budget, t))).wrap());
+    ui.add(Label::new(small(all(mission, t))).wrap());
     if !*open {
         return None;
     }
@@ -177,30 +228,33 @@ fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Opt
     );
     title(ui, t.mission_level);
     ui.horizontal_wrapped(|ui| {
-        for (review, text) in [(true, t.mission_level_2), (false, t.mission_level_3)] {
-            let text = RichText::new(text).size(11.5);
-            let button = egui::Button::selectable(mission.review == review, text);
-            if ui.add(button.corner_radius(10.0)).clicked() && mission.review != review {
-                change = Some(Change::Review(review));
+        for each in Autonomy::ALL {
+            let text = RichText::new(level(each, t).0).size(11.5);
+            let button = egui::Button::selectable(mission.autonomy == each, text);
+            if ui.add(button.corner_radius(10.0)).clicked() && mission.autonomy != each {
+                change = Some(Change::Level(each));
             }
         }
     });
-    let detail = if mission.review {
-        t.agent_review_hint
-    } else {
-        t.mission_level_3_hint
-    };
+    let (_, detail) = level(mission.autonomy, t);
     ui.add(Label::new(small(detail.to_owned())).wrap());
+    if mission.autonomy != Autonomy::Advise {
+        title(ui, t.mission_where);
+        if let Some(folders) = folders(ui, mission, t) {
+            change = Some(Change::Folders(folders));
+        }
+        ui.add(Label::new(small(t.mission_folders_hint.to_owned())).wrap());
+    }
     title(ui, t.mission_tools);
-    let runs = match (mission.held, mission.review) {
-        (_, true) => t.mission_runs_not,
-        (true, false) => t.mission_runs_held,
-        (false, false) => t.mission_runs,
+    let runs = match (mission.autonomy, mission.held) {
+        (Autonomy::Advise | Autonomy::Propose, _) => t.mission_runs_not,
+        (Autonomy::Act, true) => t.mission_runs_held,
+        (Autonomy::Act, false) => t.mission_runs,
     };
-    let writes = if mission.review {
-        t.mission_proposes
-    } else {
-        t.mission_writes
+    let writes = match mission.autonomy {
+        Autonomy::Advise => t.mission_writes_not,
+        Autonomy::Propose => t.mission_proposes,
+        Autonomy::Act => t.mission_writes,
     };
     for text in [t.mission_reads, writes, runs] {
         ui.add(Label::new(small(format!("• {text}"))).wrap());
@@ -211,6 +265,44 @@ fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Opt
         change = Some(Change::Limits(limits));
     }
     ui.add_space(4.0);
+    change
+}
+
+/// The folders the person can give the mission, each a button: those it is
+/// given now. What is given once taken away or added, if the person did. The
+/// last one stays: without it, all the project would be given at once.
+fn folders(ui: &mut Ui, mission: &Mission, t: &Strings) -> Option<Vec<String>> {
+    let mut change = None;
+    let button = |on: bool, text: &str| {
+        egui::Button::selectable(on, RichText::new(text).size(11.5)).corner_radius(10.0)
+    };
+    ui.horizontal_wrapped(|ui| {
+        let all = mission.folders.is_empty();
+        if ui.add(button(all, t.mission_everywhere)).clicked() && !all {
+            change = Some(Vec::new());
+        }
+        // One that is not there any more is still shown, to be taken away.
+        let gone = mission
+            .folders
+            .iter()
+            .filter(|f| !mission.offered.contains(f));
+        for folder in mission.offered.iter().chain(gone) {
+            let on = mission.folders.contains(folder);
+            let last = on && mission.folders.len() == 1;
+            let r = ui
+                .add_enabled(!last, button(on, folder))
+                .on_disabled_hover_text(t.mission_folders_last);
+            if r.clicked() {
+                let mut given = mission.folders.to_vec();
+                match on {
+                    true => given.retain(|f| f != folder),
+                    false => given.push(folder.clone()),
+                }
+                given.sort();
+                change = Some(given);
+            }
+        }
+    });
     change
 }
 
@@ -283,14 +375,28 @@ mod tests {
     use crate::stage::Stage;
     use vyron_panel::fake::Fake;
 
-    #[derive(Default)]
     struct About {
         objective: String,
-        review: bool,
+        autonomy: Autonomy,
+        folders: Vec<String>,
         held: bool,
         chosen: MissionSettings,
         open: bool,
         changed: Vec<Change>,
+    }
+
+    impl Default for About {
+        fn default() -> Self {
+            About {
+                objective: String::new(),
+                autonomy: Autonomy::Act,
+                folders: Vec::new(),
+                held: false,
+                chosen: MissionSettings::default(),
+                open: false,
+                changed: Vec::new(),
+            }
+        }
     }
 
     fn on_stage(about: About) -> Stage<About> {
@@ -298,7 +404,9 @@ mod tests {
             ui.set_max_width(320.0);
             let mission = Mission {
                 objective: &about.objective,
-                review: about.review,
+                autonomy: about.autonomy,
+                folders: &about.folders,
+                offered: &["docs".into(), "src".into()],
                 held: about.held,
                 level: Level::Medium,
                 chosen: &about.chosen,
@@ -331,10 +439,62 @@ mod tests {
         stage.draw();
         stage.assert_shows(&["Fix the total", "this folder is not trusted yet"]);
         stage.click("level 2, it proposes");
-        assert_eq!(stage.view().changed, [Change::Review(true)]);
-        stage.view().review = true;
+        stage.click("level 1, it advises");
+        let level = Change::Level;
+        assert_eq!(
+            stage.view().changed,
+            [level(Autonomy::Propose), level(Autonomy::Advise)]
+        );
+        stage.view().autonomy = Autonomy::Propose;
         stage.draw();
         stage.assert_shows(&["Propose changes", "No command, no test."]);
+        stage.view().autonomy = Autonomy::Advise;
+        stage.draw();
+        stage.assert_shows(&["it says what it would do", "No command, no test."]);
+        // It changes no file: there is no folder to give it.
+        stage.assert_hides(&["The whole project", "Commands and tests: 50"]);
+    }
+
+    /// The folders given are told before the mission starts, and the whole
+    /// project is only given by its own button.
+    #[test]
+    fn the_person_says_where_it_may_change_files() {
+        let mut stage = on_stage(About {
+            open: true,
+            ..About::default()
+        });
+        stage.tall(4000.0);
+        stage.click("src");
+        assert_eq!(stage.view().changed, [Change::Folders(vec!["src".into()])]);
+        stage.view().changed.clear();
+        stage.view().folders = vec!["src".into()];
+        stage.draw();
+        stage.assert_shows(&["Folders: src\u{a0}· Steps: 40"]);
+        stage.click("src");
+        assert_eq!(stage.view().changed, [], "the last one stays");
+        stage.click("docs");
+        stage.click("The whole project");
+        let wanted = [vec!["docs".into(), "src".into()], vec![]];
+        assert_eq!(stage.view().changed, wanted.map(Change::Folders));
+        // One that went away is still told.
+        stage.view().folders = vec!["gone".into(), "src".into()];
+        stage.view().changed.clear();
+        stage.draw();
+        stage.click("gone");
+        assert_eq!(stage.view().changed, [Change::Folders(vec!["src".into()])]);
+    }
+
+    /// What is kept in the settings is found again, and an older VYRON that
+    /// does not know the first level still writes nothing.
+    #[test]
+    fn a_level_is_kept_in_the_settings() {
+        for level in Autonomy::ALL {
+            let mut ai = AiSettings::default();
+            choose(&mut ai, level);
+            assert_eq!(autonomy(&ai), level);
+            assert_eq!(ai.agent_review, level != Autonomy::Act);
+        }
+        assert_eq!(autonomy(&AiSettings::default()), Autonomy::Act);
     }
 
     /// What has no limit is not told as one, and a number of steps chosen is

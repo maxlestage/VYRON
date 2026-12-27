@@ -1,4 +1,4 @@
-version 1.0
+version 1.1
 Actor: Clone
 Actor: Copy
 Actor: Debug
@@ -18,6 +18,18 @@ Answer: PartialEq
 Answer::Allowed 
 Answer::Ask (Why)
 Answer::Refused (Why)
+Autonomy: Clone
+Autonomy: Copy
+Autonomy: Debug
+Autonomy: Eq
+Autonomy: Hash
+Autonomy: Ord
+Autonomy: PartialEq
+Autonomy: PartialOrd
+Autonomy::ALL = [Autonomy::Advise,Autonomy::Propose,Autonomy::Act]
+Autonomy::Act 
+Autonomy::Advise 
+Autonomy::Propose 
 Backup: Clone
 Backup: Copy
 Backup: Debug
@@ -149,11 +161,13 @@ Why: Debug
 Why: Eq
 Why: Hash
 Why: PartialEq
+Why::Advice 
 Why::Command 
 Why::Copies 
 Why::Git 
 Why::Network 
 Why::NoCopy 
+Why::NotGiven 
 Why::NotTrusted 
 Why::NotWritten 
 Why::Online 
@@ -176,6 +190,7 @@ Wish::Send {#[doc="It holds keys or passwords."]private:bool,#[doc="The model is
 Wish::Write (Target,Backup)
 enum Actor
 enum Answer
+enum Autonomy
 enum Backup
 enum By
 enum Lock
@@ -184,6 +199,8 @@ enum What
 enum Why
 enum Wish
 fn decide(who:Actor,wish:&Wish,agreed:&[Why])->Answer
+fn decide_at(level:Autonomy,given:bool,who:Actor,wish:&Wish,agreed:&[Why])->Answer
+fn held_back(level:Autonomy,given:bool,wish:&Wish)->Option<Why>
 fn refusal(who:Actor,wish:&Wish)->Option<Why>
 pub use changes::{By,Change,Changes,What};
 pub use document_id::{DocumentId,DocumentIds};

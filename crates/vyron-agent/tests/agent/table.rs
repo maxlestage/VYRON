@@ -84,13 +84,15 @@ fn play(number: usize, wish: &Wish, answer: Approval) -> Played {
         }
         Wish::Run { trusted, late, .. } => {
             task.commands = Permit::new(trusted);
-            task.review = late;
+            if late {
+                task.reach = Reach::at(Autonomy::Propose);
+            }
         }
     }
     match backup {
         // The copy is made after the question: the two are one, for the agent.
         Backup::Kept | Backup::Later => {}
-        Backup::Reviewed => task.review = true,
+        Backup::Reviewed => task.reach = Reach::at(Autonomy::Propose),
         Backup::None => {
             // A file is where the copies should go.
             let blocked = above.join("blocked");

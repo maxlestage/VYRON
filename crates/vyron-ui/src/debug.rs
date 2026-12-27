@@ -182,7 +182,7 @@ impl Workbench {
             }
         }
         run.every_error = launch.every_error;
-        self.save_all();
+        self.save_files();
         self.running.debug.run = Some(run);
     }
 

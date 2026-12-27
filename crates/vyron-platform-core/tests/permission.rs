@@ -4,7 +4,7 @@ mod cases;
 
 use cases::{ACTORS, CASES};
 use vyron_platform_core::permission::{
-    Actor, Answer, Backup, Lock, Place, Target, Why, Wish, decide, refusal,
+    Actor, Answer, Autonomy, Backup, Lock, Place, Target, Why, Wish, decide, decide_at, refusal,
 };
 
 const PLACES: [Place; 5] = [
@@ -16,7 +16,7 @@ const PLACES: [Place; 5] = [
 ];
 const LOCKS: [Lock; 3] = [Lock::Free, Lock::Pattern, Lock::Disk];
 const BACKUPS: [Backup; 4] = [Backup::Kept, Backup::None, Backup::Later, Backup::Reviewed];
-const WHYS: [Why; 13] = [
+const WHYS: [Why; 15] = [
     Why::NotTrusted,
     Why::NotWritten,
     Why::Outside,
@@ -30,6 +30,8 @@ const WHYS: [Why; 13] = [
     Why::Command,
     Why::System,
     Why::Network,
+    Why::Advice,
+    Why::NotGiven,
 ];
 const BOTH: [bool; 2] = [false, true];
 
@@ -241,6 +243,59 @@ fn nothing_runs_without_trust() {
             for who in Actor::ALL {
                 let answer = decide(who, &wish, &WHYS);
                 assert_eq!(answer, Answer::Refused(Why::NotTrusted));
+            }
+        }
+    }
+}
+
+/// Whatever was agreed to: at each level, an agent is told what the rule
+/// says, or no. Going up a level gives nothing the rule does not.
+#[test]
+fn a_level_only_takes_away() {
+    for wish in wishes() {
+        for level in Autonomy::ALL {
+            for given in BOTH {
+                for agreed in [&[][..], &[Why::Command], &[Why::RunsCode], &WHYS] {
+                    let alone = decide(Actor::Agent, &wish, agreed);
+                    let answer = decide_at(level, given, Actor::Agent, &wish, agreed);
+                    let is_refused = matches!(answer, Answer::Refused(_));
+                    assert!(answer == alone || is_refused, "{level:?} {wish:?}");
+                    if let Some(why) = refusal(Actor::Agent, &wish) {
+                        assert_eq!(answer, Answer::Refused(why), "{level:?} {wish:?}");
+                    }
+                }
+            }
+        }
+        // The highest, with the whole project, is the rule itself.
+        let top = decide_at(Autonomy::Act, true, Actor::Agent, &wish, &[]);
+        assert_eq!(top, decide(Actor::Agent, &wish, &[]), "{wish:?}");
+    }
+}
+
+/// What each level is for, whatever the person agreed to.
+#[test]
+fn each_level_keeps_its_promise() {
+    for wish in wishes() {
+        let at = |level, given| decide_at(level, given, Actor::Agent, &wish, &WHYS);
+        let (changes, written) = match wish {
+            Wish::Write(_, copy) | Wish::Delete(_, copy) => (true, copy != Backup::Reviewed),
+            _ => (false, false),
+        };
+        let runs = matches!(wish, Wish::Run { .. });
+        for given in BOTH {
+            if changes || runs {
+                let answer = at(Autonomy::Advise, given);
+                assert!(matches!(answer, Answer::Refused(_)), "{wish:?}");
+            }
+            if written || runs {
+                let answer = at(Autonomy::Propose, given);
+                assert!(matches!(answer, Answer::Refused(_)), "{wish:?}");
+            }
+        }
+        for level in Autonomy::ALL {
+            if changes {
+                let answer = at(level, false);
+                assert!(matches!(answer, Answer::Refused(_)), "{level:?} {wish:?}");
             }
         }
     }
