@@ -380,10 +380,8 @@ pub fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colo
     let file = (wb.understand.memory.root.as_deref()).map(memory::path);
     let online = wb.understand.memory.stamp.is_none()
         && (wb.away().zip(file)).is_some_and(|(away, file)| away.contains(&file));
-    modal::not_read(
-        ctx,
-        online.then(|| format!("{FILE} · {}", t.oa_only_online)),
-    );
+    let elsewhere = wb.only_elsewhere();
+    modal::not_read(ctx, online.then(|| format!("{FILE} · {}", elsewhere)));
     let state = &mut wb.understand.memory;
     let header = modal::show(
         ctx,

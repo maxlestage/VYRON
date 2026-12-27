@@ -1,6 +1,7 @@
 //! The connection: the `ssh` of the system, started for one use.
 
 use crate::address::Address;
+use crate::ask::Door;
 use crate::wire::{Fault, Wire};
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -173,6 +174,15 @@ impl Link {
         why(&self.said.all())
     }
 
+    /// Whether `ssh` is gone: it leaves by itself when the other computer
+    /// does not answer any more.
+    pub fn is_over(&mut self) -> bool {
+        match &mut self.running {
+            Some((child, _)) => !matches!(child.try_wait(), Ok(None)),
+            None => true,
+        }
+    }
+
     /// Ends it now, with what it asks the person.
     pub fn stop(&mut self) {
         self.leave(Duration::ZERO);
@@ -216,6 +226,21 @@ impl Ssh {
     pub fn with_variable(mut self, name: &str, value: impl Into<OsString>) -> Ssh {
         self.variables.push((name.into(), value.into()));
         self
+    }
+
+    /// Its questions go to this door, by this program, started again for each
+    /// ([`ask::instead`](crate::ask::instead)).
+    pub fn asking(self, door: &Door, program: PathBuf) -> Ssh {
+        let (name, place) = door.variable();
+        let ssh = self
+            .with_variable(name, place)
+            .with_variable("SSH_ASKPASS", program)
+            .with_variable("SSH_ASKPASS_REQUIRE", "force");
+        // Before 8.4, `ssh` asks a program only when there is a screen.
+        match std::env::var_os("DISPLAY") {
+            None if cfg!(unix) => ssh.with_variable("DISPLAY", ":0"),
+            _ => ssh,
+        }
     }
 
     /// The arguments for the files of this computer.

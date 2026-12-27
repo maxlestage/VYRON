@@ -316,6 +316,7 @@ fn every_file_kept_has_a_case() {
         extensions: _,
         history: _,
         online: _,
+        remote: _,
         agent_copies: _,
         copies: _,
         conversations: _,

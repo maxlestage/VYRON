@@ -164,7 +164,9 @@ pub(super) fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, col
     if collapse && let Some(tree) = &mut wb.explorer.tree {
         tree.collapse_all();
     }
-    if wb.app.restricted {
+    if wb.is_ssh() {
+        super::ssh::banner(wb, ui, t, colors);
+    } else if wb.app.restricted {
         restricted_banner(wb, ui, t, colors);
     }
     file_jobs(wb, ui, t, colors);
@@ -237,6 +239,10 @@ pub(super) fn explorer(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, col
             ui.spacing_mut().item_spacing.y = 0.0;
             let root = tree.root().to_path_buf();
             let cx = TreeCtx {
+                elsewhere: match wb.is_ssh() {
+                    true => (t.ss_only_there, t.ss_only_there_folder),
+                    false => (t.oa_only_online, t.oa_only_online_folder),
+                },
                 rows: Default::default(),
                 cursor: cursor.as_deref(),
                 scroll,

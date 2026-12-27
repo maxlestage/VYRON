@@ -88,6 +88,7 @@ pub(super) fn palette(
     // The keys are for the window in front, such as the settings opened over
     // the palette.
     let front = modal::is_front(ctx, window);
+    let elsewhere = wb.only_elsewhere();
     let left_out = match state.mode {
         // They are listed, once known.
         Mode::Files | Mode::Tasks => Some(wb.unread()).filter(|u| matches!(u, Unread::Unsure)),
@@ -236,7 +237,7 @@ pub(super) fn palette(
                             r.widget_info(|| {
                                 let name = match &item.choice {
                                     Choice::Online(_) => {
-                                        format!("{} — {}", item.name, t.oa_only_online)
+                                        format!("{} — {elsewhere}", item.name)
                                     }
                                     _ => item.name.clone(),
                                 };

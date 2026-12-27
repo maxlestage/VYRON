@@ -332,7 +332,7 @@ fn what_is_saved_here_goes_there_even_after_a_cut() {
     let done = AtomicUsize::new(0);
     mirror.bring(&mut wire, &list, &file, &done, &go());
     let here = mirror.folder().join("src/cart.py");
-    let no = |_: &str| Agreed::default();
+    let no = |_: &str| Some(Agreed::default());
 
     // Saved: in one go, with its permissions.
     let before = fs::metadata(&cart).unwrap().ino();
@@ -382,9 +382,11 @@ fn what_is_saved_here_goes_there_even_after_a_cut() {
     let Went::Moved(seen) = sent.files.into_iter().next().unwrap().1 else {
         unreachable!()
     };
-    let agreed = |_: &str| Agreed {
-        over: Some(seen.clone()),
-        ..Agreed::default()
+    let agreed = |_: &str| {
+        Some(Agreed {
+            over: Some(seen.clone()),
+            ..Agreed::default()
+        })
     };
     let sent = mirror.send(&mut wire, agreed, &go());
     assert!(matches!(sent.files[..], [(_, Went::There)]), "{sent:?}");
@@ -398,9 +400,11 @@ fn what_is_saved_here_goes_there_even_after_a_cut() {
         mirror.changed(std::slice::from_ref(&here)).unwrap();
         let sent = mirror.send(&mut wire, no, &go());
         assert!(matches!(sent.files[..], [(_, Went::InPlace)]), "{sent:?}");
-        let agreed = |_: &str| Agreed {
-            in_place: true,
-            ..Agreed::default()
+        let agreed = |_: &str| {
+            Some(Agreed {
+                in_place: true,
+                ..Agreed::default()
+            })
         };
         let sent = mirror.send(&mut wire, agreed, &go());
         assert!(matches!(sent.files[..], [(_, Went::There)]), "{sent:?}");

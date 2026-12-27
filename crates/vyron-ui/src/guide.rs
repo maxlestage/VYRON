@@ -297,6 +297,12 @@ const TOPICS: &[Topic] = &[
         ],
     },
     Topic {
+        icon: icons::PLUG,
+        title: |t| t.ss_card,
+        intro: |t| t.ss_guide,
+        commands: &[C::OpenSshFolder, C::ShowSshFolder],
+    },
+    Topic {
         icon: icons::HISTORY,
         title: |t| t.gt_timeline,
         intro: |t| t.gi_timeline,

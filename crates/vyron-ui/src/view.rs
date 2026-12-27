@@ -21,6 +21,7 @@ mod settings;
 mod settings_editor;
 mod settings_rows;
 mod sidebars;
+mod ssh;
 mod status_bar;
 mod tabs;
 mod title_bar;
@@ -104,6 +105,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     online::window(wb, &ctx, t, &colors);
     online_publish::window(wb, &ctx, t, &colors);
     online_folders::window(wb, &ctx, t, &colors);
+    ssh::window(wb, &ctx, t, &colors);
     crate::domains::project::windows(wb, &ctx, t, &colors);
     crate::compare::window(wb, &ctx, t, &colors);
     crate::image_view::window(wb, &ctx, t, &colors);

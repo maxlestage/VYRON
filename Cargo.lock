@@ -5691,6 +5691,7 @@ dependencies = [
  "vyron-core",
  "vyron-sandbox",
  "vyron-settings",
+ "vyron-ssh",
  "vyron-ui",
  "vyron-update",
 ]
@@ -6085,9 +6086,11 @@ dependencies = [
 name = "vyron-ssh"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.4.4",
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "tracing",
  "vyron-core",
  "vyron-filesystem",
  "vyron-platform-core",
@@ -6168,6 +6171,7 @@ dependencies = [
  "vyron-security",
  "vyron-security-toolkit",
  "vyron-settings",
+ "vyron-ssh",
  "vyron-terminal",
  "vyron-tools",
  "vyron-understand",

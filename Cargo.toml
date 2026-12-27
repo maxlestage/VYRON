@@ -19,6 +19,7 @@ vyron-filesystem = { path = "crates/vyron-filesystem" }
 vyron-editor = { path = "crates/vyron-editor" }
 vyron-ui = { path = "crates/vyron-ui" }
 vyron-git = { path = "crates/vyron-git" }
+vyron-ssh = { path = "crates/vyron-ssh" }
 vyron-forge = { path = "crates/vyron-forge" }
 vyron-terminal = { path = "crates/vyron-terminal" }
 vyron-journal = { path = "crates/vyron-journal" }

@@ -75,6 +75,8 @@ fn file_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
         CommandId::OpenOnlineProject,
         CommandId::ShowOnlineProjects,
         CommandId::OnlineFolders,
+        CommandId::OpenSshFolder,
+        CommandId::ShowSshFolder,
         CommandId::OpenRecent,
     ] {
         item(ui, wb, t, c);
@@ -122,7 +124,7 @@ fn file_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
     ] {
         item(ui, wb, t, c);
     }
-    if wb.app.restricted {
+    if wb.app.restricted && !wb.is_ssh() {
         item(ui, wb, t, CommandId::TrustFolder);
     }
     ui.separator();

@@ -399,28 +399,68 @@ impl Project {
     }
 }
 
+/// What is known of a project some files of which are not here.
+struct Elsewhere<'a> {
+    folder: &'a Path,
+    away: Option<&'a Arc<Away>>,
+    /// Whether the list of those files is known.
+    sure: bool,
+    /// The project, when it is of another computer.
+    ssh: Option<&'a crate::domains::ssh::Project>,
+}
+
+impl Elsewhere<'_> {
+    /// That something of this name is there already.
+    fn exists(&self, place: &Path, t: &'static Strings) -> String {
+        let name = shown(place.strip_prefix(self.folder).unwrap_or(place));
+        match self.ssh {
+            Some(p) => fill(t.ss_exists, &[&name, &p.computer()]),
+            None => fill(t.oa_exists, &[&name]),
+        }
+    }
+}
+
 impl Workbench {
     // ── What is only online ─────────────────────────────────────────────
 
-    /// The project open, when some of its files are only online.
+    /// The online project open, when some of its files are only there.
     fn online_light(&self) -> Option<&Project> {
         self.online.project.as_ref().filter(|p| p.light)
     }
 
+    /// The project open, when some of its files are not here: it is an online
+    /// one, or one of another computer.
+    fn elsewhere(&self) -> Option<Elsewhere<'_>> {
+        if let Some(p) = self.ssh.project() {
+            return Some(Elsewhere {
+                folder: p.folder(),
+                away: p.away(),
+                sure: p.away().is_some(),
+                ssh: Some(p),
+            });
+        }
+        self.online_light().map(|p| Elsewhere {
+            folder: &p.folder,
+            away: p.away(),
+            sure: p.parts.sure,
+            ssh: None,
+        })
+    }
+
     /// Which files of the project open are only online, once known.
     pub(crate) fn away(&self) -> Option<&Arc<Away>> {
-        self.online_light()?.away()
+        self.elsewhere()?.away
     }
 
     /// What a reading of the project leaves out now. It reads nothing.
     pub(crate) fn unread(&self) -> Unread {
-        let Some(p) = self.online_light() else {
+        let Some(p) = self.elsewhere() else {
             return Unread::Nothing;
         };
         let root = self.explorer.tree.as_ref().map(|t| t.root());
-        match p.away() {
-            Some(away) => Unread::of(away, root.unwrap_or(&p.folder)),
-            None if p.parts.sure => Unread::Nothing,
+        match p.away {
+            Some(away) => Unread::of(away, root.unwrap_or(p.folder)),
+            None if p.sure => Unread::Nothing,
             None => Unread::Unsure,
         }
     }
@@ -460,14 +500,18 @@ impl Workbench {
     /// A path of the project open, as the system names it, when some of its
     /// files are only online.
     fn online_in_light(&self, path: &Path) -> Option<PathBuf> {
-        let p = self.online_light()?;
-        Some(placed(path)).filter(|place| place.starts_with(&p.folder))
+        let p = self.elsewhere()?;
+        Some(placed(path)).filter(|place| place.starts_with(p.folder))
     }
 
     /// Why the list of what is only online cannot answer, if so.
     fn online_unsure(&self) -> Option<String> {
-        let p = self.online_light()?;
         let t = self.strings();
+        if let Some(p) = self.ssh.project() {
+            let unsure = p.away().is_none();
+            return unsure.then(|| fill(t.ss_not_yet, &[&p.computer()]));
+        }
+        let p = self.online_light()?;
         match &p.trouble {
             _ if p.parts.sure => None,
             Some(trouble) => Some(fill(t.oa_not_known, &[&p.told(trouble, t)])),
@@ -491,13 +535,12 @@ impl Workbench {
     /// The same for a path written as the explorer writes it: it reads
     /// nothing on the disk, to be asked at each image.
     pub(crate) fn online_taken_at(&self, place: &Path) -> Option<String> {
-        let p = self.online_light()?;
-        if !place.starts_with(&p.folder) {
+        let p = self.elsewhere()?;
+        if !place.starts_with(p.folder) {
             return None;
         }
-        if p.away().is_some_and(|away| away.in_the_way(place)) {
-            let name = p.name_in(place);
-            return Some(fill(self.strings().oa_exists, &[&name]));
+        if p.away.is_some_and(|away| away.in_the_way(place)) {
+            return Some(p.exists(place, self.strings()));
         }
         self.online_unsure()
     }
@@ -505,10 +548,9 @@ impl Workbench {
     /// Why nothing can be made in this folder, whatever its name.
     pub(crate) fn online_no_folder(&self, dir: &Path) -> Option<String> {
         let place = self.online_in_light(dir)?;
-        let p = self.online_light()?;
-        if p.away().is_some_and(|away| away.is_no_folder(&place)) {
-            let name = p.name_in(&place);
-            return Some(fill(self.strings().oa_exists, &[&name]));
+        let p = self.elsewhere()?;
+        if p.away.is_some_and(|away| away.is_no_folder(&place)) {
+            return Some(p.exists(&place, self.strings()));
         }
         self.online_unsure()
     }
@@ -516,6 +558,9 @@ impl Workbench {
     /// Why this file or folder is neither moved, copied nor deleted: it is not
     /// all on this computer.
     pub(crate) fn online_in_parts(&self, path: &Path) -> Option<String> {
+        if self.is_ssh() {
+            return self.ssh_stays(path);
+        }
         let place = self.online_in_light(path)?;
         let p = self.online_light()?;
         if p.away().is_some_and(|away| away.is_part_of(&place)) {
@@ -542,7 +587,7 @@ impl Workbench {
     /// Whether this document cannot be written: its file went away with an
     /// update, and the one online is not the one it was read from.
     pub(crate) fn online_keeps_from_writing(&mut self, path: &Path) -> bool {
-        if self.online_light().is_none() || path.symlink_metadata().is_ok() {
+        if self.elsewhere().is_none() || path.symlink_metadata().is_ok() {
             return false;
         }
         let why = self.online_taken(path);
@@ -633,7 +678,7 @@ impl Workbench {
     }
 
     /// Shows a folder of the explorer, open.
-    fn online_reveal(&mut self, dir: &Path) {
+    pub(crate) fn online_reveal(&mut self, dir: &Path) {
         if let Some(tree) = &mut self.explorer.tree {
             let mut read = tree.reveal(dir);
             if !tree.is_open(dir) {
@@ -1127,7 +1172,7 @@ impl Workbench {
     /// The same, for files relative to a folder of the project, whatever leads
     /// to it.
     pub(crate) fn online_download_from(&mut self, folder: &Path, files: &[String]) {
-        if self.online_trusts().is_none() {
+        if self.online_trusts().is_none() && !self.is_ssh() {
             return;
         }
         let Some(folder) = self.away().and_then(|away| away.folder(folder)) else {
@@ -1221,6 +1266,10 @@ impl Workbench {
 
     /// Starts a download, of folders or of files.
     fn online_order(&mut self, order: Order, folders: bool) {
+        if self.is_ssh() {
+            self.ssh_bring(&order.paths);
+            return;
+        }
         let Some((copy, paths)) = self.online_ready(&order) else {
             return;
         };
@@ -1407,7 +1456,7 @@ impl Workbench {
 }
 
 /// Where a path leads, its own name kept: a link is not what it leads to.
-fn placed(path: &Path) -> PathBuf {
+pub(crate) fn placed(path: &Path) -> PathBuf {
     // `..` in a folder that is not here is followed by its name.
     let path = path
         .components()

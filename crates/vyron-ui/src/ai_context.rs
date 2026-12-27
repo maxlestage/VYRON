@@ -264,7 +264,7 @@ impl Workbench {
                         caret: None,
                         file: Some(full),
                     },
-                    None if self.is_away(&full) => nothing(label, t.oa_only_online),
+                    None if self.is_away(&full) => nothing(label, self.only_elsewhere()),
                     None => nothing(label, t.ai_at_unreadable),
                 }
             }

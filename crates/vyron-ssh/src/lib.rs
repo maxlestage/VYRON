@@ -7,11 +7,14 @@
 //! installed there.
 
 mod address;
+pub mod ask;
 mod link;
 pub mod mirror;
+mod settings;
 mod wire;
 
 pub use address::{Address, Wrong};
 pub use link::{Link, Ssh, Why};
 pub use mirror::Mirror;
+pub use settings::hosts;
 pub use wire::{Attr, Entry, Fault, Kind, Text, Wire};

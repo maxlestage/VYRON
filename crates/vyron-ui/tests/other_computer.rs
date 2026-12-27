@@ -1,0 +1,663 @@
+//! A folder of another computer, in the whole window, against the real `sshd`
+//! of this computer (see `scripts/ssh-server.sh`): opening it, the questions
+//! of `ssh`, saving, a connection that falls, a file that changed there.
+//!
+//! `ssh` starts this very program to ask its questions: it runs without the
+//! test harness, and answers before anything else.
+
+macro_rules! tests {
+    ($($name:ident),* $(,)?) => { [$((stringify!($name), $name as fn(&Path))),*] };
+}
+
+use egui::accesskit::Role;
+use egui::{Event, Key, Modifiers, vec2};
+use egui_kittest::Harness;
+use egui_kittest::kittest::{NodeT, Queryable, by};
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use vyron_core::i18n::EN;
+use vyron_core::{CommandId, Locale};
+use vyron_settings::Paths;
+use vyron_ssh::Ssh;
+use vyron_ui::{Options, Workbench};
+
+type Window = Harness<'static, Workbench>;
+type Test = fn(&Path);
+
+const PHRASE: &str = "a phrase of the tests";
+
+fn main() -> ExitCode {
+    if let Some(code) = vyron_ssh::ask::instead(std::env::args_os().skip(1)) {
+        return code;
+    }
+    let server = std::env::var("VYRON_TEST_SSH").unwrap_or_default();
+    if server.trim().is_empty() {
+        assert!(
+            std::env::var("VYRON_TEST_SERVERS").as_deref() != Ok("required"),
+            "VYRON_TEST_SSH is not set, and the servers are required"
+        );
+        eprintln!("VYRON_TEST_SSH is not set: skipped");
+        return ExitCode::SUCCESS;
+    }
+    let tests: &[(&str, Test)] = &tests![
+        a_folder_opens_and_what_is_saved_goes_there,
+        nothing_runs_here_in_the_copy,
+        what_is_saved_without_a_connection_leaves_once_it_is_back,
+        a_file_that_changed_there_waits_for_the_person,
+        an_unknown_computer_shows_its_fingerprint,
+        a_changed_key_opens_nothing_and_offers_no_way_around,
+        a_phrase_is_asked_once_and_never_written,
+        a_strange_prompt_gets_no_kept_password,
+        the_window_tells_what_stays_here_before_it_closes,
+        a_copy_opens_without_a_connection,
+    ];
+    let only = std::env::args().nth(1).filter(|a| !a.starts_with('-'));
+    for (name, test) in tests {
+        if only.as_ref().is_some_and(|only| !name.contains(only)) {
+            continue;
+        }
+        test(Path::new(&server));
+        println!("test {name} ... ok");
+    }
+    ExitCode::SUCCESS
+}
+
+/// A way to the server that can be cut.
+struct Relay {
+    port: u16,
+    up: Arc<AtomicBool>,
+    open: Arc<Mutex<Vec<TcpStream>>>,
+}
+
+impl Relay {
+    fn new(to: u16) -> Relay {
+        let door = TcpListener::bind("127.0.0.1:0").unwrap();
+        let relay = Relay {
+            port: door.local_addr().unwrap().port(),
+            up: Arc::new(AtomicBool::new(true)),
+            open: Arc::default(),
+        };
+        let (up, open) = (relay.up.clone(), relay.open.clone());
+        std::thread::spawn(move || {
+            for from in door.incoming().flatten() {
+                if !up.load(Ordering::SeqCst) {
+                    continue;
+                }
+                let Ok(there) = TcpStream::connect(("127.0.0.1", to)) else {
+                    continue;
+                };
+                let pairs = [(&from, &there), (&there, &from)];
+                for (a, b) in pairs {
+                    let (mut a, mut b) = (a.try_clone().unwrap(), b.try_clone().unwrap());
+                    std::thread::spawn(move || carry(&mut a, &mut b));
+                }
+                open.lock().unwrap().extend([from, there]);
+            }
+        });
+        relay
+    }
+
+    fn cut(&self) {
+        self.up.store(false, Ordering::SeqCst);
+        for stream in self.open.lock().unwrap().drain(..) {
+            let _ = stream.shutdown(Shutdown::Both);
+        }
+    }
+
+    fn back(&self) {
+        self.up.store(true, Ordering::SeqCst);
+    }
+}
+
+fn carry(from: &mut TcpStream, to: &mut TcpStream) {
+    let mut some = [0; 16 * 1024];
+    while let Ok(n @ 1..) = from.read(&mut some) {
+        if to.write_all(&some[..n]).is_err() {
+            break;
+        }
+    }
+    let _ = to.shutdown(Shutdown::Write);
+}
+
+/// A folder there, the folders of VYRON here, removed at the end.
+struct Bench {
+    dir: PathBuf,
+    there: PathBuf,
+    relay: Relay,
+    config: PathBuf,
+}
+
+impl Bench {
+    fn new(server: &Path) -> Bench {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("vyron-ui-ssh-{}-{n}", std::process::id());
+        let dir = std::env::temp_dir().join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("there/shop/src")).unwrap();
+        let dir = std::fs::canonicalize(&dir).unwrap();
+        let settings = std::fs::read_to_string(server.join("config")).unwrap();
+        let port = settings
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("Port "));
+        let port = port.unwrap().parse().unwrap();
+        let bench = Bench {
+            there: dir.join("there/shop"),
+            relay: Relay::new(port),
+            config: dir.join("ssh_config"),
+            dir,
+        };
+        std::fs::write(bench.dir.join("no_hosts"), "").unwrap();
+        // The same names as those of the server, by the way that can be cut.
+        let mut text = String::new();
+        for (name, key, hosts) in [
+            ("workshop", "known_key", server.join("known_hosts")),
+            ("newcomer", "known_key", bench.dir.join("no_hosts")),
+            ("changed", "known_key", server.join("wrong_hosts")),
+            ("locked", "phrase_key", server.join("known_hosts")),
+        ] {
+            text.push_str(&format!(
+                "Host {name}\n  Port {}\n  HostKeyAlias [127.0.0.1]:{port}\n  \
+                 IdentityFile \"{}\"\n  UserKnownHostsFile \"{}\"\n",
+                bench.relay.port,
+                server.join(key).display(),
+                hosts.display(),
+            ));
+        }
+        text.push_str("Host *\n");
+        let common = settings.split_once("Host *\n").unwrap().1;
+        text.push_str(common);
+        std::fs::write(&bench.config, text).unwrap();
+        bench.put("notes.md", "# Notes\n");
+        bench.put("src/cart.py", "TOTAL = 0\n");
+        bench
+    }
+
+    fn put(&self, file: &str, text: &str) {
+        std::fs::write(self.there.join(file), text).unwrap();
+    }
+
+    fn text(&self, file: &str) -> String {
+        std::fs::read_to_string(self.there.join(file)).unwrap_or_default()
+    }
+
+    fn paths(&self) -> Paths {
+        Paths::under(&self.dir.join("config"), &self.dir.join("data"))
+    }
+
+    fn address(&self, computer: &str) -> String {
+        format!("{computer}:{}", self.there.display())
+    }
+
+    fn window(&self) -> Window {
+        let mut wb = Workbench::new(Options {
+            paths: Some(self.paths()),
+            trust_folders: true,
+            ..Options::default()
+        });
+        let ssh = Ssh::found().unwrap().with_settings(self.config.clone());
+        wb.ssh.connect_with(ssh);
+        wb.change_settings(|s| {
+            s.appearance.locale = Some(Locale::En);
+            s.editor.cursor_blink = false;
+        });
+        let mut h = Harness::builder()
+            .with_size(vec2(1500.0, 1000.0))
+            .with_step_dt(1.0 / 10.0)
+            .with_max_steps(32)
+            .build_ui_state(|ui, wb: &mut Workbench| wb.ui(ui), wb);
+        settle(&mut h, 50);
+        h
+    }
+
+    /// Asks for the folder on `computer`, by the window.
+    fn ask(&self, h: &mut Window, computer: &str) {
+        h.state_mut().run(CommandId::OpenSshFolder);
+        settle(h, 50);
+        h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+        h.event(Event::Text(self.address(computer)));
+        h.step();
+        h.key_press(Key::Enter);
+        h.step();
+    }
+
+    /// A window with the folder open.
+    fn opened(&self) -> Window {
+        let mut h = self.window();
+        self.ask(&mut h, "workshop");
+        until(&mut h, "the folder", |h| shows(h, "notes.md"));
+        until(&mut h, "the window that opens to close", |h| {
+            !shows(h, EN.ss_address)
+        });
+        h
+    }
+
+    /// The copy of the folder here.
+    fn copy(&self) -> PathBuf {
+        let shelf = self.paths().remote.canonicalize().unwrap();
+        vyron_ssh::mirror::copies(&shelf)[0].folder.clone()
+    }
+
+    fn open_file(&self, h: &mut Window, file: &str) {
+        let path = self.copy().join(file);
+        h.state_mut().open_path(path.clone());
+        until(h, "the file", |h| {
+            h.state().documents().iter().any(|d| d.is_file(&path))
+        });
+        settle(h, 50);
+    }
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        self.relay.cut();
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn until(h: &mut Window, what: &str, done: impl Fn(&Window) -> bool) {
+    let start = Instant::now();
+    while !done(h) {
+        if start.elapsed() > Duration::from_secs(30) {
+            panic!("waited too long: {what}\n{}", texts(h).join("\n"));
+        }
+        h.step();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn settle(h: &mut Window, millis: u64) {
+    let start = Instant::now();
+    let mut frames = 0;
+    while start.elapsed() < Duration::from_millis(millis) || frames < millis / 10 {
+        h.step();
+        frames += 1;
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn texts(h: &Window) -> Vec<String> {
+    let all = h.query_all(by().predicate(|_| true));
+    let said = all.filter_map(|n| {
+        let node = n.accesskit_node();
+        node.label().or(node.value())
+    });
+    said.filter(|text| !text.trim().is_empty()).collect()
+}
+
+fn shows(h: &Window, text: &str) -> bool {
+    texts(h).iter().any(|said| said.contains(text))
+}
+
+#[track_caller]
+fn click(h: &mut Window, name: &str) {
+    settle(h, 100);
+    let is_button = |n: &egui_kittest::Node<'_>| n.accesskit_node().role() == Role::Button;
+    let button = h
+        .query_all(by().label_contains(name))
+        .rfind(is_button)
+        .unwrap_or_else(|| panic!("no button {name:?}\n{}", texts(h).join("\n")));
+    button.click();
+    settle(h, 50);
+}
+
+fn typed(h: &mut Window, text: &str) {
+    h.event(Event::Text(text.into()));
+    h.step();
+}
+
+fn save(h: &mut Window) {
+    h.state_mut().run(CommandId::Save);
+    h.step();
+}
+
+/// What `EN` says, with these in place of its `{}`.
+fn told(text: &str, with: &[&str]) -> String {
+    let with: Vec<&dyn std::fmt::Display> = with.iter().map(|w| w as _).collect();
+    vyron_core::i18n::fill(text, &with)
+}
+
+fn a_folder_opens_and_what_is_saved_goes_there(server: &Path) {
+    let bench = Bench::new(server);
+    let mut h = bench.opened();
+    assert!(shows(&h, "SSH: workshop"), "{:?}", texts(&h));
+    // The names are there, not the files.
+    let copy = bench.copy();
+    assert!(!copy.join("notes.md").exists());
+    bench.open_file(&mut h, "notes.md");
+    assert!(copy.join("notes.md").exists());
+    typed(&mut h, "Hello. ");
+    save(&mut h);
+    let saved = told(EN.ss_there, &["workshop", "notes.md"]);
+    until(&mut h, "the file there", |h| shows(h, &saved));
+    assert_eq!(bench.text("notes.md"), "Hello. # Notes\n");
+
+    // One that is only there is not made here in its place.
+    let cart = copy.join("src/cart.py");
+    assert!(!cart.exists());
+    bench.open_file(&mut h, "src/cart.py");
+    assert_eq!(std::fs::read_to_string(&cart).unwrap(), "TOTAL = 0\n");
+}
+
+fn nothing_runs_here_in_the_copy(server: &Path) {
+    let bench = Bench::new(server);
+    // A project whose settings start programs.
+    std::fs::create_dir(bench.there.join(".vyron")).unwrap();
+    let ran = bench.dir.join("ran");
+    let command = format!("touch '{}'", ran.display());
+    bench.put(
+        ".vyron/tasks.toml",
+        &format!("[[task]]\nname = \"mine\"\ncommand = \"{command}\"\n"),
+    );
+    bench.put("Makefile", &format!("all:\n\t{command}\n"));
+    let git = |args: &[&str]| {
+        let mut git = std::process::Command::new("git");
+        git.args(["-c", "init.defaultBranch=main"]);
+        let done = git.args(args).current_dir(&bench.there).output().unwrap();
+        assert!(done.status.success(), "{done:?}");
+    };
+    git(&["init", "-q"]);
+    git(&["config", "core.fsmonitor", &command]);
+    let mut h = bench.opened();
+    bench.open_file(&mut h, "Makefile");
+    bench.open_file(&mut h, "src/cart.py");
+    // Even for who would trust it.
+    h.state_mut().trust_folder();
+    settle(&mut h, 50);
+    let why = told(EN.ss_no_run, &["workshop"]);
+    assert!(shows(&h, &why), "{:?}", texts(&h));
+    assert!(h.state().is_restricted());
+    assert!(!shows(&h, EN.command(CommandId::TrustFolder)));
+    for command in [
+        CommandId::RunTask,
+        CommandId::ShowGit,
+        CommandId::GitRefresh,
+        CommandId::StartDebugging,
+        CommandId::FormatDocument,
+    ] {
+        h.state_mut().run(command);
+        settle(&mut h, 100);
+        h.key_press(Key::Enter);
+        settle(&mut h, 100);
+        h.key_press(Key::Escape);
+        h.step();
+    }
+    assert!(!ran.exists());
+    assert!(!bench.copy().join(".git").exists());
+
+    // Nor once another folder is open, its files still in their tabs.
+    let copy = bench.copy();
+    let other = bench.dir.join("other");
+    std::fs::create_dir(&other).unwrap();
+    h.state_mut().open_folder(other);
+    settle(&mut h, 50);
+    h.state_mut().trust_folder();
+    assert!(!h.state().is_restricted());
+    h.state_mut().open_path(copy.join("Makefile"));
+    for command in [CommandId::GitRefresh, CommandId::ShowTimeline] {
+        h.state_mut().run(command);
+        settle(&mut h, 200);
+    }
+    assert!(!ran.exists());
+}
+
+fn what_is_saved_without_a_connection_leaves_once_it_is_back(server: &Path) {
+    let bench = Bench::new(server);
+    let mut h = bench.opened();
+    bench.open_file(&mut h, "notes.md");
+    bench.relay.cut();
+    let lost = told(EN.ss_lost, &["workshop"]);
+    until(&mut h, "that it fell", |h| shows(h, &lost));
+    typed(&mut h, "Away. ");
+    save(&mut h);
+    let kept = told(EN.ss_saved_here, &["notes.md", "workshop"]);
+    until(&mut h, "that it is kept", |h| shows(h, &kept));
+    let bar = format!("{} · {}", EN.ss_s_lost, EN.ss_left_one);
+    until(&mut h, "the bar", |h| shows(h, &bar));
+    assert_eq!(bench.text("notes.md"), "# Notes\n");
+    // One that is not here says so, and opens by itself later.
+    let cart = bench.copy().join("src/cart.py");
+    h.state_mut().open_path(cart.clone());
+    settle(&mut h, 50);
+    let later = told(EN.ss_not_now, &["src/cart.py", "workshop"]);
+    assert!(shows(&h, &later), "{:?}", texts(&h));
+
+    bench.relay.back();
+    until(&mut h, "the file there", |_| {
+        bench.text("notes.md") == "Away. # Notes\n"
+    });
+    until(&mut h, "the other file", |h| {
+        h.state().documents().iter().any(|d| d.is_file(&cart))
+    });
+    until(&mut h, "the bar", |h| !shows(h, EN.ss_left_one));
+}
+
+fn a_file_that_changed_there_waits_for_the_person(server: &Path) {
+    let bench = Bench::new(server);
+    let mut h = bench.opened();
+    bench.open_file(&mut h, "notes.md");
+    bench.put("notes.md", "# Changed there\n");
+    typed(&mut h, "Mine. ");
+    save(&mut h);
+    let moved = told(EN.ss_moved, &["notes.md", "workshop"]);
+    let mine = format!("{} · notes.md", EN.ss_mine);
+    until(&mut h, "the question", |h| shows(h, &mine));
+    assert!(shows(&h, &moved));
+    assert_eq!(bench.text("notes.md"), "# Changed there\n");
+    // Both, side by side.
+    click(&mut h, &format!("{} · notes.md", EN.ss_compare));
+    let name = told(EN.ss_name_there, &["notes.md", "workshop"]);
+    until(&mut h, "the comparison", |h| shows(h, &name));
+    h.key_press(Key::Escape);
+    settle(&mut h, 50);
+    click(&mut h, &mine);
+    until(&mut h, "mine there", |_| {
+        bench.text("notes.md") == "Mine. # Notes\n"
+    });
+    h.key_press(Key::Escape);
+    settle(&mut h, 50);
+
+    // The other way: the one there comes, and the editor follows.
+    bench.put("notes.md", "# Theirs\n");
+    typed(&mut h, "Again. ");
+    save(&mut h);
+    let theirs = told(EN.ss_theirs, &["workshop"]);
+    until(&mut h, "the question", |h| shows(h, &theirs));
+    click(&mut h, &theirs);
+    until(&mut h, "theirs in the editor", |h| {
+        let doc = h.state().documents().first();
+        doc.is_some_and(|d| d.buffer.text() == "# Theirs\n")
+    });
+    assert_eq!(bench.text("notes.md"), "# Theirs\n");
+    until(&mut h, "nothing to send", |h| !shows(h, EN.ss_left_one));
+}
+
+fn an_unknown_computer_shows_its_fingerprint(server: &Path) {
+    let bench = Bench::new(server);
+    let mut h = bench.window();
+    let key = std::process::Command::new("ssh-keygen")
+        .arg("-lf")
+        .arg(server.join("host.pub"))
+        .output()
+        .unwrap();
+    let key = String::from_utf8(key.stdout).unwrap();
+    let print = key.split_whitespace().nth(1).unwrap();
+    let hosts = bench.dir.join("no_hosts");
+    let read = || std::fs::read_to_string(&hosts).unwrap();
+
+    // « Cancel » is chosen: Enter does not trust it.
+    bench.ask(&mut h, "newcomer");
+    until(&mut h, "the fingerprint", |h| shows(h, print));
+    settle(&mut h, 50);
+    h.key_press(Key::Enter);
+    let not = told(EN.ss_not_known, &["newcomer"]);
+    until(&mut h, "that it did not connect", |h| {
+        shows(h, &not) || !shows(h, print)
+    });
+    assert_eq!(read(), "");
+    assert!(!shows(&h, "notes.md"));
+
+    settle(&mut h, 200);
+    click(&mut h, EN.ss_open);
+    until(&mut h, "the fingerprint", |h| shows(h, print));
+    click(&mut h, EN.ss_right_one);
+    until(&mut h, "the folder", |h| shows(h, "notes.md"));
+    assert_ne!(read(), "");
+}
+
+fn a_changed_key_opens_nothing_and_offers_no_way_around(server: &Path) {
+    let bench = Bench::new(server);
+    let mut h = bench.window();
+    bench.ask(&mut h, "changed");
+    let why = told(EN.ss_another_key, &["changed"]);
+    until(&mut h, "why", |h| shows(h, &why));
+    assert!(!shows(&h, EN.ss_right_one));
+    assert!(!shows(&h, "notes.md"));
+}
+
+fn a_phrase_is_asked_once_and_never_written(server: &Path) {
+    let bench = Bench::new(server);
+    let mut h = bench.window();
+    bench.ask(&mut h, "locked");
+    until(&mut h, "the question", |h| shows(h, EN.ss_kept_until));
+    settle(&mut h, 50);
+    typed(&mut h, "not this one");
+    h.key_press(Key::Enter);
+    settle(&mut h, 300);
+    until(&mut h, "it again", |h| shows(h, EN.ss_kept_until));
+    settle(&mut h, 50);
+    typed(&mut h, PHRASE);
+    assert!(!shows(&h, PHRASE), "the field shows it");
+    h.key_press(Key::Enter);
+    until(&mut h, "the folder", |h| shows(h, "notes.md"));
+
+    // The connection falls: it comes back alone.
+    bench.relay.cut();
+    until(&mut h, "that it fell", |h| shows(h, EN.ss_s_lost));
+    bench.relay.back();
+    let back = told(EN.ss_back, &["locked"]);
+    until(&mut h, "that it is back", |h| shows(h, &back));
+    drop(h);
+    // Nowhere in the files of VYRON.
+    let mut folders = vec![bench.dir.join("data"), bench.dir.join("config")];
+    let mut read = 0;
+    while let Some(dir) = folders.pop() {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            if entry.path().is_dir() {
+                folders.push(entry.path());
+                continue;
+            }
+            let bytes = std::fs::read(entry.path()).unwrap();
+            let held = bytes.windows(PHRASE.len()).any(|w| w == PHRASE.as_bytes());
+            assert!(!held, "{:?}", entry.path());
+            read += 1;
+        }
+    }
+    assert!(read > 1, "{read} files read");
+}
+
+fn a_strange_prompt_gets_no_kept_password(server: &Path) {
+    let bench = Bench::new(server);
+    let mut h = bench.window();
+    bench.ask(&mut h, "locked");
+    until(&mut h, "the question", |h| shows(h, EN.ss_kept_until));
+    settle(&mut h, 50);
+    typed(&mut h, PHRASE);
+    h.key_press(Key::Enter);
+    until(&mut h, "the folder", |h| shows(h, "notes.md"));
+
+    // Once it is back, it asks with other words, even for the same key.
+    bench.relay.cut();
+    until(&mut h, "that it fell", |h| shows(h, EN.ss_s_lost));
+    let other = bench.dir.join("strange_key");
+    std::fs::copy(server.join("phrase_key"), &other).unwrap();
+    let text = std::fs::read_to_string(&bench.config).unwrap();
+    let key = server.join("phrase_key").display().to_string();
+    let text = text.replace(&key, &other.display().to_string());
+    std::fs::write(&bench.config, text).unwrap();
+    bench.relay.back();
+    let asks = told(EN.ss_asks, &["locked"]);
+    until(&mut h, "that it asks", |h| shows(h, &asks));
+    // The person sees the words of `ssh`, and nothing is typed for them.
+    h.state_mut().run(CommandId::ShowSshFolder);
+    settle(&mut h, 50);
+    click(&mut h, EN.ss_retry);
+    until(&mut h, "the question", |h| shows(h, "strange_key"));
+    settle(&mut h, 300);
+    assert!(shows(&h, EN.ss_kept_until), "{:?}", texts(&h));
+    typed(&mut h, PHRASE);
+    h.key_press(Key::Enter);
+    until(&mut h, "the connection", |h| {
+        shows(h, &told(EN.ss_connected, &["locked"]))
+    });
+}
+
+fn the_window_tells_what_stays_here_before_it_closes(server: &Path) {
+    let bench = Bench::new(server);
+    let mut h = bench.opened();
+    bench.open_file(&mut h, "notes.md");
+    // Connected: it waits for the file, then goes.
+    typed(&mut h, "Last. ");
+    save(&mut h);
+    until(&mut h, "it is written here", |h| {
+        !h.state().documents()[0].is_dirty()
+    });
+    h.state_mut().run(CommandId::Quit);
+    until(&mut h, "the window to go", |h| h.state().is_closing());
+    assert_eq!(bench.text("notes.md"), "Last. # Notes\n");
+    drop(h);
+
+    let mut h = bench.opened();
+    bench.open_file(&mut h, "notes.md");
+    bench.relay.cut();
+    until(&mut h, "that it fell", |h| shows(h, EN.ss_s_lost));
+    typed(&mut h, "Later. ");
+    save(&mut h);
+    until(&mut h, "the bar", |h| shows(h, EN.ss_left_one));
+    h.state_mut().run(CommandId::Quit);
+    settle(&mut h, 100);
+    assert!(!h.state().is_closing());
+    let kept = told(EN.ss_kept_one, &["workshop"]);
+    assert!(shows(&h, &kept), "{:?}", texts(&h));
+    assert!(shows(&h, EN.ss_close_help));
+    click(&mut h, EN.ss_close);
+    until(&mut h, "the window to go", |h| h.state().is_closing());
+    drop(h);
+
+    // It leaves the next time.
+    bench.relay.back();
+    let mut h = bench.opened();
+    until(&mut h, "the file there", |_| {
+        bench.text("notes.md") == "Last. Later. # Notes\n"
+    });
+}
+
+fn a_copy_opens_without_a_connection(server: &Path) {
+    let bench = Bench::new(server);
+    let mut h = bench.opened();
+    bench.open_file(&mut h, "notes.md");
+    h.state_mut().run(CommandId::Quit);
+    until(&mut h, "the window to go", |h| h.state().is_closing());
+    settle(&mut h, 50);
+    drop(h);
+    bench.relay.cut();
+    let mut h = bench.window();
+    // The last folder comes back by itself, with its files.
+    until(&mut h, "the folder", |h| {
+        shows(h, "cart.py") || shows(h, "src")
+    });
+    until(&mut h, "that there is no connection", |h| {
+        shows(h, EN.ss_s_lost)
+    });
+    assert!(shows(&h, "SSH: workshop"));
+    // It says that it is there, and is not made anew.
+    let cart = bench.copy().join("src/cart.py");
+    h.state_mut().open_path(cart.clone());
+    settle(&mut h, 50);
+    assert!(!cart.exists());
+}

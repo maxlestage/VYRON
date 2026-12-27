@@ -45,6 +45,10 @@ pub(crate) const LISTENERS: &[Listener<Workbench>] = &[
         hear: documents,
     },
     Listener {
+        name: "remotes",
+        hear: remotes,
+    },
+    Listener {
         name: "explorer",
         hear: explorer,
     },
@@ -696,6 +700,16 @@ fn languages(wb: &mut Workbench, event: &PlatformEvent) {
 fn links(wb: &mut Workbench, event: &PlatformEvent) {
     match event {
         PlatformEvent::FilesChanged(_) => wb.editing.md_links.checked.clear(),
+        PlatformEvent::ProjectOpened(_)
+        | PlatformEvent::ProjectClosed(_)
+        | PlatformEvent::FolderTrusted(_) => {}
+    }
+}
+
+/// The other computers: what is written here goes there.
+fn remotes(wb: &mut Workbench, event: &PlatformEvent) {
+    match event {
+        PlatformEvent::FilesChanged(changes) => wb.ssh_follow(changes),
         PlatformEvent::ProjectOpened(_)
         | PlatformEvent::ProjectClosed(_)
         | PlatformEvent::FolderTrusted(_) => {}

@@ -178,6 +178,8 @@ impl Workbench {
         // An online project is trusted by its own name only: neither the
         // folder that keeps them all nor the list of those refused counts.
         match self.online_place(&canonical(place)) {
+            // Those of another computer are not all here, and do not run.
+            _ if self.is_ssh_folder(&canonical(place)) => true,
             Some(project) => !self.state.trusts_exactly(project),
             None => {
                 let real = canonical(place);
@@ -281,6 +283,9 @@ impl Workbench {
         let t = self.strings();
         if self.is_online() {
             return t.ol_trust.to_owned();
+        }
+        if let Some(why) = self.ssh_runs_nothing() {
+            return why;
         }
         match self.trusted_only_above() {
             Some(above) => fill(t.trust_above, &[&above]),
@@ -425,6 +430,9 @@ impl Workbench {
                 Some(_) => t.trust_first.to_owned(),
                 None => fill(t.trust_reopen, &[&label]),
             };
+        }
+        if self.is_ssh_folder(&real) {
+            return t.ss_not_run.to_owned();
         }
         let apart = |project: PathBuf| fill(t.trust_apart, &[&self.shown(&project)]);
         let inside = |folder: &Path| self.asking(folder, self.reach_of(folder), &real);

@@ -300,6 +300,8 @@ pub struct Workbench {
     pub(crate) language: crate::domains::language::Languages,
     /// The projects opened by their address, without cloning them.
     pub(crate) online: crate::domains::online::Online,
+    /// The folders of other computers.
+    pub ssh: crate::domains::ssh::Remotes,
     /// What was said of the project open, and to whom.
     pub(crate) heard: crate::heard::Heard,
 }
@@ -386,6 +388,7 @@ impl Workbench {
             running: Default::default(),
             navigation: Default::default(),
             online: Default::default(),
+            ssh: Default::default(),
             language: Default::default(),
             heard: Default::default(),
         };
@@ -420,6 +423,7 @@ impl Workbench {
         wb.nvim_init();
         // Before any folder or file is opened: none of them is trusted yet.
         wb.online_start();
+        wb.ssh_start();
         wb.external_sweep();
         wb.note_recent_projects();
         if options.folder.is_none() && options.files.is_empty() && wb.paths.is_some() {
@@ -850,19 +854,25 @@ impl Workbench {
         // An online project is opened by its own folder, not the one that
         // keeps it, and trusted by its own name.
         let folder = self.online_folder(folder);
+        let folder = self.ssh_folder(folder);
         let another = self.open_root().as_ref() != Some(&folder);
         tracing::info!("opening the folder {}", folder.display());
         // While the window is still in it.
         self.say_left(Some(&folder));
         let online = self.online_enter(&folder);
+        let remote = self.ssh_enter(&folder);
         self.leave_opened();
         // Before anything reads the folder: git must not run in it, nor
         // its language servers start, until the person trusts it.
         self.app.restricted = match &online {
+            // Of another computer: nothing of it runs here.
+            _ if remote => true,
             Some(project) => !self.state.trusts_exactly(project),
             None => self.app.trust_folders && !self.covers(&folder),
         };
-        if self.app.restricted {
+        if remote {
+            self.nvim_set_aside();
+        } else if self.app.restricted {
             tracing::info!("{} is not trusted: restricted mode", folder.display());
             self.refuse_folder(online.as_ref().unwrap_or(&folder));
             self.nvim_set_aside();
@@ -908,6 +918,7 @@ impl Workbench {
         self.leave_health();
         self.leave_project();
         self.online_leave();
+        self.ssh_leave();
         self.leave_opened();
         self.explorer.tree = None;
         self.app.restricted = false;
@@ -925,6 +936,11 @@ impl Workbench {
         let Some(folder) = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf()) else {
             return;
         };
+        if self.is_ssh_folder(&folder) {
+            let text = self.trust_reason();
+            self.say(Level::Info, text);
+            return;
+        }
         let trusted = self.online_trusts().unwrap_or_else(|| folder.clone());
         self.state.trust(&trusted);
         self.save_state();
@@ -1283,7 +1299,7 @@ impl Workbench {
             self.online_keep_page(&path);
         }
         // In place of an empty text, for a file that was not downloaded.
-        if self.online_gate(&path) {
+        if self.ssh_gate(&path) || self.online_gate(&path) {
             self.files.preview_wanted = None;
             return;
         }
@@ -1874,7 +1890,7 @@ impl Workbench {
 
     /// Whether the window has to wait before it closes, and says so.
     fn holds_closing(&mut self) -> bool {
-        self.online_holds_closing() || self.writes_hold_closing()
+        self.online_holds_closing() || self.ssh_holds_closing() || self.writes_hold_closing()
     }
 
     /// The same for a tool that changes many files of the project: cut
@@ -1985,6 +2001,7 @@ impl Workbench {
         self.project_poll();
         self.git_poll();
         self.online_poll();
+        self.ssh_poll();
         self.change_poll();
         self.git_history_poll();
         self.ai_poll();
@@ -2162,7 +2179,9 @@ impl Workbench {
                                 Some(folder) if path.starts_with(&folder) => t.ol_saved,
                                 _ => t.saved,
                             };
-                            self.say(Level::Info, fill(saved, &[&title]));
+                            let there = self.ssh_saved(&path, &title);
+                            let text = there.unwrap_or_else(|| fill(saved, &[&title]));
+                            self.say(Level::Info, text);
                         }
                         self.files_changed(changes);
                         if last.is_some() {
@@ -2217,6 +2236,7 @@ impl Workbench {
             Domain::Layout => self.run_layout(command),
             Domain::Navigation => self.run_navigation(command),
             Domain::Online => self.run_online(command),
+            Domain::Ssh => self.run_ssh(command),
             Domain::Project => self.run_project(command),
             Domain::Running => self.run_running(command),
             Domain::Security => self.run_security(command),

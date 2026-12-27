@@ -1,6 +1,6 @@
 # Un projet sur une autre machine
 
-*Étude et choix de P1-11 de la [feuille de route 4.0](../feuille-de-route-4.0.md), commencés le 27/12/2026. Ce qui est écrit : la connexion, l'échange des fichiers, la copie d'ici et l'enregistrement. Ce qui vient : la fenêtre.*
+*Étude et choix de P1-11 de la [feuille de route 4.0](../feuille-de-route-4.0.md), commencés le 27/12/2026. Ce qui est écrit : la connexion, l'échange des fichiers, la copie d'ici, l'enregistrement et la fenêtre. Ce qui vient : l'usage de tous les jours.*
 
 Vous ouvrez un dossier d'un serveur ; l'interface, elle, reste sur votre ordinateur. Rien n'est installé là-bas.
 
@@ -35,6 +35,8 @@ Deux règles en viennent :
 |---|---|
 | `address` | Lit `nora@atelier:/srv/boutique` et refuse un nom que `ssh` prendrait pour une option |
 | `link` | Lance `ssh` pour un usage, et dit pourquoi il n'y a pas de connexion |
+| `ask` | Apporte à la fenêtre les questions de `ssh` : l'empreinte, un mot de passe, une phrase |
+| `settings` | Trouve les noms de machines dans vos réglages de `ssh`, pour les proposer |
 | `wire` | Parle SFTP, version 3 : lister, lire, écrire, renommer, enlever |
 | `mirror` | Garde ici la liste du dossier et les fichiers ouverts, et envoie ce que vous changez |
 
@@ -85,6 +87,26 @@ Si la connexion tombe à l'une de ces étapes, il y a là-bas l'ancien texte ou 
 
 **Deux limites.** SFTP ne sait pas dire « remplace-le seulement s'il n'a pas changé » : entre le dernier regard et le remplacement, il reste le temps d'une réponse. Et le propriétaire d'un fichier, ses autres noms (liens durs) et ses droits étendus peuvent changer, comme avec tout éditeur qui remplace un fichier.
 
+## La fenêtre
+
+*Fichier › Ouvrir un dossier sur une autre machine (SSH)…* demande l'adresse, ou propose les machines de vos réglages et les dossiers déjà ouverts.
+
+| Quand | Ce que fait la fenêtre |
+|---|---|
+| Machine jamais vue | Elle montre son empreinte ; *Annuler* est choisi d'avance |
+| Mot de passe ou phrase | Elle montre la question de `ssh`, mot pour mot. La réponse reste en mémoire jusqu'à la fermeture, pour se reconnecter seule ; elle n'est jamais écrite |
+| Vous ouvrez un fichier | Il vient, puis s'ouvre. Hors connexion, il s'ouvrira au retour |
+| Vous enregistrez | *Enregistré ici, envoi…*, puis *Enregistré sur atelier* une fois qu'il y est |
+| La connexion tombe | Elle réessaie seule après 1, 2, 5, 15, puis 30 secondes. Vous continuez à écrire |
+| Le fichier a changé là-bas | Elle demande : comparer, garder le vôtre ou prendre l'autre |
+| Vous fermez VYRON | Elle attend les envois, dix secondes au plus. S'il reste des fichiers, elle le dit ; ils partiront à la prochaine ouverture |
+
+`ssh` pose ses questions en lançant VYRON lui-même, qui les passe à la fenêtre avec un jeton à usage unique : la réponse n'est ni dans une commande, ni dans une variable.
+
+**Rien ne se lance ici dans cette copie**, même si vous faites confiance au dossier : ni Git, ni tâche, ni terminal, ni serveur de langage. Ce qui s'y lancerait tournerait sur votre ordinateur avec les fichiers d'un autre. L'explorateur le dit, et les commandes et Git de là-bas viennent avec P1-12.
+
+**Pas encore possible** : créer, renommer ou supprimer là-bas ; voir seul ce qui y change ; oublier une copie. C'est la cinquième séance. Et `ssh` sous Windows et macOS reste à essayer avec de vraies machines.
+
 ## Les essais
 
-`scripts/ssh-server.sh` lance le vrai `sshd` de l'ordinateur, pour lui seul, avec des clés faites sur place. Les réglages d'essai demandent exprès ce que VYRON doit refuser. Un envoi de 40 Mo y est coupé en route, puis repris. La CI les joue sous Linux ; le faux serveur qui ment est essayé sur les trois systèmes.
+`scripts/ssh-server.sh` lance le vrai `sshd` de l'ordinateur, pour lui seul, avec des clés faites sur place. Les réglages d'essai demandent exprès ce que VYRON doit refuser. Un envoi de 40 Mo y est coupé en route, puis repris. Dix parcours suivent la fenêtre entière, avec une connexion que l'essai coupe et rétablit. La CI les joue sous Linux ; le faux serveur qui ment est essayé sur les trois systèmes.

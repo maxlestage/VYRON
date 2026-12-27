@@ -624,6 +624,14 @@ const WAYS: &[Way] = &[
         ),
     },
     Way {
+        file: "vyron-ui/src/domains/ssh.rs",
+        function: "ssh_brought",
+        test: (
+            "vyron-ui/tests/other_computer.rs",
+            "a_file_that_changed_there_waits_for_the_person",
+        ),
+    },
+    Way {
         file: "vyron-ui/src/files.rs",
         function: "copied",
         test: (
@@ -1163,7 +1171,13 @@ fn has_test(file: &str, name: &str) -> bool {
     let its = format!("fn {name}(");
     // Some run from a list of their own, by their name.
     let listed = format!("\"{name}\",");
-    if lines.contains(&&*listed) && lines.iter().any(|line| line.starts_with(&its)) {
+    let mut lists = text.split("tests![").skip(1);
+    let is_listed = lines.contains(&&*listed)
+        || lists.any(|list| {
+            let list = list.split(']').next().unwrap_or_default();
+            list.split(',').any(|known| known.trim() == name)
+        });
+    if is_listed && lines.iter().any(|line| line.starts_with(&its)) {
         return true;
     }
     let is_attribute = |line: &&&str| line.starts_with("#[");

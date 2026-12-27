@@ -16,6 +16,7 @@ vyron-editor.workspace = true
 vyron-settings.workspace = true
 vyron-filesystem.workspace = true
 vyron-git.workspace = true
+vyron-ssh.workspace = true
 vyron-forge.workspace = true
 vyron-deps.workspace = true
 vyron-understand.workspace = true
@@ -74,4 +75,8 @@ harness = false
 
 [[test]]
 name = "journeys"
+harness = false
+
+[[test]]
+name = "other_computer"
 harness = false

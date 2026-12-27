@@ -141,6 +141,18 @@ impl Workbench {
         self.files.compare.live = Some(Live(path, version));
     }
 
+    /// Compares a text that is not here with the one of a file.
+    pub(crate) fn compare_with_text(&mut self, path: &Path, (name, there): (String, &str)) {
+        let here = self.compare_name(path);
+        let Some(text) = self.compare_text(path) else {
+            let why = fill(self.strings().cmp_unreadable, &[&here]);
+            self.say(Level::Warn, why);
+            return;
+        };
+        let here = fill(self.strings().cmp_edited, &[&here]);
+        self.files.compare.set((name, there), (here, &text));
+    }
+
     /// Compares the last copy with the document being edited, or with what
     /// is selected in it.
     pub(crate) fn compare_with_clipboard(&mut self) {

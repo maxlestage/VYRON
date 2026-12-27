@@ -353,3 +353,30 @@ fn the_folder_here_has_the_name_of_the_one_there() {
         assert_eq!(name_here(folder), name, "{folder}");
     }
 }
+
+#[test]
+fn the_copies_are_listed_without_opening_them() {
+    let (_tree, _wire, shelf, mirror) = shop("copies");
+    let address = Address::read("nora@garden:2222/srv/plants").unwrap();
+    let other = Mirror::open(&shelf, &address, |n| n.into()).unwrap();
+    other.change(|kept| kept.opened += 10).unwrap();
+    let new = mirror.path("new.md");
+    std::fs::write(&new, "new").unwrap();
+    mirror.changed(&[new]).unwrap();
+    std::fs::create_dir(shelf.join("something")).unwrap();
+    std::fs::write(shelf.join("something").join(COPY), "{").unwrap();
+    let all = copies(&shelf);
+    let found: Vec<_> = all
+        .iter()
+        .map(|c| (&c.address, &*c.folder, c.waiting))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            (other.address(), other.folder(), 0),
+            (mirror.address(), mirror.folder(), 1)
+        ]
+    );
+    assert!(copies(&shelf.join("nowhere")).is_empty());
+    std::fs::remove_dir_all(shelf).unwrap();
+}

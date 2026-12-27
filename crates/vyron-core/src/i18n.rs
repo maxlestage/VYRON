@@ -129,7 +129,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 396],
+    pub commands: [&'static str; 398],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -8496,6 +8496,228 @@ pub struct Strings {
     pub fk_command_failed: &'static str,
     /// Files the agent touched: Under a command that waits for a yes: nothing can be copied.
     pub fk_command_unknown: &'static str,
+    /// Another computer (SSH): The title of the topic of the guide.
+    pub ss_card: &'static str,
+    /// Another computer (SSH): The guide.
+    pub ss_guide: &'static str,
+    /// Another computer (SSH): Above the field of the address.
+    pub ss_address: &'static str,
+    /// Another computer (SSH): Under the field of the address.
+    pub ss_help: &'static str,
+    /// Another computer (SSH): The button that opens the folder.
+    pub ss_open: &'static str,
+    /// Another computer (SSH): Above the computers of the settings of ssh.
+    pub ss_hosts: &'static str,
+    /// Another computer (SSH): The title of the folders opened before.
+    pub ss_copies: &'static str,
+    /// Another computer (SSH): One file is not there yet.
+    pub ss_left_one: &'static str,
+    /// Another computer (SSH): Files ({}) are not there yet.
+    pub ss_left: &'static str,
+    /// Another computer (SSH): An address without a computer.
+    pub ss_w_no_host: &'static str,
+    /// Another computer (SSH): An address with a wrong name.
+    pub ss_w_name: &'static str,
+    /// Another computer (SSH): An address with a wrong port.
+    pub ss_w_port: &'static str,
+    /// Another computer (SSH): An address with a wrong folder.
+    pub ss_w_folder: &'static str,
+    /// Another computer (SSH): Connecting to a computer ({}).
+    pub ss_connecting: &'static str,
+    /// Another computer (SSH): Reading the names of the files on a computer ({}).
+    pub ss_reading: &'static str,
+    /// Another computer (SSH): A computer ({}) was never met: its question.
+    pub ss_unknown: &'static str,
+    /// Another computer (SSH): Above the fingerprint of a computer.
+    pub ss_fingerprint: &'static str,
+    /// Another computer (SSH): Under the fingerprint of a computer.
+    pub ss_compare_it: &'static str,
+    /// Another computer (SSH): The button: it is the right computer.
+    pub ss_right_one: &'static str,
+    /// Another computer (SSH): A computer ({}), or ssh for it, asks something.
+    pub ss_asked: &'static str,
+    /// Another computer (SSH): A key is to be touched, for a computer ({}).
+    pub ss_touch: &'static str,
+    /// Another computer (SSH): The name of the field of the answer.
+    pub ss_answer: &'static str,
+    /// Another computer (SSH): Under the field of the answer.
+    pub ss_kept_until: &'static str,
+    /// Another computer (SSH): The button: yes.
+    pub ss_yes: &'static str,
+    /// Another computer (SSH): The button that sends the answer.
+    pub ss_go_on: &'static str,
+    /// Another computer (SSH): This computer has no ssh.
+    pub ss_no_program: &'static str,
+    /// Another computer (SSH): The same on Windows.
+    pub ss_no_program_windows: &'static str,
+    /// Another computer (SSH): ssh did not start, and why ({}).
+    pub ss_not_started: &'static str,
+    /// Another computer (SSH): A computer ({}) was not said to be the right one.
+    pub ss_not_known: &'static str,
+    /// Another computer (SSH): A computer ({}) has another key.
+    pub ss_another_key: &'static str,
+    /// Another computer (SSH): A computer ({}) refused the person.
+    pub ss_refused: &'static str,
+    /// Another computer (SSH): No computer has this name ({}).
+    pub ss_no_host: &'static str,
+    /// Another computer (SSH): A computer ({}) does not answer.
+    pub ss_silent: &'static str,
+    /// Another computer (SSH): A computer ({}) gives no files.
+    pub ss_no_sftp: &'static str,
+    /// Another computer (SSH): A computer ({}) and what ssh or it says ({}).
+    pub ss_failed: &'static str,
+    /// Another computer (SSH): The folder on a computer ({}) is not for the person.
+    pub ss_denied_folder: &'static str,
+    /// Another computer (SSH): A computer ({}) has no such folder.
+    pub ss_no_folder: &'static str,
+    /// Another computer (SSH): On a computer ({}), it is not a folder.
+    pub ss_not_folder: &'static str,
+    /// Another computer (SSH): The folder holds more files than the most ({}).
+    pub ss_too_many: &'static str,
+    /// Another computer (SSH): This computer could not write, and why ({}).
+    pub ss_disk: &'static str,
+    /// Another computer (SSH): The copy is of a newer VYRON.
+    pub ss_newer: &'static str,
+    /// Another computer (SSH): The copy is of another folder.
+    pub ss_other_copy: &'static str,
+    /// Another computer (SSH): Another window uses the copy.
+    pub ss_busy: &'static str,
+    /// Another computer (SSH): A computer ({}) asks something, and VYRON connects by itself.
+    pub ss_asks: &'static str,
+    /// Another computer (SSH): There is no connection with a computer ({}).
+    pub ss_offline: &'static str,
+    /// Another computer (SSH): The connection with a computer ({}) fell.
+    pub ss_lost: &'static str,
+    /// Another computer (SSH): The same, one file waiting.
+    pub ss_lost_one: &'static str,
+    /// Another computer (SSH): The connection with a computer ({}) fell, files ({}) waiting.
+    pub ss_lost_files: &'static str,
+    /// Another computer (SSH): A computer ({}) is back.
+    pub ss_back: &'static str,
+    /// Another computer (SSH): A computer ({}) is back, one file leaves.
+    pub ss_back_one: &'static str,
+    /// Another computer (SSH): A computer ({}) is back, files ({}) leave.
+    pub ss_back_files: &'static str,
+    /// Another computer (SSH): Why a file does not come: it is gone.
+    pub ss_f_missing: &'static str,
+    /// Another computer (SSH): Why not: no right.
+    pub ss_f_denied: &'static str,
+    /// Another computer (SSH): Why not: it is no plain file.
+    pub ss_f_not_file: &'static str,
+    /// Another computer (SSH): Why not: larger than megabytes ({}).
+    pub ss_f_too_much: &'static str,
+    /// Another computer (SSH): Why not: the connection.
+    pub ss_f_lost: &'static str,
+    /// Another computer (SSH): Why not: no reason was given.
+    pub ss_f_unknown: &'static str,
+    /// Another computer (SSH): Why not: it changes all the time.
+    pub ss_f_moving: &'static str,
+    /// Another computer (SSH): Why not: a link leads out of the folder.
+    pub ss_f_leads: &'static str,
+    /// Another computer (SSH): A file ({}) changed on a computer ({}).
+    pub ss_moved: &'static str,
+    /// Another computer (SSH): A file ({}) is no more on a computer ({}).
+    pub ss_gone: &'static str,
+    /// Another computer (SSH): A file ({}) of a computer ({}) is a link that leads out.
+    pub ss_leads: &'static str,
+    /// Another computer (SSH): A file ({}) can only be written over on a computer ({}).
+    pub ss_in_place: &'static str,
+    /// Another computer (SSH): A file ({}) did not go to a computer ({}), and why ({}).
+    pub ss_not_sent: &'static str,
+    /// Another computer (SSH): The button: compare both versions.
+    pub ss_compare: &'static str,
+    /// Another computer (SSH): The button: the version of the person.
+    pub ss_mine: &'static str,
+    /// Another computer (SSH): The button: the version of a computer ({}).
+    pub ss_theirs: &'static str,
+    /// Another computer (SSH): The button: send the file again.
+    pub ss_put_back: &'static str,
+    /// Another computer (SSH): The button: write over the old one.
+    pub ss_write_in_place: &'static str,
+    /// Another computer (SSH): The button: write where the link leads.
+    pub ss_send_there: &'static str,
+    /// Another computer (SSH): The button: try again.
+    pub ss_retry: &'static str,
+    /// Another computer (SSH): The button: what happens.
+    pub ss_look: &'static str,
+    /// Another computer (SSH): A file ({}) as it is on a computer ({}).
+    pub ss_name_there: &'static str,
+    /// Another computer (SSH): A file ({}) could not be given up.
+    pub ss_not_taken: &'static str,
+    /// Another computer (SSH): A file ({}) comes from a computer ({}).
+    pub ss_coming: &'static str,
+    /// Another computer (SSH): A file ({}) is only on a computer ({}), without a connection.
+    pub ss_not_now: &'static str,
+    /// Another computer (SSH): Files are only on a computer ({}), without a connection.
+    pub ss_later: &'static str,
+    /// Another computer (SSH): A file ({}) did not come, and why ({}).
+    pub ss_not_come: &'static str,
+    /// Another computer (SSH): Files ({}) came from a computer ({}).
+    pub ss_came: &'static str,
+    /// Another computer (SSH): A file that is not here.
+    pub ss_only_there: &'static str,
+    /// Another computer (SSH): A folder that is not here.
+    pub ss_only_there_folder: &'static str,
+    /// Another computer (SSH): The live preview, on a page ({}) that is not here.
+    pub ss_live: &'static str,
+    /// Another computer (SSH): Something ({}) is there already, on a computer ({}).
+    pub ss_exists: &'static str,
+    /// Another computer (SSH): The list of a computer ({}) is not known.
+    pub ss_not_yet: &'static str,
+    /// Another computer (SSH): Renaming, moving, copying or deleting, on a computer ({}).
+    pub ss_stays: &'static str,
+    /// Another computer (SSH): Nothing runs in the project of a computer ({}).
+    pub ss_no_run: &'static str,
+    /// Another computer (SSH): Nothing runs for a file of another computer.
+    pub ss_not_run: &'static str,
+    /// Another computer (SSH): A file ({}) is saved here, and goes to a computer ({}).
+    pub ss_saved: &'static str,
+    /// Another computer (SSH): A file ({}) is saved here, for a computer ({}).
+    pub ss_saved_here: &'static str,
+    /// Another computer (SSH): On a computer ({}), a file ({}) is saved.
+    pub ss_there: &'static str,
+    /// Another computer (SSH): On a computer ({}), files ({}) are saved.
+    pub ss_there_files: &'static str,
+    /// Another computer (SSH): One file is not on a computer ({}) yet.
+    pub ss_kept_one: &'static str,
+    /// Another computer (SSH): Files ({}) are not on a computer ({}) yet.
+    pub ss_kept: &'static str,
+    /// Another computer (SSH): The window waits for the last files.
+    pub ss_closing: &'static str,
+    /// Another computer (SSH): Above the button that closes.
+    pub ss_close_help: &'static str,
+    /// Another computer (SSH): The button that closes VYRON.
+    pub ss_close: &'static str,
+    /// Another computer (SSH): No project of another computer is open.
+    pub ss_none_open: &'static str,
+    /// Another computer (SSH): The computer ({}) in the status bar.
+    pub ss_status: &'static str,
+    /// Another computer (SSH): The status bar: no connection.
+    pub ss_s_lost: &'static str,
+    /// Another computer (SSH): The status bar: it connects.
+    pub ss_s_connecting: &'static str,
+    /// Another computer (SSH): A computer ({}) is there.
+    pub ss_connected: &'static str,
+    /// Another computer (SSH): No connection with a computer ({}).
+    pub ss_not_connected: &'static str,
+    /// Another computer (SSH): One file goes to a computer ({}).
+    pub ss_sending_one: &'static str,
+    /// Another computer (SSH): Files ({}) go to a computer ({}).
+    pub ss_sending: &'static str,
+    /// Another computer (SSH): One file comes from a computer ({}).
+    pub ss_bringing_one: &'static str,
+    /// Another computer (SSH): Files that came ({} of {}) from a computer ({}).
+    pub ss_bringing: &'static str,
+    /// Another computer (SSH): Everything is on a computer ({}).
+    pub ss_all_there: &'static str,
+    /// Another computer (SSH): Above the files that go to a computer ({}).
+    pub ss_waits: &'static str,
+    /// Another computer (SSH): More files ({}) than those named.
+    pub ss_more: &'static str,
+    /// Another computer (SSH): Folders ({}) the account may not read, and their names ({}).
+    pub ss_closed: &'static str,
+    /// Another computer (SSH): Things ({}) that cannot be opened here, and their names ({}).
+    pub ss_odd: &'static str,
 }
 
 impl Strings {

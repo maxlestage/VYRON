@@ -87,7 +87,7 @@ impl Workbench {
     /// The folder open, to ask which project it is.
     fn asked(&self, folder: &Path) -> Asked {
         let mut asked = Asked::of(folder);
-        asked.online = self.online_id(folder);
+        asked.online = self.online_id(folder).or_else(|| self.ssh_id(folder));
         // Git runs, and reads the configuration of a repository, only where
         // the person trusts it.
         asked.git = (!self.app.restricted).then_some(Git {
@@ -175,7 +175,7 @@ impl Workbench {
         }
         let register = Register::beside(&paths.state);
         let recent = self.state.recent_folders.iter();
-        let recent = recent.filter(|folder| !self.is_online_folder(folder));
+        let recent = recent.filter(|f| !self.is_online_folder(f) && !self.is_ssh_folder(f));
         let recent: Vec<PathBuf> = recent.take(MOST_NOTED).cloned().collect();
         self.look(move || Found {
             folder: None,

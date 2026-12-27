@@ -83,6 +83,11 @@ fn main() -> ExitCode {
     if let Some(code) = vyron_sandbox::instead(std::env::args_os().skip(1)) {
         return code;
     }
+    // Nor when `ssh` starts it to ask the person something: the window that
+    // is open has the question.
+    if let Some(code) = vyron_ssh::ask::instead(std::env::args_os().skip(1)) {
+        return code;
+    }
     // The version asked, the log, a crash report say it.
     origin::set(COMMIT);
     // A program of a rehearsal of a release is not an editor.

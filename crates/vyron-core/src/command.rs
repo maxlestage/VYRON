@@ -26,6 +26,10 @@ pub enum CommandId {
     ShowOnlineProjects,
     /// The folders of the online project open that are to be downloaded.
     OnlineFolders,
+    /// Open a folder of another computer, by `ssh`.
+    OpenSshFolder,
+    /// Where the project open is with its computer: the connection, what is not there yet.
+    ShowSshFolder,
     /// A folder opened before, chosen by its name.
     OpenRecent,
     /// Save the active document.
@@ -874,7 +878,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 396] = [
+    pub const ALL: [CommandId; 398] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -883,6 +887,8 @@ impl CommandId {
         CommandId::OpenOnlineProject,
         CommandId::ShowOnlineProjects,
         CommandId::OnlineFolders,
+        CommandId::OpenSshFolder,
+        CommandId::ShowSshFolder,
         CommandId::OpenRecent,
         CommandId::Save,
         CommandId::SaveAs,
@@ -1299,6 +1305,8 @@ impl CommandId {
             CommandId::OpenOnlineProject => "online.open",
             CommandId::ShowOnlineProjects => "online.projects",
             CommandId::OnlineFolders => "online.folders",
+            CommandId::OpenSshFolder => "ssh.open",
+            CommandId::ShowSshFolder => "ssh.state",
             CommandId::OpenRecent => "file.open_recent",
             CommandId::Save => "file.save",
             CommandId::SaveAs => "file.save_as",

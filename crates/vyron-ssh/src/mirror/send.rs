@@ -10,7 +10,7 @@
 //! word. SFTP cannot replace a file only if it did not change: between the
 //! last look and the replacement, the time of one answer stays.
 
-use super::{Known, LARGEST, Mirror, Trouble, sum, there};
+use super::{Known, LARGEST, Mirror, Trouble, path_there, sum};
 use crate::wire::{Attr, Fault, Kind, Text, Wire};
 use serde::{Deserialize, Serialize};
 use std::io;
@@ -180,11 +180,12 @@ impl Mirror {
     }
 
     /// Sends the files that wait. `agreed` says what the person agreed to for
-    /// a file; without a word, a file that needs one keeps waiting.
+    /// a file; one that needs more keeps waiting. With none, it is left where
+    /// it is, and nothing is asked about it.
     pub fn send(
         &self,
         wire: &mut Wire,
-        agreed: impl Fn(&str) -> Agreed,
+        agreed: impl Fn(&str) -> Option<Agreed>,
         stop: &AtomicBool,
     ) -> Sent {
         let mut files = Vec::new();
@@ -209,7 +210,7 @@ impl Mirror {
 
     /// The path of a file here in the folder, as the list writes it; none for
     /// what is never sent.
-    fn name_of(&self, file: &Path) -> Option<String> {
+    pub(super) fn name_of(&self, file: &Path) -> Option<String> {
         let within = file.strip_prefix(&self.files).ok()?;
         let mut name = String::new();
         for part in within.components() {
@@ -227,7 +228,7 @@ impl Mirror {
     fn send_all(
         &self,
         wire: &mut Wire,
-        agreed: &dyn Fn(&str) -> Agreed,
+        agreed: &dyn Fn(&str) -> Option<Agreed>,
         files: &mut Vec<(String, Went)>,
         stop: &AtomicBool,
     ) -> Result<(), Trouble> {
@@ -247,8 +248,11 @@ impl Mirror {
             }
         }
         for (file, wait) in &kept.waits {
+            let Some(agreed) = agreed(file) else {
+                continue;
+            };
             let known = kept.files.get(file);
-            let went = self.send_one(wire, file, wait, known, &agreed(file), stop)?;
+            let went = self.send_one(wire, file, wait, known, &agreed, stop)?;
             files.push((file.clone(), went));
         }
         Ok(())
@@ -323,7 +327,7 @@ impl Mirror {
         outside: bool,
         stop: &AtomicBool,
     ) -> Result<Option<Target>, Fault> {
-        let path = there(self.address.folder(), file);
+        let path = path_there(self.address.folder(), file);
         match wire.look(&path, false, stop) {
             Ok(_) => {}
             Err(Fault::Missing) => return self.new_target(wire, &path, stop),
@@ -357,7 +361,7 @@ impl Mirror {
         let mut missing = Vec::new();
         let mut folder = folder_of(path);
         // Up to the one that is there: the folder that was opened, at most.
-        let root = there(self.address.folder(), "");
+        let root = path_there(self.address.folder(), "");
         let real = loop {
             match wire.look(folder, true, stop) {
                 Ok(attr) if attr.kind == Kind::Folder => break wire.real(folder, stop)?,

@@ -13,6 +13,8 @@ pub(super) struct TreeCtx<'a> {
     pub(super) clip: Option<&'a crate::files::FileClip>,
     /// What is only online, when the project is an online one.
     pub(super) away: Option<&'a vyron_filesystem::Away>,
+    /// What is said of such a file, and of such a folder.
+    pub(super) elsewhere: (&'static str, &'static str),
     /// The rows drawn, for the keyboard.
     pub(super) rows: std::cell::RefCell<Vec<crate::explorer_keys::Visible>>,
     /// The row of the keyboard, when the explorer has it.
@@ -133,8 +135,8 @@ pub(super) fn entry_rows(
         selected,
         cut: cx.clip.is_some_and(|c| c.cut && c.path == *path),
         away: away.then_some(match entry.is_dir {
-            true => cx.t.oa_only_online_folder,
-            false => cx.t.oa_only_online,
+            true => cx.elsewhere.1,
+            false => cx.elsewhere.0,
         }),
         cursor: cx.cursor == Some(path),
         git: cx.git.mark(path),

@@ -31,7 +31,7 @@ fn there(tree: &Far, path: &str) -> String {
 
 /// Sends what waits, and gives what became of the only file.
 fn send(mirror: &Mirror, wire: &mut Wire, agreed: &Agreed) -> Went {
-    let mut sent = mirror.send(wire, |_| agreed.clone(), &go());
+    let mut sent = mirror.send(wire, |_| Some(agreed.clone()), &go());
     assert!(sent.stopped.is_none(), "{:?}", sent.stopped);
     assert_eq!(sent.files.len(), 1, "{:?}", sent.files);
     sent.files.pop().unwrap().1
@@ -67,7 +67,12 @@ fn what_is_saved_here_goes_there() {
     assert_eq!(there(&tree, THERE), "TOTAL = 2\n");
     // Nothing waits: nothing is written there.
     tree.lock().unwrap().done.clear();
-    assert!(mirror.send(&mut wire, |_| no(), &go()).files.is_empty());
+    assert!(
+        mirror
+            .send(&mut wire, |_| Some(no()), &go())
+            .files
+            .is_empty()
+    );
     assert!(tree.lock().unwrap().done.is_empty());
     std::fs::remove_dir_all(shelf).unwrap();
 }
@@ -125,7 +130,7 @@ fn a_cut_at_any_step_leaves_a_whole_file_and_loses_nothing() {
                 drop(wire);
                 tree.lock().unwrap().cut = Some((step, done));
                 let mut wire = wire_of(&tree);
-                let sent = mirror.send(&mut wire, |_| no(), &go());
+                let sent = mirror.send(&mut wire, |_| Some(no()), &go());
                 let left = there(&tree, path);
                 assert!(left == old || left == text, "step {step}: {}", left.len());
                 assert_eq!(std::fs::read_to_string(mirror.path(file)).unwrap(), text);
@@ -208,7 +213,7 @@ fn what_is_written_there_during_a_send_stays() {
     write(&mirror, "new.py", "mine\n");
     for (file, path) in [("new.py", "/srv/shop/new.py"), (CART, THERE)] {
         tree.lock().unwrap().meanwhile = Some((path.into(), "theirs\n".into()));
-        let sent = mirror.send(&mut wire, |_| no(), &go());
+        let sent = mirror.send(&mut wire, |_| Some(no()), &go());
         assert!(sent.stopped.is_none());
         let went = sent.files.iter().find(|(name, _)| name == file);
         assert!(matches!(went, Some((_, Went::Moved(_)))), "{sent:?}");
@@ -294,7 +299,7 @@ fn a_file_that_cannot_be_replaced_is_written_in_its_place_with_a_yes() {
     let mut parts = 0;
     for step in 5..30 {
         tree.lock().unwrap().cut = Some((step, true));
-        mirror.send(&mut wire_of(&tree), |_| agreed.clone(), &go());
+        mirror.send(&mut wire_of(&tree), |_| Some(agreed.clone()), &go());
         let left = there(&tree, THERE);
         parts += usize::from(left.len() < text.len() && text.starts_with(&left));
         if left == text {
@@ -303,7 +308,9 @@ fn a_file_that_cannot_be_replaced_is_written_in_its_place_with_a_yes() {
     }
     assert!(parts > 1, "{parts}");
     tree.lock().unwrap().cut = None;
-    let went = mirror.send(&mut wire_of(&tree), |_| no(), &go()).files;
+    let went = mirror
+        .send(&mut wire_of(&tree), |_| Some(no()), &go())
+        .files;
     assert!(matches!(went[..], [(_, Went::There)]), "{went:?}");
     assert_eq!(there(&tree, THERE), text);
     at_rest(&mirror, &tree);
@@ -331,7 +338,7 @@ fn what_was_never_noted_is_found_again() {
     std::fs::write(mirror.path("docs/.git/config"), "no\n").unwrap();
     assert_eq!(mirror.gather().unwrap(), 2);
     assert_eq!(mirror.waiting().unwrap(), ["docs/new.md", CART]);
-    let sent = mirror.send(&mut wire, |_| no(), &go());
+    let sent = mirror.send(&mut wire, |_| Some(no()), &go());
     assert_eq!(sent.files.len(), 2);
     assert_eq!(there(&tree, THERE), "TOTAL = 1\n");
     assert_eq!(there(&tree, "/srv/shop/docs/new.md"), "new\n");
@@ -348,7 +355,7 @@ fn what_was_never_noted_is_found_again() {
 fn one_window_sends_at_a_time() {
     let (tree, mut wire, shelf, mirror) = changed("two");
     let held = Held::lock(&mirror.dir.join(SENDING), WAIT).unwrap();
-    let sent = mirror.send(&mut wire, |_| no(), &go());
+    let sent = mirror.send(&mut wire, |_| Some(no()), &go());
     assert!(matches!(sent.stopped, Some(Trouble::Busy)));
     drop(held);
     assert!(matches!(send(&mirror, &mut wire, &no()), Went::There));

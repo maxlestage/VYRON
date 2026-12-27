@@ -80,6 +80,7 @@ const TRIED: &[(&str, fn())] = &[
     ("neovim", the_file_that_neovim_shows_is_read_again),
     ("preview", the_pages_reload_once),
     ("project", the_files_of_the_project_are_found_again),
+    ("remotes", what_is_saved_in_a_copy_waits_to_leave),
     ("settings", the_settings_are_read_again),
     ("timeline", the_versions_of_the_file_shown_are_read_again),
     ("tools", the_viewers_read_their_file_again),
@@ -249,6 +250,50 @@ fn a_file_told_while_it_opens_is_read_again() {
     wb.on_response(read);
     let shown = wb.docs.iter().find(|d| d.is_file(&b)).unwrap();
     assert_eq!(shown.buffer.text(), "six\n");
+}
+
+/// The folder of another computer, that nothing can be reached on: what is
+/// written in its copy waits, whoever wrote; what came from it does not.
+#[test]
+fn what_is_saved_in_a_copy_waits_to_leave() {
+    let place = Place::new("copy");
+    let data = place.0.with_file_name("data");
+    let paths = Paths::under(&data, &data);
+    let address = vyron_ssh::Address::read("workshop:/srv/shop").unwrap();
+    std::fs::create_dir_all(&paths.remote).unwrap();
+    let shelf = paths.remote.canonicalize().unwrap();
+    let mirror = vyron_ssh::mirror::Mirror::open(&shelf, &address, |name| name.into()).unwrap();
+    let copy = mirror.folder().to_path_buf();
+    let mut wb = Workbench::new(Options {
+        paths: Some(paths),
+        ..Options::default()
+    });
+    if let Some(ssh) = vyron_ssh::Ssh::found() {
+        // It stops there: no connection, no question.
+        wb.ssh.connect_with(ssh.with_settings(data.join("none")));
+    }
+    wb.open_folder(copy.clone());
+    let write = |wb: &mut Workbench, name: &str, by: By| {
+        std::fs::write(copy.join(name), "one\n").unwrap();
+        wb.files_changed(Changes::one(by, copy.join(name), What::Created));
+        for _ in 0..40 {
+            wb.ssh_poll();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        wb.ssh.project().unwrap().waiting()
+    };
+    assert_eq!(write(&mut wb, "came.txt", By::Git), 0);
+    let start = Instant::now();
+    while write(&mut wb, "mine.txt", By::Person) != 1 {
+        assert!(start.elapsed() < Duration::from_secs(20), "it is not noted");
+    }
+    while write(&mut wb, "agent.txt", By::Agent) != 2 {
+        assert!(start.elapsed() < Duration::from_secs(20), "it is not noted");
+    }
+    // Beside it, nothing leaves.
+    let beside = place.write("c.txt", "x");
+    wb.files_changed(Changes::one(By::Person, beside, What::Created));
+    assert_eq!(write(&mut wb, "came.txt", By::Git), 2);
 }
 
 #[test]

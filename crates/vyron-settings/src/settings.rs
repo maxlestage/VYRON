@@ -32,6 +32,9 @@ pub struct Paths {
     /// The copies of the online projects. They stay on this computer: they
     /// do not follow the person to another one, as the other data can.
     pub online: PathBuf,
+    /// The copies of the folders of other computers, opened by `ssh`. They
+    /// stay on this computer too.
+    pub remote: PathBuf,
     /// The copies of the projects external agents work in, there only while
     /// they do. They stay on this computer too.
     pub agent_copies: PathBuf,
@@ -54,6 +57,7 @@ impl Paths {
         let dirs = directories::ProjectDirs::from("dev", "vyron", "VYRON")?;
         Some(Paths {
             online: dirs.data_local_dir().join("online"),
+            remote: dirs.data_local_dir().join("remote"),
             agent_copies: dirs.data_local_dir().join("agent-copies"),
             copies: dirs.data_local_dir().join(COPIES),
             conversations: dirs.data_local_dir().join("conversations"),
@@ -73,6 +77,7 @@ impl Paths {
             extensions: data.join("extensions"),
             history: data.join("history"),
             online: data.join("online"),
+            remote: data.join("remote"),
             agent_copies: data.join("agent-copies"),
             copies: data.join(COPIES),
             conversations: data.join("conversations"),

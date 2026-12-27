@@ -22,7 +22,10 @@ impl Workbench {
     /// when it has none on the computer and the offer was not put off.
     pub(crate) fn lsp_offer(&mut self) -> Option<(Language, Offer)> {
         let doc = self.active_document()?;
-        doc.path.as_ref()?;
+        // None starts for a file of another computer yet.
+        if self.is_ssh_folder(doc.path.as_ref()?) {
+            return None;
+        }
         let language = doc.language;
         if servers::for_language(language).is_empty()
             || self.language.lsp.later.contains(&language)

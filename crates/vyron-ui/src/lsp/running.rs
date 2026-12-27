@@ -633,7 +633,9 @@ pub(crate) fn status_item(
         return;
     };
     let language = doc.language;
-    if servers::for_language(language).is_empty() || doc.path.is_none() {
+    // Nor is it said for a file of another computer: none can start.
+    let here = |path: &PathBuf| !wb.is_ssh_folder(path);
+    if servers::for_language(language).is_empty() || !doc.path.as_ref().is_some_and(here) {
         return;
     }
     let server = doc

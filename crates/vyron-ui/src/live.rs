@@ -136,7 +136,10 @@ impl Workbench {
             let wake = self.waker();
             Online {
                 away: away.clone(),
-                words: self.strings().live_online.to_owned(),
+                words: match self.is_ssh() {
+                    true => self.strings().ss_live.to_owned(),
+                    false => self.strings().live_online.to_owned(),
+                },
                 wake: Arc::new(wake),
             }
         });

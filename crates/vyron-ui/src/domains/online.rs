@@ -1108,6 +1108,7 @@ impl Workbench {
     pub(crate) fn project_name(&self) -> Option<String> {
         match &self.online.project {
             Some(p) => Some(p.label()),
+            None if self.is_ssh() => self.ssh_label(),
             None => self.explorer.tree.as_ref().map(|t| t.name()),
         }
     }
@@ -1125,6 +1126,9 @@ impl Workbench {
     /// A name and a place to show for a folder or a file: what they are on
     /// their host for an online project, whose folder means nothing.
     pub(crate) fn shown_names(&self, path: &Path) -> (String, String) {
+        if let Some(names) = self.ssh_names(path) {
+            return names;
+        }
         if let Some(place) = self.online.place_of(path) {
             let address = &place.known.address;
             let label = format!("{} · {}", address.full_name(), place.known.branch);

@@ -192,14 +192,24 @@ impl Workbench {
 
     // ── Before it starts ────────────────────────────────────────────────
 
+    /// Why none starts in a folder that is not trusted, or cannot be.
+    fn external_untrusted(&self) -> Blocked {
+        match self.ssh_runs_nothing() {
+            Some(why) => Blocked::Online(why),
+            None => Blocked::Untrusted {
+                online: self.is_online(),
+            },
+        }
+    }
+
     /// The agent of this name, if it may start for the project at `root`.
     fn external_ready(&self, name: &str, root: &Path) -> Result<Ready, Held> {
         match self.still_here(root) {
             Ok(_) => {}
             Err(Refused::Elsewhere) => return Err(Held::Elsewhere),
             Err(Refused::Untrusted) => {
-                let online = self.is_online();
-                return Err(Held::Because(Blocked::Untrusted { online }));
+                let why = self.external_untrusted();
+                return Err(Held::Because(why));
             }
         }
         if let Some(why) = self.online_keeps_agents() {
@@ -393,8 +403,8 @@ impl Workbench {
             Ok(_) => {}
             Err(Refused::Elsewhere) => return self.external_stop_launch(Held::Elsewhere),
             Err(Refused::Untrusted) => {
-                let online = self.is_online();
-                let why = Held::Because(Blocked::Untrusted { online });
+                let why = self.external_untrusted();
+                let why = Held::Because(why);
                 return self.external_stop_launch(why);
             }
         }
@@ -502,8 +512,8 @@ impl Workbench {
                 return self.external_held(request.question, Held::Elsewhere);
             }
             Err(Refused::Untrusted) => {
-                let online = self.is_online();
-                let why = Held::Because(Blocked::Untrusted { online });
+                let why = self.external_untrusted();
+                let why = Held::Because(why);
                 return self.external_held(request.question, why);
             }
         };

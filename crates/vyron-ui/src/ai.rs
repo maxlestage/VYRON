@@ -1423,7 +1423,8 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 if !rules_away.is_empty() {
                     let text = fill(t.oa_not_followed, &[&rules_away.join(", ")]);
                     vyron_panel::unread::line(ui, Some(&text), colors);
-                    let idle = wb.online.project().is_some_and(|p| p.download().is_none());
+                    let idle =
+                        wb.is_ssh() || wb.online.project().is_some_and(|p| p.download().is_none());
                     let ends_undo = wb.online_download_ends_undo();
                     fetch_rules = ui
                         .add_enabled(idle, egui::Button::new(t.oa_download).small())

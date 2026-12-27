@@ -19,6 +19,7 @@ pub mod online;
 pub mod project;
 pub mod running;
 pub mod security;
+pub mod ssh;
 pub mod studios;
 pub mod tabs;
 pub mod understand;
@@ -54,6 +55,8 @@ pub(crate) enum Domain {
     Navigation,
     /// The projects opened without cloning them.
     Online,
+    /// The folders of another computer.
+    Ssh,
     /// Going to a file, searching the project, tours, workspaces.
     Project,
     /// The terminals, the tasks, the debugger, HTTP requests.
@@ -298,6 +301,7 @@ impl Domain {
             | CommandId::ShowOnlineProjects
             | CommandId::OnlineFolders
             | CommandId::PublishOnline => Domain::Online,
+            CommandId::OpenSshFolder | CommandId::ShowSshFolder => Domain::Ssh,
             CommandId::GoToSymbol
             | CommandId::GoToSymbolInProject
             | CommandId::TriggerSuggest
@@ -492,6 +496,7 @@ mod tests {
             Domain::Layout => include_str!("layout.rs"),
             Domain::Navigation => include_str!("navigation.rs"),
             Domain::Online => include_str!("online.rs"),
+            Domain::Ssh => include_str!("ssh.rs"),
             Domain::Project => include_str!("project.rs"),
             Domain::Running => include_str!("running.rs"),
             Domain::Security => include_str!("security.rs"),

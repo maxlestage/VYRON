@@ -106,6 +106,11 @@ const KNOWN: &[Known] = &[
         why: "an address of the network, not a file",
     },
     Known {
+        file: "vyron-ssh/src/mirror/send.rs",
+        functions: &["new_mode"],
+        why: "a private file that is new there is made for its owner alone, never whether it is sent",
+    },
+    Known {
         file: "vyron-ui/src/agent.rs",
         functions: &["private", "read_private"],
         why: "finds the fact, and remembers what the agent read: `may_read` asks when it goes on",

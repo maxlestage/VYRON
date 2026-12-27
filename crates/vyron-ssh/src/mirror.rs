@@ -107,7 +107,7 @@ pub struct Shown {
 
 /// What the folder there holds, without what the settings hide. The paths
 /// start from it, with `/`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct List {
     version: u32,
     /// Its files, sorted.
@@ -178,7 +178,7 @@ pub struct Brought {
 }
 
 /// How this disk compares names.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 struct Disk {
     /// `A.md` is `a.md`.
     one_case: bool,
@@ -212,7 +212,49 @@ impl Disk {
     }
 }
 
+/// A copy on this computer, without opening it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Copy {
+    /// Where it comes from.
+    pub address: Address,
+    /// The folder of its files.
+    pub folder: PathBuf,
+    /// When it was last opened, in seconds.
+    pub opened: u64,
+    /// How many of its files wait to be sent.
+    pub waiting: usize,
+}
+
+/// The copies in `shelf`, the last opened first. One that cannot be read is
+/// left out, and is not touched.
+pub fn copies(shelf: &Path) -> Vec<Copy> {
+    let dirs = std::fs::read_dir(shelf).into_iter().flatten().flatten();
+    let mut all: Vec<Copy> = dirs
+        .filter_map(|dir| {
+            let read = safe_file::peek(&dir.path().join(COPY), parse::<Kept>);
+            let Parsed::Good(kept) = read.ok()?? else {
+                return None;
+            };
+            let address = Address::read(&kept.address).ok()?;
+            let folder = dir.path().join("files").join(name_here(address.folder()));
+            Some(Copy {
+                folder: folder.canonicalize().ok()?,
+                opened: kept.opened,
+                waiting: kept.waits.len(),
+                address,
+            })
+        })
+        .collect();
+    all.sort_by(|a, b| {
+        b.opened
+            .cmp(&a.opened)
+            .then_with(|| a.address.cmp(&b.address))
+    });
+    all
+}
+
 /// The copy of a folder of another computer.
+#[derive(Debug)]
 pub struct Mirror {
     /// Its own folder: what is known, and the files.
     dir: PathBuf,
@@ -255,6 +297,30 @@ impl Mirror {
         mirror.disk.one_case = mirror.dir.join(COPY.to_uppercase()).exists();
         mirror.files = mirror.files.canonicalize()?;
         Ok(mirror)
+    }
+
+    /// A copy that is there already. It asks nothing and writes nothing:
+    /// [`Mirror::touch`] says that it was opened.
+    pub fn again(copy: &Copy, written: fn(&str) -> Cow<'_, str>) -> Option<Mirror> {
+        let address = copy.address.clone();
+        let dir = copy.folder.parent()?.parent()?.to_path_buf();
+        let port = address.port().unwrap_or(0);
+        Some(Mirror {
+            files: copy.folder.clone(),
+            id: ProjectId::of_remote(address.host(), port, address.folder()),
+            disk: Disk {
+                one_case: dir.join(COPY.to_uppercase()).exists(),
+                windows: cfg!(windows),
+                written,
+            },
+            address,
+            dir,
+        })
+    }
+
+    /// It is opened now.
+    pub fn touch(&self) -> Result<(), Trouble> {
+        self.change(|kept| kept.opened = now())
     }
 
     /// The folder of the files here: the one VYRON opens.
@@ -413,6 +479,21 @@ impl Mirror {
         Ok(read?)
     }
 
+    /// Reads the file there, and leaves the one here as it is: to compare
+    /// them. None when it is a link that leads out of the folder.
+    pub fn there(
+        &self,
+        wire: &mut Wire,
+        list: &List,
+        file: &str,
+        stop: &AtomicBool,
+    ) -> Result<Option<Text>, Fault> {
+        match self.place_there(wire, list, file, stop)? {
+            Some(path) => wire.read(&path, LARGEST, stop).map(Some),
+            None => Ok(None),
+        }
+    }
+
     /// The path of a file there; none when it is a link that leads out of the
     /// folder.
     fn place_there(
@@ -426,7 +507,7 @@ impl Mirror {
             return Ok(None);
         }
         let folder = self.address.folder();
-        let path = there(folder, file);
+        let path = path_there(folder, file);
         if list.links.binary_search_by(|l| (**l).cmp(file)).is_err() {
             return Ok(Some(path));
         }
@@ -465,8 +546,14 @@ impl Mirror {
         Ok(Some(known))
     }
 
+    /// The path of a file as the other computer writes it, from the folder;
+    /// none when it is not in the copy.
+    pub fn name(&self, file: &Path) -> Option<String> {
+        self.name_of(file)
+    }
+
     /// The file here of a path of the list.
-    fn path(&self, file: &str) -> PathBuf {
+    pub fn path(&self, file: &str) -> PathBuf {
         let names = file.split('/');
         names.fold(self.files.clone(), |path, name| path.join(name))
     }
@@ -559,7 +646,7 @@ fn look(
     let mut left = most;
     let mut row = vec![String::new()];
     while !row.is_empty() {
-        let paths: Vec<Vec<u8>> = row.iter().map(|folder| there(root, folder)).collect();
+        let paths: Vec<Vec<u8>> = row.iter().map(|folder| path_there(root, folder)).collect();
         let found = wire.list(&paths, left, stop).map_err(|fault| match fault {
             Fault::TooMuch => Trouble::TooMany,
             fault => Trouble::There(fault),
@@ -634,7 +721,7 @@ fn sort_out(
 }
 
 /// A path of the folder `root`, as the other computer is asked for it.
-fn there(root: &str, file: &str) -> Vec<u8> {
+fn path_there(root: &str, file: &str) -> Vec<u8> {
     let root = root.trim_end_matches('/');
     match file {
         "" if !root.is_empty() => root.into(),
