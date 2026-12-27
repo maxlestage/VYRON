@@ -90,10 +90,14 @@ fn asked(program: &str, args: &[String], command: &str) -> Option<Asked> {
             if !known(&["-nologo", "-noprofile", "-login", "-l"]) {
                 return None;
             }
-            // `$?` first: a cmdlet that fails sets no code.
+            // `$?` first: a cmdlet that fails sets no code. Then what was
+            // left behind (`make & …`): it would end with its shell. Stopped
+            // there, PowerShell would wait for it for ever: it is told to go.
             let script = format!(
-                "{command}\n$vyron = $?; if ($vyron) {{ exit 0 }}; \
-                 if ($LASTEXITCODE) {{ exit $LASTEXITCODE }}; exit 1"
+                "{command}\n$vyron = $?; $vyron_code = $LASTEXITCODE; $vyron_all = $false; \
+                 try {{ Get-Job | Receive-Job -Wait; $vyron_all = $true }} \
+                 finally {{ if (-not $vyron_all) {{ [Environment]::Exit(130) }} }}; \
+                 if ($vyron) {{ exit 0 }}; if ($vyron_code) {{ exit $vyron_code }}; exit 1"
             );
             kept.retain(|a| !a.eq_ignore_ascii_case("-nologo"));
             return made(kept, &["-NoLogo", "-Command"], script, false);

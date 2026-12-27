@@ -661,13 +661,25 @@ mod tests {
             cell_height: 16,
         };
         let mut session = Session::start(&start, size, || {}).unwrap();
-        let mut keys = keys;
+        let (mut keys, mut again) = (keys, None);
         let from = std::time::Instant::now();
+        let mut last = from.elapsed();
         while session.exited().is_none() {
             session.update(&colors());
             let text = session.all_text();
             if let Some((_, typed)) = keys.take_if(|(ready, _)| text.contains(*ready)) {
                 session.write(typed);
+                last = from.elapsed();
+                // Between two commands, PowerShell does not hear it: as the
+                // person does, it is typed again.
+                let powershell = shell.name == "pwsh" || shell.name.contains("PowerShell");
+                again = powershell.then_some(typed);
+            }
+            if let Some(typed) = again
+                && (from.elapsed() - last).as_secs() >= 5
+            {
+                session.write(typed);
+                last = from.elapsed();
             }
             let late = from.elapsed() > std::time::Duration::from_secs(40);
             assert!(!late, "{} on {command}: {text}", shell.name);
@@ -785,6 +797,11 @@ mod tests {
                     let (session, text) = asked(&shell, "echo go; sleep 1", typed).unwrap();
                     let code = session.exited().flatten();
                     assert_eq!(code, Some(0), "{name}: {text}");
+                    // What it left behind is not cut: it ends by itself.
+                    let (session, text) =
+                        asked(&shell, "sh -c 'sleep 1; echo late' & echo go", None).unwrap();
+                    assert!(text.contains("late"), "{name}: {text}");
+                    assert_eq!(session.exited().flatten(), Some(0), "{name}: {text}");
                     // A number of its own, to be found again.
                     let long = format!("sleep {}.{i}", 1_000 + std::process::id());
                     let command = format!("{long} & echo go");
