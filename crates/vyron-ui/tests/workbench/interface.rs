@@ -1332,6 +1332,15 @@ fn a_window_tells_its_name_to_a_screen_reader() {
     h.state_mut().run(CommandId::ShowTestRadar);
     settle(&mut h);
     assert_eq!(windows(&h), [Some("Test Radar".to_owned())]);
+    // Where it is, too: its title is in it, and it is not the whole page.
+    let place = h
+        .query_all_by_role(Role::Dialog)
+        .find(|n| n.accesskit_node().is_modal());
+    let place = place.unwrap().rect();
+    let title = h.query_all_by_label("Test Radar");
+    let within = title.filter(|n| n.accesskit_node().role() == Role::Label);
+    assert!(within.map(|n| n.rect()).all(|r| place.contains_rect(r)));
+    assert!(place.size().x < h.ctx.content_rect().width());
     h.key_press(egui::Key::Escape);
     settle(&mut h);
     h.get_by_label("a.txt").click_secondary();

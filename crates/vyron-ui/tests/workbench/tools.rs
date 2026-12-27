@@ -2381,10 +2381,10 @@ fn test_radar_runs_the_tests_and_keeps_their_history() {
         h.run();
     };
     run(&mut h);
-    h.get_by_label("2 tests · 1 runs kept");
+    h.get_by_label("Tests: 2 · runs kept: 1");
     assert!(h.query_by_label("just broke").is_none());
     run(&mut h);
-    h.get_by_label("2 tests · 2 runs kept");
+    h.get_by_label("Tests: 2 · runs kept: 2");
     h.get_by_label("just broke");
     // The test chosen: its history and its failure.
     h.get_by_label("TestB").click();
@@ -2393,7 +2393,7 @@ fn test_radar_runs_the_tests_and_keeps_their_history() {
     h.get_by_label("    calc_test.go:3: wrong");
     run(&mut h);
     run(&mut h);
-    h.get_by_label("2 tests · 4 runs kept");
+    h.get_by_label("Tests: 2 · runs kept: 4");
     h.get_all_by_label("flaky").next().unwrap();
     h.get_by_label("Failed 2 times in 4 runs");
     // Kept from one time to the next.
@@ -2403,7 +2403,7 @@ fn test_radar_runs_the_tests_and_keeps_their_history() {
     settle(&mut h);
     h.state_mut().run(CommandId::ShowTestRadar);
     h.run();
-    h.get_by_label("2 tests · 4 runs kept");
+    h.get_by_label("Tests: 2 · runs kept: 4");
     assert!(h.state().understand.test_radar.command.contains("TestA"));
     h.get_all_by_label("Flaky").last().unwrap().click();
     h.run();

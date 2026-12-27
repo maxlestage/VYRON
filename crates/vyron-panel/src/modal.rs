@@ -135,11 +135,21 @@ fn drawing() -> Id {
 }
 
 /// Says that all there is in `ui` is a window over the page: a screen reader
-/// tells it, and reads nothing of the page. To call first in the window.
+/// tells it and where it is, and reads nothing of the page. To call first in
+/// the window.
 pub fn is_window(ui: &Ui) {
+    // Its size as it was drawn last: what it holds is not known yet.
+    let drawn = ui.memory(|m| m.area_rect(ui.layer_id().id));
+    let place = drawn.unwrap_or_else(|| ui.max_rect());
     ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
         node.set_role(Role::Dialog);
         node.set_modal();
+        node.set_bounds(egui::accesskit::Rect {
+            x0: place.min.x.into(),
+            y0: place.min.y.into(),
+            x1: place.max.x.into(),
+            y1: place.max.y.into(),
+        });
     });
     ui.data_mut(|d| d.insert_temp(drawing(), Some(ui.unique_id())));
 }
