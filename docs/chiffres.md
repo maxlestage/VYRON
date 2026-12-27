@@ -1,6 +1,6 @@
 # Les chiffres de VYRON
 
-Mesurés le 27/12/2026 sur le commit `269d39a` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
+Mesurés le 27/12/2026 sur le commit `a7cd445` de la branche `logiciel`, par `scripts/chiffres.sh`. Les audits et les feuilles de route gardent les chiffres de leur jour ; c'est cette page qui donne ceux d'aujourd'hui. Pour la refaire : `scripts/chiffres.sh > docs/chiffres.md`.
 
 Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires compris). Le **code** est tout fichier `.rs` d'une crate hors de son dossier `tests/` et de ses fichiers `tests.rs` ; les tests écrits dans un module (`mod tests`) restent comptés dans le code, comme dans les audits.
 
@@ -8,9 +8,9 @@ Les lignes sont comptées comme `wc -l` les compte (lignes vides et commentaires
 
 | Mesure | Valeur |
 |---|---|
-| Commits | 728 |
+| Commits | 729 |
 | Crates | 36 |
-| Lignes de Rust | 422 178, dont 331 740 de code et 90 438 de tests à part |
+| Lignes de Rust | 422 194, dont 331 756 de code et 90 438 de tests à part |
 | `vyron-ui` | 81 442 lignes de code, 24 % du code |
 | Fonctions de test | 3 668, dont 63 marquées `#[ignore]` (vrais serveurs, lancées par la CI) |
 | Commandes | 395 |
@@ -55,7 +55,7 @@ Les crates de VYRON dont chacune dépend (`[dependencies]`, sans le préfixe `vy
 | `vyron-platform-core` | 765 | 417 | 15 | 6 | 0 | — |
 | `vyron-security-toolkit` | 6 279 | 1 218 | 63 | 11 | 0 | core, net, panel |
 | `vyron-security` | 8 961 | 0 | 67 | 10 | 0 | core, filesystem, git, net |
-| `vyron-settings` | 5 961 | 0 | 80 | 6 | 0 | core |
+| `vyron-settings` | 5 977 | 0 | 80 | 6 | 0 | core |
 | `vyron-terminal` | 1 225 | 0 | 11 | 4 | 1 | — |
 | `vyron-tools` | 32 696 | 434 | 227 | 40 | 2 | core, deps, editor-view, filesystem, git, panel, security, understand |
 | `vyron-ui` | 81 442 | 45 828 | 1059 | 169 | 0 | agent, ai, core, dap, database-studio, db, deps, editor, editor-view, event-bus, extensions, filesystem, forge, game-studio, git, highlight, lsp, markdown, model-studio, nvim, nvim-view, panel, panels, platform-core, security, security-toolkit, settings, terminal, tools, understand, update |

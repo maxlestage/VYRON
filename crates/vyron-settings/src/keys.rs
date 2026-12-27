@@ -15,7 +15,7 @@
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use vyron_core::safe_file::{self, Found, Held, How, Parsed};
 
@@ -45,20 +45,36 @@ pub trait Vault: Send + Sync {
 pub struct SystemVault;
 
 impl SystemVault {
-    fn entry(provider: &str) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(SERVICE, provider).map_err(|e| e.to_string())
+    fn entry(provider: &str) -> Result<keyring_core::Entry, String> {
+        Self::opened().as_ref().map_err(Clone::clone)?;
+        keyring_core::Entry::new(SERVICE, provider).map_err(|e| e.to_string())
+    }
+
+    /// Finds the keychain of the system, once: or why there is none.
+    fn opened() -> &'static Result<(), String> {
+        #[cfg(target_os = "macos")]
+        use apple_native_keyring_store::keychain::Store;
+        #[cfg(windows)]
+        use windows_native_keyring_store::Store;
+        #[cfg(all(unix, not(target_os = "macos")))]
+        use zbus_secret_service_keyring_store::Store;
+        static OPENED: OnceLock<Result<(), String>> = OnceLock::new();
+        OPENED.get_or_init(|| {
+            keyring_core::set_default_store(Store::new().map_err(|e| e.to_string())?);
+            Ok(())
+        })
     }
 }
 
 impl Vault for SystemVault {
     fn available(&self) -> bool {
-        keyring::Entry::store_status().is_ok()
+        Self::opened().is_ok()
     }
 
     fn get(&self, provider: &str) -> Result<Option<String>, String> {
         match Self::entry(provider)?.get_password() {
             Ok(key) => Ok(Some(key)),
-            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(keyring_core::Error::NoEntry) => Ok(None),
             Err(e) => Err(e.to_string()),
         }
     }
@@ -68,7 +84,7 @@ impl Vault for SystemVault {
         match key {
             Some(key) => entry.set_password(key).map_err(|e| e.to_string()),
             None => match entry.delete_credential() {
-                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+                Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
                 Err(e) => Err(e.to_string()),
             },
         }

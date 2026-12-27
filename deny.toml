@@ -8,7 +8,13 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-ignore = []
+ignore = [
+    # A program of the same person can cut VYRON off from D-Bus until it
+    # starts again; it reads nothing. No version of accesskit takes the zbus
+    # that corrects it (6.9.0) yet: only the screen readers of Linux still go
+    # through this one. The keychain has the corrected one.
+    { id = "RUSTSEC-2026-0724", reason = "no corrected version for the screen readers of Linux yet; 27/12/2026" },
+]
 
 # Licenses that let VYRON be what it is: permissive, or weakly copyleft per
 # file (MPL-2.0). The crates of VYRON itself, not published, are left out.
