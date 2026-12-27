@@ -271,7 +271,7 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-core/src/process/run.rs",
-        functions: &["begin"],
+        functions: &["begin", "started_by"],
         settled: false,
         why: "starts the command of a run, and follows it to its end: those that call it ask",
     },
@@ -292,6 +292,12 @@ const KNOWN: &[Known] = &[
         functions: &["shell"],
         settled: false,
         why: "makes the command of a shell: those that start it ask",
+    },
+    Known {
+        file: "vyron-sandbox/src/linux.rs",
+        functions: &["become_it"],
+        settled: true,
+        why: "becomes the command already allowed, once the wall is around it",
     },
     Known {
         file: "vyron-tools/src/ports.rs",

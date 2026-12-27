@@ -76,6 +76,10 @@ pub struct Options {
     /// language servers start: the app asks it; the tests, which open
     /// folders of their own, do not.
     pub trust_folders: bool,
+    /// The program that puts up a wall around the commands the agent runs in
+    /// a copy, on a system that has one: the app gives itself; none in the
+    /// tests, whose program does not answer to it.
+    pub wall: Option<PathBuf>,
 }
 
 impl Default for Options {
@@ -90,6 +94,7 @@ impl Default for Options {
             catalog: None,
             updates: None,
             trust_folders: false,
+            wall: None,
         }
     }
 }
@@ -350,6 +355,7 @@ impl Workbench {
                 extensions,
                 crate::updates::UpdatesState::new(options.updates.clone()),
                 options.trust_folders,
+                options.wall,
             ),
             state,
             worker,

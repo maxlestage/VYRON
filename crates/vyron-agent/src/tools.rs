@@ -19,6 +19,7 @@ use vyron_platform_core::TaskId;
 use vyron_security::secrets::DOTS;
 use vyron_security::veil::Known;
 
+use crate::behind::{Behind, Start};
 use crate::door::Part;
 use crate::lookup::{self, Ask, Lookup, Place};
 use crate::rule::{Backup, Reach, Wish};
@@ -208,6 +209,8 @@ pub struct Workspace {
     written: Changes,
     /// The project, when this is a copy of it: nothing done here changes it.
     copy_of: Option<PathBuf>,
+    /// What puts up the wall its commands run behind, where there is one.
+    behind: Option<Behind>,
     /// What this copy came without.
     apart: std::collections::HashSet<String>,
     /// The definitions of the project, read at the first question about
@@ -263,6 +266,7 @@ impl Workspace {
             runs: Runs::default(),
             written: Changes::new(By::Agent),
             copy_of: None,
+            behind: None,
             apart: Default::default(),
             symbols: None,
             code: None,
@@ -295,6 +299,23 @@ impl Workspace {
         // The model may have read a whole path of it.
         self.opened = project.to_path_buf();
         self.copy_of = Some(project.to_path_buf());
+    }
+
+    /// The commands run behind a wall: they see and change nothing but this
+    /// copy.
+    pub(crate) fn set_behind(&mut self, behind: Behind) {
+        self.behind = Some(behind);
+    }
+
+    /// Whether they do.
+    pub(crate) fn is_walled(&self) -> bool {
+        self.behind.is_some()
+    }
+
+    /// How a command starts here.
+    fn start(&self, online: bool) -> Result<Start, String> {
+        let behind = self.behind.as_ref();
+        behind.map_or_else(|| Ok(Start::default()), |b| b.start(&self.root, online))
     }
 
     /// Whether this is a copy of the project.
@@ -429,6 +450,7 @@ impl Workspace {
     pub(crate) fn run_tests(
         &mut self,
         command: &str,
+        online: bool,
         permit: &Permit,
         cancel: &AtomicBool,
     ) -> Result<(vyron_understand::test_radar::Run, String), String> {
@@ -437,7 +459,8 @@ impl Workspace {
         }
         self.may_run()?;
         let may = || permit.may_run();
-        let (run, late) = crate::proof::run(&self.root, command, &may, cancel, crate::proof::LIMIT);
+        let (start, limit) = (self.start(online)?, crate::proof::LIMIT);
+        let (run, late) = crate::proof::run(start, &self.root, command, &may, cancel, limit);
         let text = crate::proof::report(&run, self.tested.get(command), &self.sources.runs, late);
         if !run.results.is_empty() && !cancel.load(Ordering::Relaxed) {
             // The checks of a script are no tests to follow from day to day.
@@ -1322,10 +1345,12 @@ impl Workspace {
     /// Runs a command at the root, for `limit` at most: what it printed and
     /// how it ended, an error unless it succeeded. Nothing starts without the
     /// `permit`: whoever adds a tool cannot forget it. The person is asked
-    /// before, by the agent.
+    /// before, by the agent. Behind a wall, it has the network of the computer
+    /// only when it is `online`.
     pub(crate) fn run(
         &self,
         command: &str,
+        online: bool,
         permit: &Permit,
         limit: Duration,
         cancel: &AtomicBool,
@@ -1337,8 +1362,10 @@ impl Workspace {
         let id = TaskId::random().map_err(|e| format!("The command could not start: {e}"))?;
         // The keys of the environment are not for the commands of the
         // agent: what they print goes to the model.
+        let start = self.start(online)?;
         let mut env: Vec<_> = crate::private_variables()
             .map(|(name, _)| (name, None))
+            .chain(start.env)
             .collect();
         for (name, value) in [
             ("CI", "1"),
@@ -1353,6 +1380,7 @@ impl Workspace {
         let order = Order {
             id,
             command: command.to_owned(),
+            through: start.through,
             folder: self.root.clone(),
             limit: Some(limit),
             env,
@@ -1921,6 +1949,7 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let Err(out) = ws.run(
             "echo hello && echo oops 1>&2 && exit 3",
+            false,
             &Permit::new(true),
             Duration::from_secs(10),
             &cancel,
@@ -1932,6 +1961,7 @@ mod tests {
         let start = Instant::now();
         let Err(out) = ws.run(
             LONG,
+            false,
             &Permit::new(true),
             Duration::from_millis(300),
             &cancel,
@@ -1950,9 +1980,7 @@ mod tests {
     #[test]
     fn the_end_of_a_very_long_output_is_read() {
         let (dir, ws) = project();
-        let Err(out) = ws.run(
-            "echo FIRST; yes 'a line of the build, said again' | head -c 9000000; echo; echo LAST; exit 3",
-            &Permit::new(true),
+        let Err(out) = ws.run("echo FIRST; yes 'a line of the build, said again' | head -c 9000000; echo; echo LAST; exit 3", false, &Permit::new(true),
             Duration::from_secs(60),
             &AtomicBool::new(false),
         ) else {
@@ -1976,11 +2004,20 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let permit = Permit::new(true);
         permit.withdraw();
-        let Err(out) = ws.run("echo ran > ran", &permit, Duration::from_secs(10), &cancel) else {
+        let Err(out) = ws.run(
+            "echo ran > ran",
+            false,
+            &permit,
+            Duration::from_secs(10),
+            &cancel,
+        ) else {
             panic!("it ran");
         };
         assert_eq!(out, NO_PERMIT);
-        assert!(ws.run_tests("echo ran > ran", &permit, &cancel).is_err());
+        assert!(
+            ws.run_tests("echo ran > ran", false, &permit, &cancel)
+                .is_err()
+        );
         assert!(!dir.join("ran").exists());
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -2003,7 +2040,13 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(500));
                 cancel.store(true, Ordering::Relaxed);
             });
-            ws.run(LONG, &Permit::new(true), Duration::from_secs(60), &cancel)
+            ws.run(
+                LONG,
+                false,
+                &Permit::new(true),
+                Duration::from_secs(60),
+                &cancel,
+            )
         }) else {
             panic!("it did not succeed");
         };
@@ -2027,6 +2070,7 @@ mod tests {
         let start = Instant::now();
         let Ok(out) = ws.run(
             command,
+            false,
             &Permit::new(true),
             Duration::from_secs(60),
             &AtomicBool::new(false),

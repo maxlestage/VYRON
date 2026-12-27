@@ -200,6 +200,7 @@ impl Workbench {
         let kept = copies.clone();
         let aside = reach.level == Autonomy::Act && self.config.settings.ai.agent_copy;
         let copy = aside.then(|| self.agent_copies());
+        let wall = self.app.wall.clone();
         let history = self.history_place();
         let versions = history.clone();
         let runs = self.runs.clone();
@@ -234,6 +235,7 @@ impl Workbench {
                 history: versions,
                 runs,
                 copy,
+                wall,
             };
             vyron_agent::run(task, w.stop_flag(), &answers, send);
         });

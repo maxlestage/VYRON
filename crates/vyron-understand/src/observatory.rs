@@ -125,6 +125,7 @@ pub fn observe(
     let order = Order {
         id: TaskId::random().map_err(|e| e.to_string())?,
         command: command.to_owned(),
+        through: Vec::new(),
         folder: dir.to_path_buf(),
         limit: None,
         // Nothing is set: `CI`, for one, would change what is measured.

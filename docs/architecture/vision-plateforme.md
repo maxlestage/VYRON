@@ -268,7 +268,7 @@ REST pour la gestion, WebSocket pour la présence et le temps réel : rien encor
 ### Sécurité : les exigences non négociables
 | Domaine | Exigence | Aujourd'hui |
 |---|---|---|
-| Isolation | Bacs à sable pour agents et extensions | Extensions : fait. Agents : une copie du projet, qui n'est pas un mur |
+| Isolation | Bacs à sable pour agents et extensions | Extensions : fait. Agents : une copie du projet, et un mur sous Linux |
 | Secrets | Masquage et stockage sécurisé | Stockage fait ; masquage en partie |
 | Authentification | Sessions courtes et révocables | Sans objet tant qu'il n'y a pas de comptes |
 | Autorisation | Rôles (RBAC) et capacités | Accords de l'agent et permissions des extensions, séparés |

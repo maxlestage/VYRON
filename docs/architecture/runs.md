@@ -52,4 +52,4 @@ Quand un outil finit, il le dit par `Host::run_over` : tout le dossier est annon
 - **Les tâches** ont leur terminal, où vous tapez : VYRON sait qu'elles sont parties, pas comment elles ont fini. C'est la séance 6 de P1-06.
 - **Un passage dans un autre projet** arrête ce qui y tourne. C'est la séance 4.
 - Un terminal, un agent externe et une autre fenêtre de VYRON ne sont pas dans la liste.
-- La liste ne range pas les travaux par importance, et n'est pas un bac à sable : un programme peut lire vos fichiers, comme vous. Ce sont P3-02 et P2-10.
+- La liste ne range pas les travaux par importance, et n'est pas un bac à sable : un programme peut lire vos fichiers, comme vous. Ranger viendra avec P3-02 ; [un mur](../security/sandboxing.md) entoure déjà les commandes de l'agent dans une copie, sous Linux.

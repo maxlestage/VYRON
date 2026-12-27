@@ -1209,6 +1209,20 @@ pub fn to_read(command: &str) -> String {
 /// made it, however that one ends.
 struct Results(PathBuf);
 
+impl Results {
+    /// The most bytes read of it.
+    const MOST: u64 = 64 * 1024 * 1024;
+
+    /// What the tests wrote there: nothing of another file, that a link would
+    /// lead to.
+    fn text(&self) -> Option<String> {
+        let meta = std::fs::symlink_metadata(&self.0).ok()?;
+        (meta.is_file() && meta.len() <= Self::MOST)
+            .then(|| std::fs::read_to_string(&self.0).ok())
+            .flatten()
+    }
+}
+
 impl Drop for Results {
     fn drop(&mut self) {
         let _ = std::fs::remove_file(&self.0);
@@ -1226,16 +1240,32 @@ pub fn run(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(Progress),
 ) -> Run {
-    run_within(None, root, command, without, may, cancel, progress).0
+    let within = Within {
+        env: without.iter().map(|name| (name.clone(), None)).collect(),
+        ..Within::default()
+    };
+    run_within(within, root, command, may, cancel, progress).0
 }
 
-/// The same, for `limit` at most, counted from the start of the tests: and
-/// whether it is what stopped them.
+/// What the tests are held in.
+#[derive(Debug, Default)]
+pub struct Within {
+    /// The longest they run, from their start.
+    pub limit: Option<Duration>,
+    /// The variables given to them, or taken away.
+    pub env: Vec<(OsString, Option<OsString>)>,
+    /// What starts them: see [`Order::through`].
+    pub through: Vec<OsString>,
+    /// Where they can write their results, when it is not in the temporary
+    /// folder of the computer.
+    pub temp: Option<PathBuf>,
+}
+
+/// The same, held `within` limits: and whether the time is what stopped them.
 pub fn run_within(
-    limit: Option<Duration>,
+    within: Within,
     root: &Path,
     command: &str,
-    without: &[OsString],
     may: &dyn Fn() -> bool,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(Progress),
@@ -1253,8 +1283,9 @@ pub fn run_within(
         }
     };
     // Named after the run: another one of the same folder has its own.
-    let json = Results(std::env::temp_dir().join(format!("vyron-tests-{id}.json")));
-    let mut env: Vec<_> = without.iter().map(|name| (name.clone(), None)).collect();
+    let temp = within.temp.unwrap_or_else(std::env::temp_dir);
+    let json = Results(temp.join(format!("vyron-tests-{id}.json")));
+    let mut env = within.env;
     for (name, value) in [
         ("CARGO_TERM_COLOR", "never"),
         ("NO_COLOR", "1"),
@@ -1267,8 +1298,9 @@ pub fn run_within(
     let order = Order {
         id,
         command: command.replace("{json}", &json.0.to_string_lossy()),
+        through: within.through,
         folder: root.to_path_buf(),
-        limit,
+        limit: within.limit,
         env,
         // Rythme writes the marks of the tests on one output and why they
         // failed on the other, and Go does the like: only one pipe for both
@@ -1322,7 +1354,7 @@ pub fn run_within(
     place_in_go(&mut results, root);
     place_from(&mut results, command, root);
     run.tail = tail;
-    if let Ok(text) = std::fs::read_to_string(&json.0) {
+    if let Some(text) = json.text() {
         results.extend(read_js(&text, root));
         if !results.is_empty() {
             run.tail.clear();

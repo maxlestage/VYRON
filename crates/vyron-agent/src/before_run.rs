@@ -38,10 +38,19 @@ pub enum Copying {
     Unknown,
     /// It runs in a copy of the project: there is nothing to keep.
     Aside,
+    /// The same, behind the wall of the system: it reads and changes nothing
+    /// else.
+    Walled {
+        /// It has the network of the computer.
+        online: bool,
+    },
 }
 
 impl Copying {
-    fn of(found: &ToLose) -> Copying {
+    fn of(found: &ToLose, ws: &Workspace, online: bool) -> Copying {
+        if found.in_copy && ws.is_walled() {
+            return Copying::Walled { online };
+        }
         if found.in_copy {
             return Copying::Aside;
         }
@@ -58,7 +67,7 @@ impl Copying {
     pub fn is_whole(&self) -> bool {
         match self {
             Copying::First { not_kept, beyond } => not_kept.is_empty() && *beyond == 0,
-            Copying::Aside => true,
+            Copying::Aside | Copying::Walled { .. } => true,
             Copying::Failed { .. } | Copying::Unknown => false,
         }
     }
@@ -93,10 +102,11 @@ impl Accepted {
 /// Copies what a command could lose, and asks the person whether it runs,
 /// unless they always allowed it and nothing new is without a copy. Then
 /// waits for its turn, to be kept until the command ends. When one more
-/// command is too many, they are asked that first.
+/// command is too many, they are asked that first. What they always allow
+/// without the network is asked again with it.
 pub(crate) fn allowed(
     ws: &Workspace,
-    command: &str,
+    (command, online): (&str, bool),
     person: &Person,
     cancel: &AtomicBool,
     always: &mut Allowed,
@@ -105,8 +115,8 @@ pub(crate) fn allowed(
     if !always.meter.has_room(Limit::Commands, person, cancel, send) {
         return Err(mission::ENDED.into());
     }
-    let key = command.trim();
-    let mut known = always.commands.get(key).cloned();
+    let key = (command.trim().to_owned(), online);
+    let mut known = always.commands.get(&key).cloned();
     let asked = known.is_none();
     // The files whose copy failed, and that the person gives up.
     let mut lost: BTreeSet<String> = BTreeSet::new();
@@ -144,7 +154,7 @@ pub(crate) fn allowed(
                 failing = missed.0;
                 Copying::Failed { files, why }
             }
-            _ => Copying::of(&found),
+            _ => Copying::of(&found, ws, online),
         };
         if cancel.load(Ordering::Relaxed) {
             return Err("Stopped.".into());
@@ -172,7 +182,7 @@ pub(crate) fn allowed(
                 lost.extend(files);
                 if let Some(known) = &mut known {
                     known.failed = std::mem::take(&mut failing);
-                    if let Some(kept) = always.commands.get_mut(key) {
+                    if let Some(kept) = always.commands.get_mut(&key) {
                         kept.clone_from(known);
                     }
                 }
@@ -181,7 +191,7 @@ pub(crate) fn allowed(
                 let known = known.get_or_insert_default();
                 known.add(&found);
                 if answer == Approval::Always {
-                    always.commands.insert(key.to_owned(), known.clone());
+                    always.commands.insert(key.clone(), known.clone());
                 }
             }
         }
@@ -191,7 +201,7 @@ pub(crate) fn allowed(
     if cancel.load(Ordering::Relaxed) {
         return Err("Stopped.".into());
     }
-    let mut copies = Copying::of(&found);
+    let mut copies = Copying::of(&found, ws, online);
     if let Copying::First { not_kept, .. } = &mut copies {
         not_kept.splice(..0, missed.0.into_iter().map(|(file, _)| file));
     }

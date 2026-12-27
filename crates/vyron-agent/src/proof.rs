@@ -2,6 +2,7 @@
 //! before and after, and reads what Test Radar knows of them. A script of a
 //! shell is checked too, without running it ([`shell`]).
 
+use crate::behind::Start;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -10,7 +11,7 @@ use vyron_core::python;
 use vyron_core::rust::{self, Target};
 use vyron_core::script::quote;
 use vyron_understand::bats;
-use vyron_understand::test_radar::{self, Kind, Outcome, Run};
+use vyron_understand::test_radar::{self, Kind, Outcome, Run, Within};
 
 pub mod shell;
 
@@ -253,18 +254,24 @@ fn cargo(root: &Path, rel: &Path, command: &str) -> String {
 
 /// Runs the tests, for `limit` at most: the run, and whether the limit
 /// stopped it. They do not receive the keys of the person: what they print
-/// goes to the model. `may` is asked again just before they start.
-pub fn run(
+/// goes to the model. `may` is asked again just before they start, as
+/// `start` says.
+pub(crate) fn run(
+    start: Start,
     root: &Path,
     command: &str,
     may: &dyn Fn() -> bool,
     cancel: &AtomicBool,
     limit: Duration,
 ) -> (Run, bool) {
-    let keys: Vec<_> = crate::private_variables().map(|(name, _)| name).collect();
-    let quiet = &mut |_| {};
-    let (mut run, late) =
-        test_radar::run_within(Some(limit), root, command, &keys, may, cancel, quiet);
+    let keys = crate::private_variables().map(|(name, _)| (name, None));
+    let within = Within {
+        limit: Some(limit),
+        env: keys.chain(start.env).collect(),
+        through: start.through,
+        temp: start.temp,
+    };
+    let (mut run, late) = test_radar::run_within(within, root, command, may, cancel, &mut |_| {});
     shell::read(&mut run);
     (run, late)
 }
@@ -819,7 +826,8 @@ mod tests {
         let of = |path: &str| {
             let command = command(&top, Some(path)).unwrap();
             assert!(command.starts_with("sh -n "), "{path}: {command}");
-            let (run, _) = run(&top, &command, &|| true, &AtomicBool::new(false), LIMIT);
+            let never = AtomicBool::new(false);
+            let (run, _) = run(Start::default(), &top, &command, &|| true, &never, LIMIT);
             assert!(!top.join("RAN").exists(), "{command}");
             run
         };
@@ -940,6 +948,7 @@ mod tests {
         let dir = folder("run");
         let cancel = AtomicBool::new(false);
         let (run, late) = run(
+            Start::default(),
             &dir,
             "printf 'test a::b ... ok\\ntest a::c ... FAILED\\n'",
             &|| true,
@@ -962,7 +971,8 @@ mod tests {
     fn tests_do_not_start_once_the_permission_is_taken_back() {
         let dir = folder("taken-back");
         let never = AtomicBool::new(false);
-        let (run, late) = run(&dir, "echo ran> left.txt", &|| false, &never, LIMIT);
+        let start = Start::default();
+        let (run, late) = run(start, &dir, "echo ran> left.txt", &|| false, &never, LIMIT);
         assert!(!dir.join("left.txt").exists());
         assert!(!late && !passed(&run) && run.exit.is_none(), "{run:?}");
         let said = report(&run, None, &[], late);
@@ -983,7 +993,14 @@ mod tests {
         // Longer for a computer so slow that nothing was written yet.
         let cut = [1, 5, 25].into_iter().map(|limit| {
             let limit = Duration::from_secs(limit);
-            run(&dir, &command, &|| true, &AtomicBool::new(false), limit)
+            run(
+                Start::default(),
+                &dir,
+                &command,
+                &|| true,
+                &AtomicBool::new(false),
+                limit,
+            )
         });
         let (run, late) = cut
             .into_iter()
@@ -1054,6 +1071,7 @@ mod tests {
     #[cfg(unix)]
     fn run_slow(dir: &Path, cancel: &AtomicBool) -> (Run, bool) {
         run(
+            Start::default(),
             dir,
             "sleep 20",
             &|| true,

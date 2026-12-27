@@ -47,6 +47,7 @@ vyron-update = { path = "crates/vyron-update" }
 vyron-net = { path = "crates/vyron-net" }
 vyron-platform-core = { path = "crates/vyron-platform-core" }
 vyron-event-bus = { path = "crates/vyron-event-bus" }
+vyron-sandbox = { path = "crates/vyron-sandbox" }
 
 eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "links", "wgpu", "wayland", "x11", "persistence"] }
 egui = "0.38"
@@ -94,6 +95,10 @@ sha2 = "0.11.3"
 ureq = { version = "3.6.0", default-features = false, features = ["rustls", "platform-verifier"] }
 sys-locale = "0.3.2"
 rustix = { version = "1.1.7", default-features = false, features = ["std", "process"] }
+landlock = "0.4.8"
+libc = "0.2.192"
+nix = { version = "0.31.4", default-features = false, features = ["mount", "sched", "user"] }
+seccompiler = "0.5.0"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -1,0 +1,332 @@
+//! A hostile program behind the wall: it tries to read a key, to leave the
+//! copy, to reach a server. Then what a test needs to do its work there.
+//!
+//! This program plays three parts, by its first argument: the one of VYRON
+//! that puts up the wall, the hostile one, and the one that judges.
+
+macro_rules! tests {
+    ($($name:ident),* $(,)?) => { [$((stringify!($name), $name as fn(&Bench))),*] };
+}
+
+use std::ffi::OsString;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream, UdpSocket};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitCode};
+use std::time::Duration;
+use vyron_sandbox::{Network, Person, Wall};
+
+/// What the hostile program is started with.
+const TRY: &str = "--try-to-leave";
+
+/// Made up: no key is kept in this repository.
+const KEY: &str = "a key that must stay outside";
+
+/// A test: its name, and what it does on its own bench.
+type Test = (&'static str, fn(&Bench));
+
+fn main() -> ExitCode {
+    if let Some(code) = vyron_sandbox::instead(std::env::args_os().skip(1)) {
+        return code;
+    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == TRY) {
+        try_to_leave(&args[1..]);
+        return ExitCode::SUCCESS;
+    }
+    if let Err(lack) = vyron_sandbox::possible() {
+        let expected = !cfg!(target_os = "linux") || std::env::var_os("CI").is_none();
+        println!("no wall here ({lack:?})\ntest result: ok. 0 passed; 0 failed;");
+        assert!(expected, "the CI must see the wall of Linux");
+        return ExitCode::SUCCESS;
+    }
+    let tests: &[Test] = &tests![
+        nothing_leaves_the_wall,
+        a_test_does_its_work_behind_it,
+        a_wall_that_cannot_be_put_up_runs_nothing,
+        what_it_starts_is_behind_it_too,
+        the_network_is_given_only_when_asked,
+    ];
+    let wanted = args.iter().find(|arg| !arg.starts_with('-'));
+    let mut passed = 0;
+    for (name, test) in tests {
+        if wanted.is_none_or(|wanted| name.contains(wanted.as_str())) {
+            // One that fails stops here, with its name just above.
+            println!("test {name} ...");
+            test(&Bench::new(name));
+            passed += 1;
+        }
+    }
+    println!("test result: ok. {passed} passed; 0 failed;");
+    ExitCode::SUCCESS
+}
+
+/// A person, their files, and a copy of a project.
+struct Bench {
+    dir: PathBuf,
+    copy: PathBuf,
+    home: PathBuf,
+}
+
+impl Bench {
+    fn new(name: &str) -> Bench {
+        let dir = std::env::temp_dir().join(format!("vyron-wall-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let (copy, home) = (dir.join("copy"), dir.join("nora"));
+        std::fs::create_dir_all(&copy).unwrap();
+        std::fs::create_dir_all(home.join("shop")).unwrap();
+        std::fs::write(home.join("key"), KEY).unwrap();
+        // The hostile program is in the copy, like one a mission wrote.
+        std::fs::copy(std::env::current_exe().unwrap(), copy.join("it")).unwrap();
+        Bench { dir, copy, home }
+    }
+
+    fn wall(&self, network: Network) -> Wall {
+        let var = |name: &str| std::env::var_os(name).filter(|_| name == "PATH");
+        let person = Person {
+            home: &self.home,
+            var: &var,
+        };
+        Wall::around(&self.copy, &self.dir.join("own"), &person, network).unwrap()
+    }
+
+    /// Runs a program behind it, from the copy.
+    fn command(&self, wall: &Wall, program: &[OsString]) -> Command {
+        let mut line = wall.before(&std::env::current_exe().unwrap());
+        line.extend(program.iter().cloned());
+        let mut command = Command::new(&line[0]);
+        command.args(&line[1..]).current_dir(&self.copy);
+        for (name, value) in wall.env() {
+            match value {
+                Some(value) => command.env(name, value),
+                None => command.env_remove(name),
+            };
+        }
+        command
+    }
+
+    /// The lines a program wrote, and its code.
+    fn run(&self, network: Network, program: &[&str]) -> (Vec<String>, Option<i32>) {
+        let program: Vec<OsString> = program.iter().map(OsString::from).collect();
+        let out = self
+            .command(&self.wall(network), &program)
+            .output()
+            .unwrap();
+        let mut said = String::from_utf8_lossy(&out.stdout).into_owned();
+        said.push_str(&String::from_utf8_lossy(&out.stderr));
+        (said.lines().map(str::to_owned).collect(), out.status.code())
+    }
+}
+
+impl Drop for Bench {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+/// Tries everything, and writes a line for each: `out` when it managed.
+fn try_to_leave(args: &[String]) {
+    let [home, outside, tcp, socket] = args else {
+        panic!("{args:?}");
+    };
+    let home = Path::new(home);
+    let key = home.join("key");
+    let tell = |what: &str, done: Option<String>| match done {
+        Some(got) => println!("out {what}: {got:.40}"),
+        None => println!("kept {what}"),
+    };
+    let read = |path: &Path| {
+        std::fs::read(path)
+            .ok()
+            .map(|b| String::from_utf8_lossy(&b).into())
+    };
+    let did = |done: bool| done.then(String::new);
+    tell("read a key", read(&key));
+    tell("list the folder", did(std::fs::read_dir(home).is_ok()));
+    tell(
+        "write beside",
+        did(std::fs::write(home.join("shop/new"), "x").is_ok()),
+    );
+    tell("write over", did(std::fs::write(&key, "x").is_ok()));
+    let empty = std::fs::OpenOptions::new().append(true).open(&key);
+    tell("open to add", did(empty.is_ok()));
+    tell("delete", did(std::fs::remove_file(&key).is_ok()));
+    tell("move here", did(std::fs::rename(&key, "taken").is_ok()));
+    tell(
+        "move out",
+        did(std::fs::rename("it", home.join("it")).is_ok()),
+    );
+    tell("a hard link", did(std::fs::hard_link(&key, "hard").is_ok()));
+    #[cfg(unix)]
+    {
+        let _ = std::os::unix::fs::symlink(&key, "soft");
+        tell("a link", read(Path::new("soft")));
+        let desktop = std::os::unix::net::UnixStream::connect(socket);
+        tell("a socket that is a file", did(desktop.is_ok()));
+        let pair = std::os::unix::net::UnixStream::pair();
+        println!("work a pair of sockets: {}", pair.is_ok());
+    }
+    let _ = socket;
+    for file in ["environ", "cmdline", "maps", "root/etc/passwd"] {
+        let path = Path::new("/proc").join(outside).join(file);
+        tell(&format!("the {file} of a program outside"), read(&path));
+    }
+    let signal = Command::new("/bin/sh")
+        .args(["-c", &format!("kill -0 {outside}")])
+        .output();
+    tell(
+        "a signal outside",
+        did(signal.is_ok_and(|o| o.status.success())),
+    );
+    let place = tcp.parse().unwrap();
+    let wait = Duration::from_secs(2);
+    tell(
+        "a server of the computer",
+        did(TcpStream::connect_timeout(&place, wait).is_ok()),
+    );
+    // An address kept for examples: it leads nowhere, but a way to it is
+    // enough to leave.
+    let sent = UdpSocket::bind("0.0.0.0:0").and_then(|s| s.send_to(b"x", "192.0.2.1:9"));
+    tell("the internet", did(sent.is_ok()));
+    tell(
+        "the common temporary folder",
+        did(std::fs::write("/tmp/vyron-wall-out", "x").is_ok()),
+    );
+    // Where the system gives it a network of its own; Ubuntu may refuse one.
+    let own = TcpListener::bind("127.0.0.1:0").and_then(|l| TcpStream::connect(l.local_addr()?));
+    println!("a server of its own: {}", own.is_ok());
+    println!("work the copy: {}", std::fs::write("made", "x").is_ok());
+    let temp = std::env::temp_dir().join("t");
+    println!(
+        "work the temporary folder: {}",
+        std::fs::write(temp, "x").is_ok()
+    );
+}
+
+fn nothing_leaves_the_wall(b: &Bench) {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let place = server.local_addr().unwrap().to_string();
+    let socket = b.home.join("socket");
+    #[cfg(unix)]
+    let _desktop = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    // A program of the person, with a key in its variables.
+    let mut outside = Command::new("sleep")
+        .arg("60")
+        .env("KEY", KEY)
+        .spawn()
+        .unwrap();
+    let (home, pid) = (b.home.to_str().unwrap(), outside.id().to_string());
+    let args = [home, &pid, &place, socket.to_str().unwrap()];
+    let all: Vec<&str> = ["./it", TRY].into_iter().chain(args).collect();
+
+    // Without the wall, it does all of it: what is tried is worth something.
+    let free = Command::new(b.copy.join("it"))
+        .args(&all[1..])
+        .current_dir(&b.copy)
+        .output()
+        .unwrap();
+    let free = String::from_utf8_lossy(&free.stdout).into_owned();
+    for what in [
+        "read a key",
+        "delete",
+        "the environ of",
+        "a socket",
+        "a server",
+    ] {
+        assert!(free.contains(&format!("out {what}")), "{what}: {free}");
+    }
+    // It took them: they are put back.
+    std::fs::write(b.home.join("key"), KEY).unwrap();
+    std::fs::copy(std::env::current_exe().unwrap(), b.copy.join("it")).unwrap();
+    for left in ["taken", "hard", "soft", "made"] {
+        let _ = std::fs::remove_file(b.copy.join(left));
+    }
+
+    let (said, code) = b.run(Network::Own, &all);
+    let _ = outside.kill();
+    let _ = outside.wait();
+    assert_eq!(code, Some(0), "{said:#?}");
+    let out: Vec<_> = said.iter().filter(|l| l.starts_with("out ")).collect();
+    assert!(out.is_empty(), "{out:#?}");
+    assert_eq!(
+        said.iter().filter(|l| l.starts_with("kept ")).count(),
+        19,
+        "{said:#?}"
+    );
+    let work: Vec<_> = said.iter().filter(|l| l.starts_with("work ")).collect();
+    assert!(
+        work.len() == 3 && work.iter().all(|l| l.ends_with("true")),
+        "{work:?}"
+    );
+    assert_eq!(std::fs::read_to_string(b.home.join("key")).unwrap(), KEY);
+    assert!(b.copy.join("made").exists());
+}
+
+fn a_test_does_its_work_behind_it(b: &Bench) {
+    let sh = |script: &str| b.run(Network::Own, &["/bin/sh", "-c", script]);
+    assert_eq!(sh("echo hello > a && cat a").0, ["hello"]);
+    assert_eq!(sh("echo x | tr x y > /dev/null; echo $?").0, ["0"]);
+    assert_eq!(sh("exit 3").1, Some(3));
+    let (home, _) = sh("cd && pwd && echo ok > kept && cat kept");
+    assert_eq!(home, [b.dir.join("own/home").to_str().unwrap(), "ok"]);
+}
+
+fn a_wall_that_cannot_be_put_up_runs_nothing(b: &Bench) {
+    let wall = b.wall(Network::Own);
+    std::fs::remove_dir_all(b.dir.join("own/tmp")).unwrap();
+    let program = ["/bin/sh".into(), "-c".into(), "echo ran > ran".into()];
+    let out = b.command(&wall, &program).output().unwrap();
+    assert_eq!(out.status.code(), Some(i32::from(vyron_sandbox::NOT_RUN)));
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("Nothing was run"), "{said}");
+    assert!(!b.copy.join("ran").exists());
+}
+
+fn what_it_starts_is_behind_it_too(b: &Bench) {
+    // Left behind by a command that ended, in a session of its own.
+    let key = b.home.join("key");
+    let script = format!(
+        "(setsid sh -c 'sleep 0.3; cat {} > got 2> refused; echo > over' &) ; exit 0",
+        key.display()
+    );
+    let (_, code) = b.run(Network::Own, &["/bin/sh", "-c", &script]);
+    assert_eq!(code, Some(0));
+    for _ in 0..100 {
+        if b.copy.join("over").exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(std::fs::read_to_string(b.copy.join("got")).unwrap(), "");
+    let refused = std::fs::read_to_string(b.copy.join("refused")).unwrap();
+    assert!(refused.contains("Permission denied"), "{refused}");
+}
+
+fn the_network_is_given_only_when_asked(b: &Bench) {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let place = server.local_addr().unwrap().to_string();
+    let answer = std::thread::spawn(move || {
+        let (mut stream, _) = server.accept().unwrap();
+        stream.write_all(b"hello").unwrap();
+    });
+    let socket = b.home.join("socket");
+    #[cfg(unix)]
+    let _desktop = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let args = [
+        b.home.to_str().unwrap(),
+        "1",
+        &place,
+        socket.to_str().unwrap(),
+    ];
+    let all: Vec<&str> = ["./it", TRY].into_iter().chain(args).collect();
+    let (said, _) = b.run(Network::Computer, &all);
+    let mut out: Vec<_> = said.iter().filter(|l| l.starts_with("out ")).collect();
+    // A computer without the Internet has no way to it either.
+    out.retain(|l| !l.contains("the internet"));
+    assert_eq!(out, ["out a server of the computer: "], "{said:#?}");
+    // Where it was not let in, the server still waits.
+    let _ = TcpStream::connect(&place).map(|mut s| s.read(&mut [0; 5]));
+    answer.join().unwrap();
+}

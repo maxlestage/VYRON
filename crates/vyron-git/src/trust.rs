@@ -37,6 +37,16 @@ pub fn trust(folder: &Path) {
     answer(folder, true);
 }
 
+/// The folder is gone: what was said of it is forgotten, for another one of
+/// the same name.
+pub fn forget(folder: &Path) {
+    // Before it goes away, or after: its name may lead there by a link.
+    let real = canonical(folder);
+    if let Ok(mut list) = ANSWERS.write() {
+        list.retain(|(f, _)| *f != real && f != folder);
+    }
+}
+
 /// Whether git may run in `dir`: the nearest folder that holds it and that
 /// the person answered about is trusted, or there is none.
 pub fn allowed(dir: &Path) -> bool {

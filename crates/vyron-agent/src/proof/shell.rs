@@ -502,7 +502,8 @@ mod tests {
         let of = |command: &str| {
             let cancel = std::sync::atomic::AtomicBool::new(false);
             let limit = std::time::Duration::from_secs(60);
-            let (mut run, _) = super::super::run(&dir, command, &|| true, &cancel, limit);
+            let (mut run, _) =
+                super::super::run(Default::default(), &dir, command, &|| true, &cancel, limit);
             // As VYRON names it.
             run.command = command.replace("sh shellcheck", "shellcheck");
             run

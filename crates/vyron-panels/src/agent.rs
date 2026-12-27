@@ -367,11 +367,12 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
         let (intro, shown, always) = match &ask {
             // What failed once is not allowed for good.
             Ask::Command(command, Copying::Failed { .. }) => ("", command, None),
-            Ask::Command(command, _) => {
-                let intro = if run.copy.is_some() {
-                    t.agent_approve_copy
-                } else {
-                    t.agent_approve
+            Ask::Command(command, copies) => {
+                let intro = match copies {
+                    Copying::Walled { online: false } => t.agent_approve_walled,
+                    Copying::Walled { online: true } => t.agent_approve_walled_online,
+                    _ if run.copy.is_some() => t.agent_approve_copy,
+                    _ => t.agent_approve,
                 };
                 (intro, command, Some(t.agent_allow_all))
             }
@@ -1020,6 +1021,15 @@ mod tests {
         ]);
         // Nothing is lost there: nothing is said of what has no copy.
         stage.assert_hides(&["Git cannot give back", "Without a copy"]);
+        // Behind the wall, the person knows what the command can reach.
+        let walled = |online| Ask::Command("npm test".into(), Copying::Walled { online });
+        stage.view().pending = Some(walled(false));
+        stage.draw();
+        stage.assert_shows(&["neither your other files nor your keys, and has no Internet"]);
+        stage.assert_hides(&["what the copy holds can leave", "Without a copy"]);
+        stage.view().pending = Some(walled(true));
+        stage.draw();
+        stage.assert_shows(&["with the Internet", "but what the copy holds can leave"]);
 
         let run = stage.view();
         run.pending = None;

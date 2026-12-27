@@ -6143,6 +6143,10 @@ pub struct Strings {
     pub agent_approve: &'static str,
     /// Agent: the same, when it works in a copy of the project.
     pub agent_approve_copy: &'static str,
+    /// Agent: the same, behind the wall of the system.
+    pub agent_approve_walled: &'static str,
+    /// The same, with the network.
+    pub agent_approve_walled_online: &'static str,
     /// Agent: it wants to change a file that runs code.
     pub agent_approve_file: &'static str,
     /// Agent: it wants to read a private file and send it to the model.
@@ -6536,6 +6540,10 @@ pub struct Strings {
     pub mission_in_copy: &'static str,
     /// What working in a copy means.
     pub mission_in_copy_hint: &'static str,
+    /// What a command can do in it, on a system without a wall.
+    pub mission_copy_open: &'static str,
+    /// The same, on a system with one.
+    pub mission_copy_walled: &'static str,
     /// `mission_folders_hint`, in a copy.
     pub mission_folders_copy_hint: &'static str,
     /// `mission_reads`, in a copy.

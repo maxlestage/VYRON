@@ -1496,6 +1496,7 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                         objective: &wb.ai.assistant.input,
                         autonomy: mission::autonomy(ai),
                         in_copy: ai.agent_copy,
+                        walled: wb.app.wall.is_some(),
                         folders: wb.state.agent_folders(&root),
                         offered: &offered,
                         held,

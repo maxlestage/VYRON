@@ -1,0 +1,26 @@
+[package]
+name = "vyron-sandbox"
+description = "A wall around what the agent runs: it writes only in its copy, reads neither your files nor your keys, and reaches no network but its own."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock.workspace = true
+libc.workspace = true
+nix.workspace = true
+rustix = { workspace = true, features = ["net"] }
+seccompiler.workspace = true
+
+[lints]
+workspace = true
+
+# Its programs put up the wall on themselves, then run what is tried behind
+# it: they need a `main` of their own.
+[[test]]
+name = "wall"
+harness = false

@@ -13,6 +13,7 @@ fn order(command: &str, folder: &Path) -> Order<'static> {
     Order {
         id: TaskId::random().unwrap(),
         command: command.to_owned(),
+        through: Vec::new(),
         folder: folder.to_path_buf(),
         limit: None,
         env: Vec::new(),
@@ -421,5 +422,19 @@ fn two_runs_at_once_do_not_hear_each_other() {
             scope.spawn(move || run_of(name));
         }
     });
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A program that starts the shell of a run in its turn gets it whole: its
+/// folder, its words, its code.
+#[test]
+#[cfg(unix)]
+fn a_run_goes_through_the_program_asked_for() {
+    let dir = folder("through").canonicalize().unwrap();
+    let mut order = order("pwd; echo \"$SAID\"; exit 3", &dir);
+    order.through = ["/usr/bin/env", "SAID=two words"].map(Into::into).into();
+    let (ended, said) = done(order);
+    assert_eq!(ended, Ended::Failed(Some(3)));
+    assert_eq!(said.lines, [dir.to_str().unwrap(), "two words"]);
     let _ = std::fs::remove_dir_all(dir);
 }

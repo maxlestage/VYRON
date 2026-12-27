@@ -155,6 +155,8 @@ pub struct Mission<'a> {
     pub autonomy: Autonomy,
     /// It works in a copy of the project, when it acts.
     pub in_copy: bool,
+    /// The system puts up a wall around the commands of a copy.
+    pub walled: bool,
     /// The folders it was given, relative to the root; none: the project.
     pub folders: &'a [String],
     /// Those the person can give it.
@@ -260,11 +262,12 @@ fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Opt
             }
         });
     }
-    let detail = match mission.is_copied() {
-        true => t.mission_in_copy_hint,
-        false => level(mission.autonomy, t).1,
+    let detail = match (mission.is_copied(), mission.walled) {
+        (true, true) => format!("{} {}", t.mission_in_copy_hint, t.mission_copy_walled),
+        (true, false) => format!("{} {}", t.mission_in_copy_hint, t.mission_copy_open),
+        (false, _) => level(mission.autonomy, t).1.to_owned(),
     };
-    ui.add(Label::new(small(detail.to_owned())).wrap());
+    ui.add(Label::new(small(detail)).wrap());
     if mission.autonomy != Autonomy::Advise {
         title(ui, t.mission_where);
         if let Some(folders) = folders(ui, mission, t) {
@@ -415,6 +418,7 @@ mod tests {
         objective: String,
         autonomy: Autonomy,
         in_copy: bool,
+        walled: bool,
         folders: Vec<String>,
         held: bool,
         chosen: MissionSettings,
@@ -428,6 +432,7 @@ mod tests {
                 objective: String::new(),
                 autonomy: Autonomy::Act,
                 in_copy: false,
+                walled: false,
                 folders: Vec::new(),
                 held: false,
                 chosen: MissionSettings::default(),
@@ -444,6 +449,7 @@ mod tests {
                 objective: &about.objective,
                 autonomy: about.autonomy,
                 in_copy: about.in_copy,
+                walled: about.walled,
                 folders: &about.folders,
                 offered: &["docs".into(), "src".into()],
                 held: about.held,
@@ -542,7 +548,12 @@ mod tests {
             "What a command changes there in the copy is not taken.",
             "Private files are not in it.",
             "You review everything at the end.",
+            "can still act outside the copy",
         ]);
+        stage.view().walled = true;
+        stage.draw();
+        stage.assert_shows(&["they read neither your other files nor your keys"]);
+        stage.assert_hides(&["can still act outside the copy"]);
         stage.assert_hides(&["every change can be undone"]);
         stage.click("In the project");
         assert_eq!(stage.view().changed[1..], [Change::InCopy(false)]);

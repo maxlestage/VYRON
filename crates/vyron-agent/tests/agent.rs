@@ -156,6 +156,7 @@ fn task(endpoint: &str, root: &Path, request: &str) -> Task {
         history: None,
         runs: Default::default(),
         copy: None,
+        wall: None,
     }
 }
 

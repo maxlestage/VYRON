@@ -42,7 +42,9 @@ Before it starts, *Mission* under the question tells how far it goes: the object
 
 The level says what the agent may do, and VYRON stops it when it tries more. At level 1, it advises: it changes no file and runs nothing. At level 2, it proposes, and you accept each change. At level 3, it acts, and still asks you before a command, a private file or a file that runs code.
 
-*In the project* or *In a copy*, at level 3: in a copy, the agent changes the files and runs the tests on the side, and your project changes only with what you accept at the end. The copy has no private files, and nothing that Git ignores: if the tests need packages, the agent asks you to install them there. What is not taken is named. A command you allow can still act outside the copy. VYRON keeps this choice.
+*In the project* or *In a copy*, at level 3: in a copy, the agent changes the files and runs the tests on the side, and your project changes only with what you accept at the end. The copy has no private files, and nothing that Git ignores: if the tests need packages, the agent asks you to install them there. What is not taken is named. VYRON keeps this choice.
+
+On Linux, a wall of the system keeps the commands in the copy: they read neither your other files nor your keys, and have the Internet only if the question says so and you agree. Elsewhere, a command you allow can act outside the copy; the card of the mission says which.
 
 *Where it may change files* keeps the mission to some folders of the project: elsewhere, the agent reads and changes nothing. VYRON keeps this choice for each project. A command you allow can still change other files.
 

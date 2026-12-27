@@ -10,6 +10,7 @@
 
 pub mod aside;
 mod before_run;
+mod behind;
 pub mod cited;
 pub mod context;
 pub mod door;
@@ -38,6 +39,7 @@ pub use vyron_filesystem::is_private;
 pub use vyron_understand::symbols;
 
 use before_run::{Accepted, allowed};
+use behind::Behind;
 use mission::{Meter, Person};
 use rule::{Backup, Target, Wish};
 use std::collections::BTreeSet;
@@ -120,6 +122,10 @@ pub struct Task {
     /// only with what the person accepts at the end. Only for a mission that
     /// [acts](Autonomy::Act): the others change nothing anyway.
     pub copy: Option<aside::Store>,
+    /// The program that puts up a wall around the commands run in the copy,
+    /// on a system that has one: VYRON itself, which calls
+    /// [`vyron_sandbox::instead`] first.
+    pub wall: Option<PathBuf>,
 }
 
 /// An action, for the person.
@@ -287,7 +293,7 @@ pub enum Update {
 }
 
 /// What the model is told of its work.
-fn system(task: &Task, semantic: bool, in_copy: bool) -> String {
+fn system(task: &Task, semantic: bool, ws: &Workspace) -> String {
     let level = task.reach.level;
     let acts = level == Autonomy::Act;
     let os = std::env::consts::OS;
@@ -346,7 +352,11 @@ Rules:
         } else {
             "- To fix a bug or a failing test, prove it: run_tests before you change anything, to see what fails, then again after, to see it pass; say both in the summary. A test Test Radar calls unstable may fail by chance: run it again before you believe it.\n- After changes, build or test when the project has a way to, and fix what fails.\n"
         },
-        copied = if in_copy { IN_COPY } else { "" },
+        copied = match (ws.is_copy(), ws.is_walled()) {
+            (false, _) => String::new(),
+            (true, false) => IN_COPY.to_owned(),
+            (true, true) => format!("{IN_COPY}{WALLED}"),
+        },
     )
 }
 
@@ -358,6 +368,9 @@ const CHANGE: &str = r#"- {"tool":"edit_file","path":"src/main.rs","old":"the ex
 
 /// What the model is told of a copy.
 const IN_COPY: &str = "- You work in a copy of the project: the person reviews your changes at the end, and only what they accept goes in the project. The copy has no Git history, no private file, and nothing Git ignores: when the tests need installed packages, install them there first, as the project does. Never leave the copy: no path outside of it, no program installed for the whole computer.\n";
+
+/// What the model is told of a wall.
+const WALLED: &str = "- Commands and tests run behind a wall. They write only in the copy, in $HOME and in $TMPDIR, which are empty folders of their own; they read neither the files nor the keys of the person; they have no network, but for the servers they start themselves. A \"permission denied\" out of the copy is this wall: do not look for a way around it. When a command needs the Internet, to install packages for example, add \"network\":true to its action: the person is told, and decides.\n";
 
 /// What the model is told to do: the project, the request.
 fn brief(task: &Task, ws: &Workspace, beside: &str) -> String {
@@ -488,6 +501,10 @@ pub fn run(
     send(Update::Copied(copy.files(), copy.left().to_vec()));
     let mut ws = Workspace::new(copy.root(), &task.exclude);
     ws.set_copy_of(&task.root, copy.left());
+    if let Some(vyron) = task.wall.take() {
+        let own = copy.beside();
+        ws.set_behind(Behind { vyron, own });
+    }
     // The servers of the editor know the project, not what changes here.
     task.lookup = None;
     let outcome = work(task, &mut ws, cancel, answers, &mut send);
@@ -530,7 +547,7 @@ fn work(
     if let Some(s) = semantic {
         ws.set_semantic(s);
     }
-    let system = system(&task, searches, ws.is_copy());
+    let system = system(&task, searches, ws);
     // At most half of what the model takes: the rest is for its work.
     let others = (system.len() + brief(&task, ws, "").len()).min(task.room / 2);
     let room = context::room(task.room / 2, others, context::BESIDE);
@@ -866,12 +883,13 @@ fn act(
             let command = need("command")?;
             send(Update::Act(Act::Run(command.clone())));
             ws.may_run()?;
-            let turn = allowed(ws, &command, person, cancel, always, send)?;
+            let online = ws.is_walled() && call.flag("network");
+            let turn = allowed(ws, (&command, online), person, cancel, always, send)?;
             // The answer took its time: the folder may have changed.
             always.may_start(send)?;
             always.meter.command();
             let told = tell_named(ws, &command, send);
-            let ran = ws.run(&command, &always.permit, COMMAND_LIMIT, cancel);
+            let ran = ws.run(&command, online, &always.permit, COMMAND_LIMIT, cancel);
             let around = around(turn, ran.is_ok());
             by_command(ws, send);
             let (Ok(out) | Err(out)) = &ran;
@@ -889,11 +907,12 @@ fn act(
             };
             send(Update::Act(Act::Test(command.clone())));
             ws.may_run()?;
-            let turn = allowed(ws, &command, person, cancel, always, send)?;
+            let online = ws.is_walled() && call.flag("network");
+            let turn = allowed(ws, (&command, online), person, cancel, always, send)?;
             always.may_start(send)?;
             always.meter.command();
             let told = tell_named(ws, &command, send);
-            let ran = ws.run_tests(&command, &always.permit, cancel);
+            let ran = ws.run_tests(&command, online, &always.permit, cancel);
             let passed = ran.as_ref().is_ok_and(|(run, _)| proof::passed(run));
             let around = around(turn, passed);
             by_command(ws, send);
@@ -945,6 +964,10 @@ fn by_command(ws: &Workspace, send: &mut impl FnMut(Update)) {
 /// Tells the private files a command names, before it runs: it may take
 /// them away. Gives them back.
 fn tell_named(ws: &Workspace, command: &str, send: &mut impl FnMut(Update)) -> BTreeSet<String> {
+    // Behind the wall, it reads none.
+    if ws.is_walled() {
+        return BTreeSet::new();
+    }
     let named = private_run::named(ws.root(), command);
     for path in &named {
         send(Update::PrivateRead(path.clone()));
@@ -961,6 +984,9 @@ fn tell_shown(
     told: &BTreeSet<String>,
     send: &mut impl FnMut(Update),
 ) {
+    if ws.is_walled() {
+        return;
+    }
     let mut shown = private_run::named(ws.root(), command);
     shown.extend(private_run::printed(ws.root(), command, output));
     for path in shown.difference(told) {
@@ -974,7 +1000,7 @@ fn tell_shown(
 #[derive(Debug)]
 struct Allowed {
     /// With what the person knew had no copy.
-    commands: std::collections::HashMap<String, Accepted>,
+    commands: std::collections::HashMap<(String, bool), Accepted>,
     files: std::collections::HashSet<String>,
     reads: std::collections::HashSet<String>,
     /// Whether a command may run at all, whatever the person says of it.

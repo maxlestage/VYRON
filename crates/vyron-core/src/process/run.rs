@@ -41,6 +41,9 @@ pub struct Order<'a> {
     pub id: TaskId,
     /// The command, as a person would type it.
     pub command: String,
+    /// A program and its first arguments, that starts the shell in its turn:
+    /// one that puts up a wall around it. None: the shell is started here.
+    pub through: Vec<OsString>,
     /// Where it runs.
     pub folder: PathBuf,
     /// The longest it runs, from its start.
@@ -165,10 +168,26 @@ pub fn run(order: Order, stop: &AtomicBool, say: &mut dyn FnMut(Step)) -> Done {
     }
 }
 
+/// The same program, started by another one, in the same folder.
+fn started_by(program: &OsString, args: &[OsString], of: &Command) -> Command {
+    let mut command = Command::new(program);
+    process::no_window(&mut command)
+        .args(args)
+        .arg(of.get_program())
+        .args(of.get_args());
+    if let Some(folder) = of.get_current_dir() {
+        command.current_dir(folder);
+    }
+    command
+}
+
 /// Starts the program, or says why nothing started.
 fn begin(order: &Order, stop: &AtomicBool) -> Result<Program, Ended> {
     let why = |e: std::io::Error| Ended::NotStarted(e.to_string());
     let mut shell = process::shell(&order.command, &order.folder).map_err(why)?;
+    if let Some((program, args)) = order.through.split_first() {
+        shell = started_by(program, args, &shell);
+    }
     shell.stdin(Stdio::null());
     // Opened from the desktop, VYRON may not know the folders of Cargo or of
     // Rythme.

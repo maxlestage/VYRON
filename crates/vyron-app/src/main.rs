@@ -63,8 +63,25 @@ impl eframe::App for App {
     }
 }
 
+/// This program, which puts up a wall around a command when the system has
+/// one: the one that runs, even once an update replaced its file.
+fn wall() -> Option<std::path::PathBuf> {
+    match vyron_sandbox::possible() {
+        Ok(()) => Some("/proc/self/exe".into()),
+        Err(lack) => {
+            tracing::info!("no wall around the commands of the agent here: {lack:?}");
+            None
+        }
+    }
+}
+
 fn main() -> ExitCode {
-    // First: the version asked, the log, a crash report say it.
+    // Before anything else: this may not be the editor, but what puts up the
+    // wall around a command of the agent, and becomes that command.
+    if let Some(code) = vyron_sandbox::instead(std::env::args_os().skip(1)) {
+        return code;
+    }
+    // The version asked, the log, a crash report say it.
     origin::set(COMMIT);
     // A program of a rehearsal of a release is not an editor.
     #[cfg(feature = "rehearsal")]
@@ -135,6 +152,7 @@ fn main() -> ExitCode {
                 // A folder opened the first time runs nothing until it is
                 // trusted.
                 trust_folders: true,
+                wall: wall(),
             });
             Ok(Box::new(App {
                 workbench,

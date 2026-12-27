@@ -655,7 +655,7 @@ fn a_check_nobody_waits_for_is_seen() {
 #[test]
 fn the_crates_that_wait_exist() {
     /// Their tests run on Windows and macOS: they never wait again.
-    const THERE: [&str; 36] = [
+    const THERE: [&str; 37] = [
         "vyron-acp",
         "vyron-agent",
         "vyron-ai",
@@ -684,6 +684,7 @@ fn the_crates_that_wait_exist() {
         "vyron-panel",
         "vyron-panels",
         "vyron-platform-core",
+        "vyron-sandbox",
         "vyron-security",
         "vyron-security-toolkit",
         "vyron-settings",

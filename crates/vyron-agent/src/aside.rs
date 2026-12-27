@@ -316,6 +316,9 @@ impl Aside {
         // From here, what is copied goes away with `aside`.
         private_folder(&aside.folder)?;
         std::fs::create_dir(&aside.root)?;
+        // Nothing of the project is a repository here: one found later was
+        // made by the agent, whose settings would have Git run a program.
+        vyron_git::trust::distrust(&aside.folder);
         aside.fill(cancel)?;
         Ok(aside)
     }
@@ -449,6 +452,13 @@ impl Aside {
     /// The root of the copy: where the agent is started.
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// Where its commands keep what is not of the project. Not made here.
+    pub(crate) fn beside(&self) -> PathBuf {
+        let mut name = self.root.file_name().unwrap_or_default().to_owned();
+        name.push("-own");
+        self.folder.join(name)
     }
 
     /// How many files were copied.
@@ -1066,6 +1076,7 @@ impl Rules {
 
 impl Drop for Aside {
     fn drop(&mut self) {
+        vyron_git::trust::forget(&self.folder);
         if remove(&self.folder) {
             let _ = std::fs::remove_file(&self.lock_path);
         }

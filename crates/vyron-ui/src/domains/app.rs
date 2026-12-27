@@ -44,6 +44,8 @@ pub struct App {
     /// Whether a folder must be trusted before git and its language
     /// servers run.
     pub(crate) trust_folders: bool,
+    /// What puts up a wall around the commands of the agent in a copy.
+    pub(crate) wall: Option<std::path::PathBuf>,
     /// The folder open is not trusted: nothing it holds runs.
     pub(crate) restricted: bool,
     /// The folders opened and not trusted, those of the launches before
@@ -63,6 +65,7 @@ impl App {
         extensions: crate::extensions::Extensions,
         updates: crate::updates::UpdatesState,
         trust_folders: bool,
+        wall: Option<std::path::PathBuf>,
     ) -> App {
         App {
             extensions,
@@ -83,6 +86,7 @@ impl App {
             closes_after_writes: false,
             close_sent: false,
             trust_folders,
+            wall,
             restricted: false,
             refused: Vec::new(),
             opened: crate::trust::Opened::new(),

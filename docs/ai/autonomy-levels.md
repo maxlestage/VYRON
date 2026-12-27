@@ -11,7 +11,7 @@
 | 1. Elle conseille | lire, chercher, expliquer | changer un fichier, lancer un programme |
 | 2. Elle propose | la même chose, et préparer des changements | écrire sur le disque, lancer un programme |
 | 3. Elle agit | changer les fichiers des dossiers que vous lui donnez | changer un fichier ailleurs |
-| 4. Elle travaille seule | — | pas encore ouvert : il lui faut un vrai mur autour de sa copie (P2-10 à P2-12) |
+| 4. Elle travaille seule | — | pas encore ouvert : il lui faut un vrai mur autour de sa copie. Il est là sous Linux ([le mur](../security/sandboxing.md)) ; macOS et Windows : P2-11 et P2-12 |
 | 5. Plusieurs agents | — | pas encore ouvert : P2-18 |
 
 Au niveau 3, une commande, un fichier privé et un fichier qui exécute du code demandent encore votre accord, un par un.
@@ -37,7 +37,7 @@ Au niveau 3, vous choisissez où l'agent travaille. **Dans le projet**, chaque c
 Le modèle est aussi prévenu, et ne reçoit pas les outils qui ne lui serviraient à rien. Ce n'est qu'une politesse : ce n'est pas ce qui l'arrête.
 
 ## Ce que cela ne fait pas
-- **Une commande que vous autorisez** peut changer n'importe quel fichier, même hors des dossiers donnés, et même hors de la copie si elle nomme un autre endroit. Le mur (P2-10 à P2-12) est là pour cela.
+- **Une commande que vous autorisez** peut changer n'importe quel fichier, même hors des dossiers donnés, et même hors de la copie si elle nomme un autre endroit. Sauf dans une copie sous Linux : [un mur](../security/sandboxing.md) l'y garde.
 - **Un agent externe** n'a pas ces niveaux : il travaille dans une copie, et vous relisez tout.
 - **Le niveau ne change pas en route** : il vaut pour la mission entière. Arrêtez-la pour en choisir un autre.
 

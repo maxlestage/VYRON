@@ -16,6 +16,7 @@ vyron-core.workspace = true
 vyron-filesystem.workspace = true
 vyron-git.workspace = true
 vyron-platform-core.workspace = true
+vyron-sandbox.workspace = true
 vyron-understand.workspace = true
 vyron-security.workspace = true
 regex.workspace = true
@@ -31,4 +32,9 @@ workspace = true
 
 [[test]]
 name = "external"
+harness = false
+
+# It puts up the wall on itself, then runs what is tried behind it.
+[[test]]
+name = "walled"
 harness = false

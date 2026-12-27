@@ -1,0 +1,52 @@
+# VYRON : le mur autour d'une commande de l'agent
+
+*P2-10 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 27/12/2026. Le code : `crates/vyron-sandbox` (le mur), `crates/vyron-agent/src/behind.rs` (où l'agent le demande). Sous Linux seulement ; macOS vient avec P2-11, Windows avec P2-12.*
+
+## Pourquoi
+Quand l'agent travaille dans une copie, votre projet est à l'abri. Le reste de votre ordinateur ne l'était pas : une commande est un programme ordinaire, qui lit ce que vous lisez. Le mur ferme cela. **C'est le noyau de Linux qui le tient, pas VYRON** : le programme placé derrière ne peut pas l'ôter, ni ceux qu'il lance.
+
+## Quand il est là
+Pour chaque commande et chaque test qu'une mission lance **dans une copie**. Il n'y a rien à installer ni à régler. La fiche de la mission dit s'il est là. Dans le projet, une commande n'a pas de mur : elle travaille sur vos vrais fichiers, à votre demande.
+
+## Ce que voit la commande
+| | Derrière le mur |
+|---|---|
+| Écrire | la copie, et deux dossiers vides à elle : son dossier personnel et ses fichiers temporaires, effacés avec la copie |
+| Lire | la même chose, les programmes du système, et vos outils (Rust, Go, Node, Python, Java…) sans les clés rangées à côté |
+| Vos fichiers, vos clés, les autres projets | non |
+| Les autres programmes en cours, leurs variables | non |
+| Internet, et les serveurs de votre ordinateur | non ; elle a un réseau à elle, où ses propres serveurs se parlent |
+| L'agent SSH, le bureau, Docker, le trousseau | non |
+
+## Internet, avec votre accord
+Installer des paquets demande Internet. L'agent le demande alors pour cette commande, et la question le dit : *« avec Internet »*. Ce que vous acceptez une fois pour toutes sans Internet est redemandé avec. **Ce que contient la copie peut alors partir**, et la commande atteint aussi les serveurs qui tournent sur votre ordinateur ; vos fichiers et vos clés restent hors de sa portée. Si votre réseau a ses propres certificats, celui d'une entreprise par exemple, le fichier nommé par `SSL_CERT_FILE` ou une variable du même genre est lu lui aussi, à condition de ne contenir aucune clé.
+
+## Ce que VYRON fait dans la copie
+VYRON, lui, est hors du mur. Il ne lance donc pas Git dans une copie : une commande pourrait y avoir créé un dépôt dont les réglages choisissent un programme. Les résultats d'un test ne sont lus que si ce sont de vrais fichiers, pas des liens.
+
+## Comment
+VYRON se relance lui-même, avant toute fenêtre. Ce petit programme ferme les portes sur lui, puis devient la commande :
+1. **Un système à part** (*namespaces*) : son réseau, sa mémoire partagée.
+2. **Les fichiers** (*Landlock*) : la liste de ce qu'il écrit et lit ; tout le reste est refusé. `/proc` n'est pas dans la liste, car on y lit les variables des autres programmes.
+3. **Les appels au noyau** (*seccomp*) : pas de lien vers un programme du bureau, de clés du noyau, de mémoire d'un autre programme, ni de nouveau système à part.
+
+Si une partie qui compte ne peut pas être posée, **la commande n'est pas lancée**.
+
+## Ce que cela ne fait pas
+- **Un Linux d'avant 6.2** n'a pas ce mur. Les missions y marchent comme avant : chaque commande vous est demandée, et la fiche dit qu'elle peut agir hors de la copie.
+- **Certaines distributions**, dont Ubuntu depuis 23.10, peuvent refuser le réseau à part. La commande n'a alors aucun réseau, même le sien : un test qui ouvre un serveur échoue sans Internet accordé.
+- **Quelques programmes s'y sentent à l'étroit** : `ps`, un terminal dans le terminal, ou un outil dont les réglages sont dans votre dossier personnel (Maven, Gradle).
+- **La place et le temps du processeur** ne sont pas comptés : une commande peut remplir le disque. Elle a une durée maximale, et vous pouvez l'arrêter.
+- **Une faille du noyau** ouvrirait le mur. Gardez votre système à jour.
+- **Un agent externe** n'est pas derrière ce mur : il a besoin de votre compte chez son fournisseur.
+- **Le niveau 4**, où l'agent lance ses commandes sans demander, n'est pas encore ouvert.
+
+## Ce qui empêche un retour en arrière
+- `nothing_leaves_the_wall` : un programme hostile essaie de lire une clé, d'écrire hors de la copie, de joindre un serveur, de regarder un autre programme. Tout échoue.
+- `what_it_starts_is_behind_it_too` et `a_wall_that_cannot_be_put_up_runs_nothing` : ni un enfant ni une panne n'ouvrent de passage.
+- `a_test_does_its_work_behind_it` : un vrai travail y reste possible.
+- `the_network_is_given_only_when_asked` et `the_network_is_asked_of_the_person` : Internet est une question à part.
+- `its_commands_stay_in_the_copy` : la mission entière, avec un modèle qui essaie de sortir et un accord toujours donné.
+- `git_does_not_follow_what_a_command_wrote` : un dépôt piégé dans la copie ne lance rien hors du mur.
+
+La CI refuse d'avancer si son Linux n'a pas de mur : ces tests ne peuvent pas être sautés en silence.
