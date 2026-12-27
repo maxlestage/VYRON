@@ -42,7 +42,7 @@ use vyron_ai::{Event, Level, Message, Provider, Role};
 use vyron_core::process::{Runs, Turn, Who};
 use vyron_filesystem::copies::{Copied, Keeper, NotKept};
 use vyron_filesystem::{By, Changes};
-use vyron_security::veil::Known;
+use vyron_security::veil::{Hidden, Known};
 
 /// The longest a command runs.
 pub const COMMAND_LIMIT: Duration = Duration::from_secs(120);
@@ -991,18 +991,30 @@ pub(crate) fn private_variables() -> impl Iterator<Item = (OsString, OsString)> 
     std::env::vars_os().filter(|(name, _)| private_variable(&name.to_string_lossy()))
 }
 
-/// Their values, that no model may read, for the project at `root`.
+/// The values no model may read, for the project at `root`: those of the
+/// variables that hold a secret, and the passwords the others give among
+/// other things. The address of a base is left to the commands and to the
+/// tests, that need it; what they print of its password is hidden.
 pub fn private_values(root: &Path) -> Known {
+    values_of(std::env::vars_os(), root)
+}
+
+fn values_of(variables: impl Iterator<Item = (OsString, OsString)>, root: &Path) -> Known {
     // `.` has no name.
     let root = root.canonicalize().unwrap_or_else(|_| root.to_owned());
     let mut known = Known::default();
-    for (_, value) in private_variables() {
+    for (name, value) in variables {
+        let text = value.to_string_lossy();
+        if !private_variable(&name.to_string_lossy()) {
+            known.add(&text, &Hidden::of(&text));
+            continue;
+        }
         // Some only say where a key is, or in which folder a shell was, from
         // the root or not, and a base for trials has the name of the project
         // for a password: hidden, no path could be read.
         let name = root.file_name().is_some_and(|name| *name == *value);
         if !name && !root.join(&value).exists() {
-            known.add_value(&value.to_string_lossy());
+            known.add_value(&text);
         }
     }
     known
@@ -1119,5 +1131,32 @@ mod tests {
         for pair in fitted[2..].chunks(2) {
             assert_eq!(pair[0].role, Role::Assistant);
         }
+    }
+
+    #[test]
+    fn the_password_of_an_address_is_known_without_its_address() {
+        // Made here: it opens nothing.
+        let password = "Zq8vRt2p".repeat(2);
+        let given = [
+            (
+                "DATABASE_URL",
+                format!("postgres://nora:{password}@db.internal/shop"),
+            ),
+            ("EDITOR", "vyron --wait".to_owned()),
+            (
+                "TRIAL_URL",
+                "postgres://shop:shop@localhost/shop".to_owned(),
+            ),
+        ];
+        let given = given.map(|(name, value)| (name.into(), value.into()));
+        let mut known = values_of(given.into_iter(), Path::new("/work/shop"));
+        let said = format!("nora could not sign in with {password} on db.internal");
+        assert_eq!(
+            known.hide(&said, 0..said.len()),
+            "nora could not sign in with •••• on db.internal"
+        );
+        // What is in every sentence of the project stays there to read.
+        let plain = "vyron opens /work/shop on localhost for nora";
+        assert_eq!(known.hide(plain, 0..plain.len()), plain);
     }
 }
