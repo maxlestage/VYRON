@@ -18,6 +18,7 @@ use vyron_core::{Language, Strings};
 use vyron_filesystem::{DocumentAt, DocumentId};
 use vyron_panel::task::{self, Task};
 use vyron_panels::http::{self, Context, Ready, Response, System, Unready};
+use vyron_platform_core::permission::Why;
 
 /// The most exchanges kept.
 const KEPT: usize = 30;
@@ -74,23 +75,30 @@ pub struct HttpState {
     /// Requests that wait for the response of another: the document as it was
     /// when they were asked for, and the line.
     waiting: Vec<(DocumentAt, usize)>,
-    /// A request that reads variables of the system, shown before it goes.
+    /// A request that takes variables of the system, or a file that is private
+    /// or out of the project, shown before it goes.
     pub asking: Option<Asking>,
     /// The variables of the system allowed, each with the host it may go
     /// to, until the project is left.
     allowed: HashSet<(String, String)>,
+    /// The files allowed, each with the host it may go to, until the project
+    /// is left.
+    files: HashSet<(PathBuf, String)>,
     pending: Option<Task<Result<Response, String>>>,
 }
 
-/// A request that would put variables of the system in what it sends.
+/// A request that would send what the person did not agree to yet.
 #[derive(Debug, Clone)]
 pub struct Asking {
     doc: DocumentId,
     line: usize,
-    /// The request, each variable written by its name.
+    /// The request, each variable written by its name, and its file not read.
     pub shown: Ready,
-    /// Those not allowed yet for its host.
+    /// The variables not allowed yet for its host.
     pub names: Vec<String>,
+    /// The file it sends, not allowed yet for its host, and why it is asked
+    /// about. It is asked first, alone: nothing of it is read before.
+    pub file: Option<(PathBuf, Why)>,
     /// Where it goes.
     pub host: String,
 }
@@ -107,6 +115,7 @@ impl HttpState {
     /// sent after it.
     pub(crate) fn leave(&mut self) {
         self.allowed.clear();
+        self.files.clear();
         self.asking = None;
         self.waiting.clear();
         self.note = None;
@@ -133,6 +142,24 @@ impl HttpState {
             self.env = self.envs.first().cloned();
         }
     }
+}
+
+/// The file a request sends, as the disk names it, and why the person is asked
+/// about it, if they are. One on another computer is not looked at: Windows
+/// would say there who is asking.
+fn to_send(file: &Path, project: Option<&Path>) -> (PathBuf, Option<Why>) {
+    use vyron_core::paths::{on_network, real};
+    let far = |path: &Path| on_network(&path.to_string_lossy());
+    if far(file) && !project.is_some_and(far) {
+        let private = vyron_agent::is_private(&file.to_string_lossy());
+        let why = crate::rule::asks_on_network(false, private, true);
+        return (file.to_path_buf(), why);
+    }
+    let private = crate::ai_private::is_private(file);
+    let file = real(file);
+    let outside = !project.is_some_and(|project| file.starts_with(real(project)));
+    let why = crate::rule::asks_on_network(false, private, outside);
+    (file, why)
 }
 
 impl Workbench {
@@ -198,15 +225,44 @@ impl Workbench {
             .map(|(_, v)| v);
         let no_responses = HashMap::new();
         let responses = state.named.get(&path).unwrap_or(&no_responses);
-        // The variables of the system it reads are shown first, with where
-        // they go: a file can send a secret anywhere.
-        let hidden = Context {
+        // What it takes with it is shown first, with where it goes: a file can
+        // send a secret anywhere.
+        let mut hidden = Context {
             variables: &file.variables,
             environment,
             responses,
             dir,
             system: System::Hidden,
+            files: false,
         };
+        let mut agreed = agreed;
+        let body = http::body_file(&request, dir);
+        if let (Some(body), Ok(shown)) = (&body, http::resolve(&request, &hidden)) {
+            let (body, why) = to_send(body, root.as_deref().or(dir));
+            let host = http::host(&shown.url);
+            if let Some(yes) = agreed.take_if(|yes| yes.file.is_some()) {
+                if yes.shown != shown || yes.file.map(|(path, _)| path) != Some(body.clone()) {
+                    state.note = changed;
+                    return;
+                }
+                state.files.insert((body.clone(), yes.host));
+            }
+            if let Some(why) = why
+                && !state.files.contains(&(body.clone(), host.clone()))
+            {
+                state.waiting.clear();
+                state.asking = Some(Asking {
+                    doc,
+                    line,
+                    shown,
+                    names: Vec::new(),
+                    file: Some((body, why)),
+                    host,
+                });
+                return;
+            }
+        }
+        hidden.files = true;
         let names = match http::resolve(&request, &hidden) {
             Ok(shown) => {
                 if let Some(agreed) = agreed {
@@ -225,13 +281,14 @@ impl Workbench {
                     .filter(|n| !state.allowed.contains(&((*n).clone(), host.clone())))
                     .cloned()
                     .collect();
-                if crate::rule::asks_on_network(!missing.is_empty()) {
+                if crate::rule::asks_on_network(!missing.is_empty(), false, false).is_some() {
                     state.waiting.clear();
                     state.asking = Some(Asking {
                         doc,
                         line,
                         shown,
                         names: missing,
+                        file: None,
                         host,
                     });
                     return;
@@ -250,6 +307,7 @@ impl Workbench {
             responses,
             dir,
             system: System::Only(&names),
+            files: true,
         };
         match http::resolve(&request, &ctx) {
             Ok(ready) => {
@@ -292,9 +350,9 @@ impl Workbench {
         }
     }
 
-    /// Sends the request shown, with the variables of the system it reads,
-    /// now allowed for its host.
-    pub(crate) fn http_allow_system(&mut self) {
+    /// Sends the request shown, with the variables of the system or the file it
+    /// takes, now allowed for its host.
+    pub(crate) fn http_allow(&mut self) {
         let Some(asking) = self.running.http.asking.take() else {
             return;
         };
@@ -392,6 +450,7 @@ fn mono(ui: &mut Ui, text: &str) {
 /// The tab of the HTTP client, in the bottom panel.
 pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     if let Some(asking) = wb.running.http.asking.clone() {
+        let root = wb.open_root();
         let mut allow = false;
         let mut cancel = false;
         Frame::new()
@@ -404,11 +463,22 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
             .inner_margin(Margin::same(10))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                let names = asking.names.join(", ");
-                ui.label(
-                    RichText::new(fill(t.hc_system_ask, &[&names, &asking.host]))
-                        .color(colors.warning),
-                );
+                let (question, send) = match &asking.file {
+                    None => {
+                        let names = asking.names.join(", ");
+                        let question = fill(t.hc_system_ask, &[&names, &asking.host]);
+                        (question, t.hc_system_send)
+                    }
+                    Some((file, why)) => {
+                        let file = vyron_core::paths::shown(file, root.as_deref());
+                        let text = match why {
+                            Why::Outside => t.hc_outside_ask,
+                            _ => t.hc_private_ask,
+                        };
+                        (fill(text, &[&file, &asking.host]), t.hc_file_send)
+                    }
+                };
+                ui.label(RichText::new(question).color(colors.warning));
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     chip(ui, &asking.shown.method, colors.accent, colors);
@@ -423,7 +493,7 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if ui.button(t.hc_system_send).clicked() {
+                    if ui.button(send).clicked() {
                         allow = true;
                     }
                     if ui.button(t.cancel).clicked() {
@@ -432,7 +502,7 @@ pub fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                 });
             });
         if allow {
-            wb.http_allow_system();
+            wb.http_allow();
         } else if cancel {
             wb.running.http.asking = None;
         }

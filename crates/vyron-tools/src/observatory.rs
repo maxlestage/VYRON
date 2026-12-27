@@ -3,7 +3,7 @@
 //! and wrote, the processes that cost the most — and each run compared
 //! with the one before it (`vyron_understand::observatory`).
 
-use crate::measured::{self, Measured};
+use crate::measured::{self, AWAY, Away, Figures, Measured};
 use egui::{
     Align, Color32, FontId, Frame, Layout, Margin, Rect, RichText, ScrollArea, Sense, Shape,
     Stroke, TextEdit, Ui, Widget, pos2, vec2,
@@ -59,6 +59,23 @@ struct Waits {
     runs: Vec<Record>,
     /// The command that was stopped with it, if one ran.
     stopped: Option<String>,
+    /// The one that goes on, and since when its project is left.
+    live: Option<(Live, Instant)>,
+    /// Why it could not go on.
+    error: Option<String>,
+}
+
+impl Waits {
+    /// What goes on in this project.
+    fn away<'a>(&'a self, project: &'a PathBuf) -> Option<Away<'a>> {
+        let (live, since) = self.live.as_ref()?;
+        Some(Away {
+            project,
+            command: &live.command,
+            run: &live.run,
+            since: *since,
+        })
+    }
 }
 
 /// The Performance Observatory window.
@@ -120,13 +137,14 @@ impl ObservatoryState {
         state.error = None;
         if state.root != root {
             // One still going would be measured in the wrong project.
-            state.forget();
+            state.forget(false);
             let kept = root.as_ref().and_then(|root| state.elsewhere.remove(root));
             if let Some(kept) = kept {
                 state.command = kept.command;
                 state.runs = kept.runs;
                 let told = |command: String| fill(t.stopped_with_project, &[&command]);
-                state.error = kept.stopped.map(told);
+                state.error = kept.stopped.map(told).or(kept.error);
+                state.live = kept.live.map(|(live, _)| live);
             }
             state.root = root.clone();
         }
@@ -170,69 +188,106 @@ impl ObservatoryState {
         });
     }
 
-    /// Takes what the run going on sent.
+    /// Takes what the runs going on sent: that of the project, and those of
+    /// the projects left.
     fn observatory_poll(&mut self, host: &mut dyn Host) {
+        let ended = self.live.as_mut().and_then(Live::listen);
+        if let Some((ended, live)) = ended.and_then(|ended| Some((ended, self.live.take()?))) {
+            let root = self.root.clone().unwrap_or_default();
+            match live.over(ended, &mut self.runs, &root, host) {
+                Some(why) => self.error = Some(why),
+                None => self.shown = None,
+            }
+        }
+        self.poll_away(host, AWAY);
+    }
+
+    /// Takes what goes on in the projects left, and stops it after `most`.
+    fn poll_away(&mut self, host: &mut dyn Host, most: Duration) {
         let t = host.strings();
-        let state = &mut *self;
-        let Some(live) = &mut state.live else {
-            return;
-        };
-        let ended = live.run.poll();
-        for event in live.run.items().into_iter().flatten() {
+        for (project, waits) in &mut self.elsewhere {
+            if let Some((level, text)) = waits.away(project).and_then(|a| a.too_long(most, t)) {
+                waits.error = Some(text.clone());
+                host.say(level, text);
+            }
+            let ended = waits.live.as_mut().and_then(|(live, _)| live.listen());
+            if let Some((ended, (live, _))) = ended.and_then(|e| Some((e, waits.live.take()?))) {
+                let why = live.over(ended, &mut waits.runs, project, host);
+                waits.error = why.or(waits.error.take());
+            }
+        }
+    }
+}
+
+impl Live {
+    /// Takes what it sent; how it ended, if it did.
+    fn listen(&mut self) -> Option<Ended<Figures>> {
+        let ended = self.run.poll();
+        for event in self.run.items().into_iter().flatten() {
             match event {
-                Event::Sample(s) => live.samples.push(s),
+                Event::Sample(s) => self.samples.push(s),
                 Event::Output(line) => {
-                    if live.output.len() == OUTPUT {
-                        live.output.pop_front();
+                    if self.output.len() == OUTPUT {
+                        self.output.pop_front();
                     }
-                    live.output.push_back(line);
+                    self.output.push_back(line);
                 }
             }
         }
-        let Some(ended) = ended else {
-            return;
-        };
-        let Some(live) = state.live.take() else {
-            return;
-        };
-        let root = state.root.clone().unwrap_or_default();
+        ended
+    }
+
+    /// It ended: it goes to the runs of its project, or why there is none.
+    fn over(
+        self,
+        ended: Ended<Figures>,
+        runs: &mut Vec<Record>,
+        root: &std::path::Path,
+        host: &mut dyn Host,
+    ) -> Option<String> {
+        let t = host.strings();
         match ended {
             Ended::Done(Ok((summary, beside))) => {
-                host.run_over(&root, measured::said(&live.command, &summary, t));
-                if state.runs.len() == RUNS {
-                    state.runs.remove(0);
+                host.run_over(root, measured::said(&self.command, &summary, t));
+                if runs.len() == RUNS {
+                    runs.remove(0);
                 }
-                state.runs.push(Record {
-                    command: live.command,
-                    samples: live.samples,
-                    output: live.output,
+                runs.push(Record {
+                    command: self.command,
+                    samples: self.samples,
+                    output: self.output,
                     summary,
                     beside,
                 });
-                state.shown = None;
+                None
             }
-            Ended::Done(Err(e)) => state.error = Some(fill(t.po_error, &[&t.plain(&e)])),
+            Ended::Done(Err(e)) => Some(fill(t.po_error, &[&t.plain(&e)])),
             Ended::Lost => {
                 let lost = fill(t.task_lost, &[&t.po_title]);
-                state.error = Some(lost.clone());
                 // Its window may be closed.
-                host.run_over(&root, Some((Level::Error, lost)));
+                host.run_over(root, Some((Level::Error, lost.clone())));
+                Some(lost)
             }
         }
     }
 }
 
 impl ObservatoryState {
-    /// Lets go of the project: what runs is stopped, its command and its runs
-    /// wait for it to be back.
-    fn forget(&mut self) {
+    /// Lets go of the project: what runs is stopped unless it `goes_on`, its
+    /// command and its runs wait for it to be back.
+    fn forget(&mut self, goes_on: bool) {
         // Let go of, it stops.
-        let live = self.live.take();
+        let (live, stopped) = match self.live.take() {
+            Some(live) if goes_on => (Some((live, Instant::now())), None),
+            live => (None, live.map(|live| live.command)),
+        };
         if let Some(before) = self.root.take() {
             let waits = Waits {
                 command: std::mem::take(&mut self.command),
                 runs: std::mem::take(&mut self.runs),
-                stopped: live.map(|live| live.command),
+                stopped,
+                live,
+                error: None,
             };
             self.elsewhere.insert(before, waits);
         }
@@ -255,8 +310,20 @@ impl Tool for ObservatoryState {
         self.live.as_ref().map(|live| live.command.clone())
     }
 
-    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
-        self.forget();
+    fn away(&self, left: &std::path::Path) -> Option<String> {
+        let (live, _) = self.elsewhere.get(left)?.live.as_ref()?;
+        Some(live.command.clone())
+    }
+
+    fn leave(&mut self, host: &mut dyn Host, left: &std::path::Path) {
+        self.forget(host.goes_on(left));
+    }
+
+    fn close(&mut self) {
+        *self = Self {
+            elsewhere: std::mem::take(&mut self.elsewhere),
+            ..Self::default()
+        };
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -365,6 +432,9 @@ fn contents(
     colors: &Palette,
 ) -> Option<Action> {
     let mut action = None;
+    let left = state.elsewhere.iter();
+    let left = left.filter_map(|(project, waits)| waits.away(project));
+    measured::away(ui, left, t, colors);
     // The command.
     ui.horizontal(|ui| {
         let running = state.running();
@@ -1316,5 +1386,81 @@ mod tests {
         stage.goes_to(Some(&second.0));
         stage.goes_to(Some(&first.0));
         assert_eq!(stage.view().error, None);
+    }
+
+    /// The person goes to another project for a while: what is measured goes on
+    /// in its own, in sight and one click from its end, and is there again.
+    #[test]
+    fn what_is_measured_goes_on_during_a_visit_to_another_project() {
+        let (first, second) = (Folder::with(&[]), Folder::with(&[]));
+        let mut stage = Stage::<ObservatoryState>::open(Fake::on(&first.0));
+        stage.host().goes_on = true;
+        stage.view().command = stage::ticking().to_owned();
+        stage.draw();
+        stage.click("Observe");
+        stage::ticks(&first.0);
+        stage.goes_to(Some(&second.0));
+        let away = |stage: &mut Stage<ObservatoryState>| stage.view().away(&first.0);
+        assert_eq!(away(&mut stage).as_deref(), Some(stage::ticking()));
+        assert!(!stage.view().running() && stage.view().runs.is_empty());
+        assert_ne!(stage.view().command, stage::ticking());
+        stage::ticks_again(&first.0);
+        stage.draw();
+        let named = format!("{}: Goes on: ", vyron_core::paths::name_of(&first.0));
+        stage.assert_shows(&[&named]);
+        // Something can be measured here meanwhile, and says it was not alone.
+        stage.view().command = "echo hello".to_owned();
+        stage.draw();
+        stage.click("Observe");
+        stage.wait(|p| p.view.runs.len() == 1);
+        assert_eq!(stage.view().runs[0].beside, [Who::Observatory]);
+
+        stage.goes_to(Some(&first.0));
+        assert!(stage.view().running() && away(&mut stage).is_none());
+        stage.assert_hides(&["Goes on: "]);
+        stage::ticks_again(&first.0);
+        stage.goes_to(Some(&second.0));
+        assert_eq!(stage.view().runs.len(), 1);
+        stage.click("Stop");
+        stage.wait(|p| p.view.away(&first.0).is_none());
+        stage::ticks_no_more(&first.0);
+        // Its end is that of its own project.
+        assert_eq!(stage.view().runs.len(), 1);
+        stage.goes_to(Some(&first.0));
+        assert!(!stage.view().running());
+        assert!(stage.view().runs[0].summary.stopped);
+        assert_eq!(stage.view().runs[0].command, stage::ticking());
+    }
+
+    #[test]
+    fn what_goes_on_ends_when_its_project_is_left_for_long_or_its_folder_goes() {
+        let (first, second) = (Folder::with(&[]), Folder::with(&[]));
+        for long in [true, false] {
+            let mut stage = Stage::<ObservatoryState>::open(Fake::on(&first.0));
+            stage.host().goes_on = true;
+            stage.view().command = stage::ticking().to_owned();
+            stage.draw();
+            stage.click("Observe");
+            stage::ticks_again(&first.0);
+            stage.goes_to(Some(&second.0));
+            stage.host().said.clear();
+            if long {
+                stage.wait(|p| {
+                    p.view.poll_away(&mut p.host, Duration::ZERO);
+                    p.view.away(&first.0).is_none()
+                });
+            } else {
+                stage.host().runs.stop_in(&first.0);
+                stage.wait(|p| p.view.away(&first.0).is_none());
+            }
+            stage::ticks_no_more(&first.0);
+            let said = std::mem::take(&mut stage.host().said);
+            stage.goes_to(Some(&first.0));
+            let why = stage.view().error.clone();
+            assert_eq!(said.len(), usize::from(long), "{said:?}");
+            assert_eq!(why, said.first().map(|(_, text)| text.clone()));
+            assert!(why.is_none_or(|why| why.contains("You had left its project")));
+            assert!(stage.view().runs[0].summary.stopped);
+        }
     }
 }

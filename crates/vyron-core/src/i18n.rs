@@ -512,6 +512,10 @@ pub struct Strings {
     /// What VYRON stopped because the person left its project (`{}`: the
     /// commands, or the tools).
     pub stopped_with_project: &'static str,
+    /// What goes on in a project left (`{}`: the commands).
+    pub goes_on: &'static str,
+    /// A command was stopped, its project left for too long: which, minutes.
+    pub stopped_away: &'static str,
     /// Message.
     pub lsp_formatted: &'static str,
     /// Message.
@@ -3576,6 +3580,12 @@ pub struct Strings {
     pub hc_system_ask: &'static str,
     /// Sends it with them.
     pub hc_system_send: &'static str,
+    /// Before a request sends a private file: which, where.
+    pub hc_private_ask: &'static str,
+    /// Before a request sends a file that is out of the project: which, where.
+    pub hc_outside_ask: &'static str,
+    /// Sends it with that file.
+    pub hc_file_send: &'static str,
     /// The title of Code Tours.
     pub ct_title: &'static str,
     /// How many tours.

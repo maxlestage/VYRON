@@ -323,7 +323,11 @@ impl Workbench {
             return;
         };
         let gone = path.clone();
+        // What is measured there goes on once the workspace is left.
+        let runs = self.runs.clone();
+        runs.stop_in(&gone);
         self.workspace_job(Work::Remove(path), move |_| {
+            runs.wait_stopped(&gone, std::time::Duration::from_secs(10));
             repo.remove_worktree(&gone, force)
                 .map_err(|e| e.to_string())
         });

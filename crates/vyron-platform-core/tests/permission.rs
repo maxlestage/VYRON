@@ -58,7 +58,15 @@ fn wishes() -> Vec<Wish> {
         }
     }
     for private in BOTH {
-        all.push(Wish::Network { system: private });
+        for system in BOTH {
+            for outside in BOTH {
+                all.push(Wish::Network {
+                    system,
+                    private,
+                    outside,
+                });
+            }
+        }
         for stays_here in BOTH {
             all.push(Wish::Send {
                 private,
@@ -146,7 +154,27 @@ fn worse(wish: Wish) -> Vec<Wish> {
                 stays_here: false,
             },
         ],
-        Wish::Network { .. } => vec![Wish::Network { system: true }],
+        Wish::Network {
+            system,
+            private,
+            outside,
+        } => vec![
+            Wish::Network {
+                system: true,
+                private,
+                outside,
+            },
+            Wish::Network {
+                system,
+                private: true,
+                outside,
+            },
+            Wish::Network {
+                system,
+                private,
+                outside: true,
+            },
+        ],
         Wish::Run {
             trusted,
             late,

@@ -70,6 +70,14 @@ const fn send(private: bool, stays_here: bool) -> Wish {
     }
 }
 
+const fn network(system: bool, private: bool, outside: bool) -> Wish {
+    Wish::Network {
+        system,
+        private,
+        outside,
+    }
+}
+
 macro_rules! case {
     ($name:literal, $wish:expr, $agent:expr, $external:expr, $tool:expr) => {
         Case {
@@ -110,6 +118,8 @@ pub const CASES: &[Case] = &[
     case!("send a file to a model", send(false, false), YES, YES, YES),
     case!("send a private file to a model", send(true, false), asks(Why::Private), no(Why::Private), asks(Why::Private)),
     case!("send a private file to a model of this computer", send(true, true), asks(Why::Private), no(Why::Private), YES),
-    case!("go on the network", Wish::Network { system: false }, asks(Why::Network), asks(Why::Network), YES),
-    case!("go on the network with a variable of the system", Wish::Network { system: true }, asks(Why::Network), asks(Why::Network), asks(Why::System)),
+    case!("go on the network", network(false, false, false), asks(Why::Network), asks(Why::Network), YES),
+    case!("go on the network with a variable of the system", network(true, false, false), asks(Why::Network), asks(Why::Network), asks(Why::System)),
+    case!("go on the network with a private file", network(false, true, false), asks(Why::Network), asks(Why::Network), asks(Why::Private)),
+    case!("go on the network with a file out of the project", network(false, false, true), asks(Why::Network), asks(Why::Network), asks(Why::Outside)),
 ];

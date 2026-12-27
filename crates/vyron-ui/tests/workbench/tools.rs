@@ -1502,6 +1502,85 @@ fn a_request_that_waits_is_given_up_when_its_file_changes() {
     assert!(seen.join().unwrap()[0].starts_with("POST /login"));
 }
 
+/// A private file, or one that is not in the project, goes once the person
+/// said yes: for that file and that host, until the project is left. Nothing
+/// of it is on the screen before.
+#[test]
+fn a_file_of_the_person_is_asked_about_before_it_is_sent() {
+    let (got, came) = std::sync::mpsc::channel();
+    let got = std::sync::Mutex::new(got);
+    let (port, seen) = http_server(3, move |_, body| {
+        got.lock().unwrap().send(body.to_owned()).unwrap();
+        "{}".into()
+    });
+    let place = temp("http-files");
+    let dir = place.join("shop");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(place.join("notes.txt"), "of nora").unwrap();
+    std::fs::write(dir.join(".env"), "OWNER=nora").unwrap();
+    std::fs::write(dir.join("cart.json"), "[]").unwrap();
+    let id = "X-Id: {{$guid}}";
+    let send = |file: &str| format!("POST http://127.0.0.1:{port}/x\n{id}\n\n< {file}\n");
+    let text = [send("./.env"), send("../notes.txt"), send("./cart.json")].join("\n###\n");
+    std::fs::write(dir.join("api.http"), &text).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let file = std::fs::canonicalize(dir.join("api.http")).unwrap();
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let ask = |h: &mut Harness<'static, Workbench>, file: &str| {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        doc.buffer.set_caret(text.find(file).unwrap(), false);
+        h.key_press_modifiers(Modifiers::COMMAND | Modifiers::ALT, Key::Enter);
+        h.run();
+    };
+    let sent = |h: &mut Harness<'static, Workbench>, body: &str| {
+        let wait = std::time::Duration::from_secs(20);
+        assert_eq!(came.recv_timeout(wait).as_deref(), Ok(body));
+        let start = std::time::Instant::now();
+        while h.state().running.http.sending() {
+            assert!(start.elapsed() < wait, "never answered");
+            h.run();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        h.run();
+    };
+    let nothing = |h: &Harness<'static, Workbench>| {
+        assert!(h.state().running.http.history.is_empty());
+        assert!(h.query_by_label_contains("nora").is_none());
+    };
+    ask(&mut h, "< ./.env");
+    nothing(&h);
+    h.get_by_label_contains("sends the private file .env to 127.0.0.1");
+    // A no sends nothing, and it is asked again the next time.
+    h.get_by_label("Cancel").click();
+    h.run();
+    assert!(h.state().running.http.asking.is_none());
+    ask(&mut h, "< ../notes.txt");
+    nothing(&h);
+    h.get_by_label_contains("This file is not in the project");
+    h.get_by_label_contains("notes.txt to 127.0.0.1");
+    h.get_by_label("Send with this file").click();
+    h.run();
+    sent(&mut h, "of nora");
+    // The yes was for that file: not for the private one, but still for it.
+    ask(&mut h, "< ./.env");
+    assert!(h.state().running.http.asking.is_some());
+    h.get_by_label("Cancel").click();
+    h.run();
+    ask(&mut h, "< ../notes.txt");
+    assert!(h.state().running.http.asking.is_none());
+    sent(&mut h, "of nora");
+    // A file of the project goes at once.
+    ask(&mut h, "< ./cart.json");
+    assert!(h.state().running.http.asking.is_none());
+    sent(&mut h, "[]");
+    seen.join().unwrap();
+    drop(h);
+    let _ = std::fs::remove_dir_all(place);
+}
+
 /// The login failed: nothing says any more that it goes first.
 #[test]
 fn a_request_whose_login_fails_is_given_up() {

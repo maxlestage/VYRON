@@ -2,12 +2,12 @@
 //! waited and when it compiled, what it let start — with its critical path
 //! lit up and what could make it shorter (`vyron_understand::build_flow`).
 
-use crate::measured::{self, Measured};
+use crate::measured::{self, AWAY, Away, Figures, Measured};
 use egui::{
     Align, Align2, Color32, CornerRadius, FontId, Frame, Layout, Margin, Rect, RichText,
     ScrollArea, Sense, Shape, Stroke, TextEdit, Ui, Widget, pos2, vec2,
 };
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use vyron_core::Strings;
@@ -85,6 +85,52 @@ pub struct BuildFlowState {
     root: Option<PathBuf>,
     live: Option<Live>,
     critical: HashSet<usize>,
+    /// The builds of the projects left.
+    elsewhere: HashMap<PathBuf, Waits>,
+}
+
+/// A build of a project left.
+enum Waits {
+    /// It goes on; since when its project is left.
+    Live(Live, Instant),
+    /// It is over, and the person did not see it yet.
+    Over(Over),
+}
+
+impl Waits {
+    fn away<'a>(&'a self, project: &'a PathBuf) -> Option<Away<'a>> {
+        let Waits::Live(live, since) = self else {
+            return None;
+        };
+        Some(Away {
+            project,
+            command: live.command,
+            run: &live.run,
+            since: *since,
+        })
+    }
+}
+
+/// How a build ended.
+struct Over {
+    /// Its report, if it wrote one that can be read.
+    report: Option<Report>,
+    /// Without a report, whether the one shown until now is still the last.
+    stays: bool,
+    beside: Vec<Who>,
+    error: Option<String>,
+}
+
+impl Over {
+    /// It did not get to its end.
+    fn without(error: String) -> Over {
+        Over {
+            report: None,
+            stays: true,
+            beside: Vec::new(),
+            error: Some(error),
+        }
+    }
 }
 
 impl BuildFlowState {
@@ -114,10 +160,24 @@ impl BuildFlowState {
         state.open = true;
         if state.root != root {
             // One still going is not that of the project shown now.
-            state.forget();
+            state.forget(false);
+            let kept = root.as_ref().and_then(|root| state.elsewhere.remove(root));
             state.root = root;
+            match kept {
+                Some(Waits::Live(live, _)) => state.live = Some(live),
+                Some(Waits::Over(over)) => {
+                    let (stays, error) = (over.stays, over.error.clone());
+                    state.take(over);
+                    if stays {
+                        self.build_flow_latest(host);
+                        self.error = error;
+                    }
+                    return;
+                }
+                None => {}
+            }
         }
-        if state.report.is_none() && !state.building() {
+        if self.report.is_none() && !self.building() {
             self.build_flow_latest(host);
         }
     }
@@ -176,95 +236,137 @@ impl BuildFlowState {
         });
     }
 
-    /// Takes what the build going on said.
+    /// Takes what the builds going on said: that of the project, and those of
+    /// the projects left.
     fn build_flow_poll(&mut self, host: &mut dyn Host) {
+        let ended = self.live.as_mut().and_then(Live::listen);
+        if let Some((ended, live)) = ended.and_then(|ended| Some((ended, self.live.take()?))) {
+            let root = self.root.clone().unwrap_or_default();
+            let over = live.over(ended, &root, host);
+            self.take(over);
+        }
+        self.poll_away(host, AWAY);
+    }
+
+    /// Takes what goes on in the projects left, and stops it after `most`.
+    fn poll_away(&mut self, host: &mut dyn Host, most: Duration) {
         let t = host.strings();
-        let state = &mut *self;
-        let Some(live) = &mut state.live else {
-            return;
-        };
-        let ended = live.run.poll();
-        for event in live.run.items().into_iter().flatten() {
+        for project in self.elsewhere.keys().cloned().collect::<Vec<_>>() {
+            let Some(mut waits) = self.elsewhere.remove(&project) else {
+                continue;
+            };
+            if let Some((level, text)) = waits.away(&project).and_then(|a| a.too_long(most, t)) {
+                host.say(level, text);
+            }
+            if let Waits::Live(mut live, since) = waits {
+                waits = match live.listen() {
+                    Some(ended) => Waits::Over(live.over(ended, &project, host)),
+                    None => Waits::Live(live, since),
+                };
+            }
+            self.elsewhere.insert(project, waits);
+        }
+    }
+
+    /// Shows how a build of the project ended.
+    fn take(&mut self, over: Over) {
+        match over.report {
+            Some(report) => {
+                self.show(report);
+                self.beside = over.beside;
+            }
+            None if !over.stays => {
+                self.report = None;
+                self.critical.clear();
+                self.selected = None;
+            }
+            None => {}
+        }
+        if over.error.is_some() {
+            self.error = over.error;
+        }
+    }
+}
+
+impl Live {
+    /// Takes what it said; how it ended, if it did.
+    fn listen(&mut self) -> Option<Ended<Figures>> {
+        let ended = self.run.poll();
+        for event in self.run.items().into_iter().flatten() {
             match event {
                 Event::Output(line) => {
                     if let Some(path) = build_flow::saved_to(&line) {
-                        live.saved = Some(path);
+                        self.saved = Some(path);
                     }
                     let trimmed = line.trim_start();
                     if trimmed.starts_with("Compiling ") {
-                        live.compiled += 1;
+                        self.compiled += 1;
                     }
-                    if live.output.len() == 200 {
-                        live.output.pop_front();
+                    if self.output.len() == 200 {
+                        self.output.pop_front();
                     }
-                    live.output.push_back(line);
+                    self.output.push_back(line);
                 }
                 Event::Sample(_) => {}
             }
         }
-        let Some(ended) = ended else {
-            return;
-        };
-        let Some(live) = state.live.take() else {
-            return;
-        };
-        let root = state.root.clone().unwrap_or_default();
+        ended
+    }
+
+    /// It ended: its report is read, or why there is none.
+    fn over(self, ended: Ended<Figures>, root: &std::path::Path, host: &mut dyn Host) -> Over {
+        let t = host.strings();
         let (summary, beside) = match ended {
             Ended::Done(Ok(done)) => done,
             Ended::Done(Err(e)) => {
-                state.error = Some(fill(t.bf_failed_start, &[&t.plain(&e)]));
-                return;
+                return Over::without(fill(t.bf_failed_start, &[&t.plain(&e)]));
             }
             Ended::Lost => {
                 let lost = fill(t.task_lost, &[&t.bf_title]);
-                state.error = Some(lost.clone());
                 // Its window may be closed.
-                host.run_over(&root, Some((Level::Error, lost)));
-                return;
+                host.run_over(root, Some((Level::Error, lost.clone())));
+                return Over::without(lost);
             }
         };
-        host.run_over(&root, measured::said(live.command, &summary, t));
+        host.run_over(root, measured::said(self.command, &summary, t));
         if summary.stopped {
-            state.error = Some(t.bf_stopped.to_owned());
-            return;
+            return Over::without(t.bf_stopped.to_owned());
         }
         // One that failed may have written none: the last on the disk is then
         // that of an older build.
-        let latest = || summary.ok().then(|| build_flow::latest(&root)).flatten();
-        let path = live.saved.or_else(latest);
+        let latest = || summary.ok().then(|| build_flow::latest(root)).flatten();
+        let path = self.saved.or_else(latest);
         match path.map(|p| build_flow::load(&p)) {
-            Some(Ok(report)) => {
-                state.show(report);
-                state.beside = beside;
-                if !summary.ok() {
-                    state.error = Some(t.bf_build_failed.to_owned());
-                }
-            }
+            Some(Ok(report)) => Over {
+                report: Some(report),
+                stays: false,
+                beside,
+                error: (!summary.ok()).then(|| t.bf_build_failed.to_owned()),
+            },
             _ => {
-                let last = live
-                    .output
-                    .iter()
-                    .rev()
-                    .find(|l| l.trim_start().starts_with("error"))
-                    .cloned()
-                    .unwrap_or_default();
+                let mut lines = self.output.iter().rev();
+                let last = lines.find(|l| l.trim_start().starts_with("error"));
+                let last = last.cloned().unwrap_or_default();
                 // The one shown until now is not that of this build either.
-                state.report = None;
-                state.critical.clear();
-                state.selected = None;
-                state.error = Some(fill(t.bf_no_report, &[&last]));
+                Over {
+                    stays: false,
+                    ..Over::without(fill(t.bf_no_report, &[&last]))
+                }
             }
         }
     }
 }
 
 impl BuildFlowState {
-    /// Lets go of the project: its build is stopped, its report is no longer
-    /// shown.
-    fn forget(&mut self) {
+    /// Lets go of the project: its build is stopped unless it `goes_on`, its
+    /// report is no longer shown.
+    fn forget(&mut self, goes_on: bool) {
         // Let go of, it stops.
-        self.live = None;
-        self.root = None;
+        let live = self.live.take().filter(|_| goes_on);
+        if let (Some(live), Some(root)) = (live, self.root.take()) {
+            self.elsewhere
+                .insert(root, Waits::Live(live, Instant::now()));
+        }
         self.report = None;
         self.beside.clear();
         self.critical.clear();
@@ -287,8 +389,22 @@ impl Tool for BuildFlowState {
         self.building().then(|| t.bf_title.to_owned())
     }
 
-    fn leave(&mut self, _host: &mut dyn Host, _left: &std::path::Path) {
-        self.forget();
+    fn away(&self, left: &std::path::Path) -> Option<String> {
+        match self.elsewhere.get(left)? {
+            Waits::Live(live, _) => Some(live.command.to_owned()),
+            Waits::Over(_) => None,
+        }
+    }
+
+    fn leave(&mut self, host: &mut dyn Host, left: &std::path::Path) {
+        self.forget(host.goes_on(left));
+    }
+
+    fn close(&mut self) {
+        *self = Self {
+            elsewhere: std::mem::take(&mut self.elsewhere),
+            ..Self::default()
+        };
     }
 
     fn poll(&mut self, host: &mut dyn Host) {
@@ -387,6 +503,9 @@ fn contents(
     colors: &Palette,
 ) -> Option<Action> {
     let mut action = None;
+    let left = state.elsewhere.iter();
+    let left = left.filter_map(|(project, waits)| waits.away(project));
+    measured::away(ui, left, t, colors);
     let building = state.building();
     ui.horizontal(|ui| {
         for (profile, label) in [
@@ -1450,5 +1569,53 @@ const CONCURRENCY_DATA = [
         stage.goes_to(None);
         stage.assert_shows(&["Open the folder"]);
         stage.assert_hides(&["geometry"]);
+    }
+
+    #[test]
+    fn a_build_goes_on_during_a_visit_and_its_report_waits() {
+        let first = Folder::with(&[("Cargo.toml", ""), ("cargo-timing.html", REPORT)]);
+        let second = Folder::with(&[("Cargo.toml", "")]);
+        let mut stage = Stage::<BuildFlowState>::open(Fake::on(&first.0));
+        stage.host().goes_on = true;
+        stage.view().live = building(measure(stage::ticking(), &first));
+        stage::ticks(&first.0);
+        stage.goes_to(Some(&second.0));
+        assert!(!stage.view().building());
+        stage::ticks_again(&first.0);
+        stage.draw();
+        let name = vyron_core::paths::name_of(&first.0);
+        stage.assert_shows(&[&format!("{name}: Goes on: cargo build --timings")]);
+        stage.goes_to(Some(&first.0));
+        assert!(stage.view().building());
+        stage.click("Stop");
+        stage.wait(|p| !p.view.building());
+
+        // It ends while the person is away: it is said, and waits for them.
+        let report = first.0.join("cargo-timing.html");
+        let command = format!(
+            "echo Timing report saved to {}&& exit 101",
+            report.display()
+        );
+        stage.view().live = building(measure(&command, &first));
+        stage.view().leave(
+            &mut Fake {
+                goes_on: true,
+                ..Fake::on(&first.0)
+            },
+            &first.0,
+        );
+        stage.host().root = Some(second.0.clone());
+        stage.wait(|p| {
+            Tool::show(&mut p.view, &mut p.host);
+            p.view.away(&first.0).is_none()
+        });
+        assert!(stage.view().report.is_none());
+        stage.assert_hides(&["geometry"]);
+        let said = stage.host().said.pop().map(|(_, text)| text);
+        let failed = format!("{name}: Failed: cargo build --timings (code 101, ");
+        assert!(said.is_some_and(|said| said.starts_with(&failed)));
+        stage.goes_to(Some(&first.0));
+        let t = stage.host().strings();
+        stage.assert_shows(&["dev · rustc 1.97.0", t.bf_build_failed]);
     }
 }

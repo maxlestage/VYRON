@@ -58,8 +58,14 @@ pub fn environments_folder<'a>(dir: &'a Path, root: Option<&Path>) -> Option<&'a
 pub fn environments(dir: &Path, root: Option<&Path>) -> Vec<(String, HashMap<String, String>)> {
     let mut found: Vec<(String, HashMap<String, String>)> = Vec::new();
     let mut shared = HashMap::new();
-    let files = environments_folder(dir, root).map(environment_files);
-    for path in files.iter().flatten() {
+    let place = environments_folder(dir, root);
+    let files = place.map(environment_files);
+    // A link that leads out of the project would give its requests what
+    // another program keeps for itself.
+    let within = root.filter(|root| dir.starts_with(root)).or(place);
+    let within = within.map(vyron_core::paths::real).unwrap_or_default();
+    let its = |file: &&PathBuf| vyron_core::paths::real(file).starts_with(&within);
+    for path in files.iter().flatten().filter(its) {
         let Ok(text) = std::fs::read_to_string(path) else {
             continue;
         };
@@ -166,6 +172,9 @@ pub struct Context<'a> {
     pub dir: Option<&'a Path>,
     /// Which variables of the system (`$processEnv`) may be read.
     pub system: System<'a>,
+    /// Whether the file of a body (`< ./body.json`) is read: see
+    /// [`body_file`]. Unread, the body stays as it is written.
+    pub files: bool,
 }
 
 /// Which variables of the system a request may read: they hold secrets,
@@ -314,6 +323,21 @@ fn value_of(inner: &str, ctx: &Context, depth: usize) -> Result<String, Unready>
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default();
+        const NEW: [&str; 9] = [
+            "guid",
+            "uuid",
+            "random.uuid",
+            "timestamp",
+            "isoTimestamp",
+            "datetime",
+            "localDatetime",
+            "randomInt",
+            "random.integer",
+        ];
+        // Another each time: what is shown would never be what goes.
+        if matches!(ctx.system, System::Hidden) && NEW.contains(&name) {
+            return Ok(format!("{{{{{inner}}}}}"));
+        }
         return match name {
             "guid" | "uuid" | "random.uuid" => Ok(uuid()),
             "timestamp" => Ok(now.as_secs().to_string()),
@@ -400,6 +424,21 @@ pub fn fill(text: &str, ctx: &Context) -> Result<String, Unready> {
     substitute(text, ctx, 0)
 }
 
+/// How the body of a request names a file: its path, and whether the
+/// variables in the file are replaced.
+fn from_file(request: &Request) -> Option<(&str, bool)> {
+    let body = request.body.trim();
+    let filled = body.strip_prefix("<@").map(|path| (path.trim(), true));
+    filled.or_else(|| body.strip_prefix("< ").map(|path| (path.trim(), false)))
+}
+
+/// The file a request sends as its body, if it does: whoever wrote the
+/// request chose it, wherever it is on this computer.
+pub fn body_file(request: &Request, dir: Option<&Path>) -> Option<PathBuf> {
+    let (path, _) = from_file(request)?;
+    Some(dir.map_or_else(|| Path::new(path).to_path_buf(), |dir| dir.join(path)))
+}
+
 /// Makes a request ready: its variables replaced, its body read from its
 /// file if it is one.
 pub fn resolve(request: &Request, ctx: &Context) -> Result<Ready, Unready> {
@@ -414,15 +453,15 @@ pub fn resolve(request: &Request, ctx: &Context) -> Result<Ready, Unready> {
         .iter()
         .map(|(k, v)| Ok((fill(k, ctx)?, fill(v, ctx)?)))
         .collect::<Result<Vec<_>, Unready>>()?;
-    let body = request.body.trim();
-    let body = if let Some(path) = body.strip_prefix("<@").or_else(|| body.strip_prefix("< ")) {
-        let path = path.trim();
-        let full = ctx
-            .dir
-            .map_or_else(|| Path::new(path).to_path_buf(), |d| d.join(path));
-        let bytes = std::fs::read(&full)
-            .map_err(|e| Unready::Other(format!("{}: {e}", vyron_core::paths::readable(&full))))?;
-        if request.body.trim_start().starts_with("<@") {
+    let body = if let Some((_, filled)) = from_file(request) {
+        let full = body_file(request, ctx.dir).filter(|_| ctx.files);
+        let bytes = match full {
+            Some(full) => read_whole(&full).map_err(|e| {
+                Unready::Other(format!("{}: {e}", vyron_core::paths::readable(&full)))
+            })?,
+            None => request.body.trim().as_bytes().to_vec(),
+        };
+        if filled && ctx.files {
             fill(&String::from_utf8_lossy(&bytes), ctx)?.into_bytes()
         } else {
             bytes
@@ -436,6 +475,14 @@ pub fn resolve(request: &Request, ctx: &Context) -> Result<Ready, Unready> {
         headers,
         body,
     })
+}
+
+/// The bytes of a file: `/dev/zero` never ends, and is not one.
+fn read_whole(path: &Path) -> std::io::Result<Vec<u8>> {
+    if !std::fs::metadata(path)?.is_file() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    std::fs::read(path)
 }
 
 /// Sends a request, and reads its response; why not, if it could not be
@@ -564,6 +611,7 @@ https://example.com/plain
             responses: &responses,
             dir: None,
             system: System::All,
+            files: true,
         };
         let login = resolve(&f.requests[0], &ctx).unwrap();
         assert_eq!(login.url, "http://localhost:8080/api/login");
@@ -590,6 +638,7 @@ https://example.com/plain
             responses: &responses,
             dir: None,
             system: System::All,
+            files: true,
         };
         let list = resolve(&f.requests[1], &ctx).unwrap();
         assert_eq!(list.headers[0].1, "Bearer abc");
@@ -639,6 +688,7 @@ https://example.com/plain
             responses: &HashMap::new(),
             dir: Some(&sub),
             system: System::All,
+            files: true,
         };
         assert_eq!(
             resolve(&f.requests[0], &ctx).unwrap().body,
@@ -649,6 +699,54 @@ https://example.com/plain
             br#"{"to": "{{host}}"}"#
         );
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The file of a body is named before it is read, wherever it is.
+    #[test]
+    fn a_file_is_named_before_it_is_read() {
+        let f = parse(
+            "POST /x\n\n< ../key.pem\n\n###\nPOST /y\n\n<@ t.json\n\n###\nPOST /z\n\n<p>a</p>",
+        );
+        let dir = Path::new("somewhere");
+        assert_eq!(
+            body_file(&f.requests[0], Some(dir)),
+            Some(dir.join("../key.pem"))
+        );
+        assert_eq!(body_file(&f.requests[1], None), Some("t.json".into()));
+        assert_eq!(body_file(&f.requests[2], Some(dir)), None);
+        let mut ctx = Context {
+            variables: &[],
+            environment: None,
+            responses: &HashMap::new(),
+            dir: Some(dir),
+            system: System::Hidden,
+            files: false,
+        };
+        let shown = resolve(&f.requests[0], &ctx).unwrap();
+        assert_eq!(shown.body, b"< ../key.pem");
+        ctx.files = true;
+        assert!(resolve(&f.requests[0], &ctx).is_err());
+    }
+
+    /// `/dev/zero` never ends; a link leads out of the project.
+    #[cfg(unix)]
+    #[test]
+    fn what_is_not_a_file_of_the_project_is_not_read_as_one() {
+        let place = std::env::temp_dir().join(format!("vyron-http-out-{}", std::process::id()));
+        let project = place.join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let kept = r#"{"auths": {"shop": "of nora"}}"#;
+        std::fs::write(place.join("config.json"), kept).unwrap();
+        let named = project.join("http-client.env.json");
+        std::os::unix::fs::symlink(place.join("config.json"), &named).unwrap();
+        assert_eq!(environments(&project, Some(&project)), []);
+        // A link that stays in the project is one of its files.
+        std::fs::remove_file(&named).unwrap();
+        std::fs::write(project.join("envs.json"), kept).unwrap();
+        std::os::unix::fs::symlink(project.join("envs.json"), &named).unwrap();
+        assert_eq!(environments(&project, Some(&project)).len(), 1);
+        assert!(read_whole(Path::new("/dev/zero")).is_err());
+        std::fs::remove_dir_all(&place).ok();
     }
 
     #[test]
@@ -663,6 +761,7 @@ https://example.com/plain
             responses: &responses,
             dir: None,
             system,
+            files: true,
         };
         // Hidden: written by name, never read.
         let shown = resolve(&f.requests[0], &ctx(System::Hidden)).unwrap();

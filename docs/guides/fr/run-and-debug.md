@@ -76,4 +76,4 @@ Les scripts Shell se testent avec bats, quand le projet a des fichiers `.bats`. 
 - *Outils › Code Playground* (`Ctrl+Alt+X`) exécute un bout de code dans une quinzaine de langages, sans projet.
 - *Affichage › Aperçu web en direct* sert une page HTML qui suit ce que vous tapez. Les fichiers cachés (`.env`, `.git`) ne sont jamais servis.
 - Un notebook (`.ipynb`) exécute ses cellules avec le Python du projet : `Maj+Entrée`.
-- *Outils › Performance Observatory* (`Ctrl+Alt+E`) mesure une commande ; *Outils › Build Flow* (`Ctrl+Alt+U`) dessine une compilation Rust. Si autre chose tournait dans le projet pendant ce temps, ils le disent : ces chiffres ne se comparent pas à d'autres. Vous pouvez fermer leur fenêtre : la barre d'état dit quand c'est fini.
+- *Outils › Performance Observatory* (`Ctrl+Alt+E`) mesure une commande ; *Outils › Build Flow* (`Ctrl+Alt+U`) dessine une compilation Rust. Si autre chose tournait dans le projet pendant ce temps, ils le disent : ces chiffres ne se comparent pas à d'autres. Vous pouvez fermer leur fenêtre, ou passer à un autre projet pendant trente minutes au plus : la barre d'état dit quand c'est fini.

@@ -19,6 +19,8 @@ Todas están en el menú *Herramientas* y en la paleta.
 
 Un archivo `.http` o `.rest` tiene una píldora **Enviar** en cada petición (o `Ctrl+Alt+Intro`). La respuesta aparece en la pestaña *HTTP* del panel inferior. Se rellenan las variables (`{{host}}`), los entornos (`http-client.env.json`) y la respuesta de otra petición (`{{login.response.body.$.token}}`). Una variable de tu sistema (`{{$processEnv TOKEN}}`) solo se envía con tu acuerdo: primero ves la petición y adónde va.
 
+Lo mismo ocurre con una petición que envía un archivo (`< ./archivo`) privado, como un `.env` o una clave, o un archivo de fuera del proyecto: tu acuerdo vale para ese archivo y ese servidor, hasta que salgas del proyecto.
+
 ## Juegos y modelos
 
 - *Game Studio* reconoce Godot, Bevy, macroquad, LÖVE, Phaser, Pygame, Unity o Unreal, ejecuta el juego, muestra las escenas y los recursos, y escribe un pequeño juego para empezar.

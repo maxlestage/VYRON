@@ -2,7 +2,7 @@
 //! its tools and for the agents of other programs. The questions, and the
 //! memory of the answers, stay where they are shown.
 
-use vyron_platform_core::permission::{Actor, Answer, Wish, decide, refusal};
+use vyron_platform_core::permission::{Actor, Answer, Why, Wish, decide, refusal};
 
 fn asks(wish: &Wish) -> bool {
     decide(Actor::Tool, wish, &[]) != Answer::Allowed
@@ -26,10 +26,18 @@ pub(crate) fn asks_to_send(private: bool, stays_here: bool) -> bool {
     })
 }
 
-/// Whether the person is asked before a request goes, with variables of the
-/// system they did not agree to yet or without.
-pub(crate) fn asks_on_network(system: bool) -> bool {
-    asks(&Wish::Network { system })
+/// Why the person is asked before a request goes, if they are: for what it
+/// takes with it and that they did not agree to yet.
+pub(crate) fn asks_on_network(system: bool, private: bool, outside: bool) -> Option<Why> {
+    let wish = Wish::Network {
+        system,
+        private,
+        outside,
+    };
+    match decide(Actor::Tool, &wish, &[]) {
+        Answer::Allowed => None,
+        Answer::Ask(why) | Answer::Refused(why) => Some(why),
+    }
 }
 
 /// Whether an external agent may be given the text of a file.
@@ -70,12 +78,20 @@ mod tests {
                     assert_eq!(may_give(private), given, "{}", case.name);
                     !asks_to_send(private, stays_here)
                 }
-                Wish::Network { system } => !asks_on_network(system),
+                Wish::Network {
+                    system,
+                    private,
+                    outside,
+                } => {
+                    let why = asks_on_network(system, private, outside);
+                    assert_eq!(why.map_or(Answer::Allowed, Answer::Ask), tool);
+                    why.is_none()
+                }
                 _ => continue,
             };
             assert_eq!(allowed, tool == Answer::Allowed, "{}", case.name);
             played += 1;
         }
-        assert_eq!(played, 7);
+        assert_eq!(played, 9);
     }
 }

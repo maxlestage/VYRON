@@ -39,6 +39,15 @@ Les textes disent donc « arrêté », jamais « il ne reste rien ». Tout tenir
 - **Une commande de l'agent attend son tour** (`in_turn`) tant que quelque chose tourne dans le même dossier, au-dessus ou au-dessous. L'agent demande d'abord votre accord, attend ensuite, et ne copie les fichiers à protéger qu'après l'attente. Au bout de cinq minutes, il part quand même ; le modèle apprend combien de temps il a attendu et pour qui, jamais la commande.
 - **Une mesure sait ce qui a tourné à côté d'elle** (`Place::beside`) : elle le dit, et ne se compare plus.
 - **La place se rend toute seule**, même après une erreur.
+- **Un dossier qui s'en va arrête ce qui y tourne** (`stop_in`) : un dossier refusé, un espace de travail supprimé. Cette suppression attend la fin (`wait_stopped`), car Windows garde le dossier d'un programme en cours.
+
+## Un court passage dans un autre projet
+Ce que mesurent Performance Observatory et Build Flow continue quand vous ouvrez un autre projet, et reste au leur. La fenêtre en décide (`Host::goes_on`) : **non** si vous fermez le dossier, s'il n'est plus approuvé, ou si le projet est en ligne, car sa copie peut être retirée.
+
+- La barre du bas le dit au départ, puis à la fin, avec le nom du projet. Dans l'autre projet, la fenêtre de l'outil garde une ligne et un bouton *Arrêter* : un programme qui tourne n'est jamais hors de vue.
+- Au retour, vous le retrouvez en cours, ou avec son résultat.
+- **Trente minutes au plus** loin de son projet (`measured::AWAY`) : un serveur observé tournerait sinon pour toujours. L'arrêt est dit, et redit au retour.
+- Test Radar s'arrête toujours avec son projet, et garde les tests arrêtés.
 
 ## Une seule fin
 Quand un outil finit, il le dit par `Host::run_over` : tout le dossier est annoncé comme changé ([les événements](event-system.md)), et la barre du bas dit la fin, avec le nom du projet si un autre est affiché. Un arrêt demandé ne dit rien : vous le savez.
@@ -50,6 +59,5 @@ Quand un outil finit, il le dit par `Host::run_over` : tout le dossier est annon
 
 ## Ce qui n'y est pas encore
 - **Les tâches** ont leur terminal, où vous tapez : VYRON sait qu'elles sont parties, pas comment elles ont fini. C'est la séance 6 de P1-06.
-- **Un passage dans un autre projet** arrête ce qui y tourne. C'est la séance 4.
 - Un terminal, un agent externe et une autre fenêtre de VYRON ne sont pas dans la liste.
 - La liste ne range pas les travaux par importance, et n'est pas un bac à sable : un programme peut lire vos fichiers, comme vous. Ranger viendra avec P3-02 ; [un mur](../security/sandboxing.md) entoure déjà les commandes de l'agent dans une copie, sous Linux et macOS.

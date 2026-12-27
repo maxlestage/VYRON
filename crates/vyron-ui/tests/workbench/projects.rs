@@ -630,8 +630,8 @@ fn ticks(dir: &Path) -> u64 {
     std::fs::metadata(dir.join("ticks")).map_or(0, |m| m.len())
 }
 
-/// Another project is opened from the window while a tool runs the program of
-/// the first one: the program ends, and nothing it said is in the next one.
+/// The project is closed, or another one opened for the tests, while a tool runs
+/// its program: the program ends, and nothing it said is in the next one.
 #[test]
 fn a_program_a_tool_runs_ends_with_its_project() {
     for command in [CommandId::ShowObservatory, CommandId::ShowTestRadar] {
@@ -659,7 +659,11 @@ fn a_program_a_tool_runs_ends_with_its_project() {
             assert!(start.elapsed().as_secs() < 30, "{command:?} never ran");
             wait(&mut h, 20);
         }
-        h.state_mut().run(CommandId::OpenFolder);
+        match command {
+            // What it measures goes on during a visit to another project.
+            CommandId::ShowObservatory => h.state_mut().close_folder(),
+            _ => h.state_mut().run(CommandId::OpenFolder),
+        }
         h.run_steps(2);
         let understand = &h.state().understand;
         assert!(!understand.observatory.running(), "still observed");

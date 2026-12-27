@@ -86,6 +86,8 @@ struct Going {
     folder: PathBuf,
     /// Who ran something while it did, in any folder.
     beside: BTreeSet<Who>,
+    /// Told to stop: its folder is refused, or goes.
+    told: bool,
 }
 
 impl List {
@@ -106,6 +108,7 @@ impl List {
             who,
             folder,
             beside: self.going.iter().map(|g| g.who).collect(),
+            told: false,
         });
         self.next
     }
@@ -128,6 +131,31 @@ impl Runs {
     pub fn enter(&self, who: Who, folder: &Path) -> Place {
         let folder = real(folder);
         self.place(&mut self.list(), who, folder)
+    }
+
+    /// Tells what runs in this folder, or in one of its own, to stop.
+    pub fn stop_in(&self, folder: &Path) {
+        let folder = real(folder);
+        let mut list = self.list();
+        let its = list
+            .going
+            .iter_mut()
+            .filter(|g| g.folder.starts_with(&folder));
+        its.for_each(|going| going.told = true);
+    }
+
+    /// Waits, on the thread that calls it and for `most` at most, until what
+    /// was told to stop in this folder did: Windows keeps the folder of a
+    /// program that runs.
+    pub fn wait_stopped(&self, folder: &Path, most: Duration) {
+        let folder = real(folder);
+        let end = Instant::now() + most;
+        let mut list = self.list();
+        let runs = |g: &Going| g.told && g.folder.starts_with(&folder);
+        while list.going.iter().any(runs) && Instant::now() < end {
+            let timed = self.0.left.wait_timeout(list, LOOK);
+            list = timed.unwrap_or_else(PoisonError::into_inner).0;
+        }
     }
 
     /// Something that waits for its turn, on the thread that calls it: until
@@ -185,6 +213,12 @@ impl Place {
         let list = self.runs.list();
         let own = list.going.iter().find(|g| g.number == self.number);
         own.map_or_else(Vec::new, |g| g.beside.iter().copied().collect())
+    }
+
+    /// Whether it was told to stop, by [`Runs::stop_in`].
+    pub fn told_to_stop(&self) -> bool {
+        let list = self.runs.list();
+        list.going.iter().any(|g| g.number == self.number && g.told)
     }
 }
 
@@ -295,6 +329,25 @@ mod tests {
         assert!(waited >= most);
         assert_eq!(turn.place.beside(), [Who::Observatory]);
         drop(server);
+    }
+
+    #[test]
+    fn what_runs_in_a_folder_that_goes_is_told() {
+        let runs = Runs::default();
+        let build = runs.enter(Who::BuildFlow, &folder("shop"));
+        let below = runs.enter(Who::Observatory, &folder("shop/site"));
+        let other = runs.enter(Who::Observatory, &folder("shop-2"));
+        let above = runs.enter(Who::Observatory, &folder(""));
+        runs.stop_in(&folder("shop"));
+        let told = [&build, &below, &other, &above].map(Place::told_to_stop);
+        assert_eq!(told, [true, true, false, false]);
+        // It waits for these two only, and not for ever.
+        runs.wait_stopped(&folder("shop"), Duration::from_millis(1));
+        let ends = std::thread::spawn(move || drop((build, below)));
+        runs.wait_stopped(&folder("shop"), LONG);
+        ends.join().unwrap();
+        runs.wait_stopped(&folder("shop"), LONG);
+        drop((other, above));
     }
 
     #[test]

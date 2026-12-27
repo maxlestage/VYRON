@@ -16,8 +16,13 @@ pub trait Tool: Default {
     /// Opens it, and reads what it needs of the project.
     fn show(&mut self, host: &mut dyn Host);
     /// What it runs for the project, as the person knows it (a command, or its
-    /// own name): [`Tool::leave`] stops it, and the window says so.
+    /// own name): [`Tool::leave`] stops it, unless it is still in
+    /// [`Tool::away`] after, and the window says so.
     fn at_work(&self, _t: &'static Strings) -> Option<String> {
+        None
+    }
+    /// What it still runs for a project the person left, as they know it.
+    fn away(&self, _left: &Path) -> Option<String> {
         None
     }
     /// The person leaves the project `left`, for another one or for none:

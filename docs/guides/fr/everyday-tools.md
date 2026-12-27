@@ -19,6 +19,8 @@ Ils sont tous dans le menu *Outils* et la palette.
 
 Un fichier `.http` ou `.rest` a une pastille **Envoyer** sur chaque requête (ou `Ctrl+Alt+Entrée`). La réponse s'affiche dans l'onglet *HTTP* du panneau du bas. Les variables (`{{host}}`), les environnements (`http-client.env.json`) et la réponse d'une autre requête (`{{login.response.body.$.token}}`) sont remplis. Une variable de votre système (`{{$processEnv TOKEN}}`) n'est envoyée qu'après votre accord : la requête vous est d'abord montrée, avec sa destination.
 
+Il en va de même d'une requête qui envoie un fichier (`< ./fichier`) privé, comme un `.env` ou une clé, ou un fichier extérieur au projet : votre accord vaut pour ce fichier et ce serveur, jusqu'à ce que vous quittiez le projet.
+
 ## Jeux et modèles
 
 - *Game Studio* reconnaît Godot, Bevy, macroquad, LÖVE, Phaser, Pygame, Unity ou Unreal, lance le jeu, montre les scènes et les ressources, et écrit un petit jeu pour démarrer.

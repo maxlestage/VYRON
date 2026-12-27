@@ -1,4 +1,4 @@
-version 1.1
+version 2.0
 Actor: Clone
 Actor: Copy
 Actor: Debug
@@ -183,7 +183,7 @@ Wish: Eq
 Wish: Hash
 Wish: PartialEq
 Wish::Delete (Target,Backup)
-Wish::Network {#[doc="It takes a variable of the system:keys are often there."]system:bool,}
+Wish::Network {#[doc="It takes a variable of the system:keys are often there."]system:bool,#[doc="It takes a file that holds keys or passwords."]private:bool,#[doc="It takes a file that is out of the project."]outside:bool,}
 Wish::Read {#[doc="Where it is."]place:Place,#[doc="It holds keys or passwords."]private:bool,}
 Wish::Run {#[doc="The person trusts the folder."]trusted:bool,#[doc="Changes wait for the person:the disk does not have them."]late:bool,#[doc="Something the program can change has no copy that the person was"]#[doc="not told of."]at_risk:bool,}
 Wish::Send {#[doc="It holds keys or passwords."]private:bool,#[doc="The model is on this computer:nothing leaves."]stays_here:bool,}

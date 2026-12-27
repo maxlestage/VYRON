@@ -103,8 +103,10 @@ pub(crate) struct Heard {
     again: VecDeque<CommandId>,
     /// A tool is read again, and the person asked for nothing.
     by_itself: bool,
-    /// What was stopped with the project left, to be said.
+    /// What was stopped with the project left, or goes on for it, to be said.
     stopped: Option<String>,
+    /// The project is left for another one, and not only closed.
+    another: bool,
     /// The files changed, and what follows.
     pub(crate) told: Told,
 }
@@ -118,6 +120,11 @@ impl Heard {
     /// Whether an event is being told.
     pub(crate) fn is_telling(&self) -> bool {
         self.telling
+    }
+
+    /// Whether the project being left is left for another one.
+    pub(crate) fn goes_to_another(&self) -> bool {
+        self.another
     }
 
     /// Whether a tool is read again by itself, and not for the person.
@@ -143,6 +150,7 @@ impl Default for Heard {
             again: VecDeque::new(),
             by_itself: false,
             stopped: None,
+            another: false,
             told: Told::default(),
         }
     }
@@ -155,6 +163,7 @@ impl Workbench {
         if let Some(event) = self.heard.announced.leaving(next) {
             // Not read yet, they are read in the next one.
             self.heard.again.clear();
+            self.heard.another = next.is_some();
             self.announce(event);
         }
     }
@@ -297,8 +306,22 @@ fn in_short(event: &PlatformEvent) -> String {
 // ── The tools in their own windows ──────────────────────────────────────
 
 /// Each tool leaves a project, its window open or not. Kept with it: what is
-/// stopped, for the person to know.
-struct Leaves<'a>(&'a Path, Vec<String>);
+/// stopped, and what goes on, for the person to know.
+struct Leaves<'a> {
+    left: &'a Path,
+    stopped: Vec<String>,
+    goes_on: Vec<String>,
+}
+
+impl Leaves<'_> {
+    fn of(left: &Path) -> Leaves<'_> {
+        Leaves {
+            left,
+            stopped: Vec::new(),
+            goes_on: Vec::new(),
+        }
+    }
+}
 
 impl Each for Leaves<'_> {
     fn tool<T: Tool>(
@@ -312,8 +335,12 @@ impl Each for Leaves<'_> {
         wb.with_tool(pick, |tool, host| {
             // What is finished is still that of the project left.
             tool.poll(host);
-            self.1.extend(tool.at_work(t));
-            tool.leave(host, self.0);
+            let at_work = tool.at_work(t);
+            tool.leave(host, self.left);
+            match tool.away(self.left) {
+                Some(goes_on) => self.goes_on.push(goes_on),
+                None => self.stopped.extend(at_work),
+            }
         });
     }
 }
@@ -384,7 +411,7 @@ impl Each for LeavesHistory<'_> {
         pick: fn(&mut Workbench) -> &mut T,
     ) {
         if reads == Reads::Git {
-            Leaves(self.0, Vec::new()).tool(wb, command, reads, pick);
+            Leaves::of(self.0).tool(wb, command, reads, pick);
         }
     }
 }
@@ -392,13 +419,20 @@ impl Each for LeavesHistory<'_> {
 fn tools(wb: &mut Workbench, event: &PlatformEvent) {
     match event {
         PlatformEvent::ProjectClosed(place) => {
-            let mut leaves = Leaves(&place.folder, Vec::new());
+            let mut leaves = Leaves::of(&place.folder);
             wb.each_tool(&mut leaves);
-            if !leaves.1.is_empty() {
-                let t = wb.strings();
+            let t = wb.strings();
+            let told = [
+                (t.stopped_with_project, leaves.stopped),
+                (t.goes_on, leaves.goes_on),
+            ];
+            let told = told.iter().filter(|(_, what)| !what.is_empty());
+            let told: Vec<_> = told
+                .map(|(text, what)| fill(text, &[&what.join(", ")]))
+                .collect();
+            if !told.is_empty() {
                 let name = vyron_core::paths::name_of(&place.folder);
-                let stopped = fill(t.stopped_with_project, &[&leaves.1.join(", ")]);
-                wb.heard.stopped = Some(fill(t.in_project, &[&name, &stopped]));
+                wb.heard.stopped = Some(fill(t.in_project, &[&name, &told.join(" · ")]));
             }
         }
         PlatformEvent::ProjectOpened(_) => wb.each_tool(&mut WantsAgain { history: false }),

@@ -319,7 +319,7 @@ fn a_variable_allowed_for_a_project_is_asked_again_in_the_next_one() {
     };
     sends(&mut wb);
     assert!(wb.running.http.asking.is_some());
-    wb.http_allow_system();
+    wb.http_allow();
     assert!(wb.running.http.asking.is_none());
     until(&mut wb, "no answer", |wb| !wb.running.http.sending());
     sends(&mut wb);
@@ -867,7 +867,7 @@ fn a_program_stopped_with_its_project_is_said() {
     );
     assert!(wb.understand.observatory.running());
     wb.understand.observatory.open = false;
-    wb.open_folder(two.site.clone());
+    wb.close_folder();
     images(&mut wb);
     let told = said(&wb);
     assert!(
@@ -879,6 +879,39 @@ fn a_program_stopped_with_its_project_is_said() {
     wb.run(CommandId::ShowObservatory);
     let why = wb.understand.observatory.error.clone().unwrap_or_default();
     assert!(why.contains(waits()), "{why}");
+}
+
+/// A short visit to another project does not stop what is measured: it is said,
+/// and is there again. A folder that is not trusted any more stops it.
+#[test]
+fn what_is_measured_goes_on_when_another_project_is_opened() {
+    let two = Two::new("visit");
+    let mut wb = two.window(false);
+    let observe = |wb: &mut Workbench| {
+        wb.run(CommandId::ShowObservatory);
+        wb.understand.observatory.command = waits().into();
+        wb.with_tool(
+            |w| &mut w.understand.observatory,
+            |tool, host| tool.observe(host),
+        );
+        assert!(wb.understand.observatory.running());
+    };
+    let away =
+        |wb: &Workbench| vyron_panel::tool::Tool::away(&wb.understand.observatory, &two.shop);
+    observe(&mut wb);
+    wb.open_folder(two.site.clone());
+    images(&mut wb);
+    let told = said(&wb);
+    assert_eq!(told, format!("shop: Goes on: {}", waits()));
+    assert_eq!(away(&wb).as_deref(), Some(waits()));
+    wb.open_folder(two.shop.clone());
+    wb.run(CommandId::ShowObservatory);
+    assert!(wb.understand.observatory.running());
+    // From there, its folder is refused: nothing of it runs any more.
+    wb.open_folder(two.site.clone());
+    images(&mut wb);
+    wb.refuse_folder(&two.shop);
+    until(&mut wb, "it still runs", |wb| away(wb).is_none());
 }
 
 /// What the person was writing for a project waits there, whatever the tool.

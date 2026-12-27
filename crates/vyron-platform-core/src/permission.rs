@@ -112,6 +112,10 @@ pub enum Wish {
     Network {
         /// It takes a variable of the system: keys are often there.
         system: bool,
+        /// It takes a file that holds keys or passwords.
+        private: bool,
+        /// It takes a file that is out of the project.
+        outside: bool,
     },
 }
 
@@ -255,38 +259,52 @@ fn out_of_reach(who: Actor, place: Place) -> Option<Why> {
 /// What the person is asked, in this order. A tool works for the gesture of
 /// the person, that says yes to all this but for what leaves this computer;
 /// what an external agent proposes is read by the person before.
-fn questions(who: Actor, wish: &Wish) -> [Option<Why>; 2] {
+fn questions(who: Actor, wish: &Wish) -> [Option<Why>; 3] {
     let when = |asked: bool, why: Why| asked.then_some(why);
     match (who, *wish) {
         // Asked of the agent when it reads: what it reads goes to its model.
-        (Actor::Agent, Wish::Send { private, .. }) => [when(private, Why::Private), None],
+        (Actor::Agent, Wish::Send { private, .. }) => [when(private, Why::Private), None, None],
         (
             _,
             Wish::Send {
                 private,
                 stays_here,
             },
-        ) => [when(private && !stays_here, Why::Private), None],
-        (Actor::Tool, Wish::Network { system }) => [when(system, Why::System), None],
-        (_, Wish::Network { .. }) => [Some(Why::Network), None],
+        ) => [when(private && !stays_here, Why::Private), None, None],
+        (
+            Actor::Tool,
+            Wish::Network {
+                system,
+                private,
+                outside,
+            },
+        ) => [
+            when(private, Why::Private),
+            when(outside, Why::Outside),
+            when(system, Why::System),
+        ],
+        (_, Wish::Network { .. }) => [Some(Why::Network), None, None],
         (
             Actor::Tool,
             Wish::Read { .. } | Wish::Write(..) | Wish::Delete(..) | Wish::Run { .. },
-        ) => [None, None],
+        ) => [None, None, None],
         (_, Wish::Read { place, private }) => [
             when(place == Place::Outside, Why::Outside),
             when(private, Why::Private),
+            None,
         ],
         (Actor::External, Wish::Write(target, copy) | Wish::Delete(target, copy)) => [
             when(target.place == Place::Outside, Why::Outside),
             when(copy == Backup::None, Why::NoCopy),
+            None,
         ],
         (Actor::Agent, Wish::Write(_, Backup::Reviewed) | Wish::Delete(_, Backup::Reviewed)) => {
-            [None, None]
+            [None, None, None]
         }
         (Actor::Agent, Wish::Write(target, copy)) => [
             when(target.runs_code, Why::RunsCode),
             when(copy == Backup::None, Why::NoCopy),
+            None,
         ],
         (Actor::Agent, Wish::Delete(target, copy)) => [
             when(target.runs_code, Why::RunsCode),
@@ -296,7 +314,8 @@ fn questions(who: Actor, wish: &Wish) -> [Option<Why>; 2] {
                 Backup::Kept => when(target.private, Why::Private),
                 Backup::Later | Backup::Reviewed => None,
             },
+            None,
         ],
-        (_, Wish::Run { at_risk, .. }) => [Some(Why::Command), when(at_risk, Why::NoCopy)],
+        (_, Wish::Run { at_risk, .. }) => [Some(Why::Command), when(at_risk, Why::NoCopy), None],
     }
 }

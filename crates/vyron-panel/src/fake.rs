@@ -63,6 +63,8 @@ pub struct Fake {
     pub away: Option<Arc<vyron_filesystem::Away>>,
     /// What the window runs.
     pub runs: Runs,
+    /// What is measured goes on once its project is left.
+    pub goes_on: bool,
 }
 
 /// The project of a folder, for the VYRON that keeps its files in `kept`.
@@ -124,6 +126,9 @@ impl Host for Fake {
     }
     fn open_scratch(&mut self, text: &str, _: Language) {
         self.scratch.push(text.to_owned());
+    }
+    fn goes_on(&self, _: &Path) -> bool {
+        self.goes_on
     }
     fn runs(&self) -> Runs {
         self.runs.clone()

@@ -6,7 +6,7 @@
 
 | Contrat | Version | Ce que c'est | Qui compte dessus | Sa page |
 |---|---|---|---|---|
-| `platform-names` | 1.1 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
+| `platform-names` | 2.0 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `platform-events` | 1.0 | Ce qui arrive au projet, et qui l'apprend | les crates de VYRON | [Les événements](event-system.md) |
 | `extension-api` | 1.1 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Le guide des extensions](../guides/fr/extensions.md) |
 | `extension-catalog` | 1.0 | L'index signé du catalogue en ligne | VYRON et le site | [Le guide des extensions](../guides/fr/extensions.md) |
@@ -83,3 +83,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `conversations` | 1.0 | 27/12/2026 | Première version : ce qui est dit et fait, sans secret ni texte de fichier |
 | `settings` | 1.4 | 27/12/2026 | Une mission dans une copie du projet, `ai.agent_copy` |
 | `conversations` | 2.0 | 27/12/2026 | `in_copy` : la mission travaillait dans une copie, perdue avec elle ; le format 1 se lit encore |
+| `platform-names` | 2.0 | 27/12/2026 | Une demande sur le réseau dit si elle emporte un fichier privé ou extérieur au projet |

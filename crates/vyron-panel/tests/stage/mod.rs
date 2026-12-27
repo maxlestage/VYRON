@@ -449,6 +449,16 @@ pub fn ticks(root: &Path) {
     }
 }
 
+/// Waits until it writes in `root` again: it still runs.
+#[track_caller]
+pub fn ticks_again(root: &Path) {
+    let (start, before) = (Instant::now(), written(root));
+    while written(root) == before {
+        assert!(start.elapsed() < Duration::from_secs(20), "it was stopped");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 /// Fails unless the program of [`ticking`] ends soon in `root`.
 #[track_caller]
 pub fn ticks_no_more(root: &Path) {

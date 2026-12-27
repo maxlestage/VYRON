@@ -223,6 +223,10 @@ impl Host for Workbench {
         self.may_run_in(place)
     }
 
+    fn goes_on(&self, left: &Path) -> bool {
+        self.heard.goes_to_another() && !self.is_held(left) && self.online_place(left).is_none()
+    }
+
     fn run_in_terminal(&mut self, title: String, command: String) {
         // The commands of the tools run what the project holds.
         if self.app.restricted {
