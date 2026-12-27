@@ -4,7 +4,7 @@
 
 *Archivo › Abrir una carpeta en otro ordenador (SSH)…* abre una carpeta de un servidor. La interfaz se queda en tu ordenador y allí no se instala nada.
 
-**Es una prueba.** Puedes leer, editar, guardar, renombrar y eliminar. Con tu permiso, las búsquedas y los terminales trabajan allí. Git, las tareas y los servidores de lenguaje aún no son posibles allí. Se ha probado con un servidor real en Linux; todavía no desde Windows ni macOS.
+**Es una prueba.** Puedes leer, editar, guardar, renombrar y eliminar. Con tu permiso, las búsquedas, los terminales y Git trabajan allí. Las tareas y los servidores de lenguaje aún no son posibles allí. Se ha probado con un servidor real en Linux; todavía no desde Windows ni macOS.
 
 ## Abrir
 
@@ -32,7 +32,7 @@ VYRON usa el programa `ssh` de tu sistema, con tus claves y tus ajustes.
 
 *Buscar en el proyecto* busca en los archivos que ya están aquí. *Buscar también en…*, o Intro, busca en todos los demás y trae los que contienen el texto.
 
-La primera vez, VYRON pregunta si puede ejecutar programas allí: son `find` y `grep`, que no cambian nada. Tu permiso vale solo para esta carpeta, terminales incluidos. Para retirarlo, haz clic en el ordenador en la barra de estado.
+La primera vez, VYRON pregunta si puede ejecutar programas allí: son `find` y `grep`, que no cambian nada. Tu permiso vale solo para esta carpeta, terminales y Git incluidos. Para retirarlo, haz clic en el ordenador en la barra de estado.
 
 ## Abrir un terminal
 
@@ -41,6 +41,15 @@ La primera vez, VYRON pregunta si puede ejecutar programas allí: son `find` y `
 - Una contraseña que ya diste no se vuelve a pedir. Si hace falta otra, la pregunta llega en una ventana, nunca en el terminal.
 - Si la conexión se corta, el terminal lo dice y lo que se ejecutaba en él se detiene. Intro abre otro.
 - Para un terminal de este ordenador, elige su shell en el menú junto a *+*. Se abre en tu carpeta personal.
+
+## Usar Git
+
+La vista Git, las diferencias y el historial muestran el repositorio del otro ordenador. Preparar, confirmar, cambiar de rama, apartar cambios, recibir y enviar también se hace allí, con el Git instalado allí y los ajustes de tu cuenta.
+
+- Guarda y luego confirma: VYRON espera a que tus archivos hayan llegado antes de ejecutar Git.
+- Después de cambiar de rama, los archivos abiertos se actualizan solos. Un texto que no guardaste se conserva.
+- Si Git necesita una contraseña para enviar, hazlo en un terminal del otro ordenador.
+- El repositorio debe empezar en la carpeta abierta. Reorganizar los commits todavía se hace en un terminal.
 
 ## La copia de aquí
 

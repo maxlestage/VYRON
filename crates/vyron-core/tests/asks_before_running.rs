@@ -158,8 +158,8 @@ const KNOWN: &[Known] = &[
         file: "vyron-ui/src/domains/ssh/line.rs",
         functions: &["for_commands", "for_terminal"],
         settled: false,
-        why: "opens the `sh`, or a terminal, of another computer: `ssh_programs_poll` \
-              and `ssh_terminal` ask",
+        why: "opens the `sh`, or a terminal, of another computer: `ssh_programs_poll`, \
+              `ssh_git_poll` and `ssh_terminal` ask",
     },
     Known {
         file: "vyron-nvim/src/lib.rs",

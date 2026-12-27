@@ -181,7 +181,7 @@ pub(super) fn status_bar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, c
                 match wb.git.state.branch_label() {
                     // The name of an online project says its branch: what
                     // is not published yet is worth more.
-                    _ if wb.is_ssh() => {}
+                    None if wb.is_ssh() => {}
                     _ if wb.is_online() => {
                         crate::view::online::status(wb, ui, t, colors, room(ui, later))
                     }

@@ -111,6 +111,9 @@ fn ask<T>(
     input: Vec<u8>,
     read: impl FnOnce(&mut dyn BufRead) -> T,
 ) -> Result<T, GitError> {
+    if let Some(answer) = crate::elsewhere::answer(&command, Some(&input)) {
+        return answer.map(|out| read(&mut out.stdout.as_slice()));
+    }
     trusted(&command)?;
     let mut child = command
         .stdin(Stdio::piped())
@@ -289,8 +292,11 @@ impl Repo {
         let start = match side {
             Side::Nothing => return Ok(()),
             Side::Files => {
+                // One that is only on the other computer is there.
+                let elsewhere = crate::elsewhere::holds(self.root());
                 for (i, path) in paths.iter().enumerate() {
                     match self.file_content(path, largest(path)) {
+                        None if elsewhere => each(i, Content::NotRead),
                         None => {}
                         Some(None) => each(i, Content::NotRead),
                         Some(Some(bytes)) => each(i, Content::Text(&bytes)),

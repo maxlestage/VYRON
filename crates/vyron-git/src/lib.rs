@@ -10,6 +10,7 @@ pub mod blame;
 pub mod change;
 pub mod conflict;
 pub mod diff;
+pub mod elsewhere;
 pub mod history;
 pub mod losable;
 pub mod online;
@@ -266,6 +267,9 @@ fn trusted(command: &Command) -> Result<(), GitError> {
 }
 
 fn run(command: Command) -> Result<Output, GitError> {
+    if let Some(answer) = elsewhere::answer(&command, None) {
+        return answer.and_then(well);
+    }
     trusted(&command)?;
     run_in_own(command)
 }
@@ -277,6 +281,11 @@ fn run_in_own(mut command: Command) -> Result<Output, GitError> {
     let out = command
         .output()
         .map_err(|e| GitError::Missing(e.to_string()))?;
+    well(out)
+}
+
+/// What git did, when it went well; what it said, when it did not.
+fn well(out: Output) -> Result<Output, GitError> {
     if out.status.success() {
         Ok(out)
     } else {
@@ -316,6 +325,9 @@ fn failure(out: &Output) -> GitError {
 /// Runs git with `input` on its standard input, however it ends. An error
 /// when it ended well, or with 1, without having read everything.
 fn fed(command: Command, input: &[u8]) -> Result<Output, GitError> {
+    if let Some(answer) = elsewhere::answer(&command, Some(input)) {
+        return answer;
+    }
     trusted(&command)?;
     feed(command, input)
 }
@@ -562,6 +574,9 @@ fn slash(path: &Path) -> String {
 impl Repo {
     /// The repository `dir` is in, if any.
     pub fn discover(dir: &Path) -> Option<Repo> {
+        if elsewhere::holds(dir) {
+            return elsewhere::repository(dir).ok().flatten();
+        }
         // A folder not trusted yet: git is not even asked.
         if trust::wanting(dir).is_some() {
             return None;
@@ -642,17 +657,26 @@ impl Repo {
             }
         };
         let mut folder = false;
+        let elsewhere = elsewhere::holds(&self.root);
         for f in status.unstaged() {
-            look(&f.path);
+            if !elsewhere {
+                look(&f.path);
+            }
             folder |= f.path.as_os_str().to_string_lossy().ends_with('/');
         }
         if folder {
             // Git names a new folder alone, not what is in it.
             let new = self.untracked().unwrap_or_default();
-            for path in new.iter().take(MOST_LOOKED_AT) {
+            for path in new.iter().take(MOST_LOOKED_AT).filter(|_| !elsewhere) {
                 look(path);
             }
             new.hash(&mut h);
+        }
+        if elsewhere && status.unstaged().next().is_some() {
+            // The files are not here, and git there sees their dates.
+            let mut c = self.command();
+            c.args(["diff", "--no-color", "--no-ext-diff", "--no-textconv"]);
+            run(c).map(|o| o.stdout).unwrap_or_default().hash(&mut h);
         }
         h.finish()
     }

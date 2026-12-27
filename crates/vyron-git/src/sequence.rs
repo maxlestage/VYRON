@@ -126,7 +126,11 @@ impl Repo {
 
     /// What git is in the middle of, if anything.
     pub fn operation(&self) -> Option<Operation> {
-        operation_in(&self.git_dir()?)
+        let dir = self.git_dir()?;
+        match crate::elsewhere::place(self.root()) {
+            Some((there, ..)) => operation_there(&*there, &dir),
+            None => operation_in(&dir),
+        }
     }
 
     /// Goes on with what git stopped: the files solved in the editor (no
@@ -141,8 +145,14 @@ impl Repo {
             {
                 continue;
             }
-            let text = std::fs::read_to_string(self.root.join(&f.path)).unwrap_or_default();
-            if has_markers(&text) {
+            let marked = match crate::elsewhere::place(&self.root) {
+                Some((there, ..)) => self.has_markers_there(&*there, &slash(&f.path))?,
+                None => {
+                    let text = std::fs::read_to_string(self.root.join(&f.path));
+                    has_markers(&text.unwrap_or_default())
+                }
+            };
+            if marked {
                 return Err(GitError::Failed(format!("conflict: {}", slash(&f.path))));
             }
             solved.push(f.path.clone());
@@ -159,6 +169,24 @@ impl Repo {
             c.args([op.command(), "--continue"]);
         }
         run(c).map(|_| ())
+    }
+
+    /// Whether a file of the other computer still has the markers of a
+    /// conflict: the one here may be older.
+    fn has_markers_there(
+        &self,
+        there: &dyn crate::elsewhere::There,
+        file: &str,
+    ) -> Result<bool, GitError> {
+        let top = self.output(&["rev-parse", "--show-toplevel"])?;
+        let top = String::from_utf8_lossy(&top);
+        let said = there.lines(top.trim_end_matches(['\n', '\r']), &[file])?;
+        let name = format!("{file}:");
+        let lines: Vec<&str> = said
+            .lines()
+            .filter_map(|line| line.strip_prefix(&name))
+            .collect();
+        Ok(has_markers(&lines.join("\n")))
     }
 
     /// Leaves out the commit where git stopped, and goes on.
@@ -208,6 +236,10 @@ impl Repo {
     /// the first commit) as `steps` say. A conflict stops it half way: the
     /// error says so, and [`Repo::operation`] tells what is left.
     pub fn rebase_interactive(&self, base: Option<&str>, steps: &[Step]) -> Result<(), GitError> {
+        if crate::elsewhere::holds(&self.root) {
+            // Its list of steps would be a file of this computer.
+            return Err(crate::elsewhere::refused());
+        }
         let dir = self
             .git_dir()
             .ok_or_else(|| GitError::Failed("no git folder".into()))?;
@@ -282,6 +314,46 @@ pub fn operation_in(dir: &Path) -> Option<Operation> {
         return Some(Operation::Revert);
     }
     None
+}
+
+/// The same in a git folder of another computer.
+fn operation_there(there: &dyn crate::elsewhere::There, dir: &Path) -> Option<Operation> {
+    let (merge, apply) = ("rebase-merge", "rebase-apply");
+    let files = [
+        "rebase-merge/head-name",
+        "rebase-merge/msgnum",
+        "rebase-merge/end",
+        "rebase-apply/next",
+        "rebase-apply/last",
+        "MERGE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+    ];
+    let said = there.lines(dir.to_str()?, &files).ok()?;
+    let is = |name: &str| said.lines().any(|line| line.starts_with(name));
+    let number = |name: &str| -> usize {
+        let line = said.lines().find_map(|line| line.strip_prefix(name));
+        line.and_then(|n| n.strip_prefix(':')?.trim().parse().ok())
+            .unwrap_or(0)
+    };
+    if is(merge) {
+        return Some(Operation::Rebase {
+            done: number("rebase-merge/msgnum"),
+            total: number("rebase-merge/end"),
+        });
+    }
+    if is(apply) {
+        return Some(Operation::Rebase {
+            done: number("rebase-apply/next"),
+            total: number("rebase-apply/last"),
+        });
+    }
+    let all = [
+        ("MERGE_HEAD", Operation::Merge),
+        ("CHERRY_PICK_HEAD", Operation::CherryPick),
+        ("REVERT_HEAD", Operation::Revert),
+    ];
+    all.into_iter().find(|(f, _)| is(f)).map(|(_, op)| op)
 }
 
 #[cfg(test)]

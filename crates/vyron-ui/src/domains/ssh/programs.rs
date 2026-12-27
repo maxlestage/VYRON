@@ -1,10 +1,12 @@
 //! The programs of the other computer that VYRON runs, once the person said
-//! yes for this very folder: those that search in its files.
+//! yes for this very folder: here those that search in its files, beside them
+//! Git and the terminals.
 //!
-//! They only find which files to look in. Those come here as any file that
+//! Those that search only find which files to look in. Those come here as any file that
 //! is opened, and the search of the project looks in them: what is found is
 //! the same as with the whole folder here.
 
+use super::git::GitLine;
 use super::line::{Cannot, Connecting};
 use super::terminals::Opened;
 use super::*;
@@ -31,6 +33,8 @@ pub(crate) struct Programs {
     /// The folders and the files that a search asks to look at again.
     folders: Vec<String>,
     files: Vec<String>,
+    /// Git there.
+    pub(super) git: GitLine,
     /// The terminals whose shell has not begun.
     pub(super) terminals: Vec<Opened>,
 }
@@ -81,9 +85,16 @@ pub(crate) enum SearchThere {
 }
 
 impl Programs {
-    /// The connection of the commands, when it asks something.
+    /// The connection of the search, or of Git, that asks something.
     pub(crate) fn asking(&mut self) -> Option<&mut Connecting<Shell>> {
-        self.connecting.as_mut().filter(|c| c.asked.is_some())
+        let mut both = self.connecting.iter_mut().chain(&mut self.git.connecting);
+        both.find(|c| c.asked.is_some())
+    }
+
+    /// Asks to look at this file again, and at its folder.
+    pub(super) fn look_at(&mut self, folder: String, file: String) {
+        self.folders.push(folder);
+        self.files.push(file);
     }
 
     /// Whether a search has something to look at again there.
@@ -140,6 +151,10 @@ impl Workbench {
     /// The person takes it back: what runs there stops.
     pub(crate) fn ssh_forbid(&mut self) {
         self.ssh_terminals_end();
+        if !self.is_ssh() {
+            return;
+        }
+        self.ssh_git_forget();
         let Some(p) = &mut self.ssh.project else {
             return;
         };

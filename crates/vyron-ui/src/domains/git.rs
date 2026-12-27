@@ -1,7 +1,11 @@
 //! Git: the repository and its history, their commands and their windows.
 
 use crate::workbench::Workbench;
+use std::collections::BTreeMap;
 use vyron_core::CommandId;
+use vyron_core::log::Level;
+use vyron_filesystem::project::Job;
+use vyron_git::Repo;
 
 /// What Git keeps.
 #[derive(Default)]
@@ -12,9 +16,71 @@ pub struct Git {
     pub change: crate::git_change::ChangeState,
     /// Git History: the commits of every branch, as a graph.
     pub history: crate::git_history::GitHistoryState,
+    /// What is being read in the Git of another computer, by its kind.
+    pub(crate) readings: BTreeMap<&'static str, Reading>,
+    /// How long the last reading of the state took, in seconds.
+    pub(crate) takes: f64,
+}
+
+/// What is done with what was read.
+type Then = Box<dyn FnOnce(&mut Workbench) + Send>;
+
+/// A reading in the Git of another computer.
+pub(crate) struct Reading {
+    of: String,
+    job: Job<Then>,
 }
 
 impl Workbench {
+    /// Reads something of the repository, then uses it. On this computer it
+    /// is done at once; on another one it is read in a task, and a reading of
+    /// the same kind that did not end is left for this one.
+    pub(crate) fn git_read<T: Send + 'static>(
+        &mut self,
+        (what, of): (&'static str, String),
+        repo: Repo,
+        work: impl FnOnce(&Repo) -> T + Send + 'static,
+        then: impl FnOnce(&mut Workbench, T) + Send + 'static,
+    ) {
+        if !self.is_ssh() {
+            let read = work(&repo);
+            then(self, read);
+            return;
+        }
+        if !self.git_answers() {
+            let why = self.ssh_git_why().unwrap_or_default();
+            self.say(Level::Warn, why);
+            return;
+        }
+        let same = |reading: &Reading| reading.of == of;
+        if self.git.readings.get(what).is_some_and(same) {
+            return;
+        }
+        let read = move |_: &std::sync::atomic::AtomicBool| -> Then {
+            let read = vyron_git::elsewhere::reading(|| work(&repo));
+            Box::new(move |wb| then(wb, read))
+        };
+        let job = Job::start(read, self.waker());
+        self.git.readings.insert(what, Reading { of, job });
+    }
+
+    /// Whether a reading of this kind did not end.
+    pub(crate) fn git_reads(&self, what: &str) -> bool {
+        self.git.readings.contains_key(what)
+    }
+
+    /// Uses what was read on another computer.
+    pub(crate) fn git_readings_poll(&mut self) {
+        let mut ready = Vec::new();
+        self.git.readings.retain(|_, reading| {
+            let then = reading.job.answer();
+            let waits = then.is_none();
+            ready.extend(then);
+            waits
+        });
+        ready.into_iter().for_each(|then| then(self));
+    }
+
     /// Runs a command of Git; false when it is not one.
     pub(crate) fn run_git(&mut self, command: CommandId) -> bool {
         match command {

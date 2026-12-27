@@ -682,10 +682,10 @@ mod tests {
             if let Some((_, typed)) = keys.take_if(|(ready, _)| text.contains(*ready)) {
                 session.write(typed);
                 last = from.elapsed();
-                // Between two commands, PowerShell and `cmd` do not hear it: as
-                // the person does, it is typed again.
-                let deaf = ["pwsh", "PowerShell", "Command Prompt"];
-                let deaf = deaf.iter().any(|name| shell.name.contains(name));
+                // Between two commands, PowerShell does not hear it, nor does
+                // any shell of Windows: as the person does, it is typed again.
+                let powers = ["pwsh", "PowerShell"];
+                let deaf = cfg!(windows) || powers.iter().any(|name| shell.name.contains(name));
                 again = deaf.then_some(typed);
             }
             if let Some(typed) = again

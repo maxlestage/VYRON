@@ -21,7 +21,7 @@ mod settings;
 mod settings_editor;
 mod settings_rows;
 mod sidebars;
-mod ssh;
+pub(crate) mod ssh;
 mod status_bar;
 mod tabs;
 mod title_bar;

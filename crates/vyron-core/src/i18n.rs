@@ -8759,6 +8759,22 @@ pub struct Strings {
     pub ss_term_lost: &'static str,
     /// Another computer (SSH): The folder of a terminal of another computer is not open any more.
     pub ss_term_closed: &'static str,
+    /// Another computer (SSH): What a yes gives to Git, in a folder ({}) of another computer.
+    pub ss_git_what: &'static str,
+    /// Another computer (SSH): Git waits for the person to allow programs on a computer ({}).
+    pub ss_git_asks: &'static str,
+    /// Another computer (SSH): A computer ({}) has no Git.
+    pub ss_git_missing: &'static str,
+    /// Another computer (SSH): The person closed the question of the connection of Git with a computer ({}).
+    pub ss_git_stopped: &'static str,
+    /// Another computer (SSH): A tool that needs Git, in a folder of another computer ({}).
+    pub ss_git_not_here: &'static str,
+    /// Another computer (SSH): A command of Git was not run: the folder of a computer ({}) was closed, or its connection fell.
+    pub ss_git_left: &'static str,
+    /// Another computer (SSH): A command of Git is not run: files ({}) saved here are not on the computer ({}).
+    pub ss_git_stuck: &'static str,
+    /// Another computer (SSH): An interactive rebase is not made on another computer ({}).
+    pub ss_git_rebase: &'static str,
     /// Another computer (SSH): The computer ({}) in the status bar.
     pub ss_status: &'static str,
     /// Another computer (SSH): The status bar: no connection.

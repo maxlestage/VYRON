@@ -5,7 +5,7 @@
 use super::online::{explain, notice, working};
 use super::*;
 use crate::domains::ssh::{
-    Asked, Cannot, Connecting, Forget, Held, Project, SearchThere, State, UNUSED_DAYS, words,
+    Asked, Cannot, Connecting, Forget, GitIs, Held, Project, SearchThere, State, UNUSED_DAYS, words,
 };
 use vyron_ssh::Address;
 use vyron_ssh::ask::Asks;
@@ -676,6 +676,63 @@ pub(crate) fn search_there(
         }
     }
     done
+}
+
+/// In place of the Git view, while the Git of the other computer does not
+/// answer. True when it takes the place.
+pub(crate) fn git_card(
+    wb: &mut Workbench,
+    ui: &mut Ui,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    let (Some(is), Some(p)) = (wb.ssh_git(), wb.ssh.project()) else {
+        return false;
+    };
+    let computer = p.computer().to_owned();
+    let place = p.address().path().to_owned();
+    // It answers, and says why there is nothing to show.
+    let is = match (is, &wb.git.state.error) {
+        (GitIs::There, Some(why)) if wb.git.state.status.is_none() => GitIs::Failed(why.clone()),
+        (GitIs::There, _) => return false,
+        (is, _) => is,
+    };
+    ui.add_space(6.0);
+    match is {
+        GitIs::There => {}
+        GitIs::None => {
+            ui.label(RichText::new(t.git_not_repo).strong());
+            ui.add_space(4.0);
+            explain(ui, t.git_not_repo_help, colors);
+        }
+        GitIs::Asks => {
+            let title = fill(t.ss_run_ask, &[&computer]);
+            notice(ui, icons::SHIELD, colors.info, &title, colors, |ui| {
+                ui.add_space(6.0);
+                explain(ui, &fill(t.ss_git_what, &[&place]), colors);
+                ui.add_space(8.0);
+                if ui.button(t.ss_allow).clicked() {
+                    wb.ssh_allow();
+                }
+            });
+        }
+        GitIs::Connecting => {
+            ui.horizontal(|ui| {
+                crate::spinner::spinner(ui);
+                explain(ui, &fill(t.ss_connecting, &[&computer]), colors);
+            });
+        }
+        GitIs::Away => explain(ui, &fill(t.ss_offline, &[&computer]), colors),
+        GitIs::Failed(why) => {
+            notice(ui, icons::WARNING, colors.warning, &why, colors, |ui| {
+                ui.add_space(6.0);
+                if ui.button(t.ss_retry).clicked() {
+                    wb.ssh_git_again();
+                }
+            });
+        }
+    }
+    true
 }
 
 /// The files that are not there yet: first those that wait for the person.

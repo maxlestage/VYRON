@@ -278,6 +278,9 @@ fn action_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> Fo
 }
 
 fn branch_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> Found {
+    if wb.git_reads("branches") {
+        return (Vec::new(), Some(t.git_reading.to_owned()));
+    }
     let list = &wb.git.state.branches;
     let indexed: Vec<_> = list.iter().enumerate().collect();
     let mut items: Vec<Item> = filter(&state.query, &indexed, |(_, b)| b.name.as_str())
@@ -560,6 +563,9 @@ fn stash_items(state: &PaletteState, t: &'static Strings) -> Found {
 }
 
 fn stashes_items(wb: &Workbench, state: &PaletteState, t: &'static Strings) -> Found {
+    if wb.git_reads("stashes") {
+        return (Vec::new(), Some(t.git_reading.to_owned()));
+    }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);

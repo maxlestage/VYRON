@@ -136,7 +136,8 @@ impl Host for Workbench {
     }
 
     fn git_repo(&self) -> Option<vyron_git::Repo> {
-        self.git.state.repo.clone()
+        // The tools ask it at once: not one of another computer.
+        self.git.state.repo.clone().filter(|_| !self.is_ssh())
     }
 
     fn git_waits(&self) -> Option<String> {

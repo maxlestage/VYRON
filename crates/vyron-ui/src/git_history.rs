@@ -44,12 +44,17 @@ impl Workbench {
     fn git_history_read(&mut self, root: PathBuf) {
         let only_head = self.git.history.only_head;
         let wake = self.waker();
+        let elsewhere = self.is_ssh();
+        let read = move || {
+            let Some(repo) = Repo::discover(&root) else {
+                return Err(String::new());
+            };
+            repo.history(LIMIT, !only_head).map_err(|e| e.to_string())
+        };
         self.git.history.job = Some(Job::start(
-            move |_| {
-                let Some(repo) = Repo::discover(&root) else {
-                    return Err(String::new());
-                };
-                repo.history(LIMIT, !only_head).map_err(|e| e.to_string())
+            move |_| match elsewhere {
+                true => vyron_git::elsewhere::reading(read),
+                false => read(),
             },
             wake,
         ));
@@ -60,14 +65,24 @@ impl Workbench {
 
     /// Takes what the reading found; reads again after an action of Git.
     pub(crate) fn git_history_poll(&mut self) {
+        let elsewhere = self.is_ssh();
         let h = &mut self.git.history;
-        if h.reload && self.git.state.action_running() {
+        let state = &self.git.state;
+        if h.reload && state.action_running() {
+            return;
+        }
+        // On another computer, what the next reading of its state will say.
+        if h.reload && elsewhere && (state.stale || state.job.is_some()) {
             return;
         }
         if h.reload {
             h.reload = false;
+            let stopped = match elsewhere {
+                true => state.status.as_ref().is_some_and(|s| s.operation.is_some()),
+                false => h.repo.as_ref().is_some_and(|r| r.operation().is_some()),
+            };
             // Stopped on a conflict: the Git view has the ways out.
-            if h.open && h.repo.as_ref().is_some_and(|r| r.operation().is_some()) {
+            if h.open && stopped {
                 h.open = false;
                 self.queue.push(vyron_core::CommandId::ShowGit);
                 return;
@@ -110,21 +125,31 @@ impl Workbench {
         let (Some(repo), Some(c)) = (&h.repo, h.commits.iter().find(|c| c.hash == hash)) else {
             return;
         };
-        h.detail = Some(Detail {
+        let (repo, c) = (repo.clone(), c.clone());
+        let read = move |repo: &Repo| Detail {
             message: repo
-                .commit_message(&hash)
+                .commit_message(&c.hash)
                 .unwrap_or_else(|| c.subject.clone()),
-            files: repo.commit_files(c),
-            hash: hash.clone(),
+            files: repo.commit_files(&c),
+            hash: c.hash,
             diff: None,
+        };
+        self.git_read(("commit", hash), repo, read, |wb, detail| {
+            let h = &mut wb.git.history;
+            h.selected = Some(detail.hash.clone());
+            h.detail = Some(detail);
         });
-        h.selected = Some(hash);
     }
 
     /// Prepares an interactive rebase from the commit chosen to the last of
     /// the branch.
     fn git_history_plan(&mut self) {
         let t = self.strings();
+        if let Some(p) = self.ssh.project() {
+            let text = fill(t.ss_git_rebase, &[&p.computer()]);
+            self.say(Level::Info, text);
+            return;
+        }
         let h = &mut self.git.history;
         let (Some(repo), Some(from)) = (&h.repo, &h.selected) else {
             return;
@@ -201,28 +226,38 @@ impl Workbench {
         if self.online_needs_files() {
             return;
         }
-        let h = &mut self.git.history;
-        let (Some(repo), Some(detail)) = (&h.repo, &mut h.detail) else {
+        let h = &self.git.history;
+        let (Some(repo), Some(detail)) = (&h.repo, &h.detail) else {
             return;
         };
         let Some(c) = h.commits.iter().find(|c| c.hash == detail.hash) else {
             return;
         };
-        let rel = path.to_string_lossy().replace('\\', "/");
-        let text = |hash: Option<&String>| -> Vec<String> {
-            hash.and_then(|h| repo.bytes_at(h, &rel))
-                .map(|b| crate::git::split_lines(&vyron_filesystem::text::text_of(&b)))
-                .unwrap_or_default()
+        let (repo, c, hash) = (repo.clone(), c.clone(), c.hash.clone());
+        let of = format!("{hash} {}", path.display());
+        let read = move |repo: &Repo| {
+            let rel = path.to_string_lossy().replace('\\', "/");
+            let text = |hash: Option<&String>| -> Vec<String> {
+                hash.and_then(|h| repo.bytes_at(h, &rel))
+                    .map(|b| crate::git::split_lines(&vyron_filesystem::text::text_of(&b)))
+                    .unwrap_or_default()
+            };
+            let old = text(c.parents.first());
+            let new = text(Some(&c.hash));
+            let hunks = vyron_git::diff_lines(&old, &new);
+            let lines = vyron_git::unified(&hunks, old.len(), new.len(), 3);
+            FileDiff {
+                path,
+                old,
+                new,
+                lines,
+            }
         };
-        let old = text(c.parents.first());
-        let new = text(Some(&c.hash));
-        let hunks = vyron_git::diff_lines(&old, &new);
-        let lines = vyron_git::unified(&hunks, old.len(), new.len(), 3);
-        detail.diff = Some(FileDiff {
-            path,
-            old,
-            new,
-            lines,
+        self.git_read(("change", of), repo, read, move |wb, diff| {
+            let detail = wb.git.history.detail.as_mut();
+            if let Some(detail) = detail.filter(|detail| detail.hash == hash) {
+                detail.diff = Some(diff);
+            }
         });
     }
 

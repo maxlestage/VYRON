@@ -50,6 +50,36 @@ fn changed_by_git(touches: Touches) -> Changes {
     }
 }
 
+/// The files to know the last commit of: where they are, the commit that is
+/// known of each, and how it is written.
+type Heads = Vec<(PathBuf, Option<String>, Encoding)>;
+
+/// Reads where a repository stands.
+fn read_state(repo: Repo, wanted: Heads, history: bool) -> Refreshed {
+    let status = repo.status();
+    let commit = status.as_ref().ok().and_then(|s| s.commit.clone());
+    let heads = wanted
+        .into_iter()
+        .filter(|(p, c, _)| p.starts_with(repo.root()) && (c.is_none() || *c != commit))
+        .map(|(p, _, encoding)| {
+            let text = git_text::of_last_commit(&repo, &p, encoding);
+            let blame = text
+                .as_ref()
+                .filter(|_| history)
+                .and_then(|_| repo.blame(&p));
+            (p, text, blame)
+        })
+        .collect();
+    let stashes = repo.stashes().unwrap_or_default();
+    Refreshed {
+        repo: Some(repo),
+        held: None,
+        status,
+        heads,
+        stashes,
+    }
+}
+
 impl Workbench {
     /// Reads the repository again soon.
     pub(crate) fn git_refresh(&mut self) {
@@ -92,7 +122,18 @@ impl Workbench {
         let Some(folder) = folder else {
             return;
         };
-        let due = focused && self.now - self.git.state.last > REFRESH_EVERY;
+        // Another computer is asked less often when it takes long to answer,
+        // and only while it can be.
+        let elsewhere = self.is_ssh();
+        let since = self.now - self.git.state.last;
+        if elsewhere && (!self.git_answers() || since < 2.0 * self.git.takes) {
+            return;
+        }
+        let every = match elsewhere {
+            true => REFRESH_EVERY.max((20.0 * self.git.takes).min(60.0)),
+            false => REFRESH_EVERY,
+        };
+        let due = focused && since > every;
         if self.git.state.job.is_some()
             || self.git.state.action.is_some()
             || !(self.git.state.stale || due)
@@ -114,6 +155,19 @@ impl Workbench {
         let wake = self.waker();
         self.git.state.job = Some(Job::start(
             move |_| {
+                if elsewhere {
+                    let there = vyron_git::elsewhere::repository;
+                    return vyron_git::elsewhere::reading(|| match there(&folder) {
+                        Ok(Some(repo)) => read_state(repo, wanted, history),
+                        no => Refreshed {
+                            repo: None,
+                            held: None,
+                            status: no.map(|_| Status::default()),
+                            heads: Vec::new(),
+                            stashes: Vec::new(),
+                        },
+                    });
+                }
                 if known == Some(false) && !vyron_git::available() {
                     return Refreshed {
                         repo: None,
@@ -137,28 +191,7 @@ impl Workbench {
                         stashes: Vec::new(),
                     };
                 };
-                let status = repo.status();
-                let commit = status.as_ref().ok().and_then(|s| s.commit.clone());
-                let heads = wanted
-                    .into_iter()
-                    .filter(|(p, c, _)| p.starts_with(repo.root()) && (c.is_none() || *c != commit))
-                    .map(|(p, _, encoding)| {
-                        let text = git_text::of_last_commit(&repo, &p, encoding);
-                        let blame = text
-                            .as_ref()
-                            .filter(|_| history)
-                            .and_then(|_| repo.blame(&p));
-                        (p, text, blame)
-                    })
-                    .collect();
-                let stashes = repo.stashes().unwrap_or_default();
-                Refreshed {
-                    repo: Some(repo),
-                    held: None,
-                    status,
-                    heads,
-                    stashes,
-                }
+                read_state(repo, wanted, history)
             },
             wake,
         ));
@@ -168,6 +201,8 @@ impl Workbench {
     /// nor kept for a click, in the next one. The message being written
     /// waits there, and a command running ends.
     pub(crate) fn git_leave(&mut self, left: &Path) {
+        self.git.readings.clear();
+        self.git.takes = 0.0;
         let mut before = std::mem::take(&mut self.git.state);
         if before.amend || !before.message.trim().is_empty() {
             let waits = (before.message, before.amend);
@@ -235,6 +270,7 @@ impl Workbench {
     /// Takes what git answered.
     pub(crate) fn git_poll(&mut self) {
         self.git_elsewhere_poll();
+        self.git_readings_poll();
         if let Some(job) = &self.git.state.action
             && let Some(result) = job.answer()
         {
@@ -255,7 +291,10 @@ impl Workbench {
             // A pull, a stash, a switch of branch changed files; one that
             // failed may have stopped half way.
             let touches = std::mem::take(&mut self.git.state.touches);
-            self.files_changed(changed_by_git(touches));
+            // The files of another computer come again by themselves.
+            if !self.ssh_git_did(&touches) {
+                self.files_changed(changed_by_git(touches));
+            }
         }
         let Some(job) = &self.git.state.job else {
             return;
@@ -264,6 +303,12 @@ impl Workbench {
             return;
         };
         self.git.state.job = None;
+        self.git.takes = self.now - self.git.state.last;
+        if self.is_ssh() && r.status.is_err() && !self.git_answers() {
+            // Its connection fell: what was known stays shown.
+            self.git.state.stale = true;
+            return;
+        }
         self.git.state.stashes = r.stashes;
         self.git.state.held = r.held;
         match r.status {
@@ -354,6 +399,14 @@ impl Workbench {
         if self.git.state.action.is_some() {
             return;
         }
+        let go = match self.ssh_git_begins() {
+            None => None,
+            Some(Ok(go)) => Some(go),
+            Some(Err(why)) => {
+                self.say(Level::Warn, why);
+                return;
+            }
+        };
         self.git.state.error = None;
         self.git.state.touches = match touches {
             Touch::Nothing => Touches::Nothing,
@@ -361,7 +414,11 @@ impl Workbench {
             Touch::Anything => Touches::Anything(repo.root().to_path_buf()),
         };
         let wake = self.waker();
-        self.git.state.action = Some(Job::start(move |_| work(&repo), wake));
+        let work = move |_: &std::sync::atomic::AtomicBool| match go {
+            Some(go) => go.then(|| work(&repo)),
+            None => work(&repo),
+        };
+        self.git.state.action = Some(Job::start(work, wake));
     }
 
     /// Stages one changed block of the active document, and only it.
@@ -430,6 +487,9 @@ impl Workbench {
         if self.git.state.action.is_some() {
             return;
         }
+        if self.ssh_delete(&abs) {
+            return;
+        }
         let mut door = Door::of_project(repo.root(), By::Git, self.history_place());
         let removed = door.remove(&abs);
         self.git_refresh();
@@ -494,15 +554,20 @@ impl Workbench {
         let Some(repo) = self.git_repo_or_say() else {
             return;
         };
-        match repo.branches() {
-            Ok(list) => self.git.state.branches = list,
-            Err(e) => {
-                let t = self.strings();
-                self.say(Level::Error, fill(t.git_failed, &[&e]));
-                return;
-            }
-        }
+        // Opened at once: what is typed meanwhile goes in it.
         self.open_palette(Mode::Branches);
+        let read = ("branches", String::new());
+        self.git_read(read, repo, Repo::branches, |wb, branches| match branches {
+            Ok(list) => wb.git.state.branches = list,
+            Err(e) => wb.git_no_list(Mode::Branches, &e),
+        });
+    }
+
+    /// A list could not be read: its palette closes, and it is said why.
+    fn git_no_list(&mut self, mode: crate::palette::Mode, why: &GitError) {
+        self.app.palette.take_if(|p| p.mode == mode);
+        let text = fill(self.strings().git_failed, &[why]);
+        self.say(Level::Error, text);
     }
 
     /// Asks the name of a new branch, in the palette.
@@ -513,7 +578,7 @@ impl Workbench {
     }
 
     fn git_repo_or_say(&mut self) -> Option<Repo> {
-        let repo = self.git.state.repo.clone();
+        let repo = self.git.state.repo.clone().filter(|_| self.git_answers());
         if repo.is_none() {
             let why = self.git_no_repo(self.strings().git_not_repo);
             self.say(Level::Info, why);
@@ -530,6 +595,9 @@ impl Workbench {
     /// Why Git does not run in the folder open, though it has a repository:
     /// nobody trusted it.
     pub(crate) fn git_held_why(&self) -> Option<String> {
+        if self.is_ssh() {
+            return self.ssh_git_why();
+        }
         let root = self.git.state.held.as_ref()?;
         // Trusting the folder open comes first, wherever its repository
         // begins: the banner is there for that.
@@ -547,6 +615,9 @@ impl Workbench {
             return None;
         }
         let t = self.strings();
+        if self.is_ssh() {
+            return self.ssh_git_why();
+        }
         if self.is_restricted() {
             return Some(t.diff_untrusted.to_owned());
         }
@@ -730,20 +801,18 @@ impl Workbench {
         let Some(repo) = self.git_repo_or_say() else {
             return;
         };
-        match repo.stashes() {
-            Ok(list) => self.git.state.stashes = list,
-            Err(e) => {
-                let t = self.strings();
-                self.say(Level::Error, fill(t.git_failed, &[&e]));
-                return;
-            }
-        }
-        if self.git.state.stashes.is_empty() {
-            let t = self.strings();
-            self.say(Level::Info, t.git_stashes_none.to_owned());
-            return;
-        }
         self.open_palette(Mode::Stashes);
+        let read = ("stashes", String::new());
+        self.git_read(read, repo, Repo::stashes, |wb, stashes| match stashes {
+            Ok(list) => {
+                if list.is_empty() {
+                    wb.app.palette.take_if(|p| p.mode == Mode::Stashes);
+                    wb.say(Level::Info, wb.strings().git_stashes_none.to_owned());
+                }
+                wb.git.state.stashes = list;
+            }
+            Err(e) => wb.git_no_list(Mode::Stashes, &e),
+        });
     }
 
     /// Applies a stash again, and takes it off the list when `drop`.
@@ -754,19 +823,22 @@ impl Workbench {
         let t = self.strings();
         // Git would put back the new files, then stop at a file changed
         // here too, half done: asked before.
-        let files = self.git_stash_files(index);
-        let busy: Vec<String> = self
-            .git
-            .state
-            .status
-            .iter()
-            .flat_map(|s| &s.files)
-            .filter(|f| files.iter().any(|(_, p)| *p == f.path))
-            .map(|f| f.path.to_string_lossy().replace('\\', "/"))
-            .collect();
-        if !busy.is_empty() {
-            self.say(Level::Warn, fill(t.git_stash_busy, &[&busy.join(", ")]));
-            return;
+        let busy = |status: &Status, files: &[(char, PathBuf)]| {
+            let both = |f: &&vyron_git::FileStatus| files.iter().any(|(_, p)| *p == f.path);
+            let busy = status.files.iter().filter(both);
+            let busy = busy.map(|f| f.path.to_string_lossy().replace('\\', "/"));
+            let busy: Vec<String> = busy.collect();
+            (!busy.is_empty()).then(|| fill(t.git_stash_busy, &[&busy.join(", ")]))
+        };
+        // On another computer they are asked in the task, just before.
+        let elsewhere = self.is_ssh();
+        if !elsewhere {
+            let files = self.git_stash_files(index);
+            let status = self.git.state.status.as_ref();
+            if let Some(why) = status.and_then(|status| busy(status, &files)) {
+                self.say(Level::Warn, why);
+                return;
+            }
         }
         let done = if drop {
             t.git_stash_popped
@@ -774,6 +846,9 @@ impl Workbench {
             t.git_stash_applied
         };
         self.git_action(Touch::Anything, move |r| {
+            if elsewhere && let Some(why) = busy(&r.status()?, &r.stash_files(&stash)) {
+                return Err(GitError::Failed(why));
+            }
             r.stash_apply(&stash, drop)
                 .map(|_| fill(done, &[&stash.message]))
         });
@@ -802,12 +877,19 @@ impl Workbench {
         else {
             return Vec::new();
         };
-        self.git
-            .state
-            .stash_files
-            .entry(stash.hash.clone())
-            .or_insert_with(|| repo.stash_files(stash))
-            .clone()
+        let hash = stash.hash.clone();
+        if !self.git.state.stash_files.contains_key(&hash) && self.git_answers() {
+            let (repo, stash, of) = (repo.clone(), stash.clone(), hash.clone());
+            let read = move |repo: &Repo| repo.stash_files(&stash);
+            self.git_read(("stash", hash.clone()), repo, read, |wb, files| {
+                // An answer that did not come is no list.
+                if !files.is_empty() || wb.git_answers() {
+                    wb.git.state.stash_files.insert(of, files);
+                }
+            });
+        }
+        let files = self.git.state.stash_files.get(&hash);
+        files.cloned().unwrap_or_default()
     }
 
     /// Makes the folder a repository.
@@ -876,7 +958,10 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
             return;
         }
     }
-    if wb.git.state.available == Some(false) {
+    if wb.is_ssh() && crate::view::ssh::git_card(wb, ui, t, colors) {
+        return;
+    }
+    if wb.git.state.available == Some(false) && !wb.is_ssh() {
         ui.label(RichText::new(t.git_missing).color(colors.warning));
         explain(ui, t.git_missing_help);
         return;
@@ -899,6 +984,9 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         ui.label(RichText::new(t.git_not_repo).strong());
         ui.add_space(4.0);
         explain(ui, t.git_not_repo_help);
+        if wb.is_ssh() {
+            return;
+        }
         ui.add_space(10.0);
         if ui
             .add(
@@ -1073,7 +1161,7 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
         ScrollArea::vertical()
             .id_salt("vyron-git-stashes")
             .show(ui, |ui| {
-                if !status.unborn {
+                if !status.unborn && !wb.is_ssh() {
                     crate::git_change::section(wb, ui, &status, t, colors);
                 }
                 stashes(wb, ui, t, colors);
@@ -1085,7 +1173,9 @@ pub fn sidebar(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Pa
     ScrollArea::vertical()
         .id_salt("vyron-git-files")
         .show(ui, |ui| {
-            crate::git_change::section(wb, ui, &status, t, colors);
+            if !wb.is_ssh() {
+                crate::git_change::section(wb, ui, &status, t, colors);
+            }
             if !staged.is_empty() {
                 ui.horizontal(|ui| {
                     section_title(ui, &format!("{}  {}", t.git_staged, staged.len()), colors);
@@ -1348,7 +1438,7 @@ pub fn diff_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings,
     };
     let commit = wb.git.state.status.as_ref().and_then(|s| s.commit.clone());
     let key = (path.clone(), commit.clone(), Stamp::of(wb, &path));
-    let held = wb.git_held();
+    let held = wb.git_held().or_else(|| wb.ssh_diff_waits(&path));
     // Found again only when the text or the commit changed.
     let shown = match wb.git.state.diff_shown.clone() {
         Some(shown) if shown.key == key && shown.held == held => shown,
@@ -1406,14 +1496,31 @@ fn find_differences(
         .diff_head
         .as_ref()
         .is_some_and(|(p, c, e, _)| *p == path && *c == commit && *e == encoding);
+    if !fresh && !wb.git_answers() {
+        return nothing(key, false, wb.ssh_git_why());
+    }
     if !fresh {
-        let repo = wb.git.state.repo.as_ref();
-        let text = match repo.and_then(|r| git_text::of_last_commit(r, &path, encoding)) {
+        let of = format!("{} {commit:?} {encoding:?}", path.display());
+        let file = path.clone();
+        let read = move |repo: &Repo| match git_text::of_last_commit(repo, &file, encoding) {
             // Taken for a new file, all of it would be shown as added.
-            None if repo.is_some_and(|r| r.lacks_head_text(&path)) => None,
+            None if repo.lacks_head_text(&file) => None,
             text => Some(text.unwrap_or_default()),
         };
-        wb.git.state.diff_head = Some((path.clone(), commit, encoding, text));
+        let file = path.clone();
+        let keep = move |wb: &mut Workbench, text: Option<String>| {
+            if wb.git_answers() {
+                wb.git.state.diff_head = Some((file, commit, encoding, text));
+            }
+        };
+        match wb.git.state.repo.clone() {
+            Some(repo) => wb.git_read(("diff", of), repo, read, keep),
+            None => keep(wb, Some(String::new())),
+        }
+        if wb.is_ssh() && wb.git.state.repo.is_some() {
+            // It is on its way.
+            return nothing(key, false, Some(wb.strings().git_reading.to_owned()));
+        }
     }
     let old = wb.git.state.diff_head.as_ref();
     let old = old.map_or(Some(String::new()), |(_, _, _, t)| t.clone());

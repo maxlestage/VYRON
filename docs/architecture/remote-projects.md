@@ -103,7 +103,7 @@ Si la connexion tombe à l'une de ces étapes, il y a là-bas l'ancien texte ou 
 
 `ssh` pose ses questions en lançant VYRON lui-même, qui les passe à la fenêtre avec un jeton à usage unique : la réponse n'est ni dans une commande, ni dans une variable.
 
-**Rien ne se lance ici dans cette copie**, même si vous faites confiance au dossier : ni Git, ni tâche, ni serveur de langage. Un terminal de cet ordinateur s'ouvre dans votre dossier personnel, pas dans la copie. Ce qui s'y lancerait tournerait sur votre ordinateur avec les fichiers d'un autre. L'explorateur le dit ; Git de là-bas vient avec la suite de P1-12.
+**Rien ne se lance ici dans cette copie**, même si vous faites confiance au dossier : ni Git, ni tâche, ni serveur de langage. Un terminal de cet ordinateur s'ouvre dans votre dossier personnel, pas dans la copie. Ce qui s'y lancerait tournerait sur votre ordinateur avec les fichiers d'un autre. L'explorateur le dit ; la recherche, les terminaux et Git travaillent là-bas, après votre accord.
 
 ## Tous les jours
 
@@ -148,6 +148,24 @@ Le nom du dossier part écrit en chiffres : aucun shell ne peut y lire une comma
 
 Une ligne envoyée depuis un fichier va toujours sur la machine de ce fichier, quel que soit le terminal affiché. Un nom de fichier cliqué dans un terminal de là-bas ouvre celui du projet, jamais celui d'ici qui a le même nom. À la fermeture du projet, un terminal ouvert continue ; il ne redémarre pas sans son dossier. Ces terminaux ne reviennent pas au prochain lancement de VYRON.
 
+## Git
+
+La vue Git, les marges, les différences, l'historique et l'auteur d'une ligne demandent tout au Git de là-bas. Le dépôt n'est pas copié ici, et le Git d'ici n'est jamais lancé dans la copie. Il a sa propre connexion : ni une recherche ni un fichier qui arrive ne l'attendent.
+
+**Il travaille avec les réglages du dépôt et de votre compte**, crochets compris, comme si vous l'aviez tapé dans un terminal de là-bas. C'est pourquoi il demande le même accord, avant même de lire l'état du dépôt. VYRON ne lui demande que ce qui est sur une liste : les lectures de ces vues, et ce que leurs boutons font. Tout le reste est refusé. Un autre outil de VYRON qui chercherait un dépôt dans ce dossier n'en trouve pas.
+
+| Quand | Ce qui se passe |
+|---|---|
+| Vous enregistrez puis validez aussitôt | Git attend que ce qui a été enregistré soit arrivé là-bas |
+| Un fichier attend votre réponse | Rien ne se fait, et VYRON dit lequel : Git ne verrait pas votre texte |
+| Vous changez de branche | Les fichiers changés là-bas reviennent ici, ceux qui n'y sont plus disparaissent. Un texte non enregistré n'est jamais remplacé |
+| La connexion tombe | Ce qui était affiché reste. Une action qui attendait est abandonnée, et VYRON le dit : elle n'est jamais refaite dans votre dos |
+| Vous retirez votre accord | Ce qui tourne s'arrête, et tout ce que Git avait dit disparaît de la fenêtre |
+
+L'état est relu toutes les quatre secondes, moins souvent quand la réponse est longue à venir.
+
+**Les limites.** Le dépôt doit commencer dans le dossier ouvert. Réorganiser les commits, les espaces de travail parallèles et les outils d'IA qui lisent les changements ne s'en servent pas encore. Un mot de passe que Git demanderait pour envoyer ou recevoir ne peut pas être tapé dans la fenêtre : faites-le dans un terminal de là-bas.
+
 ## Les essais
 
-`scripts/ssh-server.sh` lance le vrai `sshd` de l'ordinateur, pour lui seul, avec des clés faites sur place. Les réglages d'essai demandent exprès ce que VYRON doit refuser. Un envoi de 40 Mo y est coupé en route, puis repris. Dix-huit parcours suivent la fenêtre entière, avec une connexion que l'essai coupe et rétablit. La CI les joue sous Linux ; le faux serveur qui ment est essayé sur les trois systèmes.
+`scripts/ssh-server.sh` lance le vrai `sshd` de l'ordinateur, pour lui seul, avec des clés faites sur place. Les réglages d'essai demandent exprès ce que VYRON doit refuser. Un envoi de 40 Mo y est coupé en route, puis repris. Vingt-huit parcours suivent la fenêtre entière, avec une connexion que l'essai coupe et rétablit. La CI les joue sous Linux ; le faux serveur qui ment est essayé sur les trois systèmes.

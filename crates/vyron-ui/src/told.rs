@@ -86,6 +86,11 @@ impl Workbench {
         join(&mut self.heard.told.brought, changes);
     }
 
+    /// Whether what was written is told to all those who follow it.
+    pub(crate) fn all_is_told(&self) -> bool {
+        self.heard.told.brought.is_empty()
+    }
+
     /// Several works that ended in one image: those of one origin are told as
     /// one.
     pub(crate) fn all_changed(&mut self, works: impl IntoIterator<Item = Changes>) {

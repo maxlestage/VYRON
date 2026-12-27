@@ -66,6 +66,13 @@ fn main() -> ExitCode {
         a_terminal_opens_there_once_the_person_says_yes,
         a_terminal_says_when_its_connection_ends,
         a_line_never_goes_to_the_other_project,
+        git_there_is_asked_about_then_does_what_is_asked,
+        git_there_changes_the_files_and_they_come_again,
+        git_there_waits_for_what_was_saved,
+        the_history_and_the_differences_are_read_there,
+        git_there_comes_back_with_the_connection,
+        what_is_put_aside_there_comes_back,
+        a_merge_that_stops_there_is_given_up,
     ];
     let only = std::env::args().nth(1).filter(|a| !a.starts_with('-'));
     for (name, test) in tests {
@@ -1173,4 +1180,338 @@ fn a_line_never_goes_to_the_other_project(server: &Path) {
     until(&mut h, "its end", |h| shows(h, EN.term_restart_hint));
     h.key_press(Key::Enter);
     until(&mut h, "why not", |h| shows(h, EN.ss_term_closed));
+}
+
+/// Runs git there, as the person would in a terminal of theirs.
+fn git(b: &Bench, words: &[&str]) -> String {
+    let mut c = std::process::Command::new("git");
+    vyron_core::process::no_window(&mut c);
+    let out = c.current_dir(&b.there).args(words).output().unwrap();
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(out.status.success(), "{words:?}: {said}");
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+/// A repository there, with a commit.
+fn repository(b: &Bench) {
+    git(b, &["init", "-q", "-b", "main"]);
+    for (name, value) in [
+        ("user.name", "Nora Petit"),
+        ("user.email", "nora@example.com"),
+        ("commit.gpgsign", "false"),
+        ("core.autocrlf", "false"),
+    ] {
+        git(b, &["config", name, value]);
+    }
+    git(b, &["add", "-A"]);
+    git(b, &["commit", "-q", "-m", "The shop"]);
+}
+
+/// A window with the folder open and Git allowed, in its view.
+fn with_git(b: &Bench) -> Window {
+    let mut h = b.opened();
+    h.state_mut().run(CommandId::ShowGit);
+    settle(&mut h, 200);
+    click(&mut h, EN.ss_allow);
+    until(&mut h, "the state of the repository", |h| {
+        shows(h, EN.git_amend)
+    });
+    h
+}
+
+/// Types the message of the next commit, in the view at the left.
+fn message(h: &mut Window, text: &str) {
+    for field in h.query_all(by().role(Role::MultilineTextInput)) {
+        if field.rect().left() < 200.0 {
+            field.focus();
+        }
+    }
+    h.step();
+    typed(h, text);
+}
+
+fn git_there_is_asked_about_then_does_what_is_asked(server: &Path) {
+    let b = Bench::new(server);
+    repository(&b);
+    b.put("src/cart.py", "TOTAL = 1\n");
+    b.put("it's new.txt", "new\n");
+    let mut h = b.opened();
+    // Nothing is asked of Git before the yes, and it is said why.
+    h.state_mut().run(CommandId::ShowGit);
+    settle(&mut h, 300);
+    let place = b.there.display().to_string();
+    assert!(shows(&h, &told(EN.ss_run_ask, &["workshop"])));
+    assert!(shows(&h, &told(EN.ss_git_what, &[&place])));
+    assert!(!shows(&h, EN.git_not_repo) && !shows(&h, EN.git_amend));
+    click(&mut h, EN.ss_allow);
+    until(&mut h, "what changed", |h| shows(h, "it's new.txt"));
+    assert!(shows(&h, "cart.py") && shows(&h, "main"));
+    // It is there that Git runs: the copy has no repository.
+    assert!(!b.copy().join(".git").exists());
+
+    h.state_mut().run(CommandId::GitStageAll);
+    until(&mut h, "what is staged", |h| {
+        shows(h, &format!("{}  2", EN.git_staged.to_uppercase()))
+    });
+    message(&mut h, "It's « the cart »");
+    h.state_mut().run(CommandId::GitCommit);
+    until(&mut h, "the commit", |h| shows(h, EN.git_clean));
+    assert_eq!(
+        git(&b, &["log", "-1", "--format=%s %an"]),
+        "It's « the cart » Nora Petit"
+    );
+    assert_eq!(git(&b, &["status", "--porcelain"]), "");
+
+    // What is added on this computer is only read there.
+    b.open_file(&mut h, "notes.md");
+    typed(&mut h, "Mine. ");
+    save(&mut h);
+    until(&mut h, "the change of the person", |h| {
+        shows(h, &format!("{}  1", EN.git_changes.to_uppercase()))
+    });
+
+    // Taken back: its view asks again, and nothing answers.
+    h.state_mut().run(CommandId::ShowSshFolder);
+    settle(&mut h, 100);
+    click(&mut h, EN.ss_forbid);
+    h.key_press(Key::Escape);
+    settle(&mut h, 200);
+    assert!(shows(&h, &told(EN.ss_run_ask, &["workshop"])));
+    assert!(!shows(&h, "main"));
+    h.state_mut().run(CommandId::GitCommit);
+    settle(&mut h, 500);
+    assert_eq!(git(&b, &["log", "-1", "--format=%s"]), "It's « the cart »");
+}
+
+/// Chooses a branch: what is typed goes in the list before it came.
+fn switch(h: &mut Window, branch: &str) {
+    h.state_mut().run(CommandId::GitSwitchBranch);
+    h.step();
+    typed(h, branch);
+    until(h, "the branches", |h| !shows(h, EN.git_reading));
+    settle(h, 100);
+    h.key_press(Key::Enter);
+    h.step();
+}
+
+fn git_there_changes_the_files_and_they_come_again(server: &Path) {
+    let b = Bench::new(server);
+    repository(&b);
+    git(&b, &["switch", "-q", "-c", "price"]);
+    b.put("src/cart.py", "TOTAL = 42\n");
+    b.put("src/price.py", "PRICE = 42\n");
+    git(&b, &["add", "-A"]);
+    git(&b, &["commit", "-q", "-m", "The price"]);
+    git(&b, &["switch", "-q", "main"]);
+    let mut h = with_git(&b);
+    b.open_file(&mut h, "src/cart.py");
+    let text = |h: &Window| h.state().documents()[0].buffer.text();
+    assert_eq!(text(&h), "TOTAL = 0\n");
+    switch(&mut h, "price");
+    until(&mut h, "the file of the other branch", |h| {
+        text(h) == "TOTAL = 42\n"
+    });
+    assert_eq!(git(&b, &["branch", "--show-current"]), "price");
+    assert!(!h.state().documents()[0].is_dirty());
+    let here = std::fs::read_to_string(b.copy().join("src/cart.py")).unwrap();
+    assert_eq!(here, "TOTAL = 42\n");
+    // The new file is known, and opens.
+    let price = b.copy().join("src/price.py");
+    let start = Instant::now();
+    while !h.state().documents().iter().any(|d| d.is_file(&price)) {
+        assert!(start.elapsed() < Duration::from_secs(30), "the new file");
+        h.state_mut().open_path(price.clone());
+        settle(&mut h, 200);
+    }
+    // Back: it is not there any more, nor here.
+    switch(&mut h, "main");
+    until(&mut h, "the file that is only on the other branch", |_| {
+        !price.exists()
+    });
+    until(&mut h, "the file of before", |h| text(h) == "TOTAL = 0\n");
+}
+
+fn git_there_waits_for_what_was_saved(server: &Path) {
+    let b = Bench::new(server);
+    repository(&b);
+    let mut h = with_git(&b);
+    b.open_file(&mut h, "src/cart.py");
+    typed(&mut h, "PRICE = 3\u{20}#");
+    // Saved, and committed at once: what goes in it is what the person sees.
+    save(&mut h);
+    message(&mut h, "The price");
+    h.state_mut().run(CommandId::GitRefresh);
+    until(&mut h, "the change", |h| {
+        shows(h, &format!("{}  1", EN.git_changes.to_uppercase()))
+    });
+    typed(&mut h, "!");
+    b.open_file(&mut h, "src/cart.py");
+    typed(&mut h, "NOW ");
+    save(&mut h);
+    h.state_mut().run(CommandId::GitCommit);
+    until(&mut h, "the commit", |_| {
+        git(&b, &["log", "-1", "--format=%s"]).starts_with("The price")
+    });
+    let seen = h.state().documents()[0].buffer.text();
+    assert!(seen.contains("NOW"));
+    assert_eq!(git(&b, &["show", "HEAD:src/cart.py"]), seen.trim());
+
+    // One that is not there, because the one there changed too, stops it.
+    b.relay.cut();
+    typed(&mut h, "MINE ");
+    save(&mut h);
+    let lost = told(EN.ss_offline, &["workshop"]);
+    until(&mut h, "the connection that fell", |h| shows(h, &lost));
+    h.state_mut().run(CommandId::GitStageAll);
+    settle(&mut h, 200);
+    b.put("src/cart.py", "THEIRS\n");
+    b.relay.back();
+    until(&mut h, "the state again", |h| shows(h, EN.git_amend));
+    until(&mut h, "the file that waits for the person", |h| {
+        shows(h, EN.ss_mine)
+    });
+    h.key_press(Key::Escape);
+    settle(&mut h, 200);
+    h.state_mut().run(CommandId::GitStageAll);
+    let stuck = told(EN.ss_git_stuck, &["src/cart.py", "workshop"]);
+    until(&mut h, "why it is not staged", |h| shows(h, &stuck));
+    assert_eq!(git(&b, &["diff", "--cached", "--name-only"]), "");
+}
+
+fn the_history_and_the_differences_are_read_there(server: &Path) {
+    let b = Bench::new(server);
+    repository(&b);
+    b.put("src/cart.py", "TOTAL = 1\n");
+    git(&b, &["commit", "-q", "-a", "-m", "One more"]);
+    b.put("src/cart.py", "TOTAL = 2\n");
+    let mut h = with_git(&b);
+    until(&mut h, "what changed", |h| shows(h, "cart.py"));
+    // Its differences bring the file, that is only there.
+    let file = b.copy().join("src/cart.py");
+    assert!(!file.exists());
+    click_on(&mut h, "cart.py");
+    until(&mut h, "the lines that changed", |h| shows(h, EN.diff_help));
+    assert!(file.exists() && shows(&h, "+1") && shows(&h, "−1"));
+    h.key_press(Key::Escape);
+    settle(&mut h, 100);
+
+    h.state_mut().run(CommandId::ShowGitHistory);
+    until(&mut h, "the commits", |h| {
+        h.state().git.history.commits.len() == 2
+    });
+    settle(&mut h, 100);
+    click_on(&mut h, "One more");
+    until(&mut h, "the commit chosen", |h| {
+        let detail = h.state().git.history.detail.as_ref();
+        detail.is_some_and(|d| d.message.trim() == "One more" && d.files.len() == 1)
+    });
+    click_on(&mut h, "src/cart.py");
+    until(&mut h, "its change", |h| {
+        let detail = h.state().git.history.detail.as_ref();
+        let diff = detail.and_then(|d| d.diff.as_ref());
+        diff.is_some_and(|d| d.old[0] == "TOTAL = 0" && d.new[0] == "TOTAL = 1")
+    });
+}
+
+fn what_is_put_aside_there_comes_back(server: &Path) {
+    let b = Bench::new(server);
+    repository(&b);
+    b.put("src/cart.py", "TOTAL = 5\n");
+    b.put("new.txt", "new\n");
+    let mut h = with_git(&b);
+    b.open_file(&mut h, "src/cart.py");
+    let text = |h: &Window| h.state().documents()[0].buffer.text();
+    assert_eq!(text(&h), "TOTAL = 5\n");
+    h.state_mut().run(CommandId::GitStash);
+    settle(&mut h, 100);
+    typed(&mut h, "later");
+    settle(&mut h, 100);
+    h.key_press(Key::Enter);
+    h.step();
+    until(&mut h, "the file of the last commit", |h| {
+        text(h) == "TOTAL = 0\n"
+    });
+    assert!(!b.there.join("new.txt").exists());
+
+    // Changed here too since: it stays aside, and it is said.
+    b.put("src/cart.py", "TOTAL = 6\n");
+    h.state_mut().run(CommandId::GitStashes);
+    until(&mut h, "what is aside", |h| {
+        shows(h, "later") && !shows(h, EN.git_reading)
+    });
+    settle(&mut h, 100);
+    h.key_press(Key::Enter);
+    let busy = told(EN.git_stash_busy, &["src/cart.py"]);
+    until(&mut h, "why it stays aside", |h| shows(h, &busy));
+    assert!(git(&b, &["stash", "list"]).contains("later"));
+
+    git(&b, &["restore", "src/cart.py"]);
+    h.state_mut().run(CommandId::GitStashes);
+    settle(&mut h, 1000);
+    until(&mut h, "what is aside", |h| !shows(h, EN.git_reading));
+    h.key_press(Key::Enter);
+    until(&mut h, "what was put aside", |h| text(h) == "TOTAL = 5\n");
+    assert_eq!(git(&b, &["stash", "list"]), "");
+    assert!(b.there.join("new.txt").exists());
+}
+
+fn a_merge_that_stops_there_is_given_up(server: &Path) {
+    let b = Bench::new(server);
+    repository(&b);
+    git(&b, &["switch", "-q", "-c", "price"]);
+    b.put("src/cart.py", "TOTAL = 42\n");
+    git(&b, &["commit", "-q", "-a", "-m", "The price"]);
+    git(&b, &["switch", "-q", "main"]);
+    b.put("src/cart.py", "TOTAL = 7\n");
+    git(&b, &["commit", "-q", "-a", "-m", "Seven"]);
+    let mut c = std::process::Command::new("git");
+    vyron_core::process::no_window(&mut c);
+    let out = c.current_dir(&b.there).args(["merge", "-q", "price"]);
+    assert!(!out.output().unwrap().status.success());
+
+    let mut h = with_git(&b);
+    until(&mut h, "the ways out", |h| shows(h, EN.op_abort));
+    click(&mut h, EN.op_abort);
+    settle(&mut h, 100);
+    if shows(&h, EN.op_abort_confirm) {
+        click(&mut h, EN.op_abort_confirm);
+    }
+    until(&mut h, "the end of the merge", |h| shows(h, EN.git_clean));
+    let now = std::fs::read_to_string(b.there.join("src/cart.py")).unwrap();
+    assert_eq!(now, "TOTAL = 7\n");
+    assert_eq!(git(&b, &["log", "-1", "--format=%s"]), "Seven");
+}
+
+fn git_there_comes_back_with_the_connection(server: &Path) {
+    let b = Bench::new(server);
+    repository(&b);
+    let mut h = with_git(&b);
+    b.relay.cut();
+    let lost = told(EN.ss_offline, &["workshop"]);
+    until(&mut h, "the connection that fell", |h| shows(h, &lost));
+    // Nothing is done later in the back of the person.
+    b.put("late.txt", "late\n");
+    h.state_mut().run(CommandId::GitStageAll);
+    settle(&mut h, 300);
+    b.relay.back();
+    until(&mut h, "the repository again", |h| shows(h, "late.txt"));
+    settle(&mut h, 500);
+    assert_eq!(git(&b, &["diff", "--cached", "--name-only"]), "");
+    h.state_mut().run(CommandId::GitStageAll);
+    until(&mut h, "what is staged", |h| {
+        shows(h, &format!("{}  1", EN.git_staged.to_uppercase()))
+    });
+}
+
+/// Clicks on what bears this name, a button or not: the last one, over the
+/// others.
+#[track_caller]
+fn click_on(h: &mut Window, name: &str) {
+    settle(h, 100);
+    let named = h.query_all(by().label_contains(name)).next_back();
+    let Some(node) = named else {
+        panic!("nothing named {name:?}\n{}", texts(h).join("\n"));
+    };
+    node.click();
+    settle(h, 50);
 }

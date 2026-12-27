@@ -10,6 +10,7 @@
 //! here, and it is not where the project works.
 
 mod daily;
+mod git;
 mod line;
 mod programs;
 mod terminals;
@@ -17,6 +18,8 @@ pub(crate) mod words;
 
 use crate::workbench::Workbench;
 pub(crate) use daily::{Forget, UNUSED_DAYS};
+pub(crate) use git::GitIs;
+use git::GitThere;
 use line::{Arrived, Back, Did, Doing, Job, Line, Way};
 pub(crate) use line::{Asked, Cannot, Connecting};
 use programs::Programs;
@@ -74,6 +77,8 @@ pub struct Remotes {
     arrived: Option<Arrived>,
     /// What was saved in projects closed since, on its way.
     parting: Vec<Job>,
+    /// The Git of those, that ends a command.
+    git_parting: Vec<Arc<GitThere>>,
     /// When the window began to wait for it, to close.
     closing: Option<Instant>,
     /// The person knows that something stays here, and closes.
@@ -322,6 +327,10 @@ impl Project {
         if let Some(file) = self.compare.take() {
             return Some(Doing::Reading(file));
         }
+        // Git changes the files there: what is here goes and comes after.
+        if self.programs.git.is_acting() {
+            return None;
+        }
         if !self.bring.is_empty() && self.list.is_some() {
             let some = self.bring.len().min(TOGETHER);
             let files = self.bring.drain(..some).collect();
@@ -554,6 +563,7 @@ impl Workbench {
         let Some(mut p) = self.ssh.project.take() else {
             return;
         };
+        self.ssh_git_leave(&mut p);
         if let Some(job) = p
             .job
             .take_if(|job| matches!(job.doing, Doing::Sending) || job.doing.changes_names())
@@ -890,6 +900,7 @@ impl Workbench {
         self.ssh_noting_poll();
         self.ssh_job_poll();
         self.ssh_programs_poll();
+        self.ssh_git_poll();
         self.ssh_terminals_poll();
         self.ssh_look();
         self.ssh_next();
@@ -961,6 +972,7 @@ impl Workbench {
                 p.line = Some(arrived.line);
                 p.waiting = arrived.waiting.into_iter().collect();
                 (p.trouble, p.tries, p.again_at) = (None, 0, None);
+                p.programs.git.again();
                 p.looked = now;
                 p.list = Some(arrived.list);
                 p.news_at = now;
@@ -1195,6 +1207,8 @@ impl Workbench {
         if let Some(waiting) = waiting {
             p.waiting = waiting.into_iter().collect();
         }
+        // Git there sees what arrived.
+        self.git.state.stale = true;
         // Something may have been saved since.
         p.recount |= p.noting.is_some();
         match sent.stopped {

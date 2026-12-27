@@ -459,6 +459,8 @@ pub(super) enum Doing {
     Reading(String),
     /// What changes there, with what the settings hide.
     Looking(Look, Arc<Exclude>),
+    /// The same, of all the files: Git may have changed any.
+    LookingAgain(Arc<Exclude>),
     Renaming(Rename),
     /// This file or folder.
     Deleting(String),
@@ -522,6 +524,7 @@ impl Job {
             Doing::Sending => Doing::Sending,
             Doing::Reading(file) => Doing::Reading(file.clone()),
             Doing::Looking(look, exclude) => Doing::Looking(look.clone(), exclude.clone()),
+            Doing::LookingAgain(exclude) => Doing::LookingAgain(exclude.clone()),
             Doing::Renaming(rename) => Doing::Renaming(rename.clone()),
             Doing::Deleting(path) => Doing::Deleting(path.clone()),
         };
@@ -568,6 +571,13 @@ impl Job {
                         new = news.list.take();
                     }
                     Did::Looked(look, news)
+                }
+                Doing::LookingAgain(exclude) => {
+                    let mut news = mirror.all_news(wire, list, &exclude, stop);
+                    if let Ok(news) = &mut news {
+                        new = news.list.take();
+                    }
+                    Did::Looked(Look::default(), news)
                 }
                 Doing::Renaming(rename) => {
                     let mut door =

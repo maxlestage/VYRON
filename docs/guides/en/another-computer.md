@@ -4,7 +4,7 @@
 
 *File › Open a Folder on Another Computer (SSH)…* opens a folder of a server. The interface stays on your computer, and nothing is installed there.
 
-**This is a trial.** You can read, edit, save, rename and delete. Once you say yes, searches and terminals work there. Git, tasks and language servers are not possible there yet. It was tried with a real server on Linux; not from Windows or macOS yet.
+**This is a trial.** You can read, edit, save, rename and delete. Once you say yes, searches, terminals and Git work there. Tasks and language servers are not possible there yet. It was tried with a real server on Linux; not from Windows or macOS yet.
 
 ## Open
 
@@ -32,7 +32,7 @@ VYRON uses the `ssh` program of your system, with your keys and your settings.
 
 *Search in the project* looks in the files that are already here. *Search on … too*, or Enter, looks in all the others and brings those that hold the text.
 
-The first time, VYRON asks whether it may run programs there: they are `find` and `grep`, that change nothing. Your yes is for this folder only, terminals included. To take it back, click on the computer in the status bar.
+The first time, VYRON asks whether it may run programs there: they are `find` and `grep`, that change nothing. Your yes is for this folder only, terminals and Git included. To take it back, click on the computer in the status bar.
 
 ## Open a terminal
 
@@ -41,6 +41,15 @@ The first time, VYRON asks whether it may run programs there: they are `find` an
 - A password you already gave is not asked for again. If another one is needed, the question comes in a window, never in the terminal.
 - If the connection drops, the terminal says so and what ran in it stops. Enter opens another one.
 - For a terminal of this computer, choose its shell in the menu beside *+*. It opens in your home folder.
+
+## Use Git
+
+The Git view, the differences and the history show the repository of the other computer. Staging, committing, switching branches, putting changes aside, pulling and pushing are done there too, with the Git installed there and the settings of your account.
+
+- Save, then commit: VYRON waits until your files have arrived before it runs Git.
+- After you switch branches, the open files update by themselves. A text you did not save is kept.
+- If Git needs a password to push, do it in a terminal of the other computer.
+- The repository has to begin in the folder you opened. Rearranging commits is still done in a terminal.
 
 ## The copy here
 

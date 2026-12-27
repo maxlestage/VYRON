@@ -53,6 +53,31 @@ impl Mirror {
         stop: &AtomicBool,
     ) -> Result<News, Trouble> {
         let new = self.list_again(wire, list, exclude, &look.folders, empty, stop)?;
+        self.news_in(wire, list, new, &look.files, stop)
+    }
+
+    /// Looks again at everything: a program there may have changed any file.
+    pub fn all_news(
+        &self,
+        wire: &mut Wire,
+        list: &List,
+        exclude: &Exclude,
+        stop: &AtomicBool,
+    ) -> Result<News, Trouble> {
+        let new = self.list(wire, exclude, stop)?;
+        let files: Vec<String> = self.kept()?.files.into_keys().collect();
+        self.news_in(wire, list, new, &files, stop)
+    }
+
+    /// What this new list says, and these files.
+    fn news_in(
+        &self,
+        wire: &mut Wire,
+        list: &List,
+        new: List,
+        files: &[String],
+        stop: &AtomicBool,
+    ) -> Result<News, Trouble> {
         let known = self.kept()?.files;
         // Those the list lost, and those that are open.
         let shown: HashSet<&String> = new.files.iter().collect();
@@ -62,7 +87,7 @@ impl Mirror {
             .cloned()
             .collect();
         let mut changed = Vec::new();
-        for file in &look.files {
+        for file in files {
             let Some(known) = known.get(file).filter(|_| self.is_plain(file)) else {
                 continue;
             };

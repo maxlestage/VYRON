@@ -294,7 +294,14 @@ impl Workbench {
     /// What the person has in front of them, to be looked at there.
     pub(super) fn ssh_to_look_at(&mut self) -> Option<Doing> {
         let now = self.now;
+        let p = self.ssh.project.as_mut()?;
+        if p.is_at_rest() && p.programs.git.takes_look() {
+            return Some(Doing::LookingAgain(self.explorer.exclude.clone()));
+        }
         let p = self.ssh.project()?;
+        if p.programs.git.is_acting() {
+            return None;
+        }
         let asked = p.programs.asks_to_look();
         if now < p.news_at && !asked || !p.is_at_rest() {
             return None;
@@ -356,6 +363,7 @@ impl Workbench {
                 p.seen.insert(file.clone(), (attr.size, attr.time)) != Some((attr.size, attr.time));
             if is_new {
                 p.renew.push(file);
+                self.git.state.stale = true;
             }
         }
         self.files_changed(news.changes);
