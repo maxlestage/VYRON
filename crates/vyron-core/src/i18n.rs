@@ -1272,6 +1272,8 @@ pub struct Strings {
     pub hunk_stage_help: &'static str,
     /// Said once one change is staged.
     pub hunk_staged: &'static str,
+    /// Why one change cannot be staged alone: Git keeps the file otherwise.
+    pub hunk_whole_file: &'static str,
     /// How many other definitions the card leaves out.
     pub peek_others: &'static str,
     /// The button of the card that opens the file at the definition.

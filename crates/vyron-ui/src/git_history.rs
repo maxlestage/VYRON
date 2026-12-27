@@ -210,8 +210,8 @@ impl Workbench {
         };
         let rel = path.to_string_lossy().replace('\\', "/");
         let text = |hash: Option<&String>| -> Vec<String> {
-            hash.and_then(|h| repo.text_at(h, &rel))
-                .map(|t| crate::git::split_lines(&t))
+            hash.and_then(|h| repo.bytes_at(h, &rel))
+                .map(|b| crate::git::split_lines(&vyron_filesystem::text::text_of(&b)))
                 .unwrap_or_default()
         };
         let old = text(c.parents.first());

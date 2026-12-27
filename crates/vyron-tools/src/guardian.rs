@@ -435,6 +435,7 @@ fn window(
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_TOP, vec2(0.0, 48.0))
         .show(ctx, |ui| {
+            modal::is_window(ui);
             Frame::new()
                 .fill(colors.surface)
                 .stroke(Stroke::new(1.0, mix(colors.border, colors.text_muted, 0.2)))
@@ -449,7 +450,7 @@ fn window(
                     let g = &mut *me;
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(icons::SHIELD).size(16.0).color(colors.accent));
-                        ui.label(RichText::new(t.dg_title).size(15.0).strong());
+                        modal::is_title(&ui.label(RichText::new(t.dg_title).size(15.0).strong()));
                         if !g.deps.is_empty() {
                             let manifests = {
                                 let mut m: Vec<&Path> =

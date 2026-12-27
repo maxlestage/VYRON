@@ -310,7 +310,7 @@ pub(crate) fn window(wb: &mut Workbench, ctx: &egui::Context, t: &'static String
     let mut answer = None;
     let modal = crate::modal::ask(ctx, Id::unique("vyron-ai-private"), |ui| {
         ui.set_max_width(420.0);
-        ui.heading(t.ai_private_title);
+        crate::modal::is_title(&ui.heading(t.ai_private_title));
         ui.add_space(6.0);
         ui.label(fill(t.ai_private_text, &[&name(&ask.trip.0), &ask.to]));
         ui.add_space(4.0);

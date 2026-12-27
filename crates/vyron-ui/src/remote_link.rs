@@ -2,6 +2,7 @@
 //! (GitHub, GitLab, Bitbucket, Azure DevOps, Codeberg, Gitea): copied, or
 //! opened. The link names the commit, so it stays right when the file changes.
 
+use crate::git_text;
 use crate::workbench::Workbench;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -39,6 +40,7 @@ impl Workbench {
         let d = self.active_document()?;
         let (first, last) = selected_lines(d.buffer.rope(), &d.buffer.selection());
         let text = d.buffer.text();
+        let encoding = d.encoding;
         let Some(path) = d.path.clone() else {
             self.say(Level::Info, t.rl_no_file.to_owned());
             return None;
@@ -76,7 +78,8 @@ impl Workbench {
         };
         let relative = repo.relative(&path)?;
         let relative = relative.to_string_lossy().replace('\\', "/");
-        let changed = repo.head_text(&path).as_deref() != Some(text.as_str());
+        let head_text = git_text::of_last_commit(&repo, &path, encoding);
+        let changed = head_text.as_deref() != Some(text.as_str());
         let unpushed = repo
             .output(&["branch", "-r", "--contains", "HEAD"])
             .map(|o| o.iter().all(u8::is_ascii_whitespace))

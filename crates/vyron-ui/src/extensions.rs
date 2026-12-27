@@ -744,7 +744,7 @@ pub(crate) fn windows(
     let mut answer = None;
     let modal = crate::modal::ask(ctx, Id::unique("vyron-extension-ask"), |ui| {
         ui.set_max_width(420.0);
-        ui.heading(fill(t.ext_ask_title, &[&m.name_in(locale)]));
+        crate::modal::is_title(&ui.heading(fill(t.ext_ask_title, &[&m.name_in(locale)])));
         ui.label(
             RichText::new(format!("{} · {}", m.id, m.version))
                 .color(colors.text_muted)

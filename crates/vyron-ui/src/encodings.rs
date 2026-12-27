@@ -101,7 +101,10 @@ impl Workbench {
                 d.line_ending = decoded.line_ending;
                 d.encoding_chosen = true;
                 d.format_changed = false;
+                // The last commit is read again as the file is.
+                d.git.commit = None;
                 let id = d.id;
+                self.git_refresh();
                 self.read_from(id, &decoded.text);
                 self.say(Level::Info, fill(t.enc_reopened, &[&name, &encoding]));
                 if decoded.lossy {

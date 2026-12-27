@@ -157,6 +157,71 @@ impl std::fmt::Display for GitError {
 
 impl std::error::Error for GitError {}
 
+/// The bytes of a text, or why it cannot be written.
+pub type Written = Result<Vec<u8>, String>;
+
+/// How the letters of a file are written, for those who change what Git has
+/// of it: this crate reads no encoding. A refusal is said to the person.
+pub struct Form<'a> {
+    /// The text of these bytes, its ends of lines as they are.
+    pub read: &'a dyn Fn(&[u8]) -> Result<String, String>,
+    /// The bytes of this text, written as those given are.
+    pub write: &'a dyn Fn(&str, &[u8]) -> Written,
+    /// Whether the lines of a new file end as those of Windows.
+    pub crlf: bool,
+}
+
+/// A line of a text: how it ends does not make it another one.
+#[derive(Debug, Clone)]
+struct Line<'a> {
+    text: &'a str,
+    /// Whether it ends as those of Windows do; the one a text ends with has
+    /// no end, nor have the lines of the editor.
+    crlf: Option<bool>,
+}
+
+impl PartialEq for Line<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text
+    }
+}
+
+impl<'a> Line<'a> {
+    fn all(text: &'a str) -> Vec<Line<'a>> {
+        let windows = text.contains('\r');
+        let mut lines: Vec<Line> = text
+            .split('\n')
+            .map(|l| match l.strip_suffix('\r') {
+                Some(text) => Line {
+                    text,
+                    crlf: Some(true),
+                },
+                None => Line {
+                    text: l,
+                    crlf: windows.then_some(false),
+                },
+            })
+            .collect();
+        if let Some(last) = lines.last_mut() {
+            last.crlf = None;
+        }
+        lines
+    }
+
+    /// The text of these lines; `crlf` is for those that do not say.
+    fn join(lines: &[Line], crlf: bool) -> String {
+        let mut out = String::new();
+        for (i, line) in lines.iter().enumerate() {
+            out.push_str(line.text);
+            if i + 1 < lines.len() {
+                let windows = line.crlf.unwrap_or(crlf);
+                out.push_str(if windows { "\r\n" } else { "\n" });
+            }
+        }
+        out
+    }
+}
+
 /// A git command for `dir`, as VYRON runs them: never the file system
 /// monitor of the repository, never a prompt. `None` while `dir` is in a
 /// folder not trusted yet, or in a repository that is not: there, nothing
@@ -586,13 +651,31 @@ impl Repo {
         h.finish()
     }
 
-    /// The text of a file in the last commit, or `None` if it is not in it.
+    /// The same as [`Repo::head_bytes`], for a file known to be in UTF-8:
+    /// what is not is lost.
     pub fn head_text(&self, path: &Path) -> Option<String> {
-        let rel = self.relative(path)?;
+        self.head_bytes(path)
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+    }
+
+    /// What a file is in the last commit, or `None` if it is not there. Its
+    /// letters may not be in UTF-8: they are read as those of the file are.
+    pub fn head_bytes(&self, path: &Path) -> Option<Vec<u8>> {
+        self.bytes_at("HEAD", &slash(&self.relative(path)?))
+    }
+
+    /// What Git does to a file is asked by its attributes: the value of the
+    /// one named, for this file.
+    pub fn attribute(&self, path: &Path, name: &str) -> Option<String> {
+        let rel = slash(&self.relative(path)?);
         let mut c = self.command();
-        c.args(["show", &format!("HEAD:{}", slash(&rel))]);
+        c.args(["check-attr", "-z", name, "--", &rel]);
         let out = run(c).ok()?;
-        Some(String::from_utf8_lossy(&out.stdout).into_owned())
+        let value = out.stdout.split(|b| *b == 0).nth(2)?;
+        match String::from_utf8_lossy(value).as_ref() {
+            "" | "unspecified" | "unset" => None,
+            value => Some(value.to_owned()),
+        }
     }
 
     /// Whether the last commit has this file, and its text is not on this
@@ -611,7 +694,7 @@ impl Repo {
             let kind = out.stdout.split(|b| *b == b' ').nth(1);
             kind == Some(b"blob")
         });
-        in_commit && self.head_text(path).is_none()
+        in_commit && self.head_bytes(path).is_none()
     }
 
     fn with_paths(&self, args: &[&str], paths: &[PathBuf]) -> Result<(), GitError> {
@@ -640,45 +723,51 @@ impl Repo {
         run(c).map(|_| ())
     }
 
-    /// The text of a file as it is staged, or `None` if it is not.
+    /// The same as [`Repo::index_bytes`], for a file known to be in UTF-8:
+    /// what is not is lost.
     pub fn index_text(&self, path: &Path) -> Option<String> {
-        let rel = self.relative(path)?;
-        let mut c = self.command();
-        c.args(["show", &format!(":{}", slash(&rel))]);
-        let out = run(c).ok()?;
-        Some(String::from_utf8_lossy(&out.stdout).into_owned())
+        self.index_bytes(path)
+            .map(|b| String::from_utf8_lossy(&b).into_owned())
+    }
+
+    /// What a file is as it is staged, or `None` if it is not.
+    pub fn index_bytes(&self, path: &Path) -> Option<Vec<u8>> {
+        self.bytes_at("", &slash(&self.relative(path)?))
     }
 
     /// Stages the changes of `text` (the file as it is in the editor) that
     /// touch `lines`, and only them: the rest of the file stays as it is
-    /// staged. Returns whether there was something to stage there.
+    /// staged, byte for byte. Returns whether there was something to stage
+    /// there. `form` says how the file is written.
     pub fn stage_lines(
         &self,
         path: &Path,
         text: &str,
         lines: std::ops::Range<usize>,
+        form: &Form,
     ) -> Result<bool, GitError> {
         let rel = self
             .relative(path)
             .ok_or_else(|| GitError::Failed(path.display().to_string()))?;
-        let staged = self.index_text(path);
-        let base = staged.clone().unwrap_or_default();
-        let split = |t: &str| -> Vec<String> {
-            t.split('\n')
-                .map(|l| l.strip_suffix('\r').unwrap_or(l).to_owned())
-                .collect()
+        let staged = self.index_bytes(path);
+        let bytes = staged.as_deref().unwrap_or_default();
+        let base = (form.read)(bytes).map_err(GitError::Failed)?;
+        let old = if staged.is_none() {
+            Vec::new()
+        } else {
+            Line::all(&base)
         };
-        let (old, now) = (split(&base), split(text));
-        let old = if staged.is_none() { Vec::new() } else { old };
-        let Some(lines) = take_blocks(&old, &now, lines) else {
+        let Some(lines) = take_blocks(&old, &Line::all(text), lines) else {
             return Ok(false);
         };
         let crlf = if staged.is_some() {
-            base.contains("\r\n")
+            // As most of the lines there.
+            base.matches("\r\n").count() * 2 > base.matches('\n').count()
         } else {
-            text.contains("\r\n")
+            form.crlf
         };
-        let joined = lines.join(if crlf { "\r\n" } else { "\n" });
+        let joined = Line::join(&lines, crlf);
+        let joined = (form.write)(&joined, bytes).map_err(GitError::Failed)?;
         // Its mode stays: an executable stays one.
         let mut c = self.command();
         c.args(["ls-files", "-s", "--", &slash(&rel)]);
@@ -692,8 +781,14 @@ impl Repo {
             })
             .unwrap_or_else(|| "100644".to_owned());
         let mut c = self.command();
-        c.args(["hash-object", "-w", "--stdin", "--path", &slash(&rel)]);
-        let out = run_with_input(c, joined.as_bytes())?;
+        c.args(["hash-object", "-w", "--stdin"]);
+        if staged.is_some() {
+            // Made of what is staged: as Git keeps it already.
+            c.arg("--no-filters");
+        } else {
+            c.args(["--path", &slash(&rel)]);
+        }
+        let out = run_with_input(c, &joined)?;
         let hash = String::from_utf8_lossy(&out.stdout).trim().to_owned();
         let mut c = self.command();
         c.args([
@@ -889,12 +984,11 @@ impl Repo {
         }
     }
 
-    /// The text of a file at a commit (its path as that commit has it).
-    pub fn text_at(&self, hash: &str, path: &str) -> Option<String> {
+    /// What a file is at a commit (its path as that commit has it).
+    pub fn bytes_at(&self, hash: &str, path: &str) -> Option<Vec<u8>> {
         let mut c = self.command();
         c.args(["show", &format!("{hash}:{path}")]);
-        let out = run(c).ok()?;
-        Some(String::from_utf8_lossy(&out.stdout).into_owned())
+        Some(run(c).ok()?.stdout)
     }
 
     /// The message of the last commit, to amend it.
@@ -1435,6 +1529,21 @@ fn parse_status(text: &str) -> Status {
 mod tests {
     use super::*;
 
+    /// Stages lines of a file in UTF-8.
+    fn stage(
+        repo: &Repo,
+        path: &Path,
+        text: &str,
+        lines: std::ops::Range<usize>,
+    ) -> Result<bool, GitError> {
+        let form = Form {
+            read: &|bytes| Ok(String::from_utf8(bytes.to_vec()).unwrap()),
+            write: &|text, _| Ok(text.as_bytes().to_vec()),
+            crlf: false,
+        };
+        repo.stage_lines(path, text, lines, &form)
+    }
+
     #[test]
     fn reads_commits_briefly() {
         let text = "1764950400\x1fa1b2c3d\x1fFix the login\n1764864000\x1fe4f5a6b\x1fAdd a | pipe\nnot a commit\n";
@@ -1709,18 +1818,15 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
         // One change staged, the other left out.
         let edited = "ONE\ntwo\nthree\n";
         std::fs::write(&file, edited).unwrap();
-        assert!(repo.stage_lines(&file, edited, 0..1).unwrap());
+        assert!(stage(&repo, &file, edited, 0..1).unwrap());
         assert_eq!(repo.index_text(&file).as_deref(), Some("ONE\ntwo\n"));
-        assert!(
-            !repo.stage_lines(&file, edited, 1..2).unwrap(),
-            "nothing there"
-        );
-        assert!(repo.stage_lines(&file, edited, 2..3).unwrap());
+        assert!(!stage(&repo, &file, edited, 1..2).unwrap(), "nothing there");
+        assert!(stage(&repo, &file, edited, 2..3).unwrap());
         assert_eq!(repo.index_text(&file).as_deref(), Some(edited));
         // A file not yet followed is staged as it is.
         let fresh = repo.root().join("new.txt");
         std::fs::write(&fresh, "hello\n").unwrap();
-        assert!(repo.stage_lines(&fresh, "hello\n", 0..1).unwrap());
+        assert!(stage(&repo, &fresh, "hello\n", 0..1).unwrap());
         assert_eq!(repo.index_text(&fresh).as_deref(), Some("hello\n"));
         repo.unstage(&[PathBuf::from("a.txt"), PathBuf::from("new.txt")], false)
             .unwrap();
@@ -1760,8 +1866,8 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
         assert_eq!(log[2].commit.author, "Test");
         assert_eq!(log[2].commit.zone.len(), 5);
         assert_eq!(
-            repo.text_at(&log[2].commit.hash, &log[2].path).as_deref(),
-            Some("one\ntwo\n")
+            repo.bytes_at(&log[2].commit.hash, &log[2].path).as_deref(),
+            Some(&b"one\ntwo\n"[..])
         );
         assert_eq!(repo.file_log(&moved, 1).len(), 1);
         assert!(repo.file_log(&repo.root().join("nowhere"), 9).is_empty());
@@ -1889,7 +1995,7 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
         let edited = "ONE\r\ntwo\r\nTHREE\r\n";
         std::fs::write(&file, edited).unwrap();
         assert_eq!(margin(&head).len(), 2);
-        assert!(repo.stage_lines(&file, &held(edited), 0..1).unwrap());
+        assert!(stage(&repo, &file, &held(edited), 0..1).unwrap());
         assert_eq!(repo.index_text(&file).as_deref(), Some("ONE\ntwo\nthree\n"));
         // Given back: what is staged, with the ends of lines of Windows.
         repo.discard(&["a.txt".into()]).unwrap();
@@ -1897,7 +2003,7 @@ u UU N... 100644 100644 100644 100644 f g h both.rs\0\
         // A new file, staged by its lines.
         let new = repo.root().join("new.txt");
         std::fs::write(&new, "x\r\ny\r\n").unwrap();
-        assert!(repo.stage_lines(&new, "x\ny\n", 0..2).unwrap());
+        assert!(stage(&repo, &new, "x\ny\n", 0..2).unwrap());
         assert_eq!(repo.index_text(&new).as_deref(), Some("x\ny\n"));
         assert!(repo.status().unwrap().unstaged().next().is_none());
         let _ = std::fs::remove_dir_all(&dir);

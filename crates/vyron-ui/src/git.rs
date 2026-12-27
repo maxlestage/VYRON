@@ -3,6 +3,7 @@
 //! the Git view of the sidebar, and the window of the differences.
 
 use crate::chrome::{icon_button, section_title};
+use crate::git_text;
 use crate::icons;
 use crate::look::{Palette, mix};
 use crate::modal;
@@ -19,7 +20,7 @@ use vyron_core::paths::real;
 use vyron_core::{CommandId, Strings};
 pub use vyron_editor_view::git::{Base, DocGit};
 use vyron_filesystem::project::Job;
-use vyron_filesystem::{By, Changes, Door, What};
+use vyron_filesystem::{By, Changes, Door, Encoding, What};
 use vyron_git::sequence::Operation;
 use vyron_git::{Change, GitError, HunkKind, Repo, Status};
 pub use vyron_panel::ago;
@@ -62,7 +63,7 @@ impl Workbench {
         let state = &mut self.git.state;
         if state
             .diff_head
-            .take_if(|(_, _, text)| text.is_none())
+            .take_if(|(_, _, _, text)| text.is_none())
             .is_some()
         {
             state.diff_shown = None;
@@ -101,10 +102,10 @@ impl Workbench {
         self.git.state.stale = false;
         self.git.state.last = self.now;
         let known = self.git.state.available;
-        let wanted: Vec<(PathBuf, Option<String>)> = self
+        let wanted: Vec<_> = self
             .docs
             .iter()
-            .filter_map(|d| Some((d.path.clone()?, d.git.commit.clone())))
+            .filter_map(|d| Some((d.path.clone()?, d.git.commit.clone(), d.encoding)))
             .collect();
         // An online project without its history: git would name for each line
         // the person of the last commit, who may not have written it. The same
@@ -140,9 +141,9 @@ impl Workbench {
                 let commit = status.as_ref().ok().and_then(|s| s.commit.clone());
                 let heads = wanted
                     .into_iter()
-                    .filter(|(p, c)| p.starts_with(repo.root()) && (c.is_none() || *c != commit))
-                    .map(|(p, _)| {
-                        let text = repo.head_text(&p);
+                    .filter(|(p, c, _)| p.starts_with(repo.root()) && (c.is_none() || *c != commit))
+                    .map(|(p, _, encoding)| {
+                        let text = git_text::of_last_commit(&repo, &p, encoding);
                         let blame = text
                             .as_ref()
                             .filter(|_| history)
@@ -373,9 +374,10 @@ impl Workbench {
             return;
         };
         let text = d.buffer.text();
+        let form = (d.encoding, d.line_ending);
         let done = t.hunk_staged;
         self.git_action(Touch::Nothing, move |r| {
-            r.stage_lines(&path, &text, h.new.clone()).map(|staged| {
+            git_text::stage_lines(r, &path, &text, h.new.clone(), form, t).map(|staged| {
                 if staged {
                     done.to_owned()
                 } else {
@@ -1297,7 +1299,8 @@ pub fn confirm_discard(
     let mut answer = None;
     modal::ask(ctx, Id::unique("vyron-git-discard"), |ui| {
         ui.set_width(380.0);
-        ui.label(RichText::new(fill(t.git_discard_question, &[&rel.display()])).strong());
+        let question = fill(t.git_discard_question, &[&rel.display()]);
+        modal::is_title(&ui.label(RichText::new(question).strong()));
         ui.add_space(6.0);
         ui.label(RichText::new(t.git_discard_warning).color(colors.text_muted));
         ui.add_space(12.0);
@@ -1374,9 +1377,16 @@ fn find_differences(
     let (path, commit, _) = &key;
     let (path, commit) = (path.clone(), commit.clone());
     // The text now: the open document if there is one, else the file.
-    let now = match wb.docs.iter().find(|d| d.path.as_ref() == Some(&path)) {
-        Some(d) => d.buffer.text(),
-        None => std::fs::read_to_string(&path).unwrap_or_default(),
+    let (now, encoding) = match wb.docs.iter().find(|d| d.path.as_ref() == Some(&path)) {
+        Some(d) => (d.buffer.text(), d.encoding),
+        None => match std::fs::read(&path) {
+            Ok(bytes) => {
+                let encoding = vyron_filesystem::text::guess(&bytes);
+                let read = vyron_filesystem::text::decode_as(&bytes, encoding);
+                (read.text, encoding)
+            }
+            Err(_) => (String::new(), Encoding::Utf8),
+        },
     };
     // The text of the last commit, read once for this file and this commit.
     let fresh = wb
@@ -1384,18 +1394,18 @@ fn find_differences(
         .state
         .diff_head
         .as_ref()
-        .is_some_and(|(p, c, _)| *p == path && *c == commit);
+        .is_some_and(|(p, c, e, _)| *p == path && *c == commit && *e == encoding);
     if !fresh {
         let repo = wb.git.state.repo.as_ref();
-        let text = match repo.and_then(|r| r.head_text(&path)) {
+        let text = match repo.and_then(|r| git_text::of_last_commit(r, &path, encoding)) {
             // Taken for a new file, all of it would be shown as added.
             None if repo.is_some_and(|r| r.lacks_head_text(&path)) => None,
             text => Some(text.unwrap_or_default()),
         };
-        wb.git.state.diff_head = Some((path.clone(), commit, text));
+        wb.git.state.diff_head = Some((path.clone(), commit, encoding, text));
     }
     let old = wb.git.state.diff_head.as_ref();
-    let old = old.map_or(Some(String::new()), |(_, _, t)| t.clone());
+    let old = old.map_or(Some(String::new()), |(_, _, _, t)| t.clone());
     let Some(old) = old else {
         return nothing(key, true, None);
     };
@@ -1459,6 +1469,7 @@ fn show_differences(
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_TOP, vec2(0.0, 56.0))
         .show(ctx, |ui| {
+            modal::is_window(ui);
             Frame::new()
                 .fill(colors.surface)
                 .stroke(Stroke::new(1.0, mix(colors.border, colors.text_muted, 0.2)))
@@ -1469,11 +1480,8 @@ fn show_differences(
                     ui.set_width(size.x);
                     ui.set_height(size.y);
                     ui.horizontal(|ui| {
-                        ui.label(
-                            RichText::new(fill(t.diff_title, &[&name]))
-                                .size(15.0)
-                                .strong(),
-                        );
+                        let title = RichText::new(fill(t.diff_title, &[&name]));
+                        modal::is_title(&ui.label(title.size(15.0).strong()));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if icon_button(ui, icons::CLOSE, t.close, 24.0, false, colors).clicked()
                             {

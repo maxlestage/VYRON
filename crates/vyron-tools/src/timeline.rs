@@ -82,9 +82,10 @@ pub fn read_versions(
     if let Some(repo) = repo {
         // Git gives the newest first.
         for c in repo.file_log(path, COMMITS).into_iter().rev() {
-            let Some(text) = repo.text_at(&c.commit.hash, &c.path) else {
+            let Some(bytes) = repo.bytes_at(&c.commit.hash, &c.path) else {
                 continue;
             };
+            let text = vyron_filesystem::text::text_of(&bytes);
             list.push(Version {
                 source: Source::Commit {
                     hash: c.commit.hash.clone(),
@@ -425,6 +426,7 @@ fn window(
         .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_TOP, vec2(0.0, 48.0))
         .show(ctx, |ui| {
+            modal::is_window(ui);
             Frame::new()
                 .fill(colors.surface)
                 .stroke(Stroke::new(1.0, mix(colors.border, colors.text_muted, 0.2)))
@@ -459,11 +461,8 @@ fn window(
                                 .size(16.0)
                                 .color(colors.accent),
                         );
-                        ui.label(
-                            RichText::new(fill(t.tl_title, &[&name]))
-                                .size(15.0)
-                                .strong(),
-                        );
+                        let title = RichText::new(fill(t.tl_title, &[&name]));
+                        modal::is_title(&ui.label(title.size(15.0).strong()));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             if icon_button(ui, icons::CLOSE, t.close, 24.0, false, colors).clicked()
                             {

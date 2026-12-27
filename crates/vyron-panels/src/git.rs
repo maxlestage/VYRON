@@ -9,6 +9,7 @@ use std::sync::Arc;
 use vyron_core::Strings;
 use vyron_editor_view::document::Document;
 use vyron_editor_view::git::Base;
+use vyron_filesystem::Encoding;
 use vyron_filesystem::project::Job;
 use vyron_git::{Change, DiffLine, GitError, Hunk, HunkKind, Repo, Stash, Status};
 use vyron_panel::ago;
@@ -134,7 +135,7 @@ pub struct GitState {
     pub confirm_abort: bool,
     /// The text at the last commit of the file whose differences are shown:
     /// none when the commit has it and it is only online.
-    pub diff_head: Option<(PathBuf, Option<String>, Option<String>)>,
+    pub diff_head: Option<(PathBuf, Option<String>, Encoding, Option<String>)>,
     /// The differences shown in the window, found again only when the
     /// text or the commit changes.
     pub diff_shown: Option<Arc<DiffShown>>,

@@ -784,7 +784,8 @@ mod tests {
                 let c = h.commits.iter().find(|c| c.hash == d.hash).expect("known");
                 let name = path.to_string_lossy().into_owned();
                 let text = |hash: &String| {
-                    let text = repo.text_at(hash, &name).unwrap_or_default();
+                    let text = repo.bytes_at(hash, &name).unwrap_or_default();
+                    let text = vyron_filesystem::text::text_of(&text);
                     vyron_panel::diff_view::split_lines(&text)
                 };
                 let (old, new) = (text(&c.parents[0]), text(&c.hash));

@@ -4,6 +4,7 @@
 
 use crate::chrome::icon_button;
 use crate::look::{Palette, mix};
+use egui::accesskit::Role;
 use egui::{
     Align2, Color32, Context, Frame, Id, LayerId, Margin, Order, RichText, Sense, Stroke, Ui, vec2,
 };
@@ -122,7 +123,36 @@ pub fn veil(ctx: &Context, window: Id) {
 pub fn ask<R>(ctx: &Context, id: Id, add: impl FnOnce(&mut Ui) -> R) -> egui::ModalResponse<R> {
     let modal = egui::Modal::new(id);
     hold(ctx, modal.area.layer());
-    modal.show(ctx, add)
+    modal.show(ctx, |ui| {
+        is_window(ui);
+        add(ui)
+    })
+}
+
+/// Where the window being drawn is kept, for its title.
+fn drawing() -> Id {
+    Id::unique("vyron-modal-drawing")
+}
+
+/// Says that all there is in `ui` is a window over the page: a screen reader
+/// tells it, and reads nothing of the page. To call first in the window.
+pub fn is_window(ui: &Ui) {
+    ui.ctx().accesskit_node_builder(ui.unique_id(), |node| {
+        node.set_role(Role::Dialog);
+        node.set_modal();
+    });
+    ui.data_mut(|d| d.insert_temp(drawing(), Some(ui.unique_id())));
+}
+
+/// Names the window being drawn by this text, its title: a screen reader
+/// tells it when the window opens.
+pub fn is_title(title: &egui::Response) {
+    let window = (title.ctx).data_mut(|d| d.remove_temp::<Option<Id>>(drawing()));
+    if let Some(window) = window.flatten() {
+        title.ctx.accesskit_node_builder(window, |node| {
+            node.push_labelled_by(title.id.accesskit_id());
+        });
+    }
 }
 
 /// Whether no other window is in front of this one: the keys are for the one
@@ -278,6 +308,7 @@ pub fn show(
         .order(Order::Foreground)
         .anchor(Align2::CENTER_TOP, vec2(0.0, 48.0))
         .show(ctx, |ui| {
+            is_window(ui);
             Frame::new()
                 .fill(colors.surface)
                 .stroke(Stroke::new(1.0, mix(colors.border, colors.text_muted, 0.2)))
@@ -291,7 +322,7 @@ pub fn show(
                     ui.set_max_height(size.y);
                     ui.horizontal(|ui| {
                         ui.label(RichText::new(icon).size(16.0).color(colors.accent));
-                        ui.label(RichText::new(title).size(15.0).strong());
+                        is_title(&ui.label(RichText::new(title).size(15.0).strong()));
                         if !subtitle.is_empty() {
                             ui.label(RichText::new(subtitle).size(12.0).color(colors.text_muted));
                         }

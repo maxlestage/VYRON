@@ -53,6 +53,7 @@ pub use vyron_game_studio as game_studio;
 pub mod git;
 pub mod git_change;
 pub mod git_history;
+mod git_text;
 pub use vyron_tools::guardian;
 pub mod guide;
 pub use vyron_highlight as highlight;

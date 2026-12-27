@@ -1311,3 +1311,37 @@ fn every_setting_has_a_name_for_a_screen_reader() {
     h.run();
     h.get_by_role_and_label(Role::Slider, "Editor text size");
 }
+
+#[test]
+fn a_window_tells_its_name_to_a_screen_reader() {
+    let dir = temp("window-names");
+    std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    let windows = |h: &Harness<'static, Workbench>| -> Vec<Option<String>> {
+        h.query_all_by_role(Role::Dialog)
+            .map(|n| n.accesskit_node())
+            // A list or a menu, open over the page, is one too.
+            .filter(|n| n.is_modal())
+            .map(|n| n.label())
+            .collect()
+    };
+    assert!(windows(&h).is_empty());
+    // One of the tools, and a question.
+    h.state_mut().run(CommandId::ShowTestRadar);
+    settle(&mut h);
+    assert_eq!(windows(&h), [Some("Test Radar".to_owned())]);
+    h.key_press(egui::Key::Escape);
+    settle(&mut h);
+    h.get_by_label("a.txt").click_secondary();
+    h.run();
+    h.get_by_label("Move to Trash").click();
+    h.run();
+    let asked = windows(&h);
+    assert_eq!(asked.len(), 1);
+    assert!(
+        asked[0].as_ref().is_some_and(|q| q.contains("a.txt")),
+        "{asked:?}"
+    );
+}

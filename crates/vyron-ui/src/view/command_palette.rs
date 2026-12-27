@@ -147,6 +147,7 @@ pub(super) fn palette(
         .fade_in(false)
         .anchor(Align2::CENTER_TOP, vec2(0.0, 64.0))
         .show(ctx, |ui| {
+            modal::is_window(ui);
             Frame::new()
                 .fill(colors.surface)
                 .stroke(Stroke::new(1.0, mix(colors.border, colors.text_muted, 0.2)))

@@ -1076,14 +1076,14 @@ mod tests {
         let mut host = Fake::on(&folder.0);
         host.kept = Some(private.0.clone());
         let mut stage = Stage::<TestRadarState>::open(host);
-        stage.assert_shows(&["3 tests · 3 runs kept"]);
+        stage.assert_shows(&["Tests: 3 · runs kept: 3"]);
 
         stage.click("Run the tests");
         stage.wait(|p| !p.view.running());
         let shop = project_in(&private.0, &folder.0);
         let history = History::of_project(&private.0.join("test-radar"), &shop);
         assert_eq!(history.read().unwrap().len(), 4, "the run is kept");
-        stage.assert_shows(&["4 tests · 4 runs kept", "just broke", "flaky"]);
+        stage.assert_shows(&["Tests: 4 · runs kept: 4", "just broke", "flaky"]);
         let texts = stage.texts().join("\n");
         assert!(
             texts.contains("Tests\n4\nPassed\n1\nFailed\n2\nSkipped\n1\nFlaky\n1\nTook\n"),
@@ -1186,7 +1186,7 @@ mod tests {
         assert_eq!(kept[0].command, "echo tests/test_a.py::test_of_a PASSED");
 
         go_to(&mut stage, &first);
-        stage.assert_shows(&["1 runs kept"]);
+        stage.assert_shows(&["runs kept: 1"]);
     }
 
     /// The folder is the same, and another project is in it when the run ends.
@@ -1253,7 +1253,7 @@ mod tests {
         stage.draw();
         stage.click("Run");
         stage.wait(|p| !p.view.running());
-        stage.assert_shows(&["1 runs kept"]);
+        stage.assert_shows(&["runs kept: 1"]);
 
         let project = project_in(&private.0, &folder.0);
         let history = History::of_project(&dir, &project);

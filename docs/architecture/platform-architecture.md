@@ -80,11 +80,7 @@ Ce qui arrive en retard ne s'écrit nulle part, et une phrase le dit. Le test `d
 
 `Runs`, dans `vyron-core` (`process/runs.rs`), tient la liste de ce qui tourne dans les projets. La fenêtre en a une seule, et la prête aux outils (`Host::runs`) et à l'agent. Ce que vous lancez y entre tout de suite (`enter`) ; une commande de l'agent attend son tour (`in_turn`) tant que quelque chose tourne dans le même dossier, dans un dossier au-dessus ou au-dessous. La place se rend toute seule quand le travail finit, même par une erreur.
 
-L'agent demande d'abord votre accord, attend ensuite, et ne copie les fichiers à protéger qu'après l'attente : ils ont pu changer. Il attend cinq minutes au plus, puis part quand même ; le modèle apprend combien de temps il a attendu et pour qui. Une mesure sait ce qui a tourné à côté d'elle (`Place::beside`).
-
-Quand un outil finit, il le dit par `Host::run_over` : tout le dossier est annoncé comme changé (partie 3), et la barre d'état dit la fin, avec le nom du projet si un autre est affiché. Un arrêt demandé ne dit rien : vous le savez. Une commande ne se lance que par `process::run` ; le test `one_way_to_run.rs` de `vyron-core` le vérifie, et nomme les programmes avec lesquels on dialogue (débogueurs, serveurs de langage).
-
-Limites : un terminal, une tâche, un agent externe et une autre fenêtre de VYRON ne sont pas dans la liste. Elle ne range pas les travaux par importance ; c'est le planificateur de P3-02.
+Quand un outil finit, il le dit par `Host::run_over`. Une commande ne se lance que par `process::run`, qui dit toujours comment elle a fini ; le test `one_way_to_run.rs` de `vyron-core` le vérifie. Les fins possibles, l'arrêt, l'attente et les limites : [les lancements](runs.md).
 
 ## 6. Une seule règle pour les permissions
 

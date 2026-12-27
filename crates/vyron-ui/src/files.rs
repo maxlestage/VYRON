@@ -771,7 +771,7 @@ fn name_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
     let mut keep = true;
     let modal = crate::modal::ask(ctx, Id::unique("vyron-name"), |ui| {
         ui.set_width(400.0);
-        ui.heading(&title);
+        crate::modal::is_title(&ui.heading(&title));
         ui.add_space(8.0);
         let id = Id::unique("vyron-name-field");
         let mut field = TextEdit::singleline(&mut b.text)
@@ -856,7 +856,7 @@ fn trash_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings) {
     let mut answer = None;
     let modal = crate::modal::ask(ctx, Id::unique("vyron-trash"), |ui| {
         ui.set_max_width(400.0);
-        ui.heading(fill(t.ex_trash_question, &[&name]));
+        crate::modal::is_title(&ui.heading(fill(t.ex_trash_question, &[&name])));
         ui.add_space(6.0);
         ui.label(if path.is_dir() {
             t.ex_trash_folder

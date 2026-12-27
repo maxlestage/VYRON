@@ -266,6 +266,8 @@ mod tests {
                 if let Some(i) = focus {
                     [&close, &switch][i].request_focus();
                 }
+                // As the window does, once all is drawn.
+                focus_ring(ui.ctx(), &colors);
             });
             // Nothing paints them here.
             drawn.textures_delta.clear();

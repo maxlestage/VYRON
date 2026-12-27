@@ -106,11 +106,11 @@ pub(super) fn confirm(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strin
     let mut answer = None;
     let modal = modal::ask(ctx, Id::unique("vyron-confirm"), |ui| {
         ui.set_max_width(380.0);
-        ui.heading(if agent {
+        modal::is_title(&ui.heading(if agent {
             t.xa_leave_title
         } else {
             t.unsaved_title
-        });
+        }));
         ui.add_space(6.0);
         ui.label(text);
         ui.add_space(12.0);

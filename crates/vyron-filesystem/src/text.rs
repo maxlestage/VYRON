@@ -160,6 +160,15 @@ pub fn decode(bytes: &[u8]) -> Result<Decoded, Binary> {
     }
 }
 
+/// The text of an old version of a file, whatever it is: a version is read
+/// by itself, for the file may have changed its encoding since.
+pub fn text_of(bytes: &[u8]) -> String {
+    match decode(bytes) {
+        Ok(read) => read.text,
+        Err(Binary) => decode_as(bytes, Encoding::Utf8).text,
+    }
+}
+
 /// As [`decode`], each line with the ending it has: who changes some lines
 /// writes the others as they were (with `LineEnding::Lf`, that adds nothing).
 /// The ending given is the one of most lines, for those that are added.
