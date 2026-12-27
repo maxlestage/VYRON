@@ -1,0 +1,71 @@
+version 1.0
+Advisory.aliases: Vec<String>
+Advisory.fixed: Vec<String>
+Advisory.id: String
+Advisory.severity: Option<String>
+Advisory.summary: String
+Day.day: Date #[serde(with="iso")]
+Day.score: u8
+Day.spots: Vec<Spot>
+Day.steps: Vec<(Kind,usize)>
+Day.worse: Vec<String> #[serde(default)]
+Ecosystem::Cargo 
+Ecosystem::Go 
+Ecosystem::Npm 
+Ecosystem::PyPI 
+Ecosystem::Rythme 
+Event.at: i64
+Event.file: String #[serde(default,skip_serializing_if="String::is_empty")]
+Event.kind: Kind
+Event.project: String #[serde(default,skip_serializing_if="String::is_empty")]
+Event.text: String #[serde(default,skip_serializing_if="String::is_empty")]
+Kind::Behind 
+Kind::Edit 
+Kind::Failing 
+Kind::Flaky 
+Kind::Hot 
+Kind::Islands 
+Kind::Lost 
+Kind::MaybeSecrets 
+Kind::Note 
+Kind::Save 
+Kind::Secrets 
+Kind::Task 
+Kind::Unchecked 
+Kind::Untested 
+Kind::Vulnerable 
+Outcome::Failed 
+Outcome::Passed 
+Outcome::Skipped 
+Run.at: i64
+Run.command: String
+Run.exit: Option<i32>
+Run.results: Vec<TestResult>
+Run.state: Option<String> #[serde(default)]
+Run.stopped: bool #[serde(default)]
+Run.tail: String #[serde(default,skip_serializing_if="String::is_empty")]
+Run.took_ms: u64
+Spot.authors: usize
+Spot.commits: usize
+Spot.file: String
+Spot.lines: usize
+TestResult.message: String #[serde(default,skip_serializing_if="String::is_empty")]
+TestResult.ms: Option<u64> #[serde(default,skip_serializing_if="Option::is_none")]
+TestResult.name: String
+TestResult.outcome: Outcome
+TestResult.suite: String
+Written.advisories: Vec<(Used,Vec<Advisory>)>
+Written.asked: Vec<Used>
+Written.at: i64
+Written.latest: Vec<Used>
+enum Ecosystem
+enum Kind
+enum Kind #[serde(rename_all="lowercase")]
+enum Outcome
+struct Advisory
+struct Day
+struct Event
+struct Run
+struct Spot
+struct TestResult
+struct Written

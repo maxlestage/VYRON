@@ -1,0 +1,25 @@
+version 1.0
+Entry.author: String #[serde(default,skip_serializing_if="String::is_empty")]
+Entry.body: String #[serde(default,skip_serializing_if="String::is_empty")]
+Entry.id: u64
+Entry.kind: Kind #[serde(default)]
+Entry.pin: Option<Pin> #[serde(default,skip_serializing_if="Option::is_none")]
+Entry.rest: Unknown #[serde(flatten)]
+Entry.time: i64 #[serde(default)]
+Entry.title: String
+Kind::Decision 
+Kind::Note 
+Kind::Warning 
+Memory.entries: Vec<Entry> #[serde(default)]
+Memory.rest: Unknown #[serde(flatten)]
+Memory.version: u32 #[serde(default="first_version")]
+Pin.code: String #[serde(default)]
+Pin.file: String
+Pin.line: usize
+Pin.rest: Unknown #[serde(flatten)]
+const FILE:&str=".vyron/memory.json"
+const NEWER:&str="written by a newer VYRON"
+enum Kind #[serde(rename_all="lowercase")]
+struct Entry
+struct Memory
+struct Pin

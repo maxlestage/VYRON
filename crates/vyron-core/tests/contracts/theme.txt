@@ -1,0 +1,10 @@
+version 1.0
+ThemeFile.colors: BTreeMap<String,String> #[serde(default)]
+ThemeFile.extends: Option<String>
+ThemeFile.kind: Option<ThemeKind>
+ThemeFile.name: String
+ThemeFile.syntax: BTreeMap<String,String> #[serde(default)]
+ThemeKind::Dark 
+ThemeKind::Light 
+enum ThemeKind #[serde(rename_all="lowercase")]
+struct ThemeFile #[serde(deny_unknown_fields)]

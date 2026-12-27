@@ -11,6 +11,8 @@ repository.workspace = true
 
 [dev-dependencies]
 toml.workspace = true
+syn = { version = "3.0.10", features = ["full", "visit"] }
+quote = "1.0.47"
 
 [build-dependencies]
 toml.workspace = true

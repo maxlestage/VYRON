@@ -51,6 +51,8 @@ La CI queda en rojo si un programa pesa más de un 3 % por encima del tamaño gu
 
 También falla si un crate depende de una capa superior a la suya: las capas están dibujadas en `docs/architecture-cible.md`, donde cada crate nuevo necesita su lugar.
 
+Un [contrato](../../architecture/api-contracts.md) que cambia (la interfaz de las extensiones, un archivo que VYRON guarda…) pide una nueva versión, y cada [amenaza conocida](../../security/threat-model.md) conserva la prueba que la detiene: si no, la CI queda en rojo y dice qué hacer. Ambas páginas están en francés.
+
 ## Publicar una versión
 
 ```sh

@@ -5666,10 +5666,12 @@ dependencies = [
 name = "vyron-core"
 version = "0.1.0"
 dependencies = [
+ "quote",
  "regex",
  "regex-syntax",
  "serde",
  "serde_json",
+ "syn 3.0.10",
  "sys-locale",
  "toml",
  "vyron-platform-core",

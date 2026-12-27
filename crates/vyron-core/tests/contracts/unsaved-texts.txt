@@ -1,0 +1,8 @@
+version 1.0
+the name "column"
+the name "disk"
+the name "ending"
+the name "line"
+the name "name"
+the name "path"
+the name "text"

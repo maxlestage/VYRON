@@ -1,0 +1,3 @@
+version 1.0
+const SERVICE:&str="VYRON"
+the name "version"

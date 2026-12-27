@@ -1,0 +1,199 @@
+version 1.0
+Actor: Clone
+Actor: Copy
+Actor: Debug
+Actor: Eq
+Actor: Hash
+Actor: PartialEq
+Actor::ALL = [Actor::Agent,Actor::External,Actor::Tool]
+Actor::Agent 
+Actor::External 
+Actor::Tool 
+Answer: Clone
+Answer: Copy
+Answer: Debug
+Answer: Eq
+Answer: Hash
+Answer: PartialEq
+Answer::Allowed 
+Answer::Ask (Why)
+Answer::Refused (Why)
+Backup: Clone
+Backup: Copy
+Backup: Debug
+Backup: Eq
+Backup: Hash
+Backup: PartialEq
+Backup::Kept 
+Backup::Later 
+Backup::None 
+Backup::Reviewed 
+By: Clone
+By: Copy
+By: Debug
+By: Eq
+By: Hash
+By: PartialEq
+By::Agent 
+By::Git 
+By::Person 
+By::Tool 
+Change.path: PathBuf
+Change.what: What
+Change: Clone
+Change: Debug
+Change: Eq
+Change: PartialEq
+Changes.by: By
+Changes.document: Option<DocumentId>
+Changes.files: Vec<Change>
+Changes.under: Vec<PathBuf>
+Changes: Clone
+Changes: Debug
+Changes: Eq
+Changes: PartialEq
+Changes: fn anything_in(by:By,folder:impl Into<PathBuf>)->Changes
+Changes: fn is_empty(&self)->bool
+Changes: fn join(&mut self,after:Changes)->Result<(),Changes>
+Changes: fn may_reach(&self,path:&Path)->bool
+Changes: fn names(&self,path:&Path)->bool
+Changes: fn new(by:By)->Changes
+Changes: fn note(&mut self,path:impl Into<PathBuf>,what:What)
+Changes: fn one(by:By,path:impl Into<PathBuf>,what:What)->Changes
+Changes: fn paths(&self)->impl Iterator<Item=&Path>
+DocumentId has private fields
+DocumentId: Clone
+DocumentId: Copy
+DocumentId: Debug
+DocumentId: Eq
+DocumentId: Hash
+DocumentId: PartialEq
+DocumentIds has private fields
+DocumentIds: Debug
+DocumentIds: Default
+DocumentIds: fn give(&mut self)->DocumentId
+Lock: Clone
+Lock: Copy
+Lock: Debug
+Lock: Eq
+Lock: Hash
+Lock: PartialEq
+Lock::Disk 
+Lock::Free 
+Lock::Pattern 
+NotAnId: Clone
+NotAnId: Copy
+NotAnId: Debug
+NotAnId: Eq
+NotAnId: PartialEq
+NotAnId: fmt::Display
+NotAnId: std::error::Error
+Place: Clone
+Place: Copy
+Place: Debug
+Place: Eq
+Place: Hash
+Place: PartialEq
+Place::Copies 
+Place::Git 
+Place::Online 
+Place::Outside 
+Place::Project 
+ProjectId has private fields
+ProjectId: Clone
+ProjectId: Copy
+ProjectId: Deserialize
+ProjectId: Eq
+ProjectId: FromStr
+ProjectId: Hash
+ProjectId: Ord
+ProjectId: PartialEq
+ProjectId: PartialOrd
+ProjectId: Serialize
+ProjectId: TryFrom<String>
+ProjectId: fmt::Debug
+ProjectId: fmt::Display
+ProjectId: fn of_online(server:&str,repository:&str,branch:&str)->ProjectId
+ProjectId: fn random()->std::io::Result<ProjectId>
+String: From<ProjectId>
+Target.lock: Lock
+Target.place: Place
+Target.private: bool
+Target.runs_code: bool
+Target: Clone
+Target: Copy
+Target: Debug
+Target: Eq
+Target: Hash
+Target: PartialEq
+TaskId has private fields
+TaskId: Clone
+TaskId: Copy
+TaskId: Eq
+TaskId: Hash
+TaskId: PartialEq
+TaskId: fmt::Debug
+TaskId: fmt::Display
+TaskId: fn random()->std::io::Result<TaskId>
+What: Clone
+What: Debug
+What: Eq
+What: PartialEq
+What::Created 
+What::Deleted 
+What::Moved {#[doc="This place."]from:PathBuf,}
+What::Written 
+Why: Clone
+Why: Copy
+Why: Debug
+Why: Eq
+Why: Hash
+Why: PartialEq
+Why::Command 
+Why::Copies 
+Why::Git 
+Why::Network 
+Why::NoCopy 
+Why::NotTrusted 
+Why::NotWritten 
+Why::Online 
+Why::Outside 
+Why::Private 
+Why::ReadOnly 
+Why::RunsCode 
+Why::System 
+Wish: Clone
+Wish: Copy
+Wish: Debug
+Wish: Eq
+Wish: Hash
+Wish: PartialEq
+Wish::Delete (Target,Backup)
+Wish::Network {#[doc="It takes a variable of the system:keys are often there."]system:bool,}
+Wish::Read {#[doc="Where it is."]place:Place,#[doc="It holds keys or passwords."]private:bool,}
+Wish::Run {#[doc="The person trusts the folder."]trusted:bool,#[doc="Changes wait for the person:the disk does not have them."]late:bool,#[doc="Something the program can change has no copy that the person was"]#[doc="not told of."]at_risk:bool,}
+Wish::Send {#[doc="It holds keys or passwords."]private:bool,#[doc="The model is on this computer:nothing leaves."]stays_here:bool,}
+Wish::Write (Target,Backup)
+enum Actor
+enum Answer
+enum Backup
+enum By
+enum Lock
+enum Place
+enum What
+enum Why
+enum Wish
+fn decide(who:Actor,wish:&Wish,agreed:&[Why])->Answer
+fn refusal(who:Actor,wish:&Wish)->Option<Why>
+pub use changes::{By,Change,Changes,What};
+pub use document_id::{DocumentId,DocumentIds};
+pub use project_id::{NotAnId,ProjectId};
+pub use task_id::TaskId;
+struct Change
+struct Changes
+struct DocumentId
+struct DocumentIds
+struct NotAnId
+struct ProjectId #[serde(try_from="String",into="String")]
+struct Target
+struct TaskId

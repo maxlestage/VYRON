@@ -51,6 +51,8 @@ The CI is red when a program is more than 3 % bigger than the size kept in `pack
 
 It fails too if a crate depends on a layer above its own: the layers are drawn in `docs/architecture-cible.md`, where a new crate needs its place.
 
+A [contract](../../architecture/api-contracts.md) that changes (the interface of the extensions, a file VYRON keeps…) needs a new version, and each [known threat](../../security/threat-model.md) keeps the test that stops it: otherwise the CI is red, and says what to do. Both pages are in French.
+
 ## Make a release
 
 ```sh

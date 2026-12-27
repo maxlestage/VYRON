@@ -1,0 +1,62 @@
+version 1.0
+ClosedFile.column: usize
+ClosedFile.group: u64
+ClosedFile.line: usize
+ClosedFile.path: PathBuf
+ClosedFile.pinned: bool #[serde(skip_serializing_if="std::ops::Not::not")]
+ClosedFile.place: usize
+ClosedFile.rest: Unknown #[serde(flatten)]
+GitAccount.kind: String
+GitAccount.login: String
+GitAccount.rest: Unknown #[serde(flatten)]
+GitAccount.web: String
+OpenFile.bookmarks: Vec<usize> #[serde(skip_serializing_if="Vec::is_empty")]
+OpenFile.column: usize
+OpenFile.line: usize
+OpenFile.path: PathBuf
+OpenFile.pinned: bool #[serde(skip_serializing_if="std::ops::Not::not")]
+OpenFile.rest: Unknown #[serde(flatten)]
+OpenSplit.chosen: usize
+OpenSplit.down: bool
+OpenSplit.file: usize
+OpenSplit.rest: Unknown #[serde(flatten)]
+OpenSplit.share: f32
+OpenTerminal.args: Vec<String> #[serde(skip_serializing_if="Vec::is_empty")]
+OpenTerminal.beside: bool #[serde(skip_serializing_if="std::ops::Not::not")]
+OpenTerminal.directory: Option<PathBuf> #[serde(skip_serializing_if="Option::is_none")]
+OpenTerminal.name: Option<String> #[serde(skip_serializing_if="Option::is_none")]
+OpenTerminal.rest: Unknown #[serde(flatten)]
+OpenTerminal.shell: Option<String> #[serde(skip_serializing_if="Option::is_none")]
+OpenTerminal.shown: bool #[serde(skip_serializing_if="std::ops::Not::not")]
+Session.active: Option<usize>
+Session.closed: Vec<ClosedFile> #[serde(rename="closed",skip_serializing_if="Vec::is_empty")]
+Session.files: Vec<OpenFile> #[serde(rename="file")]
+Session.folder: Option<PathBuf>
+Session.rest: Unknown #[serde(flatten)]
+Session.split: Option<OpenSplit> #[serde(skip_serializing_if="Option::is_none")]
+Session.terminals: Vec<OpenTerminal> #[serde(rename="terminal",skip_serializing_if="Vec::is_empty")]
+State.external_agreed: BTreeMap<String,String> #[serde(skip_serializing_if="BTreeMap::is_empty")]
+State.git_accounts: BTreeMap<String,GitAccount> #[serde(skip_serializing_if="BTreeMap::is_empty")]
+State.git_last: Option<String> #[serde(skip_serializing_if="Option::is_none")]
+State.git_to_forget: BTreeSet<String> #[serde(skip_serializing_if="BTreeSet::is_empty")]
+State.git_tokens: BTreeMap<String,String> #[serde(skip_serializing_if="BTreeMap::is_empty")]
+State.held: bool #[serde(skip)]
+State.journal_paused: bool
+State.recent_files: Vec<PathBuf> #[serde(skip_serializing_if="Vec::is_empty")]
+State.recent_folders: Vec<PathBuf>
+State.reopen: Option<PathBuf>
+State.replacements: Vec<String> #[serde(skip_serializing_if="Vec::is_empty")]
+State.rest: Unknown #[serde(flatten)]
+State.searches: Vec<String> #[serde(skip_serializing_if="Vec::is_empty")]
+State.sessions: Vec<Session> #[serde(rename="session")]
+State.trusted_folders: Option<Vec<PathBuf>> #[serde(skip_serializing_if="Option::is_none")]
+State.unknown_shortcuts: Vec<String> #[serde(skip_serializing_if="Vec::is_empty")]
+State.used_commands: Vec<String> #[serde(skip_serializing_if="Vec::is_empty")]
+struct ClosedFile #[serde(default)]
+struct GitAccount #[serde(default)]
+struct OpenFile #[serde(default)]
+struct OpenSplit #[serde(default)]
+struct OpenTerminal #[serde(default)]
+struct Session #[serde(default)]
+struct State #[serde(default)]
+the name "version"

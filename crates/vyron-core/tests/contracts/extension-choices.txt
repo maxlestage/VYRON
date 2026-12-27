@@ -1,0 +1,10 @@
+version 1.0
+Fingerprints.manifest: String
+Fingerprints.module: String
+Fingerprints.rest: toml::Table #[serde(flatten)]
+State.disabled: Vec<String>
+State.installed: BTreeMap<String,Fingerprints>
+State.rest: toml::Table #[serde(flatten)]
+struct Fingerprints
+struct State #[serde(default)]
+the name "version"

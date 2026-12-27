@@ -1,0 +1,25 @@
+version 1.0
+Entry.api: Api
+Entry.author: String #[serde(default)]
+Entry.description: String #[serde(default)]
+Entry.descriptions: BTreeMap<String,String> #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
+Entry.id: String
+Entry.manifest: File
+Entry.module: File
+Entry.name: String
+Entry.names: BTreeMap<String,String> #[serde(default,skip_serializing_if="BTreeMap::is_empty")]
+Entry.readme: Option<File> #[serde(default,skip_serializing_if="Option::is_none")]
+Entry.version: String
+File.path: String
+File.sha256: String
+File.size: u64
+Head.format: u32
+Index.extensions: Vec<Entry>
+Index.format: u32
+const CATALOG_URL:&str="https://maxlestage.github.io/VYRON/static/catalog/index.json"
+const SIGNATURE_SUFFIX:&str=".sig"
+const SIGNED_AS:&[u8]=b"VYRON catalog\n"
+struct Entry
+struct File
+struct Head
+struct Index

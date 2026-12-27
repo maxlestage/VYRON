@@ -1,0 +1,35 @@
+version 1.0
+After.act: Option<Did> #[serde(default,skip_serializing_if="Option::is_none")]
+After.at: Option<i64> #[serde(default)]
+After.did: bool
+After.n: u64
+After.v: u64
+Before.act: Did
+Before.at: i64
+Before.content: bool
+Before.link: Option<String> #[serde(default)]
+Before.link_raw: Option<String> #[serde(default,skip_serializing_if="Option::is_none")]
+Before.mode: Option<u32> #[serde(default)]
+Before.n: u64
+Before.path: String
+Before.private: bool #[serde(default)]
+Before.raw: Option<String> #[serde(default,skip_serializing_if="Option::is_none")]
+Before.size: u64
+Before.sum: String #[serde(default)]
+Before.v: u64
+Did::Change 
+Did::Command 
+Did::Delete 
+Did::Make 
+Did::PutBack 
+RunFile.at: i64
+RunFile.request: String #[serde(default)]
+RunFile.root: String
+RunFile.v: u64
+Written.v: u64
+const FOLDER:&str="vyron-agent-copies"
+enum Did #[serde(rename_all="snake_case")]
+struct After
+struct Before
+struct RunFile
+struct Written

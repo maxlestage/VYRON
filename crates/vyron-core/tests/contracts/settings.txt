@@ -1,0 +1,138 @@
+version 1.0
+AiSettings.addresses: BTreeMap<String,String>
+AiSettings.agent: String
+AiSettings.agent_review: bool
+AiSettings.embeddings: String
+AiSettings.embeddings_provider: String
+AiSettings.external: Vec<ExternalAgent>
+AiSettings.inline: bool
+AiSettings.level: String
+AiSettings.models: BTreeMap<String,String>
+AiSettings.provider: String
+Appearance.dark_theme: String
+Appearance.editor_font: String
+Appearance.editor_font_size: f32
+Appearance.light_theme: String
+Appearance.locale: Option<Locale>
+Appearance.theme: String
+Appearance.ui_scale: f32
+AutoSave::AfterDelay 
+AutoSave::Off 
+AutoSave::OnFocusChange 
+ClipboardWrite::Always 
+ClipboardWrite::Ask 
+ClipboardWrite::Never 
+ComfortSettings.break_every: u32
+ComfortSettings.break_length: u32
+ComfortSettings.eye_rest: bool
+CursorStyle::Block 
+CursorStyle::Line 
+CursorStyle::Underline 
+EditorSettings.auto_close: bool
+EditorSettings.autocorrect: bool
+EditorSettings.close_tags: bool
+EditorSettings.code_lens: bool
+EditorSettings.color_swatches: bool
+EditorSettings.cursor_blink: bool
+EditorSettings.cursor_style: CursorStyle
+EditorSettings.cursor_surrounding_lines: usize
+EditorSettings.detect_indentation: bool
+EditorSettings.emmet: bool
+EditorSettings.format_on_save: bool
+EditorSettings.highlight_current_line: bool
+EditorSettings.highlight_occurrences: bool
+EditorSettings.indent_guides: bool
+EditorSettings.indent_on_paste: bool
+EditorSettings.inlay_hints: bool
+EditorSettings.inline_blame: bool
+EditorSettings.inline_problems: bool
+EditorSettings.insert_spaces: bool
+EditorSettings.line_height: f32
+EditorSettings.line_numbers: bool
+EditorSettings.markdown_toolbar: bool
+EditorSettings.match_brackets: bool
+EditorSettings.minimap: bool
+EditorSettings.mouse_wheel_zoom: bool
+EditorSettings.relative_line_numbers: bool
+EditorSettings.render_whitespace: bool
+EditorSettings.rulers: Vec<usize>
+EditorSettings.semantic_highlighting: bool
+EditorSettings.smooth_caret: bool
+EditorSettings.snippets: bool
+EditorSettings.spell_check: bool
+EditorSettings.spell_languages: Vec<String>
+EditorSettings.sticky_scroll: bool
+EditorSettings.tab_size: usize
+EditorSettings.word_count: bool
+EditorSettings.word_suggestions: bool
+EditorSettings.word_wrap: bool
+ExplorerSettings.compact_folders: bool
+ExplorerSettings.file_nesting: FileNesting
+ExplorerSettings.preview_tabs: bool
+ExplorerSettings.tab_limit: usize
+ExternalAgent.args: Vec<String>
+ExternalAgent.asks: Vec<String>
+ExternalAgent.keep: Vec<String>
+ExternalAgent.name: String
+ExternalAgent.program: String
+FileNesting.enabled: bool
+FileNesting.expand: bool
+FileNesting.patterns: BTreeMap<String,String>
+FileSettings.auto_save: AutoSave
+FileSettings.auto_save_delay_ms: u64
+FileSettings.editorconfig: bool
+FileSettings.exclude: Vec<String>
+FileSettings.hot_exit: bool
+FileSettings.insert_final_newline: bool
+FileSettings.large_file_mb: u64
+FileSettings.local_history: bool
+FileSettings.read_only: Vec<String>
+FileSettings.restore_session: bool
+FileSettings.trim_trailing_whitespace: bool
+LayoutSettings.bottom_panel: bool
+LayoutSettings.frame_times: bool
+LayoutSettings.left_sidebar: bool
+LayoutSettings.right_sidebar: bool
+LayoutSettings.security_tools: bool
+NeovimSettings.appname: String
+NeovimSettings.args: Vec<String>
+NeovimSettings.enabled: bool
+NeovimSettings.neovide_compatible: bool
+NeovimSettings.path: String
+NeovimSettings.server: String
+NeovimSettings.wsl: bool
+Settings.ai: AiSettings
+Settings.appearance: Appearance
+Settings.comfort: ComfortSettings
+Settings.editor: EditorSettings
+Settings.explorer: ExplorerSettings
+Settings.files: FileSettings
+Settings.keybindings: BTreeMap<String,String>
+Settings.layout: LayoutSettings
+Settings.neovim: NeovimSettings
+Settings.terminal: TerminalSettings
+Settings.updates: UpdateSettings
+TerminalSettings.args: Vec<String>
+TerminalSettings.clipboard_write: ClipboardWrite
+TerminalSettings.shell: String
+UpdateChannel::Preview 
+UpdateChannel::Stable 
+UpdateSettings.channel: UpdateChannel
+UpdateSettings.check: bool
+enum AutoSave #[serde(rename_all="snake_case")]
+enum ClipboardWrite #[serde(rename_all="snake_case")]
+enum CursorStyle #[serde(rename_all="snake_case")]
+enum UpdateChannel #[serde(rename_all="snake_case")]
+struct AiSettings #[serde(default)]
+struct Appearance #[serde(default)]
+struct ComfortSettings #[serde(default)]
+struct EditorSettings #[serde(default)]
+struct ExplorerSettings #[serde(default)]
+struct ExternalAgent #[serde(default)]
+struct FileNesting #[serde(default)]
+struct FileSettings #[serde(default)]
+struct LayoutSettings #[serde(default)]
+struct NeovimSettings #[serde(default)]
+struct Settings #[serde(default)]
+struct TerminalSettings #[serde(default)]
+struct UpdateSettings #[serde(default)]

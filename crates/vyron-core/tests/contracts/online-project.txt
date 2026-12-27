@@ -1,0 +1,73 @@
+version 3.0
+Format.version: u32
+Kind::Azure 
+Kind::Bitbucket 
+Kind::BitbucketServer 
+Kind::GitHub 
+Kind::GitLab 
+Kind::Gitea 
+Kind::Other 
+Loose.against: String
+Loose.aside: u32
+Meta.branch: String
+Meta.default_branch: String
+Meta.folder: String
+Meta.kind: Kind
+Meta.local: bool #[serde(default,skip_serializing_if="is_false")]
+Meta.loose: Vec<Loose> #[serde(default,skip_serializing_if="Vec::is_empty")]
+Meta.odd_names: bool #[serde(default,skip_serializing_if="is_false")]
+Meta.parts: Option<Parts> #[serde(default,skip_serializing_if="Option::is_none")]
+Meta.pending: Option<Pending> #[serde(default,skip_serializing_if="Option::is_none")]
+Meta.settling: Option<Settling> #[serde(default,skip_serializing_if="Option::is_none")]
+Meta.taking: Option<Taking> #[serde(default,skip_serializing_if="Option::is_none")]
+Meta.unticked: BTreeSet<String> #[serde(default,skip_serializing_if="BTreeSet::is_empty")]
+Meta.url: String
+Meta.version: u32
+Parts.files: BTreeSet<String> #[serde(default)]
+Parts.folders: BTreeSet<String> #[serde(default)]
+Pending.arrived: bool #[serde(default,skip_serializing_if="is_false")]
+Pending.branch: String
+Pending.commit: String
+Pending.new: bool
+Pending.parent: String
+Settling.alone: bool #[serde(default,skip_serializing_if="is_false")]
+Settling.aside: u32
+Settling.aside_alone: bool #[serde(default,skip_serializing_if="is_false")]
+Settling.asked: Option<Parts> #[serde(default,skip_serializing_if="Option::is_none")]
+Settling.at: String
+Settling.base: String
+Settling.branch: String
+Settling.forth: bool #[serde(default,skip_serializing_if="is_false")]
+Settling.result: String
+Settling.sides: Sides
+Settling.was: String
+Sides.before: String
+Sides.mine: String
+Sides.online: String
+Taking.apart: bool #[serde(default,skip_serializing_if="is_false")]
+Taking.aside: u32
+Taking.asked: Option<Parts> #[serde(default,skip_serializing_if="Option::is_none")]
+Taking.base: String
+Taking.before: String
+Taking.branch: String
+Taking.forth: bool #[serde(default,skip_serializing_if="is_false")]
+Taking.online: String
+Taking.result: String
+Taking.sides: Sides
+Taking.target: Option<u32> #[serde(default,skip_serializing_if="Option::is_none")]
+Taking.then: Option<Settling> #[serde(default,skip_serializing_if="Option::is_none")]
+Taking.to: String
+Taking.to_base: String
+Taking.to_branch: String
+Taking.was: String
+Taking.written: String
+const NOT_HERE:&str="vyron-file-not-downloaded"
+enum Kind #[serde(rename_all="kebab-case")]
+struct Format
+struct Loose
+struct Meta
+struct Parts
+struct Pending
+struct Settling
+struct Sides
+struct Taking

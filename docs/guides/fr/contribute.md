@@ -51,6 +51,8 @@ La CI est rouge si un programme dépasse de plus de 3 % la taille gardée dans `
 
 Elle l'est aussi si une crate dépend d'une couche au-dessus de la sienne : les couches sont dessinées dans `docs/architecture-cible.md`, et une nouvelle crate doit y avoir sa place.
 
+Un [contrat](../../architecture/api-contracts.md) (l'interface des extensions, un fichier que VYRON garde…) qui change demande une nouvelle version, et chaque [menace connue](../../security/threat-model.md) garde le test qui la bloque : la CI est rouge sinon, et dit quoi faire.
+
 ## Publier une version
 
 ```sh

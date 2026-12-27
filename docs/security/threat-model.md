@@ -1,0 +1,81 @@
+# VYRON : les menaces connues
+
+*Ce qui pourrait vous nuire en utilisant VYRON, ce qui l'empêche, et le test qui le prouve. Le test `threats.rs` de `vyron-core` relit cette page à chaque envoi : un test retiré, renommé ou mis en sommeil la fait échouer (P1-09, 27/12/2026).*
+
+Ce que VYRON doit respecter, domaine par domaine, est dans [les exigences](security-requirements.md). Pour vérifier votre propre code, voyez [le guide](../guides/fr/security.md).
+
+Une menace garde son numéro pour toujours. Une nouvelle prend le suivant, dans la dernière partie s'il le faut, avec au moins un test vu échouer sans la protection.
+
+## Un projet qui n'est pas de vous
+
+| N° | La menace | Ce qui l'empêche | Les tests |
+|---|---|---|---|
+| M-01 | Ouvrir un dossier reçu lance ce qu'il contient : un réglage de Git, un script de compilation | Rien ne s'exécute avant votre accord ; Git ne lit pas ce dossier non plus | `vyron-ui::a_trapped_folder_leaves_no_trace_until_it_is_trusted` `vyron-git::a_folder_not_trusted_has_no_repository_until_it_is` `vyron-core::whatever_starts_a_program_asks_first` |
+| M-02 | La confiance donnée à un dossier passe à un autre | Elle se garde par le chemin, pour ce projet seul ; perdue, elle se redemande | `vyron-ui::trusting_the_folder_above_does_not_trust_another_repository` `vyron-ui::a_very_wide_folder_is_trusted_for_itself_only` `vyron-settings::an_online_project_is_trusted_by_its_own_name_only` `vyron-settings::with_nothing_left_to_read_no_folder_is_trusted` |
+| M-03 | Les réglages d'un projet choisissent un programme, un raccourci, un agent, ou coupent les mises à jour | Ces réglages-là ne se lisent que chez vous | `vyron-settings::a_project_never_chooses_the_programs_run` `vyron-settings::a_project_never_chooses_the_shortcuts_nor_the_updates` `vyron-settings::a_project_neither_adds_nor_changes_nor_chooses_an_agent` |
+| M-04 | Un lien ou un chemin du projet fait écrire ailleurs | Une seule porte pour écrire, qui vérifie où elle mène | `vyron-filesystem::nothing_goes_out_of_the_project` `vyron-filesystem::a_path_stays_in_the_project` `vyron-agent::undoing_never_writes_through_a_link_out_of_the_project` `vyron-core::whatever_writes_goes_through_the_door` |
+| M-05 | Ce qui s'affiche dans un terminal copie ou lance quelque chose à votre place | Le presse-papiers est demandé, et une commande posée dans un terminal attend Entrée | `vyron-ui::a_program_asks_before_it_writes_to_the_clipboard` `vyron-ui::a_command_put_in_a_new_terminal_is_not_run` |
+| M-06 | L'aperçu web donne vos fichiers cachés, ou ceux d'à côté | Il reste dans le dossier et ne sert rien de caché | `vyron-panels::serves_the_folder_and_what_is_being_typed` `vyron-panels::paths_stay_in_the_folder` |
+| M-07 | Un fichier `.http` envoie une variable de votre système | La requête est montrée avant, et seule celle qui a été montrée part | `vyron-ui::a_variable_of_the_system_is_shown_before_it_is_sent` `vyron-ui::a_request_that_changed_since_it_was_shown_is_not_sent` |
+
+## Vos secrets et les modèles
+
+| N° | La menace | Ce qui l'empêche | Les tests |
+|---|---|---|---|
+| M-08 | Un mot de passe ou une clé part chez un modèle | Il est masqué avant l'envoi, même codé ou coupé en deux, et remis dans la réponse | `vyron-agent::secrets_do_not_reach_the_model` `vyron-agent::no_tool_of_the_agent_shows_a_secret_to_the_model` `vyron-agent::a_piece_cut_in_a_secret_does_not_show_it` `vyron-ui::a_question_sends_no_secret_typed_or_known_from_a_file` `vyron-ui::a_tool_sends_no_secret_even_encoded` |
+| M-09 | Un fichier privé part sans que vous le sachiez, par un lien, une recherche ou une commande | Une seule règle dit quand demander, et tous la suivent | `vyron-agent::no_tool_of_the_agent_shows_a_private_file_by_itself` `vyron-agent::a_link_does_not_hide_a_private_file` `vyron-agent::a_private_file_a_command_reads_is_told` `vyron-ui::the_window_answers_as_the_table_of_the_rule` `vyron-core::whoever_looks_at_a_fact_asks_the_rule` |
+| M-10 | La clé d'un fournisseur se lit : sur le réseau, dans un fichier, un journal ou un rapport de défaut | Le trousseau du système la garde ; elle ne part pas en clair vers un autre ordinateur et ne s'écrit nulle part ailleurs | `vyron-ai::a_key_never_goes_in_clear_to_another_computer` `vyron-settings::keys_go_to_the_keychain_and_those_of_the_file_move_there` `vyron-settings::the_keys_never_show_in_the_debug_output` `vyron-app::the_http_client_never_writes_a_whole_address` `vyron-panels::hides_the_home_the_user_the_addresses_and_the_keys` |
+
+## L'agent de VYRON, trompé par ce qu'il lit
+
+| N° | La menace | Ce qui l'empêche | Les tests |
+|---|---|---|---|
+| M-11 | Il lance une commande que vous n'avez pas voulue | Chaque commande vous est demandée, et « toujours » ne vaut que pour ces mots-là | `vyron-agent::a_command_refused_is_not_run_and_a_reply_without_action_ends` `vyron-agent::always_allows_the_same_command_only` `vyron-agent::no_command_runs_in_a_project_not_trusted` |
+| M-12 | Il écrit un fichier qui s'exécutera plus tard, ou touche un fichier protégé | Le premier vous est demandé, le second refusé | `vyron-ui::a_file_that_runs_code_is_not_written_without_the_person` `vyron-filesystem::an_agent_does_not_touch_a_protected_file` `vyron-filesystem::the_door_answers_as_the_table_of_the_rule` |
+| M-13 | Une commande ou un test qu'il lance lit vos clés | Elles n'y sont pas, et leur valeur est masquée dans ce qu'il lit | `vyron-agent::neither_a_command_nor_a_test_of_the_agent_receives_a_key` `vyron-agent::the_value_of_a_key_is_hidden_in_all_the_agent_reads` `vyron-agent::the_keys_of_vyron_itself_do_not_reach_the_model` |
+| M-14 | Ce qu'il change ou efface est perdu | L'état d'avant est gardé sur le disque ; sans copie possible, il demande | `vyron-agent::what_git_cannot_give_back_is_found_again_after_a_command` `vyron-ui::what_a_command_deletes_is_told_first_and_found_again` `vyron-ui::a_file_the_agent_cannot_copy_is_deleted_only_with_a_yes` |
+
+## Un agent externe, qui est un programme comme un autre
+
+| N° | La menace | Ce qui l'empêche | Les tests |
+|---|---|---|---|
+| M-15 | Il démarre, ou continue, dans un dossier non approuvé | Il ne se lance pas, et s'arrête si la confiance est retirée | `vyron-agent::a_folder_not_trusted_starts_nothing` `vyron-agent::a_folder_no_longer_trusted_stops_the_agent` `vyron-ui::trust_taken_back_while_saving_starts_nothing` |
+| M-16 | Il change votre projet sans que vous l'ayez relu, ou y lit vos fichiers privés | Il travaille dans une copie, sans ces fichiers ; une écriture à côté est dite | `vyron-agent::what_it_writes_without_asking_stays_in_the_copy` `vyron-agent::what_is_private_or_ignored_is_not_given` `vyron-agent::a_write_in_the_project_is_told` `vyron-agent::what_is_asked_is_refused_without_agreement` |
+| M-17 | Sa question cache ce qu'il va faire | La commande est montrée entière ; ce que VYRON ne comprend pas ne peut qu'être refusé | `vyron-panels::a_title_that_lies_does_not_hide_the_command` `vyron-panels::what_cannot_be_allowed_can_only_be_refused` `vyron-agent::a_permission_for_good_is_never_given` |
+| M-18 | Il écrit sans fin, ou ne s'arrête pas | Ce qui attend a une limite, et « Arrêter » ne l'attend pas | `vyron-acp::an_agent_that_writes_without_end_waits` `vyron-acp::a_line_too_long_is_not_read_further` `vyron-agent::stop_does_not_wait_for_an_agent_that_does_not_listen` |
+
+## Une extension
+
+| N° | La menace | Ce qui l'empêche | Les tests |
+|---|---|---|---|
+| M-19 | Elle fait plus que ce que vous avez permis | Elle tourne dans un bac à sable, et n'a que ce qui est coché | `vyron-extensions::what_it_may_not_do_it_does_not_get` `vyron-extensions::it_reads_the_project_only_if_allowed_and_nothing_outside` |
+| M-20 | Elle ne finit jamais, ou prend toute la mémoire | Le temps, la mémoire et les lectures sont comptés | `vyron-extensions::a_module_that_runs_away_is_stopped` `vyron-extensions::a_module_that_reads_files_without_end_is_stopped_on_time` `vyron-extensions::a_module_may_not_grow_a_table_without_end` |
+| M-21 | Le catalogue en ligne, ou un fichier installé, a été changé | L'index est signé, et chaque fichier comparé à son empreinte à l'installation puis au lancement | `vyron-extensions::what_is_not_what_the_index_says_is_not_installed` `vyron-extensions::what_changes_behind_its_back_runs_no_more` |
+
+## Les mises à jour et la fabrication
+
+| N° | La menace | Ce qui l'empêche | Les tests |
+|---|---|---|---|
+| M-22 | Une fausse mise à jour | Elle est signée ; VYRON ne croit que ses deux clés | `vyron-update::a_manifest_signed_by_another_key_is_refused` `vyron-update::a_manifest_changed_after_it_was_signed_is_refused` `vyron-update::what_is_downloaded_is_kept_only_if_it_is_the_file_of_the_manifest` |
+| M-23 | Une ancienne version, avec ses défauts, présentée comme nouvelle | La signature dit la version et la date, et n'est crue qu'un an | `vyron-update::an_old_signed_manifest_on_a_newer_release_is_refused` `vyron-update::an_expired_manifest_is_not_believed` |
+| M-24 | Une mise à jour ratée laisse l'ordinateur sans VYRON | L'ancien programme reste, ou revient | `vyron-update::an_update_that_fails_leaves_the_program_at_its_place` `vyron-update::a_second_try_repairs_a_program_that_could_not_come_back` |
+| M-25 | La clé qui signe est lue par le code d'une dépendance | Seule la publication d'une version la reçoit, après toutes les vérifications | `vyron-core::the_key_of_the_updates_is_only_for_a_release` `vyron-core::a_version_waits_for_every_check` `vyron-core::the_rehearsal_cannot_publish` |
+| M-26 | Une dépendance a une faille connue | Elles sont vérifiées à chaque envoi et chaque jour ; pas de version sans ce contrôle | `vyron-core::only_the_dependencies_are_checked_every_day` `vyron-core::a_version_waits_for_every_check` |
+
+## Les projets en ligne et le réseau
+
+| N° | La menace | Ce qui l'empêche | Les tests |
+|---|---|---|---|
+| M-27 | Votre jeton part vers un autre serveur | Il n'est donné qu'à celui pour lequel vous l'avez saisi, et ne suit pas une redirection | `vyron-git::another_server_never_sees_the_token` `vyron-forge::another_address_never_sees_the_token` `vyron-forge::a_redirect_leaves_the_headers_behind` `vyron-forge::the_project_does_not_choose_who_gets_the_token` |
+| M-28 | Votre jeton se lit sur le disque, dans une erreur ou dans une adresse | Il est au trousseau, et masqué partout ailleurs | `vyron-git::a_private_project_wants_the_token_and_no_file_has_it` `vyron-git::a_token_is_masked_in_every_form` `vyron-forge::no_fault_shows_the_token` `vyron-ui::a_token_goes_to_the_keychain_and_nowhere_else` |
+| M-29 | Vous publiez un secret sans le voir | Il est montré avant l'envoi, même si un commit suivant l'enlève | `vyron-ui::a_secret_and_a_private_file_are_told_before_they_leave` `vyron-ui::a_secret_a_later_commit_removes_is_told_too` |
+| M-30 | Votre code dépend d'un serveur de VYRON pour s'ouvrir | L'application de bureau n'en contient aucun | `vyron-core::the_desktop_never_holds_a_server` |
+
+## Ce que VYRON n'empêche pas
+
+- **Ce que vous approuvez.** Un dossier approuvé lance ses programmes, une commande acceptée fait ce qu'elle dit. VYRON montre et demande ; il ne juge pas à votre place.
+- **Un programme déjà sur votre ordinateur**, avec vos droits. Il peut lire ce que vous lisez, l'historique et les copies de VYRON compris. Le trousseau du système est la seule barrière.
+- **Un agent externe hors de sa copie.** C'est un programme ordinaire, avec vos droits : il peut lire ailleurs et se servir du réseau. Une phrase le dit avant le premier lancement. Le bac à sable vient avec P2-10.
+- **Un secret que rien ne fait reconnaître.** VYRON connaît des formes de clés, des noms de variables et des fichiers. Un mot de passe seul au milieu d'une phrase peut passer.
+- **Le modèle lui-même.** Ce qui lui est envoyé suit les règles de son fournisseur. Avec un modèle sur votre ordinateur, rien ne part.
+- **La première installation.** Les paquets ne sont pas encore signés pour Windows et macOS, qui affichent leur avertissement. Les mises à jour, elles, sont vérifiées.

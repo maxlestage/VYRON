@@ -4,9 +4,9 @@
 
 use std::path::Path;
 
-/// The code of a file, without its comments, the text of its strings and
-/// its tests; the lines stay where they are.
-pub fn bare(source: &str) -> String {
+/// The code of a file, without its comments and the text of its strings; the
+/// lines stay where they are.
+pub fn bare_with_tests(source: &str) -> String {
     let c: Vec<char> = source.chars().collect();
     let mut out: Vec<char> = Vec::with_capacity(c.len());
     let blank = |out: &mut Vec<char>, part: &[char]| {
@@ -61,7 +61,13 @@ pub fn bare(source: &str) -> String {
         blank(&mut out, &c[i..end]);
         i = end;
     }
-    // The tests: what follows `#[cfg(test)]`, to the end of its block.
+    out.into_iter().collect()
+}
+
+/// The same, without its tests: what follows `#[cfg(test)]`, to the end of
+/// its block.
+pub fn bare(source: &str) -> String {
+    let mut out: Vec<char> = bare_with_tests(source).chars().collect();
     let mut from = 0;
     while let Some(at) = find(&out, "#[cfg(", from) {
         from = at + 1;

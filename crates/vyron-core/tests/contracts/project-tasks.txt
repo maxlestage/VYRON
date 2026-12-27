@@ -1,0 +1,13 @@
+version 1.0
+Group::Build 
+Group::Other 
+Group::Run 
+Group::Test 
+UserFile.task: Vec<UserTask> #[serde(default)]
+UserTask.command: String
+UserTask.group: Group #[serde(default)]
+UserTask.name: String
+const USER_FILE:&str=".vyron/tasks.toml"
+enum Group #[serde(rename_all="lowercase")]
+struct UserFile
+struct UserTask #[serde(deny_unknown_fields)]

@@ -197,6 +197,81 @@ fn faults(layers: &BTreeMap<String, u32>, links: &Links) -> Vec<String> {
     out
 }
 
+/// What makes a program a server. The window of VYRON works alone: whatever
+/// answers for several people is another program, that the window may talk to
+/// but never holds.
+const SERVERS: &[&str] = &[
+    "vyron-server",
+    "actix-http",
+    "actix-web",
+    "axum",
+    "poem",
+    "rocket",
+    "salvo",
+    "tide",
+    "tonic",
+    "warp",
+];
+
+/// The way from a crate to a server, read in `Cargo.lock`: none when nothing
+/// it needs, however far, is one.
+fn way_to_a_server(from: &str, lock: &toml::Table) -> Option<Vec<String>> {
+    let packages = lock["package"].as_array().unwrap();
+    let mut needs: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for package in packages {
+        let name = package["name"].as_str().unwrap();
+        let on = package.get("dependencies").and_then(toml::Value::as_array);
+        let on = on.into_iter().flatten().filter_map(toml::Value::as_str);
+        // `name`, or `name 1.2.3` when there are several.
+        let on = on.map(|d| d.split(' ').next().unwrap());
+        needs.entry(name).or_default().extend(on);
+    }
+    assert!(needs.contains_key(from), "{from} is not in Cargo.lock");
+    let is_server = |name: &str| {
+        SERVERS.iter().any(|s| {
+            name.strip_prefix(s)
+                .is_some_and(|r| r.is_empty() || r.starts_with('-'))
+        })
+    };
+    let (mut ways, mut seen) = (vec![vec![from.to_owned()]], BTreeSet::from([from]));
+    while let Some(way) = ways.pop() {
+        for &next in &needs[way.last().unwrap().as_str()] {
+            let mut way = way.clone();
+            way.push(next.to_owned());
+            if is_server(next) {
+                return Some(way);
+            }
+            if seen.insert(next) {
+                ways.push(way);
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn the_desktop_never_holds_a_server() {
+    let lock = std::fs::read_to_string(root().join("Cargo.lock")).unwrap();
+    let lock: toml::Table = lock.parse().unwrap();
+    assert_eq!(way_to_a_server("vyron-app", &lock), None);
+}
+
+#[test]
+fn a_server_is_seen_however_far() {
+    let way = |far: &str| {
+        let lock = format!(
+            "[[package]]\nname = \"vyron-app\"\ndependencies = [\"vyron-ui\", \"b 1.0.0\"]\n\
+             [[package]]\nname = \"vyron-ui\"\ndependencies = [\"vyron-app\"]\n\
+             [[package]]\nname = \"b\"\ndependencies = [\"{far}\"]\n[[package]]\nname = \"{far}\"\n"
+        );
+        way_to_a_server("vyron-app", &lock.parse().unwrap())
+    };
+    for server in ["axum", "axum-core", "vyron-server", "vyron-server-api"] {
+        assert_eq!(way(server).unwrap(), ["vyron-app", "b", server]);
+    }
+    assert_eq!(way("axumatic"), None);
+}
+
 fn drawn() -> BTreeMap<String, u32> {
     layers(&std::fs::read_to_string(root().join("docs/architecture-cible.md")).unwrap())
 }

@@ -1,0 +1,32 @@
+version 1.0
+Asset.browser_download_url: String
+Asset.name: String
+Asset.size: u64 #[serde(default)]
+File.name: String
+File.sha256: String
+File.size: u64
+Kind::Appimage 
+Kind::Deb 
+Kind::Dmg 
+Kind::Exe 
+Kind::Msi 
+Kind::Rpm 
+Manifest.expires: u64 #[serde(default)]
+Manifest.files: BTreeMap<String,BTreeMap<Kind,File>>
+Manifest.format: u32
+Manifest.version: String
+Release.assets: Vec<Asset> #[serde(default)]
+Release.body: Option<String> #[serde(default)]
+Release.draft: bool #[serde(default)]
+Release.html_url: String #[serde(default)]
+Release.prerelease: bool #[serde(default)]
+Release.published_at: Option<String> #[serde(default)]
+Release.tag_name: String
+const MANIFEST:&str="vyron-update.json"
+const RELEASES_URL:&str="https://api.github.com/repos/maxlestage/VYRON/releases?per_page=30"
+const SIGNATURE:&str="vyron-update.json.sig"
+enum Kind #[serde(rename_all="lowercase")]
+struct Asset
+struct File
+struct Manifest
+struct Release

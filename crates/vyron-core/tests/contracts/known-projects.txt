@@ -1,0 +1,43 @@
+version 1.0
+Former.path: Written #[serde(flatten)]
+Former.rest: Map<String,Value> #[serde(flatten)]
+Former.since: i64
+Former.until: i64
+Line::Known (Box<Record>)
+Line::Other (Value)
+Mark.file: Option<u64> #[serde(default,skip_serializing_if="Option::is_none")]
+Mark.made: Option<u64> #[serde(default,skip_serializing_if="Option::is_none")]
+Place.path: Written #[serde(flatten)]
+Place.rest: Map<String,Value> #[serde(flatten)]
+Place.since: i64
+Projects.projects: Vec<Line>
+Projects.rest: Map<String,Value> #[serde(flatten)]
+Projects.version: u32
+Record.commits: Vec<String> #[serde(default,skip_serializing_if="Vec::is_empty")]
+Record.followed: bool #[serde(default,skip_serializing_if="std::ops::Not::not")]
+Record.former: Vec<Former> #[serde(default,skip_serializing_if="Vec::is_empty")]
+Record.from: Vec<Source> #[serde(default,skip_serializing_if="Vec::is_empty")]
+Record.id: ProjectId
+Record.mark: Mark #[serde(flatten)]
+Record.online: bool #[serde(default,skip_serializing_if="std::ops::Not::not")]
+Record.place: Option<Place> #[serde(default,skip_serializing_if="Option::is_none")]
+Record.rest: Map<String,Value> #[serde(flatten)]
+Record.seen: i64 #[serde(default)]
+Record.settled: bool #[serde(default,skip_serializing_if="std::ops::Not::not")]
+Record.twins: Vec<Written> #[serde(default,skip_serializing_if="Vec::is_empty")]
+Source.done: bool #[serde(default,skip_serializing_if="std::ops::Not::not")]
+Source.left: bool #[serde(default,skip_serializing_if="std::ops::Not::not")]
+Source.name: String
+Source.rest: Map<String,Value> #[serde(flatten)]
+Source.taken: BTreeMap<String,keep::Stamp> #[serde(default)]
+Written.path: String
+Written.raw: Option<String> #[serde(default,skip_serializing_if="Option::is_none")]
+const REGISTER:&str="projects.json"
+enum Line #[serde(untagged)]
+struct Former
+struct Mark
+struct Place
+struct Projects
+struct Record
+struct Source
+struct Written

@@ -1,0 +1,73 @@
+# VYRON : les contrats
+
+*Ce sur quoi d'autres comptent : une extension, un projet partagé, un VYRON plus ancien ou plus récent. Un contrat ne change pas sans changer de version, et le test `contracts.rs` de `vyron-core` le vérifie à chaque envoi (P1-09, 27/12/2026).*
+
+## Les contrats
+
+| Contrat | Version | Ce que c'est | Qui compte dessus | Sa page |
+|---|---|---|---|---|
+| `platform-names` | 1.0 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
+| `platform-events` | 1.0 | Ce qui arrive au projet, et qui l'apprend | les crates de VYRON | [Les événements](event-system.md) |
+| `extension-api` | 1.1 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Le guide des extensions](../guides/fr/extensions.md) |
+| `extension-catalog` | 1.0 | L'index signé du catalogue en ligne | VYRON et le site | [Le guide des extensions](../guides/fr/extensions.md) |
+| `extension-choices` | 1.0 | Les extensions installées, et ce que vous leur permettez | VYRON | [Le guide des extensions](../guides/fr/extensions.md) |
+| `update` | 1.0 | Le fichier signé `vyron-update.json` d'une version | VYRON et la publication | [Ce qu'une version doit passer](../quality/release-criteria.md) |
+| `settings` | 1.0 | Les réglages : votre `config.toml`, et le `.vyron/settings.toml` d'un projet | vous, et vos projets | [Le guide des réglages](../guides/fr/settings.md) |
+| `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
+| `project-tasks` | 1.0 | `.vyron/tasks.toml`, les tâches d'un projet | vos projets | [Lancer et déboguer](../guides/fr/run-and-debug.md) |
+| `project-memory` | 1.0 | `.vyron/memory.json`, les notes d'un projet | vos projets, et votre équipe | [Comprendre un projet](../guides/fr/understand-a-project.md) |
+| `state` | 1.0 | `state.toml` : dossiers récents, session, dossiers approuvés | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
+| `api-keys` | 1.0 | Les clés des fournisseurs, quand le trousseau du système manque | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
+| `refused-folders` | 1.0 | `refused.json`, les dossiers à qui vous avez dit non : une liste de chemins | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
+| `unsaved-texts` | 1.0 | Vos textes non enregistrés, retrouvés après une fermeture | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
+| `debug-arguments` | 1.0 | Les arguments de vos programmes à déboguer | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
+| `known-projects` | 1.0 | `projects.json`, l'identité de chaque projet | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
+| `kept-copies` | 1.0 | Les copies d'avant de ce que l'agent change | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
+| `online-project` | 3.0 | La copie d'un projet ouvert en ligne | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
+| `project-history` | 1.0 | Par projet : le journal, la courbe de santé, les tests passés, le dernier contrôle des dépendances | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
+
+## Changer un contrat
+
+- **Ajouter** (un champ facultatif, une fonction, un cas) : version mineure, 1.0 devient 1.1. Un VYRON plus ancien doit continuer à lire le fichier, et garder ce qu'il n'y connaît pas.
+- **Changer ou retirer** : version majeure, 1.1 devient 2.0. Pour un fichier, le numéro dans le code (`VERSION`, `FORMAT`) monte aussi : un VYRON plus ancien voit que ce fichier n'est pas pour lui et n'y touche pas. Le nouveau VYRON, lui, lit encore l'ancien format.
+- L'interface des extensions suit ses propres règles, plus précises, écrites dans `crates/vyron-extensions/src/api.rs`.
+
+Le test lit la forme du contrat dans le code et la compare à celle gardée dans `crates/vyron-core/tests/contracts/`. S'il échoue, il montre les lignes en trop ou en moins et la version attendue. Donnez cette version ici, dans la table et dans la liste du bas, puis gardez la nouvelle forme :
+
+```sh
+VYRON_CONTRACTS=keep cargo test -p vyron-core --test contracts
+```
+
+Un fichier du code qui écrit ou lit des données sans être dans un contrat fait échouer le même test : il lui faut une ligne ici, ou une raison dans le test.
+
+**Ce que le test ne voit pas** : un nom qui reste et dont le sens change, une valeur par défaut différente, et le contenu des fichiers écrits à la main au-delà de leurs noms. Les tests de chaque format le vérifient.
+
+## Les fichiers de VYRON
+
+Ils sont dans le dossier de configuration ou de données de VYRON, jamais dans votre projet. Tous suivent les mêmes règles (`vyron_core::safe_file`) : écrits à côté puis mis en place d'un coup, mis de côté s'ils sont abîmés, jamais réécrits si une version plus récente de VYRON les a faits.
+
+Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un dossier se demande et se garde par son chemin.
+
+## Ce qui a changé
+
+| Contrat | Version | Date | Ce qui a changé |
+|---|---|---|---|
+| `platform-names` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `platform-events` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `extension-api` | 1.1 | 27/12/2026 | Les extensions écrites en Rythme, ajoutées à la 1.0 |
+| `extension-catalog` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `extension-choices` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `update` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `settings` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `theme` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `project-tasks` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `project-memory` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `state` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `api-keys` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `refused-folders` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `unsaved-texts` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `debug-arguments` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `known-projects` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `kept-copies` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `online-project` | 3.0 | 27/12/2026 | Les grands projets, ouverts par parties ; les formats 1 et 2 se lisent encore |
+| `project-history` | 1.0 | 27/12/2026 | Première version suivie par le test |

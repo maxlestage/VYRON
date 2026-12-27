@@ -1,0 +1,7 @@
+version 1.0
+Launch.arguments: String
+Launch.every_error: bool
+Launch.program: PathBuf
+Launch.project: Option<PathBuf>
+Launch.rest: serde_json::Map<String,serde_json::Value> #[serde(flatten)]
+struct Launch #[serde(default)]
