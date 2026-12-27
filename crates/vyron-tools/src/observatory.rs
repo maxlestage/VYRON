@@ -315,7 +315,7 @@ fn window(
     let subtitle = match (&state.live, state.shown()) {
         (Some(live), _) => fill(
             t.po_running,
-            &[&duration(live.started.elapsed()), &live.command],
+            &[&duration(t, live.started.elapsed()), &live.command],
         ),
         (None, Some((i, _))) => {
             let r = &state.runs[i];
@@ -611,7 +611,7 @@ fn tiles(
         tile(
             ui,
             width,
-            (t.po_wall, duration(wall)),
+            (t.po_wall, duration(t, wall)),
             delta(|s| s.wall.as_secs_f64()),
             t,
             colors,
@@ -622,7 +622,7 @@ fn tiles(
                 (t.po_cpu_average, format!("{:.0} %", s.average_cpu), None),
                 (
                     t.po_cpu_time,
-                    duration(Duration::from_millis(s.cpu_time)),
+                    duration(t, Duration::from_millis(s.cpu_time)),
                     changed(|s| s.cpu_time as f64),
                 ),
                 (
@@ -762,7 +762,7 @@ fn chart(
             response.on_hover_text(fill(
                 t.po_at,
                 &[
-                    &duration(Duration::from_secs_f32(s.at)),
+                    &duration(t, Duration::from_secs_f32(s.at)),
                     &text,
                     &s.processes,
                 ],
@@ -840,7 +840,7 @@ fn heaviest(ui: &mut Ui, summary: Option<&Summary>, end: f32, t: &Strings, color
                             full.set_width(bar.width() * p.cpu_time as f32 / most);
                             ui.painter().rect_filled(full, 3.0, cpu_color(colors));
                             ui.label(
-                                RichText::new(duration(Duration::from_millis(p.cpu_time)))
+                                RichText::new(duration(t, Duration::from_millis(p.cpu_time)))
                                     .size(11.0),
                             )
                             .on_hover_text(fill(
@@ -866,8 +866,8 @@ fn heaviest(ui: &mut Ui, summary: Option<&Summary>, end: f32, t: &Strings, color
                                 r.on_hover_text(fill(
                                     t.po_when,
                                     &[
-                                        &duration(Duration::from_secs_f32(p.from)),
-                                        &duration(Duration::from_secs_f32(p.to)),
+                                        &duration(t, Duration::from_secs_f32(p.from)),
+                                        &duration(t, Duration::from_secs_f32(p.to)),
                                     ],
                                 ));
                                 ui.label(
@@ -939,7 +939,7 @@ fn history(ui: &mut Ui, state: &mut ObservatoryState, t: &Strings, colors: &Pale
                         "#{} {} · {}",
                         i + 1,
                         r.command,
-                        duration(r.summary.wall)
+                        duration(t, r.summary.wall)
                     ))
                     .size(11.0);
                     let chosen = shown == Some(i) && !state.running();

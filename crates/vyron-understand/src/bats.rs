@@ -306,7 +306,7 @@ fn name(line: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_radar::{self, suggest};
+    use crate::test_radar;
 
     fn folder(name: &str, files: &[&str]) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("vyron-bats-{name}-{}", std::process::id()));
@@ -352,7 +352,9 @@ mod tests {
         std::os::unix::fs::symlink("../b.bats", dir.join("tests/c.bats")).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         let root = dir.clone();
-        std::thread::spawn(move || tx.send((suggest(&root), files(&root, "tests", DEEP))));
+        std::thread::spawn(move || {
+            tx.send((test_radar::suggest(&root), files(&root, "tests", DEEP)))
+        });
         let found = rx.recv_timeout(std::time::Duration::from_secs(20));
         let (commands, files) = found.expect("it ends");
         assert_eq!(commands[0].command, "bats --timing -r tests");

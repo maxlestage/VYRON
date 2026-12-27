@@ -91,10 +91,19 @@ pub fn fill(template: &str, values: &[&dyn std::fmt::Display]) -> String {
     out
 }
 
+impl Strings {
+    /// A number with one figure after the point, as this language writes it.
+    pub fn tenths(&self, n: f64) -> String {
+        format!("{n:.1}").replace('.', self.decimal)
+    }
+}
+
 /// Every text of the interface, in one language.
 #[derive(Debug)]
 #[allow(missing_docs)]
 pub struct Strings {
+    /// Between the whole part of a number and the rest: `4.2`, `4,2`.
+    pub decimal: &'static str,
     // Menus.
     pub menu_file: &'static str,
     pub menu_edit: &'static str,

@@ -656,6 +656,28 @@ fn one_change_is_staged_from_the_margin() {
     );
     let said = h.state().message().unwrap().text.clone();
     assert!(said.contains("change staged"), "{said}");
+    // The card of a change holds its buttons, in the language with the
+    // longest names, and its cross stays in its corner.
+    h.state_mut()
+        .change_settings(|s| s.appearance.locale = Some(vyron_core::i18n::Locale::Fr));
+    h.state_mut().active_document_mut().unwrap().git.open = Some(0);
+    h.run();
+    h.run();
+    let crosses = h.get_all_by_label("Fermer").map(|n| n.rect());
+    let title = h.get_by_label_contains("Lignes modifiées").rect();
+    // That of the card: the tab and the panel have theirs.
+    let cross = crosses.filter(|r| (r.center().y - title.center().y).abs() < 12.0);
+    let cross = cross.map(|r| r.right()).fold(0.0, f32::max);
+    let buttons = ["Annuler ce changement", "Indexer ce changement"];
+    for button in buttons.map(|b| h.get_by_label_contains(b).rect().right()) {
+        assert!(button <= cross, "{button} {cross}");
+    }
+    assert!(
+        h.get_by_label("Toutes les différences du fichier")
+            .rect()
+            .right()
+            <= cross
+    );
     // The file itself is not touched.
     assert_eq!(
         std::fs::read_to_string(dir.join("a.txt")).unwrap(),

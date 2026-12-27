@@ -190,6 +190,7 @@ fn a_late_answer_after_its_time_is_dropped() {
 
 fn main() {
     fake::serve_if_asked();
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
     let mut tests: Vec<(&str, fn())> = vec![
         (
             "invalid_json_answers_the_request_with_an_error",

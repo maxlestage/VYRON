@@ -10,6 +10,7 @@ use std::sync::atomic::AtomicBool;
 use std::thread;
 use std::time::{Duration, Instant};
 use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System, UpdateKind};
+use vyron_core::i18n::Strings;
 use vyron_core::process::{self, Ended, Order, Outputs, Step, descendants};
 use vyron_platform_core::TaskId;
 
@@ -374,13 +375,13 @@ pub fn strip_ansi(text: &str) -> String {
     out
 }
 
-/// A duration: `850 ms`, `4.2 s`, `2 min 05 s`.
-pub fn duration(d: Duration) -> String {
+/// A duration: `850 ms`, `4.2 s` (`4,2 s` in French), `2 min 05 s`.
+pub fn duration(t: &Strings, d: Duration) -> String {
     let ms = d.as_millis();
     if ms < 1000 {
         format!("{ms} ms")
     } else if ms < 60_000 {
-        format!("{:.1} s", d.as_secs_f32())
+        format!("{} s", t.tenths(d.as_secs_f64()))
     } else {
         let s = d.as_secs();
         format!("{} min {:02} s", s / 60, s % 60)
@@ -481,9 +482,14 @@ mod tests {
 
     #[test]
     fn writes_durations_and_changes() {
-        assert_eq!(duration(Duration::from_millis(850)), "850 ms");
-        assert_eq!(duration(Duration::from_millis(4210)), "4.2 s");
-        assert_eq!(duration(Duration::from_secs(125)), "2 min 05 s");
+        use vyron_core::i18n::Locale;
+        let t = Locale::En.strings();
+        let took = Duration::from_millis(4210);
+        assert_eq!(duration(Locale::Fr.strings(), took), "4,2 s");
+        assert_eq!(duration(Locale::Es.strings(), took), "4,2 s");
+        assert_eq!(duration(t, Duration::from_millis(850)), "850 ms");
+        assert_eq!(duration(t, Duration::from_millis(4210)), "4.2 s");
+        assert_eq!(duration(t, Duration::from_secs(125)), "2 min 05 s");
         assert_eq!(change(10.0, 12.0), Some(20.0));
         assert_eq!(change(10.0, 10.1), None);
         assert_eq!(change(0.0, 5.0), None);

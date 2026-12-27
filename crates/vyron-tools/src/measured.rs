@@ -42,7 +42,7 @@ pub(crate) fn measure(command: &str, root: &Path, repaint: &Repaint, place: Plac
 /// How a command measured ended, for the status bar. None when the person
 /// stopped it: they know.
 pub(crate) fn said(command: &str, summary: &Summary, t: &Strings) -> Option<(Level, String)> {
-    let took = duration(summary.wall);
+    let took = duration(t, summary.wall);
     if summary.stopped {
         None
     } else if summary.ok() {

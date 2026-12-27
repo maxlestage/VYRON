@@ -333,7 +333,7 @@ fn window(
     let subtitle = match (&state.live, &state.report) {
         (Some(live), _) => fill(
             t.bf_building,
-            &[&live.compiled, &duration(live.started.elapsed())],
+            &[&live.compiled, &duration(t, live.started.elapsed())],
         ),
         (None, Some(r)) => {
             let mut parts = vec![];
@@ -510,7 +510,7 @@ fn progress(ui: &mut Ui, live: &Live, t: &Strings, colors: &Palette) {
         ui.label(
             RichText::new(fill(
                 t.bf_building,
-                &[&live.compiled, &duration(live.started.elapsed())],
+                &[&live.compiled, &duration(t, live.started.elapsed())],
             ))
             .size(13.0),
         );
@@ -567,7 +567,7 @@ fn tile(ui: &mut Ui, width: f32, label: &str, value: String, note: String, color
 }
 
 fn tiles(ui: &mut Ui, report: &Report, critical: &HashSet<usize>, t: &Strings, colors: &Palette) {
-    let secs = |s: f64| duration(Duration::from_secs_f64(s.max(0.0)));
+    let secs = |s: f64| duration(t, Duration::from_secs_f64(s.max(0.0)));
     let path_time: f64 = report
         .critical_path()
         .last()
@@ -606,7 +606,7 @@ fn tiles(ui: &mut Ui, report: &Report, critical: &HashSet<usize>, t: &Strings, c
             ui,
             width,
             t.bf_parallel,
-            format!("{:.1}", report.average_concurrency()),
+            t.tenths(report.average_concurrency()),
             report
                 .jobs
                 .map(|j| fill(t.bf_jobs, &[&j]))
@@ -637,11 +637,11 @@ fn shown<'a>(state: &BuildFlowState, report: &'a Report) -> Vec<&'a Unit> {
 }
 
 /// Seconds as a short mark of the axis, `step` apart.
-fn tick(s: f64, step: f64) -> String {
+fn tick(t: &Strings, s: f64, step: f64) -> String {
     if s >= 60.0 {
         format!("{}:{:02}", (s / 60.0) as u64, (s % 60.0) as u64)
     } else if step < 1.0 {
-        format!("{s:.1} s")
+        format!("{} s", t.tenths(s))
     } else {
         format!("{s:.0} s")
     }
@@ -674,7 +674,7 @@ fn chart(ui: &mut Ui, state: &mut BuildFlowState, report: &Report, t: &Strings, 
         ui.painter().text(
             pos2(x, axis.center().y),
             Align2::CENTER_CENTER,
-            tick(s, step),
+            tick(t, s, step),
             FontId::proportional(10.0),
             colors.text_muted,
         );
@@ -759,7 +759,7 @@ fn chart(ui: &mut Ui, state: &mut BuildFlowState, report: &Report, t: &Strings, 
                     painter.text(
                         pos2(x1 + 4.0, row.center().y),
                         Align2::LEFT_CENTER,
-                        duration(Duration::from_secs_f64(unit.duration)),
+                        duration(t, Duration::from_secs_f64(unit.duration)),
                         FontId::proportional(10.0),
                         if dim {
                             mix(colors.surface, colors.text_muted, 0.5)
@@ -816,7 +816,7 @@ fn arrow(painter: &egui::Painter, from: egui::Pos2, to: egui::Pos2, color: Color
 
 /// What a unit is, when it ran, what it waited for.
 fn unit_tip(ui: &mut Ui, report: &Report, unit: &Unit, t: &Strings, colors: &Palette) {
-    let secs = |s: f64| duration(Duration::from_secs_f64(s.max(0.0)));
+    let secs = |s: f64| duration(t, Duration::from_secs_f64(s.max(0.0)));
     ui.label(RichText::new(format!("{} {}", unit.label(), unit.version)).strong());
     if unit.duration <= 0.0 {
         ui.label(RichText::new(t.bf_up_to_date).color(colors.text_muted));
@@ -912,7 +912,7 @@ fn concurrency(
             response.on_hover_text(fill(
                 t.bf_concurrency_at,
                 &[
-                    &duration(Duration::from_secs_f64(s)),
+                    &duration(t, Duration::from_secs_f64(s)),
                     &c.active,
                     &c.waiting,
                     &c.inactive,
@@ -924,7 +924,7 @@ fn concurrency(
 
 /// On the right: what to do, the slowest units, the one chosen.
 fn side(ui: &mut Ui, state: &mut BuildFlowState, report: &Report, t: &Strings, colors: &Palette) {
-    let secs = |s: f64| duration(Duration::from_secs_f64(s.max(0.0)));
+    let secs = |s: f64| duration(t, Duration::from_secs_f64(s.max(0.0)));
     ScrollArea::vertical()
         .id_salt("bf-side")
         .auto_shrink([false, false])
@@ -1097,12 +1097,13 @@ mod tests {
 
     #[test]
     fn marks_the_axis_at_round_times() {
+        let t = vyron_core::i18n::Locale::En.strings();
         assert_eq!(step(10.0, 8.0), 2.0);
         assert_eq!(step(100.0, 8.0), 20.0);
         assert_eq!(step(3.0, 8.0), 0.5);
-        assert_eq!(tick(4.0, 1.0), "4 s");
-        assert_eq!(tick(0.4, 0.2), "0.4 s");
-        assert_eq!(tick(125.0, 20.0), "2:05");
+        assert_eq!(tick(t, 4.0, 1.0), "4 s");
+        assert_eq!(tick(t, 0.4, 0.2), "0.4 s");
+        assert_eq!(tick(t, 125.0, 20.0), "2:05");
     }
 
     /// The report of a build of six seconds: `app` waited for `render`,

@@ -1633,7 +1633,7 @@ pub fn hunk_card(
                             });
                     }
                     ui.add_space(6.0);
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         if can_revert
                             && ui
                                 .button(format!("{}  {}", icons::DISCARD, t.hunk_revert))

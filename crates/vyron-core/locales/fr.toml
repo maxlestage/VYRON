@@ -2,6 +2,7 @@
 # Chaque clé est un champ de `Strings` dans `src/i18n.rs` : une clé manquante,
 # en trop ou d'une autre forme arrête la compilation. `{}` marque une valeur
 # remplie par le programme, dans l'ordre.
+decimal = ","
 menu_file = "Fichier"
 menu_edit = "Édition"
 menu_view = "Affichage"
