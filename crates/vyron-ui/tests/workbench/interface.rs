@@ -1354,3 +1354,34 @@ fn a_window_tells_its_name_to_a_screen_reader() {
         "{asked:?}"
     );
 }
+
+/// A long line of the output is read to its end: it used to go under the bar
+/// on the right, with nothing to scroll.
+#[test]
+fn a_long_line_of_the_output_is_read_to_its_end() {
+    let options = Options::default();
+    let long = format!("{}end", "the/long/path/of/a/file/".repeat(30));
+    let level = vyron_core::log::Level::Warn;
+    options.log.push(level, "test", long.clone());
+    let mut h = harness(options, vec![]);
+    h.state_mut().run(CommandId::ToggleRightSidebar);
+    h.state_mut().run(CommandId::ToggleBottomPanel);
+    h.run();
+    h.get_by_label("Output").click();
+    h.run();
+    let panel = h.get_by_label("Outline").rect().left();
+    let before = h.get_by_label(&long).rect();
+    assert!(before.right() > panel, "it is a long one");
+    h.hover_at(egui::pos2(panel - 100.0, before.center().y));
+    h.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(-20_000.0, 0.0),
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+        modifiers: Modifiers::NONE,
+    });
+    h.run();
+    h.run();
+    let after = h.get_by_label(&long).rect();
+    assert!(after.right() <= panel, "{after} in what ends at {panel}");
+}

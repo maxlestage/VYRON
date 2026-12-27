@@ -357,7 +357,7 @@ pub(super) fn bottom_panel(
                 BottomView::Output => {
                     let lines = wb.log.lines();
                     let font = egui::FontId::monospace(12.0);
-                    ScrollArea::vertical()
+                    ScrollArea::both()
                         .id_salt("vyron-output")
                         .auto_shrink(false)
                         .stick_to_bottom(true)
