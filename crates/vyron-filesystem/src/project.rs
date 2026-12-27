@@ -9,9 +9,9 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, channel};
-use vyron_core::search::Query;
+use vyron_core::search::{Query, Ready};
 
 /// The most files listed.
 pub const MAX_FILES: usize = 200_000;
@@ -102,44 +102,51 @@ pub struct Found {
 }
 
 /// The matching lines of a text.
-pub fn search_text(text: &str, query: &Query, budget: usize) -> Vec<LineMatch> {
+pub fn search_text(text: &str, query: &Ready, budget: usize) -> Vec<LineMatch> {
     let mut out = Vec::new();
-    for (line, content) in text.lines().enumerate() {
-        if out.len() >= budget {
-            break;
-        }
-        let chars: Vec<char> = content.chars().collect();
-        let ranges = query.find_in(&chars);
-        let Some(first) = ranges.first().cloned() else {
-            continue;
-        };
-        // Leading spaces are left out; a match far in the line is shown
-        // from a little before it, after an ellipsis.
-        let lead = chars.iter().take_while(|c| c.is_whitespace()).count();
-        let start = if first.start > lead + SHOWN_BEFORE + 8 {
-            first.start - SHOWN_BEFORE
-        } else {
-            lead.min(first.start)
-        };
-        let to = (start + MAX_LINE).min(chars.len());
-        let cut = start > lead;
-        let mut shown: String = if cut { "…".into() } else { String::new() };
-        shown.extend(&chars[start..to]);
-        let offset = usize::from(cut);
-        let ranges = ranges
-            .into_iter()
-            .filter(|r| r.start >= start && r.end <= to)
-            .map(|r| r.start - start + offset..r.end - start + offset)
-            .collect();
-        out.push(LineMatch {
-            line,
-            column: first.start,
-            text: shown,
-            ranges,
-        });
+    if budget == 0 {
+        return out;
     }
+    query.lines(text, |line, chars, ranges| {
+        out.push(shown(line, chars, ranges));
+        out.len() < budget
+    });
     out
 }
+
+/// A line as it is shown, or the piece of it around what was found.
+fn shown(line: usize, chars: &[char], ranges: Vec<Range<usize>>) -> LineMatch {
+    let first = ranges.first().map_or(0, |r| r.start);
+    // Leading spaces are left out; a match far in the line is shown from a
+    // little before it, after an ellipsis.
+    let lead = chars.iter().take_while(|c| c.is_whitespace()).count();
+    let start = if first > lead + SHOWN_BEFORE + 8 {
+        first - SHOWN_BEFORE
+    } else {
+        lead.min(first)
+    };
+    let to = (start + MAX_LINE).min(chars.len());
+    let cut = start > lead;
+    let mut text: String = if cut { "…".into() } else { String::new() };
+    text.extend(&chars[start..to]);
+    let offset = usize::from(cut);
+    let ranges = ranges
+        .into_iter()
+        .filter(|r| r.start >= start && r.end <= to)
+        .map(|r| r.start - start + offset..r.end - start + offset)
+        .collect();
+    LineMatch {
+        line,
+        column: first,
+        text,
+        ranges,
+    }
+}
+
+/// How many files are searched before what was found is counted.
+const AT_ONCE: usize = 512;
+/// The most files read at the same time.
+const MOST_AT_WORK: usize = 8;
 
 /// Searches every file of `files` (relative to `root`).
 ///
@@ -154,40 +161,57 @@ pub fn search(
     cancel: &AtomicBool,
 ) -> Found {
     let mut found = Found::default();
+    let query = query.ready();
     if query.is_empty() {
         return found;
     }
-    for rel in files {
-        if cancel.load(Ordering::Relaxed) {
-            break;
-        }
-        let text = match open.get(rel) {
-            Some(text) => std::borrow::Cow::Borrowed(text.as_str()),
-            None => {
-                let path = root.join(rel);
-                let Ok(meta) = std::fs::metadata(&path) else {
-                    continue;
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    // Those at work share the files, in their order.
+    for some in files.chunks(AT_ONCE) {
+        let budget = MAX_RESULTS - found.lines;
+        let next = AtomicUsize::new(0);
+        let work = || {
+            let mut out = Vec::new();
+            while !cancel.load(Ordering::Relaxed)
+                && let n = next.fetch_add(1, Ordering::Relaxed)
+                && let Some(rel) = some.get(n)
+            {
+                let lines = match open.get(rel) {
+                    Some(text) => search_text(text, &query, budget),
+                    None => search_file(&root.join(rel), &query, budget),
                 };
-                if meta.len() > MAX_FILE_SIZE {
-                    continue;
+                if !lines.is_empty() {
+                    out.push((n, lines));
                 }
-                let Ok(bytes) = std::fs::read(&path) else {
-                    continue;
-                };
-                // A file with a zero byte near its start is not text.
-                if bytes.iter().take(8192).any(|b| *b == 0) {
-                    continue;
-                }
-                std::borrow::Cow::Owned(String::from_utf8_lossy(&bytes).into_owned())
             }
+            out
         };
-        let lines = search_text(&text, query, MAX_RESULTS - found.lines);
-        if !lines.is_empty() {
+        let mut all = std::thread::scope(|scope| {
+            let others = cores.min(MOST_AT_WORK).min(some.len()) - 1;
+            // One that cannot start leaves its part to the others.
+            let others: Vec<_> = (0..others)
+                .filter_map(|_| std::thread::Builder::new().spawn_scoped(scope, work).ok())
+                .collect();
+            let mut all = work();
+            for other in others {
+                all.extend(other.join().unwrap_or_default());
+            }
+            all
+        });
+        all.sort_unstable_by_key(|(n, _)| *n);
+        for (n, mut lines) in all {
+            lines.truncate(MAX_RESULTS - found.lines);
+            if lines.is_empty() {
+                break;
+            }
             found.lines += lines.len();
             found.files.push(FileMatches {
-                path: rel.clone(),
+                path: some[n].clone(),
                 lines,
             });
+        }
+        if cancel.load(Ordering::Relaxed) {
+            break;
         }
         if found.lines >= MAX_RESULTS {
             found.truncated = true;
@@ -195,6 +219,21 @@ pub fn search(
         }
     }
     found
+}
+
+/// The matching lines of a file; none in one too large, or that is not text.
+fn search_file(path: &Path, query: &Ready, budget: usize) -> Vec<LineMatch> {
+    if !std::fs::metadata(path).is_ok_and(|m| m.len() <= MAX_FILE_SIZE) {
+        return Vec::new();
+    }
+    let Ok(bytes) = std::fs::read(path) else {
+        return Vec::new();
+    };
+    // A file with a zero byte near its start is not text.
+    if bytes.iter().take(8192).any(|b| *b == 0) {
+        return Vec::new();
+    }
+    search_text(&String::from_utf8_lossy(&bytes), query, budget)
 }
 
 /// What a replacement in the files did.
@@ -320,6 +359,49 @@ mod tests {
         dir
     }
 
+    /// Many files are read at the same time: what is found is in the order
+    /// of the files, and stops at the same line, whatever each one took.
+    #[test]
+    fn many_files_searched_at_once_answer_in_their_order() {
+        let dir = std::env::temp_dir().join(format!("vyron-many-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut files = Vec::new();
+        for n in 0..1_200 {
+            let name = PathBuf::from(format!("{n:04}.txt"));
+            let text = format!("needle {n}\nhay\n").repeat(5) + &"hay\n".repeat(n % 7 * 100);
+            std::fs::write(dir.join(&name), text).unwrap();
+            files.push(name);
+        }
+        let open = HashMap::from([(files[3].clone(), "a needle not saved".to_owned())]);
+        let query = Query::new("NEEDLE");
+        let found = search(&dir, &files, &query, &open, &AtomicBool::new(false));
+        assert!(found.truncated);
+        assert_eq!(found.lines, MAX_RESULTS);
+        let kept: usize = found.files.iter().map(|f| f.lines.len()).sum();
+        assert_eq!(kept, MAX_RESULTS);
+        let paths: Vec<_> = found.files.iter().map(|f| f.path.clone()).collect();
+        assert_eq!(paths, files[..paths.len()]);
+        assert_eq!(found.files[3].lines[0].text, "a needle not saved");
+        assert_eq!(found.files[9].lines[4].text, "needle 9");
+        // All of them, when there is room.
+        let found = search(
+            &dir,
+            &files,
+            &Query::new("needle 77"),
+            &open,
+            &AtomicBool::new(false),
+        );
+        assert_eq!(
+            (found.files.len(), found.lines, found.truncated),
+            (11, 55, false)
+        );
+        // Stopped, it reads nothing more.
+        let found = search(&dir, &files, &query, &open, &AtomicBool::new(true));
+        assert_eq!(found, Found::default());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
     #[test]
     fn lists_and_searches_the_project() {
         let dir = project();
@@ -356,7 +438,7 @@ mod tests {
     #[test]
     fn a_long_line_is_shown_around_its_match() {
         let line = format!("{}needle{}", "a".repeat(500), "b".repeat(500));
-        let found = search_text(&line, &Query::new("needle"), 10);
+        let found = search_text(&line, &Query::new("needle").ready(), 10);
         assert_eq!(found[0].column, 500);
         assert_eq!(found[0].ranges, vec![17..23]);
         assert!(found[0].text.starts_with("…aaa"));

@@ -898,6 +898,7 @@ impl Workspace {
             files
         };
         let left_out = left_out.map_or_else(String::new, |left| format!("\n{left}"));
+        let q = &q.ready();
         let mut out = Vec::new();
         let mut count = 0;
         for f in files {

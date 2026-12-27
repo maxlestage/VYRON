@@ -671,7 +671,8 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                 ..q.clone()
             })
             .unwrap_or_default();
-        (query, wb.project.search.replace.clone())
+        let ready = query.ready();
+        (query, wb.project.search.replace.clone(), ready)
     });
     let mut replace_file = None;
     let root = wb.files_root();
@@ -822,9 +823,9 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
                     };
                     // What each match becomes, when the replacement is shown.
                     let becomes: Option<HashMap<usize, String>> =
-                        preview.as_ref().map(|(query, with)| {
+                        preview.as_ref().map(|(query, with, ready)| {
                             if query.regex || query.preserve_case {
-                                query
+                                ready
                                     .replacements(&m.text, with)
                                     .into_iter()
                                     .map(|(r, s)| (r.start, s))

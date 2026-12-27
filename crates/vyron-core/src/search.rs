@@ -165,69 +165,206 @@ impl Query {
         found
     }
 
-    /// The matches of a regular expression, in characters, with where they
-    /// start in bytes; empty matches are left out.
     fn regex_matches(&self, text: &str) -> Vec<(Range<usize>, usize)> {
-        let Ok(re) = self.compiled() else {
-            return Vec::new();
-        };
-        let mut found = Vec::new();
-        // Bytes to characters, counted as the matches go forward.
-        let (mut byte, mut char) = (0, 0);
-        let mut to_char = |b: usize| {
-            char += text[byte..b].chars().count();
-            byte = b;
-            char
-        };
-        for m in re.find_iter(text) {
-            if m.is_empty() {
-                continue;
-            }
-            let start = to_char(m.start());
-            let end = to_char(m.end());
-            found.push((start..end, m.start()));
-            if found.len() >= MAX_MATCHES {
-                break;
-            }
-        }
-        found
+        self.compiled()
+            .map_or_else(|_| Vec::new(), |re| matches_of(&re, text))
     }
 
     /// What each match of `text` becomes: the replacement as it is, or, for
     /// a regular expression, with `$1`, `${name}`, `\n` and `\t` filled in.
     pub fn replacements(&self, text: &str, with: &str) -> Vec<(Range<usize>, String)> {
-        if !self.regex {
-            let found = self.find(text);
-            if !self.preserve_case {
-                return found.into_iter().map(|r| (r, with.to_owned())).collect();
-            }
-            let chars: Vec<char> = text.chars().collect();
-            return found
-                .into_iter()
-                .map(|r| {
-                    let was: String = chars[r.clone()].iter().collect();
-                    let new = keep_case(&was, with);
-                    (r, new)
-                })
-                .collect();
-        }
-        let Ok(re) = self.compiled() else {
-            return Vec::new();
-        };
-        let with = unescape(with);
-        self.regex_matches(text)
-            .into_iter()
-            .filter_map(|(r, byte)| {
-                let caps = re.captures_at(text, byte)?;
-                let mut out = String::new();
-                caps.expand(&with, &mut out);
-                if self.preserve_case {
-                    out = keep_case(caps.get(0).map_or("", |m| m.as_str()), &out);
-                }
-                Some((r, out))
-            })
-            .collect()
+        self.ready().replacements(text, with)
     }
+
+    fn plain_replacements(&self, text: &str, with: &str) -> Vec<(Range<usize>, String)> {
+        let found = self.find(text);
+        if !self.preserve_case {
+            return found.into_iter().map(|r| (r, with.to_owned())).collect();
+        }
+        let chars: Vec<char> = text.chars().collect();
+        let kept = found.into_iter().map(|r| {
+            let was: String = chars[r.clone()].iter().collect();
+            let new = keep_case(&was, with);
+            (r, new)
+        });
+        kept.collect()
+    }
+
+    /// The matches of the regular expression, each with what it caught in
+    /// its replacement.
+    fn filled(&self, re: &Regex, text: &str, with: &str) -> Vec<(Range<usize>, String)> {
+        let with = unescape(with);
+        let made = matches_of(re, text).into_iter().filter_map(|(r, byte)| {
+            let caps = re.captures_at(text, byte)?;
+            let mut out = String::new();
+            caps.expand(&with, &mut out);
+            if self.preserve_case {
+                out = keep_case(caps.get(0).map_or("", |m| m.as_str()), &out);
+            }
+            Some((r, out))
+        });
+        made.collect()
+    }
+}
+
+/// Where a pattern may match in a line alone and not in its text: the end of
+/// a line ended by `\r\n`, the ends of the text.
+const ENDS: [&str; 5] = ["$", r"\A", r"\z", r"\Z", "(?"];
+
+/// A query made ready once, to look through many texts.
+#[derive(Debug, Clone)]
+pub struct Ready {
+    query: Query,
+    /// What a regular expression finds in a line; none: nothing, it is wrong.
+    regex: Option<Regex>,
+    /// Finds in a whole text at least all that the query finds in its lines.
+    /// None when nothing quick does.
+    skim: Option<Regex>,
+}
+
+impl Query {
+    /// The text to find as a regular expression. The cases of a letter are
+    /// written out: those of the newest scripts are known to Rust first.
+    fn letters(&self) -> String {
+        let mut out = String::new();
+        for c in self.text.chars() {
+            let c_alone = [c].iter().collect::<String>();
+            let cases = [c.to_lowercase().to_string(), c.to_uppercase().to_string()];
+            let other = |s: &&String| **s != c_alone && s.chars().count() == 1;
+            if self.case_sensitive || c.is_ascii() || !cases.iter().any(|s| other(&s)) {
+                out.push_str(&regex::escape(&c_alone));
+                continue;
+            }
+            out.push('[');
+            out.push(c);
+            out.extend(cases.iter().filter(other).map(String::as_str));
+            out.push(']');
+        }
+        out
+    }
+
+    /// This query, made ready to look through many texts.
+    pub fn ready(&self) -> Ready {
+        let regex = self.regex.then(|| self.compiled().ok()).flatten();
+        let skim = if self.regex {
+            let ends = ENDS.iter().any(|e| self.text.contains(e));
+            regex.clone().filter(|_| !ends)
+        } else {
+            RegexBuilder::new(&self.letters())
+                .case_insensitive(!self.case_sensitive)
+                .size_limit(1 << 22)
+                .build()
+                .ok()
+        };
+        Ready {
+            query: self.clone(),
+            regex,
+            skim,
+        }
+    }
+}
+
+impl Ready {
+    /// Whether nothing can be found.
+    pub fn is_empty(&self) -> bool {
+        self.query.is_empty() || self.query.regex && self.regex.is_none()
+    }
+
+    /// What each match of `text` becomes: see [`Query::replacements`].
+    pub fn replacements(&self, text: &str, with: &str) -> Vec<(Range<usize>, String)> {
+        match &self.regex {
+            Some(re) => self.query.filled(re, text, with),
+            None if self.query.regex => Vec::new(),
+            None => self.query.plain_replacements(text, with),
+        }
+    }
+
+    /// Each line of `text` where something is found, from 0, in characters,
+    /// with where in it, until `each` says to stop.
+    pub fn lines(
+        &self,
+        text: &str,
+        mut each: impl FnMut(usize, &[char], Vec<Range<usize>>) -> bool,
+    ) {
+        if self.is_empty() {
+            return;
+        }
+        let mut chars = Vec::new();
+        let mut look = |number: usize, line: &str| {
+            let found = match &self.regex {
+                Some(re) => matches_of(re, line).into_iter().map(|(r, _)| r).collect(),
+                None => {
+                    chars.clear();
+                    chars.extend(line.chars());
+                    self.query.find_in(&chars)
+                }
+            };
+            if found.is_empty() {
+                return true;
+            }
+            if self.regex.is_some() {
+                chars.clear();
+                chars.extend(line.chars());
+            }
+            each(number, &chars, found)
+        };
+        let Some(skim) = &self.skim else {
+            for (number, line) in text.lines().enumerate() {
+                if !look(number, line) {
+                    return;
+                }
+            }
+            return;
+        };
+        // From one line that may match to the next.
+        let (mut number, mut from) = (0, 0);
+        while from < text.len()
+            && let Some(m) = skim.find_at(text, from)
+        {
+            let start = text[from..m.start()]
+                .rfind('\n')
+                .map_or(from, |at| from + at + 1);
+            let breaks = |piece: &str| piece.bytes().filter(|b| *b == b'\n').count();
+            number += breaks(&text[from..start]);
+            let end = text[start..].find('\n').map_or(text.len(), |at| start + at);
+            let line = &text[start..end];
+            // As `str::lines` gives them.
+            let line = match line.strip_suffix('\r') {
+                Some(short) if end < text.len() => short,
+                _ => line,
+            };
+            if !look(number, line) {
+                return;
+            }
+            number += 1;
+            from = end + 1;
+        }
+    }
+}
+
+/// The matches of a regular expression, in characters, with where they
+/// start in bytes; empty matches are left out.
+fn matches_of(re: &Regex, text: &str) -> Vec<(Range<usize>, usize)> {
+    let mut found = Vec::new();
+    // Bytes to characters, counted as the matches go forward.
+    let (mut byte, mut char) = (0, 0);
+    let mut to_char = |b: usize| {
+        char += text[byte..b].chars().count();
+        byte = b;
+        char
+    };
+    for m in re.find_iter(text) {
+        if m.is_empty() {
+            continue;
+        }
+        let start = to_char(m.start());
+        let end = to_char(m.end());
+        found.push((start..end, m.start()));
+        if found.len() >= MAX_MATCHES {
+            break;
+        }
+    }
+    found
 }
 
 impl Query {
@@ -236,10 +373,12 @@ impl Query {
     /// ranges are in characters from the start of `text`.
     pub fn replacements_by_line(&self, text: &str, with: &str) -> Vec<(Range<usize>, String)> {
         let mut out = Vec::new();
+        // Made once: it takes longer than to look through a line.
+        let ready = self.ready();
         let mut at = 0;
         for line in text.split('\n') {
             let content = line.strip_suffix('\r').unwrap_or(line);
-            for (r, new) in self.replacements(content, with) {
+            for (r, new) in ready.replacements(content, with) {
                 out.push((r.start + at..r.end + at, new));
             }
             at += line.chars().count() + 1;
@@ -517,5 +656,92 @@ mod tests {
         assert_eq!(next_match(&m, 5, false), Some(0));
         assert_eq!(next_match(&m, 2, false), Some(2));
         assert_eq!(next_match(&[], 2, false), None);
+    }
+
+    /// A skim must miss nothing the search finds: each letter with those it
+    /// is said to be the same as.
+    #[test]
+    fn the_skim_finds_each_letter_in_any_case() {
+        let mut alike: std::collections::HashMap<String, Vec<char>> = Default::default();
+        for c in '\0'..=char::MAX {
+            alike.entry(c.to_lowercase().collect()).or_default().push(c);
+        }
+        for same in alike.values().filter(|v| v.len() > 1) {
+            for a in same {
+                let skim = Query::new(*a).ready().skim.unwrap();
+                for b in same {
+                    assert!(skim.is_match(b.encode_utf8(&mut [0; 4])), "{a:?} {b:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_ready_query_finds_the_same_lines() {
+        let text = "Fold a file\r\nno\n\nfile file\rx\n  ÉTÉ été\nend file\r\nwidth id\nfile";
+        let texts = [text, "", "\n", "file", "file\n", "\r\nfile\r", "a\nb\n"];
+        let words = [
+            ("file", false),
+            ("FILE", false),
+            ("été", false),
+            ("id", false),
+            ("e", false),
+            ("\n", false),
+            ("a\nb", false),
+            (" ", false),
+            (r"file$", true),
+            (r"^file", true),
+            (r"\w+", true),
+            (r"\s", true),
+            (r"\Afile\z", true),
+            (r"[^a]\B", true),
+            (r"(?-m)file$", true),
+            (r"x*", true),
+            (r"(", true),
+            (r"e\nf", true),
+        ];
+        for (words, regex) in words {
+            for flags in 0..4 {
+                let query = Query {
+                    regex,
+                    case_sensitive: flags & 1 > 0,
+                    whole_word: flags & 2 > 0,
+                    ..Query::new(words)
+                };
+                let ready = query.ready();
+                for text in texts {
+                    let mut plain = Vec::new();
+                    for (n, line) in text.lines().enumerate() {
+                        let chars: Vec<char> = line.chars().collect();
+                        let found = query.find_in(&chars);
+                        if !found.is_empty() {
+                            plain.push((n, chars, found));
+                        }
+                    }
+                    let mut quick = Vec::new();
+                    ready.lines(text, |n, chars, found| {
+                        quick.push((n, chars.to_vec(), found));
+                        true
+                    });
+                    assert_eq!(quick, plain, "{query:?} in {text:?}");
+                }
+            }
+        }
+    }
+
+    /// A regular expression is made once, not for each line: 100 000 lines
+    /// took more than a minute.
+    #[test]
+    fn a_regular_expression_goes_quickly_through_many_lines() {
+        let text = "let price_of = twice(price);\n".repeat(100_000);
+        let mut query = Query::new(r"\w+_nowhere$");
+        query.regex = true;
+        let start = std::time::Instant::now();
+        query
+            .ready()
+            .lines(&text, |_, _, _| panic!("nothing is there"));
+        assert_eq!(query.replacements_by_line(&text, "x"), Vec::new());
+        let took = start.elapsed();
+        assert!(took < std::time::Duration::from_secs(20), "{took:?}");
     }
 }
