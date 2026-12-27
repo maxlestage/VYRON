@@ -7,7 +7,7 @@ use regex::Regex;
 use std::sync::LazyLock;
 
 /// The most characters shown of a line.
-pub(crate) const SHOWN_LINE: usize = 160;
+pub const SHOWN_LINE: usize = 160;
 
 /// A definition found in a file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -252,7 +252,7 @@ pub fn definitions(path: &str, text: &str) -> Vec<Symbol> {
 }
 
 /// Those of the lines `worth` looking at: much faster when few are.
-pub(crate) fn definitions_in(path: &str, text: &str, worth: impl Fn(&str) -> bool) -> Vec<Symbol> {
+pub fn definitions_in(path: &str, text: &str, worth: impl Fn(&str) -> bool) -> Vec<Symbol> {
     let mut out = Vec::new();
     each(path, text, worth, |line, text, kind, name| {
         out.push(Symbol {
@@ -264,7 +264,7 @@ pub(crate) fn definitions_in(path: &str, text: &str, worth: impl Fn(&str) -> boo
             // would not be known for one.
             text: if text.len() > SHOWN_LINE {
                 let masked = vyron_security::secrets::mask(text.trim());
-                crate::tools::shorten(&masked, SHOWN_LINE)
+                vyron_core::short::shorten(&masked, SHOWN_LINE)
             } else {
                 text.trim().to_owned()
             },
@@ -274,7 +274,7 @@ pub(crate) fn definitions_in(path: &str, text: &str, worth: impl Fn(&str) -> boo
 }
 
 /// The name of each definition of a file.
-pub(crate) fn names_in(path: &str, text: &str, mut name: impl FnMut(&str)) {
+pub fn names_in(path: &str, text: &str, mut name: impl FnMut(&str)) {
     each(path, text, |_| true, |_, _, _, n| name(n));
 }
 

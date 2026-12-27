@@ -23,11 +23,15 @@ use crate::Permit;
 use crate::door::Part;
 use crate::lookup::{self, Ask, Lookup, Place};
 use crate::semantic::{self, Semantic};
-use crate::symbols::{self, Symbol};
+use vyron_core::short::ends;
+use vyron_understand::symbols::{self, Symbol};
+
+pub use vyron_core::short::shorten;
 
 mod absent;
 mod planned;
 mod to_lose;
+mod uses;
 
 pub(crate) use inside::is_git_folder;
 pub use planned::{NotReverted, Planned, revert};
@@ -204,6 +208,9 @@ pub struct Workspace {
     /// The definitions of the project, read at the first question about
     /// them, then kept up to date with the changes of the agent.
     symbols: Option<Vec<Symbol>>,
+    /// Which definition uses which, read at the first question too; read
+    /// again after a change.
+    code: Option<vyron_understand::code::Code>,
     /// The language servers of the editor, when it runs some.
     lookup: Option<Lookup>,
     /// The semantic search, when a model of embeddings is chosen.
@@ -247,6 +254,7 @@ impl Workspace {
             runs: Runs::default(),
             written: Changes::new(By::Agent),
             symbols: None,
+            code: None,
             lookup: None,
             semantic: None,
             sources: Default::default(),
@@ -998,6 +1006,7 @@ impl Workspace {
 
     /// Reads the definitions of a file again, once it changed.
     fn reindex(&mut self, rel: &str) {
+        self.code = None;
         let full = self.root.join(rel);
         let may_read = crate::rule::may_read(self.is_private(rel));
         let text = self
@@ -1015,6 +1024,7 @@ impl Workspace {
     /// Forgets the definitions: a command may have changed any file.
     pub fn forget_symbols(&mut self) {
         self.symbols = None;
+        self.code = None;
     }
 
     /// The symbols whose name answers `query`, under `path`; every symbol
@@ -1346,26 +1356,6 @@ fn plain(text: &str) -> String {
 
 /// Why a change with `••••` is refused.
 const HIDDEN: &str = "•••• stands for a secret of the file, hidden from you: writing it would erase the real value. Use edit_file on the other lines, and leave those out of old and new";
-
-/// A text of at most `max` characters: its start and, mostly, its end.
-pub fn shorten(text: &str, max: usize) -> String {
-    let count = text.chars().count();
-    if count <= max {
-        return text.to_owned();
-    }
-    ends(text, text, count, max)
-}
-
-/// The start of `first` and the end of `last`, in `max` characters, for a
-/// text of `count` that has both.
-fn ends(first: &str, last: &str, count: usize, max: usize) -> String {
-    let head = max * 3 / 10;
-    let start: String = first.chars().take(head).collect();
-    let skipped = last.chars().count().saturating_sub(max - head);
-    let end: String = last.chars().skip(skipped).collect();
-    let left = count.saturating_sub(start.chars().count() + end.chars().count());
-    format!("{start}\n… ({left} characters left out) …\n{end}")
-}
 
 /// Where the lines of `old` are in `text`, the spaces at the ends of lines
 /// aside: the byte range, if they are there once.
@@ -2026,6 +2016,30 @@ mod tests {
         assert!(!found.contains("src/shop.rs:5:"), "{found}");
         assert!(!found.contains("src/shop.rs:6:"), "{found}");
         assert!(ws.references(" ", "", &cancel).is_err());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_function_says_what_uses_it_and_follows_the_changes() {
+        let (dir, mut ws) = shop();
+        let cancel = AtomicBool::new(false);
+        ws.write("src/lib.rs", "pub mod cart;\nmod shop;\n")
+            .unwrap();
+        let found = ws.uses("Cart::total", "", &cancel).unwrap();
+        assert!(found.starts_with("src/cart.rs:7: fn Cart.total"), "{found}");
+        assert!(found.contains("- src/shop.rs:6: fn pay"), "{found}");
+        assert!(found.contains("No test found that tries it."), "{found}");
+        // One more use, written by the agent, is seen at the next question.
+        let test = "#[test]\nfn pays() {\n    pay(&Cart::new());\n}\n";
+        let old = "// A Cart, a cart, carts.\n";
+        ws.edit("src/shop.rs", old, test, false).unwrap();
+        let found = ws.uses("total", "src", &cancel).unwrap();
+        assert!(found.contains("test pays, in 2 steps"), "{found}");
+        // Where it is not, it says so; a folder that is not there as well.
+        let found = ws.uses("pay", "web.ts", &cancel).unwrap();
+        assert!(found.starts_with("No definition of \"pay\""), "{found}");
+        assert!(ws.uses(" ", "", &cancel).is_err());
+        assert!(ws.uses("pay", "../elsewhere", &cancel).is_err());
         let _ = std::fs::remove_dir_all(dir);
     }
 

@@ -684,6 +684,7 @@ fn no_tool_of_the_agent_shows_a_secret_to_the_model() {
         "```json\n{\"tool\":\"symbols\",\"query\":\"TOKEN\"}\n```",
         "```json\n{\"tool\":\"definition\",\"name\":\"TOKEN\"}\n```",
         "```json\n{\"tool\":\"references\",\"name\":\"TOKEN\"}\n```",
+        "```json\n{\"tool\":\"callers\",\"name\":\"TOKEN\"}\n```",
         "```json\n{\"tool\":\"finish\",\"summary\":\"Read.\"}\n```",
     ]);
     let (_answer, answers) = mpsc::channel();
@@ -693,6 +694,14 @@ fn no_tool_of_the_agent_shows_a_secret_to_the_model() {
     run(asked, &AtomicBool::new(false), &answers, |_| {});
     let seen = server.join().unwrap();
     assert!(!seen[0].contains(&token), "the request sent the token");
+    // It shows names, never the lines.
+    assert!(seen[4].contains("Result of uses (done)"), "{}", seen[4]);
+    assert!(
+        seen[4].contains("src/config.rs:1: const TOKEN"),
+        "{}",
+        seen[4]
+    );
+    assert!(!seen[4].contains(&token), "uses sent the token");
     for (tool, request) in [("symbols", 1), ("definition", 2), ("references", 3)] {
         assert!(!seen[request].contains(&token), "{tool} sent the token");
         assert!(

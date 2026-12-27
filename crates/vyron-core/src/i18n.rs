@@ -3240,6 +3240,26 @@ pub struct Strings {
     pub pg_fit: &'static str,
     /// Project Graph: open the chosen file.
     pub pg_open: &'static str,
+    /// Project Graph: the functions and types of the chosen file.
+    pub pg_code: &'static str,
+    /// Project Graph: the functions whose name answers the search.
+    pub pg_found: &'static str,
+    /// Project Graph: the tests that try the chosen function.
+    pub pg_tests: &'static str,
+    /// Project Graph: no test tries the chosen function.
+    pub pg_no_tests: &'static str,
+    /// Project Graph: a test, and how many functions lead from it.
+    pub pg_steps: &'static str,
+    /// Project Graph: what the question mark after a name means.
+    pub pg_doubt: &'static str,
+    /// Project Graph: while the functions are read.
+    pub pg_reading: &'static str,
+    /// Project Graph: how many are not listed.
+    pub pg_more: &'static str,
+    /// Project Graph: a file that uses it outside of any function.
+    pub pg_outside: &'static str,
+    /// Project Graph: from a function back to its file.
+    pub pg_back: &'static str,
     /// The guide: Project Graph.
     pub gi_graph: &'static str,
     /// Project Memory: its title.
@@ -6059,6 +6079,8 @@ pub struct Strings {
     pub agent_definition: &'static str,
     /// The uses of a name looked for: the name.
     pub agent_references: &'static str,
+    /// The agent: it looks for what uses a definition, and its tests.
+    pub agent_uses: &'static str,
     /// Code looked for by its meaning: the question.
     pub agent_semantic: &'static str,
     /// A tool of the project asked about a file: the tool, the file.

@@ -190,6 +190,7 @@ const TOOLS: &[&str] = &[
     r#"{"tool":"symbols","path":".env.ts"}"#,
     r#"{"tool":"definition","symbol":"SHOP_KEY"}"#,
     r#"{"tool":"references","symbol":"SHOP_KEY"}"#,
+    r#"{"tool":"uses","symbol":"SHOP_KEY"}"#,
     r#"{"tool":"hotspots","path":".env.ts"}"#,
     r#"{"tool":"experts","path":".env.ts"}"#,
     r#"{"tool":"graph","path":".env.ts"}"#,

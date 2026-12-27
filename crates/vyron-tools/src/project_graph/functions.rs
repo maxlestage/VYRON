@@ -1,0 +1,259 @@
+//! The functions and the types of the project, in the side of Project Graph:
+//! those of a file, those a search finds, and for one of them what uses it,
+//! the tests that try it and what it uses (`vyron_understand::code`).
+
+use super::GraphState;
+use egui::{RichText, Ui};
+use std::path::PathBuf;
+use vyron_core::Strings;
+use vyron_core::i18n::fill;
+use vyron_panel::look::Palette;
+use vyron_understand::code::{Code, Reached};
+use vyron_understand::symbols;
+
+/// How many functions found are listed: a search goes on to say more.
+const FOUND: usize = 8;
+/// How many rows a list has at most.
+const ROWS: usize = 200;
+
+/// What the side shows of the functions.
+#[derive(Default)]
+pub struct Functions {
+    /// The definitions, and which uses which, once read.
+    pub code: Option<Code>,
+    /// Those whose name answers the search, the best first.
+    found: Vec<usize>,
+    /// The one chosen.
+    pub chosen: Option<Chosen>,
+}
+
+/// A definition chosen.
+pub struct Chosen {
+    /// Which, in [`Code::items`].
+    pub item: usize,
+    /// The tests that try it, found once.
+    tests: Vec<Reached>,
+}
+
+/// What a click asks for.
+pub enum Asked {
+    /// Shows a definition.
+    Choose(usize),
+    /// Back to the file of the one shown.
+    Back,
+    /// Opens a file at a line, from 1.
+    Open(PathBuf, usize),
+}
+
+impl Functions {
+    /// Looks for the definitions whose name answers.
+    pub fn find(&mut self, name: &str) {
+        self.chosen = None;
+        self.found.clear();
+        let Some(code) = self.code.as_ref().filter(|_| !name.is_empty()) else {
+            return;
+        };
+        let mut found: Vec<(u8, usize)> = code
+            .items
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| i.kind != "file")
+            .filter_map(|(n, i)| Some((symbols::rank(&i.name, name)?, n)))
+            .collect();
+        found.sort_by_key(|(rank, n)| (*rank, code.items[*n].test, *n));
+        self.found = found.into_iter().map(|(_, n)| n).collect();
+    }
+}
+
+impl GraphState {
+    /// Shows a definition, and its file in the drawing.
+    pub fn choose(&mut self, item: usize) {
+        let Some(code) = &self.functions.code else {
+            return;
+        };
+        let file = &code.files[code.items[item].file];
+        let shown = match (self.by_folder, file.parent()) {
+            (true, Some(folder)) => folder,
+            _ => file,
+        };
+        if let Some(l) = &self.layout {
+            self.selected = l.graph.nodes.iter().position(|n| n.file == shown);
+            if let Some(i) = self.selected {
+                self.pan = l.pos[i];
+                self.fit = false;
+            }
+        }
+        // Outside of any function, there is nothing but its file.
+        let tests = code.tests_of(item);
+        self.functions.chosen = (code.items[item].kind != "file").then_some(Chosen { item, tests });
+    }
+}
+
+/// The definitions the search found.
+pub fn found(ui: &mut Ui, f: &Functions, t: &Strings, colors: &Palette) -> Option<Asked> {
+    let code = f.code.as_ref().filter(|_| !f.found.is_empty())?;
+    title(ui, fill(t.pg_found, &[&f.found.len()]), colors);
+    let mut asked = None;
+    for n in f.found.iter().take(FOUND) {
+        if row(ui, code, *n, code.items[*n].line, true, None, t) {
+            asked = Some(Asked::Choose(*n));
+        }
+    }
+    more(ui, f.found.len(), FOUND, t, colors);
+    ui.add_space(10.0);
+    ui.separator();
+    asked
+}
+
+/// The definitions of a file, with how many use each.
+pub fn of_file(
+    ui: &mut Ui,
+    code: &Code,
+    file: &std::path::Path,
+    t: &Strings,
+    colors: &Palette,
+) -> Option<Asked> {
+    let file = code.files.iter().position(|f| f == file)?;
+    let start = code.items.partition_point(|i| i.file < file);
+    let end = code.items.partition_point(|i| i.file <= file);
+    // The first is the file itself.
+    let all = start + 1..end;
+    if all.is_empty() {
+        return None;
+    }
+    title(ui, fill(t.pg_code, &[&all.len()]), colors);
+    let mut asked = None;
+    for n in all.clone().take(ROWS) {
+        let used = code.users(n).count();
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().interact_size.y = 0.0;
+            let name = code.items[n].full_name();
+            if ui.link(RichText::new(name).size(12.0)).clicked() {
+                asked = Some(Asked::Choose(n));
+            }
+            if !code.items[n].test {
+                let used = fill(t.pg_used_by, &[&used]);
+                ui.label(RichText::new(used).size(11.0).color(colors.text_muted));
+            }
+        });
+    }
+    more(ui, all.len(), ROWS, t, colors);
+    asked
+}
+
+/// The definition chosen: what uses it, the tests that try it, what it uses.
+pub fn card(ui: &mut Ui, f: &Functions, t: &Strings, colors: &Palette) -> Option<Asked> {
+    let (code, chosen) = (f.code.as_ref()?, f.chosen.as_ref()?);
+    let item = &code.items[chosen.item];
+    let file = &code.files[item.file];
+    let mut asked = None;
+    ui.label(RichText::new(item.full_name()).strong());
+    let kind = if item.test { "test" } else { &item.kind };
+    ui.label(
+        RichText::new(format!("{kind} · {}:{}", file.display(), item.line))
+            .size(11.5)
+            .color(colors.text_muted),
+    );
+    ui.horizontal(|ui| {
+        if ui.small_button(t.pg_open).clicked() {
+            asked = Some(Asked::Open(file.clone(), item.line));
+        }
+        if ui.small_button(t.pg_back).clicked() {
+            asked = Some(Asked::Back);
+        }
+    });
+    // Each: which, the line that says so, whether it is sure, how far.
+    type Rows = Vec<(usize, usize, bool, Option<usize>)>;
+    let mut users: Rows = code
+        .users(chosen.item)
+        .map(|l| (l.from, l.line, l.sure, None))
+        .collect();
+    let tests: Rows = chosen
+        .tests
+        .iter()
+        .map(|r| (r.item, code.items[r.item].line, r.sure, Some(r.steps)))
+        .collect();
+    let mut uses: Rows = code
+        .uses(chosen.item)
+        .iter()
+        .map(|l| (l.to, code.items[l.to].line, l.sure, None))
+        .collect();
+    users.sort_by_key(|r| !r.2);
+    uses.sort_by_key(|r| !r.2);
+    if [&users, &tests, &uses]
+        .iter()
+        .any(|l| l.iter().any(|r| !r.2))
+    {
+        ui.add_space(4.0);
+        ui.label(RichText::new(t.pg_doubt).size(11.5).color(colors.warning));
+    }
+    let lists = [
+        (t.pg_used_by, users, colors.info),
+        (t.pg_tests, tests, colors.success),
+        (t.pg_uses, uses, colors.accent),
+    ];
+    for (said, list, color) in lists {
+        ui.add_space(6.0);
+        ui.label(
+            RichText::new(fill(said, &[&list.len()]))
+                .color(color)
+                .strong(),
+        );
+        if list.is_empty() && said == t.pg_tests && !item.test {
+            ui.label(
+                RichText::new(t.pg_no_tests)
+                    .size(12.0)
+                    .color(colors.text_muted),
+            );
+        }
+        for (n, line, sure, steps) in list.iter().take(ROWS) {
+            if row(ui, code, *n, *line, *sure, *steps, t) {
+                asked = Some(Asked::Choose(*n));
+            }
+        }
+        more(ui, list.len(), ROWS, t, colors);
+    }
+    asked
+}
+
+/// A definition in a list; whether it was clicked.
+fn row(
+    ui: &mut Ui,
+    code: &Code,
+    n: usize,
+    line: usize,
+    sure: bool,
+    steps: Option<usize>,
+    t: &Strings,
+) -> bool {
+    let item = &code.items[n];
+    let file = &code.files[item.file];
+    let short = file.file_name().unwrap_or_default().to_string_lossy();
+    let mut said = match item.kind.as_str() {
+        "file" => fill(t.pg_outside, &[&short]),
+        _ => format!("{} · {short}", item.full_name()),
+    };
+    if let Some(steps) = steps.filter(|s| *s > 1) {
+        said = fill(t.pg_steps, &[&said, &steps]);
+    }
+    if !sure {
+        said.push_str(" ?");
+    }
+    ui.link(RichText::new(said).size(12.0))
+        .on_hover_text(format!("{}:{line}", file.display()))
+        .clicked()
+}
+
+/// The title of a list.
+fn title(ui: &mut Ui, said: String, colors: &Palette) {
+    ui.add_space(6.0);
+    ui.label(RichText::new(said).color(colors.text).strong());
+}
+
+/// How many the list leaves out.
+fn more(ui: &mut Ui, count: usize, shown: usize, t: &Strings, colors: &Palette) {
+    if count > shown {
+        let said = fill(t.pg_more, &[&(count - shown)]);
+        ui.label(RichText::new(said).size(11.5).color(colors.text_muted));
+    }
+}

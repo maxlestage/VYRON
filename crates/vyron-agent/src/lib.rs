@@ -24,7 +24,6 @@ pub mod protocol;
 pub mod review;
 mod rule;
 pub mod semantic;
-pub mod symbols;
 pub mod tools;
 
 pub use before_run::Copying;
@@ -32,6 +31,7 @@ pub use permit::Permit;
 pub use protocol::{Call, parse, words};
 pub use tools::{Change, NotReverted, OnDisk, Planned, Proposed, Workspace, counts, revert};
 pub use vyron_filesystem::is_private;
+pub use vyron_understand::symbols;
 
 use before_run::{Accepted, allowed};
 use rule::{Backup, Target, Wish};
@@ -127,6 +127,8 @@ pub enum Act {
     Definition(String),
     /// Looks for where a name is used.
     References(String),
+    /// What uses a definition, and the tests that try it.
+    Uses(String),
     /// Looks for the code that answers a question, by its meaning.
     Semantic(String),
     /// Asks a tool of the project (its name), about a file or the project.
@@ -280,6 +282,7 @@ Tools:
 - {{"tool":"symbols","query":"parse","path":"src"}}: the functions, types and constants whose name holds query, with their file and line; with the path of a file and no query, every symbol of the file.
 - {{"tool":"definition","symbol":"Parser"}}: where a name is defined, with its first lines. Faster and surer than search to find a function or a type.
 - {{"tool":"references","symbol":"Parser","path":"src"}}: the lines where a name is used, as a whole word and with its case.
+- {{"tool":"uses","symbol":"Cart.total","path":"src/cart.rs"}}: the functions that use a function, a type or a constant, the tests that try it, even through others, and what it uses itself; path is optional. Ask it before changing one: what uses it may break, and its tests are the ones to run.
 - {{"tool":"hotspots","path":"src/cart.rs"}}, {{"tool":"experts","path":"src/cart.rs"}}, {{"tool":"graph","path":"src/cart.rs"}}, {{"tool":"tests","path":"src/cart.rs"}}, {{"tool":"history","path":"src/cart.rs"}}, {{"tool":"dependencies"}}: what the tools of the project know of a file, or of the project without path: how often it changes, who knows it, what uses it and what it uses, its failing or unstable tests, its last commits, the dependencies and their known flaws. Ask them before changing a file others rely on, and be careful where they warn.
 {semantic}- {{"tool":"edit_file","path":"src/main.rs","old":"the exact text","new":"its replacement"}}: replaces a text found once in the file. Copy old exactly as read_file showed it, without the line numbers, with enough lines to be unique.
 - {{"tool":"write_file","path":"src/new.rs","content":"..."}}: writes a whole file, new or not. For long content, leave content out and put the whole file in a fenced block right after the JSON block.
@@ -729,6 +732,11 @@ fn act(
             let name = need("symbol")?;
             send(Update::Act(Act::References(name.clone())));
             ws.references(&name, &path, cancel)
+        }
+        "uses" => {
+            let name = need("symbol")?;
+            send(Update::Act(Act::Uses(name.clone())));
+            ws.uses(&name, &path, cancel)
         }
         "edit_file" => {
             let p = need("path")?;

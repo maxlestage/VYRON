@@ -31,9 +31,11 @@ The agent uses the same model when it searches the project; it does not make it 
 | Code Timeline | `Ctrl+Alt+T` | every version of a file, from Git and your saves |
 | Hotspots | | the files both big and often changed |
 | Knowledge Map | `Ctrl+Alt+H` | who knows which code, and the bus factor |
-| Project Graph | `Ctrl+Alt+P` | the files and their imports, with the cycles |
+| Project Graph | `Ctrl+Alt+P` | the files and their imports, with the cycles; for a function, what uses it and its tests |
 | Code Radar | `Ctrl+Alt+R` | the `TODO`s and `FIXME`s with their age, and forgotten secrets |
 | Repo Weight | | what makes the repository heavy, and what to do |
+
+In *Project Graph*, pick a file then one of its functions, or look for it by its name. VYRON says what uses it, which tests try it, even through other functions, and what it uses. It is read in your code, without AI and without running anything. A “?” marks a link that is not certain: it may be another function of the same name. “No test found” means that VYRON sees none.
 
 Rename or move the folder of a project: VYRON finds its health curve, its past test runs, the last check of its dependencies and the index of the search by meaning. A copy of the project starts with nothing: the two never mix. If you delete a project and clone it again, VYRON asks whether it is the same one. The moved folder asks for your trust again.
 

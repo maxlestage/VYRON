@@ -1,5 +1,8 @@
 //! Project Graph: the files of the project as dots, linked to the files
-//! they use, laid out by forces (`vyron-understand`).
+//! they use, laid out by forces (`vyron-understand`); on the side, the
+//! functions of a file, what uses them and the tests that try them.
+
+mod functions;
 
 use egui::{Color32, Pos2, Rect, RichText, ScrollArea, Sense, Stroke, Ui, Vec2, vec2};
 use std::collections::HashSet;
@@ -12,7 +15,11 @@ use vyron_panel::modal::{self, chip};
 use vyron_panel::task::{self, Task};
 use vyron_panel::tool::Tool;
 use vyron_panel::unread::Unread;
+use vyron_understand::code::Code;
 use vyron_understand::graph::Graph;
+
+use functions::Asked;
+pub use functions::Functions;
 
 /// Above this many files, the graph opens by folder.
 const MOST_FILE_NODES: usize = 500;
@@ -172,6 +179,9 @@ pub struct GraphState {
     fit: bool,
     dragging: Option<usize>,
     job: Option<Task<Graph>>,
+    /// The functions of the project, and which uses which.
+    pub functions: Functions,
+    code_job: Option<Task<Code>>,
     /// What the last reading of the project left out.
     unread: Unread,
 }
@@ -191,6 +201,8 @@ impl Default for GraphState {
             fit: true,
             dragging: None,
             job: None,
+            functions: Functions::default(),
+            code_job: None,
             unread: Unread::default(),
         }
     }
@@ -219,6 +231,7 @@ impl GraphState {
 
     /// Chooses the first node whose path has the search in it.
     pub fn find(&mut self) {
+        self.functions.find(&self.search);
         let needle = self.search.to_lowercase();
         if let Some(l) = &self.layout {
             self.selected = l
@@ -244,6 +257,7 @@ impl GraphState {
         self.open = true;
         // The work before is told to stop.
         self.job = None;
+        self.code_job = None;
         let Some(root) = root else {
             return;
         };
@@ -258,8 +272,21 @@ impl GraphState {
     fn project_graph_poll(&mut self, host: &mut dyn Host) {
         if let Some(graph) = task::take(&mut self.job, host, |t| t.pg_title) {
             self.by_folder = graph.nodes.len() > MOST_FILE_NODES;
+            self.functions = Functions::default();
+            if let Some(root) = self.root.clone() {
+                let (files, exclude) = (graph.clone(), host.exclude());
+                let read = move |w: &task::Worker<()>| {
+                    vyron_understand::code::of_graph(&root, &files, &exclude, w.stop_flag())
+                };
+                self.code_job = Some(Task::spawn("vyron-code", &host.repaint(), read));
+            }
             self.files = Some(graph);
             self.lay_out();
+        }
+        if let Some(code) = task::take(&mut self.code_job, host, |t| t.pg_title) {
+            self.functions.code = Some(code);
+            // What was written while it was read.
+            self.functions.find(&self.search);
         }
     }
 }
@@ -268,6 +295,8 @@ impl GraphState {
     /// Lets go of the project read: what is asked for it, what was found.
     fn forget(&mut self) {
         self.job = None;
+        self.code_job = None;
+        self.functions = Functions::default();
         self.root = None;
         self.files = None;
         self.layout = None;
@@ -329,7 +358,8 @@ fn window(
         return false;
     }
     let mut closed = false;
-    let mut open: Option<PathBuf> = None;
+    // The file to open, and the line, from 1, of the function chosen.
+    let mut open: Option<(PathBuf, Option<usize>)> = None;
     let mut relayout = false;
     let subtitle = match &me.layout {
         Some(l) => fill(
@@ -409,17 +439,21 @@ fn window(
     if header.refresh {
         me.show_project_graph(host);
     }
-    if let Some(rel) = open {
+    if let Some((rel, line)) = open {
         let root = me.root.clone().unwrap_or_default();
         let path = root.join(rel);
         if path.is_file() {
             me.open = false;
-            host.open_path(path);
+            match line {
+                Some(line) => host.open_file(path, line.saturating_sub(1), 0),
+                None => host.open_path(path),
+            }
         }
     } else if header.close {
         me.open = false;
         // The work before is told to stop.
         me.job = None;
+        me.code_job = None;
         closed = true;
     }
     if me.open && me.layout.as_ref().is_some_and(Layout::moving) {
@@ -445,7 +479,7 @@ fn canvas(
     size: Vec2,
     t: &'static Strings,
     colors: &Palette,
-    open: &mut Option<PathBuf>,
+    open: &mut Option<(PathBuf, Option<usize>)>,
 ) {
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let Some(layout) = &mut g.layout else {
@@ -511,11 +545,12 @@ fn canvas(
     }
     if response.clicked() {
         g.selected = hover;
+        g.functions.chosen = None;
     }
     if response.double_clicked()
         && let Some(i) = hover
     {
-        *open = Some(layout.graph.nodes[i].file.clone());
+        *open = Some((layout.graph.nodes[i].file.clone(), None));
     }
     let (pan, zoom) = (g.pan, g.zoom);
     let to_screen = |p: Vec2| rect.center() + (p - pan) * zoom;
@@ -633,7 +668,7 @@ fn side_panel(
     g: &mut GraphState,
     t: &'static Strings,
     colors: &Palette,
-    open: &mut Option<PathBuf>,
+    open: &mut Option<(PathBuf, Option<usize>)>,
 ) {
     let search = ui.add(
         egui::TextEdit::singleline(&mut g.search)
@@ -648,12 +683,19 @@ fn side_panel(
         return;
     };
     let mut pick: Option<usize> = None;
+    let mut asked: Option<Asked> = None;
     ScrollArea::vertical()
         .id_salt("vyron-graph-side")
         .auto_shrink([false, false])
         .show(ui, |ui| {
             let name = |i: usize| place(&layout.graph.nodes[i].file, t);
+            if g.functions.chosen.is_none() {
+                asked = functions::found(ui, &g.functions, t, colors);
+            }
             match g.selected {
+                _ if g.functions.chosen.is_some() => {
+                    asked = functions::card(ui, &g.functions, t, colors);
+                }
                 Some(s) => {
                     ui.label(RichText::new(name(s)).strong());
                     ui.horizontal(|ui| {
@@ -663,7 +705,7 @@ fn side_panel(
                                 .color(colors.text_muted),
                         );
                         if !g.by_folder && ui.small_button(t.pg_open).clicked() {
-                            *open = Some(layout.graph.nodes[s].file.clone());
+                            *open = Some((layout.graph.nodes[s].file.clone(), None));
                         }
                     });
                     let uses: Vec<usize> = layout
@@ -692,10 +734,23 @@ fn side_panel(
                             }
                         }
                     }
+                    if let Some(code) = &g.functions.code
+                        && let node = &layout.graph.nodes[s].file
+                        && let Some(a) = functions::of_file(ui, code, node, t, colors)
+                    {
+                        asked = Some(a);
+                    }
                 }
                 None => {
                     ui.label(RichText::new(t.pg_pick).size(12.0).color(colors.text_muted));
                 }
+            }
+            if g.code_job.is_some() {
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    vyron_panel::spinner::spinner(ui);
+                    ui.label(RichText::new(t.pg_reading).size(12.0));
+                });
             }
             ui.add_space(10.0);
             ui.separator();
@@ -746,6 +801,13 @@ fn side_panel(
         g.selected = Some(i);
         g.pan = layout.pos[i];
         g.fit = false;
+        g.functions.chosen = None;
+    }
+    match asked {
+        Some(Asked::Choose(item)) => g.choose(item),
+        Some(Asked::Back) => g.functions.chosen = None,
+        Some(Asked::Open(file, line)) => *open = Some((file, Some(line))),
+        None => {}
     }
 }
 
@@ -796,7 +858,7 @@ mod tests {
         let path = |dir: &str, file: &str| PathBuf::from(dir).join(file).display().to_string();
         let (cart, price) = (path("src", "cart.ts"), path("src", "price.ts"));
         let (tax, money) = (path("src", "tax.ts"), path("lib", "money.ts"));
-        stage.write("Find a file…", "cart");
+        stage.write("Find a file or a function…", "cart");
         stage.assert_shows(&[&cart, "3 lines", "Uses (3)", "Used by (0)"]);
         stage.assert_shows(&[&price, &tax, &money]);
         // A file it uses leads to its own links.
@@ -821,7 +883,7 @@ mod tests {
         stage.assert_shows(&["4 files · 4 links", "Cycles (0)", "No cycle: well done."]);
         stage.click("Folders");
         stage.assert_shows(&["3 folders · 2 links"]);
-        stage.write("Find a file…", "shop");
+        stage.write("Find a file or a function…", "shop");
         stage.assert_shows(&["3 lines", "Uses (0)", "Used by (2)", "app", "tools"]);
         stage.click("Files");
         stage.assert_shows(&["4 files · 4 links"]);
@@ -843,9 +905,68 @@ mod tests {
         };
         stage.assert_shows(&["2 folders · 2 links", "Cycles (1)"]);
         assert_eq!(named(&stage), 2, "{:?}", stage.texts());
-        stage.write("Find a file…", "shop");
+        stage.write("Find a file or a function…", "shop");
         stage.assert_shows(&["Uses (1)", "Used by (1)"]);
         assert_eq!(named(&stage), 4, "{:?}", stage.texts());
+    }
+
+    #[test]
+    fn a_function_says_what_uses_it_and_which_tests_try_it() {
+        let folder = Folder::with(&[
+            (
+                "app/main.py",
+                "from shop.cart import total\n\nprint(total([2]))\n",
+            ),
+            (
+                "shop/cart.py",
+                "def taxed(price):\n    return price * 2\n\n\ndef total(prices):\n    return sum(taxed(p) for p in prices)\n",
+            ),
+            (
+                "shop/bag.py",
+                "def weigh(bag):\n    return bag.settle_up()\n",
+            ),
+            (
+                "shop/bill.py",
+                "class Bill:\n    def settle_up(self):\n        return 1\n",
+            ),
+            (
+                "tests/test_cart.py",
+                "from shop.cart import total\n\n\ndef test_total():\n    assert total([1]) == 2\n",
+            ),
+        ]);
+        let mut stage = Stage::<GraphState>::open(Fake::on(&folder.0));
+        stage.wait(|p| p.view.functions.code.is_some());
+        // A file says which functions it has, and how many use each.
+        stage.write("Find a file or a function…", "cart.py");
+        stage.assert_shows(&["Functions and types (2)", "taxed", "total"]);
+        stage.click("taxed");
+        let cart = PathBuf::from("shop").join("cart.py").display().to_string();
+        stage.assert_shows(&[&format!("{cart}:1"), "Used by (1)", "total · cart.py"]);
+        // The test tries it through another function.
+        stage.assert_shows(&[
+            "Tests that try it (1)",
+            "test_total · test_cart.py, in 2 steps",
+        ]);
+        stage.click("total · cart.py");
+        stage.assert_shows(&["main.py (outside any function)", "Uses (1)"]);
+        stage.click("Back to the file");
+        stage.assert_shows(&["Functions and types (2)"]);
+        // The name of a function finds it too; what may be another says so.
+        stage.assert_hides(&["may be another"]);
+        stage.view().search = "settle".to_owned();
+        stage.view().find();
+        stage.draw();
+        stage.assert_shows(&["Functions found (1)"]);
+        stage.click("Bill.settle_up · bill.py");
+        stage.assert_shows(&[
+            "weigh · bag.py ?",
+            "may be another of the same name",
+            "No test found that tries it.",
+        ]);
+        stage.click("Open");
+        let bill = folder.0.join("shop").join("bill.py");
+        assert_eq!(stage.host().places, [(bill, 1, 0)]);
+        assert!(!stage.view().open);
     }
 
     #[test]

@@ -12,6 +12,8 @@ import importlib.util
 import io
 import json
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 import warnings
@@ -180,6 +182,67 @@ class Systems(unittest.TestCase):
                 with self.assertRaises(SystemExit) as stop:
                     self.tool.main(asked)
                 self.assertIn("LIST", str(stop.exception))
+
+
+# The example that prints the links, and a language server that knows one use:
+# each a program of the test, so nothing has to be built or installed.
+LINKS = """
+print("item\\t0\\tcart.py:1\\t2\\tfile\\tcart.py")
+print("item\\t1\\tcart.py:1\\t2\\tdef\\ttotal")
+print("item\\t2\\tshop.py:1\\t9\\tfile\\tshop.py")
+print("item\\t3\\tshop.py:3\\t4\\tdef\\tpay")
+print("item\\t4\\tshop.py:6\\t7\\tdef\\tlend")
+print("link\\t3\\t1\\t4\\ttrue")
+print("link\\t4\\t1\\t7\\tfalse")
+"""
+SERVER = """
+import json, pathlib, sys
+while line := sys.stdin.buffer.readline():
+    length = int(line.split(b":")[1])
+    sys.stdin.buffer.readline()
+    asked = json.loads(sys.stdin.buffer.read(length))
+    if "id" not in asked:
+        continue
+    answer = None
+    if asked["method"] == "textDocument/references":
+        shop = pathlib.Path("shop.py").resolve().as_uri()
+        there = {"uri": shop, "range": {"start": {"line": 3, "character": 11}}}
+        answer = [there] if asked["params"]["position"]["line"] == 0 else []
+    body = json.dumps({"jsonrpc": "2.0", "id": asked["id"], "result": answer}).encode()
+    sys.stdout.buffer.write(b"Content-Length: %d\\r\\n\\r\\n" % len(body) + body)
+    sys.stdout.buffer.flush()
+"""
+
+
+@unittest.skipIf(sys.platform == "win32", "the example is a script of its own")
+class Links(unittest.TestCase):
+    def test_what_the_server_says_judges_the_links(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            (root / "cart.py").write_text("def total(all):\n    return sum(all)\n")
+            (root / "shop.py").write_text(
+                "from cart import total\n\ndef pay(all):\n    return total(all)\n\n"
+                "def lend(one):\n    return one.total()\n"
+            )
+            links = root / "links"
+            links.write_text(f"#!{sys.executable}\n{LINKS}")
+            links.chmod(0o755)
+            (root / "server.py").write_text(SERVER)
+            command = [sys.executable, "server.py"]
+            script = [sys.executable, str(SCRIPTS / "liens.py"), str(links), "."]
+            done = subprocess.run(
+                [*script, ".py", "10", *command],
+                check=False,
+                cwd=root,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+        self.assertEqual(done.stderr, "")
+        self.assertIn("3 definitions, 1 true links", done.stdout)
+        self.assertIn("sure: 1 right, 0 wrong (100.0 %)", done.stdout)
+        self.assertIn("doubtful: 0 right, 1 wrong", done.stdout)
+        self.assertIn("found: 100.0 %, 0 missed", done.stdout)
 
 
 if __name__ == "__main__":

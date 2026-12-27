@@ -31,9 +31,11 @@ El agente usa el mismo modelo cuando busca en el proyecto; no le hace leer más 
 | Code Timeline | `Ctrl+Alt+T` | cada versión de un archivo, desde Git y tus guardados |
 | Hotspots | | los archivos a la vez grandes y cambiados a menudo |
 | Knowledge Map | `Ctrl+Alt+H` | quién conoce qué código, y el bus factor |
-| Project Graph | `Ctrl+Alt+P` | los archivos y sus imports, con los ciclos |
+| Project Graph | `Ctrl+Alt+P` | los archivos y sus imports, con los ciclos; para una función, qué la usa y sus pruebas |
 | Code Radar | `Ctrl+Alt+R` | los `TODO` y `FIXME` con su edad, y los secretos olvidados |
 | Repo Weight | | lo que hace pesado el repositorio, y qué hacer |
+
+En *Project Graph*, elige un archivo y luego una de sus funciones, o búscala por su nombre. VYRON dice qué la usa, qué pruebas la prueban, incluso a través de otras funciones, y lo que ella usa. Se lee en tu código, sin IA y sin ejecutar nada. Un «?» marca un enlace incierto: puede ser otra función del mismo nombre. «No se encontró ninguna prueba» significa que VYRON no ve ninguna.
 
 Cambia el nombre o el lugar de la carpeta de un proyecto: VYRON encuentra su curva de salud, sus tests pasados, el último control de sus dependencias y el índice de la búsqueda por el sentido. Una copia del proyecto empieza sin nada: los dos no se mezclan. Si borras un proyecto y lo clonas de nuevo, VYRON pregunta si es el mismo. La carpeta movida vuelve a pedir tu confianza.
 

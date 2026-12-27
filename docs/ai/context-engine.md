@@ -54,5 +54,4 @@ Elle est en option : il faut choisir un modèle pour elle, et le code va alors c
 
 ## Ce qui n'y est pas encore
 - Les noms se lisent dans le texte, sans comprendre le langage : la méthode d'un objet inconnu n'est pas suivie.
-- Les tests d'une fonction et ceux qui l'appellent ne partent pas d'eux-mêmes ; l'agent sait les demander.
-- La recherche du texte relit les fichiers : dans un projet de plus de 50 000 fichiers, elle dépasse un peu l'objectif (P2-03).
+- Les tests d'une fonction et ce qui l'utilise ne partent pas d'eux-mêmes ; l'agent sait les demander ([qui utilise quoi](../architecture/code-graph.md)).

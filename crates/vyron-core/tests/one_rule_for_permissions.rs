@@ -135,6 +135,11 @@ const KNOWN: &[Known] = &[
         functions: &["file_row"],
         why: "shows that a file is private",
     },
+    Known {
+        file: "vyron-understand/src/code.rs",
+        functions: &["files"],
+        why: "leaves private files out of the links between functions, whatever is allowed",
+    },
 ];
 
 /// What is wrong in a file; the functions of `known` that needed it are

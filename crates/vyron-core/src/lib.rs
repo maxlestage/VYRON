@@ -10,6 +10,7 @@
 //! - [`pattern`]: the regular expressions written in VYRON's code, compiled;
 //! - [`severity`]: how much a finding matters (review, threat model, health
 //!   of the project);
+//! - [`short`]: a long text cut to be shown;
 //! - [`process`]: where a program of the computer is, and how to stop one
 //!   with all it started;
 //! - [`go`]: what a file of Go says of itself, for the debugger and the
@@ -48,6 +49,7 @@ pub mod script;
 pub mod search;
 pub mod severity;
 pub mod shfmt;
+pub mod short;
 pub mod shortcut;
 pub mod snippet;
 pub mod tags;

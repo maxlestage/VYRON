@@ -199,6 +199,7 @@ pub fn act_text(act: &Act, t: &Strings) -> (&'static str, String) {
         Act::Symbols(q) => (icons::OUTLINE, fill(t.agent_symbols, &[q])),
         Act::Definition(n) => (icons::OUTLINE, fill(t.agent_definition, &[n])),
         Act::References(n) => (icons::SEARCH, fill(t.agent_references, &[n])),
+        Act::Uses(n) => (icons::GRAPH, fill(t.agent_uses, &[n])),
         Act::Semantic(q) => (icons::SEARCH, fill(t.agent_semantic, &[q])),
         Act::Project(tool, p) if p.is_empty() => {
             (icons::SEARCH, fill(t.agent_project_all, &[tool]))

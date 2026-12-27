@@ -75,6 +75,17 @@ const NAMES: &[(&str, &[&str])] = &[
         "references",
         &["find_references", "get_references", "find_usages", "usages"],
     ),
+    (
+        "uses",
+        &[
+            "used_by",
+            "callers",
+            "find_callers",
+            "call_hierarchy",
+            "impact",
+            "tests_of",
+        ],
+    ),
     ("hotspots", &["hot_spots", "get_hotspots", "churn"]),
     (
         "experts",
@@ -321,7 +332,7 @@ fn call_of(mut map: Map<String, Value>) -> Option<Call> {
         "search" => &[("query", &["pattern", "text", "q", "regex_pattern"])],
         "symbols" => &[("query", &["name", "symbol", "pattern", "q", "text"])],
         "semantic_search" => &[("query", &["question", "text", "q", "search"])],
-        "definition" | "references" => &[(
+        "definition" | "references" | "uses" => &[(
             "symbol",
             &["name", "identifier", "query", "word", "text", "q"],
         )],

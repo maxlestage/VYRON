@@ -11,6 +11,8 @@
 //!   person knows, those nobody still around knows, and its bus factor
 //!   (Knowledge Map).
 //! - [`graph`]: which file uses which (Project Graph).
+//! - [`symbols`]: where each function, type and constant is defined.
+//! - [`code`]: which function uses which, and which test tries it.
 //! - [`radar`]: the `TODO`, `FIXME`, `HACK` left in the code, with their
 //!   age, and the secrets forgotten in it (Code Radar).
 //! - [`test_radar`]: its tests run, read as they pass and kept run after
@@ -45,6 +47,7 @@ pub mod build_flow;
 pub mod change;
 pub mod changelog;
 pub mod ci;
+pub mod code;
 mod go;
 pub mod graph;
 pub mod health;
@@ -61,6 +64,7 @@ pub mod radar;
 pub mod release;
 pub mod repo_weight;
 pub mod runs;
+pub mod symbols;
 pub mod test_radar;
 pub mod tours;
 

@@ -162,6 +162,13 @@ const NEVER_READ: &[&str] = &[
 /// The most files in a graph.
 pub const MOST_FILES: usize = 3_000;
 
+/// Whether a file is one of the graph: of a language read, and not written by
+/// a tool.
+pub(crate) fn is_followed(file: &Path) -> bool {
+    let ext = file.extension().and_then(|e| e.to_str());
+    ext.is_some_and(|e| READ.contains(&e))
+}
+
 /// Reads the project in `root`: its files of code and what each uses.
 /// Blocks: run it on a thread.
 pub fn build(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Graph {
@@ -303,6 +310,14 @@ fn from_crate(
     }
     out.extend(file);
     out
+}
+
+/// The root of each crate of the project (its `lib.rs`), with its name.
+pub(crate) fn crate_roots(root: &Path) -> Vec<(PathBuf, String)> {
+    let crates = rust_crates(root).into_iter();
+    crates
+        .map(|(name, one)| (one.src.join("lib.rs"), name))
+        .collect()
 }
 
 /// The crates of the project, by their name (with `_`).

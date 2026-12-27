@@ -44,6 +44,11 @@ const SAME_LAYER: &[(&str, &str, &str)] = &[
         "vyron-security",
         "the secrets Code Radar finds",
     ),
+    (
+        "vyron-understand",
+        "vyron-highlight",
+        "what each word of the code is",
+    ),
     ("vyron-agent", "vyron-security", "secrets are masked"),
     (
         "vyron-agent",

@@ -6116,6 +6116,7 @@ dependencies = [
  "vyron-deps",
  "vyron-filesystem",
  "vyron-git",
+ "vyron-highlight",
  "vyron-net",
  "vyron-platform-core",
  "vyron-security",

@@ -1,0 +1,41 @@
+# Qui utilise quoi : les fonctions et les tests dans le graphe
+
+*P2-04 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 27/12/2026. Le code : `crates/vyron-understand/src/code.rs`. Il se voit dans Project Graph, et l'agent le consulte avec son outil `uses`.*
+
+## Ce que VYRON sait dire
+Pour une fonction, un type ou une constante : ce qui l'utilise, les tests qui l'essaient, même à travers d'autres fonctions, et ce qu'elle utilise. Tout est lu dans le projet, sans serveur de langage, sans rien lancer et sans IA. VYRON lui-même, 790 fichiers et 19 500 définitions, est lu en 0,9 s.
+
+## Comment un lien est décidé
+Chaque nom écrit dans une fonction est rapproché d'une définition, comme son langage le ferait :
+
+- **Le fichier d'abord**, puis ce qu'il importe, puis son paquet ou son module.
+- **Une méthode** suit le type de l'objet, quand il est écrit tout près : `cart: Cart`, `cart := shop.New()`, `new Cart()`.
+- **Ce qui vient d'une bibliothèque** n'est pas pris pour une fonction du projet.
+- **Un lien est sûr** quand une seule définition l'explique. **Sinon il est marqué « ? »** : c'est peut-être une autre du même nom. Au-delà de trois définitions possibles, VYRON n'en propose aucune.
+
+Un test est « à deux étapes » quand il appelle une fonction qui appelle la vôtre. Les chemins faits de liens sûrs passent d'abord.
+
+## Vérifié avec les serveurs de langage
+Des définitions sont tirées au sort, toujours les mêmes. Pour chacune, le serveur de son langage dit où elle est utilisée, et ses réponses sont comparées aux liens de VYRON.
+
+| Projet | Définitions | Liens sûrs qui sont justes | Liens trouvés |
+|---|---|---|---|
+| cobra (Go) | 397 | 99,8 % | 99,7 % |
+| chi (Go) | 307 | 99,9 % | 86,2 % |
+| pytest (Python) | 300 | 99,1 % | 91,9 % |
+| walkdir (Rust) | 87 | 100 % | 98,6 % |
+| indexmap (Rust) | 300 | 97,6 % | 94,6 % |
+| zod (TypeScript) | 250 | 98,4 % | 94,4 % |
+
+Les noms définis plus de trois fois dans un projet sont hors du tirage. Les liens marqués « ? » sont faux une fois sur deux ou plus, selon le projet : la marque dit vrai, il faut vérifier. Rythme et Shell n'ont pas de serveur pour comparer : leurs liens ont été relus à l'œil, sur le site et les scripts de VYRON.
+
+Pour refaire la mesure : `cargo build --release -p vyron-understand --example links`, puis `python3 scripts/liens.py LIENS PROJET .go 400 gopls`.
+
+## Ce qu'il ne voit pas
+- L'appel d'une méthode par une interface ou un trait, quand son nom est courant (`close`, `get`…).
+- Le corps d'une macro, et le code écrit par un outil au moment de compiler.
+- Un appel fait par son nom en texte, comme `getattr` en Python.
+- Au-delà de 3 000 fichiers, et dans un fichier de plus de 1 Mo.
+- Les fichiers privés, et ceux qui ne sont qu'en ligne. Une modification pas encore enregistrée compte une fois enregistrée.
+
+« Aucun test trouvé » veut donc dire que VYRON n'en voit pas, pas qu'il n'en existe aucun.
