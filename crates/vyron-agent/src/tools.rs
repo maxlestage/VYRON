@@ -46,6 +46,10 @@ const SEARCH_HITS: usize = 80;
 const SEMANTIC_SHOWN: usize = 6;
 /// The lines shown of each piece.
 const SEMANTIC_LINES: usize = 14;
+/// The most pieces the agent has read by the model of embeddings for one
+/// question: nobody waits for a whole large project to be, nor pays for it,
+/// without having asked.
+const SEMANTIC_SENT: usize = 4_000;
 /// The most symbols a listing gives.
 const SYMBOL_HITS: usize = 80;
 /// The most definitions shown with their lines.
@@ -531,9 +535,11 @@ impl Workspace {
         let Some(search) = self.semantic.as_mut() else {
             return Err("no model of embeddings is chosen".into());
         };
+        search.most_sent = Some(SEMANTIC_SENT);
         let found = search
             .nearest(query, &pieces, SEMANTIC_SHOWN, cancel, &mut |_, _| {})
             .map_err(|e| format!("the model of embeddings failed: {e}"))?;
+        let unread = search.unread;
         let mut out = Vec::new();
         for (score, i) in found {
             let p = &pieces[i];
@@ -546,6 +552,12 @@ impl Workspace {
             out.push(format!(
                 "{}:{}-{} (nearness {score:.2})\n{lines}",
                 p.path, p.start, p.end
+            ));
+        }
+        if unread > 0 {
+            out.push(format!(
+                "… ({unread} pieces of the {} are not known to the model yet: ask again to go on, or give a path)",
+                pieces.len()
             ));
         }
         if left_out {
@@ -2453,26 +2465,41 @@ mod tests {
         again.nearest("price", &a, 1, &no, &mut |_, _| {}).unwrap();
         assert_eq!(again.sent, 0);
         // Another VYRON wrote some meanwhile: they stay in the file.
-        let text = std::fs::read_to_string(&cache).unwrap();
-        let vectors = "\"vectors\":{";
-        let other = text.replacen(vectors, &format!("{vectors}\"other\":[1.0,0.0,0.1],"), 1);
-        std::fs::write(&cache, other).unwrap();
+        semantic::tests::write_too(&cache, &provider, 0xabc);
         again
             .nearest("price", &piece(3), 1, &no, &mut |_, _| {})
             .unwrap();
         assert_eq!(again.sent, 1);
-        let text = std::fs::read_to_string(&cache).unwrap();
-        assert!(text.contains("\"other\""), "{text}");
+        assert!(semantic::tests::holds(&cache, &provider, 0xabc));
         drop(again);
         // The model changed behind its name: its vectors have another size.
-        let shorter = text
-            .replace(",0.1]", "]")
-            .replace(",0.10000000149011612]", "]");
-        assert_ne!(shorter, text);
-        std::fs::write(&cache, shorter).unwrap();
+        semantic::tests::shorten(&cache, &provider);
         let mut again = Semantic::new(provider, Some(cache));
         again.nearest("price", &a, 1, &no, &mut |_, _| {}).unwrap();
         assert_eq!(again.sent, 1);
+        done.store(true, Ordering::Relaxed);
+        server.join().unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_question_that_may_send_little_says_what_it_did_not_read() {
+        let (dir, _ws) = project();
+        let (address, done, server) = embeddings();
+        let mut provider = vyron_ai::Provider::new(vyron_ai::find("custom"));
+        provider.endpoint = address;
+        provider.model = "embed-small".into();
+        let no = AtomicBool::new(false);
+        let text = |n: usize| semantic::pieces("src/a.rs", &format!("fn price_{n}() {{}}\n"));
+        let pieces: Vec<_> = (0..5).flat_map(text).collect();
+        let mut search = Semantic::new(provider, None);
+        search.most_sent = Some(2);
+        // Each question goes on from where the one before stopped.
+        for (sent, unread) in [(2, 3), (4, 1), (5, 0), (5, 0)] {
+            let found = search.nearest("price", &pieces, 9, &no, &mut |_, _| {});
+            assert_eq!(found.unwrap().len(), sent);
+            assert_eq!((search.sent, search.unread), (sent, unread));
+        }
         done.store(true, Ordering::Relaxed);
         server.join().unwrap();
         let _ = std::fs::remove_dir_all(dir);

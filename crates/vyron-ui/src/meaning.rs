@@ -518,7 +518,7 @@ fn found(ui: &mut Ui, m: &Meaning, t: &Strings, colors: &Palette, asked: &mut As
             crate::spinner::spinner(ui);
             ui.label(muted(match m.sent {
                 None => t.bm_reading.to_owned(),
-                Some((n, of)) if n < of => fill(t.bm_sending, &[&n, &of]),
+                Some((n, of)) if n < of => fill(t.bm_sending, &[&t.count(n), &t.count(of)]),
                 Some(_) => t.bm_asking.to_owned(),
             }));
         });
@@ -542,10 +542,10 @@ fn found(ui: &mut Ui, m: &Meaning, t: &Strings, colors: &Palette, asked: &mut As
     ui.label(muted(if answer.searched == 1 {
         fill(t.bm_found_one, &[&answer.question])
     } else {
-        fill(t.bm_found, &[&answer.question, &answer.searched])
+        fill(t.bm_found, &[&answer.question, &t.count(answer.searched)])
     }));
     if answer.left_out {
-        let text = fill(t.bm_left_out, &[&MOST_PIECES]);
+        let text = fill(t.bm_left_out, &[&t.count(MOST_PIECES)]);
         ui.label(RichText::new(text).size(12.0).color(colors.warning));
     }
     ui.add_space(4.0);

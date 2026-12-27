@@ -20,9 +20,9 @@ Before you commit, the Git view says the same of your change alone, and what the
 
 This search needs an embedding model, which you choose the first time. With [Ollama](https://ollama.com) on your computer, `ollama pull embeddinggemma` downloads it and your code never leaves it. With another provider, the window says to which address the excerpts go. Either way, private files (`.env`, keys) are left out and the secrets recognized are masked. The first question makes the model read the whole project; the next ones, only what changed.
 
-The first 4,000 excerpts are read, at most 120,000 lines. In a larger project, name a folder in the *In the folder* field.
+The whole project is read, up to 100,000 excerpts (about three million lines). The first reading of a large project takes a while: you can stop it, what was read is kept, and the next question goes on from there. To go faster, name a folder in the *In the folder* field.
 
-The agent uses the same model when it searches the project. To stop it, for the agent as for you: *Change model*, then *Stop using a model*.
+The agent uses the same model when it searches the project; it does not make it read more than 4,000 new excerpts for a question, and knows what is not read yet. To stop it, for the agent as for you: *Change model*, then *Stop using a model*.
 
 ## The code and its history
 

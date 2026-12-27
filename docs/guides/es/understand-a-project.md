@@ -20,9 +20,9 @@ Antes de confirmar, la vista Git dice lo mismo solo de tu cambio, y en qué qued
 
 Esta búsqueda necesita un modelo de *embeddings*, que eliges la primera vez. Con [Ollama](https://ollama.com) en tu ordenador, `ollama pull embeddinggemma` lo descarga y tu código no sale de él. Con otro proveedor, la ventana dice a qué dirección van los fragmentos. En todos los casos, los archivos privados (`.env`, claves) se dejan fuera y los secretos reconocidos se ocultan. La primera pregunta hace que el modelo lea todo el proyecto; las siguientes, solo lo que cambió.
 
-Se leen los 4000 primeros fragmentos, como mucho 120 000 líneas. En un proyecto más grande, indica una carpeta en el campo *En la carpeta*.
+El proyecto se lee entero, hasta 100 000 fragmentos (unos tres millones de líneas). La primera lectura de un proyecto grande lleva tiempo: puedes detenerla, lo leído se guarda y la siguiente pregunta sigue desde ahí. Para ir más rápido, indica una carpeta en el campo *En la carpeta*.
 
-El agente usa el mismo modelo cuando busca en el proyecto. Para dejar de usarlo, tanto él como tú: *Cambiar de modelo* y luego *Dejar de usar un modelo*.
+El agente usa el mismo modelo cuando busca en el proyecto; no le hace leer más de 4000 fragmentos nuevos por pregunta, y sabe lo que aún no se ha leído. Para dejar de usarlo, tanto él como tú: *Cambiar de modelo* y luego *Dejar de usar un modelo*.
 
 ## El código y su historia
 

@@ -96,6 +96,20 @@ impl Strings {
     pub fn tenths(&self, n: f64) -> String {
         format!("{n:.1}").replace('.', self.decimal)
     }
+
+    /// A count, for a person: from ten thousand on, its figures go by three,
+    /// as this language writes them.
+    pub fn count(&self, n: usize) -> String {
+        let mut out = n.to_string();
+        if n >= 10_000 {
+            let mut at = out.len();
+            while at > 3 {
+                at -= 3;
+                out.insert_str(at, self.thousands);
+            }
+        }
+        out
+    }
 }
 
 /// Every text of the interface, in one language.
@@ -104,6 +118,8 @@ impl Strings {
 pub struct Strings {
     /// Between the whole part of a number and the rest: `4.2`, `4,2`.
     pub decimal: &'static str,
+    /// Between the thousands of a count: `15,369`, `15 369`.
+    pub thousands: &'static str,
     // Menus.
     pub menu_file: &'static str,
     pub menu_edit: &'static str,
@@ -8239,6 +8255,15 @@ mod tests {
         assert_eq!(fill("Ln {}, Col {}", &[&3, &14]), "Ln 3, Col 14");
         assert_eq!(fill("{} and {}", &[&"a"]), "a and {}");
         assert_eq!(fill("none", &[&1]), "none");
+    }
+
+    #[test]
+    fn a_count_is_written_as_in_the_language() {
+        assert_eq!(FR.count(9_999), "9999");
+        assert_eq!(FR.count(15_369), "15\u{a0}369");
+        assert_eq!(EN.count(15_369), "15,369");
+        assert_eq!(ES.count(100_000), "100\u{a0}000");
+        assert_eq!(EN.count(1_234_567), "1,234,567");
     }
 
     #[test]

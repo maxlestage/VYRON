@@ -13,10 +13,11 @@ use crate::symbols;
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use vyron_filesystem::Exclude;
+use vyron_filesystem::project::several;
 use vyron_filesystem::projects::Project;
 
 /// The first line of an index on the disk, before its sum.
@@ -28,10 +29,6 @@ const WRITTEN_AT: usize = 20;
 /// A file written this shortly before it was read may have been written
 /// again since, in the same instant: it is read once more.
 const SETTLED: Duration = Duration::from_secs(2);
-/// The most threads that read.
-const MOST_AT_WORK: usize = 8;
-/// How many files each takes at once.
-const AT_ONCE: usize = 32;
 /// How much of its time a quick question spends looking for changes, one
 /// part of this many.
 const SPARED: u32 = 20;
@@ -228,39 +225,13 @@ impl Index {
             read.then_some((f, rel))
         };
         let listed: Vec<(PathBuf, String)> = listed.into_iter().filter_map(known).collect();
-        let next = AtomicUsize::new(0);
         let old = &files.seen;
-        let work = || {
-            let mut new = Vec::new();
-            loop {
-                let from = next.fetch_add(AT_ONCE, Ordering::Relaxed);
-                let Some(some) = listed.get(from..(from + AT_ONCE).min(listed.len())) else {
-                    return new;
-                };
-                if some.is_empty() || cancel.load(Ordering::Relaxed) {
-                    return new;
-                }
-                for (f, rel) in some {
-                    let full = self.root.join(f);
-                    let Some(mark) = mark(&full) else {
-                        continue;
-                    };
-                    let same = |s: &&Seen| s.date != 0 && (s.len, s.date) == mark;
-                    if old.get(rel).filter(same).is_none() {
-                        new.push((rel.clone(), Seen::read(&full, rel, mark)));
-                    }
-                }
-            }
-        };
-        let cores = std::thread::available_parallelism().map_or(1, usize::from);
-        let hands = cores.min(MOST_AT_WORK).min(listed.len().div_ceil(AT_ONCE));
-        let new: Vec<(String, Seen)> = std::thread::scope(|s| {
-            let others: Vec<_> = (1..hands).map(|_| s.spawn(work)).collect();
-            let mut new = work();
-            for other in others {
-                new.extend(other.join().unwrap_or_default());
-            }
-            new
+        let new = several(&listed, cancel, |(f, rel)| {
+            let full = self.root.join(f);
+            let mark = mark(&full)?;
+            let same = |s: &Seen| s.date != 0 && (s.len, s.date) == mark;
+            let new = !old.get(rel).is_some_and(same);
+            new.then(|| (rel.clone(), Seen::read(&full, rel, mark)))
         });
         for (rel, seen) in new {
             let was = files.seen.insert(rel, seen.clone());

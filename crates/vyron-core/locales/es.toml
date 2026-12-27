@@ -3,6 +3,7 @@
 # sobra o tiene otra forma detiene la compilación. `{}` marca un valor que
 # el programa rellena, en orden.
 decimal = ","
+thousands = "\u00a0"
 menu_file = "Archivo"
 menu_edit = "Edición"
 menu_view = "Ver"

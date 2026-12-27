@@ -3,6 +3,7 @@
 # or of another shape stops the build. `{}` marks a value the program fills
 # in, in order.
 decimal = "."
+thousands = ","
 menu_file = "File"
 menu_edit = "Edit"
 menu_view = "View"

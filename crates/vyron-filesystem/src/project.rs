@@ -148,6 +148,41 @@ const AT_ONCE: usize = 512;
 /// The most files read at the same time.
 const MOST_AT_WORK: usize = 8;
 
+/// What `work` makes of each of `items`, several at once, in their order.
+/// Those it says nothing of are left out, and those not begun once stopped.
+pub fn several<'a, T: Sync, R: Send>(
+    items: &'a [T],
+    cancel: &AtomicBool,
+    work: impl Fn(&'a T) -> Option<R> + Sync,
+) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let hand = || {
+        let mut out = Vec::new();
+        while !cancel.load(Ordering::Relaxed)
+            && let n = next.fetch_add(1, Ordering::Relaxed)
+            && let Some(item) = items.get(n)
+        {
+            out.extend(work(item).map(|made| (n, made)));
+        }
+        out
+    };
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let hands = cores.min(MOST_AT_WORK).min(items.len());
+    let mut all = std::thread::scope(|scope| {
+        // One that cannot start leaves its part to the others.
+        let others: Vec<_> = (1..hands)
+            .filter_map(|_| std::thread::Builder::new().spawn_scoped(scope, hand).ok())
+            .collect();
+        let mut all = hand();
+        for other in others {
+            all.extend(other.join().unwrap_or_default());
+        }
+        all
+    });
+    all.sort_unstable_by_key(|(n, _)| *n);
+    all.into_iter().map(|(_, made)| made).collect()
+}
+
 /// Searches every file of `files` (relative to `root`).
 ///
 /// `open` gives the text of the files that are open with changes not yet
@@ -165,48 +200,24 @@ pub fn search(
     if query.is_empty() {
         return found;
     }
-    let cores = std::thread::available_parallelism().map_or(1, usize::from);
     // Those at work share the files, in their order.
     for some in files.chunks(AT_ONCE) {
         let budget = MAX_RESULTS - found.lines;
-        let next = AtomicUsize::new(0);
-        let work = || {
-            let mut out = Vec::new();
-            while !cancel.load(Ordering::Relaxed)
-                && let n = next.fetch_add(1, Ordering::Relaxed)
-                && let Some(rel) = some.get(n)
-            {
-                let lines = match open.get(rel) {
-                    Some(text) => search_text(text, &query, budget),
-                    None => search_file(&root.join(rel), &query, budget),
-                };
-                if !lines.is_empty() {
-                    out.push((n, lines));
-                }
-            }
-            out
-        };
-        let mut all = std::thread::scope(|scope| {
-            let others = cores.min(MOST_AT_WORK).min(some.len()) - 1;
-            // One that cannot start leaves its part to the others.
-            let others: Vec<_> = (0..others)
-                .filter_map(|_| std::thread::Builder::new().spawn_scoped(scope, work).ok())
-                .collect();
-            let mut all = work();
-            for other in others {
-                all.extend(other.join().unwrap_or_default());
-            }
-            all
+        let all = several(some, cancel, |rel| {
+            let lines = match open.get(rel) {
+                Some(text) => search_text(text, &query, budget),
+                None => search_file(&root.join(rel), &query, budget),
+            };
+            (!lines.is_empty()).then_some((rel, lines))
         });
-        all.sort_unstable_by_key(|(n, _)| *n);
-        for (n, mut lines) in all {
+        for (rel, mut lines) in all {
             lines.truncate(MAX_RESULTS - found.lines);
             if lines.is_empty() {
                 break;
             }
             found.lines += lines.len();
             found.files.push(FileMatches {
-                path: some[n].clone(),
+                path: rel.clone(),
                 lines,
             });
         }

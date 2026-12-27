@@ -20,9 +20,9 @@ Avant de valider, la vue Git dit la même chose de votre seul changement, et ce 
 
 Cette recherche a besoin d'un modèle de vectorisation (*embeddings*), que vous choisissez la première fois. Avec [Ollama](https://ollama.com) sur votre ordinateur, `ollama pull embeddinggemma` le télécharge et votre code n'en sort pas. Chez un autre fournisseur, la fenêtre dit à quelle adresse partent les extraits. Dans tous les cas, les fichiers privés (`.env`, clés) sont laissés de côté et les secrets reconnus sont masqués. La première question fait lire tout le projet au modèle ; les suivantes, seulement ce qui a changé.
 
-Les 4 000 premiers extraits sont lus, soit au plus 120 000 lignes. Dans un projet plus grand, indiquez un dossier dans le champ *Dans le dossier*.
+Le projet est lu en entier, jusqu'à 100 000 extraits (environ trois millions de lignes). La première lecture d'un grand projet prend du temps : vous pouvez l'arrêter, ce qui est lu est gardé et la question suivante reprend là. Pour aller plus vite, indiquez un dossier dans le champ *Dans le dossier*.
 
-L'agent se sert du même modèle quand il cherche dans le projet. Pour l'arrêter, pour lui comme pour vous : *Changer de modèle*, puis *Ne plus utiliser de modèle*.
+L'agent se sert du même modèle quand il cherche dans le projet ; il ne lui fait pas lire plus de 4 000 nouveaux extraits par question, et sait ce qui n'est pas encore lu. Pour l'arrêter, pour lui comme pour vous : *Changer de modèle*, puis *Ne plus utiliser de modèle*.
 
 ## Le code et son histoire
 
