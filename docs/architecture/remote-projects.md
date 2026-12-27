@@ -1,6 +1,6 @@
 # Un projet sur une autre machine
 
-*Étude et choix de P1-11 de la [feuille de route 4.0](../feuille-de-route-4.0.md), commencés le 27/12/2026. Ce qui est écrit : la connexion, l'échange des fichiers et la copie d'ici. Ce qui vient : l'enregistrement, la fenêtre.*
+*Étude et choix de P1-11 de la [feuille de route 4.0](../feuille-de-route-4.0.md), commencés le 27/12/2026. Ce qui est écrit : la connexion, l'échange des fichiers, la copie d'ici et l'enregistrement. Ce qui vient : la fenêtre.*
 
 Vous ouvrez un dossier d'un serveur ; l'interface, elle, reste sur votre ordinateur. Rien n'est installé là-bas.
 
@@ -36,7 +36,7 @@ Deux règles en viennent :
 | `address` | Lit `nora@atelier:/srv/boutique` et refuse un nom que `ssh` prendrait pour une option |
 | `link` | Lance `ssh` pour un usage, et dit pourquoi il n'y a pas de connexion |
 | `wire` | Parle SFTP, version 3 : lister, lire, écrire, renommer, enlever |
-| `mirror` | Garde ici la liste du dossier et les fichiers ouverts |
+| `mirror` | Garde ici la liste du dossier et les fichiers ouverts, et envoie ce que vous changez |
 
 ### Ce qui n'est pas prêté à l'autre machine
 
@@ -56,7 +56,7 @@ Un vrai dossier de votre ordinateur reçoit les fichiers que vous ouvrez, et la 
 
 | Fichier | Ce qu'il garde |
 |---|---|
-| `copy.json` | La machine et le dossier ; pour chaque fichier arrivé : sa taille, sa date et ses droits là-bas, et l'empreinte de son contenu |
+| `copy.json` | La machine et le dossier ; pour chaque fichier arrivé : sa taille, sa date et ses droits là-bas, et l'empreinte de son contenu ; les fichiers qui attendent d'être envoyés |
 | `list.json` | Les fichiers de là-bas à la dernière lecture, et ceux qui ne peuvent pas s'ouvrir ici |
 
 - **Ce que vous avez changé ici n'est jamais remplacé.** L'empreinte le dit, même si VYRON s'est arrêté au milieu.
@@ -67,6 +67,24 @@ Un vrai dossier de votre ordinateur reçoit les fichiers que vous ouvrez, et la 
 
 Les 5 000 fichiers du projet d'essai arrivent en 7 secondes, sans retard du réseau : chacun est mis sur le disque avant d'être dit arrivé.
 
+## Enregistrer
+
+1. Le fichier est d'abord enregistré ici, comme n'importe quel autre, et noté comme en attente.
+2. Celui de là-bas est relu et comparé avec ce qui en était venu. S'il a changé, s'il a disparu ou s'il est en lecture seule, rien n'est écrit : c'est à vous de choisir.
+3. Le nouveau texte est écrit à côté, sous un nom provisoire que la copie connaît, avec les droits de l'ancien.
+4. L'ancien est regardé une dernière fois, puis remplacé d'un coup.
+5. Le fichier n'attend plus.
+
+Si la connexion tombe à l'une de ces étapes, il y a là-bas l'ancien texte ou le nouveau, jamais un morceau. Au retour, le fichier provisoire est enlevé et l'envoi recommence, sans rien vous demander. Un enregistrement que VYRON n'aurait pas eu le temps de noter est retrouvé à l'ouverture suivante.
+
+| Ce qui demande votre accord | Pourquoi |
+|---|---|
+| Remplacer un fichier changé ou supprimé là-bas | L'accord vaut pour la version que vous avez vue, pas pour la suivante |
+| Écrire directement dans le fichier | Le dossier ne permet pas d'écrire à côté : une coupure laisserait un morceau, jusqu'au prochain envoi |
+| Suivre un lien qui sort du dossier | Le fichier est ailleurs que dans ce que vous avez ouvert |
+
+**Deux limites.** SFTP ne sait pas dire « remplace-le seulement s'il n'a pas changé » : entre le dernier regard et le remplacement, il reste le temps d'une réponse. Et le propriétaire d'un fichier, ses autres noms (liens durs) et ses droits étendus peuvent changer, comme avec tout éditeur qui remplace un fichier.
+
 ## Les essais
 
-`scripts/ssh-server.sh` lance le vrai `sshd` de l'ordinateur, pour lui seul, avec des clés faites sur place. Les réglages d'essai demandent exprès ce que VYRON doit refuser. La CI les joue sous Linux ; le faux serveur qui ment est essayé sur les trois systèmes.
+`scripts/ssh-server.sh` lance le vrai `sshd` de l'ordinateur, pour lui seul, avec des clés faites sur place. Les réglages d'essai demandent exprès ce que VYRON doit refuser. Un envoi de 40 Mo y est coupé en route, puis repris. La CI les joue sous Linux ; le faux serveur qui ment est essayé sur les trois systèmes.

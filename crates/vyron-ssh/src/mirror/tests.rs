@@ -2,11 +2,11 @@ use super::*;
 use crate::wire::tests::{Tree, wire_of};
 use std::sync::{Arc, Mutex};
 
-type Far = Arc<Mutex<Tree>>;
+pub(super) type Far = Arc<Mutex<Tree>>;
 
 const LINK: u32 = 0o120_777;
 
-fn go() -> AtomicBool {
+pub(super) fn go() -> AtomicBool {
     AtomicBool::new(false)
 }
 
@@ -22,7 +22,7 @@ fn temp(name: &str) -> PathBuf {
 }
 
 /// A shop there, and its copy here.
-fn shop(name: &str) -> (Far, Wire, PathBuf, Mirror) {
+pub(super) fn shop(name: &str) -> (Far, Wire, PathBuf, Mirror) {
     let tree = Far::default();
     {
         let mut tree = tree.lock().unwrap();
@@ -43,11 +43,11 @@ fn open(shelf: &Path) -> Result<Mirror, Trouble> {
     Mirror::open(shelf, &address, same)
 }
 
-fn hidden() -> Exclude {
+pub(super) fn hidden() -> Exclude {
     Exclude::new(&["node_modules"])
 }
 
-fn bring(mirror: &Mirror, wire: &mut Wire, list: &List, files: &[&str]) -> Vec<Came> {
+pub(super) fn bring(mirror: &Mirror, wire: &mut Wire, list: &List, files: &[&str]) -> Vec<Came> {
     let files: Vec<String> = files.iter().map(|f| (*f).to_owned()).collect();
     let done = AtomicUsize::new(0);
     let brought = mirror.bring(wire, list, &files, &done, &go());

@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use vyron_filesystem::Exclude;
-use vyron_ssh::mirror::Came;
+use vyron_ssh::mirror::{Agreed, Came, Went};
 use vyron_ssh::{Address, Fault, Kind, Link, Mirror, Ssh, Why, Wire};
 
 fn server() -> Option<PathBuf> {
@@ -303,5 +303,109 @@ fn a_whole_project_comes_and_goes_on_without_the_server() {
     let list = mirror.last_list().unwrap();
     let away = mirror.away(&list).unwrap();
     assert_eq!(away.len(), 2);
+    fs::remove_dir_all(&shelf).unwrap();
+}
+
+/// The names there that a send left on their way.
+fn on_their_way(dir: &Path) -> usize {
+    let names = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name());
+    names
+        .filter(|n| n.to_string_lossy().starts_with(".vyron-send-"))
+        .count()
+}
+
+#[test]
+fn what_is_saved_here_goes_there_even_after_a_cut() {
+    let Some(server) = server() else { return };
+    let dir = folder(&server, "save");
+    let shelf = folder(&server, "save-shelf");
+    fs::create_dir(dir.join("src")).unwrap();
+    let cart = dir.join("src/cart.py");
+    fs::write(&cart, "TOTAL = 0\n").unwrap();
+    fs::set_permissions(&cart, fs::Permissions::from_mode(0o750)).unwrap();
+    let address = Address::read("lab").unwrap();
+    let (mut wire, mut link) = open(&server, "lab").unwrap();
+    let real = String::from_utf8(wire.real(bytes(&dir), &go()).unwrap()).unwrap();
+    let mirror = Mirror::open(&shelf, &address.at(&real), |n| n.into()).unwrap();
+    let list = mirror.list(&mut wire, &Exclude::default(), &go()).unwrap();
+    let file = ["src/cart.py".to_owned()];
+    let done = AtomicUsize::new(0);
+    mirror.bring(&mut wire, &list, &file, &done, &go());
+    let here = mirror.folder().join("src/cart.py");
+    let no = |_: &str| Agreed::default();
+
+    // Saved: in one go, with its permissions.
+    let before = fs::metadata(&cart).unwrap().ino();
+    fs::write(&here, "TOTAL = 1\n").unwrap();
+    mirror.changed(std::slice::from_ref(&here)).unwrap();
+    let sent = mirror.send(&mut wire, no, &go());
+    assert!(matches!(sent.files[..], [(_, Went::There)]), "{sent:?}");
+    assert_eq!(fs::read_to_string(&cart).unwrap(), "TOTAL = 1\n");
+    let after = fs::metadata(&cart).unwrap();
+    assert_ne!(after.ino(), before);
+    assert_eq!(after.mode() & 0o777, 0o750);
+
+    // A large one, whose connection ends on its way.
+    let large = many(40_000_000);
+    fs::write(&here, &large).unwrap();
+    mirror.changed(std::slice::from_ref(&here)).unwrap();
+    let mut seen = false;
+    std::thread::scope(|scope| {
+        let sending = scope.spawn(|| mirror.send(&mut wire, no, &go()));
+        while !sending.is_finished() && !seen {
+            seen = on_their_way(&dir.join("src")) == 1;
+        }
+        link.stop();
+        let sent = sending.join().unwrap();
+        assert!(!seen || sent.stopped.is_some(), "{sent:?}");
+    });
+    assert!(seen, "it was not cut on its way");
+    assert_eq!(fs::read_to_string(&cart).unwrap(), "TOTAL = 1\n");
+    assert_eq!(on_their_way(&dir.join("src")), 1);
+    assert_eq!(mirror.waiting().unwrap(), file);
+    let (mut wire, _link) = open(&server, "lab").unwrap();
+    let start = Instant::now();
+    let sent = mirror.send(&mut wire, no, &go());
+    eprintln!("40 MB sent in {:?}", start.elapsed());
+    assert!(matches!(sent.files[..], [(_, Went::There)]), "{sent:?}");
+    assert!(fs::read(&cart).unwrap() == large);
+    assert_eq!(on_their_way(&dir.join("src")), 0);
+    assert!(mirror.waiting().unwrap().is_empty());
+
+    // Changed there: left alone.
+    fs::write(&cart, "TOTAL = 9\n").unwrap();
+    fs::write(&here, "TOTAL = 2\n").unwrap();
+    mirror.changed(std::slice::from_ref(&here)).unwrap();
+    let start = Instant::now();
+    let sent = mirror.send(&mut wire, no, &go());
+    assert!(matches!(sent.files[..], [(_, Went::Moved(_))]), "{sent:?}");
+    let Went::Moved(seen) = sent.files.into_iter().next().unwrap().1 else {
+        unreachable!()
+    };
+    let agreed = |_: &str| Agreed {
+        over: Some(seen.clone()),
+        ..Agreed::default()
+    };
+    let sent = mirror.send(&mut wire, agreed, &go());
+    assert!(matches!(sent.files[..], [(_, Went::There)]), "{sent:?}");
+    eprintln!("a small one, asked then sent, in {:?}", start.elapsed());
+    assert_eq!(fs::read_to_string(&cart).unwrap(), "TOTAL = 2\n");
+
+    // A folder where nothing can be made: in its place, with a yes.
+    fs::set_permissions(dir.join("src"), fs::Permissions::from_mode(0o555)).unwrap();
+    if fs::write(dir.join("src/try"), "").is_err() {
+        fs::write(&here, "TOTAL = 3\n").unwrap();
+        mirror.changed(std::slice::from_ref(&here)).unwrap();
+        let sent = mirror.send(&mut wire, no, &go());
+        assert!(matches!(sent.files[..], [(_, Went::InPlace)]), "{sent:?}");
+        let agreed = |_: &str| Agreed {
+            in_place: true,
+            ..Agreed::default()
+        };
+        let sent = mirror.send(&mut wire, agreed, &go());
+        assert!(matches!(sent.files[..], [(_, Went::There)]), "{sent:?}");
+        assert_eq!(fs::read_to_string(&cart).unwrap(), "TOTAL = 3\n");
+    }
+    fs::set_permissions(dir.join("src"), fs::Permissions::from_mode(0o755)).unwrap();
     fs::remove_dir_all(&shelf).unwrap();
 }

@@ -186,7 +186,10 @@ const CONTRACTS: &[Contract] = &[
     Contract {
         name: "remote-copy",
         number: Number::Constant("vyron-ssh/src/mirror.rs", "VERSION"),
-        places: &[("vyron-ssh/src/mirror.rs", Look::Kept)],
+        places: &[
+            ("vyron-ssh/src/mirror.rs", Look::Kept),
+            ("vyron-ssh/src/mirror/send.rs", Look::Kept),
+        ],
     },
     Contract {
         name: "project-history",

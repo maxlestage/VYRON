@@ -62,7 +62,7 @@ Pour chacune : son rôle, sa taille (code, et tests à part quand il y en a), ce
 
 **`vyron-journal`** · ce que l'IA a fait et ce que la personne a répondu, dans une base SQLite où une modification se voit · depuis le 27/12/2026 (P1-08 de la 4.0). Elle écrit dans son propre fil, masque les secrets, met de côté un fichier abîmé. Elle ne connaît ni l'agent ni la fenêtre : `vyron-panels` lui dit quoi noter, `vyron-tools` la montre. [Ce qui est gardé, et où](architecture/storage-architecture.md).
 
-**`vyron-ssh`** · un projet sur une autre machine · depuis le 27/12/2026 (P1-11 de la 4.0). Elle lance le `ssh` du système et parle SFTP à travers lui : aucune cryptographie ici, rien à installer là-bas. Ce que répond un serveur est borné, et un serveur qui ment n'est plus écouté. Elle garde aussi ici, avec la porte de `vyron-filesystem`, la copie des fichiers ouverts (`mirror`). Personne n'en dépend encore : l'enregistrement et la fenêtre viennent dans les séances suivantes. Voir [un projet sur une autre machine](architecture/remote-projects.md).
+**`vyron-ssh`** · un projet sur une autre machine · depuis le 27/12/2026 (P1-11 de la 4.0). Elle lance le `ssh` du système et parle SFTP à travers lui : aucune cryptographie ici, rien à installer là-bas. Ce que répond un serveur est borné, et un serveur qui ment n'est plus écouté. Elle garde aussi ici, avec la porte de `vyron-filesystem`, la copie des fichiers ouverts, et y envoie ce que vous changez (`mirror`). Personne n'en dépend encore : la fenêtre vient dans la séance suivante. Voir [un projet sur une autre machine](architecture/remote-projects.md).
 
 ### Les services (couche 1)
 

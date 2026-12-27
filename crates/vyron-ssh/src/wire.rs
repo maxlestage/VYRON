@@ -978,6 +978,47 @@ impl Wire {
         Ok(())
     }
 
+    /// Whether the account may write in a file that is there. It is not
+    /// changed.
+    pub fn may_write(&mut self, path: &[u8], stop: &AtomicBool) -> Result<(), Fault> {
+        let handle = self.open_to_write(path, 0, stop)?;
+        self.let_go(&handle);
+        Ok(())
+    }
+
+    /// Writes in a file that is there, from its start: a cut leaves a part of
+    /// it.
+    pub fn write_over(
+        &mut self,
+        path: &[u8],
+        bytes: &[u8],
+        stop: &AtomicBool,
+    ) -> Result<(), Fault> {
+        // Emptied as it is opened.
+        let handle = self.open_to_write(path, 0x10, stop)?;
+        // 0o600 stands for: leave its permissions.
+        let written = self.write_open(&handle, bytes, 0o600, stop);
+        if written.is_err() {
+            self.let_go(&handle);
+            return written;
+        }
+        let id = self.ask(kind::CLOSE, &one(&handle))?;
+        self.done(id, stop)
+    }
+
+    fn open_to_write(
+        &mut self,
+        path: &[u8],
+        more: u32,
+        stop: &AtomicBool,
+    ) -> Result<Vec<u8>, Fault> {
+        let mut body = one(path);
+        body.extend((0x02_u32 | more).to_be_bytes());
+        body.extend(0_u32.to_be_bytes());
+        let id = self.ask(kind::OPEN, &body)?;
+        self.handle(id, stop)
+    }
+
     /// Puts a file at the place of another, in one go; [`Fault::Unknown`]
     /// when the server does not know how.
     pub fn replace(&mut self, from: &[u8], to: &[u8], stop: &AtomicBool) -> Result<(), Fault> {

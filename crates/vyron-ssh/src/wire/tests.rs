@@ -61,7 +61,8 @@ fn serve(mut from: PipeReader, mut to: PipeWriter, hello: Vec<u8>, mut say: Say)
     while let Ok((kind, bytes)) = packet(&mut from) {
         let id = Answer(&bytes).number().unwrap();
         for answer in say(id, kind, &bytes[4..]) {
-            if to.write_all(&answer).is_err() {
+            // An answer of nothing: the connection ends here.
+            if answer.is_empty() || to.write_all(&answer).is_err() {
                 return;
             }
         }
@@ -403,6 +404,16 @@ pub(crate) struct Tree {
     pub(crate) open: usize,
     /// A file that is written again each time it is read.
     pub(crate) busy: Option<String>,
+    /// A file somebody else writes while another one is being sent.
+    pub(crate) meanwhile: Option<(String, String)>,
+    /// A folder where the account may make nothing.
+    pub(crate) closed: Option<String>,
+    /// How many requests are answered before the connection ends, and whether
+    /// the next one is still done.
+    pub(crate) cut: Option<(usize, bool)>,
+    /// The requests that change something, by their kind.
+    pub(crate) done: Vec<u8>,
+    clock: u32,
 }
 
 impl Tree {
@@ -419,11 +430,39 @@ impl Tree {
             .insert(path.to_owned(), (mode, 1000, holds.as_bytes().to_vec()));
     }
 
+    /// What a file holds.
+    pub(crate) fn text(&self, path: &str) -> Option<String> {
+        let (_, _, holds) = self.paths.get(path)?;
+        Some(String::from_utf8_lossy(holds).into_owned())
+    }
+
+    /// The files on their way, wherever they are.
+    pub(crate) fn pieces(&self) -> usize {
+        let paths = self.paths.keys();
+        paths.filter(|p| p.contains("/.vyron-send-")).count()
+    }
+
     fn folders(&mut self, path: &str) {
         for (at, _) in path.match_indices('/').skip(1) {
             let folder = (0o040_755, 1000, Vec::new());
             self.paths.entry(path[..at].to_owned()).or_insert(folder);
         }
+    }
+
+    /// A path whose links are followed, the last one only when asked.
+    fn resolve(&self, path: &str, last: bool) -> String {
+        let mut real = String::new();
+        let mut names = path.split('/').skip(1).peekable();
+        while let Some(name) = names.next() {
+            real = format!("{real}/{name}");
+            if let Some((mode, _, to)) = self.paths.get(&real)
+                && mode >> 12 == 0o12
+                && (last || names.peek().is_some())
+            {
+                real = String::from_utf8_lossy(to).into_owned();
+            }
+        }
+        real
     }
 
     fn attr(&self, path: &str) -> Option<Vec<u8>> {
@@ -436,7 +475,7 @@ impl Tree {
         Some(bytes)
     }
 
-    fn children(&mut self, folder: &str) -> Vec<(Vec<u8>, Vec<u8>)> {
+    fn children(&self, folder: &str) -> Vec<(Vec<u8>, Vec<u8>)> {
         let inside = format!("{folder}/");
         let mut found: Vec<_> = (self.paths.keys())
             .filter_map(|path| Some((path, path.strip_prefix(&inside)?)))
@@ -449,15 +488,115 @@ impl Tree {
         found
     }
 
+    /// Whether something can be made at this path: the status.
+    fn may_make(&self, path: &str) -> u32 {
+        let folder = &path[..path.rfind('/').unwrap()];
+        match self.paths.contains_key(folder) {
+            false => 2,
+            true if self.closed.as_deref() == Some(folder) => 3,
+            true => 0,
+        }
+    }
+
+    /// Opens a file: the status.
+    fn open(&mut self, path: &str, flags: u32, mode: u32) -> u32 {
+        const WRITES: u32 = 0x02;
+        const MAKES: u32 = 0x08;
+        const EMPTIES: u32 = 0x10;
+        const NEW: u32 = 0x20;
+        if !self.paths.contains_key(path) && flags & MAKES != 0 {
+            let status = self.may_make(path);
+            if status == 0 {
+                let new = (0o100_000 | mode, 0, Vec::new());
+                self.paths.insert(path.to_owned(), new);
+            }
+            return status;
+        }
+        match self.paths.get_mut(path) {
+            None => 2,
+            Some(_) if flags & NEW != 0 => 4,
+            Some((mode, ..)) if flags & WRITES != 0 && *mode & 0o200 == 0 => 3,
+            Some((_, _, holds)) => {
+                if flags & EMPTIES != 0 {
+                    holds.clear();
+                }
+                0
+            }
+        }
+    }
+
+    fn moved(&mut self, from: &str, to: &str) -> u32 {
+        match self.paths.remove(from) {
+            Some(file) => {
+                self.paths.insert(to.to_owned(), file);
+                0
+            }
+            None => 2,
+        }
+    }
+
+    /// Does what changes something: the status.
+    fn change(&mut self, kind: u8, path: String, body: &mut Answer) -> u32 {
+        self.done.push(kind);
+        let next = |body: &mut Answer| String::from_utf8_lossy(body.bytes().unwrap()).into_owned();
+        match kind {
+            kind::WRITE => {
+                if let Some((path, text)) = self.meanwhile.take() {
+                    self.file(&path, &text);
+                }
+                let at = body.long().unwrap();
+                let some = body.bytes().unwrap();
+                self.clock += 1;
+                let (_, time, holds) = self.paths.get_mut(&path).unwrap();
+                assert_eq!(holds.len() as u64, at);
+                holds.extend(some);
+                *time = 2000 + self.clock;
+                0
+            }
+            kind::FSETSTAT => {
+                assert_eq!(body.number(), Ok(4));
+                let mode = 0o100_000 | body.number().unwrap();
+                self.paths.get_mut(&path).unwrap().0 = mode;
+                0
+            }
+            kind::EXTENDED if path == FSYNC => 0,
+            kind::EXTENDED if path == REPLACE => {
+                let (from, to) = (next(body), next(body));
+                self.moved(&from, &to)
+            }
+            kind::RENAME => {
+                let to = next(body);
+                match self.paths.contains_key(&to) {
+                    true => 4,
+                    false => self.moved(&path, &to),
+                }
+            }
+            kind::REMOVE => self.paths.remove(&path).map_or(2, |_| 0),
+            kind::MKDIR => {
+                let status = self.may_make(&path);
+                if status == 0 {
+                    self.paths.insert(path, (0o040_755, 1000, Vec::new()));
+                }
+                status
+            }
+            _ => 8,
+        }
+    }
+
     fn say(&mut self, id: u32, kind: u8, body: &[u8], read: &mut HashSet<String>) -> Vec<u8> {
         let mut body = Answer(body);
-        let path = String::from_utf8_lossy(body.bytes().unwrap()).into_owned();
+        let asked = String::from_utf8_lossy(body.bytes().unwrap()).into_owned();
+        let itself = matches!(kind, kind::LSTAT | kind::RENAME | kind::REMOVE);
+        let path = match asked.starts_with('/') {
+            true => self.resolve(&asked, !itself),
+            false => asked,
+        };
         let about = |tree: &Tree| match tree.attr(&path) {
             Some(attr) => reply(id, kind::ATTRS, &attr),
             None => status(id, 2),
         };
         match kind {
-            kind::LSTAT => about(self),
+            kind::LSTAT | kind::STAT => about(self),
             kind::FSTAT => {
                 let answer = about(self);
                 if self.busy.as_deref() == Some(&*path) {
@@ -466,25 +605,33 @@ impl Tree {
                 answer
             }
             kind::REALPATH => {
-                let leads = self
-                    .paths
-                    .get(&path)
-                    .filter(|(mode, ..)| mode >> 12 == 0o12);
-                let real = leads.map_or(path.into_bytes(), |(_, _, to)| to.clone());
                 let mut bytes = 1_u32.to_be_bytes().to_vec();
-                text(&mut bytes, &real);
+                text(&mut bytes, path.as_bytes());
                 text(&mut bytes, b"");
                 bytes.extend(0_u32.to_be_bytes());
                 reply(id, kind::NAME, &bytes)
             }
-            kind::OPENDIR | kind::OPEN if self.paths.contains_key(&path) => {
-                self.open += 1;
-                if kind == kind::OPENDIR {
-                    self.listed.push(path.clone());
-                    read.remove(&path);
+            kind::OPEN => {
+                let flags = body.number().unwrap();
+                let mode = match body.number().unwrap() & 4 {
+                    0 => 0o644,
+                    _ => body.number().unwrap(),
+                };
+                match self.open(&path, flags, mode) {
+                    0 => {
+                        self.open += 1;
+                        reply(id, kind::HANDLE, &one(path.as_bytes()))
+                    }
+                    code => status(id, code),
                 }
+            }
+            kind::OPENDIR if self.paths.contains_key(&path) => {
+                self.open += 1;
+                self.listed.push(path.clone());
+                read.remove(&path);
                 reply(id, kind::HANDLE, &one(path.as_bytes()))
             }
+            kind::OPENDIR => status(id, 2),
             kind::READDIR if read.insert(path.clone()) => {
                 let children = self.children(&path);
                 if children.is_empty() {
@@ -517,14 +664,29 @@ impl Tree {
                 self.open -= 1;
                 status(id, 0)
             }
-            _ => status(id, 2),
+            kind => status(id, self.change(kind, path, &mut body)),
         }
     }
 }
 
 pub(crate) fn wire_of(tree: &Arc<Mutex<Tree>>) -> Wire {
     let (tree, mut read) = (Arc::clone(tree), HashSet::new());
-    wire(move |id, kind, body| vec![tree.lock().unwrap().say(id, kind, body, &mut read)])
+    wire(move |id, kind, body| {
+        let mut tree = tree.lock().unwrap();
+        let ends = match &mut tree.cut {
+            Some((0, done)) => Some(*done),
+            Some((left, _)) => {
+                *left -= 1;
+                None
+            }
+            None => None,
+        };
+        if ends == Some(false) {
+            return vec![Vec::new()];
+        }
+        let answer = tree.say(id, kind, body, &mut read);
+        vec![if ends.is_some() { Vec::new() } else { answer }]
+    })
 }
 
 #[test]

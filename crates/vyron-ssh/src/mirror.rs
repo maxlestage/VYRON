@@ -22,6 +22,11 @@ use vyron_core::safe_file::{self, Found, Held, How, Parsed};
 use vyron_filesystem::{Away, By, Changes, Door, Exclude, copies, inside};
 use vyron_platform_core::ProjectId;
 
+mod send;
+
+use send::Wait;
+pub use send::{Agreed, Seen, Sent, Went};
+
 /// The format of the two files kept beside the copy.
 const VERSION: u32 = 1;
 /// What the copy knows of itself.
@@ -61,6 +66,8 @@ pub enum Trouble {
     Newer,
     /// What says where the copy comes from is that of another folder.
     Other,
+    /// Another window is sending its files.
+    Busy,
 }
 
 impl From<Fault> for Trouble {
@@ -136,7 +143,10 @@ struct Kept {
     address: String,
     /// When it was last opened, in seconds.
     opened: u64,
+    /// The files that came.
     files: BTreeMap<String, Known>,
+    /// Those that wait to be sent.
+    waits: BTreeMap<String, Wait>,
 }
 
 /// What became of a file that was asked for.
@@ -421,13 +431,7 @@ impl Mirror {
             return Ok(Some(path));
         }
         let real = wire.real(&path, stop)?;
-        let inside_it = format!("{}/", folder.trim_end_matches('/'));
-        let within = real.strip_prefix(inside_it.as_bytes());
-        let within = within.is_some_and(|rest| {
-            let mut names = rest.split(|b| *b == b'/');
-            !names.any(|n| n == b".." || inside::is_git_folder(&String::from_utf8_lossy(n)))
-        });
-        Ok(within.then_some(real))
+        Ok(self.is_inside(&real).then_some(real))
     }
 
     /// Writes a file that came, and gives what is then known of it; none when
@@ -488,6 +492,7 @@ impl Mirror {
             address: address.clone(),
             opened: now(),
             files: BTreeMap::new(),
+            waits: BTreeMap::new(),
         };
         match safe_file::read(&self.dir.join(COPY), HOW, parse::<Kept>) {
             Found::Good(kept) | Found::Previous(kept) => {
@@ -597,7 +602,7 @@ fn sort_out(
             list.git |= folder.is_empty();
             continue;
         }
-        if exclude.matches(&shown) || copies::is_folder(&shown) {
+        if exclude.matches(&shown) || copies::is_folder(&shown) || send::is_piece(&entry.name) {
             continue;
         }
         let path = match folder {
