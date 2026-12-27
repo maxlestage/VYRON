@@ -16,6 +16,9 @@ nix.workspace = true
 rustix = { workspace = true, features = ["net"] }
 seccompiler.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+rappct.workspace = true
+
 [lints]
 workspace = true
 

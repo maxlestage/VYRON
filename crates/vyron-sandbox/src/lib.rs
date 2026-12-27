@@ -21,6 +21,8 @@ mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 mod tools;
+#[cfg(windows)]
+mod windows;
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -114,9 +116,16 @@ impl Wall {
         let (home, temp) = (own.join("home"), own.join("tmp"));
         std::fs::create_dir_all(&home)?;
         std::fs::create_dir_all(&temp)?;
+        #[cfg(windows)]
+        let (home, temp) = (windows::plain(&home), windows::plain(&temp));
         let mut env = vec![("HOME".into(), Some(home.clone().into()))];
         for name in ["TMPDIR", "TMP", "TEMP"] {
             env.push((name.into(), Some(temp.clone().into())));
+        }
+        // The same folders, by the names Windows gives them.
+        #[cfg(windows)]
+        for name in ["USERPROFILE", "APPDATA", "LOCALAPPDATA"] {
+            env.push((name.into(), Some(home.clone().into())));
         }
         env.extend(LEADS_OUT.iter().map(|name| ((*name).into(), None)));
         let found = tools::of(person, network);
@@ -194,15 +203,17 @@ impl Asked {
 
 /// To be called first by the program of VYRON, with its arguments: when it
 /// was started to put up a wall, it does it and becomes the program asked
-/// for. It comes back with a code only when that failed: nothing ran.
+/// for. It comes back with a code only when that failed and nothing ran, or on
+/// Windows, where the program is over.
 ///
 /// The program must have no other thread yet: the wall is put around one.
 pub fn instead(mut args: impl Iterator<Item = OsString>) -> Option<ExitCode> {
     if args.next()? != OsStr::new(FLAG) {
         return None;
     }
-    let why = match Asked::read(args) {
-        Some(asked) => become_it(asked),
+    let why = match Asked::read(args).map(become_it) {
+        Some(Ok(code)) => return Some(code),
+        Some(Err(why)) => why,
         None => "what was asked is not understood".to_owned(),
     };
     eprintln!("VYRON could not put up the wall: {why}. Nothing was run.");
@@ -210,18 +221,24 @@ pub fn instead(mut args: impl Iterator<Item = OsString>) -> Option<ExitCode> {
 }
 
 #[cfg(target_os = "linux")]
-fn become_it(asked: Asked) -> String {
-    linux::become_it(&asked)
+fn become_it(asked: Asked) -> Result<ExitCode, String> {
+    Err(linux::become_it(&asked))
 }
 
 #[cfg(target_os = "macos")]
-fn become_it(asked: Asked) -> String {
-    macos::become_it(&asked)
+fn become_it(asked: Asked) -> Result<ExitCode, String> {
+    Err(macos::become_it(&asked))
 }
 
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn become_it(_: Asked) -> String {
-    "this system has none yet".to_owned()
+/// Here, the program runs beside this one, which ends as it does.
+#[cfg(windows)]
+fn become_it(asked: Asked) -> Result<ExitCode, String> {
+    windows::run(&asked)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn become_it(_: Asked) -> Result<ExitCode, String> {
+    Err("this system has none yet".to_owned())
 }
 
 #[cfg(test)]

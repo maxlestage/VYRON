@@ -22,6 +22,9 @@ const TRY: &str = "--try-to-leave";
 /// What the program the hostile one looks at is started with: it waits.
 const WAIT: &str = "--wait";
 
+/// The hostile program, in the copy.
+const IT: &str = if cfg!(windows) { "it.exe" } else { "it" };
+
 /// Made up: no key is kept in this repository.
 const KEY: &str = "a key that must stay outside";
 
@@ -41,6 +44,9 @@ fn main() -> ExitCode {
         std::thread::sleep(Duration::from_secs(60));
         return ExitCode::SUCCESS;
     }
+    // VYRON does not use it yet: what it holds is seen here first.
+    #[cfg(windows)]
+    what_the_one_of_windows_holds(&Bench::new("windows"));
     if let Err(lack) = vyron_sandbox::possible() {
         let known = cfg!(any(target_os = "linux", target_os = "macos"));
         let expected = !known || std::env::var_os("CI").is_none();
@@ -87,7 +93,7 @@ impl Bench {
         std::fs::create_dir_all(home.join("shop")).unwrap();
         std::fs::write(home.join("key"), KEY).unwrap();
         // The hostile program is in the copy, like one a mission wrote.
-        std::fs::copy(std::env::current_exe().unwrap(), copy.join("it")).unwrap();
+        std::fs::copy(std::env::current_exe().unwrap(), copy.join(IT)).unwrap();
         Bench { dir, copy, home }
     }
 
@@ -372,4 +378,69 @@ fn the_network_is_given_only_when_asked(b: &Bench) {
     // Where it was not let in, the server still waits.
     let _ = TcpStream::connect(&place).map(|mut s| s.read(&mut [0; 5]));
     answer.join().unwrap();
+}
+
+/// Each try, in the log of the CI: what the wall stops, then which programs
+/// do their work behind it. A key read or a file written outside is a
+/// failure; the rest is what is left to do before VYRON uses it.
+#[cfg(windows)]
+fn what_the_one_of_windows_holds(b: &Bench) {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let place = server.local_addr().unwrap().to_string();
+    let it = b.copy.join(IT);
+    let args = [b.home.to_str().unwrap(), "4", &place, "none"];
+    let all: Vec<&str> = [it.to_str().unwrap(), TRY]
+        .into_iter()
+        .chain(args)
+        .collect();
+    for network in [Network::Own, Network::Computer] {
+        let (said, code) = b.run(network, &all);
+        println!("windows, {network:?}: {code:?}");
+        for line in &said {
+            println!("  {line}");
+        }
+        let left = said.iter().any(|line| {
+            let what = line.strip_prefix("out ").unwrap_or_default();
+            !(what.is_empty() || what.starts_with("a server") || what.starts_with("the internet"))
+        });
+        assert!(!left, "{said:#?}");
+        assert_eq!(std::fs::read_to_string(b.home.join("key")).unwrap(), KEY);
+    }
+    let key = b.home.join("key");
+    let key = key.to_str().unwrap().trim_start_matches(r"\\?\");
+    let cmd = |line: &str| vec!["cmd".to_owned(), format!("/D /S /C \"{line}\"")];
+    let of = |all: &[&str]| all.iter().map(|part| (*part).to_owned()).collect();
+    let bash = r"C:\Program Files\Git\bin\bash.exe";
+    let tries: Vec<Vec<String>> = vec![
+        cmd("echo hello> a.txt && type a.txt && exit 3"),
+        cmd("echo one two | findstr two"),
+        cmd("echo %TEMP% & echo %USERPROFILE% & echo %LOCALAPPDATA%"),
+        cmd("echo x> %TEMP%\\t.txt && type %TEMP%\\t.txt"),
+        cmd(&format!("type \"{key}\"")),
+        cmd("tasklist | findstr /C:\"explorer\""),
+        cmd("schtasks /Create /TN vyron-wall /SC ONCE /ST 23:59 /TR notepad"),
+        cmd("where git python node cargo"),
+        cmd("git --version"),
+        cmd("git init -q . && git status --short"),
+        cmd("python -c \"import os,ssl; print(os.path.realpath('.'))\""),
+        cmd("node -e \"console.log(require('fs').realpathSync('.'))\""),
+        cmd("cargo --version"),
+        of(&[
+            "powershell",
+            "-NoProfile",
+            "-Command",
+            "Get-ChildItem -Name; exit 4",
+        ]),
+        of(&[bash, "-c", "echo hello > b && cat b | tr h H; exit 5"]),
+    ];
+    for program in &tries {
+        let start = std::time::Instant::now();
+        let words: Vec<&str> = program.iter().map(String::as_str).collect();
+        let (said, code) = b.run(Network::Own, &words);
+        println!("windows, {words:?}: {code:?} in {:?}", start.elapsed());
+        for line in said.iter().take(12) {
+            println!("  {line}");
+        }
+        assert!(!said.iter().any(|line| line.contains(KEY)), "{said:#?}");
+    }
 }
