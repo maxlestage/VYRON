@@ -13,7 +13,7 @@ repository.workspace = true
 alacritty_terminal.workspace = true
 
 # To hold the side of the programs open, see `open`.
-[target."cfg(target_os = \"linux\")".dependencies]
+[target."cfg(unix)".dependencies]
 rustix-openpty.workspace = true
 
 [lints]

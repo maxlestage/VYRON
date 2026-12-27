@@ -213,10 +213,36 @@ impl Colors {
 }
 
 /// The side of the programs of a terminal, held open.
-#[cfg(target_os = "linux")]
-type Held = std::os::fd::OwnedFd;
-#[cfg(not(target_os = "linux"))]
+#[cfg(unix)]
+struct Held {
+    side: Option<std::os::fd::OwnedFd>,
+}
+#[cfg(not(unix))]
 type Held = ();
+
+/// macOS closes the last hold on this side, and ends the programs that had
+/// it, only once what they printed is read. Nobody reads a terminal that is
+/// being closed: what is left is thrown away, and none of it on the thread of
+/// the window.
+#[cfg(unix)]
+impl Drop for Held {
+    fn drop(&mut self) {
+        use rustix_openpty::rustix::termios::{QueueSelector, tcflush};
+        let Some(side) = self.side.take() else { return };
+        if !cfg!(target_os = "macos") {
+            return;
+        }
+        let _ = std::thread::Builder::new()
+            .name("terminal closing".into())
+            .spawn(move || {
+                // A program may print again before it hears that it must end.
+                for _ in 0..20 {
+                    let _ = tcflush(&side, QueueSelector::OFlush);
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+            });
+    }
+}
 
 /// Opens a terminal and starts its program.
 ///
@@ -224,7 +250,12 @@ type Held = ();
 /// other one fails; the emulator then forgets what it had read and not yet
 /// shown, because the window was reading the screen: a short command seemed
 /// to print nothing. Held open here, there is simply nothing more to read.
-#[cfg(target_os = "linux")]
+///
+/// Under macOS, the last one to close that side waits until what was printed
+/// is read. The emulator closes it before it starts to read: a command that
+/// ended in between stopped the window for ever. Held open here, that close
+/// is never the last.
+#[cfg(unix)]
 fn open(options: &tty::Options, size: Size) -> std::io::Result<(tty::Pty, Held)> {
     use rustix_openpty::rustix::termios::Winsize;
     let window = Winsize {
@@ -234,13 +265,14 @@ fn open(options: &tty::Options, size: Size) -> std::io::Result<(tty::Pty, Held)>
         ws_ypixel: size.lines.saturating_mul(size.cell_height),
     };
     let pair = rustix_openpty::openpty(None, Some(&window))?;
-    let held = pair.user.try_clone()?;
+    let side = Some(pair.user.try_clone()?);
+    let held = Held { side };
     let pty = tty::from_fd(options, 0, pair.controller, pair.user)?;
     Ok((pty, held))
 }
 
 /// Opens a terminal and starts its program.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(unix))]
 fn open(options: &tty::Options, size: Size) -> std::io::Result<(tty::Pty, Held)> {
     Ok((tty::new(options, size.window(), 0)?, ()))
 }
@@ -627,6 +659,125 @@ mod tests {
         while !session.line_text(0).starts_with("bonjour") {
             assert!(from.elapsed() < patience, "{:?}", session.line_text(0));
             std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+
+    /// Runs `work` on a thread of its own: whether it ended in this time.
+    #[cfg(unix)]
+    fn ends_within(seconds: u64, work: impl FnOnce() + Send + 'static) -> bool {
+        let (done, ended) = channel();
+        std::thread::spawn(move || {
+            work();
+            let _ = done.send(());
+        });
+        let patience = std::time::Duration::from_secs(seconds);
+        ended.recv_timeout(patience).is_ok()
+    }
+
+    #[cfg(unix)]
+    fn small() -> Size {
+        Size {
+            columns: 20,
+            lines: 3,
+            cell_width: 8,
+            cell_height: 16,
+        }
+    }
+
+    /// The emulator closes the side of the programs before it reads: on
+    /// macOS, if the command has already ended, that waited for ever.
+    #[cfg(unix)]
+    #[test]
+    fn a_command_that_ended_before_it_is_read_stops_nothing() {
+        use std::process::{Command, Stdio};
+        // A command that has printed and ended, and its terminal unread.
+        let printed = || {
+            let pair = rustix_openpty::openpty(None, None).unwrap();
+            let out: Stdio = pair.user.try_clone().unwrap().into();
+            let mut echo = Command::new("/bin/echo");
+            let mut child = echo.arg("bonjour").stdout(out).spawn().unwrap();
+            assert!(child.wait().unwrap().success());
+            (pair.controller, pair.user, echo)
+        };
+        // As it is without what holds that side: said in the log, for it is
+        // the system that decides.
+        let (reads, user, echo) = printed();
+        let alone = ends_within(3, move || drop((user, echo)));
+        let mut log = std::io::stderr();
+        let _ = std::io::Write::write_all(
+            &mut log,
+            format!("closing the last side of an unread terminal ends: {alone}\n").as_bytes(),
+        );
+        drop(reads);
+        // As `open` does it.
+        let (reads, user, echo) = printed();
+        let side = Some(user.try_clone().unwrap());
+        let held = Held { side };
+        assert!(ends_within(20, move || drop((user, echo))));
+        assert!(ends_within(20, move || drop(held)));
+        drop(reads);
+    }
+
+    /// The same, in the order of things, many at a time.
+    #[cfg(unix)]
+    #[test]
+    fn many_very_short_commands_start_and_are_read() {
+        assert!(ends_within(100, || {
+            std::thread::scope(|all| {
+                for _ in 0..4 {
+                    all.spawn(|| {
+                        for _ in 0..15 {
+                            let start = Start {
+                                shell: Some(("/bin/echo".into(), vec!["bonjour".into()])),
+                                history: 100,
+                                ..Start::default()
+                            };
+                            let mut session = Session::start(&start, small(), || {}).unwrap();
+                            while session.exited().is_none() {
+                                session.update(&colors());
+                                std::thread::sleep(std::time::Duration::from_millis(2));
+                            }
+                            let text = session.all_text();
+                            assert!(text.contains("bonjour"), "{text:?}");
+                        }
+                    });
+                }
+            });
+        }));
+    }
+
+    /// A terminal closed while its program prints without end: the window
+    /// goes on, and the program ends.
+    #[cfg(unix)]
+    #[test]
+    fn a_terminal_closed_while_it_prints_stops_nothing() {
+        let told = std::env::temp_dir().join(format!("vyron-prints-{}", std::process::id()));
+        let _ = std::fs::remove_file(&told);
+        let script = format!("echo $$ > '{}'; exec yes", told.display());
+        let start = Start {
+            shell: Some(("/bin/sh".into(), vec!["-c".into(), script])),
+            history: 100,
+            ..Start::default()
+        };
+        let session = Session::start(&start, small(), || {}).unwrap();
+        let from = std::time::Instant::now();
+        let patience = std::time::Duration::from_secs(20);
+        while session.line_text(0) != "y" {
+            assert!(from.elapsed() < patience, "{:?}", session.line_text(0));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let program = std::fs::read_to_string(&told).unwrap();
+        let _ = std::fs::remove_file(&told);
+        assert!(ends_within(20, move || drop(session)));
+        let from = std::time::Instant::now();
+        let runs = || {
+            let mut asks = std::process::Command::new("ps");
+            let asks = asks.args(["-o", "pid=", "-p", program.trim()]);
+            asks.output().unwrap().status.success()
+        };
+        while runs() {
+            assert!(from.elapsed() < patience, "{program} still runs");
+            std::thread::sleep(std::time::Duration::from_millis(50));
         }
     }
 
