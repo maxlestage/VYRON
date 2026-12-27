@@ -9,6 +9,8 @@ use egui::{Rect, Role, Sense, Ui, WidgetInfo};
 pub(super) struct Pills {
     /// Who last changed the line of the caret: the details on hover.
     pub blame: Option<(Rect, String)>,
+    /// The mark after a suggestion: what went to the model on hover.
+    pub ghost: Option<(Rect, String)>,
     /// The line of a request.
     pub http: Vec<(usize, Rect)>,
     /// The place of a code lens in the list, and its title.
@@ -25,6 +27,7 @@ impl Pills {
         let Frame { options, id, .. } = *f;
         let Pills {
             blame: blame_hover,
+            ghost,
             http: http_pills,
             lens: lens_pills,
             pins: pin_pills,
@@ -34,6 +37,10 @@ impl Pills {
         if let Some((area, details)) = blame_hover {
             ui.interact(area, id.with("blame"), Sense::hover())
                 .on_hover_text(details);
+        }
+        if let Some((area, note)) = ghost {
+            ui.interact(area, id.with("ghost"), Sense::hover())
+                .on_hover_text(note);
         }
         for (line, pill) in http_pills {
             let r = ui

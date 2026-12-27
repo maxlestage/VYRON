@@ -14,6 +14,7 @@ pub mod cited;
 pub mod context;
 pub mod door;
 pub mod external;
+pub mod index;
 pub mod known;
 pub mod lookup;
 pub mod permit;

@@ -3,16 +3,24 @@
 //! is written in grey after it. Tab takes it, Escape leaves it; a key that
 //! types what it proposes keeps the rest, any other one leaves it.
 //!
+//! The model also has the definitions of what the lines before the caret
+//! use, once the index of the project is made: a suggestion does not wait
+//! for it. The mark after the suggestion tells what went, on hover.
+//!
 //! Off until the person turns it on (the text around the caret goes to the
 //! provider); *Suggest What Follows* asks once, even when it is off. A
 //! private file (`.env`, a key…) has none.
 
+use crate::ai::Step;
 use crate::workbench::Workbench;
 use egui::{Event, Key, Modifiers, Ui};
 use std::sync::Arc;
 use std::time::Duration;
+use vyron_agent::context::{self, Project, Sent, Why};
 use vyron_agent::door::{self, Back, Part, Question, Target};
+use vyron_agent::index::Index;
 use vyron_ai::{Event as AiEvent, Level as Thinking};
+use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_editor::TextVersion;
@@ -25,6 +33,10 @@ pub(crate) const PAUSE: f64 = 0.6;
 const BEFORE: usize = 6_000;
 /// And after it.
 const AFTER: usize = 2_000;
+/// The lines before the caret whose names are looked for in the project.
+const NEAR: usize = 40;
+/// The most characters of what they use: the answer is wanted quickly.
+const USED: usize = 4_000;
 /// The most lines of a suggestion.
 const MOST_LINES: usize = 8;
 /// Where the caret is, in what the model reads.
@@ -36,7 +48,9 @@ with the marker <CURSOR> where the caret is. Reply with only the text to \
 insert at the marker: no explanation, no markdown fence, nothing that is \
 already before or after the marker. Usually the end of the line, or a few \
 lines that finish the statement or the block; at most 8 lines. Keep the \
-indentation of the file. If nothing useful fits, reply with nothing.";
+indentation of the file. Definitions from other files may come before it: \
+use them as they are, never write them again. If nothing useful fits, reply \
+with nothing.";
 
 #[derive(Debug)]
 enum State {
@@ -45,7 +59,7 @@ enum State {
     /// The model writes.
     Asking {
         /// The work writing it; forgetting it stops it.
-        work: Task<(), AiEvent>,
+        work: Task<(), Step>,
         /// What to say if the work stops before its end.
         lost: String,
         text: String,
@@ -72,6 +86,8 @@ pub(crate) struct Inline {
     /// should not write again.
     before: String,
     after: String,
+    /// What went to the model.
+    sent: Vec<Sent>,
     state: State,
 }
 
@@ -99,6 +115,13 @@ fn fits(doc: &crate::document::Document) -> bool {
     let line = rope.char_to_line(at);
     let end = rope.line_to_char(line) + rope.line_len(line);
     rope.slice(at, end).trim().is_empty()
+}
+
+/// The last lines of a text, the last one first: what the caret is near
+/// is looked for before the rest.
+fn nearest(before: &str) -> String {
+    let lines: Vec<&str> = before.lines().rev().take(NEAR).collect();
+    lines.join("\n")
 }
 
 /// What the model wrote, as it is shown: its code without fences, without
@@ -198,6 +221,7 @@ impl Workbench {
             asked,
             before: rope.slice(start, at),
             after: rope.slice(at, end_after),
+            sent: Vec::new(),
             state: State::Waiting { since },
         }
     }
@@ -236,13 +260,23 @@ impl Workbench {
         }
         // A suggestion is wanted quickly: the model thinks little.
         provider.level = Thinking::Low;
+        let root = self.open_root();
+        let project = root.as_deref().map(|root| {
+            let names = self.names_index(root);
+            self.make_index(&names);
+            (names, self.explorer.exclude.clone(), self.unsaved_in(root))
+        });
         let doc = &self.docs[index];
+        let rel = |root| vyron_understand::memory::key(root, doc.path.as_ref()?);
+        let place = root.as_deref().and_then(rel);
+        let name = doc.title();
         // Its text is read and its secrets looked for aside: not while the
         // person types.
         let rope = doc.buffer.rope().clone();
         let at = doc.buffer.selection().head;
         let language = doc.language.name().to_lowercase();
-        let head = format!("File: {} ({language})\n```{language}\n", doc.title());
+        let head = format!("File: {name} ({language})\n```{language}\n");
+        let most = provider.entry.prompt_limit;
         let back = Back::Code {
             damaged: t.ai_secret_lost.to_owned(),
             into: Target::Caret,
@@ -250,21 +284,50 @@ impl Workbench {
         let no_model = t.ai_no_model;
         let provider_name = crate::ai::provider_name(provider.entry, t);
         let lost = fill(t.task_lost, &[&provider_name]);
+        let file = place;
         let work = Task::spawn("vyron-suggestion", &self.repaint, move |w| {
-            let send = |event: AiEvent| w.send(event);
+            let send = |event: AiEvent| w.send(Step::Said(event));
             if !vyron_ai::choose_model(&mut provider) {
                 send(AiEvent::Error(fill(no_model, &[&provider_name])));
                 return;
             }
             let text: Arc<str> = rope.text().into();
-            let place = |from, to| Part::cut(text.clone(), crate::ai::bytes_of(&text, from..to));
-            let parts = vec![
+            let part = |from, to| crate::ai::bytes_of(&text, from..to);
+            let around = part(at.saturating_sub(BEFORE), at + AFTER);
+            let (lines, of) = (text[around.clone()].lines().count(), text.lines().count());
+            let mut sent = vec![Sent {
+                path: file.clone().unwrap_or(name),
+                why: Why::Around,
+                lines,
+                of,
+            }];
+            let mut parts = Vec::new();
+            if let (Some((names, exclude, open)), Some(file)) = (&project, &file)
+                && names.is_ready()
+            {
+                let project = Project {
+                    exclude,
+                    open,
+                    index: names,
+                    quick: true,
+                };
+                let others = SYSTEM.len() + head.len() + text[around.clone()].len();
+                let room = context::room(most, others, USED);
+                let near = nearest(&text[..part(at, at).start]);
+                let here = (file.as_str(), &text, around);
+                let used = context::used(&project, &near, here, w.stop_flag());
+                let used = context::beside(used, room);
+                parts = used.parts;
+                sent.extend(used.sent);
+            }
+            w.send(Step::Sent(sent));
+            parts.extend([
                 head.into(),
-                place(at.saturating_sub(BEFORE), at),
+                Part::cut(text.clone(), part(at.saturating_sub(BEFORE), at)),
                 MARK.into(),
-                place(at, at + AFTER),
+                Part::cut(text.clone(), part(at, at + AFTER)),
                 "\n```".into(),
-            ];
+            ]);
             let question = Question::new(SYSTEM, parts);
             door::ask(&provider, &question, &back, w.stop_flag(), send);
         });
@@ -275,6 +338,26 @@ impl Workbench {
                 text: String::new(),
             }
         }
+    }
+
+    /// Makes the index of the project, for the suggestions to come.
+    fn make_index(&mut self, index: &Arc<Index>) {
+        if self
+            .ai
+            .indexing
+            .as_mut()
+            .is_some_and(|w| w.poll().is_some())
+        {
+            self.ai.indexing = None;
+        }
+        if self.ai.indexing.is_some() || index.is_ready() {
+            return;
+        }
+        let (index, exclude) = (index.clone(), self.explorer.exclude.clone());
+        let work = Task::spawn("vyron-index", &self.repaint, move |w| {
+            index.refresh(&exclude, w.stop_flag());
+        });
+        self.ai.indexing = Some(work);
     }
 
     /// Takes what the model wrote.
@@ -294,6 +377,13 @@ impl Workbench {
         let mut end = false;
         let mut error = None;
         for event in events {
+            let event = match event {
+                Step::Sent(sent) => {
+                    s.sent = sent;
+                    continue;
+                }
+                Step::Said(event) => event,
+            };
             match event {
                 AiEvent::Text(piece) if !end && error.is_none() => text.push_str(&piece),
                 AiEvent::Done => end = true,
@@ -350,16 +440,25 @@ impl Workbench {
     }
 }
 
+/// What went to the model, a line each.
+fn told(sent: &[Sent], t: &Strings) -> String {
+    let rows = sent.iter().map(|s| vyron_panels::sent::sent_row(s, t));
+    let rows: Vec<String> = std::iter::once(fill(t.sent_inline, &[&sent.len()]))
+        .chain(rows)
+        .collect();
+    rows.join("\n")
+}
+
 /// Before the editor draws: Tab takes the suggestion, Escape leaves it;
 /// the editor is told what to draw.
 pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize) {
     let doc = &wb.docs[index];
-    let shown = wb
-        .ai
-        .inline
-        .as_ref()
-        .and_then(|s| s.shown(doc.id, doc.buffer.version(), doc.buffer.selection().head))
-        .map(|text| (doc.buffer.selection().head, text.to_owned()));
+    let shown = wb.ai.inline.as_ref().and_then(|s| {
+        let text = s.shown(doc.id, doc.buffer.version(), doc.buffer.selection().head)?;
+        Some((text.to_owned(), &s.sent))
+    });
+    let note = shown.as_ref().map(|(_, sent)| told(sent, wb.strings()));
+    let shown = shown.map(|(text, _)| (doc.buffer.selection().head, text));
     let editor = crate::editor::id(doc.id, wb.navigation.pane);
     let focused = ui.memory(|m| m.focused()) == Some(editor);
     let mut take = false;
@@ -394,7 +493,9 @@ pub(crate) fn before_editor(wb: &mut Workbench, ui: &mut Ui, index: usize) {
     } else if leave {
         wb.ai.inline = None;
     }
-    wb.docs[index].view.ghost = if take || leave { None } else { shown };
+    let view = &mut wb.docs[index].view;
+    view.ghost = if take || leave { None } else { shown };
+    view.ghost_note = note.unwrap_or_default();
 }
 
 /// After the editor drew: a key typed starts the wait; once it is over,
@@ -499,7 +600,7 @@ mod tests {
         let mut inline = wb.waiting(0, true, 0.0);
         inline.state = State::Asking {
             work: Task::spawn("vyron-test-lost-suggestion", &Default::default(), |w| {
-                w.send(AiEvent::Text("let total = nora.".into()));
+                w.send(Step::Said(AiEvent::Text("let total = nora.".into())));
                 panic!("a bug while writing")
             }),
             lost: "« Nora » stopped".into(),

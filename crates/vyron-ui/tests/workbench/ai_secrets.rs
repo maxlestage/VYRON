@@ -291,6 +291,60 @@ fn a_change_takes_with_it_what_its_lines_use() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A suggestion does not wait for the index of the project: the first may go
+/// without what the lines use, those after it have it. Its mark tells what
+/// went.
+#[test]
+fn a_suggestion_takes_with_it_what_the_lines_before_it_use() {
+    let dir = temp("suggest-beside");
+    let secret = password();
+    let shop = "from cart import price_of\n\ndef total(items):\n    first = price_of(items[0])\n    return ";
+    std::fs::write(dir.join("shop.py"), shop).unwrap();
+    let cart = format!(
+        "def price_of(item):\n    password = \"{secret}\"\n    return item.price\n\ndef not_used():\n    return 'nothing'\n"
+    );
+    std::fs::write(dir.join("cart.py"), cart).unwrap();
+    let (mut h, seen) = window("first", Some(&dir));
+    let file = std::fs::canonicalize(dir.join("shop.py")).unwrap();
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let end = shop.chars().count();
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.set_caret(end, false);
+    let mut body = String::new();
+    for n in 1..=50 {
+        h.state_mut().run(CommandId::SuggestCode);
+        let (at, text) = wait_for_ghost(&mut h);
+        assert_eq!((at, text.as_str()), (end, "first"));
+        let all = asked(&mut h, &seen, n, &secret);
+        body = all.replace("\\n", "\n");
+        if body.contains("Defined in cart.py:1") {
+            break;
+        }
+        assert_eq!(told(&h), [fill(t().sent_inline, &[&1]), around()]);
+        h.key_press(Key::Escape);
+        h.run_steps(3);
+    }
+    assert_eq!(body.matches("return item.price").count(), 1, "{body}");
+    assert!(body.contains("    return <CURSOR>"), "{body}");
+    assert!(!body.contains("return 'nothing'"), "{body}");
+    let used = row("cart.py:1", t().sent_used, 3);
+    assert_eq!(told(&h), [fill(t().sent_inline, &[&2]), around(), used]);
+    let _ = std::fs::remove_dir_all(dir);
+
+    fn told(h: &Window) -> Vec<String> {
+        let view = &h.state().active_document().unwrap().view;
+        view.ghost_note.lines().map(str::to_owned).collect()
+    }
+    fn around() -> String {
+        row("shop.py", t().sent_around, 5)
+    }
+    fn row(path: &str, why: &str, lines: usize) -> String {
+        let lines = fill(t().sent_lines, &[&lines, &lines]);
+        fill(t().sent_row, &[&path, &format!("{why} · {lines}")])
+    }
+}
+
 /// Asks this about two lines that use a function of another file, and looks at
 /// what goes: all it always had (the lines, the rules, the question), and that
 /// function, each once. The person sees all of it.

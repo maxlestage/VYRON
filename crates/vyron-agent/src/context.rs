@@ -11,6 +11,7 @@
 //! [`door`](crate::door) hides.
 
 use crate::door::{Part, without_private};
+use crate::index::Index;
 use crate::semantic::text_of;
 use crate::symbols;
 use regex::Regex;
@@ -307,17 +308,18 @@ const DEFINED: usize = 8;
 const DEFINED_LINES: usize = 40;
 /// A name defined in more places says nothing of the one meant.
 const PLACES: usize = 2;
-/// The most text read to find them, in bytes: past it, those found so far do.
-const READ: usize = 64 * 1024 * 1024;
 
 /// Where definitions are looked for.
 pub struct Project<'a> {
-    /// Its folder.
-    pub root: &'a Path,
     /// The files left out.
     pub exclude: &'a Exclude,
     /// The texts not saved yet, by path from the root, with `/`.
     pub open: &'a HashMap<String, String>,
+    /// Its index.
+    pub index: &'a Index,
+    /// The answer is wanted quickly: what just changed on the disk may be
+    /// missed.
+    pub quick: bool,
 }
 
 /// The definitions of what `code` uses, in the order it names them, from the
@@ -357,24 +359,29 @@ pub fn used(
         }
     };
     look(file, text, around);
-    let mut files = vyron_filesystem::project::list_files(project.root, project.exclude, cancel).0;
+    // Those not saved are not as the index knows them.
+    let how = (project.exclude, project.quick);
+    let mut files = project.index.defining(&names, file, PLACES, how, cancel);
+    files.retain(|rel| !project.open.contains_key(rel));
+    let open = project.open.keys().filter(|rel| {
+        let withheld = !crate::rule::may_read(crate::is_private(rel));
+        let left_out = rel.split('/').any(|name| project.exclude.matches(name));
+        symbols::alike(file, rel) && !withheld && !left_out
+    });
+    files.extend(open.cloned());
     files.sort();
-    let mut read = 0;
-    for f in files {
-        if cancel.load(Ordering::Relaxed) || read > READ {
+    for rel in files {
+        if cancel.load(Ordering::Relaxed) {
             break;
         }
-        let rel = f.to_string_lossy().replace('\\', "/");
-        let withheld = !crate::rule::may_read(crate::is_private(&rel));
-        if rel == file || !symbols::alike(file, &rel) || withheld {
+        if rel == file {
             continue;
         }
         let text = match project.open.get(&rel) {
             Some(text) => Some(text.clone()),
-            None => text_of(&project.root.join(&f)),
+            None => text_of(&project.index.root().join(&rel)),
         };
         if let Some(text) = text {
-            read += text.len();
             look(&rel, &text.into(), 0..0);
         }
     }
@@ -649,9 +656,10 @@ mod tests {
         let root = project(name, files);
         let open = open.iter().map(|(p, t)| ((*p).to_owned(), (*t).to_owned()));
         let project = Project {
-            root: &root,
             exclude: &Exclude::new(&["target"]),
             open: &open.collect(),
+            index: &Index::new(&root),
+            quick: false,
         };
         let text: Arc<str> = files[0].1.into();
         let all = used(

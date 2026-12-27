@@ -49,7 +49,7 @@ pub fn sent_under(
 }
 
 /// A file, why it went or not, and how much of it.
-fn sent_row(s: &Sent, t: &Strings) -> String {
+pub fn sent_row(s: &Sent, t: &Strings) -> String {
     let why = match s.why {
         Why::Changed => t.sent_changed,
         Why::Generated => t.sent_generated,

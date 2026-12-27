@@ -253,10 +253,42 @@ pub fn definitions(path: &str, text: &str) -> Vec<Symbol> {
 
 /// Those of the lines `worth` looking at: much faster when few are.
 pub(crate) fn definitions_in(path: &str, text: &str, worth: impl Fn(&str) -> bool) -> Vec<Symbol> {
-    let Some(patterns) = patterns(path) else {
-        return Vec::new();
-    };
     let mut out = Vec::new();
+    each(path, text, worth, |line, text, kind, name| {
+        out.push(Symbol {
+            name: name.to_owned(),
+            kind: kind.split_whitespace().next().unwrap_or(kind).to_owned(),
+            path: path.to_owned(),
+            line,
+            // A secret is hidden before a long line is cut: its halves
+            // would not be known for one.
+            text: if text.len() > SHOWN_LINE {
+                let masked = vyron_security::secrets::mask(text.trim());
+                crate::tools::shorten(&masked, SHOWN_LINE)
+            } else {
+                text.trim().to_owned()
+            },
+        });
+    });
+    out
+}
+
+/// The name of each definition of a file.
+pub(crate) fn names_in(path: &str, text: &str, mut name: impl FnMut(&str)) {
+    each(path, text, |_| true, |_, _, _, n| name(n));
+}
+
+/// Tells `found` each definition: its line, from 1, the text of the line, its
+/// kind and its name.
+fn each(
+    path: &str,
+    text: &str,
+    worth: impl Fn(&str) -> bool,
+    mut found: impl FnMut(usize, &str, &str, &str),
+) {
+    let Some(patterns) = patterns(path) else {
+        return;
+    };
     let go = path.ends_with(".go");
     // The word before the parenthesis of the group a line of Go is in.
     let mut group: Option<&str> = None;
@@ -292,24 +324,10 @@ pub(crate) fn definitions_in(path: &str, text: &str, worth: impl Fn(&str) -> boo
                 Kind::Group(g) => c.get(g).map_or("", |m| m.as_str()),
                 Kind::Fixed(k) => k,
             });
-            out.push(Symbol {
-                name: name.to_owned(),
-                kind: kind.split_whitespace().next().unwrap_or(kind).to_owned(),
-                path: path.to_owned(),
-                line: i + 1,
-                // A secret is hidden before a long line is cut: its halves
-                // would not be known for one.
-                text: if line.len() > SHOWN_LINE {
-                    let masked = vyron_security::secrets::mask(line.trim());
-                    crate::tools::shorten(&masked, SHOWN_LINE)
-                } else {
-                    line.trim().to_owned()
-                },
-            });
+            found(i + 1, line, kind, name);
             break;
         }
     }
-    out
 }
 
 /// How well a name answers a query: lower is better; none when it does not.

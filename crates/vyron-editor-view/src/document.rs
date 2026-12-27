@@ -107,6 +107,8 @@ pub struct View {
     pub inline_error: Option<(usize, String)>,
     /// The suggestion of the assistant after the caret: where, and what.
     pub ghost: Option<(usize, String)>,
+    /// What went to the model for it, a line each: over its mark.
+    pub ghost_note: String,
     /// The conflicts a merge left in the text.
     pub conflicts: crate::conflict::Conflicts,
     /// The tag the caret is in the name of, linked to its pair.

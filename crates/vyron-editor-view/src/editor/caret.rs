@@ -8,7 +8,7 @@ use vyron_panel::look::{MONO_ITALIC_FAMILY, mix};
 
 /// The suggestion: its first line after the caret, the others under it,
 /// over the text, in grey; a mark says Tab takes it.
-pub(super) fn ghost(painter: &Painter, f: &Frame<'_>, text: &str, caret: Rect) {
+pub(super) fn ghost(painter: &Painter, f: &Frame<'_>, text: &str, caret: Rect) -> Rect {
     let Frame {
         options,
         colors,
@@ -57,6 +57,7 @@ pub(super) fn ghost(painter: &Painter, f: &Frame<'_>, text: &str, caret: Rect) {
     );
     painter.rect_filled(pill, 4.0, mix(colors.background, colors.accent, 0.16));
     painter.galley(pill.center() - tip.size() / 2.0, tip, colors.text_muted);
+    pill
 }
 
 /// The carets of a frame.

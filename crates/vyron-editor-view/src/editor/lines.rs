@@ -177,7 +177,10 @@ impl Lines<'_> {
         doc.pins.marks = pins;
 
         if let (Some((_, text)), Some(caret)) = (&ghost, caret_rect) {
-            caret::ghost(painter, f, text, caret);
+            let pill = caret::ghost(painter, f, text, caret);
+            if !doc.view.ghost_note.is_empty() {
+                pills.ghost = Some((pill, doc.view.ghost_note.clone()));
+            }
         }
         Drawn {
             caret: caret_rect,

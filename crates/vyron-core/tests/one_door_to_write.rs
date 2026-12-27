@@ -255,6 +255,12 @@ const KNOWN: &[Known] = &[
         why: "the copy of a project where an external agent works",
     },
     Known {
+        file: "vyron-agent/src/index.rs",
+        functions: &["write"],
+        settled: true,
+        why: "which files of a project define each name: made again when lost",
+    },
+    Known {
         file: "vyron-agent/src/semantic.rs",
         functions: &["save"],
         settled: true,

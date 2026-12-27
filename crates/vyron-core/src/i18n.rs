@@ -5559,6 +5559,8 @@ pub struct Strings {
     pub ax_review_sent: &'static str,
     /// The files whose changes were sent whole, and how many there are.
     pub sent_files: &'static str,
+    /// Over what went for a suggestion as one types: how many pieces.
+    pub sent_inline: &'static str,
     /// A file, and what is said of it.
     pub sent_row: &'static str,
     /// The lines sent of a file, and how many it has.

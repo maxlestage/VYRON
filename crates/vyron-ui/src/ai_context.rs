@@ -13,7 +13,9 @@ use crate::ai::{Context, around_range};
 use crate::workbench::Workbench;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
+use vyron_agent::index::Index;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_git::online::Pointer;
@@ -91,6 +93,26 @@ impl Workbench {
                 Some((rel, d.buffer.text()))
             })
             .collect()
+    }
+
+    /// The index of the project at `root`, for all who look for what a name
+    /// means there.
+    pub(crate) fn names_index(&mut self, root: &Path) -> Arc<Index> {
+        if let Some(index) = self.ai.index.as_ref().filter(|i| i.root() == root) {
+            return index.clone();
+        }
+        let project = self.identity_now(root);
+        let data = self.paths.as_ref().and_then(|p| p.history.parent());
+        let folder = data.map(|data| data.join("index"));
+        let file = move || {
+            let folder = folder?;
+            let project = project.wait()?;
+            Some(vyron_agent::index::file_for(&folder, &project))
+        };
+        let index = Arc::new(Index::new(root).kept(file));
+        self.ai.index = Some(index.clone());
+        self.ai.indexing = None;
+        index
     }
 
     /// The files of the project, if they were listed, else none.

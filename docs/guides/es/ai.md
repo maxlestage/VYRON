@@ -31,7 +31,7 @@ Las contraseñas, claves y tokens que VYRON reconoce van ocultos en todo lo que 
 - El ✦ delante de un problema en *Problemas* lo corrige con la IA.
 - Un clic derecho: explicar, documentar, escribir tests, hacer más rápido o más simple, traducir a otro lenguaje.
 - *AI Review* revisa tus cambios, y el ✦ del panel de Git escribe el mensaje del commit. Si hay demasiados para un solo envío, los archivos que escribes pasan antes que los de una herramienta (`Cargo.lock`). *Archivos enviados enteros a la IA* dice, archivo por archivo, qué se ha enviado y qué no ha leído la IA. De un archivo privado solo se envía el nombre.
-- *Activar o desactivar las sugerencias de la IA* propone lo que sigue, en gris; `Tab` lo toma.
+- *Activar o desactivar las sugerencias de la IA* propone lo que sigue, en gris; `Tab` lo toma. La IA recibe el texto alrededor del cursor y las funciones del proyecto que usan esas líneas. Pasa el ratón por la marca *Tab* tras la sugerencia para ver qué se ha enviado.
 
 ## Dejar trabajar al agente
 

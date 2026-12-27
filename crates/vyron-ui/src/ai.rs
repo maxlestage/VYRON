@@ -22,6 +22,7 @@ use std::sync::{Arc, OnceLock};
 use vyron_agent::cited;
 use vyron_agent::context::{self, Piece, Sent, Why};
 use vyron_agent::door::{self, Back, Part, Question};
+use vyron_agent::index::Index;
 use vyron_ai::{CATALOG, Event, Level, Message, Price, Provider, Role};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -477,7 +478,8 @@ impl Workbench {
         let here = self.open_root();
         let beside = asked
             .filter(|turn| turn.project == here)
-            .and_then(|turn| self.joined_from(turn.context.as_ref()?));
+            .and_then(|turn| turn.context.clone());
+        let beside = beside.and_then(|context| self.joined_from(&context));
         let count = system.chars().count()
             + messages
                 .iter()
@@ -545,9 +547,10 @@ impl Workbench {
 
     /// Where to look for what the lines joined to this question use: none
     /// when nothing of a file of the project was, or its text stays here.
-    pub(crate) fn joined_from(&self, joined: &Context) -> Option<Beside> {
+    pub(crate) fn joined_from(&mut self, joined: &Context) -> Option<Beside> {
         let path = joined.file.as_ref()?;
         let root = self.open_root()?;
+        let index = self.names_index(&root);
         if crate::ai_private::left_out(joined) {
             return None;
         }
@@ -563,7 +566,7 @@ impl Workbench {
             open: self.unsaved_in(&root),
             exclude: self.explorer.exclude.clone(),
             code: joined.text.clone(),
-            root,
+            index,
             file,
             text,
             around,
@@ -789,7 +792,7 @@ impl Workbench {
 
 /// The lines joined to a question, and where what they use is looked for.
 pub(crate) struct Beside {
-    root: std::path::PathBuf,
+    index: Arc<Index>,
     exclude: Arc<vyron_filesystem::Exclude>,
     open: HashMap<String, String>,
     /// The file they are from, its text, and where they are in it.
@@ -803,9 +806,10 @@ impl Beside {
     /// What they use. It reads the project.
     pub(crate) fn pieces(&self, stop: &AtomicBool) -> Vec<Piece> {
         let project = context::Project {
-            root: &self.root,
             exclude: &self.exclude,
             open: &self.open,
+            index: &self.index,
+            quick: false,
         };
         let here = (self.file.as_str(), &self.text, self.around.clone());
         context::used(&project, &self.code, here, stop)

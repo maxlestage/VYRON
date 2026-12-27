@@ -6,6 +6,8 @@
 use crate::ai_tools::CodeAction;
 use crate::workbench::Workbench;
 use std::collections::HashMap;
+use std::sync::Arc;
+use vyron_agent::index::Index;
 use vyron_core::{CommandId, Strings};
 use vyron_panel::look::Palette;
 
@@ -19,6 +21,10 @@ pub struct Ai {
     /// A suggestion of the assistant after the caret: waiting, asked or
     /// shown.
     pub(crate) inline: Option<crate::inline::Inline>,
+    /// Which files of the project define each name.
+    pub(crate) index: Option<Arc<Index>>,
+    /// It is being made, for the suggestions to come.
+    pub(crate) indexing: Option<vyron_panel::task::Task<()>>,
     /// What the person said of the private files a model would read.
     pub(crate) private: crate::ai_private::Private,
     /// The AI tools: commit message, AI Shell, AI Review, AI Translate.

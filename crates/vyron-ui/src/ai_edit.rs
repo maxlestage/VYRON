@@ -274,6 +274,7 @@ impl Workbench {
         // The files open with changes are read as they are in the editor.
         let root = self.open_root();
         let open = (root.as_deref()).map_or_else(Default::default, |r| self.unsaved_in(r));
+        let names = root.as_deref().map(|root| self.names_index(root));
         let Some(edit) = self.ai.edit.as_mut() else {
             return;
         };
@@ -398,11 +399,12 @@ impl Workbench {
                 return;
             }
             // What these lines use, looked for in the project.
-            if let (Some(root), Some(file)) = (&root, &place) {
+            if let (Some(names), Some(file)) = (&names, &place) {
                 let project = Project {
-                    root,
                     exclude: &exclude,
                     open: &open,
+                    index: names,
+                    quick: false,
                 };
                 let here = (file.as_str(), &text, piece.clone());
                 pieces.extend(context::used(&project, &code, here, w.stop_flag()));
