@@ -119,6 +119,7 @@ fn diagnostic(uri: &Value) -> Value {
 /// - `lens`: offers one code lens on the first line, resolved only the
 ///   second time it is asked: the first time it answers `content
 ///   modified`, as a server still reading the project does;
+/// - `lens-busy`: the same with three lenses, refused seven times;
 /// - `preparing`: says it is reading the project once a file is open, and
 ///   lists the symbols of the file (`nora`, the whole of it) only the third
 ///   time it is asked: the first time it answers `content modified`, the
@@ -202,7 +203,7 @@ pub fn serve(scenario: &str) {
                 capabilities["workspace"] = json!({ "fileOperations": { "willRename": {
                     "filters": [{ "pattern": { "glob": "**/*.rs" } }] } } });
             }
-            if scenario == "lens" {
+            if scenario.starts_with("lens") {
                 capabilities["codeLensProvider"] = json!({ "resolveProvider": true });
             }
             if scenario == "preparing" {
@@ -312,16 +313,21 @@ pub fn serve(scenario: &str) {
             }
             continue;
         }
-        if scenario == "lens" {
-            let start = json!({ "line": 0, "character": 0 });
-            let range = json!({ "start": start, "end": start });
+        if scenario.starts_with("lens") {
+            let at = |line: usize| json!({ "line": line, "character": 0 });
+            let range = |line: usize| json!({ "start": at(line), "end": at(line) });
+            let (lenses, refused) = match scenario {
+                "lens-busy" => (3, 21),
+                _ => (1, 1),
+            };
             match method.as_str() {
                 "textDocument/codeLens" => {
-                    answer(&mut out, json!([{ "range": range, "data": 1 }]));
+                    let one = |line| json!({ "range": range(line), "data": 1 });
+                    answer(&mut out, (0..lenses).map(one).collect());
                 }
                 "codeLens/resolve" => {
                     symbol_asks += 1;
-                    if symbol_asks == 1 {
+                    if symbol_asks <= refused {
                         if let Some(id) = &id {
                             send(
                                 &mut out,
@@ -332,7 +338,7 @@ pub fn serve(scenario: &str) {
                     } else {
                         answer(
                             &mut out,
-                            json!({ "range": range, "command":
+                            json!({ "range": message["params"]["range"], "command":
                                 { "title": "3 references", "command": "fake.references" } }),
                         );
                     }

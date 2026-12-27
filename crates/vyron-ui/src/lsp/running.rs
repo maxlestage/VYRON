@@ -450,7 +450,7 @@ impl Workbench {
                     }
                     "workspace/codeLens/refresh" => {
                         for d in &mut self.docs {
-                            d.view.lens.refresh = true;
+                            d.view.lens.knows_more();
                         }
                         Some(Value::Null)
                     }

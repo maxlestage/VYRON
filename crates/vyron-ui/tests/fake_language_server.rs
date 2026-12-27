@@ -502,6 +502,20 @@ fn a_lens_not_resolved_yet_is_asked_again() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A server that reads a project for long refuses several lenses each time:
+/// that is one try, not several, and the titles come in the end.
+fn a_server_long_busy_still_gives_its_lenses() {
+    let (dir, mut h) = mirrored_with("lens-busy", "lens-busy", 3);
+    let titles = |wb: &Workbench| {
+        let lenses = wb.active_document().map(|d| d.view.lens.list.clone());
+        let lenses = lenses.unwrap_or_default();
+        let named = |l: &&vyron_lsp::proto::CodeLens| l.command.is_some();
+        lenses.iter().filter(named).count()
+    };
+    until(&mut h, "the three lenses", |wb| titles(wb) == 3);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The symbols of a file, asked while the server still reads the project:
 /// refused, then none. The breadcrumbs end with the symbol of the caret all
 /// the same, without waiting for the next change of the text.
@@ -884,7 +898,7 @@ fn changes_a_server_wants_one_after_another_are_made() {
 
 fn main() {
     fake::serve_if_asked();
-    let tests: [(&str, fn()); 17] = [
+    let tests: [(&str, fn()); 18] = [
         (
             "an_answer_about_a_text_that_changed_changes_nothing",
             an_answer_about_a_text_that_changed_changes_nothing,
@@ -945,6 +959,10 @@ fn main() {
         (
             "a_lens_not_resolved_yet_is_asked_again",
             a_lens_not_resolved_yet_is_asked_again,
+        ),
+        (
+            "a_server_long_busy_still_gives_its_lenses",
+            a_server_long_busy_still_gives_its_lenses,
         ),
         (
             "the_symbol_of_the_caret_comes_once_the_server_has_read_the_project",

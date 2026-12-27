@@ -18,9 +18,9 @@ pub const RETRY: f64 = 2.0;
 /// How long an answer is awaited before asking again.
 pub const PATIENCE: f64 = 10.0;
 
-/// How many times a version of the text is asked again after a lens
-/// could not be resolved.
-pub const MOST_RESOLVE_RETRIES: u32 = 10;
+/// How many times a version of the text is asked again after lenses
+/// could not be resolved: a minute, for a server that never says it is ready.
+pub const MOST_RESOLVE_RETRIES: u32 = 30;
 
 /// The commands of lenses not shown: VYRON runs them another way.
 pub const HIDDEN: [&str; 1] = ["rust-analyzer.debugSingle"];
@@ -40,7 +40,7 @@ pub struct Lenses {
     pub refresh: bool,
     /// No server could answer the last time.
     pub failed: bool,
-    /// The lenses that could not be resolved, for a version of the text.
+    /// How many times lenses could not be resolved, for a version of the text.
     pub resolve_failures: (Option<TextVersion>, u32),
 }
 
@@ -91,8 +91,12 @@ impl Lenses {
     /// A lens could not be resolved: the server was busy reading the
     /// project (`content modified`) or failed. Without this, the lens
     /// would stay without a title until the text changes: they are asked
-    /// again a little later, a few times at most.
+    /// again a little later, a few times at most. Several refused together
+    /// are one time.
     pub fn resolve_failed(&mut self) {
+        if self.refresh || self.waiting {
+            return;
+        }
         if self.resolve_failures.0 != self.version {
             self.resolve_failures = (self.version, 0);
         }
@@ -101,6 +105,18 @@ impl Lenses {
             self.refresh = true;
             self.failed = true;
         }
+    }
+
+    /// The server says it knows more: what it refused before does not count.
+    pub fn knows_more(&mut self) {
+        self.refresh = true;
+        self.failed = false;
+        self.resolve_failures = (None, 0);
+    }
+
+    /// Whether they are asked again by themselves, some being refused.
+    pub fn asks_again(&self) -> bool {
+        self.refresh && self.failed
     }
 
     /// A lens resolved, for a version of the text.
@@ -344,10 +360,32 @@ mod tests {
         }
         // Not for ever, for the same text.
         assert!(!lenses.refresh);
+        // Unless the server says it is ready.
+        lenses.knows_more();
+        assert!(lenses.refresh && !lenses.failed);
+        lenses.refresh = false;
+        lenses.resolve_failed();
+        assert!(lenses.asks_again());
         // A new text: again.
         lenses.answered(v(4), vec![lens(1, None, "")]);
         lenses.resolve_failed();
         assert!(lenses.refresh);
+    }
+
+    #[test]
+    fn lenses_refused_together_are_one_try() {
+        let mut lenses = Lenses::default();
+        lenses.answered(v(3), vec![lens(1, None, ""), lens(2, None, "")]);
+        for _ in 0..2 * MOST_RESOLVE_RETRIES {
+            lenses.resolve_failed();
+        }
+        assert_eq!(lenses.resolve_failures, (Some(v(3)), 1));
+        // Asked again: what was refused of the time before says nothing.
+        lenses.refresh = false;
+        lenses.waiting = true;
+        lenses.resolve_failed();
+        assert_eq!(lenses.resolve_failures.1, 1);
+        assert!(!lenses.refresh);
     }
 
     #[test]

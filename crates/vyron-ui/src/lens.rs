@@ -119,7 +119,7 @@ impl Workbench {
             let failed = lenses.failed;
             let wait = if failed { RETRY } else { PAUSE };
             if since < wait {
-                if !failed || self.lsp_server_starting(index) {
+                if !failed || lenses.asks_again() || self.lsp_server_starting(index) {
                     ctx.request_repaint_after(std::time::Duration::from_secs_f64(
                         wait - since + 0.05,
                     ));
