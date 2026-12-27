@@ -1,6 +1,6 @@
 # Un projet sur une autre machine
 
-*Étude et choix de P1-11 de la [feuille de route 4.0](../feuille-de-route-4.0.md), commencés le 27/12/2026. Ce qui est écrit : la connexion et l'échange des fichiers. Ce qui vient : la copie d'ici, l'enregistrement, la fenêtre.*
+*Étude et choix de P1-11 de la [feuille de route 4.0](../feuille-de-route-4.0.md), commencés le 27/12/2026. Ce qui est écrit : la connexion, l'échange des fichiers et la copie d'ici. Ce qui vient : l'enregistrement, la fenêtre.*
 
 Vous ouvrez un dossier d'un serveur ; l'interface, elle, reste sur votre ordinateur. Rien n'est installé là-bas.
 
@@ -36,6 +36,7 @@ Deux règles en viennent :
 | `address` | Lit `nora@atelier:/srv/boutique` et refuse un nom que `ssh` prendrait pour une option |
 | `link` | Lance `ssh` pour un usage, et dit pourquoi il n'y a pas de connexion |
 | `wire` | Parle SFTP, version 3 : lister, lire, écrire, renommer, enlever |
+| `mirror` | Garde ici la liste du dossier et les fichiers ouverts |
 
 ### Ce qui n'est pas prêté à l'autre machine
 
@@ -48,6 +49,23 @@ Vos réglages de `ssh` sont suivis, comme dans un terminal : c'est votre fichier
 ### Un serveur n'est pas cru sur parole
 
 La taille d'un message, le numéro d'une réponse, le nombre de noms dans un dossier et le temps d'une réponse ont tous une limite. Un nom de fichier qui serait un chemin (`../ailleurs`) est refusé. Un serveur qui ment n'est plus écouté, et la connexion s'arrête.
+
+## La copie d'ici
+
+Un vrai dossier de votre ordinateur reçoit les fichiers que vous ouvrez, et la liste des autres. L'éditeur, l'historique et la recherche travaillent donc comme d'habitude. Il est réservé à votre compte, dans les données de VYRON.
+
+| Fichier | Ce qu'il garde |
+|---|---|
+| `copy.json` | La machine et le dossier ; pour chaque fichier arrivé : sa taille, sa date et ses droits là-bas, et l'empreinte de son contenu |
+| `list.json` | Les fichiers de là-bas à la dernière lecture, et ceux qui ne peuvent pas s'ouvrir ici |
+
+- **Ce que vous avez changé ici n'est jamais remplacé.** L'empreinte le dit, même si VYRON s'est arrêté au milieu.
+- **Un nom que votre système ne sait pas écrire est montré, sans s'ouvrir** : `a:b` sous Windows, deux noms qui ne diffèrent que par une majuscule sur un disque qui les confond.
+- **Un lien est lu comme le fichier où il mène**, s'il reste dans le dossier. Aucun lien n'est créé ici.
+- **Un fichier en train d'être écrit là-bas** est relu, trois fois au plus ; il n'est jamais gardé à moitié.
+- Les dossiers cachés par vos réglages ne sont pas lus, ni `.git`. Au-delà de 100 000 noms, VYRON demandera un sous-dossier ; un fichier de plus de 64 Mo ne vient pas.
+
+Les 5 000 fichiers du projet d'essai arrivent en 7 secondes, sans retard du réseau : chacun est mis sur le disque avant d'être dit arrivé.
 
 ## Les essais
 

@@ -96,6 +96,16 @@ pub fn usable(name: String, what: &str) -> String {
     name
 }
 
+/// Whether Windows cannot give a file this name, or would read it as another
+/// one: `aux`, `a?`, `end.`. The answer is the same on every system.
+pub fn odd_on_windows(name: &str) -> bool {
+    crate::process::is_reserved(name)
+        || name.ends_with(['.', ' '])
+        || name
+            .chars()
+            .any(|c| c.is_control() || "<>:\"/\\|?*".contains(c))
+}
+
 /// The path of `to` from the folder `from`, with `/` between its parts:
 /// `../assets/logo.png`. A path on another drive stays whole.
 pub fn relative(from: &Path, to: &Path) -> String {
@@ -301,6 +311,27 @@ pub fn shown(path: &Path, root: Option<&Path>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_names_windows_cannot_write() {
+        for name in [
+            "aux", "AUX.txt", "com1", "Lpt9.md", "nul .txt", "a:b", "a?", "end.", "end ", "..",
+            "a\\b", "a/b", "a\u{1}",
+        ] {
+            assert!(odd_on_windows(name), "{name}");
+        }
+        for name in [
+            "auxiliary",
+            "com",
+            "com10",
+            "a b",
+            ".env",
+            "a.b.c",
+            "\u{e9}",
+        ] {
+            assert!(!odd_on_windows(name), "{name}");
+        }
+    }
 
     #[test]
     fn a_folder_is_named_by_its_last_part() {

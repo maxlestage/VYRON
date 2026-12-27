@@ -6085,7 +6085,12 @@ dependencies = [
 name = "vyron-ssh"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
  "vyron-core",
+ "vyron-filesystem",
+ "vyron-platform-core",
 ]
 
 [[package]]

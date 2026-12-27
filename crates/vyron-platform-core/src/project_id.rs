@@ -39,9 +39,27 @@ impl ProjectId {
     ///
     /// Never to be changed: what is kept is named after it.
     pub fn of_online(server: &str, repository: &str, branch: &str) -> ProjectId {
+        let server = server.to_ascii_lowercase();
+        ProjectId::named(b"vyron online project 1", &[&server, repository, branch])
+    }
+
+    /// That of a folder of another computer, reached with `ssh`: the same
+    /// each time it is opened. The computer is named as the person does, who
+    /// can have given two of them names that only differ by a capital; its
+    /// port is 0 when they gave none.
+    ///
+    /// Never to be changed: what is kept is named after it.
+    pub fn of_remote(host: &str, port: u16, folder: &str) -> ProjectId {
+        ProjectId::named(
+            b"vyron remote project 1",
+            &[host, &port.to_string(), folder],
+        )
+    }
+
+    fn named(kind: &[u8], parts: &[&str]) -> ProjectId {
         let mut hash = Sha256::new();
-        hash.update(b"vyron online project 1");
-        for part in [&server.to_ascii_lowercase(), repository, branch] {
+        hash.update(kind);
+        for part in parts {
             // Its length first: `a/b` and `c` are not `a` and `b/c`.
             hash.update((part.len() as u64).to_le_bytes());
             hash.update(part.as_bytes());
@@ -124,6 +142,23 @@ mod tests {
         ] {
             assert_eq!(other.parse::<ProjectId>(), Err(NotAnId), "{other}");
             assert!(serde_json::from_value::<ProjectId>(other.into()).is_err());
+        }
+    }
+
+    #[test]
+    fn a_folder_of_another_computer_has_the_same_each_time() {
+        let of = ProjectId::of_remote;
+        let shop = of("workshop", 0, "/srv/shop");
+        // Kept in the names of folders: it never changes.
+        assert_eq!(shop.to_string(), "65b51910cf0bc8ecf8a652188578a03e");
+        for other in [
+            of("Workshop", 0, "/srv/shop"),
+            of("workshop", 22, "/srv/shop"),
+            of("workshop", 0, "/srv/Shop"),
+            of("workshop0", 0, "/srv/shop"),
+            ProjectId::of_online("workshop", "0", "/srv/shop"),
+        ] {
+            assert_ne!(shop, other);
         }
     }
 

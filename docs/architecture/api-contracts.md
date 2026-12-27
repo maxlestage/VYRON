@@ -6,7 +6,7 @@
 
 | Contrat | Version | Ce que c'est | Qui compte dessus | Sa page |
 |---|---|---|---|---|
-| `platform-names` | 2.0 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
+| `platform-names` | 2.1 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `platform-events` | 1.0 | Ce qui arrive au projet, et qui l'apprend | les crates de VYRON | [Les événements](event-system.md) |
 | `extension-api` | 1.1 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Le guide des extensions](../guides/fr/extensions.md) |
 | `extension-catalog` | 1.0 | L'index signé du catalogue en ligne | VYRON et le site | [Le guide des extensions](../guides/fr/extensions.md) |
@@ -25,6 +25,7 @@
 | `known-projects` | 1.0 | `projects.json`, l'identité de chaque projet | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `kept-copies` | 1.0 | Les copies d'avant de ce que l'agent change | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `online-project` | 3.0 | La copie d'un projet ouvert en ligne | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
+| `remote-copy` | 1.0 | La copie d'un dossier d'une autre machine : d'où elle vient, ce qu'il y a là-bas, et chaque fichier tel qu'il est arrivé | VYRON | [Un projet sur une autre machine](remote-projects.md) |
 | `project-history` | 1.2 | Par projet : le journal, la courbe de santé, les tests passés, le dernier contrôle des dépendances | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `ai-journal` | 1.0 | `ai-journal/`, ce que l'IA a fait et ce que vous avez répondu : une base SQLite et le repère de sa fin | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 
@@ -48,7 +49,7 @@ Un fichier du code qui écrit ou lit des données sans être dans un contrat fai
 
 Ils sont dans le dossier de configuration ou de données de VYRON, jamais dans votre projet. Tous suivent les mêmes règles (`vyron_core::safe_file`) : écrits à côté puis mis en place d'un coup, mis de côté s'ils sont abîmés, jamais réécrits si une version plus récente de VYRON les a faits.
 
-Une conversation gardée est réécrite en entier par la fenêtre qui la montre : tout ajout à son format monte aussi son numéro, pour qu'un VYRON plus ancien n'en efface rien.
+Une conversation gardée et la copie d'un dossier d'une autre machine sont réécrites en entier : tout ajout à leur format monte aussi son numéro, pour qu'un VYRON plus ancien n'en efface rien.
 
 Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un dossier se demande et se garde par son chemin.
 
@@ -87,3 +88,5 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `platform-names` | 2.0 | 27/12/2026 | Une demande sur le réseau dit si elle emporte un fichier privé ou extérieur au projet |
 | `project-history` | 1.2 | 27/12/2026 | Le journal garde la fin d'une tâche, `run` et `end` ; un VYRON plus ancien ignore cette ligne |
 | `ai-journal` | 1.0 | 27/12/2026 | Première version : une table, un sceau par ligne |
+| `platform-names` | 2.1 | 27/12/2026 | L'identité d'un dossier d'une autre machine, `ProjectId::of_remote` |
+| `remote-copy` | 1.0 | 27/12/2026 | Première version : `copy.json` et `list.json` |

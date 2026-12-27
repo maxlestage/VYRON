@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeMap;
 use std::io::{PipeReader, PipeWriter, pipe};
 
 /// What a server that is not one answers to a request: whole packets.
@@ -386,4 +387,207 @@ fn a_write_that_fails_is_told_and_the_rest_is_not_mixed_up() {
     let failed = wire.create(b"/a", &many(PIECE * 90), 0o600, &go());
     assert_eq!(failed, Err(Fault::Failed("words".into())));
     assert_eq!(wire.look(b"/a", true, &go()), Err(Fault::Missing));
+}
+
+/// A whole folder there, that a test can change meanwhile.
+#[derive(Default)]
+pub(crate) struct Tree {
+    /// Each path: its mode, its time and what it holds. A folder holds
+    /// nothing, a link the path it leads to.
+    pub(crate) paths: BTreeMap<String, (u32, u32, Vec<u8>)>,
+    /// More names for a folder, given as they are.
+    pub(crate) more: BTreeMap<String, Vec<(Vec<u8>, u32)>>,
+    /// The folders that were asked for.
+    pub(crate) listed: Vec<String>,
+    /// The files and folders open now.
+    pub(crate) open: usize,
+    /// A file that is written again each time it is read.
+    pub(crate) busy: Option<String>,
+}
+
+impl Tree {
+    pub(crate) fn file(&mut self, path: &str, text: &str) {
+        let time = self.paths.get(path).map_or(1000, |(_, time, _)| time + 1);
+        self.folders(path);
+        let bytes = text.as_bytes().to_vec();
+        self.paths.insert(path.to_owned(), (0o100_644, time, bytes));
+    }
+
+    pub(crate) fn other(&mut self, path: &str, mode: u32, holds: &str) {
+        self.folders(path);
+        self.paths
+            .insert(path.to_owned(), (mode, 1000, holds.as_bytes().to_vec()));
+    }
+
+    fn folders(&mut self, path: &str) {
+        for (at, _) in path.match_indices('/').skip(1) {
+            let folder = (0o040_755, 1000, Vec::new());
+            self.paths.entry(path[..at].to_owned()).or_insert(folder);
+        }
+    }
+
+    fn attr(&self, path: &str) -> Option<Vec<u8>> {
+        let (mode, time, holds) = self.paths.get(path)?;
+        let mut bytes = 13_u32.to_be_bytes().to_vec();
+        bytes.extend((holds.len() as u64).to_be_bytes());
+        for number in [*mode, *time, *time] {
+            bytes.extend(number.to_be_bytes());
+        }
+        Some(bytes)
+    }
+
+    fn children(&mut self, folder: &str) -> Vec<(Vec<u8>, Vec<u8>)> {
+        let inside = format!("{folder}/");
+        let mut found: Vec<_> = (self.paths.keys())
+            .filter_map(|path| Some((path, path.strip_prefix(&inside)?)))
+            .filter(|(_, name)| !name.contains('/'))
+            .map(|(path, name)| (name.as_bytes().to_vec(), self.attr(path).unwrap()))
+            .collect();
+        for (name, mode) in self.more.get(folder).into_iter().flatten() {
+            found.push((name.clone(), attr(*mode, 3)));
+        }
+        found
+    }
+
+    fn say(&mut self, id: u32, kind: u8, body: &[u8], read: &mut HashSet<String>) -> Vec<u8> {
+        let mut body = Answer(body);
+        let path = String::from_utf8_lossy(body.bytes().unwrap()).into_owned();
+        let about = |tree: &Tree| match tree.attr(&path) {
+            Some(attr) => reply(id, kind::ATTRS, &attr),
+            None => status(id, 2),
+        };
+        match kind {
+            kind::LSTAT => about(self),
+            kind::FSTAT => {
+                let answer = about(self);
+                if self.busy.as_deref() == Some(&*path) {
+                    self.file(&path, &format!("again {id}"));
+                }
+                answer
+            }
+            kind::REALPATH => {
+                let leads = self
+                    .paths
+                    .get(&path)
+                    .filter(|(mode, ..)| mode >> 12 == 0o12);
+                let real = leads.map_or(path.into_bytes(), |(_, _, to)| to.clone());
+                let mut bytes = 1_u32.to_be_bytes().to_vec();
+                text(&mut bytes, &real);
+                text(&mut bytes, b"");
+                bytes.extend(0_u32.to_be_bytes());
+                reply(id, kind::NAME, &bytes)
+            }
+            kind::OPENDIR | kind::OPEN if self.paths.contains_key(&path) => {
+                self.open += 1;
+                if kind == kind::OPENDIR {
+                    self.listed.push(path.clone());
+                    read.remove(&path);
+                }
+                reply(id, kind::HANDLE, &one(path.as_bytes()))
+            }
+            kind::READDIR if read.insert(path.clone()) => {
+                let children = self.children(&path);
+                if children.is_empty() {
+                    return status(id, END);
+                }
+                let mut bytes = u32::try_from(children.len())
+                    .unwrap()
+                    .to_be_bytes()
+                    .to_vec();
+                for (name, attr) in children {
+                    text(&mut bytes, &name);
+                    text(&mut bytes, b"");
+                    bytes.extend(attr);
+                }
+                reply(id, kind::NAME, &bytes)
+            }
+            kind::READDIR => status(id, END),
+            kind::READ => {
+                let at = usize::try_from(body.long().unwrap()).unwrap();
+                let length = body.number().unwrap() as usize;
+                let holds = self.paths.get(&path).map(|(_, _, holds)| holds.clone());
+                match holds.unwrap_or_default().get(at..) {
+                    Some(rest) if !rest.is_empty() => {
+                        reply(id, kind::DATA, &one(&rest[..rest.len().min(length)]))
+                    }
+                    _ => status(id, END),
+                }
+            }
+            kind::CLOSE => {
+                self.open -= 1;
+                status(id, 0)
+            }
+            _ => status(id, 2),
+        }
+    }
+}
+
+pub(crate) fn wire_of(tree: &Arc<Mutex<Tree>>) -> Wire {
+    let (tree, mut read) = (Arc::clone(tree), HashSet::new());
+    wire(move |id, kind, body| vec![tree.lock().unwrap().say(id, kind, body, &mut read)])
+}
+
+#[test]
+fn many_files_are_read_together_and_none_stays_open() {
+    let tree = Arc::new(Mutex::new(Tree::default()));
+    let large = "x".repeat(3 * PIECE + 5);
+    let mut paths = Vec::new();
+    for n in 0..200 {
+        let path = format!("/srv/f{n}");
+        let text = match n {
+            7 => large.clone(),
+            8 => String::new(),
+            n => format!("file {n}"),
+        };
+        tree.lock().unwrap().file(&path, &text);
+        paths.push(path.into_bytes());
+    }
+    paths.insert(100, b"/srv/gone".to_vec());
+    paths.insert(150, b"/srv".to_vec());
+    let mut wire = wire_of(&tree);
+    let mut came = BTreeMap::new();
+    wire.read_all(&paths, 1 << 20, &go(), |at, text| {
+        assert!(came.insert(at, text).is_none(), "{at} twice");
+    })
+    .unwrap();
+    assert_eq!(came.len(), 202);
+    for (at, text) in came {
+        match at {
+            100 => assert_eq!(text, Err(Fault::Missing)),
+            // Not opened: what is not a file could hold the server.
+            150 => assert_eq!(text, Err(Fault::NotFile)),
+            _ => {
+                let text = text.unwrap();
+                let there = &tree.lock().unwrap().paths[&*String::from_utf8_lossy(&paths[at])];
+                assert_eq!((&text.bytes, text.steady), (&there.2, true), "{at}");
+            }
+        }
+    }
+    // The largest says so before it is opened.
+    let mut said = None;
+    wire.read_all(&[b"/srv/f7".to_vec()], 1000, &go(), |_, text| {
+        said = Some(text)
+    })
+    .unwrap();
+    assert_eq!(said, Some(Err(Fault::TooMuch)));
+    // One more answer: the server has read all that was let go.
+    wire.look(b"/srv", false, &go()).unwrap();
+    assert_eq!(tree.lock().unwrap().open, 0);
+}
+
+#[test]
+fn a_file_opened_for_nobody_is_let_go() {
+    let tree = Arc::new(Mutex::new(Tree::default()));
+    tree.lock().unwrap().file("/srv/a", "a");
+    let mut wire = wire_of(&tree);
+    // Asked for, and told to stop before the answer.
+    let mut body = one(b"/srv/a");
+    body.extend([0; 8]);
+    let id = wire.ask(kind::OPEN, &body).unwrap();
+    let stop = AtomicBool::new(true);
+    assert_eq!(wire.handle(id, &stop), Err(Fault::Stopped));
+    // The answer comes with the next one, and the file is let go.
+    wire.look(b"/srv/a", false, &go()).unwrap();
+    wire.look(b"/srv/a", false, &go()).unwrap();
+    assert_eq!(tree.lock().unwrap().open, 0);
 }

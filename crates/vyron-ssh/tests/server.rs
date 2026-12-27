@@ -9,9 +9,11 @@
 use std::fs;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
-use vyron_ssh::{Address, Fault, Kind, Link, Ssh, Why, Wire};
+use vyron_filesystem::Exclude;
+use vyron_ssh::mirror::Came;
+use vyron_ssh::{Address, Fault, Kind, Link, Mirror, Ssh, Why, Wire};
 
 fn server() -> Option<PathBuf> {
     match std::env::var("VYRON_TEST_SSH") {
@@ -232,4 +234,74 @@ fn a_connection_that_is_cut_or_stopped_says_so_soon() {
         assert_eq!(tried.err(), Some(Why::Stopped));
         assert!(since.elapsed() < Duration::from_secs(5));
     });
+}
+
+/// The copy of a project of 5,000 files.
+#[test]
+fn a_whole_project_comes_and_goes_on_without_the_server() {
+    let Some(server) = server() else { return };
+    let dir = folder(&server, "whole");
+    let mut wanted = Vec::new();
+    for n in 0..5000 {
+        let file = format!("part{}/sub{}/f{n}.py", n % 10, n % 300);
+        let path = dir.join(&file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, format!("# {n}\n").repeat(n % 200)).unwrap();
+        wanted.push(file);
+    }
+    wanted.sort();
+    fs::create_dir(dir.join("target")).unwrap();
+    fs::write(dir.join("target/large"), "x").unwrap();
+    fs::write(dir.join("run.sh"), "#!/bin/sh\n").unwrap();
+    fs::set_permissions(dir.join("run.sh"), fs::Permissions::from_mode(0o755)).unwrap();
+    symlink("/etc/passwd", dir.join("away")).unwrap();
+    symlink("part1", dir.join("parts")).unwrap();
+    symlink("run.sh", dir.join("start")).unwrap();
+
+    let shelf = folder(&server, "shelf");
+    let address = Address::read("lab").unwrap();
+    let (mut wire, link) = open(&server, "lab").unwrap();
+    let real = String::from_utf8(wire.real(bytes(&dir), &go()).unwrap()).unwrap();
+    let mirror = Mirror::open(&shelf, &address.at(&real), |n| n.into()).unwrap();
+    let start = Instant::now();
+    let list = mirror
+        .list(&mut wire, &Exclude::new(&["target"]), &go())
+        .unwrap();
+    eprintln!("listed in {:?}", start.elapsed());
+    assert_eq!(list.files.len(), 5004);
+    assert_eq!(list.links, ["away", "parts", "start"]);
+
+    let start = Instant::now();
+    let done = AtomicUsize::new(0);
+    let brought = mirror.bring(&mut wire, &list, &list.files, &done, &go());
+    eprintln!("came in {:?}", start.elapsed());
+    assert!(brought.stopped.is_none(), "{:?}", brought.stopped);
+    assert_eq!(
+        (done.into_inner(), brought.changes.files.len()),
+        (5004, 5002)
+    );
+    for (file, came) in &brought.files {
+        match file.as_str() {
+            "away" => assert!(matches!(came, Came::Leads), "{came:?}"),
+            "parts" => assert!(matches!(came, Came::Failed(Fault::NotFile)), "{came:?}"),
+            _ => assert!(matches!(came, Came::Here), "{file}: {came:?}"),
+        }
+    }
+    for file in &wanted {
+        assert_eq!(
+            fs::read(mirror.folder().join(file)).unwrap(),
+            fs::read(dir.join(file)).unwrap()
+        );
+    }
+    let mode = |name: &str| fs::metadata(mirror.folder().join(name)).unwrap().mode() & 0o777;
+    assert_eq!((mode("run.sh"), mode("start")), (0o700, 0o700));
+    assert_eq!(mode(&wanted[0]), 0o600);
+
+    // The other computer is off: all that came is still here.
+    drop((wire, link));
+    let mirror = Mirror::open(&shelf, &address.at(&real), |n| n.into()).unwrap();
+    let list = mirror.last_list().unwrap();
+    let away = mirror.away(&list).unwrap();
+    assert_eq!(away.len(), 2);
+    fs::remove_dir_all(&shelf).unwrap();
 }

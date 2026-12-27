@@ -52,6 +52,11 @@ const SAME_LAYER: &[(&str, &str, &str)] = &[
     ("vyron-agent", "vyron-security", "secrets are masked"),
     ("vyron-journal", "vyron-security", "secrets are masked"),
     (
+        "vyron-ssh",
+        "vyron-filesystem",
+        "the copy of a folder is written by the door",
+    ),
+    (
         "vyron-agent",
         "vyron-acp",
         "the agents that are programs of their own",

@@ -86,6 +86,11 @@ impl Fault {
     pub fn is_over(&self) -> bool {
         matches!(self, Fault::Lost | Fault::Lied(_))
     }
+
+    /// Whether it ends the whole work, and not only what it is about.
+    pub(crate) fn stops(&self) -> bool {
+        self.is_over() || *self == Fault::Stopped
+    }
 }
 
 /// What a name is.
@@ -433,10 +438,23 @@ impl Wire {
         self.over.get_or_insert(fault).clone()
     }
 
-    /// Nobody waits any more for what was asked.
+    /// Nobody waits any more for what was asked. What was opened for that is
+    /// let go.
     fn forget(&mut self) {
         self.wanted.clear();
-        self.early.clear();
+        for (kind, bytes) in std::mem::take(&mut self.early).into_values() {
+            self.unwanted(kind, &bytes);
+        }
+    }
+
+    /// An answer nobody waits for: a file that was opened is let go, or the
+    /// other computer would keep it open until the end.
+    fn unwanted(&mut self, kind: u8, bytes: &[u8]) {
+        if kind == kind::HANDLE
+            && let Ok(handle) = Answer(bytes).bytes()
+        {
+            self.let_go(handle);
+        }
     }
 
     /// Waits for the answer of this number.
@@ -461,6 +479,8 @@ impl Wire {
                 Ok(Came::Answer(id, kind, bytes)) => {
                     if self.wanted.remove(&id) {
                         self.early.insert(id, (kind, bytes));
+                    } else {
+                        self.unwanted(kind, &bytes);
                     }
                 }
                 Ok(Came::Over(fault)) => return Err(self.end(fault)),
@@ -594,7 +614,7 @@ impl Wire {
                     open.push((at, handle));
                     found.push(Ok(Vec::new()));
                 }
-                Err(fault) if fault.is_over() || fault == Fault::Stopped => return Err(fault),
+                Err(fault) if fault.stops() => return Err(fault),
                 Err(fault) => found.push(Err(fault)),
             }
         }
@@ -616,7 +636,7 @@ impl Wire {
                         false
                     }
                     Ok(None) => true,
-                    Err(fault) if fault.is_over() || fault == Fault::Stopped => return Err(fault),
+                    Err(fault) if fault.stops() => return Err(fault),
                     Err(fault) => {
                         found[at] = Err(fault);
                         true
@@ -755,6 +775,135 @@ impl Wire {
         })
     }
 
+    /// Reads these files, the small ones asked for together, and gives each
+    /// to `each` with its place in the list, as they come. What is not a file
+    /// is not opened. The error is that of the connection.
+    pub fn read_all(
+        &mut self,
+        paths: &[Vec<u8>],
+        most: usize,
+        stop: &AtomicBool,
+        mut each: impl FnMut(usize, Result<Text, Fault>),
+    ) -> Result<(), Fault> {
+        for (turn, some) in paths.chunks(AT_ONCE).enumerate() {
+            let first = turn * AT_ONCE;
+            let mut open = Vec::with_capacity(some.len());
+            let read = self.read_small(some, most, &mut open, stop, &mut |at, text| {
+                each(first + at, text);
+            });
+            for (_, handle) in open {
+                self.let_go(&handle);
+            }
+            if read.is_err() {
+                self.forget();
+            }
+            // One at a time: each of them fills what can wait by itself.
+            for at in read? {
+                match self.read(&some[at], most, stop) {
+                    Err(fault) if fault.stops() => return Err(fault),
+                    text => each(first + at, text),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads those that hold in one piece, and gives the places of the
+    /// others.
+    fn read_small(
+        &mut self,
+        paths: &[Vec<u8>],
+        most: usize,
+        open: &mut Vec<(usize, Vec<u8>)>,
+        stop: &AtomicBool,
+        each: &mut dyn FnMut(usize, Result<Text, Fault>),
+    ) -> Result<Vec<usize>, Fault> {
+        let mut large = Vec::new();
+        let mut looks = Vec::with_capacity(paths.len());
+        for path in paths {
+            looks.push(self.ask(kind::LSTAT, &one(path))?);
+        }
+        let mut opens = Vec::new();
+        for (at, id) in looks.into_iter().enumerate() {
+            match self.attr(id, stop) {
+                Ok(attr) if attr.kind != Kind::File => each(at, Err(Fault::NotFile)),
+                Ok(attr) if attr.size > most as u64 => each(at, Err(Fault::TooMuch)),
+                Ok(attr) if attr.size > PIECE as u64 => large.push(at),
+                Ok(_) => {
+                    let mut body = one(&paths[at]);
+                    body.extend(1_u32.to_be_bytes());
+                    body.extend(0_u32.to_be_bytes());
+                    opens.push((at, self.ask(kind::OPEN, &body)?));
+                }
+                Err(fault) if fault.stops() => return Err(fault),
+                Err(fault) => each(at, Err(fault)),
+            }
+        }
+        for (at, id) in opens {
+            match self.handle(id, stop) {
+                Ok(handle) => open.push((at, handle)),
+                Err(fault) if fault.stops() => return Err(fault),
+                Err(fault) => each(at, Err(fault)),
+            }
+        }
+        let mut asked = Vec::with_capacity(open.len());
+        for (at, handle) in open.iter() {
+            let about = one(handle);
+            let mut piece = about.clone();
+            piece.extend(0_u64.to_be_bytes());
+            piece.extend(u32::try_from(PIECE).unwrap_or(u32::MAX).to_be_bytes());
+            // Looked at before and after: a server takes what is asked of one
+            // file in its order.
+            let before = self.ask(kind::FSTAT, &about)?;
+            let read = self.ask(kind::READ, &piece)?;
+            asked.push((*at, before, read, self.ask(kind::FSTAT, &about)?));
+        }
+        for (at, before, read, after) in asked {
+            match self.small(before, read, after, stop) {
+                Ok(Some(text)) if text.bytes.len() <= most => each(at, Ok(text)),
+                Ok(_) => large.push(at),
+                Err(fault) if fault.stops() => return Err(fault),
+                Err(fault) => each(at, Err(fault)),
+            }
+        }
+        Ok(large)
+    }
+
+    /// A file that came in one piece; none when there is more, or when it
+    /// moved meanwhile.
+    fn small(
+        &mut self,
+        before: u32,
+        read: u32,
+        after: u32,
+        stop: &AtomicBool,
+    ) -> Result<Option<Text>, Fault> {
+        // Each answer is taken, whatever the others say.
+        let before = self.attr(before, stop);
+        let (kind, came) = self.wait(read, stop)?;
+        let after = self.attr(after, stop);
+        let bytes = match kind {
+            kind::DATA => self.parse(&came, |a| a.bytes().map(<[u8]>::to_vec))?,
+            kind::STATUS if Answer(&came).number() == Ok(END) => Vec::new(),
+            kind::STATUS => {
+                let fault = self.parse(&came, Answer::status)?;
+                return Err(fault.unwrap_or(Fault::Failed(String::new())));
+            }
+            _ => return Err(self.end(Fault::Lied("another answer"))),
+        };
+        let (attr, after) = (before?, after?);
+        if attr.kind != Kind::File {
+            return Err(Fault::NotFile);
+        }
+        let whole = after == attr && attr.size == bytes.len() as u64;
+        // Some files say they are empty and are not: the slow way sees it.
+        Ok(whole.then_some(Text {
+            attr,
+            bytes,
+            steady: true,
+        }))
+    }
+
     /// Writes a new file, on the disk before the yes when the server knows
     /// how: nothing must have this name. What was written stays there when
     /// it could not be ended.
@@ -872,4 +1021,4 @@ impl Wire {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

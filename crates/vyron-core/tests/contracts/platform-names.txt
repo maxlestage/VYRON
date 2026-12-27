@@ -1,4 +1,4 @@
-version 2.0
+version 2.1
 Actor: Clone
 Actor: Copy
 Actor: Debug
@@ -126,6 +126,7 @@ ProjectId: TryFrom<String>
 ProjectId: fmt::Debug
 ProjectId: fmt::Display
 ProjectId: fn of_online(server:&str,repository:&str,branch:&str)->ProjectId
+ProjectId: fn of_remote(host:&str,port:u16,folder:&str)->ProjectId
 ProjectId: fn random()->std::io::Result<ProjectId>
 String: From<ProjectId>
 Target.lock: Lock

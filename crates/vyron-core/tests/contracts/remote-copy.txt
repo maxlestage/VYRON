@@ -1,0 +1,26 @@
+version 1.0
+Kept.address: String
+Kept.files: BTreeMap<String,Known>
+Kept.opened: u64
+Kept.version: u32
+Known.mode: u32
+Known.size: u64
+Known.sum: String
+Known.time: u32
+List.closed: Vec<String>
+List.files: Vec<String>
+List.git: bool
+List.links: Vec<String>
+List.odd: Vec<Shown>
+List.version: u32
+Odd::Deep 
+Odd::Name 
+Odd::Special 
+Odd::Twin 
+Shown.path: String
+Shown.why: Odd
+enum Odd #[serde(rename_all="snake_case")]
+struct Kept
+struct Known
+struct List
+struct Shown

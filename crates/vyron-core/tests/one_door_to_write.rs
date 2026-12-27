@@ -307,6 +307,12 @@ const KNOWN: &[Known] = &[
         why: "the journal of the AI, and the mark of its last line",
     },
     Known {
+        file: "vyron-ssh/src/mirror.rs",
+        functions: &["open", "private_folder", "list", "write"],
+        settled: true,
+        why: "the folder of a copy of another computer, and what is known of it",
+    },
+    Known {
         file: "vyron-understand/src/journal.rs",
         functions: &["append", "forget"],
         settled: true,
@@ -431,6 +437,14 @@ const WAYS: &[Way] = &[
         test: (
             "vyron-ui/tests/workbench/door.rs",
             "a_save_is_told_whatever_the_document_becomes",
+        ),
+    },
+    Way {
+        file: "vyron-ssh/src/mirror.rs",
+        function: "bring",
+        test: (
+            "vyron-ssh/tests/server.rs",
+            "a_whole_project_comes_and_goes_on_without_the_server",
         ),
     },
     Way {
