@@ -1,11 +1,12 @@
 //! The programs of the other computer that VYRON runs, once the person said
-//! yes for this very folder: for now those that search in its files.
+//! yes for this very folder: those that search in its files.
 //!
 //! They only find which files to look in. Those come here as any file that
 //! is opened, and the search of the project looks in them: what is found is
 //! the same as with the whole folder here.
 
 use super::line::{Cannot, Connecting};
+use super::terminals::Opened;
 use super::*;
 use std::collections::HashSet;
 use vyron_core::search::Query;
@@ -30,6 +31,8 @@ pub(crate) struct Programs {
     /// The folders and the files that a search asks to look at again.
     folders: Vec<String>,
     files: Vec<String>,
+    /// The terminals whose shell has not begun.
+    pub(super) terminals: Vec<Opened>,
 }
 
 /// A search there.
@@ -128,11 +131,15 @@ impl Workbench {
         self.online_change_git_anyway(|state| {
             state.commands_there.insert(place.clone());
         });
-        self.ssh_search();
+        let search = self.ssh.project().and_then(|p| p.programs.search.as_ref());
+        if search.is_some_and(|search| matches!(search.step, Step::Asks)) {
+            self.ssh_search();
+        }
     }
 
     /// The person takes it back: what runs there stops.
     pub(crate) fn ssh_forbid(&mut self) {
+        self.ssh_terminals_end();
         let Some(p) = &mut self.ssh.project else {
             return;
         };
@@ -295,9 +302,7 @@ impl Workbench {
             return;
         };
         p.programs.connecting = None;
-        if std::mem::take(&mut p.window_asks) {
-            p.window = false;
-        }
+        p.asked_enough();
         match ended {
             Ok(shell) => p.programs.shell = Some(shell),
             Err(Cannot::Why(Why::Stopped)) => p.programs.search = None,

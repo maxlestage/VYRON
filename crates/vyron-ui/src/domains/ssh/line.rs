@@ -5,9 +5,11 @@ use super::Kept;
 use std::path::Path;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 use vyron_filesystem::{Away, By, Changes, Exclude};
 use vyron_panel::task::{Ended, Repaint, Task, Worker};
+use vyron_panels::terminal::HISTORY;
 use vyron_ssh::ask::{Asks, Door, Question, Secret};
 use vyron_ssh::commands::Shell;
 use vyron_ssh::mirror::{
@@ -206,6 +208,49 @@ impl Connecting<Shell> {
     }
 }
 
+impl Connecting<()> {
+    /// The connection of a terminal, and what to start in it: the person said
+    /// yes for this folder. It is followed until the shell there `began`.
+    pub(super) fn for_terminal(
+        ssh: Ssh,
+        address: Address,
+        folder: &str,
+        began: Arc<AtomicBool>,
+        repaint: &Repaint,
+        wake: impl Fn() + Send + 'static,
+    ) -> Result<(Connecting<()>, vyron_terminal::Start), Cannot> {
+        let (door, ssh) = prepare(&ssh, wake)?;
+        let start = ssh.terminal(&address, folder).map_err(Cannot::Why)?;
+        let start = vyron_terminal::Start {
+            shell: Some((start.program, start.args)),
+            variables: start.variables,
+            history: HISTORY,
+            ..Default::default()
+        };
+        // The terminal has the connection: here is only when it is made.
+        let made = move |_: &Ssh, _: &Address, w: &Worker<Step>| {
+            while !began.load(Ordering::Relaxed) {
+                if w.stopped() {
+                    return Err(Cannot::Why(Why::Stopped));
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Ok(())
+        };
+        let connecting = Connecting::with(door, ssh, address, Way::Asked, repaint, made);
+        Ok((connecting, start))
+    }
+}
+
+/// The `ssh` that asks its questions here, and where they come.
+fn prepare(ssh: &Ssh, wake: impl Fn() + Send + 'static) -> Result<(Door, Ssh), Cannot> {
+    let cannot = |e: std::io::Error| Cannot::Why(Why::NotStarted(e.to_string()));
+    let door = Door::open(wake).map_err(cannot)?;
+    let program = answers().map_err(cannot)?;
+    let ssh = ssh.clone().asking(&door, program);
+    Ok((door, ssh))
+}
+
 impl<T: Send + 'static> Connecting<T> {
     fn make(
         ssh: Ssh,
@@ -215,13 +260,21 @@ impl<T: Send + 'static> Connecting<T> {
         wake: impl Fn() + Send + 'static,
         made: impl FnOnce(&Ssh, &Address, &Worker<Step>) -> Result<T, Cannot> + Send + 'static,
     ) -> Result<Connecting<T>, Cannot> {
-        let cannot = |e: std::io::Error| Cannot::Why(Why::NotStarted(e.to_string()));
-        let door = Door::open(wake).map_err(cannot)?;
-        let program = answers().map_err(cannot)?;
-        let ssh = ssh.asking(&door, program);
+        let (door, ssh) = prepare(&ssh, wake)?;
+        Ok(Connecting::with(door, ssh, address, way, repaint, made))
+    }
+
+    fn with(
+        door: Door,
+        ssh: Ssh,
+        address: Address,
+        way: Way,
+        repaint: &Repaint,
+        made: impl FnOnce(&Ssh, &Address, &Worker<Step>) -> Result<T, Cannot> + Send + 'static,
+    ) -> Connecting<T> {
         let to = address.clone();
         let task = Task::spawn("vyron-ssh-connect", repaint, move |w| made(&ssh, &to, w));
-        Ok(Connecting {
+        Connecting {
             address,
             way,
             door,
@@ -232,7 +285,7 @@ impl<T: Send + 'static> Connecting<T> {
             given: Vec::new(),
             used: Vec::new(),
             left: false,
-        })
+        }
     }
 
     /// Follows it; gives its end.

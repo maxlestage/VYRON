@@ -130,6 +130,8 @@ pub struct Start {
     pub verbatim: bool,
     /// Lines kept above the screen.
     pub history: usize,
+    /// What it finds in its environment besides what every terminal does.
+    pub variables: Vec<(String, String)>,
 }
 
 /// What happened in a session, for the interface.
@@ -272,6 +274,7 @@ impl Session {
         env.insert("TERM".to_owned(), "xterm-256color".to_owned());
         env.insert("COLORTERM".to_owned(), "truecolor".to_owned());
         env.insert("TERM_PROGRAM".to_owned(), "VYRON".to_owned());
+        env.extend(start.variables.iter().cloned());
         let options = tty::Options {
             shell: start
                 .shell
@@ -510,6 +513,14 @@ impl Session {
         )
     }
 
+    /// Whether anything is written on the screen.
+    pub fn says_something(&self) -> bool {
+        let lines = 0..usize::from(self.size.lines);
+        lines
+            .into_iter()
+            .any(|i| !self.line_text(i).trim().is_empty())
+    }
+
     /// Every place `search` finds, history included, from the top; at
     /// most `limit`.
     pub fn find_all(&self, search: &mut Search, limit: usize) -> Vec<Found> {
@@ -653,6 +664,7 @@ mod tests {
             shell: Some((asked.program, asked.args)),
             verbatim: asked.verbatim,
             history: 100,
+            variables: Vec::new(),
         };
         let size = Size {
             columns: 60,
@@ -670,10 +682,11 @@ mod tests {
             if let Some((_, typed)) = keys.take_if(|(ready, _)| text.contains(*ready)) {
                 session.write(typed);
                 last = from.elapsed();
-                // Between two commands, PowerShell does not hear it: as the
-                // person does, it is typed again.
-                let powershell = shell.name == "pwsh" || shell.name.contains("PowerShell");
-                again = powershell.then_some(typed);
+                // Between two commands, PowerShell and `cmd` do not hear it: as
+                // the person does, it is typed again.
+                let deaf = ["pwsh", "PowerShell", "Command Prompt"];
+                let deaf = deaf.iter().any(|name| shell.name.contains(name));
+                again = deaf.then_some(typed);
             }
             if let Some(typed) = again
                 && (from.elapsed() - last).as_secs() >= 5

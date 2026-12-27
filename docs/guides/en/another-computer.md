@@ -4,7 +4,7 @@
 
 *File › Open a Folder on Another Computer (SSH)…* opens a folder of a server. The interface stays on your computer, and nothing is installed there.
 
-**This is a trial.** You can read, edit, save, rename and delete. Git, terminals, tasks and language servers are not possible there yet. It was tried with a real server on Linux; not from Windows or macOS yet.
+**This is a trial.** You can read, edit, save, rename and delete. Once you say yes, searches and terminals work there. Git, tasks and language servers are not possible there yet. It was tried with a real server on Linux; not from Windows or macOS yet.
 
 ## Open
 
@@ -32,7 +32,15 @@ VYRON uses the `ssh` program of your system, with your keys and your settings.
 
 *Search in the project* looks in the files that are already here. *Search on … too*, or Enter, looks in all the others and brings those that hold the text.
 
-The first time, VYRON asks whether it may run programs there: they are `find` and `grep`, that change nothing. Your yes is for this folder only. To take it back, click on the computer in the status bar.
+The first time, VYRON asks whether it may run programs there: they are `find` and `grep`, that change nothing. Your yes is for this folder only, terminals included. To take it back, click on the computer in the status bar.
+
+## Open a terminal
+
+*New Terminal* opens on the other computer, in the folder of the project, with the shell of your account. *Open a Terminal Here*, in the explorer, starts from the folder you chose. What you type in it runs there.
+
+- A password you already gave is not asked for again. If another one is needed, the question comes in a window, never in the terminal.
+- If the connection drops, the terminal says so and what ran in it stops. Enter opens another one.
+- For a terminal of this computer, choose its shell in the menu beside *+*. It opens in your home folder.
 
 ## The copy here
 

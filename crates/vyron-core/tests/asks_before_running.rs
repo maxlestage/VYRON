@@ -52,6 +52,8 @@ const STARTS: &[&str] = &[
     "measured::measure(",
     "ssh.commands(",
     "Connecting::for_commands(",
+    "ssh.terminal(",
+    "Connecting::for_terminal(",
     "process::shell",
     "process::start",
     "process::run(",
@@ -154,9 +156,10 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-ui/src/domains/ssh/line.rs",
-        functions: &["for_commands"],
+        functions: &["for_commands", "for_terminal"],
         settled: false,
-        why: "opens the `sh` of another computer: `ssh_programs_poll` asks",
+        why: "opens the `sh`, or a terminal, of another computer: `ssh_programs_poll` \
+              and `ssh_terminal` ask",
     },
     Known {
         file: "vyron-nvim/src/lib.rs",

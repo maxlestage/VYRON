@@ -23,7 +23,7 @@ const PIECE: usize = 32 * 1024;
 const AT_ONCE: usize = 64;
 /// How long an answer takes at most. The connection itself is watched by
 /// `ssh`, which ends in fifteen seconds when nothing comes any more.
-const PATIENCE: Duration = Duration::from_secs(60);
+pub(crate) const PATIENCE: Duration = Duration::from_secs(60);
 /// How often a wait looks whether it was told to stop.
 const LOOK: Duration = Duration::from_millis(50);
 
@@ -309,8 +309,21 @@ fn listen(from: impl Read, asked: &Asked, to: &Sender<Came>) {
 impl Wire {
     /// Speaks to a server at the other end of these two.
     pub fn open(
+        read: impl Read + Send + 'static,
+        write: impl Write + Send + 'static,
+        stop: &AtomicBool,
+    ) -> Result<Wire, Fault> {
+        Wire::greet(read, write, PATIENCE, None, stop)
+    }
+
+    /// The same, for as long as a question is `held` in front of the person:
+    /// they may look for their phrase. The other computer has this time to
+    /// answer once they did.
+    pub(crate) fn greet(
         mut read: impl Read + Send + 'static,
         mut write: impl Write + Send + 'static,
+        patience: Duration,
+        held: Option<&AtomicBool>,
         stop: &AtomicBool,
     ) -> Result<Wire, Fault> {
         let (out, lines) = channel::<Vec<u8>>();
@@ -367,14 +380,14 @@ impl Wire {
             last: 0,
             syncs: false,
             replaces: false,
-            patience: PATIENCE,
+            patience,
             over: None,
         };
         let mut hello = 5_u32.to_be_bytes().to_vec();
         hello.push(kind::INIT);
         hello.extend(3_u32.to_be_bytes());
         wire.out.send(hello).map_err(|_| Fault::Lost)?;
-        let (kind, bytes) = wire.wait(0, stop)?;
+        let (kind, bytes) = wire.wait_held(0, held, stop)?;
         let mut answer = Answer(&bytes);
         if kind != kind::VERSION || answer.number()? != 3 {
             return Err(Fault::Lied("another protocol"));
@@ -459,8 +472,20 @@ impl Wire {
 
     /// Waits for the answer of this number.
     fn wait(&mut self, id: u32, stop: &AtomicBool) -> Result<(u8, Vec<u8>), Fault> {
-        let until = Instant::now() + self.patience;
+        self.wait_held(id, None, stop)
+    }
+
+    fn wait_held(
+        &mut self,
+        id: u32,
+        held: Option<&AtomicBool>,
+        stop: &AtomicBool,
+    ) -> Result<(u8, Vec<u8>), Fault> {
+        let mut until = Instant::now() + self.patience;
         loop {
+            if held.is_some_and(|held| held.load(Ordering::Relaxed)) {
+                until = Instant::now() + self.patience;
+            }
             if let Some(answer) = self.early.remove(&id) {
                 return Ok(answer);
             }

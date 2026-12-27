@@ -63,6 +63,9 @@ fn main() -> ExitCode {
         a_copy_is_forgotten_and_nothing_else,
         a_text_is_found_there_once_the_person_says_yes,
         the_commands_ask_for_nothing_twice_and_can_be_forbidden,
+        a_terminal_opens_there_once_the_person_says_yes,
+        a_terminal_says_when_its_connection_ends,
+        a_line_never_goes_to_the_other_project,
     ];
     let only = std::env::args().nth(1).filter(|a| !a.starts_with('-'));
     for (name, test) in tests {
@@ -1030,4 +1033,144 @@ fn the_commands_ask_for_nothing_twice_and_can_be_forbidden(server: &Path) {
     search(&mut h, "more");
     click(&mut h, &told(EN.ss_search_there, &["locked"]));
     assert!(shows(&h, &told(EN.ss_run_ask, &["locked"])));
+}
+
+/// Types a line in the terminal, that has the keyboard, and runs it.
+fn line(h: &mut Window, text: &str) {
+    typed(h, text);
+    h.key_press(Key::Enter);
+    h.step();
+}
+
+/// Waits for what a command writes in this file, whole once it ends a line.
+fn written(h: &mut Window, file: &Path) -> String {
+    let read = || std::fs::read_to_string(file).unwrap_or_default();
+    until(h, "what the command writes", |_| read().ends_with("end\n"));
+    read()
+}
+
+/// The computer and the folder of a shell, in a file of it.
+const WHERE: &str =
+    "echo \"over ssh: ${SSH_CONNECTION:+yes}\" > where; pwd >> where; echo end >> where";
+
+fn a_terminal_opens_there_once_the_person_says_yes(server: &Path) {
+    let b = Bench::new(server);
+    b.put("line.txt", &format!("{WHERE}\n"));
+    let mut h = b.window();
+    b.ask(&mut h, "locked");
+    until(&mut h, "the phrase", |h| shows(h, EN.ss_answer));
+    typed(&mut h, PHRASE);
+    h.key_press(Key::Enter);
+    until(&mut h, "the folder", |h| shows(h, "notes.md"));
+
+    // Asked first, and nothing starts.
+    let asks = told(EN.ss_run_ask, &["locked"]);
+    let connects = told(EN.ss_connecting, &["locked"]);
+    h.state_mut().run(CommandId::NewTerminal);
+    settle(&mut h, 300);
+    let place = b.there.display().to_string();
+    assert!(shows(&h, &asks) && shows(&h, &told(EN.ss_term_what, &[&place])));
+    click(&mut h, EN.cancel);
+    assert!(!shows(&h, &asks) && shows(&h, EN.term_none));
+
+    // A line sent before the yes is written, and the person runs it.
+    b.open_file(&mut h, "line.txt");
+    h.state_mut().run(CommandId::RunSelectionInTerminal);
+    settle(&mut h, 200);
+    click(&mut h, EN.ss_allow);
+    until(&mut h, "the shell there", |h| {
+        assert!(!shows(h, EN.ss_answer), "the phrase was asked again");
+        !shows(h, &asks) && !shows(h, &connects)
+    });
+    settle(&mut h, 1500);
+    let there = b.there.join("where");
+    assert!(!there.exists(), "it ran by itself");
+    h.key_press(Key::Enter);
+    h.step();
+    let expected = format!("over ssh: yes\n{place}\nend\n");
+    assert_eq!(written(&mut h, &there), expected);
+
+    // After it, one sent from a file runs.
+    std::fs::remove_file(&there).unwrap();
+    h.state_mut().run(CommandId::RunSelectionInTerminal);
+    assert_eq!(written(&mut h, &there), expected);
+
+    // The other half of a split is there too.
+    std::fs::remove_file(&there).unwrap();
+    h.state_mut().run(CommandId::SplitTerminal);
+    settle(&mut h, 100);
+    until(&mut h, "the second shell", |h| !shows(h, &connects));
+    line(&mut h, WHERE);
+    assert_eq!(written(&mut h, &there), expected);
+
+    // Taken back: they close, and the next one asks.
+    h.state_mut().run(CommandId::ShowSshFolder);
+    settle(&mut h, 100);
+    click(&mut h, EN.ss_forbid);
+    h.key_press(Key::Escape);
+    settle(&mut h, 100);
+    assert!(shows(&h, EN.term_none));
+    h.state_mut().run(CommandId::NewTerminal);
+    settle(&mut h, 200);
+    assert!(shows(&h, &asks));
+}
+
+fn a_terminal_says_when_its_connection_ends(server: &Path) {
+    let b = Bench::new(server);
+    let mut h = b.opened();
+    h.state_mut().run(CommandId::NewTerminal);
+    settle(&mut h, 200);
+    click(&mut h, EN.ss_allow);
+    let connects = told(EN.ss_connecting, &["workshop"]);
+    until(&mut h, "the shell there", |h| !shows(h, &connects));
+    line(&mut h, WHERE);
+    written(&mut h, &b.there.join("where"));
+    b.relay.cut();
+    let lost = told(EN.ss_term_lost, &["workshop"]);
+    until(&mut h, "that it ended", |h| shows(h, &lost));
+    // Another one, once the computer is back.
+    b.relay.back();
+    std::fs::remove_file(b.there.join("where")).unwrap();
+    h.key_press(Key::Enter);
+    h.step();
+    until(&mut h, "the new shell", |h| {
+        !shows(h, &lost) && !shows(h, &connects)
+    });
+    line(&mut h, WHERE);
+    assert!(written(&mut h, &b.there.join("where")).starts_with("over ssh: yes"));
+}
+
+fn a_line_never_goes_to_the_other_project(server: &Path) {
+    let b = Bench::new(server);
+    let mut h = b.opened();
+    h.state_mut().run(CommandId::NewTerminal);
+    settle(&mut h, 200);
+    click(&mut h, EN.ss_allow);
+    let connects = told(EN.ss_connecting, &["workshop"]);
+    until(&mut h, "the shell there", |h| !shows(h, &connects));
+
+    // A project of this computer: its lines run here, whatever the terminal
+    // that is shown.
+    let here = b.dir.join("here");
+    std::fs::create_dir(&here).unwrap();
+    std::fs::write(here.join("line.txt"), format!("{WHERE}\n")).unwrap();
+    h.state_mut().open_folder(here.clone());
+    h.state_mut().trust_folder();
+    settle(&mut h, 100);
+    h.state_mut().open_path(here.join("line.txt"));
+    settle(&mut h, 100);
+    h.state_mut().run(CommandId::RunSelectionInTerminal);
+    let expected = format!("over ssh: \n{}\nend\n", here.display());
+    assert_eq!(written(&mut h, &here.join("where")), expected);
+    assert!(!b.there.join("where").exists());
+
+    // The one there goes on; once it ends, it does not start again without
+    // its folder.
+    h.state_mut().run(CommandId::KillTerminal);
+    settle(&mut h, 100);
+    line(&mut h, &format!("{WHERE}; exit"));
+    assert!(written(&mut h, &b.there.join("where")).starts_with("over ssh: yes"));
+    until(&mut h, "its end", |h| shows(h, EN.term_restart_hint));
+    h.key_press(Key::Enter);
+    until(&mut h, "why not", |h| shows(h, EN.ss_term_closed));
 }

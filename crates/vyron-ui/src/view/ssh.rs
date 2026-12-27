@@ -5,7 +5,7 @@
 use super::online::{explain, notice, working};
 use super::*;
 use crate::domains::ssh::{
-    Asked, Cannot, Connecting, Forget, Project, SearchThere, State, UNUSED_DAYS, words,
+    Asked, Cannot, Connecting, Forget, Held, Project, SearchThere, State, UNUSED_DAYS, words,
 };
 use vyron_ssh::Address;
 use vyron_ssh::ask::Asks;
@@ -423,6 +423,8 @@ enum Act {
     Answer(Answer),
     /// To a question for the connection of the commands.
     AnswerPrograms(Answer),
+    /// To a question for the connection of a terminal.
+    AnswerTerminal(Answer),
     /// No program runs there any more.
     Forbid,
     Retry,
@@ -460,6 +462,8 @@ fn state_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
                         act = connecting(ui, c, t, colors).map(Act::Answer);
                     } else if let Some(c) = p.programs.asking() {
                         act = connecting(ui, c, t, colors).map(Act::AnswerPrograms);
+                    } else if let Some(c) = p.programs.asking_terminal() {
+                        act = connecting(ui, c, t, colors).map(Act::AnswerTerminal);
                     } else if p.state() == State::Lost {
                         if let Some(cannot) = p.trouble() {
                             trouble(ui, cannot, &computer, t, colors);
@@ -504,6 +508,9 @@ fn state_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
         if let Some(c) = p.programs.asking() {
             c.stop();
         }
+        if let Some(c) = p.programs.asking_terminal() {
+            c.stop();
+        }
         forget_typed(ctx);
         wb.ssh_stays_open();
     }
@@ -518,6 +525,15 @@ fn state_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
                 give(c, Some(answer));
             }
         }
+        Some(Act::AnswerTerminal(answer)) => {
+            if let Some(c) = wb
+                .ssh
+                .project_mut()
+                .and_then(|p| p.programs.asking_terminal())
+            {
+                give(c, Some(answer));
+            }
+        }
         Some(Act::Forbid) => wb.ssh_forbid(),
         Some(Act::Retry) => wb.ssh_retry(),
         Some(Act::Compare(file)) => wb.ssh_compare(&file),
@@ -525,6 +541,60 @@ fn state_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
         Some(Act::Theirs(file)) => wb.ssh_take_theirs(&file),
         Some(Act::Quit) => wb.queue.push(CommandId::Quit),
         None => {}
+    }
+}
+
+/// In the place of a terminal of the other computer that waits for the person,
+/// or whose folder is not open any more. True when it takes the place.
+pub(crate) fn terminal_held(
+    wb: &mut Workbench,
+    ui: &mut Ui,
+    held: Held,
+    t: &'static Strings,
+    colors: &Palette,
+) {
+    let terminal = &wb.running.terminal;
+    let tab = terminal.tabs.get(terminal.active);
+    let Some(there) = tab.and_then(|tab| tab.there.as_ref()) else {
+        return;
+    };
+    match held {
+        Held::Closed => {
+            notice(
+                ui,
+                icons::INFO,
+                colors.info,
+                t.ss_term_closed,
+                colors,
+                |_| {},
+            );
+        }
+        Held::Asks => {
+            let title = fill(t.ss_run_ask, &[&there.computer]);
+            let what = fill(t.ss_term_what, &[&there.folder]);
+            let mut answer = None;
+            notice(ui, icons::SHIELD, colors.info, &title, colors, |ui| {
+                ui.add_space(6.0);
+                explain(ui, &what, colors);
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button(t.cancel).clicked() {
+                        answer = Some(Answer::No);
+                    }
+                    if ui.button(t.ss_allow).clicked() {
+                        answer = Some(Answer::Yes);
+                    }
+                });
+            });
+            match answer {
+                Some(Answer::Yes) => {
+                    wb.ssh_allow();
+                    wb.running.terminal.focus = true;
+                }
+                Some(Answer::No) => wb.terminal_close(wb.running.terminal.active),
+                None => {}
+            }
+        }
     }
 }
 

@@ -103,8 +103,13 @@ EOF
 # It wants this folder, that only its own service makes.
 if [ "$(id -u)" = 0 ]; then
   mkdir -p /run/sshd
-  "$sshd" -t -f "$dir/sshd_config" >&2
 fi
+# Since OpenSSH 9.8, who fails is kept out for a while: the tests fail on
+# purpose, all from one address. An older sshd does not know this word.
+if "$sshd" -T -f "$dir/sshd_config" -o "PerSourcePenalties no" >/dev/null 2>&1; then
+  echo "PerSourcePenalties no" >> sshd_config
+fi
+"$sshd" -t -f "$dir/sshd_config" >&2
 "$sshd" -f "$dir/sshd_config" -E "$dir/sshd.log"
 tries=0
 until [ -f sshd.pid ] && ssh-keyscan -p "$port" 127.0.0.1 >/dev/null 2>&1; do

@@ -2,11 +2,11 @@
 
 use crate::address::Address;
 use crate::ask::Door;
-use crate::wire::{Fault, Wire};
+use crate::wire::{Fault, PATIENCE, Wire};
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -24,7 +24,7 @@ const LONGEST: u64 = 2_000;
 /// What VYRON decides whatever the settings of the person say: nothing of
 /// this computer is lent to the other one, nothing runs but what is asked for,
 /// and a connection nobody answers on ends in fifteen seconds.
-const OPTIONS: [&str; 12] = [
+const OPTIONS: [&str; 13] = [
     // An `ssh` that does not know one of these goes on.
     "IgnoreUnknown=StdinNull,ForkAfterAuthentication",
     "StdinNull=no",
@@ -41,6 +41,9 @@ const OPTIONS: [&str; 12] = [
     "Tunnel=no",
     "ServerAliveInterval=5",
     "ServerAliveCountMax=2",
+    // What is typed or pasted in a terminal is all for the other computer:
+    // `~.` would cut the connection, and `~C` open a way through it.
+    "EscapeChar=none",
 ];
 
 /// What asks for the files of the other computer.
@@ -54,6 +57,8 @@ pub struct Ssh {
     settings: Option<PathBuf>,
     /// What it is given to ask the person.
     variables: Vec<(OsString, OsString)>,
+    /// Whether a question is in front of them.
+    held: Option<Arc<AtomicBool>>,
 }
 
 /// Why there is no connection.
@@ -218,6 +223,7 @@ impl Ssh {
             program,
             settings: None,
             variables: Vec::new(),
+            held: None,
         }
     }
 
@@ -237,7 +243,8 @@ impl Ssh {
     /// ([`ask::instead`](crate::ask::instead)).
     pub fn asking(self, door: &Door, program: PathBuf) -> Ssh {
         let (name, place) = door.variable();
-        let ssh = self
+        let held = Some(door.held());
+        let ssh = Ssh { held, ..self }
             .with_variable(name, place)
             .with_variable("SSH_ASKPASS", program)
             .with_variable("SSH_ASKPASS_REQUIRE", "force");
@@ -248,15 +255,39 @@ impl Ssh {
         }
     }
 
+    /// Which `ssh` it is.
+    pub(crate) fn program(&self) -> &Path {
+        &self.program
+    }
+
+    /// What it is started with: how it asks the person, and where what their
+    /// settings start is looked for.
+    pub(crate) fn variables(&self) -> impl Iterator<Item = (OsString, OsString)> {
+        let path = process::wide_path().map(|path| ("PATH".into(), path));
+        self.variables.iter().cloned().chain(path)
+    }
+
     /// The arguments for this use of this computer: `asks` comes after its
     /// name, and is never something that came from elsewhere.
     fn arguments(&self, address: &Address, asks: &[&'static str]) -> Vec<OsString> {
+        let mut all = self.options(address, "-T");
+        if asks == FILES {
+            all.push("-s".into());
+        }
+        // Nothing after this is an option, whatever it looks like.
+        all.extend(["--", address.host()].map(OsString::from));
+        all.extend(asks.iter().map(OsString::from));
+        all
+    }
+
+    /// The options of every use, with a terminal there (`-t`) or not (`-T`).
+    pub(crate) fn options(&self, address: &Address, terminal: &'static str) -> Vec<OsString> {
         let mut all: Vec<OsString> = Vec::new();
         if let Some(file) = &self.settings {
             all.extend(["-F".into(), file.into()]);
         }
-        // No terminal, no agent and no screen of this computer there.
-        all.extend(["-T", "-a", "-x"].map(OsString::from));
+        // No agent and no screen of this computer there.
+        all.extend([terminal, "-a", "-x"].map(OsString::from));
         for option in OPTIONS {
             all.extend(["-o".into(), option.into()]);
         }
@@ -270,12 +301,6 @@ impl Ssh {
         if let Some(user) = address.user() {
             all.extend(["-l".into(), user.into()]);
         }
-        if asks == FILES {
-            all.push("-s".into());
-        }
-        // Nothing after this is an option, whatever it looks like.
-        all.extend(["--", address.host()].map(OsString::from));
-        all.extend(asks.iter().map(OsString::from));
         all
     }
 
@@ -283,7 +308,7 @@ impl Ssh {
     /// may ask the person.
     pub fn files(&self, address: &Address, stop: &AtomicBool) -> Result<(Wire, Link), Why> {
         let (read, write, mut link) = self.start(address, FILES)?;
-        match Wire::open(read, write, stop) {
+        match Wire::greet(read, write, PATIENCE, self.held.as_deref(), stop) {
             Ok(wire) => Ok((wire, link)),
             Err(Fault::Stopped) => {
                 link.stop();
@@ -310,11 +335,7 @@ impl Ssh {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .envs(self.variables.iter().map(|(name, value)| (name, value)));
-        if let Some(path) = process::wide_path() {
-            // For what the settings of the person start.
-            command.env("PATH", path);
-        }
+            .envs(self.variables());
         process::no_window(&mut command);
         let started = process::start(&mut command);
         let (mut child, tie) = started.map_err(|e| Why::NotStarted(e.to_string()))?;

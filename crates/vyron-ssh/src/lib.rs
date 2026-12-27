@@ -13,6 +13,7 @@ pub mod commands;
 mod link;
 pub mod mirror;
 mod settings;
+pub mod terminal;
 mod wire;
 
 pub use address::{Address, Wrong};

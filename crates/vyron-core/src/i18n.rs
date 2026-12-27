@@ -8751,6 +8751,14 @@ pub struct Strings {
     pub ss_found_bring: &'static str,
     /// Another computer (SSH): The search on a computer ({}) failed, and why ({}).
     pub ss_not_searched: &'static str,
+    /// Another computer (SSH): The menu entry of a new terminal on a computer ({}).
+    pub ss_term_on: &'static str,
+    /// Another computer (SSH): What a terminal of another computer is, before the person's yes: its folder ({}).
+    pub ss_term_what: &'static str,
+    /// Another computer (SSH): The connection of a terminal with a computer ({}) ended.
+    pub ss_term_lost: &'static str,
+    /// Another computer (SSH): The folder of a terminal of another computer is not open any more.
+    pub ss_term_closed: &'static str,
     /// Another computer (SSH): The computer ({}) in the status bar.
     pub ss_status: &'static str,
     /// Another computer (SSH): The status bar: no connection.

@@ -679,7 +679,10 @@ fn shell_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
         return;
     }
     if let Some(c) = asked.run {
-        wb.terminal_run(c);
+        match wb.ssh.project().is_some() {
+            true => wb.terminal_run_there(c),
+            false => _ = wb.terminal_run(c),
+        }
         wb.ai.tools.shell.open = false;
         return;
     }

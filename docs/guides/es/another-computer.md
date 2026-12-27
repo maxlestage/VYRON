@@ -4,7 +4,7 @@
 
 *Archivo › Abrir una carpeta en otro ordenador (SSH)…* abre una carpeta de un servidor. La interfaz se queda en tu ordenador y allí no se instala nada.
 
-**Es una prueba.** Puedes leer, editar, guardar, renombrar y eliminar. Git, los terminales, las tareas y los servidores de lenguaje aún no son posibles allí. Se ha probado con un servidor real en Linux; todavía no desde Windows ni macOS.
+**Es una prueba.** Puedes leer, editar, guardar, renombrar y eliminar. Con tu permiso, las búsquedas y los terminales trabajan allí. Git, las tareas y los servidores de lenguaje aún no son posibles allí. Se ha probado con un servidor real en Linux; todavía no desde Windows ni macOS.
 
 ## Abrir
 
@@ -32,7 +32,15 @@ VYRON usa el programa `ssh` de tu sistema, con tus claves y tus ajustes.
 
 *Buscar en el proyecto* busca en los archivos que ya están aquí. *Buscar también en…*, o Intro, busca en todos los demás y trae los que contienen el texto.
 
-La primera vez, VYRON pregunta si puede ejecutar programas allí: son `find` y `grep`, que no cambian nada. Tu permiso vale solo para esta carpeta. Para retirarlo, haz clic en el ordenador en la barra de estado.
+La primera vez, VYRON pregunta si puede ejecutar programas allí: son `find` y `grep`, que no cambian nada. Tu permiso vale solo para esta carpeta, terminales incluidos. Para retirarlo, haz clic en el ordenador en la barra de estado.
+
+## Abrir un terminal
+
+*Nuevo terminal* se abre en el otro ordenador, en la carpeta del proyecto, con el shell de tu cuenta. *Abrir un terminal aquí*, en el explorador, parte de la carpeta elegida. Lo que escribes en él se ejecuta allí.
+
+- Una contraseña que ya diste no se vuelve a pedir. Si hace falta otra, la pregunta llega en una ventana, nunca en el terminal.
+- Si la conexión se corta, el terminal lo dice y lo que se ejecutaba en él se detiene. Intro abre otro.
+- Para un terminal de este ordenador, elige su shell en el menú junto a *+*. Se abre en tu carpeta personal.
 
 ## La copia de aquí
 

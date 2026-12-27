@@ -4,7 +4,7 @@
 
 *Fichier › Ouvrir un dossier sur une autre machine (SSH)…* ouvre un dossier d'un serveur. L'interface reste sur votre ordinateur, et rien n'est installé là-bas.
 
-**C'est un essai.** Vous pouvez lire, modifier, enregistrer, renommer et supprimer. Git, les terminaux, les tâches et les serveurs de langage n'y sont pas encore possibles. Il a été essayé avec un vrai serveur sous Linux ; pas encore depuis Windows ni macOS.
+**C'est un essai.** Vous pouvez lire, modifier, enregistrer, renommer et supprimer. Avec votre accord, la recherche et les terminaux y travaillent. Git, les tâches et les serveurs de langage n'y sont pas encore possibles. Il a été essayé avec un vrai serveur sous Linux ; pas encore depuis Windows ni macOS.
 
 ## Ouvrir
 
@@ -32,7 +32,15 @@ VYRON se sert du programme `ssh` de votre système, avec vos clés et vos régla
 
 *Rechercher dans le projet* cherche dans les fichiers déjà ici. *Chercher aussi sur…*, ou Entrée, cherche dans tous les autres et apporte ceux qui contiennent le texte.
 
-La première fois, VYRON demande s'il peut lancer des programmes là-bas : ce sont `find` et `grep`, qui ne changent rien. Votre accord vaut pour ce dossier seulement. Pour le retirer, cliquez sur la machine dans la barre d'état.
+La première fois, VYRON demande s'il peut lancer des programmes là-bas : ce sont `find` et `grep`, qui ne changent rien. Votre accord vaut pour ce dossier seulement, terminaux compris. Pour le retirer, cliquez sur la machine dans la barre d'état.
+
+## Ouvrir un terminal
+
+*Nouveau terminal* s'ouvre sur l'autre machine, dans le dossier du projet, avec le shell de votre compte. *Ouvrir un terminal ici*, dans l'explorateur, part du dossier choisi. Ce que vous y tapez s'exécute là-bas.
+
+- Un mot de passe déjà donné n'est pas redemandé. S'il en faut un autre, la question vient dans une fenêtre, jamais dans le terminal.
+- Si la connexion tombe, le terminal le dit et ce qui y tournait s'arrête. Entrée en ouvre un autre.
+- Pour un terminal de cet ordinateur, choisissez son shell dans le menu à côté de *+*. Il s'ouvre dans votre dossier personnel.
 
 ## La copie d'ici
 

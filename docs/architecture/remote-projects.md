@@ -1,6 +1,6 @@
 # Un projet sur une autre machine
 
-*Étude et choix de P1-11 de la [feuille de route 4.0](../feuille-de-route-4.0.md), commencés le 27/12/2026. Ses cinq séances sont écrites, puis la première de P1-12 : la recherche. Pour s'en servir : [le guide](../guides/fr/another-computer.md). Ce qui reste de P1-12 : le terminal et Git de là-bas.*
+*Étude et choix de P1-11 de la [feuille de route 4.0](../feuille-de-route-4.0.md), commencés le 27/12/2026. Ses cinq séances sont écrites, puis deux de P1-12 : la recherche et le terminal. Pour s'en servir : [le guide](../guides/fr/another-computer.md). Ce qui reste de P1-12 : Git de là-bas.*
 
 Vous ouvrez un dossier d'un serveur ; l'interface, elle, reste sur votre ordinateur. Rien n'est installé là-bas.
 
@@ -103,7 +103,7 @@ Si la connexion tombe à l'une de ces étapes, il y a là-bas l'ancien texte ou 
 
 `ssh` pose ses questions en lançant VYRON lui-même, qui les passe à la fenêtre avec un jeton à usage unique : la réponse n'est ni dans une commande, ni dans une variable.
 
-**Rien ne se lance ici dans cette copie**, même si vous faites confiance au dossier : ni Git, ni tâche, ni terminal, ni serveur de langage. Ce qui s'y lancerait tournerait sur votre ordinateur avec les fichiers d'un autre. L'explorateur le dit ; le terminal et Git de là-bas viennent avec la suite de P1-12.
+**Rien ne se lance ici dans cette copie**, même si vous faites confiance au dossier : ni Git, ni tâche, ni serveur de langage. Un terminal de cet ordinateur s'ouvre dans votre dossier personnel, pas dans la copie. Ce qui s'y lancerait tournerait sur votre ordinateur avec les fichiers d'un autre. L'explorateur le dit ; Git de là-bas vient avec la suite de P1-12.
 
 ## Tous les jours
 
@@ -139,6 +139,14 @@ Les commandes ont leur propre connexion : un `sh` gardé ouvert, qui en lance un
 `grep` ne reçoit que le plus long morceau sûr : pour `total\s*=`, c'est `total`. Il peut en trouver trop, jamais trop peu. Quand rien n'est sûr, comme pour `\d+`, tous les fichiers sont à lire : ils viennent par 200, à votre demande.
 
 **Les limites.** Les fichiers de plus de 4 Mo ne sont pas cherchés, comme ici. Le nombre apporté est limité à 200 par demande, mais pas leur taille totale. `find` et `grep` n'ont été essayés que sous Linux.
+
+## Le terminal
+
+Un terminal de ce projet est le `ssh` du système dans un onglet, avec le shell de votre compte là-bas, dans le dossier du projet. Il a sa propre connexion : une longue commande ne retient pas l'envoi des fichiers. Il demande le même accord que la recherche, et rien ne démarre avant.
+
+Le nom du dossier part écrit en chiffres : aucun shell ne peut y lire une commande. Les questions de `ssh` viennent dans la fenêtre de la machine, jamais dans le terminal, où un programme de là-bas pourrait les imiter. Rien de ce que vous tapez ne part avant que votre shell soit là ; VYRON le sait par le titre que ce shell donne en premier. `~.` et `~C`, que `ssh` comprend dans un terminal, sont éteints : un texte collé ne coupe pas la connexion et n'y ouvre pas de passage.
+
+Une ligne envoyée depuis un fichier va toujours sur la machine de ce fichier, quel que soit le terminal affiché. Un nom de fichier cliqué dans un terminal de là-bas ouvre celui du projet, jamais celui d'ici qui a le même nom. À la fermeture du projet, un terminal ouvert continue ; il ne redémarre pas sans son dossier. Ces terminaux ne reviennent pas au prochain lancement de VYRON.
 
 ## Les essais
 

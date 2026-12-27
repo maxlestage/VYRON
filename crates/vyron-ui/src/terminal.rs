@@ -3,6 +3,7 @@
 //! the mouse for selecting, scrolling and opening what the text names.
 
 use crate::chrome::icon_button;
+use crate::domains::ssh::Held;
 use crate::icons;
 use crate::look::{MONO_ITALIC_FAMILY, Palette, mix};
 use crate::workbench::{BottomView, Workbench};
@@ -11,6 +12,7 @@ use egui::{
     PointerButton, Pos2, Rect, RichText, Sense, Stroke, Ui, pos2, vec2,
 };
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -50,6 +52,17 @@ impl Workbench {
         self.running.terminal.focus = true;
     }
 
+    /// The same, and it is on the computer of the project open: a line must
+    /// not go to another one.
+    pub(crate) fn show_terminal_of_the_project(&mut self) {
+        self.show_terminal();
+        let t = &self.running.terminal;
+        let shown = t.tabs.get(t.active);
+        if shown.is_some_and(|tab| !self.is_where_we_are(tab)) {
+            self.terminal_new();
+        }
+    }
+
     /// Opens another terminal.
     pub(crate) fn terminal_new(&mut self) {
         let folder = self.terminal_folder();
@@ -78,10 +91,11 @@ impl Workbench {
     pub(crate) fn terminal_session(&self) -> Vec<vyron_settings::OpenTerminal> {
         let t = &self.running.terminal;
         let default = self.default_shell();
+        // Those of another computer start again when the person asks.
         t.tabs
             .iter()
             .enumerate()
-            .filter(|(_, tab)| tab.task.is_none())
+            .filter(|(_, tab)| tab.task.is_none() && tab.there.is_none())
             .map(|(i, tab)| {
                 let shell = tab.shell.as_ref().filter(|s| Some(*s) != default.as_ref());
                 vyron_settings::OpenTerminal {
@@ -151,7 +165,12 @@ impl Workbench {
 
     /// Opens a terminal with another shell than the usual.
     pub(crate) fn terminal_new_with(&mut self, shell: Shell) {
-        let folder = self.terminal_folder();
+        // A shell of this computer does not work in the copy of a folder of
+        // another one: what it would change there would go nowhere.
+        let folder = match self.ssh.project() {
+            Some(_) => directories::UserDirs::new().map(|u| u.home_dir().to_path_buf()),
+            None => self.terminal_folder(),
+        };
         self.terminal_open(folder);
         if let Some(tab) = self.running.terminal.tabs.last_mut() {
             tab.shell = Some(shell);
@@ -164,8 +183,17 @@ impl Workbench {
     }
 
     fn terminal_open(&mut self, folder: Option<PathBuf>) {
+        let there = folder.as_deref().and_then(|f| self.ssh_there(f));
+        if there.is_none() && folder.as_ref().is_some_and(|f| self.is_ssh_folder(f)) {
+            let t = self.strings();
+            self.say(Level::Info, t.ss_term_closed.to_owned());
+            let terminal = &mut self.running.terminal;
+            terminal.closed = terminal.tabs.is_empty();
+            return;
+        }
         let mut tab = Tab::new(folder);
-        tab.shell = self.default_shell();
+        tab.shell = self.default_shell().filter(|_| there.is_none());
+        tab.there = there;
         self.running.terminal.tabs.push(tab);
         self.running.terminal.active = self.running.terminal.tabs.len() - 1;
         self.running.terminal.closed = false;
@@ -299,7 +327,11 @@ impl Workbench {
             .clone()
             .or_else(|| self.terminal_folder());
         let shell = self.running.terminal.tabs[beside].shell.clone();
+        let before = self.running.terminal.tabs.len();
         self.terminal_open(folder);
+        if self.running.terminal.tabs.len() == before {
+            return;
+        }
         if let Some(tab) = self.running.terminal.tabs.last_mut() {
             tab.shell = shell;
         }
@@ -393,6 +425,10 @@ impl Workbench {
         }
         // A line of a file is code of its folder, even once it is closed.
         let path = self.active_document().and_then(|d| d.path.clone());
+        if path.as_ref().is_some_and(|p| self.ssh_there(p).is_some()) {
+            self.terminal_run_there(text);
+            return;
+        }
         if path.is_some_and(|p| !self.may_run_in(&p)) {
             return;
         }
@@ -407,7 +443,7 @@ impl Workbench {
         if folder.is_some_and(|f| !self.may_run_in(&f)) {
             return false;
         }
-        self.show_terminal();
+        self.show_terminal_of_the_project();
         let t = &self.running.terminal;
         let Some(tab) = t.tabs.get(t.active) else {
             return false;
@@ -438,7 +474,7 @@ impl Workbench {
     /// Puts a command in the terminal shown, without running it: the person
     /// does, or not.
     pub(crate) fn terminal_type(&mut self, text: &str) {
-        self.show_terminal();
+        self.show_terminal_of_the_project();
         let t = &self.running.terminal;
         let ended = |tab: &Tab| tab.exited().is_some();
         if t.tabs.get(t.active).is_some_and(ended) {
@@ -507,7 +543,13 @@ impl Workbench {
             };
             for notice in session.update(&palette) {
                 match notice {
-                    Notice::Title(title) => tab.title = Some(title),
+                    Notice::Title(title) => {
+                        // Its shell gives one first: the person is let in.
+                        if let Some(there) = &tab.there {
+                            there.began.store(true, Ordering::Relaxed);
+                        }
+                        tab.title = Some(title);
+                    }
                     Notice::ResetTitle => tab.title = None,
                     Notice::Copy(text) => copies.push((name.clone(), text)),
                     Notice::Bell => {
@@ -559,6 +601,23 @@ const FIRST: Size = Size {
     cell_width: 8,
     cell_height: 16,
 };
+
+/// Starts the shell of a tab that was not yet, unless something holds it.
+fn start_shown(wb: &mut Workbench, index: usize, size: Size) -> Result<(), Held> {
+    let waits = |tab: &Tab| tab.session.is_none() && tab.error.is_none();
+    if !wb.running.terminal.tabs.get(index).is_some_and(waits) {
+        return Ok(());
+    }
+    wb.ssh_terminal(index)?;
+    let waker = wb.waker();
+    // It may not have found its `ssh`.
+    if let Some(tab) = wb.running.terminal.tabs.get_mut(index)
+        && tab.error.is_none()
+    {
+        start_tab(tab, size, waker);
+    }
+    Ok(())
+}
 
 /// Starts the shell of a tab.
 fn start_tab(tab: &mut Tab, size: Size, waker: impl Fn() + Send + Sync + 'static) {
@@ -837,6 +896,13 @@ fn shell_menu(wb: &mut Workbench, button: &egui::Response, t: &Strings) {
         ui.set_min_width(200.0);
         let default = wb.config.settings.terminal.shell.trim().to_owned();
         let shells = installed_shells();
+        if let Some(p) = wb.ssh.project() {
+            if ui.button(fill(t.ss_term_on, &[&p.computer()])).clicked() {
+                wb.terminal_new();
+                ui.close();
+            }
+            ui.separator();
+        }
         for shell in shells {
             if ui.button(&shell.name).clicked() {
                 wb.terminal_new_with(shell.clone());
@@ -935,13 +1001,16 @@ fn name_field(wb: &mut Workbench, ui: &mut Ui, index: usize, t: &Strings, colors
 }
 
 /// The terminal shown, filling the panel.
-pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palette) {
+pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palette) {
     if wb.running.terminal.tabs.is_empty() {
         if wb.running.terminal.closed {
             empty(wb, ui, t, colors);
             return;
         }
         wb.terminal_new();
+        if wb.running.terminal.tabs.is_empty() {
+            return;
+        }
     }
     if wb.running.terminal.active >= wb.running.terminal.tabs.len() {
         wb.running.terminal.active = 0;
@@ -995,12 +1064,15 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
     };
 
     // Starts the shell of the tab once its size is known.
-    let waker = wb.waker();
     wb.running.terminal.size = Some(grid);
-    let tab = &mut wb.running.terminal.tabs[wb.running.terminal.active];
-    if tab.session.is_none() && tab.error.is_none() {
-        start_tab(tab, grid, waker);
+    if let Err(held) = start_shown(wb, wb.running.terminal.active, grid) {
+        let place = egui::UiBuilder::new().max_rect(rect.shrink(12.0));
+        ui.scope_builder(place, |ui| {
+            crate::view::terminal_held(wb, ui, held, t, colors);
+        });
+        return;
     }
+    let tab = &mut wb.running.terminal.tabs[wb.running.terminal.active];
     if let Some(error) = tab.error.clone() {
         failed(wb, ui, rect, &error, t, colors);
         return;
@@ -1009,6 +1081,7 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
         return;
     };
     session.resize(grid);
+    let connects = tab.is_connecting();
 
     if std::mem::take(&mut wb.running.terminal.focus) {
         response.request_focus();
@@ -1027,6 +1100,18 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
         columns,
         lines,
     };
+    if connects {
+        // What is typed now would be read by nobody, or shown.
+        let computer = tab_computer(wb);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(rect.shrink(12.0)), |ui| {
+            ui.horizontal(|ui| {
+                crate::spinner::spinner(ui);
+                let text = fill(t.ss_connecting, &[&computer]);
+                ui.label(RichText::new(text).color(colors.text_muted));
+            });
+        });
+        return;
+    }
     let restart = keyboard(wb, ui, focused, mac);
     if restart {
         let t = &mut wb.running.terminal;
@@ -1130,6 +1215,10 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
         let end = tab.over().map(|over| task_end(over, t, colors));
         let (icon, color, text, hint) = match (end, code) {
             (Some((icon, color, _, said)), _) => (icon, color, said, t.tend_hint),
+            (None, Some(vyron_ssh::terminal::NO_LINE)) if tab.there.is_some() => {
+                let text = fill(t.ss_term_lost, &[&tab_computer(wb)]);
+                (icons::WARNING, colors.warning, text, t.term_restart_hint)
+            }
             (None, Some(c)) => {
                 let text = fill(t.term_exited, &[&c]);
                 (icons::INFO, colors.warning, text, t.term_restart_hint)
@@ -1154,6 +1243,13 @@ pub(crate) fn show(wb: &mut Workbench, ui: &mut Ui, t: &Strings, colors: &Palett
     }
 }
 
+/// The other computer of the terminal shown.
+fn tab_computer(wb: &Workbench) -> String {
+    let t = &wb.running.terminal;
+    let there = t.tabs.get(t.active).and_then(|tab| tab.there.as_ref());
+    there.map_or_else(String::new, |there| there.computer.clone())
+}
+
 /// The other side of a split terminal: its shell started and drawn at the
 /// size of its half, without the keyboard; a click gives it the keyboard.
 fn other_side(
@@ -1172,7 +1268,8 @@ fn other_side(
         cell_width: cell_w.round() as u16,
         cell_height: row_h as u16,
     };
-    let waker = wb.waker();
+    // One that waits for the person says so once it is clicked.
+    let _ = start_shown(wb, index, grid);
     let dark = wb.theme().kind == ThemeKind::Dark;
     let palette = ansi_colors(colors, dark);
     let painter = ui.painter_at(rect);
@@ -1180,9 +1277,6 @@ fn other_side(
     let Some(tab) = wb.running.terminal.tabs.get_mut(index) else {
         return;
     };
-    if tab.session.is_none() && tab.error.is_none() {
-        start_tab(tab, grid, waker);
-    }
     if let Some(session) = tab.session.as_mut() {
         session.resize(grid);
         let geometry = Geometry {
@@ -1640,6 +1734,19 @@ fn open_link(wb: &mut Workbench, ui: &Ui, link: Link, t: &Strings) {
     match link {
         Link::Url(url) => ui.ctx().open_url(egui::OpenUrl::new_tab(url)),
         Link::File { path, line, column } => {
+            let shown = wb.running.terminal.tabs.get(wb.running.terminal.active);
+            if let Some(there) = shown.and_then(|tab| tab.there.as_ref()) {
+                // A file of that computer, never one of this one.
+                match wb.ssh_named(there, &path) {
+                    Some(found) => {
+                        let line = line.unwrap_or(1).saturating_sub(1);
+                        let column = column.unwrap_or(1).saturating_sub(1);
+                        wb.open_at(found, line, column);
+                    }
+                    None => wb.say(Level::Warn, fill(t.term_not_found, &[&path])),
+                }
+                return;
+            }
             let given = PathBuf::from(&path);
             let tab_dir = wb
                 .running

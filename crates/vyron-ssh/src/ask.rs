@@ -104,6 +104,7 @@ impl Question {
 pub struct Door {
     questions: Receiver<Question>,
     place: String,
+    held: Arc<AtomicBool>,
     shut: Arc<AtomicBool>,
 }
 
@@ -125,6 +126,8 @@ impl Door {
         let (sender, questions) = mpsc::channel();
         let shut = Arc::new(AtomicBool::new(false));
         let seen = Arc::clone(&shut);
+        let held = Arc::new(AtomicBool::new(false));
+        let holds = Arc::clone(&held);
         let thread = std::thread::Builder::new().name("vyron-ssh-ask".into());
         thread.spawn(move || {
             while !seen.load(Ordering::Relaxed) {
@@ -133,7 +136,10 @@ impl Door {
                     continue;
                 };
                 // One after the other: so does `ssh`.
-                if let Err(error) = serve(stream, &token, &sender, &wake, &seen) {
+                holds.store(true, Ordering::Relaxed);
+                let served = serve(stream, &token, &sender, &wake, &seen);
+                holds.store(false, Ordering::Relaxed);
+                if let Err(error) = served {
                     tracing::debug!("a question of ssh: {error}");
                 }
             }
@@ -141,6 +147,7 @@ impl Door {
         Ok(Door {
             questions,
             place,
+            held,
             shut,
         })
     }
@@ -148,6 +155,12 @@ impl Door {
     /// The next question, if there is one.
     pub fn next(&self) -> Option<Question> {
         self.questions.try_recv().ok()
+    }
+
+    /// Whether a question waits for its answer: what waits for `ssh` then
+    /// waits for the person.
+    pub(crate) fn held(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.held)
     }
 
     /// What `ssh` is given to find it.

@@ -4,6 +4,8 @@
 
 use egui::{Align2, Color32, FontId, Id, Key, Modifiers, Pos2, Rect, Stroke, pos2, vec2};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use vyron_core::process::{Ended, plain, shell_starts_in};
 use vyron_panel::look::{Palette, mix};
@@ -45,6 +47,38 @@ pub enum Sent {
     GivenUp,
 }
 
+/// The other computer of a terminal, when its shell runs there.
+pub struct There {
+    /// Its name, as the person gives it.
+    pub computer: String,
+    /// The folder of the project there, with its computer.
+    pub address: String,
+    /// Where the shell starts there, from the root.
+    pub folder: String,
+    /// The `ssh` to start, once it may be.
+    pub ssh: Option<Start>,
+    /// Whether the shell there began: before, `ssh` makes the connection.
+    pub began: Arc<AtomicBool>,
+}
+
+impl There {
+    /// A place there, nothing started yet.
+    pub fn new(computer: String, address: String, folder: String) -> There {
+        There {
+            computer,
+            address,
+            folder,
+            ssh: None,
+            began: Arc::default(),
+        }
+    }
+
+    /// Whether the shell there began.
+    pub fn has_begun(&self) -> bool {
+        self.began.load(Ordering::Relaxed)
+    }
+}
+
 /// A terminal in its tab.
 pub struct Tab {
     /// The shell, once started.
@@ -78,6 +112,8 @@ pub struct Tab {
     pub label: Option<String>,
     /// The shell it runs; the system's when none.
     pub shell: Option<Shell>,
+    /// The other computer its shell runs on; this one when none.
+    pub there: Option<There>,
 }
 
 impl Tab {
@@ -99,7 +135,16 @@ impl Tab {
             over: None,
             label: None,
             shell: None,
+            there: None,
         }
+    }
+
+    /// Whether `ssh` still makes the connection: nothing typed is for the
+    /// shell yet, and nothing says why it takes time.
+    pub fn is_connecting(&self) -> bool {
+        let session = self.session.as_ref().filter(|s| s.exited().is_none());
+        let begun = self.there.as_ref().is_none_or(There::has_begun);
+        !begun && session.is_some_and(|session| !session.says_something())
     }
 
     /// Runs the command of a task in the shell chosen before. True when the
@@ -190,6 +235,10 @@ impl Tab {
     /// Gives the shell, if it is there, the lines to run and the text to
     /// write.
     pub fn send_waiting(&mut self) -> Sent {
+        if self.is_connecting() {
+            // Its shell wakes the window.
+            return Sent::All;
+        }
         let session = self.session.as_ref().filter(|s| s.exited().is_none());
         let Some(session) = session else {
             return Sent::All;
@@ -223,6 +272,9 @@ impl Tab {
         self.title = None;
         self.waiting.clear();
         self.typed = None;
+        if let Some(there) = &mut self.there {
+            (there.ssh, there.began) = Default::default();
+        }
     }
 
     /// The name of the tab: the one it was given, its task, the title of
@@ -237,14 +289,18 @@ impl Tab {
         if let Some(t) = self.title.as_ref().filter(|t| !t.trim().is_empty()) {
             return t.clone();
         }
-        match &self.shell {
-            Some(shell) => shell.name.clone(),
-            None => shell_name(),
+        match (&self.there, &self.shell) {
+            (Some(there), _) => there.computer.clone(),
+            (None, Some(shell)) => shell.name.clone(),
+            (None, None) => shell_name(),
         }
     }
 
     /// How to start its shell.
     pub fn start(&self) -> Start {
+        if let Some(ssh) = self.there.as_ref().and_then(|there| there.ssh.clone()) {
+            return ssh;
+        }
         let shell = match (&self.asked, &self.shell) {
             (Some(asked), _) => Some((asked.program.clone(), asked.args.clone())),
             (None, Some(shell)) => Some((shell.program.clone(), shell.args.clone())),
@@ -255,6 +311,7 @@ impl Tab {
             shell,
             verbatim: self.asked.as_ref().is_some_and(|a| a.verbatim),
             history: HISTORY,
+            variables: Vec::new(),
         }
     }
 

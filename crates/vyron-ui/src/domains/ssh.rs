@@ -12,6 +12,7 @@
 mod daily;
 mod line;
 mod programs;
+mod terminals;
 pub(crate) mod words;
 
 use crate::workbench::Workbench;
@@ -24,6 +25,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+pub(crate) use terminals::Held;
 use vyron_core::CommandId;
 use vyron_core::i18n::fill;
 use vyron_core::log::Level;
@@ -234,6 +236,19 @@ impl Project {
 
     pub(crate) fn connecting(&mut self) -> Option<&mut Connecting> {
         self.connecting.as_mut()
+    }
+
+    /// Closes the window that opened alone for a question, once none is left.
+    /// True when it did.
+    fn asked_enough(&mut self) -> bool {
+        let files = self.connecting.as_ref().is_some_and(|c| c.asked.is_some());
+        let programs = &mut self.programs;
+        if files || programs.asking().is_some() || programs.asking_terminal().is_some() {
+            return false;
+        }
+        let closes = std::mem::take(&mut self.window_asks) && self.window;
+        self.window &= !closes;
+        closes
     }
 
     pub(crate) fn trouble(&self) -> Option<&Cannot> {
@@ -875,6 +890,7 @@ impl Workbench {
         self.ssh_noting_poll();
         self.ssh_job_poll();
         self.ssh_programs_poll();
+        self.ssh_terminals_poll();
         self.ssh_look();
         self.ssh_next();
         if let Some(since) = self.ssh.closing {

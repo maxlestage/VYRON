@@ -319,6 +319,29 @@ fn a_connection_that_ends_says_so() {
 }
 
 #[test]
+fn a_person_who_looks_for_their_phrase_is_waited_for() {
+    let patience = Duration::from_millis(100);
+    let greet = |held: bool| {
+        let (from, write) = pipe().unwrap();
+        let (read, mut to) = pipe().unwrap();
+        let held = Arc::new(AtomicBool::new(held));
+        let answered = Arc::clone(&held);
+        std::thread::spawn(move || {
+            let mut from = from;
+            packet(&mut from).unwrap();
+            // Three times too long, for who is not asked anything.
+            std::thread::sleep(patience * 3);
+            answered.store(false, Ordering::Relaxed);
+            let _ = to.write_all(&hello());
+            let _ = packet(&mut from);
+        });
+        Wire::greet(read, write, patience, Some(&held), &go()).map(drop)
+    };
+    assert_eq!(greet(true), Ok(()));
+    assert!(matches!(greet(false), Err(Fault::Lied(_))));
+}
+
+#[test]
 fn what_is_written_is_what_was_given_and_it_is_private_until_the_end() {
     let (told, seen) = channel();
     let mut wire = wire(move |id, kind, body| {

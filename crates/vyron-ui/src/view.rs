@@ -64,7 +64,7 @@ pub use self::settings::{Category, Preferences};
 use self::settings_editor::*;
 use self::settings_rows::*;
 use self::sidebars::*;
-pub(crate) use self::ssh::search_there;
+pub(crate) use self::ssh::{search_there, terminal_held};
 pub(crate) use self::status_bar::fitted;
 use self::status_bar::*;
 use self::tabs::*;
