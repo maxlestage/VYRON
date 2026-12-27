@@ -581,7 +581,7 @@ impl Workbench {
             || self.understand.radar.scanning()
             || self.understand.hotspots.reading()
             || self.understand.health.is_busy()
-            || self.understand.project_graph.reading()
+            || self.understand.project_graph.is_busy()
             || self.security.secret_history.reading()
             || self.security.threat_model.reading()
             || self.language.lsp.renaming_file()

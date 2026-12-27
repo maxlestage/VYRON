@@ -238,6 +238,12 @@ impl GraphState {
         self.job.is_some()
     }
 
+    /// Whether anything is still read for what it shows: its files, their
+    /// functions, or the code of what is chosen.
+    pub fn is_busy(&self) -> bool {
+        self.reading() || self.code_job.is_some() || self.shown.reading()
+    }
+
     /// Lays out the graph of the files, or of their folders.
     fn lay_out(&mut self) {
         let Some(files) = &self.files else {

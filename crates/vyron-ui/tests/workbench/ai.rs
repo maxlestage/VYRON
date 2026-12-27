@@ -121,7 +121,9 @@ fn an_answer_that_names_what_is_not_there_says_so() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert!(h.query_by_label(&past).is_some());
-    std::fs::remove_dir_all(dir).unwrap();
+    // Closed first: Windows keeps a folder that is still being read.
+    drop(h);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
