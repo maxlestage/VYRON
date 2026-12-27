@@ -21,6 +21,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use vyron_core::{CommandId, Locale};
+use vyron_journal::{Book, Entry, Search, What, Who};
 use vyron_settings::{AutoSave, ExternalAgent, Paths, Settings, State};
 use vyron_ui::{Dialogs, Options, Workbench};
 
@@ -108,6 +109,17 @@ impl Bench {
 
     fn paths(&self) -> Paths {
         Paths::under(&self.dir.join("config"), &self.dir.join("data"))
+    }
+
+    /// What the journal of the AI holds by now, the oldest first.
+    fn journal(&self) -> Vec<Entry> {
+        let search = Search {
+            most: 500,
+            ..Search::default()
+        };
+        let lines = Book::open(&self.paths().ai_journal).and_then(|b| b.read(&search));
+        let lines = lines.unwrap_or_default().into_iter().rev();
+        lines.map(|l| l.entry).collect()
     }
 
     /// The copies there now.
@@ -409,6 +421,33 @@ fn from_the_request_to_the_changes_accepted() {
     until(&mut h, "the undo", |h| shows(h, "undone"));
     assert_eq!(bench.text("shop/src/cart.rs"), CART);
     assert_eq!(bench.copies(), 0, "the copy does not outlive its turn");
+
+    // All of it is in the journal, once written there.
+    until(&mut h, "the journal", |_| {
+        bench
+            .journal()
+            .last()
+            .is_some_and(|e| e.what == What::Undone)
+    });
+    let entries = bench.journal();
+    let agent = Who::External(AGENT.into());
+    let steps = [
+        (Who::Person, What::Asked, "", None),
+        (agent.clone(), What::Question, "cargo test", None),
+        (Who::Person, What::Answered, "cargo test", Some(true)),
+        (agent.clone(), What::Changed, "src/cart.rs", None),
+        (agent, What::Ended, "", None),
+        (Who::Person, What::Accepted, "src/cart.rs", None),
+        (Who::Person, What::Undone, "src/cart.rs", None),
+    ];
+    let mut from = 0;
+    for (who, what, on, ok) in steps {
+        let same = |e: &Entry| e.who == who && e.what == what && e.on.contains(on) && e.ok == ok;
+        let found = entries[from..].iter().position(same);
+        from += 1 + found.unwrap_or_else(|| panic!("{what:?} {on} in {entries:#?}"));
+    }
+    assert_eq!(entries[0].said, "Shout both ends");
+    assert!(entries.iter().all(|e| e.task == entries[0].task));
 }
 
 fn what_the_agent_is_given_is_told() {
@@ -2667,7 +2706,8 @@ fn holding(dir: &Path, texts: &[&str]) -> Vec<String> {
 }
 
 /// The conversation is kept for the next launch, without its secrets, and
-/// nothing of it goes anywhere else; turned off, nothing is written at all.
+/// nothing of it goes anywhere else but the request and the command allowed,
+/// in the journal; turned off, there is only the journal.
 fn no_secret_and_no_question_is_written_anywhere() {
     for kept in [true, false] {
         what_an_agent_said_is_written_only_there(kept);
@@ -2715,10 +2755,20 @@ fn what_an_agent_said_is_written_only_there(kept: bool) {
     assert!(bench.dir.join("config").is_dir() && bench.dir.join("data").is_dir());
     assert_eq!(holding(&bench.dir.join("config"), &all), [""; 0]);
     let conversations = bench.paths().conversations;
+    let journal = bench.paths().ai_journal;
+    let is_in = |found: &String, folder: &Path| found.contains(&*folder.to_string_lossy());
     let (there, elsewhere): (Vec<_>, Vec<_>) = holding(&bench.dir.join("data"), &all)
         .into_iter()
-        .partition(|found| found.contains(&*conversations.to_string_lossy()));
+        .partition(|found| is_in(found, &conversations));
+    let (mut written, elsewhere): (Vec<_>, Vec<_>) = elsewhere
+        .into_iter()
+        .partition(|found| is_in(found, &journal));
     assert_eq!(elsewhere, [""; 0]);
+    // The journal says what was asked and what was allowed: neither the key,
+    // nor what the agent said.
+    written.sort();
+    assert_eq!(written.len(), 2, "{written:?}");
+    assert!(written[0].starts_with(&request) && written[1].starts_with(&command));
     // What the person asked, and never the key that was in it.
     assert_eq!(there.len(), usize::from(kept), "{there:?}");
     assert!(there.iter().all(|found| found.starts_with(&request)));

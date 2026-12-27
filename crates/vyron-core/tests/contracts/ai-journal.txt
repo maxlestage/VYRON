@@ -1,0 +1,4 @@
+version 1.0
+const COLUMNS:&str="n,at,task,project,project_id,who,what,about,said,ok,seal"
+const TABLE:&str="CREATE TABLE line(n INTEGER PRIMARY KEY,at INTEGER NOT NULL,task TEXT NOT NULL,project TEXT NOT NULL,project_id TEXT NOT NULL,who TEXT NOT NULL,what TEXT NOT NULL,about TEXT NOT NULL,said TEXT NOT NULL,ok INTEGER,seal TEXT NOT NULL)STRICT;CREATE INDEX line_task ON line(task);PRAGMA user_version=1;"
+const WORDS:[(&str,What);15]=[("asked",What::Asked),("sent",What::Sent),("did",What::Did),("came",What::Came),("question",What::Question),("answered",What::Answered),("held",What::Held),("changed",What::Changed),("accepted",What::Accepted),("refused",What::Refused),("undone",What::Undone),("ended",What::Ended),("erased",What::Erased),("restarted",What::Restarted),("broken",What::Broken),]

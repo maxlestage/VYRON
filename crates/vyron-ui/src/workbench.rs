@@ -593,6 +593,10 @@ impl Workbench {
                 "the files of the agent",
                 self.understand.agent_files.is_busy(),
             ),
+            (
+                "the journal of the AI",
+                self.understand.ai_journal.is_busy(),
+            ),
             ("the dependencies", self.understand.guardian.checking()),
             ("Code Radar", self.understand.radar.scanning()),
             ("Hotspots", self.understand.hotspots.reading()),
@@ -2459,6 +2463,7 @@ impl Workbench {
             // What the person accepted of the agent, or undid, and what a tool
             // changes in many files.
             vyron_panel::task::wait_for_writes(most);
+            self.ai_journal_settle(most);
             self.understand.agent_files.finish(most);
             // After an update: the new program, which reopens the session.
             if let Some(program) = self.app.updates.restart.take()

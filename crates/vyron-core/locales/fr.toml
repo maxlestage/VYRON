@@ -256,6 +256,7 @@ commands = [
     "Git : voir les différences du fichier",
     "Code Timeline : l'historique du fichier",
     "Fichiers touchés par l'agent : les retrouver",
+    "Journal de l'IA : ce que les agents ont fait",
     "Dependency Guardian : les dépendances du projet",
     "Dependency Guardian : exporter le SBOM (CycloneDX)",
     "Code Radar : les TODO et les secrets du projet",
@@ -3799,7 +3800,7 @@ talk_waits = "Une mission de l'agent a été interrompue : reprenez-la ou abando
 talk_unsaved = "Cette conversation n'a pas pu être gardée : elle ne sera pas là au prochain lancement."
 talk_lost = "La conversation gardée pour ce projet n'a pas pu être relue. Elle est ici : {}"
 l_keep_talk = "Garder les conversations"
-d_keep_talk = "La conversation de chaque projet revient au prochain lancement, avec sa mission inachevée. Elle reste sur cet ordinateur, sans les secrets que VYRON reconnaît ni le texte des fichiers. Désactivé, rien n'est gardé, et ce qui l'était est effacé quand le projet s'ouvre."
+d_keep_talk = "La conversation de chaque projet revient au prochain lancement, avec sa mission inachevée. Elle reste sur cet ordinateur, sans les secrets que VYRON reconnaît ni le texte des fichiers. Désactivé, aucune conversation n'est gardée, et celle qui l'était est effacée quand le projet s'ouvre ; seul le Journal de l'IA garde vos demandes."
 agent_failed = "L'agent a échoué : {}"
 agent_language = "French"
 xa_for = "Ces changements sont pour le projet {}, qui n'est pas celui ouvert. Ouvrez-le pour les écrire ou les annuler."
@@ -4733,6 +4734,71 @@ fk_why_unreadable = "Votre ordinateur ne laisse pas VYRON le lire."
 fk_why_not_file = "Ce n'est pas un fichier ordinaire."
 fk_why_disk = "Les copies n'ont pas pu être écrites : {}"
 fk_why_nowhere = "VYRON n'a pas de dossier pour ses données ici."
+aj_title = "Journal de l'IA"
+aj_intro = "Ce que les agents ont fait dans vos projets, ce qu'ils ont demandé et ce que vous avez répondu. Ce journal reste sur cet ordinateur, et vous seul pouvez l'effacer. Le contenu des fichiers n'y est pas, et les mots de passe reconnus sont masqués."
+aj_search = "Rechercher une tâche, un fichier, une commande"
+aj_everywhere = "Tous les projets"
+aj_loading = "Lecture du journal…"
+aj_empty = "Aucun agent n'a encore travaillé ici."
+aj_older = "Voir plus ancien"
+aj_no_request = "Tâche dont le début est plus ancien"
+aj_intact = "Rien n'a été modifié (lignes vérifiées : {})"
+aj_limits = "Chaque ligne est liée à la précédente : une ligne modifiée ou retirée se voit. Un programme qui a les mêmes droits que vous peut toutefois refaire tout le journal."
+aj_altered = "Ce journal a été modifié en dehors de VYRON."
+aj_changed_line = "La ligne {} n'est plus celle qui a été écrite."
+aj_missing_line = "La ligne {} manque."
+aj_missing_lines = "Les lignes {} à {} manquent."
+aj_no_end = "Le repère de la dernière ligne manque : on ne sait pas si la fin a été coupée."
+aj_others = "Et {} autres."
+aj_erase = "Tout effacer"
+aj_erase_sure = "Effacer tout le journal, de tous les projets ? Il ne pourra pas être retrouvé. Une ligne dira qu'il a été effacé."
+aj_erased_all = "Journal effacé : {} lignes."
+aj_damaged = "Le journal de l'IA était abîmé : VYRON l'a gardé à part ({}) et en a commencé un autre."
+aj_newer = "Le journal de l'IA a été écrit par une version plus récente de VYRON : celle-ci n'y écrit rien. Mettez-la à jour."
+aj_not_written = "Le journal de l'IA n'a pas pu être écrit : {}"
+aj_not_read = "Le journal de l'IA n'a pas pu être lu : {}"
+aj_actions = [
+    "Parcourir {}",
+    "Lire {}",
+    "Chercher {}",
+    "Modifier {}",
+    "Créer {}",
+    "Supprimer {}",
+    "Déplacer {}",
+    "Lancer {}",
+    "Lancer les tests : {}",
+    "Aller sur Internet : {}",
+    "Autre action : {}",
+]
+aj_sent = "Envoyé au modèle : {}"
+aj_came = "Résultat : {}"
+aj_failed = "Échec : {}"
+aj_asks = "Demande votre accord · {}"
+aj_asks_more = "Demande à continuer : une limite est atteinte"
+aj_asks_free = "Demande à travailler sans poser de questions"
+aj_yes = "Vous avez dit oui"
+aj_yes_always = "Vous avez dit oui, pour les prochaines fois aussi"
+aj_no = "Vous avez dit non"
+aj_held_trust = "Non lancé : dossier pas encore approuvé"
+aj_held_left = "Non lancé : dossier quitté, ou plus approuvé"
+aj_held_copy = "Copie impossible avant la commande"
+aj_held_answer = "Pas de réponse à temps"
+aj_held = "Pas fait"
+aj_changed = "A changé"
+aj_changed_copy = "A changé dans sa copie du projet"
+aj_accepted = "Vous avez accepté"
+aj_accepted_part = "Vous avez accepté en partie"
+aj_kept = "Vous avez gardé"
+aj_refused = "Vous avez refusé"
+aj_undone = "Vous avez annulé"
+aj_ended = "Terminé"
+aj_answered = "A répondu"
+aj_stopped = "Arrêté"
+aj_limit = "Arrêté à la limite fixée"
+aj_ended_badly = "Échec"
+aj_erased = "Vous avez effacé le journal ({} lignes)"
+aj_restarted = "Fichier abîmé, gardé à part : {}"
+aj_broken = "Des lignes déjà écrites avaient disparu : {}"
 fk_title = "Fichiers touchés par l'agent"
 fk_intro = "Avant de changer ou d'effacer un fichier, VYRON en garde une copie sur cet ordinateur, 30 jours au plus."
 fk_search = "Rechercher un fichier"

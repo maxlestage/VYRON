@@ -10,6 +10,7 @@ mod ai_changes;
 mod ai_context;
 mod ai_edit;
 pub mod ai_job;
+mod ai_journal;
 mod ai_private;
 pub mod ai_tools;
 mod align;

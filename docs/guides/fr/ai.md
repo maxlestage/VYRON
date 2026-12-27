@@ -52,13 +52,15 @@ Le temps et les jetons sont vérifiés entre deux étapes : une longue commande 
 
 La conversation de chaque projet revient au lancement suivant. Si VYRON s'est fermé, même brusquement, pendant une mission, il vous la montre avec ce qui était fait : *Reprendre* repart de là, *Abandonner* la termine. L'agent relit alors les fichiers ; un changement seulement proposé, pas encore accepté, est perdu.
 
-Une conversation reste sur votre ordinateur, 90 jours au plus sans être rouverte. VYRON y masque les secrets qu'il reconnaît, n'y met pas le texte des fichiers, ni une réponse qui suit la lecture d'un fichier privé. *Nouvelle conversation* efface la précédente du disque. Pour ne rien garder : *Réglages › Garder les conversations*. Avec deux fenêtres sur le même projet, seule la première garde la sienne.
+Une conversation reste sur votre ordinateur, 90 jours au plus sans être rouverte. VYRON y masque les secrets qu'il reconnaît, n'y met pas le texte des fichiers, ni une réponse qui suit la lecture d'un fichier privé. *Nouvelle conversation* efface la précédente du disque. Pour ne pas les garder : *Réglages › Garder les conversations*. Avec deux fenêtres sur le même projet, seule la première garde la sienne.
 
 L'agent reçoit de même, avec sa tâche, ce que la sélection utilise, et la même liste est sous son travail. Pour un agent externe, elle dit ce que VYRON lui a donné ; ce qu'il lit ensuite dans la copie n'y est pas.
 
 Il demande aussi avant de toucher à un fichier dont le contenu s'exécutera : un script, un fichier de build et ceux de l'intégration continue (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins et les autres). Dans un dossier que vous n'avez pas approuvé, il lit et modifie les fichiers mais ne lance rien ; si vous ouvrez un autre dossier pendant qu'il travaille, il ne lance plus rien non plus.
 
 Avant de changer ou d'effacer un fichier, VYRON en garde une copie sur votre ordinateur, 30 jours au plus et dans la limite de 1 Go. *Fichiers touchés par l'agent : les retrouver* (menu *Fichier* ou palette) les montre, même après avoir fermé VYRON : remettez un fichier, regardez-le ou enregistrez-le ailleurs, et effacez les copies quand vous voulez. Elles ne quittent pas votre ordinateur, mais elles ne sont pas chiffrées, celles des fichiers privés non plus.
+
+*Journal de l'IA* (menu *Fichier*, *Comprendre* ou palette) garde ce que les agents ont fait, tâche par tâche : votre demande, les fichiers envoyés, chaque commande, chaque question avec votre réponse, et ce que vous avez accepté ou refusé. Il reste sur votre ordinateur, sans limite de durée, même si vous ne gardez pas les conversations, et vous seul pouvez l'effacer. Une ligne changée après coup se voit : la fenêtre donne son numéro. Le contenu des fichiers et les réponses de l'IA n'y sont pas ; les secrets reconnus sont masqués.
 
 Avant une commande, VYRON copie de la même façon les fichiers du projet que Git ne pourrait pas rendre, et nomme ceux qu'il ne copie pas : dépendances, dossiers de compilation, fichiers trop gros. Quand il ne peut pas garder une copie, il vous demande avant de continuer. Ne sont pas couverts :
 

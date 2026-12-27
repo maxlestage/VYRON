@@ -26,6 +26,7 @@ vyron-panel.workspace = true
 vyron-highlight.workspace = true
 vyron-editor-view.workspace = true
 vyron-markdown.workspace = true
+vyron-journal.workspace = true
 egui.workspace = true
 jiff.workspace = true
 regex.workspace = true

@@ -3,6 +3,7 @@
 
 mod agent_files;
 mod ai;
+mod ai_journal;
 mod ai_secrets;
 mod common;
 mod door;

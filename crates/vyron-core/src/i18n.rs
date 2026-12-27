@@ -129,7 +129,7 @@ pub struct Strings {
     pub menu_all: &'static str,
     pub recent_menu: &'static str,
     /// The title of each command, in the order of [`CommandId::ALL`].
-    pub commands: [&'static str; 395],
+    pub commands: [&'static str; 396],
 
     // The places of the window.
     pub explorer: &'static str,
@@ -8314,6 +8314,114 @@ pub struct Strings {
     pub fk_why_disk: &'static str,
     /// Files the agent touched: Why a file has no copy: VYRON keeps nothing on this computer.
     pub fk_why_nowhere: &'static str,
+    /// AI Journal: the title of the window.
+    pub aj_title: &'static str,
+    /// AI Journal: what it is.
+    pub aj_intro: &'static str,
+    /// AI Journal: the hint of the search.
+    pub aj_search: &'static str,
+    /// AI Journal: the tasks of all the projects.
+    pub aj_everywhere: &'static str,
+    /// AI Journal: the journal is being read.
+    pub aj_loading: &'static str,
+    /// AI Journal: nothing is written yet.
+    pub aj_empty: &'static str,
+    /// AI Journal: reads the lines before.
+    pub aj_older: &'static str,
+    /// AI Journal: a task whose request is not among the lines read.
+    pub aj_no_request: &'static str,
+    /// AI Journal: the check found nothing: how many lines.
+    pub aj_intact: &'static str,
+    /// AI Journal: what the check does not prove.
+    pub aj_limits: &'static str,
+    /// AI Journal: the check found something.
+    pub aj_altered: &'static str,
+    /// AI Journal: a line is not as it was written.
+    pub aj_changed_line: &'static str,
+    /// AI Journal: a line is not there.
+    pub aj_missing_line: &'static str,
+    /// AI Journal: lines are not there.
+    pub aj_missing_lines: &'static str,
+    /// AI Journal: the file that says which line is the last is not there.
+    pub aj_no_end: &'static str,
+    /// AI Journal: more faults, not named.
+    pub aj_others: &'static str,
+    /// AI Journal: erases the journal.
+    pub aj_erase: &'static str,
+    /// AI Journal: before it is erased.
+    pub aj_erase_sure: &'static str,
+    /// AI Journal: it is erased: how many lines.
+    pub aj_erased_all: &'static str,
+    /// AI Journal: the file was damaged: where it is kept.
+    pub aj_damaged: &'static str,
+    /// AI Journal: a newer VYRON wrote it.
+    pub aj_newer: &'static str,
+    /// AI Journal: it cannot be written: why.
+    pub aj_not_written: &'static str,
+    /// AI Journal: it cannot be read: why.
+    pub aj_not_read: &'static str,
+    /// AI Journal: an action, done or only wanted: a folder listed, a
+    /// reading, a search, a change, a file made, deleted, moved, a command,
+    /// the tests, the Internet, something else.
+    pub aj_actions: [&'static str; 11],
+    /// AI Journal: what left for the model.
+    pub aj_sent: &'static str,
+    /// AI Journal: what came of an action.
+    pub aj_came: &'static str,
+    /// AI Journal: an action failed.
+    pub aj_failed: &'static str,
+    /// AI Journal: the agent asks for the leave to do this.
+    pub aj_asks: &'static str,
+    /// AI Journal: the agent reached a limit.
+    pub aj_asks_more: &'static str,
+    /// AI Journal: an agent that does not ask before it acts.
+    pub aj_asks_free: &'static str,
+    /// AI Journal: the person agreed.
+    pub aj_yes: &'static str,
+    /// AI Journal: the person agreed, for the next times too.
+    pub aj_yes_always: &'static str,
+    /// AI Journal: the person did not agree.
+    pub aj_no: &'static str,
+    /// AI Journal: held: the folder is not trusted.
+    pub aj_held_trust: &'static str,
+    /// AI Journal: held: the project was left.
+    pub aj_held_left: &'static str,
+    /// AI Journal: held: no copy could be made.
+    pub aj_held_copy: &'static str,
+    /// AI Journal: held: nobody answered.
+    pub aj_held_answer: &'static str,
+    /// AI Journal: held for another reason.
+    pub aj_held: &'static str,
+    /// AI Journal: files the agent changed.
+    pub aj_changed: &'static str,
+    /// AI Journal: the same, in its copy of the project.
+    pub aj_changed_copy: &'static str,
+    /// AI Journal: the person accepted changes.
+    pub aj_accepted: &'static str,
+    /// AI Journal: the person accepted a part of the changes.
+    pub aj_accepted_part: &'static str,
+    /// AI Journal: the person kept changes already written.
+    pub aj_kept: &'static str,
+    /// AI Journal: the person refused changes.
+    pub aj_refused: &'static str,
+    /// AI Journal: the person undid changes.
+    pub aj_undone: &'static str,
+    /// AI Journal: a task ended well.
+    pub aj_ended: &'static str,
+    /// AI Journal: a question was answered.
+    pub aj_answered: &'static str,
+    /// AI Journal: a task was stopped.
+    pub aj_stopped: &'static str,
+    /// AI Journal: a task reached its limit.
+    pub aj_limit: &'static str,
+    /// AI Journal: a task failed.
+    pub aj_ended_badly: &'static str,
+    /// AI Journal: a line of the journal: it was erased, of how many lines.
+    pub aj_erased: &'static str,
+    /// AI Journal: a line of the journal: the file was damaged.
+    pub aj_restarted: &'static str,
+    /// AI Journal: a line of the journal: lines were not there any more.
+    pub aj_broken: &'static str,
     /// Files the agent touched: The title of the window.
     pub fk_title: &'static str,
     /// Files the agent touched: What is kept, under the title.

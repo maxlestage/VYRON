@@ -12,6 +12,7 @@ use vyron_core::i18n::fill;
 use vyron_core::process::Who;
 use vyron_filesystem::Changes;
 use vyron_filesystem::copies::Keeper;
+use vyron_journal::Scribe;
 use vyron_panel::icons;
 use vyron_panel::kept::why_text;
 use vyron_panel::look::{Palette, mix};
@@ -22,6 +23,7 @@ use crate::brought::{self, InCopy};
 pub use crate::changes::{Asked, Fate, FileChange, file_change};
 use crate::copying;
 use crate::mission;
+use crate::noted;
 use crate::writing::{self, Writing};
 
 /// A step, as shown.
@@ -120,6 +122,8 @@ pub struct Run {
     pub writing: Option<Writing>,
     /// The copy of the project it works in, when it does.
     pub copy: Option<InCopy>,
+    /// What writes the journal of this task.
+    pub scribe: Scribe,
 }
 
 /// What comes from the work.
@@ -167,7 +171,8 @@ impl Run {
             over: true,
         };
         let changes = (self.root.as_path(), self.files.as_mut_slice());
-        writing::ask(&mut self.writing, changes, want, &rules, &self.copies, ctx);
+        let kept = (&self.copies, &self.scribe);
+        writing::ask(&mut self.writing, changes, want, &rules, kept, ctx);
     }
 
     /// Takes what came of the files being written. Once it is over, what was
@@ -194,7 +199,7 @@ impl Run {
 
     /// Refuses every change proposed: nothing is written.
     pub fn refuse_all(&mut self) {
-        changes::refuse_all(&mut self.files);
+        noted::decided(&self.scribe, &mut self.files, changes::refuse_all);
     }
 
     /// Still at work.
@@ -359,6 +364,7 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
     }
     if let Some(Ask::More(limit)) = run.pending {
         if let Some(answer) = go_on(ui, run, limit, t, colors) {
+            noted::answered(&run.scribe, &Ask::More(limit), answer);
             let _ = run.answers.send(answer);
             run.pending = None;
         }
@@ -453,6 +459,7 @@ pub fn steps(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Pal
                 });
             });
         if let Some(a) = answer {
+            noted::answered(&run.scribe, &ask, a);
             let _ = run.answers.send(a);
             run.pending = None;
         }
@@ -753,6 +760,7 @@ mod tests {
             turn_after: None,
             writing: None,
             copy: None,
+            scribe: Default::default(),
         };
         (run, answered)
     }

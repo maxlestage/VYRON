@@ -53,7 +53,10 @@ Le fichier porte le nom de l'identité du projet, dans les données de VYRON. La
 - `a_mission_cut_by_the_end_of_vyron_is_resumed` : une mission coupée se retrouve, avec ce qui était fait.
 - `the_changes_are_read_as_git_writes_them` : un programme réglé dans Git ne change pas ce qui part.
 
+## Ce qui en est gardé
+
+La liste vit avec la réponse. Le nom de chaque fichier envoyé et le nombre de ses lignes restent aussi dans [le journal de l'IA](../architecture/storage-architecture.md#le-journal-de-lia), d'un jour à l'autre, avec ce que l'agent a fait et ce que vous avez répondu. Les textes, eux, n'y sont pas.
+
 ## Ce qui n'y est pas encore
 - **Un agent qui travaille seul**, derrière un mur : [ceux de Linux et de macOS](../security/sandboxing.md) sont là, P2-12 apporte celui de Windows. La copie est faite : [dans le projet, ou dans une copie](autonomy-levels.md#dans-le-projet-ou-dans-une-copie).
 - **Plusieurs agents ensemble** : P2-18.
-- **Un journal de ce qui est parti**, gardé d'un jour à l'autre : P1-08. Aujourd'hui, la liste vit avec la réponse.

@@ -2,13 +2,16 @@
 //! the background: writing what is accepted, undoing the rest. Each file is
 //! copied and flushed more than once; the window does not wait for it.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::changes::{Fate, FileChange, Note, Rules, Want, act, file_change, keep_before};
+use crate::noted;
 use vyron_agent::review::{Unwritten, Written};
 use vyron_agent::{Change, NotReverted, OnDisk};
 use vyron_filesystem::copies::{Keeper, NotKept};
 use vyron_filesystem::{By, Changes, Door};
+use vyron_journal::{Scribe, What};
 use vyron_panel::task::{Ended, Repaint, Task, Writes};
 
 /// What is done of a change.
@@ -54,8 +57,9 @@ enum Became {
     Fate(Fate, Option<Note>),
 }
 
-/// An item done: its place, what came of it, and what was written.
-type Done = (usize, Became, Changes);
+/// An item done: its place, what came of it, what was written, and what the
+/// journal says of it: accepted or undone, and in part or not.
+type Done = (usize, Became, Changes, Option<(What, &'static str)>);
 
 /// The files being written, or put back.
 pub struct Writing {
@@ -66,6 +70,10 @@ pub struct Writing {
     root: PathBuf,
     /// All the files it is about.
     on: Vec<PathBuf>,
+    /// The same, as the journal names them, by their place in the list.
+    names: BTreeMap<usize, String>,
+    /// Writes the journal of the task.
+    scribe: Scribe,
 }
 
 /// Does an item, on the disk.
@@ -80,7 +88,17 @@ fn work(root: &Path, item: &Item, copies: &Keeper) -> Done {
         Work::Write { accepted, told } => write(&mut door, root, item, accepted, *told, copies),
         Work::Undo { left, over } => undo(&mut door, root, item, *left, *over, copies),
     };
-    (item.index, became, door.close())
+    let told = match (&item.work, &became) {
+        (Work::Write { accepted, .. }, Became::Written(_)) => {
+            let part = accepted.contains(&false);
+            Some((What::Accepted, if part { "part" } else { "" }))
+        }
+        (Work::Undo { .. }, Became::Fate(Fate::Undone, _)) => Some((What::Undone, "")),
+        // The person said yes, and it was not done.
+        (_, Became::Fate(..)) => Some((What::Held, "not-done")),
+        (Work::Undo { .. }, Became::Written(_)) => None,
+    };
+    (item.index, became, door.close(), told)
 }
 
 /// Writes the pieces accepted of a change. Unless the person is sure, what
@@ -168,16 +186,18 @@ pub fn ask(
     (root, files): (&Path, &mut [FileChange]),
     want: &Want,
     rules: &Rules,
-    copies: &Keeper,
+    (copies, scribe): (&Keeper, &Scribe),
     ctx: &egui::Context,
 ) {
     if under_way.is_some() {
         return;
     }
-    let items = act(files, want, rules);
+    let items = noted::decided(scribe, files, |files| act(files, want, rules));
     if !items.is_empty() {
         files.iter_mut().for_each(FileChange::seen);
-        *under_way = Some(Writing::start(root, items, copies, ctx));
+        let mut writing = Writing::start(root, items, copies, ctx);
+        writing.scribe = scribe.clone();
+        *under_way = Some(writing);
     }
 }
 
@@ -188,6 +208,8 @@ impl Writing {
         let _ = repaint.set(ctx.clone());
         let (project, copies) = (root.to_path_buf(), copies.clone());
         let on = items.iter().map(|i| root.join(&i.change.path)).collect();
+        let names = items.iter().map(|i| (i.index, i.change.path.clone()));
+        let names = names.collect();
         let counted = Writes::begin();
         // It does not look at whether it is told to stop: what the person
         // accepted is written, all of it.
@@ -203,6 +225,8 @@ impl Writing {
             changes: Vec::new(),
             root: root.to_path_buf(),
             on,
+            names,
+            scribe: Scribe::nowhere(),
         }
     }
 
@@ -222,8 +246,11 @@ impl Writing {
     pub fn poll(&mut self, files: &mut [FileChange], lost: &str) -> Option<Vec<Changes>> {
         // Asked first: all it sent is there once it ended.
         let ended = self.task.poll();
-        for (i, became, changes) in self.task.items() {
+        for (i, became, changes, told) in self.task.items() {
             self.changes.push(changes);
+            if let (Some((what, word)), Some(on)) = (told, self.names.get(&i)) {
+                self.scribe.person(what, on, word);
+            }
             let Some(file) = files.get_mut(i) else {
                 continue;
             };

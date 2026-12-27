@@ -8,6 +8,7 @@
 //!
 //! The conversation is sent on a thread of its own: the window never waits.
 
+use crate::ai_journal;
 use crate::chrome::icon_button;
 use crate::icons;
 use crate::look::{Palette, mix};
@@ -27,9 +28,11 @@ use vyron_agent::index::Index;
 use vyron_ai::{CATALOG, Event, Level, Message, Price, Provider, Role};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
+use vyron_journal::{What, Who};
 use vyron_panel::task::{self, Ended, Task};
 pub use vyron_panels::ai::*;
 use vyron_panels::mission::{self, Mission};
+use vyron_panels::noted;
 use vyron_security::secrets::DOTS;
 use vyron_security::veil::{Hidden, Known};
 
@@ -470,6 +473,7 @@ impl Workbench {
         let asked = self.ai.assistant.turns.iter().rev();
         let asked = asked.take(1).find(|t| t.role == Role::User);
         let joined = asked.map(|t| (t.blocks_joined(), t.text.clone()));
+        let asked_words = asked.map(|t| t.text.clone());
         if let Some(turn) = asked {
             sent.extend(turn.context.iter().chain(&turn.mentions).map(|c| {
                 let kept = crate::ai_private::left_out(c);
@@ -499,6 +503,9 @@ impl Workbench {
         let lost = fill(t.task_lost, &[&name]);
         let model = Arc::new(OnceLock::new());
         let chosen = model.clone();
+        let words = asked_words.unwrap_or_default();
+        let scribe = self.ai_scribe(here.as_deref(), Who::Agent);
+        ai_journal::given(&scribe, &words, &self.ai_journal_model(&provider));
         let work = Task::spawn("vyron-assistant", &self.repaint, move |w| {
             let send = |event: Event| w.send(Step::Said(event));
             if let Err(why) = leave.ready(&mut provider, w.stop_flag(), t) {
@@ -544,6 +551,7 @@ impl Workbench {
             lost,
             sent: count,
             model,
+            scribe,
         });
     }
 
@@ -639,6 +647,7 @@ impl Workbench {
             let event = match event {
                 Step::Said(event) => event,
                 Step::Sent(sent) => {
+                    noted::sent_to(&answering.scribe, &sent, "");
                     if let Some(turn) = a.turns.last_mut() {
                         turn.sent = sent;
                     }
@@ -673,6 +682,14 @@ impl Workbench {
             _ => {}
         }
         if let Some(error) = end {
+            let how = if error.is_some() {
+                "failed"
+            } else {
+                "answered"
+            };
+            answering
+                .scribe
+                .agent(What::Ended, error.clone().unwrap_or_default(), how);
             let sent = answering.sent;
             if let Some(turn) = a.turns.last_mut()
                 && turn.role == Role::Assistant
@@ -1587,6 +1604,7 @@ mod tests {
             lost: "« Nora » stopped".into(),
             sent: 0,
             model: Default::default(),
+            scribe: Default::default(),
         });
         let start = std::time::Instant::now();
         while wb.ai.assistant.answering.is_some() {
@@ -1621,6 +1639,7 @@ mod tests {
             lost: String::new(),
             sent: 8,
             model,
+            scribe: Default::default(),
         });
         let start = std::time::Instant::now();
         while wb.ai.assistant.answering.is_some() {

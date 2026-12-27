@@ -21,6 +21,7 @@ use crate::agent::fold;
 use crate::ai::{self, Context};
 use crate::brought;
 use crate::changes::{self, Fate, FileChange, How, Kept, May, PAGE, Rules, Want};
+use crate::noted;
 use crate::writing::{self, Writing};
 use egui::{Color32, Frame, Label, Margin, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
@@ -34,6 +35,7 @@ use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_filesystem::Changes;
 use vyron_filesystem::copies::Keeper;
+use vyron_journal::{Scribe, What};
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, mix};
 use vyron_panel::task::Task;
@@ -303,6 +305,8 @@ pub struct Run {
     /// Where a file is copied before it is written, deleted or put back. Set
     /// by the window when it starts: until then, nowhere.
     pub copies: Keeper,
+    /// What writes the journal of this turn. Set with `copies`.
+    pub scribe: Scribe,
     /// The files being written or put back, in the background.
     pub writing: Option<Writing>,
     /// When it was asked.
@@ -360,6 +364,7 @@ impl Run {
             told: None,
             checking: None,
             copies: Keeper::nowhere(),
+            scribe: Scribe::nowhere(),
             writing: None,
             since: Instant::now(),
             started: false,
@@ -435,7 +440,8 @@ impl Run {
     pub fn ask(&mut self, want: &Want, rules: &Rules, ctx: &egui::Context) {
         if let Some(end) = &mut self.end {
             let changes = (self.request.root.as_path(), end.files.as_mut_slice());
-            writing::ask(&mut self.writing, changes, want, rules, &self.copies, ctx);
+            let kept = (&self.copies, &self.scribe);
+            writing::ask(&mut self.writing, changes, want, rules, kept, ctx);
         }
     }
 
@@ -510,6 +516,7 @@ impl Run {
                     Line::Tool { step: known, .. } if known.id == step.id => Some(known),
                     _ => None,
                 });
+                noted::tool(&self.scribe, &step, known.as_deref());
                 match known {
                     Some(known) => *known = step,
                     None => self.lines.push(Line::Tool { step, open: false }),
@@ -522,6 +529,7 @@ impl Run {
                 self.mode = Some(mode);
             }
             Update::Question(question) => {
+                noted::asked(&self.scribe, &question.about);
                 self.pending = Some(Pending {
                     question,
                     since: None,
@@ -532,6 +540,7 @@ impl Run {
             Update::Unanswered(number) => {
                 let asked = |p: &mut Pending| p.question.number == number;
                 if let Some(pending) = self.pending.take_if(asked) {
+                    noted::replied(&self.scribe, &pending.question.about, None);
                     match pending.question.about {
                         About::Act(request) => self.lines.push(Line::Answered {
                             kind: request.kind,
@@ -552,6 +561,12 @@ impl Run {
     /// Keeps the end, and gives the last words of the agent: the answer.
     fn finish(&mut self, end: Finished) -> Option<String> {
         self.pending = None;
+        let how = match &end.outcome {
+            Ending::Told(outcome) => outcome_name(outcome),
+            Ending::Lost => "lost",
+        };
+        noted::changed_aside(&self.scribe, &end.files);
+        self.scribe.agent(What::Ended, "", how);
         self.end = Some(end);
         match self.lines.pop() {
             Some(Line::Said(text)) => Some(text),
@@ -569,6 +584,7 @@ impl Run {
             return;
         };
         let question = pending.question.number;
+        noted::replied(&self.scribe, &pending.question.about, Some(approval));
         let _ = self.answers.send(engine::Answer { question, approval });
         match pending.question.about {
             About::Act(request) => self.lines.push(Line::Answered {

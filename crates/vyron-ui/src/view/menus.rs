@@ -431,6 +431,7 @@ fn understand_menu(ui: &mut Ui, wb: &mut Workbench, t: &'static Strings) {
     ui.separator();
     item(ui, wb, t, CommandId::AskAgent);
     item(ui, wb, t, CommandId::ShowAgentFiles);
+    item(ui, wb, t, CommandId::ShowAiJournal);
 }
 
 /// The tools of VYRON, and its AI.

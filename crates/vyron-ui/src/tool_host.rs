@@ -155,6 +155,10 @@ impl Host for Workbench {
         Some(self.paths.as_ref()?.copies.clone())
     }
 
+    fn ai_journal_dir(&self) -> Option<PathBuf> {
+        self.ai_journal_folder()
+    }
+
     fn save_place(&mut self, name: &str) -> Option<PathBuf> {
         let folder = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         let place = self.dialogs.save_file(folder.as_deref(), name)?;

@@ -239,7 +239,9 @@ const NEWER: [Newer; 11] = [
 ];
 
 /// What else is kept there, and why no version is refused.
-const OTHERS: [&str; 13] = [
+const OTHERS: [&str; 14] = [
+    // Its version is refused in the tests of `vyron-journal`.
+    "ai-journal",
     // Its version is refused in the tests of `talk`: its name is the
     // identity of the project.
     "conversations",
@@ -317,6 +319,7 @@ fn every_file_kept_has_a_case() {
         agent_copies: _,
         copies: _,
         conversations: _,
+        ai_journal: _,
     } = &place.paths;
     let mut h = launched(&place.paths);
     a_day(&mut h, &place);

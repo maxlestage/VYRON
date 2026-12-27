@@ -47,6 +47,8 @@ pub struct Fake {
     pub git: bool,
     /// The folder of the copies of what the agent changes.
     pub copies: Option<PathBuf>,
+    /// The folder of the journal of what the AI did.
+    pub ai_journal: Option<PathBuf>,
     /// The folder of the local history, when files are kept in it.
     pub history: Option<PathBuf>,
     /// Where the person saves a file.
@@ -241,6 +243,9 @@ impl Host for Fake {
     }
     fn copies_dir(&self) -> Option<PathBuf> {
         self.copies.clone()
+    }
+    fn ai_journal_dir(&self) -> Option<PathBuf> {
+        self.ai_journal.clone()
     }
     fn save_place(&mut self, _: &str) -> Option<PathBuf> {
         self.save.clone()

@@ -1,0 +1,19 @@
+[package]
+name = "vyron-journal"
+description = "What the AI did in the projects of the person, and what the person answered: kept line after line, each sealed with the one before, so that a line changed later shows."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license-file.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+rusqlite.workspace = true
+sha2.workspace = true
+vyron-core.workspace = true
+vyron-security.workspace = true
+
+[lints]
+workspace = true

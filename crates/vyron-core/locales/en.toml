@@ -256,6 +256,7 @@ commands = [
     "Git: Show File Changes",
     "Code Timeline: File History",
     "Files the Agent Touched: Find Them Again",
+    "AI Journal: what the agents did",
     "Dependency Guardian: Project Dependencies",
     "Dependency Guardian: Export the SBOM (CycloneDX)",
     "Code Radar: TODOs and Secrets of the Project",
@@ -3799,7 +3800,7 @@ talk_waits = "A mission of the agent was interrupted: resume it or give it up in
 talk_unsaved = "This conversation could not be kept: it will not be there at the next launch."
 talk_lost = "The conversation kept for this project could not be read. It is left here: {}"
 l_keep_talk = "Keep conversations"
-d_keep_talk = "The conversation of each project comes back at the next launch, with its unfinished mission. It stays on this computer, without the secrets VYRON recognizes nor the text of the files. Off, it is not kept, and the one kept is erased when the project opens."
+d_keep_talk = "The conversation of each project comes back at the next launch, with its unfinished mission. It stays on this computer, without the secrets VYRON recognizes nor the text of the files. Off, no conversation is kept, and the one kept is erased when the project opens; only the AI Journal keeps your requests."
 agent_failed = "The agent failed: {}"
 agent_language = "English"
 xa_for = "These changes are for the project {}, which is not the one open. Open it to write or undo them."
@@ -4733,6 +4734,71 @@ fk_why_unreadable = "Your computer does not let VYRON read it."
 fk_why_not_file = "It is not an ordinary file."
 fk_why_disk = "The copies could not be written: {}"
 fk_why_nowhere = "VYRON has no folder for its data here."
+aj_title = "AI Journal"
+aj_intro = "What the agents did in your projects, what they asked and what you answered. This journal stays on this computer, and only you can erase it. What files hold is not in it, and the passwords recognised are hidden."
+aj_search = "Search a task, a file, a command"
+aj_everywhere = "All projects"
+aj_loading = "Reading the journal…"
+aj_empty = "No agent has worked here yet."
+aj_older = "Show older"
+aj_no_request = "Task that starts earlier"
+aj_intact = "Nothing was changed (lines checked: {})"
+aj_limits = "Each line is tied to the one before: a line changed or removed shows. A program with the same rights as you can still make the whole journal again."
+aj_altered = "This journal was changed outside VYRON."
+aj_changed_line = "Line {} is not the one that was written."
+aj_missing_line = "Line {} is missing."
+aj_missing_lines = "Lines {} to {} are missing."
+aj_no_end = "The mark of the last line is missing: nobody knows whether the end was cut."
+aj_others = "And {} more."
+aj_erase = "Erase all"
+aj_erase_sure = "Erase the whole journal, of all the projects? It cannot be found again. A line will say that it was erased."
+aj_erased_all = "Journal erased: {} lines."
+aj_damaged = "The AI Journal was damaged: VYRON kept it aside ({}) and started another one."
+aj_newer = "The AI Journal was written by a newer version of VYRON: this one writes nothing in it. Update it."
+aj_not_written = "The AI Journal could not be written: {}"
+aj_not_read = "The AI Journal could not be read: {}"
+aj_actions = [
+    "List {}",
+    "Read {}",
+    "Search {}",
+    "Change {}",
+    "Create {}",
+    "Delete {}",
+    "Move {}",
+    "Run {}",
+    "Run the tests: {}",
+    "Go on the Internet: {}",
+    "Other action: {}",
+]
+aj_sent = "Sent to the model: {}"
+aj_came = "Result: {}"
+aj_failed = "Failed: {}"
+aj_asks = "Asks for your agreement · {}"
+aj_asks_more = "Asks to go on: a limit is reached"
+aj_asks_free = "Asks to work without asking questions"
+aj_yes = "You said yes"
+aj_yes_always = "You said yes, for the next times too"
+aj_no = "You said no"
+aj_held_trust = "Not run: folder not trusted yet"
+aj_held_left = "Not run: folder left, or not trusted any more"
+aj_held_copy = "No copy could be made before the command"
+aj_held_answer = "No answer in time"
+aj_held = "Not done"
+aj_changed = "Changed"
+aj_changed_copy = "Changed in its copy of the project"
+aj_accepted = "You accepted"
+aj_accepted_part = "You accepted in part"
+aj_kept = "You kept"
+aj_refused = "You refused"
+aj_undone = "You undid"
+aj_ended = "Done"
+aj_answered = "Answered"
+aj_stopped = "Stopped"
+aj_limit = "Stopped at the limit set"
+aj_ended_badly = "Failed"
+aj_erased = "You erased the journal ({} lines)"
+aj_restarted = "Damaged file, kept aside: {}"
+aj_broken = "Lines already written had disappeared: {}"
 fk_title = "Files the agent touched"
 fk_intro = "Before a file is changed or deleted, VYRON keeps a copy of it on this computer, for 30 days at most."
 fk_search = "Search for a file"

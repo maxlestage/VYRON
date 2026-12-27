@@ -17,6 +17,7 @@ vyron-editor-view.workspace = true
 vyron-understand.workspace = true
 vyron-security.workspace = true
 vyron-panel.workspace = true
+vyron-journal.workspace = true
 vyron-deps.workspace = true
 regex.workspace = true
 serde_json.workspace = true
@@ -27,6 +28,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 egui_kittest.workspace = true
+rusqlite.workspace = true
 vyron-settings.workspace = true
 
 [lints]

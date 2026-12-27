@@ -301,6 +301,12 @@ const KNOWN: &[Known] = &[
         why: "the temporary folder where a snippet runs",
     },
     Known {
+        file: "vyron-journal/src/book.rs",
+        functions: &["open", "ready", "erase", "write_end"],
+        settled: true,
+        why: "the journal of the AI, and the mark of its last line",
+    },
+    Known {
         file: "vyron-understand/src/journal.rs",
         functions: &["append", "forget"],
         settled: true,

@@ -530,6 +530,9 @@ pub enum CommandId {
     /// The files the agent changed or deleted, with a copy of each as it
     /// was, to be put back even after VYRON was closed.
     ShowAgentFiles,
+    /// AI Journal: what the agents did, what they asked and what was
+    /// answered, task by task.
+    ShowAiJournal,
     /// Dependency Guardian: the dependencies of the project, and, when
     /// asked, their updates and known vulnerabilities.
     ShowDependencies,
@@ -871,7 +874,7 @@ impl CommandId {
     ];
 
     /// Every command, in the order of the command palette.
-    pub const ALL: [CommandId; 395] = [
+    pub const ALL: [CommandId; 396] = [
         CommandId::NewFile,
         CommandId::NewFileFromSelection,
         CommandId::MoveSelectionToNewFile,
@@ -1117,6 +1120,7 @@ impl CommandId {
         CommandId::GitDiff,
         CommandId::ShowTimeline,
         CommandId::ShowAgentFiles,
+        CommandId::ShowAiJournal,
         CommandId::ShowDependencies,
         CommandId::ExportSbom,
         CommandId::ShowRadar,
@@ -1532,6 +1536,7 @@ impl CommandId {
             CommandId::GitDiff => "git.diff",
             CommandId::ShowTimeline => "file.timeline",
             CommandId::ShowAgentFiles => "file.agent-files",
+            CommandId::ShowAiJournal => "ai.journal",
             CommandId::ShowDependencies => "project.dependencies",
             CommandId::ExportSbom => "project.export_sbom",
             CommandId::ShowRadar => "project.radar",

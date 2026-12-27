@@ -42,6 +42,8 @@ pub struct Ai {
     pub(crate) mission_open: bool,
     /// The conversations kept from one launch to the next.
     pub(crate) talks: crate::talk::Talks,
+    /// The journal of what the AI did.
+    pub(crate) journal: crate::ai_journal::AiJournal,
 }
 
 impl Workbench {

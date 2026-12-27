@@ -936,6 +936,7 @@ mod tests {
     use vyron_filesystem::copies::Keeper;
     use vyron_filesystem::history::Origin;
     use vyron_filesystem::{By, Changes};
+    use vyron_journal::Scribe;
     use vyron_panel::fake::Fake;
 
     /// The changes on stage, with the window that does what is clicked.
@@ -995,7 +996,8 @@ mod tests {
             let ctx = egui::Context::default();
             let mut writing: Option<Writing> = None;
             let changes = (self.root.as_path(), self.files.as_mut_slice());
-            ask(&mut writing, changes, &want, &rules, &self.copies, &ctx);
+            let kept = (&self.copies, &Scribe::nowhere());
+            ask(&mut writing, changes, &want, &rules, kept, &ctx);
             let changes = wait_for(&mut writing, &mut self.files);
             self.written.extend(changes);
             self.wanted.push(want);

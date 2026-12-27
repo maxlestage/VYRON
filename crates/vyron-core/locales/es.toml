@@ -256,6 +256,7 @@ commands = [
     "Git: ver las diferencias del archivo",
     "Code Timeline: historial del archivo",
     "Archivos tocados por el agente: recuperarlos",
+    "Diario de la IA: lo que hicieron los agentes",
     "Dependency Guardian: dependencias del proyecto",
     "Dependency Guardian: exportar el SBOM (CycloneDX)",
     "Code Radar: los TODO y los secretos del proyecto",
@@ -3799,7 +3800,7 @@ talk_waits = "Una misión del agente se interrumpió: reanúdala o abandónala e
 talk_unsaved = "Esta conversación no se ha podido guardar: no estará en el próximo inicio."
 talk_lost = "La conversación guardada de este proyecto no se ha podido leer. Está aquí: {}"
 l_keep_talk = "Guardar las conversaciones"
-d_keep_talk = "La conversación de cada proyecto vuelve en el próximo inicio, con su misión inacabada. Se queda en este ordenador, sin los secretos que VYRON reconoce ni el texto de los archivos. Desactivado, no se guarda nada, y lo guardado se borra al abrir el proyecto."
+d_keep_talk = "La conversación de cada proyecto vuelve en el próximo inicio, con su misión inacabada. Se queda en este ordenador, sin los secretos que VYRON reconoce ni el texto de los archivos. Desactivado, no se guarda ninguna conversación, y la guardada se borra al abrir el proyecto; solo el Diario de la IA guarda tus peticiones."
 agent_failed = "El agente falló: {}"
 agent_language = "Spanish"
 xa_for = "Estos cambios son para el proyecto {}, que no es el que está abierto. Ábrelo para escribirlos o deshacerlos."
@@ -4733,6 +4734,71 @@ fk_why_unreadable = "Tu ordenador no deja que VYRON lo lea."
 fk_why_not_file = "No es un archivo normal."
 fk_why_disk = "No se han podido escribir las copias: {}"
 fk_why_nowhere = "VYRON no tiene carpeta para sus datos aquí."
+aj_title = "Diario de la IA"
+aj_intro = "Lo que los agentes hicieron en tus proyectos, lo que pidieron y lo que respondiste. Este diario se queda en este ordenador, y solo tú puedes borrarlo. El contenido de los archivos no está, y las contraseñas reconocidas se ocultan."
+aj_search = "Buscar una tarea, un archivo, un comando"
+aj_everywhere = "Todos los proyectos"
+aj_loading = "Leyendo el diario…"
+aj_empty = "Ningún agente ha trabajado aquí todavía."
+aj_older = "Ver más antiguo"
+aj_no_request = "Tarea que empieza antes"
+aj_intact = "No se ha modificado nada (líneas comprobadas: {})"
+aj_limits = "Cada línea está unida a la anterior: una línea modificada o quitada se nota. Aun así, un programa con tus mismos permisos puede rehacer todo el diario."
+aj_altered = "Este diario se ha modificado fuera de VYRON."
+aj_changed_line = "La línea {} ya no es la que se escribió."
+aj_missing_line = "Falta la línea {}."
+aj_missing_lines = "Faltan las líneas {} a {}."
+aj_no_end = "Falta la marca de la última línea: no se sabe si se cortó el final."
+aj_others = "Y {} más."
+aj_erase = "Borrar todo"
+aj_erase_sure = "¿Borrar todo el diario, de todos los proyectos? No se podrá recuperar. Una línea dirá que se borró."
+aj_erased_all = "Diario borrado: {} líneas."
+aj_damaged = "El diario de la IA estaba dañado: VYRON lo ha guardado aparte ({}) y ha empezado otro."
+aj_newer = "El diario de la IA lo escribió una versión más reciente de VYRON: esta no escribe nada en él. Actualízala."
+aj_not_written = "No se ha podido escribir el diario de la IA: {}"
+aj_not_read = "No se ha podido leer el diario de la IA: {}"
+aj_actions = [
+    "Recorrer {}",
+    "Leer {}",
+    "Buscar {}",
+    "Modificar {}",
+    "Crear {}",
+    "Eliminar {}",
+    "Mover {}",
+    "Ejecutar {}",
+    "Ejecutar las pruebas: {}",
+    "Ir a Internet: {}",
+    "Otra acción: {}",
+]
+aj_sent = "Enviado al modelo: {}"
+aj_came = "Resultado: {}"
+aj_failed = "Fallo: {}"
+aj_asks = "Pide tu acuerdo · {}"
+aj_asks_more = "Pide continuar: se alcanzó un límite"
+aj_asks_free = "Pide trabajar sin hacer preguntas"
+aj_yes = "Dijiste que sí"
+aj_yes_always = "Dijiste que sí, también para las próximas veces"
+aj_no = "Dijiste que no"
+aj_held_trust = "No ejecutado: carpeta aún no aprobada"
+aj_held_left = "No ejecutado: carpeta abandonada, o ya no aprobada"
+aj_held_copy = "No se pudo hacer la copia antes del comando"
+aj_held_answer = "Sin respuesta a tiempo"
+aj_held = "No hecho"
+aj_changed = "Ha cambiado"
+aj_changed_copy = "Ha cambiado en su copia del proyecto"
+aj_accepted = "Aceptaste"
+aj_accepted_part = "Aceptaste en parte"
+aj_kept = "Conservaste"
+aj_refused = "Rechazaste"
+aj_undone = "Deshiciste"
+aj_ended = "Terminado"
+aj_answered = "Respondió"
+aj_stopped = "Detenido"
+aj_limit = "Detenido en el límite fijado"
+aj_ended_badly = "Fallo"
+aj_erased = "Borraste el diario ({} líneas)"
+aj_restarted = "Archivo dañado, guardado aparte: {}"
+aj_broken = "Habían desaparecido líneas ya escritas: {}"
 fk_title = "Archivos tocados por el agente"
 fk_intro = "Antes de cambiar o eliminar un archivo, VYRON guarda una copia en este ordenador, 30 días como máximo."
 fk_search = "Buscar un archivo"

@@ -50,6 +50,7 @@ const SAME_LAYER: &[(&str, &str, &str)] = &[
         "what each word of the code is",
     ),
     ("vyron-agent", "vyron-security", "secrets are masked"),
+    ("vyron-journal", "vyron-security", "secrets are masked"),
     (
         "vyron-agent",
         "vyron-acp",

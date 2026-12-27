@@ -112,7 +112,7 @@ Une représentation interactive de tout un projet : fichiers et modules, classes
 | Pas de suppression irréversible sans validation | Pas tenu : l'agent supprime un fichier ordinaire sans demander, et le moyen de revenir en arrière se perd à la fermeture de VYRON |
 | Pas d'exécution de code non approuvé dans l'espace de travail principal | En partie : chaque commande est approuvée, mais elle s'exécute dans le vrai projet |
 | Pas de modification silencieuse des workflows de sécurité | En partie : écrire un fichier de CI attend votre accord pour GitHub et GitLab, pas pour Forgejo, Gitea et les autres |
-| Toute action est journalisée | Pas tenu : rien de ce que fait l'agent n'est écrit |
+| Toute action est journalisée | Tenu pour l'IA depuis le 27/12/2026 : [le journal de l'IA](storage-architecture.md) |
 
 ### Les cinq pièges à éviter
 Trop de crates. Trop de dépendances : le desktop reste un seul programme bien découpé, seul le serveur peut être déployé à part. Une IA incontrôlable. Une collaboration trop précoce : d'abord les contrats, les événements et ce qui les conserve. Une réécriture de l'éditeur.
@@ -255,7 +255,7 @@ Une API locale et distante, versionnée, est servie par un **serveur d'espace de
 | État structuré local | SQLite | Des fichiers TOML et JSON ; SQLite sera un ajout, pour les données nouvelles d'abord |
 | Cache sémantique | Index local versionné | Fichiers JSON, sans numéro de version |
 | Documents | Système de fichiers | Fait |
-| Historique | Git et journal VYRON | Fait pour vos actions, pas pour celles de l'agent |
+| Historique | Git et journal VYRON | Fait, pour vos actions et pour celles de l'agent |
 | Artefacts | Stockage adressé par contenu (rangé d'après son empreinte) | Rien |
 | Sessions | Base locale, serveur facultatif | Fichiers locaux |
 | Secrets | Trousseau du système | Fait ; un fichier lisible par vous seul sert de secours |
@@ -276,7 +276,7 @@ REST pour la gestion, WebSocket pour la présence et le temps réel : rien encor
 | Builds | Environnements isolés | Rien |
 | Extensions | Wasmtime et quotas | Fait |
 | Intégrité | Signatures et empreintes | Fait pour les mises à jour et le catalogue |
-| Audit | Journal immuable des décisions sensibles | Rien ; voir le point 15 de la section 13 |
+| Audit | Journal immuable des décisions sensibles | En partie : [le journal de l'IA](storage-architecture.md), où une modification se voit ; voir le point 15 de la section 13 |
 | Récupération | Instantanés et sauvegardes | En partie : le texte non enregistré survit à un arrêt brutal ; l'état de l'application, s'il est abîmé, est perdu sans un mot |
 | Confidentialité | Local-first, synchronisation choisie | Fait : pas de compte, pas de synchronisation |
 
@@ -311,7 +311,7 @@ Les chiffres viennent de `site/mesures.json` : une machine Linux à 4 cœurs, sa
 | Workflows | Dépendances en cercle : P3-01 · reprise après interruption : P3-03 · annulation, exécutions parallèles, échec d'une étape : P3-02 · artefacts vérifiés : P3-16 · secrets protégés : P3-04 |
 | Collaboration | Conflits de synchronisation, déconnexion, reconnexion, permissions retirées, accès simultanés, cohérence des événements, isolation entre équipes : phase 5 |
 | Extensions | Extension malformée, trop de mémoire, trop de calcul, permission interdite, signature invalide, versions incompatibles : existent déjà (`vyron-extensions`) |
-| Récupération | Arrêt brutal, texte non enregistré : existent déjà (`vyron-ui`) · base locale abîmée : P1-08 · espace de travail restauré : P0-06 · reprise d'un workflow : P3-03 · index réparé : P2-03 |
+| Récupération | Arrêt brutal, texte non enregistré : existent déjà (`vyron-ui`) · base locale abîmée : le journal de l'IA (`vyron-journal`) · espace de travail restauré : P0-06 · reprise d'un workflow : P3-03 · index réparé : P2-03 |
 
 **Pour publier** : aucune vulnérabilité critique ou élevée non traitée ; aucun secret dans les journaux ou les demandes à l'IA ; aucun contournement des permissions ; un test de non-régression par correction ; une construction reproductible dans des limites écrites ; des installateurs signés (voir la section 13) ; des mises à jour vérifiées cryptographiquement ; aucun échec présenté comme un succès ; les limites connues, écrites.
 

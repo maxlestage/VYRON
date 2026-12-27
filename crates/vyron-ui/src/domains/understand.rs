@@ -25,6 +25,8 @@ pub struct Understand {
     pub timeline: crate::timeline::TimelineState,
     /// The files the agent touched.
     pub agent_files: vyron_tools::agent_files::AgentFilesState,
+    /// AI Journal: what the agents did.
+    pub ai_journal: vyron_tools::ai_journal::AiJournalState,
     /// Dependency Guardian.
     pub guardian: crate::guardian::GuardianState,
     /// Code Radar.
@@ -59,6 +61,7 @@ impl Workbench {
             CommandId::ShowMemory => self.show_memory(None),
             CommandId::ShowTimeline => self.show_tool(|w| &mut w.understand.timeline),
             CommandId::ShowAgentFiles => self.show_tool(|w| &mut w.understand.agent_files),
+            CommandId::ShowAiJournal => self.show_tool(|w| &mut w.understand.ai_journal),
             CommandId::ShowDependencies => self.show_tool(|w| &mut w.understand.guardian),
             CommandId::ShowRadar => self.show_tool(|w| &mut w.understand.radar),
             CommandId::ShowHotspots => self.show_tool(|w| &mut w.understand.hotspots),
@@ -162,6 +165,9 @@ pub(crate) fn tools(wb: &mut Workbench, each: &mut impl Each) {
     });
     each.tool(wb, Id::ShowAgentFiles, Files, |w| {
         &mut w.understand.agent_files
+    });
+    each.tool(wb, Id::ShowAiJournal, Nothing, |w| {
+        &mut w.understand.ai_journal
     });
     each.tool(wb, Id::ShowDependencies, Files, |w| {
         &mut w.understand.guardian

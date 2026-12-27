@@ -2,6 +2,7 @@
 //! the commands it asks to run; the files it changed, to keep or undo.
 
 use crate::ai::{Context, Turn};
+use crate::ai_journal;
 use crate::workbench::Workbench;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -11,9 +12,11 @@ use vyron_ai::Role;
 use vyron_core::i18n::fill;
 use vyron_filesystem::Changes;
 use vyron_filesystem::copies::Keeper;
+use vyron_journal::Who;
 use vyron_panel::task::{Ended, Task as Work};
 pub use vyron_panels::agent::*;
 use vyron_panels::brought::InCopy;
+use vyron_panels::noted;
 use vyron_panels::writing::Writing;
 
 /// How long the agent waits for a language server.
@@ -206,6 +209,9 @@ impl Workbench {
         let runs = self.runs.clone();
         let keeps = self.keeps_what_is_replaced(&copies);
         let in_copy = copy.is_some().then_some(keeps);
+        let scribe = self.ai_scribe(Some(&root), Who::Agent);
+        ai_journal::given(&scribe, &request, &self.ai_journal_model(&provider));
+        noted::sent_to(&scribe, &sent, &model);
         let updates = Work::spawn("vyron-agent", &self.repaint, move |w| {
             let project = task_root.clone();
             let send = |u: Update| w.send(News::of(u, &project, in_copy));
@@ -265,6 +271,7 @@ impl Workbench {
             turn_after: None,
             writing: None,
             copy: aside.then(InCopy::default),
+            scribe,
         }));
         self.add_turn(turn);
     }
@@ -384,6 +391,7 @@ impl Workbench {
 
     /// Takes what came of the task under way.
     pub(crate) fn agent_poll(&mut self) {
+        self.ai_journal_poll();
         self.agent_follow_trust();
         let t = self.strings();
         let lost = fill(t.task_lost, &[&t.agent]);
@@ -446,11 +454,13 @@ impl Workbench {
                     if let Outcome::Done(summary) = &outcome {
                         turn.text = summary.clone();
                     }
+                    noted::ended(&run.scribe, &outcome);
                     run.files = files;
                     run.outcome = Some(outcome);
                     break;
                 }
             };
+            noted::mission(&run.scribe, &update, &run.steps);
             match update {
                 Update::Step(n) => {
                     run.step = n;
@@ -585,6 +595,7 @@ mod tests {
             turn_after: None,
             writing: None,
             copy: None,
+            scribe: Default::default(),
         }));
         wb.ai.assistant.turns.push(turn);
         let start = std::time::Instant::now();

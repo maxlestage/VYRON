@@ -41,6 +41,9 @@ enum Look {
     Limits,
     /// The same as `Kept`, and the names of a file written by hand.
     ByHand,
+    /// The texts of the constants, even private: the table of a base, the
+    /// words written in it.
+    Words,
 }
 
 /// Where the number of the code is, which the major version follows.
@@ -142,6 +145,14 @@ const CONTRACTS: &[Contract] = &[
         name: "conversations",
         number: Number::Constant("vyron-panels/src/talk.rs", "VERSION"),
         places: &[("vyron-panels/src/talk.rs", Look::Kept)],
+    },
+    Contract {
+        name: "ai-journal",
+        number: Number::Constant("vyron-journal/src/book.rs", "VERSION"),
+        places: &[
+            ("vyron-journal/src/book.rs", Look::Words),
+            ("vyron-journal/src/entry.rs", Look::Words),
+        ],
     },
     Contract {
         name: "debug-arguments",
@@ -376,8 +387,12 @@ impl<'a> Visit<'a> for Shape {
         // Elsewhere, a name of a file or an address counts, not a limit.
         let counts = matches!(self.look, Look::Public | Look::Limits)
             || ["&str", "&[u8]"].contains(&line(&item.ty).as_str());
-        if is_public(&item.vis) && counts {
-            let (kind, is) = (line(&item.ty), line(&item.expr));
+        let (kind, is) = (line(&item.ty), line(&item.expr));
+        let counts = match self.look {
+            Look::Words => is.contains('"'),
+            _ => counts && is_public(&item.vis),
+        };
+        if counts {
             self.add(format!("const {}:{kind}={is}", item.ident));
         }
     }
@@ -803,6 +818,15 @@ fn what_a_crate_gives_is_read_whole() {
     let squeeze = |s: &str| s.replace([' ', ';'], "");
     let lines: Vec<String> = lines.iter().map(|l| squeeze(l)).collect();
     assert_eq!(lines, wanted.map(squeeze));
+}
+
+#[test]
+fn the_words_of_a_base_are_read() {
+    let source = "const A: &str = \"CREATE TABLE a\"; const B: usize = 3; fn f() { g(\"h\"); }\n\
+        #[cfg(test)] const C: &str = \"c\";";
+    let words: Vec<String> = shape("x.rs", source, Look::Words).into_iter().collect();
+    assert_eq!(words.len(), 1, "{words:?}");
+    assert!(words[0].contains("CREATE TABLE a"));
 }
 
 #[test]

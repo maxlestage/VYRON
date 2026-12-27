@@ -1140,15 +1140,14 @@ mod tests {
 
     #[test]
     fn a_server_that_is_not_there() {
-        // A port nobody listens on.
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let p = provider("custom", &format!("http://127.0.0.1:{port}/v1"), "m");
+        // A port nobody listens on, that the system never gives: one it gave,
+        // then left, can go to the server of another test.
+        let p = provider("custom", "http://127.0.0.1:1/v1", "m");
         let got = run(&p);
-        assert!(matches!(&got[..], [Event::Error(e)] if e.contains(&port.to_string())));
+        assert!(
+            matches!(&got[..], [Event::Error(e)] if e.contains("127.0.0.1:1/")),
+            "{got:?}"
+        );
     }
 
     #[test]

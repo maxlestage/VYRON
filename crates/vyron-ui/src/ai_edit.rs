@@ -8,6 +8,7 @@
 //! real ones back. An answer that lost one is not offered.
 
 use crate::ai::Step;
+use crate::ai_journal;
 use crate::chrome::icon_button;
 use crate::icons;
 use crate::look::{Palette, mix};
@@ -26,8 +27,10 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_editor::TextVersion;
 use vyron_filesystem::DocumentId;
+use vyron_journal::{Scribe, What, Who};
 pub(crate) use vyron_panel::diff_view::{Row, diff_rows, paint_rows};
 use vyron_panel::task::{Ended, Task};
+use vyron_panels::noted;
 use vyron_security::veil::{Hidden, Known};
 
 /// Where the change is.
@@ -75,6 +78,10 @@ pub(crate) struct AiEdit {
     sent: Vec<Sent>,
     /// The diff, for the length of the answer it was made of.
     diff: Option<(usize, Vec<Row>)>,
+    /// What writes the journal of it.
+    scribe: Scribe,
+    /// Its file, as the journal names it.
+    name: String,
 }
 
 /// The words of an instruction that name code: `price_of`, `CartItem`.
@@ -189,6 +196,8 @@ impl Workbench {
             gone: false,
             sent: Vec::new(),
             diff: None,
+            scribe: Scribe::nowhere(),
+            name: String::new(),
         });
     }
 
@@ -341,6 +350,7 @@ impl Workbench {
         let rel = |path: &std::path::Path| vyron_understand::memory::key(root.as_deref()?, path);
         let place = doc.path.as_deref().and_then(rel);
         let shown = place.clone().unwrap_or_else(|| name.clone());
+        let (journal_name, asked_for) = (shown.clone(), edit.instruction.trim().to_owned());
         sent.insert(
             0,
             Sent {
@@ -391,6 +401,13 @@ impl Workbench {
         let leave = self.leave(file.as_deref(), &provider);
         let provider_name = crate::ai::provider_name(provider.entry, t);
         let lost = fill(t.task_lost, &[&provider_name]);
+        let here = self.open_root();
+        let scribe = self.ai_scribe(here.as_deref(), Who::Agent);
+        ai_journal::given(&scribe, &asked_for, &self.ai_journal_model(&provider));
+        if let Some(edit) = self.ai.edit.as_mut() {
+            edit.scribe = scribe;
+            edit.name = journal_name;
+        }
         let mut provider = provider;
         let work = Task::spawn("vyron-assistant-edit", &self.repaint, move |w| {
             let send = |event: Event| w.send(Step::Said(event));
@@ -454,6 +471,7 @@ impl Workbench {
         for event in events {
             let event = match event {
                 Step::Sent(sent) => {
+                    noted::sent_to(&edit.scribe, &sent, "");
                     edit.sent = sent;
                     continue;
                 }
@@ -496,6 +514,7 @@ impl Workbench {
             self.ai.edit = Some(edit);
             return;
         }
+        edit.scribe.person(What::Accepted, &edit.name, "editor");
         let new = edit.replacement();
         let start = edit.range.start;
         doc.buffer.apply_edits(&[(edit.range.clone(), new.clone())]);

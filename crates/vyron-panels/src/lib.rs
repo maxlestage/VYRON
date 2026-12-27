@@ -30,6 +30,7 @@ pub mod meaning;
 pub mod mission;
 pub mod models_compare;
 pub mod notebook;
+pub mod noted;
 pub mod ollama;
 pub mod sent;
 pub mod talk;

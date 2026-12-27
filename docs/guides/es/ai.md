@@ -52,13 +52,15 @@ El tiempo y los tokens se comprueban entre dos pasos: un comando largo puede pas
 
 La conversación de cada proyecto vuelve en el próximo inicio. Si VYRON se cerró, aunque fuera de golpe, durante una misión, te la muestra con lo que estaba hecho: *Reanudar* sigue desde ahí, *Abandonar* la termina. El agente vuelve entonces a leer los archivos; un cambio solo propuesto, aún no aceptado, se pierde.
 
-Una conversación se queda en tu ordenador, 90 días como máximo sin volver a abrirse. VYRON oculta en ella los secretos que reconoce, y no pone el texto de los archivos ni una respuesta que sigue a la lectura de un archivo privado. *Nueva conversación* borra la anterior del disco. Para no guardar nada: *Ajustes › Guardar las conversaciones*. Con dos ventanas en el mismo proyecto, solo la primera guarda la suya.
+Una conversación se queda en tu ordenador, 90 días como máximo sin volver a abrirse. VYRON oculta en ella los secretos que reconoce, y no pone el texto de los archivos ni una respuesta que sigue a la lectura de un archivo privado. *Nueva conversación* borra la anterior del disco. Para no guardarlas: *Ajustes › Guardar las conversaciones*. Con dos ventanas en el mismo proyecto, solo la primera guarda la suya.
 
 El agente recibe igual, con su tarea, lo que usa la selección, y la misma lista está debajo de su trabajo. Con un agente externo, dice lo que VYRON le dio; lo que lee después en la copia no aparece.
 
 También pregunta antes de tocar un archivo cuyo contenido se ejecutará: un script, un archivo de compilación y los de la integración continua (GitHub Actions, GitLab CI, Forgejo, Gitea, Jenkins y los demás). En una carpeta que no has aprobado, lee y cambia archivos pero no ejecuta nada; si abres otra carpeta mientras trabaja, tampoco ejecuta nada más.
 
 Antes de cambiar o eliminar un archivo, VYRON guarda una copia en tu ordenador, 30 días como máximo y hasta 1 GB en total. *Archivos tocados por el agente: recuperarlos* (menú *Archivo* o paleta) los muestra, incluso después de cerrar VYRON: restaura un archivo, míralo o guárdalo en otro lugar, y elimina las copias cuando quieras. No salen de tu ordenador, pero no están cifradas, tampoco las de los archivos privados.
+
+*Diario de la IA* (menú *Archivo* o *Comprender*, o paleta) guarda lo que hicieron los agentes, tarea por tarea: tu petición, los archivos enviados, cada comando, cada pregunta con tu respuesta, y lo que aceptaste o rechazaste. Se queda en tu ordenador, sin límite de tiempo, aunque no guardes las conversaciones, y solo tú puedes borrarlo. Una línea cambiada después se nota: la ventana da su número. El contenido de los archivos y las respuestas de la IA no están; los secretos reconocidos se ocultan.
 
 Antes de un comando, VYRON copia del mismo modo los archivos del proyecto que Git no podría devolver, y nombra los que no copia: dependencias, carpetas de compilación, archivos demasiado grandes. Cuando no puede guardar una copia, te pregunta antes de seguir. No está cubierto:
 

@@ -21,6 +21,7 @@ vyron-ui = { path = "crates/vyron-ui" }
 vyron-git = { path = "crates/vyron-git" }
 vyron-forge = { path = "crates/vyron-forge" }
 vyron-terminal = { path = "crates/vyron-terminal" }
+vyron-journal = { path = "crates/vyron-journal" }
 vyron-lsp = { path = "crates/vyron-lsp" }
 vyron-ai = { path = "crates/vyron-ai" }
 vyron-dap = { path = "crates/vyron-dap" }

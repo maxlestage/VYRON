@@ -26,6 +26,7 @@
 | `kept-copies` | 1.0 | Les copies d'avant de ce que l'agent change | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `online-project` | 3.0 | La copie d'un projet ouvert en ligne | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `project-history` | 1.2 | Par projet : le journal, la courbe de santé, les tests passés, le dernier contrôle des dépendances | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
+| `ai-journal` | 1.0 | `ai-journal/`, ce que l'IA a fait et ce que vous avez répondu : une base SQLite et le repère de sa fin | VYRON | [Ce qui est gardé, et où](storage-architecture.md) |
 
 ## Changer un contrat
 
@@ -85,3 +86,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `conversations` | 2.0 | 27/12/2026 | `in_copy` : la mission travaillait dans une copie, perdue avec elle ; le format 1 se lit encore |
 | `platform-names` | 2.0 | 27/12/2026 | Une demande sur le réseau dit si elle emporte un fichier privé ou extérieur au projet |
 | `project-history` | 1.2 | 27/12/2026 | Le journal garde la fin d'une tâche, `run` et `end` ; un VYRON plus ancien ignore cette ligne |
+| `ai-journal` | 1.0 | 27/12/2026 | Première version : une table, un sceau par ligne |

@@ -9,6 +9,7 @@ mod agents;
 
 use crate::agent::{private, same_file};
 use crate::ai::{Context, Turn};
+use crate::ai_journal;
 use crate::workbench::{Confirm, Leaving, RightView, Workbench};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -23,9 +24,11 @@ use vyron_core::i18n::fill;
 use vyron_core::log::Level;
 use vyron_filesystem::copies::Keeper;
 use vyron_filesystem::{DocumentId, Stamp};
+use vyron_journal::Who;
 use vyron_panel::task::Task;
 use vyron_panels::changes::{self, Kept, May, PAGE, Rules, Want};
 pub use vyron_panels::external::*;
+use vyron_panels::noted;
 use vyron_settings::{Agreed, ExternalAgent};
 
 /// How long the open files have to be saved.
@@ -560,6 +563,9 @@ impl Workbench {
             vyron_agent::external::run(&task, w.stop_flag(), &held, &given, send);
         });
         tracing::info!(target: "agent", "external agent started");
+        let scribe = self.ai_scribe(Some(&request.root), Who::External(name.clone()));
+        ai_journal::given(&scribe, &request.question, &name);
+        noted::sent_to(&scribe, &sent, "");
         let mut asked = Turn::new(
             Role::User,
             request.question.clone(),
@@ -575,6 +581,7 @@ impl Workbench {
         run.trying = launch.trying;
         run.unsaved_new = never;
         run.copies = copies;
+        run.scribe = scribe;
         let mut turn = Turn::new(Role::Assistant, String::new(), None);
         turn.external = Some(Box::new(run));
         turn.sent = sent;
@@ -1108,8 +1115,10 @@ impl Workbench {
                     self.open_path(path);
                 }
             }
-            Want::RefuseAll => changes::refuse_all(&mut end.files),
-            Want::KeepAll => changes::keep_all(&mut end.files),
+            Want::RefuseAll => {
+                noted::decided(&run.scribe, &mut end.files, changes::refuse_all);
+            }
+            Want::KeepAll => noted::decided(&run.scribe, &mut end.files, changes::keep_all),
             Want::More => run.how.shown += PAGE,
             Want::OpenProject => self.open_folder(root),
             Want::Trust => self.trust_folder(),
@@ -1368,6 +1377,7 @@ mod tests {
             turn_after: None,
             writing: None,
             copy: None,
+            scribe: Default::default(),
         };
         run.write_accepted(&Default::default());
         let mut turn = Turn::new(Role::Assistant, String::new(), None);

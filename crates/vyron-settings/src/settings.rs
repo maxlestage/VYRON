@@ -41,6 +41,9 @@ pub struct Paths {
     /// The conversations with the assistant, one for each project. They stay
     /// on this computer too.
     pub conversations: PathBuf,
+    /// The journal of what the AI did, and of what the person answered. It
+    /// stays on this computer too.
+    pub ai_journal: PathBuf,
 }
 
 impl Paths {
@@ -54,6 +57,7 @@ impl Paths {
             agent_copies: dirs.data_local_dir().join("agent-copies"),
             copies: dirs.data_local_dir().join(COPIES),
             conversations: dirs.data_local_dir().join("conversations"),
+            ai_journal: dirs.data_local_dir().join("ai-journal"),
             ..Paths::under(dirs.config_dir(), dirs.data_dir())
         })
     }
@@ -72,6 +76,7 @@ impl Paths {
             agent_copies: data.join("agent-copies"),
             copies: data.join(COPIES),
             conversations: data.join("conversations"),
+            ai_journal: data.join("ai-journal"),
         }
     }
 }

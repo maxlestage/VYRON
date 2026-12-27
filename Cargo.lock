@@ -5883,6 +5883,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vyron-journal"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "sha2 0.11.3",
+ "vyron-core",
+ "vyron-security",
+]
+
+[[package]]
 name = "vyron-lsp"
 version = "0.1.0"
 dependencies = [
@@ -5984,6 +5994,7 @@ dependencies = [
  "vyron-filesystem",
  "vyron-git",
  "vyron-highlight",
+ "vyron-journal",
  "vyron-markdown",
  "vyron-net",
  "vyron-panel",
@@ -6086,6 +6097,7 @@ dependencies = [
  "egui_kittest",
  "jiff",
  "regex",
+ "rusqlite",
  "serde_json",
  "sysinfo",
  "tracing",
@@ -6094,6 +6106,7 @@ dependencies = [
  "vyron-editor-view",
  "vyron-filesystem",
  "vyron-git",
+ "vyron-journal",
  "vyron-panel",
  "vyron-security",
  "vyron-settings",
@@ -6131,6 +6144,7 @@ dependencies = [
  "vyron-game-studio",
  "vyron-git",
  "vyron-highlight",
+ "vyron-journal",
  "vyron-lsp",
  "vyron-markdown",
  "vyron-model-studio",

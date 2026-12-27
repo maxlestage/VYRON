@@ -106,6 +106,8 @@ pub trait Host {
     /// The folder of the copies of what the agent changes, when VYRON keeps
     /// files.
     fn copies_dir(&self) -> Option<PathBuf>;
+    /// The folder of the journal of what the AI did, when VYRON keeps files.
+    fn ai_journal_dir(&self) -> Option<PathBuf>;
     /// Where the person wants a file of this name saved, from the project
     /// when one is open. None too where nothing can be written: the reason is
     /// said.

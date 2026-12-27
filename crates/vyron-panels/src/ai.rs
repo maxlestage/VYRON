@@ -195,6 +195,8 @@ pub struct Answering {
     /// The model that answers, when it had to be asked for first: the person
     /// chose none, and the list was not there yet.
     pub model: Arc<OnceLock<String>>,
+    /// What writes the journal of this answer.
+    pub scribe: vyron_journal::Scribe,
 }
 
 /// The key of a provider, in the settings: typed, saved, tested.

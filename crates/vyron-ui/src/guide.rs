@@ -65,6 +65,7 @@ const TOPICS: &[Topic] = &[
             C::ShowDependencies,
             C::ShowTimeline,
             C::ShowAgentFiles,
+            C::ShowAiJournal,
             C::ShowRepoWeight,
             C::ShowTours,
             C::AddTourStep,

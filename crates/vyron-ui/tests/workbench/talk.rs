@@ -79,8 +79,12 @@ fn a_mission_cut_by_the_end_of_vyron_is_resumed() {
     let mut h = launch(&data, &dir, &endpoint);
     ask(&mut h, CommandId::AskAgent, "Write the two files");
     wait_for(&mut h, "The agent wants to run this command");
+    // In the list of the files changed: the action names it before.
     wait_for_disk(&mut h, &data, |kept| {
-        kept.iter().any(|(_, text)| text.contains("first.txt"))
+        kept.iter().any(|(_, text)| {
+            let text: String = text.split_whitespace().collect();
+            text.contains("\"files\":[\"first.txt\"]")
+        })
     });
     // It ends at once, with nothing told to the window.
     drop(h);
