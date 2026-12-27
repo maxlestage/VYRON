@@ -90,6 +90,9 @@ fn wait(h: &mut Window, what: &str, ok: impl Fn(&Window) -> bool) {
 #[track_caller]
 fn asked(h: &mut Window, seen: &Seen, count: usize, secret: &str) -> String {
     wait(h, "no question came", |_| sent(seen).len() >= count);
+    // The question may leave in the frame of the click: what is on the screen
+    // is drawn before it, its buttons not greyed yet.
+    h.step();
     let all = sent(seen).join("\n");
     assert!(!holds(&all, secret), "{all}");
     all
