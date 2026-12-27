@@ -6159,6 +6159,10 @@ pub struct Strings {
     pub agent_project: &'static str,
     /// A tool of the project asked about the project: the tool.
     pub agent_project_all: &'static str,
+    /// Reads what changed in a file, as Git tells it.
+    pub agent_read_changes: &'static str,
+    /// Reads all that changed in the project.
+    pub agent_read_changes_all: &'static str,
     /// A file edited: the file.
     pub agent_edit: &'static str,
     /// A file made: the file.
@@ -6590,6 +6594,28 @@ pub struct Strings {
     pub vd_by_commands: &'static str,
     /// Files no secret could be looked for in.
     pub vd_not_read: &'static str,
+    /// A review that saw all the changes and names only what is there.
+    pub vd_review_whole: &'static str,
+    /// A review that did not see all the changes, or names what is not there.
+    pub vd_review_part: &'static str,
+    /// A review with no change to look at.
+    pub vd_review_none: &'static str,
+    /// The tests pass, and none of them is new.
+    pub vd_no_new_test: &'static str,
+    /// How many of the changed files the review was shown whole, and of how many.
+    pub vd_review_read: &'static str,
+    /// The changed files it was not shown whole.
+    pub vd_review_unread: &'static str,
+    /// How many places the review names, all of them there.
+    pub vd_places: &'static str,
+    /// How many places it names, and how many are not there.
+    pub vd_places_absent: &'static str,
+    /// The new tests seen passing: how many, and their names.
+    pub vd_new_passed: &'static str,
+    /// The new tests seen failing: how many, and their names.
+    pub vd_new_failed: &'static str,
+    /// Commands of tests that never ran before the changes: what is new in them is not known.
+    pub vd_new_unknown: &'static str,
     /// Asks for another solution of the same mission.
     pub so_another: &'static str,
     /// What it does.
@@ -6684,6 +6710,24 @@ pub struct Strings {
     pub mission_title: &'static str,
     /// A name and what it is worth: « Steps: 40 ».
     pub mission_line: &'static str,
+    /// What the agent is there for.
+    pub mission_agent: &'static str,
+    /// The agent that does whatever is asked.
+    pub mission_general: &'static str,
+    /// The agent that reviews the changes.
+    pub mission_review: &'static str,
+    /// The agent that writes tests.
+    pub mission_tests: &'static str,
+    /// What the one that reviews does.
+    pub mission_review_hint: &'static str,
+    /// What the one that writes tests does.
+    pub mission_tests_hint: &'static str,
+    /// A request to start from, for the one that reviews.
+    pub mission_review_ask: &'static str,
+    /// A request to start from, for the one that writes tests.
+    pub mission_tests_ask: &'static str,
+    /// The one that writes tests changes no other file.
+    pub mission_writes_tests: &'static str,
     /// First level of autonomy: it changes nothing.
     pub mission_level_1: &'static str,
     pub mission_level_1_hint: &'static str,

@@ -7,7 +7,7 @@ use crate::workbench::Workbench;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use vyron_agent::context::Sent;
-use vyron_agent::{Autonomy, Outcome, Permit, Reach, Task, Update, lookup};
+use vyron_agent::{Autonomy, Outcome, Permit, Reach, Specialty, Task, Update, lookup};
 use vyron_ai::Role;
 use vyron_core::i18n::fill;
 use vyron_filesystem::Changes;
@@ -179,9 +179,12 @@ impl Workbench {
             move || vyron_agent::semantic::Semantic::new(model, file())
         });
         let sources = self.fact_sources(&task_root);
+        let specialty = self.ai.assistant.specialty;
+        let chosen = vyron_panels::mission::autonomy(&self.config.settings.ai);
         let reach = Reach {
-            level: vyron_panels::mission::autonomy(&self.config.settings.ai),
+            level: chosen.min(specialty.most()),
             folders: self.state.agent_folders(&root).to_vec(),
+            specialty,
         };
         // Nothing the folder holds runs until it is trusted. The leave is
         // taken back when the folder is left: see `agent_follow_trust`.
@@ -204,6 +207,8 @@ impl Workbench {
         let kept = copies.clone();
         // Two solutions are compared before anything is written.
         let compared = self.ai.assistant.other.is_some();
+        // What one that writes tests changes beside them stays in its copy.
+        let compared = compared || specialty == Specialty::Tests;
         let aside =
             reach.level == Autonomy::Act && (compared || self.config.settings.ai.agent_copy);
         let copy = aside.then(|| self.agent_copies());
@@ -276,6 +281,7 @@ impl Workbench {
             turn_after: None,
             writing: None,
             copy: aside.then(InCopy::default),
+            specialty,
             scribe,
         }));
         self.add_turn(turn);
@@ -605,6 +611,7 @@ mod tests {
             turn_after: None,
             writing: None,
             copy: None,
+            specialty: Default::default(),
             scribe: Default::default(),
         }));
         wb.ai.assistant.turns.push(turn);

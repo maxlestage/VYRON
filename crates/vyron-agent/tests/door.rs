@@ -79,7 +79,8 @@ fn the_changes_are_read_as_git_writes_them() {
         }
         if code.contains("without_private(") {
             let known = ["vyron-agent/src/door.rs", "vyron-agent/src/context.rs"];
-            let asks = code.contains(".changes(&[");
+            let asks = [".changes(&[", "repo.changes(&args)"];
+            let asks = asks.iter().any(|call| code.contains(call));
             assert!(known.contains(&name.as_str()) || asks, "{name}");
         }
     }

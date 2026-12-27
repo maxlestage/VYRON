@@ -35,7 +35,7 @@ pub use before_run::Copying;
 pub use mission::{Budget, Limit, Spent};
 pub use permit::Permit;
 pub use protocol::{Call, parse, words};
-pub use rule::{Autonomy, Reach};
+pub use rule::{Autonomy, Reach, Specialty};
 pub use tools::{Change, NotReverted, OnDisk, Planned, Proposed, Workspace, counts, revert};
 pub use vyron_filesystem::is_private;
 pub use vyron_understand::symbols;
@@ -198,6 +198,16 @@ pub enum Outcome {
     NoCopy(aside::Problem),
 }
 
+impl Outcome {
+    /// What the agent says of its work, when it got to its end.
+    fn said(&self) -> Option<&str> {
+        match self {
+            Outcome::Done(said) => Some(said),
+            _ => None,
+        }
+    }
+}
+
 /// Why the agent runs nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Held {
@@ -299,12 +309,13 @@ pub enum Update {
 
 /// What the model is told of its work.
 fn system(task: &Task, semantic: bool, ws: &Workspace) -> String {
+    let specialty = task.reach.specialty;
     let level = task.reach.level;
     let acts = level == Autonomy::Act;
     let os = std::env::consts::OS;
     let shell = if cfg!(windows) { "cmd" } else { "sh" };
     format!(
-        r#"You are the agent of VYRON, a code editor. You work alone in the project of the person to do what they ask, one action at a time, with the tools below.
+        r#"You are the agent of VYRON, a code editor. You work alone in the project of the person to do what they ask, one action at a time, with the tools below.{work}
 
 Each reply: one short sentence on what you do next, then exactly ONE action, as a JSON object in a ```json block. You then receive its result, and reply with the next action.
 
@@ -319,7 +330,7 @@ Tools:
 - {{"tool":"references","symbol":"Parser","path":"src"}}: the lines where a name is used, as a whole word and with its case.
 - {{"tool":"uses","symbol":"Cart.total","path":"src/cart.rs"}}: the functions that use a function, a type or a constant, the tests that try it, even through others, and what it uses itself; path is optional. Ask it before changing one: what uses it may break, and its tests are the ones to run.
 - {{"tool":"hotspots","path":"src/cart.rs"}}, {{"tool":"experts","path":"src/cart.rs"}}, {{"tool":"graph","path":"src/cart.rs"}}, {{"tool":"tests","path":"src/cart.rs"}}, {{"tool":"history","path":"src/cart.rs"}}, {{"tool":"dependencies"}}: what the tools of the project know of a file, or of the project without path: how often it changes, who knows it, what uses it and what it uses, its failing or unstable tests, its last commits, the dependencies and their known flaws. Ask them before changing a file others rely on, and be careful where they warn.
-{semantic}{change}{run}- {{"tool":"finish","summary":"What was done, in a few lines."}}: when the work is done, or cannot be done.
+{semantic}{changes}{change}{run}- {{"tool":"finish","summary":"What was done, in a few lines."}}: when the work is done, or cannot be done.
 
 Rules:
 - Look before you change: read a file before editing it.
@@ -333,6 +344,15 @@ Rules:
             "- {\"tool\":\"semantic_search\",\"query\":\"where the price of an order is computed\",\"path\":\"src\"}: the pieces of code nearest a question by their meaning, even without its words. For a question about what the code does, when you do not know the names.\n"
         } else {
             ""
+        },
+        work = match specialty {
+            Specialty::General => "",
+            Specialty::Review => REVIEWER,
+            Specialty::Tests => TESTER,
+        },
+        changes = match specialty {
+            Specialty::Review => CHANGES,
+            _ => "",
         },
         language = task.language,
         change = if level == Autonomy::Advise {
@@ -365,6 +385,20 @@ Rules:
     )
 }
 
+/// What an agent that reviews is told of its work.
+const REVIEWER: &str = r#"
+
+Your work here is to review what changed, and nothing else: nothing here changes a file nor runs a command, whatever you try. Read the changes of every file under review with the changes tool, then the code around them, what uses it and its tests. Look for what breaks: a wrong result, a case forgotten, a caller left behind, a flaw in security, a loss of data, a test that is missing. Leave taste aside. Finish with what you found, the most serious first, one line each: `path:line`, what is wrong, when it shows, what to do about it. Found nothing? Say so, and what you looked at. The editor checks by itself that each place you name is there, and tells the person which changed files you were not shown."#;
+
+/// What an agent that writes tests is told of its work.
+const TESTER: &str = r#"
+
+Your work here is to write tests, and nothing else: any other file stays as it is, whatever you try. When you can run the tests, run them once before you write anything, then again after with the same command: the editor counts by itself the new ones it saw pass, and tells the person. Write them where the project keeps its own, in its style: what the code should do, the limits, the errors. A test that fails because the code is wrong is worth more than one that passes: leave it as it should be, do not weaken it, and say so when you finish."#;
+
+/// What an agent that reviews is told of the changes.
+const CHANGES: &str = r#"- {"tool":"changes","path":"src/cart.rs"}: the lines that changed in a file since the last commit, as Git writes them; without path, those of all the files that hold in one answer. With "branch":true, what the commits of the branch changed instead. With "start":400, a long answer from this line on.
+"#;
+
 /// What the model is told of the tools that change the project.
 const CHANGE: &str = r#"- {"tool":"edit_file","path":"src/main.rs","old":"the exact text","new":"its replacement"}: replaces a text found once in the file. Copy old exactly as read_file showed it, without the line numbers, with enough lines to be unique. Leave out of old the lines that hold ••••, and change a file that has some with edit_file, not write_file.
 - {"tool":"write_file","path":"src/new.rs","content":"..."}: writes a whole file, new or not. For long content, leave content out and put the whole file in a fenced block right after the JSON block.
@@ -378,7 +412,7 @@ const IN_COPY: &str = "- You work in a copy of the project: the person reviews y
 const WALLED: &str = "- Commands and tests run behind a wall. They write only in the copy, in $HOME and in $TMPDIR, which are empty folders of their own; they read neither the files nor the keys of the person; they have no network, but for the servers they start themselves. A \"permission denied\" out of the copy is this wall: do not look for a way around it. When a command needs the Internet, to install packages for example, add \"network\":true to its action: the person is told, and decides.\n";
 
 /// What the model is told to do: the project, the request.
-fn brief(task: &Task, ws: &Workspace, beside: &str) -> String {
+fn brief(task: &Task, ws: &Workspace, under_review: &str, beside: &str) -> String {
     let name = task
         .root
         .file_name()
@@ -393,6 +427,11 @@ fn brief(task: &Task, ws: &Workspace, beside: &str) -> String {
         // Its secrets are hidden by the door, as those of the request.
         text.push_str(context);
         text.push_str("\n\n");
+    }
+    if !under_review.is_empty() {
+        // The names of the files are those of the project: a name can hide a
+        // secret, that the door hides.
+        text.push_str(&format!("Under review. {under_review}\n"));
     }
     if task.reach.level != Autonomy::Advise && !task.reach.folders.is_empty() {
         text.push_str(&format!(
@@ -484,6 +523,7 @@ pub fn run(
     answers: &Receiver<Approval>,
     mut send: impl FnMut(Update),
 ) {
+    task.reach = task.reach.kept_to_its_work(task.copy.is_some());
     let acts = task.reach.level == Autonomy::Act;
     let Some(store) = task.copy.take().filter(|_| acts) else {
         let mut ws = Workspace::new(&task.root, &task.exclude);
@@ -491,7 +531,8 @@ pub fn run(
         ws.set_history(task.history.clone());
         let outcome = work(task, &mut ws, cancel, answers, &mut send);
         let changes = ws.changes();
-        send(Update::Verdict(Box::new(ws.verdict(&changes))));
+        let verdict = ws.verdict(&changes, outcome.said(), &AtomicBool::new(false));
+        send(Update::Verdict(Box::new(verdict)));
         return send(Update::End(outcome, changes));
     };
     let copy = Aside::prepare(&task.root, &store, &task.exclude, cancel, aside::LIMITS);
@@ -519,13 +560,13 @@ pub fn run(
     // A command may write anywhere in the copy; the project, only where the
     // person said.
     changes.retain(|change| {
-        let given = ws.is_given(&change.path);
+        let given = ws.comes_back(&change.path);
         if !given {
             back.outside.push(change.path.clone());
         }
         given
     });
-    let verdict = ws.verdict(&changes);
+    let verdict = ws.verdict(&changes, outcome.said(), &AtomicBool::new(false));
     // It goes away before the end is told.
     drop(copy);
     send(Update::Back(Box::new(back)));
@@ -557,11 +598,15 @@ fn work(
         ws.set_semantic(s);
     }
     let system = system(&task, searches, ws);
+    let under_review = match task.reach.specialty {
+        Specialty::Review => ws.under_review(),
+        _ => String::new(),
+    };
     // At most half of what the model takes: the rest is for its work.
-    let others = (system.len() + brief(&task, ws, "").len()).min(task.room / 2);
+    let others = (system.len() + brief(&task, ws, &under_review, "").len()).min(task.room / 2);
     let room = context::room(task.room / 2, others, context::BESIDE);
     let beside = context::beside(std::mem::take(&mut task.beside), room);
-    let brief = brief(&task, ws, &ws.hide_parts(&beside.parts));
+    let brief = brief(&task, ws, &under_review, &ws.hide_parts(&beside.parts));
     if !beside.sent.is_empty() {
         send(Update::Sent(beside.sent));
     }
@@ -842,6 +887,14 @@ fn act(
             };
             send(Update::Act(Act::Project(call.tool.clone(), path.clone())));
             ws.project_fact(fact, &path, cancel)
+        }
+        "changes" => {
+            send(Update::Act(Act::Project(call.tool.clone(), path.clone())));
+            let which = match call.flag("branch") {
+                true => tools::Which::Branch,
+                false => tools::Which::Uncommitted,
+            };
+            ws.changes_of(&path, which, call.number("start"))
         }
         "semantic_search" => {
             let q = need("query")?;

@@ -1392,6 +1392,7 @@ mod tests {
             turn_after: None,
             writing: None,
             copy: None,
+            specialty: Default::default(),
             scribe: Default::default(),
         };
         run.write_accepted(&Default::default());

@@ -133,6 +133,50 @@ fn a_mission_cut_by_the_end_of_vyron_is_resumed() {
     let _ = (std::fs::remove_dir_all(dir), std::fs::remove_dir_all(data));
 }
 
+/// The one that writes tests is the one that goes on with them: any other
+/// would change the rest of the project.
+#[test]
+fn a_mission_is_resumed_by_the_same_agent() {
+    let (data, dir) = (temp("talk-data"), project("talk-same-agent"));
+    let endpoint = script_server(vec![
+        "```json\n{\"tool\":\"run\",\"command\":\"echo one\"}\n```",
+    ]);
+    let mut h = launch(&data, &dir, &endpoint);
+    h.state_mut().run(CommandId::AskAgent);
+    settle(&mut h);
+    h.get_by_label("Tests").click();
+    settle(&mut h);
+    h.key_press(Key::Enter);
+    wait_for(&mut h, "The agent wants to run this command");
+    wait_for_disk(&mut h, &data, |kept| {
+        kept.iter().any(|(_, text)| text.contains("interrupted"))
+    });
+    drop(h);
+    let (endpoint, seen) = script_server_asked(vec![
+        "```json\n{\"tool\":\"write_file\",\"path\":\"notes.txt\",\"content\":\"two\\n\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"No test to write.\"}\n```",
+    ]);
+    let mut h = launch(&data, &dir, &endpoint);
+    wait_for(&mut h, "This mission was interrupted");
+    settle(&mut h);
+    h.get_by_label("Resume").click();
+    wait_for(&mut h, "No test to write.");
+    {
+        let seen = seen.lock().unwrap();
+        let mut asked = seen.iter().filter(|text| text.starts_with("POST"));
+        assert!(
+            asked
+                .next()
+                .unwrap()
+                .contains("Your work here is to write tests")
+        );
+    }
+    let notes = std::fs::read_to_string(dir.join("notes.txt")).unwrap();
+    assert_eq!(notes, "one\n");
+    drop(h);
+    let _ = (std::fs::remove_dir_all(dir), std::fs::remove_dir_all(data));
+}
+
 /// Given up, a mission is not offered again.
 #[test]
 fn a_mission_given_up_is_not_offered_again() {

@@ -8,12 +8,12 @@ use std::sync::atomic::Ordering;
 use vyron_agent::aside::{Back, Problem, Store};
 
 /// What a mission in a copy told.
-struct Seen {
-    told: Vec<Update>,
-    back: Option<Back>,
-    changes: Vec<Change>,
-    outcome: Outcome,
-    model: Vec<String>,
+pub(super) struct Seen {
+    pub(super) told: Vec<Update>,
+    pub(super) back: Option<Back>,
+    pub(super) changes: Vec<Change>,
+    pub(super) outcome: Outcome,
+    pub(super) model: Vec<String>,
 }
 
 /// The place of the copies, beside the project.
@@ -23,7 +23,7 @@ fn place(root: &Path) -> PathBuf {
 
 /// Does the mission, `answer` given to every question. The project is looked
 /// at each time something is told: it must be `before`, always.
-fn done(
+pub(super) fn done(
     root: &Path,
     before: &BTreeMap<String, String>,
     replies: Vec<&'static str>,
@@ -77,7 +77,7 @@ fn done(
     seen
 }
 
-fn paths(changes: &[Change]) -> Vec<&str> {
+pub(super) fn paths(changes: &[Change]) -> Vec<&str> {
     changes.iter().map(|c| c.path.as_str()).collect()
 }
 

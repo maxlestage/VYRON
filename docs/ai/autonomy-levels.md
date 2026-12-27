@@ -1,6 +1,6 @@
 # VYRON — les niveaux d'autonomie de l'agent
 
-*P2-08 et P2-09 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 27/12/2026. Le code : `crates/vyron-platform-core/src/permission.rs` (la règle), `crates/vyron-agent/src/rule.rs` et `tools.rs` (où elle arrête), `crates/vyron-panels/src/mission.rs` (où vous choisissez), `crates/vyron-agent/src/aside.rs` (la copie).*
+*P2-08, P2-09 et P2-15 de [la feuille de route 4.0](../feuille-de-route-4.0.md), 27/12/2026. Le code : `crates/vyron-platform-core/src/permission.rs` (la règle), `crates/vyron-agent/src/rule.rs` et `tools.rs` (où elle arrête), `crates/vyron-panels/src/mission.rs` (où vous choisissez), `crates/vyron-agent/src/aside.rs` (la copie).*
 
 ## La règle
 **Un niveau retire des droits ; il n'en donne jamais.** Ce que l'agent peut faire est décidé par une seule règle, la même pour tous les outils. Le niveau passe après elle : il répond comme elle, ou il refuse. Monter de niveau ne peut donc pas ouvrir un fichier que la règle ferme, ni supprimer une question qu'elle pose.
@@ -15,6 +15,20 @@
 | 5. Plusieurs agents | — | pas encore ouvert : P2-18 |
 
 Au niveau 3, une commande, un fichier privé et un fichier qui exécute du code demandent encore votre accord, un par un.
+
+## Les rôles
+Sous la question, vous choisissez aussi à qui la mission est donnée. Comme un niveau, un rôle retire des droits et n'en donne jamais.
+
+| Rôle | Ce qu'il fait | Ce qui est refusé | La preuve que VYRON rend |
+|---|---|---|---|
+| Général | ce que vous demandez | ce que refuse le niveau | les tests, comme pour toute mission |
+| Relecture | lire ce qui a changé, et dire ce qui peut casser | changer un fichier, lancer un programme : il reste au niveau 1 | les fichiers changés qu'il n'a pas lus en entier, et les endroits cités qui n'existent pas |
+| Tests | écrire des tests | changer un autre fichier | les nouveaux tests vus réussir après son dernier changement |
+
+- **Tests travaille toujours dans une copie** au niveau 3. Une commande peut y changer n'importe quoi : seuls les fichiers de tests reviennent, et le reste est nommé.
+- **Un fichier de tests** est reconnu à son nom ou à son dossier. Un test écrit au milieu d'un fichier de code, comme en Rust, n'en est pas un : cet agent les écrit dans `tests/`.
+- **« Prouvé »** demande plus à Tests : des tests qui réussissent sans qu'aucun soit nouveau ne prouvent rien de son travail.
+- **Le rôle vaut jusqu'à la fermeture de VYRON.** Une mission interrompue reprend avec le sien.
 
 ## Les dossiers donnés
 Sans choix de votre part, une mission a tout le projet. Vous pouvez la limiter à certains dossiers, aux niveaux 2 et 3 : ailleurs, elle lit sans rien changer. Le choix est gardé pour chaque projet, sur votre ordinateur, jamais dans le projet : un dépôt ne peut pas l'élargir.
@@ -39,12 +53,16 @@ Le modèle est aussi prévenu, et ne reçoit pas les outils qui ne lui serviraie
 ## Ce que cela ne fait pas
 - **Une commande que vous autorisez** peut changer n'importe quel fichier, même hors des dossiers donnés, et même hors de la copie si elle nomme un autre endroit. Sauf dans une copie sous Linux ou macOS : [un mur](../security/sandboxing.md) l'y garde.
 - **Un agent externe** n'a pas ces niveaux : il travaille dans une copie, et vous relisez tout.
+- **Une relecture complète n'est pas une promesse** : VYRON sait ce que l'agent a reçu, pas ce qu'il en a compris.
 - **Le niveau ne change pas en route** : il vaut pour la mission entière. Arrêtez-la pour en choisir un autre.
 
 ## Ce qui empêche un retour en arrière
 - `a_level_only_takes_away` : pour tout ce qui peut être voulu, à chaque niveau, la réponse est celle de la règle ou un refus.
 - `each_level_keeps_its_promise` : aucun accord ne fait dépasser un niveau.
 - `a_mission_that_advises_changes_nothing`, `a_mission_that_proposes_leaves_the_disk_alone`, `a_mission_that_acts_stays_in_its_folders` : un faux modèle essaie tout, et l'accord est toujours donné.
+- `an_agent_keeps_to_its_work` : un rôle ne fait que refuser, quoi qu'il soit voulu.
+- `a_reviewer_only_reads`, `one_that_writes_tests_writes_nothing_else` : un faux modèle essaie de sortir de son rôle, et l'accord est toujours donné.
+- `a_review_is_worth_what_it_was_shown`, `the_new_tests_are_counted_by_the_editor` : la preuve vient de VYRON, pas des mots de l'agent.
 - `a_link_does_not_widen_the_folders_given` : un lien n'ouvre rien.
 - `a_mission_in_a_copy_leaves_the_project_as_it_is` : plusieurs fichiers changés, un paquet installé, les tests lancés, et pas un octet du projet ne bouge avant l'accord.
 - `without_a_copy_nothing_starts`, `a_file_changed_meanwhile_stays_as_the_person_left_it`, `what_is_out_of_the_folders_stays_in_the_copy`, `what_a_tool_can_make_again_is_not_given_nor_taken` : ce que la copie laisse de côté.

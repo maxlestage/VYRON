@@ -3,6 +3,8 @@
 use super::*;
 use crate::changes::{Kept, proposals};
 use crate::stage::Stage;
+use vyron_agent::cited::Absent;
+use vyron_agent::verdict::{NewTests, Review};
 use vyron_agent::{Change, Proposed};
 use vyron_core::i18n::{EN, ES, FR};
 use vyron_panel::fake::Fake;
@@ -15,6 +17,7 @@ fn verdict(proof: Proof) -> Verdict {
         secrets: Vec::new(),
         sensitive: Vec::new(),
         unchecked: Vec::new(),
+        given: None,
     }
 }
 
@@ -67,17 +70,19 @@ fn only_what_the_tests_prove_is_told_as_proved() {
         // A success has its sign and its colour; nothing else has them.
         let success = (icons::CHECK, colors.success);
         assert_eq!(
-            look(proof, true, &colors) == success,
+            look(&verdict(proof), true, &colors) == success,
             proof == Proof::Passed
         );
         assert_ne!(
-            look(proof, false, &colors),
+            look(&verdict(proof), false, &colors),
             success,
             "stopped before its end"
         );
         // The three languages tell the proofs apart.
         for t in [&EN, &FR, &ES] {
-            let same = |p: &(Proof, &str)| title(p.0, true, t) == title(proof, true, t);
+            let same = |p: &(Proof, &str)| {
+                title(&verdict(p.0), true, t) == title(&verdict(proof), true, t)
+            };
             assert_eq!(proofs.iter().filter(|p| same(p)).count(), 1);
         }
     }
@@ -187,4 +192,78 @@ fn nothing_is_said_of_what_is_gone() {
     shown.view().2[1].refuse();
     shown.draw();
     shown.assert_hides(&["not proved", "build.rs"]);
+}
+
+/// A review tells how far it went, and is never a success of the code.
+#[test]
+fn a_review_tells_what_it_did_not_read() {
+    let reviewed = |review: Review| Verdict {
+        given: Some(Given::Review(review)),
+        looked: 0,
+        ..verdict(Proof::Nothing)
+    };
+    let whole = Review {
+        files: 3,
+        places: 2,
+        ..Review::default()
+    };
+    let part = Review {
+        unread: vec!["src/cart.rs".into()],
+        absent: vec![Absent::File("src/gone.rs".into())],
+        ..whole.clone()
+    };
+    stage(reviewed(whole.clone()), true, Vec::new()).assert_shows(&[
+        "Done · all that changed was reviewed",
+        "Changed files read whole: 3 of 3",
+        "Places named, all found: 2",
+    ]);
+    stage(reviewed(part), true, Vec::new()).assert_shows(&[
+        "Done · review to check",
+        "Changed files read whole: 2 of 3",
+        "Not read whole: src/cart.rs",
+        "Places named: 2, not found: 1",
+    ]);
+    let none = stage(reviewed(Review::default()), true, Vec::new());
+    none.assert_shows(&["Done · no change to review"]);
+    none.assert_hides(&["Changed files", "Places", "No secret"]);
+    let colors = Fake::colors();
+    let (_, color) = look(&reviewed(whole), true, &colors);
+    assert_ne!(color, colors.success);
+}
+
+/// Tests that pass prove nothing of one that wrote none.
+#[test]
+fn an_agent_that_writes_tests_shows_new_ones() {
+    let wrote = |proof: Proof, tests: NewTests| Verdict {
+        given: Some(Given::Tests(tests)),
+        ..verdict(proof)
+    };
+    let names = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect::<Vec<_>>();
+    let passed = NewTests {
+        passed: names(&["limits", "empty"]),
+        ..NewTests::default()
+    };
+    let unknown = NewTests {
+        unknown: names(&["cargo test"]),
+        ..NewTests::default()
+    };
+    let failed = NewTests {
+        failed: names(&["errors"]),
+        ..passed.clone()
+    };
+    let colors = Fake::colors();
+    assert_eq!(
+        look(&wrote(Proof::Passed, passed.clone()), true, &colors).1,
+        colors.success
+    );
+    stage(wrote(Proof::Passed, passed), true, Vec::new()).assert_shows(&[
+        "Done · proved by the tests",
+        "New tests passing: 2 (limits, empty)",
+    ]);
+    for none in [unknown, NewTests::default()] {
+        let says = "not proved: no new test seen passing";
+        stage(wrote(Proof::Passed, none), true, Vec::new()).assert_shows(&[says]);
+    }
+    stage(wrote(Proof::Failing, failed), true, Vec::new())
+        .assert_shows(&["some tests fail", "New tests failing: 1 (errors)"]);
 }

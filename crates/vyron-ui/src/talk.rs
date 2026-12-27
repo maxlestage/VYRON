@@ -15,6 +15,7 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
+use vyron_agent::Specialty;
 use vyron_core::log::Level;
 use vyron_core::safe_file::{self, Found, Held, How};
 use vyron_panel::task::{Ended, Task};
@@ -446,6 +447,11 @@ impl Workbench {
         let before = crate::agent::Before {
             brief: mission.brief(),
             spent: mission.spent.into(),
+        };
+        // The same agent: one this VYRON does not know only reads.
+        self.ai.assistant.specialty = match mission.specialty.as_str() {
+            "" => Specialty::General,
+            id => Specialty::from_id(id).unwrap_or(Specialty::Review),
         };
         self.start_mission(request, None, Vec::new(), Some(before));
         // It did not start, its model having no key for one: it still waits.

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use vyron_agent::verdict::Verdict;
 use vyron_agent::{Act, Approval, Budget, Copying, Held, Limit, Outcome};
-use vyron_agent::{Permit, Spent, Update, Why};
+use vyron_agent::{Permit, Specialty, Spent, Update, Why};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_core::process::Who;
@@ -125,6 +125,8 @@ pub struct Run {
     pub writing: Option<Writing>,
     /// The copy of the project it works in, when it does.
     pub copy: Option<InCopy>,
+    /// What the agent is there for.
+    pub specialty: Specialty,
     /// What writes the journal of this task.
     pub scribe: Scribe,
 }
@@ -244,6 +246,13 @@ pub fn act_text(act: &Act, t: &Strings) -> (&'static str, String) {
         Act::References(n) => (icons::SEARCH, fill(t.agent_references, &[n])),
         Act::Uses(n) => (icons::GRAPH, fill(t.agent_uses, &[n])),
         Act::Semantic(q) => (icons::SEARCH, fill(t.agent_semantic, &[q])),
+        Act::Project(tool, p) if tool == "changes" => (
+            icons::SEARCH,
+            match p.is_empty() {
+                true => t.agent_read_changes_all.to_owned(),
+                false => fill(t.agent_read_changes, &[p]),
+            },
+        ),
         Act::Project(tool, p) if p.is_empty() => {
             (icons::SEARCH, fill(t.agent_project_all, &[tool]))
         }
@@ -768,6 +777,7 @@ pub(crate) mod tests {
             turn_after: None,
             writing: None,
             copy: None,
+            specialty: Default::default(),
             scribe: Default::default(),
         };
         (run, answered)
@@ -1065,7 +1075,7 @@ pub(crate) mod tests {
         stage.draw();
         stage.assert_shows(&[
             "The work is not finished",
-            "outside the folders of the mission, and not taken: notes.txt",
+            "where the mission was to change nothing, and not taken: notes.txt",
             "your version is kept: docs/a.md",
             "Changes proposed: 1. Nothing is written before you accept.",
         ]);

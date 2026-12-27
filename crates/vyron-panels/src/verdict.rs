@@ -3,7 +3,7 @@
 
 use crate::changes::FileChange;
 use egui::{Color32, Frame, Label, Margin, RichText, Ui};
-use vyron_agent::verdict::{Proof, Sensitive, Unchecked, Verdict};
+use vyron_agent::verdict::{Given, Proof, Sensitive, Unchecked, Verdict};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::icons;
@@ -18,25 +18,33 @@ const NAMED: usize = 3;
 
 /// Whether the work got to its end, and what the tests prove of it:
 /// « Done · not proved: VYRON saw no test run ».
-pub fn title(proof: Proof, done: bool, t: &Strings) -> String {
+pub fn title(verdict: &Verdict, done: bool, t: &Strings) -> String {
     let word = if done { t.vd_done } else { t.vd_unfinished };
-    let proof = match proof {
-        Proof::Passed => t.vd_passed,
-        Proof::Failing => t.vd_failing,
-        Proof::Broken => t.vd_broken,
-        Proof::Older => t.vd_older,
-        Proof::Missing => t.vd_missing,
-        Proof::Nothing => t.vd_nothing,
+    let proof = match (verdict.proof, &verdict.given) {
+        (_, Some(Given::Review(review))) if review.files == 0 => t.vd_review_none,
+        (_, Some(given @ Given::Review(_))) if given.holds() => t.vd_review_whole,
+        (_, Some(Given::Review(_))) => t.vd_review_part,
+        (Proof::Passed, _) if verdict.holds() == Some(false) => t.vd_no_new_test,
+        (Proof::Passed, _) => t.vd_passed,
+        (Proof::Failing, _) => t.vd_failing,
+        (Proof::Broken, _) => t.vd_broken,
+        (Proof::Older, _) => t.vd_older,
+        (Proof::Missing, _) => t.vd_missing,
+        (Proof::Nothing, _) => t.vd_nothing,
     };
     format!("{word} · {proof}")
 }
 
 /// Its sign and its colour. Only what is done and proved is a success.
-fn look(proof: Proof, done: bool, colors: &Palette) -> (&'static str, Color32) {
-    match proof {
-        Proof::Passed if done => (icons::CHECK, colors.success),
-        Proof::Failing => (icons::ERROR, colors.error),
-        Proof::Nothing => (icons::INFO, colors.text_muted),
+fn look(verdict: &Verdict, done: bool, colors: &Palette) -> (&'static str, Color32) {
+    let proved = verdict.holds() == Some(true);
+    match (verdict.proof, &verdict.given) {
+        // Reading proves nothing of the code: whole, it is no success of it.
+        (_, Some(given @ Given::Review(_))) if done && given.holds() => (icons::INFO, colors.text),
+        (_, Some(Given::Review(_))) => (icons::WARNING, colors.warning),
+        (Proof::Passed, _) if done && proved => (icons::CHECK, colors.success),
+        (Proof::Failing, _) => (icons::ERROR, colors.error),
+        (Proof::Nothing, _) => (icons::INFO, colors.text_muted),
         _ => (icons::WARNING, colors.warning),
     }
 }
@@ -62,6 +70,40 @@ fn unchecked(what: &Unchecked, t: &Strings) -> String {
         Unchecked::ByCommands(n) => fill(t.vd_by_commands, &[n]),
         Unchecked::NotRead(files) => fill(t.vd_not_read, &[&names(files)]),
     }
+}
+
+/// What came of an agent that has one work, a sentence each.
+fn of_its_work(given: &Given, t: &Strings) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut tests = |text: &str, tests: &[String]| {
+        if !tests.is_empty() {
+            out.push(fill(text, &[&tests.len(), &names(tests)]));
+        }
+    };
+    match given {
+        Given::Tests(new) => {
+            tests(t.vd_new_passed, &new.passed);
+            tests(t.vd_new_failed, &new.failed);
+            if !new.unknown.is_empty() {
+                out.push(fill(t.vd_new_unknown, &[&names(&new.unknown)]));
+            }
+        }
+        Given::Review(review) => {
+            if review.files > 0 {
+                let read = review.files.saturating_sub(review.unread.len());
+                out.push(fill(t.vd_review_read, &[&read, &review.files]));
+            }
+            if !review.unread.is_empty() {
+                out.push(fill(t.vd_review_unread, &[&names(&review.unread)]));
+            }
+            match (review.places, review.absent.len()) {
+                (0, _) => {}
+                (all, 0) => out.push(fill(t.vd_places, &[&all])),
+                (all, absent) => out.push(fill(t.vd_places_absent, &[&all, &absent])),
+            }
+        }
+    }
+    out
 }
 
 /// Shows what is proved of the work, `done` when it got to its end by
@@ -97,9 +139,12 @@ pub fn show(
         .inner_margin(Margin::same(8))
         .show(ui, |ui| {
             ui.set_min_width(ui.available_width());
-            let (icon, color) = look(verdict.proof, done, colors);
-            let title = format!("{icon}  {}", title(verdict.proof, done, t));
+            let (icon, color) = look(verdict, done, colors);
+            let title = format!("{icon}  {}", title(verdict, done, t));
             ui.add(Label::new(RichText::new(title).strong().size(12.5).color(color)).wrap());
+            for text in verdict.given.iter().flat_map(|given| of_its_work(given, t)) {
+                line(ui, text, colors.text);
+            }
             let mut left: Vec<String> = Vec::new();
             if verdict.proof == Proof::Passed && files.iter().any(FileChange::is_left_out) {
                 left.push(t.vd_in_part.to_owned());

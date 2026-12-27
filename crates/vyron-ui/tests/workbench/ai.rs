@@ -1277,6 +1277,102 @@ fn another_solution_starts_from_the_same_project() {
     assert!(!dir.join("second.txt").exists());
 }
 
+/// The agent that reviews is chosen with a click, and its request with it.
+/// It changes nothing, whatever the model tries and the settings allow.
+#[test]
+fn a_review_of_the_changes_only_reads() {
+    let dir = temp("agent-review");
+    let git = |args: &[&str]| {
+        let mut git = std::process::Command::new("git");
+        git.args(["-c", "user.name=Nora Petit"]);
+        git.args(["-c", "user.email=nora@example.com"]);
+        let status = git.args(args).current_dir(&dir).status();
+        status.is_ok_and(|status| status.success())
+    };
+    std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+    if !git(&["init", "-q"]) || !git(&["add", "."]) || !git(&["commit", "-qm", "first"]) {
+        return;
+    }
+    std::fs::write(dir.join("a.txt"), "two\n").unwrap();
+    let (endpoint, seen) = script_server_asked(vec![
+        "```json\n{\"tool\":\"changes\",\"path\":\"a.txt\"}\n```",
+        "```json\n{\"tool\":\"write_file\",\"path\":\"a.txt\",\"content\":\"three\\n\"}\n```",
+        "```json\n{\"tool\":\"run\",\"command\":\"echo four > a.txt\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"`a.txt:1` says two.\"}\n```",
+    ]);
+    let mut h = harness(with_a_place(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::AskAgent);
+    settle(&mut h);
+    h.get_by_label("Tests").click();
+    settle(&mut h);
+    h.get_by_label("Review").click();
+    settle(&mut h);
+    h.get_by_label_contains("Mission: level 1, it advises");
+    h.event(Event::Text(" Thanks.".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    wait_for(&mut h, "Done · all that changed was reviewed");
+    settle(&mut h);
+    h.get_by_label_contains("Changed files read whole: 1 of 1");
+    h.get_by_label_contains("Places named, all found: 1");
+    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "two\n");
+    let seen = seen.lock().unwrap();
+    let asked: Vec<_> = seen.iter().filter(|r| r.starts_with("POST")).collect();
+    assert!(asked[0].contains("tell me what may break. Thanks."));
+    assert!(asked[0].contains("a.txt (+1 -1)"), "{}", asked[0]);
+    drop(h);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The one that writes tests works in a copy even when the settings say no,
+/// and only its tests come back.
+#[test]
+fn the_agent_that_writes_tests_brings_only_tests_back() {
+    let dir = temp("agent-tests");
+    std::fs::create_dir_all(dir.join("tests")).unwrap();
+    std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+    std::fs::write(dir.join("tests/a.txt"), "one\n").unwrap();
+    let endpoint = script_server(vec![
+        "```json\n{\"tool\":\"write_file\",\"path\":\"a.txt\",\"content\":\"two\\n\"}\n```",
+        "```json\n{\"tool\":\"write_file\",\"path\":\"tests/b.txt\",\"content\":\"two\\n\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"One test is written.\"}\n```",
+    ]);
+    let mut h = harness(with_a_place(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::AskAgent);
+    settle(&mut h);
+    h.get_by_label("Tests").click();
+    settle(&mut h);
+    h.get_by_label_contains("In a copy");
+    h.key_press(Key::Enter);
+    wait_for(&mut h, "Nothing is written before you accept");
+    settle(&mut h);
+    assert!(!dir.join("tests/b.txt").exists());
+    h.get_by_label_contains("Changes proposed: 1");
+    h.get_by_label(&format!(
+        "{}  Write what is accepted",
+        vyron_ui::icons::CHECK
+    ))
+    .click_accesskit();
+    until(&mut h, "the tests written", |_| {
+        dir.join("tests/b.txt").exists()
+    });
+    assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "one\n");
+    drop(h);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A mission in a copy: packages installed and tests run beside the project,
 /// that does not change by a byte before the person accepts.
 #[test]

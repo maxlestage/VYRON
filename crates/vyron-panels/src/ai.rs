@@ -281,6 +281,8 @@ pub struct Assistant {
     pub to_end: bool,
     /// The next mission is another solution of the one with this number.
     pub other: Option<u64>,
+    /// What the agent of the next mission is there for.
+    pub specialty: vyron_agent::Specialty,
     /// The two solutions on screen.
     pub comparison: Option<crate::solutions::Comparison>,
     /// The solution being written, and the one refused after it, by their
@@ -334,6 +336,7 @@ impl Default for Assistant {
             agents: crate::external::Agents::default(),
             to_end: false,
             other: None,
+            specialty: Default::default(),
             comparison: None,
             keeping: None,
         }

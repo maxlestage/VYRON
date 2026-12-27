@@ -1,10 +1,10 @@
 //! What the agents ask the [one rule](vyron_platform_core::permission), in
 //! its own words.
 
-pub use vyron_platform_core::permission::Autonomy;
 use vyron_platform_core::permission::{
     Actor, Answer, Lock, Place, Why, decide, held_back, refusal,
 };
+pub use vyron_platform_core::permission::{Autonomy, Specialty};
 pub(crate) use vyron_platform_core::permission::{Backup, Target, Wish};
 
 /// How far a mission goes, as the person chose before it started.
@@ -15,6 +15,8 @@ pub struct Reach {
     /// The folders whose files it may change, relative to the root of the
     /// project with `/`. Empty: all of the project.
     pub folders: Vec<String>,
+    /// What it is there for.
+    pub specialty: Specialty,
 }
 
 impl Reach {
@@ -23,14 +25,44 @@ impl Reach {
         Reach {
             level,
             folders: Vec::new(),
+            specialty: Specialty::General,
         }
+    }
+
+    /// This agent, as far as it goes by itself.
+    pub fn of(specialty: Specialty) -> Reach {
+        Reach {
+            specialty,
+            ..Reach::at(specialty.most())
+        }
+    }
+
+    /// The same, no further than what its agent is there for. One that
+    /// writes tests only acts in a copy: a command could change the rest of
+    /// the project, that never comes back from there.
+    pub(crate) fn kept_to_its_work(mut self, in_copy: bool) -> Reach {
+        let most = match self.specialty {
+            Specialty::Tests if !in_copy => Autonomy::Propose,
+            specialty => specialty.most(),
+        };
+        self.level = self.level.min(most);
+        self
     }
 }
 
-/// Why the mission keeps an agent from this, for the model. `given`: the
-/// file is in the folders of the mission.
-pub(crate) fn kept_from(reach: &Reach, given: bool, wish: &Wish) -> Result<(), String> {
-    let Some(why) = held_back(reach.level, given, wish) else {
+/// What a mission says of a file.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct InMission {
+    /// It is in the folders the person gave.
+    pub given: bool,
+    /// It is a file of tests.
+    pub test: bool,
+}
+
+/// Why the mission keeps an agent from this, for the model.
+pub(crate) fn kept_from(reach: &Reach, file: InMission, wish: &Wish) -> Result<(), String> {
+    let level = held_back(reach.level, file.given, wish);
+    let Some(why) = level.or_else(|| reach.specialty.held_back(file.test, wish)) else {
         return Ok(());
     };
     let folders = reach.folders.join(", ");
@@ -39,6 +71,7 @@ pub(crate) fn kept_from(reach: &Reach, given: bool, wish: &Wish) -> Result<(), S
         Why::NotGiven => format!(
             "This file is not in the folders the person gave this mission ({folders}): it stays as it is. Do not try another way: go on without it, or finish and say why it should change."
         ),
+        Why::NotATest => "You only write tests here: this file is not one of tests, and it stays as it is, whatever you try. A file of tests is in a folder of tests, or has the name of one, as the project does. If the code has to change for a test to pass, leave the test as it should be, and say so when you finish.".into(),
         _ => "Nothing runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say what to run or test once they are written.".into(),
     })
 }

@@ -2215,6 +2215,7 @@ mod tests {
             end.changes = vec![change("a.txt")];
             end.verdict = Some(Verdict {
                 proof: vyron_agent::verdict::Proof::Missing,
+                given: None,
                 looked: 1,
                 secrets: Vec::new(),
                 sensitive: Vec::new(),

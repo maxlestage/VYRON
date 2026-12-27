@@ -814,7 +814,7 @@ const NOT_TESTED: &[&str] = &[
 const COMMON: &[&str] = &["index", "mod", "lib", "main", "__init__", "tests", "test"];
 
 /// Whether a file is one of tests, by its name.
-fn is_test(rel: &Path) -> bool {
+pub fn is_test(rel: &Path) -> bool {
     let stem = rel.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
     // In Rust `test_radar.rs` is a file like another: its folder says it.
     if stem.starts_with("test_") && rel.extension().is_some_and(|e| e == "rs") {

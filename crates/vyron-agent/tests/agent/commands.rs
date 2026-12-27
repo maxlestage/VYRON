@@ -70,13 +70,13 @@ fn but(names: &[&str]) -> Copying {
     }
 }
 
-fn write(root: &Path, name: &str, text: &str) {
+pub(super) fn write(root: &Path, name: &str, text: &str) {
     let path = root.join(name);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
 }
 
-fn git(dir: &Path, args: &[&str]) {
+pub(super) fn git(dir: &Path, args: &[&str]) {
     let out = std::process::Command::new("git")
         .current_dir(dir)
         .args(["-c", "user.name=Nora Petit"])
@@ -90,7 +90,7 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 /// A project with a commit; none without Git.
-fn repository(name: &str) -> Option<PathBuf> {
+pub(super) fn repository(name: &str) -> Option<PathBuf> {
     if !vyron_git::available() {
         return None;
     }

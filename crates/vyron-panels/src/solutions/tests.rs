@@ -28,6 +28,7 @@ fn mission(root: &Path, solution: Option<u64>, files: &[(&str, usize)]) -> Turn 
         secrets: Vec::new(),
         sensitive: Vec::new(),
         unchecked: Vec::new(),
+        given: None,
     });
     let mut turn = Turn::new(Role::Assistant, String::new(), None);
     turn.model = "tiny".into();

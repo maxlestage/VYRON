@@ -8,7 +8,7 @@ use egui::{Frame, Label, Margin, RichText, Ui};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::time::Duration;
-use vyron_agent::{Act, Outcome, Spent};
+use vyron_agent::{Act, Outcome, Specialty, Spent};
 use vyron_ai::Role;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -77,6 +77,10 @@ pub struct Mission {
     /// for a VYRON that did not say it yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub proved: Option<bool>,
+    /// What its agent was there for, by its name; empty for the one that
+    /// does whatever is asked.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub specialty: String,
 }
 
 /// An action, as the person read it.
@@ -199,7 +203,11 @@ impl Mission {
             },
             spent: run.spent.into(),
             in_copy: run.copy.is_some(),
-            proved: run.verdict.as_ref().and_then(|v| v.proof.holds()),
+            proved: run.verdict.as_ref().and_then(|v| v.holds()),
+            specialty: match run.specialty {
+                Specialty::General => String::new(),
+                specialty => specialty.id().to_owned(),
+            },
         }
     }
 
@@ -475,6 +483,7 @@ mod tests {
             },
             in_copy: false,
             proved: Some(false),
+            specialty: String::new(),
         }
     }
 
@@ -524,6 +533,7 @@ mod tests {
         assert_ne!(old, kept);
         let old: Mission = serde_json::from_str(&old).unwrap();
         assert_eq!(old.proved, None);
+        assert!(!kept.contains("specialty"), "as an older VYRON writes it");
         let shown = |mission: Mission| {
             let past = Past {
                 mission: Some(mission),

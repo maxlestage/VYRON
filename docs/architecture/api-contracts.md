@@ -6,7 +6,7 @@
 
 | Contrat | Version | Ce que c'est | Qui compte dessus | Sa page |
 |---|---|---|---|---|
-| `platform-names` | 2.1 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
+| `platform-names` | 2.2 | Les noms que les parties de VYRON partagent : projet, document, tâche, changement, permission | les crates de VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `platform-events` | 1.0 | Ce qui arrive au projet, et qui l'apprend | les crates de VYRON | [Les événements](event-system.md) |
 | `extension-api` | 1.1 | Ce qu'une extension reçoit, demande et répond, et son `extension.toml` | les extensions de tout le monde | [Le guide des extensions](../guides/fr/extensions.md) |
 | `extension-catalog` | 1.0 | L'index signé du catalogue en ligne | VYRON et le site | [Le guide des extensions](../guides/fr/extensions.md) |
@@ -20,7 +20,7 @@
 | `api-keys` | 1.0 | Les clés des fournisseurs, quand le trousseau du système manque | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `refused-folders` | 1.0 | `refused.json`, les dossiers à qui vous avez dit non : une liste de chemins | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `unsaved-texts` | 1.0 | Vos textes non enregistrés, retrouvés après une fermeture | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
-| `conversations` | 2.1 | `conversations/`, la conversation de chaque projet avec l'assistant | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
+| `conversations` | 2.2 | `conversations/`, la conversation de chaque projet avec l'assistant | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `debug-arguments` | 1.0 | Les arguments de vos programmes à déboguer | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `known-projects` | 1.0 | `projects.json`, l'identité de chaque projet | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `kept-copies` | 1.0 | Les copies d'avant de ce que l'agent change | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
@@ -92,3 +92,5 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `remote-copy` | 1.0 | 27/12/2026 | Première version : `copy.json` et `list.json` |
 | `state` | 1.2 | 27/12/2026 | Les dossiers d'autres machines où vous laissez VYRON lancer des programmes, `commands_there` |
 | `conversations` | 2.1 | 27/12/2026 | `proved` : si les tests prouvaient le travail d'une mission ; un VYRON plus ancien l'ignore |
+| `platform-names` | 2.2 | 27/12/2026 | Le rôle d'un agent, `Specialty`, qui ne fait que retirer des droits, et le refus `NotATest` |
+| `conversations` | 2.2 | 27/12/2026 | `specialty` : le rôle de l'agent d'une mission ; un VYRON plus ancien l'ignore |

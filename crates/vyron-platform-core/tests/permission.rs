@@ -4,7 +4,8 @@ mod cases;
 
 use cases::{ACTORS, CASES};
 use vyron_platform_core::permission::{
-    Actor, Answer, Autonomy, Backup, Lock, Place, Target, Why, Wish, decide, decide_at, refusal,
+    Actor, Answer, Autonomy, Backup, Lock, Place, Specialty, Target, Why, Wish, decide, decide_at,
+    refusal,
 };
 
 const PLACES: [Place; 5] = [
@@ -298,6 +299,25 @@ fn a_level_only_takes_away() {
         let top = decide_at(Autonomy::Act, true, Actor::Agent, &wish, &[]);
         assert_eq!(top, decide(Actor::Agent, &wish, &[]), "{wish:?}");
     }
+}
+
+/// As a level, what an agent is there for gives nothing: it only refuses.
+#[test]
+fn an_agent_keeps_to_its_work() {
+    for wish in wishes() {
+        let changes = matches!(wish, Wish::Write(..) | Wish::Delete(..));
+        let runs = matches!(wish, Wish::Run { .. });
+        for test in BOTH {
+            let kept = |who: Specialty| who.held_back(test, &wish);
+            assert_eq!(kept(Specialty::General), None);
+            let advice = (changes || runs).then_some(Why::Advice);
+            assert_eq!(kept(Specialty::Review), advice, "{wish:?}");
+            let none = (changes && !test).then_some(Why::NotATest);
+            assert_eq!(kept(Specialty::Tests), none, "{wish:?}");
+        }
+    }
+    let most = Specialty::ALL.map(Specialty::most);
+    assert_eq!(most, [Autonomy::Act, Autonomy::Advise, Autonomy::Act]);
 }
 
 /// What each level is for, whatever the person agreed to.

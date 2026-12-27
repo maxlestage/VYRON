@@ -443,6 +443,7 @@ fn an_agent_keeps_it() {
         turn_after: None,
         writing: None,
         copy: None,
+        specialty: Default::default(),
         scribe: Default::default(),
     };
     let mut turn = Turn::new(Role::Assistant, String::new(), None);

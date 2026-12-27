@@ -105,6 +105,10 @@ const NAMES: &[(&str, &[&str])] = &[
         &["git_log", "commits", "file_history", "blame_log"],
     ),
     (
+        "changes",
+        &["diff", "git_diff", "changed_files", "review_changes"],
+    ),
+    (
         "semantic_search",
         &[
             "semantic",

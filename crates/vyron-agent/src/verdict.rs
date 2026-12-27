@@ -3,6 +3,7 @@
 //! it ran, the secrets the changes add, the files that matter most, and
 //! what nobody checked.
 
+use crate::cited::Absent;
 use crate::proof;
 use crate::tools::{Change, Proposed};
 use std::collections::BTreeMap;
@@ -77,6 +78,51 @@ pub enum Unchecked {
     NotRead(Vec<String>),
 }
 
+/// What an agent that has one work gives back, as VYRON saw it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Given {
+    /// It reviewed the changes.
+    Review(Review),
+    /// It wrote tests.
+    Tests(NewTests),
+}
+
+/// What a review is worth.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Review {
+    /// How many files changed; none when nothing did, or without a history.
+    pub files: usize,
+    /// Those whose changes it was not shown whole.
+    pub unread: Vec<String>,
+    /// How many places its answer names.
+    pub places: usize,
+    /// Those that are not there.
+    pub absent: Vec<Absent>,
+}
+
+/// The tests that were not there before the mission.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NewTests {
+    /// They were seen passing after the last change.
+    pub passed: Vec<String>,
+    /// They were seen failing.
+    pub failed: Vec<String>,
+    /// Some cannot be told from those of before: these commands ran for the
+    /// first time once files had changed.
+    pub unknown: Vec<String>,
+}
+
+impl Given {
+    /// Whether it is what was expected: a review of all the changes that names
+    /// only what is there; at least one new test, all of them passing.
+    pub fn holds(&self) -> bool {
+        match self {
+            Given::Review(review) => review.unread.is_empty() && review.absent.is_empty(),
+            Given::Tests(tests) => !tests.passed.is_empty() && tests.failed.is_empty(),
+        }
+    }
+}
+
 /// What VYRON says of a mission that ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Verdict {
@@ -90,12 +136,37 @@ pub struct Verdict {
     pub sensitive: Vec<(String, Sensitive)>,
     /// What nobody checked.
     pub unchecked: Vec<Unchecked>,
+    /// What came of an agent that has one work.
+    pub given: Option<Given>,
 }
 
 impl Verdict {
+    /// Whether the mission may say that it succeeded: `None` when there is
+    /// nothing to prove. One that was to write tests has to have written some.
+    pub fn holds(&self) -> Option<bool> {
+        let given = match &self.given {
+            Some(given @ Given::Tests(_)) => given.holds(),
+            Some(Given::Review(_)) | None => true,
+        };
+        self.proof.holds().map(|proved| proved && given)
+    }
+
+    /// The files of tests it made are its work, and nothing to warn of; those
+    /// that were there before still are.
+    pub(crate) fn expects_new_tests(&mut self, changes: &[Change]) {
+        let made = |path: &String| changes.iter().any(|c| c.path == *path && c.made());
+        self.unchecked.retain_mut(|what| match what {
+            Unchecked::TestsChanged(files) => {
+                files.retain(|path| !made(path));
+                !files.is_empty()
+            }
+            _ => true,
+        });
+    }
+
     /// Whether there is something to say: not for a mere answer.
     pub fn is_worth_saying(&self) -> bool {
-        self.proof != Proof::Nothing || !self.unchecked.is_empty()
+        self.proof != Proof::Nothing || !self.unchecked.is_empty() || self.given.is_some()
     }
 }
 
@@ -142,6 +213,11 @@ struct Seen {
     /// Those of them its last run does not have.
     gone: Vec<String>,
     skipped: usize,
+    /// Its first run was before any change: what is new since is known.
+    from_before: bool,
+    /// The tests of its last run its first one does not have: whether each
+    /// passed; those skipped are left out.
+    new: Vec<(String, bool)>,
 }
 
 /// What VYRON saw of a mission while it worked.
@@ -152,11 +228,14 @@ pub(crate) struct Witness {
     commands: usize,
     /// Those since the last tests.
     after: usize,
+    /// A file changed since the start.
+    touched: bool,
 }
 
 impl Witness {
     /// A file changed.
     pub(crate) fn changed(&mut self) {
+        self.touched = true;
         self.tests.values_mut().for_each(|seen| seen.older = true);
     }
 
@@ -171,19 +250,52 @@ impl Witness {
         self.after = 0;
         let tests = run.results.iter().map(|r| (r.key(), r.name.clone()));
         let now: BTreeMap<String, String> = tests.collect();
-        let first = match self.tests.remove(&run.command) {
-            Some(seen) if !seen.first.is_empty() => seen.first,
-            _ => now.clone(),
+        let last = Ran::of(run);
+        let (first, from_before) = match self.tests.remove(&run.command) {
+            Some(seen) if seen.from_before || !seen.first.is_empty() => {
+                (seen.first, seen.from_before)
+            }
+            // One that broke says nothing of the tests that are there.
+            _ => (now.clone(), !self.touched && last != Ran::Broken),
         };
+        let new = run.results.iter().filter(|r| !first.contains_key(&r.key()));
+        let new = new.filter(|r| r.outcome != Outcome::Skipped);
+        let new = new.map(|r| (r.name.clone(), r.outcome == Outcome::Passed));
+        let new = new.collect();
         let gone = first.iter().filter(|(key, _)| !now.contains_key(*key));
         let seen = Seen {
-            last: Ran::of(run),
+            last,
             older: false,
             gone: gone.map(|(_, name)| name.clone()).collect(),
             first,
             skipped: run.count(Outcome::Skipped),
+            from_before,
+            new,
         };
         self.tests.insert(run.command.clone(), seen);
+    }
+
+    /// The tests that are new since the start, in the runs after the last
+    /// change.
+    pub(crate) fn new_tests(&self) -> NewTests {
+        let mut out = NewTests::default();
+        for (command, seen) in self.tests.iter().filter(|(_, seen)| !seen.older) {
+            if !seen.from_before {
+                out.unknown.push(command.clone());
+                continue;
+            }
+            for (name, passed) in &seen.new {
+                let list = match passed {
+                    true => &mut out.passed,
+                    false => &mut out.failed,
+                };
+                // Two commands can run the same one.
+                if !list.contains(name) {
+                    list.push(name.clone());
+                }
+            }
+        }
+        out
     }
 
     /// What the tests prove, `changed` saying whether a file did.
@@ -307,6 +419,7 @@ pub(crate) fn of(root: &Path, at: Where, changes: &[Change], witness: &Witness) 
         secrets,
         sensitive: changes.iter().filter_map(sensitive).collect(),
         unchecked,
+        given: None,
     }
 }
 

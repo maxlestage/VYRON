@@ -1,4 +1,4 @@
-version 2.1
+version 2.2
 Actor: Clone
 Actor: Copy
 Actor: Debug
@@ -128,6 +128,21 @@ ProjectId: fmt::Display
 ProjectId: fn of_online(server:&str,repository:&str,branch:&str)->ProjectId
 ProjectId: fn of_remote(host:&str,port:u16,folder:&str)->ProjectId
 ProjectId: fn random()->std::io::Result<ProjectId>
+Specialty: Clone
+Specialty: Copy
+Specialty: Debug
+Specialty: Default
+Specialty: Eq
+Specialty: Hash
+Specialty: PartialEq
+Specialty: fn from_id(id:&str)->Option<Specialty>
+Specialty: fn held_back(self,test:bool,wish:&Wish)->Option<Why>
+Specialty: fn id(self)->&'static str
+Specialty: fn most(self)->Autonomy
+Specialty::ALL = [Specialty::General,Specialty::Review,Specialty::Tests]
+Specialty::General 
+Specialty::Review 
+Specialty::Tests 
 String: From<ProjectId>
 Target.lock: Lock
 Target.place: Place
@@ -168,6 +183,7 @@ Why::Copies
 Why::Git 
 Why::Network 
 Why::NoCopy 
+Why::NotATest 
 Why::NotGiven 
 Why::NotTrusted 
 Why::NotWritten 
@@ -196,6 +212,7 @@ enum Backup
 enum By
 enum Lock
 enum Place
+enum Specialty
 enum What
 enum Why
 enum Wish

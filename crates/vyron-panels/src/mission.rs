@@ -5,7 +5,7 @@
 use crate::agent::fold;
 use egui::{DragValue, Label, RichText, ScrollArea, Ui};
 use std::time::Duration;
-use vyron_agent::{Autonomy, Budget, Limit, Spent, steps_for};
+use vyron_agent::{Autonomy, Budget, Limit, Specialty, Spent, steps_for};
 use vyron_ai::Level;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -69,6 +69,32 @@ pub fn level(level: Autonomy, t: &Strings) -> (&'static str, &'static str) {
     }
 }
 
+/// The name of an agent, and what it is there for.
+pub fn agent(specialty: Specialty, t: &Strings) -> (&'static str, &'static str) {
+    match specialty {
+        Specialty::General => (t.mission_general, t.agent_hint),
+        Specialty::Review => (t.mission_review, t.mission_review_hint),
+        Specialty::Tests => (t.mission_tests, t.mission_tests_hint),
+    }
+}
+
+/// The request to start from, for an agent that has one work.
+fn request(specialty: Specialty, t: &Strings) -> &'static str {
+    match specialty {
+        Specialty::General => "",
+        Specialty::Review => t.mission_review_ask,
+        Specialty::Tests => t.mission_tests_ask,
+    }
+}
+
+/// Puts the request of this agent in the box, unless the person wrote there.
+pub fn suggest(input: &mut String, specialty: Specialty, t: &Strings) {
+    let offered = |each: Specialty| input.trim() == request(each, t);
+    if Specialty::ALL.into_iter().any(offered) {
+        *input = request(specialty, t).to_owned();
+    }
+}
+
 /// The name of a limit.
 fn name(limit: Limit, t: &Strings) -> &'static str {
     match limit {
@@ -112,18 +138,17 @@ pub fn told(limit: Limit, budget: &Budget, t: &Strings) -> Option<String> {
 /// may spend, in one line.
 fn all(mission: &Mission, t: &Strings) -> String {
     let budget = budget(mission.chosen, mission.level);
-    let folders =
-        (mission.autonomy != Autonomy::Advise && !mission.folders.is_empty()).then(|| {
-            fill(
-                t.mission_line,
-                &[&t.mission_folders, &mission.folders.join(", ")],
-            )
-        });
+    let folders = (mission.goes() != Autonomy::Advise && !mission.folders.is_empty()).then(|| {
+        fill(
+            t.mission_line,
+            &[&t.mission_folders, &mission.folders.join(", ")],
+        )
+    });
     let copy = mission.is_copied().then(|| t.mission_in_copy.to_owned());
     // What its level never does has no limit to tell.
     let limits = LIMITS.iter().filter(|limit| match limit {
-        Limit::Files => mission.autonomy != Autonomy::Advise,
-        Limit::Commands => mission.autonomy == Autonomy::Act,
+        Limit::Files => mission.goes() != Autonomy::Advise,
+        Limit::Commands => mission.goes() == Autonomy::Act,
         _ => true,
     });
     let each = copy
@@ -151,6 +176,8 @@ pub fn so_far(spent: &Spent, t: &Strings) -> String {
 pub struct Mission<'a> {
     /// What it has to do, as it is written now.
     pub objective: &'a str,
+    /// What its agent is there for.
+    pub specialty: Specialty,
     /// How far it goes by itself.
     pub autonomy: Autonomy,
     /// It works in a copy of the project, when it acts.
@@ -172,13 +199,21 @@ pub struct Mission<'a> {
 impl Mission<'_> {
     /// Whether a copy is made: only what acts needs one.
     fn is_copied(&self) -> bool {
-        self.in_copy && self.autonomy == Autonomy::Act
+        let copied = self.in_copy || self.specialty == Specialty::Tests;
+        copied && self.goes() == Autonomy::Act
+    }
+
+    /// How far it goes: as chosen, and no further than its agent.
+    fn goes(&self) -> Autonomy {
+        self.autonomy.min(self.specialty.most())
     }
 }
 
 /// What the person changes of the mission.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
+    /// What its agent is there for.
+    Agent(Specialty),
     /// How far it goes by itself.
     Level(Autonomy),
     /// Whether it works in a copy.
@@ -189,8 +224,9 @@ pub enum Change {
     Limits(MissionSettings),
 }
 
-/// The mission about to start, under the question: two lines, and all of it
-/// once unfolded, that scrolls: the conversation above keeps its place.
+/// The mission about to start, under the question: its agent, two lines, and
+/// all of it once unfolded, that scrolls: the conversation above keeps its
+/// place.
 pub fn card(
     ui: &mut Ui,
     open: &mut bool,
@@ -199,7 +235,24 @@ pub fn card(
     colors: &Palette,
 ) -> Option<Change> {
     let small = |text: String| RichText::new(text).size(11.0).color(colors.text_muted);
-    let (level, _) = level(mission.autonomy, t);
+    let mut chosen = None;
+    ui.horizontal_wrapped(|ui| {
+        ui.label(small(t.mission_agent.to_owned()));
+        for each in Specialty::ALL {
+            let (name, hint) = agent(each, t);
+            let text = RichText::new(name).size(11.5);
+            let button = egui::Button::selectable(mission.specialty == each, text);
+            let r = ui.add(button.corner_radius(10.0)).on_hover_text(hint);
+            if r.clicked() && mission.specialty != each {
+                chosen = Some(Change::Agent(each));
+            }
+        }
+    });
+    if mission.specialty != Specialty::General {
+        let (_, hint) = agent(mission.specialty, t);
+        ui.add(Label::new(small(hint.to_owned())).wrap());
+    }
+    let (level, _) = level(mission.goes(), t);
     fold(
         ui,
         open,
@@ -209,7 +262,7 @@ pub fn card(
     );
     ui.add(Label::new(small(all(mission, t))).wrap());
     if !*open {
-        return None;
+        return chosen;
     }
     let room = (ui.ctx().content_rect().height() * 0.3).max(120.0);
     ScrollArea::vertical()
@@ -220,6 +273,7 @@ pub fn card(
         .auto_shrink([false, true])
         .show(ui, |ui| details(ui, mission, t, colors))
         .inner
+        .or(chosen)
 }
 
 /// The mission unfolded: what it has to do, how far it goes, what it may use
@@ -243,15 +297,17 @@ fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Opt
     );
     title(ui, t.mission_level);
     ui.horizontal_wrapped(|ui| {
-        for each in Autonomy::ALL {
+        let most = mission.specialty.most();
+        for each in Autonomy::ALL.into_iter().filter(|each| *each <= most) {
             let text = RichText::new(level(each, t).0).size(11.5);
-            let button = egui::Button::selectable(mission.autonomy == each, text);
-            if ui.add(button.corner_radius(10.0)).clicked() && mission.autonomy != each {
+            let button = egui::Button::selectable(mission.goes() == each, text);
+            if ui.add(button.corner_radius(10.0)).clicked() && mission.goes() != each {
                 change = Some(Change::Level(each));
             }
         }
     });
-    if mission.autonomy == Autonomy::Act {
+    // The one that writes tests has no choice: it is told it works in a copy.
+    if mission.goes() == Autonomy::Act && mission.specialty != Specialty::Tests {
         ui.horizontal_wrapped(|ui| {
             for (copy, text) in [(false, t.mission_in_project), (true, t.mission_in_copy)] {
                 let text = RichText::new(text).size(11.5);
@@ -265,10 +321,10 @@ fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Opt
     let detail = match (mission.is_copied(), mission.walled) {
         (true, true) => format!("{} {}", t.mission_in_copy_hint, t.mission_copy_walled),
         (true, false) => format!("{} {}", t.mission_in_copy_hint, t.mission_copy_open),
-        (false, _) => level(mission.autonomy, t).1.to_owned(),
+        (false, _) => level(mission.goes(), t).1.to_owned(),
     };
     ui.add(Label::new(small(detail)).wrap());
-    if mission.autonomy != Autonomy::Advise {
+    if mission.goes() != Autonomy::Advise {
         title(ui, t.mission_where);
         if let Some(folders) = folders(ui, mission, t) {
             change = Some(Change::Folders(folders));
@@ -280,13 +336,14 @@ fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Opt
         ui.add(Label::new(small(hint.to_owned())).wrap());
     }
     title(ui, t.mission_tools);
-    let runs = match (mission.autonomy, mission.held) {
+    let runs = match (mission.goes(), mission.held) {
         (Autonomy::Advise | Autonomy::Propose, _) => t.mission_runs_not,
         (Autonomy::Act, true) => t.mission_runs_held,
         (Autonomy::Act, false) => t.mission_runs,
     };
-    let writes = match mission.autonomy {
+    let writes = match mission.goes() {
         Autonomy::Advise => t.mission_writes_not,
+        _ if mission.specialty == Specialty::Tests => t.mission_writes_tests,
         Autonomy::Propose => t.mission_proposes,
         Autonomy::Act if mission.in_copy => t.mission_writes_copy,
         Autonomy::Act => t.mission_writes,
@@ -412,10 +469,12 @@ fn limits(
 mod tests {
     use super::*;
     use crate::stage::Stage;
+    use vyron_core::i18n::{EN, ES, FR};
     use vyron_panel::fake::Fake;
 
     struct About {
         objective: String,
+        specialty: Specialty,
         autonomy: Autonomy,
         in_copy: bool,
         walled: bool,
@@ -430,6 +489,7 @@ mod tests {
         fn default() -> Self {
             About {
                 objective: String::new(),
+                specialty: Specialty::General,
                 autonomy: Autonomy::Act,
                 in_copy: false,
                 walled: false,
@@ -447,6 +507,7 @@ mod tests {
             ui.set_max_width(320.0);
             let mission = Mission {
                 objective: &about.objective,
+                specialty: about.specialty,
                 autonomy: about.autonomy,
                 in_copy: about.in_copy,
                 walled: about.walled,
@@ -562,6 +623,60 @@ mod tests {
             stage.view().autonomy = level;
             stage.draw();
             stage.assert_hides(&["copy"]);
+        }
+    }
+
+    /// The person chooses who does it, and reads what that one never does,
+    /// whatever the level kept in the settings.
+    #[test]
+    fn the_person_says_who_does_it() {
+        let mut stage = on_stage(About {
+            open: true,
+            ..About::default()
+        });
+        stage.tall(4000.0);
+        stage.click("Review");
+        stage.click("Tests");
+        let wanted = [Specialty::Review, Specialty::Tests].map(Change::Agent);
+        assert_eq!(stage.view().changed, wanted);
+        stage.view().specialty = Specialty::Review;
+        stage.draw();
+        stage.assert_shows(&[
+            "It changes nothing and runs nothing.",
+            "Mission: level 1, it advises",
+            "No command, no test.",
+        ]);
+        stage.assert_hides(&["level 2", "level 3", "In a copy", "The whole project"]);
+        stage.view().specialty = Specialty::Tests;
+        stage.draw();
+        stage.assert_shows(&[
+            "It writes tests, and nothing else",
+            "In a copy\u{a0}· Steps: 40",
+            "Write files of tests, and no other.",
+            "Run commands and tests",
+        ]);
+        // The copy is not a choice for that one.
+        stage.assert_hides(&["In the project"]);
+        stage.view().autonomy = Autonomy::Propose;
+        stage.draw();
+        stage.assert_shows(&["Mission: level 2, it proposes", "Write files of tests"]);
+        stage.assert_hides(&["In a copy"]);
+    }
+
+    /// A request is offered with the agent; what the person wrote stays.
+    #[test]
+    fn a_request_is_offered_with_the_agent() {
+        for t in [&EN, &FR, &ES] {
+            let mut input = String::from(" ");
+            suggest(&mut input, Specialty::Review, t);
+            assert_eq!(input, t.mission_review_ask);
+            suggest(&mut input, Specialty::Tests, t);
+            assert_eq!(input, t.mission_tests_ask);
+            suggest(&mut input, Specialty::General, t);
+            assert_eq!(input, "");
+            input.push_str("Look at the total");
+            suggest(&mut input, Specialty::Review, t);
+            assert_eq!(input, "Look at the total");
         }
     }
 

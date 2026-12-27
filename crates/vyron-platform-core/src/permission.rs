@@ -137,6 +137,58 @@ impl Autonomy {
     pub const ALL: [Autonomy; 3] = [Autonomy::Advise, Autonomy::Propose, Autonomy::Act];
 }
 
+/// What an agent is there for. As a level, it takes from what the rule
+/// allows, and never adds to it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Specialty {
+    /// Whatever it is asked.
+    #[default]
+    General,
+    /// It reviews what changed: it only reads.
+    Review,
+    /// It writes tests, and no other file.
+    Tests,
+}
+
+impl Specialty {
+    /// Each of them, in the order they are shown.
+    pub const ALL: [Specialty; 3] = [Specialty::General, Specialty::Review, Specialty::Tests];
+
+    /// Its name on the disk.
+    pub fn id(self) -> &'static str {
+        match self {
+            Specialty::General => "general",
+            Specialty::Review => "review",
+            Specialty::Tests => "tests",
+        }
+    }
+
+    /// The one kept under this name, if this VYRON knows it.
+    pub fn from_id(id: &str) -> Option<Specialty> {
+        Specialty::ALL.into_iter().find(|each| each.id() == id)
+    }
+
+    /// The most it does by itself, whatever the person chose.
+    pub fn most(self) -> Autonomy {
+        match self {
+            Specialty::Review => Autonomy::Advise,
+            Specialty::General | Specialty::Tests => Autonomy::Act,
+        }
+    }
+
+    /// Why it is kept from it, whatever the rule and its level say: `test`
+    /// when the file is one of tests.
+    pub fn held_back(self, test: bool, wish: &Wish) -> Option<Why> {
+        match (self, wish) {
+            (Specialty::Review, Wish::Write(..) | Wish::Delete(..) | Wish::Run { .. }) => {
+                Some(Why::Advice)
+            }
+            (Specialty::Tests, Wish::Write(..) | Wish::Delete(..)) if !test => Some(Why::NotATest),
+            _ => None,
+        }
+    }
+}
+
 /// Why it is asked, or refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Why {
@@ -170,6 +222,8 @@ pub enum Why {
     Advice,
     /// The person gave the mission some folders, and it is in none of them.
     NotGiven,
+    /// The agent only writes tests, and it is none.
+    NotATest,
 }
 
 /// What the rule says.

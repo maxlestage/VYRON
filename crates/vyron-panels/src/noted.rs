@@ -163,7 +163,7 @@ pub fn ended(scribe: &Scribe, outcome: &Outcome, verdict: Option<&Verdict>) {
         Outcome::Reached(reached) => ("limit", limit(*reached).to_owned()),
         Outcome::NoCopy(_) => ("no-copy", String::new()),
     };
-    scribe.ended(on, word, verdict.and_then(|v| v.proof.holds()));
+    scribe.ended(on, word, verdict.and_then(Verdict::holds));
 }
 
 /// The word of an answer.

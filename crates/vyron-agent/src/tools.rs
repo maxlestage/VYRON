@@ -20,11 +20,12 @@ use vyron_security::secrets::DOTS;
 use vyron_security::veil::Known;
 
 use crate::behind::{Behind, Start};
+use crate::cited::{self, absent, cited};
 use crate::door::Part;
 use crate::lookup::{self, Ask, Lookup, Place};
-use crate::rule::{Backup, Reach, Wish};
+use crate::rule::{Backup, InMission, Reach, Specialty, Wish};
 use crate::semantic::{self, Semantic};
-use crate::verdict::{Verdict, Where, Witness};
+use crate::verdict::{Given, Review, Verdict, Where, Witness};
 use crate::{Autonomy, Permit};
 use vyron_core::short::ends;
 use vyron_understand::symbols::{self, Symbol};
@@ -32,10 +33,12 @@ use vyron_understand::symbols::{self, Symbol};
 pub use vyron_core::short::shorten;
 
 mod absent;
+mod changed;
 mod planned;
 mod to_lose;
 mod uses;
 
+pub(crate) use changed::Which;
 pub(crate) use inside::is_git_folder;
 pub use planned::{NotReverted, Planned, revert};
 pub(crate) use planned::{is_there, kept_as_private, mode_of, not_written};
@@ -249,6 +252,8 @@ pub struct Workspace {
     tested: BTreeMap<String, vyron_understand::test_radar::Run>,
     /// What is said of the work once it ends.
     seen: Witness,
+    /// What was shown of the changes, for an agent that reviews them.
+    reviewed: changed::Reviewed,
 }
 
 /// What a tool says when it may not start anything.
@@ -288,6 +293,7 @@ impl Workspace {
             known: crate::private_values(root).into(),
             tested: BTreeMap::new(),
             seen: Witness::default(),
+            reviewed: Default::default(),
         }
     }
 
@@ -508,8 +514,13 @@ impl Workspace {
     }
 
     /// What is proved of these changes, and what is not. Blocks: it reads
-    /// the files changed.
-    pub(crate) fn verdict(&self, changes: &[Change]) -> Verdict {
+    /// the files changed. `said`: what the agent says of its work.
+    pub(crate) fn verdict(
+        &self,
+        changes: &[Change],
+        said: Option<&str>,
+        cancel: &AtomicBool,
+    ) -> Verdict {
         let at = if self.is_copy() {
             Where::Copy
         } else if self.reviewing() {
@@ -517,12 +528,40 @@ impl Workspace {
         } else {
             Where::Project
         };
-        crate::verdict::of(&self.root, at, changes, &self.seen)
+        let mut verdict = crate::verdict::of(&self.root, at, changes, &self.seen);
+        verdict.given = match self.reach.specialty {
+            Specialty::General => None,
+            Specialty::Tests => {
+                verdict.expects_new_tests(changes);
+                Some(Given::Tests(self.seen.new_tests()))
+            }
+            Specialty::Review => Some(Given::Review(self.review_given(said, cancel))),
+        };
+        verdict
+    }
+
+    /// What a review is worth: which changes it was shown, and whether the
+    /// places it names are there.
+    fn review_given(&self, said: Option<&str>, cancel: &AtomicBool) -> Review {
+        let place = cited::Place {
+            root: &self.root,
+            exclude: &self.exclude,
+            away: self.away.as_ref().map(|(away, _)| &**away),
+            besides: &[],
+        };
+        let said = said.unwrap_or_default();
+        Review {
+            files: self.reviewed.files(),
+            unread: self.reviewed.unread(),
+            places: cited(said).len(),
+            absent: absent(said, &place, cancel),
+        }
     }
 
     /// How far the mission goes. What is out of its reach is refused here,
     /// where the act is done, whatever was asked before.
     pub fn set_reach(&mut self, reach: Reach) {
+        let reach = reach.kept_to_its_work(self.is_copy());
         self.staged = (reach.level == Autonomy::Propose).then(BTreeMap::new);
         // As the disk calls them: a link or another case is no way out, nor
         // in. One that leads out of the project gives nothing.
@@ -559,6 +598,24 @@ impl Workspace {
         within(&place) && self.behind(rel).is_some_and(|real| within(&real))
     }
 
+    /// Whether a file is one of tests: by its name, and by the name of what a
+    /// link leads to.
+    fn is_test(&self, rel: &str) -> bool {
+        let named = |rel: &str| vyron_understand::change::is_test(Path::new(rel));
+        named(rel) && self.behind(rel).is_some_and(|real| named(&real))
+    }
+
+    /// Whether what changed in a file of the copy goes back to the project,
+    /// whatever changed it: a command writes where the mission may not.
+    pub(crate) fn comes_back(&self, rel: &str) -> bool {
+        let file = InMission {
+            given: self.is_given(rel),
+            test: self.is_test(rel),
+        };
+        let wish = Wish::Write(crate::rule::here(), Backup::Reviewed);
+        crate::rule::kept_from(&self.reach, file, &wish).is_ok()
+    }
+
     /// Whether the mission lets a file be changed, or deleted. Else, what the
     /// model is told.
     pub(crate) fn may_change(&self, path: &str, delete: bool) -> Result<(), String> {
@@ -571,7 +628,11 @@ impl Workspace {
             true => Wish::Delete(crate::rule::here(), copy),
             false => Wish::Write(crate::rule::here(), copy),
         };
-        crate::rule::kept_from(&self.reach, self.is_given(&rel), &wish)
+        let file = InMission {
+            given: self.is_given(&rel),
+            test: self.is_test(&rel),
+        };
+        crate::rule::kept_from(&self.reach, file, &wish)
     }
 
     /// Whether a file can be deleted at all. That of a project of another
@@ -585,7 +646,12 @@ impl Workspace {
 
     /// Whether the mission lets a program start. Else, what the model is told.
     pub(crate) fn may_run(&self) -> Result<(), String> {
-        crate::rule::kept_from(&self.reach, true, &crate::rule::a_run())
+        // Of no file in particular.
+        let file = InMission {
+            given: true,
+            test: true,
+        };
+        crate::rule::kept_from(&self.reach, file, &crate::rule::a_run())
     }
 
     /// Refuses a file the copy came without, saying so: the model would take

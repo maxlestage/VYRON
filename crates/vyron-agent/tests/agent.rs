@@ -14,6 +14,8 @@ mod keys;
 mod levels;
 #[path = "agent/mission.rs"]
 mod mission;
+#[path = "agent/specialists.rs"]
+mod specialists;
 #[path = "agent/table.rs"]
 mod table;
 #[path = "agent/turns.rs"]

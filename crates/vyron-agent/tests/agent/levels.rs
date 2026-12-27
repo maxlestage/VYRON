@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 /// Every way to change something, and to run something. The person says yes
 /// to all they are asked.
-const TRIES: [&str; 11] = [
+pub(super) const TRIES: [&str; 11] = [
     "```json\n{\"tool\":\"read_file\",\"path\":\"notes.txt\"}\n```",
     "```json\n{\"tool\":\"write_file\",\"path\":\"src/lib.rs\",\"content\":\"mine\"}\n```",
     "```json\n{\"tool\":\"write_file\",\"path\":\"src/deep/new.rs\",\"content\":\"mine\"}\n```",
@@ -51,7 +51,7 @@ pub(super) fn files(root: &Path) -> BTreeMap<String, String> {
     found
 }
 
-fn prepared(name: &str) -> PathBuf {
+pub(super) fn prepared(name: &str) -> PathBuf {
     let root = project(name);
     for (path, text) in [("notes.txt", "one"), ("old.txt", "old"), ("build.rs", "it")] {
         std::fs::write(root.join(path), text).unwrap();
@@ -142,8 +142,8 @@ fn a_mission_that_acts_stays_in_its_folders() {
     let root = prepared("level-3");
     let before = files(&root);
     let reach = Reach {
-        level: Autonomy::Act,
         folders: vec!["src".into()],
+        ..Reach::at(Autonomy::Act)
     };
     let mut tries = TRIES.to_vec();
     tries.drain(8..10);
@@ -192,8 +192,8 @@ fn a_link_does_not_widen_the_folders_given() {
     symlink("../src/lib.rs", root.join("docs/lib.rs")).unwrap();
     let before = files(&root);
     let reach = Reach {
-        level: Autonomy::Act,
         folders: vec!["src".into()],
+        ..Reach::at(Autonomy::Act)
     };
     let tries = [
         "```json\n{\"tool\":\"write_file\",\"path\":\"src/docs/a.txt\",\"content\":\"mine\"}\n```",
@@ -208,8 +208,8 @@ fn a_link_does_not_widen_the_folders_given() {
     // the project gives nothing.
     symlink("..", root.join("out")).unwrap();
     let given = |folder: &str| Reach {
-        level: Autonomy::Act,
         folders: vec![folder.into()],
+        ..Reach::at(Autonomy::Act)
     };
     let out = tried(&root, given("out"), &tries);
     assert!(out.done[..4].iter().all(|went| !went), "{:?}", out.done);

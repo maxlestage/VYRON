@@ -82,7 +82,7 @@ use vyron_core::pattern;
 /// Where `root` is in the repository at `repo`: `crates/app` for a project
 /// opened in a folder of the repository, empty for its root. Links in the
 /// paths (`/var` and `/private/var` on macOS) are followed.
-pub(crate) fn inside(root: &Path, repo: &Path) -> PathBuf {
+pub fn inside(root: &Path, repo: &Path) -> PathBuf {
     let canon = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     canon(root)
         .strip_prefix(canon(repo))

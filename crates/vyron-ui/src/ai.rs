@@ -1496,7 +1496,9 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                         if r.clicked() {
                             agent = true;
                         }
-                        if on && external.is_none() {
+                        // The one that only reads has no level to choose.
+                        let goes = wb.ai.assistant.specialty.most();
+                        if on && external.is_none() && goes == Autonomy::Act {
                             let now = mission::autonomy(&wb.config.settings.ai);
                             let first = now != Autonomy::Act;
                             // An icon: the row keeps room for the button that sends.
@@ -1534,6 +1536,7 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
                     };
                     let about = Mission {
                         objective: &wb.ai.assistant.input,
+                        specialty: wb.ai.assistant.specialty,
                         autonomy: mission::autonomy(ai),
                         in_copy: ai.agent_copy,
                         walled: wb.app.wall.is_some(),
@@ -1551,6 +1554,13 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
             });
     }
     match changed {
+        Some(mission::Change::Agent(specialty)) => {
+            let assistant = &mut wb.ai.assistant;
+            assistant.specialty = specialty;
+            assistant.focus = true;
+            mission::suggest(&mut assistant.input, specialty, t);
+            caret_to_end(ui, id, &assistant.input);
+        }
         Some(mission::Change::Level(level)) => {
             wb.change_settings(|s| mission::choose(&mut s.ai, level));
         }
@@ -1569,13 +1579,7 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         wb.ai.assistant.input = crate::ai_context::complete(&wb.ai.assistant.input, &p.insert);
         wb.ai.assistant.pick = 0;
         wb.ai.assistant.focus = true;
-        // The caret after what was chosen.
-        let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
-        let end = egui::text::CCursor::new(wb.ai.assistant.input.chars().count());
-        state
-            .cursor
-            .set_char_range(Some(egui::text::CCursorRange::one(end)));
-        state.store(ui.ctx(), id);
+        caret_to_end(ui, id, &wb.ai.assistant.input);
     }
     if let Some(l) = level {
         wb.change_settings(|s| s.ai.level = l.id().to_owned());
@@ -1604,6 +1608,15 @@ fn question(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors: &Palet
         wb.send_question();
         wb.ai.assistant.focus = true;
     }
+}
+
+/// What was put in the box is written after, not before.
+fn caret_to_end(ui: &Ui, id: Id, text: &str) {
+    let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+    let end = egui::text::CCursor::new(text.chars().count());
+    let caret = egui::text::CCursorRange::one(end);
+    state.cursor.set_char_range(Some(caret));
+    state.store(ui.ctx(), id);
 }
 
 #[cfg(test)]
