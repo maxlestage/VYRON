@@ -359,6 +359,25 @@ pub(crate) fn ollama_server() -> (String, std::sync::Arc<std::sync::Mutex<Vec<St
     (endpoint, seen)
 }
 
+/// The text drawn, that of the differences too.
+pub(crate) fn drawn(h: &egui_kittest::Harness<'_, Workbench>) -> String {
+    fn read(shape: &egui::Shape, found: &mut String) {
+        match shape {
+            egui::Shape::Text(text) => {
+                found.push_str(text.galley.text());
+                found.push('\n');
+            }
+            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| read(s, found)),
+            _ => {}
+        }
+    }
+    let mut found = String::new();
+    for shape in &h.output().shapes {
+        read(&shape.shape, &mut found);
+    }
+    found
+}
+
 /// Draws frames until a label shows, for ten seconds at most.
 pub(crate) fn wait_for(h: &mut egui_kittest::Harness<'_, Workbench>, label: &str) {
     let start = std::time::Instant::now();
@@ -368,7 +387,8 @@ pub(crate) fn wait_for(h: &mut egui_kittest::Harness<'_, Workbench>, label: &str
     {
         assert!(
             start.elapsed() < std::time::Duration::from_secs(10),
-            "{label} never showed"
+            "{label} never showed:\n{}",
+            drawn(h)
         );
         // A spinner repaints without end: one frame at a time.
         wait(h, 20);

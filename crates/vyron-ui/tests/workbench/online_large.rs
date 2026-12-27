@@ -1048,6 +1048,12 @@ fn a_file_renamed_during_its_download_says_why_it_did_not_come() {
     });
     open(&mut h, &large.at(PLAN));
     starts(&mut h);
+    // The download is under way: it read what stands for the file.
+    let start = Instant::now();
+    while large.storage.seen().is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(20), "{}", drawn(&h));
+        wait(&mut h, 20);
+    }
     row(&h, "plan.bin").click_secondary();
     h.run_steps(2);
     h.query_all_by_label("Rename…").last().unwrap().click();

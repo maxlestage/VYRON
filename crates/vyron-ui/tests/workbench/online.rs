@@ -2,6 +2,7 @@
 //! this computer: opened, changed, saved and published as a person would,
 //! and what is refused in them.
 
+pub(super) use crate::common::drawn;
 use crate::common::*;
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT, Queryable, by};
@@ -243,25 +244,6 @@ pub(super) fn close(h: &mut Window) {
 
 pub(super) fn sees(h: &Window, text: &str) -> bool {
     h.query_all_by_label_contains(text).count() > 0
-}
-
-/// The text drawn, that of the differences too.
-pub(super) fn drawn(h: &Window) -> String {
-    fn read(shape: &egui::Shape, found: &mut String) {
-        match shape {
-            egui::Shape::Text(text) => {
-                found.push_str(text.galley.text());
-                found.push('\n');
-            }
-            egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| read(s, found)),
-            _ => {}
-        }
-    }
-    let mut found = String::new();
-    for shape in &h.output().shapes {
-        read(&shape.shape, &mut found);
-    }
-    found
 }
 
 /// What the trash of Windows says of each thing in a folder it refused whole,

@@ -117,7 +117,8 @@ fn a_mission_cut_by_the_end_of_vyron_is_resumed() {
     assert!(!shows(&h, "This mission was interrupted"));
     // Finished, it is told, and not offered again.
     wait_for_disk(&mut h, &data, |kept| {
-        kept.iter().any(|(_, text)| text.contains("second.txt"))
+        kept.iter()
+            .any(|(_, text)| text.contains("Both are written."))
     });
     drop(h);
     let mut h = launch(&data, &dir, &endpoint);
@@ -277,7 +278,7 @@ fn a_conversation_that_is_not_read_is_not_lost() {
     });
     drop(h);
     let file = kept(&data).remove(0).0;
-    let newer = r#"{"version": 2, "said": {"planet": "earth"}}"#;
+    let newer = r#"{"version": 3, "said": {"planet": "earth"}}"#;
     std::fs::write(&file, newer).unwrap();
     let mut h = launch(&data, &dir, &endpoint);
     wait_for(&mut h, crate::kept::sentence(EN.sf_kept_newer));
