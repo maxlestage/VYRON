@@ -8723,6 +8723,34 @@ pub struct Strings {
     pub ss_close: &'static str,
     /// Another computer (SSH): No project of another computer is open.
     pub ss_none_open: &'static str,
+    /// Another computer (SSH): A computer ({}) runs no command for this account.
+    pub ss_no_commands: &'static str,
+    /// Another computer (SSH): The button that searches on a computer ({}) too.
+    pub ss_search_there: &'static str,
+    /// Another computer (SSH): What that button does.
+    pub ss_search_help: &'static str,
+    /// Another computer (SSH): The question before a program runs on a computer ({}).
+    pub ss_run_ask: &'static str,
+    /// Another computer (SSH): Which programs, and in which folder ({}).
+    pub ss_run_what: &'static str,
+    /// Another computer (SSH): The button that lets programs run.
+    pub ss_allow: &'static str,
+    /// Another computer (SSH): The button that takes it back.
+    pub ss_forbid: &'static str,
+    /// Another computer (SSH): Programs may run on a computer ({}).
+    pub ss_may_run: &'static str,
+    /// Another computer (SSH): A search runs on a computer ({}).
+    pub ss_searching: &'static str,
+    /// Another computer (SSH): The search on a computer ({}) is over, and what it found is here.
+    pub ss_searched: &'static str,
+    /// Another computer (SSH): Files ({}) found there are on their way.
+    pub ss_found_coming: &'static str,
+    /// Another computer (SSH): On a computer ({}) stay files ({}) that may hold the text.
+    pub ss_found_more: &'static str,
+    /// Another computer (SSH): The button that brings them.
+    pub ss_found_bring: &'static str,
+    /// Another computer (SSH): The search on a computer ({}) failed, and why ({}).
+    pub ss_not_searched: &'static str,
     /// Another computer (SSH): The computer ({}) in the status bar.
     pub ss_status: &'static str,
     /// Another computer (SSH): The status bar: no connection.

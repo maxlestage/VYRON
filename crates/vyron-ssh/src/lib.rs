@@ -4,10 +4,12 @@
 //! person, asks their agent for a key and knows the computers they accepted.
 //! VYRON holds no cryptography for that. Through it, VYRON speaks SFTP: to
 //! list, read and write files, a server runs nothing, and nothing is
-//! installed there.
+//! installed there. Commands are another connection, opened only once the
+//! person said yes for this folder.
 
 mod address;
 pub mod ask;
+pub mod commands;
 mod link;
 pub mod mirror;
 mod settings;

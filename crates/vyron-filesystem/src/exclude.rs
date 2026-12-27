@@ -19,6 +19,11 @@ impl Exclude {
         }
     }
 
+    /// The patterns, as they are written.
+    pub fn patterns(&self) -> impl Iterator<Item = String> {
+        self.patterns.iter().map(|p| p.iter().collect())
+    }
+
     /// Whether a name is hidden.
     pub fn matches(&self, name: &str) -> bool {
         let name: Vec<char> = name.chars().collect();

@@ -16,7 +16,7 @@
 | `theme` | 1.0 | Un thème, dans un fichier `.toml` | vous, et qui écrit un thème | [Le guide des réglages](../guides/fr/settings.md) |
 | `project-tasks` | 1.0 | `.vyron/tasks.toml`, les tâches d'un projet | vos projets | [Lancer et déboguer](../guides/fr/run-and-debug.md) |
 | `project-memory` | 1.0 | `.vyron/memory.json`, les notes d'un projet | vos projets, et votre équipe | [Comprendre un projet](../guides/fr/understand-a-project.md) |
-| `state` | 1.1 | `state.toml` : dossiers récents, session, dossiers approuvés | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
+| `state` | 1.2 | `state.toml` : dossiers récents, session, dossiers approuvés | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `api-keys` | 1.0 | Les clés des fournisseurs, quand le trousseau du système manque | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `refused-folders` | 1.0 | `refused.json`, les dossiers à qui vous avez dit non : une liste de chemins | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `unsaved-texts` | 1.0 | Vos textes non enregistrés, retrouvés après une fermeture | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
@@ -90,3 +90,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `ai-journal` | 1.0 | 27/12/2026 | Première version : une table, un sceau par ligne |
 | `platform-names` | 2.1 | 27/12/2026 | L'identité d'un dossier d'une autre machine, `ProjectId::of_remote` |
 | `remote-copy` | 1.0 | 27/12/2026 | Première version : `copy.json` et `list.json` |
+| `state` | 1.2 | 27/12/2026 | Les dossiers d'autres machines où vous laissez VYRON lancer des programmes, `commands_there` |

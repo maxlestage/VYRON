@@ -7,7 +7,7 @@ use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -22,8 +22,8 @@ const KEPT: usize = 40;
 const LONGEST: u64 = 2_000;
 
 /// What VYRON decides whatever the settings of the person say: nothing of
-/// this computer is lent to the other one, nothing but SFTP runs, and a
-/// connection nobody answers on ends in fifteen seconds.
+/// this computer is lent to the other one, nothing runs but what is asked for,
+/// and a connection nobody answers on ends in fifteen seconds.
 const OPTIONS: [&str; 12] = [
     // An `ssh` that does not know one of these goes on.
     "IgnoreUnknown=StdinNull,ForkAfterAuthentication",
@@ -42,6 +42,9 @@ const OPTIONS: [&str; 12] = [
     "ServerAliveInterval=5",
     "ServerAliveCountMax=2",
 ];
+
+/// What asks for the files of the other computer.
+const FILES: &[&str] = &["sftp"];
 
 /// The `ssh` of the system.
 #[derive(Debug, Clone)]
@@ -71,6 +74,8 @@ pub enum Why {
     Silent,
     /// The connection works, and the account has no SFTP.
     NoFiles,
+    /// The connection works, and the account runs no command.
+    NoCommands,
     /// It was told to stop.
     Stopped,
     /// Something else: the last words of `ssh`.
@@ -243,8 +248,9 @@ impl Ssh {
         }
     }
 
-    /// The arguments for the files of this computer.
-    fn arguments(&self, address: &Address) -> Vec<OsString> {
+    /// The arguments for this use of this computer: `asks` comes after its
+    /// name, and is never something that came from elsewhere.
+    fn arguments(&self, address: &Address, asks: &[&'static str]) -> Vec<OsString> {
         let mut all: Vec<OsString> = Vec::new();
         if let Some(file) = &self.settings {
             all.extend(["-F".into(), file.into()]);
@@ -264,17 +270,43 @@ impl Ssh {
         if let Some(user) = address.user() {
             all.extend(["-l".into(), user.into()]);
         }
+        if asks == FILES {
+            all.push("-s".into());
+        }
         // Nothing after this is an option, whatever it looks like.
-        all.extend(["-s", "--", address.host(), "sftp"].map(OsString::from));
+        all.extend(["--", address.host()].map(OsString::from));
+        all.extend(asks.iter().map(OsString::from));
         all
     }
 
     /// Connects to the files of this computer. Until the answer comes, `ssh`
     /// may ask the person.
     pub fn files(&self, address: &Address, stop: &AtomicBool) -> Result<(Wire, Link), Why> {
+        let (read, write, mut link) = self.start(address, FILES)?;
+        match Wire::open(read, write, stop) {
+            Ok(wire) => Ok((wire, link)),
+            Err(Fault::Stopped) => {
+                link.stop();
+                Err(Why::Stopped)
+            }
+            Err(Fault::Lost) => Err(link.why()),
+            // It answers, and not as a server of files does.
+            Err(_) => match link.why() {
+                Why::Other(words) if words.is_empty() => Err(Why::NoFiles),
+                other => Err(other),
+            },
+        }
+    }
+
+    /// Starts `ssh` for this use: what it gives, what it takes, and itself.
+    pub(crate) fn start(
+        &self,
+        address: &Address,
+        asks: &[&'static str],
+    ) -> Result<(ChildStdout, ChildStdin, Link), Why> {
         let mut command = Command::new(&self.program);
         command
-            .args(self.arguments(address))
+            .args(self.arguments(address, asks))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -295,19 +327,7 @@ impl Ssh {
             return Err(Why::NotStarted("no pipe".into()));
         };
         link.said = Said::listen(said);
-        match Wire::open(read, write, stop) {
-            Ok(wire) => Ok((wire, link)),
-            Err(Fault::Stopped) => {
-                link.stop();
-                Err(Why::Stopped)
-            }
-            Err(Fault::Lost) => Err(link.why()),
-            // It answers, and not as a server of files does.
-            Err(_) => match link.why() {
-                Why::Other(words) if words.is_empty() => Err(Why::NoFiles),
-                other => Err(other),
-            },
-        }
+        Ok((read, write, link))
     }
 }
 
@@ -316,7 +336,7 @@ mod tests {
     use super::*;
 
     fn arguments(ssh: &Ssh, address: &str) -> Vec<String> {
-        let all = ssh.arguments(&Address::read(address).unwrap());
+        let all = ssh.arguments(&Address::read(address).unwrap(), FILES);
         all.into_iter().map(|a| a.into_string().unwrap()).collect()
     }
 

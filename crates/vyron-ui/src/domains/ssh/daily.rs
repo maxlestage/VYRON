@@ -295,14 +295,15 @@ impl Workbench {
     pub(super) fn ssh_to_look_at(&mut self) -> Option<Doing> {
         let now = self.now;
         let p = self.ssh.project()?;
-        if now < p.news_at || !p.is_at_rest() {
+        let asked = p.programs.asks_to_look();
+        if now < p.news_at && !asked || !p.is_at_rest() {
             return None;
         }
         let tree = self.explorer.tree.as_ref()?;
         let open = tree
             .read_folders()
             .filter(|dir| *dir == tree.root() || tree.is_open(dir));
-        let folders = open.filter_map(|dir| p.name_there(dir)).collect();
+        let mut folders: Vec<String> = open.filter_map(|dir| p.name_there(dir)).collect();
         // The one in front each time, the others in turn.
         let first = self.active_document().and_then(|d| d.path.clone());
         let others = self.docs.iter().filter_map(|d| d.path.clone());
@@ -313,10 +314,18 @@ impl Workbench {
             let name = p.name_there(path)?;
             (p.is_listed(&name) && !p.waiting.contains(&name)).then_some(name)
         });
-        let files = names.take(FILES).collect();
+        let mut files: Vec<String> = names.take(FILES).collect();
         let exclude = self.explorer.exclude.clone();
         let p = self.ssh.project_mut()?;
         p.turn = turn + FILES - 1;
+        // What a search there found first: it is shown as it is there.
+        let (some_folders, some_files) = p.programs.take_looks();
+        folders.extend(some_folders);
+        some_files.into_iter().for_each(|file| {
+            if !files.contains(&file) && !p.waiting.contains(&file) {
+                files.push(file);
+            }
+        });
         p.news_at = f64::INFINITY;
         Some(Doing::Looking(Look { folders, files }, exclude))
     }
@@ -350,6 +359,7 @@ impl Workbench {
             }
         }
         self.files_changed(news.changes);
+        self.ssh_found_new();
     }
 
     /// Files that changed there came again; the documents follow them as
@@ -492,6 +502,13 @@ impl Workbench {
     fn ssh_forgotten(&mut self, gone: &[Copy]) {
         if gone.is_empty() {
             return;
+        }
+        // Nor the yes to run something there: it is asked again.
+        let there: Vec<String> = gone.iter().map(|copy| copy.address.to_string()).collect();
+        if there.iter().any(|a| self.state.commands_there.contains(a)) {
+            self.online_change_git_anyway(|state| {
+                state.commands_there.retain(|a| !there.contains(a));
+            });
         }
         for copy in gone {
             self.close_gone(&copy.folder);

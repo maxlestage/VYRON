@@ -28,6 +28,12 @@ VYRON uses the `ssh` program of your system, with your keys and your settings.
 - A file that changed there since it came here is neither renamed nor deleted: open it first.
 - What is added, changed or deleted there shows by itself after a few seconds.
 
+## Search
+
+*Search in the project* looks in the files that are already here. *Search on … too*, or Enter, looks in all the others and brings those that hold the text.
+
+The first time, VYRON asks whether it may run programs there: they are `find` and `grep`, that change nothing. Your yes is for this folder only. To take it back, click on the computer in the status bar.
+
 ## The copy here
 
 The files you opened are kept on this computer, in a folder that only your account can read. To erase them, open the same window and choose *Forget…* beside the folder: nothing changes there.

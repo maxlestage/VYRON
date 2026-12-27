@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize};
 use vyron_filesystem::{Away, By, Changes, Exclude};
 use vyron_panel::task::{Ended, Repaint, Task, Worker};
 use vyron_ssh::ask::{Asks, Door, Question, Secret};
+use vyron_ssh::commands::Shell;
 use vyron_ssh::mirror::{
     Agreed, Brought, Empty, LARGEST, List, Look, News, Removed, Sent, Stays, Trouble, Went,
 };
@@ -99,7 +100,7 @@ impl Line {
 }
 
 /// A folder of another computer that was read, and its connection.
-pub(super) struct Arrived {
+pub(crate) struct Arrived {
     pub(super) mirror: Arc<Mirror>,
     pub(super) line: Line,
     pub(super) list: Arc<List>,
@@ -149,12 +150,12 @@ impl Asked {
     }
 }
 
-/// A connection being made.
-pub(crate) struct Connecting {
+/// A connection being made, for the files or for something else.
+pub(crate) struct Connecting<T = Arrived> {
     pub(crate) address: Address,
     pub(crate) way: Way,
     door: Door,
-    task: Task<Result<Arrived, Cannot>, Step>,
+    task: Task<Result<T, Cannot>, Step>,
     pub(crate) asked: Option<Asked>,
     /// The files that wait, once known.
     pub(super) waiting: Option<Vec<String>>,
@@ -184,14 +185,42 @@ impl Connecting {
         repaint: &Repaint,
         wake: impl Fn() + Send + 'static,
     ) -> Result<Connecting, Cannot> {
+        let ssh = work.ssh.clone();
+        let made = move |ssh: &Ssh, to: &Address, w: &Worker<Step>| arrive(ssh, &work, to, w);
+        Connecting::make(ssh, address, way, repaint, wake, made)
+    }
+}
+
+impl Connecting<Shell> {
+    /// The connection of the commands: the person said yes for this folder.
+    pub(super) fn for_commands(
+        ssh: Ssh,
+        address: Address,
+        repaint: &Repaint,
+        wake: impl Fn() + Send + 'static,
+    ) -> Result<Connecting<Shell>, Cannot> {
+        let made = |ssh: &Ssh, to: &Address, w: &Worker<Step>| {
+            ssh.commands(to, w.stop_flag()).map_err(Cannot::Why)
+        };
+        Connecting::make(ssh, address, Way::Asked, repaint, wake, made)
+    }
+}
+
+impl<T: Send + 'static> Connecting<T> {
+    fn make(
+        ssh: Ssh,
+        address: Address,
+        way: Way,
+        repaint: &Repaint,
+        wake: impl Fn() + Send + 'static,
+        made: impl FnOnce(&Ssh, &Address, &Worker<Step>) -> Result<T, Cannot> + Send + 'static,
+    ) -> Result<Connecting<T>, Cannot> {
         let cannot = |e: std::io::Error| Cannot::Why(Why::NotStarted(e.to_string()));
         let door = Door::open(wake).map_err(cannot)?;
         let program = answers().map_err(cannot)?;
-        let ssh = work.ssh.clone().asking(&door, program);
+        let ssh = ssh.asking(&door, program);
         let to = address.clone();
-        let task = Task::spawn("vyron-ssh-connect", repaint, move |w| {
-            arrive(&ssh, &work, &to, w)
-        });
+        let task = Task::spawn("vyron-ssh-connect", repaint, move |w| made(&ssh, &to, w));
         Ok(Connecting {
             address,
             way,
@@ -207,7 +236,7 @@ impl Connecting {
     }
 
     /// Follows it; gives its end.
-    pub(super) fn follow(&mut self, kept: &mut Vec<Kept>) -> Option<Result<Arrived, Cannot>> {
+    pub(super) fn follow(&mut self, kept: &mut Vec<Kept>) -> Option<Result<T, Cannot>> {
         for step in self.task.items() {
             match step {
                 Step::Waits(files) => self.waiting = Some(files),

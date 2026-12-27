@@ -50,6 +50,8 @@ const STARTS: &[&str] = &[
     "test_radar::run_within",
     "observatory::observe",
     "measured::measure(",
+    "ssh.commands(",
+    "Connecting::for_commands(",
     "process::shell",
     "process::start",
     "process::run(",
@@ -70,6 +72,7 @@ const STARTS: &[&str] = &[
 const QUESTIONS: &[&str] = &[
     ".may_run(",
     ".may_run_in(",
+    ".may_run_there(",
     ".is_held(",
     // Neovim: the folder, and the files not saved.
     ".nvim_wait(",
@@ -143,10 +146,17 @@ const KNOWN: &[Known] = &[
     },
     Known {
         file: "vyron-ssh/src/link.rs",
-        functions: &["files"],
+        functions: &["start"],
         settled: true,
         why: "starts the `ssh` of the system, to a computer the person names: nothing \
-              of the project chooses it, and nothing runs there",
+              of the project chooses it, and nothing runs there but by `commands`, in \
+              STARTS",
+    },
+    Known {
+        file: "vyron-ui/src/domains/ssh/line.rs",
+        functions: &["for_commands"],
+        settled: false,
+        why: "opens the `sh` of another computer: `ssh_programs_poll` asks",
     },
     Known {
         file: "vyron-nvim/src/lib.rs",

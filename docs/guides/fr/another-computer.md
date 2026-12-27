@@ -28,6 +28,12 @@ VYRON se sert du programme `ssh` de votre système, avec vos clés et vos régla
 - Un fichier changé là-bas depuis qu'il est ici n'est ni renommé ni supprimé : ouvrez-le d'abord.
 - Ce qui est ajouté, changé ou supprimé là-bas apparaît seul au bout de quelques secondes.
 
+## Chercher
+
+*Rechercher dans le projet* cherche dans les fichiers déjà ici. *Chercher aussi sur…*, ou Entrée, cherche dans tous les autres et apporte ceux qui contiennent le texte.
+
+La première fois, VYRON demande s'il peut lancer des programmes là-bas : ce sont `find` et `grep`, qui ne changent rien. Votre accord vaut pour ce dossier seulement. Pour le retirer, cliquez sur la machine dans la barre d'état.
+
 ## La copie d'ici
 
 Les fichiers ouverts sont gardés sur cet ordinateur, dans un dossier réservé à votre compte. Pour les effacer, ouvrez la même fenêtre et choisissez *Oublier…* à côté du dossier : rien ne change là-bas.

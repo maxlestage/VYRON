@@ -11,7 +11,9 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
+use vyron_core::search::Query;
 use vyron_filesystem::Exclude;
+use vyron_ssh::commands::Order;
 use vyron_ssh::mirror::{
     Agreed, Came, Empty, List, Look, News, Removed, Stays, Trouble, Went, copies, forget,
     forget_old,
@@ -697,4 +699,80 @@ fn a_copy_is_forgotten_only_when_nothing_is_lost() {
     let copy = copies(&other.shelf).remove(0);
     assert!(matches!(forget(&shelf, &copy, true), Err(Trouble::Other)));
     assert!(copy.folder.join("notes.md").exists());
+}
+
+#[test]
+fn a_command_runs_there_and_a_text_is_found() {
+    let Some(server) = server() else { return };
+    let dir = folder(&server, "commands");
+    for (name, text) in [
+        ("notes.md", "Le TOTAL est en centimes.\n"),
+        ("src/cart.py", "total = 0\n"),
+        ("src/it's here.py", "Total\n"),
+        ("src/other.py", "nothing\n"),
+        ("target/built.py", "total\n"),
+        (".git/config", "total\n"),
+        ("[a]/kept.txt", "total\n"),
+    ] {
+        let path = dir.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+    fs::write(dir.join("large.txt"), "total\n".repeat(1_000_000)).unwrap();
+    symlink("notes.md", dir.join("link.md")).unwrap();
+    let address = Address::read("lab").unwrap();
+    let mut shell = ssh(&server).commands(&address, &go()).unwrap();
+    let place = dir.to_str().unwrap();
+    let done = shell.run(&Order::new(place, "pwd"), 1000, &go()).unwrap();
+    assert_eq!(done.out, format!("{place}\n").as_bytes());
+    let quiet = !server.join("a-command-ran-here").exists();
+    assert!(quiet && !server.join("a-command-ran-there").exists());
+
+    let exclude = Exclude::new(&["target", ".git"]);
+    let mut find = |text: &str, case_sensitive: bool| {
+        let query = Query {
+            text: text.into(),
+            case_sensitive,
+            ..Query::default()
+        };
+        let piece = query.piece();
+        let mut names = shell
+            .holding(place, piece.as_ref(), &exclude, &go())
+            .unwrap();
+        names.sort();
+        names
+    };
+    let four = [
+        "[a]/kept.txt",
+        "notes.md",
+        "src/cart.py",
+        "src/it's here.py",
+    ];
+    assert_eq!(find("total", false), four);
+    assert_eq!(find("total", true), ["[a]/kept.txt", "src/cart.py"]);
+    assert_eq!(find("$(id)", true), [""; 0]);
+    // Nothing sure to look for: all of them are to be read.
+    assert_eq!(find("ks", false).len(), 5);
+
+    // As the same search here, whatever hides a name.
+    let odd = Exclude::new(&["[a]", "it's*", "n?tes.md"]);
+    let piece = Query::new("total").piece();
+    let mut names = shell.holding(place, piece.as_ref(), &odd, &go()).unwrap();
+    names.retain(|name| !name.split('/').any(|part| odd.matches(part)));
+    names.sort();
+    assert_eq!(names, ["src/cart.py", "target/built.py"]);
+}
+
+#[test]
+fn a_command_needs_the_same_proof_as_the_files() {
+    let Some(server) = server() else { return };
+    for (name, why) in [
+        ("stranger", Why::Refused),
+        ("unknown", Why::NotKnown),
+        ("wrong", Why::AnotherKey),
+    ] {
+        let address = Address::read(name).unwrap();
+        let tried = ssh(&server).commands(&address, &go());
+        assert_eq!(tried.err(), Some(why), "{name}");
+    }
 }

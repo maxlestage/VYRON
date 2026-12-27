@@ -11,12 +11,15 @@
 
 mod daily;
 mod line;
+mod programs;
 pub(crate) mod words;
 
 use crate::workbench::Workbench;
 pub(crate) use daily::{Forget, UNUSED_DAYS};
 use line::{Arrived, Back, Did, Doing, Job, Line, Way};
 pub(crate) use line::{Asked, Cannot, Connecting};
+use programs::Programs;
+pub(crate) use programs::SearchThere;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -149,6 +152,8 @@ pub(crate) struct Project {
     pub(crate) window: bool,
     /// It opened alone, for a question of `ssh`: it closes alone too.
     window_asks: bool,
+    /// What the programs there do for VYRON.
+    pub(crate) programs: Programs,
 }
 
 /// How a project of another computer is, in a word.
@@ -198,6 +203,7 @@ impl Project {
             busy_until: 0.0,
             window: false,
             window_asks: false,
+            programs: Programs::default(),
             mirror,
         }
     }
@@ -868,6 +874,7 @@ impl Workbench {
         self.ssh_connecting_poll();
         self.ssh_noting_poll();
         self.ssh_job_poll();
+        self.ssh_programs_poll();
         self.ssh_look();
         self.ssh_next();
         if let Some(since) = self.ssh.closing {

@@ -1,6 +1,6 @@
 # Un projet sur une autre machine
 
-*Étude et choix de P1-11 de la [feuille de route 4.0](../feuille-de-route-4.0.md), commencés le 27/12/2026. Les cinq séances sont écrites. Pour s'en servir : [le guide](../guides/fr/another-computer.md). Ce qui vient avec P1-12 : les commandes, la recherche, le terminal et Git de là-bas.*
+*Étude et choix de P1-11 de la [feuille de route 4.0](../feuille-de-route-4.0.md), commencés le 27/12/2026. Ses cinq séances sont écrites, puis la première de P1-12 : la recherche. Pour s'en servir : [le guide](../guides/fr/another-computer.md). Ce qui reste de P1-12 : le terminal et Git de là-bas.*
 
 Vous ouvrez un dossier d'un serveur ; l'interface, elle, reste sur votre ordinateur. Rien n'est installé là-bas.
 
@@ -103,7 +103,7 @@ Si la connexion tombe à l'une de ces étapes, il y a là-bas l'ancien texte ou 
 
 `ssh` pose ses questions en lançant VYRON lui-même, qui les passe à la fenêtre avec un jeton à usage unique : la réponse n'est ni dans une commande, ni dans une variable.
 
-**Rien ne se lance ici dans cette copie**, même si vous faites confiance au dossier : ni Git, ni tâche, ni terminal, ni serveur de langage. Ce qui s'y lancerait tournerait sur votre ordinateur avec les fichiers d'un autre. L'explorateur le dit, et les commandes et Git de là-bas viennent avec P1-12.
+**Rien ne se lance ici dans cette copie**, même si vous faites confiance au dossier : ni Git, ni tâche, ni terminal, ni serveur de langage. Ce qui s'y lancerait tournerait sur votre ordinateur avec les fichiers d'un autre. L'explorateur le dit ; le terminal et Git de là-bas viennent avec la suite de P1-12.
 
 ## Tous les jours
 
@@ -128,6 +128,18 @@ Une copie qui n'est pas ouverte pendant 30 jours s'efface d'elle-même, sauf si 
 - Ne changer que les majuscules d'un nom, sur une machine qui les confond, est refusé comme un nom déjà pris.
 - `ssh` sous Windows et macOS reste à essayer avec de vraies machines.
 
+## Les commandes et la recherche
+
+**Rien ne se lance là-bas avant votre accord**, demandé la première fois et gardé pour ce dossier précis, dans `state.toml`. Il se retire dans la fenêtre de la machine, et disparaît quand la copie est oubliée. L'agent ne s'en sert pas.
+
+Les commandes ont leur propre connexion : un `sh` gardé ouvert, qui en lance une à la fois. Un dossier dont le compte n'a que SFTP reste donc utilisable, sans la recherche. Chaque mot part entre guillemets simples. Ce qu'un programme écrit revient entre des marques tirées au sort à chaque connexion ; le message d'accueil du serveur est ainsi ignoré, et rien de ce qu'un fichier contient ne peut passer pour une réponse. Une commande s'arrête quand vous le demandez, et n'est jamais rejouée.
+
+**La recherche** cherche d'abord ici. *Chercher aussi sur…*, ou Entrée, demande à `find` et `grep` quels fichiers peuvent contenir ce texte ; ils viennent ici, et c'est le moteur de VYRON qui cherche dedans. Les résultats sont donc les mêmes que si tout était ici, majuscules, mots entiers et expressions régulières compris. Un fichier déjà ici mais changé là-bas est renouvelé, et un fichier que la liste ne connaissait pas y entre.
+
+`grep` ne reçoit que le plus long morceau sûr : pour `total\s*=`, c'est `total`. Il peut en trouver trop, jamais trop peu. Quand rien n'est sûr, comme pour `\d+`, tous les fichiers sont à lire : ils viennent par 200, à votre demande.
+
+**Les limites.** Les fichiers de plus de 4 Mo ne sont pas cherchés, comme ici. Le nombre apporté est limité à 200 par demande, mais pas leur taille totale. `find` et `grep` n'ont été essayés que sous Linux.
+
 ## Les essais
 
-`scripts/ssh-server.sh` lance le vrai `sshd` de l'ordinateur, pour lui seul, avec des clés faites sur place. Les réglages d'essai demandent exprès ce que VYRON doit refuser. Un envoi de 40 Mo y est coupé en route, puis repris. Seize parcours suivent la fenêtre entière, avec une connexion que l'essai coupe et rétablit. La CI les joue sous Linux ; le faux serveur qui ment est essayé sur les trois systèmes.
+`scripts/ssh-server.sh` lance le vrai `sshd` de l'ordinateur, pour lui seul, avec des clés faites sur place. Les réglages d'essai demandent exprès ce que VYRON doit refuser. Un envoi de 40 Mo y est coupé en route, puis repris. Dix-huit parcours suivent la fenêtre entière, avec une connexion que l'essai coupe et rétablit. La CI les joue sous Linux ; le faux serveur qui ment est essayé sur les trois systèmes.

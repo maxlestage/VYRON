@@ -251,6 +251,34 @@ fn in_a_text(hir: &Hir) -> Hir {
     }
 }
 
+/// A piece of text that every line a query finds holds: to know quickly, or
+/// elsewhere, where there is no use to look.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piece {
+    /// The text, on one line.
+    pub text: String,
+    /// Whether it may be written with other cases, then in ASCII only.
+    pub any_case: bool,
+}
+
+/// The longest text that all a pattern finds holds, read from its parts.
+fn sure_text(hir: &Hir) -> Vec<u8> {
+    match hir.kind() {
+        HirKind::Literal(literal) => literal.0.to_vec(),
+        HirKind::Capture(c) => sure_text(&c.sub),
+        HirKind::Repetition(r) if r.min > 0 => sure_text(&r.sub),
+        HirKind::Concat(some) => {
+            let held = some.iter().map(sure_text);
+            // The first one of the longest.
+            held.fold(Vec::new(), |best, one| match one.len() > best.len() {
+                true => one,
+                false => best,
+            })
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// A query made ready once, to look through many texts.
 #[derive(Debug, Clone)]
 pub struct Ready {
@@ -281,6 +309,38 @@ impl Query {
             out.push(']');
         }
         out
+    }
+
+    /// A piece of all that this query finds; none when nothing is sure, as
+    /// for `\\d+`.
+    pub fn piece(&self) -> Option<Piece> {
+        let text = match self.regex {
+            true => {
+                let hir = regex_syntax::Parser::new().parse(&self.text).ok()?;
+                String::from_utf8(sure_text(&hir)).ok()?
+            }
+            false => self.text.clone(),
+        };
+        let longest = |some: &mut dyn Iterator<Item = &str>| {
+            // The first one of the longest.
+            let best = some.fold("", |best, one| match one.len() > best.len() {
+                true => one,
+                false => best,
+            });
+            (!best.is_empty()).then(|| best.to_owned())
+        };
+        let text = match self.case_sensitive {
+            true => longest(&mut text.split(['\n', '\r'])),
+            // Other letters are a `k` and an `s` when the case is left out.
+            false => longest(
+                &mut text
+                    .split(|c: char| !c.is_ascii() || c.is_ascii_control() || "kKsS".contains(c)),
+            ),
+        };
+        Some(Piece {
+            text: text?,
+            any_case: !self.case_sensitive,
+        })
     }
 
     /// This query, made ready to look through many texts.
@@ -530,6 +590,51 @@ pub fn next_match(matches: &[Range<usize>], at: usize, forward: bool) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_is_found_holds_the_piece() {
+        let piece = |text: &str, regex: bool, case_sensitive: bool| {
+            let query = Query {
+                text: text.into(),
+                regex,
+                case_sensitive,
+                ..Query::default()
+            };
+            query.piece().map(|p| (p.text, p.any_case))
+        };
+        let is = |text: &str, any_case| Some((text.to_owned(), any_case));
+        assert_eq!(piece("fn main()", false, true), is("fn main()", false));
+        assert_eq!(piece("a.*b", false, true), is("a.*b", false));
+        // An `s` is also `ſ`, and a `k` the sign of the kelvins.
+        assert_eq!(piece("search", false, false), is("earch", true));
+        assert_eq!(piece("Prix été", false, false), is("Prix ", true));
+        assert_eq!(piece("Kiosks", false, false), is("io", true));
+        assert_eq!(piece("sk", false, false), None);
+        assert_eq!(piece("one\ntwelve", false, true), is("twelve", false));
+        assert_eq!(piece(r"fn (\w+)\(", true, true), is("fn ", false));
+        assert_eq!(piece(r"(price)+: \d", true, false), is("price", true));
+        assert_eq!(piece(r"a|b", true, true), None);
+        assert_eq!(piece(r"(total)?\d", true, true), None);
+        assert_eq!(piece(r"(?i)total", true, true), None);
+        assert_eq!(piece(r"\d+", true, true), None);
+        assert_eq!(piece("(", true, true), None);
+        // All that a query finds, whatever it is, holds its piece.
+        for (text, regex) in [("Kelvin", false), (r"to?tal\s=", true), ("ſ.a", true)] {
+            let query = Query {
+                text: text.into(),
+                regex,
+                ..Query::default()
+            };
+            for line in ["\u{212a}ELVIN", "TOTAL =", "toal\t= 3", "SxA", "ſ.a"] {
+                let found = !query.find(line).is_empty();
+                let held = query.piece().is_none_or(|p| {
+                    let line = line.to_ascii_lowercase();
+                    line.contains(&p.text.to_ascii_lowercase())
+                });
+                assert!(!found || held, "{text}: {line}");
+            }
+        }
+    }
 
     #[test]
     fn replacements_stay_on_their_lines() {

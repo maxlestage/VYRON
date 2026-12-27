@@ -28,6 +28,12 @@ VYRON usa el programa `ssh` de tu sistema, con tus claves y tus ajustes.
 - Un archivo que cambió allí desde que llegó aquí no se renombra ni se elimina: ábrelo primero.
 - Lo que se añade, cambia o elimina allí aparece solo a los pocos segundos.
 
+## Buscar
+
+*Buscar en el proyecto* busca en los archivos que ya están aquí. *Buscar también en…*, o Intro, busca en todos los demás y trae los que contienen el texto.
+
+La primera vez, VYRON pregunta si puede ejecutar programas allí: son `find` y `grep`, que no cambian nada. Tu permiso vale solo para esta carpeta. Para retirarlo, haz clic en el ordenador en la barra de estado.
+
 ## La copia de aquí
 
 Los archivos que abriste se guardan en este ordenador, en una carpeta que solo tu cuenta puede leer. Para borrarlos, abre la misma ventana y elige *Olvidar…* junto a la carpeta: allí no cambia nada.

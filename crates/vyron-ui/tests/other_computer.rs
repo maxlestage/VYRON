@@ -61,6 +61,8 @@ fn main() -> ExitCode {
         what_is_saved_by_itself_goes_there_too,
         what_went_there_meanwhile_goes_from_here,
         a_copy_is_forgotten_and_nothing_else,
+        a_text_is_found_there_once_the_person_says_yes,
+        the_commands_ask_for_nothing_twice_and_can_be_forbidden,
     ];
     let only = std::env::args().nth(1).filter(|a| !a.starts_with('-'));
     for (name, test) in tests {
@@ -917,4 +919,115 @@ fn a_copy_is_forgotten_and_nothing_else(server: &Path) {
     drop(h);
     let state = std::fs::read_to_string(&bench.paths().state).unwrap();
     assert!(!state.contains(&*copy.to_string_lossy()), "{state}");
+}
+
+/// Searches this in the project, as the person types it.
+fn search(h: &mut Window, text: &str) {
+    h.state_mut().run(CommandId::FindInProject);
+    settle(h, 100);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    typed(h, text);
+    settle(h, 200);
+}
+
+fn searched(h: &mut Window) {
+    let done = told(EN.ss_searched, &["workshop"]);
+    until(h, "the search there", |h| shows(h, &done));
+    until(h, "the search here", |h| !shows(h, EN.search_running));
+}
+
+fn a_text_is_found_there_once_the_person_says_yes(server: &Path) {
+    let b = Bench::new(server);
+    b.put("src/it's $(touch oops).py", "TOTAL = 1\n");
+    b.put("src/other.py", "nothing\n");
+    std::fs::create_dir_all(b.there.join("target")).unwrap();
+    b.put("target/built.py", "TOTAL\n");
+    let mut h = b.opened();
+    b.open_file(&mut h, "notes.md");
+    search(&mut h, "total");
+    until(&mut h, "the search here", |h| shows(h, EN.no_matches));
+
+    // Nothing runs there before the yes, and a no asks again later.
+    click(&mut h, &told(EN.ss_search_there, &["workshop"]));
+    let question = told(EN.ss_run_ask, &["workshop"]);
+    assert!(shows(&h, &question));
+    let place = b.there.display().to_string();
+    assert!(shows(&h, &told(EN.ss_run_what, &[&place])));
+    settle(&mut h, 500);
+    assert!(!b.copy().join("src/cart.py").exists());
+    click(&mut h, EN.cancel);
+    assert!(!shows(&h, &question));
+    assert!(h.state().remembered().commands_there.is_empty());
+    click(&mut h, &told(EN.ss_search_there, &["workshop"]));
+    click(&mut h, EN.ss_allow);
+    searched(&mut h);
+    assert!(shows(&h, &told(EN.search_results, &["2", "2"])));
+    let copy = b.copy();
+    assert!(copy.join("src/cart.py").exists());
+    assert!(copy.join("src/it's $(touch oops).py").exists());
+    // Only what may hold it came, and nothing of a name ran.
+    assert!(!copy.join("src/other.py").exists());
+    assert!(!copy.join("target/built.py").exists());
+    assert!(!b.there.join("oops").exists() && !b.there.join("src/oops").exists());
+    let there = h.state().remembered().commands_there.clone();
+    assert_eq!(there.len(), 1, "{there:?}");
+    assert!(there.iter().all(|t| t.ends_with(&place)), "{there:?}");
+
+    // What changed there since is found as it is there, what is new too.
+    b.put("src/cart.py", "nothing any more, and longer\n");
+    std::fs::create_dir_all(b.there.join("lib/deep")).unwrap();
+    b.put("lib/deep/new.py", "a = 'delivery'\n");
+    b.put("src/cart.py", "delivery = 1, and longer\n");
+    search(&mut h, "Delivery");
+    click(&mut h, &told(EN.ss_search_there, &["workshop"]));
+    until(&mut h, "both files", |h| {
+        shows(h, &told(EN.search_results, &["2", "2"]))
+    });
+    assert!(copy.join("lib/deep/new.py").exists());
+
+    // Enter asks for it too; a pattern as well.
+    b.put("src/other.py", "amount_12 = 0\n");
+    search(&mut h, r"amount_\d+");
+    click(&mut h, EN.use_regex);
+    search(&mut h, r"amount_\d+");
+    h.key_press(Key::Enter);
+    h.step();
+    searched(&mut h);
+    until(&mut h, "the pattern", |h| shows(h, EN.search_results_one));
+}
+
+fn the_commands_ask_for_nothing_twice_and_can_be_forbidden(server: &Path) {
+    let b = Bench::new(server);
+    let mut h = b.window();
+    b.ask(&mut h, "locked");
+    until(&mut h, "the phrase", |h| shows(h, EN.ss_answer));
+    typed(&mut h, PHRASE);
+    h.key_press(Key::Enter);
+    until(&mut h, "the folder", |h| shows(h, "notes.md"));
+    search(&mut h, "total");
+    h.key_press(Key::Enter);
+    h.step();
+    settle(&mut h, 100);
+    click(&mut h, EN.ss_allow);
+    let done = told(EN.ss_searched, &["locked"]);
+    until(&mut h, "the search there", |h| {
+        assert!(!shows(h, EN.ss_answer), "the phrase was asked again");
+        shows(h, &done)
+    });
+    until(&mut h, "what it found", |h| shows(h, EN.search_results_one));
+
+    // Taken back: the next search asks again.
+    h.state_mut().run(CommandId::ShowSshFolder);
+    settle(&mut h, 100);
+    assert!(shows(&h, &told(EN.ss_may_run, &["locked"])));
+    click(&mut h, EN.ss_forbid);
+    assert!(h.state().remembered().commands_there.is_empty());
+    assert!(!shows(&h, &told(EN.ss_may_run, &["locked"])));
+    h.key_press(Key::Escape);
+    settle(&mut h, 100);
+    b.put("src/more.py", "more\n");
+    settle(&mut h, 3000);
+    search(&mut h, "more");
+    click(&mut h, &told(EN.ss_search_there, &["locked"]));
+    assert!(shows(&h, &told(EN.ss_run_ask, &["locked"])));
 }

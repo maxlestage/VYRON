@@ -41,6 +41,7 @@ fn reason(why: &Why, computer: &str, t: &Strings) -> String {
         Why::NoSuchHost => t.ss_no_host,
         Why::Silent => t.ss_silent,
         Why::NoFiles => t.ss_no_sftp,
+        Why::NoCommands => t.ss_no_commands,
         Why::Stopped => t.ss_offline,
         Why::Other(words) if words.is_empty() => t.ss_offline,
         Why::Other(words) => return fill(t.ss_failed, &[&computer, words]),

@@ -119,6 +119,11 @@ pub struct State {
     /// must not give back the whole project.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub agent_folders: BTreeMap<String, Vec<String>>,
+    /// The folders of other computers where the person lets VYRON run
+    /// programs, by address (`computer:/folder`): each one alone, and not
+    /// those it holds. Read and written as the Git fields are.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub commands_there: BTreeSet<String>,
     /// The external agents the person agreed to start, by name, with the
     /// [mark](crate::ExternalAgent::mark) of what they agreed to.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -552,6 +557,9 @@ impl State {
         if self.journal_paused && !there.journal_paused {
             return true;
         }
+        if !there.commands_there.is_subset(&self.commands_there) {
+            return true;
+        }
         let mine = self.trusted_folders.as_deref().unwrap_or_default();
         let mut theirs = there.trusted_folders.iter().flatten();
         // An agent taken away, or agreed to as it is now: what was agreed to
@@ -579,6 +587,7 @@ impl State {
         self.git_last = from.git_last;
         self.git_to_forget = from.git_to_forget;
         self.agent_folders = from.agent_folders;
+        self.commands_there = from.commands_there;
     }
 
     /// The folders of a project whose files a mission may change; none when
@@ -902,6 +911,27 @@ mod tests {
             .git_accounts
             .insert(SITE.into(), GitAccount::default());
         state.git_last = Some(SITE.into());
+    }
+
+    /// What may run on another computer is known of all the windows, and a
+    /// yes that was taken back does not come again after a cut.
+    #[test]
+    fn a_yes_for_another_computer_is_for_that_folder_and_can_be_taken_back() {
+        let (dir, path) = place("commands-there");
+        let (shop, inside) = ("workshop:/srv/shop", "workshop:/srv/shop/src");
+        let (mut a, mut b) = (State::default(), State::default());
+        a.change_git(&path, |s| {
+            s.commands_there.insert(shop.into());
+        })
+        .unwrap();
+        b.save_but_git(&path).unwrap();
+        assert!(b.commands_there.contains(shop) && !b.commands_there.contains(inside));
+        b.change_git(&path, |s| s.commands_there.clear()).unwrap();
+        a.save_but_git(&path).unwrap();
+        assert!(a.commands_there.is_empty());
+        std::fs::write(&path, "recent").unwrap();
+        assert!(State::load(&path).commands_there.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// The folders given to the agent stay as chosen, whatever a window

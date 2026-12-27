@@ -105,6 +105,8 @@ pub struct ProjectSearch {
     pub preserve_case: bool,
     /// The question before replacing in every file is asked.
     confirm: bool,
+    /// Asked with Enter: the search on the other computer too.
+    there: bool,
     /// The files that are not open, being written: what was replaced, and
     /// what to tell.
     replace_job: Option<Task<(Replaced, Changes)>>,
@@ -115,6 +117,12 @@ pub struct ProjectSearch {
 }
 
 impl ProjectSearch {
+    /// What is searched now, and in which files; none when nothing is.
+    pub(crate) fn asked(&self) -> Option<(&Query, &PathFilter)> {
+        let (_, query, filter) = self.searched.as_ref()?;
+        (query.text.chars().count() >= 2 && query.error().is_none()).then_some((query, filter))
+    }
+
     /// Whether a search or a replacement runs.
     pub(crate) fn is_busy(&self) -> bool {
         self.job.is_some() || self.replace_job.is_some()
@@ -585,6 +593,10 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
         if r.changed() {
             wb.project.search.recall.typed();
         }
+        // Enter: the files that are only on the other computer too.
+        if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            wb.project.search.there = true;
+        }
         // Left, or Enter: kept for the next times.
         if r.lost_focus() && wb.project.search.query.chars().count() >= 2 {
             let query = wb.project.search.query.clone();
@@ -608,6 +620,9 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     }
     filter_rows(wb, ui, t, colors);
     wb.search_if_changed();
+    if std::mem::take(&mut wb.project.search.there) {
+        wb.ssh_search();
+    }
     ui.add_space(8.0);
     let status = if wb.project.search.query.chars().count() < 2 {
         t.search_empty.to_owned()
@@ -641,7 +656,9 @@ pub fn search_view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
     ui.label(RichText::new(status).size(12.0).color(colors.text_muted));
     // "Nothing found" is only true of the files that are here.
     if wb.project.search.job.is_none() && wb.project.search.results.is_some() {
-        unread::line(ui, wb.project.search.unread.text(t).as_deref(), colors);
+        let there = crate::view::search_there(wb, ui, t, colors);
+        let unread = wb.project.search.unread.text(t).filter(|_| !there);
+        unread::line(ui, unread.as_deref(), colors);
     }
     if let Some(found) = wb.project.search.results.clone()
         && found.truncated

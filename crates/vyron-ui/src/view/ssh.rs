@@ -4,7 +4,9 @@
 
 use super::online::{explain, notice, working};
 use super::*;
-use crate::domains::ssh::{Asked, Cannot, Connecting, Forget, Project, State, UNUSED_DAYS, words};
+use crate::domains::ssh::{
+    Asked, Cannot, Connecting, Forget, Project, SearchThere, State, UNUSED_DAYS, words,
+};
 use vyron_ssh::Address;
 use vyron_ssh::ask::Asks;
 use vyron_ssh::mirror::{Copy, Seen, Went};
@@ -27,9 +29,9 @@ enum Answer {
 }
 
 /// The computer, its folder and what is being done, or a question.
-fn connecting(
+fn connecting<T: Send + 'static>(
     ui: &mut Ui,
-    c: &mut Connecting,
+    c: &mut Connecting<T>,
     t: &'static Strings,
     colors: &Palette,
 ) -> Option<Answer> {
@@ -130,7 +132,7 @@ fn forget_typed(ctx: &egui::Context) {
     egui::text_edit::TextEditState::default().store(ctx, egui::Id::unique(PASSWORD));
 }
 
-fn give(c: &mut Connecting, answer: Option<Answer>) {
+fn give<T: Send + 'static>(c: &mut Connecting<T>, answer: Option<Answer>) {
     match answer {
         Some(Answer::Yes) => c.answer(),
         Some(Answer::No) => c.stop(),
@@ -419,6 +421,10 @@ fn where_it_is(p: &Project, t: &'static Strings) -> String {
 /// What the state window asks.
 enum Act {
     Answer(Answer),
+    /// To a question for the connection of the commands.
+    AnswerPrograms(Answer),
+    /// No program runs there any more.
+    Forbid,
     Retry,
     Compare(String),
     Mine(String),
@@ -428,6 +434,7 @@ enum Act {
 
 fn state_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, colors: &Palette) {
     let closing = wb.ssh_was_closing();
+    let may_run = wb.may_run_there();
     let Some(p) = wb.ssh.project_mut().filter(|p| p.window) else {
         return;
     };
@@ -451,6 +458,8 @@ fn state_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
                     let computer = p.computer().to_owned();
                     if let Some(c) = p.connecting() {
                         act = connecting(ui, c, t, colors).map(Act::Answer);
+                    } else if let Some(c) = p.programs.asking() {
+                        act = connecting(ui, c, t, colors).map(Act::AnswerPrograms);
                     } else if p.state() == State::Lost {
                         if let Some(cannot) = p.trouble() {
                             trouble(ui, cannot, &computer, t, colors);
@@ -467,6 +476,14 @@ fn state_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
                     ui.add_space(12.0);
                     waiting(ui, p, &mut act, t, colors);
                     left_there(ui, p, t, colors);
+                    if may_run {
+                        ui.add_space(12.0);
+                        explain(ui, &fill(t.ss_may_run, &[&computer]), colors);
+                        ui.add_space(4.0);
+                        if ui.button(t.ss_forbid).clicked() {
+                            act = Some(Act::Forbid);
+                        }
+                    }
                     if closing {
                         ui.add_space(12.0);
                         explain(ui, t.ss_close_help, colors);
@@ -484,6 +501,9 @@ fn state_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
         if let Some(c) = p.connecting().filter(|c| c.asked.is_some()) {
             c.stop();
         }
+        if let Some(c) = p.programs.asking() {
+            c.stop();
+        }
         forget_typed(ctx);
         wb.ssh_stays_open();
     }
@@ -493,6 +513,12 @@ fn state_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
                 give(c, Some(answer));
             }
         }
+        Some(Act::AnswerPrograms(answer)) => {
+            if let Some(c) = wb.ssh.project_mut().and_then(|p| p.programs.asking()) {
+                give(c, Some(answer));
+            }
+        }
+        Some(Act::Forbid) => wb.ssh_forbid(),
         Some(Act::Retry) => wb.ssh_retry(),
         Some(Act::Compare(file)) => wb.ssh_compare(&file),
         Some(Act::Mine(file)) => wb.ssh_send_anyway(&file),
@@ -500,6 +526,86 @@ fn state_window(wb: &mut Workbench, ctx: &egui::Context, t: &'static Strings, co
         Some(Act::Quit) => wb.queue.push(CommandId::Quit),
         None => {}
     }
+}
+
+/// Under what the search of the project found here: the same search there.
+/// Says whether it took the place of the line about what was not searched.
+pub(crate) fn search_there(
+    wb: &mut Workbench,
+    ui: &mut Ui,
+    t: &'static Strings,
+    colors: &Palette,
+) -> bool {
+    let Some(search) = wb.ssh_search_there() else {
+        return false;
+    };
+    let Some(p) = wb.ssh.project() else {
+        return false;
+    };
+    let computer = p.computer().to_owned();
+    let place = p.address().path().to_owned();
+    let mut done = true;
+    ui.add_space(4.0);
+    match search {
+        SearchThere::Offered => {
+            done = false;
+            let r = ui.button(fill(t.ss_search_there, &[&computer]));
+            if r.on_hover_text(t.ss_search_help).clicked() {
+                wb.ssh_search();
+            }
+        }
+        SearchThere::Asks => {
+            done = false;
+            let title = fill(t.ss_run_ask, &[&computer]);
+            notice(ui, icons::SHIELD, colors.info, &title, colors, |ui| {
+                ui.add_space(6.0);
+                explain(ui, &fill(t.ss_run_what, &[&place]), colors);
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    if ui.button(t.cancel).clicked() {
+                        wb.ssh_search_stop();
+                    }
+                    if ui.button(t.ss_allow).clicked() {
+                        wb.ssh_allow();
+                    }
+                });
+            });
+        }
+        SearchThere::Going => {
+            let text = fill(t.ss_searching, &[&computer]);
+            if working(ui, &text, false, t, colors) {
+                wb.ssh_search_stop();
+            }
+        }
+        SearchThere::Failed(why) => {
+            done = false;
+            notice(ui, icons::WARNING, colors.warning, &why, colors, |ui| {
+                ui.add_space(6.0);
+                if ui.button(t.ss_retry).clicked() {
+                    wb.ssh_search();
+                }
+            });
+        }
+        SearchThere::Coming(n) => {
+            let text = fill(t.ss_found_coming, &[&t.count(n)]);
+            ui.horizontal(|ui| {
+                crate::spinner::spinner(ui);
+                explain(ui, &text, colors);
+            });
+        }
+        SearchThere::Done(0) => explain(ui, &fill(t.ss_searched, &[&computer]), colors),
+        SearchThere::Done(n) => {
+            explain(
+                ui,
+                &fill(t.ss_found_more, &[&computer, &t.count(n)]),
+                colors,
+            );
+            if ui.button(t.ss_found_bring).clicked() {
+                wb.ssh_search_more();
+            }
+        }
+    }
+    done
 }
 
 /// The files that are not there yet: first those that wait for the person.
