@@ -1,5 +1,6 @@
 //! Every setting of VYRON, and the files they are read from.
 
+use crate::by_hand;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -815,7 +816,7 @@ const HEADER: &str = "\
 ";
 
 /// Tables a layer replaces whole instead of merging.
-const ATOMIC: [&str; 1] = ["patterns"];
+pub(crate) const ATOMIC: [&str; 1] = ["patterns"];
 
 /// What `mine` changes from `base`.
 fn diff(mine: &toml::Table, base: &toml::Table) -> toml::Table {
@@ -878,6 +879,31 @@ fn over_defaults(layer: toml::Table) -> Result<Settings, toml::de::Error> {
     let mut all = toml::Table::try_from(Settings::default()).unwrap_or_default();
     merge(&mut all, layer);
     all.try_into()
+}
+
+/// The text of a file that was read as a table: it is UTF-8.
+fn text_of(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+/// Whether nothing was changed in the file VYRON makes for a first look: the
+/// defaults, all in comments.
+fn is_template(text: &str) -> bool {
+    let lines = text.lines().filter(|l| !l.is_empty());
+    let bare: Option<Vec<&str>> = lines.map(|l| l.strip_prefix("# ")).collect();
+    bare.is_some_and(|lines| lines.join("\n").parse::<toml::Table>().is_ok())
+}
+
+/// Whether `text` gives the settings of `wanted`, and holds as it does what
+/// this VYRON does not know.
+fn means_the_same(text: &str, wanted: &toml::Table) -> bool {
+    let read = |table: toml::Table| {
+        let settings = over_defaults(table.clone()).ok()?;
+        let known = toml::Table::try_from(settings.clone()).ok()?;
+        Some((unknown(&table, &known), settings))
+    };
+    let there = text.parse::<toml::Table>().ok().and_then(read);
+    there.is_some() && there == read(wanted.clone())
 }
 
 /// What `written` holds that `known`, all that this VYRON understands of it,
@@ -1080,35 +1106,37 @@ impl Settings {
 
     /// What the file of the user holds now. Emptied, it is what it held
     /// before, when that is understood; none when there is no file.
-    fn written(paths: &Paths) -> std::io::Result<toml::Table> {
+    fn written(paths: &Paths) -> std::io::Result<(toml::Table, String)> {
         let bytes = match std::fs::read(&paths.settings) {
             Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(toml::Table::new()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Default::default()),
             Err(e) => return Err(e),
         };
         if bytes.trim_ascii().is_empty() {
             let copy = safe_file::previous_of(&paths.settings);
             let Ok(bytes) = std::fs::read(&copy) else {
-                return Ok(toml::Table::new());
+                return Ok(Default::default());
             };
             let before = read_table(&copy, &bytes).ok();
             if let Some(before) = before.filter(|b| over_defaults(b.clone()).is_ok()) {
-                return Ok(before);
+                return Ok((before, text_of(&bytes)));
             }
             // Read without it, the settings are saved without it. It is about
             // to be written over, and nothing else has these ones any more.
             let _ = safe_file::set_aside(&copy);
-            return Ok(toml::Table::new());
+            return Ok(Default::default());
         }
         read_table(&paths.settings, &bytes)
+            .map(|table| (table, text_of(&bytes)))
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
     }
 
     /// Writes into the file of the user what differs from the defaults, and
-    /// what is there that this VYRON does not know. A file that cannot be
+    /// what is there that this VYRON does not know. Only the lines of what
+    /// changed do: the comments of the person stay. A file that cannot be
     /// understood is not written over.
     pub fn save(&self, paths: &Paths) -> std::io::Result<()> {
-        let written = Settings::written(paths)?;
+        let (written, before) = Settings::written(paths)?;
         let known = over_defaults(written.clone())
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         let known = toml::Table::try_from(known).map_err(std::io::Error::other)?;
@@ -1120,7 +1148,15 @@ impl Settings {
         let mut out = diff(&mine, &base);
         keep_of_agents(&mut out, &written, &known);
         merge(&mut out, unknown(&written, &known));
-        let text = toml::to_string_pretty(&out).map_err(std::io::Error::other)?;
+        let before = before.strip_prefix(HEADER).unwrap_or(&before);
+        let kept = Some(before)
+            .filter(|before| !before.trim().is_empty() && !is_template(before))
+            .and_then(|before| by_hand::changed(before, &written, &out, &mine))
+            .filter(|text| means_the_same(text, &out));
+        let text = match kept {
+            Some(text) => text,
+            None => toml::to_string_pretty(&out).map_err(std::io::Error::other)?,
+        };
         let text = format!("{HEADER}{text}");
         safe_file::write_both(&paths.settings, text.as_bytes(), How::default())
     }
@@ -1385,6 +1421,156 @@ mod tests {
             !text.contains("line_numbers"),
             "only what differs from the defaults is written:\n{text}"
         );
+    }
+
+    /// Changing one setting used to write the whole file again, without what
+    /// the person had written in it.
+    #[test]
+    fn a_change_leaves_the_comments_of_the_person() {
+        let dir = temp("by-hand");
+        let paths = Paths::under(&dir, &dir);
+        let text = "\
+# Mine, for every computer.
+[editor]
+# Two at work.
+tab_size = 2 # and four at home
+line_numbers = false
+
+# The big screen.
+[appearance]
+ui_scale = 1.5   # from afar
+newer = \"kept\"
+
+[keybindings]
+# Never by mistake.
+\"app.quit\" = \"Mod+Shift+Q\"
+\"file.save\" = \"Mod+S\"
+
+[[ai.external]]
+name = \"one\"
+# The one of the team.
+program = \"agent\"
+args = []
+asks = []
+keep = []
+
+# Later: a theme of mine.
+";
+        std::fs::write(&paths.settings, text).unwrap();
+        let read = || {
+            let text = std::fs::read_to_string(&paths.settings).unwrap();
+            text.strip_prefix(HEADER).expect("the header").to_owned()
+        };
+        let save = |change: &dyn Fn(&mut Settings)| {
+            let mut s = Settings::load(&paths, None).settings;
+            change(&mut s);
+            s.save(&paths).unwrap();
+            let back = Settings::load(&paths, None);
+            assert_eq!(back.settings, s);
+            assert_eq!(back.problems, [""; 0]);
+        };
+        // One value: its line, and nothing else.
+        save(&|s| s.editor.tab_size = 8);
+        let text = text.replace("tab_size = 2 #", "tab_size = 8 #");
+        assert_eq!(read(), text);
+        // The same again: nothing at all.
+        save(&|_| {});
+        assert_eq!(read(), text);
+        // Back to the default: its line goes, or stays beside its comment.
+        save(&|s| {
+            s.editor.tab_size = EditorSettings::default().tab_size;
+            s.editor.line_numbers = true;
+        });
+        let text = text
+            .replace("tab_size = 8 #", "tab_size = 4 #")
+            .replace("line_numbers = false\n", "");
+        assert_eq!(read(), text);
+        // One more in a table there, one in a table that is not.
+        save(&|s| {
+            s.editor.line_numbers = false;
+            s.files.auto_save = AutoSave::AfterDelay;
+        });
+        let text = text.replace("at home\n", "at home\nline_numbers = false\n");
+        let text = format!("{text}\n[files]\nauto_save = \"after_delay\"\n");
+        assert_eq!(read(), text);
+        // What cannot stay leaves its comment behind, and an agent more
+        // changes nothing of the first.
+        save(&|s| {
+            s.keybindings.remove("app.quit");
+            let mut two = s.ai.external[0].clone();
+            two.name = "two".into();
+            s.ai.external.push(two);
+        });
+        let now = read();
+        assert!(!now.contains("app.quit"), "{now}");
+        assert!(now.ends_with("# Never by mistake.\n"), "{now}");
+        let first = "[[ai.external]]\nname = \"one\"\n# The one of the team.\nprogram = \"agent\"\nargs = []\nasks = []\nkeep = []\n";
+        assert!(now.contains(first), "{now}");
+        assert!(now.contains("name = \"two\""), "{now}");
+        assert!(
+            now.contains("ui_scale = 1.5   # from afar\nnewer = \"kept\""),
+            "{now}"
+        );
+        assert_eq!(now.matches("# Later: a theme of mine.").count(), 1, "{now}");
+    }
+
+    /// However they are written: on one line, in a list, by their whole name.
+    #[test]
+    fn every_way_to_write_a_setting_is_followed() {
+        let dir = temp("ways");
+        let paths = Paths::under(&dir, &dir);
+        let text = "\
+editor.tab_size = 2 # dotted
+appearance = { ui_scale = 1.5, editor_font_size = 20.0 } # on one line
+[explorer]
+exclude = [
+  \"dist\", # built
+]
+";
+        std::fs::write(&paths.settings, text).unwrap();
+        let mut s = Settings::load(&paths, None).settings;
+        assert_eq!((s.editor.tab_size, s.appearance.ui_scale), (2, 1.5));
+        s.editor.tab_size = 8;
+        s.editor.minimap = false;
+        s.appearance.ui_scale = 2.0;
+        s.save(&paths).unwrap();
+        let back = Settings::load(&paths, None);
+        assert_eq!((back.settings, back.problems), (s, Vec::new()));
+        let now = std::fs::read_to_string(&paths.settings).unwrap();
+        for kept in [
+            "editor.tab_size = 8 # dotted\n",
+            "editor.minimap = false\n",
+            "appearance = { ui_scale = 2.0, editor_font_size = 20.0 } # on one line\n",
+            "exclude = [\n  \"dist\", # built\n]\n",
+        ] {
+            assert!(now.contains(kept), "{kept} in {now}");
+        }
+    }
+
+    /// The file VYRON makes for a first look has every default in comments:
+    /// they stay once one of them was taken out of its comment.
+    #[test]
+    fn the_defaults_in_comments_stay_once_they_were_used() {
+        let dir = temp("template-used");
+        let paths = Paths::under(&dir, &dir);
+        Settings::create_if_missing(&paths).unwrap();
+        let made = std::fs::read_to_string(&paths.settings).unwrap();
+        let mine = made.replacen("# [editor]\n", "[editor]\n", 1).replacen(
+            "# tab_size = 4\n",
+            "tab_size = 2\n",
+            1,
+        );
+        assert_ne!(mine, made);
+        std::fs::write(&paths.settings, &mine).unwrap();
+        let mut s = Settings::load(&paths, None).settings;
+        assert_eq!(s.editor.tab_size, 2);
+        s.editor.tab_size = 8;
+        s.appearance.ui_scale = 1.25;
+        s.save(&paths).unwrap();
+        let text = std::fs::read_to_string(&paths.settings).unwrap();
+        let wanted = mine.replacen("tab_size = 2\n", "tab_size = 8\n", 1);
+        assert_eq!(text, format!("{wanted}\n[appearance]\nui_scale = 1.25\n"));
+        assert_eq!(Settings::load(&paths, None).settings, s);
     }
 
     #[test]

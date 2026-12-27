@@ -12,6 +12,7 @@
 //! A problem in a file never stops VYRON: the layer that has it is skipped,
 //! and the problem is reported.
 
+mod by_hand;
 pub mod keys;
 pub mod settings;
 pub mod state;

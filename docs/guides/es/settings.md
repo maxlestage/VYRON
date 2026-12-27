@@ -6,7 +6,7 @@
 
 `Ctrl+,` abre las preferencias, con un buscador; cada ajuste muestra su clave. Todo está también en `config.toml`, que solo guarda lo que difiere de los valores por defecto: elimínalo para recuperarlos todos. Un proyecto puede tener los suyos en `.vyron/settings.toml`, pero nunca elige los programas que VYRON inicia, adónde envía el código el asistente, los atajos de teclado ni las actualizaciones.
 
-Lo que VYRON no conoce en `config.toml`, como un ajuste de una versión más reciente, se queda ahí cuando cambias otro.
+Lo que VYRON no conoce en `config.toml`, como un ajuste de una versión más reciente, se queda ahí cuando cambias otro. Tus comentarios también: solo se reescriben las líneas de los ajustes cambiados.
 
 Se siguen los archivos `.editorconfig`, antes que las preferencias.
 
