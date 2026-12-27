@@ -15,9 +15,13 @@ use crate::workbench::{RightView, Workbench};
 use egui::{
     Align, Frame, Id, Key, Layout, Margin, Modifiers, RichText, ScrollArea, Stroke, TextEdit, Ui,
 };
+use std::collections::HashMap;
+use std::ops::Range;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
 use vyron_agent::cited;
-use vyron_agent::door::{self, Back, Question};
+use vyron_agent::context::{self, Piece, Sent, Why};
+use vyron_agent::door::{self, Back, Part, Question};
 use vyron_ai::{CATALOG, Event, Level, Message, Price, Provider, Role};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -413,14 +417,28 @@ impl Workbench {
             .memory
             .memory
             .brief_for(crate::agent::MEMORY_BUDGET, &focus);
+        let mut sent = Vec::new();
         if !memory.is_empty() {
             system.push_str("\n\n");
             system.push_str(&memory);
+            let lines = memory.lines().count();
+            sent.push(Sent {
+                path: vyron_understand::memory::FILE.to_owned(),
+                why: Why::Remembered,
+                lines,
+                of: lines,
+            });
         }
         // What the team asks of AI tools in this project.
         let mut known = self.ai.assistant.known.clone();
         if let Some(rules) = self.project_rules() {
             known.merge(&rules.known);
+            sent.extend(rules.files.into_iter().map(|path| Sent {
+                path,
+                why: Why::Rules,
+                lines: 0,
+                of: 0,
+            }));
             system.push_str("\n\n");
             system.push_str(&rules.text);
         }
@@ -457,7 +475,15 @@ impl Workbench {
                     t.message()
                 }),
         );
-        let sent = system.chars().count()
+        // The last question goes in parts: what its lines use is beside them.
+        let asked = self.ai.assistant.turns.iter().rev();
+        let asked = asked.take(1).find(|t| t.role == Role::User);
+        let joined = asked.map(|t| (t.blocks_joined(), t.text.clone()));
+        if let Some(turn) = asked {
+            sent.extend(turn.context.iter().chain(&turn.mentions).map(joined_row));
+        }
+        let beside = asked.and_then(|turn| self.joined_from(turn));
+        let count = system.chars().count()
             + messages
                 .iter()
                 .map(|m| m.content.chars().count())
@@ -475,7 +501,7 @@ impl Workbench {
         let model = Arc::new(OnceLock::new());
         let chosen = model.clone();
         let work = Task::spawn("vyron-assistant", &self.repaint, move |w| {
-            let send = |event: Event| w.send(event);
+            let send = |event: Event| w.send(Step::Said(event));
             if let Err(why) = leave.ready(&mut provider, w.stop_flag(), t) {
                 send(Event::Error(why));
                 return;
@@ -486,18 +512,70 @@ impl Workbench {
                 system.push_str("\n\n");
                 system.push_str(hint);
             }
-            messages.insert(0, Message::new(Role::System, system));
-            let question = Question::from(messages)
-                .limit(provider.entry.prompt_limit)
-                .knowing(known);
+            let most = provider.entry.prompt_limit;
+            let mut turns: Vec<(Role, Vec<Part>)> = vec![(Role::System, vec![system.into()])];
+            let last = messages.pop();
+            turns.extend(
+                messages
+                    .into_iter()
+                    .map(|m| (m.role, vec![m.content.into()])),
+            );
+            match (last, joined) {
+                (Some(last), Some((blocks, text))) => {
+                    let mut parts = vec![blocks.into()];
+                    if let Some(beside) = beside {
+                        let pieces = beside.pieces(w.stop_flag());
+                        let room = context::room(most, count, BESIDE_LIMIT);
+                        let chosen = context::beside(pieces, room);
+                        sent.extend(chosen.sent);
+                        parts.extend(chosen.parts);
+                    }
+                    parts.push(text.into());
+                    turns.push((last.role, parts));
+                }
+                (Some(last), None) => turns.push((last.role, vec![last.content.into()])),
+                (None, _) => {}
+            }
+            w.send(Step::Sent(sent));
+            let question = Question::turns(turns).limit(most).knowing(known);
             door::ask(&provider, &question, &Back::Text, w.stop_flag(), send);
         });
         self.ai.assistant.answering = Some(Answering {
             work,
             lost,
-            sent,
+            sent: count,
             model,
         });
+    }
+
+    /// Where to look for what the lines joined to this question use: none
+    /// when nothing of a file of the project was, or its text stays here.
+    fn joined_from(&self, turn: &Turn) -> Option<Beside> {
+        let joined = turn.context.as_ref()?;
+        let path = joined.file.as_ref()?;
+        let root = self
+            .open_root()
+            .filter(|r| turn.project.as_ref() == Some(r))?;
+        if crate::ai_private::left_out(joined) {
+            return None;
+        }
+        let file = vyron_understand::memory::key(&root, path)?;
+        let doc = self.docs.iter().find(|d| d.is_file(path))?;
+        let text: Arc<str> = doc.buffer.rope().text().into();
+        // Not found with its secrets hidden: the model has all of the file.
+        let around = match text.find(&joined.text) {
+            Some(start) => start..start + joined.text.len(),
+            None => 0..text.len(),
+        };
+        Some(Beside {
+            open: self.unsaved_in(&root),
+            exclude: self.explorer.exclude.clone(),
+            code: joined.text.clone(),
+            root,
+            file,
+            text,
+            around,
+        })
     }
 
     /// Asks again the last question.
@@ -561,6 +639,15 @@ impl Workbench {
             if end.is_some() {
                 break;
             }
+            let event = match event {
+                Step::Said(event) => event,
+                Step::Sent(sent) => {
+                    if let Some(turn) = a.turns.last_mut() {
+                        turn.sent = sent;
+                    }
+                    continue;
+                }
+            };
             match event {
                 Event::Text(piece) => {
                     if let Some(turn) = a.turns.last_mut() {
@@ -640,13 +727,8 @@ impl Workbench {
         let Some(root) = self.open_root().filter(|r| of.as_ref() == Some(r)) else {
             return;
         };
-        besides.extend(self.docs.iter().filter(|d| d.is_dirty()).filter_map(|d| {
-            let rel = d.path.as_ref()?.strip_prefix(&root).ok()?;
-            Some((
-                rel.to_string_lossy().replace('\\', "/"),
-                Some(d.buffer.text()),
-            ))
-        }));
+        let open = self.unsaved_in(&root);
+        besides.extend(open.into_iter().map(|(path, text)| (path, Some(text))));
         let exclude = self.explorer.exclude.clone();
         let away = self.away().cloned();
         let work = Task::spawn("vyron-assistant-cited", &self.repaint, move |w| {
@@ -710,6 +792,47 @@ impl Workbench {
         doc.buffer.insert(code);
         doc.view.scroll_to_caret = true;
         self.focus_editor = true;
+    }
+}
+
+/// The most that goes beside the lines a question is about, and their file:
+/// what they use, the problems, the memory.
+pub(crate) const BESIDE_LIMIT: usize = 12_000;
+
+/// The lines joined to a question, and where what they use is looked for.
+struct Beside {
+    root: std::path::PathBuf,
+    exclude: Arc<vyron_filesystem::Exclude>,
+    open: HashMap<String, String>,
+    /// The file they are from, its text, and where they are in it.
+    file: String,
+    text: Arc<str>,
+    around: Range<usize>,
+    code: String,
+}
+
+impl Beside {
+    /// What they use. It reads the project.
+    fn pieces(&self, stop: &AtomicBool) -> Vec<Piece> {
+        let project = context::Project {
+            root: &self.root,
+            exclude: &self.exclude,
+            open: &self.open,
+        };
+        let here = (self.file.as_str(), &self.text, self.around.clone());
+        context::used(&project, &self.code, here, stop)
+    }
+}
+
+/// What the person is told of what they joined to a question.
+fn joined_row(c: &Context) -> Sent {
+    let of = c.text.lines().count();
+    let kept = crate::ai_private::left_out(c);
+    Sent {
+        path: c.label.clone(),
+        why: if kept { Why::Private } else { Why::Joined },
+        lines: if kept { 0 } else { of },
+        of,
     }
 }
 
@@ -1390,7 +1513,7 @@ mod tests {
             .push(Turn::new(Role::Assistant, String::new(), None));
         a.answering = Some(Answering {
             work: Task::spawn("vyron-test-lost-answer", &Default::default(), |w| {
-                w.send(Event::Text("Bonjour Nora".into()));
+                w.send(Step::Said(Event::Text("Bonjour Nora".into())));
                 panic!("a bug while answering")
             }),
             lost: "« Nora » stopped".into(),
@@ -1424,8 +1547,8 @@ mod tests {
         a.answering = Some(Answering {
             work: Task::spawn("vyron-test-model", &Default::default(), move |w| {
                 chosen.set("tiny".to_owned()).unwrap();
-                w.send(Event::Text("Bonjour Nora".into()));
-                w.send(Event::Done);
+                w.send(Step::Said(Event::Text("Bonjour Nora".into())));
+                w.send(Step::Said(Event::Done));
             }),
             lost: String::new(),
             sent: 8,

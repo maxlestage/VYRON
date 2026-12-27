@@ -29,6 +29,7 @@ pub mod meaning;
 pub mod models_compare;
 pub mod notebook;
 pub mod ollama;
+pub mod sent;
 pub mod terminal;
 pub mod workspaces;
 pub mod writing;

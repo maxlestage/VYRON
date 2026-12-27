@@ -42,6 +42,8 @@ pub enum Why {
     Private,
     /// What is around the lines asked about.
     Around,
+    /// The person joined it to the question, or named it there.
+    Joined,
     /// The lines asked about use what it defines.
     Used,
     /// Something is wrong in the lines asked about.

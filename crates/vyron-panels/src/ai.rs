@@ -13,6 +13,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use vyron_agent::cited::Absent;
+use vyron_agent::context::Sent;
 use vyron_ai::{CUSTOM, Entry, Event, Level, Message, Model, Price, Role};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -85,6 +86,17 @@ pub struct Turn {
     pub project: Option<PathBuf>,
     /// What it names, looked for in the project once it is written.
     pub cited: Checked,
+    /// What went to the model with the question this answers.
+    pub sent: Vec<Sent>,
+}
+
+/// What the work writing an answer tells.
+#[derive(Debug)]
+pub enum Step {
+    /// What goes with the question, and from there the model writes.
+    Sent(Vec<Sent>),
+    /// What the model says.
+    Said(Event),
 }
 
 /// What an answer names, looked for in the project.
@@ -116,6 +128,7 @@ impl Turn {
             external: None,
             project: None,
             cited: Checked::default(),
+            sent: Vec::new(),
         }
     }
 
@@ -146,12 +159,13 @@ impl Turn {
 
     /// The message sent to the model.
     pub fn message(&self) -> Message {
-        let mut content = String::new();
-        for c in self.context.iter().chain(&self.mentions) {
-            content.push_str(&c.block());
-        }
-        content.push_str(&self.text);
-        Message::new(self.role, content)
+        Message::new(self.role, self.blocks_joined() + &self.text)
+    }
+
+    /// What goes with it, as the model reads it.
+    pub fn blocks_joined(&self) -> String {
+        let all = self.context.iter().chain(&self.mentions);
+        all.map(Context::block).collect()
     }
 }
 
@@ -169,7 +183,7 @@ pub enum Models {
 pub struct Answering {
     /// The work: what the provider sends, piece by piece. Forgetting it
     /// stops the answer.
-    pub work: Task<(), Event>,
+    pub work: Task<(), Step>,
     /// What to say if the work stops before the end of the answer.
     pub lost: String,
     /// The characters sent, to estimate the tokens when the provider does
@@ -662,6 +676,9 @@ pub fn assistant_turn(
         if let Checked::Known(absent) = &turn.cited {
             not_there(ui, absent, t, colors);
         }
+        let title = fill(t.sent_asked, &[&turn.sent.len()]);
+        let id = format!("vyron-ai-sent-{index}");
+        crate::sent::sent_under(ui, &id, title, &turn.sent, t, colors);
         usage(ui, turn, price, t, colors);
     }
     action

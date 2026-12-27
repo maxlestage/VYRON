@@ -7,6 +7,7 @@
 //! The model reads a mark in place of each secret; the change shown has the
 //! real ones back. An answer that lost one is not offered.
 
+use crate::ai::{BESIDE_LIMIT, Step};
 use crate::chrome::icon_button;
 use crate::icons;
 use crate::look::{Palette, mix};
@@ -15,7 +16,6 @@ use egui::{
     Align, FontId, Frame, Id, Key, Layout, Margin, Modifiers, Rect, RichText, ScrollArea, Stroke,
     TextEdit, Ui, vec2,
 };
-use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 use vyron_agent::context::{self, Chosen, Piece, Project, Sent, Why};
@@ -29,19 +29,6 @@ use vyron_filesystem::DocumentId;
 pub(crate) use vyron_panel::diff_view::{Row, diff_rows, paint_rows};
 use vyron_panel::task::{Ended, Task};
 use vyron_security::veil::{Hidden, Known};
-
-/// The most that goes beside the lines and their file: the problems, the
-/// memory, what the lines use.
-const BESIDE_LIMIT: usize = 12_000;
-
-/// What the work writing the change tells.
-#[derive(Debug)]
-enum Step {
-    /// What goes with the lines, and from there the model writes.
-    Sent(Vec<Sent>),
-    /// What the model says.
-    Said(Event),
-}
 
 /// Where the change is.
 #[derive(Debug)]
@@ -289,6 +276,9 @@ impl Workbench {
             system.push_str("\n\n");
             system.push_str(&rules.text);
         }
+        // The files open with changes are read as they are in the editor.
+        let root = self.open_root();
+        let open = (root.as_deref()).map_or_else(Default::default, |r| self.unsaved_in(r));
         let Some(edit) = self.ai.edit.as_mut() else {
             return;
         };
@@ -352,7 +342,6 @@ impl Workbench {
         let room = context::room(most, others, BESIDE_LIMIT);
         let code = format!("{}\n{}", edit.original, named(&edit.instruction));
         let asked = edit.first_line..edit.first_line + lines;
-        let root = self.explorer.tree.as_ref().map(|t| t.root().to_path_buf());
         let rel = |path: &std::path::Path| vyron_understand::memory::key(root.as_deref()?, path);
         let place = doc.path.as_deref().and_then(rel);
         let shown = place.clone().unwrap_or_else(|| name.clone());
@@ -393,13 +382,6 @@ impl Workbench {
                 remembered.unwrap_or_default().into(),
             ),
         ];
-        // The files open with changes are read as they are in the editor.
-        let open: HashMap<String, String> = self
-            .docs
-            .iter()
-            .filter(|d| d.is_dirty())
-            .filter_map(|d| Some((rel(d.path.as_ref()?)?, d.buffer.text())))
-            .collect();
         let exclude = self.explorer.exclude.clone();
         let back = Back::Code {
             damaged: t.ai_secret_lost.to_owned(),

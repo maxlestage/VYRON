@@ -5587,6 +5587,11 @@ pub struct Strings {
     pub sent_remembered: &'static str,
     /// Why a file was sent: the rules of the project for the AI.
     pub sent_rules: &'static str,
+    /// Why a piece was sent: the person joined it to the question.
+    pub sent_joined: &'static str,
+    /// The title of what went with a question to the assistant: how many
+    /// pieces.
+    pub sent_asked: &'static str,
     /// The lines chosen are longer than what the model takes: how long, how
     /// much it takes.
     pub sent_too_long: &'static str,

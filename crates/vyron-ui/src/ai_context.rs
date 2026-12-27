@@ -11,6 +11,8 @@
 
 use crate::ai::{Context, around_range};
 use crate::workbench::Workbench;
+use std::collections::HashMap;
+use std::path::Path;
 use std::time::Instant;
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
@@ -77,6 +79,18 @@ impl Workbench {
             (Some(tree), Some(away)) => rules_away(tree.root(), away),
             _ => Vec::new(),
         }
+    }
+
+    /// The texts open and not saved yet, by path from `root`, with `/`: the
+    /// project is read as it is in the editor.
+    pub(crate) fn unsaved_in(&self, root: &Path) -> HashMap<String, String> {
+        let dirty = self.docs.iter().filter(|d| d.is_dirty());
+        dirty
+            .filter_map(|d| {
+                let rel = vyron_understand::memory::key(root, d.path.as_ref()?)?;
+                Some((rel, d.buffer.text()))
+            })
+            .collect()
     }
 
     /// The files of the project, if they were listed, else none.

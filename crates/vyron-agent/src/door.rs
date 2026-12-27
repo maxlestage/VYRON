@@ -147,6 +147,15 @@ impl Question {
         }
     }
 
+    /// A conversation, the instructions first: who says each turn, and its
+    /// parts.
+    pub fn turns(messages: Vec<(Role, Vec<Part>)>) -> Question {
+        Question {
+            messages,
+            ..Question::default()
+        }
+    }
+
     /// The most characters the provider takes (0: no limit): the oldest
     /// messages are left out beyond.
     pub fn limit(mut self, limit: usize) -> Question {

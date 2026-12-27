@@ -75,7 +75,7 @@ Une menace garde son numéro pour toujours. Une nouvelle prend le suivant, dans 
 
 | N° | La menace | Ce qui l'empêche | Les tests |
 |---|---|---|---|
-| M-31 | Un extrait que VYRON ajoute à votre demande vient d'un fichier privé, ou part sans que vous le sachiez | Un fichier privé n'en donne aucun ; chaque extrait est dans une liste, avec sa raison ; ses secrets sont masqués | `vyron-agent::a_private_file_gives_no_definition` `vyron-ui::a_change_takes_with_it_what_its_lines_use` `vyron-ui::a_change_knows_the_problems_and_the_memory_of_its_lines` |
+| M-31 | Un extrait que VYRON ajoute à votre demande vient d'un fichier privé, ou part sans que vous le sachiez | Un fichier privé n'en donne aucun ; chaque extrait est dans une liste, avec sa raison ; ses secrets sont masqués | `vyron-agent::a_private_file_gives_no_definition` `vyron-ui::a_change_takes_with_it_what_its_lines_use` `vyron-ui::a_change_knows_the_problems_and_the_memory_of_its_lines` `vyron-ui::a_question_takes_with_it_what_the_lines_joined_use` |
 
 ## Ce que VYRON n'empêche pas
 

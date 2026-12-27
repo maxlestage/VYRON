@@ -291,6 +291,52 @@ fn a_change_takes_with_it_what_its_lines_use() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A question about some lines has with it what it always had (the lines, the
+/// rules, the question) and what the lines use elsewhere; the person sees all
+/// that went. Asked again, it is the same.
+#[test]
+fn a_question_takes_with_it_what_the_lines_joined_use() {
+    let dir = temp("ask-beside");
+    let secret = password();
+    let shop = "from cart import price_of\n\ndef total(items):\n    return sum(price_of(i) for i in items)\n";
+    std::fs::write(dir.join("shop.py"), shop).unwrap();
+    let cart = format!(
+        "import os\n\ndef price_of(item):\n    password = \"{secret}\"\n    return item.price\n\ndef not_used():\n    return 'nothing'\n"
+    );
+    std::fs::write(dir.join("cart.py"), cart).unwrap();
+    std::fs::write(dir.join("AGENTS.md"), "Two spaces.\n").unwrap();
+    let (mut h, seen) = window("It adds the prices.", Some(&dir));
+    let file = std::fs::canonicalize(dir.join("shop.py")).unwrap();
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.state_mut().run(CommandId::SelectAll);
+    h.state_mut().run(CommandId::AskAssistant);
+    h.run_steps(3);
+    h.event(Event::Text("What does it do?".into()));
+    h.run_steps(2);
+    h.key_press(Key::Enter);
+    let all = asked(&mut h, &seen, 1, &secret);
+    let body = all.replace("\\n", "\n");
+    for had in ["return sum(price_of(i)", "Two spaces.", "What does it do?"] {
+        assert_eq!(body.matches(had).count(), 1, "{had}: {body}");
+    }
+    assert!(body.contains("Defined in cart.py:3"), "{body}");
+    assert!(body.contains("return item.price") && !body.contains("return 'nothing'"));
+    let told = fill(t().sent_asked, &[&3]);
+    wait(&mut h, "nothing told", |h| shows(h, &told));
+    h.run_steps(4);
+    h.get(by().label_contains(&told)).click();
+    h.run_steps(6);
+    for (path, why) in [
+        ("cart.py:3", t().sent_used),
+        ("shop.py · lines 1–5", t().sent_joined),
+        ("AGENTS.md", t().sent_rules),
+    ] {
+        assert!(shows(&h, &fill(t().sent_row, &[&path, &why])), "{path}");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// The problem reported in the lines changed, what the team wrote down about
 /// their file and its rules go too; a problem elsewhere in the file does not.
 #[test]
