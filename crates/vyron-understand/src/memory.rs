@@ -93,6 +93,23 @@ pub struct Entry {
     pub rest: Unknown,
 }
 
+impl Entry {
+    /// Takes what `mine` changed since `was`, and leaves the rest.
+    fn follow(&mut self, was: &Entry, mine: &Entry) {
+        fn take<T: PartialEq + Clone>(here: &mut T, was: &T, mine: &T) {
+            if was != mine {
+                here.clone_from(mine);
+            }
+        }
+        take(&mut self.kind, &was.kind, &mine.kind);
+        take(&mut self.title, &was.title, &mine.title);
+        take(&mut self.body, &was.body, &mine.body);
+        take(&mut self.pin, &was.pin, &mine.pin);
+        take(&mut self.author, &was.author, &mine.author);
+        take(&mut self.time, &was.time, &mine.time);
+    }
+}
+
 fn first_version() -> u32 {
     1
 }
@@ -245,6 +262,37 @@ impl Memory {
         let mut text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         text.push('\n');
         door.write(&path(root), text.as_bytes(), None)
+    }
+
+    /// What was changed here since `read`, put on `now`: what the file holds
+    /// once Git, or another person, has changed it meanwhile.
+    pub fn put_on(&self, read: &Memory, mut now: Memory) -> Memory {
+        now.entries.retain(|e| {
+            let taken_away = read.get(e.id).is_some() && self.get(e.id).is_none();
+            !taken_away
+        });
+        for mine in &self.entries {
+            let was = read.get(mine.id);
+            if was == Some(mine) {
+                continue;
+            }
+            match (was, now.get_mut(mine.id)) {
+                (Some(was), Some(theirs)) => theirs.follow(was, mine),
+                // Deleted there: only what the person wrote brings it back.
+                (Some(was), None) => {
+                    let mut same = was.clone();
+                    same.pin.clone_from(&mine.pin);
+                    if same != *mine {
+                        now.entries.push(mine.clone());
+                    }
+                }
+                (None, _) => {
+                    let id = now.new_id(mine.id);
+                    now.entries.push(Entry { id, ..mine.clone() });
+                }
+            }
+        }
+        now
     }
 
     /// A number no entry has, from the time in milliseconds.
@@ -457,6 +505,39 @@ mod tests {
         assert_eq!(at(&pin(2, "fn gone() {}")), None, "gone");
         assert_eq!(at(&pin(40, "")), Some(4), "a blank line stays put");
         assert_eq!(locate(&pin(1, "x"), 0, |_| String::new()), None);
+    }
+
+    #[test]
+    fn what_two_people_wrote_is_kept() {
+        let of = |entries: Vec<Entry>| Memory {
+            entries,
+            ..Memory::default()
+        };
+        let one = |title: &str, line: usize| entry(1, Kind::Note, title, Some(pin(line, "x")));
+        let two = entry(2, Kind::Note, "two", None);
+        let three = |title: &str| entry(3, Kind::Decision, title, None);
+        let read = of(vec![one("one", 1), two.clone(), three("three")]);
+        // Nothing changed here: the file as it is.
+        let theirs = of(vec![
+            one("theirs", 1),
+            three("three"),
+            entry(9, Kind::Note, "nine", None),
+        ]);
+        assert_eq!(read.put_on(&read, theirs.clone()), theirs);
+        // Here the line moved, "two" was taken away, "nine" was written too.
+        let mine = of(vec![
+            one("one", 5),
+            three("three"),
+            entry(9, Kind::Note, "mine", None),
+        ]);
+        let mut all = theirs.clone();
+        all.entries[0] = one("theirs", 5);
+        all.entries.push(entry(10, Kind::Note, "mine", None));
+        assert_eq!(mine.put_on(&read, theirs), all);
+        // Deleted there: a line that moved does not bring it back, a text does.
+        let mine = of(vec![one("one", 5), two.clone(), three("written")]);
+        let gone = of(vec![two.clone()]);
+        assert_eq!(mine.put_on(&read, gone), of(vec![two, three("written")]));
     }
 
     #[test]

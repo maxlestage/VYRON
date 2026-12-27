@@ -1037,6 +1037,38 @@ fn project_memory_keeps_notes_pinned_to_lines_that_move() {
 }
 
 #[test]
+fn project_memory_keeps_what_a_pull_brings_at_the_same_moment() {
+    let dir = temp("memory-pull");
+    std::fs::create_dir_all(dir.join(".vyron")).unwrap();
+    std::fs::write(dir.join("a.txt"), "one\ntwo\n").unwrap();
+    let file = dir.join(".vyron/memory.json");
+    let pinned = r#"{"id":1,"title":"Two","pin":{"file":"a.txt","line":2,"code":"two"}}"#;
+    std::fs::write(&file, format!(r#"{{"entries":[{pinned}]}}"#)).unwrap();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let text = std::fs::canonicalize(dir.join("a.txt")).unwrap();
+    h.state_mut().open_path(text);
+    settle(&mut h);
+    let doc = h.state_mut().active_document_mut().unwrap();
+    doc.buffer.set_caret(0, false);
+    doc.buffer.insert("zero\n");
+    h.run();
+    // Someone else's entry comes, and the file is saved before it is read.
+    let theirs = r#"{"id":2,"title":"Theirs"}"#;
+    std::fs::write(&file, format!(r#"{{"entries":[{pinned},{theirs}]}}"#)).unwrap();
+    h.state_mut().run(CommandId::Save);
+    settle(&mut h);
+    let memory = vyron_understand::memory::Memory::load(&dir).unwrap();
+    assert_eq!(memory.get(1).unwrap().pin.as_ref().unwrap().line, 3);
+    assert_eq!(memory.get(2).expect("kept").title, "Theirs");
+    // It is in the window too.
+    let shown = &h.state().understand.memory.memory;
+    assert_eq!(*shown, memory);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn visual_pipeline_draws_the_jobs_of_the_ci_and_what_they_wait_for() {
     let dir = temp("pipeline");
     std::fs::create_dir_all(dir.join(".github/workflows")).unwrap();

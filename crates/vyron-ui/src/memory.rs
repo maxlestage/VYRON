@@ -55,6 +55,8 @@ pub struct MemoryState {
     canonical: Option<PathBuf>,
     /// The memory.
     pub memory: Memory,
+    /// The memory as its file was read or written last.
+    read: Memory,
     /// Why its file cannot be read: it is then never written over.
     pub error: Option<String>,
     /// Changes each time the memory does.
@@ -144,12 +146,14 @@ impl Workbench {
         state.lost.clear();
         let Some(root) = state.root.clone() else {
             state.memory = Memory::default();
+            state.read = Memory::default();
             state.error = None;
             return;
         };
         state.stamp = stamp(&root);
         match Memory::load(&root) {
             Ok(m) => {
+                state.read = m.clone();
                 state.memory = m;
                 state.error = None;
             }
@@ -184,11 +188,25 @@ impl Workbench {
         if self.online_keeps_from_writing(&memory::path(&root)) {
             return Ok(nothing);
         }
+        // Git may have changed the file since it was read: what it brought is
+        // kept, with what is changed here.
+        let state = &mut self.understand.memory;
+        if let Ok(now) = Memory::load(&root)
+            && now != state.read
+        {
+            state.memory = state.memory.put_on(&state.read, now.clone());
+            state.read = now;
+            if state.memory == state.read {
+                state.stamp = stamp(&root);
+                return Ok(nothing);
+            }
+        }
         let mut door = self.notes_door(&root);
         let state = &mut self.understand.memory;
         let saved = state.memory.save(&mut door, &root);
         let told = door.close();
         let Err(e) = saved else {
+            state.read = state.memory.clone();
             state.stamp = stamp(&root);
             return Ok(told);
         };
