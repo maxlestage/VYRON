@@ -23,6 +23,7 @@ Les mots de passe, clés et jetons que VYRON reconnaît sont masqués dans tout 
 - `Ctrl+L` ouvre l'assistant. La sélection, ou le fichier et la ligne du curseur, accompagne la question.
 - `@` nomme un fichier, `@selection`, `@problems`, `@diff`, `@terminal`, ou ce que savent les outils du projet : `@hotspots`, `@experts`, `@tests`, `@historique`…
 - Les règles du projet (`AGENTS.md`, `.vyron/rules.md`, `.cursorrules`…) accompagnent chaque question.
+- Si une réponse cite un fichier qui n'est pas dans le projet, ou une ligne au-delà de la fin (`src/shop.py:90`), VYRON le dit sous la réponse. Une fonction ou un fait inventé, lui, ne se voit pas : vérifiez.
 
 ## Modifier le code
 

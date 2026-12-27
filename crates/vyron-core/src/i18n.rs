@@ -5590,6 +5590,10 @@ pub struct Strings {
     /// The lines chosen are longer than what the model takes: how long, how
     /// much it takes.
     pub sent_too_long: &'static str,
+    /// Under an answer: the files it names that the project has not.
+    pub cited_none: &'static str,
+    /// Under an answer: a file it names, the line, how many the file has.
+    pub cited_past: &'static str,
     /// Findings and how many are serious.
     pub ax_review_found: &'static str,
     /// Severity.

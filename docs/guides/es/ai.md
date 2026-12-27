@@ -23,6 +23,7 @@ Las contraseñas, claves y tokens que VYRON reconoce van ocultos en todo lo que 
 - `Ctrl+L` abre el asistente. La selección, o el archivo y la línea del cursor, acompaña la pregunta.
 - `@` nombra un archivo, `@selection`, `@problems`, `@diff`, `@terminal`, o lo que saben las herramientas del proyecto: `@hotspots`, `@expertos`, `@tests`, `@historial`…
 - Las reglas del proyecto (`AGENTS.md`, `.vyron/rules.md`, `.cursorrules`…) acompañan cada pregunta.
+- Si una respuesta cita un archivo que no está en el proyecto, o una línea más allá de su final (`src/shop.py:90`), VYRON lo dice debajo de la respuesta. Una función o un dato inventado no se detecta: compruébalo.
 
 ## Cambiar el código
 

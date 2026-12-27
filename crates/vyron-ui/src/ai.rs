@@ -16,6 +16,7 @@ use egui::{
     Align, Frame, Id, Key, Layout, Margin, Modifiers, RichText, ScrollArea, Stroke, TextEdit, Ui,
 };
 use std::sync::{Arc, OnceLock};
+use vyron_agent::cited;
 use vyron_agent::door::{self, Back, Question};
 use vyron_ai::{CATALOG, Event, Level, Message, Price, Provider, Role};
 use vyron_core::Strings;
@@ -538,6 +539,8 @@ impl Workbench {
             let list = task::done_or(ended, &fill(t.task_lost, &[&t.ai_model]));
             a.models = Models::Known(endpoint.clone(), list);
         }
+        self.cited_poll();
+        let a = &mut self.ai.assistant;
         let Some(answering) = &mut a.answering else {
             return;
         };
@@ -602,6 +605,61 @@ impl Workbench {
                 a.turns.pop();
             }
             a.error = error;
+            self.cited_poll();
+        }
+    }
+
+    /// Looks in the project for the files the last answer names, once it is
+    /// written. Those of an external agent are in its own copy.
+    fn cited_poll(&mut self) {
+        let a = &mut self.ai.assistant;
+        let busy = a.is_answering();
+        let Some(turn) = a.turns.last_mut() else {
+            return;
+        };
+        if let Checked::Looking(work) = &mut turn.cited {
+            if let Some(ended) = work.poll() {
+                turn.cited = Checked::Known(match ended {
+                    Ended::Done(absent) => absent,
+                    Ended::Lost => Vec::new(),
+                });
+            }
+            return;
+        }
+        let answer = turn.role == Role::Assistant && turn.external.is_none();
+        if busy || !answer || turn.text.is_empty() || !matches!(turn.cited, Checked::Not) {
+            return;
+        }
+        turn.cited = Checked::Known(Vec::new());
+        let text = turn.text.clone();
+        // What the agent changed is named with reason: made, or deleted.
+        let files = (turn.run.as_deref()).map_or(&[][..], |r| r.files.as_slice());
+        let mut besides: Vec<_> = files.iter().map(|f| (f.path().to_owned(), None)).collect();
+        // Another project may be open since it was asked.
+        let of = turn.project.clone();
+        let Some(root) = self.open_root().filter(|r| of.as_ref() == Some(r)) else {
+            return;
+        };
+        besides.extend(self.docs.iter().filter(|d| d.is_dirty()).filter_map(|d| {
+            let rel = d.path.as_ref()?.strip_prefix(&root).ok()?;
+            Some((
+                rel.to_string_lossy().replace('\\', "/"),
+                Some(d.buffer.text()),
+            ))
+        }));
+        let exclude = self.explorer.exclude.clone();
+        let away = self.away().cloned();
+        let work = Task::spawn("vyron-assistant-cited", &self.repaint, move |w| {
+            let place = cited::Place {
+                root: &root,
+                exclude: &exclude,
+                away: away.as_deref(),
+                besides: &besides,
+            };
+            cited::absent(&text, &place, w.stop_flag())
+        });
+        if let Some(turn) = self.ai.assistant.turns.last_mut() {
+            turn.cited = Checked::Looking(work);
         }
     }
 

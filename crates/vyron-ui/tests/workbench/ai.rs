@@ -90,6 +90,40 @@ fn the_assistant_answers_with_the_file_and_its_code_goes_in() {
     assert_eq!(text, "fn main() {\nprintln!(\"hello\");\n}\n");
 }
 
+/// A model names a file that was never there as surely as the others.
+#[test]
+fn an_answer_that_names_what_is_not_there_says_so() {
+    let (endpoint, _) =
+        model_server("See `src/main.rs:1`, `src/main.rs:80`, `main.rs` and `src/ghost.rs`.");
+    let dir = temp("cited");
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    std::fs::write(dir.join("src/main.rs"), "fn main() {\n    greet();\n}\n").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.key_press_modifiers(Modifiers::COMMAND, Key::L);
+    h.run();
+    h.run();
+    h.event(Event::Text("Where is it?".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    let t = Locale::En.strings();
+    let gone = fill(t.cited_none, &[&"src/ghost.rs"]);
+    let past = fill(t.cited_past, &[&"src/main.rs", &80, &3]);
+    let start = std::time::Instant::now();
+    while h.query_by_label(&gone).is_none() {
+        assert!(start.elapsed().as_secs() < 20, "nothing said");
+        h.run_steps(2);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert!(h.query_by_label(&past).is_some());
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn the_assistant_follows_the_project_rules_and_takes_files_named_with_at() {
     let (endpoint, seen) = model_server("Noted.");

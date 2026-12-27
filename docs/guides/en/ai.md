@@ -23,6 +23,7 @@ The passwords, keys and tokens VYRON recognises are hidden in everything VYRON s
 - `Ctrl+L` opens the assistant. The selection, or the file and the caret's line, goes with the question.
 - `@` names a file, `@selection`, `@problems`, `@diff`, `@terminal`, or what the project tools know: `@hotspots`, `@experts`, `@tests`, `@history`…
 - The rules of the project (`AGENTS.md`, `.vyron/rules.md`, `.cursorrules`…) go with every question.
+- If an answer names a file the project does not have, or a line past its end (`src/shop.py:90`), VYRON says so under the answer. An invented function or fact is not seen: check.
 
 ## Change the code
 

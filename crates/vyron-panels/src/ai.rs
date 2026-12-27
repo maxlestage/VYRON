@@ -12,8 +12,10 @@ use egui::{CollapsingHeader, Frame, Margin, RichText, Stroke, Ui};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
+use vyron_agent::cited::Absent;
 use vyron_ai::{CUSTOM, Entry, Event, Level, Message, Model, Price, Role};
 use vyron_core::Strings;
+use vyron_core::i18n::fill;
 use vyron_markdown::{self as markdown, Placed};
 use vyron_panel::icons;
 use vyron_panel::look::{Palette, icon, mix, strong};
@@ -81,6 +83,20 @@ pub struct Turn {
     /// The folder of the project open when it was said, if any: what was
     /// said in one is not told to an agent started in another.
     pub project: Option<PathBuf>,
+    /// What it names, looked for in the project once it is written.
+    pub cited: Checked,
+}
+
+/// What an answer names, looked for in the project.
+#[derive(Default)]
+pub enum Checked {
+    /// Not looked for yet.
+    #[default]
+    Not,
+    /// Being looked for, aside.
+    Looking(Task<Vec<Absent>>),
+    /// Looked for: what is not there.
+    Known(Vec<Absent>),
 }
 
 impl Turn {
@@ -99,6 +115,7 @@ impl Turn {
             run: None,
             external: None,
             project: None,
+            cited: Checked::default(),
         }
     }
 
@@ -642,9 +659,32 @@ pub fn assistant_turn(
         action = Some(Action::External(asked));
     }
     if !writing {
+        if let Checked::Known(absent) = &turn.cited {
+            not_there(ui, absent, t, colors);
+        }
         usage(ui, turn, price, t, colors);
     }
     action
+}
+
+/// What an answer names and the project has not: a model says it as surely as
+/// the rest.
+fn not_there(ui: &mut Ui, absent: &[Absent], t: &Strings, colors: &Palette) {
+    let files: Vec<&str> = absent
+        .iter()
+        .filter_map(|a| match a {
+            Absent::File(path) => Some(path.as_str()),
+            Absent::Line { .. } => None,
+        })
+        .collect();
+    let lines = absent.iter().filter_map(|a| match a {
+        Absent::File(_) => None,
+        Absent::Line { path, line, of } => Some(fill(t.cited_past, &[path, line, of])),
+    });
+    let none = (!files.is_empty()).then(|| fill(t.cited_none, &[&files.join(", ")]));
+    for told in none.into_iter().chain(lines) {
+        ui.add(egui::Label::new(RichText::new(told).size(12.0).color(colors.warning)).wrap());
+    }
 }
 
 /// What an answer used, and what it cost when the price is known.
