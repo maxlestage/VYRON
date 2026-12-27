@@ -126,6 +126,7 @@ pub use vyron_tools::security_scanner;
 pub mod semantic;
 pub(crate) mod session;
 mod snippets;
+mod solutions;
 pub mod spell;
 mod talk;
 mod tool_host;

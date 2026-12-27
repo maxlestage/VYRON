@@ -316,6 +316,8 @@ pub struct Run {
     pub writing: Option<Writing>,
     /// When it was asked.
     pub since: Instant,
+    /// How long it worked, once it ended.
+    pub took: Option<Duration>,
     /// Something came after the copy.
     started: bool,
     /// What the copy leaves out is shown.
@@ -372,6 +374,7 @@ impl Run {
             scribe: Scribe::nowhere(),
             writing: None,
             since: Instant::now(),
+            took: None,
             started: false,
             left_open: false,
             mode_forgotten: false,
@@ -573,6 +576,7 @@ impl Run {
         noted::changed_aside(&self.scribe, &end.files);
         self.scribe.agent(What::Ended, "", how);
         self.end = Some(end);
+        self.took = Some(self.since.elapsed());
         match self.lines.pop() {
             Some(Line::Said(text)) => Some(text),
             Some(line) => {

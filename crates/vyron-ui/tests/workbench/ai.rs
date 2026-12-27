@@ -1215,6 +1215,68 @@ fn in_review_the_agent_proposes_and_only_the_pieces_accepted_are_written() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// Another solution of a mission works in a copy, whatever the settings say,
+/// and its model is told nothing of the first one.
+#[test]
+fn another_solution_starts_from_the_same_project() {
+    let dir = temp("agent-other");
+    std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+    let (endpoint, seen) = script_server_asked(vec![
+        "```json\n{\"tool\":\"write_file\",\"path\":\"first.txt\",\"content\":\"1\\n\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"The first way.\"}\n```",
+        "```json\n{\"tool\":\"write_file\",\"path\":\"second.txt\",\"content\":\"2\\n\"}\n```",
+        "```json\n{\"tool\":\"finish\",\"summary\":\"The second way.\"}\n```",
+    ]);
+    let mut h = harness(with_a_place(), vec![]);
+    h.state_mut().change_settings(|s| {
+        s.ai.provider = "custom".into();
+        s.ai.addresses.insert("custom".into(), endpoint);
+        s.ai.agent_copy = true;
+    });
+    h.state_mut().open_folder(dir.clone());
+    settle(&mut h);
+    h.state_mut().run(CommandId::AskAgent);
+    h.run();
+    h.run();
+    h.event(Event::Text("Make a file".into()));
+    h.run();
+    h.key_press(Key::Enter);
+    let shows = |h: &egui_kittest::Harness<'static, vyron_ui::Workbench>, text: &str| {
+        h.query_all_by_label_contains(text).next().is_some()
+    };
+    wait_for(&mut h, "Try another solution");
+    // From now on, its missions change the project itself.
+    h.state_mut().change_settings(|s| s.ai.agent_copy = false);
+    settle(&mut h);
+    h.get_by_label_contains("Try another solution").click();
+    wait_for(&mut h, "Two solutions");
+    assert!(!dir.join("first.txt").exists() && !dir.join("second.txt").exists());
+    {
+        let seen = seen.lock().unwrap();
+        let asked = seen.iter().filter(|r| r.starts_with("POST")).nth(2);
+        let asked = asked.unwrap();
+        assert!(asked.contains("Make a file"));
+        assert!(!asked.contains("first.txt") && !asked.contains("first way"));
+    }
+
+    // No tests here: both are read, and none is worse than the other.
+    settle(&mut h);
+    h.get_by_label_contains("Compare the health of the project")
+        .click();
+    let start = std::time::Instant::now();
+    while h.query_all_by_label_contains("unchanged").count() < 2 {
+        assert!(start.elapsed().as_secs() < 20, "{}", drawn(&h));
+        wait(&mut h, 20);
+    }
+    // Once the end of the conversation is in view again.
+    settle(&mut h);
+    h.get_by_label_contains("Keep solution 1").click();
+    until(&mut h, "the one kept", |_| dir.join("first.txt").exists());
+    settle(&mut h);
+    assert!(!shows(&h, "Write what is accepted"));
+    assert!(!dir.join("second.txt").exists());
+}
+
 /// A mission in a copy: packages installed and tests run beside the project,
 /// that does not change by a byte before the person accepts.
 #[test]

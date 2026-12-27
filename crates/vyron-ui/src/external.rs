@@ -523,7 +523,8 @@ impl Workbench {
         let t = self.strings();
         let mut known = std::mem::take(&mut self.ai.assistant.known);
         let (context, sent) = self.external_context(&request, &mut known);
-        let mut before = said_before(&self.ai.assistant.turns, &request.root);
+        let earlier = &self.ai.assistant.turns[..self.ai.assistant.before_other()];
+        let mut before = said_before(earlier, &request.root);
         for turn in &mut before {
             let (engine::Turn::Person(text) | engine::Turn::Agent(text)) = turn;
             *text = known.hide(text, 0..text.len());
@@ -1046,7 +1047,10 @@ impl Workbench {
                 if self.ai.assistant.is_answering() {
                     return;
                 }
-                let last = place + 1 == self.ai.assistant.turns.len();
+                let turns = &self.ai.assistant.turns;
+                let last = place + 1 == turns.len();
+                // Tried again, it is still a solution beside the other.
+                self.ai.assistant.other = turns[place].solution;
                 self.external_begin(&name, request, None, (last && nothing).then_some(place));
             }
         }
@@ -1109,7 +1113,7 @@ impl Workbench {
     }
 
     /// Does what a click in the changes of a turn asked.
-    fn external_files(&mut self, place: usize, want: Want) {
+    pub(crate) fn external_files(&mut self, place: usize, want: Want) {
         let turn = self.ai.assistant.turns.get_mut(place);
         let Some(run) = turn.and_then(|t| t.external.as_deref_mut()) else {
             return;

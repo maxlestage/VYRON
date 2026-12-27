@@ -29,6 +29,8 @@ type Window = Harness<'static, Workbench>;
 
 /// A name that says whose agent it is, and nobody's.
 const AGENT: &str = "Agent of Nora";
+/// Another one.
+const SECOND: &str = "Agent of the shop";
 /// The button that stops the answer: there as long as something is at work.
 const STOP: &str = "Stop the answer";
 /// With the space after its icon: the box of a file says the same.
@@ -2501,6 +2503,75 @@ fn a_follow_up_knows_what_was_accepted() {
     assert!(bench.text("seen/read.txt").contains("of the agent"));
 }
 
+/// The same mission by two agents, one of which breaks a test: it is seen
+/// before anything is written, and the other is the one kept.
+fn of_two_solutions_the_one_that_breaks_a_test_is_seen() {
+    let add = "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n}\n";
+    let tests = "\n#[test]\nfn adds() {\n    assert_eq!(add(2, 3), 5);\n}\n";
+    let old = format!("{add}{tests}");
+    let good = old.replace("a + b", "b + a");
+    let bad = old.replace("a + b", "a - b");
+    let bench = Bench::new(json!([write("src/lib.rs", &bad), say("Shorter.")]));
+    bench.put("shop/src/lib.rs", &old);
+    let manifest =
+        "[package]\nname = \"shop\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\n";
+    bench.put("shop/Cargo.toml", manifest);
+    // Another agent, with what it does and what it sees.
+    let second = bench.dir.join("seen-second");
+    let turn = json!([write("src/lib.rs", &good), say("The other way round.")]);
+    bench.put(
+        "seen-second/script.json",
+        &json!({ "turn": turn }).to_string(),
+    );
+    let mut other = bench.agent();
+    other.name = SECOND.into();
+    other.args[1] = second.to_str().unwrap().into();
+    let mut h = bench.window(|_| {}, vec![bench.agent(), other], vec2(1400.0, 2400.0));
+    assert!(!shows(&h, "Try another solution"));
+    ask_and_agree(&mut h, "Make add shorter");
+    until(&mut h, "the first one", |h| {
+        shows(h, "Try another solution")
+    });
+    over(&mut h);
+
+    // The same request, to the other agent.
+    click(&mut h, "Agent: Agent of Nora");
+    click(&mut h, SECOND);
+    settle(&mut h, 100);
+    click(&mut h, "Try another solution");
+    until(&mut h, "the card", |h| shows(h, "Start Agent of the shop"));
+    click(&mut h, "Start Agent of the shop");
+    until(&mut h, "both", |h| shows(h, "Two solutions"));
+    over(&mut h);
+    let received = bench.text("seen-second/received.txt");
+    assert!(received.contains("Make add shorter"));
+    for told in ["Shorter.", "I have not decided"] {
+        assert!(!received.contains(told), "it is told of the first: {told}");
+    }
+    assert_eq!(bench.text("shop/src/lib.rs"), old);
+    assert!(!shows(&h, "Try another solution"));
+    assert!(shows(&h, "This system has no wall") && shows(&h, "cargo test"));
+
+    click(&mut h, "Run the tests on both");
+    // A project is built three times.
+    let start = Instant::now();
+    while !shows(&h, "Solution 1 breaks: ") {
+        assert!(start.elapsed().as_secs() < 180, "{}", texts(&h).join("\n"));
+        settle(&mut h, 100);
+    }
+    assert!(shows(&h, "adds") && !shows(&h, "Solution 2 breaks: "));
+    assert!(shows(&h, "1 pass") && shows(&h, "1 fail"));
+    assert_eq!(bench.text("shop/src/lib.rs"), old, "nothing is written yet");
+    assert!(!bench.shop.join("target").exists(), "nothing runs there");
+
+    click(&mut h, "Keep solution 2");
+    until(&mut h, "the one kept", |h| !shows(h, "Two solutions"));
+    assert_eq!(bench.text("shop/src/lib.rs"), good);
+    settle(&mut h, 100);
+    assert!(!shows(&h, WRITE), "the other is refused");
+    assert_eq!(bench.copies(), 0);
+}
+
 fn a_question_waits_with_the_panel_hidden() {
     let bench = Bench::new(json!([ask_to_run("wait", json!([]))]));
     let mut h = bench.open();
@@ -3009,6 +3080,10 @@ fn main() {
         (
             "a_follow_up_knows_what_was_accepted",
             a_follow_up_knows_what_was_accepted,
+        ),
+        (
+            "of_two_solutions_the_one_that_breaks_a_test_is_seen",
+            of_two_solutions_the_one_that_breaks_a_test_is_seen,
         ),
         (
             "a_question_waits_with_the_panel_hidden",

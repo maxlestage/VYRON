@@ -81,6 +81,9 @@ pub struct Turn {
     pub run: Option<Box<crate::agent::Run>>,
     /// The turn of an external agent this answer is.
     pub external: Option<Box<crate::external::Run>>,
+    /// What the solutions of the same mission share, once the person asked
+    /// for another one: see [`crate::solutions`].
+    pub solution: Option<u64>,
     /// The folder of the project open when it was said, if any: what was
     /// said in one is not told to an agent started in another.
     pub project: Option<PathBuf>,
@@ -128,6 +131,7 @@ impl Turn {
             blocks: None,
             run: None,
             external: None,
+            solution: None,
             project: None,
             cited: Checked::default(),
             sent: Vec::new(),
@@ -275,6 +279,13 @@ pub struct Assistant {
     pub agents: crate::external::Agents,
     /// The end of the conversation is to be shown at the next drawing.
     pub to_end: bool,
+    /// The next mission is another solution of the one with this number.
+    pub other: Option<u64>,
+    /// The two solutions on screen.
+    pub comparison: Option<crate::solutions::Comparison>,
+    /// The solution being written, and the one refused after it, by their
+    /// turns.
+    pub keeping: Option<(usize, usize)>,
 }
 
 /// A question that waits for what the tools of the project know (`@hotspots`,
@@ -322,6 +333,9 @@ impl Default for Assistant {
             free: None,
             agents: crate::external::Agents::default(),
             to_end: false,
+            other: None,
+            comparison: None,
+            keeping: None,
         }
     }
 }
@@ -349,9 +363,23 @@ impl Assistant {
         run.running().then_some(run)
     }
 
+    /// How many turns come before the mission another solution is asked of:
+    /// it is told neither the first one nor what was said since. All of them
+    /// for any other mission.
+    pub fn before_other(&self) -> usize {
+        let first = self.other.and_then(|id| {
+            let mut turns = self.turns.iter();
+            turns.position(|turn| turn.solution == Some(id))
+        });
+        // The request of the first one goes with it.
+        first.map_or(self.turns.len(), |first| first.saturating_sub(1))
+    }
+
     /// Puts a question that was not sent back in the field, before what was
     /// typed there since.
     pub fn give_back(&mut self, question: String) {
+        // Sent again, it is a mission like any other.
+        self.other = None;
         if self.input.trim().is_empty() {
             self.input = question;
         } else {
@@ -399,6 +427,9 @@ impl Assistant {
         self.missing_key = None;
         self.blocked = None;
         self.free = None;
+        self.other = None;
+        self.comparison = None;
+        self.keeping = None;
         self.focus = true;
     }
 }
@@ -460,6 +491,8 @@ pub enum Action {
     Agent(crate::agent::Asked),
     /// Something of the turn of an external agent.
     External(crate::external::Asked),
+    /// Something of two solutions of the same mission.
+    Solutions(crate::solutions::Asked),
 }
 
 /// The name of a provider, for a person.

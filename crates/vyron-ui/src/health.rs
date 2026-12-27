@@ -15,6 +15,7 @@ use vyron_core::log::Level;
 use vyron_filesystem::projects::Known;
 use vyron_panel::task::{self, Task};
 use vyron_panel::unread::{self, Unread};
+pub(crate) use vyron_panels::health::words;
 use vyron_tools::guardian::LAST_CHECKS;
 use vyron_tools::work_journal::day_name;
 use vyron_understand::health::{Health, Item, Kind, MOST, Step, Tool};
@@ -255,25 +256,6 @@ fn tool(tool: Tool, t: &'static Strings) -> (CommandId, &'static str) {
         Tool::Knowledge => (CommandId::ShowKnowledgeMap, t.km_title),
         Tool::Hotspots => (CommandId::ShowHotspots, t.hs_title),
     }
-}
-
-/// The title of a step about `count` things, and what to do.
-pub(crate) fn words(kind: Kind, count: usize, t: &'static Strings) -> (String, &'static str) {
-    let n = count.to_string();
-    let (title, advice) = match kind {
-        Kind::Secrets => (t.ph_secrets, t.ph_secrets_do),
-        Kind::Vulnerable => (t.ph_vulnerable, t.ph_vulnerable_do),
-        Kind::Failing => (t.ph_failing, t.ph_failing_do),
-        Kind::Lost => (t.ph_lost, t.ph_lost_do),
-        Kind::Flaky => (t.ph_flaky, t.ph_flaky_do),
-        Kind::MaybeSecrets => (t.ph_maybe, t.ph_maybe_do),
-        Kind::Islands => (t.ph_islands, t.ph_islands_do),
-        Kind::Hot => (t.ph_hot, t.ph_hot_do),
-        Kind::Behind => (t.ph_behind, t.ph_behind_do),
-        Kind::Unchecked => (t.ph_unchecked, t.ph_unchecked_do),
-        Kind::Untested => (t.ph_untested, t.ph_untested_do),
-    };
-    (fill(title, &[&n]), advice)
 }
 
 /// What is known of an item, in a sentence.

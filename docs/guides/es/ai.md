@@ -46,6 +46,8 @@ Al final, VYRON dice lo que está probado, por lo que ha visto él mismo y no po
 
 *En el proyecto* o *En una copia*, en el nivel 3: en una copia, el agente cambia los archivos y ejecuta las pruebas aparte, y tu proyecto solo cambia con lo que aceptas al final. La copia no tiene archivos privados ni lo que Git ignora: si las pruebas necesitan paquetes, el agente te pide instalarlos allí. Lo que no se recupera se nombra. VYRON guarda esta elección.
 
+*Probar otra solución*, bajo unos cambios propuestos, da la misma petición al agente o al modelo elegido, sin enseñarle la primera respuesta. VYRON muestra entonces las dos lado a lado: archivos, líneas, tiempo, coste. *Lanzar los tests en las dos* prueba cada una en su copia del proyecto y nombra los tests que una rompe. Te quedas con una; la otra se rechaza. Lo que Git ignora, como las dependencias instaladas, falta en estas copias. El botón no aparece cuando el agente de VYRON ya ha escrito en el proyecto.
+
 En Linux y macOS, un muro del sistema mantiene los comandos en la copia: no leen tus otros archivos ni tus claves, y solo tienen Internet si la pregunta lo dice y tú aceptas. En los demás sistemas, un comando que permites puede actuar fuera de la copia; la ficha de la misión lo dice.
 
 *Dónde puede cambiar archivos* limita la misión a algunas carpetas del proyecto: en lo demás, el agente lee sin cambiar nada. VYRON guarda esta elección para cada proyecto. Un comando que permites puede cambiar otros archivos de todos modos.

@@ -422,6 +422,14 @@ struct Way {
 /// Every way to write.
 const WAYS: &[Way] = &[
     Way {
+        file: "vyron-agent/src/solutions.rs",
+        function: "make",
+        test: (
+            "vyron-agent/src/solutions/tests.rs",
+            "only_the_pieces_accepted_are_tried",
+        ),
+    },
+    Way {
         file: "vyron-agent/src/tools.rs",
         function: "put",
         test: (

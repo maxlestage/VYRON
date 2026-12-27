@@ -102,7 +102,8 @@ impl Workbench {
         let mut known = self.ai.assistant.known.clone();
         let mut before = String::new();
         let mut private_read = Vec::new();
-        for turn in self.ai.assistant.turns.iter().rev().take(6).rev() {
+        let earlier = &self.ai.assistant.turns[..self.ai.assistant.before_other()];
+        for turn in earlier.iter().rev().take(6).rev() {
             if turn.text.trim().is_empty() {
                 continue;
             }
@@ -201,7 +202,10 @@ impl Workbench {
             Keeper::new(p.copies.clone(), &root, &shown)
         });
         let kept = copies.clone();
-        let aside = reach.level == Autonomy::Act && self.config.settings.ai.agent_copy;
+        // Two solutions are compared before anything is written.
+        let compared = self.ai.assistant.other.is_some();
+        let aside =
+            reach.level == Autonomy::Act && (compared || self.config.settings.ai.agent_copy);
         let copy = aside.then(|| self.agent_copies());
         let wall = self.app.wall.clone();
         let history = self.history_place();
@@ -315,6 +319,9 @@ impl Workbench {
             self.talk_here();
         }
         turn.project = self.open_root();
+        if turn.run.is_some() || turn.external.is_some() {
+            turn.solution = self.ai.assistant.other.take();
+        }
         self.ai.assistant.turns.push(turn);
     }
 

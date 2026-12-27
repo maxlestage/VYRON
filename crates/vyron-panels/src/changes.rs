@@ -11,6 +11,7 @@
 use egui::{Frame, Layout, Margin, RichText, ScrollArea, Ui};
 use std::path::{Path, PathBuf};
 use vyron_agent::review::Piece;
+use vyron_agent::solutions::Part;
 use vyron_agent::{Change, OnDisk, Proposed};
 use vyron_core::i18n::fill;
 use vyron_core::{CommandId, Strings};
@@ -147,6 +148,24 @@ impl FileChange {
         self.is_gone() || self.partly
     }
 
+    /// How many lines it adds, and takes away.
+    pub fn lines(&self) -> (usize, usize) {
+        (self.added, self.removed)
+    }
+
+    /// As the person would write it now.
+    pub(crate) fn part(&self) -> Part {
+        Part {
+            change: self.change.clone(),
+            accepted: self.accepted(),
+        }
+    }
+
+    /// Its pieces, accepted or not.
+    pub(crate) fn accepted(&self) -> Vec<bool> {
+        self.pieces.iter().map(|p| p.1).collect()
+    }
+
     /// What the person is told of it.
     pub fn notes(&self) -> &[Note] {
         &self.notes
@@ -255,7 +274,7 @@ impl FileChange {
             return None;
         }
         let work = Work::Write {
-            accepted: self.pieces.iter().map(|p| p.1).collect(),
+            accepted: self.accepted(),
             told: (self.notes.iter()).any(|n| matches!(n, Note::ShortUndo { .. })),
         };
         Some(self.hand(index, work, rules, sure))

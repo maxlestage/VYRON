@@ -6590,6 +6590,82 @@ pub struct Strings {
     pub vd_by_commands: &'static str,
     /// Files no secret could be looked for in.
     pub vd_not_read: &'static str,
+    /// Asks for another solution of the same mission.
+    pub so_another: &'static str,
+    /// What it does.
+    pub so_another_hint: &'static str,
+    /// Above the two solutions side by side.
+    pub so_title: &'static str,
+    /// One of them, by its number.
+    pub so_one: &'static str,
+    /// How many files it changes.
+    pub so_files: &'static str,
+    /// The lines it adds and takes away.
+    pub so_lines: &'static str,
+    /// What was proved during the mission.
+    pub so_mission: &'static str,
+    /// The tests passed after the last change.
+    pub so_proved: &'static str,
+    /// No test proves it.
+    pub so_not_proved: &'static str,
+    /// The tests run to compare.
+    pub so_tests: &'static str,
+    /// They all pass; how many.
+    pub so_passed: &'static str,
+    /// Some fail; how many.
+    pub so_failed: &'static str,
+    /// They were stopped: too long.
+    pub so_late: &'static str,
+    /// They ended in error before they could tell.
+    pub so_not_finished: &'static str,
+    /// The project has no test that is known.
+    pub so_none: &'static str,
+    /// The health of the project with it.
+    pub so_health: &'static str,
+    /// It does not change.
+    pub so_same: &'static str,
+    /// The points it adds, or takes away, with their sign.
+    pub so_points: &'static str,
+    /// How long the mission took.
+    pub so_time: &'static str,
+    /// What the mission cost.
+    pub so_cost: &'static str,
+    /// The tokens it used, when their price is not known.
+    pub so_tokens: &'static str,
+    /// The tests a solution breaks: its number, their names.
+    pub so_breaks: &'static str,
+    /// How many tests failed before it: its number, and how many.
+    pub so_still: &'static str,
+    /// What it adds to do in the project: its number, and what.
+    pub so_adds: &'static str,
+    /// Shows the last lines of its tests.
+    pub so_said: &'static str,
+    /// It cannot be tried: its number, and a file.
+    pub so_moved: &'static str,
+    /// It could not be written in its copy: its number, a file, why.
+    pub so_not_written: &'static str,
+    /// Its tests did not start: its number, why.
+    pub so_not_run: &'static str,
+    /// Runs the tests on both.
+    pub so_try: &'static str,
+    /// Reads both, when there are no tests.
+    pub so_try_health: &'static str,
+    /// Where the tests run, behind the wall.
+    pub so_try_walled: &'static str,
+    /// Where the tests run, without a wall.
+    pub so_try_free: &'static str,
+    /// No tests were found.
+    pub so_no_tests: &'static str,
+    /// The project is copied.
+    pub so_copying: &'static str,
+    /// The tests of one run: its number.
+    pub so_testing: &'static str,
+    /// The tests of the project as it is run.
+    pub so_testing_project: &'static str,
+    /// Keeps one: its number.
+    pub so_keep: &'static str,
+    /// What it does.
+    pub so_keep_hint: &'static str,
     /// Undoes the change of a file.
     pub agent_revert: &'static str,
     /// A change undone.

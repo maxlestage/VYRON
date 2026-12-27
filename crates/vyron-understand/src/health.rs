@@ -459,6 +459,34 @@ pub fn scan(
     })
 }
 
+/// What the files of a project say of its health by themselves, without its
+/// history: enough to tell two states of it apart.
+#[derive(Debug, Clone, Default)]
+pub struct Files {
+    radar: Radar,
+    dependencies: Vec<Dependency>,
+}
+
+impl Files {
+    /// Reads the files in `root`. Blocks.
+    pub fn read(root: &Path, exclude: &Exclude, cancel: &AtomicBool) -> Files {
+        Files {
+            radar: crate::radar::read(root, exclude, cancel),
+            dependencies: vyron_deps::scan::scan(root),
+        }
+    }
+
+    /// The health they give, with this run of the tests.
+    pub fn health(&self, tests: Option<&Run>) -> Health {
+        assess(&Found {
+            radar: self.radar.clone(),
+            dependencies: self.dependencies.clone(),
+            runs: tests.cloned().into_iter().collect(),
+            ..Found::default()
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

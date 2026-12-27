@@ -730,7 +730,7 @@ fn files(ui: &mut Ui, run: &mut Run, index: usize, t: &Strings, colors: &Palette
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::ai::{Turn, assistant_turn};
     use crate::stage::{Folder, Stage};
@@ -743,7 +743,7 @@ mod tests {
     use vyron_understand::test_radar::TestResult;
 
     /// A task in `root`, at its second step, and what the person answers.
-    fn task(root: &Path) -> (Run, mpsc::Receiver<Approval>) {
+    pub(crate) fn task(root: &Path) -> (Run, mpsc::Receiver<Approval>) {
         let (answers, answered) = mpsc::channel();
         let run = Run {
             steps: Vec::new(),

@@ -26,6 +26,7 @@ pub mod protocol;
 pub mod review;
 mod rule;
 pub mod semantic;
+pub mod solutions;
 pub mod tools;
 pub mod verdict;
 

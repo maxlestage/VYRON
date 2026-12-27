@@ -33,6 +33,7 @@ use vyron_panel::task::{self, Ended, Task};
 pub use vyron_panels::ai::*;
 use vyron_panels::mission::{self, Mission};
 use vyron_panels::noted;
+use vyron_panels::solutions;
 use vyron_security::secrets::DOTS;
 use vyron_security::veil::{Hidden, Known};
 
@@ -281,6 +282,7 @@ impl Workbench {
             c.text = crate::ai_private::WITHHELD.to_owned();
         }
         self.ai.assistant.input.clear();
+        self.ai.assistant.other = None;
         // The project it is asked for: an agent starts in no other.
         let root = self.open_root();
         let files = self.mention_files();
@@ -307,7 +309,7 @@ impl Workbench {
 
     /// Asks the model, or gives the agent its task, with what goes with
     /// the question. `root` is the project it was asked for.
-    fn ask_with(
+    pub(crate) fn ask_with(
         &mut self,
         root: Option<std::path::PathBuf>,
         question: String,
@@ -613,6 +615,7 @@ impl Workbench {
         self.gathering_poll();
         self.agent_poll();
         self.external_poll();
+        self.solutions_poll();
         self.inline_poll();
         let t = self.strings();
         let a = &mut self.ai.assistant;
@@ -891,6 +894,7 @@ pub(crate) fn view(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, colors:
         Some(Action::Link(link)) => ui.ctx().open_url(egui::OpenUrl::new_tab(link)),
         Some(Action::Agent(asked)) => wb.agent_asked(asked),
         Some(Action::External(asked)) => wb.external_asked(place, asked),
+        Some(Action::Solutions(asked)) => wb.solutions_asked(asked),
         None => {}
     }
 }
@@ -1135,6 +1139,9 @@ fn conversation(
         None => (t.ai_empty.to_owned(), fill(t.ai_privacy, &[&name])),
     };
     let notices = wb.agent_notices(t);
+    let turns = &wb.ai.assistant.turns;
+    let (pair, alone) = (solutions::pair(turns), solutions::alone(turns));
+    let may = wb.solutions_may(pair.map(|pair| pair[1]).or(alone).unwrap_or_default());
     let a = &mut wb.ai.assistant;
     ScrollArea::vertical()
         .id_salt("vyron-ai-conversation")
@@ -1169,6 +1176,18 @@ fn conversation(
                         }
                     }
                 }
+            }
+            let mut asked = None;
+            if let (Some(pair), Some(state)) = (pair, &mut a.comparison) {
+                let both = (pair, pair.map(|i| prices[i]));
+                asked = solutions::show(ui, &a.turns, both, state, may, t, colors);
+            } else if let Some(turn) = alone
+                && may.act
+            {
+                asked = solutions::another(ui, turn, may, t);
+            }
+            if let Some(asked) = asked {
+                action = Some(Action::Solutions(asked));
             }
             if answering
                 && a.turns
@@ -1269,7 +1288,10 @@ fn conversation(
                 ui.add(egui::Label::new(text).wrap());
             }
             ui.add_space(4.0);
-            if std::mem::take(&mut a.to_end) {
+            if a.to_end {
+                // Again while the end is not in view: what came during this
+                // very drawing would stay under, and all that follows with it.
+                a.to_end = ui.cursor().top() > ui.clip_rect().bottom() + 1.0;
                 // At once: what comes next while it slides would stay under.
                 let at_once = egui::style::ScrollAnimation::none();
                 ui.scroll_to_cursor_animation(Some(Align::BOTTOM), at_once);

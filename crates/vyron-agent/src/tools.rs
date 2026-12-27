@@ -484,6 +484,24 @@ impl Workspace {
         Ok((run, text))
     }
 
+    /// Runs the tests once, for VYRON to compare: no model is told of them,
+    /// and Test Radar does not keep them. Refused without the `permit`.
+    pub(crate) fn run_tests_once(
+        &self,
+        command: &str,
+        permit: &Permit,
+        cancel: &AtomicBool,
+    ) -> Result<(vyron_understand::test_radar::Run, bool), String> {
+        if !permit.may_run() {
+            return Err(NO_PERMIT.into());
+        }
+        let may = || permit.may_run();
+        let (start, limit) = (self.start(false)?, crate::proof::LIMIT);
+        Ok(crate::proof::run(
+            start, &self.root, command, &may, cancel, limit,
+        ))
+    }
+
     /// A command that is no test is about to run.
     pub(crate) fn command_runs(&mut self) {
         self.seen.ran();
