@@ -82,6 +82,7 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
     // are the panels on it: painting the window again in the same colour
     // costs as much as a frame of text where there is no graphics card.
     let ctx = ui.ctx().clone();
+    chrome::follow_keyboard(&ctx);
     modal::page(&ctx, || page(wb, ui, t, &colors));
     comfort(wb, &ctx, t, &colors);
     palette(wb, &ctx, t, &colors);
@@ -124,6 +125,8 @@ pub fn draw(wb: &mut Workbench, ui: &mut Ui) {
         keyboard_after_windows(wb, &ctx);
         ctx.request_repaint();
     }
+    chrome::shows_keyboard(&ctx, crate::nvim_view::screen_id());
+    chrome::focus_ring(&ctx, &colors);
 }
 
 /// Who has the keyboard once the windows are closed. What they opened keeps

@@ -1184,6 +1184,8 @@ fn keyboard(wb: &mut Workbench, ui: &mut Ui, focused: bool, mac: bool) -> bool {
     if !focused {
         return false;
     }
+    // Its caret is full when it has the keyboard, hollow when not.
+    vyron_panel::chrome::shows_keyboard(ui.ctx(), focus_id());
     ui.memory_mut(|m| {
         m.set_focus_lock_filter(
             focus_id(),

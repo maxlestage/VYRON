@@ -3,17 +3,126 @@
 
 use crate::look::{Palette, mix, strong};
 use egui::{
-    Align2, Color32, CornerRadius, FontId, Response, Role, Sense, Stroke, StrokeKind, Ui,
-    WidgetInfo, pos2, vec2,
+    Align2, Color32, Context, CornerRadius, FocusDirection, FontId, Id, LayerId, Rect, Response,
+    Role, Sense, Stroke, StrokeKind, Ui, ViewportState, WidgetInfo, WidgetRect, pos2, vec2,
 };
 
-/// The ring around what the keyboard is on, for what is painted here: the
-/// buttons of egui have theirs.
-pub fn focus_ring(ui: &Ui, r: &Response, radius: f32, colors: &Palette) {
-    if r.has_focus() {
+/// Draws a control beside the text that names it. A slider or a field has no
+/// name of its own: a screen reader would only say its value.
+pub fn named_by(ui: &mut Ui, label: Id, add: impl FnOnce(&mut Ui)) {
+    let layer = ui.layer_id();
+    let count = |v: &ViewportState| v.this_pass.widgets.get_layer(layer).count();
+    let before = ui.ctx().viewport(count);
+    add(ui);
+    let focusable = |r: &&WidgetRect| r.sense.is_focusable();
+    let new: Vec<Id> = ui.ctx().viewport(|v| {
+        let new = v.this_pass.widgets.get_layer(layer).skip(before);
+        new.filter(focusable).map(|r| r.id).collect()
+    });
+    for id in new
+        .into_iter()
+        .filter(|id| ui.ctx().has_accesskit_node(*id))
+    {
+        ui.ctx().accesskit_node_builder(id, |node| {
+            let named = node.label().is_some_and(|l| !l.is_empty());
+            if !named && node.labelled_by().is_empty() {
+                node.push_labelled_by(label.accesskit_id());
+            }
+        });
+    }
+}
+
+/// Taller than this, a place is an area and no longer a button.
+const AREA: f32 = 64.0;
+
+/// Says that a place shows by itself that it has the keyboard, by a caret for
+/// instance: no ring goes around it.
+pub fn shows_keyboard(ctx: &Context, id: Id) {
+    ctx.data_mut(|d| d.insert_temp(id.with("vyron-shows-keyboard"), true));
+}
+
+/// Where a widget was last drawn. Not `Context::read_response`: it answers a
+/// click made elsewhere, and takes the keyboard away from the widget.
+fn drawn(ctx: &Context, id: Id) -> Option<WidgetRect> {
+    ctx.viewport(|v| {
+        let now = v.this_pass.widgets.get(id);
+        now.or_else(|| v.prev_pass.widgets.get(id)).copied()
+    })
+}
+
+/// What the keyboard is on and that nothing else shows: where the ring goes,
+/// on its layer. An area only has one when the keyboard was moved there with
+/// the keyboard: a click has just shown where it is.
+pub fn keyboard_on(ctx: &Context) -> Option<(LayerId, Rect)> {
+    let (id, via) = ctx.memory(|m| (m.focused(), m.focused_via()));
+    let id = id?;
+    let itself = ctx.data(|d| d.get_temp(id.with("vyron-shows-keyboard")));
+    if ctx.text_edit_focused() || itself == Some(true) {
+        return None;
+    }
+    let r = drawn(ctx, id)?;
+    let seen = r.interact_rect;
+    let area = r.rect.height() > AREA;
+    if !seen.is_positive() || (area && via.is_none_or(|via| via == FocusDirection::None)) {
+        return None;
+    }
+    // Around a button, inside an area or what is cut by its view.
+    let whole = !area && seen.expand(0.5).contains_rect(r.rect);
+    Some((r.layer_id, if whole { seen.expand(2.0) } else { seen }))
+}
+
+/// What the keyboard went to out of sight, and what it was on.
+#[derive(Clone, Copy, Default)]
+struct Followed {
+    on: Option<Id>,
+    bring: Option<Id>,
+}
+
+/// Brings what the keyboard went to into view. Before anything is drawn: its
+/// list scrolls as it does for a screen reader that asks for it.
+pub fn follow_keyboard(ctx: &Context) {
+    let place = Id::unique("vyron-keyboard-followed");
+    let bring = ctx.data_mut(|d| d.get_temp_mut_or_default::<Followed>(place).bring.take());
+    if let Some(id) = bring {
+        let request = egui::accesskit::ActionRequest {
+            action: egui::accesskit::Action::ScrollIntoView,
+            target_tree: egui::accesskit::TreeId::ROOT,
+            target_node: id.accesskit_id(),
+            data: None,
+        };
+        let event = egui::Event::AccessKitActionRequest(request);
+        ctx.input_mut(|i| i.events.push(event));
+    }
+}
+
+/// Notes what the keyboard has just gone to, when it is cut or out of sight.
+fn note_keyboard(ctx: &Context) {
+    let place = Id::unique("vyron-keyboard-followed");
+    let (on, via) = ctx.memory(|m| (m.focused(), m.focused_via()));
+    let before = ctx.data(|d| d.get_temp::<Followed>(place).unwrap_or_default());
+    if before.on == on {
+        return;
+    }
+    let moved = via.is_some_and(|via| via != FocusDirection::None);
+    let cut = |r: WidgetRect| {
+        let small = r.rect.height() <= AREA;
+        small && !r.interact_rect.expand(0.5).contains_rect(r.rect)
+    };
+    let bring = on.filter(|id| moved && drawn(ctx, *id).is_some_and(cut));
+    ctx.data_mut(|d| d.insert_temp(place, Followed { on, bring }));
+    if bring.is_some() {
+        ctx.request_repaint();
+    }
+}
+
+/// The ring around what the keyboard is on. Once a pass, when all is drawn:
+/// what is painted by hand needs nothing to have it.
+pub fn focus_ring(ctx: &Context, colors: &Palette) {
+    note_keyboard(ctx);
+    if let Some((layer, rect)) = keyboard_on(ctx) {
         let ring = Stroke::new(1.5, colors.accent);
-        let painter = ui.painter();
-        painter.rect_stroke(r.rect, radius, ring, StrokeKind::Inside);
+        let painter = ctx.layer_painter(layer);
+        painter.rect_stroke(rect, 6.0, ring, StrokeKind::Inside);
     }
 }
 
@@ -49,7 +158,6 @@ pub fn icon_button(
             FontId::proportional((size * 0.55).round()),
             color,
         );
-        focus_ring(ui, &r, 6.0, colors);
     }
     r.on_hover_text(label)
 }
@@ -130,11 +238,6 @@ pub fn switch(ui: &mut Ui, on: &mut bool, colors: &Palette) -> Response {
         }
         let x = egui::lerp((rect.left() + 10.0)..=(rect.right() - 10.0), t);
         painter.circle_filled(pos2(x, rect.center().y), 7.0, Color32::WHITE);
-        if r.has_focus() {
-            // Outside: on, the switch has the colour of the ring.
-            let ring = Stroke::new(1.5, colors.accent);
-            painter.rect_stroke(rect.expand(1.0), 11.0, ring, StrokeKind::Outside);
-        }
     }
     r.on_hover_cursor(egui::CursorIcon::PointingHand)
 }

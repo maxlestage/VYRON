@@ -402,6 +402,7 @@ fn explorer_rows(ui: &mut Ui, rows: &mut Rows, prefs: &mut Preferences, t: &'sta
                                     .desired_width((width * 0.28).clamp(90.0, 200.0))
                                     .font(egui::TextStyle::Monospace),
                             )
+                            .accessible_name(format!("{} {}", t.l_patterns, i + 1))
                             .changed();
                         ui.label(RichText::new(icons::ARROW_RIGHT).color(colors.text_muted));
                         changed |= ui
@@ -410,6 +411,8 @@ fn explorer_rows(ui: &mut Ui, rows: &mut Rows, prefs: &mut Preferences, t: &'sta
                                     .desired_width((ui.available_width() - 34.0).max(120.0))
                                     .font(egui::TextStyle::Monospace),
                             )
+                            // What goes under the pattern before it.
+                            .accessible_name(format!("{} {}, {key}", t.l_patterns, i + 1))
                             .changed();
                         if icon_button(ui, icons::CLOSE, t.clear, 22.0, false, colors).clicked() {
                             remove = Some(i);

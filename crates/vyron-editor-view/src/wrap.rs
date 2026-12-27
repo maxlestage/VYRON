@@ -244,6 +244,11 @@ impl Rows {
         }
     }
 
+    /// The width the lines are cut to, when they are.
+    pub fn columns(&self) -> Option<usize> {
+        self.wrap.columns()
+    }
+
     /// How many rows a line takes.
     pub fn count(&self, line: usize) -> usize {
         1 + self.wrap.extra(line)

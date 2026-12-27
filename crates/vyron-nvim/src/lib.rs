@@ -327,14 +327,20 @@ end
 
 /// Leaves the buffers of a file when nothing was typed in them, and says
 /// whether one with changes stays. One with a text goes too if `read`: it only
-/// has what the disk has.
+/// has what the disk has. Its folder is compared as the disk has it: Neovim may
+/// have come by a link, such as the temporary folder of macOS.
 const LEAVE_BUFFERS: &str = r#"
 local file, read = ...
-local plain = function(path) return (path:gsub('\\', '/')) end
-local stays = false
+local real = (vim.uv or vim.loop).fs_realpath
+local place = function(path)
+  local dir = vim.fn.fnamemodify(path, ':p:h')
+  local at = (real(dir) or dir) .. '/' .. vim.fn.fnamemodify(path, ':t')
+  return (at:gsub('\\', '/'))
+end
+local stays, there = false, place(file)
 for _, b in ipairs(vim.api.nvim_list_bufs()) do
   local name = vim.api.nvim_buf_get_name(b)
-  if name ~= '' and plain(vim.fn.fnamemodify(name, ':p')) == plain(file) then
+  if name ~= '' and place(name) == there then
     local lines = vim.api.nvim_buf_get_lines(b, 0, 2, false)
     local empty = #lines < 2 and (lines[1] or '') == ''
     if vim.api.nvim_buf_get_option(b, 'modified') or not (read or empty) then

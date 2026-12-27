@@ -220,7 +220,7 @@ impl Rows<'_> {
                 ui.set_width(ui.available_width());
                 let width = ui.available_width();
                 let words = |ui: &mut Ui| {
-                    ui.label(RichText::new(title).font(strong(13.5)).color(colors.text));
+                    let name = ui.label(RichText::new(title).font(strong(13.5)).color(colors.text));
                     ui.add(
                         egui::Label::new(
                             RichText::new(description)
@@ -234,26 +234,27 @@ impl Rows<'_> {
                         colors.accent,
                         0.35,
                     )));
+                    name.id
                 };
                 if width < BESIDE {
-                    words(ui);
+                    let name = words(ui);
                     ui.add_space(4.0);
                     // Wider, it would push the window out of its size.
                     let slider = &mut ui.spacing_mut().slider_width;
                     *slider = slider.min(width - VALUE);
-                    control(ui);
+                    chrome::named_by(ui, name, control);
                     return;
                 }
                 // At least what a slider takes with its value.
                 let control_width = (width * 0.42).clamp(240.0, 300.0);
                 ui.horizontal_top(|ui| {
-                    ui.vertical(|ui| {
+                    let name = ui.vertical(|ui| {
                         ui.set_width(ui.available_width() - control_width - 12.0);
-                        words(ui);
+                        words(ui)
                     });
                     ui.with_layout(Layout::top_down(Align::Max), |ui| {
                         ui.set_width(control_width);
-                        control(ui);
+                        chrome::named_by(ui, name.inner, control);
                     });
                 });
             });
@@ -281,7 +282,7 @@ impl Rows<'_> {
             .inner_margin(Margin::symmetric(14, 10))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new(title).font(strong(13.5)).color(colors.text));
+                let name = ui.label(RichText::new(title).font(strong(13.5)).color(colors.text));
                 let about = RichText::new(description)
                     .size(12.0)
                     .color(colors.text_muted);
@@ -289,7 +290,7 @@ impl Rows<'_> {
                 let color = mix(colors.text_muted, colors.accent, 0.35);
                 ui.label(RichText::new(key).monospace().size(11.0).color(color));
                 ui.add_space(4.0);
-                add(ui);
+                chrome::named_by(ui, name.id, add);
             });
         ui.add_space(6.0);
     }
@@ -427,7 +428,6 @@ pub(super) fn preferences(
                                                 mix(colors.text, colors.text_muted, 0.4)
                                             },
                                         );
-                                        chrome::focus_ring(ui, &r, 8.0, colors);
                                         if r.clicked() {
                                             prefs.category = category;
                                             prefs.search.clear();

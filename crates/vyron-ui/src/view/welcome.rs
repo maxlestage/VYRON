@@ -592,7 +592,8 @@ pub(super) fn themes_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, 
             .cloned()
             .collect();
         let mut chosen = None;
-        ScrollArea::vertical()
+        let mut reached = false;
+        let list = ScrollArea::vertical()
             .id_salt("vyron-theme-tiles")
             .max_height(206.0)
             .min_scrolled_height(206.0)
@@ -615,6 +616,7 @@ pub(super) fn themes_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, 
                             r.widget_info(|| {
                                 WidgetInfo::selected(Role::Button, true, selected, &theme.name)
                             });
+                            reached |= r.gained_focus();
                             let painter = ui.painter();
                             painter.rect(
                                 rect,
@@ -664,6 +666,11 @@ pub(super) fn themes_card(wb: &mut Workbench, ui: &mut Ui, t: &'static Strings, 
                     });
                 }
             });
+        // The keyboard came in: the list scrolls to the tile, the page to the
+        // list.
+        if reached {
+            ui.scroll_to_rect(list.inner_rect, None);
+        }
         if let Some(name) = chosen {
             wb.change_settings(|s| s.appearance.theme = name);
         }

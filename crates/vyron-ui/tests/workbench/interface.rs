@@ -1221,3 +1221,93 @@ fn the_tiles_of_a_project_hold_their_words_in_a_narrow_window() {
         );
     }
 }
+
+/// Moves the keyboard with Tab, `steps` times: how many places it was on, and
+/// those where no ring shows it, whole.
+fn walk(h: &mut Harness<'static, Workbench>, steps: usize) -> (usize, Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    let mut hidden = Vec::new();
+    for _ in 0..steps {
+        h.key_press(Key::Tab);
+        h.run();
+        let Some(id) = h.ctx.memory(|m| m.focused()) else {
+            continue;
+        };
+        if !seen.insert(id) || h.ctx.text_edit_focused() {
+            continue;
+        }
+        let place = h.get_by(|n| n.is_focused()).rect();
+        let rings: Vec<_> = h
+            .output()
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.stroke.width == 1.5 => Some(r.rect),
+                _ => None,
+            })
+            .collect();
+        let around = |ring: &egui::Rect| {
+            // An area is cut by its view: the ring is inside.
+            ring.contains_rect(place) || place.height() > 64.0 && place.contains_rect(*ring)
+        };
+        if !rings.iter().any(around) {
+            hidden.push(format!("{place:?}, rings {rings:?}"));
+        }
+    }
+    (seen.len(), hidden)
+}
+
+#[test]
+fn one_sees_where_the_keyboard_is() {
+    let dir = project();
+    let mut h = harness(Options::default(), vec![Some(dir.clone())]);
+    let (places, hidden) = walk(&mut h, 60);
+    assert!(places > 20, "{places}");
+    assert!(hidden.is_empty(), "{hidden:#?}");
+    h.state_mut().run(CommandId::OpenFolder);
+    settle(&mut h);
+    let (places, hidden) = walk(&mut h, 120);
+    assert!(places > 30, "{places}");
+    assert!(hidden.is_empty(), "{hidden:#?}");
+    h.state_mut().run(CommandId::OpenSettings);
+    settle(&mut h);
+    let (places, hidden) = walk(&mut h, 60);
+    assert!(places > 10, "{places}");
+    assert!(hidden.is_empty(), "{hidden:#?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_text_has_a_caret_and_no_ring() {
+    let mut h = harness(Options::default(), vec![]);
+    h.get_by_label("New File").click();
+    h.run();
+    h.get_by_role_and_label(Role::MultilineTextInput, "Untitled-1")
+        .focus();
+    h.run();
+    assert_eq!(vyron_panel::chrome::keyboard_on(&h.ctx), None);
+}
+
+#[test]
+fn every_setting_has_a_name_for_a_screen_reader() {
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().run(CommandId::OpenSettings);
+    settle(&mut h);
+    let tabs = |h: &Harness<'static, Workbench>| -> Vec<String> {
+        h.query_all_by_role(Role::Tab)
+            .filter_map(|n| n.accesskit_node().label())
+            .collect()
+    };
+    let parts = tabs(&h);
+    assert!(parts.len() >= 12, "{parts:?}");
+    for part in parts {
+        h.get_by_role_and_label(Role::Tab, &part).click();
+        h.run();
+        h.run();
+        // The controls whose name is not told: a slider says its value only.
+        h.check_accessibility();
+    }
+    h.get_by_role_and_label(Role::Tab, "Appearance").click();
+    h.run();
+    h.get_by_role_and_label(Role::Slider, "Editor text size");
+}

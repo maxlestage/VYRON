@@ -3,7 +3,7 @@
 use crate::common::*;
 use egui::{Event, Key, Modifiers, Role};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use vyron_core::CommandId;
 use vyron_ui::{Options, Workbench};
 
@@ -2481,4 +2481,169 @@ fn a_word_of_another_language_is_not_corrected_as_one_types() {
         typed_in("english.txt", "She left the house becuase "),
         "She left the house because "
     );
+}
+
+/// What a screen reader reads of the document in front: all it is given, the
+/// line of the caret, and what is selected.
+fn read_aloud(h: &Harness<'static, Workbench>, name: &str) -> (String, String, String) {
+    let area = h.get_by_role_and_label(Role::MultilineTextInput, name);
+    let node = area.accesskit_node();
+    assert!(node.supports_text_ranges(), "nothing to read");
+    let caret = node.text_selection_focus().expect("a caret");
+    let mut line = caret.to_degenerate_range();
+    if !caret.is_line_start() {
+        line.set_start(caret.backward_to_line_start());
+    }
+    if !caret.is_line_end() {
+        line.set_end(caret.forward_to_line_end());
+    }
+    let selected = node.text_selection().map(|range| range.text());
+    (
+        node.document_range().text(),
+        // Its end is a character of it.
+        line.text().trim_end_matches('\n').to_owned(),
+        selected.unwrap_or_default(),
+    )
+}
+
+#[test]
+fn a_screen_reader_reads_the_text_the_line_and_the_selection() {
+    let dir = temp("reader");
+    let file = dir.join("lines.txt");
+    std::fs::write(&file, "the first line\n\tsecond, été\n\nthe last").unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.get_by_role_and_label(Role::MultilineTextInput, "lines.txt")
+        .focus();
+    h.run();
+    let all = "the first line\n\tsecond, été\n\nthe last";
+    assert_eq!(
+        read_aloud(&h, "lines.txt"),
+        (all.into(), "the first line".into(), String::new())
+    );
+    h.key_press(Key::ArrowDown);
+    h.run();
+    assert_eq!(read_aloud(&h, "lines.txt").1, "\tsecond, été");
+    h.key_press_modifiers(Modifiers::SHIFT, Key::End);
+    h.run();
+    assert_eq!(read_aloud(&h, "lines.txt").2, "\tsecond, été");
+    h.key_press(Key::ArrowDown);
+    h.run();
+    assert_eq!(read_aloud(&h, "lines.txt").1, "");
+    // What is typed is there at once.
+    h.event(Event::Text("typed".into()));
+    h.run();
+    let (text, line, _) = read_aloud(&h, "lines.txt");
+    assert_eq!(line, "typed");
+    assert_eq!(text, "the first line\n\tsecond, été\ntyped\nthe last");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_screen_reader_puts_the_caret_where_it_asks() {
+    use egui::accesskit::{Action, ActionData, ActionRequest, TreeId};
+    let dir = temp("reader-caret");
+    let file = dir.join("caret.txt");
+    let text = format!("one\n{} two three\nlast", "x".repeat(300));
+    std::fs::write(&file, &text).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    let wanted = {
+        let area = h.get_by_role_and_label(Role::MultilineTextInput, "caret.txt");
+        let node = area.accesskit_node();
+        let second = node.document_start().forward_to_line_start();
+        let mut word = second.to_degenerate_range();
+        word.set_end(second.forward_to_line_end());
+        word.set_start(second.forward_to_word_start());
+        assert_eq!(word.text(), "two three\n");
+        ActionRequest {
+            action: Action::SetTextSelection,
+            target_tree: TreeId::ROOT,
+            target_node: node.locate().0,
+            data: Some(ActionData::SetTextSelection(word.to_text_selection())),
+        }
+    };
+    h.event(Event::AccessKitActionRequest(wanted));
+    h.run();
+    let selection = h.state().active_document().unwrap().buffer.selection();
+    let from = text.find("two").unwrap();
+    assert_eq!(
+        (selection.anchor, selection.head),
+        (from, from + "two three\n".len())
+    );
+    assert_eq!(read_aloud(&h, "caret.txt").2, "two three\n");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_screen_reader_follows_the_rows_and_the_folds() {
+    let dir = temp("reader-rows");
+    let file = dir.join("rows.rs");
+    let words = "word ".repeat(400);
+    let text = format!("fn a() {{\n    one();\n}}\n// {words}end\nlast\n");
+    std::fs::write(&file, &text).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.get_by_role_and_label(Role::MultilineTextInput, "rows.rs")
+        .focus();
+    h.state_mut().run(CommandId::ToggleWordWrap);
+    h.run();
+    h.run();
+    // Cut where the editor cuts it, and nothing lost.
+    assert_eq!(read_aloud(&h, "rows.rs").0, text);
+    let caret = |h: &mut Harness<'static, Workbench>, at: usize| {
+        let doc = h.state_mut().active_document_mut().unwrap();
+        doc.buffer.set_caret(at, false);
+        h.run();
+    };
+    let long = text.find("//").unwrap();
+    caret(&mut h, long);
+    let row = read_aloud(&h, "rows.rs").1;
+    assert!(row.starts_with("// word") && row.len() < 400, "{row}");
+    caret(&mut h, long + words.len());
+    let row = read_aloud(&h, "rows.rs").1;
+    assert!(row.ends_with("word end") && row.len() < 400, "{row}");
+    // What is folded is not read.
+    caret(&mut h, 0);
+    h.state_mut().run(CommandId::Fold);
+    h.run();
+    h.run();
+    let (folded, line, _) = read_aloud(&h, "rows.rs");
+    assert!(!folded.contains("one();"), "{folded}");
+    assert_eq!(line, "fn a() {");
+    caret(&mut h, text.len() - 2);
+    assert_eq!(read_aloud(&h, "rows.rs").1, "last");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_screen_reader_is_given_the_lines_around_the_caret_of_a_large_file() {
+    let dir = temp("reader-large");
+    let file = dir.join("large.txt");
+    let text: String = (1..=5000).map(|n| format!("line {n}\n")).collect();
+    std::fs::write(&file, &text).unwrap();
+    let mut h = harness(Options::default(), vec![]);
+    h.state_mut().open_path(file);
+    settle(&mut h);
+    h.get_by_role_and_label(Role::MultilineTextInput, "large.txt")
+        .focus();
+    h.run();
+    let (first, line, _) = read_aloud(&h, "large.txt");
+    assert!(text.starts_with(&first) && first.lines().count() <= 400);
+    assert_eq!(line, "line 1");
+    h.key_press_modifiers(Modifiers::COMMAND, Key::End);
+    h.key_press(Key::ArrowUp);
+    h.run();
+    let (last, line, _) = read_aloud(&h, "large.txt");
+    assert!(text.ends_with(&last) && last.lines().count() <= 600);
+    assert_eq!(line, "line 5000");
+    // From the end to the top: the selection starts where the text given does.
+    h.key_press_modifiers(Modifiers::COMMAND | Modifiers::SHIFT, Key::Home);
+    h.run();
+    let (first, _, selected) = read_aloud(&h, "large.txt");
+    assert_eq!(selected, first);
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -25,6 +25,8 @@ The font of the editor (`appearance.editor_font`), the height of lines, rulers, 
 - VYRON proposes a break every 50 minutes, and every 20 minutes to look away for 20 seconds (*Preferences › Comfort*).
 - `Ctrl+Alt+Z` leaves only the code.
 - **Contraste** is the theme with the strongest contrast; **Prisme** keeps colours apart for colour-blind eyes.
+- `Tab` goes from one button to the next: an outline shows where the keyboard is, and the page scrolls to it. `Enter` presses it.
+- A screen reader reads the text of the editor, the line of the caret and what is selected, and can move the caret. In a long file, it is given the lines around the caret.
 
 ## Shortcuts
 

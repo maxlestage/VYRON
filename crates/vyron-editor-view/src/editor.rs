@@ -33,6 +33,7 @@ mod mouse;
 mod overview;
 mod pills;
 mod scroll;
+mod spoken;
 mod sticky;
 mod tail;
 mod under;
@@ -1005,6 +1006,7 @@ pub fn show(
         let focused = response.has_focus();
         output.focused = focused;
         if focused {
+            vyron_panel::chrome::shows_keyboard(ui.ctx(), id);
             keys::show(
                 ui,
                 doc,
@@ -1113,6 +1115,7 @@ pub fn show(
         }
 
         response.widget_info(|| WidgetInfo::labeled(Role::MultilineTextInput, true, label));
+        spoken::show(ui, &geometry, doc, &folds);
     });
     VIEW_X.with(|v| v.set(None));
     ui.allocate_rect(full, Sense::hover());

@@ -114,7 +114,15 @@ fn the_empty_buffer_of_a_file_that_is_not_there_is_left() {
         eprintln!("no nvim: skipped");
         return;
     }
-    let dir = folder("empty");
+    let home = folder("empty");
+    let dir = home.clone();
+    // Come to by a link, as every temporary folder of macOS is.
+    #[cfg(unix)]
+    let dir = {
+        std::fs::create_dir(dir.join("real")).unwrap();
+        std::os::unix::fs::symlink(dir.join("real"), dir.join("link")).unwrap();
+        dir.join("link")
+    };
     std::fs::write(dir.join("one.txt"), "text\n").unwrap();
     let mut nvim = start(&dir, "vim.o.swapfile = false\nvim.o.hidden = true\n", None);
     nvim.open(&dir.join("one.txt"));
@@ -148,7 +156,7 @@ fn the_empty_buffer_of_a_file_that_is_not_there_is_left() {
     assert!(left(&mut nvim), "what was typed is kept");
     assert!(!away.exists());
     quit_without_saving(&mut nvim);
-    let _ = std::fs::remove_dir_all(&dir);
+    let _ = std::fs::remove_dir_all(&home);
 }
 
 #[test]
@@ -276,7 +284,12 @@ fn a_real_neovim_with_a_configuration_written_for_neovide() {
         n.screen().width() == 30 && n.screen().height() == 6
     });
 
-    // Quitting, with a change not saved: Neovim asks, as in Neovide.
+    // Quitting, with a change not saved: Neovim asks, as in Neovide. The
+    // question has the path of the file, long on some systems.
+    nvim.resize(80, 12);
+    wait(&mut nvim, "the room for the question", |n| {
+        n.screen().width() == 80 && n.screen().height() == 12
+    });
     nvim.quit();
     wait(&mut nvim, "the question", |n| {
         n.screen().text().contains("Save changes")

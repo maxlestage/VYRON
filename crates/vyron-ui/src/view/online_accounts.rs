@@ -622,6 +622,7 @@ impl Rows<'_> {
                 ..egui::EventFilter::default()
             };
             ui.memory_mut(|m| m.set_focus_lock_filter(self.id, filter));
+            vyron_panel::chrome::shows_keyboard(ui.ctx(), self.id);
             ui.painter().rect_stroke(
                 seen.inner_rect,
                 6.0,
