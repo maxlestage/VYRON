@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use vyron_core::process::{self, Ended, Order, Outputs, Runs, Step};
 use vyron_core::search::Query;
 use vyron_filesystem::copies::{self, Keeper};
@@ -22,9 +22,10 @@ use vyron_security::veil::Known;
 use crate::behind::{Behind, Start};
 use crate::door::Part;
 use crate::lookup::{self, Ask, Lookup, Place};
-use crate::rule::{Backup, InMission, Reach, Wish};
+use crate::rule::{Backup, InMission, Kind, Reach, Wish};
 use crate::semantic::{self, Semantic};
-use crate::verdict::{Given, Verdict, Where, Witness};
+use crate::speed::{self, Moved, Times};
+use crate::verdict::{Given, Unchecked, Verdict, Where, Witness};
 use crate::{Autonomy, Permit};
 use vyron_core::short::ends;
 use vyron_understand::symbols::{self, Symbol};
@@ -37,6 +38,7 @@ mod planned;
 mod to_lose;
 mod uses;
 mod work;
+mod written;
 
 pub(crate) use changed::Which;
 pub(crate) use inside::is_git_folder;
@@ -514,6 +516,66 @@ impl Workspace {
         ))
     }
 
+    /// Runs a command several times, and says how long it takes: what it was
+    /// before the mission changed a file, too. Refused without the `permit`,
+    /// as [`Workspace::run`] is.
+    pub(crate) fn measure(
+        &mut self,
+        command: &str,
+        online: bool,
+        permit: &Permit,
+        limit: Duration,
+        cancel: &AtomicBool,
+    ) -> Result<String, String> {
+        let started = Instant::now();
+        let (mut times, mut printed) = (Vec::new(), String::new());
+        while times.len() < speed::RUNS {
+            let left = limit.saturating_sub(started.elapsed());
+            // The next one would be cut before its end.
+            if times.last().is_some_and(|last| *last > left) {
+                break;
+            }
+            let at = Instant::now();
+            printed = self
+                .run(command, online, permit, left, cancel)
+                .map_err(|why| {
+                    format!(
+                        "Run {} of {} did not end well: nothing is measured.\n{why}",
+                        times.len() + 1,
+                        speed::RUNS
+                    )
+                })?;
+            times.push(at.elapsed());
+        }
+        let runs = times.len();
+        let Some(found) = Times::of(times).filter(|_| runs >= speed::LEAST) else {
+            return Err(format!(
+                "It takes too long: {runs} runs in {} s, and it takes {} to compare. Measure something shorter.",
+                limit.as_secs(),
+                speed::LEAST
+            ));
+        };
+        let speed = self.seen.measured(command, found);
+        let compared = match (speed.moved(), &speed.before) {
+            (Some(moved), Some(before)) => {
+                let said = match moved {
+                    Moved::Faster => "Faster",
+                    Moved::Slower => "Slower",
+                    Moved::Alike => "No difference that can be told from chance",
+                };
+                format!("Before your changes: {}. {said}.\n", before.told())
+            }
+            _ if speed.after.is_some() => {
+                "It was not measured before your changes: nothing to compare it with.\n".into()
+            }
+            _ => "This is what it takes before any change.\n".into(),
+        };
+        Ok(format!(
+            "{runs} runs, the one in the middle: {}.\n{compared}The last one printed:\n{printed}",
+            found.told()
+        ))
+    }
+
     /// A command that is no test is about to run.
     pub(crate) fn command_runs(&mut self) {
         self.seen.ran();
@@ -535,9 +597,15 @@ impl Workspace {
             Where::Project
         };
         let mut verdict = crate::verdict::of(&self.root, at, changes, &self.seen);
-        verdict.given = self.given_back(said, cancel);
+        verdict.given = self.given_back(changes, said, cancel);
         if let Some(Given::Tests(_)) = verdict.given {
             verdict.expects_new_tests(changes);
+        }
+        if let Some(Given::Documents(_) | Given::Release(_)) = verdict.given {
+            // No test says anything of them, written or not.
+            verdict
+                .unchecked
+                .retain(|what| *what != Unchecked::NotWritten);
         }
         verdict
     }
@@ -582,11 +650,19 @@ impl Workspace {
         within(&place) && self.behind(rel).is_some_and(|real| within(&real))
     }
 
-    /// Whether a file is one of tests: by its name, and by the name of what a
-    /// link leads to.
-    fn is_test(&self, rel: &str) -> bool {
-        let named = |rel: &str| vyron_understand::change::is_test(Path::new(rel));
-        named(rel) && self.behind(rel).is_some_and(|real| named(&real))
+    /// Whether a file is one of tests, a document, or what a version changes:
+    /// by its name, and by the name of what a link leads to.
+    fn kind(&self, rel: &str) -> Kind {
+        let real = self.behind(rel);
+        let named = |is: fn(&Path) -> bool| {
+            let real = real.as_ref().is_some_and(|real| is(Path::new(real)));
+            is(Path::new(rel)) && real
+        };
+        Kind {
+            test: named(vyron_understand::change::is_test),
+            document: named(vyron_understand::change::is_document),
+            release: named(vyron_understand::versions::is_of_release),
+        }
     }
 
     /// Whether what changed in a file of the copy goes back to the project,
@@ -594,7 +670,7 @@ impl Workspace {
     pub(crate) fn comes_back(&self, rel: &str) -> bool {
         let file = InMission {
             given: self.is_given(rel),
-            test: self.is_test(rel),
+            kind: self.kind(rel),
         };
         let wish = Wish::Write(crate::rule::here(), Backup::Reviewed);
         crate::rule::kept_from(&self.reach, file, &wish).is_ok()
@@ -614,7 +690,7 @@ impl Workspace {
         };
         let file = InMission {
             given: self.is_given(&rel),
-            test: self.is_test(&rel),
+            kind: self.kind(&rel),
         };
         crate::rule::kept_from(&self.reach, file, &wish)
     }
@@ -633,7 +709,7 @@ impl Workspace {
         // Of no file in particular.
         let file = InMission {
             given: true,
-            test: true,
+            kind: Kind::default(),
         };
         crate::rule::kept_from(&self.reach, file, &crate::rule::a_run())
     }

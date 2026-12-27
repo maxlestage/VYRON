@@ -160,6 +160,10 @@ const NAMES: &[(&str, &[&str])] = &[
         ],
     ),
     (
+        "measure",
+        &["benchmark", "bench", "time", "time_command", "profile"],
+    ),
+    (
         "finish",
         &["done", "final", "answer", "complete", "end", "stop"],
     ),
@@ -342,7 +346,7 @@ fn call_of(mut map: Map<String, Value>) -> Option<Call> {
                 &["new_text", "new_string", "replace", "replacement", "to"],
             ),
         ],
-        "run" | "run_tests" => &[("command", &["cmd", "script"])],
+        "run" | "run_tests" | "measure" => &[("command", &["cmd", "script"])],
         "search" => &[("query", &["pattern", "text", "q", "regex_pattern"])],
         "symbols" => &[("query", &["name", "symbol", "pattern", "q", "text"])],
         "semantic_search" => &[("query", &["question", "text", "q", "search"])],

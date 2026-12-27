@@ -263,6 +263,7 @@ pub fn act_text(act: &Act, t: &Strings) -> (&'static str, String) {
         Act::Delete(p) => (icons::TRASH, fill(t.agent_delete, &[p])),
         Act::Run(c) => (icons::TERMINAL, fill(t.agent_run, &[c])),
         Act::Test(c) => (icons::BEAKER, fill(t.agent_test, &[c])),
+        Act::Measure(c) => (icons::TERMINAL, fill(t.agent_measure, &[c])),
     }
 }
 

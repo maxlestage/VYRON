@@ -5,6 +5,7 @@
 
 use crate::cited::Absent;
 use crate::proof;
+use crate::speed::{Moved, Speed, Times, Watch};
 use crate::tools::{Change, Proposed};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -91,6 +92,12 @@ pub enum Given {
     Plan(Plan),
     /// It went through the alerts of the scanner.
     Alerts(Alerts),
+    /// It made commands faster: each of those it measured.
+    Speed(Vec<Speed>),
+    /// It wrote documents.
+    Documents(Documents),
+    /// It prepared a version.
+    Release(Release),
 }
 
 /// What a review is worth.
@@ -159,11 +166,42 @@ pub struct Alerts {
     pub absent: Vec<Absent>,
 }
 
+/// What the documents of a mission are worth. Only what it wrote itself
+/// counts: what was already wrong is not of its doing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Documents {
+    /// How many it wrote.
+    pub files: usize,
+    /// How many places of the project they name.
+    pub places: usize,
+    /// Those that are not there.
+    pub absent: Vec<Absent>,
+    /// The links that lead to no file: « docs/a.md → b.md ».
+    pub links: Vec<String>,
+}
+
+/// What a version that was prepared is worth.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Release {
+    /// The last one, by the tags of Git or else by the files.
+    pub from: Option<String>,
+    /// The new one, by the files that say it or else by the title of a
+    /// document.
+    pub to: Option<String>,
+    /// It does not come after the last one.
+    pub back: bool,
+    /// The files that still say the old one.
+    pub left: Vec<String>,
+    /// A document it changed names the new one.
+    pub told: bool,
+}
+
 impl Given {
     /// Whether it is what was expected: a review of all the changes, a plan
-    /// that looked at what it would touch, an answer to each alert, that name
-    /// only what is there; at least one new test, or one repaired, and none
-    /// that fails.
+    /// that looked at what it would touch, an answer to each alert, documents,
+    /// that name only what is there; at least one new test, one repaired, one
+    /// command faster, and none that fails or is slower; a version that is
+    /// the same everywhere, and told.
     pub fn holds(&self) -> bool {
         match self {
             Given::Review(review) => review.unread.is_empty() && review.absent.is_empty(),
@@ -171,15 +209,29 @@ impl Given {
             Given::Repair(repair) => !repair.fixed.is_empty() && repair.failing.is_empty(),
             Given::Plan(plan) => plan.unseen.is_empty() && plan.absent.is_empty(),
             Given::Alerts(alerts) => alerts.unanswered.is_empty() && alerts.absent.is_empty(),
+            Given::Speed(all) => {
+                let any = |moved| all.iter().any(|speed| speed.moved() == Some(moved));
+                any(Moved::Faster) && !any(Moved::Slower)
+            }
+            Given::Documents(written) => {
+                written.files > 0 && written.absent.is_empty() && written.links.is_empty()
+            }
+            Given::Release(release) => {
+                release.to.is_some() && !release.back && release.left.is_empty() && release.told
+            }
         }
     }
 
-    /// Whether it only read: what it gives back is an answer, that proves
-    /// nothing of the code.
-    pub fn is_an_answer(&self) -> bool {
+    /// Whether it changes no code: an answer, documents, a version. The tests
+    /// prove nothing of it.
+    pub fn is_no_code(&self) -> bool {
         match self {
-            Given::Review(_) | Given::Plan(_) | Given::Alerts(_) => true,
-            Given::Tests(_) | Given::Repair(_) => false,
+            Given::Review(_)
+            | Given::Plan(_)
+            | Given::Alerts(_)
+            | Given::Documents(_)
+            | Given::Release(_) => true,
+            Given::Tests(_) | Given::Repair(_) | Given::Speed(_) => false,
         }
     }
 }
@@ -204,10 +256,14 @@ pub struct Verdict {
 impl Verdict {
     /// Whether the mission may say that it succeeded: `None` when there is
     /// nothing to prove. One that was to write tests has to have written some,
-    /// and one that was to repair, to have repaired something.
+    /// one that was to repair, to have repaired something, and one that was to
+    /// make something faster, to have made it so.
     pub fn holds(&self) -> Option<bool> {
-        let given = self.given.as_ref().filter(|given| !given.is_an_answer());
-        let given = given.is_none_or(Given::holds);
+        let given = match &self.given {
+            // No test says anything of it, whatever it wrote.
+            Some(given) if given.is_no_code() => return None,
+            given => given.as_ref().is_none_or(Given::holds),
+        };
         self.proof.holds().map(|proved| proved && given)
     }
 
@@ -302,12 +358,14 @@ pub(crate) struct Witness {
     touched: bool,
     /// The tests seen failing, by the command and what tells each one.
     failed: BTreeMap<(String, String), Failed>,
+    speeds: Watch,
 }
 
 impl Witness {
     /// A file changed; `test` when it is one of tests.
     pub(crate) fn changed(&mut self, test: bool) {
         self.touched = true;
+        self.speeds.changed();
         self.tests.values_mut().for_each(|seen| seen.older = true);
         if !test {
             self.failed.values_mut().for_each(|test| test.code = true);
@@ -318,6 +376,15 @@ impl Witness {
     pub(crate) fn ran(&mut self) {
         self.commands += 1;
         self.after += 1;
+    }
+
+    /// A command was measured: how it is now.
+    pub(crate) fn measured(&mut self, command: &str, times: Times) -> &Speed {
+        self.speeds.add(command, times, self.touched)
+    }
+
+    pub(crate) fn speeds(&self) -> Vec<Speed> {
+        self.speeds.all()
     }
 
     /// Tests ran.

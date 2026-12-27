@@ -79,6 +79,9 @@ pub fn agent(specialty: Specialty, t: &Strings) -> (&'static str, &'static str) 
         Specialty::Review => (t.mission_review, t.mission_review_hint),
         Specialty::Tests => (t.mission_tests, t.mission_tests_hint),
         Specialty::Security => (t.mission_security, t.mission_security_hint),
+        Specialty::Performance => (t.mission_performance, t.mission_performance_hint),
+        Specialty::Documentation => (t.mission_documentation, t.mission_documentation_hint),
+        Specialty::Release => (t.mission_release, t.mission_release_hint),
     }
 }
 
@@ -92,6 +95,9 @@ fn request(specialty: Specialty, t: &Strings) -> &'static str {
         Specialty::Review => t.mission_review_ask,
         Specialty::Tests => t.mission_tests_ask,
         Specialty::Security => t.mission_security_ask,
+        Specialty::Performance => t.mission_performance_ask,
+        Specialty::Documentation => t.mission_documentation_ask,
+        Specialty::Release => t.mission_release_ask,
     }
 }
 
@@ -362,6 +368,8 @@ fn details(ui: &mut Ui, mission: &Mission, t: &Strings, colors: &Palette) -> Opt
     let writes = match mission.goes() {
         Autonomy::Advise => t.mission_writes_not,
         _ if mission.specialty == Specialty::Tests => t.mission_writes_tests,
+        _ if mission.specialty == Specialty::Documentation => t.mission_writes_documents,
+        _ if mission.specialty == Specialty::Release => t.mission_writes_release,
         Autonomy::Propose => t.mission_proposes,
         Autonomy::Act if mission.in_copy => t.mission_writes_copy,
         Autonomy::Act => t.mission_writes,
@@ -661,6 +669,9 @@ mod tests {
             "Review",
             "Tests",
             "Security",
+            "Performance",
+            "Documentation",
+            "Release",
         ] {
             stage.click("General");
             stage.click(name);
@@ -683,7 +694,11 @@ mod tests {
             stage.assert_hides(&["level 2", "level 3", "In a copy"]);
         }
         // These act, where the person says.
-        for acts in [Specialty::Developer, Specialty::Debug] {
+        for acts in [
+            Specialty::Developer,
+            Specialty::Debug,
+            Specialty::Performance,
+        ] {
             stage.view().specialty = acts;
             stage.draw();
             stage.assert_shows(&["level 3", "In the project", "In a copy"]);
@@ -696,6 +711,25 @@ mod tests {
             "Write files of tests, and no other.",
             "Run commands and tests",
         ]);
+        // These two only propose, whatever the level kept.
+        for (writes, shows) in [
+            (Specialty::Documentation, "Propose documents, and no other"),
+            (Specialty::Release, "so it never publishes"),
+        ] {
+            let mut stage = on_stage(About {
+                open: true,
+                ..About::default()
+            });
+            stage.tall(4000.0);
+            stage.view().specialty = writes;
+            stage.draw();
+            stage.assert_shows(&[
+                shows,
+                "Mission: level 2, it proposes",
+                "No command, no test.",
+            ]);
+            stage.assert_hides(&["level 3", "In a copy"]);
+        }
         // The copy is not a choice for that one.
         stage.assert_hides(&["In the project"]);
         stage.view().autonomy = Autonomy::Propose;

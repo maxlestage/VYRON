@@ -150,7 +150,7 @@ fn action(word: &str, on: &str, t: &Strings) -> (&'static str, String) {
         "create" => (icons::NEW_FILE, 4),
         "delete" => (icons::TRASH, 5),
         "move" => (icons::EDIT, 6),
-        "run" | "command" => (icons::TERMINAL, 7),
+        "run" | "command" | "measure" => (icons::TERMINAL, 7),
         "test" => (icons::BEAKER, 8),
         "network" => (icons::GLOBE, 9),
         _ => (icons::INFO, 10),

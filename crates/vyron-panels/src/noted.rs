@@ -35,6 +35,7 @@ fn act(act: &Act) -> (&'static str, &str) {
         Act::Delete(path) => ("delete", path),
         Act::Run(command) => ("run", command),
         Act::Test(command) => ("test", command),
+        Act::Measure(command) => ("measure", command),
     }
 }
 
@@ -77,7 +78,7 @@ pub fn mission(scribe: &Scribe, update: &Update, steps: &[Step]) {
             });
             // What it looked at is not kept, but for what stood in its way;
             // the files changed have a line of their own.
-            let runs = matches!(last, Some(Act::Run(_) | Act::Test(_)));
+            let runs = matches!(last, Some(Act::Run(_) | Act::Test(_) | Act::Measure(_)));
             // Nor what the person refused: their answer is just above.
             let refused = text.starts_with("The person refused");
             if (!ok && !refused) || runs {

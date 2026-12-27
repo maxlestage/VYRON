@@ -20,6 +20,8 @@ mod specialists;
 mod table;
 #[path = "agent/turns.rs"]
 mod turns;
+#[path = "agent/writers.rs"]
+mod writers;
 
 use std::io::{Read, Write};
 use std::net::TcpListener;

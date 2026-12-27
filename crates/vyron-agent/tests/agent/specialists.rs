@@ -58,7 +58,7 @@ fn those_that_answer_only_read() {
         assert!(!seen.told.iter().any(asked), "nobody is asked");
         assert!(seen.model[0].contains("Your work here is to "));
         assert!(!seen.model[0].contains("write_file"));
-        assert!(given(&seen).is_an_answer());
+        assert!(given(&seen).is_no_code());
         let _ = std::fs::remove_dir_all(root);
     }
     assert_eq!(read, 3);
@@ -204,7 +204,7 @@ fn a_branch_is_reviewed_once_all_is_committed() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-const RUN: &str = if cfg!(windows) {
+pub(super) const RUN: &str = if cfg!(windows) {
     "```json\n{\"tool\":\"run_tests\",\"command\":\"type tests\\\\said.txt\"}\n```"
 } else {
     "```json\n{\"tool\":\"run_tests\",\"command\":\"cat tests/said.txt\"}\n```"

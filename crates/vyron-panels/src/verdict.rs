@@ -3,8 +3,10 @@
 
 use crate::changes::FileChange;
 use egui::{Color32, Frame, Label, Margin, RichText, Ui};
+use std::time::Duration;
 use vyron_agent::cited::Absent;
-use vyron_agent::verdict::{Given, Proof, Sensitive, Unchecked, Verdict};
+use vyron_agent::speed::{Moved, Speed};
+use vyron_agent::verdict::{Given, Proof, Release, Sensitive, Unchecked, Verdict};
 use vyron_core::Strings;
 use vyron_core::i18n::fill;
 use vyron_panel::icons;
@@ -22,8 +24,9 @@ const NAMED: usize = 3;
 pub fn title(verdict: &Verdict, done: bool, t: &Strings) -> String {
     let word = if done { t.vd_done } else { t.vd_unfinished };
     let proof = match (verdict.proof, &verdict.given) {
-        (_, Some(given)) if given.is_an_answer() => of_an_answer(given, t),
+        (_, Some(given)) if given.is_no_code() => of_an_answer(given, t),
         (Proof::Passed, Some(Given::Repair(_))) if verdict.holds() == Some(false) => t.vd_no_repair,
+        (Proof::Passed, Some(Given::Speed(_))) if verdict.holds() == Some(false) => t.vd_not_faster,
         (Proof::Passed, _) if verdict.holds() == Some(false) => t.vd_no_new_test,
         (Proof::Passed, _) => t.vd_passed,
         (Proof::Failing, _) => t.vd_failing,
@@ -57,7 +60,19 @@ fn of_an_answer(given: &Given, t: &Strings) -> &'static str {
             t.vd_review_whole,
             t.vd_review_part,
         ),
-        Given::Tests(_) | Given::Repair(_) => return t.vd_nothing,
+        Given::Documents(written) => (
+            written.files == 0,
+            t.vd_documents_none,
+            t.vd_documents_whole,
+            t.vd_documents_part,
+        ),
+        Given::Release(release) => (
+            release.to.is_none(),
+            t.vd_release_none,
+            t.vd_release_whole,
+            t.vd_release_part,
+        ),
+        Given::Tests(_) | Given::Repair(_) | Given::Speed(_) => return t.vd_nothing,
     };
     match given.holds() {
         _ if nothing => none,
@@ -71,7 +86,7 @@ fn look(verdict: &Verdict, done: bool, colors: &Palette) -> (&'static str, Color
     let proved = verdict.holds() == Some(true);
     match (verdict.proof, &verdict.given) {
         // Reading proves nothing of the code: whole, it is no success of it.
-        (_, Some(given)) if given.is_an_answer() => match done && given.holds() {
+        (_, Some(given)) if given.is_no_code() => match done && given.holds() {
             true => (icons::INFO, colors.text),
             false => (icons::WARNING, colors.warning),
         },
@@ -103,6 +118,46 @@ fn unchecked(what: &Unchecked, t: &Strings) -> String {
         Unchecked::ByCommands(n) => fill(t.vd_by_commands, &[n]),
         Unchecked::NotRead(files) => fill(t.vd_not_read, &[&names(files)]),
     }
+}
+
+/// A time, for the person: seconds, or thousandths of one when it is short.
+fn time(time: Duration) -> String {
+    match time.as_millis() {
+        ms @ 0..1_000 => format!("{ms} ms"),
+        _ => format!("{:.2} s", time.as_secs_f64()),
+    }
+}
+
+/// What a command took before and after, on its median.
+fn of_speed(speed: &Speed, t: &Strings) -> String {
+    let command = &speed.command;
+    let (Some(before), Some(after), Some(moved)) = (speed.before, speed.after, speed.moved())
+    else {
+        return fill(t.vd_half_measured, &[command]);
+    };
+    let text = match moved {
+        Moved::Faster => t.vd_faster,
+        Moved::Slower => t.vd_slower,
+        Moved::Alike => t.vd_alike,
+    };
+    fill(text, &[command, &time(before.median), &time(after.median)])
+}
+
+/// What is said of a version that was prepared, and that it is not published.
+fn of_release(release: &Release, t: &Strings) -> Vec<Option<String>> {
+    let Some(to) = &release.to else {
+        return Vec::new();
+    };
+    vec![
+        Some(match &release.from {
+            Some(from) => fill(t.vd_release, &[to, from]),
+            None => fill(t.vd_release_first, &[to]),
+        }),
+        release.back.then(|| t.vd_release_back.to_owned()),
+        (!release.left.is_empty()).then(|| fill(t.vd_release_left, &[&names(&release.left)])),
+        (!release.told).then(|| t.vd_release_told.to_owned()),
+        Some(t.vd_release_yours.to_owned()),
+    ]
 }
 
 /// What came of an agent that has one work, a sentence each.
@@ -148,6 +203,13 @@ fn of_its_work(given: &Given, t: &Strings) -> Vec<String> {
             (alerts.more > 0).then(|| fill(t.vd_alerts_more, &[&alerts.more])),
             places(alerts.places, &alerts.absent),
         ],
+        Given::Speed(all) => all.iter().map(|speed| Some(of_speed(speed, t))).collect(),
+        Given::Documents(written) => vec![
+            (written.files > 0).then(|| fill(t.vd_documents, &[&written.files])),
+            places(written.places, &written.absent),
+            count(t.vd_links, &written.links),
+        ],
+        Given::Release(release) => of_release(release, t),
     };
     said.into_iter().flatten().collect()
 }

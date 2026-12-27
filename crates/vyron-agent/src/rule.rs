@@ -5,7 +5,7 @@ use vyron_platform_core::permission::{
     Actor, Answer, Lock, Place, Why, decide, held_back, refusal,
 };
 pub use vyron_platform_core::permission::{Autonomy, Specialty};
-pub(crate) use vyron_platform_core::permission::{Backup, Target, Wish};
+pub(crate) use vyron_platform_core::permission::{Backup, Kind, Target, Wish};
 
 /// How far a mission goes, as the person chose before it started.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,14 +55,14 @@ impl Reach {
 pub(crate) struct InMission {
     /// It is in the folders the person gave.
     pub given: bool,
-    /// It is a file of tests.
-    pub test: bool,
+    /// What it is, for an agent that changes one kind of them.
+    pub kind: Kind,
 }
 
 /// Why the mission keeps an agent from this, for the model.
 pub(crate) fn kept_from(reach: &Reach, file: InMission, wish: &Wish) -> Result<(), String> {
     let level = held_back(reach.level, file.given, wish);
-    let Some(why) = level.or_else(|| reach.specialty.held_back(file.test, wish)) else {
+    let Some(why) = level.or_else(|| reach.specialty.held_back(file.kind, wish)) else {
         return Ok(());
     };
     let folders = reach.folders.join(", ");
@@ -72,6 +72,8 @@ pub(crate) fn kept_from(reach: &Reach, file: InMission, wish: &Wish) -> Result<(
             "This file is not in the folders the person gave this mission ({folders}): it stays as it is. Do not try another way: go on without it, or finish and say why it should change."
         ),
         Why::NotATest => "You only write tests here: this file is not one of tests, and it stays as it is, whatever you try. A file of tests is in a folder of tests, or has the name of one, as the project does. If the code has to change for a test to pass, leave the test as it should be, and say so when you finish.".into(),
+        Why::NotADocument => "You only write documents here: this file is not one, and it stays as it is, whatever you try. A document is a file of Markdown or of a format like it, a README, or a text in a folder of docs. If the code has to change for a document to be true, write what is true today, and say so when you finish.".into(),
+        Why::NotOfARelease => "You only prepare a version here: this file stays as it is, whatever you try. A version changes the changelog and the other documents, the files that say its number, and those a tool writes from them. If something else has to change first, say so when you finish.".into(),
         _ => "Nothing runs here: the person reviews your changes before they are written, so the disk does not have them yet. Finish, and say what to run or test once they are written.".into(),
     })
 }

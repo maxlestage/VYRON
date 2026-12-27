@@ -363,7 +363,7 @@ impl Workspace {
             give_up(copied);
             return Err(e);
         }
-        self.seen.changed(self.is_test(&rel));
+        self.seen.changed(self.kind(&rel).test);
         let order = self.originals.len();
         self.originals
             .entry(rel.clone())

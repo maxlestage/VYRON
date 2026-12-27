@@ -6530,6 +6530,7 @@ pub struct Strings {
     pub ai_key_for_now: &'static str,
     /// The tests run, with their command.
     pub agent_test: &'static str,
+    pub agent_measure: &'static str,
     /// The proof of the work by the tests.
     pub agent_proof: &'static str,
     /// The failures before and after, of how many tests.
@@ -6630,6 +6631,13 @@ pub struct Strings {
     pub vd_alerts_none: &'static str,
     /// The tests pass, and none was seen failing before.
     pub vd_no_repair: &'static str,
+    pub vd_not_faster: &'static str,
+    pub vd_documents_whole: &'static str,
+    pub vd_documents_part: &'static str,
+    pub vd_documents_none: &'static str,
+    pub vd_release_whole: &'static str,
+    pub vd_release_part: &'static str,
+    pub vd_release_none: &'static str,
     /// How many files of the plan were looked at, of how many.
     pub vd_plan_placed: &'static str,
     /// Those that were not.
@@ -6646,6 +6654,18 @@ pub struct Strings {
     pub vd_fixed: &'static str,
     /// How many still fail, and which.
     pub vd_still: &'static str,
+    pub vd_faster: &'static str,
+    pub vd_slower: &'static str,
+    pub vd_alike: &'static str,
+    pub vd_half_measured: &'static str,
+    pub vd_documents: &'static str,
+    pub vd_links: &'static str,
+    pub vd_release: &'static str,
+    pub vd_release_first: &'static str,
+    pub vd_release_back: &'static str,
+    pub vd_release_left: &'static str,
+    pub vd_release_told: &'static str,
+    pub vd_release_yours: &'static str,
     /// Asks for another solution of the same mission.
     pub so_another: &'static str,
     /// What it does.
@@ -6764,6 +6784,9 @@ pub struct Strings {
     pub mission_debug: &'static str,
     /// The agent that answers the alerts.
     pub mission_security: &'static str,
+    pub mission_performance: &'static str,
+    pub mission_documentation: &'static str,
+    pub mission_release: &'static str,
     /// What it is there for.
     pub mission_architect_hint: &'static str,
     /// What it is there for.
@@ -6772,6 +6795,9 @@ pub struct Strings {
     pub mission_debug_hint: &'static str,
     /// What it is there for.
     pub mission_security_hint: &'static str,
+    pub mission_performance_hint: &'static str,
+    pub mission_documentation_hint: &'static str,
+    pub mission_release_hint: &'static str,
     /// The request to start from.
     pub mission_architect_ask: &'static str,
     /// The request to start from.
@@ -6780,8 +6806,13 @@ pub struct Strings {
     pub mission_debug_ask: &'static str,
     /// The request to start from.
     pub mission_security_ask: &'static str,
+    pub mission_performance_ask: &'static str,
+    pub mission_documentation_ask: &'static str,
+    pub mission_release_ask: &'static str,
     /// The one that writes tests changes no other file.
     pub mission_writes_tests: &'static str,
+    pub mission_writes_documents: &'static str,
+    pub mission_writes_release: &'static str,
     /// First level of autonomy: it changes nothing.
     pub mission_level_1: &'static str,
     pub mission_level_1_hint: &'static str,

@@ -120,7 +120,7 @@ fn page(lines: &[String], start: usize, room: usize) -> Page {
 
 impl Workspace {
     /// The project of the person: a copy comes without its history.
-    fn reviewed_root(&self) -> &Path {
+    pub(super) fn reviewed_root(&self) -> &Path {
         self.copy_of.as_deref().unwrap_or(&self.root)
     }
 

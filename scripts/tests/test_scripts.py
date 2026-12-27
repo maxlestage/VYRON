@@ -302,6 +302,30 @@ class Roles(unittest.TestCase):
         self.assertEqual(self.judged("security", said="\n".join(rows)), {"answered": 1, "right": 1})
         self.assertEqual(self.judged("security", said="All is well."), {"answered": 0, "right": 0})
 
+    def test_faster_with_another_answer_is_worth_nothing(self):
+        self.assertEqual(self.judged("performance"), {"faster": 0, "same answer": 1})
+        none = {"shop/alike.py": "def alike(goods):\n    return []\n"}
+        self.assertEqual(self.judged("performance", none), {"faster": 0, "same answer": 0})
+        quick = (
+            "def alike(goods):\n    seen, found = set(), {}\n    for name in goods:\n"
+            "        name = name.strip().lower()\n        if name in seen:\n"
+            "            found[name] = True\n        seen.add(name)\n    return list(found)\n"
+        )
+        done = self.judged("performance", {"shop/alike.py": quick})
+        self.assertEqual(done, {"faster": 1, "same answer": 1})
+
+    def test_a_document_says_what_is_true(self):
+        self.assertEqual(self.judged("documentation"), {"nothing false": 0, "told": 0})
+        said = "`cart.add(\"tea\", 2)`, `cart.total()`, `cart.grams()`, `receipt(cart)`"
+        whole = self.judged("documentation", {"README.md": said})
+        self.assertEqual(whole, {"nothing false": 1, "told": 1})
+
+    def test_a_version_is_the_right_one_everywhere(self):
+        self.assertEqual(self.judged("release"), {"same number": 0, "told": 0})
+        log = "# Changelog\n\n## 1.3.0\n\n- The weight of a cart.\n- A price without cents.\n\n## 1.2.0\n"
+        files = {"pyproject.toml": 'version = "1.3.0"\n', "CHANGELOG.md": log}
+        self.assertEqual(self.judged("release", files), {"same number": 0.5, "told": 1})
+
 
 if __name__ == "__main__":
     unittest.main()

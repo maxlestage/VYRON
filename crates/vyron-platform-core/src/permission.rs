@@ -156,11 +156,28 @@ pub enum Specialty {
     Tests,
     /// It answers each alert of the scanner: it only reads.
     Security,
+    /// It makes something faster, and measures it.
+    Performance,
+    /// It writes documents, and no other file.
+    Documentation,
+    /// It prepares a version, and never publishes it: it runs nothing.
+    Release,
+}
+
+/// What a file is, for the agents that change one kind of them only.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct Kind {
+    /// It is one of tests.
+    pub test: bool,
+    /// It is a document, for people to read.
+    pub document: bool,
+    /// A new version of the project changes it.
+    pub release: bool,
 }
 
 impl Specialty {
     /// Each of them, in the order they are shown.
-    pub const ALL: [Specialty; 7] = [
+    pub const ALL: [Specialty; 10] = [
         Specialty::General,
         Specialty::Architect,
         Specialty::Developer,
@@ -168,6 +185,9 @@ impl Specialty {
         Specialty::Review,
         Specialty::Tests,
         Specialty::Security,
+        Specialty::Performance,
+        Specialty::Documentation,
+        Specialty::Release,
     ];
 
     /// Its name on the disk.
@@ -180,6 +200,9 @@ impl Specialty {
             Specialty::Review => "review",
             Specialty::Tests => "tests",
             Specialty::Security => "security",
+            Specialty::Performance => "performance",
+            Specialty::Documentation => "documentation",
+            Specialty::Release => "release",
         }
     }
 
@@ -192,24 +215,28 @@ impl Specialty {
     pub fn most(self) -> Autonomy {
         match self {
             Specialty::Architect | Specialty::Review | Specialty::Security => Autonomy::Advise,
-            Specialty::General | Specialty::Developer | Specialty::Debug | Specialty::Tests => {
-                Autonomy::Act
-            }
+            // They run nothing: no document needs it, and what is published is
+            // published by a command.
+            Specialty::Documentation | Specialty::Release => Autonomy::Propose,
+            Specialty::General
+            | Specialty::Developer
+            | Specialty::Debug
+            | Specialty::Tests
+            | Specialty::Performance => Autonomy::Act,
         }
     }
 
-    /// Why it is kept from it, whatever the rule and its level say: `test`
-    /// when the file is one of tests.
-    pub fn held_back(self, test: bool, wish: &Wish) -> Option<Why> {
-        match wish {
-            Wish::Write(..) | Wish::Delete(..) | Wish::Run { .. }
-                if self.most() == Autonomy::Advise =>
-            {
-                Some(Why::Advice)
-            }
-            Wish::Write(..) | Wish::Delete(..) if self == Specialty::Tests && !test => {
-                Some(Why::NotATest)
-            }
+    /// Why it is kept from it, whatever the rule and its level say: `file` is
+    /// what it would change.
+    pub fn held_back(self, file: Kind, wish: &Wish) -> Option<Why> {
+        let changes = matches!(wish, Wish::Write(..) | Wish::Delete(..));
+        let runs = matches!(wish, Wish::Run { .. });
+        match (self.most(), self) {
+            (Autonomy::Advise, _) if changes || runs => Some(Why::Advice),
+            (Autonomy::Propose, _) if runs => Some(Why::NotWritten),
+            (_, Specialty::Tests) if changes && !file.test => Some(Why::NotATest),
+            (_, Specialty::Documentation) if changes && !file.document => Some(Why::NotADocument),
+            (_, Specialty::Release) if changes && !file.release => Some(Why::NotOfARelease),
             _ => None,
         }
     }
@@ -250,6 +277,10 @@ pub enum Why {
     NotGiven,
     /// The agent only writes tests, and it is none.
     NotATest,
+    /// The agent only writes documents, and it is none.
+    NotADocument,
+    /// The agent only prepares a version, and no version changes this.
+    NotOfARelease,
 }
 
 /// What the rule says.

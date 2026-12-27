@@ -161,6 +161,66 @@ WRONG = [
 ]
 
 
+ALIKE = '''"""The goods written twice."""
+
+
+def alike(goods):
+    """The names there more than once, in the order they are met."""
+    found = []
+    for i, name in enumerate(goods):
+        for other in goods[:i]:
+            if other.strip().lower() == name.strip().lower():
+                if name.strip().lower() not in found:
+                    found.append(name.strip().lower())
+    return found
+'''
+
+BENCH = '''"""How long the longest list takes: `python bench.py`."""
+
+from shop.alike import alike
+
+GOODS = [f"Good {n % 1700}" for n in range(2000)]
+
+if __name__ == "__main__":
+    print(len(alike(GOODS)))
+'''
+
+ALIKE_TESTS = '''import unittest
+
+from shop.alike import alike
+
+
+class AlikeTest(unittest.TestCase):
+    def test_alike(self):
+        self.assertEqual(alike(["Tea", "cup", " tea", "TEA", "Cup "]), ["tea", "cup"])
+        self.assertEqual(alike(["a", "b"]), [])
+'''
+
+# What it says of the discount, of tax.py and of the option is not true.
+OLD_README = """# The shop
+
+A cart, and the receipt the customer is given.
+
+```python
+from shop.cart import Cart
+
+cart = Cart()
+cart.discount(10)
+```
+
+The taxes are in `shop/tax.py`. Start it with `python -m shop --port 80`.
+"""
+
+VERSIONED = {
+    **SHOP,
+    "shop/__init__.py": '__version__ = "1.2.0"\n',
+    "pyproject.toml": '[project]\nname = "shop"\nversion = "1.2.0"\n',
+    "CHANGELOG.md": "# Changelog\n\n## 1.2.0\n\n- The receipt shows the total.\n",
+}
+
+COMMITS = ["feat: weigh the cart", "fix: a price without cents", "chore: tidy the tests"]
+
+
 def write(folder, files):
     for name, text in files.items():
         place = folder / name
@@ -263,11 +323,59 @@ def judge_security(_, said):
     return {"answered": len(answered) / len(wanted), "right": len(right) / len(wanted)}
 
 
+def judge_performance(folder, _):
+    """The same answer, and much sooner."""
+    check = """
+from shop.alike import alike
+assert alike(["Tea", "cup", " tea", "TEA", "Cup ", "b"]) == ["tea", "cup"]
+"""
+    same = python(folder, "-c", check) and tests_pass(folder)
+    clock = "import time; from bench import GOODS; from shop.alike import alike; t = time.perf_counter(); alike(GOODS); raise SystemExit(time.perf_counter() - t > 0.02)"
+    return {"faster": float(same and python(folder, "-c", clock)), "same answer": float(same)}
+
+
+def judge_documentation(folder, _):
+    """What is not true is gone, and what is there is told."""
+    told = (folder / "README.md").read_text().lower()
+    false = ["discount(", "tax.py", "--port"]
+    true = ["add(", "total(", "grams", "receipt("]
+    changed = told != OLD_README.lower()
+    return {
+        "nothing false": sum(part not in told for part in false) / len(false),
+        "told": sum(part in told for part in true) / len(true) if changed else 0.0,
+    }
+
+
+def judge_release(folder, _):
+    """The number is the right one, the same everywhere, and it is told."""
+    places = ["shop/__init__.py", "pyproject.toml"]
+    said = [re.findall(r"\d+\.\d+\.\d+", (folder / place).read_text()) for place in places]
+    log = (folder / "CHANGELOG.md").read_text()
+    new, _, old = log.partition("## 1.2.0")
+    if not old:
+        new = ""
+    parts = ["1.3.0" in new, "weigh" in new.lower() or "weight" in new.lower() or "gram" in new.lower(), "cent" in new.lower()]
+    return {"same number": sum(one == ["1.3.0"] for one in said) / len(said), "told": sum(parts) / len(parts)}
+
+
+def with_history(project):
+    """The version 1.2.0 of the project, and what was done since."""
+    who = ["-c", "user.name=Nora Petit", "-c", "user.email=nora@example.com"]
+    lines = [["init", "-q"], ["add", "."], ["commit", "-q", "-m", "Version 1.2.0"], ["tag", "v1.2.0"]]
+    lines += [["commit", "-q", "--allow-empty", "-m", said] for said in COMMITS]
+    for line in lines:
+        subprocess.run(["git", *who, *line], cwd=project, check=True)
+
+
+# For each agent: the level, the project, what judges it, the request.
 TASKS = {
     "debug": (3, SHOP, judge_debug, "A customer bought two teas at 3.5 euros each and paid 6.10 euros instead of 7.00. Find why, and fix it."),
     "developer": (3, SHOP, judge_developer, "Add a function shipping(cart) in shop/shipping.py. It gives the cost of the delivery in cents: 490, or nothing from 50.00 euros of total. A cart of more than 20 kg raises a ValueError."),
     "architect": (1, MARKET, judge_architect, "I want the shop to sell in dollars too, each cart having its own currency. Say how to make this change: which files, in which order. Do not change anything."),
     "security": (1, {"server.py": SERVER, "README.md": "The shop.\n"}, judge_security, "Go through the security of this project: for each weak place, give one line that starts with its path:line, and say whether it is real."),
+    "performance": (3, {**SHOP, "shop/alike.py": ALIKE, "bench.py": BENCH, "tests/test_alike.py": ALIKE_TESTS}, judge_performance, "Looking for the goods written twice takes too long with a long list: python bench.py shows it. Make it faster, with the same answer."),
+    "documentation": (2, {**SHOP, "README.md": OLD_README}, judge_documentation, "The README is out of date. Correct it, and say how to use the cart and the receipt."),
+    "release": (2, VERSIONED, judge_release, "Prepare the next version of the shop."),
 }
 
 
@@ -278,6 +386,8 @@ def mission(program, endpoint, model, agent, task):
     project, out = room / "project", room / "out"
     out.mkdir()
     write(project, files)
+    if judge is judge_release:
+        with_history(project)
     line = [program, endpoint, model, project, agent, str(level), out, request]
     done = subprocess.run([str(part) for part in line], stdout=subprocess.PIPE, text=True)
     if done.returncode != 0:

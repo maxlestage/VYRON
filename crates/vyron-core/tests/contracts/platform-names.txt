@@ -1,4 +1,4 @@
-version 3.0
+version 4.0
 Actor: Clone
 Actor: Copy
 Actor: Debug
@@ -84,6 +84,16 @@ DocumentIds has private fields
 DocumentIds: Debug
 DocumentIds: Default
 DocumentIds: fn give(&mut self)->DocumentId
+Kind.document: bool
+Kind.release: bool
+Kind.test: bool
+Kind: Clone
+Kind: Copy
+Kind: Debug
+Kind: Default
+Kind: Eq
+Kind: Hash
+Kind: PartialEq
 Lock: Clone
 Lock: Copy
 Lock: Debug
@@ -136,14 +146,17 @@ Specialty: Eq
 Specialty: Hash
 Specialty: PartialEq
 Specialty: fn from_id(id:&str)->Option<Specialty>
-Specialty: fn held_back(self,test:bool,wish:&Wish)->Option<Why>
+Specialty: fn held_back(self,file:Kind,wish:&Wish)->Option<Why>
 Specialty: fn id(self)->&'static str
 Specialty: fn most(self)->Autonomy
-Specialty::ALL = [Specialty::General,Specialty::Architect,Specialty::Developer,Specialty::Debug,Specialty::Review,Specialty::Tests,Specialty::Security,]
+Specialty::ALL = [Specialty::General,Specialty::Architect,Specialty::Developer,Specialty::Debug,Specialty::Review,Specialty::Tests,Specialty::Security,Specialty::Performance,Specialty::Documentation,Specialty::Release,]
 Specialty::Architect 
 Specialty::Debug 
 Specialty::Developer 
+Specialty::Documentation 
 Specialty::General 
+Specialty::Performance 
+Specialty::Release 
 Specialty::Review 
 Specialty::Security 
 Specialty::Tests 
@@ -187,8 +200,10 @@ Why::Copies
 Why::Git 
 Why::Network 
 Why::NoCopy 
+Why::NotADocument 
 Why::NotATest 
 Why::NotGiven 
+Why::NotOfARelease 
 Why::NotTrusted 
 Why::NotWritten 
 Why::Online 
@@ -232,6 +247,7 @@ struct Change
 struct Changes
 struct DocumentId
 struct DocumentIds
+struct Kind
 struct NotAnId
 struct ProjectId #[serde(try_from="String",into="String")]
 struct Target

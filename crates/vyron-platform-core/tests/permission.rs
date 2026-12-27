@@ -4,8 +4,8 @@ mod cases;
 
 use cases::{ACTORS, CASES};
 use vyron_platform_core::permission::{
-    Actor, Answer, Autonomy, Backup, Lock, Place, Specialty, Target, Why, Wish, decide, decide_at,
-    refusal,
+    Actor, Answer, Autonomy, Backup, Kind, Lock, Place, Specialty, Target, Why, Wish, decide,
+    decide_at, refusal,
 };
 
 const PLACES: [Place; 5] = [
@@ -307,25 +307,60 @@ fn an_agent_keeps_to_its_work() {
     for wish in wishes() {
         let changes = matches!(wish, Wish::Write(..) | Wish::Delete(..));
         let runs = matches!(wish, Wish::Run { .. });
-        for test in BOTH {
+        for of_it in BOTH {
+            // Of the kind of one agent only: what the others may write gives
+            // it nothing.
+            let test = Kind {
+                test: of_it,
+                document: !of_it,
+                release: !of_it,
+            };
+            let document = Kind {
+                test: !of_it,
+                document: of_it,
+                release: !of_it,
+            };
+            let release = Kind {
+                test: !of_it,
+                document: !of_it,
+                release: of_it,
+            };
             let kept = |who: Specialty| who.held_back(test, &wish);
-            for free in [Specialty::General, Specialty::Developer, Specialty::Debug] {
+            for free in [
+                Specialty::General,
+                Specialty::Developer,
+                Specialty::Debug,
+                Specialty::Performance,
+            ] {
                 assert_eq!(kept(free), None);
             }
             let advice = (changes || runs).then_some(Why::Advice);
             for reads in [Specialty::Architect, Specialty::Review, Specialty::Security] {
                 assert_eq!(kept(reads), advice, "{reads:?} {wish:?}");
             }
-            let none = (changes && !test).then_some(Why::NotATest);
+            let none = (changes && !of_it).then_some(Why::NotATest);
             assert_eq!(kept(Specialty::Tests), none, "{wish:?}");
+            for (writes, file, why) in [
+                (Specialty::Documentation, document, Why::NotADocument),
+                (Specialty::Release, release, Why::NotOfARelease),
+            ] {
+                let none = (changes && !of_it).then_some(why);
+                // No command at all: that is how a version is published.
+                let none = none.or(runs.then_some(Why::NotWritten));
+                assert_eq!(writes.held_back(file, &wish), none, "{writes:?} {wish:?}");
+            }
         }
     }
     for each in Specialty::ALL {
         assert_eq!(Specialty::from_id(each.id()), Some(each));
-        let held = wishes()
-            .iter()
-            .any(|wish| each.held_back(true, wish).is_some());
-        assert_eq!(held, each.most() == Autonomy::Advise, "{each:?}");
+        let all = Kind {
+            test: true,
+            document: true,
+            release: true,
+        };
+        let held = |wish: &Wish| each.held_back(all, wish).is_some();
+        let held = wishes().iter().any(held);
+        assert_eq!(held, each.most() != Autonomy::Act, "{each:?}");
     }
 }
 

@@ -826,6 +826,31 @@ pub fn is_test(rel: &Path) -> bool {
         || by_class(stem).is_some_and(|_| is_class_language(rel))
 }
 
+/// Whether a file is a document, for people to read: by its extension, by the
+/// name the documents of a project have, or as a plain text of its `docs`.
+pub fn is_document(rel: &Path) -> bool {
+    let name = rel.file_name().unwrap_or_default().to_string_lossy();
+    let name = name.to_lowercase();
+    let known = [
+        "readme",
+        "changelog",
+        "changes",
+        "history",
+        "news",
+        "notice",
+    ];
+    let known = known.contains(&&*name) || matches!(&*name, "license" | "authors" | "contributing");
+    let (_, end) = name.rsplit_once('.').unwrap_or(("", ""));
+    match end {
+        "md" | "markdown" | "mdx" | "rst" | "adoc" | "asciidoc" | "org" | "tex" => true,
+        "txt" => {
+            let mut folders = rel.iter().rev().skip(1);
+            folders.any(|f| f.eq_ignore_ascii_case("docs") || f.eq_ignore_ascii_case("doc"))
+        }
+        _ => known,
+    }
+}
+
 /// The languages whose tests are called `CartTest` or `CartTests`.
 fn is_class_language(rel: &Path) -> bool {
     rel.extension().and_then(|e| e.to_str()).is_some_and(|e| {

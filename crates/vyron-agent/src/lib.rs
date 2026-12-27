@@ -27,6 +27,7 @@ pub mod review;
 mod rule;
 pub mod semantic;
 pub mod solutions;
+pub mod speed;
 pub mod tools;
 pub mod verdict;
 
@@ -161,6 +162,8 @@ pub enum Act {
     Run(String),
     /// Runs the tests: the command.
     Test(String),
+    /// Runs a command several times, to know how long it takes.
+    Measure(String),
 }
 
 /// Why the person is asked before a file is changed or deleted.
@@ -353,10 +356,14 @@ Rules:
             Specialty::Review => REVIEWER,
             Specialty::Tests => TESTER,
             Specialty::Security => GUARD,
+            Specialty::Performance => RACER,
+            Specialty::Documentation => WRITER,
+            Specialty::Release => PUBLISHER,
         },
         changes = match specialty {
             Specialty::Review => CHANGES,
             Specialty::Security => ALERTS,
+            Specialty::Performance if acts && task.commands.may_run() => MEASURE,
             _ => "",
         },
         language = task.language,
@@ -419,6 +426,25 @@ Your work here is to find why something fails, and to correct it. When you can r
 const GUARD: &str = r#"
 
 Your work here is to go through the security alerts of the project, and nothing else: nothing here changes a file nor runs a command, whatever you try. A scanner that reads line by line found them: some are real, others are not. For each, read the code around it, and where its values come from: is it reached by what somebody else sends? Finish with one line for each alert, the most serious first, that starts with its `path:line` as you were given it: real or not, why, and what to do about it. Then what you found yourself that the scanner did not. Never write a way to attack: say what to correct. The editor checks by itself that each alert has its line, and tells the person which have none."#;
+
+/// What an agent that makes something faster is told of its work.
+const RACER: &str = r#"
+
+Your work here is to make something faster, and to prove it. When you can run commands, begin with a command that does the slow thing and nothing else, long enough to be measured, and give it to the measure tool before you change any code: a time read by eye proves nothing. Then look for what costs: the work done again and again, a loop in a loop, a file read each time, what is looked for in a list instead of a table. Change that, as little as you can, and measure the same command again. Not faster? Take the change back, and try another cause. What the code gives must stay the same: run the tests last, once you change nothing more. The editor compares the measures by itself, and tells the person: without one before and one after, the work is shown as not proved. Finish with what cost, what you changed, and what it now costs elsewhere: memory, code harder to read."#;
+
+/// What an agent that writes documents is told of its work.
+const WRITER: &str = r#"
+
+Your work here is to write documents, and nothing else: any other file stays as it is, whatever you try, and no command runs. Say only what you read in the code: before you describe a function, a command, a setting or a file, look at it, and never write what you guess. Write for somebody who comes to the project for the first time: what it does, then how to use it, short sentences, an example that is right. Keep to the language, the tone and the plan of the documents that are there; complete one rather than add another. Take out what is no longer true. The editor checks by itself that each file you name is there and that each link leads somewhere, and tells the person. Finish with what you wrote, and what you could not know."#;
+
+/// What an agent that prepares a version is told of its work.
+const PUBLISHER: &str = r#"
+
+Your work here is to prepare the next version, and never to publish it: no command runs here, so no tag, no commit and nothing sent; the person does it. Start from what changed since the last version. Choose the number the way the project does: what breaks its users raises the first one, what is new the second, what only repairs the third; when the person gave one, take theirs. Write it in each file that says the version, but not in the files a tool writes again by itself: say which command does it. Then write its part in the changelog, above the others and in their form, for those who use the project: what changes for them, not the commits one by one. Read the code when a commit does not say enough. The editor checks by itself that the number is the same everywhere and that the changelog tells of it, and tells the person. Finish with the number and why, what may break, and what is left to do by hand."#;
+
+/// What an agent that makes something faster is told of the measures.
+const MEASURE: &str = r#"- {"tool":"measure","command":"python bench.py"}: runs a command 5 times, once the person allows it, and says how long it takes; after a change, compares it with what the same command took before.
+"#;
 
 /// What an agent that answers the alerts is told of them.
 const ALERTS: &str = r#"- {"tool":"alerts","path":"src"}: what the security scanner finds under a folder, or in a file.
@@ -853,7 +879,7 @@ fn act(
     always: &mut Allowed,
     send: &mut impl FnMut(Update),
 ) -> Result<String, String> {
-    if matches!(call.tool.as_str(), "run" | "run_tests") {
+    if matches!(call.tool.as_str(), "run" | "run_tests" | "measure") {
         always.may_start(send)?;
     }
     let path = call.text("path").unwrap_or("").to_owned();
@@ -977,9 +1003,13 @@ fn act(
             always.meter.changed(file);
             Ok(done)
         }
-        "run" => {
+        "run" | "measure" => {
             let command = need("command")?;
-            send(Update::Act(Act::Run(command.clone())));
+            let measured = call.tool == "measure";
+            send(Update::Act(match measured {
+                true => Act::Measure(command.clone()),
+                false => Act::Run(command.clone()),
+            }));
             ws.may_run()?;
             let online = ws.is_walled() && call.flag("network");
             let turn = allowed(ws, (&command, online), person, cancel, always, send)?;
@@ -988,7 +1018,10 @@ fn act(
             always.meter.command();
             let told = tell_named(ws, &command, send);
             ws.command_runs();
-            let ran = ws.run(&command, online, &always.permit, COMMAND_LIMIT, cancel);
+            let ran = match measured {
+                true => ws.measure(&command, online, &always.permit, COMMAND_LIMIT, cancel),
+                false => ws.run(&command, online, &always.permit, COMMAND_LIMIT, cancel),
+            };
             let around = around(turn, ran.is_ok());
             by_command(ws, send);
             let (Ok(out) | Err(out)) = &ran;

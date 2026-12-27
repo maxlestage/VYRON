@@ -4,7 +4,8 @@ use super::*;
 use crate::changes::{Kept, proposals};
 use crate::stage::Stage;
 use vyron_agent::cited::Absent;
-use vyron_agent::verdict::{Alerts, NewTests, Plan, Repair, Review};
+use vyron_agent::speed::Times;
+use vyron_agent::verdict::{Alerts, Documents, NewTests, Plan, Repair, Review};
 use vyron_agent::{Change, Proposed};
 use vyron_core::i18n::{EN, ES, FR};
 use vyron_panel::fake::Fake;
@@ -300,6 +301,128 @@ fn a_plan_and_the_alerts_tell_what_was_left_out() {
         let colors = Fake::colors();
         assert_ne!(look(&told, true, &colors).1, colors.success);
         stage(told, true, Vec::new()).assert_shows(shows);
+    }
+}
+
+/// Documents and a version say what is not right in them, never that the
+/// tests miss, and that nothing is published.
+#[test]
+fn documents_and_a_version_tell_what_is_wrong() {
+    let wrote = |given: Given| Verdict {
+        given: Some(given),
+        ..verdict(Proof::Missing)
+    };
+    let documents = Documents {
+        files: 2,
+        places: 3,
+        ..Documents::default()
+    };
+    let wrong = Documents {
+        absent: vec![Absent::File("src/never.rs".into())],
+        links: vec!["docs/a.md → b.md".into()],
+        ..documents.clone()
+    };
+    let release = Release {
+        from: Some("1.2.0".into()),
+        to: Some("1.3.0".into()),
+        told: true,
+        ..Release::default()
+    };
+    let part = Release {
+        left: vec!["web/package.json".into()],
+        told: false,
+        back: true,
+        ..release.clone()
+    };
+    for (given, shows) in [
+        (
+            Given::Documents(documents),
+            &[
+                "Done · what the documents name is there",
+                "Documents written: 2",
+                "Places named, all found: 3",
+            ][..],
+        ),
+        (
+            Given::Documents(wrong),
+            &[
+                "Done · documents to check",
+                "Places named: 3, not found: 1",
+                "Links that lead to no file: 1 (docs/a.md → b.md)",
+            ],
+        ),
+        (
+            Given::Documents(Documents::default()),
+            &["Done · no document written"],
+        ),
+        (
+            Given::Release(release),
+            &[
+                "Done · version ready to publish",
+                "Version 1.3.0, after 1.2.0",
+                "Nothing is published",
+            ],
+        ),
+        (
+            Given::Release(part),
+            &[
+                "Done · version to check",
+                "Still say the old number: web/package.json",
+                "No document changed tells of this version.",
+                "does not come after",
+            ],
+        ),
+        (
+            Given::Release(Release::default()),
+            &["Done · no new version prepared"],
+        ),
+    ] {
+        let told = wrote(given);
+        let colors = Fake::colors();
+        assert_ne!(look(&told, true, &colors).1, colors.success);
+        let shown = stage(told, true, Vec::new());
+        shown.assert_shows(shows);
+        shown.assert_hides(&["not proved", "saw no test"]);
+    }
+}
+
+/// What VYRON timed says whether it is faster, not the tests that pass.
+#[test]
+fn a_command_is_shown_faster_only_when_it_is() {
+    let times = |ms: u64| Times {
+        median: Duration::from_millis(ms),
+        least: Duration::from_millis(ms - 10),
+        most: Duration::from_millis(ms + 10),
+    };
+    let timed = |after: Option<u64>| {
+        let speed = Speed {
+            command: "python bench.py".into(),
+            before: Some(times(2_400)),
+            after: after.map(times),
+        };
+        Verdict {
+            given: Some(Given::Speed(vec![speed])),
+            ..verdict(Proof::Passed)
+        }
+    };
+    let colors = Fake::colors();
+    let good = timed(Some(320));
+    assert_eq!(look(&good, true, &colors).1, colors.success);
+    stage(good, true, Vec::new()).assert_shows(&[
+        "Done · proved by the tests",
+        "Faster: python bench.py, 2.40 s before, 320 ms after",
+    ]);
+    for (after, shows) in [
+        (Some(2_405), "No clear difference: python bench.py"),
+        (
+            Some(3_000),
+            "Slower: python bench.py, 2.40 s before, 3.00 s",
+        ),
+        (None, "Not measured before and after: python bench.py"),
+    ] {
+        let told = timed(after);
+        assert_eq!(look(&told, true, &colors).1, colors.warning);
+        stage(told, true, Vec::new()).assert_shows(&["not proved: nothing measured faster", shows]);
     }
 }
 

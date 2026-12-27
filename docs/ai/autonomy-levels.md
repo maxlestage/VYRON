@@ -28,12 +28,18 @@ Sous la question, vous choisissez aussi à qui la mission est donnée. Comme un 
 | Relecture | lire ce qui a changé, et dire ce qui peut casser | changer un fichier, lancer un programme : il reste au niveau 1 | les fichiers changés qu'il n'a pas lus en entier, et les endroits cités qui n'existent pas |
 | Tests | écrire des tests | changer un autre fichier | les nouveaux tests vus réussir après son dernier changement |
 | Sécurité | répondre à chaque alerte de Security Scanner | changer un fichier, lancer un programme : il reste au niveau 1 | les alertes restées sans réponse, et les endroits cités qui n'existent pas |
+| Performance | rendre quelque chose plus rapide | ce que refuse le niveau | la même commande, mesurée cinq fois avant et cinq fois après son dernier changement, et les tests |
+| Documentation | écrire des documents | changer un autre fichier, lancer un programme : il reste au niveau 2 | les fichiers cités et les liens qui n'existent pas |
+| Version | préparer la prochaine version : son numéro, ses nouveautés | changer un autre fichier, lancer un programme : il reste au niveau 2 | les fichiers qui disent encore l'ancien numéro, et si un document parle du nouveau |
 
 - **Tests travaille toujours dans une copie** au niveau 3. Une commande peut y changer n'importe quoi : seuls les fichiers de tests reviennent, et le reste est nommé.
 - **Un fichier de tests** est reconnu à son nom ou à son dossier. Un test écrit au milieu d'un fichier de code, comme en Rust, n'en est pas un : cet agent les écrit dans `tests/`.
 - **« Prouvé »** demande plus à Tests et à Développement : des tests qui réussissent sans qu'aucun soit nouveau ne prouvent rien de leur travail. Débogage doit avoir vu l'échec avant la correction : un test changé pour qu'il passe ne compte pas.
-- **Chacun part de ce que VYRON sait déjà** : la forme du projet pour Architecture, les tests en échec pour Débogage, les alertes pour Sécurité, ce qui a changé pour Relecture. Les lignes d'un fichier privé n'y sont pas.
+- **Chacun part de ce que VYRON sait déjà** : la forme du projet pour Architecture, les tests en échec pour Débogage, les alertes pour Sécurité, ce qui a changé pour Relecture, les documents pour Documentation, les commits depuis la dernière étiquette pour Version. Les lignes d'un fichier privé n'y sont pas.
 - **Sécurité reçoit 30 endroits au plus**, les plus graves d'abord. VYRON dit combien il en reste.
+- **Version ne publie jamais.** Une étiquette, un envoi ou un paquet se font par une commande, et il n'en lance aucune. Il ne change que les documents, les fichiers qui disent le numéro et ceux qu'un outil écrit d'après eux. Le reste, c'est vous qui le faites : la fiche le rappelle.
+- **« Plus rapide »** veut dire que la mesure du milieu, après, est plus courte que la plus courte d'avant. Sinon l'écart peut venir du hasard, et le travail est montré comme non prouvé. Une commande plus lente aussi. Il faut au moins trois mesures en deux minutes.
+- **Un document** est reconnu à son nom : Markdown et ses cousins, README, CHANGELOG, ou un texte dans `docs/`. Seul ce que la mission a écrit est vérifié : un lien déjà cassé avant n'est pas compté. Les liens vers Internet ne sont pas essayés.
 - **Débogage n'a pas le débogueur** : il lit, lance les tests et les commandes que vous acceptez.
 - **Le rôle vaut jusqu'à la fermeture de VYRON.** Une mission interrompue reprend avec le sien.
 

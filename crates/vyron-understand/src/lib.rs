@@ -67,6 +67,7 @@ pub mod runs;
 pub mod symbols;
 pub mod test_radar;
 pub mod tours;
+pub mod versions;
 
 /// The name an older VYRON gave to the file that keeps something of the
 /// project at `root`. Those of today are named after its identity

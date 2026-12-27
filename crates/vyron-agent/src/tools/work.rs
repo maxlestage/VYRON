@@ -1,7 +1,7 @@
 //! The agents that have one work: what each starts from, that VYRON looks for
 //! by itself, and what VYRON checks of what it gives back.
 
-use super::{READ_CHARS, Workspace, show};
+use super::{Change, READ_CHARS, Workspace, show};
 use crate::cited::{self, Absent, absent, cited};
 use crate::rule::Specialty;
 use crate::verdict::{Alerts, Given, Plan, Review};
@@ -58,7 +58,13 @@ impl Workspace {
         match self.reach.specialty {
             Specialty::General | Specialty::Developer | Specialty::Tests => String::new(),
             Specialty::Architect => format!("The shape of the project. {}", fact(Fact::Graph)),
-            Specialty::Debug => format!("The tests of the project. {}", fact(Fact::Tests)),
+            Specialty::Debug | Specialty::Performance => {
+                format!("The tests of the project. {}", fact(Fact::Tests))
+            }
+            Specialty::Documentation => {
+                format!("What is written so far. {}", self.documents_told(cancel))
+            }
+            Specialty::Release => format!("What there is to publish. {}", self.to_release(cancel)),
             Specialty::Review => format!("Under review. {}", self.under_review()),
             Specialty::Security => {
                 format!("The alerts of the scanner. {}", self.under_alert(cancel))
@@ -68,12 +74,20 @@ impl Workspace {
 
     /// What VYRON saw of the work of this agent, once it ended. `said`: its
     /// answer.
-    pub(super) fn given_back(&self, said: Option<&str>, cancel: &AtomicBool) -> Option<Given> {
+    pub(super) fn given_back(
+        &self,
+        changes: &[Change],
+        said: Option<&str>,
+        cancel: &AtomicBool,
+    ) -> Option<Given> {
         let said = said.unwrap_or_default();
         Some(match self.reach.specialty {
             Specialty::General => return None,
             Specialty::Developer | Specialty::Tests => Given::Tests(self.seen.new_tests()),
             Specialty::Debug => Given::Repair(self.seen.repair()),
+            Specialty::Performance => Given::Speed(self.seen.speeds()),
+            Specialty::Documentation => Given::Documents(self.documented(changes, cancel)),
+            Specialty::Release => Given::Release(self.released(changes, cancel)),
             Specialty::Architect => Given::Plan(self.planned(said, cancel)),
             Specialty::Security => Given::Alerts(self.answered(said, cancel)),
             Specialty::Review => Given::Review(Review {
@@ -85,13 +99,22 @@ impl Workspace {
         })
     }
 
-    /// The places an answer names, and that are not there.
-    fn not_there(&self, said: &str, cancel: &AtomicBool) -> Vec<Absent> {
+    /// The places an answer names, and that are not there: what the agent
+    /// proposes is.
+    pub(super) fn not_there(&self, said: &str, cancel: &AtomicBool) -> Vec<Absent> {
+        let proposed = self.staged.iter().flatten();
+        let text = |bytes: &Option<Vec<u8>>| {
+            let bytes = bytes.as_deref()?;
+            Some(String::from_utf8_lossy(bytes).into_owned())
+        };
+        let besides: Vec<_> = proposed
+            .map(|(p, bytes)| (p.clone(), text(bytes)))
+            .collect();
         let place = cited::Place {
             root: &self.root,
             exclude: &self.exclude,
             away: self.away.as_ref().map(|(away, _)| &**away),
-            besides: &[],
+            besides: &besides,
         };
         absent(said, &place, cancel)
     }
