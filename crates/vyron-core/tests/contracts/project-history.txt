@@ -1,4 +1,4 @@
-version 1.0
+version 1.1
 Advisory.aliases: Vec<String>
 Advisory.fixed: Vec<String>
 Advisory.id: String
@@ -40,6 +40,7 @@ Outcome::Skipped
 Run.at: i64
 Run.command: String
 Run.exit: Option<i32>
+Run.masked: bool #[serde(default,skip_serializing_if="std::ops::Not::not")]
 Run.results: Vec<TestResult>
 Run.state: Option<String> #[serde(default)]
 Run.stopped: bool #[serde(default)]

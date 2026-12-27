@@ -510,6 +510,7 @@ mod tests {
             state: Some(state.into()),
             results,
             tail: String::new(),
+            masked: false,
         }
     }
 

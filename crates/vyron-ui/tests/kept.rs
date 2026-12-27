@@ -319,6 +319,7 @@ fn runs() -> Vec<Run> {
                 result("ships", Outcome::Skipped, None, ""),
             ],
             tail: String::new(),
+            masked: false,
         },
         Run {
             at: AT + 600,
@@ -329,6 +330,7 @@ fn runs() -> Vec<Run> {
             state: None,
             results: Vec::new(),
             tail: "error: could not compile `shop`".into(),
+            masked: false,
         },
     ]
 }

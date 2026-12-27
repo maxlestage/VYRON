@@ -24,7 +24,7 @@
 | `known-projects` | 1.0 | `projects.json`, l'identité de chaque projet | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 | `kept-copies` | 1.0 | Les copies d'avant de ce que l'agent change | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
 | `online-project` | 3.0 | La copie d'un projet ouvert en ligne | VYRON | [Ce que VYRON garde](#les-fichiers-de-vyron) |
-| `project-history` | 1.0 | Par projet : le journal, la courbe de santé, les tests passés, le dernier contrôle des dépendances | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
+| `project-history` | 1.1 | Par projet : le journal, la courbe de santé, les tests passés, le dernier contrôle des dépendances | VYRON | [L'architecture de la plateforme](platform-architecture.md) |
 
 ## Changer un contrat
 
@@ -71,3 +71,4 @@ Une identité écrite dans l'un d'eux ne donne aucun droit : la confiance d'un d
 | `kept-copies` | 1.0 | 27/12/2026 | Première version suivie par le test |
 | `online-project` | 3.0 | 27/12/2026 | Les grands projets, ouverts par parties ; les formats 1 et 2 se lisent encore |
 | `project-history` | 1.0 | 27/12/2026 | Première version suivie par le test |
+| `project-history` | 1.1 | 27/12/2026 | `masked` dans les tests passés : les secrets de cette ligne sont masqués |

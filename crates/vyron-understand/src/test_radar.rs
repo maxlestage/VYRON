@@ -18,6 +18,8 @@ use vyron_core::python;
 use vyron_filesystem::exclude::Exclude;
 use vyron_filesystem::projects::Project;
 use vyron_platform_core::TaskId;
+use vyron_security::secrets::DOTS;
+use vyron_security::veil::Known;
 
 /// How a test ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -78,9 +80,40 @@ pub struct Run {
     /// how many of those of bats did not run.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tail: String,
+    /// Whether the secrets it says are masked: see [`Run::masked`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub masked: bool,
 }
 
 impl Run {
+    /// The run as it is kept, without the secrets its tests or its command
+    /// said: a test that fails often prints the address or the key it used.
+    pub fn masked(&self) -> Run {
+        let mut run = self.clone();
+        if run.masked {
+            return run;
+        }
+        let mut known = Known::default();
+        let mut hide = |text: &mut String| {
+            if !text.is_empty() {
+                *text = known.hide(text, 0..text.len());
+            }
+        };
+        hide(&mut run.command);
+        hide(&mut run.tail);
+        for result in &mut run.results {
+            hide(&mut result.message);
+        }
+        run.masked = true;
+        run
+    }
+
+    /// Its command, to run it again: none when a part of it was masked.
+    pub fn command_again(&self) -> Option<&str> {
+        let whole = !self.command.is_empty() && !self.command.contains(DOTS);
+        whole.then_some(self.command.as_str())
+    }
+
     /// How many tests ended this way.
     pub fn count(&self, outcome: Outcome) -> usize {
         self.results.iter().filter(|r| r.outcome == outcome).count()
@@ -1336,10 +1369,16 @@ impl History {
     }
 
     /// Adds a run, forgetting the oldest beyond [`MOST_RUNS`]. A line that
-    /// is not understood, of a newer VYRON perhaps, stays.
+    /// is not understood, of a newer VYRON perhaps, stays. The secrets are
+    /// masked: in those an older VYRON kept, too.
     pub fn add(&self, run: &Run) -> std::io::Result<()> {
-        let mut runs = lines::read(&self.file)?;
-        runs.push(Line::new(run.clone())?);
+        let mut runs = lines::read::<Run>(&self.file)?;
+        for line in &mut runs {
+            if let Some(old) = line.says.as_ref().filter(|old| !old.masked) {
+                *line = Line::new(old.masked())?;
+            }
+        }
+        runs.push(Line::new(run.masked())?);
         lines::write(&self.file, &runs, MOST_RUNS)
     }
 
@@ -2732,5 +2771,56 @@ Ran 7 tests in 0.001s
         let moved = run_quietly(&dir, "echo test cart::total ... ok> cart.txt");
         assert_eq!(moved.state, None);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn the_secrets_a_test_said_are_not_kept() {
+        let dir = std::env::temp_dir().join(format!("vyron-radar-veil-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Made here: it opens nothing.
+        let key = format!("gh{}_{}", 'p', "Zk4T9".repeat(8));
+        let failed = |message: String| TestResult {
+            suite: "api".into(),
+            name: "signs_in".into(),
+            outcome: Outcome::Failed,
+            ms: None,
+            message,
+        };
+        let run = Run {
+            command: format!("API_TOKEN={key} cargo test"),
+            tail: format!("could not reach the server with {key}"),
+            results: vec![
+                failed(format!("left: 401\ntoken: {key}")),
+                failed("left: 1\nright: 2".into()),
+            ],
+            ..Run::default()
+        };
+        // An older VYRON kept it as it was.
+        let history = History::of(&dir, Path::new("/work/shop"));
+        let old = serde_json::to_string(&run).unwrap();
+        assert!(old.contains(&key));
+        std::fs::write(&history.file, format!("{old}\n")).unwrap();
+        history.add(&run).unwrap();
+        let text = std::fs::read_to_string(&history.file).unwrap();
+        assert!(!text.contains(&key), "{text}");
+        let runs = history.read().unwrap();
+        assert_eq!(runs.len(), 2);
+        for kept in &runs {
+            // The rest is there, to read what failed.
+            let message = &kept.results[0].message;
+            assert_eq!(*message, format!("left: 401\ntoken: {DOTS}"));
+            assert_eq!(kept.results[1].message, "left: 1\nright: 2");
+            // A command with a part missing would not do the same.
+            assert_eq!(kept.command_again(), None);
+        }
+        assert_eq!(runs[0], run.masked());
+        assert_eq!(runs[0].masked(), runs[0]);
+        let plain = Run {
+            command: "cargo test".into(),
+            ..Run::default()
+        };
+        assert_eq!(plain.masked().command_again(), Some("cargo test"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

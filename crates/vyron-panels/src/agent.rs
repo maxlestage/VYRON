@@ -1089,6 +1089,7 @@ mod tests {
             stopped: false,
             state: None,
             tail: String::new(),
+            masked: false,
         };
         use TestOutcome::{Failed, Passed};
         let (mut run, _answered) = task(&std::env::temp_dir());

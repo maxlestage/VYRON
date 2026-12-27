@@ -40,7 +40,8 @@ struct Going {
     root: PathBuf,
     /// Which project it is: another one may be in this folder then.
     project: Known,
-    task: Task<Run, Progress>,
+    /// The run, and it as it is kept.
+    task: Task<(Run, Run), Progress>,
     /// How far it is.
     progress: Progress,
 }
@@ -166,11 +167,8 @@ impl TestRadarState {
         let runs = history.read().unwrap_or_default();
         // The command the person wrote meanwhile is theirs.
         let untouched = self.command == self.found.first().cloned().unwrap_or_default();
-        if let Some(last) = runs.last()
-            && !last.command.is_empty()
-            && untouched
-        {
-            self.command.clone_from(&last.command);
+        if untouched && let Some(command) = runs.last().and_then(Run::command_again) {
+            self.command = command.to_owned();
         }
         self.set_runs(runs);
     }
@@ -255,7 +253,11 @@ impl TestRadarState {
             // from their tests. They were asked just above, and leaving the
             // folder stops this.
             let (may, stop) = (|| true, w.stop_flag());
-            vyron_understand::test_radar::run(&folder, &command, &[], &may, stop, &mut said)
+            let run =
+                vyron_understand::test_radar::run(&folder, &command, &[], &may, stop, &mut said);
+            // What is kept of it is made here, off the window.
+            let kept = run.masked();
+            (run, kept)
         });
         self.going = Some(Going {
             root,
@@ -291,8 +293,8 @@ impl TestRadarState {
         let project = going.project.clone();
         self.going = None;
         let t = host.strings();
-        let run = match ended {
-            Ended::Done(run) => run,
+        let (run, kept) = match ended {
+            Ended::Done(both) => both,
             Ended::Lost => {
                 let lost = fill(t.task_lost, &[&t.tr_title]);
                 host.run_over(&root, Some((Level::Error, lost)));
@@ -300,7 +302,7 @@ impl TestRadarState {
             }
         };
         host.run_over(&root, said(&run, t));
-        self.keep_run(host, project, run.clone());
+        self.keep_run(host, project, kept);
         // They were over before they could be stopped with it.
         if self.root.as_ref() != Some(&root) {
             // Kept for its project; the one shown has its own runs.
